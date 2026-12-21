@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { mentions } from "./format.js";
 import {
   activeMention,
   insertMention,
   mentionHandle,
+  mentions,
   suggestMembers,
 } from "./mentions.js";
 

@@ -305,9 +305,12 @@ export function Composer({
                 const button = e.currentTarget;
                 setPickingGif((open) => (open ? null : button));
               }}
-              className="mb-[3px] rounded-[5px] border-2 border-current px-1 text-[11px] font-extrabold leading-[15px] tracking-wide text-[var(--pc-text-2)] transition hover:text-[var(--pc-amber)]"
+              // As tall as the icon buttons beside it, the badge centred in it.
+              className="flex h-[30px] items-center rounded-md px-0.5 text-[var(--pc-text-2)] transition hover:text-[var(--pc-amber)]"
             >
-              GIF
+              <span className="rounded-[5px] border-2 border-current px-1 text-[11px] leading-[15px] font-extrabold tracking-wide">
+                GIF
+              </span>
             </button>
             {pickingGif && (
               <GifPicker
@@ -322,7 +325,7 @@ export function Composer({
             )}
           </>
         )}
-        <div className="relative">
+        <div className="relative flex">
           <button
             type="button"
             aria-label="Insert emoji"

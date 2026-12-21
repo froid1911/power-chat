@@ -191,3 +191,26 @@ export const PowerChatEvent = ph.object("PowerChatEvent", {
     at: ph.String({ required: true }),
   },
 });
+
+export const PowerChatChannelUnread = ph.object("PowerChatChannelUnread", {
+  fields: {
+    channelId: ph.String({ required: true }),
+    /** Messages by others since the caller last read the channel. */
+    unread: ph.Int({ required: true }),
+    /** Of those, the ones that @mention the caller, @everyone, or reply to them. */
+    mentions: ph.Int({ required: true }),
+  },
+});
+
+export const PowerChatUnread = ph.object("PowerChatUnread", {
+  description:
+    "What waits for the caller in a server: per channel they may read, and in all.",
+  fields: {
+    serverId: ph.String({ required: true }),
+    channels: ph.list(ph.ref(PowerChatChannelUnread, { required: true }), {
+      required: true,
+    }),
+    unread: ph.Int({ required: true }),
+    mentions: ph.Int({ required: true }),
+  },
+});

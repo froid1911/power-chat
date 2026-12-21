@@ -16,7 +16,8 @@ import {
   usePresence,
   useStats,
 } from "../lib/chat.js";
-import { mentions } from "../lib/format.js";
+import { mentions } from "../lib/mentions.js";
+import { useUnread } from "../lib/unread.js";
 import { AVATAR_COLORS, useMe, type Me } from "../lib/identity.js";
 import {
   can,
@@ -297,10 +298,9 @@ function ServerScreen({
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [unread, setUnread] = useState<Set<string>>(new Set());
-  const [mentionCounts, setMentionCounts] = useState<Map<string, number>>(
-    new Map(),
-  );
+  // What waits in each channel, as the server counts it from where this
+  // person last read: it survives reloads and follows them across devices.
+  const { unread: counts, markRead, bump } = useUnread(api, serverId);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [lastPageMs, setLastPageMs] = useState<number | null>(null);
   const joining = useRef(false);
@@ -314,6 +314,81 @@ function ServerScreen({
     textChannels.find((c) => c.name === "general") ??
     textChannels[0] ??
     shown[0];
+  const unread = useMemo(
+    () =>
+      new Set(
+        (counts?.channels ?? [])
+          .filter((c) => c.unread > 0)
+          .map((c) => c.channelId),
+      ),
+    [counts],
+  );
+  const mentionCounts = useMemo(
+    () =>
+      new Map(
+        (counts?.channels ?? [])
+          .filter((c) => c.mentions > 0)
+          .map((c) => [c.channelId, c.mentions]),
+      ),
+    [counts],
+  );
+
+  // The open channel is read while the page shows it: when it opens, and
+  // when the page shows again with something new in it.
+  const openChannelId = channel && channel.kind !== "VOICE" ? channel.id : null;
+  const openHasNews = !!openChannelId && unread.has(openChannelId);
+  useEffect(() => {
+    if (openChannelId && !document.hidden) markRead(openChannelId);
+  }, [openChannelId, markRead]);
+  useEffect(() => {
+    if (!openChannelId || !openHasNews) return;
+    const read = () => {
+      if (!document.hidden) markRead(openChannelId);
+    };
+    read();
+    document.addEventListener("visibilitychange", read);
+    window.addEventListener("focus", read);
+    return () => {
+      document.removeEventListener("visibilitychange", read);
+      window.removeEventListener("focus", read);
+    };
+  }, [openChannelId, openHasNews, markRead]);
+
+  // Messages arriving in the open channel are read as they show, a moment
+  // later, in one request for a burst.
+  const pendingRead = useRef<{
+    channelId: string;
+    at: string;
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
+  const readSoon = useCallback(
+    (channelId: string, at: string) => {
+      const pending = pendingRead.current;
+      if (pending) clearTimeout(pending.timer);
+      if (pending && pending.channelId !== channelId) {
+        markRead(pending.channelId, pending.at);
+      }
+      pendingRead.current = {
+        channelId,
+        at,
+        timer: setTimeout(() => {
+          pendingRead.current = null;
+          markRead(channelId, at);
+        }, 1500),
+      };
+    },
+    [markRead],
+  );
+  useEffect(
+    () => () => {
+      const pending = pendingRead.current;
+      if (!pending) return;
+      clearTimeout(pending.timer);
+      markRead(pending.channelId, pending.at);
+    },
+    [markRead],
+  );
+
   const [accessChannelId, setAccessChannelId] = useState<string | null>(null);
   const accessChannel = state.channels.find((c) => c.id === accessChannelId);
 
@@ -352,35 +427,22 @@ function ServerScreen({
     }
     if (event.kind !== "MESSAGE_CREATED" || !event.message || !event.channelId)
       return;
-    if (event.channelId === channel?.id || event.message.authorId === me.id)
-      return;
+    if (event.message.authorId === me.id) return;
     const channelId = event.channelId;
-    setUnread((prev) =>
-      prev.has(channelId) ? prev : new Set(prev).add(channelId),
-    );
-    // A reply to you counts as a mention, as Discord counts it.
-    if (
-      mentions(event.message.content, me.name) ||
-      event.message.reply?.authorId === me.id
-    ) {
-      setMentionCounts((prev) =>
-        new Map(prev).set(channelId, (prev.get(channelId) ?? 0) + 1),
-      );
+    if (channelId === openChannelId && !document.hidden) {
+      readSoon(channelId, event.message.createdAt);
+      return;
     }
+    // A reply to you counts as a mention, as Discord counts it.
+    bump(
+      channelId,
+      mentions(event.message.content, me.name) ||
+        event.message.reply?.authorId === me.id,
+    );
   });
 
   const selectChannel = (next: Channel) => {
     setChannelByServer({ ...channelByServer, [serverId]: next.id });
-    setUnread((prev) => {
-      const copy = new Set(prev);
-      copy.delete(next.id);
-      return copy;
-    });
-    setMentionCounts((prev) => {
-      const copy = new Map(prev);
-      copy.delete(next.id);
-      return copy;
-    });
   };
 
   const manage = async (

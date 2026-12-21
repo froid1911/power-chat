@@ -1,0 +1,160 @@
+import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
+import { describe, expect, it } from "vitest";
+import { up } from "../../processors/message-index/migrations.js";
+import { MessageIndex } from "../../processors/message-index/processor.js";
+import type { DB } from "../../processors/message-index/schema.js";
+import {
+  markRead,
+  READS_NAMESPACE,
+  type ReadsDB,
+  setUpReads,
+  unreadFor,
+} from "./reads.js";
+
+const ME = "0xme";
+const MY_NAME = "Frank Pfeift";
+const at = (minute: number) =>
+  `2026-12-21T10:${String(minute).padStart(2, "0")}:00.000Z`;
+
+async function setUp() {
+  const db = createTestRelationalDb();
+  const store = await db.createNamespace<DB>(MessageIndex.getNamespace("x"));
+  await up(store);
+  const reads = await db.createNamespace<ReadsDB>(READS_NAMESPACE);
+  await setUpReads(reads);
+  const index = MessageIndex.query("x", db);
+
+  let n = 0;
+  const post = async (
+    channelId: string,
+    minute: number,
+    content = "hello",
+    more: { author?: string; replyTo?: string; deleted?: boolean } = {},
+  ) => {
+    const id = `m${++n}`;
+    await store
+      .insertInto("messages")
+      .values({
+        message_id: id,
+        document_id: "bucket-1",
+        server_id: "s1",
+        channel_id: channelId,
+        author_id: more.author ?? "0xbob",
+        author_name: more.author === ME ? MY_NAME : "Bob",
+        author_color: null,
+        content,
+        created_at: at(minute),
+        edited_at: null,
+        deleted: more.deleted ?? false,
+        reply_to_id: more.replyTo ?? null,
+        attachments: null,
+      })
+      .execute();
+    return id;
+  };
+  const unread = (
+    now: number,
+    channelIds = ["general", "random"],
+    userId = ME,
+  ) =>
+    unreadFor(index, reads, {
+      serverId: "s1",
+      userId,
+      userName: userId === ME ? MY_NAME : "Bob",
+      channelIds,
+      now: at(now),
+    });
+  const read = (channelId: string, minute: number, userId = ME) =>
+    markRead(reads, { serverId: "s1", channelId, userId, at: at(minute) });
+  return { post, unread, read };
+}
+
+describe("unread messages and mentions", () => {
+  it("counts nothing from before the person was first seen in the server", async () => {
+    const { post, unread } = await setUp();
+    await post("general", 1, "@Frank are you there?");
+    expect(await unread(2)).toEqual([
+      { channelId: "general", unread: 0, mentions: 0 },
+      { channelId: "random", unread: 0, mentions: 0 },
+    ]);
+    await post("general", 3);
+    expect((await unread(4))[0]).toEqual({
+      channelId: "general",
+      unread: 1,
+      mentions: 0,
+    });
+  });
+
+  it("counts what came after each channel's read position, leaving out the person's own and deleted messages", async () => {
+    const { post, unread, read } = await setUp();
+    await unread(0);
+    const first = 1;
+    await post("general", first);
+    await post("general", 2);
+    await post("general", 3, "mine", { author: ME });
+    await post("general", 4, "gone", { deleted: true });
+    await post("random", 5);
+    await read("general", first);
+    expect(await unread(6)).toEqual([
+      { channelId: "general", unread: 1, mentions: 0 },
+      { channelId: "random", unread: 1, mentions: 0 },
+    ]);
+  });
+
+  it("counts @mentions of the person, @everyone and replies to them as mentions", async () => {
+    const { post, unread } = await setUp();
+    const mine = await post("general", 0, "my question", { author: ME });
+    await unread(0);
+    await post("general", 1, "@Frank look at this");
+    await post("general", 2, "@everyone standup");
+    await post("general", 3, "here you go", { replyTo: mine });
+    await post("general", 4, "@Fred not you");
+    await post("general", 5, "an email: me@frank.io");
+    expect((await unread(6))[0]).toEqual({
+      channelId: "general",
+      unread: 5,
+      mentions: 3,
+    });
+  });
+
+  it("stops counting a channel's mentions once it is read", async () => {
+    const { post, unread, read } = await setUp();
+    await unread(0);
+    await post("general", 1, "@Frank ping");
+    await read("general", 1);
+    expect((await unread(2))[0]).toEqual({
+      channelId: "general",
+      unread: 0,
+      mentions: 0,
+    });
+  });
+
+  it("never moves a read position back, even when an older time is sent", async () => {
+    const { post, unread, read } = await setUp();
+    await unread(0);
+    await post("general", 2);
+    await post("general", 4);
+    await read("general", 4);
+    await read("general", 2);
+    expect((await unread(5))[0].unread).toBe(0);
+  });
+
+  it("counts only the channels asked for", async () => {
+    const { post, unread } = await setUp();
+    await unread(0);
+    await post("secret", 1, "@Frank psst");
+    expect(await unread(2, ["general"])).toEqual([
+      { channelId: "general", unread: 0, mentions: 0 },
+    ]);
+  });
+
+  it("keeps each person's read positions apart", async () => {
+    const { post, unread, read } = await setUp();
+    await unread(0);
+    await unread(0, ["general"], "0xbob");
+    await post("general", 1, "from carol", { author: "0xcarol" });
+    await read("general", 1);
+    expect((await unread(2, ["general"]))[0].unread).toBe(0);
+    expect((await unread(2, ["general"], "0xbob"))[0].unread).toBe(1);
+  });
+});

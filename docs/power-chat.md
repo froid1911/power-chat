@@ -118,6 +118,16 @@ How it works: the app hashes and uploads the bytes with Connect's attachment cli
 
 The package manifest declares these settings under `config`, so a host that reads it can ask for them. Files need Switchboard's `attachments` plugin, which `ph init` and Vetra include. On a deployed Switchboard with filesystem storage, set `PH_ATTACHMENT_URL_SIGNING_SECRET` (32 characters or more), or use S3 storage; see the Powerhouse docs on storing attachments. Switchboard reads `.env` only when it starts, so restart it after changing these settings.
 
+## Unread messages and the drive badge
+
+Each person's place is kept on Switchboard: for every channel, the time of the newest message they have read. Opening a channel marks it read, and so does a message arriving in the open channel while the page shows it. From those places the API counts, per channel the person may read, the messages by others since then, and how many of them @mention the person, @everyone, or reply to them. Private channels they aren't on are left out.
+
+- **In the app,** unread channels show bold with a dot, and channels with mentions a red count. The counts survive a reload and follow you to another device.
+- **In Connect** (6.3.3 and later), the drive gets a badge on its home page tile and its sidebar icon, as Discord marks a server: a red number for mentions, or, with none, a dot on the tile and a bar at the sidebar's edge for unread messages. It shows on the home page too, while the chat isn't open.
+- A channel you never opened counts from when you were first seen in the server, so old history never shows as unread.
+
+The app and the badge share one request per server, asked again every 30 seconds and when the window gets focus; live events count new messages in between. Read places live in their own tables (`power-chat-reads`), apart from the message index, so rebuilding the index loses nobody's place.
+
 ## Known limits and next steps
 
 - **Voice audio** isn't connected. Voice rooms show who's there live; audio needs a media server such as LiveKit, with the API issuing join tokens after a permission check.
@@ -130,11 +140,11 @@ The package manifest declares these settings under `config`, so a host that read
 
 ## Where the code is
 
-| Path                              | What it is                                                                                                    |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `document-models/chat-server/`    | Servers: profile, categories, channels, roles, members                                                        |
-| `document-models/message-bucket/` | One bucket of a channel's history: post, edit, delete, react, seal                                            |
-| `processors/message-index/`       | Builds the `buckets`, `messages` and `reactions` tables from bucket operations                                |
-| `subgraphs/power-chat-api/`       | The API: history, search, posting with bucket rollover, permissions, presence, live events, synthetic history |
-| `editors/power-chat/`             | The drive app: the chat UI                                                                                    |
-| `hosts/switchboard/host.js`       | Declares the Power Chat and Power Chat Archive drives                                                         |
+| Path                              | What it is                                                                                                                                   |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `document-models/chat-server/`    | Servers: profile, categories, channels, roles, members                                                                                       |
+| `document-models/message-bucket/` | One bucket of a channel's history: post, edit, delete, react, seal                                                                           |
+| `processors/message-index/`       | Builds the `buckets`, `messages` and `reactions` tables from bucket operations                                                               |
+| `subgraphs/power-chat-api/`       | The API: history, search, posting with bucket rollover, permissions, presence, live events, read places and unread counts, synthetic history |
+| `editors/power-chat/`             | The drive app: the chat UI                                                                                                                   |
+| `hosts/switchboard/host.js`       | Declares the Power Chat and Power Chat Archive drives                                                                                        |

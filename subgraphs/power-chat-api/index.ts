@@ -18,6 +18,7 @@ import {
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { setDriveIcon } from "@powerhousedao/shared/document-drive";
+import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { generateId, ph, type PHDocument } from "document-model";
 import { GraphQLError } from "graphql";
 import { sql } from "kysely";
@@ -77,7 +78,15 @@ import {
   PowerChatSearchResult,
   PowerChatSeedResult,
   PowerChatStats,
+  PowerChatUnread,
 } from "./schema.js";
+import {
+  markRead,
+  READS_NAMESPACE,
+  type ReadsDB,
+  setUpReads,
+  unreadFor,
+} from "./reads.js";
 import { CAST, generateMessages } from "./seed-content.js";
 import { serverTemplate } from "./template.js";
 
@@ -233,6 +242,44 @@ export class PowerChatApiSubgraph extends Subgraph {
 
   index() {
     return MessageIndex.query(ARCHIVE_DRIVE_SLUG, this.relationalDb);
+  }
+
+  private readsDb: Promise<IRelationalDb<ReadsDB>> | null = null;
+
+  /** Where read positions are kept: the API's own namespace, set up once. */
+  reads(): Promise<IRelationalDb<ReadsDB>> {
+    this.readsDb ??= (async () => {
+      const db =
+        await this.relationalDb.createNamespace<ReadsDB>(READS_NAMESPACE);
+      await setUpReads(db);
+      return db;
+    })().catch((error: unknown) => {
+      this.readsDb = null;
+      throw error;
+    });
+    return this.readsDb;
+  }
+
+  /** What waits for the viewer in each channel they may read. */
+  async unreadOf(read: ReadClient, serverId: string, viewer: string) {
+    if (!viewer) return { serverId, channels: [], unread: 0, mentions: 0 };
+    const { state, hidden } = await this.viewOf(read, serverId, viewer);
+    const channelIds = state.channels
+      .filter((channel) => channel.kind !== "VOICE" && !hidden.has(channel.id))
+      .map((channel) => channel.id);
+    const channels = await unreadFor(this.index(), await this.reads(), {
+      serverId,
+      userId: viewer,
+      userName: state.members.find((m) => m.id === viewer)?.name ?? "",
+      channelIds,
+      now: now(),
+    });
+    return {
+      serverId,
+      channels,
+      unread: channels.reduce((sum, c) => sum + c.unread, 0),
+      mentions: channels.reduce((sum, c) => sum + c.mentions, 0),
+    };
   }
 
   async toDtos(rows: MessageRow[]): Promise<MessageDto[]> {
@@ -1367,6 +1414,66 @@ export class PowerChatApiSubgraph extends Subgraph {
             enabled: true,
             gifs: await subgraph.searchGifs(key, args.query ?? "", limit),
           };
+        },
+      }),
+
+      schema.query("powerChatUnread", {
+        description:
+          "What waits for the caller in a server: unread messages and mentions since they last read each channel they may read.",
+        args: {
+          serverId: ph.String({ required: true }),
+          viewerId: ph.String({
+            description:
+              "Who is looking. Ignored when the request carries a signed-in caller.",
+          }),
+        },
+        type: ph.ref(PowerChatUnread, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          await subgraph.assertCanUseServer(args.serverId, request);
+          return subgraph.unreadOf(
+            request.clients.read,
+            args.serverId,
+            subgraph.actor(request, args.viewerId ?? ""),
+          );
+        },
+      }),
+
+      schema.mutation("powerChatMarkRead", {
+        description:
+          "Moves the caller's read position in a channel up to `at`, the time of the newest message they have seen (now by default). It never moves back.",
+        args: {
+          serverId: ph.String({ required: true }),
+          channelId: ph.String({ required: true }),
+          at: ph.String(),
+          viewerId: ph.String({
+            description:
+              "Who is reading. Ignored when the request carries a signed-in caller.",
+          }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          await subgraph.assertCanUseServer(args.serverId, request);
+          const viewer = subgraph.actor(request, args.viewerId ?? "");
+          if (!viewer) return false;
+          await subgraph.assertCanReadChannel(
+            request.clients.read,
+            args.serverId,
+            args.channelId,
+            viewer,
+          );
+          const at =
+            args.at &&
+            !Number.isNaN(Date.parse(args.at)) &&
+            args.at.length <= 32
+              ? args.at
+              : now();
+          await markRead(await subgraph.reads(), {
+            serverId: args.serverId,
+            channelId: args.channelId,
+            userId: viewer,
+            at,
+          });
+          return true;
         },
       }),
 

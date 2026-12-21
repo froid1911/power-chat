@@ -1,0 +1,218 @@
+/**
+ * Where each person stopped reading, channel by channel, and the unread
+ * messages and mentions that follow from it: what the app's channel dots and
+ * the drive's badge in Connect show.
+ *
+ * Read positions live in the API's own namespace, apart from the message
+ * index, so rebuilding the index loses nobody's place. A channel the person
+ * never opened counts from when they were first seen in the server, so
+ * history from before then never shows as unread.
+ */
+import type {
+  IRelationalDb,
+  IRelationalQueryBuilder,
+} from "@powerhousedao/shared/processors";
+import type { ExpressionBuilder } from "kysely";
+import { mentions } from "../../editors/power-chat/lib/mentions.js";
+import type { DB } from "../../processors/message-index/schema.js";
+
+export const READS_NAMESPACE = "power-chat-reads";
+
+export interface ReadsDB {
+  /** The newest message each person has read in each channel, by its time. */
+  channel_reads: {
+    user_id: string;
+    server_id: string;
+    channel_id: string;
+    last_read_at: string;
+  };
+  /** When each person was first seen in each server. */
+  server_reads: {
+    user_id: string;
+    server_id: string;
+    since: string;
+  };
+}
+
+export type ChannelUnread = {
+  channelId: string;
+  /** Messages by others since the person's read position. */
+  unread: number;
+  /** Of those, the ones that @mention them, @everyone, or reply to them. */
+  mentions: number;
+};
+
+/** At most this many messages per call are read to find mentions. */
+const MENTION_SCAN = 5000;
+
+/** Creates the tables that keep read positions, if they aren't there. */
+export async function setUpReads(db: IRelationalDb<ReadsDB>): Promise<void> {
+  await db.schema
+    .createTable("channel_reads")
+    .ifNotExists()
+    .addColumn("user_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("server_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("channel_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("last_read_at", "varchar(32)", (col) => col.notNull())
+    .addPrimaryKeyConstraint("channel_reads_pk", ["user_id", "channel_id"])
+    .execute();
+  await db.schema
+    .createTable("server_reads")
+    .ifNotExists()
+    .addColumn("user_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("server_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("since", "varchar(32)", (col) => col.notNull())
+    .addPrimaryKeyConstraint("server_reads_pk", ["user_id", "server_id"])
+    .execute();
+}
+
+/**
+ * Moves a person's read position in a channel up to `at`, the time of the
+ * newest message they have seen. It never moves back.
+ */
+export async function markRead(
+  reads: IRelationalDb<ReadsDB>,
+  args: { serverId: string; channelId: string; userId: string; at: string },
+): Promise<void> {
+  const { serverId, channelId, userId, at } = args;
+  await reads
+    .insertInto("channel_reads")
+    .values({
+      user_id: userId,
+      server_id: serverId,
+      channel_id: channelId,
+      last_read_at: at,
+    })
+    .onConflict((oc) => oc.columns(["user_id", "channel_id"]).doNothing())
+    .execute();
+  await reads
+    .updateTable("channel_reads")
+    .set({ last_read_at: at })
+    .where("user_id", "=", userId)
+    .where("channel_id", "=", channelId)
+    .where("last_read_at", "<", at)
+    .execute();
+}
+
+/** When the person was first seen in the server; `now` the first time. */
+async function firstSeen(
+  reads: IRelationalDb<ReadsDB>,
+  userId: string,
+  serverId: string,
+  now: string,
+): Promise<string> {
+  const known = await reads
+    .selectFrom("server_reads")
+    .select("since")
+    .where("user_id", "=", userId)
+    .where("server_id", "=", serverId)
+    .executeTakeFirst();
+  if (known) return known.since;
+  await reads
+    .insertInto("server_reads")
+    .values({ user_id: userId, server_id: serverId, since: now })
+    .onConflict((oc) => oc.columns(["user_id", "server_id"]).doNothing())
+    .execute();
+  return now;
+}
+
+/**
+ * What waits for one person in a server's channels, in the order the
+ * channels are given. Pass only the channels they may read: private ones
+ * they aren't on stay out.
+ */
+export async function unreadFor(
+  index: IRelationalQueryBuilder<DB>,
+  reads: IRelationalDb<ReadsDB>,
+  args: {
+    serverId: string;
+    userId: string;
+    userName: string;
+    channelIds: string[];
+    now: string;
+  },
+): Promise<ChannelUnread[]> {
+  const { serverId, userId, userName, channelIds, now } = args;
+  const result = channelIds.map((channelId) => ({
+    channelId,
+    unread: 0,
+    mentions: 0,
+  }));
+  if (channelIds.length === 0) return result;
+
+  const since = await firstSeen(reads, userId, serverId, now);
+  const after = new Map(channelIds.map((id) => [id, since]));
+  const positions = await reads
+    .selectFrom("channel_reads")
+    .select(["channel_id", "last_read_at"])
+    .where("user_id", "=", userId)
+    .where("channel_id", "in", channelIds)
+    .execute();
+  for (const { channel_id, last_read_at } of positions) {
+    if (last_read_at > (after.get(channel_id) ?? "")) {
+      after.set(channel_id, last_read_at);
+    }
+  }
+
+  // Messages by others after the read position of their channel.
+  const unseen = (eb: ExpressionBuilder<DB & { m: DB["messages"] }, "m">) =>
+    eb.and([
+      eb("m.server_id", "=", serverId),
+      eb("m.deleted", "=", false),
+      eb("m.author_id", "!=", userId),
+      eb.or(
+        channelIds.map((id) =>
+          eb.and([
+            eb("m.channel_id", "=", id),
+            eb("m.created_at", ">", after.get(id) ?? since),
+          ]),
+        ),
+      ),
+    ]);
+
+  const [counts, named, replies] = await Promise.all([
+    index
+      .selectFrom("messages as m")
+      .select(["m.channel_id", (eb) => eb.fn.countAll().as("n")])
+      .where(unseen)
+      .groupBy("m.channel_id")
+      .execute(),
+    index
+      .selectFrom("messages as m")
+      .select(["m.message_id", "m.channel_id", "m.content"])
+      .where(unseen)
+      .where("m.content", "like", "%@%")
+      .limit(MENTION_SCAN)
+      .execute(),
+    index
+      .selectFrom("messages as m")
+      .innerJoin("messages as p", "p.message_id", "m.reply_to_id")
+      .select(["m.message_id", "m.channel_id"])
+      .where(unseen)
+      .where("p.author_id", "=", userId)
+      .limit(MENTION_SCAN)
+      .execute(),
+  ]);
+
+  const byChannel = new Map(result.map((row) => [row.channelId, row]));
+  for (const { channel_id, n } of counts) {
+    const row = byChannel.get(channel_id);
+    if (row) row.unread = Number(n);
+  }
+  const mentioned = new Map<string, Set<string>>();
+  const note = (channelId: string, messageId: string) => {
+    let ids = mentioned.get(channelId);
+    if (!ids) mentioned.set(channelId, (ids = new Set()));
+    ids.add(messageId);
+  };
+  for (const { message_id, channel_id, content } of named) {
+    if (mentions(content, userName)) note(channel_id, message_id);
+  }
+  for (const { message_id, channel_id } of replies)
+    note(channel_id, message_id);
+  for (const [channelId, ids] of mentioned) {
+    const row = byChannel.get(channelId);
+    if (row) row.mentions = ids.size;
+  }
+  return result;
+}

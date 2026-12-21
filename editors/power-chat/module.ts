@@ -5,6 +5,7 @@
 import type { EditorModule } from "document-model";
 
 import { lazy } from "react";
+import { useChatDriveBadge } from "./lib/unread.js";
 
 /** Document editor module for the "powerhouse/document-drive" document type */
 export const PowerChat: EditorModule = {
@@ -14,4 +15,6 @@ export const PowerChat: EditorModule = {
     id: "power-chat",
     name: "Power Chat",
   },
+  // Mentions and unread messages on the drive's tile and sidebar icon in Connect.
+  useDriveBadge: useChatDriveBadge,
 };

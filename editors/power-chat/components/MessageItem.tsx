@@ -1,19 +1,14 @@
 import { memo, useEffect, useRef, useState } from "react";
 import type { ChatMessage } from "../lib/api.js";
 import { gifOf } from "../lib/files.js";
-import {
-  isEmojiOnly,
-  mentions,
-  renderMessage,
-  shortTime,
-  stamp,
-} from "../lib/format.js";
+import { isEmojiOnly, renderMessage, shortTime, stamp } from "../lib/format.js";
+import { mentions } from "../lib/mentions.js";
 import {
   EmojiPicker,
   useQuickReactions,
   type PickerAnchor,
 } from "./EmojiPicker.js";
-import { SmileIcon } from "./icons.js";
+import { EditIcon, MoreIcon, ReplyIcon, SmileIcon } from "./icons.js";
 import { GifEmbed, MessageFiles } from "./MessageFiles.js";
 import { MessageMenu } from "./MessageMenu.js";
 import { Avatar } from "./ui.js";
@@ -65,7 +60,7 @@ export const MessageItem = memo(function MessageItem({
   const [picker, setPicker] = useState<{
     anchor: PickerAnchor;
     align: "left" | "right";
-    from: "pill" | "menu";
+    from: "toolbar" | "pill" | "menu";
   } | null>(null);
   const [menu, setMenu] = useState<{
     x: number;
@@ -95,7 +90,7 @@ export const MessageItem = memo(function MessageItem({
     actions.onReact(message, emoji, !mine);
   };
   const openPicker = (
-    from: "pill" | "menu",
+    from: "toolbar" | "pill" | "menu",
     anchor: PickerAnchor,
     align: "left" | "right",
   ) =>
@@ -346,6 +341,79 @@ export const MessageItem = memo(function MessageItem({
           </div>
         )}
       </div>
+
+      {actionable && (
+        // Quick actions on hover, as in Discord: the reactions you use most,
+        // more reactions, reply, edit your own, and the full menu. Also shown
+        // while focus is inside the message or the arrow keys picked it.
+        <div
+          role="toolbar"
+          aria-label="Message actions"
+          className={`absolute -top-4 right-4 z-10 items-center rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)] p-0.5 shadow-lg ${
+            menu
+              ? "hidden"
+              : picker?.from === "toolbar" || active
+                ? "flex"
+                : "hidden group-focus-within:flex group-hover:flex"
+          }`}
+        >
+          {quick.slice(0, 3).map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              aria-label={`React with ${emoji}`}
+              title={`React with ${emoji}`}
+              onClick={() => toggle(emoji)}
+              className="flex h-8 w-8 items-center justify-center rounded-md text-[17px] transition-transform hover:scale-110 hover:bg-[var(--pc-hover)]"
+            >
+              {emoji}
+            </button>
+          ))}
+          <span className="mx-0.5 h-5 w-px bg-[var(--pc-line)]" />
+          <button
+            type="button"
+            aria-label="Add a reaction"
+            title="Add a reaction"
+            onClick={(e) => openPicker("toolbar", e.currentTarget, "right")}
+            className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)]"
+          >
+            <SmileIcon size={18} />
+          </button>
+          <button
+            type="button"
+            aria-label="Reply"
+            title="Reply"
+            onClick={() => actions.onReply(message)}
+            className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)]"
+          >
+            <ReplyIcon size={18} />
+          </button>
+          {own && (
+            <button
+              type="button"
+              aria-label="Edit"
+              title="Edit"
+              onClick={startEdit}
+              className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)]"
+            >
+              <EditIcon size={17} />
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="More"
+            title="More"
+            onClick={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              setPicker(null);
+              setMenu({ x: rect.left, y: rect.bottom + 4, keyboard: false });
+            }}
+            className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)]"
+          >
+            <MoreIcon size={18} />
+          </button>
+        </div>
+      )}
 
       {picker && actionable && (
         <EmojiPicker

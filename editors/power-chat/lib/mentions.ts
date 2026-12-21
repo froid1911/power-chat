@@ -76,3 +76,18 @@ export function insertMention(
     caret: before.length + inserted.length + (spaced ? 1 : 0),
   };
 }
+
+/**
+ * Whether a message mentions this user by name or @everyone. The server
+ * counts mentions with it too, so the app and the badge agree.
+ */
+export function mentions(content: string, myName: string): boolean {
+  const compact = mentionHandle(myName).toLowerCase();
+  for (const match of content.matchAll(/@([\p{L}\p{N}_.-]+)/gu)) {
+    const name = match[1].toLowerCase();
+    if (name === "everyone" || (name.length > 1 && compact.startsWith(name))) {
+      return true;
+    }
+  }
+  return false;
+}

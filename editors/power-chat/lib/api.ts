@@ -30,6 +30,18 @@ export type Attachment = {
   height: number | null;
 };
 /** What the Switchboard offers: message files, and GIF search. */
+export type ChannelUnread = {
+  channelId: string;
+  unread: number;
+  mentions: number;
+};
+export type Unread = {
+  serverId: string;
+  channels: ChannelUnread[];
+  unread: number;
+  mentions: number;
+};
+
 export type ChatFeatures = {
   files: boolean;
   filesPath: string | null;
@@ -323,6 +335,28 @@ export class ChatApi {
       { serverId, viewerId: this.viewerId },
     );
     return data.powerChatPresence;
+  }
+
+  /** What waits for the viewer: unread messages and mentions per channel. */
+  async unread(serverId: string): Promise<Unread> {
+    const data = await this.call<{ powerChatUnread: Unread }>(
+      `query($serverId:String!,$viewerId:String){ powerChatUnread(serverId:$serverId,viewerId:$viewerId){ serverId unread mentions channels { channelId unread mentions } } }`,
+      { serverId, viewerId: this.viewerId },
+    );
+    return data.powerChatUnread;
+  }
+
+  /** Marks a channel read up to `at`, the newest message's time. */
+  async markRead(
+    serverId: string,
+    channelId: string,
+    at?: string,
+  ): Promise<boolean> {
+    const data = await this.call<{ powerChatMarkRead: boolean }>(
+      `mutation($serverId:String!,$channelId:String!,$at:String,$viewerId:String){ powerChatMarkRead(serverId:$serverId,channelId:$channelId,at:$at,viewerId:$viewerId) }`,
+      { serverId, channelId, at: at ?? null, viewerId: this.viewerId },
+    );
+    return data.powerChatMarkRead;
   }
 
   async post(args: {

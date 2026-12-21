@@ -64,18 +64,6 @@ export function renderMessage(content: string, myName?: string): ReactNode[] {
   });
 }
 
-/** Whether a message mentions this user by name or @everyone. */
-export function mentions(content: string, myName: string): boolean {
-  const compact = mentionHandle(myName).toLowerCase();
-  for (const match of content.matchAll(/@([\p{L}\p{N}_.-]+)/gu)) {
-    const name = match[1].toLowerCase();
-    if (name === "everyone" || (name.length > 1 && compact.startsWith(name))) {
-      return true;
-    }
-  }
-  return false;
-}
-
 const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\s)+$/u;
 export function isEmojiOnly(content: string): boolean {
   const trimmed = content.trim();
