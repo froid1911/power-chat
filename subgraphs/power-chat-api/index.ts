@@ -22,6 +22,7 @@ import { sql } from "kysely";
 import { ChatServer } from "../../document-models/chat-server/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import {
+  ARCHIVE_DRIVE_NAME,
   ARCHIVE_DRIVE_SLUG,
   BUCKET_CAPACITY,
 } from "../../processors/message-index/config.js";
@@ -103,7 +104,7 @@ type Presence = {
   lastSeen: string;
 };
 type ChatCache = {
-  archiveDriveId?: string;
+  archiveDrive?: { slug: string; id: string };
   open: Map<string, OpenBucket>;
   recent: Map<string, MessageDto>;
   locks: Map<string, Promise<unknown>>;
@@ -318,13 +319,37 @@ export class PowerChatApiSubgraph extends Subgraph {
     return { id: document.header.id, state: document.state.global };
   }
 
-  async archiveDriveId(read: ReadClient): Promise<string> {
-    const cached = cache().archiveDriveId;
-    if (cached) return cached;
-    const id = await read.resolveIdOrSlug(ARCHIVE_DRIVE_SLUG);
-    cache().archiveDriveId = id;
-    return id;
+  /**
+   * The archive drive that holds every Message Bucket. A project that
+   * installs this package doesn't declare it, so the first write creates it;
+   * the Message Index processor attaches to it by its slug.
+   */
+  async archiveDriveId(clients: Clients): Promise<string> {
+    const cached = cache().archiveDrive;
+    if (cached?.slug === ARCHIVE_DRIVE_SLUG) return cached.id;
+    return withLock("archive-drive", async () => {
+      const known = cache().archiveDrive;
+      if (known?.slug === ARCHIVE_DRIVE_SLUG) return known.id;
+      let id: string;
+      try {
+        id = await clients.read.resolveIdOrSlug(ARCHIVE_DRIVE_SLUG);
+      } catch {
+        // The slug goes in the header before the drive is created: the
+        // processor host reads a drive's header once, when the drive appears.
+        const drive = await clients.read.newDocument(
+          "powerhouse/document-drive",
+          { name: ARCHIVE_DRIVE_NAME },
+        );
+        drive.header.slug = ARCHIVE_DRIVE_SLUG;
+        const created = await clients.write.create(drive);
+        await created.readable;
+        id = created.documentId;
+      }
+      cache().archiveDrive = { slug: ARCHIVE_DRIVE_SLUG, id };
+      return id;
+    });
   }
+
 
   async createBucket(
     clients: Clients,
@@ -333,7 +358,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     channelName: string,
     sequence: number,
   ): Promise<string> {
-    const archive = await this.archiveDriveId(clients.read);
+    const archive = await this.archiveDriveId(clients);
     const document = await clients.read.newDocument(
       "powerchat/message-bucket",
       { name: `#${channelName} · bucket ${sequence}` },
