@@ -1,11 +1,17 @@
 import { useState } from "react";
 import type { PresenceUser } from "../lib/api.js";
 import type { Me } from "../lib/identity.js";
-import { can, type Channel, type ServerState } from "../lib/server.js";
+import {
+  can,
+  visibleChannels,
+  type Channel,
+  type ServerState,
+} from "../lib/server.js";
 import {
   ChevronIcon,
   HashIcon,
   HeadphonesIcon,
+  LockIcon,
   MegaphoneIcon,
   MicIcon,
   MicOffIcon,
@@ -22,6 +28,7 @@ export function ChannelIcon({
   channel: Channel;
   size?: number;
 }) {
+  if (channel.private) return <LockIcon size={size} />;
   if (channel.kind === "VOICE") return <SpeakerIcon size={size} />;
   if (channel.kind === "ANNOUNCEMENT") return <MegaphoneIcon size={size} />;
   return <HashIcon size={size} />;
@@ -64,6 +71,8 @@ export function ChannelSidebar({
 }) {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const manage = can(state, me.id, "MANAGE_CHANNELS");
+  // Private channels show only to the people on them, and to admins.
+  const shown = visibleChannels(state, me.id);
   const groups: Array<{
     id: string | null;
     name: string | null;
@@ -72,12 +81,12 @@ export function ChannelSidebar({
     {
       id: null,
       name: null,
-      channels: state.channels.filter((c) => !c.categoryId),
+      channels: shown.filter((c) => !c.categoryId),
     },
     ...state.categories.map((category) => ({
       id: category.id,
       name: category.name,
-      channels: state.channels.filter((c) => c.categoryId === category.id),
+      channels: shown.filter((c) => c.categoryId === category.id),
     })),
   ];
   const voiceChannel = state.channels.find((c) => c.id === voiceChannelId);

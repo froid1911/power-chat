@@ -11,7 +11,12 @@ import {
   SERVER_TYPE,
 } from "./config.js";
 import { up } from "./migrations.js";
-import type { DB, MessagesTable, ReactionsTable } from "./schema.js";
+import type {
+  DB,
+  IndexedAttachment,
+  MessagesTable,
+  ReactionsTable,
+} from "./schema.js";
 
 type BucketKey = { serverId: string; channelId: string };
 
@@ -32,6 +37,15 @@ type PostInput = {
   content: string;
   createdAt: string;
   replyToId?: string | null;
+  attachments?: Array<{
+    id: string;
+    file: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    width?: number | null;
+    height?: number | null;
+  }> | null;
 };
 type EditInput = { id: string; content: string; editedAt: string };
 type DeleteInput = { id: string; deletedAt: string };
@@ -177,7 +191,12 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
         const del = input as DeleteInput;
         await db
           .updateTable("messages")
-          .set({ deleted: true, content: "", edited_at: del.deletedAt })
+          .set({
+            deleted: true,
+            content: "",
+            attachments: null,
+            edited_at: del.deletedAt,
+          })
           .where("message_id", "=", del.id)
           .execute();
         await db
@@ -246,6 +265,19 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
       edited_at: null,
       deleted: false,
       reply_to_id: post.replyToId ?? null,
+      attachments: post.attachments?.length
+        ? JSON.stringify(
+            post.attachments.map((a): IndexedAttachment => ({
+              id: a.id,
+              ref: a.file,
+              fileName: a.fileName.trim(),
+              mimeType: a.mimeType.toLowerCase(),
+              sizeBytes: a.sizeBytes,
+              width: a.width ?? null,
+              height: a.height ?? null,
+            })),
+          )
+        : null,
     };
   }
 

@@ -30,6 +30,19 @@ export interface MessagesTable {
   message_id: string;
   reply_to_id: string | null;
   server_id: string;
+  /** The message's files as JSON, see `IndexedAttachment`; null without files. */
+  attachments: string | null;
+}
+
+/** One file of a message, as the index keeps it. */
+export interface IndexedAttachment {
+  id: string;
+  ref: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  width: number | null;
+  height: number | null;
 }
 
 export interface ReactionsTable {

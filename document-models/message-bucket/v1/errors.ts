@@ -32,9 +32,14 @@ export const MissingMessage = ph.error("MissingMessage", {
 });
 
 export const EmptyMessage = ph.error("EmptyMessage", {
-  description: "A message needs text, at most 4000 characters.",
+  description: "A message needs text, at most 4000 characters, or files.",
 });
 
 export const MessageDeleted = ph.error("MessageDeleted", {
   description: "The message was deleted.",
+});
+
+export const InvalidAttachment = ph.error("InvalidAttachment", {
+  description:
+    "A message carries at most 10 files, each with a name, a media type and a size.",
 });

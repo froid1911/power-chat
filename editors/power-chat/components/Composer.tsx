@@ -1,8 +1,24 @@
-import { useEffect, useRef, useState } from "react";
-import type { ChatMessage } from "../lib/api.js";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Attachment, ChatMessage, Gif } from "../lib/api.js";
 import { expandShortcodes } from "../lib/format.js";
-import { CloseIcon, SendIcon, SmileIcon } from "./icons.js";
+import {
+  activeMention,
+  insertMention,
+  mentionHandle,
+  suggestMembers,
+} from "../lib/mentions.js";
+import type { Uploads } from "../lib/uploads.js";
+import { CloseIcon, PlusCircleIcon, SendIcon, SmileIcon } from "./icons.js";
 import { EmojiPicker } from "./EmojiPicker.js";
+import { GifPicker } from "./GifPicker.js";
+import { UploadTray } from "./UploadTray.js";
+import {
+  EVERYONE,
+  MENTION_LIST_ID,
+  MentionSuggestions,
+  mentionOptionId,
+  type MentionCandidate,
+} from "./MentionSuggestions.js";
 
 const MAX = 4000;
 
@@ -14,17 +30,41 @@ export function Composer({
   onSend,
   onTyping,
   typingNames,
+  members = [],
+  recentAuthors = [],
+  uploads,
+  gifs = false,
+  onSendGif,
 }: {
   channelName: string;
   disabledReason: string | null;
   replyTo: ChatMessage | null;
   onCancelReply: () => void;
-  onSend: (content: string) => void;
+  onSend: (content: string, attachments: Attachment[]) => void;
   onTyping: () => void;
   typingNames: string[];
+  /** Who an @mention can name here: everyone who can see the channel. */
+  members?: MentionCandidate[];
+  /** Who spoke here lately, most recent first, to rank suggestions. */
+  recentAuthors?: string[];
+  /** Files waiting to go with the next message, when files are on. */
+  uploads?: Uploads;
+  /** Whether GIF search is on. */
+  gifs?: boolean;
+  onSendGif?: (gif: Gif) => void;
 }) {
   const [text, setText] = useState("");
-  const [picking, setPicking] = useState(false);
+  const [caret, setCaret] = useState(0);
+  const [selected, setSelected] = useState(0);
+  // The @word whose suggestions Escape closed, until the caret leaves it.
+  const [dismissed, setDismissed] = useState<number | null>(null);
+  // The emoji button while its picker is open.
+  const [picking, setPicking] = useState<HTMLElement | null>(null);
+  // The GIF button while its picker is open.
+  const [pickingGif, setPickingGif] = useState<HTMLElement | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const pendingCaret = useRef<number | null>(null);
+  const files = uploads?.items ?? [];
   const ref = useRef<HTMLTextAreaElement>(null);
   const lastTyping = useRef(0);
 
@@ -39,11 +79,63 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
   }, [text]);
 
+  const mention = activeMention(text, caret);
+  const open = mention !== null && mention.start !== dismissed;
+  const suggestions: MentionCandidate[] = open
+    ? [
+        ...suggestMembers(members, mention.query, recentAuthors),
+        ...("everyone".startsWith(mention.query.toLowerCase())
+          ? [EVERYONE]
+          : []),
+      ]
+    : [];
+  const showing = suggestions.length > 0;
+  const current = Math.min(selected, suggestions.length - 1);
+
+  const track = (el: HTMLTextAreaElement) => {
+    setCaret(el.selectionStart);
+    // Leaving the @word forgets that its suggestions were closed.
+    if (!activeMention(el.value, el.selectionStart)) setDismissed(null);
+  };
+
+  const choose = (item: MentionCandidate) => {
+    if (!mention) return;
+    const next = insertMention(
+      text,
+      mention.start,
+      caret,
+      mentionHandle(item.name),
+    );
+    pendingCaret.current = next.caret;
+    setText(next.text);
+    setCaret(next.caret);
+    setSelected(0);
+  };
+
+  // Put the caret after an inserted mention before any further key lands.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const at = pendingCaret.current;
+    if (!el || at === null) return;
+    pendingCaret.current = null;
+    el.focus();
+    el.setSelectionRange(at, at);
+  }, [text]);
+
+  const hasFiles = uploads?.ready ?? false;
+  const waiting = uploads?.uploading ?? false;
+  const canSend =
+    !disabledReason &&
+    !waiting &&
+    text.length <= MAX &&
+    (text.trim().length > 0 || hasFiles);
+
   const send = () => {
     const content = expandShortcodes(text).trim();
-    if (!content || content.length > MAX) return;
-    onSend(content);
+    if (!canSend || content.length > MAX) return;
+    onSend(content, uploads?.take() ?? []);
     setText("");
+    setCaret(0);
   };
 
   const typingLine =
@@ -56,7 +148,16 @@ export function Composer({
           : "Several people are typing";
 
   return (
-    <div className="shrink-0 px-4 pb-1">
+    <div className="relative shrink-0 px-4 pb-1">
+      {showing && mention && (
+        <MentionSuggestions
+          query={mention.query}
+          items={suggestions}
+          selected={current}
+          onHover={setSelected}
+          onChoose={choose}
+        />
+      )}
       {replyTo && (
         <div className="flex items-center justify-between rounded-t-xl bg-[#231e33] px-4 py-2 text-[13.5px] text-[var(--pc-text-2)]">
           <span className="truncate">
@@ -75,19 +176,72 @@ export function Composer({
           </button>
         </div>
       )}
+      {files.length > 0 && uploads && (
+        <div
+          className={`bg-[var(--pc-input)] ${replyTo ? "" : "rounded-t-xl"} border-b border-[var(--pc-line)]`}
+        >
+          <UploadTray items={files} onRemove={uploads.remove} />
+          {waiting && (
+            <p className="px-3 pb-2 text-[12px] text-[var(--pc-text-3)]">
+              Uploading… the message goes out once the files are up.
+            </p>
+          )}
+        </div>
+      )}
       <div
-        className={`relative flex items-end gap-2 bg-[var(--pc-input)] px-3 py-2 ${replyTo ? "rounded-b-xl" : "rounded-xl"} ${
+        className={`relative flex items-end gap-2 bg-[var(--pc-input)] px-3 py-2 ${replyTo || files.length > 0 ? "rounded-b-xl" : "rounded-xl"} ${
           disabledReason ? "opacity-60" : ""
         }`}
       >
+        {uploads?.enabled && (
+          <>
+            <button
+              type="button"
+              aria-label="Attach files"
+              title="Attach files"
+              disabled={!!disabledReason}
+              onClick={() => fileInput.current?.click()}
+              className="rounded-md p-1 text-[var(--pc-text-2)] transition hover:text-[var(--pc-text)]"
+            >
+              <PlusCircleIcon size={22} />
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              hidden
+              tabIndex={-1}
+              onChange={(e) => {
+                uploads.add([...(e.target.files ?? [])]);
+                e.target.value = "";
+                ref.current?.focus();
+              }}
+            />
+          </>
+        )}
         <textarea
           ref={ref}
           value={text}
           disabled={!!disabledReason}
           rows={1}
           maxLength={MAX + 200}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={showing}
+          aria-controls={showing ? MENTION_LIST_ID : undefined}
+          aria-activedescendant={showing ? mentionOptionId(current) : undefined}
+          onSelect={(e) => track(e.currentTarget)}
+          onPaste={(e) => {
+            const pasted = [...e.clipboardData.files];
+            if (pasted.length > 0 && uploads?.enabled) {
+              e.preventDefault();
+              uploads.add(pasted);
+            }
+          }}
           onChange={(e) => {
             setText(e.target.value);
+            track(e.target);
+            setSelected(0);
             const now = Date.now();
             if (e.target.value && now - lastTyping.current > 3000) {
               lastTyping.current = now;
@@ -95,6 +249,30 @@ export function Composer({
             }
           }}
           onKeyDown={(e) => {
+            if (showing) {
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const step = e.key === "ArrowDown" ? 1 : -1;
+                setSelected(
+                  (current + step + suggestions.length) % suggestions.length,
+                );
+                return;
+              }
+              if (
+                (e.key === "Enter" || e.key === "Tab") &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                choose(suggestions[current]);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setDismissed(mention?.start ?? null);
+                return;
+              }
+            }
             if (
               e.key === "Enter" &&
               !e.shiftKey &&
@@ -116,25 +294,58 @@ export function Composer({
             {MAX - text.length}
           </span>
         )}
+        {gifs && onSendGif && (
+          <>
+            <button
+              type="button"
+              aria-label="Send a GIF"
+              title="Send a GIF"
+              disabled={!!disabledReason}
+              onClick={(e) => {
+                const button = e.currentTarget;
+                setPickingGif((open) => (open ? null : button));
+              }}
+              className="mb-[3px] rounded-[5px] border-2 border-current px-1 text-[11px] font-extrabold leading-[15px] tracking-wide text-[var(--pc-text-2)] transition hover:text-[var(--pc-amber)]"
+            >
+              GIF
+            </button>
+            {pickingGif && (
+              <GifPicker
+                anchor={pickingGif}
+                onPick={(gif) => {
+                  setPickingGif(null);
+                  onSendGif(gif);
+                  ref.current?.focus();
+                }}
+                onClose={() => setPickingGif(null)}
+              />
+            )}
+          </>
+        )}
         <div className="relative">
           <button
             type="button"
             aria-label="Insert emoji"
             title="Insert emoji"
             disabled={!!disabledReason}
-            onClick={() => setPicking((v) => !v)}
+            onClick={(e) => {
+              const button = e.currentTarget;
+              setPicking((open) => (open ? null : button));
+            }}
             className="rounded-md p-1 text-[var(--pc-text-2)] transition hover:text-[var(--pc-amber)]"
           >
             <SmileIcon size={22} />
           </button>
           {picking && (
             <EmojiPicker
+              anchor={picking}
+              align="right"
               onPick={(emoji) => {
                 setText((t) => t + emoji);
-                setPicking(false);
+                setPicking(null);
                 ref.current?.focus();
               }}
-              onClose={() => setPicking(false)}
+              onClose={() => setPicking(null)}
             />
           )}
         </div>
@@ -142,7 +353,7 @@ export function Composer({
           type="button"
           aria-label="Send message"
           title="Send"
-          disabled={!text.trim() || !!disabledReason || text.length > MAX}
+          disabled={!canSend}
           onClick={send}
           className="rounded-lg bg-[var(--pc-amber)] p-1.5 text-[var(--pc-amber-ink)] transition enabled:hover:brightness-110 disabled:bg-transparent disabled:text-[var(--pc-text-3)]"
         >

@@ -2,7 +2,8 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { AVATAR_COLORS } from "../lib/identity.js";
 import type { ServerState } from "../lib/server.js";
-import { PowerChatMark } from "./icons.js";
+import { MemberChecklist } from "./ChannelAccessDialog.js";
+import { LockIcon, PowerChatMark } from "./icons.js";
 import {
   Avatar,
   Field,
@@ -10,6 +11,7 @@ import {
   inputClass,
   Modal,
   PrimaryButton,
+  Switch,
 } from "./ui.js";
 
 function Swatches({
@@ -107,21 +109,27 @@ export function ProfileDialog({
 
 export function CreateChannelDialog({
   state,
+  meId,
   categoryId,
   onCreate,
   onClose,
 }: {
   state: ServerState;
+  meId: string;
   categoryId: string | null;
   onCreate: (input: {
     name: string;
     kind: "TEXT" | "VOICE" | "ANNOUNCEMENT";
     categoryId: string | null;
     topic: string;
+    private: boolean;
+    memberIds: string[];
   }) => Promise<void>;
   onClose: () => void;
 }) {
   const [name, setName] = useState("");
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [invited, setInvited] = useState<Set<string>>(new Set());
   const [kind, setKind] = useState<"TEXT" | "VOICE" | "ANNOUNCEMENT">("TEXT");
   const [category, setCategory] = useState(categoryId ?? "");
   const [topic, setTopic] = useState("");
@@ -140,7 +148,14 @@ export function CreateChannelDialog({
     if (!slug) return;
     setBusy(true);
     try {
-      await onCreate({ name: slug, kind, categoryId: category || null, topic });
+      await onCreate({
+        name: slug,
+        kind,
+        categoryId: category || null,
+        topic,
+        private: isPrivate,
+        memberIds: isPrivate ? [...invited] : [],
+      });
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
@@ -217,13 +232,46 @@ export function CreateChannelDialog({
             ))}
           </select>
         </Field>
+        <div className="mb-4 flex items-start gap-3 rounded-xl border border-[var(--pc-line)] p-3.5">
+          <span className="mt-0.5 text-[var(--pc-text-2)]">
+            <LockIcon size={18} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[14.5px] font-semibold">Private channel</p>
+            <p className="text-[13px] text-[var(--pc-text-2)]">
+              Only the people you pick, and those who manage channels, can see
+              it.
+            </p>
+          </div>
+          <Switch
+            label="Private channel"
+            checked={isPrivate}
+            onChange={setIsPrivate}
+          />
+        </div>
+        {isPrivate && (
+          <div className="mb-4">
+            <p className="mb-1.5 text-[13px] font-medium text-[var(--pc-text-2)]">
+              Who can post here
+            </p>
+            <MemberChecklist
+              members={state.members.filter((m) => m.id !== meId)}
+              selected={invited}
+              onChange={setInvited}
+            />
+          </div>
+        )}
         {error && (
           <p className="mb-3 text-[13px] text-[var(--pc-danger)]">{error}</p>
         )}
         <div className="flex justify-end gap-2">
           <GhostButton onClick={onClose}>Cancel</GhostButton>
           <PrimaryButton type="submit" disabled={!slug || busy}>
-            {busy ? "Creating…" : "Create channel"}
+            {busy
+              ? "Creating…"
+              : isPrivate
+                ? "Create private channel"
+                : "Create channel"}
           </PrimaryButton>
         </div>
       </form>

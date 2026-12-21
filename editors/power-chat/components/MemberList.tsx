@@ -1,14 +1,23 @@
 import type { PresenceUser } from "../lib/api.js";
-import { topRole, type Member, type ServerState } from "../lib/server.js";
+import {
+  channelLevel,
+  topRole,
+  type Channel,
+  type Member,
+  type ServerState,
+} from "../lib/server.js";
 import { SpeakerIcon } from "./icons.js";
 import { Avatar } from "./ui.js";
 
 export function MemberList({
   state,
   presence,
+  channel,
 }: {
   state: ServerState;
   presence: PresenceUser[];
+  /** A private channel lists only the members who can see it. */
+  channel?: Channel;
 }) {
   const online = new Map(presence.map((p) => [p.userId, p]));
   const groups = new Map<
@@ -21,7 +30,10 @@ export function MemberList({
   groups.set("online", { label: "Online", members: [] });
   groups.set("offline", { label: "Offline", members: [] });
 
-  for (const member of state.members) {
+  const members = channel?.private
+    ? state.members.filter((m) => channelLevel(state, m.id, channel) !== "NONE")
+    : state.members;
+  for (const member of members) {
     const role = hoisted.find((r) => member.roleIds.includes(r.id));
     if (!online.has(member.id)) groups.get("offline")!.members.push(member);
     else if (role) groups.get(role.id)!.members.push(member);

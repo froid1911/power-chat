@@ -26,6 +26,18 @@ export const ChatPermission = ph.enum("ChatPermission", {
   ],
 });
 
+/** Access to a private channel, as in a drive's sharing. */
+export const ChatAccessLevel = ph.enum("ChatAccessLevel", {
+  values: ["READ", "WRITE", "ADMIN"],
+});
+
+export const ChatChannelAccess = ph.object("ChatChannelAccess", {
+  fields: {
+    memberId: ph.String({ required: true }),
+    level: ph.ref(ChatAccessLevel, { required: true }),
+  },
+});
+
 export const ChatCategory = ph.object("ChatCategory", {
   fields: {
     id: ph.OID({ required: true }),
@@ -40,6 +52,9 @@ export const ChatChannel = ph.object("ChatChannel", {
     kind: ph.ref(ChatChannelKind, { required: true }),
     categoryId: ph.OID(),
     topic: ph.String(),
+    /** A private channel shows only to the members in `access`, and to admins. */
+    private: ph.Boolean(),
+    access: ph.list(ph.ref(ChatChannelAccess, { required: true })),
   },
 });
 

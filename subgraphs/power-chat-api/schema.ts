@@ -20,6 +20,59 @@ export const PowerChatReplyPreview = ph.object("PowerChatReplyPreview", {
     authorColor: ph.String(),
     content: ph.String({ required: true }),
     deleted: ph.Boolean({ required: true }),
+    /** How many files the quoted message carries. */
+    attachmentCount: ph.Int({ required: true }),
+  },
+});
+
+export const PowerChatAttachment = ph.object("PowerChatAttachment", {
+  description:
+    "A file sent with a message. Download it from `filesPath`/<message id>/<file id>, as PowerChatFeatures gives it.",
+  fields: {
+    id: ph.String({ required: true }),
+    ref: ph.String({ required: true }),
+    fileName: ph.String({ required: true }),
+    mimeType: ph.String({ required: true }),
+    sizeBytes: ph.Int({ required: true }),
+    width: ph.Int(),
+    height: ph.Int(),
+  },
+});
+
+export const PowerChatGif = ph.object("PowerChatGif", {
+  fields: {
+    id: ph.String({ required: true }),
+    title: ph.String({ required: true }),
+    url: ph.String({ required: true }),
+    previewUrl: ph.String({ required: true }),
+    width: ph.Int({ required: true }),
+    height: ph.Int({ required: true }),
+  },
+});
+
+export const PowerChatGifResult = ph.object("PowerChatGifResult", {
+  fields: {
+    enabled: ph.Boolean({ required: true }),
+    gifs: ph.list(ph.ref(PowerChatGif, { required: true }), { required: true }),
+  },
+});
+
+export const PowerChatFeatures = ph.object("PowerChatFeatures", {
+  fields: {
+    /** Whether this Switchboard serves message files. */
+    files: ph.Boolean({ required: true }),
+    /** The path of the file route, below the Switchboard's origin. */
+    filesPath: ph.String(),
+    maxFileBytes: ph.Int({ required: true }),
+    maxFiles: ph.Int({ required: true }),
+    /** Extensions nobody may send here (POWER_CHAT_BLOCKED_FILE_TYPES). */
+    blockedFileTypes: ph.list(ph.String({ required: true }), {
+      required: true,
+    }),
+    /** Whether files are scanned for viruses before anyone downloads them (CLAMAV_HOST). */
+    virusScan: ph.Boolean({ required: true }),
+    /** Whether GIF search is set up (GIPHY_API_KEY). */
+    gifs: ph.Boolean({ required: true }),
   },
 });
 
@@ -39,6 +92,9 @@ export const PowerChatMessage = ph.object("PowerChatMessage", {
     replyToId: ph.String(),
     reply: ph.ref(PowerChatReplyPreview),
     reactions: ph.list(ph.ref(PowerChatReaction, { required: true }), {
+      required: true,
+    }),
+    attachments: ph.list(ph.ref(PowerChatAttachment, { required: true }), {
       required: true,
     }),
   },

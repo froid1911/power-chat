@@ -7,6 +7,7 @@ import { generateId } from "document-model";
 import { ChatServer } from "document-models/chat-server";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { driveIconAction } from "../kit/browser-icon.js";
 import { ChatApi, useGraphqlBase } from "../lib/api.js";
 import {
   ChatProvider,
@@ -19,10 +20,12 @@ import { mentions } from "../lib/format.js";
 import { AVATAR_COLORS, useMe, type Me } from "../lib/identity.js";
 import {
   can,
+  visibleChannels,
   type Channel,
   type ServerDoc,
   type ServerState,
 } from "../lib/server.js";
+import { ChannelAccessDialog } from "./ChannelAccessDialog.js";
 import { ChannelSidebar } from "./ChannelSidebar.js";
 import { ChatView } from "./ChatView.js";
 import {
@@ -114,12 +117,13 @@ export function PowerChatApp() {
   const base = useGraphqlBase();
   const api = useMemo(() => new ChatApi(base), [base]);
   const { me, save } = useMe();
-  const [drive] = useSelectedDriveSafe();
+  const [drive, dispatchDrive] = useSelectedDriveSafe();
   const { id, state, hasDoc, setCreated, refresh, loaded } =
     useDriveServer(api);
   const [setupError, setSetupError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const settingUp = useRef(false);
+  const iconTried = useRef<string | null>(null);
   const ensured = useRef(new Set<string>());
   const [firstColor] = useState(
     () => AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)],
@@ -130,6 +134,26 @@ export function PowerChatApp() {
   useEffect(() => {
     if (id) void refresh(id);
   }, [id, refresh]);
+
+  // Give the drive the Power Chat tile, signed by the person opening it, once
+  // a session. Someone who can't change the drive is refused quietly.
+  useEffect(() => {
+    if (!drive || !dispatchDrive || iconTried.current === drive.header.id)
+      return;
+    iconTried.current = drive.header.id;
+    const action = driveIconAction(drive);
+    if (!action) return;
+    try {
+      (
+        dispatchDrive as (
+          action: unknown,
+          onErrors?: (errors: Error[]) => void,
+        ) => void
+      )(action, () => undefined);
+    } catch {
+      // No write access: the API sets it when someone who has access opens it.
+    }
+  }, [drive, dispatchDrive]);
 
   // Each session's first visit to a drive sets it up: its server the first
   // time, and the Power Chat tile when it has no icon. The API returns the
@@ -281,13 +305,17 @@ function ServerScreen({
   const [lastPageMs, setLastPageMs] = useState<number | null>(null);
   const joining = useRef(false);
 
-  const textChannels = state.channels.filter((c) => c.kind !== "VOICE");
+  // Private channels you're not on are left out, as the API leaves them out.
+  const shown = visibleChannels(state, me.id);
+  const textChannels = shown.filter((c) => c.kind !== "VOICE");
   const wanted = channelByServer[serverId];
   const channel: Channel | undefined =
-    state.channels.find((c) => c.id === wanted) ??
+    shown.find((c) => c.id === wanted) ??
     textChannels.find((c) => c.name === "general") ??
     textChannels[0] ??
-    state.channels[0];
+    shown[0];
+  const [accessChannelId, setAccessChannelId] = useState<string | null>(null);
+  const accessChannel = state.channels.find((c) => c.id === accessChannelId);
 
   const presence = usePresence(voiceChannelId, muted || deafened);
   const { stats } = useStats(channel?.id ?? null, 6000);
@@ -330,7 +358,11 @@ function ServerScreen({
     setUnread((prev) =>
       prev.has(channelId) ? prev : new Set(prev).add(channelId),
     );
-    if (mentions(event.message.content, me.name)) {
+    // A reply to you counts as a mention, as Discord counts it.
+    if (
+      mentions(event.message.content, me.name) ||
+      event.message.reply?.authorId === me.id
+    ) {
       setMentionCounts((prev) =>
         new Map(prev).set(channelId, (prev.get(channelId) ?? 0) + 1),
       );
@@ -377,7 +409,7 @@ function ServerScreen({
       onClose={() => setScaleOpen(false)}
     />
   ) : membersOpen && channel?.kind !== "VOICE" ? (
-    <MemberList state={state} presence={presence} />
+    <MemberList state={state} presence={presence} channel={channel} />
   ) : null;
 
   return (
@@ -437,6 +469,7 @@ function ServerScreen({
             }}
             onError={toast}
             onPageTime={setLastPageMs}
+            onOpenAccess={(c) => setAccessChannelId(c.id)}
           />
         )
       ) : (
@@ -449,19 +482,48 @@ function ServerScreen({
       {addingChannel !== undefined && (
         <CreateChannelDialog
           state={state}
+          meId={me.id}
           categoryId={addingChannel}
           onClose={() => setAddingChannel(undefined)}
-          onCreate={async ({ name, kind, categoryId, topic }) => {
+          onCreate={async (input) => {
             const id = generateId();
+            const { name, kind, categoryId, topic } = input;
+            const access = input.private
+              ? [
+                  {
+                    type: "SET_CHANNEL_PRIVACY",
+                    input: { channelId: id, private: true },
+                  },
+                  {
+                    type: "SET_CHANNEL_ACCESS",
+                    input: { channelId: id, memberId: me.id, level: "ADMIN" },
+                  },
+                  ...input.memberIds.map((memberId) => ({
+                    type: "SET_CHANNEL_ACCESS",
+                    input: { channelId: id, memberId, level: "WRITE" },
+                  })),
+                ]
+              : [];
             await manage([
               {
                 type: "ADD_CHANNEL",
                 input: { id, name, kind, categoryId, topic: topic || null },
               },
+              ...access,
             ]);
             setAddingChannel(undefined);
             setChannelByServer({ ...channelByServer, [serverId]: id });
           }}
+        />
+      )}
+      {accessChannel && (
+        <ChannelAccessDialog
+          key={accessChannel.id}
+          state={state}
+          channel={accessChannel}
+          meId={me.id}
+          onManage={manage}
+          onClose={() => setAccessChannelId(null)}
         />
       )}
       {settingsOpen && (

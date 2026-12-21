@@ -4,6 +4,7 @@
  * new version in `../index.ts` and in `../upgrades/index.ts`.
  */
 import { chatServerModel } from "./definition.js";
+import { chatServerChannelAccess } from "./modules/channel-access.js";
 import { chatServerChannels } from "./modules/channels.js";
 import { chatServerMembers } from "./modules/members.js";
 import { chatServerProfile } from "./modules/profile.js";
@@ -13,6 +14,7 @@ export const chatServerV1 = chatServerModel.version({
   modules: [
     chatServerProfile,
     chatServerChannels,
+    chatServerChannelAccess,
     chatServerRoles,
     chatServerMembers,
   ],

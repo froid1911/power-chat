@@ -17,6 +17,37 @@ export type ReplyPreview = {
   authorColor: string | null;
   content: string;
   deleted: boolean;
+  attachmentCount: number;
+};
+/** A file sent with a message. */
+export type Attachment = {
+  id: string;
+  ref: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  width: number | null;
+  height: number | null;
+};
+/** What the Switchboard offers: message files, and GIF search. */
+export type ChatFeatures = {
+  files: boolean;
+  filesPath: string | null;
+  maxFileBytes: number;
+  maxFiles: number;
+  /** Extensions nobody may send here. */
+  blockedFileTypes: string[];
+  /** Whether files are scanned for viruses before anyone downloads them. */
+  virusScan: boolean;
+  gifs: boolean;
+};
+export type Gif = {
+  id: string;
+  title: string;
+  url: string;
+  previewUrl: string;
+  width: number;
+  height: number;
 };
 export type ChatMessage = {
   id: string;
@@ -33,6 +64,7 @@ export type ChatMessage = {
   replyToId: string | null;
   reply: ReplyPreview | null;
   reactions: Reaction[];
+  attachments: Attachment[];
   /** Client only: posted here, not confirmed yet. */
   pending?: boolean;
   failed?: boolean;
@@ -94,8 +126,9 @@ export type ChatEvent = {
   at: string;
 };
 
-const REPLY = "id authorId authorName authorColor content deleted";
-export const MESSAGE = `id serverId channelId bucketId authorId authorName authorColor content createdAt editedAt deleted replyToId reply { ${REPLY} } reactions { emoji count userIds }`;
+const REPLY =
+  "id authorId authorName authorColor content deleted attachmentCount";
+export const MESSAGE = `id serverId channelId bucketId authorId authorName authorColor content createdAt editedAt deleted replyToId reply { ${REPLY} } reactions { emoji count userIds } attachments { id ref fileName mimeType sizeBytes width height }`;
 const PAGE = `messages { ${MESSAGE} } hasMore hasNewer cursor totalInChannel tookMs`;
 const PRESENCE = "userId userName avatarColor voiceChannelId muted lastSeen";
 
@@ -149,8 +182,20 @@ async function headers(
 export class ChatApi {
   readonly endpoint: string;
 
-  constructor(readonly graphqlBase: string) {
+  /**
+   * `viewerId` says who is looking, so private channels they aren't on stay
+   * hidden. A Switchboard with auth on takes it from the token instead.
+   */
+  constructor(
+    readonly graphqlBase: string,
+    readonly viewerId?: string,
+  ) {
     this.endpoint = `${graphqlBase}/power-chat-api`;
+  }
+
+  /** The same client, reading as one person. */
+  forViewer(viewerId: string): ChatApi {
+    return new ChatApi(this.graphqlBase, viewerId);
   }
 
   async call<T>(
@@ -164,11 +209,21 @@ export class ChatApi {
     });
     const type = response.headers.get("content-type") ?? "";
     if (!type.includes("json")) {
+      if (response.status === 451) {
+        throw new ChatApiError(
+          "Blocked: this file looks infected.",
+          "FILE_BLOCKED",
+        );
+      }
+      const said = (await response.json().catch(() => null)) as {
+        error?: string;
+      } | null;
       throw new ChatApiError(
         response.status === 404
-          ? `${new URL(this.endpoint).host} doesn't run Power Chat yet. Install @froid1911/power-chat on that Switchboard, then try again.`
-          : `Switchboard answered ${response.status} instead of chat data.`,
-        response.status === 404 ? "API_MISSING" : "BAD_RESPONSE",
+          ? "This file isn't available."
+          : (said?.error ??
+              `The file couldn't be loaded (${response.status}).`),
+        response.status === 404 ? "FILE_NOT_FOUND" : "FILE_FAILED",
       );
     }
     const json = (await response.json()) as {
@@ -177,7 +232,17 @@ export class ChatApi {
     };
     if (json.errors?.length) {
       const first = json.errors[0];
-      throw new ChatApiError(first.message, first.extensions?.code);
+      const code = first.extensions?.code;
+      // "Forbidden: insufficient permissions to post in this channel" reads
+      // better as "You don't have permission to post in this channel".
+      const message =
+        code === "FORBIDDEN"
+          ? first.message.replace(
+              /^Forbidden: insufficient permissions\s*/i,
+              "You don't have permission ",
+            )
+          : first.message;
+      throw new ChatApiError(message, code);
     }
     if (!json.data)
       throw new ChatApiError(`Switchboard answered ${response.status}.`);
@@ -193,7 +258,7 @@ export class ChatApi {
       headers: await headers(),
       body: JSON.stringify({
         query:
-          "query($id:String!){ document(identifier:$id){ document { revisionsList { scope revision } state } } }",
+          "query($id:String!){ document(idOrSlug:$id){ document { revisionsList { scope revision } state } } }",
         variables: { id },
       }),
     });
@@ -222,40 +287,40 @@ export class ChatApi {
     limit?: number;
   }): Promise<MessagePage> {
     const data = await this.call<{ powerChatMessages: MessagePage }>(
-      `query($serverId:String!,$channelId:String!,$before:String,$after:String,$limit:Int){ powerChatMessages(serverId:$serverId,channelId:$channelId,before:$before,after:$after,limit:$limit){ ${PAGE} } }`,
-      args,
+      `query($serverId:String!,$channelId:String!,$before:String,$after:String,$limit:Int,$viewerId:String){ powerChatMessages(serverId:$serverId,channelId:$channelId,before:$before,after:$after,limit:$limit,viewerId:$viewerId){ ${PAGE} } }`,
+      { ...args, viewerId: this.viewerId },
     );
     return data.powerChatMessages;
   }
 
   async around(serverId: string, messageId: string): Promise<MessagePage> {
     const data = await this.call<{ powerChatAround: MessagePage }>(
-      `query($serverId:String!,$messageId:String!){ powerChatAround(serverId:$serverId,messageId:$messageId,limit:30){ ${PAGE} } }`,
-      { serverId, messageId },
+      `query($serverId:String!,$messageId:String!,$viewerId:String){ powerChatAround(serverId:$serverId,messageId:$messageId,limit:30,viewerId:$viewerId){ ${PAGE} } }`,
+      { serverId, messageId, viewerId: this.viewerId },
     );
     return data.powerChatAround;
   }
 
   async search(serverId: string, query: string): Promise<SearchResult> {
     const data = await this.call<{ powerChatSearch: SearchResult }>(
-      `query($serverId:String!,$query:String!){ powerChatSearch(serverId:$serverId,query:$query,limit:40){ messages { ${MESSAGE} } total totalCapped tookMs } }`,
-      { serverId, query },
+      `query($serverId:String!,$query:String!,$viewerId:String){ powerChatSearch(serverId:$serverId,query:$query,limit:40,viewerId:$viewerId){ messages { ${MESSAGE} } total totalCapped tookMs } }`,
+      { serverId, query, viewerId: this.viewerId },
     );
     return data.powerChatSearch;
   }
 
   async stats(serverId: string, channelId?: string): Promise<ChatStats> {
     const data = await this.call<{ powerChatStats: ChatStats }>(
-      `query($serverId:String!,$channelId:String){ powerChatStats(serverId:$serverId,channelId:$channelId){ serverId messages buckets sealedBuckets reactions bucketCapacity tookMs channels { channelId messages buckets } recentBuckets { id channelId sequence messageCount capacity sealed } } }`,
-      { serverId, channelId },
+      `query($serverId:String!,$channelId:String,$viewerId:String){ powerChatStats(serverId:$serverId,channelId:$channelId,viewerId:$viewerId){ serverId messages buckets sealedBuckets reactions bucketCapacity tookMs channels { channelId messages buckets } recentBuckets { id channelId sequence messageCount capacity sealed } } }`,
+      { serverId, channelId, viewerId: this.viewerId },
     );
     return data.powerChatStats;
   }
 
   async presence(serverId: string): Promise<PresenceUser[]> {
     const data = await this.call<{ powerChatPresence: PresenceUser[] }>(
-      `query($serverId:String!){ powerChatPresence(serverId:$serverId){ ${PRESENCE} } }`,
-      { serverId },
+      `query($serverId:String!,$viewerId:String){ powerChatPresence(serverId:$serverId,viewerId:$viewerId){ ${PRESENCE} } }`,
+      { serverId, viewerId: this.viewerId },
     );
     return data.powerChatPresence;
   }
@@ -269,12 +334,100 @@ export class ChatApi {
     authorColor?: string | null;
     replyToId?: string | null;
     id: string;
+    attachments?: Attachment[];
   }): Promise<ChatMessage> {
+    const { attachments, ...rest } = args;
     const data = await this.call<{ powerChatPost: ChatMessage }>(
-      `mutation($serverId:String!,$channelId:String!,$content:String!,$authorId:String!,$authorName:String!,$authorColor:String,$replyToId:String,$id:String){ powerChatPost(serverId:$serverId,channelId:$channelId,content:$content,authorId:$authorId,authorName:$authorName,authorColor:$authorColor,replyToId:$replyToId,id:$id){ ${MESSAGE} } }`,
-      args,
+      `mutation($serverId:String!,$channelId:String!,$content:String!,$authorId:String!,$authorName:String!,$authorColor:String,$replyToId:String,$id:String,$attachments:String){ powerChatPost(serverId:$serverId,channelId:$channelId,content:$content,authorId:$authorId,authorName:$authorName,authorColor:$authorColor,replyToId:$replyToId,id:$id,attachments:$attachments){ ${MESSAGE} } }`,
+      {
+        ...rest,
+        attachments: attachments?.length
+          ? JSON.stringify(
+              attachments.map((a) => ({
+                id: a.id,
+                ref: a.ref,
+                fileName: a.fileName,
+                mimeType: a.mimeType,
+                sizeBytes: a.sizeBytes,
+                ...(a.width ? { width: a.width } : {}),
+                ...(a.height ? { height: a.height } : {}),
+              })),
+            )
+          : null,
+      },
     );
     return data.powerChatPost;
+  }
+
+  /** What this Switchboard offers; an older one without the query offers neither. */
+  async features(): Promise<ChatFeatures> {
+    try {
+      const data = await this.call<{ powerChatFeatures: ChatFeatures }>(
+        `{ powerChatFeatures { files filesPath maxFileBytes maxFiles blockedFileTypes virusScan gifs } }`,
+      );
+      return data.powerChatFeatures;
+    } catch {
+      return {
+        files: false,
+        filesPath: null,
+        maxFileBytes: 0,
+        maxFiles: 0,
+        blockedFileTypes: [],
+        virusScan: false,
+        gifs: false,
+      };
+    }
+  }
+
+  async gifs(serverId: string, query: string): Promise<Gif[]> {
+    const data = await this.call<{
+      powerChatGifs: { enabled: boolean; gifs: Gif[] };
+    }>(
+      `query($serverId:String!,$query:String){ powerChatGifs(serverId:$serverId,query:$query,limit:24){ enabled gifs { id title url previewUrl width height } } }`,
+      { serverId, query },
+    );
+    return data.powerChatGifs.gifs;
+  }
+
+  /** The URL a message's file is served from. */
+  fileUrl(filesPath: string, messageId: string, fileId: string): string {
+    const url = new URL(
+      `${filesPath}/${encodeURIComponent(messageId)}/${encodeURIComponent(fileId)}`,
+      new URL(this.graphqlBase).origin,
+    );
+    if (this.viewerId) url.searchParams.set("viewer", this.viewerId);
+    return url.toString();
+  }
+
+  /**
+   * A message's file, fetched with the signed-in user's token. A file whose
+   * upload is still finishing is tried again a few times.
+   */
+  async fetchFile(
+    filesPath: string,
+    messageId: string,
+    fileId: string,
+    signal?: AbortSignal,
+  ): Promise<Blob> {
+    const url = this.fileUrl(filesPath, messageId, fileId);
+    for (let attempt = 0; ; attempt++) {
+      const auth = await headers();
+      delete auth["content-type"];
+      const response = await fetch(url, { headers: auth, signal });
+      if (response.ok) return response.blob();
+      if (response.status === 409 && attempt < 6) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, 1500 * (attempt + 1)),
+        );
+        continue;
+      }
+      throw new ChatApiError(
+        response.status === 404
+          ? "This file isn't available."
+          : `The file couldn't be loaded (${response.status}).`,
+        response.status === 404 ? "FILE_NOT_FOUND" : "FILE_FAILED",
+      );
+    }
   }
 
   async edit(
@@ -404,7 +557,7 @@ export class ChatApi {
   ): () => void {
     let stopped = false;
     let controller: AbortController | undefined;
-    const query = `subscription($serverId:String!){ powerChatEvents(serverId:$serverId){ kind serverId channelId messageId at message { ${MESSAGE} } user { ${PRESENCE} } } }`;
+    const query = `subscription($serverId:String!,$viewerId:String){ powerChatEvents(serverId:$serverId,viewerId:$viewerId){ kind serverId channelId messageId at message { ${MESSAGE} } user { ${PRESENCE} } } }`;
 
     const connect = async () => {
       while (!stopped) {
@@ -413,7 +566,10 @@ export class ChatApi {
           const response = await fetch(`${this.endpoint}/stream`, {
             method: "POST",
             headers: await headers({ accept: "text/event-stream" }),
-            body: JSON.stringify({ query, variables: { serverId } }),
+            body: JSON.stringify({
+              query,
+              variables: { serverId, viewerId: this.viewerId },
+            }),
             signal: controller.signal,
           });
           if (!response.ok || !response.body)

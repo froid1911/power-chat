@@ -100,6 +100,65 @@ describe("MessageIndex", () => {
     ]);
   });
 
+  it("indexes a message's files and forgets them when it is deleted", async () => {
+    const { processor, store } = await createProcessor();
+    const ref = `attachment://v1:${"cd".repeat(32)}` as const;
+    const withFile = actions.postMessage({
+      id: "m1",
+      authorId: "alice",
+      authorName: "Alice",
+      content: "",
+      createdAt: AT,
+      attachments: [
+        {
+          id: "f1",
+          file: ref,
+          fileName: "plan.pdf",
+          mimeType: "application/PDF",
+          sizeBytes: 1234,
+        },
+      ],
+    });
+    await processor.onOperations(operationsWithContext(bucket(withFile)));
+    const row = await store
+      .selectFrom("messages")
+      .select(["content", "attachments"])
+      .executeTakeFirstOrThrow();
+    expect(row.content).toBe("");
+    expect(JSON.parse(row.attachments ?? "null")).toEqual([
+      {
+        id: "f1",
+        ref,
+        fileName: "plan.pdf",
+        mimeType: "application/pdf",
+        sizeBytes: 1234,
+        width: null,
+        height: null,
+      },
+    ]);
+    await processor.onOperations(
+      operationsWithContext(
+        bucket(withFile, actions.deleteMessage({ id: "m1", deletedAt: LATER })),
+      ),
+    );
+    const deleted = await store
+      .selectFrom("messages")
+      .select("attachments")
+      .executeTakeFirstOrThrow();
+    expect(deleted.attachments).toBeNull();
+  });
+
+  it("runs its migration again without harm", async () => {
+    const { processor, store } = await createProcessor();
+    await processor.initAndUpgrade();
+    await processor.onOperations(operationsWithContext(bucket(post("m1"))));
+    const row = await store
+      .selectFrom("messages")
+      .select("attachments")
+      .executeTakeFirstOrThrow();
+    expect(row.attachments).toBeNull();
+  });
+
   it("changes nothing when an operation arrives twice", async () => {
     const { processor, store } = await createProcessor();
     const ops = operationsWithContext(bucket(post("m1"), post("m2")));

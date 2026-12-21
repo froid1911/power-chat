@@ -87,6 +87,13 @@ export const chatServerMembers = chatServerModel.module("members", {
           throw new errors.MissingMember(`No member has id ${input.id}.`);
         }
         state.members.splice(index, 1);
+        for (const channel of state.channels) {
+          if (channel.access) {
+            channel.access = channel.access.filter(
+              (a) => a.memberId !== input.id,
+            );
+          }
+        }
       },
     }),
 

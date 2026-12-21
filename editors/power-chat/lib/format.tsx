@@ -4,6 +4,7 @@
  * links and @mentions.
  */
 import type { ReactNode } from "react";
+import { mentionHandle } from "./mentions.js";
 
 const INLINE =
   /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>]+[^\s<>.,;:!?)])|(@[\p{L}\p{N}_.-]+)/gu;
@@ -32,7 +33,7 @@ function inline(text: string, key: string, myName?: string): ReactNode[] {
       const mine =
         !!myName &&
         (name === "everyone" ||
-          myName.toLowerCase().replace(/\s+/g, "").startsWith(name));
+          mentionHandle(myName).toLowerCase().startsWith(name));
       out.push(
         <span
           key={k}
@@ -65,7 +66,7 @@ export function renderMessage(content: string, myName?: string): ReactNode[] {
 
 /** Whether a message mentions this user by name or @everyone. */
 export function mentions(content: string, myName: string): boolean {
-  const compact = myName.toLowerCase().replace(/\s+/g, "");
+  const compact = mentionHandle(myName).toLowerCase();
   for (const match of content.matchAll(/@([\p{L}\p{N}_.-]+)/gu)) {
     const name = match[1].toLowerCase();
     if (name === "everyone" || (name.length > 1 && compact.startsWith(name))) {

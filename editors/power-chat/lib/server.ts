@@ -36,15 +36,63 @@ export function can(
   return granted.has("ADMINISTRATOR") || granted.has(permission);
 }
 
+/** A member's access to one channel, ordered like a drive's sharing levels. */
+export type ChannelLevel = "NONE" | "READ" | "WRITE" | "ADMIN";
+export type AccessLevel = Exclude<ChannelLevel, "NONE">;
+
+const RANK: Record<ChannelLevel, number> = {
+  NONE: 0,
+  READ: 1,
+  WRITE: 2,
+  ADMIN: 3,
+};
+
+export function atLeast(level: ChannelLevel, needed: ChannelLevel): boolean {
+  return RANK[level] >= RANK[needed];
+}
+
+/**
+ * What a member may do in a channel; the Power Chat API applies the same
+ * rule. Admins manage every channel; a public channel lets members read, and
+ * post when they may; a private one lets in only its access list.
+ */
+export function channelLevel(
+  state: ServerState,
+  memberId: string,
+  channel: Channel | undefined,
+): ChannelLevel {
+  if (!channel || !state.members.some((m) => m.id === memberId)) return "NONE";
+  if (can(state, memberId, "MANAGE_CHANNELS")) return "ADMIN";
+  if (channel.private) {
+    return (
+      channel.access?.find((a) => a.memberId === memberId)?.level ?? "NONE"
+    );
+  }
+  const posts =
+    channel.kind === "ANNOUNCEMENT"
+      ? can(state, memberId, "MANAGE_MESSAGES")
+      : can(state, memberId, "SEND_MESSAGES");
+  return posts ? "WRITE" : "READ";
+}
+
 export function canPostIn(
   state: ServerState,
   memberId: string,
   channel: Channel,
 ): boolean {
-  if (channel.kind === "VOICE") return false;
-  if (!can(state, memberId, "SEND_MESSAGES")) return false;
   return (
-    channel.kind !== "ANNOUNCEMENT" || can(state, memberId, "MANAGE_MESSAGES")
+    channel.kind !== "VOICE" &&
+    atLeast(channelLevel(state, memberId, channel), "WRITE")
+  );
+}
+
+/** The channels a member sees: every public one, and the private ones they're on. */
+export function visibleChannels(
+  state: ServerState,
+  memberId: string,
+): Channel[] {
+  return state.channels.filter(
+    (c) => !c.private || channelLevel(state, memberId, c) !== "NONE",
   );
 }
 

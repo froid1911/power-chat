@@ -13,6 +13,7 @@ import {
   BucketSealed,
   DuplicateMessage,
   EmptyMessage,
+  InvalidAttachment,
   InvalidCapacity,
   MessageDeleted,
   MissingMessage,
@@ -21,14 +22,39 @@ import {
 
 export const MAX_CAPACITY = 10_000;
 export const MAX_MESSAGE_LENGTH = 4000;
+export const MAX_ATTACHMENTS = 10;
+export const MAX_FILE_NAME = 255;
 
-function cleanContent(content: string): string | undefined {
+/**
+ * A file to send with a message. Its `file` is an `AttachmentRef`, so
+ * Switchboard learns from this operation that readers of the bucket may
+ * download it.
+ */
+export const PostAttachment = ph.input("PostAttachmentInput", {
+  fields: {
+    id: ph.OID({ required: true }),
+    file: ph.AttachmentRef({ required: true }),
+    fileName: ph.String({ required: true }),
+    mimeType: ph.String({ required: true }),
+    sizeBytes: ph.Int({ required: true }),
+    width: ph.Int(),
+    height: ph.Int(),
+  },
+});
+
+/** The trimmed text, or undefined when it is too long, or empty without files. */
+function cleanContent(content: string, allowEmpty = false): string | undefined {
   const trimmed = content.trim();
-  if (trimmed.length === 0 || trimmed.length > MAX_MESSAGE_LENGTH) {
+  if (
+    (trimmed.length === 0 && !allowEmpty) ||
+    trimmed.length > MAX_MESSAGE_LENGTH
+  ) {
     return undefined;
   }
   return trimmed;
 }
+
+const MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
 
 export const messageBucketMessages = messageBucketModel.module("messages", {
   operations: ({ global }) => ({
@@ -76,6 +102,7 @@ export const messageBucketMessages = messageBucketModel.module("messages", {
           content: ph.String({ required: true }),
           createdAt: ph.DateTime({ required: true }),
           replyToId: ph.OID(),
+          attachments: ph.list(ph.ref(PostAttachment, { required: true })),
         },
       }),
       errors: [
@@ -84,6 +111,7 @@ export const messageBucketMessages = messageBucketModel.module("messages", {
         BucketFull,
         DuplicateMessage,
         EmptyMessage,
+        InvalidAttachment,
       ],
       reduce(state, input, { errors }) {
         if (state.channelId === null) {
@@ -100,10 +128,30 @@ export const messageBucketMessages = messageBucketModel.module("messages", {
         if (state.messages.some((message) => message.id === input.id)) {
           throw new errors.DuplicateMessage(`Message ${input.id} exists.`);
         }
-        const content = cleanContent(input.content);
+        const files = input.attachments ?? [];
+        if (files.length > MAX_ATTACHMENTS) {
+          throw new errors.InvalidAttachment(
+            `A message carries at most ${MAX_ATTACHMENTS} files.`,
+          );
+        }
+        for (const file of files) {
+          const name = file.fileName.trim();
+          if (
+            name.length === 0 ||
+            name.length > MAX_FILE_NAME ||
+            !MIME.test(file.mimeType) ||
+            !Number.isInteger(file.sizeBytes) ||
+            file.sizeBytes < 0
+          ) {
+            throw new errors.InvalidAttachment(
+              `File ${file.id} needs a name of 1 to ${MAX_FILE_NAME} characters, a media type and a size.`,
+            );
+          }
+        }
+        const content = cleanContent(input.content, files.length > 0);
         if (content === undefined) {
           throw new errors.EmptyMessage(
-            `A message has 1 to ${MAX_MESSAGE_LENGTH} characters.`,
+            `A message has 1 to ${MAX_MESSAGE_LENGTH} characters, or files.`,
           );
         }
         state.messages.push({
@@ -117,6 +165,15 @@ export const messageBucketMessages = messageBucketModel.module("messages", {
           deleted: false,
           replyToId: input.replyToId ?? null,
           reactions: [],
+          attachments: files.map((file) => ({
+            id: file.id,
+            file: file.file,
+            fileName: file.fileName.trim(),
+            mimeType: file.mimeType.toLowerCase(),
+            sizeBytes: file.sizeBytes,
+            width: file.width ?? null,
+            height: file.height ?? null,
+          })),
         });
       },
     }),
@@ -138,7 +195,10 @@ export const messageBucketMessages = messageBucketModel.module("messages", {
         if (message.deleted) {
           throw new errors.MessageDeleted(`Message ${input.id} was deleted.`);
         }
-        const content = cleanContent(input.content);
+        const content = cleanContent(
+          input.content,
+          (message.attachments?.length ?? 0) > 0,
+        );
         if (content === undefined) {
           throw new errors.EmptyMessage(
             `A message has 1 to ${MAX_MESSAGE_LENGTH} characters.`,
@@ -165,6 +225,7 @@ export const messageBucketMessages = messageBucketModel.module("messages", {
         message.deleted = true;
         message.content = "";
         message.reactions = [];
+        message.attachments = [];
         message.editedAt = input.deletedAt;
       },
     }),

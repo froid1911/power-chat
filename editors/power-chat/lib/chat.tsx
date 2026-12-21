@@ -16,6 +16,7 @@ import type { ReactNode } from "react";
 import type {
   ChatApi,
   ChatEvent,
+  ChatFeatures,
   ChatMessage,
   ChatStats,
   PresenceUser,
@@ -41,6 +42,8 @@ type ChatContextValue = {
   serverId: string;
   hub: EventHub;
   connected: boolean;
+  /** What the Switchboard offers; null until it has answered. */
+  features: ChatFeatures | null;
 };
 
 const ChatContext = createContext<ChatContextValue | null>(null);
@@ -58,14 +61,26 @@ export function ChatProvider({
 }) {
   // The provider is keyed by server, so one hub per mount is one per server.
   const hub = useMemo(() => new EventHub(), []);
+  // Every read and the live stream say who is looking, for private channels.
+  const viewerApi = useMemo(() => api.forViewer(me.id), [api, me.id]);
   const [connected, setConnected] = useState(false);
+  const [features, setFeatures] = useState<ChatFeatures | null>(null);
   useEffect(
-    () => api.events(serverId, (event) => hub.emit(event), setConnected),
-    [api, serverId, hub],
+    () => viewerApi.events(serverId, (event) => hub.emit(event), setConnected),
+    [viewerApi, serverId, hub],
   );
+  useEffect(() => {
+    let live = true;
+    void api.features().then((f) => {
+      if (live) setFeatures(f);
+    });
+    return () => {
+      live = false;
+    };
+  }, [api]);
   const value = useMemo(
-    () => ({ api, me, serverId, hub, connected }),
-    [api, me, serverId, hub, connected],
+    () => ({ api: viewerApi, me, serverId, hub, connected, features }),
+    [viewerApi, me, serverId, hub, connected, features],
   );
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }

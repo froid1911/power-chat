@@ -1,4 +1,5 @@
 import type { IRelationalDb } from "@powerhousedao/reactor-browser";
+import { namespaceSchemaOf } from "@powerhousedao/shared/processors";
 import { sql } from "kysely";
 
 /**
@@ -93,6 +94,15 @@ export async function up(db: IRelationalDb<any>): Promise<void> {
     .addPrimaryKeyConstraint("reactions_pk", ["message_id", "emoji", "user_id"])
     .ifNotExists()
     .execute();
+
+  // Files sent with a message (1.1.0). Indexes made before keep their rows
+  // and gain the column.
+  // A raw statement isn't namespaced for us: name the namespace's table.
+  const schema = namespaceSchemaOf(db);
+  const messages = schema ? sql.id(schema, "messages") : sql.id("messages");
+  await sql`alter table ${messages} add column if not exists attachments text`.execute(
+    db,
+  );
 }
 
 export async function down(db: IRelationalDb<any>): Promise<void> {

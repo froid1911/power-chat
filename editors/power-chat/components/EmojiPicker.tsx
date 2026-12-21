@@ -1,114 +1,331 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { EMOJI_GROUPS } from "./emoji-data.js";
 
-const EMOJIS: Array<[string, string]> = [
-  ["🔥", "fire"],
-  ["🚀", "rocket"],
-  ["👀", "eyes"],
-  ["😂", "joy laugh"],
-  ["💜", "heart purple"],
-  ["✅", "check done"],
-  ["🎉", "tada party"],
-  ["⚡", "zap bolt power"],
-  ["👍", "thumbs up yes"],
-  ["👎", "thumbs down no"],
-  ["🙏", "pray thanks"],
-  ["🧠", "brain smart"],
-  ["🤯", "mind blown"],
-  ["😄", "smile happy"],
-  ["😅", "sweat"],
-  ["😭", "sob cry"],
-  ["🤔", "thinking hmm"],
-  ["😎", "cool sunglasses"],
-  ["🥲", "smile tear"],
-  ["😴", "sleep"],
-  ["🤝", "handshake deal"],
-  ["👋", "wave hello"],
-  ["💯", "hundred"],
-  ["✨", "sparkles"],
-  ["🐛", "bug"],
-  ["🛠️", "tools build"],
-  ["🚢", "ship"],
-  ["☕", "coffee"],
-  ["🍕", "pizza"],
-  ["🌙", "moon night"],
-  ["☀️", "sun morning"],
-  ["❤️", "heart red"],
-  ["🫡", "salute"],
-  ["💀", "skull dead"],
-  ["🙌", "hands raise"],
-  ["👏", "clap"],
-  ["🤖", "robot bot"],
-  ["📈", "chart up"],
-  ["📉", "chart down"],
-  ["🧪", "test lab"],
-  ["📦", "package"],
-  ["🔒", "lock secure"],
-  ["⏳", "waiting"],
-  ["❓", "question"],
-  ["❗", "exclamation"],
-  ["🟢", "green"],
-  ["🟠", "orange"],
-  ["🔴", "red"],
-];
-
+/** The reactions offered before someone has used any. */
 export const QUICK_REACTIONS = ["🔥", "👍", "😂", "🚀"];
 
+// ── recently used, shared by every picker and message toolbar ─────────────
+
+const RECENT_KEY = "power-chat:recent-emoji";
+const RECENT_MAX = 24;
+const listeners = new Set<() => void>();
+let recent: string[] = loadRecent();
+
+const storage = (): Storage | undefined =>
+  typeof localStorage === "undefined" ? undefined : localStorage;
+
+function loadRecent(): string[] {
+  try {
+    const stored: unknown = JSON.parse(storage()?.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(stored)
+      ? stored
+          .filter((e): e is string => typeof e === "string")
+          .slice(0, RECENT_MAX)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Moves an emoji to the front of the recently used list. */
+export function rememberEmoji(emoji: string): void {
+  recent = [emoji, ...recent.filter((e) => e !== emoji)].slice(0, RECENT_MAX);
+  try {
+    storage()?.setItem(RECENT_KEY, JSON.stringify(recent));
+  } catch {
+    // Private mode: remember for this session only.
+  }
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function useRecentEmoji(): string[] {
+  return useSyncExternalStore(
+    subscribe,
+    () => recent,
+    () => recent,
+  );
+}
+
+/** The one-click reactions: the ones you use most, then the defaults. */
+export function useQuickReactions(count = 4): string[] {
+  const used = useRecentEmoji();
+  return useMemo(
+    () => [...new Set([...used, ...QUICK_REACTIONS])].slice(0, count),
+    [used, count],
+  );
+}
+
+// ── the picker ─────────────────────────────────────────────────────────────
+
+const NAMES = new Map<string, string>();
+for (const group of EMOJI_GROUPS) {
+  for (const [emoji, words] of group.emojis) {
+    NAMES.set(emoji, words.split(" ")[0]);
+  }
+}
+
+/** Where a picker opens: beside an element, or at a point such as a long-press. */
+export type PickerAnchor = HTMLElement | { x: number; y: number };
+
+const WIDTH = 372;
+const HEIGHT = 404;
+const GAP = 8;
+
+/** Where a popover of this size goes: below its anchor if it fits, else above, inside the window. */
+export function placePopover(
+  anchor: PickerAnchor,
+  align: "left" | "right",
+  width: number,
+  height: number,
+) {
+  const rect =
+    anchor instanceof HTMLElement
+      ? anchor.getBoundingClientRect()
+      : new DOMRect(anchor.x, anchor.y, 0, 0);
+  const below = window.innerHeight - rect.bottom - GAP;
+  const top =
+    below >= height
+      ? rect.bottom + GAP
+      : rect.top - GAP >= height
+        ? rect.top - GAP - height
+        : Math.max(GAP, window.innerHeight - height - GAP);
+  const left = align === "right" ? rect.right - width : rect.left;
+  return {
+    top,
+    left: Math.min(Math.max(GAP, left), window.innerWidth - width - GAP),
+  };
+}
+
+const place = (anchor: PickerAnchor, align: "left" | "right") =>
+  placePopover(anchor, align, WIDTH, HEIGHT);
+
+function matches(words: string, query: string[]): boolean {
+  const list = words.split(" ");
+  return query.every((q) => list.some((w) => w.startsWith(q)));
+}
+
 export function EmojiPicker({
+  anchor,
   onPick,
   onClose,
-  align = "right",
+  align = "left",
 }: {
+  anchor: PickerAnchor;
   onPick: (emoji: string) => void;
   onClose: () => void;
   align?: "left" | "right";
 }) {
   const [query, setQuery] = useState("");
+  const [hover, setHover] = useState<string | null>(null);
+  const [active, setActive] = useState("recent");
+  const [pos, setPos] = useState(() => place(anchor, align));
   const ref = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const used = useRecentEmoji();
+
+  useLayoutEffect(() => {
+    const update = () => setPos(place(anchor, align));
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, [anchor, align]);
+
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+      const target = e.target as Node;
+      if (ref.current?.contains(target)) return;
+      // The button that opened the picker toggles it itself.
+      if (anchor instanceof HTMLElement && anchor.contains(target)) return;
+      onClose();
     };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    };
     document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("keydown", onKey, true);
     };
-  }, [onClose]);
-  const list = EMOJIS.filter(([, names]) =>
-    names.includes(query.toLowerCase().trim()),
+  }, [anchor, onClose]);
+
+  const results = useMemo(() => {
+    const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    if (terms.length === 0) return null;
+    const found: string[] = [];
+    for (const group of EMOJI_GROUPS) {
+      for (const [emoji, words] of group.emojis) {
+        if (matches(words, terms)) found.push(emoji);
+      }
+    }
+    return found;
+  }, [query]);
+
+  const sections = [
+    ...(used.length > 0
+      ? [{ id: "recent", label: "Recently used", emojis: used }]
+      : []),
+    ...EMOJI_GROUPS.map((g) => ({
+      id: g.id,
+      label: g.label,
+      emojis: g.emojis.map(([emoji]) => emoji),
+    })),
+  ];
+
+  const pick = (emoji: string) => {
+    rememberEmoji(emoji);
+    onPick(emoji);
+  };
+
+  const jumpTo = (id: string) => {
+    setQuery("");
+    setActive(id);
+    requestAnimationFrame(() => {
+      const grid = gridRef.current;
+      const section = grid?.querySelector<HTMLElement>(
+        `[data-section="${id}"]`,
+      );
+      if (grid && section) grid.scrollTop = section.offsetTop - grid.offsetTop;
+    });
+  };
+
+  const onScroll = () => {
+    const grid = gridRef.current;
+    if (!grid || results) return;
+    let current = sections[0]?.id ?? "recent";
+    for (const el of grid.querySelectorAll<HTMLElement>("[data-section]")) {
+      if (el.offsetTop - grid.offsetTop <= grid.scrollTop + 4) {
+        current = el.dataset.section ?? current;
+      }
+    }
+    setActive(current);
+  };
+
+  const cell = (emoji: string, key: string) => (
+    <button
+      key={key}
+      type="button"
+      aria-label={NAMES.get(emoji)?.replace(/_/g, " ") ?? emoji}
+      onClick={() => pick(emoji)}
+      onMouseEnter={() => setHover(emoji)}
+      onFocus={() => setHover(emoji)}
+      className="flex h-[34px] w-[34px] items-center justify-center rounded-md text-[22px] leading-none transition-transform hover:scale-110 hover:bg-[var(--pc-hover)] focus-visible:bg-[var(--pc-hover)]"
+    >
+      {emoji}
+    </button>
   );
+
+  const shown = hover ?? results?.[0] ?? null;
+
   return (
     <div
       ref={ref}
-      className={`pc-panel-in absolute bottom-full z-30 mb-2 w-[296px] rounded-xl border border-[var(--pc-line)] bg-[var(--pc-side)] p-2 shadow-[0_16px_48px_rgba(0,0,0,0.45)] ${align === "right" ? "right-0" : "left-0"}`}
+      role="dialog"
+      aria-label="Pick an emoji"
+      className="pc-panel-in fixed z-50 flex flex-col overflow-hidden rounded-xl border border-[var(--pc-line)] bg-[var(--pc-side)] shadow-[0_16px_48px_rgba(0,0,0,0.45)]"
+      style={{ top: pos.top, left: pos.left, width: WIDTH, height: HEIGHT }}
     >
-      <input
-        autoFocus
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Find an emoji"
-        aria-label="Find an emoji"
-        className="mb-2 w-full rounded-md bg-[var(--pc-rail)] px-2.5 py-1.5 text-sm outline-none placeholder:text-[var(--pc-text-3)]"
-      />
-      <div className="grid grid-cols-8 gap-0.5">
-        {list.map(([emoji, names]) => (
-          <button
-            key={emoji}
-            type="button"
-            title={names.split(" ")[0]}
-            aria-label={names.split(" ")[0]}
-            onClick={() => onPick(emoji)}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-[20px] hover:bg-[var(--pc-hover)]"
-          >
-            {emoji}
-          </button>
-        ))}
-        {list.length === 0 && (
-          <p className="col-span-8 px-1 py-2 text-sm text-[var(--pc-text-3)]">
-            No emoji matches that.
-          </p>
+      <div className="border-b border-[var(--pc-line)] p-2.5">
+        <input
+          autoFocus
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && results?.[0]) {
+              e.preventDefault();
+              pick(results[0]);
+            }
+          }}
+          placeholder="Find an emoji"
+          aria-label="Find an emoji"
+          className="w-full rounded-md bg-[var(--pc-rail)] px-3 py-2 text-sm outline-none placeholder:text-[var(--pc-text-3)]"
+        />
+      </div>
+      <div className="flex min-h-0 flex-1">
+        <nav
+          aria-label="Emoji categories"
+          className="flex w-11 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-[var(--pc-line)] py-1.5"
+        >
+          {sections.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              title={s.label}
+              aria-label={s.label}
+              aria-current={!results && active === s.id}
+              onClick={() => jumpTo(s.id)}
+              className={`flex h-8 w-8 items-center justify-center rounded-md text-[17px] transition ${
+                !results && active === s.id
+                  ? "bg-[var(--pc-hover)] grayscale-0"
+                  : "opacity-70 grayscale hover:opacity-100 hover:grayscale-0"
+              }`}
+            >
+              {s.id === "recent" ? "🕘" : s.emojis[0]}
+            </button>
+          ))}
+        </nav>
+        <div
+          ref={gridRef}
+          onScroll={onScroll}
+          className="pc-scroll relative min-w-0 flex-1 overflow-y-auto px-1.5 pb-2"
+        >
+          {results ? (
+            results.length > 0 ? (
+              <>
+                <p className="sticky top-0 bg-[var(--pc-side)] px-1 pb-1 pt-2 text-[12px] font-semibold text-[var(--pc-text-3)]">
+                  {results.length === 1
+                    ? "1 match"
+                    : `${results.length} matches`}
+                </p>
+                <div className="grid grid-cols-9">
+                  {results.map((emoji) => cell(emoji, emoji))}
+                </div>
+              </>
+            ) : (
+              <p className="px-2 py-6 text-center text-sm text-[var(--pc-text-3)]">
+                No emoji matches “{query.trim()}”.
+              </p>
+            )
+          ) : (
+            sections.map((s) => (
+              <section key={s.id} data-section={s.id}>
+                <p className="sticky top-0 z-[1] bg-[var(--pc-side)] px-1 pb-1 pt-2 text-[12px] font-semibold text-[var(--pc-text-3)]">
+                  {s.label}
+                </p>
+                <div className="grid grid-cols-9">
+                  {s.emojis.map((emoji) => cell(emoji, `${s.id}-${emoji}`))}
+                </div>
+              </section>
+            ))
+          )}
+        </div>
+      </div>
+      <div className="flex h-11 shrink-0 items-center gap-2.5 border-t border-[var(--pc-line)] bg-[var(--pc-rail)] px-3">
+        {shown ? (
+          <>
+            <span className="text-[24px] leading-none">{shown}</span>
+            <span className="truncate text-[13.5px] font-medium text-[var(--pc-text-2)]">
+              :{NAMES.get(shown) ?? "emoji"}:
+            </span>
+          </>
+        ) : (
+          <span className="text-[13px] text-[var(--pc-text-3)]">
+            Pick an emoji, or type to find one
+          </span>
         )}
       </div>
     </div>

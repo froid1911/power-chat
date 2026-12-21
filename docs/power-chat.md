@@ -12,7 +12,7 @@ Each drive is one chat server, and Connect's drive list is the server list. To s
 
 ## Show it in five minutes
 
-1. **Chat.** Post in `#general`. Use `**bold**`, `` `code` ``, `:fire:` and `@name`. Reply, react, edit and delete from the toolbar that appears when you hover over a message.
+1. **Chat.** Post in `#general`. Use `**bold**`, `` `code` ``, `:fire:` and `@name` (type `@` to pick someone). Drop a picture or a file on the chat to send it, or press GIF for a GIF. Right-click a message (long-press on a touch screen) to react, reply, copy, edit or delete it. With the keyboard, Tab to the message list, pick a message with the arrow keys and press Enter. React with any of 1,570 emoji from the picker, which keeps your recent ones first; a reply to you is highlighted and counts as a mention.
 2. **History.** Scroll up. Older pages load in a few milliseconds each, however many messages the channel holds. The amber strip under the channel header shows the channel's history as documents, and how long the last page took.
 3. **Search.** Type a word in the search box. It searches every message on the server; `from:ada` narrows it to one person. Select a result to jump to it in its channel.
 4. **Scale Lab.** Select the bolt in the header. It shows how many messages are stored, how many documents hold them, and the newest documents filling up. **Add 10,000 messages** writes synthetic history through the same path as real posts, so you can watch the numbers move.
@@ -55,10 +55,73 @@ Each drive is one chat server, and Connect's drive list is the server list. To s
 
 Read times stay flat as history grows; write throughput here is bounded by PGlite, the single-threaded database Vetra uses for development.
 
+## On a Switchboard with document permissions
+
+Power Chat's API writes as Switchboard itself, with its own key, never as the caller: chat server documents, message buckets, the archive drive and drive icons. The caller's access is checked by the API, against the chat's drive. The app sends the signed-in Renown user's token with every request; signed out, requests are anonymous.
+
+| Who                                                                                                 | Needs                                                                      |
+| --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Anyone who joins, reads or posts in a chat                                                          | Read on the chat drive                                                     |
+| The first person to open a new chat drive, which sets up its server, its icon and the archive drive | Write on the chat drive                                                    |
+| People who manage channels, roles or other people's messages                                        | A Power Chat role in that chat (Admin, Moderator), not a Switchboard grant |
+| The archive drive, `power-chat-archive`                                                             | Nobody: only Switchboard writes to it, and nobody opens it                 |
+
+So an admin grants read on a chat drive to the people who should chat there, and write to whoever sets it up; the person who sets it up becomes the chat's Admin. Switchboard admins (`ADMINS`) pass every check.
+
+The drive gets the Power Chat icon twice over: the API sets it when the chat is set up, and the app sets it from the browser, signed by the person who opens the drive, when they may change it. Neither replaces an icon someone chose. A failed icon write is logged by Switchboard as `[power-chat] couldn't set the icon of drive …`.
+
+Not tested: a Switchboard with the reactor's `authEnforcement` flag on, which also checks the signer of every write. There, Switchboard's own key must be allowed to write to chat drives and to the archive.
+
+## Private channels
+
+A channel can be public or private, and a private channel is shared like a drive. Its access list gives each person one level, and anyone whose role lets them manage channels (Admin, or a role with Manage channels) can always see it:
+
+| Level   | In the app | What it allows                                                                                     |
+| ------- | ---------- | -------------------------------------------------------------------------------------------------- |
+| `READ`  | Can read   | See the channel, its history, search hits and live events; react                                   |
+| `WRITE` | Can post   | All of the above, and post and type                                                                |
+| `ADMIN` | Can manage | All of the above, delete others' messages, rename or delete it, change who's on it, make it public |
+
+Anyone else doesn't see it: the channel list leaves it out, and the API refuses its history, jump-to-message, reactions and edits, leaves it out of search and the Scale Lab, and drops its live events and typing. Public channels work as before: every member reads them, and posting follows Send messages (Manage messages in announcement channels).
+
+Create a private channel with the Private switch in Create a channel; the creator gets Can manage, and the people ticked get Can post. Change it later with the shield button in the channel header, which opens Who can see #channel.
+
+**Synced only to the people on it.** On a Switchboard with document permissions, the API mirrors each private channel's access list onto its bucket documents: every bucket is protected, and each person on the list who signs in with Renown gets `READ` on it. So the reactor itself (sync, Connect, the document API) serves those messages to them alone. Nobody gets write: every message still goes through the API. When people are added or removed, roles change or the channel turns public, the grants follow; a public channel's buckets carry no grants and fall back to the archive drive's protection, which also keeps every bucket from anyone who isn't on a list. A failed grant is logged as `[power-chat] couldn't set the permissions of bucket …`.
+
+What stays visible: the channel's name, topic and access list live in the chat server document, which everyone with read on the chat drive can open. Only messages are private. Replies stay in their channel, so a quote never carries a private message's text into another channel or into someone else's search results.
+
+**Private only as far as identity goes.** Signed in with Renown, the API takes the caller from their token. On a Switchboard that checks identity, a request without a token can act only as a guest and can't claim an address, so nobody reads a signed-in member's private channels. Guests (no Renown sign-in) can be on a list and read through the API, but a guest id is visible to every member in the chat server document and can't hold a grant, so a guest's place on a list is not protected: add only signed-in people to channels that must stay private. On an open Switchboard, which checks nothing (local Vetra), the API trusts whatever id the app sends.
+
+## Files and GIFs
+
+**Files.** Attach up to 10 files to a message with the + button, by pasting, or by dropping them on the chat. Each file uploads to Switchboard's attachment storage as soon as it is added, with progress in the tray; the message goes out once they are up. Pictures show in the chat at their own size and open full size on a click; video and audio play in place; other files show as a card with a download button.
+
+How it works: the app hashes and uploads the bytes with Connect's attachment client, then posts the message with each file's `attachment://` reference. Switchboard writes them into the bucket's `POST_MESSAGE` operation as `AttachmentRef` fields. Nobody downloads a file from the bucket directly: the Power Chat API serves it at `/api/@froid1911/power-chat/files/<message>/<file>`, after checking that the caller can read the chat's drive and see the message's channel, so a private channel's files stay with its members. Deleting a message stops serving its files.
+
+**Safety.**
+
+- Only plain pictures (PNG, JPEG, GIF, WebP, AVIF, BMP), video and audio are shown in the page. Everything else, HTML and SVG included, is served as an opaque download (`application/octet-stream`, `nosniff`, a sandboxing content security policy), so an uploaded file never runs as a page on Switchboard.
+- Files that can run code (programs, installers, scripts, shortcuts, disk images, Office files with macros) ask "Download anyway?" first, and say when the server doesn't scan for viruses.
+- Files are never public links: every download goes through the checks above.
+- With `CLAMAV_HOST` set, every file is scanned by ClamAV the first time anyone downloads it, once per content. An infected file is never served and shows as blocked. If ClamAV can't be reached, files are held back rather than served unchecked.
+
+**GIFs.** With `GIPHY_API_KEY` set on Switchboard, the composer gets a GIF button: trending GIFs, and search after a pause in typing. A picked GIF is sent as its Giphy link and shows as the GIF. Searches go through the Power Chat API, which keeps the key. A Giphy beta key allows 100 calls an hour for the whole Switchboard, so answers are kept for an hour, and the API spends at most `GIPHY_MAX_CALLS_PER_HOUR` calls; past that it serves earlier answers or says when to try again. Readers' browsers load the GIFs from Giphy's servers, which see their IP address; only Giphy's media hosts are embedded.
+
+| Setting on Switchboard                            | Default              | What it does                                                                                         |
+| ------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------- |
+| `POWER_CHAT_MAX_FILE_MB`                          | `8`                  | The largest file a message may carry.                                                                |
+| `POWER_CHAT_BLOCKED_FILE_TYPES`                   | none                 | Extensions nobody may send, such as `exe,msi,bat,scr`.                                               |
+| `CLAMAV_HOST`, `CLAMAV_PORT`, `CLAMAV_TIMEOUT_MS` | off, `3310`, `30000` | Scan files with a clamd server before anyone downloads them.                                         |
+| `GIPHY_API_KEY`                                   | off                  | Turns on GIF search. Keep it out of git: in Vetra, put it in the project's `.env`, which is ignored. |
+| `GIPHY_MAX_CALLS_PER_HOUR`                        | `90`                 | Giphy calls this Switchboard may make an hour. Raise it with a production key.                       |
+| `GIPHY_RATING`                                    | `pg-13`              | The highest Giphy content rating shown.                                                              |
+
+Files need Switchboard's `attachments` plugin, which `ph init` and Vetra include. On a deployed Switchboard with filesystem storage, set `PH_ATTACHMENT_URL_SIGNING_SECRET` (32 characters or more), or use S3 storage; see the Powerhouse docs on storing attachments. Switchboard reads `.env` only when it starts, so restart it after changing these settings.
+
 ## Known limits and next steps
 
 - **Voice audio** isn't connected. Voice rooms show who's there live; audio needs a media server such as LiveKit, with the API issuing join tokens after a permission check.
-- **Identity** is a guest id per browser unless the user signs in with Renown. With `AUTH_ENABLED` the API takes the caller's address from the token instead of the client.
+- **Identity** is a guest id per browser unless the user signs in with Renown. Signed in, the app sends the Renown token and the API takes the caller's address from it instead of from the client; on an open Switchboard without authentication, the API trusts the id the client sends.
 - **One Switchboard process.** The event bus is in memory; several replicas need a shared pub/sub such as Redis behind the same interface.
 - **Production storage** should be Postgres (`PH_REACTOR_DATABASE_URL`, `DATABASE_URL`). PGlite caps write throughput, and a very long bulk import grows Vetra's memory.
 - **Deleting a message hides it but keeps its text in the operation history.** Real erasure works on whole documents; options are compacting a bucket into a new one or encrypting message text with keys kept outside the history.

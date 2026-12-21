@@ -11,6 +11,7 @@ import {
   SERVER_TYPE,
 } from "./config.js";
 import { MessageIndex } from "./processor.js";
+import { setServerAttachments } from "./server-attachments.js";
 
 /**
  * The host calls the factory once per drive, and every drive's processor
@@ -41,6 +42,9 @@ export const messageIndexFactoryBuilder: ProcessorFactoryBuilder =
     );
     processor.deleteDocument = (documentId) =>
       module.dispatch.deleteDocument(documentId, "none");
+    // In Switchboard (it has an HTTP scope; Connect hasn't), let the API
+    // serve message files.
+    if (module.http) setServerAttachments(module.attachments);
     await processor.initAndUpgrade();
 
     return [

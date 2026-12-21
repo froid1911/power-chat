@@ -130,11 +130,14 @@ export function Modal({
   onClose,
   children,
   width = 440,
+  fixed = false,
 }: {
   title: string;
   onClose?: () => void;
   children: ReactNode;
   width?: number;
+  /** Cover the window: for a dialog opened from inside a message or a panel. */
+  fixed?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -152,7 +155,7 @@ export function Modal({
   }, [onClose]);
   return (
     <div
-      className="absolute inset-0 z-50 flex items-center justify-center bg-[#0d0a14]/70 p-4 backdrop-blur-[2px]"
+      className={`${fixed ? "fixed z-[60]" : "absolute z-50"} inset-0 flex items-center justify-center bg-[#0d0a14]/70 p-4 backdrop-blur-[2px]`}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && onClose) onClose();
       }}
@@ -162,7 +165,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="pc-panel-in w-full rounded-2xl border border-[var(--pc-line)] bg-[var(--pc-chat)] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.5)]"
+        className="pc-panel-in max-h-full w-full overflow-y-auto rounded-2xl border border-[var(--pc-line)] bg-[var(--pc-chat)] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.5)]"
         style={{ maxWidth: width }}
       >
         <div className="mb-4 flex items-start justify-between gap-4">
@@ -198,3 +201,35 @@ export function Field({
 
 export const inputClass =
   "w-full rounded-lg border border-[var(--pc-line)] bg-[var(--pc-rail)] px-3 py-2.5 text-[15px] text-[var(--pc-text)] outline-none placeholder:text-[var(--pc-text-3)] focus:border-[var(--pc-amber)]";
+
+export function Switch({
+  checked,
+  onChange,
+  label,
+  disabled = false,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={`relative h-6 w-10 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+        checked ? "bg-[var(--pc-amber)]" : "bg-[var(--pc-line)]"
+      }`}
+    >
+      <span
+        className={`absolute top-1 left-1 h-4 w-4 rounded-full bg-[var(--pc-text)] transition-transform ${
+          checked ? "translate-x-4" : ""
+        }`}
+      />
+    </button>
+  );
+}

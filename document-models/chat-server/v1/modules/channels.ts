@@ -101,6 +101,8 @@ export const chatServerChannels = chatServerModel.module("channels", {
           kind: input.kind,
           categoryId,
           topic: input.topic?.trim() || null,
+          private: false,
+          access: [],
         });
       },
     }),

@@ -92,6 +92,8 @@ describe("Chat Server v1 channels", () => {
         kind: "TEXT",
         categoryId: "cat-1",
         topic: "Say hi",
+        private: false,
+        access: [],
       },
       {
         id: "ch-2",
@@ -99,6 +101,8 @@ describe("Chat Server v1 channels", () => {
         kind: "VOICE",
         categoryId: null,
         topic: null,
+        private: false,
+        access: [],
       },
     ]);
   });

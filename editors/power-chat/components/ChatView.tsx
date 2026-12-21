@@ -8,19 +8,33 @@ import {
   useRef,
   useState,
 } from "react";
-import type { ChatMessage, ChatStats } from "../lib/api.js";
+import type {
+  DragEvent as ReactDragEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+} from "react";
+import type { Attachment, ChatMessage, ChatStats } from "../lib/api.js";
 import { useChannel, useChat, useTyping } from "../lib/chat.js";
 import { count, dayKey, dayLabel } from "../lib/format.js";
+import { withReaction } from "../lib/reactions.js";
+import { useUploads } from "../lib/uploads.js";
 import {
   can,
   canPostIn,
+  channelLevel,
   nameColor,
   type Channel,
   type ServerState,
 } from "../lib/server.js";
 import { ChannelIcon } from "./ChannelSidebar.js";
 import { Composer } from "./Composer.js";
-import { ArrowDownIcon, BoltIcon, SearchIcon, UsersIcon } from "./icons.js";
+import { rememberEmoji } from "./EmojiPicker.js";
+import {
+  ArrowDownIcon,
+  BoltIcon,
+  SearchIcon,
+  ShieldIcon,
+  UsersIcon,
+} from "./icons.js";
 import { MessageItem, type MessageActions } from "./MessageItem.js";
 import { Avatar, DangerButton, GhostButton, IconButton, Modal } from "./ui.js";
 
@@ -39,6 +53,7 @@ export function ChatView({
   onSearch,
   onError,
   onPageTime,
+  onOpenAccess,
 }: {
   state: ServerState;
   channel: Channel;
@@ -52,8 +67,15 @@ export function ChatView({
   onSearch: (query: string) => void;
   onError: (message: string) => void;
   onPageTime?: (ms: number) => void;
+  onOpenAccess?: (channel: Channel) => void;
 }) {
-  const { api, me, serverId } = useChat();
+  const { api, me, serverId, features } = useChat();
+  // Files for the next message, from the + button, a paste or a drop.
+  const uploads = useUploads(serverId, features, onError);
+  const [dropping, setDropping] = useState(false);
+  const dragDepth = useRef(0);
+  const carriesFiles = (e: ReactDragEvent) =>
+    uploads.enabled && e.dataTransfer.types.includes("Files");
   const channelApi = useChannel(channel.id);
   const {
     state: view,
@@ -151,25 +173,139 @@ export function ChatView({
     clearHighlight,
   ]);
 
+  const level = channelLevel(state, me.id, channel);
+  // Who an @mention can name: whoever can see this channel, except you.
+  const mentionable = useMemo(
+    () =>
+      state.members
+        .filter(
+          (m) =>
+            m.id !== me.id && channelLevel(state, m.id, channel) !== "NONE",
+        )
+        .map((m) => ({
+          id: m.id,
+          name: m.name,
+          avatarColor: m.avatarColor ?? null,
+          roleColor: nameColor(state, m.id),
+        })),
+    [state, channel, me.id],
+  );
+  const recentAuthors = useMemo(
+    () => [
+      ...new Set(
+        view.messages
+          .slice(-80)
+          .reverse()
+          .map((m) => m.authorId),
+      ),
+    ],
+    [view.messages],
+  );
   const canPost = canPostIn(state, me.id, channel);
-  const canModerate = can(state, me.id, "MANAGE_MESSAGES");
+  const canModerate = can(state, me.id, "MANAGE_MESSAGES") || level === "ADMIN";
   const isMember = state.members.some((m) => m.id === me.id);
   const disabledReason = !isMember
     ? "Joining the server…"
     : canPost
       ? null
-      : channel.kind === "ANNOUNCEMENT"
-        ? `Only moderators post in #${channel.name}`
-        : `You can't post in #${channel.name}`;
+      : channel.private
+        ? `You can read #${channel.name} but can't post here`
+        : channel.kind === "ANNOUNCEMENT"
+          ? `Only moderators post in #${channel.name}`
+          : `You can't post in #${channel.name}`;
+
+  // Keyboard access to messages: the list is one tab stop, the arrow keys
+  // pick a message, and Enter, the menu key or Shift+F10 open its menu.
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [listFocused, setListFocused] = useState(false);
+  const rowOf = (id: string | null) =>
+    id
+      ? scrollRef.current?.querySelector<HTMLElement>(
+          `[data-message-id="${CSS.escape(id)}"]`,
+        )
+      : null;
+  const openActiveMenu = () => {
+    const row = rowOf(activeId);
+    if (!row) return;
+    const rect = row.getBoundingClientRect();
+    row.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        clientX: rect.left,
+        clientY: rect.top,
+      }),
+    );
+  };
+  const onListKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const list = e.currentTarget;
+    const target = e.target as HTMLElement;
+    const onList = target === list;
+    // Typing, the open menu and the picker keep their own keys.
+    if (
+      !onList &&
+      target.closest("textarea, input, [role=menu], [role=dialog]")
+    )
+      return;
+    const ids = view.messages.map((m) => m.id);
+    if (ids.length === 0) return;
+    if (
+      onList &&
+      (e.key === "Enter" ||
+        e.key === "ContextMenu" ||
+        (e.key === "F10" && e.shiftKey))
+    ) {
+      e.preventDefault();
+      openActiveMenu();
+      return;
+    }
+    if (onList && e.key === "Escape") {
+      setActiveId(null);
+      return;
+    }
+    // From a reply link or reaction inside a message, the arrows start at
+    // that message.
+    const from = onList
+      ? activeId
+      : (target.closest<HTMLElement>("[data-message-id]")?.dataset.messageId ??
+        activeId);
+    const at = from ? ids.indexOf(from) : -1;
+    const next =
+      e.key === "ArrowUp"
+        ? at === -1
+          ? ids.length - 1
+          : Math.max(0, at - 1)
+        : e.key === "ArrowDown"
+          ? at === -1
+            ? ids.length - 1
+            : Math.min(ids.length - 1, at + 1)
+          : e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? ids.length - 1
+              : null;
+    if (next === null) return;
+    e.preventDefault();
+    if (!onList) list.focus({ preventScroll: true });
+    setActiveId(ids[next]);
+    rowOf(ids[next])?.scrollIntoView({ block: "nearest" });
+  };
 
   const actions: MessageActions = useMemo(
     () => ({
       onReply: (message) => setReplyTo(message),
       onReact: (message, emoji, add) => {
+        if (add) rememberEmoji(emoji);
+        // Show it at once; the server's answer replaces it, a refusal undoes it.
+        replace(withReaction(message, emoji, me.id, add));
         api
           .react(serverId, message.id, emoji, me.id, add)
           .then(replace)
-          .catch((e: Error) => onError(e.message));
+          .catch((e: Error) => {
+            replace(message);
+            onError(e.message);
+          });
       },
       onEdit: async (message, content) => {
         try {
@@ -192,11 +328,17 @@ export function ChatView({
         stick.current = false;
         void jumpTo(messageId);
       },
+      onCopy: (message) => {
+        navigator.clipboard
+          .writeText(message.content)
+          .then(() => onError("Copied to the clipboard"))
+          .catch(() => onError("The browser didn't allow copying"));
+      },
     }),
     [api, serverId, me.id, replace, jumpTo, onError],
   );
 
-  const send = (content: string) => {
+  const send = (content: string, attachments: Attachment[] = []) => {
     const id = generateId();
     const reply = replyTo;
     const optimistic: ChatMessage = {
@@ -220,9 +362,11 @@ export function ChatView({
             authorColor: reply.authorColor,
             content: reply.content,
             deleted: reply.deleted,
+            attachmentCount: reply.attachments.length,
           }
         : null,
       reactions: [],
+      attachments,
     };
     setReplyTo(null);
     if (view.hasNewer) void loadLatest();
@@ -238,6 +382,7 @@ export function ChatView({
         authorColor: me.color,
         replyToId: reply?.id ?? null,
         id,
+        attachments,
       })
       .then(channelApi.confirm)
       .catch((e: Error) => {
@@ -258,9 +403,45 @@ export function ChatView({
 
   return (
     <section
-      className="flex min-w-0 flex-1 flex-col bg-[var(--pc-chat)]"
+      className="relative flex min-w-0 flex-1 flex-col bg-[var(--pc-chat)]"
       aria-label={`#${channel.name}`}
+      onDragEnter={(e) => {
+        if (!carriesFiles(e)) return;
+        e.preventDefault();
+        dragDepth.current++;
+        setDropping(true);
+      }}
+      onDragOver={(e) => {
+        if (carriesFiles(e)) e.preventDefault();
+      }}
+      onDragLeave={(e) => {
+        if (!carriesFiles(e)) return;
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDropping(false);
+      }}
+      onDrop={(e) => {
+        if (!carriesFiles(e)) return;
+        e.preventDefault();
+        dragDepth.current = 0;
+        setDropping(false);
+        if (disabledReason) {
+          onError(disabledReason);
+          return;
+        }
+        uploads.add([...e.dataTransfer.files]);
+      }}
     >
+      {dropping && (
+        <div className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[var(--pc-amber)] bg-[#0d0a14]/80 text-center">
+          <p className="pc-display text-[22px] font-semibold">
+            Drop to send in #{channel.name}
+          </p>
+          <p className="mt-1 text-[14px] text-[var(--pc-text-2)]">
+            Up to {features?.maxFiles ?? 10} files, add a message before you
+            send
+          </p>
+        </div>
+      )}
       <header className="flex h-14 shrink-0 items-center gap-3 border-b border-black/25 px-4">
         <span className="text-[var(--pc-text-3)]">
           <ChannelIcon channel={channel} size={22} />
@@ -278,6 +459,14 @@ export function ChatView({
           </>
         )}
         {!channel.topic && <div className="flex-1" />}
+        {level === "ADMIN" && onOpenAccess && (
+          <IconButton
+            label="Channel access"
+            onClick={() => onOpenAccess(channel)}
+          >
+            <ShieldIcon size={20} />
+          </IconButton>
+        )}
         <IconButton
           label="Scale Lab"
           active={scaleOpen}
@@ -358,7 +547,21 @@ export function ChatView({
         <div
           ref={scrollRef}
           onScroll={onScroll}
-          className="pc-scroll absolute inset-0 overflow-y-auto pb-4"
+          tabIndex={0}
+          data-message-list
+          aria-label={`Messages in #${channel.name}. Arrow keys pick a message, Enter opens its actions.`}
+          onFocus={(e) => {
+            if (e.target === e.currentTarget) setListFocused(true);
+          }}
+          onBlur={() => setListFocused(false)}
+          onKeyDown={onListKey}
+          onContextMenu={(e) => {
+            // The menu key on the list itself opens the picked message's menu.
+            if (e.target !== e.currentTarget) return;
+            e.preventDefault();
+            openActiveMenu();
+          }}
+          className="pc-scroll absolute inset-0 overflow-y-auto pb-4 outline-none focus-visible:shadow-[inset_0_0_0_2px_rgba(255,181,71,0.35)]"
         >
           {!view.hasMore && !view.loading && (
             <div className="px-4 pb-2 pt-10">
@@ -414,6 +617,7 @@ export function ChatView({
                   roleColor={nameColor(state, message.authorId)}
                   canModerate={canModerate}
                   highlighted={view.highlightId === message.id}
+                  active={listFocused && activeId === message.id}
                   actions={actions}
                 />
               </Fragment>
@@ -489,12 +693,17 @@ export function ChatView({
         replyTo={replyTo}
         onCancelReply={() => setReplyTo(null)}
         onSend={send}
+        uploads={uploads}
+        gifs={features?.gifs ?? false}
+        onSendGif={(gif) => send(gif.url)}
         onTyping={() => {
           void api
             .typing(serverId, channel.id, me.id, me.name)
             .catch(() => undefined);
         }}
         typingNames={typing}
+        members={mentionable}
+        recentAuthors={recentAuthors}
       />
     </section>
   );

@@ -16,6 +16,23 @@ export const BucketReaction = ph.object("BucketReaction", {
   },
 });
 
+/**
+ * A file sent with a message. The bucket holds its reference; Switchboard
+ * keeps the bytes, and serves them to whoever may read the message.
+ */
+export const BucketAttachment = ph.object("BucketAttachment", {
+  fields: {
+    id: ph.OID({ required: true }),
+    file: ph.AttachmentRef({ required: true }),
+    fileName: ph.String({ required: true }),
+    mimeType: ph.String({ required: true }),
+    sizeBytes: ph.Int({ required: true }),
+    /** Pixel size of an image or video, so the app can reserve its space. */
+    width: ph.Int(),
+    height: ph.Int(),
+  },
+});
+
 export const BucketMessage = ph.object("BucketMessage", {
   fields: {
     id: ph.OID({ required: true }),
@@ -30,6 +47,8 @@ export const BucketMessage = ph.object("BucketMessage", {
     reactions: ph.list(ph.ref(BucketReaction, { required: true }), {
       required: true,
     }),
+    /** Absent on messages posted before files existed. */
+    attachments: ph.list(ph.ref(BucketAttachment, { required: true })),
   },
 });
 

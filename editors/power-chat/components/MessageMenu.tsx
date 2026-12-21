@@ -1,0 +1,222 @@
+/** The menu a right-click or long-press on a message opens. */
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+  ReactNode,
+} from "react";
+import { EditIcon, ReplyIcon, SmileIcon, TrashIcon } from "./icons.js";
+
+type MenuAction = {
+  label: string;
+  icon: ReactNode;
+  onSelect: (e: ReactMouseEvent) => void;
+  danger?: boolean;
+  title?: string;
+};
+
+const MARGIN = 8;
+
+export function MessageMenu({
+  at,
+  quick,
+  onReact,
+  onAddReaction,
+  onReply,
+  onCopy,
+  onEdit,
+  onDelete,
+  onClose,
+}: {
+  at: { x: number; y: number };
+  quick: string[];
+  onReact: (emoji: string) => void;
+  onAddReaction: () => void;
+  onReply: () => void;
+  /** Absent for a message without text. */
+  onCopy?: () => void;
+  onEdit?: () => void;
+  /** `skipConfirm` is true for a Shift-click, which deletes without asking. */
+  onDelete?: (skipConfirm: boolean) => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ top: at.y, left: at.x });
+
+  // Keep the menu inside the window, flipping it left or up near an edge.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const { width, height } = el.getBoundingClientRect();
+    setPos({
+      left:
+        at.x + width + MARGIN > window.innerWidth
+          ? Math.max(MARGIN, at.x - width)
+          : at.x,
+      top:
+        at.y + height + MARGIN > window.innerHeight
+          ? Math.max(MARGIN, at.y - height)
+          : at.y,
+    });
+    el.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+  }, [at]);
+
+  useEffect(() => {
+    const onDown = (e: Event) => {
+      if (!ref.current?.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    const onScroll = (e: Event) => {
+      if (!ref.current?.contains(e.target as Node)) onClose();
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("touchstart", onDown);
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onClose);
+    window.addEventListener("blur", onClose);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("touchstart", onDown);
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onClose);
+      window.removeEventListener("blur", onClose);
+    };
+  }, [onClose]);
+
+  const run =
+    (action: (e: ReactMouseEvent) => void) => (e: ReactMouseEvent) => {
+      onClose();
+      action(e);
+    };
+
+  const items: MenuAction[] = [
+    {
+      label: "Add reaction",
+      icon: <SmileIcon size={17} />,
+      onSelect: onAddReaction,
+    },
+    { label: "Reply", icon: <ReplyIcon size={17} />, onSelect: onReply },
+    ...(onCopy
+      ? [{ label: "Copy text", icon: <CopyGlyph />, onSelect: onCopy }]
+      : []),
+    ...(onEdit
+      ? [
+          {
+            label: "Edit message",
+            icon: <EditIcon size={17} />,
+            onSelect: onEdit,
+          },
+        ]
+      : []),
+    ...(onDelete
+      ? [
+          {
+            label: "Delete message",
+            icon: <TrashIcon size={17} />,
+            onSelect: (e: ReactMouseEvent) => onDelete(e.shiftKey),
+            danger: true,
+            title: "Shift-click to delete without the question",
+          },
+        ]
+      : []),
+  ];
+
+  // Arrow keys move between every focusable entry, emoji row included.
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    if (
+      ![
+        "ArrowDown",
+        "ArrowUp",
+        "ArrowLeft",
+        "ArrowRight",
+        "Home",
+        "End",
+      ].includes(e.key)
+    )
+      return;
+    const entries = [
+      ...(ref.current?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? []),
+    ];
+    const i = entries.indexOf(document.activeElement as HTMLElement);
+    const next =
+      e.key === "Home"
+        ? 0
+        : e.key === "End"
+          ? entries.length - 1
+          : e.key === "ArrowDown" || e.key === "ArrowRight"
+            ? (i + 1) % entries.length
+            : (i - 1 + entries.length) % entries.length;
+    entries[next]?.focus();
+    e.preventDefault();
+  };
+
+  return (
+    <div
+      ref={ref}
+      role="menu"
+      aria-label="Message actions"
+      onKeyDown={onKeyDown}
+      onContextMenu={(e) => e.preventDefault()}
+      className="pc-panel-in fixed z-50 w-[216px] rounded-xl border border-[var(--pc-line)] bg-[var(--pc-side)] p-1.5 shadow-[0_16px_48px_rgba(0,0,0,0.45)]"
+      style={{ top: pos.top, left: pos.left }}
+    >
+      <div className="mb-1 flex items-center justify-between gap-1 border-b border-[var(--pc-line)] px-0.5 pb-1.5">
+        {quick.map((emoji) => (
+          <button
+            key={emoji}
+            type="button"
+            role="menuitem"
+            aria-label={`React with ${emoji}`}
+            onClick={run(() => onReact(emoji))}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--pc-rail)] text-[19px] transition hover:scale-110 hover:bg-[var(--pc-hover)] focus-visible:bg-[var(--pc-hover)]"
+          >
+            {emoji}
+          </button>
+        ))}
+      </div>
+      {items.map((item) => (
+        <button
+          key={item.label}
+          type="button"
+          role="menuitem"
+          title={item.title}
+          onClick={run(item.onSelect)}
+          className={`flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-[14px] font-medium outline-none transition ${
+            item.danger
+              ? "text-[var(--pc-danger)] hover:bg-[var(--pc-danger)] hover:text-[#2a0a10] focus-visible:bg-[var(--pc-danger)] focus-visible:text-[#2a0a10]"
+              : "text-[var(--pc-text-2)] hover:bg-[var(--pc-amber)] hover:text-[var(--pc-amber-ink)] focus-visible:bg-[var(--pc-amber)] focus-visible:text-[var(--pc-amber-ink)]"
+          }`}
+        >
+          {item.label}
+          <span className="opacity-80">{item.icon}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function CopyGlyph() {
+  return (
+    <svg
+      width={17}
+      height={17}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="9" y="9" width="11" height="11" rx="2" />
+      <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+    </svg>
+  );
+}

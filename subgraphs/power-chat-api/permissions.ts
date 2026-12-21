@@ -38,7 +38,7 @@ export function can(
   return granted.has("ADMINISTRATOR") || granted.has(permission);
 }
 
-/** Who may post in a channel: announcements are for message managers only. */
+/** Who may post in a channel: WRITE on it, and never in a voice channel. */
 export function canPostIn(
   state: ServerState,
   memberId: string,
@@ -46,9 +46,106 @@ export function canPostIn(
 ): boolean {
   const channel = state.channels.find((c) => c.id === channelId);
   if (!channel || channel.kind === "VOICE") return false;
-  if (!can(state, memberId, "SEND_MESSAGES")) return false;
-  if (channel.kind === "ANNOUNCEMENT") {
-    return can(state, memberId, "MANAGE_MESSAGES");
+  return atLeast(channelLevel(state, memberId, channel), "WRITE");
+}
+
+export type Channel = ServerState["channels"][number];
+/** A member's access to one channel, ordered like a drive's sharing levels. */
+export type ChannelLevel = "NONE" | "READ" | "WRITE" | "ADMIN";
+
+const RANK: Record<ChannelLevel, number> = {
+  NONE: 0,
+  READ: 1,
+  WRITE: 2,
+  ADMIN: 3,
+};
+
+export function atLeast(level: ChannelLevel, needed: ChannelLevel): boolean {
+  return RANK[level] >= RANK[needed];
+}
+
+/**
+ * What a member may do in a channel. Admins (ADMINISTRATOR or MANAGE_CHANNELS)
+ * manage every channel. A public channel lets every member read, and post
+ * when they may send messages (announcements: when they manage messages). A
+ * private channel lets in only the members on its access list, at their level.
+ */
+export function channelLevel(
+  state: ServerState,
+  memberId: string,
+  channel: Channel | undefined,
+): ChannelLevel {
+  if (!channel || !isMember(state, memberId)) return "NONE";
+  if (can(state, memberId, "MANAGE_CHANNELS")) return "ADMIN";
+  if (channel.private) {
+    return (
+      channel.access?.find((a) => a.memberId === memberId)?.level ?? "NONE"
+    );
   }
-  return true;
+  const posts =
+    channel.kind === "ANNOUNCEMENT"
+      ? can(state, memberId, "MANAGE_MESSAGES")
+      : can(state, memberId, "SEND_MESSAGES");
+  return posts ? "WRITE" : "READ";
+}
+
+/** The private channels a member can't see: their messages stay hidden. */
+export function hiddenChannelIds(
+  state: ServerState,
+  memberId: string,
+): string[] {
+  return state.channels
+    .filter((c) => c.private && channelLevel(state, memberId, c) === "NONE")
+    .map((c) => c.id);
+}
+
+/** One entry of a document's permission list, as the permission service gives it. */
+export type DocumentGrant = { userAddress: string; permission: string };
+
+/** What to do to one bucket document so the reactor serves it to the right people. */
+export type BucketAccessPlan = {
+  /** Protect the bucket (private channel) or lift its own protection (public). */
+  protect: boolean;
+  revoke: string[];
+  grant: string[];
+};
+
+const ADDRESS = /^0x[0-9a-f]{40}$/;
+
+/**
+ * Who should read a channel's bucket documents straight from the reactor:
+ * for a private channel, the members who can see it and sign in with Renown
+ * (only an address can hold a grant); for a public channel, nobody, since the
+ * archive drive's protection covers its buckets and the API serves them.
+ */
+export function bucketReaders(
+  state: ServerState,
+  channel: Channel | undefined,
+): Set<string> {
+  if (!channel?.private) return new Set();
+  return new Set(
+    state.members
+      .filter((m) => channelLevel(state, m.id, channel) !== "NONE")
+      .map((m) => m.id.toLowerCase())
+      .filter((id) => ADDRESS.test(id)),
+  );
+}
+
+/** Brings a bucket's grants in line with its channel: READ for readers, nothing else. */
+export function planBucketAccess(
+  state: ServerState,
+  channel: Channel | undefined,
+  current: DocumentGrant[],
+): BucketAccessPlan {
+  const readers = bucketReaders(state, channel);
+  const held = new Map(
+    current.map((g) => [g.userAddress.toLowerCase(), g.permission]),
+  );
+  return {
+    protect: channel?.private === true,
+    revoke: current
+      .filter((g) => !readers.has(g.userAddress.toLowerCase()))
+      .map((g) => g.userAddress),
+    grant: [...readers].filter((address) => held.get(address) !== "READ"),
+  };
 }

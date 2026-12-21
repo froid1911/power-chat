@@ -103,6 +103,7 @@ describe("Message Bucket v1 posting", () => {
         deleted: false,
         replyToId: null,
         reactions: [],
+        attachments: [],
       },
       {
         id: "m2",
@@ -115,6 +116,7 @@ describe("Message Bucket v1 posting", () => {
         deleted: false,
         replyToId: "m1",
         reactions: [],
+        attachments: [],
       },
     ]);
   });
@@ -153,10 +155,106 @@ describe("Message Bucket v1 posting", () => {
 
   it("refuses empty and overlong messages", () => {
     let document = apply(open(), post("m1", "   "));
-    expect(lastError(document)).toBe("A message has 1 to 4000 characters.");
+    expect(lastError(document)).toBe(
+      "A message has 1 to 4000 characters, or files.",
+    );
     document = apply(document, post("m2", "x".repeat(4001)));
-    expect(lastError(document)).toBe("A message has 1 to 4000 characters.");
+    expect(lastError(document)).toBe(
+      "A message has 1 to 4000 characters, or files.",
+    );
     expect(document.state.global.messages).toStrictEqual([]);
+  });
+});
+
+const REF = `attachment://v1:${"ab".repeat(32)}` as const;
+function postFiles(id: string, content: string, count = 1): Action {
+  return actions.postMessage({
+    id,
+    authorId: "alice",
+    authorName: "Alice",
+    content,
+    createdAt: AT,
+    attachments: Array.from({ length: count }, (_, i) => ({
+      id: `${id}-f${i}`,
+      file: REF,
+      fileName: ` photo-${i}.png `,
+      mimeType: "Image/PNG",
+      sizeBytes: 2048,
+      width: 640,
+      height: 480,
+    })),
+  });
+}
+
+describe("Message Bucket v1 files", () => {
+  it("posts files, with or without text, and keeps their details", () => {
+    const document = apply(
+      open(),
+      postFiles("m1", "  "),
+      postFiles("m2", "look", 2),
+    );
+    const [first, second] = document.state.global.messages;
+    expect(first.content).toBe("");
+    expect(first.attachments).toStrictEqual([
+      {
+        id: "m1-f0",
+        file: REF,
+        fileName: "photo-0.png",
+        mimeType: "image/png",
+        sizeBytes: 2048,
+        width: 640,
+        height: 480,
+      },
+    ]);
+    expect(second.attachments).toHaveLength(2);
+  });
+
+  it("refuses too many files and files without a name, type or size", () => {
+    let document = apply(open(), postFiles("m1", "x", 11));
+    expect(lastError(document)).toBe("A message carries at most 10 files.");
+    for (const bad of [
+      { fileName: " " },
+      { mimeType: "png" },
+      { sizeBytes: -1 },
+      { sizeBytes: 1.5 },
+    ]) {
+      document = apply(
+        open(),
+        actions.postMessage({
+          id: "m2",
+          authorId: "alice",
+          authorName: "Alice",
+          content: "x",
+          createdAt: AT,
+          attachments: [
+            {
+              id: "f",
+              file: REF,
+              fileName: "a.txt",
+              mimeType: "text/plain",
+              sizeBytes: 1,
+              ...bad,
+            },
+          ],
+        }),
+      );
+      expect(lastError(document)).toMatch(/needs a name/);
+    }
+  });
+
+  it("lets a message with files lose its text, and drops the files on delete", () => {
+    let document = apply(
+      open(),
+      postFiles("m1", "caption"),
+      actions.editMessage({ id: "m1", content: " ", editedAt: LATER }),
+    );
+    expect(lastError(document)).toBeUndefined();
+    expect(document.state.global.messages[0].content).toBe("");
+    document = apply(
+      document,
+      actions.deleteMessage({ id: "m1", deletedAt: LATER }),
+    );
+    expect(document.state.global.messages[0].attachments).toStrictEqual([]);
   });
 });
 

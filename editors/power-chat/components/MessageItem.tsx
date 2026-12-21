@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 import type { ChatMessage } from "../lib/api.js";
+import { gifOf } from "../lib/files.js";
 import {
   isEmojiOnly,
   mentions,
@@ -7,9 +8,27 @@ import {
   shortTime,
   stamp,
 } from "../lib/format.js";
-import { EditIcon, ReplyIcon, SmileIcon, TrashIcon } from "./icons.js";
-import { EmojiPicker, QUICK_REACTIONS } from "./EmojiPicker.js";
+import {
+  EmojiPicker,
+  useQuickReactions,
+  type PickerAnchor,
+} from "./EmojiPicker.js";
+import { SmileIcon } from "./icons.js";
+import { GifEmbed, MessageFiles } from "./MessageFiles.js";
+import { MessageMenu } from "./MessageMenu.js";
 import { Avatar } from "./ui.js";
+
+const LONG_PRESS_MS = 450;
+
+/** A quoted message's text, or what it sent when it was only files. */
+function quoteOf(reply: NonNullable<ChatMessage["reply"]>): string {
+  if (reply.content) return gifOf(reply.content) ? "GIF" : reply.content;
+  if (reply.attachmentCount > 0)
+    return reply.attachmentCount === 1
+      ? "Sent a file"
+      : `Sent ${reply.attachmentCount} files`;
+  return "";
+}
 
 export type MessageActions = {
   onReply: (message: ChatMessage) => void;
@@ -18,6 +37,7 @@ export type MessageActions = {
   /** `skipConfirm` is true for a Shift-click, which deletes without asking. */
   onDelete: (message: ChatMessage, skipConfirm: boolean) => void;
   onJump: (messageId: string) => void;
+  onCopy: (message: ChatMessage) => void;
 };
 
 export const MessageItem = memo(function MessageItem({
@@ -28,6 +48,7 @@ export const MessageItem = memo(function MessageItem({
   roleColor,
   canModerate,
   highlighted,
+  active = false,
   actions,
 }: {
   message: ChatMessage;
@@ -37,15 +58,58 @@ export const MessageItem = memo(function MessageItem({
   roleColor?: string;
   canModerate: boolean;
   highlighted: boolean;
+  /** Picked with the arrow keys in the message list. */
+  active?: boolean;
   actions: MessageActions;
 }) {
-  const [picking, setPicking] = useState(false);
+  const [picker, setPicker] = useState<{
+    anchor: PickerAnchor;
+    align: "left" | "right";
+    from: "pill" | "menu";
+  } | null>(null);
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    keyboard: boolean;
+  } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(message.content);
   const editRef = useRef<HTMLTextAreaElement>(null);
+  const press = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const quick = useQuickReactions(4);
   const own = message.authorId === meId;
-  const mentioned = !own && mentions(message.content, meName);
+  // A reply to you counts as a mention, as it does in the channel list.
+  const mentioned =
+    !own &&
+    (mentions(message.content, meName) || message.reply?.authorId === meId);
   const bigEmoji = isEmojiOnly(message.content);
+  const gif = gifOf(message.content);
+  const actionable = !message.deleted && !message.pending && !editing;
+
+  /** Reacting with an emoji you already used takes it back, as a click on its pill does. */
+  const toggle = (emoji: string) => {
+    const mine = message.reactions
+      .find((r) => r.emoji === emoji)
+      ?.userIds.includes(meId);
+    actions.onReact(message, emoji, !mine);
+  };
+  const openPicker = (
+    from: "pill" | "menu",
+    anchor: PickerAnchor,
+    align: "left" | "right",
+  ) =>
+    setPicker((current) =>
+      current?.from === from ? null : { anchor, align, from },
+    );
+  const startEdit = () => {
+    setDraft(message.content);
+    setEditing(true);
+  };
+  const cancelPress = () => {
+    if (press.current) clearTimeout(press.current);
+    press.current = null;
+  };
 
   useEffect(() => {
     if (editing) {
@@ -67,16 +131,61 @@ export const MessageItem = memo(function MessageItem({
 
   return (
     <div
+      ref={rootRef}
       id={`msg-${message.id}`}
+      data-message-id={message.id}
       className={`group relative flex gap-4 px-4 pr-12 ${grouped ? "py-[2px]" : "mt-[17px] pt-[2px] pb-[2px]"} ${
         mentioned
           ? "border-l-2 border-[var(--pc-amber)] bg-[var(--pc-mention)] pl-[14px]"
           : "hover:bg-black/[0.06]"
-      } ${highlighted ? "pc-flash" : ""} ${message.pending ? "opacity-60" : ""}`}
+      } ${highlighted ? "pc-flash" : ""} ${message.pending ? "opacity-60" : ""} ${menu || active ? "bg-black/[0.06]" : ""} ${
+        active ? "shadow-[inset_2px_0_0_var(--pc-amber)]" : ""
+      }`}
+      onContextMenu={(e) => {
+        // Keep the browser's menu for copying a selection or a link, and
+        // leave the open menu and picker, which sit inside this row, alone.
+        const target = e.target as HTMLElement;
+        const selected = window.getSelection()?.toString();
+        if (
+          !actionable ||
+          selected ||
+          target.closest("a, [role=menu], [role=dialog]")
+        )
+          return;
+        e.preventDefault();
+        setPicker(null);
+        // The menu key, Shift+F10 or Enter in the message list: open it by
+        // the message rather than at a pointer that isn't there.
+        const keyboard = e.button !== 2 && !e.ctrlKey;
+        const rect = e.currentTarget.getBoundingClientRect();
+        setMenu(
+          keyboard
+            ? { x: rect.left + 72, y: rect.top + 22, keyboard }
+            : { x: e.clientX, y: e.clientY, keyboard },
+        );
+      }}
+      onTouchStart={(e) => {
+        if (
+          !actionable ||
+          (e.target as HTMLElement).closest("[role=menu], [role=dialog]")
+        )
+          return;
+        const touch = e.touches[0];
+        cancelPress();
+        press.current = setTimeout(() => {
+          if ("vibrate" in navigator) navigator.vibrate(10);
+          setMenu({ x: touch.clientX, y: touch.clientY, keyboard: false });
+        }, LONG_PRESS_MS);
+      }}
+      onTouchMove={cancelPress}
+      onTouchEnd={cancelPress}
+      onTouchCancel={cancelPress}
     >
       <div className="w-10 shrink-0">
         {grouped ? (
-          <span className="invisible block pt-[3px] text-right text-[11px] text-[var(--pc-text-3)] group-hover:visible">
+          <span
+            className={`block pt-[3px] text-right text-[11px] text-[var(--pc-text-3)] group-hover:visible ${active ? "visible" : "invisible"}`}
+          >
             {shortTime(message.createdAt)}
           </span>
         ) : (
@@ -110,7 +219,7 @@ export const MessageItem = memo(function MessageItem({
             <span className="truncate">
               {message.reply.deleted
                 ? "Original message was deleted"
-                : message.reply.content}
+                : quoteOf(message.reply)}
             </span>
           </button>
         )}
@@ -120,7 +229,7 @@ export const MessageItem = memo(function MessageItem({
             onClick={() => actions.onJump(message.reply!.id)}
             className="mb-0.5 block max-w-full truncate text-left text-[13px] text-[var(--pc-text-2)] hover:text-[var(--pc-text)]"
           >
-            Replying to {message.reply.authorName}: {message.reply.content}
+            Replying to {message.reply.authorName}: {quoteOf(message.reply)}
           </button>
         )}
         {!grouped && (
@@ -165,7 +274,9 @@ export const MessageItem = memo(function MessageItem({
           <p className="text-[14px] italic text-[var(--pc-text-3)]">
             This message was deleted.
           </p>
-        ) : (
+        ) : gif ? (
+          <GifEmbed url={gif} />
+        ) : message.content || message.editedAt || message.failed ? (
           <div
             className={`pc-message-text ${bigEmoji ? "text-[40px] leading-[1.2]" : "text-[var(--pc-text)]/95"}`}
           >
@@ -184,7 +295,8 @@ export const MessageItem = memo(function MessageItem({
               </span>
             )}
           </div>
-        )}
+        ) : null}
+        <MessageFiles message={message} />
         {message.reactions.length > 0 && !message.deleted && (
           <div className="mt-1 flex flex-wrap gap-1">
             {message.reactions.map((reaction) => {
@@ -213,83 +325,69 @@ export const MessageItem = memo(function MessageItem({
                 </button>
               );
             })}
+            {actionable && (
+              <button
+                type="button"
+                aria-label="Add a reaction"
+                title="Add a reaction"
+                onClick={(e) => openPicker("pill", e.currentTarget, "left")}
+                className={`flex h-[26px] items-center gap-0.5 rounded-lg border border-transparent bg-[var(--pc-raised)] px-1.5 text-[var(--pc-text-2)] transition hover:border-[var(--pc-line)] hover:text-[var(--pc-text)] focus-visible:opacity-100 ${
+                  picker?.from === "pill" || active
+                    ? "opacity-100"
+                    : "opacity-0 group-hover:opacity-100"
+                }`}
+              >
+                <SmileIcon size={16} />
+                <span className="text-[14px] font-semibold leading-none">
+                  +
+                </span>
+              </button>
+            )}
           </div>
         )}
       </div>
 
-      {!message.deleted && !message.pending && !editing && (
-        <div
-          className={`absolute -top-4 right-4 z-10 flex items-center rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)] p-0.5 shadow-lg ${
-            picking ? "flex" : "hidden group-hover:flex group-focus-within:flex"
-          }`}
-        >
-          {QUICK_REACTIONS.map((emoji) => (
-            <button
-              key={emoji}
-              type="button"
-              aria-label={`React with ${emoji}`}
-              onClick={() => actions.onReact(message, emoji, true)}
-              className="flex h-8 w-8 items-center justify-center rounded-md text-[17px] hover:bg-[var(--pc-hover)]"
-            >
-              {emoji}
-            </button>
-          ))}
-          <span className="mx-0.5 h-5 w-px bg-[var(--pc-line)]" />
-          <div className="relative">
-            <button
-              type="button"
-              aria-label="Add a reaction"
-              title="Add a reaction"
-              onClick={() => setPicking((v) => !v)}
-              className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)]"
-            >
-              <SmileIcon size={18} />
-            </button>
-            {picking && (
-              <EmojiPicker
-                onPick={(emoji) => {
-                  setPicking(false);
-                  actions.onReact(message, emoji, true);
-                }}
-                onClose={() => setPicking(false)}
-              />
-            )}
-          </div>
-          <button
-            type="button"
-            aria-label="Reply"
-            title="Reply"
-            onClick={() => actions.onReply(message)}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)]"
-          >
-            <ReplyIcon size={18} />
-          </button>
-          {own && (
-            <button
-              type="button"
-              aria-label="Edit"
-              title="Edit"
-              onClick={() => {
-                setDraft(message.content);
-                setEditing(true);
-              }}
-              className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)]"
-            >
-              <EditIcon size={17} />
-            </button>
-          )}
-          {(own || canModerate) && (
-            <button
-              type="button"
-              aria-label="Delete"
-              title="Delete (Shift-click to skip the question)"
-              onClick={(e) => actions.onDelete(message, e.shiftKey)}
-              className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--pc-danger)] hover:bg-[var(--pc-hover)]"
-            >
-              <TrashIcon size={17} />
-            </button>
-          )}
-        </div>
+      {picker && actionable && (
+        <EmojiPicker
+          anchor={picker.anchor}
+          align={picker.align}
+          onPick={(emoji) => {
+            setPicker(null);
+            toggle(emoji);
+          }}
+          onClose={() => setPicker(null)}
+        />
+      )}
+      {menu && actionable && (
+        <MessageMenu
+          at={menu}
+          quick={quick}
+          onReact={toggle}
+          onAddReaction={() =>
+            setPicker({
+              anchor: { x: menu.x, y: menu.y },
+              align: "left",
+              from: "menu",
+            })
+          }
+          onReply={() => actions.onReply(message)}
+          onCopy={message.content ? () => actions.onCopy(message) : undefined}
+          onEdit={own ? startEdit : undefined}
+          onDelete={
+            own || canModerate
+              ? (skipConfirm) => actions.onDelete(message, skipConfirm)
+              : undefined
+          }
+          onClose={() => {
+            // Back to the message list for someone using the keyboard.
+            if (menu.keyboard) {
+              rootRef.current
+                ?.closest<HTMLElement>("[data-message-list]")
+                ?.focus({ preventScroll: true });
+            }
+            setMenu(null);
+          }}
+        />
       )}
     </div>
   );

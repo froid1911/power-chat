@@ -106,6 +106,47 @@ export const LayersIcon = make(
   </>,
 );
 
+export const LockIcon = make(
+  <>
+    <rect x="5" y="11" width="14" height="10" rx="2" />
+    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+  </>,
+);
+
+export const PlusCircleIcon = make(
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 8v8M8 12h8" />
+  </>,
+);
+export const FileIcon = make(
+  <>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5" />
+  </>,
+);
+export const DownloadIcon = make(
+  <>
+    <path d="M12 4v11M7 10l5 5 5-5" />
+    <path d="M5 19h14" />
+  </>,
+);
+export const PlayIcon = make(<path d="M8 5v14l11-7z" />);
+export const ImageIcon = make(
+  <>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <circle cx="9" cy="10" r="2" />
+    <path d="m21 16-5-5-9 9" />
+  </>,
+);
+
+export const ShieldIcon = make(
+  <>
+    <path d="M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6z" />
+    <path d="m9 12 2 2 4-4" />
+  </>,
+);
+
 /** The Power Chat app icon, the same tile its drives show in Connect. */
 export function PowerChatMark({ size = 28 }: { size?: number }) {
   return (
