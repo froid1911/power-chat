@@ -244,12 +244,12 @@ export function isGiphyMedia(url: string): boolean {
 
 const HOUR = 60 * 60_000;
 
-/** The Giphy calls one Switchboard may make an hour: `GIPHY_MAX_CALLS_PER_HOUR`, 90 by default (a beta key allows 100). */
+/** The Giphy calls one Switchboard may make an hour: `GIPHY_MAX_CALLS_PER_HOUR`, 100 by default (what a beta key allows). */
 export function gifCallsPerHour(
   env: Record<string, string | undefined> = process.env,
 ): number {
   const n = Number(env.GIPHY_MAX_CALLS_PER_HOUR);
-  return Number.isInteger(n) && n > 0 ? n : 90;
+  return Number.isInteger(n) && n > 0 ? n : 100;
 }
 
 /** A search as the cache keys it: "Cat  " and "cat" are one search. */

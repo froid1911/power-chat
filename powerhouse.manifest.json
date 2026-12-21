@@ -47,5 +47,52 @@
       "name": "power-chat-api"
     }
   ],
-  "config": []
+  "config": [
+    {
+      "name": "GIPHY_API_KEY",
+      "type": "secret",
+      "required": false,
+      "description": "Giphy API key. Turns on GIF search in the composer; without it the GIF button stays hidden. Searches go through the Power Chat API, which keeps the key."
+    },
+    {
+      "name": "GIPHY_RATING",
+      "type": "var",
+      "default": "r",
+      "description": "The highest Giphy content rating shown: g, pg, pg-13 or r."
+    },
+    {
+      "name": "GIPHY_MAX_CALLS_PER_HOUR",
+      "type": "var",
+      "default": "100",
+      "description": "Giphy calls this Switchboard may make an hour, shared by everyone on it. Answers are cached for an hour; past the budget, earlier answers are served. A Giphy beta key allows 100."
+    },
+    {
+      "name": "POWER_CHAT_MAX_FILE_MB",
+      "type": "var",
+      "default": "8",
+      "description": "The largest file, in megabytes, a message may carry."
+    },
+    {
+      "name": "POWER_CHAT_BLOCKED_FILE_TYPES",
+      "type": "var",
+      "description": "File extensions nobody may send, comma-separated, such as exe,msi,bat,scr."
+    },
+    {
+      "name": "CLAMAV_HOST",
+      "type": "var",
+      "description": "A clamd server to scan files with before anyone downloads them. Unset, files aren't scanned."
+    },
+    {
+      "name": "CLAMAV_PORT",
+      "type": "var",
+      "default": "3310",
+      "description": "The clamd server's TCP port."
+    },
+    {
+      "name": "CLAMAV_TIMEOUT_MS",
+      "type": "var",
+      "default": "30000",
+      "description": "How long to wait for clamd before holding a file back."
+    }
+  ]
 }

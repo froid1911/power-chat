@@ -609,7 +609,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     );
     url.searchParams.set("api_key", key);
     url.searchParams.set("limit", String(limit));
-    url.searchParams.set("rating", process.env.GIPHY_RATING ?? "pg-13");
+    url.searchParams.set("rating", process.env.GIPHY_RATING ?? "r");
     url.searchParams.set("bundle", "messaging_non_clips");
     if (q) url.searchParams.set("q", q);
     const response = await fetch(url, { signal: AbortSignal.timeout(5000) });

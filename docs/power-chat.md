@@ -113,10 +113,10 @@ How it works: the app hashes and uploads the bytes with Connect's attachment cli
 | `POWER_CHAT_BLOCKED_FILE_TYPES`                   | none                 | Extensions nobody may send, such as `exe,msi,bat,scr`.                                               |
 | `CLAMAV_HOST`, `CLAMAV_PORT`, `CLAMAV_TIMEOUT_MS` | off, `3310`, `30000` | Scan files with a clamd server before anyone downloads them.                                         |
 | `GIPHY_API_KEY`                                   | off                  | Turns on GIF search. Keep it out of git: in Vetra, put it in the project's `.env`, which is ignored. |
-| `GIPHY_MAX_CALLS_PER_HOUR`                        | `90`                 | Giphy calls this Switchboard may make an hour. Raise it with a production key.                       |
-| `GIPHY_RATING`                                    | `pg-13`              | The highest Giphy content rating shown.                                                              |
+| `GIPHY_MAX_CALLS_PER_HOUR`                        | `100`                | Giphy calls this Switchboard may make an hour. Raise it with a production key.                       |
+| `GIPHY_RATING`                                    | `r`                  | The highest Giphy content rating shown.                                                              |
 
-Files need Switchboard's `attachments` plugin, which `ph init` and Vetra include. On a deployed Switchboard with filesystem storage, set `PH_ATTACHMENT_URL_SIGNING_SECRET` (32 characters or more), or use S3 storage; see the Powerhouse docs on storing attachments. Switchboard reads `.env` only when it starts, so restart it after changing these settings.
+The package manifest declares these settings under `config`, so a host that reads it can ask for them. Files need Switchboard's `attachments` plugin, which `ph init` and Vetra include. On a deployed Switchboard with filesystem storage, set `PH_ATTACHMENT_URL_SIGNING_SECRET` (32 characters or more), or use S3 storage; see the Powerhouse docs on storing attachments. Switchboard reads `.env` only when it starts, so restart it after changing these settings.
 
 ## Known limits and next steps
 

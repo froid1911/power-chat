@@ -210,7 +210,7 @@ describe("GIFs", () => {
     budget.block();
     expect(budget.take()).toBe(false);
     expect(budget.waitMs()).toBe(60 * 60_000);
-    expect(gifCallsPerHour({})).toBe(90);
+    expect(gifCallsPerHour({})).toBe(100);
     expect(gifCallsPerHour({ GIPHY_MAX_CALLS_PER_HOUR: "500" })).toBe(500);
   });
 });
