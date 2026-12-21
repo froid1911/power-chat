@@ -1,0 +1,519 @@
+/**
+ * Chat state for one open server: the live event stream, channel history,
+ * presence, typing and stats.
+ */
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { ReactNode } from "react";
+import type {
+  ChatApi,
+  ChatEvent,
+  ChatMessage,
+  ChatStats,
+  PresenceUser,
+} from "./api.js";
+import type { Me } from "./identity.js";
+
+type Listener = (event: ChatEvent) => void;
+
+class EventHub {
+  private listeners = new Set<Listener>();
+  on(listener: Listener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  emit(event: ChatEvent): void {
+    for (const listener of this.listeners) listener(event);
+  }
+}
+
+type ChatContextValue = {
+  api: ChatApi;
+  me: Me;
+  serverId: string;
+  hub: EventHub;
+  connected: boolean;
+};
+
+const ChatContext = createContext<ChatContextValue | null>(null);
+
+export function ChatProvider({
+  api,
+  me,
+  serverId,
+  children,
+}: {
+  api: ChatApi;
+  me: Me;
+  serverId: string;
+  children: ReactNode;
+}) {
+  // The provider is keyed by server, so one hub per mount is one per server.
+  const hub = useMemo(() => new EventHub(), []);
+  const [connected, setConnected] = useState(false);
+  useEffect(
+    () => api.events(serverId, (event) => hub.emit(event), setConnected),
+    [api, serverId, hub],
+  );
+  const value = useMemo(
+    () => ({ api, me, serverId, hub, connected }),
+    [api, me, serverId, hub, connected],
+  );
+  return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
+}
+
+export function useChat(): ChatContextValue {
+  const value = useContext(ChatContext);
+  if (!value) throw new Error("useChat needs a ChatProvider.");
+  return value;
+}
+
+export function useChatEvents(listener: Listener): void {
+  const { hub } = useChat();
+  const ref = useRef(listener);
+  useLayoutEffect(() => {
+    ref.current = listener;
+  });
+  useEffect(() => hub.on((event) => ref.current(event)), [hub]);
+}
+
+// ── channel history ───────────────────────────────────────────────────────
+
+/** At most this many messages stay in memory; scrolling pages the rest. */
+const WINDOW = 360;
+const PAGE = 60;
+
+export type ChannelState = {
+  messages: ChatMessage[];
+  hasMore: boolean;
+  hasNewer: boolean;
+  loading: boolean;
+  loadingOlder: boolean;
+  loadingNewer: boolean;
+  total: number;
+  tookMs: number | null;
+  error: string | null;
+  highlightId: string | null;
+  unseen: number;
+};
+
+const EMPTY: ChannelState = {
+  messages: [],
+  hasMore: false,
+  hasNewer: false,
+  loading: true,
+  loadingOlder: false,
+  loadingNewer: false,
+  total: 0,
+  tookMs: null,
+  error: null,
+  highlightId: null,
+  unseen: 0,
+};
+
+const cursorOf = (m: ChatMessage) => `${m.createdAt}|${m.id}`;
+
+/**
+ * Adds messages that arrived live but aren't in a fetched page yet, because
+ * the index lags the write by a moment: a page never hides a fresh message.
+ */
+function withLive(
+  messages: ChatMessage[],
+  live: Map<string, ChatMessage>,
+): ChatMessage[] {
+  if (live.size === 0) return messages;
+  const known = new Set(messages.map((m) => m.id));
+  const tail = messages.at(-1)?.createdAt ?? "";
+  const extra = [...live.values()].filter(
+    (m) => !known.has(m.id) && m.createdAt >= tail,
+  );
+  if (extra.length === 0) return messages;
+  return [
+    ...messages,
+    ...extra.sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+  ];
+}
+
+function upsert(list: ChatMessage[], message: ChatMessage): ChatMessage[] {
+  const index = list.findIndex((m) => m.id === message.id);
+  if (index === -1) return [...list, message];
+  const next = list.slice();
+  next[index] = { ...message, pending: false, failed: false };
+  return next;
+}
+
+export function useChannel(channelId: string | null) {
+  const { api, serverId } = useChat();
+  const [state, setState] = useState<ChannelState>(EMPTY);
+  const stateRef = useRef(state);
+  useLayoutEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+  const generation = useRef(0);
+  const live = useRef(new Map<string, ChatMessage>());
+
+  const loadLatest = useCallback(async () => {
+    if (!channelId) return;
+    const gen = ++generation.current;
+    setState((s) => ({ ...EMPTY, loading: true, total: s.total }));
+    try {
+      const page = await api.messages({ serverId, channelId, limit: PAGE });
+      if (gen !== generation.current) return;
+      setState({
+        ...EMPTY,
+        loading: false,
+        messages: withLive(page.messages, live.current),
+        hasMore: page.hasMore,
+        total: page.totalInChannel,
+        tookMs: page.tookMs,
+      });
+    } catch (error) {
+      if (gen !== generation.current) return;
+      setState({ ...EMPTY, loading: false, error: (error as Error).message });
+    }
+  }, [api, serverId, channelId]);
+
+  // The view mounts once per channel, starting empty and loading.
+  useEffect(() => {
+    if (!channelId) return;
+    const gen = ++generation.current;
+    api
+      .messages({ serverId, channelId, limit: PAGE })
+      .then((page) => {
+        if (gen !== generation.current) return;
+        setState({
+          ...EMPTY,
+          loading: false,
+          messages: withLive(page.messages, live.current),
+          hasMore: page.hasMore,
+          total: page.totalInChannel,
+          tookMs: page.tookMs,
+        });
+      })
+      .catch((error: Error) => {
+        if (gen !== generation.current) return;
+        setState({ ...EMPTY, loading: false, error: error.message });
+      });
+  }, [api, serverId, channelId]);
+
+  const loadOlder = useCallback(async () => {
+    const s = stateRef.current;
+    if (!channelId || s.loadingOlder || !s.hasMore) return;
+    const oldest = s.messages.find((m) => !m.pending);
+    if (!oldest) return;
+    const gen = generation.current;
+    setState((prev) => ({ ...prev, loadingOlder: true }));
+    try {
+      const page = await api.messages({
+        serverId,
+        channelId,
+        before: cursorOf(oldest),
+        limit: PAGE,
+      });
+      if (gen !== generation.current) return;
+      setState((prev) => {
+        let messages = [...page.messages, ...prev.messages];
+        let hasNewer = prev.hasNewer;
+        if (messages.length > WINDOW) {
+          messages = messages.slice(0, WINDOW);
+          hasNewer = true;
+        }
+        return {
+          ...prev,
+          messages,
+          hasMore: page.hasMore,
+          hasNewer,
+          loadingOlder: false,
+          tookMs: page.tookMs,
+          total: page.totalInChannel,
+        };
+      });
+    } catch {
+      setState((prev) => ({ ...prev, loadingOlder: false }));
+    }
+  }, [api, serverId, channelId]);
+
+  const loadNewer = useCallback(async () => {
+    const s = stateRef.current;
+    if (!channelId || s.loadingNewer || !s.hasNewer) return;
+    const newest = [...s.messages].reverse().find((m) => !m.pending);
+    if (!newest) return;
+    const gen = generation.current;
+    setState((prev) => ({ ...prev, loadingNewer: true }));
+    try {
+      const page = await api.messages({
+        serverId,
+        channelId,
+        after: cursorOf(newest),
+        limit: PAGE,
+      });
+      if (gen !== generation.current) return;
+      setState((prev) => {
+        let messages = [...prev.messages, ...page.messages];
+        if (!page.hasNewer) messages = withLive(messages, live.current);
+        let hasMore = prev.hasMore;
+        if (messages.length > WINDOW) {
+          messages = messages.slice(messages.length - WINDOW);
+          hasMore = true;
+        }
+        return {
+          ...prev,
+          messages,
+          hasMore,
+          hasNewer: page.hasNewer,
+          loadingNewer: false,
+          tookMs: page.tookMs,
+          unseen: page.hasNewer ? prev.unseen : 0,
+        };
+      });
+    } catch {
+      setState((prev) => ({ ...prev, loadingNewer: false }));
+    }
+  }, [api, serverId, channelId]);
+
+  const jumpTo = useCallback(
+    async (messageId: string) => {
+      const gen = ++generation.current;
+      setState((s) => ({ ...s, loading: true }));
+      try {
+        const page = await api.around(serverId, messageId);
+        if (gen !== generation.current) return;
+        setState({
+          ...EMPTY,
+          loading: false,
+          messages: page.messages,
+          hasMore: page.hasMore,
+          hasNewer: page.hasNewer,
+          total: page.totalInChannel,
+          tookMs: page.tookMs,
+          highlightId: messageId,
+        });
+      } catch (error) {
+        setState((s) => ({
+          ...s,
+          loading: false,
+          error: (error as Error).message,
+        }));
+      }
+    },
+    [api, serverId],
+  );
+
+  useChatEvents((event) => {
+    if (!channelId || event.channelId !== channelId || !event.message) return;
+    const message = event.message;
+    if (event.kind === "MESSAGE_CREATED") {
+      live.current.set(message.id, message);
+      if (live.current.size > 200) {
+        const oldest = live.current.keys().next().value;
+        if (oldest !== undefined) live.current.delete(oldest);
+      }
+    }
+    setState((prev) => {
+      if (event.kind === "MESSAGE_CREATED") {
+        const known = prev.messages.some((m) => m.id === message.id);
+        if (prev.hasNewer && !known) {
+          return { ...prev, unseen: prev.unseen + 1, total: prev.total + 1 };
+        }
+        let messages = upsert(prev.messages, message);
+        let hasMore = prev.hasMore;
+        if (messages.length > WINDOW) {
+          messages = messages.slice(messages.length - WINDOW);
+          hasMore = true;
+        }
+        return {
+          ...prev,
+          messages,
+          hasMore,
+          total: known ? prev.total : prev.total + 1,
+        };
+      }
+      if (!prev.messages.some((m) => m.id === message.id)) return prev;
+      return { ...prev, messages: upsert(prev.messages, message) };
+    });
+  });
+
+  const addPending = useCallback((message: ChatMessage) => {
+    setState((prev) => ({
+      ...prev,
+      messages: [...prev.messages, { ...message, pending: true }],
+    }));
+  }, []);
+  const confirm = useCallback((message: ChatMessage) => {
+    setState((prev) => ({ ...prev, messages: upsert(prev.messages, message) }));
+  }, []);
+  const fail = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      messages: prev.messages.map((m) =>
+        m.id === id ? { ...m, pending: false, failed: true } : m,
+      ),
+    }));
+  }, []);
+  const replace = useCallback((message: ChatMessage) => {
+    setState((prev) => ({ ...prev, messages: upsert(prev.messages, message) }));
+  }, []);
+  const clearHighlight = useCallback(() => {
+    setState((prev) =>
+      prev.highlightId ? { ...prev, highlightId: null } : prev,
+    );
+  }, []);
+
+  return {
+    state,
+    loadLatest,
+    loadOlder,
+    loadNewer,
+    jumpTo,
+    addPending,
+    confirm,
+    fail,
+    replace,
+    clearHighlight,
+  };
+}
+
+// ── typing ────────────────────────────────────────────────────────────────
+
+export function useTyping(channelId: string | null): string[] {
+  const { me } = useChat();
+  const [typing, setTyping] = useState<
+    Map<string, { name: string; until: number }>
+  >(new Map());
+
+  useChatEvents((event) => {
+    if (!channelId || event.channelId !== channelId) return;
+    if (event.kind === "TYPING" && event.user && event.user.userId !== me.id) {
+      const user = event.user;
+      setTyping((prev) =>
+        new Map(prev).set(user.userId, {
+          name: user.userName,
+          until: Date.now() + 4500,
+        }),
+      );
+    }
+    if (event.kind === "MESSAGE_CREATED" && event.message) {
+      const author = event.message.authorId;
+      setTyping((prev) => {
+        if (!prev.has(author)) return prev;
+        const next = new Map(prev);
+        next.delete(author);
+        return next;
+      });
+    }
+  });
+
+  useEffect(() => {
+    if (typing.size === 0) return;
+    const timer = setInterval(() => {
+      setTyping((prev) => {
+        const now = Date.now();
+        const next = new Map([...prev].filter(([, v]) => v.until > now));
+        return next.size === prev.size ? prev : next;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [typing.size]);
+
+  return [...typing.values()].map((v) => v.name);
+}
+
+// ── presence ──────────────────────────────────────────────────────────────
+
+export function usePresence(
+  voiceChannelId: string | null,
+  muted: boolean,
+): PresenceUser[] {
+  const { api, me, serverId } = useChat();
+  const [users, setUsers] = useState<PresenceUser[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    const beat = () =>
+      api
+        .heartbeat({
+          serverId,
+          userId: me.id,
+          userName: me.name,
+          avatarColor: me.color,
+          voiceChannelId,
+          muted,
+        })
+        .then((list) => alive && setUsers(list))
+        .catch(() => undefined);
+    void beat();
+    const timer = setInterval(() => void beat(), 15_000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [api, serverId, me.id, me.name, me.color, voiceChannelId, muted]);
+
+  useEffect(() => {
+    const leave = () => {
+      void api
+        .heartbeat({
+          serverId,
+          userId: me.id,
+          userName: me.name,
+          leaving: true,
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      leave();
+    };
+  }, [api, serverId, me.id, me.name]);
+
+  useChatEvents((event) => {
+    if (event.kind !== "PRESENCE") return;
+    void api
+      .presence(serverId)
+      .then(setUsers)
+      .catch(() => undefined);
+  });
+
+  return users;
+}
+
+// ── stats ─────────────────────────────────────────────────────────────────
+
+export function useStats(channelId: string | null, intervalMs: number) {
+  const { api, serverId } = useChat();
+  const [stats, setStats] = useState<ChatStats | null>(null);
+  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const refresh = useCallback(() => {
+    api
+      .stats(serverId, channelId ?? undefined)
+      .then(setStats)
+      .catch(() => undefined);
+  }, [api, serverId, channelId]);
+
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(refresh, intervalMs);
+    return () => clearInterval(timer);
+  }, [refresh, intervalMs]);
+
+  useChatEvents((event) => {
+    if (event.kind !== "MESSAGE_CREATED") return;
+    if (pending.current) return;
+    pending.current = setTimeout(() => {
+      pending.current = null;
+      refresh();
+    }, 1200);
+  });
+
+  return { stats, refresh };
+}

@@ -6,10 +6,46 @@
     "name": "",
     "url": ""
   },
-  "documentModels": [],
-  "apps": [],
-  "editors": [],
-  "processors": [],
-  "subgraphs": [],
+  "documentModels": [
+    {
+      "id": "powerchat/chat-server",
+      "name": "Chat Server"
+    },
+    {
+      "id": "powerchat/message-bucket",
+      "name": "Message Bucket"
+    }
+  ],
+  "apps": [
+    {
+      "id": "power-chat",
+      "name": "Power Chat",
+      "documentTypes": ["powerhouse/document-drive"]
+    }
+  ],
+  "editors": [
+    {
+      "id": "chat-server-editor",
+      "name": "Chat Server Editor",
+      "documentTypes": ["powerchat/chat-server"]
+    },
+    {
+      "id": "message-bucket-editor",
+      "name": "Message Bucket Editor",
+      "documentTypes": ["powerchat/message-bucket"]
+    }
+  ],
+  "processors": [
+    {
+      "id": "message-index",
+      "name": "Message Index"
+    }
+  ],
+  "subgraphs": [
+    {
+      "id": "power-chat-api",
+      "name": "power-chat-api"
+    }
+  ],
   "config": []
 }

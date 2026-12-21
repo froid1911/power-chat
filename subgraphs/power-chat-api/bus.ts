@@ -1,0 +1,94 @@
+/**
+ * An in-process event bus for live chat events: new, edited and deleted
+ * messages, reactions, typing and presence.
+ *
+ * Typing and presence never become operations: they are worth nothing a few
+ * seconds later, and storing them would bloat history. The bus lives on
+ * `globalThis`, so it survives Vetra reloading the subgraph's code. One
+ * Switchboard process holds one bus; several replicas would need a shared
+ * pub/sub such as Redis behind the same interface.
+ */
+
+export type ChatEventKind =
+  | "MESSAGE_CREATED"
+  | "MESSAGE_UPDATED"
+  | "MESSAGE_DELETED"
+  | "TYPING"
+  | "PRESENCE"
+  | "SERVER_UPDATED";
+
+export type ChatEvent = {
+  kind: ChatEventKind;
+  serverId: string;
+  channelId?: string | null;
+  messageId?: string | null;
+  message?: unknown;
+  user?: unknown;
+  at: string;
+};
+
+type Listener = (event: ChatEvent) => void;
+
+const BUS_KEY = Symbol.for("power-chat.bus");
+
+function listeners(): Set<Listener> {
+  const holder = globalThis as { [BUS_KEY]?: Set<Listener> };
+  holder[BUS_KEY] ??= new Set<Listener>();
+  return holder[BUS_KEY];
+}
+
+export function publish(event: ChatEvent): void {
+  for (const listener of listeners()) {
+    try {
+      listener(event);
+    } catch {
+      // A broken subscriber must not stop the others.
+    }
+  }
+}
+
+/** The events of one server, as an async iterable that ends when the client leaves. */
+export function subscribe(serverId: string): AsyncIterableIterator<ChatEvent> {
+  const queue: ChatEvent[] = [];
+  let wake: ((result: IteratorResult<ChatEvent>) => void) | undefined;
+  let done = false;
+
+  const listener: Listener = (event) => {
+    if (event.serverId !== serverId) return;
+    if (wake) {
+      const resolve = wake;
+      wake = undefined;
+      resolve({ value: event, done: false });
+    } else if (queue.length < 1000) {
+      queue.push(event);
+    }
+  };
+  listeners().add(listener);
+
+  const finish = (): Promise<IteratorResult<ChatEvent>> => {
+    done = true;
+    listeners().delete(listener);
+    queue.length = 0;
+    if (wake) {
+      wake({ value: undefined, done: true });
+      wake = undefined;
+    }
+    return Promise.resolve({ value: undefined, done: true });
+  };
+
+  return {
+    next(): Promise<IteratorResult<ChatEvent>> {
+      if (done) return Promise.resolve({ value: undefined, done: true });
+      const event = queue.shift();
+      if (event) return Promise.resolve({ value: event, done: false });
+      return new Promise((resolve) => {
+        wake = resolve;
+      });
+    },
+    return: finish,
+    throw: finish,
+    [Symbol.asyncIterator]() {
+      return this;
+    },
+  };
+}

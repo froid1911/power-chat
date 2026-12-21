@@ -8,13 +8,25 @@
     "port": 6463
   },
   "reactor": {
-    "port": 7463
+    "port": 7463,
+    "keyframes": {
+      "default": {
+        "interval": 10,
+        "keep": 3
+      },
+      "types": {
+        "powerchat/message-bucket": {
+          "interval": 100,
+          "keep": 1
+        }
+      }
+    }
   },
   "packages": [],
   "packageRegistryUrl": "https://registry.vetra.io",
   "connect": {
     "branding": {
-      "appName": "Powerhouse Connect",
+      "appName": "Power Chat",
       "icon": null,
       "favicon": null,
       "loader": null
@@ -79,7 +91,10 @@
     }
   },
   "vetra": {
-    "connectPort": 2463
+    "connectPort": 2463,
+    "previewDrive": {
+      "app": "power-chat"
+    }
   },
   "assistant": {
     "port": 4910

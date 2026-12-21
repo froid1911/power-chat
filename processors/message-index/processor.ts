@@ -1,0 +1,358 @@
+import { RelationalDbProcessor } from "@powerhousedao/shared/processors";
+import type { OperationWithContext } from "document-model";
+import type { Insertable } from "kysely";
+import {
+  BUCKET_TYPE,
+  DRIVE_TYPE,
+  INDEX_NAMESPACE,
+  SERVER_TYPE,
+} from "./config.js";
+import { up } from "./migrations.js";
+import type { DB, MessagesTable, ReactionsTable } from "./schema.js";
+
+type BucketKey = { serverId: string; channelId: string };
+
+type MessageRow = Insertable<MessagesTable>;
+
+type InitInput = {
+  serverId: string;
+  channelId: string;
+  sequence: number;
+  capacity: number;
+  openedAt: string;
+};
+type PostInput = {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorColor?: string | null;
+  content: string;
+  createdAt: string;
+  replyToId?: string | null;
+};
+type EditInput = { id: string; content: string; editedAt: string };
+type DeleteInput = { id: string; deletedAt: string };
+type ReactionInput = { messageId: string; emoji: string; userId: string };
+type SealInput = { sealedAt: string };
+type AddFileInput = { id: string; documentType?: string };
+
+/** Deletes a document through the reactor; set by the factory in Switchboard. */
+export type DeleteDocument = (documentId: string) => Promise<unknown>;
+
+const INSERT_CHUNK = 400;
+
+/**
+ * Indexes every Message Bucket into one set of tables: buckets, messages and
+ * reactions. It reads each operation's action input, never the bucket's whole
+ * state, so indexing a message costs the same in an empty bucket as in a full
+ * one. Writes are idempotent, because the host may deliver an operation twice.
+ *
+ * It also watches drives and chat servers: deleting a drive deletes its chat
+ * server, and deleting a chat server deletes its message buckets, so no
+ * history is left behind in the archive.
+ */
+export class MessageIndex extends RelationalDbProcessor<DB> {
+  deleteDocument?: DeleteDocument;
+  private readonly bucketKeys = new Map<string, BucketKey>();
+  private pendingPosts: MessageRow[] = [];
+  private pendingReactions: Array<Insertable<ReactionsTable>> = [];
+
+  async onOperations(operations: OperationWithContext[]): Promise<void> {
+    for (const { operation, context } of operations) {
+      const type = operation.action.type;
+
+      if (type === "DELETE_DOCUMENT" || type === "PURGE_DOCUMENT") {
+        await this.flushPosts();
+        const input = operation.action.input as { documentId?: string };
+        const documentId = input.documentId ?? context.documentId;
+        if (context.documentType === DRIVE_TYPE) {
+          await this.removeDrive(documentId);
+        } else if (context.documentType === SERVER_TYPE) {
+          await this.removeServer(documentId, false);
+        } else {
+          this.bucketKeys.delete(documentId);
+          await this.deleteDocumentRows(documentId);
+        }
+        continue;
+      }
+
+      // A rejected operation changed nothing, so it indexes nothing.
+      if (context.scope !== "global" || operation.error) continue;
+
+      if (context.documentType === DRIVE_TYPE) {
+        if (type === "ADD_FILE") {
+          const file = operation.action.input as AddFileInput;
+          if (file.documentType === SERVER_TYPE) {
+            await this.flushPosts();
+            await this.relationalDb
+              .insertInto("servers")
+              .values({ document_id: file.id, drive_id: context.documentId })
+              .onConflict((oc) =>
+                oc
+                  .column("document_id")
+                  .doUpdateSet({ drive_id: context.documentId }),
+              )
+              .execute();
+          }
+        }
+        continue;
+      }
+      if (context.documentType !== BUCKET_TYPE) continue;
+
+      if (type === "POST_MESSAGE") {
+        const row = await this.messageRow(
+          context.documentId,
+          operation.action.input as PostInput,
+        );
+        if (row) this.pendingPosts.push(row);
+        if (this.pendingPosts.length >= INSERT_CHUNK) await this.flushPosts();
+        continue;
+      }
+
+      // Adding a reaction commutes with posts, so it waits in the same batch.
+      if (type === "ADD_REACTION") {
+        const reaction = operation.action.input as ReactionInput;
+        this.pendingReactions.push({
+          message_id: reaction.messageId,
+          emoji: reaction.emoji,
+          user_id: reaction.userId,
+          document_id: context.documentId,
+        });
+        if (this.pendingReactions.length >= INSERT_CHUNK)
+          await this.flushPosts();
+        continue;
+      }
+
+      await this.flushPosts();
+      await this.applyOperation(
+        context.documentId,
+        type,
+        operation.action.input,
+      );
+    }
+    await this.flushPosts();
+  }
+
+  private async applyOperation(
+    documentId: string,
+    type: string,
+    input: unknown,
+  ): Promise<void> {
+    const db = this.relationalDb;
+    switch (type) {
+      case "INIT_BUCKET": {
+        const init = input as InitInput;
+        this.bucketKeys.set(documentId, {
+          serverId: init.serverId,
+          channelId: init.channelId,
+        });
+        await db
+          .insertInto("buckets")
+          .values({
+            document_id: documentId,
+            server_id: init.serverId,
+            channel_id: init.channelId,
+            sequence: init.sequence,
+            capacity: init.capacity,
+            opened_at: init.openedAt,
+          })
+          .onConflict((oc) => oc.column("document_id").doNothing())
+          .execute();
+        return;
+      }
+      case "EDIT_MESSAGE": {
+        const edit = input as EditInput;
+        await db
+          .updateTable("messages")
+          .set({ content: edit.content.trim(), edited_at: edit.editedAt })
+          .where("message_id", "=", edit.id)
+          .where("deleted", "=", false)
+          .execute();
+        return;
+      }
+      case "DELETE_MESSAGE": {
+        const del = input as DeleteInput;
+        await db
+          .updateTable("messages")
+          .set({ deleted: true, content: "", edited_at: del.deletedAt })
+          .where("message_id", "=", del.id)
+          .execute();
+        await db
+          .deleteFrom("reactions")
+          .where("message_id", "=", del.id)
+          .execute();
+        return;
+      }
+      case "ADD_REACTION": {
+        const reaction = input as ReactionInput;
+        await db
+          .insertInto("reactions")
+          .values({
+            message_id: reaction.messageId,
+            emoji: reaction.emoji,
+            user_id: reaction.userId,
+            document_id: documentId,
+          })
+          .onConflict((oc) =>
+            oc.columns(["message_id", "emoji", "user_id"]).doNothing(),
+          )
+          .execute();
+        return;
+      }
+      case "REMOVE_REACTION": {
+        const reaction = input as ReactionInput;
+        await db
+          .deleteFrom("reactions")
+          .where("message_id", "=", reaction.messageId)
+          .where("emoji", "=", reaction.emoji)
+          .where("user_id", "=", reaction.userId)
+          .execute();
+        return;
+      }
+      case "SEAL_BUCKET": {
+        const seal = input as SealInput;
+        await db
+          .updateTable("buckets")
+          .set({ sealed: true, sealed_at: seal.sealedAt })
+          .where("document_id", "=", documentId)
+          .where("sealed", "=", false)
+          .execute();
+        return;
+      }
+      default:
+        return;
+    }
+  }
+
+  private async messageRow(
+    documentId: string,
+    post: PostInput,
+  ): Promise<MessageRow | undefined> {
+    const key = await this.bucketKey(documentId);
+    if (!key) return undefined;
+    return {
+      message_id: post.id,
+      document_id: documentId,
+      server_id: key.serverId,
+      channel_id: key.channelId,
+      author_id: post.authorId,
+      author_name: post.authorName,
+      author_color: post.authorColor ?? null,
+      content: post.content.trim(),
+      created_at: post.createdAt,
+      edited_at: null,
+      deleted: false,
+      reply_to_id: post.replyToId ?? null,
+    };
+  }
+
+  private async bucketKey(documentId: string): Promise<BucketKey | undefined> {
+    const cached = this.bucketKeys.get(documentId);
+    if (cached) return cached;
+    const row = await this.relationalDb
+      .selectFrom("buckets")
+      .select(["server_id", "channel_id"])
+      .where("document_id", "=", documentId)
+      .executeTakeFirst();
+    if (!row) return undefined;
+    const key = { serverId: row.server_id, channelId: row.channel_id };
+    this.bucketKeys.set(documentId, key);
+    return key;
+  }
+
+  /** Inserts the buffered reactions and posts, and recounts the posts' buckets. */
+  private async flushPosts(): Promise<void> {
+    if (this.pendingReactions.length > 0) {
+      const reactions = this.pendingReactions;
+      this.pendingReactions = [];
+      await this.relationalDb
+        .insertInto("reactions")
+        .values(reactions)
+        .onConflict((oc) =>
+          oc.columns(["message_id", "emoji", "user_id"]).doNothing(),
+        )
+        .execute();
+    }
+    if (this.pendingPosts.length === 0) return;
+    const rows = this.pendingPosts;
+    this.pendingPosts = [];
+    await this.relationalDb
+      .insertInto("messages")
+      .values(rows)
+      .onConflict((oc) => oc.column("message_id").doNothing())
+      .execute();
+    const buckets = [...new Set(rows.map((row) => row.document_id))];
+    for (const documentId of buckets) {
+      const { count } = await this.relationalDb
+        .selectFrom("messages")
+        .select((eb) => eb.fn.countAll<number>().as("count"))
+        .where("document_id", "=", documentId)
+        .executeTakeFirstOrThrow();
+      await this.relationalDb
+        .updateTable("buckets")
+        .set({ message_count: Number(count) })
+        .where("document_id", "=", documentId)
+        .execute();
+    }
+  }
+
+  /** Deletes the chat servers of a deleted drive, with their history. */
+  private async removeDrive(driveId: string): Promise<void> {
+    const servers = await this.relationalDb
+      .selectFrom("servers")
+      .select("document_id")
+      .where("drive_id", "=", driveId)
+      .execute();
+    for (const server of servers)
+      await this.removeServer(server.document_id, true);
+  }
+
+  /**
+   * Deletes a chat server's message buckets, and the server itself when its
+   * drive went first. The rows go at once; the buckets' own deletions arrive
+   * later and find nothing left to erase.
+   */
+  private async removeServer(
+    serverId: string,
+    deleteServer: boolean,
+  ): Promise<void> {
+    const buckets = await this.relationalDb
+      .selectFrom("buckets")
+      .select("document_id")
+      .where("server_id", "=", serverId)
+      .execute();
+    for (const bucket of buckets) {
+      this.bucketKeys.delete(bucket.document_id);
+      await this.deleteDocumentRows(bucket.document_id);
+      await this.tryDelete(bucket.document_id);
+    }
+    if (deleteServer) await this.tryDelete(serverId);
+    await this.relationalDb
+      .deleteFrom("servers")
+      .where("document_id", "=", serverId)
+      .execute();
+  }
+
+  /** Deletes a document, ignoring one that is already gone. */
+  private async tryDelete(documentId: string): Promise<void> {
+    if (!this.deleteDocument) return;
+    try {
+      await this.deleteDocument(documentId);
+    } catch {
+      // Already deleted, or deleted by someone else first.
+    }
+  }
+
+  onDisconnect(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  /** One namespace for all drives: every drive's instance shares the rows. */
+  static override getNamespace(_driveId: string): string {
+    return INDEX_NAMESPACE;
+  }
+
+  override async initAndUpgrade(): Promise<void> {
+    await up(this.relationalDb);
+  }
+}

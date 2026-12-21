@@ -1,0 +1,52 @@
+import type { ColumnType } from "kysely";
+
+export type Generated<T> =
+  T extends ColumnType<infer S, infer I, infer U>
+    ? ColumnType<S, I | undefined, U>
+    : ColumnType<T, T | undefined, T>;
+
+export interface BucketsTable {
+  capacity: number;
+  channel_id: string;
+  document_id: string;
+  message_count: Generated<number>;
+  opened_at: string;
+  sealed: Generated<boolean>;
+  sealed_at: string | null;
+  sequence: number;
+  server_id: string;
+}
+
+export interface MessagesTable {
+  author_color: string | null;
+  author_id: string;
+  author_name: string;
+  channel_id: string;
+  content: string;
+  created_at: string;
+  deleted: Generated<boolean>;
+  document_id: string;
+  edited_at: string | null;
+  message_id: string;
+  reply_to_id: string | null;
+  server_id: string;
+}
+
+export interface ReactionsTable {
+  document_id: string;
+  emoji: string;
+  message_id: string;
+  user_id: string;
+}
+
+export interface ServersTable {
+  document_id: string;
+  drive_id: string;
+}
+
+export interface DB {
+  buckets: BucketsTable;
+  messages: MessagesTable;
+  reactions: ReactionsTable;
+  servers: ServersTable;
+}

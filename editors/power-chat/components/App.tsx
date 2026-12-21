@@ -1,0 +1,507 @@
+import {
+  getDriveName,
+  useDocumentsInSelectedDrive,
+  useSelectedDriveSafe,
+} from "@powerhousedao/reactor-browser";
+import { generateId } from "document-model";
+import { ChatServer } from "document-models/chat-server";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { ChatApi, useGraphqlBase } from "../lib/api.js";
+import {
+  ChatProvider,
+  useChat,
+  useChatEvents,
+  usePresence,
+  useStats,
+} from "../lib/chat.js";
+import { mentions } from "../lib/format.js";
+import { AVATAR_COLORS, useMe, type Me } from "../lib/identity.js";
+import {
+  can,
+  type Channel,
+  type ServerDoc,
+  type ServerState,
+} from "../lib/server.js";
+import { ChannelSidebar } from "./ChannelSidebar.js";
+import { ChatView } from "./ChatView.js";
+import {
+  CreateChannelDialog,
+  ProfileDialog,
+  ServerSettingsDialog,
+} from "./Dialogs.js";
+import { PowerChatMark } from "./icons.js";
+import { MemberList } from "./MemberList.js";
+import { ScaleLab } from "./ScaleLab.js";
+import { SearchPanel } from "./SearchPanel.js";
+import { PrimaryButton } from "./ui.js";
+import { VoiceStage } from "./VoiceStage.js";
+
+function useStored<T>(key: string, initial: T): [T, (value: T) => void] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw === null ? initial : (JSON.parse(raw) as T);
+    } catch {
+      return initial;
+    }
+  });
+  const set = useCallback(
+    (next: T) => {
+      setValue(next);
+      localStorage.setItem(key, JSON.stringify(next));
+    },
+    [key],
+  );
+  return [value, set];
+}
+
+/**
+ * The chat server of the open drive: every drive is one server. Right after a
+ * change, this reads the server's state straight from Switchboard, so it
+ * doesn't wait for Connect's copy to catch up.
+ */
+function useDriveServer(api: ChatApi) {
+  const docs = useDocumentsInSelectedDrive();
+  const [created, setCreated] = useState<string | null>(null);
+  const [fresh, setFresh] = useState<{
+    id: string;
+    revision: number;
+    state: ServerState;
+  } | null>(null);
+  const doc = useMemo(
+    () =>
+      (docs ?? [])
+        .filter((d): d is ServerDoc => ChatServer.utils.isDocumentOfType(d))
+        .sort((a, b) =>
+          a.header.createdAtUtcIso.localeCompare(b.header.createdAtUtcIso),
+        )[0],
+    [docs],
+  );
+  const id = doc?.header.id ?? created;
+  const refresh = useCallback(
+    async (serverId: string) => {
+      const latest = await api.serverState(serverId).catch(() => null);
+      if (latest) {
+        setFresh({
+          id: serverId,
+          revision: latest.revision,
+          state: latest.global as ServerState,
+        });
+      }
+    },
+    [api],
+  );
+  let state: ServerState | undefined = doc?.state.global;
+  if (
+    fresh &&
+    fresh.id === id &&
+    (!doc || fresh.revision > (doc.header.revision.global ?? 0))
+  ) {
+    state = fresh.state;
+  }
+  return {
+    id,
+    state,
+    hasDoc: !!doc,
+    setCreated,
+    refresh,
+    loaded: docs !== undefined,
+  };
+}
+
+export function PowerChatApp() {
+  const base = useGraphqlBase();
+  const api = useMemo(() => new ChatApi(base), [base]);
+  const { me, save } = useMe();
+  const [drive] = useSelectedDriveSafe();
+  const { id, state, hasDoc, setCreated, refresh, loaded } =
+    useDriveServer(api);
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const settingUp = useRef(false);
+  const [firstColor] = useState(
+    () => AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)],
+  );
+  const driveId = drive?.header.id;
+  const driveName = drive ? getDriveName(drive) : "this drive";
+
+  useEffect(() => {
+    if (id) void refresh(id);
+  }, [id, refresh]);
+
+  // The first visit to a drive gives it its server. The API returns the
+  // existing one when it's there, so a stale list here creates nothing twice.
+  useEffect(() => {
+    if (!me || !driveId || !loaded || hasDoc || id || settingUp.current) return;
+    settingUp.current = true;
+    api
+      .ensureServer(driveId, me)
+      .then((serverId) => {
+        setCreated(serverId);
+        return refresh(serverId);
+      })
+      .catch((e: Error) => setSetupError(e.message))
+      .finally(() => {
+        settingUp.current = false;
+      });
+  }, [api, me, driveId, loaded, hasDoc, id, refresh, setCreated, attempt]);
+
+  if (!me) {
+    return (
+      <Shell>
+        <ProfileDialog
+          firstRun
+          initialName=""
+          initialColor={firstColor}
+          onSave={save}
+        />
+      </Shell>
+    );
+  }
+
+  if (!id || !state) {
+    return (
+      <Shell>
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 bg-[var(--pc-chat)] p-8 text-center">
+          <PowerChatMark size={56} />
+          {setupError ? (
+            <>
+              <p className="max-w-md text-[15px] text-[var(--pc-text-2)]">
+                Chat couldn't be set up for {driveName}: {setupError}
+              </p>
+              <PrimaryButton
+                onClick={() => {
+                  setSetupError(null);
+                  setAttempt((n) => n + 1);
+                }}
+              >
+                Try again
+              </PrimaryButton>
+            </>
+          ) : (
+            <p className="text-[15px] text-[var(--pc-text-2)]">
+              Setting up chat for {driveName}…
+            </p>
+          )}
+        </div>
+      </Shell>
+    );
+  }
+
+  return (
+    <Shell>
+      <ChatProvider key={id} api={api} me={me} serverId={id}>
+        <ServerScreen
+          name={state.name || driveName}
+          state={state}
+          onRefresh={() => void refresh(id)}
+          onSaveProfile={save}
+        />
+      </ChatProvider>
+    </Shell>
+  );
+}
+
+function Shell({ children }: { children: ReactNode }) {
+  return (
+    <div className="pc-root relative flex h-full min-h-[560px] w-full overflow-hidden">
+      {children}
+    </div>
+  );
+}
+
+type Toast = { id: number; text: string };
+
+function ServerScreen({
+  name,
+  state,
+  onRefresh,
+  onSaveProfile,
+}: {
+  name: string;
+  state: ServerState;
+  onRefresh: () => void;
+  onSaveProfile: (name: string, color: string) => void;
+}) {
+  const { api, me, serverId } = useChat();
+  const [channelByServer, setChannelByServer] = useStored<
+    Record<string, string>
+  >("power-chat:channels", {});
+  const [membersOpen, setMembersOpen] = useStored("power-chat:members", true);
+  const [scaleOpen, setScaleOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState<string | null>(null);
+  const [jumpRequest, setJumpRequest] = useState<string | null>(null);
+  const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [deafened, setDeafened] = useState(false);
+  const [addingChannel, setAddingChannel] = useState<string | null | undefined>(
+    undefined,
+  );
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [unread, setUnread] = useState<Set<string>>(new Set());
+  const [mentionCounts, setMentionCounts] = useState<Map<string, number>>(
+    new Map(),
+  );
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [lastPageMs, setLastPageMs] = useState<number | null>(null);
+  const joining = useRef(false);
+
+  const textChannels = state.channels.filter((c) => c.kind !== "VOICE");
+  const wanted = channelByServer[serverId];
+  const channel: Channel | undefined =
+    state.channels.find((c) => c.id === wanted) ??
+    textChannels.find((c) => c.name === "general") ??
+    textChannels[0] ??
+    state.channels[0];
+
+  const presence = usePresence(voiceChannelId, muted || deafened);
+  const { stats } = useStats(channel?.id ?? null, 6000);
+
+  const toast = useCallback((text: string) => {
+    const id = Date.now() + Math.random();
+    setToasts((prev) => [...prev.slice(-2), { id, text }]);
+    setTimeout(
+      () => setToasts((prev) => prev.filter((t) => t.id !== id)),
+      4500,
+    );
+  }, []);
+
+  // Join the server the first time this user opens it, and keep the profile in step.
+  const member = state.members.find((m) => m.id === me.id);
+  useEffect(() => {
+    if (joining.current) return;
+    if (member && member.name === me.name && member.avatarColor === me.color)
+      return;
+    joining.current = true;
+    api
+      .join(serverId, me)
+      .then(onRefresh)
+      .catch((e: Error) => toast(`Couldn't join: ${e.message}`))
+      .finally(() => {
+        joining.current = false;
+      });
+  }, [api, serverId, me, member, onRefresh, toast]);
+
+  useChatEvents((event) => {
+    if (event.kind === "SERVER_UPDATED") {
+      onRefresh();
+      return;
+    }
+    if (event.kind !== "MESSAGE_CREATED" || !event.message || !event.channelId)
+      return;
+    if (event.channelId === channel?.id || event.message.authorId === me.id)
+      return;
+    const channelId = event.channelId;
+    setUnread((prev) =>
+      prev.has(channelId) ? prev : new Set(prev).add(channelId),
+    );
+    if (mentions(event.message.content, me.name)) {
+      setMentionCounts((prev) =>
+        new Map(prev).set(channelId, (prev.get(channelId) ?? 0) + 1),
+      );
+    }
+  });
+
+  const selectChannel = (next: Channel) => {
+    setChannelByServer({ ...channelByServer, [serverId]: next.id });
+    setUnread((prev) => {
+      const copy = new Set(prev);
+      copy.delete(next.id);
+      return copy;
+    });
+    setMentionCounts((prev) => {
+      const copy = new Map(prev);
+      copy.delete(next.id);
+      return copy;
+    });
+  };
+
+  const manage = async (
+    actions: Array<{ type: string; input: Record<string, unknown> }>,
+  ) => {
+    await api.manage(serverId, me.id, actions);
+    onRefresh();
+  };
+
+  const right = searchQuery ? (
+    <SearchPanel
+      key={searchQuery}
+      query={searchQuery}
+      state={state}
+      onClose={() => setSearchQuery(null)}
+      onJump={(channelId, messageId) => {
+        const target = state.channels.find((c) => c.id === channelId);
+        if (target) selectChannel(target);
+        setJumpRequest(messageId);
+      }}
+    />
+  ) : scaleOpen ? (
+    <ScaleLabContainer
+      state={state}
+      lastPageMs={lastPageMs}
+      onClose={() => setScaleOpen(false)}
+    />
+  ) : membersOpen && channel?.kind !== "VOICE" ? (
+    <MemberList state={state} presence={presence} />
+  ) : null;
+
+  return (
+    <>
+      <ChannelSidebar
+        serverName={name}
+        state={state}
+        channelId={channel?.id ?? null}
+        me={me}
+        presence={presence}
+        voiceChannelId={voiceChannelId}
+        unread={unread}
+        mentionCounts={mentionCounts}
+        muted={muted}
+        deafened={deafened}
+        onSelect={selectChannel}
+        onAddChannel={(categoryId) => setAddingChannel(categoryId)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onEditProfile={() => setProfileOpen(true)}
+        onToggleMute={() => setMuted((v) => !v)}
+        onToggleDeafen={() => setDeafened((v) => !v)}
+      />
+      {channel ? (
+        channel.kind === "VOICE" ? (
+          <VoiceStage
+            channel={channel}
+            me={me}
+            presence={presence}
+            joined={voiceChannelId === channel.id}
+            muted={muted || deafened}
+            onJoin={() => setVoiceChannelId(channel.id)}
+            onLeave={() => setVoiceChannelId(null)}
+            onToggleMute={() => setMuted((v) => !v)}
+          />
+        ) : (
+          <ChatView
+            key={channel.id}
+            state={state}
+            channel={channel}
+            stats={stats}
+            membersOpen={membersOpen && !scaleOpen && !searchQuery}
+            scaleOpen={scaleOpen}
+            jumpRequest={jumpRequest}
+            onJumpHandled={() => setJumpRequest(null)}
+            onToggleMembers={() => {
+              setScaleOpen(false);
+              setSearchQuery(null);
+              setMembersOpen(!membersOpen);
+            }}
+            onToggleScale={() => {
+              setSearchQuery(null);
+              setScaleOpen(!scaleOpen);
+            }}
+            onSearch={(q) => {
+              setScaleOpen(false);
+              setSearchQuery(q);
+            }}
+            onError={toast}
+            onPageTime={setLastPageMs}
+          />
+        )
+      ) : (
+        <div className="flex flex-1 items-center justify-center bg-[var(--pc-chat)] text-[var(--pc-text-2)]">
+          This server has no channels yet.
+        </div>
+      )}
+      {right}
+
+      {addingChannel !== undefined && (
+        <CreateChannelDialog
+          state={state}
+          categoryId={addingChannel}
+          onClose={() => setAddingChannel(undefined)}
+          onCreate={async ({ name, kind, categoryId, topic }) => {
+            const id = generateId();
+            await manage([
+              {
+                type: "ADD_CHANNEL",
+                input: { id, name, kind, categoryId, topic: topic || null },
+              },
+            ]);
+            setAddingChannel(undefined);
+            setChannelByServer({ ...channelByServer, [serverId]: id });
+          }}
+        />
+      )}
+      {settingsOpen && (
+        <ServerSettingsDialog
+          state={state}
+          fallbackName={name}
+          canEdit={can(state, me.id, "MANAGE_SERVER")}
+          onClose={() => setSettingsOpen(false)}
+          onSave={(input) =>
+            manage([
+              {
+                type: "SET_SERVER_PROFILE",
+                input: {
+                  name: input.name,
+                  description: input.description,
+                  iconEmoji: input.iconEmoji,
+                  iconColor: input.iconColor,
+                },
+              },
+            ])
+          }
+        />
+      )}
+      {profileOpen && (
+        <ProfileDialog
+          firstRun={false}
+          initialName={me.name}
+          initialColor={me.color}
+          onClose={() => setProfileOpen(false)}
+          onSave={(name, color) => {
+            onSaveProfile(name, color);
+            setProfileOpen(false);
+          }}
+        />
+      )}
+
+      <div
+        className="pointer-events-none absolute bottom-20 right-6 z-40 flex flex-col items-end gap-2"
+        aria-live="polite"
+      >
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className="pc-panel-in pointer-events-auto max-w-sm rounded-lg border border-[var(--pc-danger)]/40 bg-[#2b1d2a] px-4 py-2.5 text-[14px] shadow-xl"
+          >
+            {t.text}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** Polls the whole server's stats only while the Scale Lab is open. */
+function ScaleLabContainer({
+  state,
+  lastPageMs,
+  onClose,
+}: {
+  state: ServerState;
+  lastPageMs: number | null;
+  onClose: () => void;
+}) {
+  const { stats, refresh } = useStats(null, 2500);
+  return (
+    <ScaleLab
+      state={state}
+      stats={stats}
+      lastPageMs={lastPageMs}
+      onRefresh={refresh}
+      onClose={onClose}
+    />
+  );
+}
+
+export type { Me };

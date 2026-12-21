@@ -1,0 +1,200 @@
+/** Small building blocks shared by the Power Chat components. */
+import { useEffect, useRef } from "react";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { initials } from "../lib/format.js";
+import { CloseIcon } from "./icons.js";
+
+export function Avatar({
+  name,
+  color,
+  size = 40,
+  status,
+  className = "",
+  speaking = false,
+}: {
+  name: string;
+  color?: string | null;
+  size?: number;
+  status?: "online" | "offline" | null;
+  className?: string;
+  speaking?: boolean;
+}) {
+  const bg = color ?? "#7a7290";
+  return (
+    <span
+      className={`relative inline-flex shrink-0 select-none items-center justify-center rounded-full font-semibold ${speaking ? "pc-speaking" : ""} ${className}`}
+      style={{
+        width: size,
+        height: size,
+        fontSize: Math.max(10, Math.round(size * 0.36)),
+        background: `radial-gradient(120% 120% at 30% 20%, ${bg} 0%, color-mix(in oklab, ${bg} 55%, #1a1625) 100%)`,
+        color: "#1a1625",
+      }}
+      aria-hidden="true"
+    >
+      {initials(name)}
+      {status && (
+        <span
+          className="absolute rounded-full border-[3px]"
+          style={{
+            width: Math.max(10, size * 0.32),
+            height: Math.max(10, size * 0.32),
+            right: -2,
+            bottom: -2,
+            borderColor: "var(--pc-side)",
+            background: status === "online" ? "var(--pc-teal)" : "#5d5573",
+          }}
+        />
+      )}
+    </span>
+  );
+}
+
+export function IconButton({
+  label,
+  active = false,
+  children,
+  className = "",
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  label: string;
+  active?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={`inline-flex items-center justify-center rounded-md p-1.5 transition-colors ${
+        active
+          ? "text-[var(--pc-text)]"
+          : "text-[var(--pc-text-2)] hover:text-[var(--pc-text)]"
+      } hover:bg-[var(--pc-hover)] disabled:opacity-40 ${className}`}
+      {...props}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function PrimaryButton({
+  children,
+  className = "",
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      className={`rounded-lg bg-[var(--pc-amber)] px-4 py-2 text-sm font-semibold text-[var(--pc-amber-ink)] transition hover:brightness-110 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+      {...props}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function DangerButton({
+  children,
+  className = "",
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      className={`rounded-lg bg-[var(--pc-danger)] px-4 py-2 text-sm font-semibold text-[#2a0a10] transition hover:brightness-110 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+      {...props}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function GhostButton({
+  children,
+  className = "",
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      type="button"
+      className={`rounded-lg px-4 py-2 text-sm font-medium text-[var(--pc-text-2)] transition hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)] ${className}`}
+      {...props}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function Modal({
+  title,
+  onClose,
+  children,
+  width = 440,
+}: {
+  title: string;
+  onClose?: () => void;
+  children: ReactNode;
+  width?: number;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && onClose) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    // Keep a field that asked for focus itself, such as a confirm button.
+    if (!ref.current?.contains(document.activeElement)) {
+      ref.current
+        ?.querySelector<HTMLElement>("input, textarea, button")
+        ?.focus();
+    }
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div
+      className="absolute inset-0 z-50 flex items-center justify-center bg-[#0d0a14]/70 p-4 backdrop-blur-[2px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && onClose) onClose();
+      }}
+    >
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="pc-panel-in w-full rounded-2xl border border-[var(--pc-line)] bg-[var(--pc-chat)] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.5)]"
+        style={{ maxWidth: width }}
+      >
+        <div className="mb-4 flex items-start justify-between gap-4">
+          <h2 className="pc-display text-lg font-semibold">{title}</h2>
+          {onClose && (
+            <IconButton label="Close" onClick={onClose}>
+              <CloseIcon size={18} />
+            </IconButton>
+          )}
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <label className="mb-4 block">
+      <span className="mb-1.5 block text-[13px] font-medium text-[var(--pc-text-2)]">
+        {label}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+export const inputClass =
+  "w-full rounded-lg border border-[var(--pc-line)] bg-[var(--pc-rail)] px-3 py-2.5 text-[15px] text-[var(--pc-text)] outline-none placeholder:text-[var(--pc-text-3)] focus:border-[var(--pc-amber)]";

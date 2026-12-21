@@ -1,0 +1,341 @@
+import type { IRelationalDb } from "@powerhousedao/shared/processors";
+import {
+  createTestRelationalDb,
+  operationsWithContext,
+  testOperation,
+} from "@powerhousedao/shared/processors/testing";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MessageBucket } from "../../document-models/message-bucket/index.js";
+import { MessageIndex } from "./processor.js";
+import type { DB } from "./schema.js";
+
+const driveId = "archive-drive";
+const AT = "2026-12-21T10:00:00.000Z";
+const LATER = "2026-12-21T10:05:00.000Z";
+let db: IRelationalDb;
+
+const { actions, reducer, utils } = MessageBucket;
+type Doc = ReturnType<typeof utils.createDocument>;
+type Action = Parameters<typeof reducer>[1];
+
+async function createProcessor() {
+  db = createTestRelationalDb();
+  const namespace = MessageIndex.getNamespace(driveId);
+  const store = await db.createNamespace<DB>(namespace);
+  const processor = new MessageIndex(namespace, {}, store, driveId);
+  await processor.initAndUpgrade();
+  return { processor, store };
+}
+
+// Created before any test's actions: operationsWithContext orders operations
+// by their action's timestamp, and the bucket must open before posts arrive.
+const OPEN = actions.initBucket({
+  serverId: "server-1",
+  channelId: "general",
+  sequence: 0,
+  capacity: 500,
+  openedAt: AT,
+});
+
+function bucket(...list: Action[]): Doc {
+  const document = utils.createDocument();
+  document.header.id = "bucket-1";
+  return [OPEN, ...list].reduce(
+    (doc, action) => reducer(doc, action),
+    document,
+  );
+}
+
+function post(id: string, content = `hello ${id}`): Action {
+  return actions.postMessage({
+    id,
+    authorId: "alice",
+    authorName: "Alice",
+    content,
+    createdAt: AT,
+  });
+}
+
+afterEach(async () => {
+  await db.destroy();
+});
+
+describe("MessageIndex", () => {
+  it("indexes a bucket and its messages", async () => {
+    const { processor, store } = await createProcessor();
+    await processor.onOperations(
+      operationsWithContext(bucket(post("m1", " first "), post("m2"))),
+    );
+
+    const buckets = await store.selectFrom("buckets").selectAll().execute();
+    expect(buckets).toEqual([
+      expect.objectContaining({
+        document_id: "bucket-1",
+        server_id: "server-1",
+        channel_id: "general",
+        sequence: 0,
+        capacity: 500,
+        message_count: 2,
+        sealed: false,
+      }),
+    ]);
+    const messages = await store
+      .selectFrom("messages")
+      .select(["message_id", "channel_id", "content", "author_name"])
+      .orderBy("message_id")
+      .execute();
+    expect(messages).toEqual([
+      {
+        message_id: "m1",
+        channel_id: "general",
+        content: "first",
+        author_name: "Alice",
+      },
+      {
+        message_id: "m2",
+        channel_id: "general",
+        content: "hello m2",
+        author_name: "Alice",
+      },
+    ]);
+  });
+
+  it("changes nothing when an operation arrives twice", async () => {
+    const { processor, store } = await createProcessor();
+    const ops = operationsWithContext(bucket(post("m1"), post("m2")));
+    await processor.onOperations(ops);
+    await processor.onOperations(ops);
+    const { count } = await store
+      .selectFrom("messages")
+      .select((eb) => eb.fn.countAll<number>().as("count"))
+      .executeTakeFirstOrThrow();
+    expect(Number(count)).toBe(2);
+    const row = await store
+      .selectFrom("buckets")
+      .select("message_count")
+      .executeTakeFirstOrThrow();
+    expect(row.message_count).toBe(2);
+  });
+
+  it("applies edits, reactions, deletions and the seal", async () => {
+    const { processor, store } = await createProcessor();
+    await processor.onOperations(
+      operationsWithContext(
+        bucket(
+          post("m1"),
+          post("m2"),
+          actions.editMessage({ id: "m1", content: "edited", editedAt: LATER }),
+          actions.addReaction({ messageId: "m1", emoji: "🔥", userId: "bob" }),
+          actions.addReaction({ messageId: "m1", emoji: "🚀", userId: "bob" }),
+          actions.removeReaction({
+            messageId: "m1",
+            emoji: "🚀",
+            userId: "bob",
+          }),
+          actions.addReaction({ messageId: "m2", emoji: "👀", userId: "bob" }),
+          actions.deleteMessage({ id: "m2", deletedAt: LATER }),
+          actions.sealBucket({ sealedAt: LATER }),
+        ),
+      ),
+    );
+    const messages = await store
+      .selectFrom("messages")
+      .select(["message_id", "content", "edited_at", "deleted"])
+      .orderBy("message_id")
+      .execute();
+    expect(messages).toEqual([
+      { message_id: "m1", content: "edited", edited_at: LATER, deleted: false },
+      { message_id: "m2", content: "", edited_at: LATER, deleted: true },
+    ]);
+    const reactions = await store.selectFrom("reactions").selectAll().execute();
+    expect(reactions).toEqual([
+      {
+        message_id: "m1",
+        emoji: "🔥",
+        user_id: "bob",
+        document_id: "bucket-1",
+      },
+    ]);
+    const sealed = await store
+      .selectFrom("buckets")
+      .select(["sealed", "sealed_at"])
+      .executeTakeFirstOrThrow();
+    expect(sealed).toEqual({ sealed: true, sealed_at: LATER });
+  });
+
+  it("skips rejected operations", async () => {
+    const { processor, store } = await createProcessor();
+    await processor.onOperations(
+      operationsWithContext(bucket(post("m1"), post("m1"), post("m2", "   "))),
+    );
+    const rows = await store
+      .selectFrom("messages")
+      .select("message_id")
+      .execute();
+    expect(rows).toEqual([{ message_id: "m1" }]);
+  });
+
+  it("finds a bucket opened in an earlier batch after a restart", async () => {
+    const first = await createProcessor();
+    await first.processor.onOperations(operationsWithContext(bucket()));
+    const namespace = MessageIndex.getNamespace(driveId);
+    const store = await db.createNamespace<DB>(namespace);
+    const restarted = new MessageIndex(namespace, {}, store, driveId);
+    await restarted.onOperations([
+      testOperation({
+        documentId: "bucket-1",
+        documentType: "powerchat/message-bucket",
+        type: "POST_MESSAGE",
+        scope: "global",
+        input: {
+          id: "m9",
+          authorId: "carol",
+          authorName: "Carol",
+          content: "after restart",
+          createdAt: AT,
+        },
+      }),
+    ]);
+    const row = await store
+      .selectFrom("messages")
+      .select(["message_id", "channel_id"])
+      .executeTakeFirstOrThrow();
+    expect(row).toEqual({ message_id: "m9", channel_id: "general" });
+  });
+
+  it("skips posts to a bucket it never saw opened", async () => {
+    const { processor, store } = await createProcessor();
+    await processor.onOperations([
+      testOperation({
+        documentId: "unknown",
+        documentType: "powerchat/message-bucket",
+        type: "POST_MESSAGE",
+        scope: "global",
+        input: {
+          id: "m1",
+          authorId: "a",
+          authorName: "A",
+          content: "x",
+          createdAt: AT,
+        },
+      }),
+    ]);
+    const rows = await store.selectFrom("messages").selectAll().execute();
+    expect(rows).toEqual([]);
+  });
+
+  it("deletes a deleted bucket's rows", async () => {
+    const { processor, store } = await createProcessor();
+    await processor.onOperations(operationsWithContext(bucket(post("m1"))));
+    await processor.onOperations([
+      testOperation({
+        documentId: "bucket-1",
+        documentType: "powerchat/message-bucket",
+        type: "DELETE_DOCUMENT",
+        scope: "document",
+        input: { documentId: "bucket-1" },
+      }),
+    ]);
+    expect(await store.selectFrom("messages").selectAll().execute()).toEqual(
+      [],
+    );
+    expect(await store.selectFrom("buckets").selectAll().execute()).toEqual([]);
+  });
+
+  it("indexes large batches in chunks", async () => {
+    const { processor, store } = await createProcessor();
+    const posts = Array.from({ length: 450 }, (_, i) => post(`m${i}`));
+    await processor.onOperations(operationsWithContext(bucket(...posts)));
+    const row = await store
+      .selectFrom("buckets")
+      .select("message_count")
+      .executeTakeFirstOrThrow();
+    expect(row.message_count).toBe(450);
+  });
+
+  it("deletes a drive's chat server and its history with the drive", async () => {
+    const { processor, store } = await createProcessor();
+    const deleted: string[] = [];
+    processor.deleteDocument = vi.fn((id: string) => {
+      deleted.push(id);
+      return Promise.resolve();
+    });
+    await processor.onOperations(operationsWithContext(bucket(post("m1"))));
+    await processor.onOperations([
+      testOperation({
+        documentId: "drive-1",
+        documentType: "powerhouse/document-drive",
+        type: "ADD_FILE",
+        scope: "global",
+        input: {
+          id: "server-1",
+          name: "HQ",
+          documentType: "powerchat/chat-server",
+        },
+      }),
+      testOperation({
+        documentId: "drive-1",
+        documentType: "powerhouse/document-drive",
+        type: "ADD_FILE",
+        scope: "global",
+        input: { id: "notes", name: "Notes", documentType: "acme/notes" },
+      }),
+    ]);
+    expect(await store.selectFrom("servers").selectAll().execute()).toEqual([
+      { document_id: "server-1", drive_id: "drive-1" },
+    ]);
+
+    await processor.onOperations([
+      testOperation({
+        documentId: "drive-1",
+        documentType: "powerhouse/document-drive",
+        type: "DELETE_DOCUMENT",
+        scope: "document",
+        input: { documentId: "drive-1" },
+      }),
+    ]);
+    expect(deleted).toEqual(["bucket-1", "server-1"]);
+    expect(await store.selectFrom("messages").selectAll().execute()).toEqual(
+      [],
+    );
+    expect(await store.selectFrom("buckets").selectAll().execute()).toEqual([]);
+    expect(await store.selectFrom("servers").selectAll().execute()).toEqual([]);
+  });
+
+  it("deletes a deleted chat server's buckets, ignoring ones already gone", async () => {
+    const { processor, store } = await createProcessor();
+    const deleted: string[] = [];
+    processor.deleteDocument = vi.fn((id: string) => {
+      deleted.push(id);
+      return Promise.reject(new Error("already deleted"));
+    });
+    await processor.onOperations(operationsWithContext(bucket(post("m1"))));
+    await processor.onOperations([
+      testOperation({
+        documentId: "server-1",
+        documentType: "powerchat/chat-server",
+        type: "DELETE_DOCUMENT",
+        scope: "document",
+        input: { documentId: "server-1" },
+      }),
+    ]);
+    expect(deleted).toEqual(["bucket-1"]);
+    expect(await store.selectFrom("messages").selectAll().execute()).toEqual(
+      [],
+    );
+  });
+
+  it("ignores a chat server's own operations", async () => {
+    const { processor, store } = await createProcessor();
+    await processor.onOperations([
+      testOperation({
+        documentId: "server-1",
+        documentType: "powerchat/chat-server",
+        type: "ADD_CHANNEL",
+        scope: "global",
+        input: { id: "c", name: "general", kind: "TEXT" },
+      }),
+    ]);
+    expect(await store.selectFrom("buckets").selectAll().execute()).toEqual([]);
+  });
+});

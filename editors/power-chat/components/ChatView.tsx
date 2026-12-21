@@ -1,0 +1,523 @@
+import { generateId } from "document-model";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { ChatMessage, ChatStats } from "../lib/api.js";
+import { useChannel, useChat, useTyping } from "../lib/chat.js";
+import { count, dayKey, dayLabel } from "../lib/format.js";
+import {
+  can,
+  canPostIn,
+  nameColor,
+  type Channel,
+  type ServerState,
+} from "../lib/server.js";
+import { ChannelIcon } from "./ChannelSidebar.js";
+import { Composer } from "./Composer.js";
+import { ArrowDownIcon, BoltIcon, SearchIcon, UsersIcon } from "./icons.js";
+import { MessageItem, type MessageActions } from "./MessageItem.js";
+import { Avatar, DangerButton, GhostButton, IconButton, Modal } from "./ui.js";
+
+const GROUP_MS = 7 * 60_000;
+
+export function ChatView({
+  state,
+  channel,
+  stats,
+  membersOpen,
+  scaleOpen,
+  jumpRequest,
+  onJumpHandled,
+  onToggleMembers,
+  onToggleScale,
+  onSearch,
+  onError,
+  onPageTime,
+}: {
+  state: ServerState;
+  channel: Channel;
+  stats: ChatStats | null;
+  membersOpen: boolean;
+  scaleOpen: boolean;
+  jumpRequest: string | null;
+  onJumpHandled: () => void;
+  onToggleMembers: () => void;
+  onToggleScale: () => void;
+  onSearch: (query: string) => void;
+  onError: (message: string) => void;
+  onPageTime?: (ms: number) => void;
+}) {
+  const { api, me, serverId } = useChat();
+  const channelApi = useChannel(channel.id);
+  const {
+    state: view,
+    loadOlder,
+    loadNewer,
+    loadLatest,
+    jumpTo,
+    clearHighlight,
+    replace,
+  } = channelApi;
+  const typing = useTyping(channel.id);
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<ChatMessage | null>(null);
+  const [search, setSearch] = useState("");
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const anchor = useRef<{ id: string; offset: number } | null>(null);
+  const [atBottom, setAtBottom] = useState(true);
+
+  useEffect(() => {
+    if (view.tookMs !== null) onPageTime?.(view.tookMs);
+  }, [view.tookMs, onPageTime]);
+
+  useEffect(() => {
+    if (!jumpRequest) return;
+    stick.current = false;
+    void jumpTo(jumpRequest).then(onJumpHandled);
+  }, [jumpRequest, jumpTo, onJumpHandled]);
+
+  const captureAnchor = useCallback(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+    const top = container.getBoundingClientRect().top;
+    const items = container.querySelectorAll<HTMLElement>("[id^='msg-']");
+    for (const el of items) {
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom > top + 8) {
+        anchor.current = { id: el.id, offset: rect.top - top };
+        return;
+      }
+    }
+  }, []);
+
+  const onScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    stick.current = fromBottom < 80 && !view.hasNewer;
+    setAtBottom(fromBottom < 80);
+    captureAnchor();
+    if (el.scrollTop < 600 && view.hasMore && !view.loadingOlder)
+      void loadOlder();
+    if (fromBottom < 600 && view.hasNewer && !view.loadingNewer)
+      void loadNewer();
+  }, [
+    captureAnchor,
+    view.hasMore,
+    view.hasNewer,
+    view.loadingOlder,
+    view.loadingNewer,
+    loadOlder,
+    loadNewer,
+  ]);
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (view.highlightId) {
+      const target = document.getElementById(`msg-${view.highlightId}`);
+      if (target) {
+        target.scrollIntoView({ block: "center" });
+        captureAnchor();
+        const timer = setTimeout(clearHighlight, 1800);
+        return () => clearTimeout(timer);
+      }
+    }
+    if (stick.current && !view.hasNewer) {
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    const a = anchor.current;
+    if (a) {
+      const target = document.getElementById(a.id);
+      if (target) {
+        const offset =
+          target.getBoundingClientRect().top - el.getBoundingClientRect().top;
+        el.scrollTop += offset - a.offset;
+      }
+    }
+  }, [
+    view.messages,
+    view.highlightId,
+    view.hasNewer,
+    captureAnchor,
+    clearHighlight,
+  ]);
+
+  const canPost = canPostIn(state, me.id, channel);
+  const canModerate = can(state, me.id, "MANAGE_MESSAGES");
+  const isMember = state.members.some((m) => m.id === me.id);
+  const disabledReason = !isMember
+    ? "Joining the server…"
+    : canPost
+      ? null
+      : channel.kind === "ANNOUNCEMENT"
+        ? `Only moderators post in #${channel.name}`
+        : `You can't post in #${channel.name}`;
+
+  const actions: MessageActions = useMemo(
+    () => ({
+      onReply: (message) => setReplyTo(message),
+      onReact: (message, emoji, add) => {
+        api
+          .react(serverId, message.id, emoji, me.id, add)
+          .then(replace)
+          .catch((e: Error) => onError(e.message));
+      },
+      onEdit: async (message, content) => {
+        try {
+          replace(await api.edit(serverId, message.id, content, me.id));
+        } catch (e) {
+          onError((e as Error).message);
+        }
+      },
+      onDelete: (message, skipConfirm) => {
+        if (!skipConfirm) {
+          setConfirmDelete(message);
+          return;
+        }
+        api
+          .remove(serverId, message.id, me.id)
+          .then(replace)
+          .catch((e: Error) => onError(e.message));
+      },
+      onJump: (messageId) => {
+        stick.current = false;
+        void jumpTo(messageId);
+      },
+    }),
+    [api, serverId, me.id, replace, jumpTo, onError],
+  );
+
+  const send = (content: string) => {
+    const id = generateId();
+    const reply = replyTo;
+    const optimistic: ChatMessage = {
+      id,
+      serverId,
+      channelId: channel.id,
+      bucketId: "",
+      authorId: me.id,
+      authorName: me.name,
+      authorColor: me.color,
+      content,
+      createdAt: new Date().toISOString(),
+      editedAt: null,
+      deleted: false,
+      replyToId: reply?.id ?? null,
+      reply: reply
+        ? {
+            id: reply.id,
+            authorId: reply.authorId,
+            authorName: reply.authorName,
+            authorColor: reply.authorColor,
+            content: reply.content,
+            deleted: reply.deleted,
+          }
+        : null,
+      reactions: [],
+    };
+    setReplyTo(null);
+    if (view.hasNewer) void loadLatest();
+    stick.current = true;
+    channelApi.addPending(optimistic);
+    api
+      .post({
+        serverId,
+        channelId: channel.id,
+        content,
+        authorId: me.id,
+        authorName: me.name,
+        authorColor: me.color,
+        replyToId: reply?.id ?? null,
+        id,
+      })
+      .then(channelApi.confirm)
+      .catch((e: Error) => {
+        channelApi.fail(id);
+        onError(e.message);
+      });
+  };
+
+  const buckets = useMemo(
+    () =>
+      [...(stats?.recentBuckets ?? [])]
+        .filter((b) => b.channelId === channel.id)
+        .sort((a, b) => a.sequence - b.sequence),
+    [stats, channel.id],
+  );
+  const channelStats = stats?.channels.find((c) => c.channelId === channel.id);
+  const showJump = view.hasNewer || (!atBottom && view.unseen > 0);
+
+  return (
+    <section
+      className="flex min-w-0 flex-1 flex-col bg-[var(--pc-chat)]"
+      aria-label={`#${channel.name}`}
+    >
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-black/25 px-4">
+        <span className="text-[var(--pc-text-3)]">
+          <ChannelIcon channel={channel} size={22} />
+        </span>
+        <h1 className="shrink-0 text-[16px] font-semibold">{channel.name}</h1>
+        {channel.topic && (
+          <>
+            <span className="h-6 w-px shrink-0 bg-[var(--pc-line)]" />
+            <p
+              className="min-w-0 flex-1 truncate text-[14px] text-[var(--pc-text-2)]"
+              title={channel.topic}
+            >
+              {channel.topic}
+            </p>
+          </>
+        )}
+        {!channel.topic && <div className="flex-1" />}
+        <IconButton
+          label="Scale Lab"
+          active={scaleOpen}
+          onClick={onToggleScale}
+        >
+          <BoltIcon
+            size={20}
+            className={scaleOpen ? "text-[var(--pc-amber)]" : ""}
+          />
+        </IconButton>
+        <IconButton
+          label={membersOpen ? "Hide members" : "Show members"}
+          active={membersOpen}
+          onClick={onToggleMembers}
+        >
+          <UsersIcon size={20} />
+        </IconButton>
+        <form
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (search.trim()) onSearch(search.trim());
+          }}
+          className="relative"
+        >
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search"
+            aria-label="Search messages"
+            className="h-8 w-[168px] rounded-md bg-[var(--pc-rail)] pl-2.5 pr-8 text-[14px] outline-none transition-[width] placeholder:text-[var(--pc-text-3)] focus:w-[260px]"
+          />
+          <SearchIcon
+            size={16}
+            className="pointer-events-none absolute right-2.5 top-2 text-[var(--pc-text-3)]"
+          />
+        </form>
+      </header>
+
+      <button
+        type="button"
+        onClick={onToggleScale}
+        className="group flex shrink-0 items-center gap-3 border-b border-black/20 bg-[#241f34] px-4 py-1.5 text-left"
+        title="Open the Scale Lab"
+      >
+        <div
+          className="flex min-w-0 flex-1 items-center gap-[3px]"
+          aria-hidden="true"
+        >
+          {buckets.length === 0 && <div className="pc-bucket" />}
+          {buckets.map((bucket) => (
+            <div
+              key={bucket.id}
+              className="pc-bucket"
+              data-open={!bucket.sealed}
+              title={`Bucket ${bucket.sequence}: ${bucket.messageCount} of ${bucket.capacity}`}
+            >
+              <span
+                style={{
+                  width: `${Math.min(100, (bucket.messageCount / bucket.capacity) * 100)}%`,
+                }}
+              />
+            </div>
+          ))}
+        </div>
+        <span className="shrink-0 text-[12.5px] tabular-nums text-[var(--pc-text-2)] group-hover:text-[var(--pc-text)]">
+          {count(view.total || channelStats?.messages || 0, "message")} in{" "}
+          {count(channelStats?.buckets ?? 0, "document")}
+          {view.tookMs !== null && (
+            <span className="ml-2 text-[var(--pc-amber)]">
+              page in {view.tookMs.toFixed(1)} ms
+            </span>
+          )}
+        </span>
+      </button>
+
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={scrollRef}
+          onScroll={onScroll}
+          className="pc-scroll absolute inset-0 overflow-y-auto pb-4"
+        >
+          {!view.hasMore && !view.loading && (
+            <div className="px-4 pb-2 pt-10">
+              <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-[var(--pc-raised)] text-[var(--pc-text)]">
+                <ChannelIcon channel={channel} size={34} />
+              </div>
+              <h2 className="pc-display text-[26px] font-semibold">
+                Welcome to #{channel.name}
+              </h2>
+              <p className="mt-1 text-[15px] text-[var(--pc-text-2)]">
+                This is the start of #{channel.name}.
+              </p>
+            </div>
+          )}
+          {view.loadingOlder && <SkeletonRows />}
+          {view.loading && view.messages.length === 0 && (
+            <SkeletonRows count={8} />
+          )}
+          {view.error && (
+            <p className="m-4 rounded-lg border border-[var(--pc-danger)]/40 p-3 text-sm text-[var(--pc-danger)]">
+              History didn't load: {view.error}
+            </p>
+          )}
+          {view.messages.map((message, index) => {
+            const previous = view.messages[index - 1];
+            const newDay =
+              !previous ||
+              dayKey(previous.createdAt) !== dayKey(message.createdAt);
+            const grouped =
+              !!previous &&
+              !newDay &&
+              previous.authorId === message.authorId &&
+              !message.replyToId &&
+              Date.parse(message.createdAt) - Date.parse(previous.createdAt) <
+                GROUP_MS;
+            return (
+              <Fragment key={message.id}>
+                {newDay && (
+                  <div
+                    className="mx-4 mb-1 mt-6 flex items-center gap-2 text-[12px] font-semibold text-[var(--pc-text-3)]"
+                    role="separator"
+                  >
+                    <span className="h-px flex-1 bg-[var(--pc-line)]" />
+                    {dayLabel(message.createdAt)}
+                    <span className="h-px flex-1 bg-[var(--pc-line)]" />
+                  </div>
+                )}
+                <MessageItem
+                  message={message}
+                  grouped={grouped}
+                  meId={me.id}
+                  meName={me.name}
+                  roleColor={nameColor(state, message.authorId)}
+                  canModerate={canModerate}
+                  highlighted={view.highlightId === message.id}
+                  actions={actions}
+                />
+              </Fragment>
+            );
+          })}
+          {view.loadingNewer && <SkeletonRows />}
+        </div>
+        {showJump && (
+          <div className="pointer-events-none absolute inset-x-4 bottom-2 flex justify-center">
+            <button
+              type="button"
+              onClick={() => {
+                stick.current = true;
+                void loadLatest();
+              }}
+              className="pointer-events-auto flex items-center gap-2 rounded-full bg-[var(--pc-amber)] px-4 py-1.5 text-[13px] font-semibold text-[var(--pc-amber-ink)] shadow-lg hover:brightness-110"
+            >
+              <ArrowDownIcon size={15} />
+              {view.unseen > 0
+                ? `${view.unseen} new since you scrolled up`
+                : "Jump to present"}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {confirmDelete && (
+        <Modal title="Delete message" onClose={() => setConfirmDelete(null)}>
+          <p className="mb-3 text-[14px] text-[var(--pc-text-2)]">
+            Everyone will see “This message was deleted” instead.
+          </p>
+          <div className="mb-5 flex gap-3 rounded-lg border border-[var(--pc-line)] bg-[var(--pc-rail)] p-3">
+            <Avatar
+              name={confirmDelete.authorName}
+              color={confirmDelete.authorColor}
+              size={32}
+            />
+            <div className="min-w-0">
+              <div className="text-[14px] font-semibold">
+                {confirmDelete.authorName}
+              </div>
+              <div className="pc-message-text line-clamp-4 text-[14px] text-[var(--pc-text-2)]">
+                {confirmDelete.content}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] text-[var(--pc-text-3)]">
+              Shift-click the trash to skip this.
+            </span>
+            <div className="flex gap-2">
+              <GhostButton onClick={() => setConfirmDelete(null)}>
+                Cancel
+              </GhostButton>
+              <DangerButton
+                autoFocus
+                onClick={() => {
+                  const message = confirmDelete;
+                  setConfirmDelete(null);
+                  actions.onDelete(message, true);
+                }}
+              >
+                Delete
+              </DangerButton>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      <Composer
+        channelName={channel.name}
+        disabledReason={disabledReason}
+        replyTo={replyTo}
+        onCancelReply={() => setReplyTo(null)}
+        onSend={send}
+        onTyping={() => {
+          void api
+            .typing(serverId, channel.id, me.id, me.name)
+            .catch(() => undefined);
+        }}
+        typingNames={typing}
+      />
+    </section>
+  );
+}
+
+function SkeletonRows({ count = 3 }: { count?: number }) {
+  return (
+    <div aria-hidden="true" className="space-y-5 px-4 py-4">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="flex gap-4 opacity-50">
+          <div className="h-10 w-10 rounded-full bg-[var(--pc-raised)]" />
+          <div className="flex-1 space-y-2 pt-1">
+            <div
+              className="h-3 rounded bg-[var(--pc-raised)]"
+              style={{ width: `${18 + ((i * 37) % 20)}%` }}
+            />
+            <div
+              className="h-3 rounded bg-[var(--pc-raised)]"
+              style={{ width: `${40 + ((i * 53) % 45)}%` }}
+            />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

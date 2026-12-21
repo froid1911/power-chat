@@ -1,0 +1,77 @@
+/**
+ * Who is chatting in this browser: the signed-in Renown address when there is
+ * one, otherwise a guest id kept in localStorage. The display name and color
+ * are the user's choice either way.
+ */
+import { useUser } from "@powerhousedao/reactor-browser";
+import { useCallback, useEffect, useState } from "react";
+
+export type Me = { id: string; name: string; color: string; signedIn: boolean };
+
+type Stored = { id: string; name: string; color: string };
+
+const KEY = "power-chat:me";
+
+export const AVATAR_COLORS = [
+  "#ffb547",
+  "#3dd6c4",
+  "#f472b6",
+  "#a78bfa",
+  "#60a5fa",
+  "#4ade80",
+  "#fb7185",
+  "#facc15",
+];
+
+function read(): Stored | null {
+  try {
+    const raw = localStorage.getItem(KEY);
+    return raw ? (JSON.parse(raw) as Stored) : null;
+  } catch {
+    return null;
+  }
+}
+
+function guestId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  return `guest-${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+export function useMe(): {
+  me: Me | null;
+  save: (name: string, color: string) => void;
+} {
+  const user = useUser() as
+    | { address?: string; ens?: { name?: string } }
+    | undefined;
+  const [stored, setStored] = useState<Stored | null>(() => read());
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === KEY) setStored(read());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  const save = useCallback(
+    (name: string, color: string) => {
+      const next = { id: stored?.id ?? guestId(), name: name.trim(), color };
+      localStorage.setItem(KEY, JSON.stringify(next));
+      setStored(next);
+    },
+    [stored],
+  );
+
+  if (!stored) return { me: null, save };
+  const address = user?.address;
+  return {
+    me: {
+      id: address ?? stored.id,
+      name: stored.name || user?.ens?.name || "Someone",
+      color: stored.color,
+      signedIn: !!address,
+    },
+    save,
+  };
+}

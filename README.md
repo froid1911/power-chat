@@ -1,4 +1,8 @@
-# Powerhouse project
+# Power Chat
+
+A Discord-style chat app on Powerhouse whose history scales to millions of messages. See [docs/power-chat.md](docs/power-chat.md) for how to run and demo it, and how it's built.
+
+## Powerhouse project
 
 This project is a Powerhouse package: document models, and the editors, drive apps, subgraphs and processors around them. `ph init` created it.
 

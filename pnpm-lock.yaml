@@ -49,6 +49,9 @@ importers:
       '@powerhousedao/reactor':
         specifier: 6.3.0
         version: 6.3.0(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/reactor-api':
+        specifier: 6.3.0
+        version: 6.3.0(8334d8a7ac6d021ee8654a2b8287c969)
       '@powerhousedao/reactor-browser':
         specifier: 6.3.0
         version: 6.3.0(37866f305517a5f36ebcc4f7f4651de6)
@@ -97,6 +100,9 @@ importers:
       graphql-tag:
         specifier: 2.12.6
         version: 2.12.6(graphql@16.12.0)
+      kysely:
+        specifier: 0.28.16
+        version: 0.28.16
       oxfmt:
         specifier: 0.68.0
         version: 0.68.0
@@ -11455,7 +11461,7 @@ snapshots:
       '@apollo/utils.logger': 3.0.0
       '@apollo/utils.usagereporting': 2.1.0(graphql@16.12.0)
       '@apollo/utils.withrequired': 3.0.0
-      '@graphql-tools/schema': 10.0.31(graphql@16.12.0)
+      '@graphql-tools/schema': 10.1.5(graphql@16.12.0)
       async-retry: 1.3.3
       body-parser: 2.4.0
       content-type: 1.0.5
@@ -13214,7 +13220,7 @@ snapshots:
 
   '@graphql-tools/merge@9.1.7(graphql@16.12.0)':
     dependencies:
-      '@graphql-tools/utils': 11.0.0(graphql@16.12.0)
+      '@graphql-tools/utils': 11.2.2(graphql@16.12.0)
       graphql: 16.12.0
       tslib: 2.9.1
 
@@ -13227,19 +13233,19 @@ snapshots:
   '@graphql-tools/optimize@2.0.1(graphql@16.12.0)':
     dependencies:
       graphql: 16.12.0
-      tslib: 2.6.3
+      tslib: 2.9.1
 
   '@graphql-tools/relay-operation-optimizer@7.1.14(graphql@16.12.0)':
     dependencies:
       '@ardatan/relay-compiler': 13.0.6(graphql@16.12.0)
       '@graphql-tools/utils': 12.1.0(graphql@16.12.0)
       graphql: 16.12.0
-      tslib: 2.6.3
+      tslib: 2.9.1
 
   '@graphql-tools/schema@10.0.31(graphql@16.12.0)':
     dependencies:
-      '@graphql-tools/merge': 9.1.7(graphql@16.12.0)
-      '@graphql-tools/utils': 11.0.0(graphql@16.12.0)
+      '@graphql-tools/merge': 9.2.8(graphql@16.12.0)
+      '@graphql-tools/utils': 11.2.2(graphql@16.12.0)
       graphql: 16.12.0
       tslib: 2.9.1
 
@@ -13767,7 +13773,7 @@ snapshots:
       '@noble/hashes': 1.8.2
       '@scure/base': 1.2.6
       '@types/debug': 4.1.13
-      debug: 4.3.4
+      debug: 4.4.3(supports-color@8.1.1)
       pony-cause: 2.1.11
       semver: 7.8.6
       uuid: 9.0.1
@@ -13781,7 +13787,7 @@ snapshots:
       '@noble/hashes': 1.8.2
       '@scure/base': 1.2.6
       '@types/debug': 4.1.13
-      debug: 4.3.4
+      debug: 4.4.3(supports-color@8.1.1)
       pony-cause: 2.1.11
       semver: 7.8.6
       uuid: 9.0.1
@@ -21594,7 +21600,7 @@ snapshots:
 
   dotenv-expand@11.0.7:
     dependencies:
-      dotenv: 16.4.7
+      dotenv: 16.6.1
 
   dotenv@16.4.7: {}
 
@@ -23060,7 +23066,7 @@ snapshots:
   kysely-codegen@0.15.0(kysely@0.28.16)(pg@8.18.0)(tarn@3.1.2):
     dependencies:
       chalk: 4.1.2
-      dotenv: 16.4.7
+      dotenv: 16.6.1
       dotenv-expand: 11.0.7
       git-diff: 2.0.7
       kysely: 0.28.16
@@ -23938,7 +23944,7 @@ snapshots:
   normalize-package-data@8.0.0:
     dependencies:
       hosted-git-info: 9.0.3
-      semver: 7.7.4
+      semver: 7.8.6
       validate-npm-package-license: 3.0.4
 
   normalize-path@2.1.1:
