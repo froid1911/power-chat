@@ -1,6 +1,14 @@
 {
-  "name": "power-chat",
+  "name": "@froid1911/power-chat",
   "version": "1.0.0",
+  "description": "A Discord-style chat for Powerhouse: every drive is a server, and history scales to millions of messages.",
+  "keywords": [
+    "chat",
+    "discord",
+    "document-model",
+    "drive-app",
+    "powerhouse"
+  ],
   "license": "AGPL-3.0-only",
   "files": [
     "/dist"

@@ -203,7 +203,26 @@ export function PowerChatApp() {
   );
 }
 
+const FONTS_URL =
+  "https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap";
+
+/**
+ * Loads the app's fonts once. A link in the page, not a CSS @import: in a
+ * package's bundled stylesheet an @import lands after other rules and is ignored.
+ */
+function useFonts(): void {
+  useEffect(() => {
+    if (document.getElementById("power-chat-fonts")) return;
+    const link = document.createElement("link");
+    link.id = "power-chat-fonts";
+    link.rel = "stylesheet";
+    link.href = FONTS_URL;
+    document.head.appendChild(link);
+  }, []);
+}
+
 function Shell({ children }: { children: ReactNode }) {
+  useFonts();
   return (
     <div className="pc-root relative flex h-full min-h-[560px] w-full overflow-hidden">
       {children}

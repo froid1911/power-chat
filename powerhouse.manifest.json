@@ -1,10 +1,10 @@
 {
-  "name": "power-chat",
-  "description": "",
-  "category": "",
+  "name": "@froid1911/power-chat",
+  "description": "A Discord-style chat: every drive is a server with channels, roles, voice rooms and search, and history scales to millions of messages.",
+  "category": "Communication",
   "publisher": {
-    "name": "",
-    "url": ""
+    "name": "froid1911",
+    "url": "https://github.com/froid1911"
   },
   "documentModels": [
     {

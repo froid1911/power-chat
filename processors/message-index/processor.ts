@@ -1,4 +1,5 @@
-import { RelationalDbProcessor } from "@powerhousedao/shared/processors";
+// From reactor-browser, a peer dependency, so a project installing this package resolves it.
+import { RelationalDbProcessor } from "@powerhousedao/reactor-browser";
 import type { OperationWithContext } from "document-model";
 import type { Insertable } from "kysely";
 import {
