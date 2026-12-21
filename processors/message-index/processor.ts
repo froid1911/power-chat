@@ -1,5 +1,7 @@
-// From reactor-browser, a peer dependency, so a project installing this package resolves it.
-import { RelationalDbProcessor } from "@powerhousedao/reactor-browser";
+// From @powerhousedao/shared, a peer dependency every Switchboard provides. Not
+// from reactor-browser: a Switchboard may not resolve that browser package for
+// the packages it loads, and the API subgraph imports this processor.
+import { RelationalDbProcessor } from "@powerhousedao/shared/processors";
 import type { OperationWithContext } from "document-model";
 import type { Insertable } from "kysely";
 import {

@@ -145,6 +145,15 @@ export class ChatApi {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ query, variables }),
     });
+    const type = response.headers.get("content-type") ?? "";
+    if (!type.includes("json")) {
+      throw new ChatApiError(
+        response.status === 404
+          ? `${new URL(this.endpoint).host} doesn't run Power Chat yet. Install @froid1911/power-chat on that Switchboard, then try again.`
+          : `Switchboard answered ${response.status} instead of chat data.`,
+        response.status === 404 ? "API_MISSING" : "BAD_RESPONSE",
+      );
+    }
     const json = (await response.json()) as {
       data?: T;
       errors?: Array<{ message: string; extensions?: { code?: string } }>;

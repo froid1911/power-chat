@@ -16,7 +16,8 @@ import {
   type SchemaBuilder,
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
-import { generateId, ph } from "document-model";
+import { setDriveIcon } from "@powerhousedao/shared/document-drive";
+import { generateId, ph, type PHDocument } from "document-model";
 import { GraphQLError } from "graphql";
 import { sql } from "kysely";
 import { ChatServer } from "../../document-models/chat-server/index.js";
@@ -27,6 +28,10 @@ import {
   BUCKET_CAPACITY,
 } from "../../processors/message-index/config.js";
 import { MessageIndex } from "../../processors/message-index/index.js";
+import {
+  archiveIconToSet,
+  driveIconToSet,
+} from "../../editors/power-chat/kit/app-icon.js";
 import { publish, subscribe, type ChatEvent } from "./bus.js";
 import {
   can,
@@ -105,6 +110,7 @@ type Presence = {
 };
 type ChatCache = {
   archiveDrive?: { slug: string; id: string };
+  archiveIconChecked?: boolean;
   open: Map<string, OpenBucket>;
   recent: Map<string, MessageDto>;
   locks: Map<string, Promise<unknown>>;
@@ -325,6 +331,25 @@ export class PowerChatApiSubgraph extends Subgraph {
    * the Message Index processor attaches to it by its slug.
    */
   async archiveDriveId(clients: Clients): Promise<string> {
+    const id = await this.resolveArchive(clients);
+    // Once per process, so an archive made before icons existed gets one too.
+    if (!cache().archiveIconChecked) {
+      cache().archiveIconChecked = true;
+      try {
+        await this.giveIcon(
+          clients,
+          await clients.read.get(id),
+          archiveIconToSet,
+        );
+      } catch {
+        // The tile keeps Connect's default.
+      }
+    }
+    return id;
+  }
+
+  /** Finds the archive drive by its slug, creating it when there is none. */
+  private async resolveArchive(clients: Clients): Promise<string> {
     const cached = cache().archiveDrive;
     if (cached?.slug === ARCHIVE_DRIVE_SLUG) return cached.id;
     return withLock("archive-drive", async () => {
@@ -350,6 +375,28 @@ export class PowerChatApiSubgraph extends Subgraph {
     });
   }
 
+  /**
+   * Gives a drive an icon when `pick` returns one. Only document drives carry
+   * an icon; a refusal leaves the default tile, which isn't worth failing for.
+   */
+  async giveIcon(
+    clients: Clients,
+    drive: PHDocument,
+    pick: (current: string | null | undefined) => string | null,
+  ): Promise<void> {
+    if (drive.header.documentType !== "powerhouse/document-drive") return;
+    const state = drive.state as { global?: { icon?: string | null } };
+    const icon = pick(state.global?.icon);
+    if (!icon) return;
+    try {
+      const handle = await clients.write.execute(drive.header.id, "main", [
+        setDriveIcon({ icon }),
+      ]);
+      await handle.written;
+    } catch {
+      // The tile keeps Connect's default.
+    }
+  }
 
   async createBucket(
     clients: Clients,
@@ -865,7 +912,7 @@ export class PowerChatApiSubgraph extends Subgraph {
 
       schema.mutation("powerChatEnsureServer", {
         description:
-          "Every drive is one chat server. Returns the drive's server, creating it the first time, named after the drive, with the caller as its admin.",
+          "Every drive is one chat server. Returns the drive's server, creating it the first time, named after the drive, with the caller as its admin. Gives the drive the Power Chat icon unless it has one someone chose.",
         args: {
           driveId: ph.String({ required: true }),
           ownerId: ph.String({ required: true }),
@@ -880,6 +927,13 @@ export class PowerChatApiSubgraph extends Subgraph {
           // One lock per drive, so two people opening a new drive at once
           // still get one server.
           return withLock(`drive:${driveId}`, async () => {
+            const driveDoc = await read.get(driveId);
+            // Every open gives the drive the app's tile, unless someone chose
+            // one, and makes sure the archive for its history exists.
+            await subgraph.giveIcon(request.clients, driveDoc, driveIconToSet);
+            await subgraph
+              .archiveDriveId(request.clients)
+              .catch(() => undefined);
             const existing = await read.find({
               parentId: driveId,
               type: "powerchat/chat-server",
@@ -893,7 +947,6 @@ export class PowerChatApiSubgraph extends Subgraph {
               )[0];
             if (first) return first.header.id;
 
-            const driveDoc = await read.get(driveId);
             const driveState = driveDoc.state as { global?: { name?: string } };
             const name =
               driveDoc.header.name || driveState.global?.name || "Chat";

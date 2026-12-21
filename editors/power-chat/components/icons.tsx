@@ -1,5 +1,6 @@
 /** A small, consistent icon set: 1.8px strokes on a 24px grid. */
 import type { SVGProps } from "react";
+import { APP_ICON_URL } from "../kit/app-icon.js";
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
@@ -105,15 +106,15 @@ export const LayersIcon = make(
   </>,
 );
 
-/** The Power Chat mark: a bolt inside a speech bubble. */
+/** The Power Chat app icon, the same tile its drives show in Connect. */
 export function PowerChatMark({ size = 28 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <path
-        d="M6 5h20a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H14l-6 5v-5H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3z"
-        fill="#ffb547"
-      />
-      <path d="M17.5 8 11 16h4.5l-1 6 6.5-8.5h-4.5z" fill="#2a1a00" />
-    </svg>
+    <img
+      src={APP_ICON_URL}
+      width={size}
+      height={size}
+      alt=""
+      style={{ borderRadius: size * 0.133 }}
+    />
   );
 }

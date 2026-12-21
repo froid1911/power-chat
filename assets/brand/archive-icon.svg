@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" id="power-chat-archive-icon">
+  <title>Power Chat Archive</title>
+  <defs>
+    <linearGradient id="pc-archive-tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4a4560"/>
+      <stop offset="1" stop-color="#1f1b2c"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="68" fill="url(#pc-archive-tile)"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="22">
+    <path stroke="#cfc8e0" d="M160 132H352a48 48 0 0 1 48 48v112a48 48 0 0 1-48 48H228l-72 58 16-58h-12a48 48 0 0 1-48-48V180a48 48 0 0 1 48-48Z"/>
+    <path stroke="#ffb547" d="M180 196h152M180 236h152M180 276h88"/>
+  </g>
+</svg>

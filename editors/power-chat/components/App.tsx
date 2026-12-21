@@ -120,6 +120,7 @@ export function PowerChatApp() {
   const [setupError, setSetupError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const settingUp = useRef(false);
+  const ensured = useRef(new Set<string>());
   const [firstColor] = useState(
     () => AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)],
   );
@@ -130,18 +131,26 @@ export function PowerChatApp() {
     if (id) void refresh(id);
   }, [id, refresh]);
 
-  // The first visit to a drive gives it its server. The API returns the
-  // existing one when it's there, so a stale list here creates nothing twice.
+  // Each session's first visit to a drive sets it up: its server the first
+  // time, and the Power Chat tile when it has no icon. The API returns the
+  // existing server when it's there, so a stale list here creates nothing twice.
   useEffect(() => {
-    if (!me || !driveId || !loaded || hasDoc || id || settingUp.current) return;
+    if (!me || !driveId || !loaded || settingUp.current) return;
+    if (ensured.current.has(driveId)) return;
     settingUp.current = true;
     api
       .ensureServer(driveId, me)
       .then((serverId) => {
-        setCreated(serverId);
+        ensured.current.add(driveId);
+        if (!hasDoc) setCreated(serverId);
         return refresh(serverId);
       })
-      .catch((e: Error) => setSetupError(e.message))
+      .catch((e: Error) => {
+        // With a server already here (say, for someone who can't change the
+        // drive), chat still works; the error matters only when there's none.
+        if (!id) setSetupError(e.message);
+        else ensured.current.add(driveId);
+      })
       .finally(() => {
         settingUp.current = false;
       });
