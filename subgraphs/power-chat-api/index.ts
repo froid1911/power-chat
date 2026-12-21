@@ -177,7 +177,8 @@ function decodeCursor(cursor: string): [string, string] {
 
 /** Who acts: the signed-in caller when Switchboard knows one, else the client's id. */
 function actorOf(request: Context, claimed: string): string {
-  return request.user?.address ?? claimed;
+  // Lower case, as the app spells its own address, so it finds itself.
+  return request.user?.address.toLowerCase() ?? claimed;
 }
 
 function rejection(outcome: unknown): Error {

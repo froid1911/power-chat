@@ -148,8 +148,13 @@ export function PowerChatApp() {
       .catch((e: Error) => {
         // With a server already here (say, for someone who can't change the
         // drive), chat still works; the error matters only when there's none.
-        if (!id) setSetupError(e.message);
-        else ensured.current.add(driveId);
+        if (!id) {
+          setSetupError(
+            (e as { code?: string }).code === "FORBIDDEN"
+              ? "you can't change this drive, so you can't start its chat. Ask someone who can edit it to open it first"
+              : e.message,
+          );
+        } else ensured.current.add(driveId);
       })
       .finally(() => {
         settingUp.current = false;

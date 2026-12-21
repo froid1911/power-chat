@@ -3,6 +3,7 @@
  * the live event stream, over server-sent events.
  */
 import {
+  ambientRenownTokenProvider,
   useDefaultDrivesUrl,
   useSwitchboardUrl,
 } from "@powerhousedao/reactor-browser";
@@ -129,6 +130,22 @@ export class ChatApiError extends Error {
   }
 }
 
+/**
+ * Request headers with the signed-in Renown user's token, as Connect's own
+ * client sends it, so a Switchboard with auth on knows who is chatting.
+ * Logged out, requests go anonymously, which open Switchboards serve.
+ */
+async function headers(
+  extra: Record<string, string> = {},
+): Promise<Record<string, string>> {
+  const token = await ambientRenownTokenProvider().catch(() => undefined);
+  return {
+    "content-type": "application/json",
+    ...(token ? { authorization: `Bearer ${token}` } : {}),
+    ...extra,
+  };
+}
+
 export class ChatApi {
   readonly endpoint: string;
 
@@ -142,7 +159,7 @@ export class ChatApi {
   ): Promise<T> {
     const response = await fetch(this.endpoint, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: await headers(),
       body: JSON.stringify({ query, variables }),
     });
     const type = response.headers.get("content-type") ?? "";
@@ -173,7 +190,7 @@ export class ChatApi {
   ): Promise<{ revision: number; global: unknown } | null> {
     const response = await fetch(`${this.graphqlBase}/r`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: await headers(),
       body: JSON.stringify({
         query:
           "query($id:String!){ document(identifier:$id){ document { revisionsList { scope revision } state } } }",
@@ -395,10 +412,7 @@ export class ChatApi {
         try {
           const response = await fetch(`${this.endpoint}/stream`, {
             method: "POST",
-            headers: {
-              "content-type": "application/json",
-              accept: "text/event-stream",
-            },
+            headers: await headers({ accept: "text/event-stream" }),
             body: JSON.stringify({ query, variables: { serverId } }),
             signal: controller.signal,
           });

@@ -67,7 +67,8 @@ export function useMe(): {
   const address = user?.address;
   return {
     me: {
-      id: address ?? stored.id,
+      // Lower case, as the Power Chat API records a signed-in member.
+      id: address?.toLowerCase() ?? stored.id,
       name: stored.name || user?.ens?.name || "Someone",
       color: stored.color,
       signedIn: !!address,
