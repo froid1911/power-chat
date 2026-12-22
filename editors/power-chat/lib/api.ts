@@ -8,6 +8,7 @@ import {
   useSwitchboardUrl,
 } from "@powerhousedao/reactor-browser";
 import { useMemo } from "react";
+import { loginWatch } from "./session.js";
 
 export type Reaction = { emoji: string; count: number; userIds: string[] };
 export type ReplyPreview = {
@@ -95,6 +96,10 @@ export type ChatMessage = {
   /** Client only: posted here, not confirmed yet. */
   pending?: boolean;
   failed?: boolean;
+  /** Not sent so far, and tried again by itself; see outbox.ts. */
+  waiting?: boolean;
+  /** Why the server refused it. */
+  reason?: string;
 };
 export type MessagePage = {
   messages: ChatMessage[];
@@ -238,6 +243,13 @@ export class ChatApi {
       headers: await headers(),
       body: JSON.stringify({ query, variables }),
     });
+    if (response.status === 401) {
+      loginWatch.rejected();
+      throw new ChatApiError(
+        "Your login was rejected. Sign in again.",
+        "SIGNED_OUT",
+      );
+    }
     const type = response.headers.get("content-type") ?? "";
     if (!type.includes("json")) {
       if (response.status === 451) {
@@ -257,6 +269,7 @@ export class ChatApi {
         response.status === 404 ? "FILE_NOT_FOUND" : "FILE_FAILED",
       );
     }
+    loginWatch.accepted();
     const json = (await response.json()) as {
       data?: T;
       errors?: Array<{ message: string; extensions?: { code?: string } }>;
@@ -634,14 +647,17 @@ export class ChatApi {
   async join(
     serverId: string,
     user: { id: string; name: string; color: string },
+    /** Whether to change the profile of someone who is a member already. */
+    update = false,
   ) {
     await this.call(
-      `mutation($serverId:String!,$userId:String!,$userName:String!,$avatarColor:String){ powerChatJoin(serverId:$serverId,userId:$userId,userName:$userName,avatarColor:$avatarColor) }`,
+      `mutation($serverId:String!,$userId:String!,$userName:String!,$avatarColor:String,$update:Boolean){ powerChatJoin(serverId:$serverId,userId:$userId,userName:$userName,avatarColor:$avatarColor,update:$update) }`,
       {
         serverId,
         userId: user.id,
         userName: user.name,
         avatarColor: user.color,
+        update,
       },
     );
   }

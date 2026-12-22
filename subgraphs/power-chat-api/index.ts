@@ -60,6 +60,7 @@ import {
   type GifDto,
 } from "./attachments.js";
 import { ActiveWindows } from "./active.js";
+import { type Presence, PresenceBook } from "./presence.js";
 import { publish, subscribe, type ChatEvent } from "./bus.js";
 import { muteUntil, parseSubscription } from "./push-input.js";
 import { type Posted, PushSender } from "./push-send.js";
@@ -168,14 +169,6 @@ type OpenBucket = {
   count: number;
   capacity: number;
 };
-type Presence = {
-  userId: string;
-  userName: string;
-  avatarColor: string | null;
-  voiceChannelId: string | null;
-  muted: boolean;
-  lastSeen: string;
-};
 type ChatCache = {
   archiveDrive?: { slug: string; id: string };
   archiveIconChecked?: boolean;
@@ -186,14 +179,13 @@ type ChatCache = {
   open: Map<string, OpenBucket>;
   recent: Map<string, MessageDto>;
   locks: Map<string, Promise<unknown>>;
-  presence: Map<string, Map<string, Presence>>;
+  online?: PresenceBook;
   floors: Map<string, { minMs: number; minSequence: number }>;
   active?: ActiveWindows;
 };
 
 const CACHE_KEY = Symbol.for("power-chat.cache");
 const RECENT_LIMIT = 5000;
-const PRESENCE_TTL_MS = 45_000;
 /** Push services want to know whom to contact about a sender. */
 const PUSH_SUBJECT = "https://www.powerhouse.inc";
 const PUSH_TTL_SECONDS = 4 * 60 * 60;
@@ -205,7 +197,6 @@ function cache(): ChatCache {
     open: new Map(),
     recent: new Map(),
     locks: new Map(),
-    presence: new Map(),
     floors: new Map(),
   };
   return holder[CACHE_KEY];
@@ -721,6 +712,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         { auth: "public", body: "none" },
         (_request, ctx) => {
           activeWindows().end(ctx.params.windowId);
+          online().end(ctx.params.windowId);
           return new Response(null, { status: 204 });
         },
       );
@@ -1997,6 +1989,10 @@ export class PowerChatApiSubgraph extends Subgraph {
           userId: ph.String({ required: true }),
           userName: ph.String({ required: true }),
           avatarColor: ph.String(),
+          update: ph.Boolean({
+            description:
+              "Whether to change the name and color of a caller who is a member already. A device that only opens the chat says false.",
+          }),
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
@@ -2007,6 +2003,22 @@ export class PowerChatApiSubgraph extends Subgraph {
             read,
             args.serverId,
           );
+          const known = state.members.find((m) => m.id === actor);
+          if (known && !args.update) {
+            // Nothing to do; a member's profile is the same on all devices.
+            if (
+              args.update === false ||
+              (known.name === args.userName &&
+                (known.avatarColor ?? null) === (args.avatarColor ?? null))
+            ) {
+              return true;
+            }
+            // Before 1.4.2, each open device wrote its own over the others'.
+            throw new GraphQLError(
+              "Power Chat was updated. Reload this page to go on.",
+              { extensions: { code: "RELOAD_REQUIRED" } },
+            );
+          }
           // Said before writing, with who holds the name; the model refuses
           // it too, should two people take it at once.
           const refusal = nameRefusal(state, actor, args.userName.trim());
@@ -2163,9 +2175,17 @@ export class PowerChatApiSubgraph extends Subgraph {
                 "A message id has 8 to 64 letters, digits, - or _.",
               );
             }
-            if (await subgraph.findMessage(args.id)) {
-              throw new GraphQLError("A message with this id exists.");
+            const known = await subgraph.findMessage(args.id);
+            // Sent again because the answer got lost: it arrived before.
+            if (
+              known &&
+              known.authorId === actor &&
+              known.serverId === args.serverId &&
+              known.channelId === args.channelId
+            ) {
+              return known;
             }
+            if (known) throw new GraphQLError("A message with this id exists.");
           }
           const reply = args.replyToId
             ? await subgraph.findMessageIn(args.serverId, args.replyToId)
@@ -2479,7 +2499,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         }),
         resolve: async ({ args, request, subgraph }) => {
           await subgraph.assertCanUseServer(args.serverId, request);
-          const users = presenceOf(args.serverId);
+          const people = online();
           const userId = subgraph.actor(request, args.userId);
           if (args.windowId && args.windowId.length <= 64 && userId) {
             activeWindows().note(
@@ -2489,20 +2509,23 @@ export class PowerChatApiSubgraph extends Subgraph {
               Date.now(),
             );
           }
-          const before = users.get(userId);
+          const windowId = args.windowId?.slice(0, 64) ?? "";
+          const before = people.of(args.serverId, userId, Date.now());
           if (args.leaving) {
-            users.delete(userId);
+            people.leave(args.serverId, userId, windowId);
           } else {
-            users.set(userId, {
+            const beat = {
               userId,
               userName: args.userName,
               avatarColor: args.avatarColor ?? null,
               voiceChannelId: args.voiceChannelId ?? null,
               muted: args.muted ?? false,
-              lastSeen: now(),
-            });
+              windowId,
+            };
+            people.beat(args.serverId, beat, Date.now());
           }
-          const after = users.get(userId);
+          const after = people.of(args.serverId, userId, Date.now());
+          if (!before && !after) return livePresence(args.serverId);
           if (
             !before ||
             !after ||
@@ -2984,23 +3007,13 @@ function replyOf(message: MessageDto): ReplyDto {
   };
 }
 
-function presenceOf(serverId: string): Map<string, Presence> {
-  const all = cache().presence;
-  let users = all.get(serverId);
-  if (!users) {
-    users = new Map();
-    all.set(serverId, users);
-  }
-  return users;
+/** Who is online; on the cache, so a code reload keeps it. */
+function online(): PresenceBook {
+  return (cache().online ??= new PresenceBook());
 }
 
 function livePresence(serverId: string): Presence[] {
-  const users = presenceOf(serverId);
-  const cutoff = Date.now() - PRESENCE_TTL_MS;
-  for (const [id, user] of users) {
-    if (Date.parse(user.lastSeen) < cutoff) users.delete(id);
-  }
-  return [...users.values()];
+  return online().live(serverId, Date.now());
 }
 
 async function runPool(

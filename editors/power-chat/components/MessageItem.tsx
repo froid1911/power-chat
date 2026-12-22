@@ -33,7 +33,23 @@ export type MessageActions = {
   onDelete: (message: ChatMessage, skipConfirm: boolean) => void;
   onJump: (messageId: string) => void;
   onCopy: (message: ChatMessage) => void;
+  /** Sends a refused message once more. */
+  onRetry: (messageId: string) => void;
+  /** Drops a message that wasn't delivered. */
+  onDiscard: (messageId: string) => void;
 };
+
+function UnsentAction(props: { onClick: () => void; children: string }) {
+  return (
+    <button
+      type="button"
+      onClick={props.onClick}
+      className="font-medium text-[var(--pc-text)] underline underline-offset-2"
+    >
+      {props.children}
+    </button>
+  );
+}
 
 export const MessageItem = memo(function MessageItem({
   message,
@@ -80,7 +96,8 @@ export const MessageItem = memo(function MessageItem({
     (mentions(message.content, meName) || message.reply?.authorId === meId);
   const bigEmoji = isEmojiOnly(message.content);
   const gif = gifOf(message.content);
-  const actionable = !message.deleted && !message.pending && !editing;
+  const actionable =
+    !message.deleted && !message.pending && !message.failed && !editing;
 
   /** Reacting with an emoji you already used takes it back, as a click on its pill does. */
   const toggle = (emoji: string) => {
@@ -271,7 +288,7 @@ export const MessageItem = memo(function MessageItem({
           </p>
         ) : gif ? (
           <GifEmbed url={gif} />
-        ) : message.content || message.editedAt || message.failed ? (
+        ) : message.content || message.editedAt ? (
           <div
             className={`pc-message-text ${bigEmoji ? "text-[40px] leading-[1.2]" : "text-[var(--pc-text)]/95"}`}
           >
@@ -284,13 +301,27 @@ export const MessageItem = memo(function MessageItem({
                 (edited)
               </span>
             )}
-            {message.failed && (
-              <span className="ml-2 text-[12px] text-[var(--pc-danger)]">
-                Not sent. Check your connection.
-              </span>
-            )}
           </div>
         ) : null}
+        {message.waiting && (
+          <p className="text-[12px] text-[var(--pc-text-3)]">
+            Not sent yet. It goes out once the connection is back.{" "}
+            <UnsentAction onClick={() => actions.onDiscard(message.id)}>
+              Discard
+            </UnsentAction>
+          </p>
+        )}
+        {message.failed && (
+          <p role="alert" className="text-[12px] text-[var(--pc-danger)]">
+            Not sent: {message.reason}{" "}
+            <UnsentAction onClick={() => actions.onRetry(message.id)}>
+              Try again
+            </UnsentAction>{" "}
+            <UnsentAction onClick={() => actions.onDiscard(message.id)}>
+              Discard
+            </UnsentAction>
+          </p>
+        )}
         <MessageFiles message={message} />
         {message.reactions.length > 0 && !message.deleted && (
           <div className="mt-1 flex flex-wrap gap-1">

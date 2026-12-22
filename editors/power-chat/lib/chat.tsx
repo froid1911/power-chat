@@ -3,6 +3,7 @@
  * presence, typing and stats.
  */
 import { useActive } from "./active.js";
+import { createOutbox, type Unsent } from "./outbox.js";
 import { type Attempt, catchUp, keepTrying } from "./retry.js";
 import {
   createContext,
@@ -13,6 +14,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
 import type {
@@ -47,7 +49,15 @@ type ChatContextValue = {
   connected: boolean;
   /** What the Switchboard offers; null until it has answered. */
   features: ChatFeatures | null;
+  /** Whose messages in the outbox are theirs, here. */
+  writer: string;
 };
+
+/** One outbox for the page: messages go out whichever channel is open. */
+const outbox = createOutbox({
+  getItem: (key) => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value),
+});
 
 const ChatContext = createContext<ChatContextValue | null>(null);
 
@@ -81,9 +91,37 @@ export function ChatProvider({
       live = false;
     };
   }, [api]);
+  const writer = `${viewerApi.graphqlBase}|${serverId}|${me.id}`;
+  const line = useRef<{ wake: () => void } | null>(null);
+  useEffect(() => {
+    const connection = outbox.connect(
+      writer,
+      (message) => viewerApi.post(message),
+      (message) =>
+        // As if it came over the live stream, which may be down.
+        hub.emit({
+          kind: "MESSAGE_CREATED",
+          serverId,
+          channelId: message.channelId,
+          messageId: message.id,
+          message,
+          at: message.createdAt,
+        } as ChatEvent),
+    );
+    line.current = connection;
+    window.addEventListener("online", connection.wake);
+    return () => {
+      window.removeEventListener("online", connection.wake);
+      connection.stop();
+      line.current = null;
+    };
+  }, [viewerApi, serverId, hub, writer]);
+  useEffect(() => {
+    if (connected) line.current?.wake();
+  }, [connected]);
   const value = useMemo(
-    () => ({ api: viewerApi, me, serverId, hub, connected, features }),
-    [viewerApi, me, serverId, hub, connected, features],
+    () => ({ api: viewerApi, me, serverId, hub, connected, features, writer }),
+    [viewerApi, me, serverId, hub, connected, features, writer],
   );
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
 }
@@ -101,6 +139,25 @@ export function useChatEvents(listener: Listener): void {
     ref.current = listener;
   });
   useEffect(() => hub.on((event) => ref.current(event)), [hub]);
+}
+
+/** This person's messages that aren't delivered yet, in every channel. */
+function useUnsent(): Unsent[] {
+  const { writer } = useChat();
+  return useSyncExternalStore(outbox.subscribe, () => outbox.list(writer));
+}
+
+/** Sending, and what to do about a message that wasn't taken. */
+export function useOutbox() {
+  const { writer } = useChat();
+  return useMemo(
+    () => ({
+      send: (message: ChatMessage) => outbox.add(writer, message),
+      retry: (id: string) => outbox.retry(writer, id),
+      discard: (id: string) => outbox.discard(writer, id),
+    }),
+    [writer],
+  );
 }
 
 // ── channel history ───────────────────────────────────────────────────────
@@ -410,23 +467,6 @@ export function useChannel(channelId: string | null) {
     });
   });
 
-  const addPending = useCallback((message: ChatMessage) => {
-    setState((prev) => ({
-      ...prev,
-      messages: [...prev.messages, { ...message, pending: true }],
-    }));
-  }, []);
-  const confirm = useCallback((message: ChatMessage) => {
-    setState((prev) => ({ ...prev, messages: upsert(prev.messages, message) }));
-  }, []);
-  const fail = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      messages: prev.messages.map((m) =>
-        m.id === id ? { ...m, pending: false, failed: true } : m,
-      ),
-    }));
-  }, []);
   const replace = useCallback((message: ChatMessage) => {
     setState((prev) => ({ ...prev, messages: upsert(prev.messages, message) }));
   }, []);
@@ -436,15 +476,24 @@ export function useChannel(channelId: string | null) {
     );
   }, []);
 
+  // What isn't delivered yet shows after the rest.
+  const unsent = useUnsent();
+  const shown = useMemo(() => {
+    const mine = unsent.filter(
+      (m) =>
+        m.channelId === channelId && !state.messages.some((s) => s.id === m.id),
+    );
+    return mine.length === 0
+      ? state
+      : { ...state, messages: [...state.messages, ...mine] };
+  }, [state, unsent, channelId]);
+
   return {
-    state,
+    state: shown,
     loadLatest,
     loadOlder,
     loadNewer,
     jumpTo,
-    addPending,
-    confirm,
-    fail,
     replace,
     clearHighlight,
   };

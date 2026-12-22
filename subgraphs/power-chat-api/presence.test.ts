@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { type Beat, PresenceBook } from "./presence.js";
+
+const beat = (windowId: string, more: Partial<Beat> = {}): Beat => ({
+  userId: "bob",
+  userName: "Bob",
+  avatarColor: null,
+  voiceChannelId: null,
+  muted: false,
+  windowId,
+  ...more,
+});
+
+describe("someone with a phone and a desktop open", () => {
+  it("stays online when one of them closes", () => {
+    const book = new PresenceBook();
+    book.beat("s1", beat("desk"), 0);
+    book.beat("s1", beat("phone"), 0);
+    expect(book.live("s1", 0)).toHaveLength(1);
+    book.leave("s1", "bob", "phone");
+    expect(book.live("s1", 0).map((u) => u.userId)).toEqual(["bob"]);
+    book.end("desk");
+    expect(book.live("s1", 0)).toEqual([]);
+  });
+
+  it("stays in the voice room the other one isn't in", () => {
+    const book = new PresenceBook();
+    book.beat("s1", beat("desk", { voiceChannelId: "v1", muted: true }), 0);
+    book.beat("s1", beat("phone"), 5_000);
+    expect(book.live("s1", 5_000)[0]).toMatchObject({
+      voiceChannelId: "v1",
+      muted: true,
+    });
+    book.beat("s1", beat("desk"), 6_000);
+    expect(book.live("s1", 6_000)[0].voiceChannelId).toBeNull();
+  });
+
+  it("goes offline 45 seconds after the last sign of any device", () => {
+    const book = new PresenceBook();
+    book.beat("s1", beat("desk"), 0);
+    book.beat("s1", beat("phone"), 30_000);
+    expect(book.live("s1", 75_000)).toHaveLength(1);
+    expect(book.live("s1", 75_001)).toEqual([]);
+  });
+});

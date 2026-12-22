@@ -13,7 +13,7 @@ import type {
   KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import type { Attachment, ChatMessage, ChatStats } from "../lib/api.js";
-import { useChannel, useChat, useTyping } from "../lib/chat.js";
+import { useChannel, useChat, useOutbox, useTyping } from "../lib/chat.js";
 import { count, dayKey, dayLabel } from "../lib/format.js";
 import { withReaction } from "../lib/reactions.js";
 import { useUploads } from "../lib/uploads.js";
@@ -87,7 +87,7 @@ export function ChatView({
   const dragDepth = useRef(0);
   const carriesFiles = (e: ReactDragEvent) =>
     uploads.enabled && e.dataTransfer.types.includes("Files");
-  const channelApi = useChannel(channel.id);
+  const outbox = useOutbox();
   const {
     state: view,
     loadOlder,
@@ -96,7 +96,7 @@ export function ChatView({
     jumpTo,
     clearHighlight,
     replace,
-  } = channelApi;
+  } = useChannel(channel.id);
   const typing = useTyping(channel.id);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ChatMessage | null>(null);
@@ -306,6 +306,8 @@ export function ChatView({
   const actions: MessageActions = useMemo(
     () => ({
       onReply: (message) => setReplyTo(message),
+      onRetry: outbox.retry,
+      onDiscard: outbox.discard,
       onReact: (message, emoji, add) => {
         if (add) rememberEmoji(emoji);
         // Show it at once; the server's answer replaces it, a refusal undoes it.
@@ -346,7 +348,7 @@ export function ChatView({
           .catch(() => onError("The browser didn't allow copying"));
       },
     }),
-    [api, serverId, me.id, replace, jumpTo, onError],
+    [api, serverId, me.id, replace, jumpTo, onError, outbox],
   );
 
   const send = (content: string, attachments: Attachment[] = []) => {
@@ -382,24 +384,7 @@ export function ChatView({
     setReplyTo(null);
     if (view.hasNewer) loadLatest();
     stick.current = true;
-    channelApi.addPending(optimistic);
-    api
-      .post({
-        serverId,
-        channelId: channel.id,
-        content,
-        authorId: me.id,
-        authorName: me.name,
-        authorColor: me.color,
-        replyToId: reply?.id ?? null,
-        id,
-        attachments,
-      })
-      .then(channelApi.confirm)
-      .catch((e: Error) => {
-        channelApi.fail(id);
-        onError(e.message);
-      });
+    outbox.send(optimistic);
   };
 
   const buckets = useMemo(

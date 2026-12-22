@@ -40,6 +40,7 @@ Each drive is one chat server, and Connect's drive list is the server list. To s
 - **Buckets stay on the server.** They live in the Power Chat Archive drive, which browsers read through the API instead of syncing. A browser downloads one page of history, never the whole channel.
 - **Reads come from an index.** The Message Index processor turns each bucket operation into rows: one per message and one per reaction, with a full-text index. A history page is one keyset query on `(channel, time, id)`, so page 1 and page 10,000 cost the same.
 - **A lost connection heals itself.** History that didn't load is tried again until Switchboard answers. When the live stream comes back after a break, the open channel catches up with what was sent, edited or deleted meanwhile.
+- **An unsent message is kept.** It stays in the browser, for its writer only, until Switchboard has it: through a lost connection, another channel or a reload. A message the server refuses says why, with "Try again" and "Discard". Unsent messages are dropped after a week.
 - **Typing and presence are never stored.** They go through an event bus and expire on their own, so they don't fill history.
 - **Permissions are enforced on the server.** Every post, edit, delete, reaction and channel change is checked against the member's roles in the Chat Server document. The UI only hides what someone can't do.
 
@@ -125,6 +126,12 @@ Two members of a server can't have the same name. Names are compared the way @me
 
 The Chat Server model enforces this from version 2, so a member can't take another's name by writing to the document directly either. The API moves a server to version 2 the next time someone joins it or changes it; the upgrade keeps everything, including names two members already shared, until one of them changes theirs. Messages always show the author's name from the server, never one the app sends.
 
+## Several devices, and signing out
+
+A member's name and color belong to the server, so they are the same on all their devices, and a new device asks for neither. Only changing them in the profile dialog writes them. Each open window reports for itself: someone is online while any of them is, and stays in a voice room that only one of them is in.
+
+Without a session the server shows no messages and takes none. The app then says "You're signed out", or "Your login has expired" when Switchboard rejects the login, and offers to sign in.
+
 ## On a phone
 
 Below 768px the chat fills the screen. ☰ in the header slides the channel list in from the left; the members button slides the member list in from the right, as do search and the Scale Lab. Tapping outside a panel, picking a channel or pressing Escape closes it. The composer uses 16px text, so phones don't zoom into it, and keeps clear of the screen's bottom edge; long-press a message for its menu. Connect shows its own drive bar under the page.
@@ -161,7 +168,7 @@ There is nothing to configure. The API makes its signing keys on first use and k
 - **Production storage** should be Postgres (`PH_REACTOR_DATABASE_URL`, `DATABASE_URL`). PGlite caps write throughput, and a very long bulk import grows Vetra's memory.
 - **Deleting a message hides it but keeps its text in the operation history.** Real erasure works on whole documents; options are compacting a bucket into a new one or encrypting message text with keys kept outside the history.
 - **Very large servers.** Members live in the Chat Server document, which suits thousands of members, not hundreds of thousands. Reactor permission groups also cap at 1,000 members, which is why roles are evaluated by the API.
-- **One name per server, kept in the browser.** The name you pick is your name in every server you open from that browser; if it is taken in one, you pick another, and it follows you to the others the next time you open them. Per-server nicknames would need a name per membership.
+- **One name per server.** Joining a server uses the name this browser remembers; if it is taken there, you pick another, which counts for that server.
 
 ## Where the code is
 

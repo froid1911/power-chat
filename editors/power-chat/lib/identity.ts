@@ -37,6 +37,27 @@ function guestId(): string {
   return `guest-${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/**
+ * Who someone is in one chat server. There, a member's name and color are the
+ * server's: the same on all their devices. What this browser remembers only
+ * counts until they join, or when they change it themselves.
+ */
+export function profileIn(
+  me: Me | null,
+  address: string | null,
+  members: Array<{ id: string; name: string; avatarColor?: string | null }>,
+): Me | null {
+  const id = me?.id ?? address;
+  const member = members.find((m) => m.id === id);
+  if (!id || !member) return me;
+  return {
+    id,
+    name: member.name,
+    color: member.avatarColor ?? me?.color ?? AVATAR_COLORS[0],
+    signedIn: me?.signedIn ?? true,
+  };
+}
+
 export function useMe(): {
   me: Me | null;
   save: (name: string, color: string) => void;

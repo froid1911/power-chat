@@ -2,7 +2,6 @@ import {
   getDriveName,
   useDocumentsInSelectedDrive,
   useSelectedDriveSafe,
-  useUser,
 } from "@powerhousedao/reactor-browser";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { generateId } from "document-model";
@@ -26,10 +25,11 @@ import {
 import { mentions } from "../lib/mentions.js";
 import { nameProblem } from "../lib/names.js";
 import { useNarrow } from "../lib/narrow.js";
+import { useSession } from "../lib/use-session.js";
 import { channelFromSearch } from "../lib/push.js";
 import { usePushRenewal, usePushSignOut } from "../lib/push-browser.js";
 import { unreadStore, useUnread } from "../lib/unread.js";
-import { AVATAR_COLORS, useMe, type Me } from "../lib/identity.js";
+import { AVATAR_COLORS, profileIn, useMe, type Me } from "../lib/identity.js";
 import {
   can,
   visibleChannels,
@@ -51,6 +51,7 @@ import { NotificationSettings } from "./NotificationSettings.js";
 import { ScaleLab } from "./ScaleLab.js";
 import { SearchPanel } from "./SearchPanel.js";
 import { PrimaryButton } from "./ui.js";
+import { SignedOut } from "./SignedOut.js";
 import { VoiceStage } from "./VoiceStage.js";
 
 function useStored<T>(key: string, initial: T): [T, (value: T) => void] {
@@ -129,14 +130,17 @@ function useDriveServer(api: ChatApi) {
 export function PowerChatApp() {
   const base = useGraphqlBase();
   const api = useMemo(() => new ChatApi(base), [base]);
-  const { me, save } = useMe();
-  const signedInId =
-    (useUser() as { address?: string } | undefined)?.address?.toLowerCase() ??
-    null;
+  const { me: stored, save } = useMe();
+  const session = useSession();
+  const signedInId = session.address;
   usePushSignOut();
   const [drive, dispatchDrive] = useSelectedDriveSafe();
   const { id, state, hasDoc, setCreated, refresh, loaded } =
     useDriveServer(api);
+  const me = useMemo(
+    () => profileIn(stored, signedInId, state?.members ?? []),
+    [stored, signedInId, state?.members],
+  );
   const [setupError, setSetupError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const settingUp = useRef(false);
@@ -201,6 +205,21 @@ export function PowerChatApp() {
         settingUp.current = false;
       });
   }, [api, me, driveId, loaded, hasDoc, id, refresh, setCreated, attempt]);
+
+  if (session.problem) {
+    return (
+      <Shell>
+        <SignedOut
+          problem={session.problem}
+          onSignIn={session.signIn}
+          onGuest={session.goOnAsGuest}
+        />
+      </Shell>
+    );
+  }
+
+  // On a new device a member needs no name: wait until the server is known.
+  if (!me && signedInId && !state && !loaded) return <Shell>{null}</Shell>;
 
   if (!me) {
     return (
@@ -463,26 +482,30 @@ function ServerScreen({
     );
   }, []);
 
-  // Join the server the first time this user opens it, and keep the profile in step.
-  const member = state.members.find((m) => m.id === me.id);
+  /** Joins, or with `update` changes the profile of a member. */
+  const join = useCallback(
+    (profile: Me, update: boolean) =>
+      api
+        .join(serverId, profile, update)
+        .then(onRefresh)
+        .catch((e: Error) => {
+          if (e instanceof ChatApiError && e.code === "NAME_TAKEN") {
+            setNameError(e.message.replace(/\s*Pick another name\.?$/, ""));
+            setProfileOpen(true);
+          } else toast(`Couldn't ${update ? "save" : "join"}: ${e.message}`);
+        }),
+    [api, serverId, onRefresh, toast],
+  );
+  // Join the first time this person opens the server. A member's profile is
+  // the server's: a device that differs takes it over and never writes its own.
+  const isMember = state.members.some((m) => m.id === me.id);
   useEffect(() => {
-    if (joining.current) return;
-    if (member && member.name === me.name && member.avatarColor === me.color)
-      return;
+    if (joining.current || isMember) return;
     joining.current = true;
-    api
-      .join(serverId, me)
-      .then(onRefresh)
-      .catch((e: Error) => {
-        if (e instanceof ChatApiError && e.code === "NAME_TAKEN") {
-          setNameError(e.message.replace(/\s*Pick another name\.?$/, ""));
-          setProfileOpen(true);
-        } else toast(`Couldn't join: ${e.message}`);
-      })
-      .finally(() => {
-        joining.current = false;
-      });
-  }, [api, serverId, me, member, onRefresh, toast]);
+    void join(me, false).finally(() => {
+      joining.current = false;
+    });
+  }, [me, isMember, join]);
 
   useChatEvents((event) => {
     if (event.kind === "SERVER_UPDATED") {
@@ -766,6 +789,7 @@ function ServerScreen({
           onSave={(name, color) => {
             setNameError(null);
             onSaveProfile(name, color);
+            if (isMember) void join({ ...me, name, color }, true);
             setProfileOpen(false);
           }}
         />
