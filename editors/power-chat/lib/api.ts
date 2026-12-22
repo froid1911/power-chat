@@ -193,10 +193,14 @@ export class ChatApiError extends Error {
  * client sends it, so a Switchboard with auth on knows who is chatting.
  * Logged out, requests go anonymously, which open Switchboards serve.
  */
+/** The token last sent, for a closing page that can't wait for one. */
+let lastToken: string | null | undefined;
+
 async function headers(
   extra: Record<string, string> = {},
 ): Promise<Record<string, string>> {
   const token = await ambientRenownTokenProvider().catch(() => undefined);
+  lastToken = token;
   return {
     "content-type": "application/json",
     ...(token ? { authorization: `Bearer ${token}` } : {}),
@@ -204,6 +208,7 @@ async function headers(
   };
 }
 
+const HEARTBEAT = `mutation($serverId:String!,$userId:String!,$userName:String!,$avatarColor:String,$voiceChannelId:String,$muted:Boolean,$leaving:Boolean,$windowId:String,$active:Boolean){ powerChatHeartbeat(serverId:$serverId,userId:$userId,userName:$userName,avatarColor:$avatarColor,voiceChannelId:$voiceChannelId,muted:$muted,leaving:$leaving,windowId:$windowId,active:$active){ ${PRESENCE} } }`;
 const PUSH_SETTINGS =
   "publicKey level mutedUntil mutedChannels { channelId until }";
 
@@ -579,6 +584,30 @@ export class ChatApi {
     );
   }
 
+  /**
+   * Tells the server this window is closing, so that notifications start at
+   * once. Sent without waiting for anything: the page may be gone after.
+   */
+  leave(args: {
+    serverId: string;
+    userId: string;
+    userName: string;
+    windowId: string;
+  }): void {
+    void fetch(this.endpoint, {
+      method: "POST",
+      keepalive: true,
+      headers: {
+        "content-type": "application/json",
+        ...(lastToken ? { authorization: `Bearer ${lastToken}` } : {}),
+      },
+      body: JSON.stringify({
+        query: HEARTBEAT,
+        variables: { ...args, leaving: true, active: false },
+      }),
+    }).catch(() => {});
+  }
+
   async heartbeat(args: {
     serverId: string;
     userId: string;
@@ -592,7 +621,7 @@ export class ChatApi {
     active?: boolean;
   }): Promise<PresenceUser[]> {
     const data = await this.call<{ powerChatHeartbeat: PresenceUser[] }>(
-      `mutation($serverId:String!,$userId:String!,$userName:String!,$avatarColor:String,$voiceChannelId:String,$muted:Boolean,$leaving:Boolean,$windowId:String,$active:Boolean){ powerChatHeartbeat(serverId:$serverId,userId:$userId,userName:$userName,avatarColor:$avatarColor,voiceChannelId:$voiceChannelId,muted:$muted,leaving:$leaving,windowId:$windowId,active:$active){ ${PRESENCE} } }`,
+      HEARTBEAT,
       args,
     );
     return data.powerChatHeartbeat;

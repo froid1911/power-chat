@@ -483,15 +483,12 @@ export function usePresence(
 
   useEffect(() => {
     const leave = () => {
-      void api
-        .heartbeat({
-          serverId,
-          userId: me.id,
-          userName: me.name,
-          leaving: true,
-          windowId: WINDOW_ID,
-        })
-        .catch(() => undefined);
+      api.leave({
+        serverId,
+        userId: me.id,
+        userName: me.name,
+        windowId: WINDOW_ID,
+      });
     };
     window.addEventListener("pagehide", leave);
     return () => {
