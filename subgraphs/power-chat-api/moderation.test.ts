@@ -188,6 +188,7 @@ describe("the API", () => {
         })),
       },
       serverDriveId: { value: async () => "drive" },
+      isConversation: { value: async () => false },
       assertCanRead: { value: async () => undefined },
       loadServer: {
         value: async () => ({

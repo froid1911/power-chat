@@ -127,6 +127,11 @@ export async function up(db: IRelationalDb<any>): Promise<void> {
   // A raw statement isn't namespaced for us: name the namespace's table.
   const schema = namespaceSchemaOf(db);
   const messages = schema ? sql.id(schema, "messages") : sql.id("messages");
+  // Buckets indexed before 1.10.0 are looked up in the archive once.
+  const buckets = schema ? sql.id(schema, "buckets") : sql.id("buckets");
+  await sql`alter table ${buckets} add column if not exists verified boolean not null default false`.execute(
+    db,
+  );
   await sql`alter table ${messages} add column if not exists attachments text`.execute(
     db,
   );

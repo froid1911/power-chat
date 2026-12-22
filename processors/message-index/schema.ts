@@ -15,6 +15,8 @@ export interface BucketsTable {
   sealed_at: string | null;
   sequence: number;
   server_id: string;
+  /** Whether it was found in the archive drive; see `UNTRUSTED`. */
+  verified: Generated<boolean>;
 }
 
 export interface MessagesTable {

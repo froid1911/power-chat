@@ -81,6 +81,10 @@ export interface PersonalDB {
   blocks: { user_id: string; blocked_id: string; blocked_at: string };
   /** Off someone's list, until something new is written. */
   closed: { user_id: string; conversation_id: string; closed_at: string };
+  /** On someone's list though nobody wrote in it yet. */
+  opened: { user_id: string; conversation_id: string };
+  /** The one direct conversation of each two people. */
+  direct_pairs: { pair: string; conversation_id: string };
 }
 
 export async function setUpPersonal(
@@ -101,6 +105,19 @@ export async function setUpPersonal(
     .addColumn("conversation_id", "varchar(255)", (col) => col.notNull())
     .addColumn("closed_at", "varchar(32)", (col) => col.notNull())
     .addPrimaryKeyConstraint("closed_pk", ["user_id", "conversation_id"])
+    .execute();
+  await db.schema
+    .createTable("opened")
+    .ifNotExists()
+    .addColumn("user_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("conversation_id", "varchar(255)", (col) => col.notNull())
+    .addPrimaryKeyConstraint("opened_pk", ["user_id", "conversation_id"])
+    .execute();
+  await db.schema
+    .createTable("direct_pairs")
+    .ifNotExists()
+    .addColumn("pair", "varchar(255)", (col) => col.primaryKey())
+    .addColumn("conversation_id", "varchar(255)", (col) => col.notNull())
     .execute();
 }
 
@@ -148,20 +165,18 @@ export async function blocksOf(
   };
 }
 
+/** Takes a conversation off someone's list until something new is written. */
 export async function closeConversation(
   db: IRelationalDb<PersonalDB>,
   userId: string,
   conversationId: string,
-  now: string | null,
+  now: string,
 ): Promise<void> {
-  if (now === null) {
-    await db
-      .deleteFrom("closed")
-      .where("user_id", "=", userId)
-      .where("conversation_id", "=", conversationId)
-      .execute();
-    return;
-  }
+  await db
+    .deleteFrom("opened")
+    .where("user_id", "=", userId)
+    .where("conversation_id", "=", conversationId)
+    .execute();
   await db
     .insertInto("closed")
     .values({
@@ -174,6 +189,61 @@ export async function closeConversation(
         .columns(["user_id", "conversation_id"])
         .doUpdateSet({ closed_at: now }),
     )
+    .execute();
+}
+
+/** Puts a conversation on someone's list, written in or not. */
+export async function openConversation(
+  db: IRelationalDb<PersonalDB>,
+  userId: string,
+  conversationId: string,
+): Promise<void> {
+  await db
+    .deleteFrom("closed")
+    .where("user_id", "=", userId)
+    .where("conversation_id", "=", conversationId)
+    .execute();
+  await db
+    .insertInto("opened")
+    .values({ user_id: userId, conversation_id: conversationId })
+    .onConflict((oc) => oc.columns(["user_id", "conversation_id"]).doNothing())
+    .execute();
+}
+
+export async function openedBy(
+  db: IRelationalDb<PersonalDB>,
+  userId: string,
+): Promise<Set<string>> {
+  const rows = await db
+    .selectFrom("opened")
+    .select("conversation_id")
+    .where("user_id", "=", userId)
+    .execute();
+  return new Set(rows.map((r) => r.conversation_id));
+}
+
+/** The conversation of two people, by their sorted ids; the index may lag. */
+export async function directPair(
+  db: IRelationalDb<PersonalDB>,
+  pair: string,
+): Promise<string | null> {
+  const row = await db
+    .selectFrom("direct_pairs")
+    .select("conversation_id")
+    .where("pair", "=", pair)
+    .executeTakeFirst();
+  return row?.conversation_id ?? null;
+}
+
+export async function keepDirectPair(
+  db: IRelationalDb<PersonalDB>,
+  pair: string,
+  conversationId: string,
+): Promise<void> {
+  await db
+    .insertInto("direct_pairs")
+    .values({ pair, conversation_id: conversationId })
+    .onConflict((oc) => oc.column("pair").doNothing())
     .execute();
 }
 
@@ -296,14 +366,14 @@ export async function directBetween(
 
 /**
  * Whether a conversation is on someone's list. A direct one nobody wrote in
- * shows only to who started it: opening it is no message yet.
+ * shows only to who opened it: that is no message yet.
  */
 export function isListed(
-  conversation: Listed,
-  viewer: string,
+  { kind, lastMessageAt }: Pick<Listed, "kind" | "lastMessageAt">,
+  opened: boolean,
   closedAt: string | undefined,
 ): boolean {
-  const { kind, lastMessageAt, createdBy } = conversation;
-  if (kind === "DIRECT" && !lastMessageAt && createdBy !== viewer) return false;
+  if (opened) return true;
+  if (kind === "DIRECT" && !lastMessageAt) return false;
   return !closedAt || (lastMessageAt !== null && lastMessageAt > closedAt);
 }

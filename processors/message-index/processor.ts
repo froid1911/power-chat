@@ -1,7 +1,11 @@
 // From @powerhousedao/shared, a peer dependency every Switchboard provides. Not
 // from reactor-browser: a Switchboard may not resolve that browser package for
 // the packages it loads, and the API subgraph imports this processor.
-import { RelationalDbProcessor } from "@powerhousedao/shared/processors";
+import {
+  type IRelationalDb,
+  type ProcessorFilter,
+  RelationalDbProcessor,
+} from "@powerhousedao/shared/processors";
 import type { OperationWithContext } from "document-model";
 import type { Insertable } from "kysely";
 import {
@@ -10,6 +14,7 @@ import {
   DRIVE_TYPE,
   INDEX_NAMESPACE,
   SERVER_TYPE,
+  UNTRUSTED,
 } from "./config.js";
 import { up } from "./migrations.js";
 import type {
@@ -69,7 +74,13 @@ type AddFileInput = { id: string; documentType?: string };
 /** Deletes a document through the reactor; set by the factory in Switchboard. */
 export type DeleteDocument = (documentId: string) => Promise<unknown>;
 
+/** Whether a document is in the archive drive; set by the factory. */
+export type IsArchived = (documentId: string) => Promise<boolean>;
+
 const INSERT_CHUNK = 400;
+
+const shown = (id: string): string =>
+  id.startsWith(UNTRUSTED) ? id.slice(UNTRUSTED.length) : id;
 
 /** As the Conversation model cleans it. */
 const cleanName = (name: string | null | undefined): string | null =>
@@ -87,7 +98,118 @@ const cleanName = (name: string | null | undefined): string | null =>
  */
 export class MessageIndex extends RelationalDbProcessor<DB> {
   deleteDocument?: DeleteDocument;
+  isArchived?: IsArchived;
   private readonly bucketKeys = new Map<string, BucketKey>();
+
+  constructor(
+    namespace: string,
+    filter: ProcessorFilter,
+    db: IRelationalDb<DB>,
+    /** The archive drive. */
+    private readonly archiveId: string,
+  ) {
+    super(namespace, filter, db, archiveId);
+  }
+
+  /** "" for a document from the archive, else what hides it. */
+  private async hiding(documentId: string): Promise<"" | typeof UNTRUSTED> {
+    return (await this.isArchived?.(documentId)) ? "" : UNTRUSTED;
+  }
+
+  /** Shows a document that was hidden, once it is known to be the archive's. */
+  private async trust(documentId: string): Promise<void> {
+    const db = this.relationalDb;
+    this.bucketKeys.delete(documentId);
+    const bucket = await db
+      .selectFrom("buckets")
+      .select(["server_id", "channel_id"])
+      .where("document_id", "=", documentId)
+      .executeTakeFirst();
+    if (bucket) {
+      const ids = {
+        server_id: shown(bucket.server_id),
+        channel_id: shown(bucket.channel_id),
+      };
+      await db
+        .updateTable("buckets")
+        .set({ ...ids, verified: true })
+        .where("document_id", "=", documentId)
+        .execute();
+      if (ids.server_id !== bucket.server_id) {
+        await db
+          .updateTable("messages")
+          .set(ids)
+          .where("document_id", "=", documentId)
+          .execute();
+      }
+    }
+    const people = await db
+      .selectFrom("participants")
+      .select("user_id")
+      .where("document_id", "=", documentId)
+      .where("user_id", "like", `${UNTRUSTED}%`)
+      .execute();
+    for (const { user_id } of people) {
+      await db
+        .updateTable("participants")
+        .set({ user_id: shown(user_id) })
+        .where("document_id", "=", documentId)
+        .where("user_id", "=", user_id)
+        .execute();
+    }
+  }
+
+  /** Hides a bucket that isn't the archive's, with its messages. */
+  private async distrust(documentId: string, key: BucketKey): Promise<void> {
+    const ids = {
+      server_id: `${UNTRUSTED}${key.serverId}`,
+      channel_id: `${UNTRUSTED}${key.channelId}`,
+    };
+    for (const table of ["messages", "buckets"] as const) {
+      await this.relationalDb
+        .updateTable(table)
+        .set(ids)
+        .where("document_id", "=", documentId)
+        .execute();
+    }
+    this.bucketKeys.delete(documentId);
+  }
+
+  /**
+   * Looks up what isn't known to be the archive's: buckets indexed before
+   * this was checked, and hidden ones, should the lookup have come too early.
+   */
+  async verify(): Promise<void> {
+    if (!this.isArchived) return;
+    const db = this.relationalDb;
+    const buckets = await db
+      .selectFrom("buckets")
+      .select(["document_id", "server_id", "channel_id"])
+      .where("verified", "=", false)
+      .execute();
+    for (const bucket of buckets) {
+      if (await this.isArchived(bucket.document_id)) {
+        await this.trust(bucket.document_id);
+      } else if (!bucket.server_id.startsWith(UNTRUSTED)) {
+        await this.distrust(bucket.document_id, {
+          serverId: bucket.server_id,
+          channelId: bucket.channel_id,
+        });
+        console.warn(
+          `[power-chat] bucket ${bucket.document_id} isn't in the archive drive; its messages are hidden`,
+        );
+      }
+    }
+    const hidden = await db
+      .selectFrom("participants")
+      .select("document_id")
+      .distinct()
+      .where("user_id", "like", `${UNTRUSTED}%`)
+      .execute();
+    for (const { document_id } of hidden) {
+      if (await this.isArchived(document_id)) await this.trust(document_id);
+    }
+  }
   private pendingPosts: MessageRow[] = [];
   private pendingReactions: Array<Insertable<ReactionsTable>> = [];
 
@@ -107,6 +229,18 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
           this.bucketKeys.delete(documentId);
           await this.deleteDocumentRows(documentId);
         }
+        continue;
+      }
+
+      // The API put a document into the archive: whatever it says counts.
+      if (
+        type === "ADD_RELATIONSHIP" &&
+        !operation.error &&
+        context.documentId === this.archiveId
+      ) {
+        const { targetId } = operation.action.input as { targetId?: string };
+        await this.flushPosts();
+        if (targetId) await this.trust(targetId);
         continue;
       }
 
@@ -184,9 +318,10 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
     at: string,
   ): Promise<void> {
     const db = this.relationalDb;
+    const hiding = await this.hiding(documentId);
     const row = (person: ParticipantInput) => ({
       document_id: documentId,
-      user_id: person.id,
+      user_id: `${hiding}${person.id}`,
       name: person.name,
       avatar_color: person.avatarColor ?? null,
       joined_at: person.joinedAt,
@@ -229,7 +364,7 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
         await db
           .deleteFrom("participants")
           .where("document_id", "=", documentId)
-          .where("user_id", "=", (input as { id: string }).id)
+          .where("user_id", "=", `${hiding}${(input as { id: string }).id}`)
           .execute();
         return;
       case "UPDATE_PARTICIPANT": {
@@ -238,7 +373,7 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
           .updateTable("participants")
           .set({ name: person.name, avatar_color: person.avatarColor ?? null })
           .where("document_id", "=", documentId)
-          .where("user_id", "=", person.id)
+          .where("user_id", "=", `${hiding}${person.id}`)
           .execute();
         return;
       }
@@ -263,16 +398,19 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
     switch (type) {
       case "INIT_BUCKET": {
         const init = input as InitInput;
-        this.bucketKeys.set(documentId, {
-          serverId: init.serverId,
-          channelId: init.channelId,
-        });
+        const hiding = await this.hiding(documentId);
+        const key = {
+          serverId: `${hiding}${init.serverId}`,
+          channelId: `${hiding}${init.channelId}`,
+        };
+        this.bucketKeys.set(documentId, key);
         await db
           .insertInto("buckets")
           .values({
             document_id: documentId,
-            server_id: init.serverId,
-            channel_id: init.channelId,
+            server_id: key.serverId,
+            channel_id: key.channelId,
+            verified: !hiding,
             sequence: init.sequence,
             capacity: init.capacity,
             opened_at: init.openedAt,
@@ -493,5 +631,6 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
 
   override async initAndUpgrade(): Promise<void> {
     await up(this.relationalDb);
+    await this.verify();
   }
 }

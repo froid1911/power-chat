@@ -7,10 +7,13 @@ import {
   callChannelOf,
   closeConversation,
   closedBy,
+  directPair,
+  keepDirectPair,
+  openConversation,
+  openedBy,
   CONVERSATIONS_NAMESPACE,
   type ConversationState,
   isListed,
-  type Listed,
   type PersonalDB,
   setBlocked,
   setUpPersonal,
@@ -85,31 +88,35 @@ describe("what is personal", () => {
     await closeConversation(db, "ann", "c1", joinedAt);
     expect((await closedBy(db, "ann")).get("c1")).toBe(joinedAt);
     expect((await closedBy(db, "bob")).size).toBe(0);
-    await closeConversation(db, "ann", "c1", null);
+    await openConversation(db, "ann", "c1");
+    await openConversation(db, "ann", "c1");
     expect((await closedBy(db, "ann")).size).toBe(0);
+    expect(await openedBy(db, "ann")).toEqual(new Set(["c1"]));
+    await closeConversation(db, "ann", "c1", joinedAt);
+    expect((await openedBy(db, "ann")).size).toBe(0);
+  });
+  it("keeps the first conversation of two people", async () => {
+    const db = await setUp();
+    expect(await directPair(db, "ann bob")).toBeNull();
+    await keepDirectPair(db, "ann bob", "c1");
+    await keepDirectPair(db, "ann bob", "c2");
+    expect(await directPair(db, "ann bob")).toBe("c1");
   });
 });
 
 describe("whose list a conversation is on", () => {
-  const listed: Listed = {
-    id: "c1",
-    kind: "DIRECT",
-    name: null,
-    createdBy: "ann",
-    createdAt: joinedAt,
-    lastMessageAt: null,
-    participants: [],
-  };
-  const written = { ...listed, lastMessageAt: "2026-12-22T11:00:00.000Z" };
-  it("is its starter's only, before anyone wrote", () => {
-    expect(isListed(listed, "ann", undefined)).toBe(true);
-    expect(isListed(listed, "bob", undefined)).toBe(false);
-    expect(isListed({ ...listed, kind: "GROUP" }, "bob", undefined)).toBe(true);
-    expect(isListed(written, "bob", undefined)).toBe(true);
+  const at = (hour: number) => `2026-12-22T${hour}:00:00.000Z`;
+  const direct = { kind: "DIRECT", lastMessageAt: null } as const;
+  const written = { ...direct, lastMessageAt: at(11) };
+  it("is only that of who opened it, before anyone wrote", () => {
+    expect(isListed(direct, true, undefined)).toBe(true);
+    expect(isListed(direct, false, undefined)).toBe(false);
+    expect(isListed({ ...direct, kind: "GROUP" }, false, undefined)).toBe(true);
+    expect(isListed(written, false, undefined)).toBe(true);
   });
   it("is nobody's who closed it, until the next message", () => {
-    expect(isListed(written, "bob", "2026-12-22T12:00:00.000Z")).toBe(false);
-    expect(isListed(written, "bob", "2026-12-22T10:30:00.000Z")).toBe(true);
+    expect(isListed(written, false, at(12))).toBe(false);
+    expect(isListed(written, false, at(10))).toBe(true);
   });
 });
 

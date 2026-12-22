@@ -49,7 +49,12 @@ export function createTalkStore(pollMs: number, settleMs: number) {
   };
 
   const onEvent = (entry: Entry, event: ChatEvent) => {
+    count(entry, event);
+    // Then who shows it: they may mark it read at once.
     for (const listener of entry.events) listener(event);
+  };
+
+  const count = (entry: Entry, event: ChatEvent) => {
     if (event.kind === "CONVERSATION_UPDATED") loadSoon(entry);
     if (event.kind !== "MESSAGE_CREATED" || !event.message) return;
     const known = entry.talks?.find((t) => t.id === event.serverId);

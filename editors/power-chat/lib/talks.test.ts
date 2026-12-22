@@ -105,6 +105,15 @@ describe("the list", () => {
     expect(ids()).toEqual(["a:0", "b:0"]);
   });
 
+  it("counts nothing that is read as it arrives", async () => {
+    const { store, api, emit, ids } = setUp();
+    store.watch(api, () => undefined);
+    await settle();
+    store.onEvent(api, (event) => store.markRead(api, event.serverId));
+    emit(message("a", "ann"));
+    expect(ids()).toEqual(["a:0", "b:0"]);
+  });
+
   it("asks again for one it doesn't know, once for several events", async () => {
     const { store, api, source, emit, answerWith, ids } = setUp();
     store.watch(api, () => undefined);

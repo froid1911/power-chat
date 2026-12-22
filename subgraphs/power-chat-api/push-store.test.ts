@@ -1,6 +1,7 @@
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import { describe, expect, it } from "vitest";
 import {
+  devicesOf,
   levelFor,
   mutesOf,
   PUSH_NAMESPACE,
@@ -126,5 +127,23 @@ describe("what someone wants to hear", () => {
       channels: {},
     });
     expect((await mutesOf(db, ME, "s1", at(30))).server).toBeNull();
+  });
+});
+
+describe("the devices for a conversation", () => {
+  it("are each person's own, once, and hide the text if any chat does", async () => {
+    const db = await setUp();
+    await saveSubscription(db, device(1), at(0));
+    await saveSubscription(
+      db,
+      device(1, { serverId: "s2", hideText: true }),
+      at(1),
+    );
+    await saveSubscription(db, device(2, { userId: "0xother" }), at(2));
+    await saveSubscription(db, device(3, { userId: "0xoutsider" }), at(3));
+    const found = await devicesOf(db, [ME, "0xother"]);
+    expect(found.map((d) => d.userId).sort()).toEqual([ME, "0xother"].sort());
+    expect(found.find((d) => d.userId === ME)?.hideText).toBe(true);
+    expect(await devicesOf(db, [])).toEqual([]);
   });
 });

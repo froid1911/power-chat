@@ -295,3 +295,37 @@ describe("when the push service refuses", () => {
     expect(w.removed).toEqual([]);
   });
 });
+
+describe("a message in a conversation", () => {
+  const show = async (more: Partial<Posted>, hideText = false) => {
+    const { w, post } = world();
+    // Whoever is in it hears of every message.
+    w.levels = { bob: "ALL", cleo: "NOTHING" };
+    w.hideText = hideText;
+    const done = post("the plan", { serverId: "c9", channelId: "c9", ...more });
+    await w.pass(60_000);
+    await done;
+    expect(w.sent.map((s) => s.to)).toEqual(["bob"]);
+    return w.sent[0].payload;
+  };
+  it("names who wrote, and the group", async () => {
+    expect(
+      await show({ conversation: "DIRECT", channelName: "Ann, Bob" }),
+    ).toMatchObject({
+      title: "Ann",
+      body: "the plan",
+      path: "/d/chat?dm=c9",
+    });
+    expect(
+      await show({ conversation: "GROUP", channelName: "Launch" }),
+    ).toMatchObject({ title: "Ann in Launch" });
+  });
+  it("says neither where the text is hidden", async () => {
+    const payload = await show(
+      { conversation: "GROUP", channelName: "Launch" },
+      true,
+    );
+    expect(payload).toMatchObject({ title: "New message", body: "" });
+    expect(JSON.stringify(payload)).not.toMatch(/Launch|Ann|plan/);
+  });
+});

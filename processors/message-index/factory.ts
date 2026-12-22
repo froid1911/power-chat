@@ -43,6 +43,15 @@ export const messageIndexFactoryBuilder: ProcessorFactoryBuilder =
     );
     processor.deleteDocument = (documentId) =>
       module.dispatch.deleteDocument(documentId, "none");
+    const relations = module.getReadModel<{
+      hasRelationship(
+        sourceId: string,
+        targetId: string,
+        types?: string[],
+      ): Promise<boolean>;
+    }>("document-indexer");
+    processor.isArchived = (documentId) =>
+      relations.hasRelationship(driveHeader.id, documentId, ["child"]);
     // In Switchboard (it has an HTTP scope; Connect hasn't), let the API
     // serve message files.
     if (module.http) setServerAttachments(module.attachments);

@@ -5,6 +5,7 @@ import {
   testOperation,
 } from "@powerhousedao/shared/processors/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Conversation } from "../../document-models/conversation/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import { MessageIndex } from "./processor.js";
 import type { DB } from "./schema.js";
@@ -23,8 +24,10 @@ async function createProcessor() {
   const namespace = MessageIndex.getNamespace(driveId);
   const store = await db.createNamespace<DB>(namespace);
   const processor = new MessageIndex(namespace, {}, store, driveId);
+  const archived = new Set(["bucket-1", "talk-1"]);
+  processor.isArchived = (id) => Promise.resolve(archived.has(id));
   await processor.initAndUpgrade();
-  return { processor, store };
+  return { processor, store, archived };
 }
 
 // Created before any test's actions: operationsWithContext orders operations
@@ -396,5 +399,86 @@ describe("MessageIndex", () => {
       }),
     ]);
     expect(await store.selectFrom("buckets").selectAll().execute()).toEqual([]);
+  });
+});
+
+describe("documents that aren't the archive's", () => {
+  // Anyone may create a bucket elsewhere and have it claim to be a channel's.
+  const inChannel = (
+    store: Awaited<ReturnType<typeof createProcessor>>["store"],
+  ) =>
+    store
+      .selectFrom("messages")
+      .select("message_id")
+      .where("channel_id", "=", "general")
+      .execute();
+  const latest = (
+    store: Awaited<ReturnType<typeof createProcessor>>["store"],
+  ) =>
+    store
+      .selectFrom("buckets")
+      .select("document_id")
+      .where("channel_id", "=", "general")
+      .execute();
+  it("show no message and take none", async () => {
+    const { processor, store, archived } = await createProcessor();
+    archived.clear();
+    await processor.onOperations(operationsWithContext(bucket(post("m1"))));
+    expect(await inChannel(store)).toEqual([]);
+    expect(await latest(store)).toEqual([]);
+  });
+
+  it("show once the archive has them, should that come later", async () => {
+    const { processor, store, archived } = await createProcessor();
+    archived.clear();
+    await processor.onOperations(operationsWithContext(bucket(post("m1"))));
+    archived.add("bucket-1");
+    await processor.verify();
+    expect(await inChannel(store)).toEqual([{ message_id: "m1" }]);
+    expect(await latest(store)).toHaveLength(1);
+  });
+
+  it("are hidden when an older version indexed them", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { processor, store, archived } = await createProcessor();
+    await processor.onOperations(operationsWithContext(bucket(post("m1"))));
+    await store.updateTable("buckets").set({ verified: false }).execute();
+    await processor.verify();
+    expect(await inChannel(store)).toHaveLength(1);
+    await store.updateTable("buckets").set({ verified: false }).execute();
+    archived.clear();
+    await processor.verify();
+    expect(await inChannel(store)).toEqual([]);
+    expect(await latest(store)).toEqual([]);
+  });
+
+  it("put nobody into a conversation", async () => {
+    const { processor, store, archived } = await createProcessor();
+    const start = Conversation.actions.startConversation({
+      kind: "DIRECT",
+      createdBy: "ann",
+      participants: ["ann", "bob"].map((id) => ({
+        id,
+        name: id,
+        joinedAt: AT,
+      })),
+    });
+    const document = Conversation.utils.createDocument();
+    document.header.id = "talk-1";
+    const operations = operationsWithContext(
+      Conversation.reducer(document, start),
+    );
+    archived.clear();
+    await processor.onOperations(operations);
+    const mine = () =>
+      store
+        .selectFrom("participants")
+        .select("document_id")
+        .where("user_id", "=", "ann")
+        .execute();
+    expect(await mine()).toEqual([]);
+    archived.add("talk-1");
+    await processor.verify();
+    expect(await mine()).toHaveLength(1);
   });
 });

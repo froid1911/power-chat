@@ -176,6 +176,8 @@ There is nothing to configure. The API makes its signing keys on first use and k
 
 **How it works.** To the rest of the API a conversation is a small chat server without anyone to manage it (`subgraphs/power-chat-api/conversations.ts`), and its id is the `serverId` and `channelId` of its messages. A call takes chat servers only, unless it says `"ANY"` where it checks access; a test lists the ones that do. The app follows all conversations through one stream, `powerChatMyEvents`.
 
+**Only the archive counts.** Anyone signed in may create a document of any type on a Switchboard and write into it what they like. So a message bucket or a conversation counts only if it is in the archive drive, where nobody but the API writes. The message index looks that up; others stay hidden (`untrusted:` before their ids). Until 1.10.0 it didn't, and a planted bucket could show forged messages in a channel and receive its next ones.
+
 ## Server settings
 
 A click on the server's name opens them. **General** holds name, description and icon. **Members** gives and takes roles, removes and bans. **Channels** creates, renames, moves and deletes channels and categories, and opens who may use a private one. **Roles** says what each role may do. **Security**, for who may manage the server, holds bans, guests and access to the drive.

@@ -567,8 +567,8 @@ export class ChatApi {
     const data = await this.call<{
       powerChatGifs: { enabled: boolean; gifs: Gif[] };
     }>(
-      `query($serverId:String!,$query:String){ powerChatGifs(serverId:$serverId,query:$query,limit:24){ enabled gifs { id title url previewUrl width height } } }`,
-      { serverId, query },
+      `query($serverId:String!,$query:String,$viewerId:String){ powerChatGifs(serverId:$serverId,query:$query,viewerId:$viewerId,limit:24){ enabled gifs { id title url previewUrl width height } } }`,
+      { serverId, query, viewerId: this.viewerId },
     );
     return data.powerChatGifs.gifs;
   }

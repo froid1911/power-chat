@@ -423,10 +423,16 @@ function ServerScreen({
     [counts],
   );
 
+  // Direct messages, the same in every chat drive of this Switchboard.
+  const checksIdentity = features?.checksIdentity ?? true;
+  const canTalk = features !== null && (me.signedIn || !checksIdentity);
+  const talks = useTalks(canTalk ? api : null);
+  const talk = talks?.find((t) => t.id === talkId);
+
   // The open channel is read while the page shows it: when it opens, and
   // when the page shows again with something new in it.
   const openChannelId =
-    channel && channel.kind !== "VOICE" && !talkId ? channel.id : null;
+    channel && channel.kind !== "VOICE" && !talk ? channel.id : null;
   // Counted for a muted channel too: it is read all the same.
   const openHasNews = !!counts?.channels.some(
     (c) => c.channelId === openChannelId && c.unread > 0,
@@ -483,13 +489,8 @@ function ServerScreen({
     [markRead],
   );
 
-  // Direct messages, the same in every chat drive of this Switchboard.
-  const checksIdentity = features?.checksIdentity ?? true;
-  const canTalk = features !== null && (me.signedIn || !checksIdentity);
-  const talks = useTalks(canTalk ? api : null);
   const [startingTalk, setStartingTalk] = useState(false);
   const [card, setCard] = useState<Member | null>(null);
-  const talk = talks?.find((t) => t.id === talkId);
   useEffect(() => {
     if (canTalk && driveId) badgeDrive.set(driveId);
   }, [canTalk, driveId]);
