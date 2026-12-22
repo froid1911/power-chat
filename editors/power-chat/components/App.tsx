@@ -350,7 +350,8 @@ function ServerScreen({
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
   const [jumpRequest, setJumpRequest] = useState<string | null>(null);
   const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null);
-  const [muted, setMuted] = useState(false);
+  // The mic starts off: nobody should be heard before they choose to be.
+  const [muted, setMuted] = useState(true);
   const [deafened, setDeafened] = useState(false);
   const [addingChannel, setAddingChannel] = useState<string | null | undefined>(
     undefined,
