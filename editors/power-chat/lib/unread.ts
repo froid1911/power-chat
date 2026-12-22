@@ -12,6 +12,8 @@ import type { DriveBadge } from "document-model";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { ChatApi, type Unread, useGraphqlBase } from "./api.js";
 import { useMe } from "./identity.js";
+import { badgeDrive } from "./talks.js";
+import { useTalks } from "./use-talks.js";
 import { usePushSignOut } from "./push-browser.js";
 
 /** What the store needs of the API client. */
@@ -266,6 +268,7 @@ function serverIdOf(drive: { state?: unknown }): string | null {
  * there are unread messages.
  */
 export function useChatDriveBadge(drive: {
+  header?: { id?: string };
   state?: unknown;
 }): DriveBadge | null {
   const base = useGraphqlBase();
@@ -279,14 +282,19 @@ export function useChatDriveBadge(drive: {
     [base, viewerId],
   );
   const { unread } = useUnread(api, serverId);
-  if (!unread || (unread.unread === 0 && unread.mentions === 0)) return null;
-  const { mentions } = unread;
+  const driveId = drive.header?.id;
+  const counts = !!me?.signedIn && !!driveId && badgeDrive.get() === driveId;
+  const talks = useTalks(counts ? api : null) ?? [];
+  const direct = talks.reduce((sum, t) => sum + (t.muted ? 0 : t.unread), 0);
+  const mentions = unread?.mentions ?? 0;
+  if (!direct && !mentions && !unread?.unread) return null;
+  const said = [
+    mentions > 0 && `${mentions} ${mentions === 1 ? "mention" : "mentions"}`,
+    direct > 0 && `${direct} direct ${direct === 1 ? "message" : "messages"}`,
+  ].filter(Boolean);
   return {
-    count: mentions,
-    unread: unread.unread > 0,
-    label:
-      mentions > 0
-        ? `${mentions} ${mentions === 1 ? "mention" : "mentions"}`
-        : "unread messages",
+    count: mentions + direct,
+    unread: (unread?.unread ?? 0) > 0,
+    label: said.join(", ") || "unread messages",
   };
 }

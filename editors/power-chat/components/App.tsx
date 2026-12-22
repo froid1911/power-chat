@@ -26,11 +26,13 @@ import { audioSettings, useAudioSettings } from "../lib/audio-settings.js";
 import { useVoice, voice } from "../lib/voice.js";
 import { chatShown } from "../lib/voice-bar.js";
 import { handsIn } from "../lib/hands.js";
+import { badgeDrive, talkStore } from "../lib/talks.js";
+import { useTalks } from "../lib/use-talks.js";
 import { mentions } from "../lib/mentions.js";
 import { nameProblem } from "../lib/names.js";
 import { useNarrow } from "../lib/narrow.js";
 import { useSession } from "../lib/use-session.js";
-import { channelFromSearch } from "../lib/push.js";
+import { channelFromSearch, talkFromSearch } from "../lib/push.js";
 import { wantsSound } from "../lib/sound.js";
 import { chimer, playRoomSound, soundSettings } from "../lib/use-sound.js";
 import { usePushRenewal, usePushSignOut } from "../lib/push-browser.js";
@@ -39,6 +41,7 @@ import { AVATAR_COLORS, profileIn, useMe, type Me } from "../lib/identity.js";
 import {
   visibleChannels,
   type Channel,
+  type Member,
   type ServerDoc,
   type ServerState,
 } from "../lib/server.js";
@@ -55,6 +58,7 @@ import { PrimaryButton } from "./ui.js";
 import { SignedOut } from "./SignedOut.js";
 import { VoiceStage } from "./VoiceStage.js";
 import { KeptOut, type Refused } from "./KeptOut.js";
+import { MemberCard, StartTalkDialog, TalkList, TalkView } from "./Talks.js";
 import { ServerSettings } from "./ServerSettings.js";
 
 function useStored<T>(key: string, initial: T): [T, (value: T) => void] {
@@ -351,6 +355,8 @@ function ServerScreen({
   const [scaleOpen, setScaleOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
   const [jumpRequest, setJumpRequest] = useState<string | null>(null);
+  /** The direct conversation that is open, over the channel. */
+  const [talkId, setTalkId] = useState<string | null>(null);
   const { muted, deafened } = useAudioSettings();
   const [addingChannel, setAddingChannel] = useState<string | null | undefined>(
     undefined,
@@ -419,7 +425,8 @@ function ServerScreen({
 
   // The open channel is read while the page shows it: when it opens, and
   // when the page shows again with something new in it.
-  const openChannelId = channel && channel.kind !== "VOICE" ? channel.id : null;
+  const openChannelId =
+    channel && channel.kind !== "VOICE" && !talkId ? channel.id : null;
   // Counted for a muted channel too: it is read all the same.
   const openHasNews = !!counts?.channels.some(
     (c) => c.channelId === openChannelId && c.unread > 0,
@@ -475,6 +482,44 @@ function ServerScreen({
     },
     [markRead],
   );
+
+  // Direct messages, the same in every chat drive of this Switchboard.
+  const checksIdentity = features?.checksIdentity ?? true;
+  const canTalk = features !== null && (me.signedIn || !checksIdentity);
+  const talks = useTalks(canTalk ? api : null);
+  const [startingTalk, setStartingTalk] = useState(false);
+  const [card, setCard] = useState<Member | null>(null);
+  const talk = talks?.find((t) => t.id === talkId);
+  useEffect(() => {
+    if (canTalk && driveId) badgeDrive.set(driveId);
+  }, [canTalk, driveId]);
+  const openTalk = useCallback((id: string | null) => {
+    setTalkId(id);
+    setNavOpen(false);
+    setMobileMembers(false);
+  }, []);
+  const startTalk = async (userIds: string[], name: string | null) => {
+    const id = await api.startTalk(serverId, userIds, name);
+    await talkStore.refresh(api);
+    openTalk(id);
+  };
+  // A message in one that isn't open makes its sound, as a mention does.
+  useEffect(() => {
+    if (!canTalk) return;
+    return talkStore.onEvent(api, (event) => {
+      if (event.kind !== "MESSAGE_CREATED" || !event.message) return;
+      if (event.message.authorId === me.id) return;
+      const open = event.serverId === talkId && !document.hidden;
+      if (open && document.hasFocus()) {
+        chimer.hush();
+        return;
+      }
+      const muted = talkStore
+        .get(api)
+        ?.find((t) => t.id === event.serverId)?.muted;
+      if (soundSettings.get().on && !muted) chimer.chime();
+    });
+  }, [api, canTalk, me.id, talkId]);
 
   const [accessChannelId, setAccessChannelId] = useState<string | null>(null);
   const accessChannel = state.channels.find((c) => c.id === accessChannelId);
@@ -648,6 +693,7 @@ function ServerScreen({
   });
 
   const selectChannel = (next: Channel) => {
+    setTalkId(null);
     setChannelByServer({ ...channelByServer, [serverId]: next.id });
     setNavOpen(false);
   };
@@ -664,10 +710,22 @@ function ServerScreen({
   const router = useRouter();
   const location = useLocation();
   const asked = channelFromSearch(location.searchStr);
+  const askedTalk = talkFromSearch(location.searchStr);
+  useEffect(() => {
+    if (!askedTalk) return;
+    setTalkId(askedTalk);
+    closeDrawers();
+    const url = new URL(router.history.location.href, window.location.origin);
+    url.searchParams.delete("dm");
+    router.history.replace(url.pathname + url.search + url.hash);
+    // Only when an address asks for one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askedTalk]);
   useEffect(() => {
     if (!asked) return;
     const target = shown.find((c) => c.id === asked);
     if (target) {
+      setTalkId(null);
       setChannelByServer({ ...channelByServer, [serverId]: target.id });
       closeDrawers();
     }
@@ -685,7 +743,7 @@ function ServerScreen({
     onRefresh();
   };
 
-  const right = searchQuery ? (
+  const right = talk ? null : searchQuery ? (
     <SearchPanel
       key={searchQuery}
       query={searchQuery}
@@ -704,7 +762,12 @@ function ServerScreen({
       onClose={() => setScaleOpen(false)}
     />
   ) : membersShown && channel?.kind !== "VOICE" ? (
-    <MemberList state={state} presence={presence} channel={channel} />
+    <MemberList
+      state={state}
+      presence={presence}
+      channel={channel}
+      onPick={setCard}
+    />
   ) : null;
   const drawerOpen = narrow && (navOpen || right !== null);
 
@@ -736,10 +799,21 @@ function ServerScreen({
         <ChannelSidebar
           serverName={name}
           state={state}
-          channelId={channel?.id ?? null}
+          channelId={talk ? null : (channel?.id ?? null)}
           me={me}
           presence={presence}
           hasVoice={hasVoice}
+          talks={
+            canTalk && (
+              <TalkList
+                talks={talks ?? []}
+                me={me}
+                openId={talkId}
+                onOpen={openTalk}
+                onStart={() => setStartingTalk(true)}
+              />
+            )
+          }
           call={call}
           unread={unread}
           mentionCounts={mentionCounts}
@@ -753,7 +827,20 @@ function ServerScreen({
           onToggleDeafen={toggleDeafen}
         />
       </div>
-      {channel ? (
+      {talk ? (
+        <TalkView
+          key={talk.id}
+          talk={talk}
+          me={me}
+          api={api}
+          serverId={serverId}
+          state={state}
+          checksIdentity={checksIdentity}
+          onOpenNav={() => setNavOpen(true)}
+          onOpen={openTalk}
+          onError={toast}
+        />
+      ) : channel ? (
         channel.kind === "VOICE" ? (
           <VoiceStage
             channel={channel}
@@ -831,6 +918,32 @@ function ServerScreen({
         />
       )}
 
+      {startingTalk && (
+        <StartTalkDialog
+          state={state}
+          me={me}
+          checksIdentity={checksIdentity}
+          onClose={() => setStartingTalk(false)}
+          onStart={async (userIds, title) => {
+            await startTalk(userIds, title);
+            setStartingTalk(false);
+          }}
+        />
+      )}
+      {card && (
+        <MemberCard
+          member={card}
+          state={state}
+          me={me}
+          canWrite={canTalk}
+          onClose={() => setCard(null)}
+          onMessage={() => {
+            const { id } = card;
+            setCard(null);
+            void startTalk([id], null).catch((e: Error) => toast(e.message));
+          }}
+        />
+      )}
       {addingChannel !== undefined && (
         <CreateChannelDialog
           state={state}

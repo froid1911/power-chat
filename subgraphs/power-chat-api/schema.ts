@@ -77,6 +77,8 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     gifs: ph.Boolean({ required: true }),
     /** Whether voice channels carry sound (LIVEKIT_URL and its key). */
     voice: ph.Boolean({ required: true }),
+    /** Whether it knows who is calling; an open one believes any id. */
+    checksIdentity: ph.Boolean({ required: true }),
   },
 });
 
@@ -288,5 +290,37 @@ export const PowerChatModeration = ph.object("PowerChatModeration", {
     guests: ph.Boolean({ required: true }),
     /** False on an open Switchboard, which believes whatever id it is told. */
     checksIdentity: ph.Boolean({ required: true }),
+  },
+});
+
+export const PowerChatParticipant = ph.object("PowerChatParticipant", {
+  fields: {
+    userId: ph.String({ required: true }),
+    userName: ph.String({ required: true }),
+    avatarColor: ph.String(),
+    /** Whether they have any chat open. */
+    online: ph.Boolean({ required: true }),
+    /** Whether the caller blocked them. */
+    blocked: ph.Boolean({ required: true }),
+  },
+});
+
+export const PowerChatConversation = ph.object("PowerChatConversation", {
+  description:
+    "A direct conversation or a group. Its id is the serverId and the channelId of its messages.",
+  fields: {
+    id: ph.String({ required: true }),
+    /** DIRECT or GROUP. */
+    kind: ph.String({ required: true }),
+    /** Only for a group that was given one. */
+    name: ph.String(),
+    createdBy: ph.String({ required: true }),
+    createdAt: ph.String({ required: true }),
+    lastMessageAt: ph.String(),
+    participants: ph.list(ph.ref(PowerChatParticipant, { required: true }), {
+      required: true,
+    }),
+    unread: ph.Int({ required: true }),
+    muted: ph.Boolean({ required: true }),
   },
 });

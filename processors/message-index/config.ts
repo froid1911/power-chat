@@ -15,6 +15,7 @@ export const BUCKET_CAPACITY = 500;
 
 export const BUCKET_TYPE = "powerchat/message-bucket";
 export const SERVER_TYPE = "powerchat/chat-server";
+export const CONVERSATION_TYPE = "powerchat/conversation";
 export const DRIVE_TYPE = "powerhouse/document-drive";
 
 /** One namespace for every drive, so each message is stored once. */

@@ -1,0 +1,309 @@
+/**
+ * Direct conversations and groups. To the rest of the API a conversation is
+ * a very small chat server: its people are the members, it has one private
+ * text channel and one voice channel, and nobody holds a permission to
+ * manage anything. So no admin rule can ever open it to someone else.
+ */
+import type {
+  IRelationalDb,
+  IRelationalQueryBuilder,
+} from "@powerhousedao/shared/processors";
+import type { GlobalStateOf } from "document-model";
+import type { Conversation } from "../../document-models/conversation/index.js";
+import type { DB } from "../../processors/message-index/schema.js";
+import type { ServerState } from "./permissions.js";
+
+export type ConversationState = GlobalStateOf<typeof Conversation>;
+export const CONVERSATION_TYPE = "powerchat/conversation";
+export const MAX_IN_CONVERSATION = 10;
+
+/** The voice channel of a conversation; its text channel has its own id. */
+export const callChannelOf = (conversationId: string) =>
+  `${conversationId}:call`;
+
+/** What a group is called where it has no name: who is in it, but oneself. */
+export function titleOf(
+  conversation: Pick<ConversationState, "name" | "participants">,
+  viewer?: string,
+): string {
+  if (conversation.name) return conversation.name;
+  const others = conversation.participants.filter((p) => p.id !== viewer);
+  return others.map((p) => p.name).join(", ") || "Just you";
+}
+
+/** A conversation as the rest of the API reads a chat server. */
+export function asServer(
+  id: string,
+  conversation: ConversationState,
+): ServerState {
+  const people = conversation.participants;
+  const channel = (channelId: string, kind: "TEXT" | "VOICE") => ({
+    id: channelId,
+    name: titleOf(conversation),
+    kind,
+    categoryId: null,
+    topic: null,
+    private: true,
+    access: people.map((p) => ({ memberId: p.id, level: "WRITE" as const })),
+  });
+  return {
+    name: titleOf(conversation),
+    description: null,
+    iconColor: null,
+    iconEmoji: null,
+    categories: [],
+    channels: [channel(id, "TEXT"), channel(callChannelOf(id), "VOICE")],
+    roles: [
+      {
+        id: "everyone",
+        name: "@everyone",
+        color: "#a1a8b8",
+        permissions: ["SEND_MESSAGES", "ADD_REACTIONS", "CONNECT_VOICE"],
+        hoist: false,
+      },
+    ],
+    members: people.map((p) => ({
+      id: p.id,
+      name: p.name,
+      avatarColor: p.avatarColor ?? null,
+      roleIds: [],
+      joinedAt: p.joinedAt,
+    })),
+  };
+}
+
+// ── what is personal ──────────────────────────────────────────────────────
+
+export const CONVERSATIONS_NAMESPACE = "power-chat-conversations";
+
+/** Nobody else's business, so in no document that others can read. */
+export interface PersonalDB {
+  blocks: { user_id: string; blocked_id: string; blocked_at: string };
+  /** Off someone's list, until something new is written. */
+  closed: { user_id: string; conversation_id: string; closed_at: string };
+}
+
+export async function setUpPersonal(
+  db: IRelationalDb<PersonalDB>,
+): Promise<void> {
+  await db.schema
+    .createTable("blocks")
+    .ifNotExists()
+    .addColumn("user_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("blocked_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("blocked_at", "varchar(32)", (col) => col.notNull())
+    .addPrimaryKeyConstraint("blocks_pk", ["user_id", "blocked_id"])
+    .execute();
+  await db.schema
+    .createTable("closed")
+    .ifNotExists()
+    .addColumn("user_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("conversation_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("closed_at", "varchar(32)", (col) => col.notNull())
+    .addPrimaryKeyConstraint("closed_pk", ["user_id", "conversation_id"])
+    .execute();
+}
+
+export async function setBlocked(
+  db: IRelationalDb<PersonalDB>,
+  userId: string,
+  blockedId: string,
+  blocked: boolean,
+  now: string,
+): Promise<void> {
+  if (blocked) {
+    await db
+      .insertInto("blocks")
+      .values({ user_id: userId, blocked_id: blockedId, blocked_at: now })
+      .onConflict((oc) => oc.columns(["user_id", "blocked_id"]).doNothing())
+      .execute();
+  } else {
+    await db
+      .deleteFrom("blocks")
+      .where("user_id", "=", userId)
+      .where("blocked_id", "=", blockedId)
+      .execute();
+  }
+}
+
+/** Whom someone blocked, and who blocked them. */
+export async function blocksOf(
+  db: IRelationalDb<PersonalDB>,
+  userId: string,
+): Promise<{ byThem: Set<string>; ofThem: Set<string> }> {
+  const rows = await db
+    .selectFrom("blocks")
+    .select(["user_id", "blocked_id"])
+    .where((eb) =>
+      eb.or([eb("user_id", "=", userId), eb("blocked_id", "=", userId)]),
+    )
+    .execute();
+  return {
+    byThem: new Set(
+      rows.filter((r) => r.user_id === userId).map((r) => r.blocked_id),
+    ),
+    ofThem: new Set(
+      rows.filter((r) => r.blocked_id === userId).map((r) => r.user_id),
+    ),
+  };
+}
+
+export async function closeConversation(
+  db: IRelationalDb<PersonalDB>,
+  userId: string,
+  conversationId: string,
+  now: string | null,
+): Promise<void> {
+  if (now === null) {
+    await db
+      .deleteFrom("closed")
+      .where("user_id", "=", userId)
+      .where("conversation_id", "=", conversationId)
+      .execute();
+    return;
+  }
+  await db
+    .insertInto("closed")
+    .values({
+      user_id: userId,
+      conversation_id: conversationId,
+      closed_at: now,
+    })
+    .onConflict((oc) =>
+      oc
+        .columns(["user_id", "conversation_id"])
+        .doUpdateSet({ closed_at: now }),
+    )
+    .execute();
+}
+
+export async function closedBy(
+  db: IRelationalDb<PersonalDB>,
+  userId: string,
+): Promise<Map<string, string>> {
+  const rows = await db
+    .selectFrom("closed")
+    .select(["conversation_id", "closed_at"])
+    .where("user_id", "=", userId)
+    .execute();
+  return new Map(rows.map((r) => [r.conversation_id, r.closed_at]));
+}
+
+// ── finding conversations ─────────────────────────────────────────────────
+
+export type Listed = {
+  id: string;
+  kind: "DIRECT" | "GROUP";
+  name: string | null;
+  createdBy: string;
+  createdAt: string;
+  lastMessageAt: string | null;
+  participants: Array<{
+    id: string;
+    name: string;
+    avatarColor: string | null;
+    joinedAt: string;
+  }>;
+};
+
+/** At most this many are listed, the latest ones. */
+const MOST_LISTED = 200;
+
+/** All conversations someone is in, the latest first. */
+export async function conversationsOf(
+  index: IRelationalQueryBuilder<DB>,
+  userId: string,
+): Promise<Listed[]> {
+  const mine = await index
+    .selectFrom("participants")
+    .select("document_id")
+    .where("user_id", "=", userId)
+    .execute();
+  const ids = mine.map((row) => row.document_id);
+  if (ids.length === 0) return [];
+  const [conversations, people, latest] = await Promise.all([
+    index
+      .selectFrom("conversations")
+      .selectAll()
+      .where("document_id", "in", ids)
+      .execute(),
+    index
+      .selectFrom("participants")
+      .selectAll()
+      .where("document_id", "in", ids)
+      .orderBy("joined_at")
+      .execute(),
+    index
+      .selectFrom("messages")
+      .select((eb) => ["channel_id", eb.fn.max("created_at").as("at")])
+      .where("channel_id", "in", ids)
+      .groupBy("channel_id")
+      .execute(),
+  ]);
+  const last = new Map(latest.map((row) => [row.channel_id, row.at]));
+  return conversations
+    .map((row) => ({
+      id: row.document_id,
+      kind: row.kind,
+      name: row.name,
+      createdBy: row.created_by,
+      createdAt: row.created_at,
+      lastMessageAt: last.get(row.document_id) ?? null,
+      participants: people
+        .filter((p) => p.document_id === row.document_id)
+        .map((p) => ({
+          id: p.user_id,
+          name: p.name,
+          avatarColor: p.avatar_color,
+          joinedAt: p.joined_at,
+        })),
+    }))
+    .sort((a, b) =>
+      (b.lastMessageAt ?? b.createdAt).localeCompare(
+        a.lastMessageAt ?? a.createdAt,
+      ),
+    )
+    .slice(0, MOST_LISTED);
+}
+
+/** The direct conversation of two people, if they have one. */
+export async function directBetween(
+  index: IRelationalQueryBuilder<DB>,
+  one: string,
+  other: string,
+): Promise<string | null> {
+  const row = await index
+    .selectFrom("conversations")
+    .innerJoin(
+      "participants as a",
+      "a.document_id",
+      "conversations.document_id",
+    )
+    .innerJoin(
+      "participants as b",
+      "b.document_id",
+      "conversations.document_id",
+    )
+    .select("conversations.document_id as id")
+    .where("conversations.kind", "=", "DIRECT")
+    .where("a.user_id", "=", one)
+    .where("b.user_id", "=", other)
+    .orderBy("conversations.created_at")
+    .limit(1)
+    .executeTakeFirst();
+  return row?.id ?? null;
+}
+
+/**
+ * Whether a conversation is on someone's list. A direct one nobody wrote in
+ * shows only to who started it: opening it is no message yet.
+ */
+export function isListed(
+  conversation: Listed,
+  viewer: string,
+  closedAt: string | undefined,
+): boolean {
+  const { kind, lastMessageAt, createdBy } = conversation;
+  if (kind === "DIRECT" && !lastMessageAt && createdBy !== viewer) return false;
+  return !closedAt || (lastMessageAt !== null && lastMessageAt > closedAt);
+}

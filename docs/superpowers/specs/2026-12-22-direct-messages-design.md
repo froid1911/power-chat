@@ -1,6 +1,6 @@
 # Direct messages and groups: design
 
-Status: draft, waiting for approval. Planned as Power Chat 1.10.0. Direct and group calls follow as 1.11.0 and are only prepared here.
+Status: approved 2026-12-22. Planned as Power Chat 1.10.0. Direct and group calls follow as 1.11.0 and are only prepared here.
 
 ## Why
 
@@ -53,7 +53,7 @@ People in a chat want to talk to one person or a few, without a channel that an 
 
 ## Names
 
-Names are unique within one server only, so two people called Frank can meet here. A conversation shows a person's name as last used in a chat they opened, and always their short wallet address in its header and when starting it.
+Names are unique within one server only, so two people called Frank can meet here. A conversation shows the name a person had when it started, or took later in any chat, and always their short wallet address in its header and when starting it.
 
 ## In the app
 

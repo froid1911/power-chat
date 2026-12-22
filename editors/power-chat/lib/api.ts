@@ -72,6 +72,27 @@ export type ChatFeatures = {
   gifs: boolean;
   /** Whether voice channels carry sound. */
   voice: boolean;
+  /** Whether it knows who is calling; an open one believes any id. */
+  checksIdentity: boolean;
+};
+/** A direct conversation or a group; its id is its serverId and channelId. */
+export type Talk = {
+  id: string;
+  kind: "DIRECT" | "GROUP";
+  name: string | null;
+  createdBy: string;
+  createdAt: string;
+  lastMessageAt: string | null;
+  participants: Array<{
+    userId: string;
+    userName: string;
+    avatarColor: string | null;
+    online: boolean;
+    /** Blocked by the person looking. */
+    blocked: boolean;
+  }>;
+  unread: number;
+  muted: boolean;
 };
 export type Moderation = {
   bans: Array<{
@@ -181,7 +202,8 @@ export type ChatEvent = {
     | "TYPING"
     | "PRESENCE"
     | "CALL_REACTION"
-    | "SERVER_UPDATED";
+    | "SERVER_UPDATED"
+    | "CONVERSATION_UPDATED";
   serverId: string;
   channelId: string | null;
   messageId: string | null;
@@ -198,6 +220,7 @@ export const MESSAGE = `id serverId channelId bucketId authorId authorName autho
 const PAGE = `messages { ${MESSAGE} } hasMore hasNewer cursor totalInChannel tookMs`;
 const PRESENCE =
   "userId userName avatarColor voiceChannelId muted handSince lastSeen";
+const EVENT = `kind serverId channelId messageId emoji at message { ${MESSAGE} } user { ${PRESENCE} }`;
 
 /** Switchboard's GraphQL endpoint, from Connect's settings. */
 export function useGraphqlBase(): string {
@@ -520,7 +543,7 @@ export class ChatApi {
   async features(): Promise<ChatFeatures> {
     try {
       const data = await this.call<{ powerChatFeatures: ChatFeatures }>(
-        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice } }`,
+        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice checksIdentity } }`,
       );
       return data.powerChatFeatures;
     } catch (error) {
@@ -535,6 +558,7 @@ export class ChatApi {
         virusScan: false,
         gifs: false,
         voice: false,
+        checksIdentity: true,
       };
     }
   }
@@ -669,6 +693,69 @@ export class ChatApi {
       args,
     );
     return data.powerChatHeartbeat;
+  }
+
+  // ── direct conversations and groups ─────────────────────────────────────
+
+  async talks(): Promise<Talk[]> {
+    const data = await this.call<{ powerChatConversations: Talk[] }>(
+      `query($viewerId:String!){ powerChatConversations(viewerId:$viewerId){ id kind name createdBy createdAt lastMessageAt unread muted participants { userId userName avatarColor online blocked } } }`,
+      { viewerId: this.viewerId },
+    );
+    return data.powerChatConversations;
+  }
+
+  /** Starts a conversation with members of a server; its id. */
+  async startTalk(
+    serverId: string,
+    userIds: string[],
+    name: string | null,
+  ): Promise<string> {
+    const data = await this.call<{ powerChatStartConversation: string }>(
+      `mutation($serverId:String!,$actorId:String!,$userIds:[String!]!,$name:String){ powerChatStartConversation(serverId:$serverId,actorId:$actorId,userIds:$userIds,name:$name) }`,
+      { serverId, actorId: this.viewerId, userIds, name },
+    );
+    return data.powerChatStartConversation;
+  }
+
+  async addToTalk(
+    conversationId: string,
+    serverId: string,
+    userIds: string[],
+  ): Promise<void> {
+    await this.call(
+      `mutation($conversationId:String!,$actorId:String!,$serverId:String!,$userIds:[String!]!){ powerChatAddToConversation(conversationId:$conversationId,actorId:$actorId,serverId:$serverId,userIds:$userIds) }`,
+      { conversationId, actorId: this.viewerId, serverId, userIds },
+    );
+  }
+
+  /** Removes someone from a group, or leaves it. */
+  async removeFromTalk(conversationId: string, userId: string): Promise<void> {
+    await this.call(
+      `mutation($conversationId:String!,$actorId:String!,$userId:String!){ powerChatRemoveFromConversation(conversationId:$conversationId,actorId:$actorId,userId:$userId) }`,
+      { conversationId, actorId: this.viewerId, userId },
+    );
+  }
+
+  async renameTalk(conversationId: string, name: string): Promise<void> {
+    await this.call(
+      `mutation($conversationId:String!,$actorId:String!,$name:String){ powerChatRenameConversation(conversationId:$conversationId,actorId:$actorId,name:$name) }`,
+      { conversationId, actorId: this.viewerId, name },
+    );
+  }
+
+  async closeTalk(conversationId: string): Promise<void> {
+    await this.call(
+      `mutation($conversationId:String!,$actorId:String!){ powerChatCloseConversation(conversationId:$conversationId,actorId:$actorId) }`,
+      { conversationId, actorId: this.viewerId },
+    );
+  }
+
+  async block(userId: string, blocked: boolean): Promise<void> {
+    await this.call(
+      `mutation($actorId:String!,$userId:String!,$blocked:Boolean!){ powerChatBlock(actorId:$actorId,userId:$userId,blocked:$blocked) }`,
+      { actorId: this.viewerId, userId, blocked },
+    );
   }
 
   // ── keeping people out ──────────────────────────────────────────────────
@@ -858,9 +945,38 @@ export class ChatApi {
     onEvent: (event: ChatEvent) => void,
     onStatus?: (connected: boolean) => void,
   ): () => void {
+    return this.stream(
+      "powerChatEvents",
+      `subscription($serverId:String!,$viewerId:String){ powerChatEvents(serverId:$serverId,viewerId:$viewerId){ ${EVENT} } }`,
+      { serverId, viewerId: this.viewerId },
+      onEvent,
+      onStatus,
+    );
+  }
+
+  /** Streams what happens in all of the viewer's conversations. */
+  myEvents(
+    onEvent: (event: ChatEvent) => void,
+    onStatus?: (connected: boolean) => void,
+  ): () => void {
+    return this.stream(
+      "powerChatMyEvents",
+      `subscription($viewerId:String!){ powerChatMyEvents(viewerId:$viewerId){ ${EVENT} } }`,
+      { viewerId: this.viewerId },
+      onEvent,
+      onStatus,
+    );
+  }
+
+  private stream(
+    field: "powerChatEvents" | "powerChatMyEvents",
+    query: string,
+    variables: Record<string, unknown>,
+    onEvent: (event: ChatEvent) => void,
+    onStatus?: (connected: boolean) => void,
+  ): () => void {
     let stopped = false;
     let controller: AbortController | undefined;
-    const query = `subscription($serverId:String!,$viewerId:String){ powerChatEvents(serverId:$serverId,viewerId:$viewerId){ kind serverId channelId messageId emoji at message { ${MESSAGE} } user { ${PRESENCE} } } }`;
 
     const connect = async () => {
       while (!stopped) {
@@ -871,7 +987,7 @@ export class ChatApi {
             headers: await headers({ accept: "text/event-stream" }),
             body: JSON.stringify({
               query,
-              variables: { serverId, viewerId: this.viewerId },
+              variables,
             }),
             signal: controller.signal,
           });
@@ -899,9 +1015,9 @@ export class ChatApi {
               if (!data) continue;
               try {
                 const parsed = JSON.parse(data) as {
-                  data?: { powerChatEvents?: ChatEvent };
+                  data?: Partial<Record<typeof field, ChatEvent>>;
                 };
-                const event = parsed.data?.powerChatEvents;
+                const event = parsed.data?.[field];
                 if (event) onEvent(event);
               } catch {
                 // a keep-alive or a partial frame

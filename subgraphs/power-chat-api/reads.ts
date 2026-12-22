@@ -95,7 +95,7 @@ export async function markRead(
 }
 
 /** When the person was first seen in the server; `now` the first time. */
-async function firstSeen(
+export async function firstSeen(
   reads: IRelationalDb<ReadsDB>,
   userId: string,
   serverId: string,

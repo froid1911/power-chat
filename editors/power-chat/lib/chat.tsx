@@ -67,11 +67,17 @@ export function ChatProvider({
   api,
   me,
   serverId,
+  events,
   children,
 }: {
   api: ChatApi;
   me: Me;
   serverId: string;
+  /** Where live events come from, unless from the server's own stream. */
+  events?: (
+    onEvent: (event: ChatEvent) => void,
+    onStatus: (connected: boolean) => void,
+  ) => () => void;
   children: ReactNode;
 }) {
   // The provider is keyed by server, so one hub per mount is one per server.
@@ -81,8 +87,11 @@ export function ChatProvider({
   const [connected, setConnected] = useState(false);
   const [features, setFeatures] = useState<ChatFeatures | null>(null);
   useEffect(
-    () => viewerApi.events(serverId, (event) => hub.emit(event), setConnected),
-    [viewerApi, serverId, hub],
+    () =>
+      events
+        ? events((event) => hub.emit(event), setConnected)
+        : viewerApi.events(serverId, (event) => hub.emit(event), setConnected),
+    [viewerApi, serverId, hub, events],
   );
   useEffect(() => {
     let live = true;

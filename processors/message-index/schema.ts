@@ -57,7 +57,27 @@ export interface ServersTable {
   drive_id: string;
 }
 
+/** Direct conversations and groups. */
+export interface ConversationsTable {
+  document_id: string;
+  kind: "DIRECT" | "GROUP";
+  name: string | null;
+  created_by: string;
+  created_at: string;
+}
+
+/** Who is in which conversation, to find a person's own. */
+export interface ParticipantsTable {
+  document_id: string;
+  user_id: string;
+  name: string;
+  avatar_color: string | null;
+  joined_at: string;
+}
+
 export interface DB {
+  conversations: ConversationsTable;
+  participants: ParticipantsTable;
   buckets: BucketsTable;
   messages: MessagesTable;
   reactions: ReactionsTable;

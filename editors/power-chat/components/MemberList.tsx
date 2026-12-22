@@ -14,11 +14,14 @@ export function MemberList({
   state,
   presence,
   channel,
+  onPick,
 }: {
   state: ServerState;
   presence: PresenceUser[];
   /** A private channel lists only the members who can see it. */
   channel?: Channel;
+  /** Opens a member's card. */
+  onPick: (member: Member) => void;
 }) {
   const online = new Map(presence.map((p) => [p.userId, p]));
   const groups = new Map<
@@ -64,34 +67,37 @@ export function MemberList({
                     ? state.channels.find((c) => c.id === live.voiceChannelId)
                     : undefined;
                   return (
-                    <li
-                      key={member.id}
-                      // Who a name belongs to: their wallet, or a guest.
-                      title={`${member.name} · ${shortWallet(member.id) ?? "guest"}`}
-                      className={`flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-[var(--pc-hover)] ${live ? "" : "opacity-45"}`}
-                    >
-                      <Avatar
-                        name={member.name}
-                        color={member.avatarColor}
-                        size={32}
-                        status={live ? "online" : null}
-                      />
-                      <span className="min-w-0">
-                        <span
-                          className="block truncate text-[14.5px] font-medium"
-                          style={{ color: role?.color }}
-                        >
-                          {member.name}
-                        </span>
-                        <span className="block truncate font-mono text-[11px] text-[var(--pc-text-3)]">
-                          {shortWallet(member.id) ?? "guest"}
-                        </span>
-                        {voice && (
-                          <span className="flex items-center gap-1 text-[12px] text-[var(--pc-teal)]">
-                            <SpeakerIcon size={12} /> {voice.name}
+                    <li key={member.id}>
+                      <button
+                        type="button"
+                        onClick={() => onPick(member)}
+                        // Who a name belongs to: their wallet, or a guest.
+                        title={`${member.name} · ${shortWallet(member.id) ?? "guest"}`}
+                        className={`flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-[var(--pc-hover)] ${live ? "" : "opacity-45"}`}
+                      >
+                        <Avatar
+                          name={member.name}
+                          color={member.avatarColor}
+                          size={32}
+                          status={live ? "online" : null}
+                        />
+                        <span className="min-w-0">
+                          <span
+                            className="block truncate text-[14.5px] font-medium"
+                            style={{ color: role?.color }}
+                          >
+                            {member.name}
                           </span>
-                        )}
-                      </span>
+                          <span className="block truncate font-mono text-[11px] text-[var(--pc-text-3)]">
+                            {shortWallet(member.id) ?? "guest"}
+                          </span>
+                          {voice && (
+                            <span className="flex items-center gap-1 text-[12px] text-[var(--pc-teal)]">
+                              <SpeakerIcon size={12} /> {voice.name}
+                            </span>
+                          )}
+                        </span>
+                      </button>
                     </li>
                   );
                 })}

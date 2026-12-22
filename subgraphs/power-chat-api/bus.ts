@@ -16,7 +16,9 @@ export type ChatEventKind =
   | "TYPING"
   | "PRESENCE"
   | "CALL_REACTION"
-  | "SERVER_UPDATED";
+  | "SERVER_UPDATED"
+  /** Someone came, left, or renamed it; or it is new. */
+  | "CONVERSATION_UPDATED";
 
 export type ChatEvent = {
   kind: ChatEventKind;
@@ -26,6 +28,8 @@ export type ChatEvent = {
   message?: unknown;
   user?: unknown;
   emoji?: string;
+  /** Who should hear of it though they are no longer in it; never sent out. */
+  also?: string[];
   at: string;
 };
 
@@ -49,14 +53,19 @@ export function publish(event: ChatEvent): void {
   }
 }
 
-/** The events of one server, as an async iterable that ends when the client leaves. */
-export function subscribe(serverId: string): AsyncIterableIterator<ChatEvent> {
+/**
+ * The events of one server, or of all for null, as an async iterable that
+ * ends when the client leaves.
+ */
+export function subscribe(
+  serverId: string | null,
+): AsyncIterableIterator<ChatEvent> {
   const queue: ChatEvent[] = [];
   let wake: ((result: IteratorResult<ChatEvent>) => void) | undefined;
   let done = false;
 
   const listener: Listener = (event) => {
-    if (event.serverId !== serverId) return;
+    if (serverId !== null && event.serverId !== serverId) return;
     if (wake) {
       const resolve = wake;
       wake = undefined;

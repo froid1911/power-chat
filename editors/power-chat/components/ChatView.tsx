@@ -11,6 +11,7 @@ import {
 import type {
   DragEvent as ReactDragEvent,
   KeyboardEvent as ReactKeyboardEvent,
+  ReactNode,
 } from "react";
 import type { Attachment, ChatMessage, ChatStats } from "../lib/api.js";
 import { useChannel, useChat, useOutbox, useTyping } from "../lib/chat.js";
@@ -60,6 +61,7 @@ export function ChatView({
   onOpenNav,
   silenced,
   onOpenNotifications,
+  talk,
 }: {
   state: ServerState;
   channel: Channel;
@@ -79,7 +81,17 @@ export function ChatView({
   /** This channel, or its server, is muted for the person looking. */
   silenced: boolean;
   onOpenNotifications: () => void;
+  /** Set for a conversation, which has no channel's trimmings. */
+  talk?: {
+    note: string;
+    /** Buttons for its header. */
+    actions: ReactNode;
+    welcome: string;
+    /** Why nobody can write now. */
+    closed: string | null;
+  };
 }) {
+  const label = talk ? channel.name : `#${channel.name}`;
   const { api, me, serverId, features } = useChat();
   // Files for the next message, from the + button, a paste or a drop.
   const uploads = useUploads(serverId, features, onError);
@@ -218,7 +230,7 @@ export function ChatView({
   const disabledReason = !isMember
     ? "Joining the server…"
     : canPost
-      ? null
+      ? (talk?.closed ?? null)
       : channel.private
         ? `You can read #${channel.name} but can't post here`
         : channel.kind === "ANNOUNCEMENT"
@@ -400,7 +412,7 @@ export function ChatView({
   return (
     <section
       className="relative flex min-w-0 flex-1 flex-col bg-[var(--pc-chat)]"
-      aria-label={`#${channel.name}`}
+      aria-label={label}
       onDragEnter={(e) => {
         if (!carriesFiles(e)) return;
         e.preventDefault();
@@ -430,7 +442,7 @@ export function ChatView({
       {dropping && (
         <div className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[var(--pc-amber)] bg-[#0d0a14]/80 text-center">
           <p className="pc-display text-[22px] font-semibold">
-            Drop to send in #{channel.name}
+            Drop to send in {label}
           </p>
           <p className="mt-1 text-[14px] text-[var(--pc-text-2)]">
             Up to {features?.maxFiles ?? 10} files, add a message before you
@@ -449,7 +461,11 @@ export function ChatView({
           </IconButton>
         )}
         <span className="text-[var(--pc-text-3)]">
-          <ChannelIcon channel={channel} size={22} />
+          {talk ? (
+            <UsersIcon size={22} />
+          ) : (
+            <ChannelIcon channel={channel} size={22} />
+          )}
         </span>
         <h1 className="min-w-0 shrink truncate text-[16px] font-semibold md:shrink-0!">
           {channel.name}
@@ -465,7 +481,13 @@ export function ChatView({
             </p>
           </>
         )}
+        {talk && (
+          <span className="min-w-0 truncate font-mono text-[12px] text-[var(--pc-text-3)] max-md:hidden!">
+            {talk.note}
+          </span>
+        )}
         <div className={channel.topic ? "flex-1 md:hidden!" : "flex-1"} />
+        {talk?.actions}
         {level === "ADMIN" && onOpenAccess && (
           <IconButton
             label="Channel access"
@@ -474,30 +496,34 @@ export function ChatView({
             <ShieldIcon size={20} />
           </IconButton>
         )}
-        <IconButton
-          label={silenced ? "Notifications (muted)" : "Notifications"}
-          onClick={onOpenNotifications}
-        >
-          {silenced ? <BellOffIcon size={20} /> : <BellIcon size={20} />}
-        </IconButton>
-        <IconButton
-          label="Scale Lab"
-          active={scaleOpen}
-          onClick={onToggleScale}
-          className="max-md:hidden!"
-        >
-          <BoltIcon
-            size={20}
-            className={scaleOpen ? "text-[var(--pc-amber)]" : ""}
-          />
-        </IconButton>
-        <IconButton
-          label={membersOpen ? "Hide members" : "Show members"}
-          active={membersOpen}
-          onClick={onToggleMembers}
-        >
-          <UsersIcon size={20} />
-        </IconButton>
+        {!talk && (
+          <>
+            <IconButton
+              label={silenced ? "Notifications (muted)" : "Notifications"}
+              onClick={onOpenNotifications}
+            >
+              {silenced ? <BellOffIcon size={20} /> : <BellIcon size={20} />}
+            </IconButton>
+            <IconButton
+              label="Scale Lab"
+              active={scaleOpen}
+              onClick={onToggleScale}
+              className="max-md:hidden!"
+            >
+              <BoltIcon
+                size={20}
+                className={scaleOpen ? "text-[var(--pc-amber)]" : ""}
+              />
+            </IconButton>
+            <IconButton
+              label={membersOpen ? "Hide members" : "Show members"}
+              active={membersOpen}
+              onClick={onToggleMembers}
+            >
+              <UsersIcon size={20} />
+            </IconButton>
+          </>
+        )}
         <form
           role="search"
           onSubmit={(e) => {
@@ -520,42 +546,44 @@ export function ChatView({
         </form>
       </header>
 
-      <button
-        type="button"
-        onClick={onToggleScale}
-        className="group flex shrink-0 items-center gap-3 border-b border-black/20 bg-[#241f34] px-4 py-1.5 text-left"
-        title="Open the Scale Lab"
-      >
-        <div
-          className="flex min-w-0 flex-1 items-center gap-[3px]"
-          aria-hidden="true"
+      {!talk && (
+        <button
+          type="button"
+          onClick={onToggleScale}
+          className="group flex shrink-0 items-center gap-3 border-b border-black/20 bg-[#241f34] px-4 py-1.5 text-left"
+          title="Open the Scale Lab"
         >
-          {buckets.length === 0 && <div className="pc-bucket" />}
-          {buckets.map((bucket) => (
-            <div
-              key={bucket.id}
-              className="pc-bucket"
-              data-open={!bucket.sealed}
-              title={`Bucket ${bucket.sequence}: ${bucket.messageCount} of ${bucket.capacity}`}
-            >
-              <span
-                style={{
-                  width: `${Math.min(100, (bucket.messageCount / bucket.capacity) * 100)}%`,
-                }}
-              />
-            </div>
-          ))}
-        </div>
-        <span className="shrink-0 text-[12.5px] tabular-nums text-[var(--pc-text-2)] group-hover:text-[var(--pc-text)]!">
-          {count(view.total || channelStats?.messages || 0, "message")} in{" "}
-          {count(channelStats?.buckets ?? 0, "document")}
-          {view.tookMs !== null && (
-            <span className="ml-2 text-[var(--pc-amber)]">
-              page in {view.tookMs.toFixed(1)} ms
-            </span>
-          )}
-        </span>
-      </button>
+          <div
+            className="flex min-w-0 flex-1 items-center gap-[3px]"
+            aria-hidden="true"
+          >
+            {buckets.length === 0 && <div className="pc-bucket" />}
+            {buckets.map((bucket) => (
+              <div
+                key={bucket.id}
+                className="pc-bucket"
+                data-open={!bucket.sealed}
+                title={`Bucket ${bucket.sequence}: ${bucket.messageCount} of ${bucket.capacity}`}
+              >
+                <span
+                  style={{
+                    width: `${Math.min(100, (bucket.messageCount / bucket.capacity) * 100)}%`,
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+          <span className="shrink-0 text-[12.5px] tabular-nums text-[var(--pc-text-2)] group-hover:text-[var(--pc-text)]!">
+            {count(view.total || channelStats?.messages || 0, "message")} in{" "}
+            {count(channelStats?.buckets ?? 0, "document")}
+            {view.tookMs !== null && (
+              <span className="ml-2 text-[var(--pc-amber)]">
+                page in {view.tookMs.toFixed(1)} ms
+              </span>
+            )}
+          </span>
+        </button>
+      )}
 
       <div className="relative min-h-0 flex-1">
         <div
@@ -563,7 +591,7 @@ export function ChatView({
           onScroll={onScroll}
           tabIndex={0}
           data-message-list
-          aria-label={`Messages in #${channel.name}. Arrow keys pick a message, Enter opens its actions.`}
+          aria-label={`Messages in ${label}. Arrow keys pick a message, Enter opens its actions.`}
           onFocus={(e) => {
             if (e.target === e.currentTarget) setListFocused(true);
           }}
@@ -580,13 +608,17 @@ export function ChatView({
           {!view.hasMore && !view.loading && (
             <div className="px-4 pb-2 pt-10">
               <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-[var(--pc-raised)] text-[var(--pc-text)]">
-                <ChannelIcon channel={channel} size={34} />
+                {talk ? (
+                  <UsersIcon size={34} />
+                ) : (
+                  <ChannelIcon channel={channel} size={34} />
+                )}
               </div>
               <h2 className="pc-display text-[26px] font-semibold">
-                Welcome to #{channel.name}
+                {talk ? channel.name : `Welcome to ${label}`}
               </h2>
               <p className="mt-1 text-[15px] text-[var(--pc-text-2)]">
-                This is the start of #{channel.name}.
+                {talk ? talk.welcome : `This is the start of ${label}.`}
               </p>
             </div>
           )}
@@ -710,7 +742,7 @@ export function ChatView({
       )}
 
       <Composer
-        channelName={channel.name}
+        channelName={label}
         disabledReason={disabledReason}
         replyTo={replyTo}
         onCancelReply={() => setReplyTo(null)}

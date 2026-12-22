@@ -161,6 +161,11 @@ export function drivePathOf(pathname: string): string | null {
 }
 
 /** The channel a notification asks to open. */
+/** The conversation a clicked notification is about. */
+export function talkFromSearch(search: string): string | null {
+  return new URLSearchParams(search).get("dm");
+}
+
 export function channelFromSearch(search: string): string | null {
   return new URLSearchParams(search).get("channel");
 }

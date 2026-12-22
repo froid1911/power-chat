@@ -34,6 +34,8 @@ export type Posted = {
   replyToAuthorId: string | null;
   hasFiles: boolean;
   members: Array<{ id: string; name: string }>;
+  /** Set for a message in no server's channel. */
+  conversation?: "DIRECT" | "GROUP";
 };
 
 /** What Connect's push worker shows. */
@@ -241,25 +243,34 @@ function payloadOf(
   count: number,
   silent: boolean,
 ): PushPayload {
-  const channel = `#${message.channelName}`;
+  const { conversation } = message;
+  const channel = conversation
+    ? message.channelName
+    : `#${message.channelName}`;
   const text =
     message.content.trim() || (message.hasFiles ? "Sent a file" : "");
-  const query = `channel=${encodeURIComponent(message.channelId)}`;
+  const query = `${conversation ? "dm" : "channel"}=${encodeURIComponent(message.channelId)}`;
   return {
     ...(device.hideText
-      ? { title: `New message in ${channel}`, body: "" }
+      ? {
+          title: conversation ? "New message" : `New message in ${channel}`,
+          body: "",
+        }
       : count > 1
         ? {
-            title: `${channel}: ${count} new messages`,
+            title: `${conversation === "DIRECT" ? message.authorName : channel}: ${count} new messages`,
             body: shorten(`${message.authorName}: ${text}`),
           }
         : {
-            title: `${message.authorName} in ${channel}`,
+            title:
+              conversation === "DIRECT"
+                ? message.authorName
+                : `${message.authorName} in ${channel}`,
             body: shorten(text),
           }),
     tag: `${message.serverId}:${message.channelId}`,
     path: `${device.drivePath}?${query}`,
-    icon: message.driveId,
+    icon: device.iconDriveId ?? message.driveId,
     silent,
   };
 }

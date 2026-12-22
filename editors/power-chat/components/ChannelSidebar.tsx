@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { PresenceUser } from "../lib/api.js";
 import { type VoiceState, voice } from "../lib/voice.js";
 import type { Me } from "../lib/identity.js";
@@ -47,6 +47,7 @@ export function ChannelSidebar({
   me,
   presence,
   hasVoice,
+  talks,
   call,
   unread,
   mentionCounts,
@@ -66,6 +67,8 @@ export function ChannelSidebar({
   presence: PresenceUser[];
   /** Whether voice channels, the mic and the headphones are of any use here. */
   hasVoice: boolean;
+  /** The direct messages, above the channels. */
+  talks: ReactNode;
   /** The page's call, while it is in this server. */
   call: VoiceState | null;
   unread: Set<string>;
@@ -135,6 +138,7 @@ export function ChannelSidebar({
       </button>
 
       <div className="pc-scroll flex-1 overflow-y-auto px-2 pb-4 pt-3">
+        {talks}
         {groups.map((group) => {
           if (group.id === null && group.channels.length === 0) return null;
           const isCollapsed = group.id !== null && collapsed.has(group.id);

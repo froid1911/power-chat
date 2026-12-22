@@ -162,6 +162,20 @@ After a message is posted, the API waits 5 seconds. It then leaves out whoever i
 
 There is nothing to configure. The API makes its signing keys on first use and keeps them with the subscriptions in its own tables (`power-chat-push`). If those tables are lost, each browser subscribes again the next time its chat opens.
 
+## Direct messages and groups
+
+**Direct Messages** above the channels holds a person's conversations, the same in every chat drive of one Switchboard. Click a member and choose **Message**, or use **+** to pick several people for a group of up to 10. A conversation does what a channel does: files, GIFs, replies, reactions, edits and search.
+
+**Who can read it.** The people in it, and nobody else: no admin of the chat, and nobody who manages the drive. Each conversation is a `powerchat/conversation` document in the Switchboard-only archive drive; its participants, and only they, get `READ` on it and on its message buckets. Nobody owns it, and only the API changes it. It isn't end-to-end encrypted: whoever runs the Switchboard, its `ADMINS` or its database, can read it.
+
+**Who can write to whom.** Members of a chat server one is in too. Both must be signed in with Renown where the Switchboard checks identity. Whoever is blocked can't start a conversation with, write to or call the one who blocked them; in a shared group both still see each other. At most 30 new conversations an hour.
+
+**Direct and group.** Two people have exactly one direct conversation. It shows up for the other one with the first message. Adding someone to it starts a new, empty group; whoever is added to a group can read all of it. Anyone in a group can add people and rename it, its creator can remove people, and anyone can leave. A closed conversation comes back with its next message.
+
+**Notifications** go to every device that gets them for any chat on this Switchboard, for each message, unless the conversation is muted. Unread ones count on the badge of the chat drive last used on a device, not on all of them.
+
+**How it works.** To the rest of the API a conversation is a small chat server without anyone to manage it (`subgraphs/power-chat-api/conversations.ts`), and its id is the `serverId` and `channelId` of its messages. A call takes chat servers only, unless it says `"ANY"` where it checks access; a test lists the ones that do. The app follows all conversations through one stream, `powerChatMyEvents`.
+
 ## Server settings
 
 A click on the server's name opens them. **General** holds name, description and icon. **Members** gives and takes roles, removes and bans. **Channels** creates, renames, moves and deletes channels and categories, and opens who may use a private one. **Roles** says what each role may do. **Security**, for who may manage the server, holds bans, guests and access to the drive.

@@ -105,6 +105,11 @@ export class PresenceBook {
     };
   }
 
+  /** Whether someone has any chat open. */
+  anywhere(userId: string, now: number): boolean {
+    return [...this.servers.keys()].some((id) => this.of(id, userId, now));
+  }
+
   live(serverId: string, now: number): Presence[] {
     const ids = [...(this.servers.get(serverId)?.keys() ?? [])];
     return ids.flatMap((id) => this.of(serverId, id, now) ?? []);

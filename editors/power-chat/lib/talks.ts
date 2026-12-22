@@ -1,0 +1,233 @@
+/**
+ * The person's direct conversations and groups. One store for the page, like
+ * the unread counts: the list in the app and the badge in Connect share it,
+ * and it stays when another chat drive opens.
+ */
+import type { ChatApi, ChatEvent, Talk } from "./api.js";
+import type { Channel, ServerState } from "./server.js";
+
+export type TalkSource = Pick<
+  ChatApi,
+  "graphqlBase" | "viewerId" | "talks" | "myEvents" | "markRead"
+>;
+type EventListener = (event: ChatEvent) => void;
+
+type Entry = {
+  source: TalkSource;
+  talks: Talk[] | null;
+  connected: boolean;
+  listeners: Set<() => void>;
+  events: Set<EventListener>;
+  stop: () => void;
+  /** An answer asked for before a change must not undo it. */
+  version: number;
+  soon: ReturnType<typeof setTimeout> | null;
+};
+
+const keyOf = (source: TalkSource) =>
+  `${source.graphqlBase}|${source.viewerId ?? ""}`;
+
+export function createTalkStore(pollMs: number, settleMs: number) {
+  const entries = new Map<string, Entry>();
+  const told = (entry: Entry) => {
+    for (const listener of entry.listeners) listener();
+  };
+
+  const load = async (entry: Entry): Promise<void> => {
+    const version = ++entry.version;
+    const talks = await entry.source.talks().catch(() => null);
+    if (!talks || version !== entry.version) return;
+    entry.talks = talks;
+    told(entry);
+  };
+  /** Several events in a row need one new list. */
+  const loadSoon = (entry: Entry) => {
+    entry.soon ??= setTimeout(() => {
+      entry.soon = null;
+      void load(entry);
+    }, settleMs);
+  };
+
+  const onEvent = (entry: Entry, event: ChatEvent) => {
+    for (const listener of entry.events) listener(event);
+    if (event.kind === "CONVERSATION_UPDATED") loadSoon(entry);
+    if (event.kind !== "MESSAGE_CREATED" || !event.message) return;
+    const known = entry.talks?.find((t) => t.id === event.serverId);
+    // New, or closed until now.
+    if (!known) {
+      loadSoon(entry);
+      return;
+    }
+    const mine = event.message.authorId === entry.source.viewerId;
+    const talk = {
+      ...known,
+      lastMessageAt: event.message.createdAt,
+      unread: mine ? 0 : known.unread + 1,
+    };
+    entry.version++;
+    entry.talks = [
+      talk,
+      ...(entry.talks ?? []).filter((t) => t.id !== talk.id),
+    ];
+    told(entry);
+  };
+
+  const entryFor = (source: TalkSource): Entry => {
+    const key = keyOf(source);
+    const known = entries.get(key);
+    if (known) return known;
+    const entry: Entry = {
+      source,
+      talks: null,
+      connected: false,
+      listeners: new Set(),
+      events: new Set(),
+      stop: () => undefined,
+      version: 0,
+      soon: null,
+    };
+    entries.set(key, entry);
+    return entry;
+  };
+
+  return {
+    get: (source: TalkSource): Talk[] | null =>
+      entries.get(keyOf(source))?.talks ?? null,
+    connected: (source: TalkSource): boolean =>
+      entries.get(keyOf(source))?.connected ?? false,
+
+    /** Keeps the list up to date until the returned call. */
+    watch(source: TalkSource, listener: () => void): () => void {
+      const entry = entryFor(source);
+      entry.listeners.add(listener);
+      if (entry.listeners.size === 1) {
+        void load(entry);
+        const timer = setInterval(() => void load(entry), pollMs);
+        const stopEvents = source.myEvents(
+          (event) => onEvent(entry, event),
+          (connected) => {
+            // What came while the stream was down shows in the list.
+            if (connected && !entry.connected) loadSoon(entry);
+            entry.connected = connected;
+            told(entry);
+          },
+        );
+        entry.stop = () => {
+          clearInterval(timer);
+          if (entry.soon) clearTimeout(entry.soon);
+          entry.soon = null;
+          stopEvents();
+          entry.connected = false;
+        };
+      }
+      return () => {
+        entry.listeners.delete(listener);
+        if (entry.listeners.size === 0) entry.stop();
+      };
+    },
+
+    /** Everything that happens in one's conversations. */
+    onEvent(source: TalkSource, listener: EventListener): () => void {
+      const entry = entryFor(source);
+      entry.events.add(listener);
+      return () => {
+        entry.events.delete(listener);
+      };
+    },
+
+    refresh: (source: TalkSource): Promise<void> => load(entryFor(source)),
+
+    markRead(source: TalkSource, id: string, at?: string): void {
+      const entry = entryFor(source);
+      const talk = entry.talks?.find((t) => t.id === id);
+      if (talk?.unread) {
+        entry.version++;
+        entry.talks = (entry.talks ?? []).map((t) =>
+          t.id === id ? { ...t, unread: 0 } : t,
+        );
+        told(entry);
+      }
+      void source.markRead(id, id, at).catch(() => undefined);
+    },
+  };
+}
+
+export const talkStore = createTalkStore(60_000, 250);
+
+/** What a conversation is called for the person looking. */
+export function talkTitle(talk: Talk, me: string): string {
+  if (talk.name) return talk.name;
+  const others = talk.participants.filter((p) => p.userId !== me);
+  return others.map((p) => p.userName).join(", ") || "Just you";
+}
+
+/** The other one in a direct conversation. */
+export function otherIn(talk: Talk, me: string) {
+  return talk.kind === "DIRECT"
+    ? talk.participants.find((p) => p.userId !== me)
+    : undefined;
+}
+
+/** A conversation as the chat view reads a server: everyone may write, nobody manages. */
+export function talkAsServer(
+  talk: Talk,
+  me: string,
+): { state: ServerState; channel: Channel } {
+  const channel: Channel = {
+    id: talk.id,
+    name: talkTitle(talk, me),
+    kind: "TEXT",
+    categoryId: null,
+    topic: null,
+    private: true,
+    access: talk.participants.map((p) => ({
+      memberId: p.userId,
+      level: "WRITE",
+    })),
+  };
+  const state: ServerState = {
+    name: channel.name,
+    description: null,
+    iconColor: null,
+    iconEmoji: null,
+    categories: [],
+    channels: [channel],
+    roles: [
+      {
+        id: "everyone",
+        name: "@everyone",
+        color: "#a1a8b8",
+        permissions: ["SEND_MESSAGES", "ADD_REACTIONS", "CONNECT_VOICE"],
+        hoist: false,
+      },
+    ],
+    members: talk.participants.map((p) => ({
+      id: p.userId,
+      name: p.userName,
+      avatarColor: p.avatarColor,
+      roleIds: [],
+      joinedAt: talk.createdAt,
+    })),
+  };
+  return { state, channel };
+}
+
+// Conversations count on one chat drive only, or the app icon would count
+// each of them once per drive.
+const BADGE_DRIVE = "power-chat:talks-drive";
+export const badgeDrive = {
+  get: () => {
+    try {
+      return localStorage.getItem(BADGE_DRIVE);
+    } catch {
+      return null;
+    }
+  },
+  set: (driveId: string) => {
+    try {
+      localStorage.setItem(BADGE_DRIVE, driveId);
+    } catch {
+      // Without storage they just don't count.
+    }
+  },
+};

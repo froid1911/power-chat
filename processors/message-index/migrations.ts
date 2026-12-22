@@ -95,6 +95,33 @@ export async function up(db: IRelationalDb<any>): Promise<void> {
     .ifNotExists()
     .execute();
 
+  // Direct conversations and groups (1.10.0).
+  await db.schema
+    .createTable("conversations")
+    .addColumn("document_id", "varchar(255)", (col) => col.primaryKey())
+    .addColumn("kind", "varchar(16)", (col) => col.notNull())
+    .addColumn("name", "varchar(255)")
+    .addColumn("created_by", "varchar(255)", (col) => col.notNull())
+    .addColumn("created_at", "varchar(32)", (col) => col.notNull())
+    .ifNotExists()
+    .execute();
+  await db.schema
+    .createTable("participants")
+    .addColumn("document_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("user_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("name", "varchar(255)", (col) => col.notNull())
+    .addColumn("avatar_color", "varchar(32)")
+    .addColumn("joined_at", "varchar(32)", (col) => col.notNull())
+    .addPrimaryKeyConstraint("participants_pk", ["document_id", "user_id"])
+    .ifNotExists()
+    .execute();
+  await db.schema
+    .createIndex("participants_user")
+    .ifNotExists()
+    .on("participants")
+    .column("user_id")
+    .execute();
+
   // Files sent with a message (1.1.0). Indexes made before keep their rows
   // and gain the column.
   // A raw statement isn't namespaced for us: name the namespace's table.
@@ -106,6 +133,8 @@ export async function up(db: IRelationalDb<any>): Promise<void> {
 }
 
 export async function down(db: IRelationalDb<any>): Promise<void> {
+  await db.schema.dropTable("participants").ifExists().execute();
+  await db.schema.dropTable("conversations").ifExists().execute();
   await db.schema.dropTable("servers").ifExists().execute();
   await db.schema.dropTable("reactions").ifExists().execute();
   await db.schema.dropTable("messages").ifExists().execute();

@@ -1,0 +1,704 @@
+/** Direct conversations and groups: the list, starting one, and one opened. */
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import type { ChatApi, Talk } from "../lib/api.js";
+import { ChatProvider, useChatEvents } from "../lib/chat.js";
+import type { Me } from "../lib/identity.js";
+import {
+  type Member,
+  type ServerState,
+  shortId,
+  topRole,
+} from "../lib/server.js";
+import { muteLabel } from "../lib/push.js";
+import {
+  otherIn,
+  talkAsServer,
+  type TalkSource,
+  talkStore,
+  talkTitle,
+} from "../lib/talks.js";
+import { useTalkEvents } from "../lib/use-talks.js";
+import { MemberChecklist } from "./ChannelAccessDialog.js";
+import { ChatView } from "./ChatView.js";
+import {
+  BellIcon,
+  BellOffIcon,
+  MoreIcon,
+  PlusIcon,
+  UsersIcon,
+} from "./icons.js";
+import { SearchPanel } from "./SearchPanel.js";
+import {
+  Avatar,
+  DangerButton,
+  Field,
+  GhostButton,
+  IconButton,
+  inputClass,
+  Modal,
+  PrimaryButton,
+} from "./ui.js";
+
+const MOST_PEOPLE = 10;
+const SHOWN_FIRST = 6;
+const SEEN_NOTE = "power-chat:talks-note";
+
+function TalkAvatar({
+  talk,
+  me,
+  size,
+}: {
+  talk: Talk;
+  me: string;
+  size: number;
+}) {
+  const other = otherIn(talk, me);
+  if (other) {
+    return (
+      <Avatar
+        name={other.userName}
+        color={other.avatarColor}
+        size={size}
+        status={other.online ? "online" : null}
+      />
+    );
+  }
+  return (
+    <span
+      className="flex shrink-0 items-center justify-center rounded-full bg-[var(--pc-raised)] text-[var(--pc-text-2)]"
+      style={{ width: size, height: size }}
+    >
+      <UsersIcon size={Math.round(size * 0.55)} />
+    </span>
+  );
+}
+
+// ── the list ──────────────────────────────────────────────────────────────
+
+export function TalkList({
+  talks,
+  me,
+  openId,
+  onOpen,
+  onStart,
+}: {
+  talks: Talk[];
+  me: Me;
+  openId: string | null;
+  onOpen: (id: string) => void;
+  onStart: () => void;
+}) {
+  const [all, setAll] = useState(false);
+  // One with something new is never behind "Show all".
+  const shown = all
+    ? talks
+    : talks.filter(
+        (t, i) => i < SHOWN_FIRST || t.id === openId || t.unread > 0,
+      );
+  return (
+    <section className="mb-3" aria-label="Direct Messages">
+      <div className="mb-0.5 flex items-center justify-between pr-1">
+        <span className="px-1 py-1 text-[12.5px] font-semibold text-[var(--pc-text-3)]">
+          Direct Messages
+        </span>
+        <IconButton label="New direct message" onClick={onStart}>
+          <PlusIcon size={15} />
+        </IconButton>
+      </div>
+      {shown.map((talk) => {
+        const active = talk.id === openId;
+        const waiting = talk.unread > 0 && !active;
+        return (
+          <button
+            key={talk.id}
+            type="button"
+            onClick={() => onOpen(talk.id)}
+            aria-current={active ? "page" : undefined}
+            className={`mb-px flex w-full items-center gap-2 rounded-md px-2 py-[5px] text-left text-[15px] transition-colors ${
+              active
+                ? "bg-[var(--pc-raised)] text-[var(--pc-text)]"
+                : waiting && !talk.muted
+                  ? "font-semibold text-[var(--pc-text)] hover:bg-[var(--pc-hover)]"
+                  : "text-[var(--pc-text-3)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text-2)]"
+            }`}
+          >
+            <TalkAvatar talk={talk} me={me.id} size={24} />
+            <span className="min-w-0 flex-1 truncate">
+              {talkTitle(talk, me.id)}
+            </span>
+            {talk.muted && (
+              <BellOffIcon size={13} className="shrink-0 opacity-70" />
+            )}
+            {waiting && !talk.muted && (
+              <span
+                aria-label={`${talk.unread} unread`}
+                className="rounded-full bg-[var(--pc-amber)] px-1.5 text-[11px] font-bold leading-[18px] text-[var(--pc-amber-ink)]"
+              >
+                {talk.unread > 99 ? "99+" : talk.unread}
+              </span>
+            )}
+          </button>
+        );
+      })}
+      {(shown.length < talks.length || (all && talks.length > SHOWN_FIRST)) && (
+        <button
+          type="button"
+          onClick={() => setAll(!all)}
+          className="px-2 py-1 text-[12.5px] text-[var(--pc-text-3)] hover:text-[var(--pc-text-2)]"
+        >
+          {all ? "Show fewer" : `Show all ${talks.length}`}
+        </button>
+      )}
+    </section>
+  );
+}
+
+// ── a member's card ───────────────────────────────────────────────────────
+
+export function MemberCard({
+  member,
+  state,
+  me,
+  canWrite,
+  onMessage,
+  onClose,
+}: {
+  member: Member;
+  state: ServerState;
+  me: Me;
+  /** Whether the person looking may use direct messages. */
+  canWrite: boolean;
+  onMessage: () => void;
+  onClose: () => void;
+}) {
+  const guest = shortId(member.id) === "guest";
+  const role = topRole(state, member);
+  return (
+    <Modal title={member.name} onClose={onClose} width={360}>
+      <div className="mb-4 flex items-center gap-4">
+        <Avatar name={member.name} color={member.avatarColor} size={64} />
+        <div className="min-w-0">
+          <p
+            className="break-all font-mono text-[12px] text-[var(--pc-text-2)]"
+            title={member.id}
+          >
+            {guest ? "Guest" : member.id}
+          </p>
+          {role && (
+            <p
+              className="mt-1 text-[13.5px] font-medium"
+              style={{ color: role.color }}
+            >
+              {role.name}
+            </p>
+          )}
+        </div>
+      </div>
+      {member.id !== me.id &&
+        (guest || !canWrite ? (
+          <p className="text-[13px] text-[var(--pc-text-2)]">
+            {guest
+              ? "Guests can't get direct messages: anyone could claim to be them."
+              : "Sign in with Renown to write to them."}
+          </p>
+        ) : (
+          <PrimaryButton onClick={onMessage}>Message</PrimaryButton>
+        ))}
+    </Modal>
+  );
+}
+
+// ── starting one ──────────────────────────────────────────────────────────
+
+/** Said once: the only people who could read along, besides those in it. */
+function PrivacyNote({ checksIdentity }: { checksIdentity: boolean }) {
+  return (
+    <p className="mb-4 rounded-lg bg-[var(--pc-side)] px-3 py-2 text-[13px] leading-5 text-[var(--pc-text-2)]">
+      {checksIdentity
+        ? "Only the people in a conversation can read it, not the admins of this chat. It isn't end-to-end encrypted: whoever runs the Switchboard could read it."
+        : "This Switchboard doesn't check who people are, so nothing here is private."}
+    </p>
+  );
+}
+
+export function StartTalkDialog({
+  state,
+  me,
+  checksIdentity,
+  picked = [],
+  title = "New message",
+  onStart,
+  onClose,
+}: {
+  state: ServerState;
+  me: Me;
+  checksIdentity: boolean;
+  /** Who is in it already, when a direct conversation becomes a group. */
+  picked?: string[];
+  title?: string;
+  onStart: (userIds: string[], name: string | null) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [selected, setSelected] = useState(new Set(picked));
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [firstTime] = useState(() => !localStorage.getItem(SEEN_NOTE));
+  const people = state.members.filter(
+    (m) => m.id !== me.id && (!checksIdentity || shortId(m.id) !== "guest"),
+  );
+  const tooMany = selected.size >= MOST_PEOPLE;
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await onStart([...selected], name.trim() || null);
+      localStorage.setItem(SEEN_NOTE, "1");
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title={title} onClose={onClose}>
+      <form onSubmit={(e) => void submit(e)}>
+        {(firstTime || !checksIdentity) && (
+          <PrivacyNote checksIdentity={checksIdentity} />
+        )}
+        {picked.length > 0 && (
+          <p className="mb-3 text-[13px] text-[var(--pc-text-2)]">
+            This starts a new group. What the two of you wrote stays between
+            you.
+          </p>
+        )}
+        <div className="mb-4">
+          <MemberChecklist
+            members={people}
+            selected={selected}
+            onChange={setSelected}
+          />
+        </div>
+        {selected.size > 1 && (
+          <Field label="Name of the group (optional)">
+            <input
+              className={inputClass}
+              value={name}
+              maxLength={100}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
+        )}
+        {(error || tooMany) && (
+          <p role="alert" className="mb-3 text-[13px] text-[var(--pc-danger)]">
+            {tooMany
+              ? `A group has at most ${MOST_PEOPLE} people, you included.`
+              : error}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <GhostButton onClick={onClose}>Cancel</GhostButton>
+          <PrimaryButton
+            type="submit"
+            disabled={
+              busy ||
+              tooMany ||
+              selected.size === 0 ||
+              (picked.length > 0 && selected.size <= picked.length)
+            }
+          >
+            {busy ? "Starting…" : selected.size > 1 ? "Start a group" : "Start"}
+          </PrimaryButton>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// ── one opened ────────────────────────────────────────────────────────────
+
+type ViewProps = {
+  talk: Talk;
+  me: Me;
+  api: ChatApi;
+  serverId: string;
+  /** The chat server that is open, to add people from. */
+  state: ServerState;
+  checksIdentity: boolean;
+  onOpenNav: () => void;
+  onOpen: (id: string | null) => void;
+  onError: (message: string) => void;
+};
+
+export function TalkView(props: ViewProps) {
+  const events = useTalkEvents(props.api, props.talk.id);
+  return (
+    <ChatProvider
+      api={props.api}
+      me={props.me}
+      serverId={props.talk.id}
+      events={events}
+    >
+      <OpenTalk {...props} />
+    </ChatProvider>
+  );
+}
+
+function OpenTalk({
+  talk,
+  me,
+  api,
+  serverId,
+  state: server,
+  checksIdentity,
+  onOpenNav,
+  onOpen,
+  onError,
+}: ViewProps) {
+  const { state, channel } = useMemo(
+    () => talkAsServer(talk, me.id),
+    [talk, me.id],
+  );
+  const other = otherIn(talk, me.id);
+  const [managing, setManaging] = useState(false);
+  const [query, setQuery] = useState<string | null>(null);
+  const [jump, setJump] = useState<string | null>(null);
+  const source: TalkSource = api;
+
+  // Read while the page shows it: when it opens, when something new comes,
+  // and when the page shows again.
+  useEffect(() => {
+    const read = () => {
+      if (!document.hidden) talkStore.markRead(source, talk.id);
+    };
+    read();
+    document.addEventListener("visibilitychange", read);
+    window.addEventListener("focus", read);
+    return () => {
+      document.removeEventListener("visibilitychange", read);
+      window.removeEventListener("focus", read);
+    };
+  }, [source, talk.id]);
+  useChatEvents((event) => {
+    if (event.kind !== "MESSAGE_CREATED" || !event.message) return;
+    if (event.message.authorId === me.id || document.hidden) return;
+    talkStore.markRead(source, talk.id, event.message.createdAt);
+  });
+
+  const note = other
+    ? shortId(other.userId)
+    : `${talk.participants.length} people`;
+  return (
+    <>
+      <ChatView
+        key={talk.id}
+        state={state}
+        channel={channel}
+        stats={null}
+        membersOpen={false}
+        scaleOpen={false}
+        jumpRequest={jump}
+        onJumpHandled={() => setJump(null)}
+        onToggleMembers={() => undefined}
+        onToggleScale={() => undefined}
+        onSearch={setQuery}
+        onError={onError}
+        onOpenNav={onOpenNav}
+        silenced={talk.muted}
+        onOpenNotifications={() => undefined}
+        talk={{
+          note,
+          welcome: other
+            ? `This is the start of your conversation with ${other.userName} (${note}). Only the two of you can read it.`
+            : "This is the start of the group. Only the people in it can read it.",
+          closed: other?.blocked
+            ? `You blocked ${other.userName}`
+            : talk.participants.length < 2
+              ? "Nobody else is here"
+              : null,
+          actions: (
+            <IconButton
+              label="Conversation settings"
+              onClick={() => setManaging(true)}
+            >
+              <MoreIcon size={20} />
+            </IconButton>
+          ),
+        }}
+      />
+      {query && (
+        <div className="md:contents! max-md:absolute! max-md:inset-y-0! max-md:right-0! max-md:z-40! max-md:flex! max-md:w-[min(92vw,420px)]! max-md:shadow-2xl! max-md:*:w-full!">
+          <SearchPanel
+            key={query}
+            query={query}
+            state={state}
+            onClose={() => setQuery(null)}
+            onJump={(_channelId, messageId) => setJump(messageId)}
+          />
+        </div>
+      )}
+      {managing && (
+        <TalkDialog
+          talk={talk}
+          me={me}
+          api={api}
+          serverId={serverId}
+          server={server}
+          checksIdentity={checksIdentity}
+          onOpen={onOpen}
+          onClose={() => setManaging(false)}
+        />
+      )}
+    </>
+  );
+}
+
+// ── its settings ──────────────────────────────────────────────────────────
+
+function Row({ children }: { children: ReactNode }) {
+  return (
+    <li className="flex items-center gap-3 rounded-xl border border-[var(--pc-line)] px-3 py-2">
+      {children}
+    </li>
+  );
+}
+
+function TalkDialog({
+  talk,
+  me,
+  api,
+  serverId,
+  server,
+  checksIdentity,
+  onOpen,
+  onClose,
+}: {
+  talk: Talk;
+  me: Me;
+  api: ChatApi;
+  serverId: string;
+  server: ServerState;
+  checksIdentity: boolean;
+  onOpen: (id: string | null) => void;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [name, setName] = useState(talk.name ?? "");
+  const [adding, setAdding] = useState<Set<string> | null>(null);
+  const [muted, setMuted] = useState(talk.muted);
+  const other = otherIn(talk, me.id);
+  const group = talk.kind === "GROUP";
+  const run = async (work: () => Promise<unknown>, done?: () => void) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+      await talkStore.refresh(api);
+      done?.();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const gone = () => {
+    onClose();
+    onOpen(null);
+  };
+
+  if (adding && !group) {
+    return (
+      <StartTalkDialog
+        state={server}
+        me={me}
+        checksIdentity={checksIdentity}
+        picked={other ? [other.userId] : []}
+        title="New group"
+        onClose={() => setAdding(null)}
+        onStart={async (userIds, title) => {
+          const id = await api.startTalk(serverId, userIds, title);
+          await talkStore.refresh(api);
+          onClose();
+          onOpen(id);
+        }}
+      />
+    );
+  }
+
+  const inIt = new Set(talk.participants.map((p) => p.userId));
+  return (
+    <Modal title={talkTitle(talk, me.id)} onClose={onClose}>
+      {error && (
+        <p
+          role="alert"
+          className="mb-3 rounded-lg bg-[var(--pc-danger)]/15 px-3 py-2 text-[13.5px] text-[var(--pc-danger)]"
+        >
+          {error}
+        </p>
+      )}
+      {group && (
+        <form
+          className="mb-4 flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(() => api.renameTalk(talk.id, name));
+          }}
+        >
+          <input
+            className={inputClass}
+            value={name}
+            maxLength={100}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Name of the group"
+            aria-label="Name of the group"
+          />
+          <GhostButton
+            type="submit"
+            disabled={busy || name.trim() === (talk.name ?? "")}
+          >
+            Rename
+          </GhostButton>
+        </form>
+      )}
+      <ul className="mb-4 space-y-1">
+        {talk.participants.map((person) => (
+          <Row key={person.userId}>
+            <Avatar
+              name={person.userName}
+              color={person.avatarColor}
+              size={32}
+              status={person.online ? "online" : null}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[14px] font-semibold">
+                {person.userName}
+                {person.userId === me.id && (
+                  <span className="font-normal text-[var(--pc-text-3)]">
+                    {" "}
+                    (you)
+                  </span>
+                )}
+              </span>
+              <span className="block font-mono text-[12px] text-[var(--pc-text-3)]">
+                {shortId(person.userId)}
+              </span>
+            </span>
+            {person.userId !== me.id && (
+              <GhostButton
+                disabled={busy}
+                onClick={() =>
+                  void run(() => api.block(person.userId, !person.blocked))
+                }
+              >
+                {person.blocked ? "Unblock" : "Block"}
+              </GhostButton>
+            )}
+            {group && person.userId !== me.id && talk.createdBy === me.id && (
+              <GhostButton
+                disabled={busy}
+                onClick={() =>
+                  void run(() => api.removeFromTalk(talk.id, person.userId))
+                }
+              >
+                Remove
+              </GhostButton>
+            )}
+          </Row>
+        ))}
+      </ul>
+      {adding && (
+        <div className="mb-4 rounded-xl border border-[var(--pc-line)] p-3">
+          <p className="mb-2 text-[13px] text-[var(--pc-text-2)]">
+            They can read everything written here before.
+          </p>
+          <MemberChecklist
+            members={server.members.filter(
+              (m) =>
+                !inIt.has(m.id) &&
+                (!checksIdentity || shortId(m.id) !== "guest"),
+            )}
+            selected={adding}
+            onChange={setAdding}
+          />
+          <div className="mt-3 flex gap-2">
+            <PrimaryButton
+              disabled={
+                busy ||
+                adding.size === 0 ||
+                inIt.size + adding.size > MOST_PEOPLE
+              }
+              onClick={() =>
+                void run(
+                  () => api.addToTalk(talk.id, serverId, [...adding]),
+                  () => setAdding(null),
+                )
+              }
+            >
+              Add
+            </PrimaryButton>
+            <GhostButton onClick={() => setAdding(null)}>Cancel</GhostButton>
+          </div>
+          {inIt.size + adding.size > MOST_PEOPLE && (
+            <p className="mt-2 text-[13px] text-[var(--pc-danger)]">
+              A group has at most {MOST_PEOPLE} people.
+            </p>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {!adding && inIt.size < MOST_PEOPLE && (
+          <GhostButton onClick={() => setAdding(new Set())}>
+            Add people
+          </GhostButton>
+        )}
+        {me.signedIn && (
+          <GhostButton
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                await api.mute(talk.id, null, muted ? 0 : -1);
+                setMuted(!muted);
+              })
+            }
+          >
+            <span
+              className="flex items-center gap-1.5"
+              title={muted ? muteLabel("forever") : undefined}
+            >
+              {muted ? <BellIcon size={16} /> : <BellOffIcon size={16} />}
+              {muted ? "Unmute" : "Mute"}
+            </span>
+          </GhostButton>
+        )}
+        <GhostButton
+          disabled={busy}
+          onClick={() => void run(() => api.closeTalk(talk.id), gone)}
+        >
+          Close
+        </GhostButton>
+        {group && (
+          <DangerButton
+            disabled={busy}
+            onClick={() =>
+              void run(() => api.removeFromTalk(talk.id, me.id), gone)
+            }
+          >
+            Leave the group
+          </DangerButton>
+        )}
+      </div>
+      <p className="mt-3 text-[12.5px] leading-5 text-[var(--pc-text-3)]">
+        {group
+          ? "Closed, it comes back with the next message. Once you leave, you can't read it any more."
+          : "Closed, it comes back with the next message. Whoever you block can't write to you or call you, and isn't told."}
+      </p>
+    </Modal>
+  );
+}

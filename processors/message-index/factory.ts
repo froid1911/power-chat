@@ -7,6 +7,7 @@ import type { PHDocumentHeader } from "document-model";
 import {
   ARCHIVE_DRIVE_SLUG,
   BUCKET_TYPE,
+  CONVERSATION_TYPE,
   DRIVE_TYPE,
   SERVER_TYPE,
 } from "./config.js";
@@ -30,7 +31,7 @@ export const messageIndexFactoryBuilder: ProcessorFactoryBuilder =
       branch: ["main"],
       documentId: ["*"],
       // Buckets to index; drives and chat servers to clean up after deletion.
-      documentType: [BUCKET_TYPE, SERVER_TYPE, DRIVE_TYPE],
+      documentType: [BUCKET_TYPE, SERVER_TYPE, CONVERSATION_TYPE, DRIVE_TYPE],
       scope: ["global", "document"],
     };
 

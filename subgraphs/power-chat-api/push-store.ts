@@ -50,6 +50,8 @@ export type Subscription = {
   drivePath: string;
   /** Leave author and text out of the notification. */
   hideText: boolean;
+  /** The drive whose icon a notification shows, when it isn't the message's. */
+  iconDriveId?: string;
 };
 
 export async function setUpPush(db: IRelationalDb<PushDB>): Promise<void> {
@@ -184,6 +186,16 @@ export async function removeSubscription(
   await query.execute();
 }
 
+const subscriptionOf = (row: PushDB["push_subscriptions"]): Subscription => ({
+  endpoint: row.endpoint,
+  userId: row.user_id,
+  serverId: row.server_id,
+  p256dh: row.p256dh,
+  auth: row.auth,
+  drivePath: row.drive_path,
+  hideText: row.hide_text,
+});
+
 export async function subscriptionsFor(
   db: IRelationalDb<PushDB>,
   serverId: string,
@@ -193,15 +205,29 @@ export async function subscriptionsFor(
     .selectAll()
     .where("server_id", "=", serverId)
     .execute();
-  return rows.map((row) => ({
-    endpoint: row.endpoint,
-    userId: row.user_id,
-    serverId: row.server_id,
-    p256dh: row.p256dh,
-    auth: row.auth,
-    drivePath: row.drive_path,
-    hideText: row.hide_text,
-  }));
+  return rows.map(subscriptionOf);
+}
+
+/** People's devices, each once, whichever server they asked for. */
+export async function devicesOf(
+  db: IRelationalDb<PushDB>,
+  userIds: string[],
+): Promise<Subscription[]> {
+  if (userIds.length === 0) return [];
+  const rows = await db
+    .selectFrom("push_subscriptions")
+    .selectAll()
+    .where("user_id", "in", userIds)
+    .orderBy("created_at", "desc")
+    .execute();
+  const devices = new Map<string, Subscription>();
+  for (const row of rows) {
+    const known = devices.get(row.endpoint);
+    if (!known) devices.set(row.endpoint, subscriptionOf(row));
+    // Hidden for one chat: hidden here too.
+    else if (row.hide_text) known.hideText = true;
+  }
+  return [...devices.values()];
 }
 
 /** Changes the level or the mute of a server, or the mute of a channel. */
@@ -245,10 +271,10 @@ export async function levelFor(
   channelId: string,
   userIds: string[],
   now: string,
+  /** Where someone chose nothing. */
+  otherwise: Level = DEFAULT_LEVEL,
 ): Promise<Map<string, Level>> {
-  const levels = new Map<string, Level>(
-    userIds.map((id) => [id, DEFAULT_LEVEL]),
-  );
+  const levels = new Map<string, Level>(userIds.map((id) => [id, otherwise]));
   if (userIds.length === 0) return levels;
   const rows = await db
     .selectFrom("push_preferences")

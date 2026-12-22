@@ -6,6 +6,7 @@ import type { OperationWithContext } from "document-model";
 import type { Insertable } from "kysely";
 import {
   BUCKET_TYPE,
+  CONVERSATION_TYPE,
   DRIVE_TYPE,
   INDEX_NAMESPACE,
   SERVER_TYPE,
@@ -50,6 +51,18 @@ type PostInput = {
 type EditInput = { id: string; content: string; editedAt: string };
 type DeleteInput = { id: string; deletedAt: string };
 type ReactionInput = { messageId: string; emoji: string; userId: string };
+type ParticipantInput = {
+  id: string;
+  name: string;
+  avatarColor?: string | null;
+  joinedAt: string;
+};
+type StartInput = {
+  kind: "DIRECT" | "GROUP";
+  name?: string | null;
+  createdBy: string;
+  participants: ParticipantInput[];
+};
 type SealInput = { sealedAt: string };
 type AddFileInput = { id: string; documentType?: string };
 
@@ -57,6 +70,10 @@ type AddFileInput = { id: string; documentType?: string };
 export type DeleteDocument = (documentId: string) => Promise<unknown>;
 
 const INSERT_CHUNK = 400;
+
+/** As the Conversation model cleans it. */
+const cleanName = (name: string | null | undefined): string | null =>
+  name?.trim().slice(0, 100) || null;
 
 /**
  * Indexes every Message Bucket into one set of tables: buckets, messages and
@@ -114,6 +131,15 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
         }
         continue;
       }
+      if (context.documentType === CONVERSATION_TYPE) {
+        await this.applyToConversation(
+          context.documentId,
+          type,
+          operation.action.input,
+          operation.timestampUtcMs,
+        );
+        continue;
+      }
       if (context.documentType !== BUCKET_TYPE) continue;
 
       if (type === "POST_MESSAGE") {
@@ -148,6 +174,84 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
       );
     }
     await this.flushPosts();
+  }
+
+  /** Keeps who is in a conversation, so that people find their own. */
+  private async applyToConversation(
+    documentId: string,
+    type: string,
+    input: unknown,
+    at: string,
+  ): Promise<void> {
+    const db = this.relationalDb;
+    const row = (person: ParticipantInput) => ({
+      document_id: documentId,
+      user_id: person.id,
+      name: person.name,
+      avatar_color: person.avatarColor ?? null,
+      joined_at: person.joinedAt,
+    });
+    switch (type) {
+      case "START_CONVERSATION": {
+        const start = input as StartInput;
+        const startedAt =
+          start.participants[0]?.joinedAt ?? new Date(at).toISOString();
+        await db
+          .insertInto("conversations")
+          .values({
+            document_id: documentId,
+            kind: start.kind,
+            name: start.kind === "GROUP" ? cleanName(start.name) : null,
+            created_by: start.createdBy,
+            created_at: startedAt,
+          })
+          .onConflict((oc) => oc.column("document_id").doNothing())
+          .execute();
+        await db
+          .insertInto("participants")
+          .values(start.participants.map(row))
+          .onConflict((oc) =>
+            oc.columns(["document_id", "user_id"]).doNothing(),
+          )
+          .execute();
+        return;
+      }
+      case "ADD_PARTICIPANT":
+        await db
+          .insertInto("participants")
+          .values(row(input as ParticipantInput))
+          .onConflict((oc) =>
+            oc.columns(["document_id", "user_id"]).doNothing(),
+          )
+          .execute();
+        return;
+      case "REMOVE_PARTICIPANT":
+        await db
+          .deleteFrom("participants")
+          .where("document_id", "=", documentId)
+          .where("user_id", "=", (input as { id: string }).id)
+          .execute();
+        return;
+      case "UPDATE_PARTICIPANT": {
+        const person = input as Omit<ParticipantInput, "joinedAt">;
+        await db
+          .updateTable("participants")
+          .set({ name: person.name, avatar_color: person.avatarColor ?? null })
+          .where("document_id", "=", documentId)
+          .where("user_id", "=", person.id)
+          .execute();
+        return;
+      }
+      case "RENAME_CONVERSATION":
+        await db
+          .updateTable("conversations")
+          .set({ name: cleanName((input as { name?: string | null }).name) })
+          .where("document_id", "=", documentId)
+          .execute();
+        return;
+      default:
+        return;
+    }
   }
 
   private async applyOperation(
