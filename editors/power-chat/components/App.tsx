@@ -861,7 +861,7 @@ function ServerScreen({
                 .callReact(serverId, channel.id, me.id, emoji)
                 .catch(() => undefined)
             }
-            onAgree={() => void voice.standBy()}
+            onAgree={(agreed) => void voice.standBy(agreed)}
             onToggleMute={toggleMute}
             onOpenNav={() => setNavOpen(true)}
             onError={toast}

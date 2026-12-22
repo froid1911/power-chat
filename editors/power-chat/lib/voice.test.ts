@@ -169,6 +169,20 @@ describe("a call", () => {
     ).not.toHaveBeenCalled();
   });
 
+  it("lets go of the mic when it can't be sent, or isn't wanted any more", async () => {
+    const { voice, target } = setUp();
+    await voice.join(target());
+    await settle();
+    const mic = FakeRoom.all[0].localParticipant;
+    mic.publishTrack.mockRejectedValueOnce(new Error("no"));
+    await voice.standBy();
+    const [track] = await mic.createTracks.mock.results[0].value;
+    expect(track.stop).toHaveBeenCalled();
+    // Not stuck: what is asked next still happens.
+    await voice.standBy();
+    expect(mic.publishTrack).toHaveBeenCalledTimes(2);
+  });
+
   it("doesn't miss what is asked of the mic in the very moment it connects", async () => {
     const { voice, target } = setUp();
     // As React does: right after the change, before anything else goes on.

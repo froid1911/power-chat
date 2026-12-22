@@ -240,12 +240,19 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
           const [track] = await live.localParticipant.createTracks({
             audio: true,
           });
-          await track.mute();
-          if (room !== live) {
+          try {
+            // Off, not only silent: the browser's recording sign goes out.
+            (track as LiveKit.LocalAudioTrack).stopOnMute = true;
+            await track.mute();
+            if (room !== live || !standsBy) {
+              track.stop();
+              continue;
+            }
+            await live.localParticipant.publishTrack(track);
+          } catch (error) {
             track.stop();
-            continue;
+            throw error;
           }
-          await live.localParticipant.publishTrack(track);
           set({ micProblem: null });
           continue;
         }
@@ -269,12 +276,15 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
     asked = true;
     applying ??= (async () => {
       await Promise.resolve();
-      while (asked) {
-        asked = false;
-        await bringInLine();
+      try {
+        while (asked) {
+          asked = false;
+          await bringInLine();
+        }
+      } finally {
+        // Right with the last look, so that nobody asks in between unheard.
+        applying = null;
       }
-      // Right with the last look, so that nobody asks in between unheard.
-      applying = null;
     })();
     return applying;
   };
@@ -618,8 +628,8 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
      * Gets the microphone ready without turning it on. A recording starts
      * with it, and would miss the first words if it only came with them.
      */
-    standBy(): Promise<void> {
-      standsBy = true;
+    standBy(on = true): Promise<void> {
+      standsBy = on;
       return applyMic();
     },
     setCamera: (on: boolean) => setCamera(on),

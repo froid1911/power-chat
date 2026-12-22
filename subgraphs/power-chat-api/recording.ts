@@ -35,8 +35,14 @@ const START_LOST_MS = MINUTE;
  * unwanted one is deleted again and again.
  */
 export const LATE_FILE_MS = 6 * 60 * MINUTE;
-/** So often one microphone may fail before it is left alone. */
-const MAX_FAILS = 3;
+/** So long nobody knows whether an unwanted file still comes, at most. */
+const UNKNOWN_MS = DAY;
+/** So many files one microphone gets before it is left alone. */
+const MAX_FILES = 5;
+/** And one person, however often they change their mind. */
+const MAX_FILES_EACH = 40;
+/** A room has to be gone for so long before its recordings go. */
+const GONE_MS = 60 * MINUTE;
 /** Pieces sent to be transcribed at the same time. */
 const AT_ONCE = 4;
 
@@ -206,6 +212,25 @@ async function forget(
   }
   await files.execute();
   await lines.execute();
+}
+
+/** The answers of several recordings at once. */
+export async function answersOfAll(db: RecordingStore, ids: string[]) {
+  const all = new Map(
+    ids.map((id) => [id, new Map<string, { name: string; agreed: boolean }>()]),
+  );
+  if (ids.length === 0) return all;
+  const rows = await db
+    .selectFrom("recording_answers")
+    .selectAll()
+    .where("recording_id", "in", ids)
+    .execute();
+  for (const r of rows) {
+    all
+      .get(r.recording_id)
+      ?.set(r.user_id, { name: r.user_name, agreed: r.agreed === 1 });
+  }
+  return all;
 }
 
 export async function answersOf(db: RecordingStore, recordingId: string) {
@@ -402,13 +427,19 @@ async function recordPerson(
     (f) => f.track_id === trackId && f.user_id === userId,
   );
   if (same.some((f) => f.state === "RECORDING")) return;
-  const failed = same.filter((f) => f.state === "LOST");
-  if (failed.length > 0) {
+  if (before.filter((f) => f.user_id === userId).length >= MAX_FILES_EACH) {
+    return;
+  }
+  // The microphone is still there, so its file shouldn't have ended, however
+  // it ended. Soon again at first, for a recorder that was restarted.
+  const over = same.filter((f) => f.state !== "UNWANTED");
+  if (over.some((f) => f.state === "LOST")) {
     await setProblem(deps, row, "A part couldn't be recorded.");
-    const last = Date.parse(failed.at(-1)!.created_at);
-    if (failed.length >= MAX_FAILS || now() - last < wait(failed.length)) {
-      return;
-    }
+  }
+  if (over.length >= MAX_FILES) return;
+  if (over.length > 0) {
+    const last = Date.parse(over.at(-1)!.created_at);
+    if (now() - last < 10_000 * 4 ** (over.length - 1)) return;
   }
   if (!(await deps.mayTalk(row.server_id, row.channel_id, userId))) return;
   const id = newId();
@@ -423,6 +454,7 @@ async function recordPerson(
     state: "RECORDING",
     created_at: iso(now()),
     started_at: null,
+    length_ms: null,
     tries: 0,
     next_try: null,
   };
@@ -474,13 +506,15 @@ async function recordRoom(
   }
   const answers = await answersOf(db, row.id);
   const files = await filesOf(db, row.id);
-  for (const { identity, microphone } of people) {
-    if (!microphone || !answers.get(identity)?.agreed) continue;
-    // What goes wrong for one must not keep the others from it.
-    await recordPerson(deps, row, room, identity, microphone, files).catch(
-      (error: unknown) => warn("someone couldn't be recorded", error),
-    );
-  }
+  await Promise.all(
+    people.map(async ({ identity, microphone }) => {
+      if (!microphone || !answers.get(identity)?.agreed) return;
+      // What goes wrong for one must not keep the others from it.
+      await recordPerson(deps, row, room, identity, microphone, files).catch(
+        (error: unknown) => warn("someone couldn't be recorded", error),
+      );
+    }),
+  );
 }
 
 const recorded = (deps: RecordingDeps, file: FileRow) =>
@@ -513,6 +547,7 @@ async function follow(
     await setFile(db, file, {
       state: "STORED",
       started_at: iso(found.startedAt),
+      length_ms: found.lengthMs,
     });
     return;
   }
@@ -534,26 +569,36 @@ async function follow(
 /** Ends an unwanted file and deletes it, for as long as it may still come. */
 async function discard(deps: RecordingDeps, file: FileRow): Promise<void> {
   const { db, now, recorder, storage } = deps;
-  const found = await recorded(deps, file);
-  if (found?.state === "RUNNING") {
-    await recorder.stop(found.egressId);
-    return;
-  }
-  await storage.remove(file.storage_key);
-  const over =
-    found !== null || now() - Date.parse(file.created_at) >= LATE_FILE_MS;
-  if (over) {
+  const age = now() - Date.parse(file.created_at);
+  // Whatever the recorder says, and also when it says nothing: it may be
+  // switched off for good by now.
+  const [removed, found] = await Promise.allSettled([
+    storage.remove(file.storage_key),
+    recorded(deps, file).then(async (one) => {
+      if (one?.state === "RUNNING") await recorder.stop(one.egressId);
+      return one;
+    }),
+  ]);
+  const known = found.status === "fulfilled" ? found.value : undefined;
+  const over = known
+    ? known.state !== "RUNNING"
+    : age >= (known === null ? LATE_FILE_MS : UNKNOWN_MS);
+  if (removed.status === "fulfilled" && over) {
+    // Once more: it may have come in just after the first time.
+    if (known) await storage.remove(file.storage_key);
     await db
       .deleteFrom("recording_lines")
       .where("file_id", "=", file.id)
       .execute();
     await db.deleteFrom("recording_files").where("id", "=", file.id).execute();
-  } else {
-    // It may be about to start, too.
-    const young = now() - Date.parse(file.created_at) < 2 * START_LOST_MS;
-    const later = young ? 5000 : 10 * MINUTE;
-    await setFile(db, file, { next_try: iso(now() + later) });
+    return;
   }
+  // It may be about to start or to end, too.
+  const soon = known?.state === "RUNNING" || age < 2 * START_LOST_MS;
+  await setFile(db, file, {
+    next_try: iso(now() + (soon ? 3000 : 10 * MINUTE)),
+  });
+  if (removed.status === "rejected") throw removed.reason;
 }
 
 /** What is left of a deleted recording; the row goes last of all. */
@@ -596,6 +641,22 @@ export async function tidy(deps: RecordingDeps): Promise<boolean> {
       }
     }
   };
+  // A no that was written down, but not all that follows from it.
+  const refused = await db
+    .selectFrom("recording_answers as answer")
+    .innerJoin("recording_files as file", (join) =>
+      join
+        .onRef("file.recording_id", "=", "answer.recording_id")
+        .onRef("file.user_id", "=", "answer.user_id"),
+    )
+    .select(["answer.recording_id", "answer.user_id"])
+    .distinct()
+    .where("answer.agreed", "=", 0)
+    .where("file.state", "!=", "UNWANTED")
+    .execute();
+  await each(refused, "someone's recording couldn't be deleted", (one) =>
+    forget(db, one.recording_id, one.user_id),
+  );
   const unwanted = (
     await db
       .selectFrom("recording_files")
@@ -639,22 +700,37 @@ export async function tidy(deps: RecordingDeps): Promise<boolean> {
   return done > 0;
 }
 
-/** Recordings whose channel or server is gone: nobody could delete them. */
+/** Since when a room has been seen to be gone. */
+const goneSince = new Map<string, number>();
+
+/**
+ * Recordings whose channel or server is gone: nobody could delete them. Only
+ * after an hour of it, since a Switchboard that has just started, or is in
+ * trouble, may not find what is there.
+ */
 export async function dropOrphans(deps: RecordingDeps): Promise<void> {
-  const { db } = deps;
+  const { db, now } = deps;
   const rows = await db
     .selectFrom("recordings")
     .select(["id", "server_id", "channel_id"])
     .where("state", "!=", "DELETING")
     .execute();
-  const known = new Map<string, Promise<boolean>>();
+  const rooms = new Map<string, typeof rows>();
   for (const row of rows) {
     const key = `${row.server_id} ${row.channel_id}`;
-    if (!known.has(key)) {
-      known.set(key, deps.exists(row.server_id, row.channel_id));
-    }
+    rooms.set(key, [...(rooms.get(key) ?? []), row]);
+  }
+  for (const [key, list] of rooms) {
     try {
-      if (!(await known.get(key))) await deleteRecording(db, row.id);
+      if (await deps.exists(list[0].server_id, list[0].channel_id)) {
+        goneSince.delete(key);
+        continue;
+      }
+      const since = goneSince.get(key) ?? now();
+      goneSince.set(key, since);
+      if (now() - since < GONE_MS) continue;
+      for (const row of list) await deleteRecording(db, row.id);
+      goneSince.delete(key);
     } catch (error) {
       warn("a recording's room couldn't be looked up", error);
     }
@@ -772,9 +848,9 @@ async function transcribeFile(
     }
     // Nobody speaks for longer than the meeting was: it would only cost.
     const most =
-      Date.parse(row.ended_at ?? iso(now())) -
-      Date.parse(file.started_at!) +
-      MINUTE;
+      (file.length_ms ??
+        Date.parse(row.ended_at ?? iso(now())) - Date.parse(file.started_at!)) +
+      MINUTE / 2;
     const known = new Set(
       (
         await db
@@ -860,12 +936,15 @@ const inState = (db: RecordingStore, state: RecordingRow["state"]) =>
 /** The recordings that run. True while there are any. */
 export async function record(deps: RecordingDeps): Promise<boolean> {
   const rows = await inState(deps.db, "RECORDING");
-  for (const row of rows) {
-    await recordRoom(deps, row).catch((error: unknown) =>
-      warn("a recording has to wait", error),
-    );
-    await followAll(deps, row.id);
-  }
+  // Together: a recorder that is slow for one room must not hold up another.
+  await Promise.all(
+    rows.map(async (row) => {
+      await recordRoom(deps, row).catch((error: unknown) =>
+        warn("a recording has to wait", error),
+      );
+      await followAll(deps, row.id);
+    }),
+  );
   return rows.length > 0;
 }
 

@@ -305,7 +305,7 @@ export function RecordingsDialog({
               </span>
             ) : (
               <span className="flex items-center gap-2">
-                {open.agreed && open.state !== "RECORDING" && (
+                {open.agreed && (
                   <GhostButton onClick={() => setSure("mine")}>
                     Remove me…
                   </GhostButton>

@@ -9,6 +9,8 @@ export type RecorderFile = {
   state: "RUNNING" | "DONE" | "FAILED";
   /** Milliseconds; when the file's first moment was. */
   startedAt: number | null;
+  /** How long it is, once it is done. */
+  lengthMs: number | null;
   error: string | null;
 };
 
@@ -28,7 +30,11 @@ type Item = {
   started_at?: string;
   error?: string;
   track?: { file?: { filepath?: string } };
-  file_results?: Array<{ filename?: string; started_at?: string }>;
+  file_results?: Array<{
+    filename?: string;
+    started_at?: string;
+    duration?: string;
+  }>;
 };
 
 const RUNNING = ["EGRESS_STARTING", "EGRESS_ACTIVE", "EGRESS_ENDING"];
@@ -49,6 +55,7 @@ function fileOf(item: Item): RecorderFile {
         ? "DONE"
         : "FAILED",
     startedAt: toMs(result?.started_at) ?? toMs(item.started_at),
+    lengthMs: toMs(result?.duration),
     error: item.error || null,
   };
 }

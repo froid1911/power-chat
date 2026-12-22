@@ -165,6 +165,7 @@ import {
 import {
   answer,
   answersOf,
+  answersOfAll,
   deleteRecording,
   dropOrphans,
   keepDays,
@@ -409,6 +410,11 @@ function rejection(outcome: unknown): Error {
     outcome as Parameters<typeof rejectionGraphQLError>[0],
   );
 }
+
+const notInCall = () =>
+  new GraphQLError("Join the room first.", {
+    extensions: { code: "NOT_IN_CALL" },
+  });
 
 type Outcome = { kind: string; message?: string };
 function outcomesOf(job: unknown): Outcome[] {
@@ -1113,9 +1119,14 @@ export class PowerChatApiSubgraph extends Subgraph {
     return this.recordingDb;
   }
 
-  /** What recording needs: voice, a storage, and someone to write it down. */
+  /**
+   * What recording needs: voice, a storage, and someone to write it down. And
+   * to know who is who: where anyone may claim to be anyone, a yes is worth
+   * nothing.
+   */
   canRecord(): boolean {
     return (
+      this.checksIdentity() &&
       voiceConfig() !== null &&
       storageConfig() !== null &&
       transcriptionConfig() !== null &&
@@ -1132,15 +1143,18 @@ export class PowerChatApiSubgraph extends Subgraph {
     const storage = storageConfig();
     const transcription = transcriptionConfig();
     const writer = serverWriter();
-    if (!voice || !writer) return null;
+    if (!writer) return null;
+    const silent = () => Promise.reject(new Error("Voice isn't set up."));
     const none = () =>
       Promise.reject(new Error("The recording storage isn't set up."));
     const rooms = await this.voices();
-    const live = liveKit(voice);
+    const live = voice && liveKit(voice);
     const read = this.clientsOf(undefined).read;
     return {
       db: await this.recordings(),
-      recorder: liveKitRecorder(voice, storage),
+      recorder: voice
+        ? liveKitRecorder(voice, storage)
+        : { start: silent, stop: silent, find: silent, inRoom: silent },
       storage: storage
         ? objectStorage(storage)
         : { stream: none, part: none, remove: none },
@@ -1148,8 +1162,10 @@ export class PowerChatApiSubgraph extends Subgraph {
       prefix: storage?.prefix ?? "",
       keepDays: keepDays(),
       roomOf: (serverId, channelId) => roomOf(rooms, serverId, channelId),
-      people: async (room) =>
-        (await live.among([room])).length > 0 ? live.people(room) : [],
+      people: async (room) => {
+        if (!live) return silent();
+        return (await live.among([room])).length > 0 ? live.people(room) : [];
+      },
       mayTalk: async (serverId, channelId, userId) =>
         (await this.voiceRightNow(serverId, channelId, userId)) === "TALK",
       exists: async (serverId, channelId) => {
@@ -1270,12 +1286,12 @@ export class PowerChatApiSubgraph extends Subgraph {
     return { state, channel, manages: atLeast(level, "ADMIN") };
   }
 
-  private async asRecording(
+  private asRecording(
     row: RecordingRow,
+    answers: Awaited<ReturnType<typeof answersOf>>,
     viewer: string,
     manages: boolean,
   ) {
-    const answers = await answersOf(await this.recordings(), row.id);
     return {
       id: row.id,
       title: row.title,
@@ -1319,10 +1335,14 @@ export class PowerChatApiSubgraph extends Subgraph {
       .orderBy("started_at", "desc")
       .limit(1000)
       .execute();
+    const answers = await answersOfAll(
+      db,
+      rows.map((row) => row.id),
+    );
     return {
       canRecord: manages && channel.kind === "VOICE" && this.canRecord(),
-      items: await Promise.all(
-        rows.map((row) => this.asRecording(row, viewer, manages)),
+      items: rows.map((row) =>
+        this.asRecording(row, answers.get(row.id)!, viewer, manages),
       ),
     };
   }
@@ -1364,10 +1384,12 @@ export class PowerChatApiSubgraph extends Subgraph {
     // Only the window knows its id: on an open Switchboard, where anyone may
     // claim to be anyone, nobody else can say yes for them.
     if (call?.room !== room || call.windowId !== windowId) {
-      throw new GraphQLError("Join the room first.", {
-        extensions: { code: "NOT_IN_CALL" },
-      });
+      throw notInCall();
     }
+    // The table keeps the last call of someone who has left.
+    const config = voiceConfig();
+    const people = config ? await liveKit(config).people(room) : [];
+    if (!people.some((p) => p.identity === userId)) throw notInCall();
   }
 
   /** Whether someone lets themselves be recorded; false when it has ended. */
@@ -1382,6 +1404,18 @@ export class PowerChatApiSubgraph extends Subgraph {
     },
   ): Promise<boolean> {
     const userId = this.voiceUser(request, args.userId);
+    // In the order they were given: a yes takes longer to check than a no,
+    // and must not come out of it as the last word.
+    return withLock(`answer:${args.recordingId}:${userId}`, () =>
+      this.answerInTurn(request, args, userId),
+    );
+  }
+
+  private async answerInTurn(
+    request: Context,
+    args: Parameters<PowerChatApiSubgraph["answerRecording"]>[1],
+    userId: string,
+  ): Promise<boolean> {
     const db = await this.recordings();
     if (!args.agreed) {
       // A no needs nothing but to be theirs: not the room, which they may
@@ -1496,7 +1530,8 @@ export class PowerChatApiSubgraph extends Subgraph {
     });
     this.recordingChanged(row);
     this.tendRecordings();
-    return this.asRecording(row, userId, manages);
+    const answers = await answersOf(db, row.id);
+    return this.asRecording(row, answers, userId, manages);
   }
 
   /** The sound of one line, for whoever may read it. */

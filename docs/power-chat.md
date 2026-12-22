@@ -212,7 +212,7 @@ LiveKit needs its UDP or TCP media port open to the internet, not only the web a
 
 Whoever manages a voice channel can record the call they are in. Everyone in the room sees a red sign and is asked. **Only who agrees is recorded**, muted people send nothing, and whoever takes it back, during the call or any time later, has their sound and words deleted. A recording ends with the button, when the room has been empty for a minute and a half, or after four hours. A few minutes later **Recordings**, at the top of the room, has the text with names and times; a click on a line plays it. Whoever can see the room can open it. Its starter and whoever manages the channel can delete it, sound and text.
 
-**What it needs.** Voice (see above), a LiveKit [recorder](https://docs.livekit.io/transport/self-hosting/egress/) with the Redis both share, an S3-compatible storage, and a key for OpenRouter. Without one of them the Record button stays hidden.
+**What it needs.** Sign-in, since on a Switchboard that believes any id someone could agree for another person; voice (see above), a LiveKit [recorder](https://docs.livekit.io/transport/self-hosting/egress/) with the Redis both share, an S3-compatible storage, and a key for OpenRouter. Without one of them the Record button stays hidden.
 
 | Setting on Switchboard                                                                 | Default                     | What it does                                                                                         |
 | -------------------------------------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------- |

@@ -102,6 +102,7 @@ class World {
           track,
           state: "RUNNING",
           startedAt: this.time,
+          lengthMs: null,
           error: null,
         });
         await this.meanwhile?.();
@@ -494,6 +495,37 @@ describe("a no at an awkward moment", () => {
     expect(world.running.get("eg-1")?.state).toBe("DONE");
   });
 
+  it("counts though only the answer got written down", async () => {
+    world.enter("bob");
+    await agree("bob");
+    await step();
+    await world.db
+      .updateTable("recording_answers")
+      .set({ agreed: 0 })
+      .execute();
+    await notRecorded();
+  });
+
+  it("deletes the sound also when the recorder is gone for good", async () => {
+    world.enter("bob");
+    await agree("bob");
+    await step();
+    world.end("bob", sound(2));
+    await step();
+    const down = () => Promise.reject(new Error("switched off"));
+    Object.assign(world.deps.recorder, {
+      find: down,
+      inRoom: down,
+      stop: down,
+    });
+    await agree("bob", false);
+    await step();
+    expect(world.files.size).toBe(0);
+    world.time += 25 * 60 * MINUTE;
+    await step();
+    expect(await files()).toEqual([]);
+  });
+
   it("deletes a file that comes in hours later, too", async () => {
     world.enter("bob");
     await agree("bob");
@@ -545,6 +577,17 @@ describe("a recorder or voice server in trouble", () => {
 });
 
 describe("a recorder that always fails", () => {
+  it("nor is one that ends every file at once", async () => {
+    world.enter("ann");
+    await agree("ann");
+    for (let i = 0; i < 100; i++) {
+      await step();
+      world.end("ann", sound(1));
+      world.time += 3000;
+    }
+    expect(world.running.size).toBeLessThanOrEqual(5);
+  });
+
   it("is asked a few times, not all meeting long", async () => {
     world.enter("ann");
     await agree("ann");
@@ -553,16 +596,25 @@ describe("a recorder that always fails", () => {
       world.end("ann", null);
       world.time += MINUTE;
     }
-    expect(world.running.size).toBe(3);
+    expect(world.running.size).toBe(5);
     expect((await row())?.problem).toBe("A part couldn't be recorded.");
   });
 });
 
 describe("deleting", () => {
   it("happens by itself once the room is gone", async () => {
+    world.gone = true;
+    await dropOrphans(world.deps);
+    world.time += 50 * MINUTE;
+    await dropOrphans(world.deps);
+    // It was there all the time, only not to be found.
+    world.gone = false;
+    await dropOrphans(world.deps);
+    world.gone = true;
+    world.time += 50 * MINUTE;
     await dropOrphans(world.deps);
     expect(await row()).toBeDefined();
-    world.gone = true;
+    world.time += 61 * MINUTE;
     await dropOrphans(world.deps);
     expect(await row()).toBeUndefined();
   });

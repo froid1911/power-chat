@@ -221,7 +221,7 @@ export function VoiceStage({
   onHand: (up: boolean) => void;
   onReact: (emoji: string) => void;
   /** Gets the microphone ready to be recorded, still muted. */
-  onAgree: () => void;
+  onAgree: (agreed: boolean) => void;
   onToggleMute: () => void;
   /** Opens the channel list, which is a drawer on a phone. */
   onOpenNav?: () => void;
@@ -233,11 +233,17 @@ export function VoiceStage({
   const [starting, setStarting] = useState(false);
   const running = recordings.items.find((r) => r.state === "RECORDING");
   const say = (error: Error) => onError(error.message);
+  const [answering, setAnswering] = useState(false);
   const answerTo = (id: string, agreed: boolean) => {
+    if (answering) return;
+    setAnswering(true);
     void api
       .agreeToRecording(serverId, id, me.id, voice.windowId, agreed)
       .catch(say)
-      .finally(refresh);
+      .finally(() => {
+        setAnswering(false);
+        refresh();
+      });
   };
   const toggleRecording = () => {
     if (starting) return;
@@ -276,7 +282,7 @@ export function VoiceStage({
     standBy.current = onAgree;
   });
   useEffect(() => {
-    if (recordsMe) standBy.current();
+    standBy.current(recordsMe);
   }, [recordsMe]);
   const feeds = joined ? (call?.videos ?? []) : [];
   const tiles: TileItem[] = people.flatMap((person) => {

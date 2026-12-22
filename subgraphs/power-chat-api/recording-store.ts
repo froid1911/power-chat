@@ -67,6 +67,7 @@ export type FileRow = {
   created_at: string;
   /** The file's first moment. */
   started_at: string | null;
+  length_ms: number | null;
   tries: number;
   next_try: string | null;
 };
@@ -143,6 +144,7 @@ export async function setUpRecording(db: RecordingStore): Promise<void> {
     .addColumn("state", "varchar(16)", (c) => c.notNull())
     .addColumn("created_at", "varchar(32)", (c) => c.notNull())
     .addColumn("started_at", "varchar(32)")
+    .addColumn("length_ms", "integer")
     .addColumn("tries", "integer", (c) => c.notNull())
     .addColumn("next_try", "varchar(32)")
     .execute();
