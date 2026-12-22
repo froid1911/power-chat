@@ -222,51 +222,60 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
 
   let applying: Promise<void> | null = null;
   /** Brings the microphone in line with the settings, one step at a time. */
-  const applyMic = (): Promise<void> => {
-    applying ??= (async () => {
-      for (;;) {
-        const live = room;
-        if (!live || !inCall()) return;
-        const { muted, deafened } = settings.get();
-        const on = !muted && !deafened && state.canTalk;
-        if (live.localParticipant.isMicrophoneEnabled === on) {
-          const has = live.localParticipant.getTrackPublication(
-            "microphone" as LiveKit.Track.Source,
-          );
-          if (on || !standsBy || has || !state.canTalk) return;
-        }
-        try {
-          if (!on && !live.localParticipant.isMicrophoneEnabled) {
-            // Muted before it is sent: nobody hears a moment of it.
-            const [track] = await live.localParticipant.createTracks({
-              audio: true,
-            });
-            await track.mute();
-            if (room !== live) {
-              track.stop();
-              continue;
-            }
-            await live.localParticipant.publishTrack(track);
-            set({ micProblem: null });
+  const bringInLine = async (): Promise<void> => {
+    for (;;) {
+      const live = room;
+      if (!live || !inCall()) return;
+      const { muted, deafened } = settings.get();
+      const on = !muted && !deafened && state.canTalk;
+      if (live.localParticipant.isMicrophoneEnabled === on) {
+        const has = live.localParticipant.getTrackPublication(
+          "microphone" as LiveKit.Track.Source,
+        );
+        if (on || !standsBy || has || !state.canTalk) return;
+      }
+      try {
+        if (!on && !live.localParticipant.isMicrophoneEnabled) {
+          // Muted before it is sent: nobody hears a moment of it.
+          const [track] = await live.localParticipant.createTracks({
+            audio: true,
+          });
+          await track.mute();
+          if (room !== live) {
+            track.stop();
             continue;
           }
-          await live.localParticipant.setMicrophoneEnabled(on);
-          // The call got a new room meanwhile: do the same there.
-          if (room !== live) continue;
-          if (on) set({ micProblem: null });
-          if (live.localParticipant.isMicrophoneEnabled !== on) return;
-        } catch (error) {
-          if (room !== live) continue;
-          // Off again, so that the button shows what is true.
-          set({ micProblem: micMessage(error) });
-          if (on) settings.set({ muted: true });
-          standsBy = false;
-          return;
+          await live.localParticipant.publishTrack(track);
+          set({ micProblem: null });
+          continue;
         }
+        await live.localParticipant.setMicrophoneEnabled(on);
+        // The call got a new room meanwhile: do the same there.
+        if (room !== live) continue;
+        if (on) set({ micProblem: null });
+        if (live.localParticipant.isMicrophoneEnabled !== on) return;
+      } catch (error) {
+        if (room !== live) continue;
+        // Off again, so that the button shows what is true.
+        set({ micProblem: micMessage(error) });
+        if (on) settings.set({ muted: true });
+        standsBy = false;
+        return;
       }
-    })().finally(() => {
+    }
+  };
+  let asked = false;
+  const applyMic = (): Promise<void> => {
+    asked = true;
+    applying ??= (async () => {
+      await Promise.resolve();
+      while (asked) {
+        asked = false;
+        await bringInLine();
+      }
+      // Right with the last look, so that nobody asks in between unheard.
       applying = null;
-    });
+    })();
     return applying;
   };
   const applySettings = () => {

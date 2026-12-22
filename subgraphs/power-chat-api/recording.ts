@@ -543,6 +543,10 @@ async function discard(deps: RecordingDeps, file: FileRow): Promise<void> {
   const over =
     found !== null || now() - Date.parse(file.created_at) >= LATE_FILE_MS;
   if (over) {
+    await db
+      .deleteFrom("recording_lines")
+      .where("file_id", "=", file.id)
+      .execute();
     await db.deleteFrom("recording_files").where("id", "=", file.id).execute();
   } else {
     // It may be about to start, too.

@@ -380,18 +380,34 @@ describe("the text", () => {
     expect(world.files.size).toBe(0);
   });
 
-  it("of others doesn't wait for a file that always fails", async () => {
-    const fails = world.deps.transcribe!;
-    let first = "";
-    world.deps.transcribe = (file) => {
-      const which = file.length.toString();
-      first ||= which;
-      return which === first
-        ? Promise.reject(new TranscriptionError("It took too long.", false))
-        : fails(file);
+  it("isn't kept when they say no while a piece is on its way", async () => {
+    world.meanwhile = async () => {
+      world.meanwhile = null;
+      await agree("ann", false);
+      await agree("bob", false);
     };
-    await step(2);
-    expect((await lines()).length).toBeGreaterThan(0);
+    await transcribe(world.deps);
+    expect(world.asked).toBeGreaterThan(0);
+    // Not even out of sight.
+    expect(
+      await world.db.selectFrom("recording_lines").selectAll().execute(),
+    ).toEqual([]);
+  });
+
+  it("of others doesn't wait for a file that always fails", async () => {
+    const works = world.deps.transcribe!;
+    const [anns] = await files();
+    // It holds up everything, as an outage would, and each time again.
+    world.deps.storage.part = (key, from, to) =>
+      key === anns.storage_key
+        ? Promise.reject(new TranscriptionError("Unreachable.", true))
+        : Promise.resolve(world.files.get(key)!.subarray(from, to));
+    world.deps.transcribe = works;
+    await step();
+    expect(await lines()).toEqual([]);
+    world.time += 2 * MINUTE;
+    await step();
+    expect((await lines()).map((l) => l.speakerId)).toEqual(["bob"]);
   });
 
   it("comes back whole on a second try though a recording failed", async () => {

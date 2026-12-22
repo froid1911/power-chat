@@ -65,7 +65,9 @@ The Record button shows only with voice, storage and a transcription key all set
 
 - State lives in tables, not in memory: the recording, who agreed, and one row per file with its start time. After a restart Switchboard compares them with the recorder's own list.
 - A person can have several files: joining again, or a replaced room, gives a new microphone track. The app reports its track after agreeing; Switchboard checks with LiveKit that it belongs to that person. The 30-second room check catches what was missed.
-- Withdrawing consent stops that person's recording at once and deletes their files.
+- Withdrawing consent works at any time, after the meeting and without access to the room too. It stops that person's recording at once and deletes their files and words.
+- Only the window that is in the call can agree for a person.
+- Recordings of a deleted channel or server are deleted.
 - Someone who loses access to the room is moved out as today; the others continue in the new room under the same recording.
 
 ### Transcribing
@@ -75,9 +77,11 @@ The Record button shows only with voice, storage and a transcription key all set
 - Failed pieces are tried again with growing waits. After a day the meeting shows what is missing and offers **Try again** while the audio exists.
 - Audio never goes through the chat's own attachments, and file names contain no personal names.
 
-### The meeting document
+### The meeting document and its text
 
-A new type `powerchat/meeting` in the protected archive: server, channel, title, start, end, who was recorded, state (recording, transcribing, ready, incomplete), and the lines (person, start, end, text). The API shows it only to people who can see the room, the same rule as for messages. A meeting document outside the archive is ignored.
+A new type `powerchat/meeting` in the protected archive says that a call was recorded: server, channel, title, start, end, and whether its text is ready. A workflow can start from it.
+
+**Changed after the security review:** the text itself, and who spoke, are kept in Power Chat's own tables, not in the document. A document keeps in its history what was deleted from it, so words deleted there would not be gone. The API gives the text to whoever can see the room, the same rule as for messages.
 
 The room gets a list of its recordings. A meeting opens as text with names and times; a click on a line plays it. Audio is served by Switchboard after the same check, never as a public link.
 
@@ -85,13 +89,13 @@ Whoever started the recording or administers the server can delete it, audio and
 
 ### Deleting
 
-Audio is removed after 30 days by Switchboard. A rule on the storage itself removes anything older than 35 days, in case Switchboard missed it. The text stays until someone deletes it.
+Audio is removed after 30 days by Switchboard. The text stays until someone deletes it.
 
 ## The LiveKit add-on
 
 - A **Recording** switch, off by default. On, it adds the recorder and a small Redis, both reachable only inside the environment, and connects LiveKit to that Redis. Turning it on or off restarts LiveKit, which briefly interrupts calls.
 - Requests: 100m CPU and 256 MB; limits: 2 CPUs and 1 GB. To be confirmed by a test on the cluster.
-- Object storage: a bucket at Hetzner with keys that reach only this environment's files. **To check first:** whether keys can be limited like that today. If not, one bucket per environment.
+- Storage: **a small one of its own in each environment**, next to the recorder, with a generated key and a disk of 10 GB. Hetzner's storage keys can only be made by hand in its console, up to 200 per project, so a switch couldn't hand them out. 10 GB hold at least 170 hours of speech without a pause.
 - **The OpenRouter key is per environment.** Vetra's key broker (`vetra-llm`) already gives a Studio environment its own `OPENROUTER_API_KEY` with a monthly limit, and the chart hands every environment secret to Switchboard, so Power Chat finds it without any setup. Elsewhere the owner enters one in the environment's settings. When the limit is reached, transcription waits and the meeting says why; the audio is kept meanwhile. Our shared key isn't used, because an environment's administrators could read it.
 
 ## Second step: the knowledge vault

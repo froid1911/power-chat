@@ -234,7 +234,6 @@ export function VoiceStage({
   const running = recordings.items.find((r) => r.state === "RECORDING");
   const say = (error: Error) => onError(error.message);
   const answerTo = (id: string, agreed: boolean) => {
-    if (agreed) onAgree();
     void api
       .agreeToRecording(serverId, id, me.id, voice.windowId, agreed)
       .catch(say)
@@ -268,6 +267,17 @@ export function VoiceStage({
   const phase = call?.phase ?? "idle";
   const joined = phase === "connected" || phase === "reconnecting";
   const [picked, setPicked] = useState<string | null>(null);
+  // Agreed before, and back in the call: without its microphone ready, the
+  // recording would miss the first words.
+  const recordsMe =
+    phase === "connected" && !!call?.canTalk && running?.agreed === true;
+  const standBy = useRef(onAgree);
+  useEffect(() => {
+    standBy.current = onAgree;
+  });
+  useEffect(() => {
+    if (recordsMe) standBy.current();
+  }, [recordsMe]);
   const feeds = joined ? (call?.videos ?? []) : [];
   const tiles: TileItem[] = people.flatMap((person) => {
     const theirs = feeds.filter((f) => f.userId === person.userId);

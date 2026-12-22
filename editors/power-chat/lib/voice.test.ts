@@ -169,6 +169,21 @@ describe("a call", () => {
     ).not.toHaveBeenCalled();
   });
 
+  it("doesn't miss what is asked of the mic in the very moment it connects", async () => {
+    const { voice, target } = setUp();
+    // As React does: right after the change, before anything else goes on.
+    const stop = voice.subscribe(() => {
+      if (voice.get().phase !== "connected") return;
+      stop();
+      queueMicrotask(() => void voice.standBy());
+    });
+    await voice.join(target());
+    await settle();
+    expect(FakeRoom.all[0].localParticipant.publishTrack).toHaveBeenCalledTimes(
+      1,
+    );
+  });
+
   it("shows the mic as off when the browser refuses it, and says why", async () => {
     const { voice, target, settings } = setUp();
     await voice.join(target());
