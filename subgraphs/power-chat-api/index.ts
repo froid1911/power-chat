@@ -60,6 +60,21 @@ import {
   type GifDto,
 } from "./attachments.js";
 import { ActiveWindows, BACKGROUND_SILENCE_MS } from "./active.js";
+import {
+  addBan,
+  allowGuests,
+  bansOf,
+  Door,
+  guestsAllowed,
+  keepsAnAdmin,
+  liftBan,
+  MODERATION_NAMESPACE,
+  type ModerationDB,
+  outranks,
+  type Refusal,
+  refusalFor,
+  setUpModeration,
+} from "./moderation.js";
 import { type Presence, PresenceBook } from "./presence.js";
 import { publish, subscribe, type ChatEvent } from "./bus.js";
 import { muteUntil, parseSubscription } from "./push-input.js";
@@ -101,6 +116,7 @@ import {
   PowerChatGifResult,
   PowerChatMessage,
   PowerChatMessagePage,
+  PowerChatModeration,
   PowerChatPresenceUser,
   PowerChatSearchResult,
   PowerChatSeedResult,
@@ -351,6 +367,53 @@ export class PowerChatApiSubgraph extends Subgraph {
     return this.readsDb;
   }
 
+  // ── who is let in ───────────────────────────────────────────────────────
+
+  private moderationDb: Promise<IRelationalDb<ModerationDB>> | null = null;
+
+  /** Bans, and which servers take no guests, set up once. */
+  moderation(): Promise<IRelationalDb<ModerationDB>> {
+    this.moderationDb ??= (async () => {
+      const db =
+        await this.relationalDb.createNamespace<ModerationDB>(
+          MODERATION_NAMESPACE,
+        );
+      await setUpModeration(db);
+      return db;
+    })().catch((error: unknown) => {
+      this.moderationDb = null;
+      throw error;
+    });
+    return this.moderationDb;
+  }
+
+  readonly door = new Door(async (serverId) => {
+    const db = await this.moderation();
+    const [bans, guests] = await Promise.all([
+      bansOf(db, serverId),
+      guestsAllowed(db, serverId),
+    ]);
+    return { banned: new Set(bans.map((ban) => ban.userId)), guests };
+  });
+
+  /** Whether this Switchboard knows who is calling. */
+  checksIdentity(): boolean {
+    return this.authorizationService.config.policy !== "OPEN";
+  }
+
+  /** Why someone isn't let into a server they could otherwise read. */
+  async refusal(
+    serverId: string,
+    address: string | undefined,
+    claimed?: string,
+  ): Promise<Refusal | null> {
+    return refusalFor(
+      await this.door.rules(serverId),
+      { address, claimed },
+      this.checksIdentity(),
+    );
+  }
+
   // ── voice ───────────────────────────────────────────────────────────────
 
   private voiceDb: Promise<IRelationalDb<VoiceDB>> | null = null;
@@ -499,6 +562,8 @@ export class PowerChatApiSubgraph extends Subgraph {
       RENOWN_ADDRESS.test(personId) ? personId : undefined,
     );
     if (!canRead) return "NONE";
+    const address = RENOWN_ADDRESS.test(personId) ? personId : undefined;
+    if (await this.refusal(serverId, address, personId)) return "NONE";
     const { state } = await this.loadServer(read, serverId);
     return voiceRight(state, personId, channelId);
   }
@@ -889,12 +954,30 @@ export class PowerChatApiSubgraph extends Subgraph {
    * join, read and post; Power Chat's roles decide the rest. The server
    * document is written by Switchboard, so its own grants say nothing.
    */
-  async assertCanUseServer(serverId: string, request: Context): Promise<void> {
+  async assertCanUseServer(
+    serverId: string,
+    request: Context,
+    /** The id a guest says they have; it matters when they join. */
+    claimed?: string,
+  ): Promise<void> {
     const driveId = await this.serverDriveId(
       request.clients.read,
       serverId,
     ).catch(() => undefined);
     await this.assertCanRead(driveId ?? serverId, request);
+    const refusal = await this.refusal(
+      serverId,
+      request.user?.address,
+      claimed,
+    );
+    if (refusal) {
+      throw new GraphQLError(
+        refusal === "BANNED"
+          ? "You're banned from this chat."
+          : "This chat is for signed-in people only.",
+        { extensions: { code: refusal } },
+      );
+    }
   }
 
   /**
@@ -1054,6 +1137,9 @@ export class PowerChatApiSubgraph extends Subgraph {
       )
       .catch(() => false);
     if (!canRead) return missing();
+    if (await this.refusal(message.serverId, address, claimed)) {
+      return missing();
+    }
     const { state } = await this.loadServer(read, message.serverId);
     const viewer = this.actorFor(address, claimed);
     if (hiddenChannelIds(state, viewer).includes(message.channelId)) {
@@ -1512,6 +1598,99 @@ export class PowerChatApiSubgraph extends Subgraph {
             height: a.height ?? null,
           })),
     };
+  }
+
+  /** Applies Chat Server actions for a member, after checking each of them. */
+  async applyManage(
+    { read, write }: Clients,
+    serverId: string,
+    state: ServerState,
+    actor: string,
+    parsed: ReturnType<typeof parseManageActions>,
+  ): Promise<void> {
+    const built = parsed.map(({ type, input }) => {
+      const rule = MANAGE_RULES[type];
+      if (!rule) throw new GraphQLError(`${type} can't be managed here.`);
+      if (rule === "channel") {
+        // Channel admins manage their channel; MANAGE_CHANNELS manages all.
+        const channelId = String(input.channelId ?? input.id);
+        const channel = state.channels.find((c) => c.id === channelId);
+        if (
+          !can(state, actor, "MANAGE_CHANNELS") &&
+          channelLevel(state, actor, channel) !== "ADMIN"
+        ) {
+          throw new ForbiddenError("to manage this channel");
+        }
+      }
+      const self = rule === "self" && input.id === actor;
+      if (rule !== "channel" && !self) {
+        const permission = rule === "self" ? "MANAGE_SERVER" : rule;
+        if (!can(state, actor, permission)) {
+          throw new ForbiddenError(`without the ${permission} permission`);
+        }
+      }
+      assertNoEscalation(state, actor, type, input);
+      assertMayActOn(state, actor, type, input);
+      const creatorName = type
+        .toLowerCase()
+        .replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+      const creator = (
+        ChatServer.actions as unknown as Record<
+          string,
+          (input: unknown) => Parameters<typeof write.execute>[2][number]
+        >
+      )[creatorName];
+      return creator(input);
+    });
+    if (!keepsAnAdmin(state, parsed)) {
+      throw new GraphQLError(
+        "Someone has to stay an administrator. Make another member one first.",
+        { extensions: { code: "LAST_ADMIN" } },
+      );
+    }
+    const { version } = await this.loadServer(read, serverId);
+    await this.upgradeServer(write, serverId, version);
+    const handle = await write.execute(serverId, "main", built);
+    const { job } = await handle.readable;
+    const failed = outcomesOf(job).find((o) => o.kind !== "applied");
+    if (failed) throw rejection(failed);
+    // Who may see which private channel may have changed: mirror it
+    // onto those channels' bucket documents.
+    const touched = new Set<string>();
+    let everyone = false;
+    for (const { type, input } of parsed) {
+      if (CHANNEL_ACCESS_TYPES.has(type)) touched.add(String(input.channelId));
+      if (MEMBERSHIP_TYPES.has(type)) everyone = true;
+    }
+    if (everyone) {
+      const { state: after } = await this.loadServer(read, serverId);
+      for (const channel of after.channels) {
+        if (channel.private) touched.add(channel.id);
+      }
+    }
+    for (const channelId of touched) {
+      await this.mirrorChannel(read, serverId, channelId, actor);
+    }
+    serverUpdated(serverId);
+    // Someone in a call may have lost their place there.
+    void this.checkVoice();
+  }
+
+  /** The caller, who must be allowed to manage the server. */
+  async moderator(
+    request: Context,
+    serverId: string,
+    claimed: string,
+  ): Promise<{ state: ServerState; actor: string }> {
+    await this.assertCanUseServer(serverId, request);
+    const actor = this.actor(request, claimed);
+    const state = await this.requireMember(
+      request.clients.read,
+      serverId,
+      actor,
+      "MANAGE_SERVER",
+    );
+    return { state, actor };
   }
 
   async requireMember(
@@ -2235,7 +2414,11 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          await subgraph.assertCanUseServer(args.serverId, request);
+          await subgraph.assertCanUseServer(
+            args.serverId,
+            request,
+            subgraph.actor(request, args.userId),
+          );
           const { read, write } = request.clients;
           const actor = subgraph.actor(request, args.userId);
           const { state, version } = await subgraph.loadServer(
@@ -2299,78 +2482,139 @@ export class PowerChatApiSubgraph extends Subgraph {
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
           await subgraph.assertCanUseServer(args.serverId, request);
-          const { read, write } = request.clients;
           const actor = subgraph.actor(request, args.actorId);
           const state = await subgraph.requireMember(
-            read,
+            request.clients.read,
             args.serverId,
             actor,
           );
           const parsed = parseManageActions(args.actions);
-          const built = parsed.map(({ type, input }) => {
-            const rule = MANAGE_RULES[type];
-            if (!rule) throw new GraphQLError(`${type} can't be managed here.`);
-            if (rule === "channel") {
-              // Channel admins manage their channel; MANAGE_CHANNELS manages all.
-              const channelId = String(input.channelId ?? input.id);
-              const channel = state.channels.find((c) => c.id === channelId);
-              if (
-                !can(state, actor, "MANAGE_CHANNELS") &&
-                channelLevel(state, actor, channel) !== "ADMIN"
-              ) {
-                throw new ForbiddenError("to manage this channel");
-              }
-            }
-            const self = rule === "self" && input.id === actor;
-            if (rule !== "channel" && !self) {
-              const permission = rule === "self" ? "MANAGE_SERVER" : rule;
-              if (!can(state, actor, permission)) {
-                throw new ForbiddenError(
-                  `without the ${permission} permission`,
-                );
-              }
-            }
-            assertNoEscalation(state, actor, type, input);
-            const creatorName = type
-              .toLowerCase()
-              .replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
-            const creator = (
-              ChatServer.actions as unknown as Record<
-                string,
-                (input: unknown) => Parameters<typeof write.execute>[2][number]
-              >
-            )[creatorName];
-            return creator(input);
+          await subgraph.applyManage(
+            request.clients,
+            args.serverId,
+            state,
+            actor,
+            parsed,
+          );
+          return true;
+        },
+      }),
+
+      schema.query("powerChatModeration", {
+        description:
+          "Who is banned from a server, and whether it lets guests in. For who may manage the server.",
+        args: {
+          serverId: ph.String({ required: true }),
+          actorId: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatModeration, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          await subgraph.moderator(request, args.serverId, args.actorId);
+          const db = await subgraph.moderation();
+          return {
+            bans: await bansOf(db, args.serverId),
+            guests: await guestsAllowed(db, args.serverId),
+            checksIdentity: subgraph.checksIdentity(),
+          };
+        },
+      }),
+
+      schema.mutation("powerChatBan", {
+        description:
+          "Keeps a person out of a server, and removes them from its members.",
+        args: {
+          serverId: ph.String({ required: true }),
+          actorId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          reason: ph.String(),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { state, actor } = await subgraph.moderator(
+            request,
+            args.serverId,
+            args.actorId,
+          );
+          const userId = RENOWN_ADDRESS.test(args.userId)
+            ? args.userId.toLowerCase()
+            : args.userId.slice(0, 255);
+          if (userId === actor) {
+            throw new GraphQLError("You can't ban yourself.");
+          }
+          const member = state.members.find((m) => m.id === userId);
+          const remove = [{ type: "REMOVE_MEMBER", input: { id: userId } }];
+          if (member)
+            assertMayActOn(state, actor, "REMOVE_MEMBER", remove[0].input);
+          // Banned first: their open app would join again right away.
+          await addBan(await subgraph.moderation(), args.serverId, {
+            userId,
+            userName: member?.name ?? "",
+            reason: args.reason?.trim().slice(0, 500) || null,
+            bannedBy: actor,
+            bannedAt: now(),
           });
-          const { version } = await subgraph.loadServer(read, args.serverId);
-          await subgraph.upgradeServer(write, args.serverId, version);
-          const handle = await write.execute(args.serverId, "main", built);
-          const { job } = await handle.readable;
-          const failed = outcomesOf(job).find((o) => o.kind !== "applied");
-          if (failed) throw rejection(failed);
-          // Who may see which private channel may have changed: mirror it
-          // onto those channels' bucket documents.
-          const touched = new Set<string>();
-          let everyone = false;
-          for (const { type, input } of parsed) {
-            if (CHANNEL_ACCESS_TYPES.has(type))
-              touched.add(String(input.channelId));
-            if (MEMBERSHIP_TYPES.has(type)) everyone = true;
-          }
-          if (everyone) {
-            const { state: after } = await subgraph.loadServer(
-              read,
+          subgraph.door.forget(args.serverId);
+          if (member) {
+            await subgraph.applyManage(
+              request.clients,
               args.serverId,
+              state,
+              actor,
+              remove,
             );
-            for (const channel of after.channels) {
-              if (channel.private) touched.add(channel.id);
-            }
+          } else {
+            void subgraph.checkVoice();
           }
-          for (const channelId of touched) {
-            await subgraph.mirrorChannel(read, args.serverId, channelId, actor);
-          }
+          return true;
+        },
+      }),
+
+      schema.mutation("powerChatUnban", {
+        description: "Lets a banned person in again.",
+        args: {
+          serverId: ph.String({ required: true }),
+          actorId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          await subgraph.moderator(request, args.serverId, args.actorId);
+          await liftBan(
+            await subgraph.moderation(),
+            args.serverId,
+            args.userId,
+          );
+          subgraph.door.forget(args.serverId);
+          // Their open window tries the door again.
           serverUpdated(args.serverId);
-          // Someone in a call may have lost their place there.
+          return true;
+        },
+      }),
+
+      schema.mutation("powerChatAllowGuests", {
+        description:
+          "Lets people in who aren't signed in with Renown, or keeps them out.",
+        args: {
+          serverId: ph.String({ required: true }),
+          actorId: ph.String({ required: true }),
+          allowed: ph.Boolean({ required: true }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          await subgraph.moderator(request, args.serverId, args.actorId);
+          // Or they would lock themselves out with everyone else.
+          if (!args.allowed && !request.user?.address) {
+            throw new GraphQLError("Sign in with Renown to change this.", {
+              extensions: { code: "SIGN_IN_REQUIRED" },
+            });
+          }
+          await allowGuests(
+            await subgraph.moderation(),
+            args.serverId,
+            args.allowed,
+          );
+          subgraph.door.forget(args.serverId);
+          serverUpdated(args.serverId);
           void subgraph.checkVoice();
           return true;
         },
@@ -3009,10 +3253,15 @@ export class PowerChatApiSubgraph extends Subgraph {
     serverId: string,
     viewer: string,
   ): (event: ChatEvent) => Promise<ChatEvent | null> {
-    let cached: { at: number; hidden: Set<string> } | undefined;
-    const hiddenNow = async (): Promise<Set<string> | null> => {
+    let cached: { at: number; hidden: Set<string> | "ALL" } | undefined;
+    const address = RENOWN_ADDRESS.test(viewer) ? viewer : undefined;
+    const hiddenNow = async (): Promise<Set<string> | "ALL" | null> => {
       if (cached && Date.now() - cached.at < 3000) return cached.hidden;
       try {
+        if (await this.refusal(serverId, address, viewer)) {
+          cached = { at: Date.now(), hidden: "ALL" };
+          return cached.hidden;
+        }
         const { state } = await this.loadServer(this.readClient, serverId);
         cached = {
           at: Date.now(),
@@ -3029,6 +3278,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         return event;
       }
       const hidden = await hiddenNow();
+      if (hidden === "ALL") return null;
       if (event.channelId && (!hidden || hidden.has(event.channelId)))
         return null;
       const user = event.user as { voiceChannelId?: string | null } | undefined;
@@ -3337,6 +3587,25 @@ function assertNoEscalation(
         `to hand out ${permission}, which you don't hold`,
       );
     }
+  }
+}
+
+/** Nobody changes or removes a member who may do more than they may. */
+function assertMayActOn(
+  state: ServerState,
+  actor: string,
+  type: string,
+  input: Record<string, unknown>,
+): void {
+  const target =
+    type === "REMOVE_MEMBER" || type === "UPDATE_MEMBER"
+      ? input.id
+      : type === "ASSIGN_ROLE" || type === "UNASSIGN_ROLE"
+        ? input.memberId
+        : undefined;
+  if (typeof target !== "string" || target === actor) return;
+  if (!outranks(state, actor, target)) {
+    throw new ForbiddenError("to act on someone with more permissions");
   }
 }
 

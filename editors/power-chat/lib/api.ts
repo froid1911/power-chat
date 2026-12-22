@@ -73,6 +73,30 @@ export type ChatFeatures = {
   /** Whether voice channels carry sound. */
   voice: boolean;
 };
+export type Moderation = {
+  bans: Array<{
+    userId: string;
+    userName: string;
+    reason: string | null;
+    bannedBy: string;
+    bannedAt: string;
+  }>;
+  /** Whether people who aren't signed in may use the chat. */
+  guests: boolean;
+  /** False on an open Switchboard, which believes any id. */
+  checksIdentity: boolean;
+};
+export type AccessLevel = "READ" | "WRITE" | "ADMIN";
+/** Who may open the drive, from Switchboard's authorization tables. */
+export type DriveAccess = {
+  protected: boolean;
+  owner: string | null;
+  entries: Array<{
+    userAddress: string;
+    permission: AccessLevel;
+    grantedBy: string;
+  }>;
+};
 export type VoicePass = { url: string; token: string; canTalk: boolean };
 export type Gif = {
   id: string;
@@ -236,8 +260,9 @@ export class ChatApi {
   constructor(
     readonly graphqlBase: string,
     readonly viewerId?: string,
+    subgraph = "power-chat-api",
   ) {
-    this.endpoint = `${graphqlBase}/power-chat-api`;
+    this.endpoint = `${graphqlBase}/${subgraph}`;
   }
 
   /** The same client, reading as one person. */
@@ -644,6 +669,91 @@ export class ChatApi {
       args,
     );
     return data.powerChatHeartbeat;
+  }
+
+  // ── keeping people out ──────────────────────────────────────────────────
+
+  async moderation(serverId: string, actorId: string): Promise<Moderation> {
+    const data = await this.call<{ powerChatModeration: Moderation }>(
+      `query($serverId:String!,$actorId:String!){ powerChatModeration(serverId:$serverId,actorId:$actorId){ guests checksIdentity bans { userId userName reason bannedBy bannedAt } } }`,
+      { serverId, actorId },
+    );
+    return data.powerChatModeration;
+  }
+
+  async ban(
+    serverId: string,
+    actorId: string,
+    userId: string,
+    reason: string,
+  ): Promise<void> {
+    await this.call(
+      `mutation($serverId:String!,$actorId:String!,$userId:String!,$reason:String){ powerChatBan(serverId:$serverId,actorId:$actorId,userId:$userId,reason:$reason) }`,
+      { serverId, actorId, userId, reason },
+    );
+  }
+
+  async unban(
+    serverId: string,
+    actorId: string,
+    userId: string,
+  ): Promise<void> {
+    await this.call(
+      `mutation($serverId:String!,$actorId:String!,$userId:String!){ powerChatUnban(serverId:$serverId,actorId:$actorId,userId:$userId) }`,
+      { serverId, actorId, userId },
+    );
+  }
+
+  async allowGuests(
+    serverId: string,
+    actorId: string,
+    allowed: boolean,
+  ): Promise<void> {
+    await this.call(
+      `mutation($serverId:String!,$actorId:String!,$allowed:Boolean!){ powerChatAllowGuests(serverId:$serverId,actorId:$actorId,allowed:$allowed) }`,
+      { serverId, actorId, allowed },
+    );
+  }
+
+  // ── access to the drive ─────────────────────────────────────────────────
+  // Asked of Switchboard itself, which checks the signed-in caller by its own
+  // rules. Power Chat has no say in it.
+
+  private get accessApi(): ChatApi {
+    return new ChatApi(this.graphqlBase, this.viewerId, "auth");
+  }
+
+  async driveAccess(driveId: string): Promise<DriveAccess> {
+    const data = await this.accessApi.call<{
+      documentProtection: { protected: boolean; ownerAddress: string | null };
+      documentAccess: { permissions: DriveAccess["entries"] };
+    }>(
+      `query($id:String!){ documentProtection(documentIdOrSlug:$id){ protected ownerAddress } documentAccess(documentIdOrSlug:$id){ permissions { userAddress permission grantedBy } } }`,
+      { id: driveId },
+    );
+    return {
+      protected: data.documentProtection.protected,
+      owner: data.documentProtection.ownerAddress,
+      entries: data.documentAccess.permissions,
+    };
+  }
+
+  async grantDrive(
+    driveId: string,
+    address: string,
+    level: AccessLevel,
+  ): Promise<void> {
+    await this.accessApi.call(
+      `mutation($id:String!,$address:String!,$level:DocumentPermissionLevel!){ grantDocumentPermission(documentIdOrSlug:$id,userAddress:$address,permission:$level){ userAddress } }`,
+      { id: driveId, address, level },
+    );
+  }
+
+  async revokeDrive(driveId: string, address: string): Promise<void> {
+    await this.accessApi.call(
+      `mutation($id:String!,$address:String!){ revokeDocumentPermission(documentIdOrSlug:$id,userAddress:$address) }`,
+      { id: driveId, address },
+    );
   }
 
   /** Shows an emoji to everyone in the voice room one is in. */

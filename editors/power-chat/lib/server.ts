@@ -36,6 +36,24 @@ export function can(
   return granted.has("ADMINISTRATOR") || granted.has(permission);
 }
 
+/** Whether someone may act on another member: nobody does on who is above them. */
+export function outranks(
+  state: ServerState,
+  actor: string,
+  target: string,
+): boolean {
+  return [...permissionsOf(state, target)].every((permission) =>
+    can(state, actor, permission),
+  );
+}
+
+/** A wallet address as people compare it, or "guest". */
+export function shortId(id: string): string {
+  return /^0x[0-9a-f]{40}$/i.test(id)
+    ? `${id.slice(0, 6)}…${id.slice(-4)}`
+    : "guest";
+}
+
 /** A member's access to one channel, ordered like a drive's sharing levels. */
 export type ChannelLevel = "NONE" | "READ" | "WRITE" | "ADMIN";
 export type AccessLevel = Exclude<ChannelLevel, "NONE">;

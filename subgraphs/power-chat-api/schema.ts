@@ -267,3 +267,26 @@ export const PowerChatUnread = ph.object("PowerChatUnread", {
     }),
   },
 });
+
+export const PowerChatBan = ph.object("PowerChatBan", {
+  fields: {
+    userId: ph.String({ required: true }),
+    /** What they were called when they were banned; may be empty. */
+    userName: ph.String({ required: true }),
+    reason: ph.String(),
+    bannedBy: ph.String({ required: true }),
+    bannedAt: ph.String({ required: true }),
+  },
+});
+
+export const PowerChatModeration = ph.object("PowerChatModeration", {
+  fields: {
+    bans: ph.list(ph.ref(PowerChatBan, { required: true }), {
+      required: true,
+    }),
+    /** Whether people who aren't signed in may use the chat. */
+    guests: ph.Boolean({ required: true }),
+    /** False on an open Switchboard, which believes whatever id it is told. */
+    checksIdentity: ph.Boolean({ required: true }),
+  },
+});

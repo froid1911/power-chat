@@ -162,6 +162,18 @@ After a message is posted, the API waits 5 seconds. It then leaves out whoever i
 
 There is nothing to configure. The API makes its signing keys on first use and keeps them with the subscriptions in its own tables (`power-chat-push`). If those tables are lost, each browser subscribes again the next time its chat opens.
 
+## Server settings
+
+A click on the server's name opens them. **General** holds name, description and icon. **Members** gives and takes roles, removes and bans. **Channels** creates, renames, moves and deletes channels and categories, and opens who may use a private one. **Roles** says what each role may do. **Security**, for who may manage the server, holds bans, guests and access to the drive.
+
+**Two kinds of access.** The drive decides who gets in, by Switchboard's own authorization tables; the role decides what they may do in the chat. The Security page shows both. Changes to the drive's access go to Switchboard's own `auth` API with the caller's sign-in, so only people who manage the drive can see or change them, and they count for every app on the drive.
+
+**The API checks every change.** Nobody hands out a permission they don't hold, or acts on a member who has more than they do. Somebody always stays an administrator.
+
+**Removed or banned.** A removed member can join again as long as they can open the drive. A banned one can't use the chat's API at all: not read, write, join, download files or stay in a voice room, and their open window says so at once. Bans are kept in the API's own tables (`power-chat-moderation`), not in the Chat Server document, which everyone in the drive can read. Two limits: a banned person who may still open the drive can read its documents through Switchboard itself, so take away their drive access as well; and on a drive open to anyone they can return as a guest, unless guests are kept out.
+
+**Guests** can be kept out on a Switchboard that checks identity. An open one can't tell guests apart, so the switch is off there.
+
 ## Voice rooms
 
 Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livekit.io) server: set `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`, and restart it. One's own server or LiveKit Cloud both work. Without the three, the app hides voice channels, the mic and the headphones; the channels stay in the server and show up once voice is there. On Vetra, the environment's **LiveKit** add-on sets all three.

@@ -37,7 +37,6 @@ import { usePushRenewal, usePushSignOut } from "../lib/push-browser.js";
 import { unreadStore, useUnread } from "../lib/unread.js";
 import { AVATAR_COLORS, profileIn, useMe, type Me } from "../lib/identity.js";
 import {
-  can,
   visibleChannels,
   type Channel,
   type ServerDoc,
@@ -46,11 +45,7 @@ import {
 import { ChannelAccessDialog } from "./ChannelAccessDialog.js";
 import { ChannelSidebar } from "./ChannelSidebar.js";
 import { ChatView } from "./ChatView.js";
-import {
-  CreateChannelDialog,
-  ProfileDialog,
-  ServerSettingsDialog,
-} from "./Dialogs.js";
+import { CreateChannelDialog, ProfileDialog } from "./Dialogs.js";
 import { PowerChatMark } from "./icons.js";
 import { MemberList } from "./MemberList.js";
 import { NotificationSettings } from "./NotificationSettings.js";
@@ -59,6 +54,8 @@ import { SearchPanel } from "./SearchPanel.js";
 import { PrimaryButton } from "./ui.js";
 import { SignedOut } from "./SignedOut.js";
 import { VoiceStage } from "./VoiceStage.js";
+import { KeptOut, type Refused } from "./KeptOut.js";
+import { ServerSettings } from "./ServerSettings.js";
 
 function useStored<T>(key: string, initial: T): [T, (value: T) => void] {
   const [value, setValue] = useState<T>(() => {
@@ -287,6 +284,7 @@ export function PowerChatApp() {
           }
           onRefresh={() => void refresh(id)}
           onSaveProfile={save}
+          onSignIn={session.signIn}
         />
       </ChatProvider>
     </Shell>
@@ -330,6 +328,7 @@ function ServerScreen({
   driveIcon,
   onRefresh,
   onSaveProfile,
+  onSignIn,
 }: {
   name: string;
   state: ServerState;
@@ -339,6 +338,7 @@ function ServerScreen({
   driveIcon: string | null;
   onRefresh: () => void;
   onSaveProfile: (name: string, color: string) => void;
+  onSignIn: () => void;
 }) {
   const { api, me, serverId, features } = useChat();
   const [channelByServer, setChannelByServer] = useStored<
@@ -543,12 +543,23 @@ function ServerScreen({
 
   /** Joins, or with `update` changes the profile of a member. */
   const join = useCallback(
-    (profile: Me, update: boolean) =>
+    (
+      profile: Me,
+      update: boolean,
+      /** Told whether the server lets this person in. */
+      onDoor?: (refused: Refused | null) => void,
+    ) =>
       api
         .join(serverId, profile, update)
-        .then(onRefresh)
+        .then(() => {
+          onDoor?.(null);
+          onRefresh();
+        })
         .catch((e: Error) => {
-          if (e instanceof ChatApiError && e.code === "NAME_TAKEN") {
+          const code = e instanceof ChatApiError ? e.code : undefined;
+          if (onDoor && (code === "BANNED" || code === "MEMBERS_ONLY")) {
+            onDoor(code);
+          } else if (e instanceof ChatApiError && e.code === "NAME_TAKEN") {
             setNameError(e.message.replace(/\s*Pick another name\.?$/, ""));
             setProfileOpen(true);
           } else toast(`Couldn't ${update ? "save" : "join"}: ${e.message}`);
@@ -558,17 +569,36 @@ function ServerScreen({
   // Join the first time this person opens the server. A member's profile is
   // the server's: a device that differs takes it over and never writes its own.
   const isMember = state.members.some((m) => m.id === me.id);
+  // A member asks too, each time the server changed: they may be banned now,
+  // or guests no longer wanted.
+  const [refused, setRefused] = useState<Refused | null>(null);
+  const [knocks, setKnocks] = useState(0);
+  const knock = useCallback(() => setKnocks((n) => n + 1), []);
+  const knocked = useRef(0);
   useEffect(() => {
-    if (joining.current || isMember) return;
+    if (joining.current) return;
     joining.current = true;
-    void join(me, false).finally(() => {
-      joining.current = false;
-    });
-  }, [me, isMember, join]);
+    knocked.current = knocks;
+    const enter = isMember
+      ? api.join(serverId, me, false)
+      : join(me, false, setRefused);
+    void enter
+      .then(() => isMember && setRefused(null))
+      .catch((e: ChatApiError) => {
+        if (e.code === "BANNED" || e.code === "MEMBERS_ONLY")
+          setRefused(e.code);
+      })
+      .finally(() => {
+        joining.current = false;
+        // Something changed while asking.
+        setKnocks((n) => (n === knocked.current ? n : n + 1));
+      });
+  }, [api, serverId, me, isMember, join, knocks]);
 
   useChatEvents((event) => {
     if (event.kind === "SERVER_UPDATED") {
       onRefresh();
+      knock();
       return;
     }
     if (event.kind !== "MESSAGE_CREATED" || !event.message || !event.channelId)
@@ -671,6 +701,10 @@ function ServerScreen({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [drawerOpen, closeDrawers]);
+
+  if (refused) {
+    return <KeptOut why={refused} onSignIn={onSignIn} onRetry={knock} />;
+  }
 
   return (
     <>
@@ -817,6 +851,23 @@ function ServerScreen({
           }}
         />
       )}
+      {settingsOpen && (
+        <ServerSettings
+          state={state}
+          fallbackName={name}
+          me={me}
+          api={api}
+          serverId={serverId}
+          driveId={driveId}
+          onManage={manage}
+          onOpenAccess={(c) => setAccessChannelId(c.id)}
+          onAddChannel={() => {
+            setSettingsOpen(false);
+            setAddingChannel(null);
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
       {accessChannel && (
         <ChannelAccessDialog
           key={accessChannel.id}
@@ -825,27 +876,6 @@ function ServerScreen({
           meId={me.id}
           onManage={manage}
           onClose={() => setAccessChannelId(null)}
-        />
-      )}
-      {settingsOpen && (
-        <ServerSettingsDialog
-          state={state}
-          fallbackName={name}
-          canEdit={can(state, me.id, "MANAGE_SERVER")}
-          onClose={() => setSettingsOpen(false)}
-          onSave={(input) =>
-            manage([
-              {
-                type: "SET_SERVER_PROFILE",
-                input: {
-                  name: input.name,
-                  description: input.description,
-                  iconEmoji: input.iconEmoji,
-                  iconColor: input.iconColor,
-                },
-              },
-            ])
-          }
         />
       )}
       {notifyOpen && (

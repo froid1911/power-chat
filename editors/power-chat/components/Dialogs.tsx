@@ -14,7 +14,7 @@ import {
   Switch,
 } from "./ui.js";
 
-function Swatches({
+export function Swatches({
   value,
   onChange,
 }: {
@@ -302,100 +302,6 @@ export function CreateChannelDialog({
                 ? "Create private channel"
                 : "Create channel"}
           </PrimaryButton>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-export function ServerSettingsDialog({
-  state,
-  fallbackName,
-  canEdit,
-  onSave,
-  onClose,
-}: {
-  state: ServerState;
-  fallbackName: string;
-  canEdit: boolean;
-  onSave: (input: {
-    name: string;
-    description: string;
-    iconEmoji: string;
-    iconColor: string;
-  }) => Promise<void>;
-  onClose: () => void;
-}) {
-  const [name, setName] = useState(state.name || fallbackName);
-  const [description, setDescription] = useState(state.description ?? "");
-  const [emoji, setEmoji] = useState(state.iconEmoji ?? "");
-  const [color, setColor] = useState(state.iconColor ?? AVATAR_COLORS[3]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await onSave({ name, description, iconEmoji: emoji, iconColor: color });
-      onClose();
-    } catch (err) {
-      setError((err as Error).message);
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal title="Server settings" onClose={onClose}>
-      <form onSubmit={(e) => void submit(e)}>
-        <fieldset disabled={!canEdit}>
-          <Field label="Name">
-            <input
-              className={inputClass}
-              value={name}
-              maxLength={100}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </Field>
-          <Field label="Description">
-            <textarea
-              className={`${inputClass} resize-none`}
-              rows={2}
-              value={description}
-              maxLength={300}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </Field>
-          <div className="flex gap-4">
-            <Field label="Icon emoji">
-              <input
-                className={`${inputClass} w-20 text-center text-[20px]`}
-                value={emoji}
-                maxLength={4}
-                onChange={(e) => setEmoji(e.target.value)}
-              />
-            </Field>
-            <Field label="Icon color">
-              <Swatches value={color} onChange={setColor} />
-            </Field>
-          </div>
-        </fieldset>
-        <p className="mb-3 text-[12.5px] text-[var(--pc-text-3)]">
-          {state.members.length} members, {state.channels.length} channels,{" "}
-          {state.roles.length} roles.
-          {!canEdit &&
-            " You need the Manage server permission to change these."}
-        </p>
-        {error && (
-          <p className="mb-3 text-[13px] text-[var(--pc-danger)]">{error}</p>
-        )}
-        <div className="flex justify-end gap-2">
-          <GhostButton onClick={onClose}>
-            {canEdit ? "Cancel" : "Close"}
-          </GhostButton>
-          {canEdit && (
-            <PrimaryButton type="submit" disabled={busy || !name.trim()}>
-              {busy ? "Saving…" : "Save changes"}
-            </PrimaryButton>
-          )}
         </div>
       </form>
     </Modal>

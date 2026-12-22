@@ -195,7 +195,11 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
       })
       .catch((error: { code?: string }) => {
         // A refusal counts; a request that got lost doesn't.
-        if (error.code === "FORBIDDEN" || error.code === "SIGNED_OUT") {
+        if (
+          ["FORBIDDEN", "SIGNED_OUT", "BANNED", "MEMBERS_ONLY"].includes(
+            error.code ?? "",
+          )
+        ) {
           missing();
         }
       });
