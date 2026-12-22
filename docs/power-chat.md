@@ -208,6 +208,27 @@ Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livek
 
 LiveKit needs its UDP or TCP media port open to the internet, not only the web address; see [ports and firewall](https://docs.livekit.io/transport/self-hosting/ports-firewall/). In a local test with 20 people, 5 of them talking, it used about 140 MB of memory and a tenth of a core.
 
+## Recording a call
+
+Whoever manages a voice channel can record the call they are in. Everyone in the room sees a red sign and is asked. **Only who agrees is recorded**, muted people send nothing, and taking it back deletes what was recorded of that person. A recording ends with the button, when the room has been empty for a minute and a half, or after four hours. A few minutes later **Recordings**, at the top of the room, has the text with names and times; a click on a line plays it. Whoever can see the room can open it. Its starter and whoever manages the channel can delete it, sound and text.
+
+**What it needs.** Voice (see above), a LiveKit [recorder](https://docs.livekit.io/transport/self-hosting/egress/) with the Redis both share, an S3-compatible storage, and a key for OpenRouter. Without one of them the Record button stays hidden.
+
+| Setting on Switchboard                                                                 | Default                     | What it does                                                                                         |
+| -------------------------------------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `RECORDING_S3_ENDPOINT`, `_REGION`, `_BUCKET`, `_PREFIX`, `_ACCESS_KEY`, `_SECRET_KEY` | off                         | Where the recorder puts the files. The bucket must not be public.                                    |
+| `RECORDING_KEEP_DAYS`                                                                  | `30`                        | Days until the sound is deleted. The text stays.                                                     |
+| `OPENROUTER_API_KEY`                                                                   | off                         | This environment's OpenRouter key. A Vetra Studio environment has one already, with a monthly limit. |
+| `TRANSCRIPTION_API_KEY`                                                                | off                         | A key for transcription alone, used instead.                                                         |
+| `TRANSCRIPTION_MODEL`, `TRANSCRIPTION_LANGUAGE`                                        | `cohere/transcribe-2`, `en` | The model and the language.                                                                          |
+| `TRANSCRIPTION_URL`                                                                    | OpenRouter                  | Another service with the same interface; it needs `TRANSCRIPTION_API_KEY`.                           |
+
+**The recorder's settings.** By default it reserves a whole CPU per person and refuses the rest. Set `cpu_cost: { track_cpu_cost: 0.03 }`: in a test, 20 people at once took 0.8 of a core and 470 MB.
+
+**How it works.** LiveKit writes one Opus file per microphone, so nobody has to guess who spoke. Switchboard cuts each file at its pauses, leaves out silence, and sends the pieces to be transcribed, only to providers that don't store them. If that fails or the budget is used up, it says so and tries again by itself; after a day it gives up what is missing, which can be tried again while the sound is kept. The text goes into a `powerchat/meeting` document in the protected archive drive. What is done is kept in tables, so a restart in the middle loses nothing.
+
+**Before you use it.** Recording people without their consent is a crime in some countries, Germany among them, and at work more rules apply. Have the wording of the question and the 30 days checked.
+
 ## Sounds
 
 While the chat is open in a tab, a message you'd be notified of plays a short sound: not in a muted channel, and not in the one you are reading. With several tabs open only one plays, at most every 3 seconds. In a voice room you hear people come and go, and your own mic switch; only for the call of this page. The bell's dialog has a choice of three message sounds and a switch for each kind, kept on the device.
