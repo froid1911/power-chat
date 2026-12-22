@@ -243,5 +243,10 @@ export const PowerChatUnread = ph.object("PowerChatUnread", {
     }),
     unread: ph.Int({ required: true }),
     mentions: ph.Int({ required: true }),
+    level: ph.String({
+      required: true,
+      description:
+        "What the caller wants to be notified of: ALL, MENTIONS or NOTHING.",
+    }),
   },
 });

@@ -3,6 +3,8 @@
  * presence, typing and stats.
  */
 import { useActive } from "./active.js";
+import { pushDevice } from "./push-browser.js";
+import { useCanChime } from "./use-sound.js";
 import { createOutbox, type Unsent } from "./outbox.js";
 import { type Attempt, catchUp, keepTrying } from "./retry.js";
 import {
@@ -559,11 +561,17 @@ export function usePresence(
   // once, by the effect below starting over.
   const active = useActive();
   const leavePath = features?.leavePath ?? null;
+  // Where this window plays a sound, a notification needn't make another.
+  const canChime = useCanChime();
 
   useEffect(() => {
     let alive = true;
-    const beat = () =>
-      api
+    const beat = async () => {
+      const chimes = canChime
+        ? await pushDevice.endpoint(api, serverId).catch(() => null)
+        : null;
+      if (!alive) return;
+      await api
         .heartbeat({
           serverId,
           userId: me.id,
@@ -573,16 +581,28 @@ export function usePresence(
           muted,
           windowId: WINDOW_ID,
           active,
+          chimes,
         })
         .then((list) => alive && setUsers(list))
         .catch(() => undefined);
+    };
     void beat();
     const timer = setInterval(() => void beat(), 15_000);
     return () => {
       alive = false;
       clearInterval(timer);
     };
-  }, [api, serverId, me.id, me.name, me.color, voiceChannelId, muted, active]);
+  }, [
+    api,
+    serverId,
+    me.id,
+    me.name,
+    me.color,
+    voiceChannelId,
+    muted,
+    active,
+    canChime,
+  ]);
 
   useEffect(() => {
     const leave = () => {

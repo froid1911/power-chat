@@ -43,6 +43,8 @@ export type Unread = {
   channels: ChannelUnread[];
   unread: number;
   mentions: number;
+  /** What they want to be notified of here. */
+  level?: PushLevel;
 };
 
 export type PushLevel = "ALL" | "MENTIONS" | "NOTHING";
@@ -211,7 +213,7 @@ async function headers(
   };
 }
 
-const HEARTBEAT = `mutation($serverId:String!,$userId:String!,$userName:String!,$avatarColor:String,$voiceChannelId:String,$muted:Boolean,$leaving:Boolean,$windowId:String,$active:Boolean){ powerChatHeartbeat(serverId:$serverId,userId:$userId,userName:$userName,avatarColor:$avatarColor,voiceChannelId:$voiceChannelId,muted:$muted,leaving:$leaving,windowId:$windowId,active:$active){ ${PRESENCE} } }`;
+const HEARTBEAT = `mutation($serverId:String!,$userId:String!,$userName:String!,$avatarColor:String,$voiceChannelId:String,$muted:Boolean,$leaving:Boolean,$windowId:String,$active:Boolean,$chimes:String){ powerChatHeartbeat(serverId:$serverId,userId:$userId,userName:$userName,avatarColor:$avatarColor,voiceChannelId:$voiceChannelId,muted:$muted,leaving:$leaving,windowId:$windowId,active:$active,chimes:$chimes){ ${PRESENCE} } }`;
 const PUSH_SETTINGS =
   "publicKey level mutedUntil mutedChannels { channelId until }";
 
@@ -372,7 +374,7 @@ export class ChatApi {
   /** What waits for the viewer: unread messages and mentions per channel. */
   async unread(serverId: string): Promise<Unread> {
     const data = await this.call<{ powerChatUnread: Unread }>(
-      `query($serverId:String!,$viewerId:String){ powerChatUnread(serverId:$serverId,viewerId:$viewerId){ serverId unread mentions channels { channelId unread mentions muted } } }`,
+      `query($serverId:String!,$viewerId:String){ powerChatUnread(serverId:$serverId,viewerId:$viewerId){ serverId unread mentions level channels { channelId unread mentions muted } } }`,
       { serverId, viewerId: this.viewerId },
     );
     return data.powerChatUnread;
@@ -619,6 +621,8 @@ export class ChatApi {
     windowId?: string;
     /** Whether this window is in use now. */
     active?: boolean;
+    /** This browser's push endpoint, while the window plays its own sound. */
+    chimes?: string | null;
   }): Promise<PresenceUser[]> {
     const data = await this.call<{ powerChatHeartbeat: PresenceUser[] }>(
       HEARTBEAT,

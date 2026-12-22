@@ -5,9 +5,14 @@
 
 /** The app reports every 15 seconds, and at once when it changes. */
 const SILENCE_MS = 20_000;
+/** Browsers let a tab in the background report once a minute only. */
+export const BACKGROUND_SILENCE_MS = 75_000;
 
 export class ActiveWindows {
   private readonly users = new Map<string, Map<string, number>>();
+
+  /** `silenceMs`: how long a window counts after its last report. */
+  constructor(private readonly silenceMs = SILENCE_MS) {}
 
   /** A window's report of whether it is in use. */
   note(userId: string, windowId: string, active: boolean, at: number): void {
@@ -34,7 +39,7 @@ export class ActiveWindows {
     const windows = this.users.get(userId);
     if (!windows) return false;
     for (const [id, seen] of windows) {
-      if (at - seen > SILENCE_MS) windows.delete(id);
+      if (at - seen > this.silenceMs) windows.delete(id);
     }
     if (windows.size === 0) this.users.delete(userId);
     return windows.size > 0;

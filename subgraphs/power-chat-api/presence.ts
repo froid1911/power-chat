@@ -3,7 +3,8 @@
  * several devices: each reports for itself, and together they are one person.
  */
 
-const PRESENCE_TTL_MS = 45_000;
+/** Browsers let a tab in the background report once a minute only. */
+const PRESENCE_TTL_MS = 75_000;
 
 export type Presence = {
   userId: string;

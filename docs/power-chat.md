@@ -160,6 +160,12 @@ After a message is posted, the API waits 5 seconds. It then leaves out whoever i
 
 There is nothing to configure. The API makes its signing keys on first use and keeps them with the subscriptions in its own tables (`power-chat-push`). If those tables are lost, each browser subscribes again the next time its chat opens.
 
+## Sounds
+
+While the chat is open in a tab, a message you'd be notified of plays a short sound: not in a muted channel, and not in the one you are reading. With several tabs open only one plays, at most every 3 seconds. In a voice room you hear people come and go, and your own mic switch; only for the room this window is in. The bell's dialog has a choice of three message sounds and a switch for each kind, kept on the device.
+
+The sounds are Power Chat's own, made of a few notes when they play (`editors/power-chat/lib/sound.ts`), so there are no audio files. Browsers allow sound only after the first click or key press on a page. With the chat closed, the system's notification sound plays instead: a website can't choose it. Where an open window plays its own sound, that browser's push notifications are silent, so there is one sound, not two.
+
 ## Known limits and next steps
 
 - **Voice audio** isn't connected. Voice rooms show who's there live; audio needs a media server such as LiveKit, with the API issuing join tokens after a permission check.

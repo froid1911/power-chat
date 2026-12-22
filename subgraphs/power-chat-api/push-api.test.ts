@@ -112,6 +112,12 @@ describe("who is active", () => {
     expect(windows.isActive("bob", 1000)).toBe(false);
     expect(windows.isActive("ann", 1000)).toBe(true);
   });
+  it("can last longer, for reports from a tab in the background", () => {
+    const windows = new ActiveWindows(75_000);
+    windows.note("bob", "desk", true, 0);
+    expect(windows.isActive("bob", 75_000)).toBe(true);
+    expect(windows.isActive("bob", 75_001)).toBe(false);
+  });
   it("ends after 20 seconds of silence", () => {
     const windows = new ActiveWindows();
     windows.note("bob", "desk", true, 0);

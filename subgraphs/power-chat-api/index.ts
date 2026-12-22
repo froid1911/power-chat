@@ -59,7 +59,7 @@ import {
   type AttachmentDto,
   type GifDto,
 } from "./attachments.js";
-import { ActiveWindows } from "./active.js";
+import { ActiveWindows, BACKGROUND_SILENCE_MS } from "./active.js";
 import { type Presence, PresenceBook } from "./presence.js";
 import { publish, subscribe, type ChatEvent } from "./bus.js";
 import { muteUntil, parseSubscription } from "./push-input.js";
@@ -182,6 +182,7 @@ type ChatCache = {
   online?: PresenceBook;
   floors: Map<string, { minMs: number; minSequence: number }>;
   active?: ActiveWindows;
+  chiming?: ActiveWindows;
 };
 
 const CACHE_KEY = Symbol.for("power-chat.cache");
@@ -206,6 +207,14 @@ function cache(): ChatCache {
 function activeWindows(): ActiveWindows {
   return (cache().active ??= new ActiveWindows());
 }
+
+/** Devices on which an open window plays its own sound, by {@link deviceKey}. */
+function chimingDevices(): ActiveWindows {
+  return (cache().chiming ??= new ActiveWindows(BACKGROUND_SILENCE_MS));
+}
+/** Someone can only speak for a device they are signed in on. */
+const deviceKey = (userId: string, serverId: string, endpoint: string) =>
+  [userId, serverId, endpoint].join("\n");
 
 function remember(message: MessageDto): void {
   const recent = cache().recent;
@@ -391,6 +400,11 @@ export class PowerChatApiSubgraph extends Subgraph {
     levels: async (serverId, channelId, userIds) =>
       levelFor(await this.pushes(), serverId, channelId, userIds, now()),
     isActive: (userId) => activeWindows().isActive(userId, Date.now()),
+    isChiming: ({ userId, serverId, endpoint }) =>
+      chimingDevices().isActive(
+        deviceKey(userId, serverId, endpoint),
+        Date.now(),
+      ),
     lastRead: async (userId, channelId) => {
       const row = await (
         await this.reads()
@@ -493,7 +507,15 @@ export class PowerChatApiSubgraph extends Subgraph {
 
   /** What waits for the viewer in each channel they may read. */
   async unreadOf(read: ReadClient, serverId: string, viewer: string) {
-    if (!viewer) return { serverId, channels: [], unread: 0, mentions: 0 };
+    if (!viewer) {
+      return {
+        serverId,
+        channels: [],
+        unread: 0,
+        mentions: 0,
+        level: "MENTIONS",
+      };
+    }
     const { state, hidden } = await this.viewOf(read, serverId, viewer);
     const channelIds = state.channels
       .filter((channel) => channel.kind !== "VOICE" && !hidden.has(channel.id))
@@ -517,6 +539,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       channels,
       unread: channels.reduce((sum, c) => sum + (c.muted ? 0 : c.unread), 0),
       mentions: channels.reduce((sum, c) => sum + c.mentions, 0),
+      level: mutes.level,
     };
   }
 
@@ -712,6 +735,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         { auth: "public", body: "none" },
         (_request, ctx) => {
           activeWindows().end(ctx.params.windowId);
+          chimingDevices().end(ctx.params.windowId);
           online().end(ctx.params.windowId);
           return new Response(null, { status: 204 });
         },
@@ -2477,7 +2501,7 @@ export class PowerChatApiSubgraph extends Subgraph {
 
       schema.mutation("powerChatHeartbeat", {
         description:
-          "Keeps the caller online and in a voice channel. Nothing is stored; presence expires after 45 seconds.",
+          "Keeps the caller online and in a voice channel. Nothing is stored; presence expires after 75 seconds.",
         args: {
           serverId: ph.String({ required: true }),
           userId: ph.String({ required: true }),
@@ -2492,6 +2516,10 @@ export class PowerChatApiSubgraph extends Subgraph {
           active: ph.Boolean({
             description:
               "Whether the caller is using this window now. While one is, their devices get no push notifications.",
+          }),
+          chimes: ph.String({
+            description:
+              "The push endpoint of this browser, while this window plays a sound for new messages: its notifications are silent then.",
           }),
         },
         type: ph.list(ph.ref(PowerChatPresenceUser, { required: true }), {
@@ -2508,6 +2536,16 @@ export class PowerChatApiSubgraph extends Subgraph {
               !!args.active && !args.leaving,
               Date.now(),
             );
+            // Sound turned off, or the window is going: forget it first.
+            chimingDevices().end(args.windowId);
+            if (args.chimes && args.chimes.length <= 1024 && !args.leaving) {
+              chimingDevices().note(
+                deviceKey(userId, args.serverId, args.chimes),
+                args.windowId,
+                true,
+                Date.now(),
+              );
+            }
           }
           const windowId = args.windowId?.slice(0, 64) ?? "";
           const before = people.of(args.serverId, userId, Date.now());

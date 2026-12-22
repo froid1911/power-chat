@@ -25,6 +25,7 @@ function world() {
   const w = {
     levels: { bob: "MENTIONS", cleo: "MENTIONS" } as Record<string, Level>,
     active: new Set<string>(),
+    chiming: new Set<string>(),
     read: {} as Record<string, string>,
     deleted: new Set<string>(),
     blind: new Set<string>(),
@@ -66,6 +67,7 @@ function world() {
     levels: (_server, _channel, ids) =>
       Promise.resolve(new Map(ids.map((id) => [id, w.levels[id] ?? "ALL"]))),
     isActive: (id) => w.active.has(id),
+    isChiming: (device) => w.chiming.has(device.userId),
     lastRead: (id) => Promise.resolve(w.read[id] ?? null),
     isDeleted: (id) => Promise.resolve(w.deleted.has(id)),
     canSee: (id) => Promise.resolve(!w.blind.has(id)),
@@ -181,6 +183,16 @@ describe("what a notification says", () => {
     void post("", { hasFiles: true });
     await w.pass(5000);
     expect(w.sent[0].payload.body).toBe("Sent a file");
+  });
+
+  it("is silent on a device where the open chat plays its own sound", async () => {
+    const { w, post } = world();
+    w.chiming.add("bob");
+    void post("@Bob and @Cleo");
+    await w.pass(5000);
+    expect(
+      Object.fromEntries(w.sent.map((s) => [s.to, s.payload.silent])),
+    ).toEqual({ bob: true, cleo: false });
   });
 
   it("keeps the text to itself when asked to", async () => {

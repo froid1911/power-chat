@@ -99,6 +99,13 @@ export function createPushDevice(deps: {
 
     turnOn,
 
+    /** This browser's address for a server's notifications, if it has one. */
+    async endpoint(api: PushApi, serverId: string): Promise<string | null> {
+      const entry = read()[keyOf(api, serverId)];
+      if (!entry) return null;
+      return (await browser.current(entry.publicKey))?.endpoint ?? null;
+    },
+
     async turnOff(api: PushApi, serverId: string): Promise<void> {
       const key = keyOf(api, serverId);
       const entry = read()[key];

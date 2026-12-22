@@ -27,47 +27,47 @@ importers:
         specifier: 0.2.20
         version: 0.2.20(@electric-sql/pglite@0.3.15)
       '@powerhousedao/clint':
-        specifier: 6.3.4
-        version: 6.3.4(131573a514190e85fbeb7dead2f8a60a)
+        specifier: 6.3.5
+        version: 6.3.5(b9da5b2e029a1e70fcc5093479332233)
       '@powerhousedao/connect':
-        specifier: 6.3.4
-        version: 6.3.4(0f86ad2e260748cd9cc7489521735bdc)
+        specifier: 6.3.5
+        version: 6.3.5(0f86ad2e260748cd9cc7489521735bdc)
       '@powerhousedao/connect-core':
-        specifier: 6.3.4
-        version: 6.3.4(9b65066a881e1c4f1725f77576ae00de)
+        specifier: 6.3.5
+        version: 6.3.5(9b65066a881e1c4f1725f77576ae00de)
       '@powerhousedao/design-system':
-        specifier: 6.3.4
-        version: 6.3.4(00482b069e221d784459d780064a03dd)
+        specifier: 6.3.5
+        version: 6.3.5(00482b069e221d784459d780064a03dd)
       '@powerhousedao/desktop':
-        specifier: 6.3.4
-        version: 6.3.4(be7fd54e8a1fdc12da9bec8ba3964cda)
+        specifier: 6.3.5
+        version: 6.3.5(be7fd54e8a1fdc12da9bec8ba3964cda)
       '@powerhousedao/document-engineering':
         specifier: 1.40.5
         version: 1.40.5(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(graphql@16.12.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(zod@4.6.5)
       '@powerhousedao/host-core':
-        specifier: 6.3.4
-        version: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+        specifier: 6.3.5
+        version: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       '@powerhousedao/ph-cli':
-        specifier: 6.3.4
-        version: 6.3.4(a73e9a0fff8448ec885929e55e8d15c1)
+        specifier: 6.3.5
+        version: 6.3.5(a1bdc3160d7a2ecfd14780d788a4f202)
       '@powerhousedao/reactor':
-        specifier: 6.3.4
-        version: 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+        specifier: 6.3.5
+        version: 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       '@powerhousedao/reactor-api':
-        specifier: 6.3.4
-        version: 6.3.4(ab9e2aa0519c07cb71890761eecdc3bf)
+        specifier: 6.3.5
+        version: 6.3.5(ce9cb76d769b148ce09eab023a7c5f04)
       '@powerhousedao/reactor-browser':
-        specifier: 6.3.4
-        version: 6.3.4(37866f305517a5f36ebcc4f7f4651de6)
+        specifier: 6.3.5
+        version: 6.3.5(37866f305517a5f36ebcc4f7f4651de6)
       '@powerhousedao/shared':
-        specifier: 6.3.4
-        version: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+        specifier: 6.3.5
+        version: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       '@powerhousedao/switchboard':
-        specifier: 6.3.4
-        version: 6.3.4(e9f555f412dd189fe7ff0021bff79bcb)
+        specifier: 6.3.5
+        version: 6.3.5(5af048be96a66a079cc58926a65a84df)
       '@powerhousedao/vetra-studio':
-        specifier: 6.3.4
-        version: 6.3.4(5dcaac9cfb3d5d90ecd4f121f352c7ae)
+        specifier: 6.3.5
+        version: 6.3.5(2f4077b041d9337cc4b7032872611374)
       '@tailwindcss/cli':
         specifier: ^4.1.18
         version: 4.3.5
@@ -96,8 +96,8 @@ importers:
         specifier: 4.3.0
         version: 4.3.0
       document-model:
-        specifier: 6.3.4
-        version: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+        specifier: 6.3.5
+        version: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       graphql:
         specifier: 16.12.0
         version: 16.12.0
@@ -2729,28 +2729,28 @@ packages:
   '@polka/url@1.0.0-next.29':
     resolution: {integrity: sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww==}
 
-  '@powerhousedao/analytics-engine-browser@6.3.4':
-    resolution: {integrity: sha512-4c+d4DyBTYXv+6Z9Lp0e8o2V8rIRMbxjlcZYUr/nUigPeCOr/VRYy6Vy82kHap47QlGbstt9LYfxsmmBgF0aTA==}
+  '@powerhousedao/analytics-engine-browser@6.3.5':
+    resolution: {integrity: sha512-LRduvz9PHDc/CuO5ALZpAlxw0QtWqJUN1qVcNz8NMXsLpsDpb3xV/Ppx40DzQdEbqnZr2289OS3BGOKCz0QI8w==}
 
-  '@powerhousedao/analytics-engine-core@6.3.4':
-    resolution: {integrity: sha512-rK1U5V9NoAy8IzLI4Yxq77cceX41JgVvZCe8ULbjgwLWyBdSXdEqYWwm6mnpt+F3PMUheTqZ5UBche5dtVbDlQ==}
+  '@powerhousedao/analytics-engine-core@6.3.5':
+    resolution: {integrity: sha512-4SuhkrmCbwYzoRg0/TLm7Htzk+4yRmuFHudKx769WL+CRV3bwmYQA5KnKqoZr0UxvXsuuDHM6cskIpvtGAY4PA==}
 
-  '@powerhousedao/analytics-engine-graphql@6.3.4':
-    resolution: {integrity: sha512-MeiEbL7PL9fw9JpT4cPTEurAQW7eoEYF7HtJq6m+ltSRDzk8eueWcz8Jq3CqkGM5kH2JEbCR22GofyA4v9bXgg==}
+  '@powerhousedao/analytics-engine-graphql@6.3.5':
+    resolution: {integrity: sha512-im82QLDJ+DO0rDQl68WX8LLlSlgqksTFFJEIyILuc2rrnOvAbk+nG1ylEUGSJlJywiXJ7NUR5lLHAHI+yrM7Rg==}
 
-  '@powerhousedao/analytics-engine-knex@6.3.4':
-    resolution: {integrity: sha512-qcTVywci2yOUEFhuoHBvmVmxPawfSYrDOImJwiUCE6c9HHtGqbBPFfMXO7SPN2bIZHAkMWaBIO2Tjax5NZDAZw==}
+  '@powerhousedao/analytics-engine-knex@6.3.5':
+    resolution: {integrity: sha512-f4JJ0UQ9X5VJLaAfPDPZVeduyvdeFN7fPDmhKJDhV6j1WQf3BjqLkVr3HBqJnxoNjbHDZZNxAQwScp8qcFYMnw==}
     peerDependencies:
       knex: ^3.1.0
     peerDependenciesMeta:
       knex:
         optional: true
 
-  '@powerhousedao/analytics-engine-pg@6.3.4':
-    resolution: {integrity: sha512-xH8rlsT07YvcfYq7++aSGoxW49UeF2UnvDZaiTiaNrWUaZBs1y+q1WW4bnAml6phO2MG9hR8qsLjRd7VpGQ1Mw==}
+  '@powerhousedao/analytics-engine-pg@6.3.5':
+    resolution: {integrity: sha512-Qod0dWEaLy2kP811d4QuJSIrGX1vdgVQR4SJhXZ9R9bn6yR+hEjGLKPgxmSN7A+9B51FkrhhSkRzsjYPJdDpgg==}
 
-  '@powerhousedao/builder-tools@6.3.4':
-    resolution: {integrity: sha512-urvMwj8DPCCvR50v2wJGDEugvKgvLBK2SAZ0xrSlRNUvJOlIbA/gTqB/iW+u8iEmn5HoyO+SFy7Ms1ZYqwJQ6Q==}
+  '@powerhousedao/builder-tools@6.3.5':
+    resolution: {integrity: sha512-5T9uFszw3ZoMdJizDE8+GGwX15camAxKt86M7TDDhqB1dagSe9mf3KroBHZhB92tjjiFin6c3Z31mVTcqo4OcQ==}
     peerDependencies:
       '@sentry/vite-plugin': ^4.3.0
       vite-plugin-externalize-dependencies: ^1.0.1
@@ -2760,8 +2760,8 @@ packages:
       vite-plugin-externalize-dependencies:
         optional: true
 
-  '@powerhousedao/clint@6.3.4':
-    resolution: {integrity: sha512-vAHielfDC7vjYbDKMXGna8IcT/KDMvRV5ih/zAHTsUWJvPgDsy8rDRWDZaIY8N/tIdfM9DAyGnn0gPsYrT8D9g==}
+  '@powerhousedao/clint@6.3.5':
+    resolution: {integrity: sha512-6KTAJejt7kyGhbO1LyRNmT2/1eCNsJwOY/VtHlupi3muR2U7zsaMHP/OMvLLZ5fEYVcl3c9FKE10M1lZ4Tg1Zg==}
     peerDependencies:
       '@electric-sql/pglite': '>=0.2.0'
       '@mastra/core': '>=1.41.0'
@@ -2777,8 +2777,8 @@ packages:
       '@mastra/memory':
         optional: true
 
-  '@powerhousedao/codegen@6.3.4':
-    resolution: {integrity: sha512-oXZoAKn5lcrzUcOcAoguLfU8bbjpcgC28Im7OBPc7KhjYm1OlVDe2QfRcDGXdc1LfrrYAERFgepFYt2XQvP+4Q==}
+  '@powerhousedao/codegen@6.3.5':
+    resolution: {integrity: sha512-pfFTa46b6DgnpOtl415jOszhhs7aeFaTQk1EpwNKTwLofQumUhAY4AgfRIJp22fo4iDX89vYajXS3m5IPWM4yw==}
     peerDependencies:
       graphql: ^16
       vite: 8.3.8
@@ -2786,41 +2786,41 @@ packages:
       vite:
         optional: true
 
-  '@powerhousedao/common@6.3.4':
-    resolution: {integrity: sha512-0z+DNm1FOYBtuxP83LW1c6vH8oD2lGgJl0CBRb6ZWNT0fMtpdsFjEcDcGT/ZmVZnqoVaBtrl2xsb35kMx0TNEg==}
+  '@powerhousedao/common@6.3.5':
+    resolution: {integrity: sha512-+syCzHnUrPmga+cSfC1DtyhomNNwRDsg/1VU1HoLdbtPjpBKmzSI+PLJazkwMlmV1RfywutwMtd0ZOmGXbIH3g==}
     peerDependencies:
       react: '>=19.0.0'
       react-dom: '>=19.0.0'
 
-  '@powerhousedao/config@6.3.4':
-    resolution: {integrity: sha512-ApIoH4+5KnY6tUdh+kBbKu1wuNrvbTIOSTrE27Ls2KLyaxy9VBTslTP65kOPVHiioNJ/e47v9xdSk5xkBJsDMQ==}
+  '@powerhousedao/config@6.3.5':
+    resolution: {integrity: sha512-kx/8y7KZkPmDgi+WNGvsHfTmbY0PjMXLpqMq9W/e1OZbVpUmQdT2Z1qVmvgHJKPvrMI+tteZvG9DKIxBKaFRcA==}
 
-  '@powerhousedao/connect-core@6.3.4':
-    resolution: {integrity: sha512-Eh/xPwEGBp8ycn49UHgUO8QwWTyhqIu2BIZzIJTGwjp/Gb8EMLVnVTtO7ZOpBBFzymL0GrGQ6joBrgTyBRjgmw==}
+  '@powerhousedao/connect-core@6.3.5':
+    resolution: {integrity: sha512-c6Nr1F0qsQ1ngFfnZBSx383SxJc8xNNaLNHbKctfG9hGb8JJOKI52sz2DlAgo3L/raJJ954HptHP7EaLVmrimQ==}
     peerDependencies:
       '@tanstack/react-router': ^1.170.41
       react: '>=19.0.0'
       react-dom: '>=19.0.0'
 
-  '@powerhousedao/connect@6.3.4':
-    resolution: {integrity: sha512-Nj9a7izJ1uvl5B3BNAKxzfL2q86VwJHkaGAiq1GKLVzxGkdFNK857m11fVETyaJRzB53V1+AvH5E+1eK+W1pZw==}
+  '@powerhousedao/connect@6.3.5':
+    resolution: {integrity: sha512-grjoiOeVgjAyQgUxM/+f+5x8k/itpS2B/gdjQN2lS2xd+bhNudcz4fZQxspegui46wyQFAZ1tkwyHlU7chnZQA==}
     engines: {node: '>=24.0.0'}
     peerDependencies:
       '@tanstack/react-router': ^1.170.41
       react: '>=19.0.0'
       react-dom: '>=19.0.0'
 
-  '@powerhousedao/design-system@6.3.4':
-    resolution: {integrity: sha512-vERTOt/mZpuJc3pGhkSTEMnDdAKreVlyREBlof5xL06vPY69YGq15L31EIeWfH6zR9wkNA8FNeRUS+rsluVJIg==}
+  '@powerhousedao/design-system@6.3.5':
+    resolution: {integrity: sha512-A/L+VvwUA41+v8TtOKW2BEtO72n42dqjWeMZXs9GOqViKgTti9JPFZ/bJmRi6eAV2FeapN2STgAxm42SFyfBXA==}
     peerDependencies:
       react: '>=19.0.0'
       react-dom: '>=19.0.0'
 
-  '@powerhousedao/desktop@6.3.4':
-    resolution: {integrity: sha512-G9slTsBr4IMvJacXJql6KgV2x/w46kYwhhLutndOjwH/eGJ5BT6NeXcxPDNll+VQ8qTLFc7j8w2tPF3bprrr1g==}
+  '@powerhousedao/desktop@6.3.5':
+    resolution: {integrity: sha512-J4rbMzM6wNQHOK1FiZZrECvdNXfRGK0S8Gz/pHUFZpIxuwFXdYZDDV5HmgQZ9ZGlUbru/enOZz6BufYQXHKhFA==}
 
-  '@powerhousedao/devtools@6.3.4':
-    resolution: {integrity: sha512-mjHzRonG7lug6bRqqjYCVI8/NvCHoW6XbnFcOOKEb7ETtykPoDEWrypXDYoaOyoLSP8GjChDqF9RkFCH2UCixQ==}
+  '@powerhousedao/devtools@6.3.5':
+    resolution: {integrity: sha512-QUdk56aqHdXslewY97y5fjILhL6YRVtD5KT0vSpwRVGnFoOhwoyR9Ot+DCNMt+c0LqG1tVYZtih28NCY80kcfw==}
     peerDependencies:
       vite: 8.3.8
     peerDependenciesMeta:
@@ -2835,44 +2835,44 @@ packages:
       react-dom: ^19.2.0
       zod: ^4.0.0
 
-  '@powerhousedao/host-core@6.3.4':
-    resolution: {integrity: sha512-+tlPiCqeTVW//Hgp3N3xRxVY2tXdLTUBoz303sWRdCsbb9956CgqM5O23ml8BxOHMcjSkt+zxubTAH2wrNh5ow==}
+  '@powerhousedao/host-core@6.3.5':
+    resolution: {integrity: sha512-y2FOT2Zu3s2rAxNZijni9iwE2c1ATUaBn6YE7qVIKG8/PA9Vfeg6bkpzjMKc50TrmfHPQ/pRyv2umlkrVNs9jA==}
 
-  '@powerhousedao/opentelemetry-instrumentation-reactor@6.3.4':
-    resolution: {integrity: sha512-UZSlqIbvwG4yHGW97nQewZ1vHK+NFyzqQbPOyiLFqa23hKRkt6nGitZ2Xi0HgL5fb///KWQLGD30oJh5rrKvFA==}
+  '@powerhousedao/opentelemetry-instrumentation-reactor@6.3.5':
+    resolution: {integrity: sha512-pBVvrdj+KTYCEWc1obVdNDnZF8na84gBCFrZDLgNKqLQncdqaq6LbyKbIQPdsAqD0DvpxujS0W2YEvnwTk2U+Q==}
     peerDependencies:
-      '@powerhousedao/reactor': 6.3.4
+      '@powerhousedao/reactor': 6.3.5
 
-  '@powerhousedao/ph-cli@6.3.4':
-    resolution: {integrity: sha512-gnLvWpZACR8fC5p/RdrqB6ZjAIblBArykTiXUrG7PeY6DDibuWEF6+gBS8cNM+DgaybCQYXvZLVgeXpzm4p87Q==}
+  '@powerhousedao/ph-cli@6.3.5':
+    resolution: {integrity: sha512-lU+HOMKxzhRst9csqA3mhlCza3zFV+yyaa3v/w6bqQHEhX4GUJTHhByGLpuFWwUKuKhg8/Ds63skdW2uF5OZyQ==}
     engines: {node: '>=24.0.0'}
     hasBin: true
 
-  '@powerhousedao/ph-run@6.3.4':
-    resolution: {integrity: sha512-Nl+MpISabnxFIgavQ6ricl8wXMXsvy1sa8leXROzVd3xDIbXvk22xt6/dEdOCsrgzU4fTEUn5OcsLok/RnLeew==}
+  '@powerhousedao/ph-run@6.3.5':
+    resolution: {integrity: sha512-Zrf0ymUhUiG89rATzvwgWzGvVgi81YUI4UwrtgJ/Qd2MZRWwQB1jVeqlhxIUXJf9/2yzlii8gH7dekoIFQ2y0A==}
     engines: {node: '>=24.0.0'}
     hasBin: true
 
-  '@powerhousedao/pieces-framework@6.3.4':
-    resolution: {integrity: sha512-VohwqUmqCH7YLR+/E9sV8PSVTPf0saLupsDm6lV4kCv/fNDyalr1YJY5UcGO/kschu6qM4G1FceLpqxJCdrUnA==}
+  '@powerhousedao/pieces-framework@6.3.5':
+    resolution: {integrity: sha512-CiUvaoGyfM06um1eocaooZBy/kQsGDUJl8NJrn6G7rQxmkpEDjxrNxRtWdsIJmnsJrgkUu1adNZUoE9yux+KZw==}
     peerDependencies:
-      '@powerhousedao/reactor': 6.3.4
-      '@powerhousedao/shared': 6.3.4
+      '@powerhousedao/reactor': 6.3.5
+      '@powerhousedao/shared': 6.3.5
     peerDependenciesMeta:
       '@powerhousedao/reactor':
         optional: true
       '@powerhousedao/shared':
         optional: true
 
-  '@powerhousedao/powerhouse-vetra-packages@6.3.4':
-    resolution: {integrity: sha512-/WF1PKFMys17epF9M7dv/wk8G1MOUVFjcFhx35jabmFgpQpNzr4T0NvyQZPJEjWJj0z3k50CNR44itlgiC+yHQ==}
+  '@powerhousedao/powerhouse-vetra-packages@6.3.5':
+    resolution: {integrity: sha512-uEA0zD+uSz414Nfubpq6uoHZ1Fyuq4z5nHDiIPmgC2vaUG+QaHaB17mf8S3CW7N13Wla5kaoqEMiTkruRekicQ==}
     peerDependencies:
       graphql: ^16
       react: ^19
       react-dom: ^19
 
-  '@powerhousedao/reactor-api@6.3.4':
-    resolution: {integrity: sha512-l4FvXcKVi5QrjbNXXyrohwEzCyu5p/xpTJWrxD4LJcTwtce+WBELngLBw1dQnx5gJSIdmVLp2MkqvBERbD80/A==}
+  '@powerhousedao/reactor-api@6.3.5':
+    resolution: {integrity: sha512-dEmXhzy6JHswmHV5s6nR2DxYgctczGjIbKMYMzbHEzcnITkXdR9JxgzptAgjUCpnkhATHkMFVT/GHMMy8gj/2g==}
     peerDependencies:
       '@fastify/cors': ^11.0.1
       '@fastify/formbody': ^8.0.1
@@ -2902,30 +2902,30 @@ packages:
       vite:
         optional: true
 
-  '@powerhousedao/reactor-attachments@6.3.4':
-    resolution: {integrity: sha512-O1i11ZkdEG8C/1+J2+ESMl8ViTiyivY2xO2qGfwJUSBRizYBUx7ebU1SuqGH/aoYoa84nBfUwbB9ucX0cg5KSw==}
+  '@powerhousedao/reactor-attachments@6.3.5':
+    resolution: {integrity: sha512-sabwevjD5IvpBrzBpF/RqlYMuA92A4ii84v4BoO8KwZoy37nopk74CTvAgGW1TStV/Zz9KoN+chQuQLhynbEOg==}
 
-  '@powerhousedao/reactor-browser@6.3.4':
-    resolution: {integrity: sha512-ghGcBFPwCHggnEQLOa7GzFAcWw83LOCB3qKeE53x+IvT8Zu8V1buuIqfYSyvnlQvaQ9WUQeAeDUOGWqYg1VWTQ==}
+  '@powerhousedao/reactor-browser@6.3.5':
+    resolution: {integrity: sha512-kh8FaEWZLm+gHugTQXk+dODsWCX55eKikLeZi4QPpjDI/seHF28ESDwymCwjipUHKefv7wgTtSaa7Ul/gJxB0Q==}
     peerDependencies:
       graphql: ^16
       graphql-tag: ^2
       react: '>=19.0.0'
       react-dom: '>=19.0.0'
 
-  '@powerhousedao/reactor-drive@6.3.4':
-    resolution: {integrity: sha512-VDI2NV9g076vHzGs18L3q+bi9bKs6VFVgtGuu3hNbsKqya/ZZLnU7jsLlWrPtnvnbCVG9iidi0bEjfFEaF89Wg==}
+  '@powerhousedao/reactor-drive@6.3.5':
+    resolution: {integrity: sha512-rz4ZwhRSAipsVMxa1vpGdoyRWjNbJoD61/OZSCtrNjwdRlbhZ+G3jaeEdrI3I1AEKG/6cm3wifZUC9KpTWzQkw==}
 
-  '@powerhousedao/reactor-group@6.3.4':
-    resolution: {integrity: sha512-1VrqbsTp8mEg6YeH7PcAmOmN57LE/fRD3b11hx4Q2zSbdf1GLeoejp8ubd2GK9x3xw0i+tle6OPlOx1VLHLRow==}
+  '@powerhousedao/reactor-group@6.3.5':
+    resolution: {integrity: sha512-ezsB3D9UAaFOVqzRDH0AQaaEJC+yQ2fCUZv3VbX6wAKv3JMoWUHcB8vLz7SBuiYdiSMt+y3sKnDSNP638VTvGw==}
     peerDependencies:
-      '@powerhousedao/reactor-browser': 6.3.4
+      '@powerhousedao/reactor-browser': 6.3.5
     peerDependenciesMeta:
       '@powerhousedao/reactor-browser':
         optional: true
 
-  '@powerhousedao/reactor-mcp@6.3.4':
-    resolution: {integrity: sha512-CTere2MDfxzW6+C64qQlFR5wLJ99Td6N/oYYJsZzPBm+kuud0/O2Mlq1/6SAA3WS24z3M5XftLesuhxincUcSQ==}
+  '@powerhousedao/reactor-mcp@6.3.5':
+    resolution: {integrity: sha512-leQJ3iyLB+zBNVJQK0tGOA3VTLrxYyu8G6C3tWzHB+1ILNaNTwC2CduETFoReV8d49J12HC8+iT9AFGSdki0yg==}
     hasBin: true
     peerDependencies:
       vite: 8.3.8
@@ -2933,20 +2933,20 @@ packages:
       vite:
         optional: true
 
-  '@powerhousedao/reactor-privacy@6.3.4':
-    resolution: {integrity: sha512-We4cKp77qen7QT9lsJDRwfT62PLE4E7rSmJx35z1cYQrt1gns4EQRrf88gN+nS4aNx+IC3rl+wd35TTKIeQY4Q==}
+  '@powerhousedao/reactor-privacy@6.3.5':
+    resolution: {integrity: sha512-Ct/cvHH8+zZqTIZR52foGUWh/UYkvyZuF2lw3gOz9kXpD2COi8/mzfZl4CG7Z4dFatggQJpQaF8CatIZfw0nkA==}
 
-  '@powerhousedao/reactor-router@6.3.4':
-    resolution: {integrity: sha512-iFcK6vWff3idjwVY9g37Kb9jCUx74v0fDN8JFzO6MVBNJhUJNNAaV7HWVvOUuDLz4RJrk4hD8UTj41VDAxviDg==}
+  '@powerhousedao/reactor-router@6.3.5':
+    resolution: {integrity: sha512-YAvAZZBAaqHZ+M10wa82SkkdWqAbn8bUAcs7KlFdA/JnxXAGlIY7KuNLS0iVPj4+y58KgO686Chfa0PjfaY+0A==}
 
-  '@powerhousedao/reactor-workflow@6.3.4':
-    resolution: {integrity: sha512-QNh/VhzB9O549N0NU6oTpCx3zAxpyfEX5ZJAQ1dIaB3Xe/zib4H3AfXfKxCr02n724EkaJ24du13u4uzrgt2Hg==}
+  '@powerhousedao/reactor-workflow@6.3.5':
+    resolution: {integrity: sha512-qdoTk4/9Qlz8YojzY634TD581WnAMVw2O+uIOf+/OID/2i4cI5ypZpSrB+W5LZz+4VeZKhOaOcQ/0gIbFKH0IA==}
 
-  '@powerhousedao/reactor@6.3.4':
-    resolution: {integrity: sha512-dc+NBuMSoVPSg8lbLsvZjya0aAUQOYqHLKiMhesJslLViBRU3yaTq6b676u/C0pcuYMXhdJySV1+RNHdmRUB0A==}
+  '@powerhousedao/reactor@6.3.5':
+    resolution: {integrity: sha512-sGPsXVEC8Jc6kOmjKx6oo1S2hVKTYONyDCW0SQ//srWKZY5np4StffBxt9afwC9j/HtI2+BgjOC67JBaY8Ob4g==}
 
-  '@powerhousedao/shared@6.3.4':
-    resolution: {integrity: sha512-hbUpUydNKSOdoywR5WfFKj9LQyemYWYEeZ/GE2/2w+6X110lcw0ofUVgMT+jdsU01Egih6xtSMarcvYdIsNrjw==}
+  '@powerhousedao/shared@6.3.5':
+    resolution: {integrity: sha512-oGHaELRar2e3lBSa/m19QvgLUl80/CZWqwzcw5DMMEdVeyV+0DaE/wISdYyp8iYZGYn4UWXOmrcRVGfjOsCpUg==}
     peerDependencies:
       '@electric-sql/pglite': ^0.3.15
       '@sentry/node-core': ^10.52.0
@@ -2959,12 +2959,12 @@ packages:
       rolldown:
         optional: true
 
-  '@powerhousedao/switchboard@6.3.4':
-    resolution: {integrity: sha512-bTIm7+0dCCWk5hCXpVyeJUyAVLaj+3eTQuehammMQFhFVUdEz5pz7q4mJw+VtqA8uxleHpPS/lWcZeI0e9Hndg==}
+  '@powerhousedao/switchboard@6.3.5':
+    resolution: {integrity: sha512-EESqzNZmN95f5i5QYGvorMZ28Tgn89NdeGSMz52HD+kCCHwtmG2qZR+4wtVxF09SQhaILmxd+x5XS615s5vSBw==}
     engines: {node: '>=24.0.0'}
     hasBin: true
     peerDependencies:
-      '@powerhousedao/vetra': 6.3.4
+      '@powerhousedao/vetra': 6.3.5
       react: '>=19.0.0'
       vite: 8.3.8
     peerDependenciesMeta:
@@ -2973,19 +2973,19 @@ packages:
       vite:
         optional: true
 
-  '@powerhousedao/vetra-studio@6.3.4':
-    resolution: {integrity: sha512-gHzOxf6aQU1e9wM0WELrWoZjgtud+yt/eDjwX7vNnw0id6ro8IkV04DvTbl74AxRu3c3sri/PtDVrbey9D5gGA==}
+  '@powerhousedao/vetra-studio@6.3.5':
+    resolution: {integrity: sha512-sVvDpYenVrekZbQMTExMMBVqIaZRouzabl59g4MNUJgJIza+chmRsRMa7A1QX+W8bf4/TEyHH8t5mfxuHyRsQw==}
     peerDependencies:
-      '@powerhousedao/reactor-api': 6.3.4
+      '@powerhousedao/reactor-api': 6.3.5
 
-  '@powerhousedao/vetra@6.3.4':
-    resolution: {integrity: sha512-oUs4H7hXFfMZMT/5Z02Pe9uHfAF/OCibq5gc+Z4yWrTk1fxhVPPgd/aW+Q1A/p7rWEFdmgqyChW6FbiSe/4DsA==}
+  '@powerhousedao/vetra@6.3.5':
+    resolution: {integrity: sha512-wjg7KMpidyrJt9Y+uUrgDyG2YWaB8tFwVR+vs+ZIfsUc7uyK6/Y4JIJYh4zAShc0wv0iB425Phmz2uGt6MNdzA==}
 
-  '@powerhousedao/workflow@6.3.4':
-    resolution: {integrity: sha512-Je4ZWXReNcFuv3f3ter7T2W50u+ephwVAruxlI49j5vo7q0untSYX+Itvz6nKeWuLNv1dzggewkBeL3eqSLRdg==}
+  '@powerhousedao/workflow@6.3.5':
+    resolution: {integrity: sha512-gpdcWMaHlla+hCWPtAsxW5SAhbAOoyKWf0brYuMSz6FIZmtjWPOVL/zPiz5Mtc+IVIr6jVyQjOAIiUnyZbKayg==}
     peerDependencies:
-      '@powerhousedao/design-system': 6.3.4
-      '@powerhousedao/reactor-browser': 6.3.4
+      '@powerhousedao/design-system': 6.3.5
+      '@powerhousedao/reactor-browser': 6.3.5
     peerDependenciesMeta:
       '@powerhousedao/design-system':
         optional: true
@@ -3550,8 +3550,8 @@ packages:
       '@types/react':
         optional: true
 
-  '@renown/sdk@6.3.4':
-    resolution: {integrity: sha512-YhnUp4HH+1NNqbBZbYb8ptNYy/+U1t+xNSu/eKdldchtwr6K373LvDMcoBI54HJpDGkK5OU/DdRnCTcfPL+FLQ==}
+  '@renown/sdk@6.3.5':
+    resolution: {integrity: sha512-bT4GxlihhseRMEUyyD1zbZE4kfTgzjwH0h1dfiB1LFavW+JUNhSZi5LAJI9Az1VZ30SUqcdy9yWG+PdZBUah/Q==}
     peerDependencies:
       '@privy-io/react-auth': ^3.25.0
       '@rainbow-me/rainbowkit': ^2.2.11
@@ -6470,8 +6470,8 @@ packages:
     resolution: {integrity: sha512-WkrWp9GR4KXfKGYzOLmTuGVi1UWFfws377n9cc55/tb6DuqyF6pcQ5AbiHEshaDpY9v6oaSr2XCDidGmMwdzIA==}
     engines: {node: '>=8'}
 
-  document-model@6.3.4:
-    resolution: {integrity: sha512-Kul/7p3M9F1OpXOmu+w7eN20ViJrUygSEFI1xl80WofiMmuoFN5s2/yKOoulJN24jcnm7BNISAl4zjvK1ogaeA==}
+  document-model@6.3.5:
+    resolution: {integrity: sha512-pGo0GZ4qoc30lcV0eb6uevdBoyiQQadoj3UNAB8TNhfffVGgorhohU+WQ4uFs6wj8+w1LxyAk+hgegcKuDWfDg==}
     peerDependencies:
       graphql: ^16
     peerDependenciesMeta:
@@ -14676,10 +14676,10 @@ snapshots:
 
   '@polka/url@1.0.0-next.29': {}
 
-  '@powerhousedao/analytics-engine-browser@6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
+  '@powerhousedao/analytics-engine-browser@6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
     dependencies:
       '@electric-sql/pglite': 0.3.15
-      '@powerhousedao/analytics-engine-core': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/analytics-engine-core': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       change-case: 5.4.4
       luxon: 3.7.2
     transitivePeerDependencies:
@@ -14687,9 +14687,9 @@ snapshots:
       - rolldown
       - supports-color
 
-  '@powerhousedao/analytics-engine-core@6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
+  '@powerhousedao/analytics-engine-core@6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
     dependencies:
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       luxon: 3.7.2
     transitivePeerDependencies:
       - '@electric-sql/pglite'
@@ -14697,9 +14697,9 @@ snapshots:
       - rolldown
       - supports-color
 
-  '@powerhousedao/analytics-engine-graphql@6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
+  '@powerhousedao/analytics-engine-graphql@6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
     dependencies:
-      '@powerhousedao/analytics-engine-core': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/analytics-engine-core': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       luxon: 3.7.2
     transitivePeerDependencies:
       - '@electric-sql/pglite'
@@ -14707,9 +14707,9 @@ snapshots:
       - rolldown
       - supports-color
 
-  '@powerhousedao/analytics-engine-knex@6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(knex@3.1.0(pg@8.18.0))(rolldown@1.2.19)':
+  '@powerhousedao/analytics-engine-knex@6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(knex@3.1.0(pg@8.18.0))(rolldown@1.2.19)':
     dependencies:
-      '@powerhousedao/analytics-engine-core': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/analytics-engine-core': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       change-case: 5.4.4
       luxon: 3.7.2
     optionalDependencies:
@@ -14720,10 +14720,10 @@ snapshots:
       - rolldown
       - supports-color
 
-  '@powerhousedao/analytics-engine-pg@6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
+  '@powerhousedao/analytics-engine-pg@6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
     dependencies:
-      '@powerhousedao/analytics-engine-core': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/analytics-engine-knex': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(knex@3.1.0(pg@8.18.0))(rolldown@1.2.19)
+      '@powerhousedao/analytics-engine-core': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/analytics-engine-knex': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(knex@3.1.0(pg@8.18.0))(rolldown@1.2.19)
       knex: 3.1.0(pg@8.18.0)
       pg: 8.18.0
     transitivePeerDependencies:
@@ -14738,16 +14738,16 @@ snapshots:
       - supports-color
       - tedious
 
-  '@powerhousedao/builder-tools@6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@tanstack/react-router@1.170.41(@types/react@19.3.4)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(@types/node@24.19.5)(graphql@16.12.0)(jiti@2.7.0)(rolldown@1.2.19)(rollup@4.71.1)(terser@5.51.4)(workbox-build@7.4.1)(workbox-window@7.4.1)(yaml@2.9.1)':
+  '@powerhousedao/builder-tools@6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@tanstack/react-router@1.170.41(@types/react@19.3.4)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(@types/node@24.19.5)(graphql@16.12.0)(jiti@2.7.0)(rolldown@1.2.19)(rollup@4.71.1)(terser@5.51.4)(workbox-build@7.4.1)(workbox-window@7.4.1)(yaml@2.9.1)':
     dependencies:
-      '@powerhousedao/config': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/config': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       '@tailwindcss/vite': 4.2.2(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
       '@tanstack/router-generator': 1.167.40
       '@tanstack/router-plugin': 1.168.42(@tanstack/react-router@1.170.41(@types/react@19.3.4)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(rolldown@1.2.19)(rollup@4.71.1)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
       '@tanstack/virtual-file-routes': 1.162.0
       '@vitejs/plugin-react': 6.1.1(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       es-module-lexer: 2.3.2
       magic-string: 0.30.21
       vite: 8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
@@ -14792,17 +14792,17 @@ snapshots:
       - workbox-window
       - yaml
 
-  '@powerhousedao/clint@6.3.4(131573a514190e85fbeb7dead2f8a60a)':
+  '@powerhousedao/clint@6.3.5(b9da5b2e029a1e70fcc5093479332233)':
     dependencies:
-      '@powerhousedao/host-core': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/reactor-api': 6.3.4(ab9e2aa0519c07cb71890761eecdc3bf)
-      '@powerhousedao/reactor-browser': 6.3.4(37866f305517a5f36ebcc4f7f4651de6)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/switchboard': 6.3.4(e9f555f412dd189fe7ff0021bff79bcb)
+      '@powerhousedao/host-core': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/reactor-api': 6.3.5(ce9cb76d769b148ce09eab023a7c5f04)
+      '@powerhousedao/reactor-browser': 6.3.5(37866f305517a5f36ebcc4f7f4651de6)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/switchboard': 6.3.5(5af048be96a66a079cc58926a65a84df)
       cli-highlight: 2.1.11
       commander: 12.1.0
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       handlebars: 4.7.10
       http-proxy: 1.18.1
       ink: 6.8.0(@types/react@19.3.4)(bufferutil@4.2.0)(react@19.2.6)(utf-8-validate@5.0.10)
@@ -14858,20 +14858,20 @@ snapshots:
       - wagmi
       - ws
 
-  '@powerhousedao/codegen@6.3.4(@parcel/watcher@2.6.0)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(bufferutil@4.2.0)(crossws@0.3.5)(graphql@16.12.0)(pg@8.18.0)(rolldown@1.2.19)(tarn@3.1.2)(typescript@7.0.2)(utf-8-validate@5.0.10)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))':
+  '@powerhousedao/codegen@6.3.5(@parcel/watcher@2.6.0)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(bufferutil@4.2.0)(crossws@0.3.5)(graphql@16.12.0)(pg@8.18.0)(rolldown@1.2.19)(tarn@3.1.2)(typescript@7.0.2)(utf-8-validate@5.0.10)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))':
     dependencies:
       '@electric-sql/pglite': 0.3.15
       '@graphql-codegen/add': 6.0.0(graphql@16.12.0)
       '@graphql-codegen/cli': 6.1.1(@parcel/watcher@2.6.0)(@types/node@25.2.3)(bufferutil@4.2.0)(crossws@0.3.5)(graphql@16.12.0)(typescript@7.0.2)(utf-8-validate@5.0.10)
       '@graphql-codegen/typescript': 5.0.7(graphql@16.12.0)
       '@graphql-tools/merge': 9.1.7(graphql@16.12.0)
-      '@powerhousedao/host-core': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/host-core': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       '@types/node': 25.2.3
       arg: 5.0.2
       chalk: 5.6.2
       change-case: 5.4.4
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       graphql: 16.12.0
       graphql-codegen-typescript-validation-schema: 0.18.1(graphql@16.12.0)(zod@4.6.5)
       kysely: 0.28.16
@@ -14911,11 +14911,11 @@ snapshots:
       - utf-8-validate
       - vite-plus
 
-  '@powerhousedao/common@6.3.4(37866f305517a5f36ebcc4f7f4651de6)':
+  '@powerhousedao/common@6.3.5(37866f305517a5f36ebcc4f7f4651de6)':
     dependencies:
-      '@powerhousedao/analytics-engine-core': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor-browser': 6.3.4(37866f305517a5f36ebcc4f7f4651de6)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/analytics-engine-core': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor-browser': 6.3.5(37866f305517a5f36ebcc4f7f4651de6)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       graphql-request: 7.4.0(graphql@16.12.0)
       luxon: 3.7.2
       react: 19.2.6
@@ -14939,24 +14939,24 @@ snapshots:
       - wagmi
       - ws
 
-  '@powerhousedao/config@6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
+  '@powerhousedao/config@6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
     dependencies:
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
     transitivePeerDependencies:
       - '@electric-sql/pglite'
       - '@sentry/node-core'
       - rolldown
       - supports-color
 
-  '@powerhousedao/connect-core@6.3.4(9b65066a881e1c4f1725f77576ae00de)':
+  '@powerhousedao/connect-core@6.3.5(9b65066a881e1c4f1725f77576ae00de)':
     dependencies:
-      '@powerhousedao/host-core': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/reactor-browser': 6.3.4(37866f305517a5f36ebcc4f7f4651de6)
-      '@powerhousedao/reactor-router': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/host-core': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/reactor-browser': 6.3.5(37866f305517a5f36ebcc4f7f4651de6)
+      '@powerhousedao/reactor-router': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       '@tanstack/react-router': 1.170.41(@types/react@19.3.4)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       react: 19.2.6
       react-dom: 19.2.6(react@19.2.6)
     transitivePeerDependencies:
@@ -14978,7 +14978,7 @@ snapshots:
       - wagmi
       - ws
 
-  '@powerhousedao/connect@6.3.4(0f86ad2e260748cd9cc7489521735bdc)':
+  '@powerhousedao/connect@6.3.5(0f86ad2e260748cd9cc7489521735bdc)':
     dependencies:
       '@electric-sql/pglite': 0.3.15
       '@electric-sql/pglite-tools': 0.2.20(@electric-sql/pglite@0.3.15)
@@ -14986,28 +14986,28 @@ snapshots:
       '@openfeature/core': 1.9.1
       '@openfeature/web-sdk': 1.6.2(@openfeature/core@1.9.1)
       '@openpanel/web': 1.5.0
-      '@powerhousedao/config': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/connect-core': 6.3.4(9b65066a881e1c4f1725f77576ae00de)
-      '@powerhousedao/design-system': 6.3.4(00482b069e221d784459d780064a03dd)
+      '@powerhousedao/config': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/connect-core': 6.3.5(9b65066a881e1c4f1725f77576ae00de)
+      '@powerhousedao/design-system': 6.3.5(00482b069e221d784459d780064a03dd)
       '@powerhousedao/document-engineering': 1.40.5(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(graphql@16.12.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(zod@4.6.5)
-      '@powerhousedao/host-core': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/powerhouse-vetra-packages': 6.3.4(@electric-sql/pglite@0.3.15)(@lezer/highlight@1.2.5)(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@sinclair/typebox@0.27.12)(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv@8.20.0)(graphql@16.12.0)(i18next@25.10.10(typescript@7.0.2))(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(rolldown@1.2.19)(superstruct@1.0.4)(typescript@7.0.2)(zod@4.6.5)
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/reactor-attachments': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor-browser': 6.3.4(37866f305517a5f36ebcc4f7f4651de6)
-      '@powerhousedao/reactor-mcp': 6.3.4(@electric-sql/pglite@0.3.15)(@openfeature/core@1.9.1)(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
-      '@powerhousedao/reactor-router': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/vetra': 6.3.4(f9ba601a8353e49c05f72fd0b3271fa0)
-      '@powerhousedao/workflow': 6.3.4(@babel/runtime@8.1.8)(@electric-sql/pglite@0.3.15)(@powerhousedao/design-system@6.3.4(00482b069e221d784459d780064a03dd))(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(rolldown@1.2.19)
+      '@powerhousedao/host-core': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/powerhouse-vetra-packages': 6.3.5(@electric-sql/pglite@0.3.15)(@lezer/highlight@1.2.5)(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@sinclair/typebox@0.27.12)(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv@8.20.0)(graphql@16.12.0)(i18next@25.10.10(typescript@7.0.2))(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(rolldown@1.2.19)(superstruct@1.0.4)(typescript@7.0.2)(zod@4.6.5)
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/reactor-attachments': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor-browser': 6.3.5(37866f305517a5f36ebcc4f7f4651de6)
+      '@powerhousedao/reactor-mcp': 6.3.5(@electric-sql/pglite@0.3.15)(@openfeature/core@1.9.1)(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
+      '@powerhousedao/reactor-router': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/vetra': 6.3.5(f9ba601a8353e49c05f72fd0b3271fa0)
+      '@powerhousedao/workflow': 6.3.5(@babel/runtime@8.1.8)(@electric-sql/pglite@0.3.15)(@powerhousedao/design-system@6.3.5(00482b069e221d784459d780064a03dd))(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(rolldown@1.2.19)
       '@privy-io/react-auth': 3.35.0(@date-fns/tz@1.5.0)(@solana-program/system@0.10.0(@solana/kit@5.5.1(bufferutil@4.2.0)(typescript@7.0.2)(utf-8-validate@5.0.10)))(@solana-program/token@0.9.0(@solana/kit@5.5.1(bufferutil@4.2.0)(typescript@7.0.2)(utf-8-validate@5.0.10)))(@solana/kit@5.5.1(bufferutil@4.2.0)(typescript@7.0.2)(utf-8-validate@5.0.10))(@solana/sysvars@5.5.1(typescript@7.0.2))(@tanstack/query-core@5.108.9)(@tanstack/react-query@5.108.9(@types/react@19.3.4)(react@19.2.6))(@types/react@19.3.4)(bufferutil@4.2.0)(date-fns@4.3.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(typescript@7.0.2)(use-sync-external-store@1.4.0(react@19.2.6))(utf-8-validate@5.0.10)(zod@4.6.5)
       '@rainbow-me/rainbowkit': 2.2.11(@tanstack/react-query@5.108.9(@types/react@19.3.4)(react@19.2.6))(@types/react@19.3.4)(babel-plugin-macros@3.1.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(typescript@7.0.2)(viem@2.58.14(bufferutil@4.2.0)(typescript@7.0.2)(utf-8-validate@5.0.10)(zod@4.6.5))(wagmi@2.19.5(@tanstack/query-core@5.108.9)(@tanstack/react-query@5.108.9(@types/react@19.3.4)(react@19.2.6))(@types/react@19.3.4)(bufferutil@4.2.0)(react@19.2.6)(typescript@7.0.2)(utf-8-validate@5.0.10)(viem@2.58.14(bufferutil@4.2.0)(typescript@7.0.2)(utf-8-validate@5.0.10)(zod@4.6.5))(zod@4.6.5))
-      '@renown/sdk': 6.3.4(c64a060f93d3bf2e94f5532fba73525d)
+      '@renown/sdk': 6.3.5(c64a060f93d3bf2e94f5532fba73525d)
       '@sentry/react': 10.78.2(react@19.2.6)
       '@tailwindcss/node': 4.2.2
       '@tanstack/react-query': 5.108.9(@types/react@19.3.4)(react@19.2.6)
       '@tanstack/react-router': 1.170.41(@types/react@19.3.4)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       i18next: 25.10.10(typescript@7.0.2)
       kysely: 0.28.16
       kysely-pglite-dialect: 1.2.0(@electric-sql/pglite@0.3.15)(kysely@0.28.16)
@@ -15141,10 +15141,10 @@ snapshots:
       - ws
       - yup
 
-  '@powerhousedao/design-system@6.3.4(00482b069e221d784459d780064a03dd)':
+  '@powerhousedao/design-system@6.3.5(00482b069e221d784459d780064a03dd)':
     dependencies:
-      '@powerhousedao/reactor-browser': 6.3.4(37866f305517a5f36ebcc4f7f4651de6)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor-browser': 6.3.5(37866f305517a5f36ebcc4f7f4651de6)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       '@radix-ui/react-checkbox': 1.4.6(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       '@radix-ui/react-dialog': 1.3.6(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       '@radix-ui/react-dropdown-menu': 2.3.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
@@ -15197,11 +15197,11 @@ snapshots:
       - wagmi
       - ws
 
-  '@powerhousedao/desktop@6.3.4(be7fd54e8a1fdc12da9bec8ba3964cda)':
+  '@powerhousedao/desktop@6.3.5(be7fd54e8a1fdc12da9bec8ba3964cda)':
     dependencies:
-      '@powerhousedao/host-core': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@renown/sdk': 6.3.4(c64a060f93d3bf2e94f5532fba73525d)
+      '@powerhousedao/host-core': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@renown/sdk': 6.3.5(c64a060f93d3bf2e94f5532fba73525d)
       rolldown: 1.2.19
       viem: 2.50.4(bufferutil@4.2.0)(typescript@7.0.2)(utf-8-validate@5.0.10)(zod@4.6.5)
       zod: 4.6.5
@@ -15218,13 +15218,13 @@ snapshots:
       - utf-8-validate
       - wagmi
 
-  '@powerhousedao/devtools@6.3.4(@electric-sql/pglite@0.3.15)(@parcel/watcher@2.6.0)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(bufferutil@4.2.0)(crossws@0.3.5)(pg@8.18.0)(rolldown@1.2.19)(tarn@3.1.2)(typescript@7.0.2)(utf-8-validate@5.0.10)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))':
+  '@powerhousedao/devtools@6.3.5(@electric-sql/pglite@0.3.15)(@parcel/watcher@2.6.0)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(bufferutil@4.2.0)(crossws@0.3.5)(pg@8.18.0)(rolldown@1.2.19)(tarn@3.1.2)(typescript@7.0.2)(utf-8-validate@5.0.10)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))':
     dependencies:
-      '@powerhousedao/codegen': 6.3.4(@parcel/watcher@2.6.0)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(bufferutil@4.2.0)(crossws@0.3.5)(graphql@16.12.0)(pg@8.18.0)(rolldown@1.2.19)(tarn@3.1.2)(typescript@7.0.2)(utf-8-validate@5.0.10)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
-      '@powerhousedao/host-core': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/codegen': 6.3.5(@parcel/watcher@2.6.0)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(bufferutil@4.2.0)(crossws@0.3.5)(graphql@16.12.0)(pg@8.18.0)(rolldown@1.2.19)(tarn@3.1.2)(typescript@7.0.2)(utf-8-validate@5.0.10)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
+      '@powerhousedao/host-core': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       change-case: 5.4.4
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       graphql: 16.12.0
       ts-morph: 27.0.2
     optionalDependencies:
@@ -15302,9 +15302,9 @@ snapshots:
       - '@types/react-dom'
       - supports-color
 
-  '@powerhousedao/host-core@6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
+  '@powerhousedao/host-core@6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
     dependencies:
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       zod: 4.6.5
     transitivePeerDependencies:
       - '@electric-sql/pglite'
@@ -15312,28 +15312,28 @@ snapshots:
       - rolldown
       - supports-color
 
-  '@powerhousedao/opentelemetry-instrumentation-reactor@6.3.4(@powerhousedao/reactor@6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19))':
+  '@powerhousedao/opentelemetry-instrumentation-reactor@6.3.5(@powerhousedao/reactor@6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19))':
     dependencies:
       '@opentelemetry/api': 1.10.0
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
 
-  '@powerhousedao/ph-cli@6.3.4(a73e9a0fff8448ec885929e55e8d15c1)':
+  '@powerhousedao/ph-cli@6.3.5(a1bdc3160d7a2ecfd14780d788a4f202)':
     dependencies:
       '@modelcontextprotocol/sdk': 1.29.0(zod@4.6.5)
       '@originjs/vite-plugin-commonjs': 1.0.3
-      '@powerhousedao/builder-tools': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@tanstack/react-router@1.170.41(@types/react@19.3.4)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(@types/node@24.19.5)(graphql@16.12.0)(jiti@2.7.0)(rolldown@1.2.19)(rollup@4.71.1)(terser@5.51.4)(workbox-build@7.4.1)(workbox-window@7.4.1)(yaml@2.9.1)
-      '@powerhousedao/codegen': 6.3.4(@parcel/watcher@2.6.0)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(bufferutil@4.2.0)(crossws@0.3.5)(graphql@16.12.0)(pg@8.18.0)(rolldown@1.2.19)(tarn@3.1.2)(typescript@7.0.2)(utf-8-validate@5.0.10)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
-      '@powerhousedao/common': 6.3.4(37866f305517a5f36ebcc4f7f4651de6)
-      '@powerhousedao/config': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/devtools': 6.3.4(@electric-sql/pglite@0.3.15)(@parcel/watcher@2.6.0)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(bufferutil@4.2.0)(crossws@0.3.5)(pg@8.18.0)(rolldown@1.2.19)(tarn@3.1.2)(typescript@7.0.2)(utf-8-validate@5.0.10)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
-      '@powerhousedao/ph-run': 6.3.4(15f375f67854e991d5f09ef7da6e2343)
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/reactor-api': 6.3.4(ab9e2aa0519c07cb71890761eecdc3bf)
-      '@powerhousedao/reactor-mcp': 6.3.4(@electric-sql/pglite@0.3.15)(@openfeature/core@1.9.1)(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/switchboard': 6.3.4(e9f555f412dd189fe7ff0021bff79bcb)
-      '@powerhousedao/vetra': 6.3.4(f9ba601a8353e49c05f72fd0b3271fa0)
-      '@renown/sdk': 6.3.4(c64a060f93d3bf2e94f5532fba73525d)
+      '@powerhousedao/builder-tools': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@tanstack/react-router@1.170.41(@types/react@19.3.4)(react-dom@19.2.6(react@19.2.6))(react@19.2.6))(@types/node@24.19.5)(graphql@16.12.0)(jiti@2.7.0)(rolldown@1.2.19)(rollup@4.71.1)(terser@5.51.4)(workbox-build@7.4.1)(workbox-window@7.4.1)(yaml@2.9.1)
+      '@powerhousedao/codegen': 6.3.5(@parcel/watcher@2.6.0)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(bufferutil@4.2.0)(crossws@0.3.5)(graphql@16.12.0)(pg@8.18.0)(rolldown@1.2.19)(tarn@3.1.2)(typescript@7.0.2)(utf-8-validate@5.0.10)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
+      '@powerhousedao/common': 6.3.5(37866f305517a5f36ebcc4f7f4651de6)
+      '@powerhousedao/config': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/devtools': 6.3.5(@electric-sql/pglite@0.3.15)(@parcel/watcher@2.6.0)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(bufferutil@4.2.0)(crossws@0.3.5)(pg@8.18.0)(rolldown@1.2.19)(tarn@3.1.2)(typescript@7.0.2)(utf-8-validate@5.0.10)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
+      '@powerhousedao/ph-run': 6.3.5(ac8ec85cd73c3ead06c3eb181990b9a6)
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/reactor-api': 6.3.5(ce9cb76d769b148ce09eab023a7c5f04)
+      '@powerhousedao/reactor-mcp': 6.3.5(@electric-sql/pglite@0.3.15)(@openfeature/core@1.9.1)(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/switchboard': 6.3.5(5af048be96a66a079cc58926a65a84df)
+      '@powerhousedao/vetra': 6.3.5(f9ba601a8353e49c05f72fd0b3271fa0)
+      '@renown/sdk': 6.3.5(c64a060f93d3bf2e94f5532fba73525d)
       '@sentry/node-core': 10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))
       '@tsdown/css': 0.23.0(jiti@2.7.0)(postcss@8.5.35)(tsdown@0.23.0)(yaml@2.9.1)
       '@vercel/nft': 1.11.23(rollup@4.71.1)
@@ -15342,7 +15342,7 @@ snapshots:
       change-case: 5.4.4
       cmd-ts: 0.15.0
       colorette: 2.0.20
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       dotenv: 16.4.7
       enquirer: 2.4.1
       graphql: 16.12.0
@@ -15452,15 +15452,15 @@ snapshots:
       - yaml
       - zod
 
-  '@powerhousedao/ph-run@6.3.4(15f375f67854e991d5f09ef7da6e2343)':
+  '@powerhousedao/ph-run@6.3.5(ac8ec85cd73c3ead06c3eb181990b9a6)':
     dependencies:
-      '@powerhousedao/config': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/host-core': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/switchboard': 6.3.4(e9f555f412dd189fe7ff0021bff79bcb)
+      '@powerhousedao/config': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/host-core': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/switchboard': 6.3.5(5af048be96a66a079cc58926a65a84df)
       cmd-ts: 0.15.0
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       dotenv: 16.4.7
       sirv: 3.0.2
       zod: 4.6.5
@@ -15506,7 +15506,7 @@ snapshots:
       - vite
       - wagmi
 
-  '@powerhousedao/pieces-framework@6.3.4(@powerhousedao/reactor@6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19))(@powerhousedao/shared@6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19))':
+  '@powerhousedao/pieces-framework@6.3.5(@powerhousedao/reactor@6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19))(@powerhousedao/shared@6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19))':
     dependencies:
       dayjs: 1.11.9
       form-data: 4.0.6
@@ -15514,10 +15514,10 @@ snapshots:
       nanoid: 3.3.17
       zod: 4.6.5
     optionalDependencies:
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
 
-  '@powerhousedao/powerhouse-vetra-packages@6.3.4(@electric-sql/pglite@0.3.15)(@lezer/highlight@1.2.5)(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@sinclair/typebox@0.27.12)(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv@8.20.0)(graphql@16.12.0)(i18next@25.10.10(typescript@7.0.2))(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(rolldown@1.2.19)(superstruct@1.0.4)(typescript@7.0.2)(zod@4.6.5)':
+  '@powerhousedao/powerhouse-vetra-packages@6.3.5(@electric-sql/pglite@0.3.15)(@lezer/highlight@1.2.5)(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@sinclair/typebox@0.27.12)(@standard-schema/spec@1.1.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(ajv@8.20.0)(graphql@16.12.0)(i18next@25.10.10(typescript@7.0.2))(react-dom@19.2.6(react@19.2.6))(react@19.2.6)(rolldown@1.2.19)(superstruct@1.0.4)(typescript@7.0.2)(zod@4.6.5)':
     dependencies:
       '@codemirror/autocomplete': 6.18.6
       '@codemirror/commands': 6.8.1
@@ -15529,8 +15529,8 @@ snapshots:
       '@codemirror/view': 6.36.7
       '@graphql-tools/utils': 11.0.0(graphql@16.12.0)
       '@hookform/resolvers': 5.9.2(@sinclair/typebox@0.27.12)(@standard-schema/spec@1.1.0)(ajv@8.20.0)(react-hook-form@7.94.0(@types/react@19.3.4)(react@19.2.6))(superstruct@1.0.4)(zod@4.6.5)
-      '@powerhousedao/reactor-drive': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor-group': 6.3.4(@electric-sql/pglite@0.3.15)(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/reactor-drive': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor-group': 6.3.5(@electric-sql/pglite@0.3.15)(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       '@radix-ui/react-label': 2.1.21(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       '@radix-ui/react-slot': 1.5.4(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       '@radix-ui/react-tabs': 1.2.6(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
@@ -15583,7 +15583,7 @@ snapshots:
       - yup
       - zod
 
-  '@powerhousedao/reactor-api@6.3.4(ab9e2aa0519c07cb71890761eecdc3bf)':
+  '@powerhousedao/reactor-api@6.3.5(ce9cb76d769b148ce09eab023a7c5f04)':
     dependencies:
       '@apollo/gateway': 2.14.4(graphql@16.12.0)
       '@apollo/server': 5.5.1(graphql@16.12.0)
@@ -15593,22 +15593,22 @@ snapshots:
       '@graphql-tools/merge': 9.1.7(graphql@16.12.0)
       '@graphql-tools/schema': 10.0.31(graphql@16.12.0)
       '@graphql-tools/utils': 11.0.0(graphql@16.12.0)
-      '@powerhousedao/analytics-engine-core': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/analytics-engine-graphql': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/analytics-engine-pg': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/config': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/reactor-attachments': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor-drive': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor-group': 6.3.4(@electric-sql/pglite@0.3.15)(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/reactor-mcp': 6.3.4(@electric-sql/pglite@0.3.15)(@openfeature/core@1.9.1)(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@renown/sdk': 6.3.4(c64a060f93d3bf2e94f5532fba73525d)
+      '@powerhousedao/analytics-engine-core': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/analytics-engine-graphql': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/analytics-engine-pg': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/config': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/reactor-attachments': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor-drive': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor-group': 6.3.5(@electric-sql/pglite@0.3.15)(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/reactor-mcp': 6.3.5(@electric-sql/pglite@0.3.15)(@openfeature/core@1.9.1)(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@renown/sdk': 6.3.5(c64a060f93d3bf2e94f5532fba73525d)
       body-parser: 1.20.9
       change-case: 5.4.4
       cors: 2.8.6
       devcert: 1.2.3
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       dotenv: 16.6.1
       es-module-lexer: 2.3.2
       express: 4.22.3
@@ -15656,15 +15656,15 @@ snapshots:
       - utf-8-validate
       - wagmi
 
-  '@powerhousedao/reactor-attachments@6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
+  '@powerhousedao/reactor-attachments@6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
     dependencies:
       '@aws-sdk/client-s3': 3.1087.0
       '@aws-sdk/s3-request-presigner': 3.1087.0
       '@noble/hashes': 1.8.2
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       change-case: 5.4.4
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       graphql: 16.12.0
       kysely: 0.28.16
     transitivePeerDependencies:
@@ -15674,21 +15674,21 @@ snapshots:
       - rolldown
       - supports-color
 
-  '@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6)':
+  '@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6)':
     dependencies:
       '@ai-sdk/openai-compatible': 3.0.65(zod@4.6.5)
-      '@powerhousedao/analytics-engine-browser': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/analytics-engine-core': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/reactor-attachments': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor-drive': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor-router': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@renown/sdk': 6.3.4(c64a060f93d3bf2e94f5532fba73525d)
+      '@powerhousedao/analytics-engine-browser': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/analytics-engine-core': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/reactor-attachments': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor-drive': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor-router': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@renown/sdk': 6.3.5(c64a060f93d3bf2e94f5532fba73525d)
       '@tanstack/react-query': 5.108.9(@types/react@19.3.4)(react@19.2.6)
       ai: 7.0.130(zod@4.6.5)
       change-case: 5.4.4
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       es-module-lexer: 2.3.2
       graphql: 16.12.0
       graphql-request: 7.4.0(graphql@16.12.0)
@@ -15725,11 +15725,11 @@ snapshots:
       - wagmi
       - ws
 
-  '@powerhousedao/reactor-drive@6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
+  '@powerhousedao/reactor-drive@6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
     dependencies:
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       graphql: 16.12.0
       graphql-tag: 2.12.6(graphql@16.12.0)
       kysely: 0.28.16
@@ -15740,13 +15740,13 @@ snapshots:
       - rolldown
       - supports-color
 
-  '@powerhousedao/reactor-group@6.3.4(@electric-sql/pglite@0.3.15)(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)':
+  '@powerhousedao/reactor-group@6.3.5(@electric-sql/pglite@0.3.15)(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)':
     dependencies:
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       zod: 4.6.5
     optionalDependencies:
-      '@powerhousedao/reactor-browser': 6.3.4(37866f305517a5f36ebcc4f7f4651de6)
+      '@powerhousedao/reactor-browser': 6.3.5(37866f305517a5f36ebcc4f7f4651de6)
     transitivePeerDependencies:
       - '@electric-sql/pglite'
       - '@sentry/node-core'
@@ -15754,17 +15754,17 @@ snapshots:
       - rolldown
       - supports-color
 
-  '@powerhousedao/reactor-mcp@6.3.4(@electric-sql/pglite@0.3.15)(@openfeature/core@1.9.1)(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))':
+  '@powerhousedao/reactor-mcp@6.3.5(@electric-sql/pglite@0.3.15)(@openfeature/core@1.9.1)(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))':
     dependencies:
       '@modelcontextprotocol/sdk': 1.29.0(zod@4.6.5)
       '@openfeature/env-var-provider': 0.3.1(@openfeature/server-sdk@1.19.0(@openfeature/core@1.9.1))
       '@openfeature/server-sdk': 1.19.0(@openfeature/core@1.9.1)
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/reactor-drive': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor-group': 6.3.4(@electric-sql/pglite@0.3.15)(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/reactor-drive': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor-group': 6.3.5(@electric-sql/pglite@0.3.15)(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       change-case: 5.4.4
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       zod: 4.6.5
     optionalDependencies:
       vite: 8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
@@ -15779,10 +15779,10 @@ snapshots:
       - rolldown
       - supports-color
 
-  '@powerhousedao/reactor-privacy@6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
+  '@powerhousedao/reactor-privacy@6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
     dependencies:
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       graphql: 16.12.0
       graphql-tag: 2.12.6(graphql@16.12.0)
       kysely: 0.28.16
@@ -15793,11 +15793,11 @@ snapshots:
       - rolldown
       - supports-color
 
-  '@powerhousedao/reactor-router@6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)':
+  '@powerhousedao/reactor-router@6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)':
     dependencies:
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
     transitivePeerDependencies:
       - '@electric-sql/pglite'
       - '@sentry/node-core'
@@ -15806,15 +15806,15 @@ snapshots:
       - rolldown
       - supports-color
 
-  '@powerhousedao/reactor-workflow@6.3.4(@babel/runtime@8.1.8)(@electric-sql/pglite@0.3.15)(@powerhousedao/design-system@6.3.4(00482b069e221d784459d780064a03dd))(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(rolldown@1.2.19)':
+  '@powerhousedao/reactor-workflow@6.3.5(@babel/runtime@8.1.8)(@electric-sql/pglite@0.3.15)(@powerhousedao/design-system@6.3.5(00482b069e221d784459d780064a03dd))(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(rolldown@1.2.19)':
     dependencies:
       '@opentelemetry/api': 1.10.0
-      '@powerhousedao/pieces-framework': 6.3.4(@powerhousedao/reactor@6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19))(@powerhousedao/shared@6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19))
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/workflow': 6.3.4(@babel/runtime@8.1.8)(@electric-sql/pglite@0.3.15)(@powerhousedao/design-system@6.3.4(00482b069e221d784459d780064a03dd))(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(rolldown@1.2.19)
+      '@powerhousedao/pieces-framework': 6.3.5(@powerhousedao/reactor@6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19))(@powerhousedao/shared@6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19))
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/workflow': 6.3.5(@babel/runtime@8.1.8)(@electric-sql/pglite@0.3.15)(@powerhousedao/design-system@6.3.5(00482b069e221d784459d780064a03dd))(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(rolldown@1.2.19)
       croner: 10.0.1
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       graphql: 16.12.0
     transitivePeerDependencies:
       - '@babel/runtime'
@@ -15829,12 +15829,12 @@ snapshots:
       - rolldown
       - supports-color
 
-  '@powerhousedao/reactor@6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)':
+  '@powerhousedao/reactor@6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)':
     dependencies:
       '@electric-sql/pglite': 0.3.15
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       '@sindresorhus/fnv1a': 3.1.0
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       kysely: 0.28.16
       kysely-pglite-dialect: 1.2.0(@electric-sql/pglite@0.3.15)(kysely@0.28.16)
       pg: 8.18.0
@@ -15846,7 +15846,7 @@ snapshots:
       - rolldown
       - supports-color
 
-  '@powerhousedao/shared@6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
+  '@powerhousedao/shared@6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)':
     dependencies:
       '@noble/hashes': 1.8.2
       '@sindresorhus/fnv1a': 3.1.0
@@ -15878,7 +15878,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@powerhousedao/switchboard@6.3.4(e9f555f412dd189fe7ff0021bff79bcb)':
+  '@powerhousedao/switchboard@6.3.5(5af048be96a66a079cc58926a65a84df)':
     dependencies:
       '@electric-sql/pglite': 0.3.15
       '@electric-sql/pglite-tools': 0.2.20(@electric-sql/pglite@0.3.15)
@@ -15895,23 +15895,23 @@ snapshots:
       '@opentelemetry/sdk-node': 0.218.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-trace-base': 2.12.0(@opentelemetry/api@1.10.0)
       '@opentelemetry/semantic-conventions': 1.45.0
-      '@powerhousedao/config': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/host-core': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/opentelemetry-instrumentation-reactor': 6.3.4(@powerhousedao/reactor@6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19))
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/reactor-api': 6.3.4(ab9e2aa0519c07cb71890761eecdc3bf)
-      '@powerhousedao/reactor-attachments': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor-drive': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor-group': 6.3.4(@electric-sql/pglite@0.3.15)(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/reactor-privacy': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor-workflow': 6.3.4(@babel/runtime@8.1.8)(@electric-sql/pglite@0.3.15)(@powerhousedao/design-system@6.3.4(00482b069e221d784459d780064a03dd))(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/workflow': 6.3.4(@babel/runtime@8.1.8)(@electric-sql/pglite@0.3.15)(@powerhousedao/design-system@6.3.4(00482b069e221d784459d780064a03dd))(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(rolldown@1.2.19)
+      '@powerhousedao/config': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/host-core': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/opentelemetry-instrumentation-reactor': 6.3.5(@powerhousedao/reactor@6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19))
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/reactor-api': 6.3.5(ce9cb76d769b148ce09eab023a7c5f04)
+      '@powerhousedao/reactor-attachments': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor-drive': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor-group': 6.3.5(@electric-sql/pglite@0.3.15)(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/reactor-privacy': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor-workflow': 6.3.5(@babel/runtime@8.1.8)(@electric-sql/pglite@0.3.15)(@powerhousedao/design-system@6.3.5(00482b069e221d784459d780064a03dd))(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/workflow': 6.3.5(@babel/runtime@8.1.8)(@electric-sql/pglite@0.3.15)(@powerhousedao/design-system@6.3.5(00482b069e221d784459d780064a03dd))(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(rolldown@1.2.19)
       '@pyroscope/nodejs': 0.4.13(express@4.22.3)
-      '@renown/sdk': 6.3.4(c64a060f93d3bf2e94f5532fba73525d)
+      '@renown/sdk': 6.3.5(c64a060f93d3bf2e94f5532fba73525d)
       '@sentry/node': 10.78.2(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))
       '@sentry/opentelemetry': 10.78.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0))
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       dotenv: 16.6.1
       express: 4.22.3
       graphql: 16.12.0
@@ -15924,7 +15924,7 @@ snapshots:
       react: 19.2.6
       zod: 4.6.5
     optionalDependencies:
-      '@powerhousedao/vetra': 6.3.4(f9ba601a8353e49c05f72fd0b3271fa0)
+      '@powerhousedao/vetra': 6.3.5(f9ba601a8353e49c05f72fd0b3271fa0)
       vite: 8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
     transitivePeerDependencies:
       - '@babel/runtime'
@@ -15963,11 +15963,11 @@ snapshots:
       - utf-8-validate
       - wagmi
 
-  '@powerhousedao/vetra-studio@6.3.4(5dcaac9cfb3d5d90ecd4f121f352c7ae)':
+  '@powerhousedao/vetra-studio@6.3.5(2f4077b041d9337cc4b7032872611374)':
     dependencies:
-      '@powerhousedao/host-core': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/reactor-api': 6.3.4(ab9e2aa0519c07cb71890761eecdc3bf)
-      '@renown/sdk': 6.3.4(c64a060f93d3bf2e94f5532fba73525d)
+      '@powerhousedao/host-core': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/reactor-api': 6.3.5(ce9cb76d769b148ce09eab023a7c5f04)
+      '@renown/sdk': 6.3.5(c64a060f93d3bf2e94f5532fba73525d)
       graphql: 16.12.0
     transitivePeerDependencies:
       - '@electric-sql/pglite'
@@ -15984,16 +15984,16 @@ snapshots:
       - wagmi
       - zod
 
-  '@powerhousedao/vetra@6.3.4(f9ba601a8353e49c05f72fd0b3271fa0)':
+  '@powerhousedao/vetra@6.3.5(f9ba601a8353e49c05f72fd0b3271fa0)':
     dependencies:
-      '@powerhousedao/codegen': 6.3.4(@parcel/watcher@2.6.0)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(bufferutil@4.2.0)(crossws@0.3.5)(graphql@16.12.0)(pg@8.18.0)(rolldown@1.2.19)(tarn@3.1.2)(typescript@7.0.2)(utf-8-validate@5.0.10)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
-      '@powerhousedao/config': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
-      '@powerhousedao/design-system': 6.3.4(00482b069e221d784459d780064a03dd)
-      '@powerhousedao/reactor-api': 6.3.4(ab9e2aa0519c07cb71890761eecdc3bf)
-      '@powerhousedao/reactor-browser': 6.3.4(37866f305517a5f36ebcc4f7f4651de6)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/codegen': 6.3.5(@parcel/watcher@2.6.0)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(bufferutil@4.2.0)(crossws@0.3.5)(graphql@16.12.0)(pg@8.18.0)(rolldown@1.2.19)(tarn@3.1.2)(typescript@7.0.2)(utf-8-validate@5.0.10)(vite@8.3.8(@types/node@24.19.5)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
+      '@powerhousedao/config': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/design-system': 6.3.5(00482b069e221d784459d780064a03dd)
+      '@powerhousedao/reactor-api': 6.3.5(ce9cb76d769b148ce09eab023a7c5f04)
+      '@powerhousedao/reactor-browser': 6.3.5(37866f305517a5f36ebcc4f7f4651de6)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       change-case: 5.4.4
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       graphql: 16.12.0
       react: 19.2.6
       tailwind-merge: 3.4.0
@@ -16047,15 +16047,15 @@ snapshots:
       - wagmi
       - ws
 
-  '@powerhousedao/workflow@6.3.4(@babel/runtime@8.1.8)(@electric-sql/pglite@0.3.15)(@powerhousedao/design-system@6.3.4(00482b069e221d784459d780064a03dd))(@powerhousedao/reactor-browser@6.3.4(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(rolldown@1.2.19)':
+  '@powerhousedao/workflow@6.3.5(@babel/runtime@8.1.8)(@electric-sql/pglite@0.3.15)(@powerhousedao/design-system@6.3.5(00482b069e221d784459d780064a03dd))(@powerhousedao/reactor-browser@6.3.5(37866f305517a5f36ebcc4f7f4651de6))(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(rolldown@1.2.19)':
     dependencies:
-      '@powerhousedao/pieces-framework': 6.3.4(@powerhousedao/reactor@6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19))(@powerhousedao/shared@6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19))
-      '@powerhousedao/reactor': 6.3.4(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/pieces-framework': 6.3.5(@powerhousedao/reactor@6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19))(@powerhousedao/shared@6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19))
+      '@powerhousedao/reactor': 6.3.5(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       '@tanstack/react-query': 5.108.9(@types/react@19.3.4)(react@19.2.6)
       '@uiw/react-json-view': 2.0.0-alpha.42(@babel/runtime@8.1.8)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       '@xyflow/react': 12.11.6(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
-      document-model: 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
+      document-model: 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19)
       graphql: 16.12.0
       react: 19.2.6
       react-dom: 19.2.6(react@19.2.6)
@@ -16063,8 +16063,8 @@ snapshots:
       remark-gfm: 4.0.1
       zod: 4.6.5
     optionalDependencies:
-      '@powerhousedao/design-system': 6.3.4(00482b069e221d784459d780064a03dd)
-      '@powerhousedao/reactor-browser': 6.3.4(37866f305517a5f36ebcc4f7f4651de6)
+      '@powerhousedao/design-system': 6.3.5(00482b069e221d784459d780064a03dd)
+      '@powerhousedao/reactor-browser': 6.3.5(37866f305517a5f36ebcc4f7f4651de6)
     transitivePeerDependencies:
       - '@babel/runtime'
       - '@electric-sql/pglite'
@@ -16725,10 +16725,10 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.4
 
-  '@renown/sdk@6.3.4(c64a060f93d3bf2e94f5532fba73525d)':
+  '@renown/sdk@6.3.5(c64a060f93d3bf2e94f5532fba73525d)':
     dependencies:
       '@didtools/key-webcrypto': 0.2.0
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       did-jwt-vc: 4.0.16
       did-resolver: 4.1.0
       key-did-resolver: 4.0.0
@@ -21667,9 +21667,9 @@ snapshots:
     dependencies:
       path-type: 4.0.0
 
-  document-model@6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19):
+  document-model@6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(graphql@16.12.0)(rolldown@1.2.19):
     dependencies:
-      '@powerhousedao/shared': 6.3.4(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
+      '@powerhousedao/shared': 6.3.5(@electric-sql/pglite@0.3.15)(@sentry/node-core@10.75.2(@opentelemetry/api@1.10.0)(@opentelemetry/core@2.12.2(@opentelemetry/api@1.10.0))(@opentelemetry/exporter-trace-otlp-http@0.218.0(@opentelemetry/api@1.10.0))(@opentelemetry/instrumentation@0.220.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace-base@2.12.0(@opentelemetry/api@1.10.0)))(rolldown@1.2.19)
       change-case: 5.4.4
       zod: 4.6.5
     optionalDependencies:

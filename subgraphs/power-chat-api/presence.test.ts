@@ -35,11 +35,11 @@ describe("someone with a phone and a desktop open", () => {
     expect(book.live("s1", 6_000)[0].voiceChannelId).toBeNull();
   });
 
-  it("goes offline 45 seconds after the last sign of any device", () => {
+  it("goes offline 75 seconds after the last sign of any device", () => {
     const book = new PresenceBook();
     book.beat("s1", beat("desk"), 0);
     book.beat("s1", beat("phone"), 30_000);
-    expect(book.live("s1", 75_000)).toHaveLength(1);
-    expect(book.live("s1", 75_001)).toEqual([]);
+    expect(book.live("s1", 105_000)).toHaveLength(1);
+    expect(book.live("s1", 105_001)).toEqual([]);
   });
 });

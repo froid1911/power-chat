@@ -3,6 +3,12 @@ import { useEffect, useState } from "react";
 import type { ChatApi, PushLevel, PushSettings } from "../lib/api.js";
 import { drivePathOf, muteLabel } from "../lib/push.js";
 import { keepPushIcon, pushDevice, pushSupport } from "../lib/push-browser.js";
+import { SOUNDS, type SoundName } from "../lib/sound.js";
+import {
+  previewSound,
+  soundSettings,
+  useSoundSettings,
+} from "../lib/use-sound.js";
 import { GhostButton, Modal, PrimaryButton, Switch } from "./ui.js";
 
 const LEVELS: Array<{ level: PushLevel; label: string; hint: string }> = [
@@ -100,6 +106,7 @@ export function NotificationSettings({
           Sign in to Connect to get notifications. They are tied to your wallet,
           so that only you receive them.
         </p>
+        <SoundSection />
       </Modal>
     );
   }
@@ -146,6 +153,7 @@ export function NotificationSettings({
           />
         </div>
       </section>
+      <SoundSection />
 
       {settings && (
         <>
@@ -207,6 +215,76 @@ export function NotificationSettings({
         </p>
       )}
     </Modal>
+  );
+}
+
+/** The sound of new messages while the chat is open, on this device. */
+function SoundSection() {
+  const settings = useSoundSettings();
+  const { on, name, rooms } = settings;
+  return (
+    <section className="mb-5 mt-5 border-t border-[var(--pc-line)] pt-4">
+      <div className="flex items-center justify-between gap-4">
+        <span className="text-[15px] font-medium">Message sound</span>
+        <Switch
+          label="Sound for new messages"
+          checked={on}
+          onChange={(next) => {
+            soundSettings.set({ ...settings, on: next });
+            if (next) previewSound(name);
+          }}
+        />
+      </div>
+      <p className="mt-1 text-[13.5px] leading-5 text-[var(--pc-text-2)]">
+        Plays while Power Chat is open in a tab. Once it is closed, you hear
+        your system's own notification sound.
+      </p>
+      {on && (
+        <div
+          role="radiogroup"
+          aria-label="Which sound"
+          className="mt-3 flex flex-wrap gap-2"
+        >
+          {(Object.keys(SOUNDS) as SoundName[]).map((sound) => (
+            <button
+              key={sound}
+              type="button"
+              role="radio"
+              aria-checked={name === sound}
+              onClick={() => {
+                soundSettings.set({ ...settings, name: sound });
+                previewSound(sound);
+              }}
+              className={`rounded-lg border px-3 py-1.5 text-[14px] ${
+                name === sound
+                  ? "border-[var(--pc-amber)] text-[var(--pc-text)]"
+                  : "border-[var(--pc-line)] text-[var(--pc-text-2)] hover:text-[var(--pc-text)]"
+              }`}
+            >
+              {SOUNDS[sound].label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="mt-4 flex items-center justify-between gap-4">
+        <span>
+          <span className="block text-[15px] font-medium">
+            Voice room sounds
+          </span>
+          <span className="text-[13.5px] text-[var(--pc-text-2)]">
+            When people join or leave your room, and when you mute
+          </span>
+        </span>
+        <Switch
+          label="Voice room sounds"
+          checked={rooms}
+          onChange={(next) => {
+            soundSettings.set({ ...settings, rooms: next });
+            if (next) previewSound("join");
+          }}
+        />
+      </div>
+    </section>
   );
 }
 

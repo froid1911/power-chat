@@ -27,6 +27,13 @@ import { nameProblem } from "../lib/names.js";
 import { useNarrow } from "../lib/narrow.js";
 import { useSession } from "../lib/use-session.js";
 import { channelFromSearch } from "../lib/push.js";
+import { wantsSound } from "../lib/sound.js";
+import {
+  chimer,
+  playRoomSound,
+  soundSettings,
+  useRoomSounds,
+} from "../lib/use-sound.js";
 import { usePushRenewal, usePushSignOut } from "../lib/push-browser.js";
 import { unreadStore, useUnread } from "../lib/unread.js";
 import { AVATAR_COLORS, profileIn, useMe, type Me } from "../lib/identity.js";
@@ -471,6 +478,15 @@ function ServerScreen({
   const accessChannel = state.channels.find((c) => c.id === accessChannelId);
 
   const presence = usePresence(voiceChannelId, muted || deafened);
+  useRoomSounds(me.id, voiceChannelId, presence);
+  const toggleMute = () => {
+    playRoomSound(muted ? "unmute" : "mute");
+    setMuted(!muted);
+  };
+  const toggleDeafen = () => {
+    playRoomSound(deafened ? "unmute" : "mute");
+    setDeafened(!deafened);
+  };
   const { stats } = useStats(channel?.id ?? null, 6000);
 
   const toast = useCallback((text: string) => {
@@ -516,16 +532,30 @@ function ServerScreen({
       return;
     if (event.message.authorId === me.id) return;
     const channelId = event.channelId;
-    if (channelId === openChannelId && !document.hidden) {
+    // A reply to you counts as a mention, as Discord counts it.
+    const mention =
+      mentions(event.message.content, me.name) ||
+      event.message.reply?.authorId === me.id;
+    const shown = channelId === openChannelId && !document.hidden;
+    if (shown && document.hasFocus()) chimer.hush();
+    else if (
+      soundSettings.get().on &&
+      wantsSound({
+        level: counts?.level ?? "MENTIONS",
+        muted:
+          counts?.channels.find((c) => c.channelId === channelId)?.muted ??
+          false,
+        mention,
+        reading: false,
+      })
+    ) {
+      chimer.chime();
+    }
+    if (shown) {
       readSoon(channelId, event.message.createdAt);
       return;
     }
-    // A reply to you counts as a mention, as Discord counts it.
-    bump(
-      channelId,
-      mentions(event.message.content, me.name) ||
-        event.message.reply?.authorId === me.id,
-    );
+    bump(channelId, mention);
   });
 
   const selectChannel = (next: Channel) => {
@@ -623,8 +653,8 @@ function ServerScreen({
           onAddChannel={(categoryId) => setAddingChannel(categoryId)}
           onOpenSettings={() => setSettingsOpen(true)}
           onEditProfile={() => setProfileOpen(true)}
-          onToggleMute={() => setMuted((v) => !v)}
-          onToggleDeafen={() => setDeafened((v) => !v)}
+          onToggleMute={toggleMute}
+          onToggleDeafen={toggleDeafen}
         />
       </div>
       {channel ? (
@@ -637,7 +667,7 @@ function ServerScreen({
             muted={muted || deafened}
             onJoin={() => setVoiceChannelId(channel.id)}
             onLeave={() => setVoiceChannelId(null)}
-            onToggleMute={() => setMuted((v) => !v)}
+            onToggleMute={toggleMute}
             onOpenNav={() => setNavOpen(true)}
           />
         ) : (

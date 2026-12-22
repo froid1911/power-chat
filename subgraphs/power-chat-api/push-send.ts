@@ -57,6 +57,8 @@ export type PushDeps = {
   ): Promise<Map<string, Level>>;
   /** Whether someone is using Power Chat right now, on any device. */
   isActive(userId: string): boolean;
+  /** Whether the chat is open on this device and plays a sound itself. */
+  isChiming(device: Subscription): boolean;
   /** Up to when someone has read the channel. */
   lastRead(userId: string, channelId: string): Promise<string | null>;
   isDeleted(messageId: string): Promise<boolean>;
@@ -183,7 +185,10 @@ export class PushSender {
     const count = mentioned ? 1 : thread.times.length;
     await Promise.all(
       devices.map((device) =>
-        this.deliver(device, payloadOf(message, device, count, silent)),
+        this.deliver(
+          device,
+          payloadOf(message, device, count, silent || deps.isChiming(device)),
+        ),
       ),
     );
   }
