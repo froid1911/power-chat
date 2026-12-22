@@ -49,20 +49,28 @@ export function ProfileDialog({
   initialName,
   initialColor,
   firstRun,
+  checkName,
+  error,
   onSave,
   onClose,
 }: {
   initialName: string;
   initialColor: string;
   firstRun: boolean;
+  /** Why a name can't be taken here, such as another member holding it. */
+  checkName?: (name: string) => string | null;
+  /** Why the server refused the name last saved. */
+  error?: string | null;
   onSave: (name: string, color: string) => void;
   onClose?: () => void;
 }) {
   const [name, setName] = useState(initialName);
   const [color, setColor] = useState(initialColor);
+  const problem =
+    checkName?.(name) ?? (error && name === initialName ? error : null);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (name.trim()) onSave(name.trim().slice(0, 64), color);
+    if (name.trim() && !problem) onSave(name.trim().slice(0, 64), color);
   };
   return (
     <Modal
@@ -89,8 +97,19 @@ export function ProfileDialog({
                 maxLength={64}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Ada Lovelace"
+                aria-invalid={problem ? true : undefined}
+                aria-describedby={problem ? "profile-name-problem" : undefined}
               />
             </Field>
+            {problem && (
+              <p
+                id="profile-name-problem"
+                role="alert"
+                className="-mt-2 text-[13px] text-[var(--pc-danger)]"
+              >
+                {problem} Pick another name.
+              </p>
+            )}
           </div>
         </div>
         <Field label="Color">
@@ -98,7 +117,7 @@ export function ProfileDialog({
         </Field>
         <div className="mt-6 flex justify-end gap-2">
           {onClose && <GhostButton onClick={onClose}>Cancel</GhostButton>}
-          <PrimaryButton type="submit" disabled={!name.trim()}>
+          <PrimaryButton type="submit" disabled={!name.trim() || !!problem}>
             {firstRun ? "Start chatting" : "Save profile"}
           </PrimaryButton>
         </div>

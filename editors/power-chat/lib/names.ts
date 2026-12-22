@@ -1,0 +1,41 @@
+/**
+ * Whether a display name is free in a server, read as the Chat Server model
+ * reads names (without case, spaces, punctuation or look-alike letters), so
+ * the profile dialog can say so before the server refuses it.
+ */
+import {
+  nameKey,
+  RESERVED_NAME_KEYS,
+} from "../../../document-models/chat-server/v2/names.js";
+
+type Member = { id: string; name: string };
+
+/** A member's id as people can check it: a short wallet address, or null for a guest. */
+export function shortWallet(id: string): string | null {
+  return /^0x[0-9a-f]{40}$/i.test(id)
+    ? `${id.slice(0, 6)}…${id.slice(-4)}`
+    : null;
+}
+
+/**
+ * Why `selfId` can't take `name` among these members, or null when it is
+ * free for them. A member may always keep or restyle their own name.
+ */
+export function nameProblem(
+  members: readonly Member[],
+  selfId: string | null | undefined,
+  name: string,
+): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return null;
+  const key = nameKey(trimmed);
+  if (RESERVED_NAME_KEYS.has(key)) {
+    return `“${trimmed}” is reserved for @mentions.`;
+  }
+  const holder = members.find(
+    (member) => member.id !== selfId && nameKey(member.name) === key,
+  );
+  if (!holder) return null;
+  const wallet = shortWallet(holder.id);
+  return `“${trimmed}” is taken in this server by ${holder.name}${wallet ? ` (${wallet})` : ""}.`;
+}

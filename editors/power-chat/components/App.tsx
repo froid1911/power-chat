@@ -2,13 +2,14 @@ import {
   getDriveName,
   useDocumentsInSelectedDrive,
   useSelectedDriveSafe,
+  useUser,
 } from "@powerhousedao/reactor-browser";
 import { generateId } from "document-model";
 import { ChatServer } from "document-models/chat-server";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { driveIconAction } from "../kit/browser-icon.js";
-import { ChatApi, useGraphqlBase } from "../lib/api.js";
+import { ChatApi, ChatApiError, useGraphqlBase } from "../lib/api.js";
 import {
   ChatProvider,
   useChat,
@@ -17,6 +18,8 @@ import {
   useStats,
 } from "../lib/chat.js";
 import { mentions } from "../lib/mentions.js";
+import { nameProblem } from "../lib/names.js";
+import { useNarrow } from "../lib/narrow.js";
 import { useUnread } from "../lib/unread.js";
 import { AVATAR_COLORS, useMe, type Me } from "../lib/identity.js";
 import {
@@ -118,6 +121,9 @@ export function PowerChatApp() {
   const base = useGraphqlBase();
   const api = useMemo(() => new ChatApi(base), [base]);
   const { me, save } = useMe();
+  const signedInId =
+    (useUser() as { address?: string } | undefined)?.address?.toLowerCase() ??
+    null;
   const [drive, dispatchDrive] = useSelectedDriveSafe();
   const { id, state, hasDoc, setCreated, refresh, loaded } =
     useDriveServer(api);
@@ -193,6 +199,10 @@ export function PowerChatApp() {
           firstRun
           initialName=""
           initialColor={firstColor}
+          // A signed-in member setting up a new browser keeps their name.
+          checkName={(name) =>
+            state ? nameProblem(state.members, signedInId, name) : null
+          }
           onSave={save}
         />
       </Shell>
@@ -298,6 +308,13 @@ function ServerScreen({
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  // The server's reason for refusing the name last saved, such as it being taken.
+  const [nameError, setNameError] = useState<string | null>(null);
+  // On a phone the channel list and the right panel are drawers over the chat.
+  const narrow = useNarrow();
+  const [navOpen, setNavOpen] = useState(false);
+  const [mobileMembers, setMobileMembers] = useState(false);
+  const membersShown = narrow ? mobileMembers : membersOpen;
   // What waits in each channel, as the server counts it from where this
   // person last read: it survives reloads and follows them across devices.
   const { unread: counts, markRead, bump } = useUnread(api, serverId);
@@ -414,7 +431,12 @@ function ServerScreen({
     api
       .join(serverId, me)
       .then(onRefresh)
-      .catch((e: Error) => toast(`Couldn't join: ${e.message}`))
+      .catch((e: Error) => {
+        if (e instanceof ChatApiError && e.code === "NAME_TAKEN") {
+          setNameError(e.message.replace(/\s*Pick another name\.?$/, ""));
+          setProfileOpen(true);
+        } else toast(`Couldn't join: ${e.message}`);
+      })
       .finally(() => {
         joining.current = false;
       });
@@ -443,7 +465,15 @@ function ServerScreen({
 
   const selectChannel = (next: Channel) => {
     setChannelByServer({ ...channelByServer, [serverId]: next.id });
+    setNavOpen(false);
   };
+
+  const closeDrawers = useCallback(() => {
+    setNavOpen(false);
+    setMobileMembers(false);
+    setSearchQuery(null);
+    setScaleOpen(false);
+  }, []);
 
   const manage = async (
     actions: Array<{ type: string; input: Record<string, unknown> }>,
@@ -470,30 +500,49 @@ function ServerScreen({
       lastPageMs={lastPageMs}
       onClose={() => setScaleOpen(false)}
     />
-  ) : membersOpen && channel?.kind !== "VOICE" ? (
+  ) : membersShown && channel?.kind !== "VOICE" ? (
     <MemberList state={state} presence={presence} channel={channel} />
   ) : null;
+  const drawerOpen = narrow && (navOpen || right !== null);
+
+  // Escape closes a drawer on a phone, as it closes a dialog.
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeDrawers();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [drawerOpen, closeDrawers]);
 
   return (
     <>
-      <ChannelSidebar
-        serverName={name}
-        state={state}
-        channelId={channel?.id ?? null}
-        me={me}
-        presence={presence}
-        voiceChannelId={voiceChannelId}
-        unread={unread}
-        mentionCounts={mentionCounts}
-        muted={muted}
-        deafened={deafened}
-        onSelect={selectChannel}
-        onAddChannel={(categoryId) => setAddingChannel(categoryId)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onEditProfile={() => setProfileOpen(true)}
-        onToggleMute={() => setMuted((v) => !v)}
-        onToggleDeafen={() => setDeafened((v) => !v)}
-      />
+      {/* On a phone the channel list slides in from the left, over the chat. */}
+      <div
+        className={`md:contents max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:flex max-md:w-[min(85vw,320px)] max-md:shadow-2xl max-md:transition-transform max-md:duration-200 max-md:*:w-full! ${
+          navOpen ? "max-md:translate-x-0" : "max-md:-translate-x-full"
+        }`}
+        inert={narrow && !navOpen ? true : undefined}
+      >
+        <ChannelSidebar
+          serverName={name}
+          state={state}
+          channelId={channel?.id ?? null}
+          me={me}
+          presence={presence}
+          voiceChannelId={voiceChannelId}
+          unread={unread}
+          mentionCounts={mentionCounts}
+          muted={muted}
+          deafened={deafened}
+          onSelect={selectChannel}
+          onAddChannel={(categoryId) => setAddingChannel(categoryId)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onEditProfile={() => setProfileOpen(true)}
+          onToggleMute={() => setMuted((v) => !v)}
+          onToggleDeafen={() => setDeafened((v) => !v)}
+        />
+      </div>
       {channel ? (
         channel.kind === "VOICE" ? (
           <VoiceStage
@@ -505,6 +554,7 @@ function ServerScreen({
             onJoin={() => setVoiceChannelId(channel.id)}
             onLeave={() => setVoiceChannelId(null)}
             onToggleMute={() => setMuted((v) => !v)}
+            onOpenNav={() => setNavOpen(true)}
           />
         ) : (
           <ChatView
@@ -512,14 +562,16 @@ function ServerScreen({
             state={state}
             channel={channel}
             stats={stats}
-            membersOpen={membersOpen && !scaleOpen && !searchQuery}
+            membersOpen={membersShown && !scaleOpen && !searchQuery}
+            onOpenNav={() => setNavOpen(true)}
             scaleOpen={scaleOpen}
             jumpRequest={jumpRequest}
             onJumpHandled={() => setJumpRequest(null)}
             onToggleMembers={() => {
               setScaleOpen(false);
               setSearchQuery(null);
-              setMembersOpen(!membersOpen);
+              if (narrow) setMobileMembers((v) => !v);
+              else setMembersOpen(!membersOpen);
             }}
             onToggleScale={() => {
               setSearchQuery(null);
@@ -539,7 +591,20 @@ function ServerScreen({
           This server has no channels yet.
         </div>
       )}
-      {right}
+      {right && (
+        // On a phone the right panel slides in from the right, over the chat.
+        <div className="md:contents max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-40 max-md:flex max-md:w-[min(92vw,420px)] max-md:shadow-2xl max-md:*:w-full!">
+          {right}
+        </div>
+      )}
+      {drawerOpen && (
+        <button
+          type="button"
+          aria-label="Close panel"
+          className="absolute inset-0 z-30 bg-black/55 md:hidden"
+          onClick={closeDrawers}
+        />
+      )}
 
       {addingChannel !== undefined && (
         <CreateChannelDialog
@@ -614,8 +679,14 @@ function ServerScreen({
           firstRun={false}
           initialName={me.name}
           initialColor={me.color}
-          onClose={() => setProfileOpen(false)}
+          checkName={(name) => nameProblem(state.members, me.id, name)}
+          error={nameError}
+          onClose={() => {
+            setProfileOpen(false);
+            setNameError(null);
+          }}
           onSave={(name, color) => {
+            setNameError(null);
             onSaveProfile(name, color);
             setProfileOpen(false);
           }}

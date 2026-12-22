@@ -5,8 +5,9 @@
  * the transition here as `vN`.
  */
 import { latestVersionOf, type UpgradeManifest } from "document-model";
+import { v2 } from "./v2.js";
 
-const supportedVersions = [1] as const;
+const supportedVersions = [1, 2] as const;
 
 export const chatServerUpgradeManifest: UpgradeManifest<
   typeof supportedVersions
@@ -14,5 +15,5 @@ export const chatServerUpgradeManifest: UpgradeManifest<
   documentType: "powerchat/chat-server",
   latestVersion: latestVersionOf(supportedVersions),
   supportedVersions,
-  upgrades: {},
+  upgrades: { v2 },
 };

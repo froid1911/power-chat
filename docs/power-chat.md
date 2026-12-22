@@ -118,6 +118,16 @@ How it works: the app hashes and uploads the bytes with Connect's attachment cli
 
 The package manifest declares these settings under `config`, so a host that reads it can ask for them. Files need Switchboard's `attachments` plugin, which `ph init` and Vetra include. On a deployed Switchboard with filesystem storage, set `PH_ATTACHMENT_URL_SIGNING_SECRET` (32 characters or more), or use S3 storage; see the Powerhouse docs on storing attachments. Switchboard reads `.env` only when it starts, so restart it after changing these settings.
 
+## Names are unique in a server
+
+Two members of a server can't have the same name. Names are compared the way @mentions read them: without case, spaces or punctuation, with full-width forms and look-alike Cyrillic and Greek letters read as the Latin ones, so "Frank", "frank", "F r a n k" and "Frаnk" (with a Cyrillic а) are one name. "everyone" and "here" are reserved for @mentions. The first member to take a name keeps it; anyone else picking it sees "That name is taken in this server by Frank (0x9273…f1c5)" as they type, and can't save it. Each member in the list shows their wallet address, or "guest", so people can check who is who.
+
+The Chat Server model enforces this from version 2, so a member can't take another's name by writing to the document directly either. The API moves a server to version 2 the next time someone joins it or changes it; the upgrade keeps everything, including names two members already shared, until one of them changes theirs. Messages always show the author's name from the server, never one the app sends.
+
+## On a phone
+
+Below 768px the chat fills the screen. ☰ in the header slides the channel list in from the left; the members button slides the member list in from the right, as do search and the Scale Lab. Tapping outside a panel, picking a channel or pressing Escape closes it. The composer uses 16px text, so phones don't zoom into it, and keeps clear of the screen's bottom edge; long-press a message for its menu. Connect shows its own drive bar under the page.
+
 ## Unread messages and the drive badge
 
 Each person's place is kept on Switchboard: for every channel, the time of the newest message they have read. Opening a channel marks it read, and so does a message arriving in the open channel while the page shows it. From those places the API counts, per channel the person may read, the messages by others since then, and how many of them @mention the person, @everyone, or reply to them. Private channels they aren't on are left out.
@@ -136,7 +146,7 @@ The app and the badge share one request per server, asked again every 30 seconds
 - **Production storage** should be Postgres (`PH_REACTOR_DATABASE_URL`, `DATABASE_URL`). PGlite caps write throughput, and a very long bulk import grows Vetra's memory.
 - **Deleting a message hides it but keeps its text in the operation history.** Real erasure works on whole documents; options are compacting a bucket into a new one or encrypting message text with keys kept outside the history.
 - **Very large servers.** Members live in the Chat Server document, which suits thousands of members, not hundreds of thousands. Reactor permission groups also cap at 1,000 members, which is why roles are evaluated by the API.
-- **Layout** targets desktop widths.
+- **One name per server, kept in the browser.** The name you pick is your name in every server you open from that browser; if it is taken in one, you pick another, and it follows you to the others the next time you open them. Per-server nicknames would need a name per membership.
 
 ## Where the code is
 

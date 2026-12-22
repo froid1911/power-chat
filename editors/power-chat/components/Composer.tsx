@@ -148,7 +148,7 @@ export function Composer({
           : "Several people are typing";
 
   return (
-    <div className="relative shrink-0 px-4 pb-1">
+    <div className="relative shrink-0 px-4 pb-1 max-md:px-2 max-md:pb-[max(0.25rem,env(safe-area-inset-bottom))]">
       {showing && mention && (
         <MentionSuggestions
           query={mention.query}
@@ -285,7 +285,7 @@ export function Composer({
           }}
           placeholder={disabledReason ?? `Message #${channelName}`}
           aria-label={`Message #${channelName}`}
-          className="pc-scroll max-h-[240px] min-h-[26px] flex-1 resize-none bg-transparent py-[3px] text-[15px] leading-[1.45] outline-none placeholder:text-[var(--pc-text-3)]"
+          className="pc-scroll max-h-[240px] min-h-[26px] flex-1 resize-none bg-transparent py-[3px] text-[15px] leading-[1.45] outline-none placeholder:text-[var(--pc-text-3)] max-md:max-h-[140px] max-md:text-base max-md:leading-6"
         />
         {text.length > MAX - 400 && (
           <span

@@ -2,7 +2,13 @@ import { useEffect, useState } from "react";
 import type { PresenceUser } from "../lib/api.js";
 import type { Me } from "../lib/identity.js";
 import type { Channel } from "../lib/server.js";
-import { MicIcon, MicOffIcon, PhoneOffIcon, SpeakerIcon } from "./icons.js";
+import {
+  MenuIcon,
+  MicIcon,
+  MicOffIcon,
+  PhoneOffIcon,
+  SpeakerIcon,
+} from "./icons.js";
 import { Avatar } from "./ui.js";
 
 /** Measures the local microphone level while the user is in voice and unmuted. */
@@ -58,6 +64,7 @@ export function VoiceStage({
   onJoin,
   onLeave,
   onToggleMute,
+  onOpenNav,
 }: {
   channel: Channel;
   me: Me;
@@ -67,6 +74,8 @@ export function VoiceStage({
   onJoin: () => void;
   onLeave: () => void;
   onToggleMute: () => void;
+  /** Opens the channel list, which is a drawer on a phone. */
+  onOpenNav?: () => void;
 }) {
   const people = presence.filter((p) => p.voiceChannelId === channel.id);
   const { level, error } = useMicLevel(joined && !muted);
@@ -77,7 +86,18 @@ export function VoiceStage({
       className="flex min-w-0 flex-1 flex-col bg-[#15121e]"
       aria-label={`Voice channel ${channel.name}`}
     >
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-black/30 px-4">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-black/30 px-4 max-md:px-2">
+        {onOpenNav && (
+          <button
+            type="button"
+            aria-label="Channels"
+            title="Channels"
+            onClick={onOpenNav}
+            className="rounded-md p-1.5 text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)] md:hidden"
+          >
+            <MenuIcon size={22} />
+          </button>
+        )}
         <SpeakerIcon size={22} className="text-[var(--pc-text-3)]" />
         <h1 className="text-[16px] font-semibold">{channel.name}</h1>
         <span className="text-[13px] text-[var(--pc-text-3)]">

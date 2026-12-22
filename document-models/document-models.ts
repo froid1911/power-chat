@@ -7,5 +7,6 @@ import * as modelSource1 from "./message-bucket/index.js";
 
 export const documentModels = [
   modelSource0.ChatServer,
+  modelSource0.ChatServerV1,
   modelSource1.MessageBucket,
 ] as const;

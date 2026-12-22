@@ -6,6 +6,7 @@ import {
   type Member,
   type ServerState,
 } from "../lib/server.js";
+import { shortWallet } from "../lib/names.js";
 import { SpeakerIcon } from "./icons.js";
 import { Avatar } from "./ui.js";
 
@@ -65,6 +66,8 @@ export function MemberList({
                   return (
                     <li
                       key={member.id}
+                      // Who a name belongs to: their wallet, or a guest.
+                      title={`${member.name} · ${shortWallet(member.id) ?? "guest"}`}
                       className={`flex items-center gap-3 rounded-md px-2 py-1.5 hover:bg-[var(--pc-hover)] ${live ? "" : "opacity-45"}`}
                     >
                       <Avatar
@@ -79,6 +82,9 @@ export function MemberList({
                           style={{ color: role?.color }}
                         >
                           {member.name}
+                        </span>
+                        <span className="block truncate font-mono text-[11px] text-[var(--pc-text-3)]">
+                          {shortWallet(member.id) ?? "guest"}
                         </span>
                         {voice && (
                           <span className="flex items-center gap-1 text-[12px] text-[var(--pc-teal)]">

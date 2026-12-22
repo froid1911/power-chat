@@ -7,5 +7,6 @@ import * as modelSource1 from "./message-bucket/index.js";
 
 export { upgradeManifests } from "./upgrade-manifests.js";
 
-export const ChatServerV1 = modelSource0.ChatServer;
+export const ChatServerV2 = modelSource0.ChatServer;
+export const ChatServerV1 = modelSource0.ChatServerV1;
 export const MessageBucketV1 = modelSource1.MessageBucket;

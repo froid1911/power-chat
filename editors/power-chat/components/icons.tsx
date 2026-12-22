@@ -87,6 +87,7 @@ export const MoreIcon = make(
     <circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none" />
   </>,
 );
+export const MenuIcon = make(<path d="M4 6h16M4 12h16M4 18h16" />);
 export const ReplyIcon = make(
   <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v4" />,
 );

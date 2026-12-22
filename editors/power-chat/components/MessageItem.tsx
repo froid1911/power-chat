@@ -129,7 +129,7 @@ export const MessageItem = memo(function MessageItem({
       ref={rootRef}
       id={`msg-${message.id}`}
       data-message-id={message.id}
-      className={`group relative flex gap-4 px-4 pr-12 ${grouped ? "py-[2px]" : "mt-[17px] pt-[2px] pb-[2px]"} ${
+      className={`group relative flex gap-4 px-4 pr-12 max-md:gap-3 max-md:px-3 max-md:pr-3 ${grouped ? "py-[2px]" : "mt-[17px] pt-[2px] pb-[2px]"} ${
         mentioned
           ? "border-l-2 border-[var(--pc-amber)] bg-[var(--pc-mention)] pl-[14px]"
           : "hover:bg-black/[0.06]"

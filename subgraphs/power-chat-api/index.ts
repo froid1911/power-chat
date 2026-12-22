@@ -22,7 +22,14 @@ import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { generateId, ph, type PHDocument } from "document-model";
 import { GraphQLError } from "graphql";
 import { sql } from "kysely";
-import { ChatServer } from "../../document-models/chat-server/index.js";
+import {
+  ChatServer,
+  chatServerUpgradeManifest,
+} from "../../document-models/chat-server/index.js";
+import {
+  nameKey,
+  RESERVED_NAME_KEYS,
+} from "../../document-models/chat-server/v2/names.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import {
   ARCHIVE_DRIVE_NAME,
@@ -208,6 +215,36 @@ async function withLock<T>(key: string, task: () => Promise<T>): Promise<T> {
 }
 
 const now = () => new Date().toISOString();
+
+/** A member's id as people can check it: a short wallet address, or "a guest". */
+function shortMemberId(id: string): string {
+  return /^0x[0-9a-f]{40}$/i.test(id)
+    ? `${id.slice(0, 6)}…${id.slice(-4)}`
+    : "a guest";
+}
+
+/**
+ * Why a member can't take a name in a server, read as the Chat Server model
+ * reads names; undefined when the name is free for them. A blank name is
+ * left to the model, which refuses it.
+ */
+function nameRefusal(
+  state: ServerState,
+  memberId: string,
+  name: string,
+): string | undefined {
+  if (!name) return undefined;
+  const key = nameKey(name);
+  if (RESERVED_NAME_KEYS.has(key)) {
+    return `“${name}” is reserved for @mentions. Pick another name.`;
+  }
+  const holder = state.members.find(
+    (member) => member.id !== memberId && nameKey(member.name) === key,
+  );
+  return holder
+    ? `“${name}” is already taken in this server by ${shortMemberId(holder.id)}. Pick another name.`
+    : undefined;
+}
 const ms = (start: number) =>
   Math.round((performance.now() - start) * 100) / 100;
 
@@ -722,14 +759,34 @@ export class PowerChatApiSubgraph extends Subgraph {
   async loadServer(
     read: ReadClient,
     serverId: string,
-  ): Promise<{ id: string; state: ServerState }> {
+  ): Promise<{ id: string; state: ServerState; version: number }> {
     const document = await read.get(serverId);
     if (!ChatServer.utils.isDocumentOfType(document)) {
       throw new GraphQLError("The document is not a chat server.", {
         extensions: { code: "NOT_A_CHAT_SERVER" },
       });
     }
-    return { id: document.header.id, state: document.state.global };
+    const version =
+      (document.state as { document?: { version?: number } }).document
+        ?.version ?? 1;
+    return { id: document.header.id, state: document.state.global, version };
+  }
+
+  /**
+   * Moves a server to the latest Chat Server version before it changes, so
+   * the latest rules apply to the change: from version 2, member names are
+   * unique. The upgrade keeps the state as it is.
+   */
+  async upgradeServer(
+    write: {
+      upgradeDocument(id: string, toVersion?: number): Promise<unknown>;
+    },
+    serverId: string,
+    version: number,
+  ): Promise<void> {
+    const latest = chatServerUpgradeManifest.latestVersion;
+    if (version >= latest) return;
+    await write.upgradeDocument(serverId, latest);
   }
 
   /**
@@ -1591,7 +1648,19 @@ export class PowerChatApiSubgraph extends Subgraph {
           await subgraph.assertCanUseServer(args.serverId, request);
           const { read, write } = request.clients;
           const actor = subgraph.actor(request, args.userId);
-          const { state } = await subgraph.loadServer(read, args.serverId);
+          const { state, version } = await subgraph.loadServer(
+            read,
+            args.serverId,
+          );
+          // Said before writing, with who holds the name; the model refuses
+          // it too, should two people take it at once.
+          const refusal = nameRefusal(state, actor, args.userName.trim());
+          if (refusal) {
+            throw new GraphQLError(refusal, {
+              extensions: { code: "NAME_TAKEN" },
+            });
+          }
+          await subgraph.upgradeServer(write, args.serverId, version);
           const action = isMember(state, actor)
             ? ChatServer.actions.updateMember({
                 id: actor,
@@ -1667,6 +1736,8 @@ export class PowerChatApiSubgraph extends Subgraph {
             )[creatorName];
             return creator(input);
           });
+          const { version } = await subgraph.loadServer(read, args.serverId);
+          await subgraph.upgradeServer(write, args.serverId, version);
           const handle = await write.execute(args.serverId, "main", built);
           const { job } = await handle.readable;
           const failed = outcomesOf(job).find((o) => o.kind !== "applied");
