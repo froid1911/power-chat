@@ -3,6 +3,7 @@
  * presence, typing and stats.
  */
 import { useActive } from "./active.js";
+import { type Attempt, catchUp, keepTrying } from "./retry.js";
 import {
   createContext,
   useCallback,
@@ -20,6 +21,7 @@ import type {
   ChatFeatures,
   ChatMessage,
   ChatStats,
+  MessagePage,
   PresenceUser,
 } from "./api.js";
 import type { Me } from "./identity.js";
@@ -117,6 +119,8 @@ export type ChannelState = {
   total: number;
   tookMs: number | null;
   error: string | null;
+  /** The Switchboard can't be reached; loading goes on by itself. */
+  retrying: boolean;
   highlightId: string | null;
   unseen: number;
 };
@@ -131,6 +135,7 @@ const EMPTY: ChannelState = {
   total: 0,
   tookMs: null,
   error: null,
+  retrying: false,
   highlightId: null,
   unseen: 0,
 };
@@ -167,7 +172,7 @@ function upsert(list: ChatMessage[], message: ChatMessage): ChatMessage[] {
 }
 
 export function useChannel(channelId: string | null) {
-  const { api, serverId } = useChat();
+  const { api, serverId, connected } = useChat();
   const [state, setState] = useState<ChannelState>(EMPTY);
   const stateRef = useRef(state);
   useLayoutEffect(() => {
@@ -176,33 +181,23 @@ export function useChannel(channelId: string | null) {
   const generation = useRef(0);
   const live = useRef(new Map<string, ChatMessage>());
 
-  const loadLatest = useCallback(async () => {
-    if (!channelId) return;
-    const gen = ++generation.current;
-    setState((s) => ({ ...EMPTY, loading: true, total: s.total }));
-    try {
-      const page = await api.messages({ serverId, channelId, limit: PAGE });
-      if (gen !== generation.current) return;
-      setState({
-        ...EMPTY,
-        loading: false,
-        messages: withLive(page.messages, live.current),
-        hasMore: page.hasMore,
-        total: page.totalInChannel,
-        tookMs: page.tookMs,
-      });
-    } catch (error) {
-      if (gen !== generation.current) return;
-      setState({ ...EMPTY, loading: false, error: (error as Error).message });
-    }
-  }, [api, serverId, channelId]);
+  const loading = useRef<Attempt<MessagePage> | null>(null);
 
-  // The view mounts once per channel, starting empty and loading.
-  useEffect(() => {
+  /** Loads the latest page, trying until the Switchboard answers. */
+  const start = useCallback(() => {
     if (!channelId) return;
     const gen = ++generation.current;
-    api
-      .messages({ serverId, channelId, limit: PAGE })
+    loading.current?.stop();
+    const attempt = keepTrying(
+      () => api.messages({ serverId, channelId, limit: PAGE }),
+      (failures) => {
+        // One failure is often over by the second try: say nothing yet.
+        if (failures < 2 || gen !== generation.current) return;
+        setState((s) => ({ ...s, retrying: true }));
+      },
+    );
+    loading.current = attempt;
+    attempt.done
       .then((page) => {
         if (gen !== generation.current) return;
         setState({
@@ -217,8 +212,66 @@ export function useChannel(channelId: string | null) {
       .catch((error: Error) => {
         if (gen !== generation.current) return;
         setState({ ...EMPTY, loading: false, error: error.message });
+      })
+      .finally(() => {
+        if (loading.current === attempt) loading.current = null;
       });
   }, [api, serverId, channelId]);
+
+  const loadLatest = useCallback(() => {
+    setState((s) => ({ ...EMPTY, loading: true, total: s.total }));
+    start();
+  }, [start]);
+
+  // The view mounts once per channel, starting empty and loading.
+  useEffect(() => {
+    start();
+    const wake = () => loading.current?.wake();
+    window.addEventListener("online", wake);
+    return () => {
+      window.removeEventListener("online", wake);
+      loading.current?.stop();
+      loading.current = null;
+    };
+  }, [start]);
+
+  // The live stream is back after a break: load now what was still waiting,
+  // or bring the channel up to date with what happened meanwhile.
+  const wasConnected = useRef(false);
+  useEffect(() => {
+    if (!connected) return;
+    const again = wasConnected.current;
+    wasConnected.current = true;
+    if (loading.current) {
+      loading.current.wake();
+      return;
+    }
+    if (!again || !channelId || stateRef.current.hasNewer) return;
+    const gen = generation.current;
+    api
+      .messages({ serverId, channelId, limit: PAGE })
+      .then((page) => {
+        if (gen !== generation.current) return;
+        setState((prev) => {
+          if (prev.hasNewer) return prev;
+          const { messages, gap } = catchUp(prev.messages, page.messages);
+          const cut = messages.length > WINDOW;
+          return {
+            ...prev,
+            messages: cut ? messages.slice(-WINDOW) : messages,
+            hasMore:
+              gap || prev.messages.length === 0
+                ? page.hasMore
+                : prev.hasMore || cut,
+            total: page.totalInChannel,
+            error: null,
+          };
+        });
+      })
+      .catch(() => {
+        // Gone again: the next return tries once more.
+      });
+  }, [connected, api, serverId, channelId]);
 
   const loadOlder = useCallback(async () => {
     const s = stateRef.current;

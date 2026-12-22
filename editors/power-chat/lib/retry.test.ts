@@ -1,0 +1,89 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ChatApiError, type ChatMessage } from "./api.js";
+import { catchUp, keepTrying } from "./retry.js";
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+const offline = () => Promise.reject(new TypeError("Failed to fetch"));
+
+it("tries until the Switchboard answers again, less and less often", async () => {
+  const job = vi.fn<() => Promise<string>>(offline);
+  const onFailure = vi.fn();
+  const attempt = keepTrying(job, onFailure);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(job).toHaveBeenCalledTimes(1);
+  expect(onFailure).toHaveBeenLastCalledWith(1);
+  await vi.advanceTimersByTimeAsync(1_000 + 2_000 + 4_000);
+  expect(job).toHaveBeenCalledTimes(4);
+  // Never slower than every 15 seconds.
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(job.mock.calls.length).toBeGreaterThanOrEqual(7);
+  job.mockResolvedValue("history");
+  await vi.advanceTimersByTimeAsync(15_000);
+  await expect(attempt.done).resolves.toBe("history");
+});
+
+it("tries at once when told the connection is back", async () => {
+  const job = vi.fn<() => Promise<string>>(offline);
+  const attempt = keepTrying(job, () => {});
+  await vi.advanceTimersByTimeAsync(20_000);
+  const before = job.mock.calls.length;
+  job.mockResolvedValue("history");
+  attempt.wake();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(job).toHaveBeenCalledTimes(before + 1);
+  await expect(attempt.done).resolves.toBe("history");
+});
+
+it("gives up on a refusal, but not on the first: sign-in may still be starting", async () => {
+  const refusal = new ChatApiError("You don't have permission", "FORBIDDEN");
+  const job = vi.fn(() => Promise.reject(refusal));
+  const attempt = keepTrying(job, () => {});
+  const result = expect(attempt.done).rejects.toBe(refusal);
+  await vi.advanceTimersByTimeAsync(60_000);
+  await result;
+  expect(job).toHaveBeenCalledTimes(3);
+});
+
+it("stops when nobody waits any more", async () => {
+  const job = vi.fn<() => Promise<string>>(offline);
+  const attempt = keepTrying(job, () => {});
+  await vi.advanceTimersByTimeAsync(0);
+  attempt.stop();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(job).toHaveBeenCalledTimes(1);
+});
+
+const message = (n: number, more: Partial<ChatMessage> = {}) =>
+  ({
+    id: `m${n}`,
+    createdAt: `2026-12-22T10:00:${String(n).padStart(2, "0")}.000Z`,
+    content: `text ${n}`,
+    ...more,
+  }) as ChatMessage;
+const ids = (list: ChatMessage[]) => list.map((m) => m.id);
+
+it("adds what was missed, and takes over edits and deletions", () => {
+  const shown = [message(1), message(2), message(3)];
+  const latest = [message(2, { content: "edited" }), message(3), message(4)];
+  const { messages, gap } = catchUp(shown, latest);
+  expect(ids(messages)).toEqual(["m1", "m2", "m3", "m4"]);
+  expect(messages[1].content).toBe("edited");
+  expect(gap).toBe(false);
+});
+
+it("keeps messages still being sent at the end", () => {
+  const shown = [message(1), message(9, { pending: true })];
+  const { messages } = catchUp(shown, [message(1), message(2)]);
+  expect(ids(messages)).toEqual(["m1", "m2", "m9"]);
+});
+
+it("starts over from the latest page when too much was missed to join up", () => {
+  const { messages, gap } = catchUp(
+    [message(1), message(2)],
+    [message(8), message(9)],
+  );
+  expect(ids(messages)).toEqual(["m8", "m9"]);
+  expect(gap).toBe(true);
+});

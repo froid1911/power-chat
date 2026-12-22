@@ -39,6 +39,7 @@ Each drive is one chat server, and Connect's drive list is the server list. To s
 - **Messages live in Message Bucket documents of at most 500 messages.** When a bucket is full the server seals it and opens the next one. A post therefore never loads, stores or snapshots more than one small document. One busy channel never becomes one huge document with one queue.
 - **Buckets stay on the server.** They live in the Power Chat Archive drive, which browsers read through the API instead of syncing. A browser downloads one page of history, never the whole channel.
 - **Reads come from an index.** The Message Index processor turns each bucket operation into rows: one per message and one per reaction, with a full-text index. A history page is one keyset query on `(channel, time, id)`, so page 1 and page 10,000 cost the same.
+- **A lost connection heals itself.** History that didn't load is tried again until Switchboard answers. When the live stream comes back after a break, the open channel catches up with what was sent, edited or deleted meanwhile.
 - **Typing and presence are never stored.** They go through an event bus and expire on their own, so they don't fill history.
 - **Permissions are enforced on the server.** Every post, edit, delete, reaction and channel change is checked against the member's roles in the Chat Server document. The UI only hides what someone can't do.
 

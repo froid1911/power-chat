@@ -1,0 +1,96 @@
+/** Getting history despite a connection that comes and goes. */
+import { ChatApiError, type ChatMessage } from "./api.js";
+
+const FIRST_PAUSE_MS = 1_000;
+const LONGEST_PAUSE_MS = 15_000;
+/** An answer that says no: tried again only while sign-in may be starting. */
+const REFUSALS_TAKEN = 3;
+
+/** Whether the server answered, and refused; anything else may pass. */
+const isRefusal = (error: unknown) =>
+  error instanceof ChatApiError &&
+  error.code !== undefined &&
+  error.code !== "FILE_FAILED" &&
+  error.code !== "INTERNAL_SERVER_ERROR";
+
+export type Attempt<T> = {
+  done: Promise<T>;
+  /** Tries again now, such as when the connection is back. */
+  wake: () => void;
+  /** Ends it; `done` then never settles. */
+  stop: () => void;
+};
+
+/**
+ * Runs `job` until it succeeds, pausing longer after each failure.
+ * `onFailure` hears how many attempts have failed so far.
+ */
+export function keepTrying<T>(
+  job: () => Promise<T>,
+  onFailure: (failures: number) => void,
+): Attempt<T> {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let resume: (() => void) | undefined;
+
+  const pause = (ms: number) =>
+    new Promise<void>((resolve) => {
+      resume = resolve;
+      timer = setTimeout(resolve, ms);
+    });
+  const run = async (): Promise<T> => {
+    let refusals = 0;
+    for (let failures = 1; ; failures++) {
+      try {
+        return await job();
+      } catch (error) {
+        if (isRefusal(error) && ++refusals >= REFUSALS_TAKEN) throw error;
+      }
+      if (!stopped) onFailure(failures);
+      await pause(
+        Math.min(FIRST_PAUSE_MS * 2 ** (failures - 1), LONGEST_PAUSE_MS),
+      );
+    }
+  };
+  return {
+    done: run(),
+    wake: () => {
+      if (stopped) return;
+      clearTimeout(timer);
+      resume?.();
+    },
+    stop: () => {
+      stopped = true;
+      clearTimeout(timer);
+      resume = undefined;
+    },
+  };
+}
+
+/**
+ * What to show after a break in the live connection: the messages on screen
+ * brought up to date with the channel's latest page. With a gap between the
+ * two, only the latest page; older ones load on scrolling, as always.
+ */
+export function catchUp(
+  shown: ChatMessage[],
+  latest: ChatMessage[],
+): { messages: ChatMessage[]; gap: boolean } {
+  const unsent = shown.filter((m) => m.pending || m.failed);
+  const sent = shown.filter((m) => !m.pending && !m.failed);
+  const known = new Set(sent.map((m) => m.id));
+  const gap =
+    sent.length > 0 &&
+    latest.length > 0 &&
+    !latest.some((m) => known.has(m.id));
+  const byId = new Map((gap ? [] : sent).map((m) => [m.id, m]));
+  for (const message of latest) byId.set(message.id, message);
+  const messages = [...byId.values()].sort(
+    (a, b) =>
+      a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+  );
+  return {
+    messages: [...messages, ...unsent.filter((m) => !byId.has(m.id))],
+    gap,
+  };
+}

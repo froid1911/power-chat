@@ -380,7 +380,7 @@ export function ChatView({
       attachments,
     };
     setReplyTo(null);
-    if (view.hasNewer) void loadLatest();
+    if (view.hasNewer) loadLatest();
     stick.current = true;
     channelApi.addPending(optimistic);
     api
@@ -609,6 +609,14 @@ export function ChatView({
           {view.loading && view.messages.length === 0 && (
             <SkeletonRows count={8} />
           )}
+          {view.loading && view.retrying && (
+            <p
+              role="status"
+              className="m-4 rounded-lg border border-[var(--pc-line)] p-3 text-sm text-[var(--pc-text-2)]"
+            >
+              Can't reach the Switchboard. Trying again…
+            </p>
+          )}
           {view.error && (
             <p className="m-4 rounded-lg border border-[var(--pc-danger)]/40 p-3 text-sm text-[var(--pc-danger)]">
               History didn't load: {view.error}
@@ -660,7 +668,7 @@ export function ChatView({
               type="button"
               onClick={() => {
                 stick.current = true;
-                void loadLatest();
+                loadLatest();
               }}
               className="pointer-events-auto flex items-center gap-2 rounded-full bg-[var(--pc-amber)] px-4 py-1.5 text-[13px] font-semibold text-[var(--pc-amber-ink)] shadow-lg hover:brightness-110"
             >
