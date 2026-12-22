@@ -21,6 +21,15 @@ export class ActiveWindows {
     }
   }
 
+  /** A window closed. Whoever knows its id may say so. */
+  end(windowId: string): void {
+    for (const [userId, windows] of this.users) {
+      if (windows.delete(windowId) && windows.size === 0) {
+        this.users.delete(userId);
+      }
+    }
+  }
+
   isActive(userId: string, at: number): boolean {
     const windows = this.users.get(userId);
     if (!windows) return false;

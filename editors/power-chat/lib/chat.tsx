@@ -451,11 +451,12 @@ export function usePresence(
   voiceChannelId: string | null,
   muted: boolean,
 ): PresenceUser[] {
-  const { api, me, serverId } = useChat();
+  const { api, me, serverId, features } = useChat();
   const [users, setUsers] = useState<PresenceUser[]>([]);
   // In use, this window keeps the person's phone quiet. A change is told at
   // once, by the effect below starting over.
   const active = useActive();
+  const leavePath = features?.leavePath ?? null;
 
   useEffect(() => {
     let alive = true;
@@ -483,19 +484,27 @@ export function usePresence(
 
   useEffect(() => {
     const leave = () => {
-      api.leave({
-        serverId,
-        userId: me.id,
-        userName: me.name,
-        windowId: WINDOW_ID,
-      });
+      void api
+        .heartbeat({
+          serverId,
+          userId: me.id,
+          userName: me.name,
+          leaving: true,
+          windowId: WINDOW_ID,
+        })
+        .catch(() => undefined);
     };
-    window.addEventListener("pagehide", leave);
-    return () => {
-      window.removeEventListener("pagehide", leave);
+    // The page may be gone before the heartbeat is out; the beacon isn't lost.
+    const close = () => {
+      if (leavePath) api.leave(leavePath, WINDOW_ID);
       leave();
     };
-  }, [api, serverId, me.id, me.name]);
+    window.addEventListener("pagehide", close);
+    return () => {
+      window.removeEventListener("pagehide", close);
+      leave();
+    };
+  }, [api, serverId, me.id, me.name, leavePath]);
 
   useChatEvents((event) => {
     if (event.kind !== "PRESENCE") return;

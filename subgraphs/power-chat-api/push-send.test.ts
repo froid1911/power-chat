@@ -265,6 +265,14 @@ describe("when the push service refuses", () => {
     expect(w.removed).toHaveLength(1);
   });
 
+  it("forgets one made for another key, which will never work", async () => {
+    const { w, post } = world();
+    w.answers = [403, 403];
+    void post("@Bob a");
+    await w.pass(16_000);
+    expect(w.removed).toEqual(["https://push.example/bob"]);
+  });
+
   it("tries a failure once more, keeps the subscription, and never throws", async () => {
     const { w, post } = world();
     w.answers = [500, new Error("timeout")];

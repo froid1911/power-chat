@@ -103,6 +103,15 @@ describe("who is active", () => {
     windows.note("bob", "phone", false, 1000);
     expect(windows.isActive("bob", 1000)).toBe(false);
   });
+  it("ends for a closed window, known by its id alone", () => {
+    const windows = new ActiveWindows();
+    windows.note("bob", "desk", true, 0);
+    windows.note("ann", "hers", true, 0);
+    windows.end("desk");
+    windows.end("nobody's");
+    expect(windows.isActive("bob", 1000)).toBe(false);
+    expect(windows.isActive("ann", 1000)).toBe(true);
+  });
   it("ends after 20 seconds of silence", () => {
     const windows = new ActiveWindows();
     windows.note("bob", "desk", true, 0);

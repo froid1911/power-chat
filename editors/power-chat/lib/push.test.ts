@@ -35,6 +35,7 @@ function setUp() {
   } satisfies PushBrowser;
   const api = {
     graphqlBase: "http://sb/graphql",
+    pushSettings: vi.fn(() => Promise.resolve({ publicKey: KEY })),
     pushSubscribe: vi.fn(() => Promise.resolve(true)),
     pushUnsubscribe: vi.fn(() => Promise.resolve(true)),
   } satisfies PushApi;
@@ -126,6 +127,21 @@ describe("opening the app again", () => {
         hideText: true,
       }),
     );
+  });
+
+  it("subscribes anew when the server signs with another key", async () => {
+    await s.device.turnOn(s.api, {
+      ...target,
+      publicKey: KEY,
+      hideText: true,
+    });
+    s.api.pushSettings.mockResolvedValue({ publicKey: "key-2" });
+    await s.device.renew(s.api, target);
+    expect([...s.subscribed.keys()]).toEqual(["key-2"]);
+    expect(s.device.get(s.api, "s1")).toMatchObject({
+      publicKey: "key-2",
+      hideText: true,
+    });
   });
 
   it("doesn't ask for permission that was taken away", async () => {

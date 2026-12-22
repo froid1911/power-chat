@@ -58,6 +58,8 @@ export type PushSettings = {
 export type ChatFeatures = {
   files: boolean;
   filesPath: string | null;
+  /** Where a closing window says so. */
+  leavePath: string | null;
   maxFileBytes: number;
   maxFiles: number;
   /** Extensions nobody may send here. */
@@ -193,14 +195,10 @@ export class ChatApiError extends Error {
  * client sends it, so a Switchboard with auth on knows who is chatting.
  * Logged out, requests go anonymously, which open Switchboards serve.
  */
-/** The token last sent, for a closing page that can't wait for one. */
-let lastToken: string | null | undefined;
-
 async function headers(
   extra: Record<string, string> = {},
 ): Promise<Record<string, string>> {
   const token = await ambientRenownTokenProvider().catch(() => undefined);
-  lastToken = token;
   return {
     "content-type": "application/json",
     ...(token ? { authorization: `Bearer ${token}` } : {}),
@@ -470,13 +468,14 @@ export class ChatApi {
   async features(): Promise<ChatFeatures> {
     try {
       const data = await this.call<{ powerChatFeatures: ChatFeatures }>(
-        `{ powerChatFeatures { files filesPath maxFileBytes maxFiles blockedFileTypes virusScan gifs } }`,
+        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs } }`,
       );
       return data.powerChatFeatures;
     } catch {
       return {
         files: false,
         filesPath: null,
+        leavePath: null,
         maxFileBytes: 0,
         maxFiles: 0,
         blockedFileTypes: [],
@@ -586,26 +585,14 @@ export class ChatApi {
 
   /**
    * Tells the server this window is closing, so that notifications start at
-   * once. Sent without waiting for anything: the page may be gone after.
+   * once. A closing page can only send a beacon: no token, but the window's
+   * random id is enough to end its own activity, and good for nothing else.
    */
-  leave(args: {
-    serverId: string;
-    userId: string;
-    userName: string;
-    windowId: string;
-  }): void {
-    void fetch(this.endpoint, {
-      method: "POST",
-      keepalive: true,
-      headers: {
-        "content-type": "application/json",
-        ...(lastToken ? { authorization: `Bearer ${lastToken}` } : {}),
-      },
-      body: JSON.stringify({
-        query: HEARTBEAT,
-        variables: { ...args, leaving: true, active: false },
-      }),
-    }).catch(() => {});
+  leave(leavePath: string, windowId: string): void {
+    const { origin } = new URL(this.graphqlBase);
+    navigator.sendBeacon(
+      `${origin}${leavePath}/${encodeURIComponent(windowId)}`,
+    );
   }
 
   async heartbeat(args: {

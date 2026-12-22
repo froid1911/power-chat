@@ -76,13 +76,13 @@ After a message is posted, without delaying the reply to its author, the API:
 2. Waits 5 seconds, and stops if the message was deleted.
 3. Leaves out anyone who is active in Power Chat or has read the message.
 4. Checks again, with current state, that each person can read the drive and see the channel.
-5. Sends. A 404 or 410 answer deletes the subscription, but only when a second try 10 seconds later gets the same answer: in local tests Google sometimes answered 410 for a brand-new subscription, cause unknown. A 5xx is tried once more too. The app saves its current subscription again each time it opens, so one deleted wrongly comes back. Other failures are logged without the endpoint, and never affect posting.
+5. Sends. A 403 (made for another key), 404 or 410 answer deletes the subscription, but only when a second try 10 seconds later gets the same answer: in local tests Google sometimes answered 410 for a brand-new subscription, cause unknown. A 5xx is tried once more too. The app saves its current subscription again each time it opens, so one deleted wrongly comes back; it subscribes anew if the Switchboard's key changed, as after a replaced database. Other failures are logged without the endpoint, and never affect posting.
 
 Only messages posted through the API notify, so replaying history or seeding never does.
 
 ### "Active"
 
-The heartbeat already runs in background tabs, so being online doesn't count. It gains a random id per open window and an `active` flag: the window is focused and there was input in the last 2 minutes. The app also sends a heartbeat at once when focus changes. Someone is active while any of their windows is. A window stops counting as soon as it reports inactive, or 20 seconds after its last heartbeat.
+The heartbeat already runs in background tabs, so being online doesn't count. It gains a random id per open window and an `active` flag: the window is focused and there was input in the last 2 minutes. The app also sends a heartbeat at once when focus changes. Someone is active while any of their windows is. A window stops counting as soon as it reports inactive, or 20 seconds after its last heartbeat. A closing window says so with a beacon to a public route: a closing page can't send anything that needs a token, and the window's random id can only end its own activity.
 
 ### Avoiding floods
 

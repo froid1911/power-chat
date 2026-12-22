@@ -17,6 +17,7 @@ export type PushBrowser = {
 
 export type PushApi = {
   readonly graphqlBase: string;
+  pushSettings(serverId: string): Promise<{ publicKey: string }>;
   pushSubscribe(args: {
     serverId: string;
     endpoint: string;
@@ -119,7 +120,12 @@ export function createPushDevice(deps: {
       const entry = read()[keyOf(api, target.serverId)];
       if (!entry || entry.address !== target.address) return;
       if (browser.support() !== "ready") return;
-      await turnOn(api, { ...entry, ...target });
+      // A Switchboard whose database was replaced signs with a new key.
+      const { publicKey } = await api.pushSettings(target.serverId);
+      await turnOn(api, { ...entry, ...target, publicKey });
+      if (publicKey !== entry.publicKey && !isUsed(entry.publicKey)) {
+        await browser.unsubscribe(entry.publicKey);
+      }
     },
 
     /**

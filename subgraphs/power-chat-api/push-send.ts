@@ -79,7 +79,8 @@ type Thread = {
   unsent: Posted | null;
 };
 
-const isGone = (status: number) => status === 404 || status === 410;
+/** Gone, or made for another key (403): it will never work again. */
+const isGone = (status: number) => [403, 404, 410].includes(status);
 
 export class PushSender {
   private readonly threads = new Map<string, Thread>();

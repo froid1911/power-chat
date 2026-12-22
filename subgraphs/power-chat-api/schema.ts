@@ -63,6 +63,8 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     files: ph.Boolean({ required: true }),
     /** The path of the file route, below the Switchboard's origin. */
     filesPath: ph.String(),
+    /** Where a closing window says so, below the Switchboard's origin. */
+    leavePath: ph.String(),
     maxFileBytes: ph.Int({ required: true }),
     maxFiles: ph.Int({ required: true }),
     /** Extensions nobody may send here (POWER_CHAT_BLOCKED_FILE_TYPES). */

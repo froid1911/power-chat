@@ -690,6 +690,7 @@ export class PowerChatApiSubgraph extends Subgraph {
 
   private routes: ScopedRouteHandle[] = [];
   private filesPath: string | null = null;
+  private leavePath: string | null = null;
 
   override async onSetup(): Promise<void> {
     await super.onSetup();
@@ -712,6 +713,24 @@ export class PowerChatApiSubgraph extends Subgraph {
         `[power-chat] message files are unavailable: ${(error as Error).message}`,
       );
     }
+    try {
+      // Public: a beacon carries no token. All it can do is end the activity
+      // of the window whose random id it knows, never start one.
+      const route = this.http.post(
+        "leave/:windowId",
+        { auth: "public", body: "none" },
+        (_request, ctx) => {
+          activeWindows().end(ctx.params.windowId);
+          return new Response(null, { status: 204 });
+        },
+      );
+      this.routes.push(route);
+      this.leavePath = `${new URL(this.http.baseUrl).pathname.replace(/\/$/, "")}/leave`;
+    } catch (error) {
+      console.warn(
+        `[power-chat] windows can't say they close: ${(error as Error).message}`,
+      );
+    }
   }
 
   override async onDisconnect(): Promise<void> {
@@ -724,6 +743,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     return {
       files: this.filesPath !== null && serverAttachments() !== undefined,
       filesPath: this.filesPath,
+      leavePath: this.leavePath,
       maxFileBytes: maxFileBytes(),
       maxFiles: MAX_ATTACHMENTS,
       blockedFileTypes: blockedFileTypes(),
