@@ -11,7 +11,9 @@ import {
   checkRooms,
   entryPass,
   type InRoom,
+  isEmoji,
   liveKit,
+  Pace,
   replaceRoom,
   retiredRooms,
   roomOf,
@@ -413,5 +415,23 @@ describe("joining", () => {
       api.joinVoice(none, "s", "lounge", ann, live(50, ["bob"])),
     ).rejects.toThrow("This room is full.");
     await api.joinVoice(none, "s", "lounge", ann, live(50, ["ann"]));
+  });
+});
+
+describe("reactions in a call", () => {
+  it.each(["👍", "❤️", "👩‍💻", "👋🏽", "🇩🇪", "1️⃣"])("may be %s", (emoji) =>
+    expect(isEmoji(emoji)).toBe(true),
+  );
+  it.each(["", "1", "#", "hi", "👍 buy now", "<b>", "👍".repeat(40)])(
+    "may not be %j",
+    (text) => expect(isEmoji(text)).toBe(false),
+  );
+  it("come at a bearable pace, each person for themselves", () => {
+    const pace = new Pace(2, 1000);
+    expect(pace.allows("ann", 0)).toBe(true);
+    expect(pace.allows("ann", 10)).toBe(true);
+    expect(pace.allows("ann", 20)).toBe(false);
+    expect(pace.allows("bob", 20)).toBe(true);
+    expect(pace.allows("ann", 1005)).toBe(true);
   });
 });

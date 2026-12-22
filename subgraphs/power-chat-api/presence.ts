@@ -12,9 +12,14 @@ export type Presence = {
   avatarColor: string | null;
   voiceChannelId: string | null;
   muted: boolean;
+  /** Since when their hand is up in the voice room; null when it isn't. */
+  handSince: string | null;
   lastSeen: string;
 };
-export type Beat = Omit<Presence, "lastSeen"> & { windowId: string };
+export type Beat = Omit<Presence, "lastSeen" | "handSince"> & {
+  windowId: string;
+  hand?: boolean;
+};
 
 export class PresenceBook {
   /** By server, then person, then window. */
@@ -42,13 +47,21 @@ export class PresenceBook {
   }
 
   beat(serverId: string, beat: Beat, at: number): void {
-    const { windowId, ...presence } = beat;
+    const { windowId, hand, ...presence } = beat;
     let users = this.servers.get(serverId);
     if (!users) this.servers.set(serverId, (users = new Map()));
     let windows = users.get(beat.userId);
     if (!windows) users.set(beat.userId, (windows = new Map()));
+    const before = windows.get(windowId);
+    const sameRoom = before?.voiceChannelId === beat.voiceChannelId;
     windows.set(windowId, {
       ...presence,
+      // The first report with the hand up counts: that's the order to speak.
+      handSince:
+        hand && beat.voiceChannelId
+          ? ((sameRoom ? before?.handSince : null) ??
+            new Date(at).toISOString())
+          : null,
       lastSeen: new Date(at).toISOString(),
     });
   }
@@ -88,6 +101,7 @@ export class PresenceBook {
       ...newestFirst[0],
       voiceChannelId: talking?.voiceChannelId ?? null,
       muted: (talking ?? newestFirst[0]).muted,
+      handSince: talking?.handSince ?? null,
     };
   }
 

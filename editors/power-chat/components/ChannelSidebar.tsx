@@ -17,6 +17,7 @@ import {
   MegaphoneIcon,
   MicIcon,
   MicOffIcon,
+  HandIcon,
   PhoneOffIcon,
   ScreenIcon,
   VideoIcon,
@@ -220,10 +221,19 @@ export function ChannelSidebar({
                               }
                             />
                             <span className="truncate">{user.userName}</span>
+                            {user.handSince && (
+                              <span
+                                role="img"
+                                aria-label="Hand raised"
+                                className="ml-auto text-[var(--pc-amber)]"
+                              >
+                                <HandIcon size={15} />
+                              </span>
+                            )}
                             {user.muted && (
                               <MicOffIcon
                                 size={14}
-                                className="ml-auto text-[var(--pc-danger)]"
+                                className={`text-[var(--pc-danger)] ${user.handSince ? "" : "ml-auto"}`}
                               />
                             )}
                           </li>

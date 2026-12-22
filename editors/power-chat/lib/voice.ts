@@ -44,6 +44,8 @@ export type VoiceState = {
   speaking: ReadonlySet<string>;
   /** False for someone who may only listen. */
   canTalk: boolean;
+  /** One's own hand is up, to say something. */
+  hand: boolean;
   /** Why the microphone didn't turn on. */
   micProblem: string | null;
   /** The browser holds the sound back until a click. */
@@ -62,6 +64,7 @@ const IDLE: VoiceState = {
   problem: null,
   speaking: new Set(),
   canTalk: true,
+  hand: false,
   micProblem: null,
   silenced: false,
   videos: [],
@@ -181,6 +184,7 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
         avatarColor: target.me.color,
         voiceChannelId: target.channelId,
         muted: muted || deafened || !state.canTalk,
+        hand: state.hand,
         windowId,
         active: false,
       })
@@ -574,6 +578,12 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
     },
     setCamera: (on: boolean) => setCamera(on),
     setScreen,
+    /** Raises one's hand, or lowers it. */
+    setHand(hand: boolean): void {
+      if (!inCall()) return;
+      set({ hand });
+      beat();
+    },
     /** From a click: lets the browser play what it held back. */
     async hear(): Promise<void> {
       await room?.startAudio().catch(() => undefined);

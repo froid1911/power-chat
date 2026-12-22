@@ -145,6 +145,8 @@ export type PresenceUser = {
   avatarColor: string | null;
   voiceChannelId: string | null;
   muted: boolean;
+  /** Since when their hand is up in the voice room. */
+  handSince: string | null;
   lastSeen: string;
 };
 export type ChatEvent = {
@@ -154,12 +156,15 @@ export type ChatEvent = {
     | "MESSAGE_DELETED"
     | "TYPING"
     | "PRESENCE"
+    | "CALL_REACTION"
     | "SERVER_UPDATED";
   serverId: string;
   channelId: string | null;
   messageId: string | null;
   message: ChatMessage | null;
   user: PresenceUser | null;
+  /** What a CALL_REACTION shows. */
+  emoji: string | null;
   at: string;
 };
 
@@ -167,7 +172,8 @@ const REPLY =
   "id authorId authorName authorColor content deleted attachmentCount";
 export const MESSAGE = `id serverId channelId bucketId authorId authorName authorColor content createdAt editedAt deleted replyToId reply { ${REPLY} } reactions { emoji count userIds } attachments { id ref fileName mimeType sizeBytes width height }`;
 const PAGE = `messages { ${MESSAGE} } hasMore hasNewer cursor totalInChannel tookMs`;
-const PRESENCE = "userId userName avatarColor voiceChannelId muted lastSeen";
+const PRESENCE =
+  "userId userName avatarColor voiceChannelId muted handSince lastSeen";
 
 /** Switchboard's GraphQL endpoint, from Connect's settings. */
 export function useGraphqlBase(): string {
@@ -216,7 +222,7 @@ async function headers(
   };
 }
 
-const HEARTBEAT = `mutation($serverId:String!,$userId:String!,$userName:String!,$avatarColor:String,$voiceChannelId:String,$muted:Boolean,$leaving:Boolean,$windowId:String,$active:Boolean,$chimes:String){ powerChatHeartbeat(serverId:$serverId,userId:$userId,userName:$userName,avatarColor:$avatarColor,voiceChannelId:$voiceChannelId,muted:$muted,leaving:$leaving,windowId:$windowId,active:$active,chimes:$chimes){ ${PRESENCE} } }`;
+const HEARTBEAT = `mutation($serverId:String!,$userId:String!,$userName:String!,$avatarColor:String,$voiceChannelId:String,$muted:Boolean,$hand:Boolean,$leaving:Boolean,$windowId:String,$active:Boolean,$chimes:String){ powerChatHeartbeat(serverId:$serverId,userId:$userId,userName:$userName,avatarColor:$avatarColor,voiceChannelId:$voiceChannelId,muted:$muted,hand:$hand,leaving:$leaving,windowId:$windowId,active:$active,chimes:$chimes){ ${PRESENCE} } }`;
 const PUSH_SETTINGS =
   "publicKey level mutedUntil mutedChannels { channelId until }";
 
@@ -625,6 +631,7 @@ export class ChatApi {
     avatarColor?: string | null;
     voiceChannelId?: string | null;
     muted?: boolean;
+    hand?: boolean;
     leaving?: boolean;
     windowId?: string;
     /** Whether this window is in use now. */
@@ -637,6 +644,20 @@ export class ChatApi {
       args,
     );
     return data.powerChatHeartbeat;
+  }
+
+  /** Shows an emoji to everyone in the voice room one is in. */
+  async callReact(
+    serverId: string,
+    channelId: string,
+    userId: string,
+    emoji: string,
+  ): Promise<boolean> {
+    const data = await this.call<{ powerChatCallReact: boolean }>(
+      `mutation($serverId:String!,$channelId:String!,$userId:String!,$emoji:String!){ powerChatCallReact(serverId:$serverId,channelId:$channelId,userId:$userId,emoji:$emoji) }`,
+      { serverId, channelId, userId, emoji },
+    );
+    return data.powerChatCallReact;
   }
 
   /** Asks to be let into a voice channel. */
@@ -729,7 +750,7 @@ export class ChatApi {
   ): () => void {
     let stopped = false;
     let controller: AbortController | undefined;
-    const query = `subscription($serverId:String!,$viewerId:String){ powerChatEvents(serverId:$serverId,viewerId:$viewerId){ kind serverId channelId messageId at message { ${MESSAGE} } user { ${PRESENCE} } } }`;
+    const query = `subscription($serverId:String!,$viewerId:String){ powerChatEvents(serverId:$serverId,viewerId:$viewerId){ kind serverId channelId messageId emoji at message { ${MESSAGE} } user { ${PRESENCE} } } }`;
 
     const connect = async () => {
       while (!stopped) {

@@ -191,6 +191,8 @@ export const PowerChatPresenceUser = ph.object("PowerChatPresenceUser", {
     avatarColor: ph.String(),
     voiceChannelId: ph.String(),
     muted: ph.Boolean({ required: true }),
+    /** Since when their hand is up in the voice room. */
+    handSince: ph.String(),
     lastSeen: ph.String({ required: true }),
   },
 });
@@ -203,6 +205,8 @@ export const PowerChatEvent = ph.object("PowerChatEvent", {
     messageId: ph.String(),
     message: ph.ref(PowerChatMessage),
     user: ph.ref(PowerChatPresenceUser),
+    /** What a CALL_REACTION shows. */
+    emoji: ph.String(),
     at: ph.String({ required: true }),
   },
 });

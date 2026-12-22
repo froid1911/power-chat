@@ -25,6 +25,7 @@ import {
 import { audioSettings, useAudioSettings } from "../lib/audio-settings.js";
 import { useVoice, voice } from "../lib/voice.js";
 import { chatShown } from "../lib/voice-bar.js";
+import { handsIn } from "../lib/hands.js";
 import { mentions } from "../lib/mentions.js";
 import { nameProblem } from "../lib/names.js";
 import { useNarrow } from "../lib/narrow.js";
@@ -488,6 +489,21 @@ function ServerScreen({
   );
   // Signed in as someone else now: they don't talk under the old name.
   const callerId = call?.target?.me.id;
+  // Someone in the call raised their hand: a soft sound, seen or not.
+  const callChannelId = call?.target?.channelId ?? null;
+  const knownHands = useRef<{ room: string | null; hands: string[] }>({
+    room: null,
+    hands: [],
+  });
+  useEffect(() => {
+    const hands = callChannelId ? handsIn(presence, callChannelId) : [];
+    const before = knownHands.current;
+    knownHands.current = { room: callChannelId, hands };
+    if (!callChannelId || before.room !== callChannelId) return;
+    if (hands.some((id) => id !== me.id && !before.hands.includes(id))) {
+      playRoomSound("hand");
+    }
+  }, [presence, callChannelId, me.id]);
   useEffect(() => {
     if (callerId && callerId !== me.id) voice.leave();
   }, [callerId, me.id]);
@@ -699,6 +715,12 @@ function ServerScreen({
             onHear={() => void voice.hear()}
             onCamera={(on) => void voice.setCamera(on)}
             onScreen={(on) => void voice.setScreen(on)}
+            onHand={voice.setHand}
+            onReact={(emoji) =>
+              void api
+                .callReact(serverId, channel.id, me.id, emoji)
+                .catch(() => undefined)
+            }
             onToggleMute={toggleMute}
             onOpenNav={() => setNavOpen(true)}
           />

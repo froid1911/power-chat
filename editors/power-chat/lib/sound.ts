@@ -89,6 +89,12 @@ export const ROOM_SOUNDS = {
       },
     ],
   },
+  hand: {
+    notes: [
+      { from: 660, at: 0, length: 0.1, gain: 0.14, shape: "sine" },
+      { from: 990, at: 0.09, length: 0.2, gain: 0.14, shape: "sine" },
+    ],
+  },
 } satisfies Record<string, { notes: Note[] }>;
 export type RoomSoundName = keyof typeof ROOM_SOUNDS;
 const ALL_SOUNDS: Record<SoundName | RoomSoundName, { notes: Note[] }> = {

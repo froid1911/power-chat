@@ -54,3 +54,31 @@ it("knows a report that a later one of the same window overtook", () => {
   expect(talking()).toBe(false);
   expect(phone()).toBe(true);
 });
+
+describe("a raised hand", () => {
+  const up = (more: Partial<Beat> = {}) =>
+    beat("call", { voiceChannelId: "v1", hand: true, ...more });
+  const since = (book: PresenceBook, at: number) =>
+    book.of("s1", "bob", at)?.handSince;
+
+  it("keeps its place in the order until it goes down", () => {
+    const book = new PresenceBook();
+    book.beat("s1", up(), 1_000);
+    book.beat("s1", up(), 16_000);
+    book.beat("s1", beat("desk"), 17_000);
+    expect(since(book, 17_000)).toBe(new Date(1_000).toISOString());
+    book.beat("s1", up({ hand: false }), 18_000);
+    expect(since(book, 18_000)).toBeNull();
+    book.beat("s1", up(), 20_000);
+    expect(since(book, 20_000)).toBe(new Date(20_000).toISOString());
+  });
+
+  it("belongs to one room", () => {
+    const book = new PresenceBook();
+    book.beat("s1", up(), 1_000);
+    book.beat("s1", up({ voiceChannelId: "v2" }), 2_000);
+    expect(since(book, 2_000)).toBe(new Date(2_000).toISOString());
+    book.beat("s1", up({ voiceChannelId: null }), 3_000);
+    expect(since(book, 3_000)).toBeNull();
+  });
+});

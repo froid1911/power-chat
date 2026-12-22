@@ -15,6 +15,7 @@ export type ChatEventKind =
   | "MESSAGE_DELETED"
   | "TYPING"
   | "PRESENCE"
+  | "CALL_REACTION"
   | "SERVER_UPDATED";
 
 export type ChatEvent = {
@@ -24,6 +25,7 @@ export type ChatEvent = {
   messageId?: string | null;
   message?: unknown;
   user?: unknown;
+  emoji?: string;
   at: string;
 };
 

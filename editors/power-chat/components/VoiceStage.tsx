@@ -1,20 +1,24 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { PresenceUser } from "../lib/api.js";
+import { handsIn } from "../lib/hands.js";
 import type { Me } from "../lib/identity.js";
 import type { Channel } from "../lib/server.js";
 import type { VideoFeed, VoiceState } from "../lib/voice.js";
 import {
   ExpandIcon,
+  HandIcon,
   MenuIcon,
   MicIcon,
   MicOffIcon,
   PhoneOffIcon,
   ScreenIcon,
   ScreenOffIcon,
+  SmileIcon,
   SpeakerIcon,
   VideoIcon,
   VideoOffIcon,
 } from "./icons.js";
+import { FloatingReactions, ReactionBar } from "./CallReactions.js";
 import { Avatar } from "./ui.js";
 
 /** Phones can't share their screen from a browser. */
@@ -55,12 +59,15 @@ function Tile({
   item: { person, feed },
   isMe,
   talking,
+  turn,
   large,
   onPick,
 }: {
   item: TileItem;
   isMe: boolean;
   talking: boolean;
+  /** Their place among the raised hands, from 1; 0 with the hand down. */
+  turn: number;
   /** The one in front, with the others in a row below. */
   large: boolean;
   /** Brings it to the front, or back into the row. */
@@ -94,6 +101,15 @@ function Tile({
         aria-label={`${large ? "Show all" : "Enlarge"}: ${person.userName}${screen ? "'s screen" : ""}`}
         className="absolute inset-0 cursor-pointer"
       />
+      {turn > 0 && !screen && (
+        <span
+          role="img"
+          aria-label={`Hand raised, number ${turn}`}
+          className="pointer-events-none absolute left-2 top-2 flex items-center gap-1 rounded-full bg-[var(--pc-amber)] px-2 py-0.5 text-[14px] font-bold text-[var(--pc-amber-ink)]"
+        >
+          <HandIcon size={16} /> {turn}
+        </span>
+      )}
       <span className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-16px)] items-center gap-1.5 rounded-md bg-black/55 px-2 py-0.5 text-[13px] font-medium">
         {screen ? (
           <ScreenIcon size={14} className="shrink-0" />
@@ -132,10 +148,12 @@ function RoundButton({
   label,
   tone,
   onClick,
+  pressed,
   children,
 }: {
   label: string;
-  tone: "plain" | "on" | "off";
+  tone: "plain" | "on" | "off" | "hand";
+  pressed?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -143,12 +161,14 @@ function RoundButton({
     plain: "bg-[var(--pc-raised)] text-[var(--pc-text)]",
     on: "bg-[var(--pc-teal)] text-[#06231f]",
     off: "bg-[var(--pc-danger)] text-[#2a0a10]",
+    hand: "bg-[var(--pc-amber)] text-[var(--pc-amber-ink)]",
   };
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={label}
+      aria-pressed={pressed}
       title={label}
       className={`flex h-12 w-12 items-center justify-center rounded-full ${colors[tone]}`}
     >
@@ -169,6 +189,8 @@ export function VoiceStage({
   onHear,
   onCamera,
   onScreen,
+  onHand,
+  onReact,
   onToggleMute,
   onOpenNav,
 }: {
@@ -186,11 +208,23 @@ export function VoiceStage({
   onHear: () => void;
   onCamera: (on: boolean) => void;
   onScreen: (on: boolean) => void;
+  onHand: (up: boolean) => void;
+  onReact: (emoji: string) => void;
   onToggleMute: () => void;
   /** Opens the channel list, which is a drawer on a phone. */
   onOpenNav?: () => void;
 }) {
-  const people = presence.filter((p) => p.voiceChannelId === channel.id);
+  const hands = handsIn(presence, channel.id);
+  const turnOf = (userId: string) => hands.indexOf(userId) + 1;
+  // Whoever wants to speak comes first, in their order.
+  const people = presence
+    .filter((p) => p.voiceChannelId === channel.id)
+    .sort(
+      (a, b) =>
+        (turnOf(a.userId) || Infinity) - (turnOf(b.userId) || Infinity) || 0,
+    );
+  const [reacting, setReacting] = useState(false);
+  const reactButton = useRef<HTMLDivElement>(null);
   const phase = call?.phase ?? "idle";
   const joined = phase === "connected" || phase === "reconnecting";
   const [picked, setPicked] = useState<string | null>(null);
@@ -220,6 +254,7 @@ export function VoiceStage({
       item={item}
       isMe={item.person.userId === me.id}
       talking={joined && !!call?.speaking.has(item.person.userId)}
+      turn={turnOf(item.person.userId)}
       large={large}
       onPick={() => setPicked(large ? "all" : item.id)}
     />
@@ -266,7 +301,8 @@ export function VoiceStage({
             : `${people.length} here now`}
         </span>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 p-6 max-md:p-3!">
+      <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-5 p-6 max-md:p-3!">
+        {joined && <FloatingReactions channelId={channel.id} />}
         {people.length === 0 ? (
           <div className="text-center">
             <p className="pc-display text-[22px] font-semibold">
@@ -294,7 +330,14 @@ export function VoiceStage({
             </div>
           </div>
         )}
-        <div className="flex shrink-0 flex-wrap items-center justify-center gap-3">
+        <div className="relative flex shrink-0 flex-wrap items-center justify-center gap-3 max-md:gap-2!">
+          {joined && reacting && (
+            <ReactionBar
+              button={reactButton}
+              onReact={onReact}
+              onClose={() => setReacting(false)}
+            />
+          )}
           {joined ? (
             <>
               {call?.canTalk && (
@@ -338,6 +381,24 @@ export function VoiceStage({
                   )}
                 </>
               )}
+              <div ref={reactButton}>
+                <RoundButton
+                  label="React"
+                  tone="plain"
+                  pressed={reacting}
+                  onClick={() => setReacting(!reacting)}
+                >
+                  <SmileIcon size={22} />
+                </RoundButton>
+              </div>
+              <RoundButton
+                label={call?.hand ? "Lower your hand" : "Raise your hand"}
+                tone={call?.hand ? "hand" : "plain"}
+                pressed={call?.hand ?? false}
+                onClick={() => onHand(!call?.hand)}
+              >
+                <HandIcon size={22} />
+              </RoundButton>
               {call?.silenced && (
                 <button
                   type="button"

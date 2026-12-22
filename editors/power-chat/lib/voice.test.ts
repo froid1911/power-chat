@@ -224,6 +224,23 @@ describe("a call", () => {
   });
 });
 
+describe("one's own hand", () => {
+  it("goes up at once, stays through a break, and is down in the next call", async () => {
+    const { voice, target, beats } = setUp();
+    voice.setHand(true);
+    expect(voice.get().hand).toBe(false);
+    await voice.join(target());
+    voice.setHand(true);
+    expect(beats.at(-1)).toMatchObject({ hand: true });
+    FakeRoom.all[0].emit("Disconnected", 5);
+    await settle();
+    expect(voice.get()).toMatchObject({ phase: "connected", hand: true });
+    voice.leave();
+    await voice.join(target());
+    expect(voice.get().hand).toBe(false);
+  });
+});
+
 describe("pictures in a call", () => {
   it("are off until asked for, and one's own go off again", async () => {
     const { voice, target } = setUp();

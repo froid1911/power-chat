@@ -393,6 +393,43 @@ export async function setCall(
     .execute();
 }
 
+// ── reactions ─────────────────────────────────────────────────────────────
+
+/** One emoji, and nothing else that could be shown to everyone. */
+export function isEmoji(text: string): boolean {
+  return (
+    text.length <= 32 &&
+    /^(?:\p{Extended_Pictographic}|\p{Emoji_Component})+$/u.test(text) &&
+    /\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|\u20e3/u.test(text)
+  );
+}
+
+/** Lets each person do something so often in a while, and no more. */
+export class Pace {
+  private readonly times = new Map<string, number[]>();
+  constructor(
+    private readonly most: number,
+    private readonly withinMs: number,
+  ) {}
+
+  allows(personId: string, now: number): boolean {
+    const recent = (this.times.get(personId) ?? []).filter(
+      (at) => now - at < this.withinMs,
+    );
+    const ok = recent.length < this.most;
+    if (ok) recent.push(now);
+    this.times.delete(personId);
+    this.times.set(personId, recent);
+    if (this.times.size > 2000) {
+      for (const oldest of this.times.keys()) {
+        this.times.delete(oldest);
+        break;
+      }
+    }
+    return ok;
+  }
+}
+
 // ── the check ─────────────────────────────────────────────────────────────
 
 export type CheckDeps = {

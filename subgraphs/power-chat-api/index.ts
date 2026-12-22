@@ -124,8 +124,10 @@ import {
   CHECK_EVERY_MS,
   checkRooms,
   entryPass,
+  isEmoji,
   liveKit,
   MAX_IN_ROOM,
+  Pace,
   replaceRoom,
   retiredRooms,
   roomOf,
@@ -204,6 +206,7 @@ type ChatCache = {
   floors: Map<string, { minMs: number; minSequence: number }>;
   active?: ActiveWindows;
   chiming?: ActiveWindows;
+  callReactions?: Pace;
 };
 
 const CACHE_KEY = Symbol.for("power-chat.cache");
@@ -478,7 +481,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     const { hidden } = await this.viewOf(read, serverId, viewer);
     return people.map((person) =>
       person.voiceChannelId && hidden.has(person.voiceChannelId)
-        ? { ...person, voiceChannelId: null }
+        ? { ...person, voiceChannelId: null, handSince: null }
         : person,
     );
   }
@@ -2723,6 +2726,9 @@ export class PowerChatApiSubgraph extends Subgraph {
           avatarColor: ph.String(),
           voiceChannelId: ph.String(),
           muted: ph.Boolean(),
+          hand: ph.Boolean({
+            description: "Whether the caller's hand is up in the voice room.",
+          }),
           leaving: ph.Boolean(),
           windowId: ph.String({
             description: "Tells the caller's open windows apart.",
@@ -2792,6 +2798,7 @@ export class PowerChatApiSubgraph extends Subgraph {
               avatarColor: args.avatarColor ?? null,
               voiceChannelId: inVoice ? (args.voiceChannelId ?? null) : null,
               muted: args.muted ?? false,
+              hand: args.hand ?? false,
               windowId,
             };
             people.beat(args.serverId, beat, Date.now());
@@ -2805,6 +2812,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             !after ||
             before.voiceChannelId !== after.voiceChannelId ||
             before.muted !== after.muted ||
+            before.handSince !== after.handSince ||
             before.userName !== after.userName
           ) {
             publish({
@@ -2815,6 +2823,37 @@ export class PowerChatApiSubgraph extends Subgraph {
             });
           }
           return list();
+        },
+      }),
+
+      schema.mutation("powerChatCallReact", {
+        description:
+          "Shows an emoji to everyone in the voice room the caller is in. Nothing is stored. False when the caller isn't in that room, or reacts too fast.",
+        args: {
+          serverId: ph.String({ required: true }),
+          channelId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          emoji: ph.String({ required: true }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          await subgraph.assertCanUseServer(args.serverId, request);
+          if (!isEmoji(args.emoji)) return false;
+          const userId = subgraph.voiceUser(request, args.userId);
+          // Only who may be there shows up there; see the heartbeat.
+          const person = online().of(args.serverId, userId, Date.now());
+          if (person?.voiceChannelId !== args.channelId) return false;
+          const pace = (cache().callReactions ??= new Pace(10, 3000));
+          if (!pace.allows(userId, Date.now())) return false;
+          publish({
+            kind: "CALL_REACTION",
+            serverId: args.serverId,
+            channelId: args.channelId,
+            user: person,
+            emoji: args.emoji,
+            at: now(),
+          });
+          return true;
         },
       }),
 
@@ -2997,7 +3036,10 @@ export class PowerChatApiSubgraph extends Subgraph {
         user?.voiceChannelId &&
         (!hidden || hidden.has(user.voiceChannelId))
       ) {
-        return { ...event, user: { ...user, voiceChannelId: null } };
+        return {
+          ...event,
+          user: { ...user, voiceChannelId: null, handSince: null },
+        };
       }
       return event;
     };
