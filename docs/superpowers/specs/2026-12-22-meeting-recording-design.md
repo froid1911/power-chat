@@ -1,6 +1,6 @@
 # Recording and transcribing meetings: design
 
-Status: draft, waiting for approval. Planned as Power Chat 1.11.0 plus a switch in the LiveKit add-on; the knowledge vault follows as a second step.
+Status: approved 2026-12-22. Planned as Power Chat 1.11.0 plus a switch in the LiveKit add-on; the knowledge vault follows as a second step.
 
 ## Why
 
@@ -51,12 +51,13 @@ LiveKit Egress 1.15.0, one track recording per person, on a laptop:
 
 ### Settings on Switchboard
 
-| Name                                                                                   |                                                   |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `RECORDING_S3_ENDPOINT`, `_REGION`, `_BUCKET`, `_PREFIX`, `_ACCESS_KEY`, `_SECRET_KEY` | Where the recorder puts the files                 |
-| `OPENROUTER_API_KEY`                                                                   | Secret. One key per environment, set by its owner |
-| `TRANSCRIPTION_URL`, `TRANSCRIPTION_MODEL`                                             | Default: OpenRouter and `cohere/transcribe-2`     |
-| `RECORDING_KEEP_DAYS`                                                                  | Default 30                                        |
+| Name                                                                                   |                                                                                    |
+| -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `RECORDING_S3_ENDPOINT`, `_REGION`, `_BUCKET`, `_PREFIX`, `_ACCESS_KEY`, `_SECRET_KEY` | Where the recorder puts the files                                                  |
+| `OPENROUTER_API_KEY`                                                                   | Secret. The environment's own key, see below                                       |
+| `TRANSCRIPTION_API_KEY`                                                                | Secret, optional. Used instead of it, to keep meetings out of a Studio's AI budget |
+| `TRANSCRIPTION_URL`, `TRANSCRIPTION_MODEL`                                             | Default: OpenRouter and `cohere/transcribe-2`                                      |
+| `RECORDING_KEEP_DAYS`                                                                  | Default 30                                                                         |
 
 The Record button shows only with voice, storage and a transcription key all set.
 
@@ -91,7 +92,7 @@ Audio is removed after 30 days by Switchboard. A rule on the storage itself remo
 - A **Recording** switch, off by default. On, it adds the recorder and a small Redis, both reachable only inside the environment, and connects LiveKit to that Redis. Turning it on or off restarts LiveKit, which briefly interrupts calls.
 - Requests: 100m CPU and 256 MB; limits: 2 CPUs and 1 GB. To be confirmed by a test on the cluster.
 - Object storage: a bucket at Hetzner with keys that reach only this environment's files. **To check first:** whether keys can be limited like that today. If not, one bucket per environment.
-- `OPENROUTER_API_KEY` is entered by the environment's owner. Our shared key isn't used, because an environment's administrators could read it.
+- **The OpenRouter key is per environment.** Vetra's key broker (`vetra-llm`) already gives a Studio environment its own `OPENROUTER_API_KEY` with a monthly limit, and the chart hands every environment secret to Switchboard, so Power Chat finds it without any setup. Elsewhere the owner enters one in the environment's settings. When the limit is reached, transcription waits and the meeting says why; the audio is kept meanwhile. Our shared key isn't used, because an environment's administrators could read it.
 
 ## Second step: the knowledge vault
 
