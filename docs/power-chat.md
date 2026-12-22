@@ -168,7 +168,7 @@ The sounds are Power Chat's own, made of a few notes when they play (`editors/po
 
 ## Known limits and next steps
 
-- **Voice audio** isn't connected. Everyone starts with their mic off, after each reload too. Voice rooms show who's there live; audio needs a media server such as LiveKit, with the API issuing join tokens after a permission check.
+- **Voice audio** isn't connected. Everyone starts with their mic off, after each reload too; mic and headphones otherwise stay as set, also in other chat drives. Voice rooms show who's there live; audio needs a media server such as LiveKit, with the API issuing join tokens after a permission check.
 - **Identity** is a guest id per browser unless the user signs in with Renown. Signed in, the app sends the Renown token and the API takes the caller's address from it instead of from the client; on an open Switchboard without authentication, the API trusts the id the client sends.
 - **One Switchboard process.** The event bus is in memory; several replicas need a shared pub/sub such as Redis behind the same interface. Who is active, and how recently each channel notified someone, are in memory too, so several replicas could send an extra notification.
 - **Production storage** should be Postgres (`PH_REACTOR_DATABASE_URL`, `DATABASE_URL`). PGlite caps write throughput, and a very long bulk import grows Vetra's memory.

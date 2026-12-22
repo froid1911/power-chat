@@ -22,6 +22,7 @@ import {
   usePresence,
   useStats,
 } from "../lib/chat.js";
+import { audioSettings, useAudioSettings } from "../lib/audio-settings.js";
 import { mentions } from "../lib/mentions.js";
 import { nameProblem } from "../lib/names.js";
 import { useNarrow } from "../lib/narrow.js";
@@ -350,9 +351,7 @@ function ServerScreen({
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
   const [jumpRequest, setJumpRequest] = useState<string | null>(null);
   const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null);
-  // The mic starts off: nobody should be heard before they choose to be.
-  const [muted, setMuted] = useState(true);
-  const [deafened, setDeafened] = useState(false);
+  const { muted, deafened } = useAudioSettings();
   const [addingChannel, setAddingChannel] = useState<string | null | undefined>(
     undefined,
   );
@@ -482,11 +481,11 @@ function ServerScreen({
   useRoomSounds(me.id, voiceChannelId, presence);
   const toggleMute = () => {
     playRoomSound(muted ? "unmute" : "mute");
-    setMuted(!muted);
+    audioSettings.set({ muted: !muted });
   };
   const toggleDeafen = () => {
     playRoomSound(deafened ? "unmute" : "mute");
-    setDeafened(!deafened);
+    audioSettings.set({ deafened: !deafened });
   };
   const { stats } = useStats(channel?.id ?? null, 6000);
 
