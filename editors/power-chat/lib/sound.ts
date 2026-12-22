@@ -134,36 +134,6 @@ export function wantsSound(message: {
   return mention || level === "ALL";
 }
 
-/**
- * Follows who is in the voice room one is in. `update` gets that room and
- * everyone online, and says which sound the change makes, if any.
- */
-export function createRoomWatch(me: string) {
-  let room: string | null = null;
-  let others = new Set<string>();
-  return {
-    update(
-      now: string | null,
-      online: Array<{ userId: string; voiceChannelId: string | null }>,
-    ): "join" | "leave" | null {
-      const present = new Set(
-        online
-          .filter((p) => p.voiceChannelId === now && p.userId !== me)
-          .map((p) => p.userId),
-      );
-      const before = others;
-      const same = now !== null && now === room;
-      room = now;
-      others = present;
-      // In another room now: whoever is there was there before.
-      if (!same) return null;
-      if ([...present].some((id) => !before.has(id))) return "join";
-      if ([...before].some((id) => !present.has(id))) return "leave";
-      return null;
-    },
-  };
-}
-
 // ── settings ──────────────────────────────────────────────────────────────
 
 const SETTINGS_KEY = "power-chat:sound";

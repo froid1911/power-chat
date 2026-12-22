@@ -75,6 +75,19 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     virusScan: ph.Boolean({ required: true }),
     /** Whether GIF search is set up (GIPHY_API_KEY). */
     gifs: ph.Boolean({ required: true }),
+    /** Whether voice channels carry sound (LIVEKIT_URL and its key). */
+    voice: ph.Boolean({ required: true }),
+  },
+});
+
+export const PowerChatVoicePass = ph.object("PowerChatVoicePass", {
+  description: "Lets one person into one voice room.",
+  fields: {
+    /** The LiveKit server to connect to. */
+    url: ph.String({ required: true }),
+    token: ph.String({ required: true }),
+    /** False for someone who may only listen. */
+    canTalk: ph.Boolean({ required: true }),
   },
 });
 

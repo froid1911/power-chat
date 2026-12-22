@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
 import type { PresenceUser } from "../lib/api.js";
 import type { Me } from "../lib/identity.js";
 import type { Channel } from "../lib/server.js";
+import type { VoiceState } from "../lib/voice.js";
 import {
   MenuIcon,
   MicIcon,
@@ -11,75 +11,54 @@ import {
 } from "./icons.js";
 import { Avatar } from "./ui.js";
 
-/** Measures the local microphone level while the user is in voice and unmuted. */
-function useMicLevel(active: boolean): { level: number; error: string | null } {
-  const [level, setLevel] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    if (!active) return;
-    let stream: MediaStream | undefined;
-    let context: AudioContext | undefined;
-    let frame = 0;
-    let stopped = false;
-    navigator.mediaDevices
-      ?.getUserMedia({ audio: true })
-      .then((s) => {
-        if (stopped) {
-          s.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        stream = s;
-        context = new AudioContext();
-        const analyser = context.createAnalyser();
-        analyser.fftSize = 512;
-        context.createMediaStreamSource(s).connect(analyser);
-        const data = new Uint8Array(analyser.frequencyBinCount);
-        const tick = () => {
-          analyser.getByteTimeDomainData(data);
-          let sum = 0;
-          for (const v of data) sum += ((v - 128) / 128) ** 2;
-          setLevel(Math.sqrt(sum / data.length));
-          frame = requestAnimationFrame(tick);
-        };
-        tick();
-        setError(null);
-      })
-      .catch(() => setError("Allow microphone access to see your level."));
-    return () => {
-      stopped = true;
-      cancelAnimationFrame(frame);
-      stream?.getTracks().forEach((t) => t.stop());
-      void context?.close();
-    };
-  }, [active]);
-  return { level: active ? level : 0, error };
-}
-
 export function VoiceStage({
   channel,
   me,
   presence,
-  joined,
+  available,
+  call,
   muted,
   onJoin,
   onLeave,
+  onHear,
   onToggleMute,
   onOpenNav,
 }: {
   channel: Channel;
   me: Me;
   presence: PresenceUser[];
-  joined: boolean;
+  /** Whether this Switchboard has a voice server; null until it answered. */
+  available: boolean | null;
+  /** The page's call, when it is in this channel. */
+  call: VoiceState | null;
   muted: boolean;
   onJoin: () => void;
   onLeave: () => void;
+  /** Lets the browser play the sound it held back. */
+  onHear: () => void;
   onToggleMute: () => void;
   /** Opens the channel list, which is a drawer on a phone. */
   onOpenNav?: () => void;
 }) {
   const people = presence.filter((p) => p.voiceChannelId === channel.id);
-  const { level, error } = useMicLevel(joined && !muted);
-  const speaking = level > 0.04;
+  const phase = call?.phase ?? "idle";
+  const joined = phase === "connected" || phase === "reconnecting";
+  const note =
+    available === false
+      ? "Voice isn't set up on this Switchboard. Whoever runs it can add a voice server."
+      : phase === "failed"
+        ? call?.problem
+        : phase === "reconnecting"
+          ? "Reconnecting…"
+          : joined && !call?.canTalk
+            ? "You can listen here. Talking takes write access to this channel."
+            : joined && call?.micProblem
+              ? call.micProblem
+              : joined && muted
+                ? "Your mic is off."
+                : phase === "idle" && available
+                  ? "You join with your mic off."
+                  : null;
 
   return (
     <section
@@ -113,14 +92,16 @@ export function VoiceStage({
               It's quiet in {channel.name}
             </p>
             <p className="mt-2 text-[15px] text-[var(--pc-text-2)]">
-              Join and others will see you here right away.
+              {available === false
+                ? "It has no sound yet."
+                : "Join and others will see you here right away."}
             </p>
           </div>
         ) : (
           <div className="grid w-full max-w-4xl grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
             {people.map((person) => {
               const isMe = person.userId === me.id;
-              const talking = isMe && !muted && speaking;
+              const talking = joined && !!call?.speaking.has(person.userId);
               return (
                 <div
                   key={person.userId}
@@ -155,14 +136,25 @@ export function VoiceStage({
         <div className="flex items-center gap-3">
           {joined ? (
             <>
-              <button
-                type="button"
-                onClick={onToggleMute}
-                aria-label={muted ? "Unmute" : "Mute"}
-                className={`flex h-12 w-12 items-center justify-center rounded-full ${muted ? "bg-[var(--pc-danger)] text-[#2a0a10]" : "bg-[var(--pc-raised)] text-[var(--pc-text)]"}`}
-              >
-                {muted ? <MicOffIcon size={22} /> : <MicIcon size={22} />}
-              </button>
+              {call?.canTalk && (
+                <button
+                  type="button"
+                  onClick={onToggleMute}
+                  aria-label={muted ? "Unmute" : "Mute"}
+                  className={`flex h-12 w-12 items-center justify-center rounded-full ${muted ? "bg-[var(--pc-danger)] text-[#2a0a10]" : "bg-[var(--pc-raised)] text-[var(--pc-text)]"}`}
+                >
+                  {muted ? <MicOffIcon size={22} /> : <MicIcon size={22} />}
+                </button>
+              )}
+              {call?.silenced && (
+                <button
+                  type="button"
+                  onClick={onHear}
+                  className="flex h-12 items-center gap-2 rounded-full bg-[var(--pc-amber)] px-5 font-semibold text-[var(--pc-amber-ink)]"
+                >
+                  <SpeakerIcon size={20} /> Turn on sound
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onLeave}
@@ -171,19 +163,29 @@ export function VoiceStage({
                 <PhoneOffIcon size={20} /> Leave
               </button>
             </>
-          ) : (
+          ) : phase === "connecting" ? (
+            <button
+              type="button"
+              onClick={onLeave}
+              className="h-12 rounded-full bg-[var(--pc-raised)] px-6 font-semibold text-[var(--pc-text)]"
+            >
+              Connecting… Cancel
+            </button>
+          ) : available ? (
             <button
               type="button"
               onClick={onJoin}
               className="h-12 rounded-full bg-[var(--pc-teal)] px-6 font-semibold text-[#06231f] hover:brightness-110"
             >
-              Join {channel.name}
+              {phase === "failed" ? "Join again" : `Join ${channel.name}`}
             </button>
-          )}
+          ) : null}
         </div>
-        <p className="max-w-md text-center text-[13px] text-[var(--pc-text-3)]">
-          {error ??
-            "Who's here updates live. Audio isn't connected in this build: it needs a media server such as LiveKit."}
+        <p
+          role="status"
+          className="min-h-10 max-w-md text-center text-[13px] text-[var(--pc-text-3)]"
+        >
+          {note}
         </p>
       </div>
     </section>

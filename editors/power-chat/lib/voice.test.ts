@@ -1,0 +1,416 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAudioSettings } from "./audio-settings.js";
+import { type CallTarget, createVoice, micMessage } from "./voice.js";
+
+type Handler = (...args: never[]) => void;
+/** Stands in for LiveKit's room. */
+class FakeRoom {
+  static all: FakeRoom[] = [];
+  static micError: Error | null = null;
+  handlers = new Map<string, Handler>();
+  canPlaybackAudio = true;
+  gone = false;
+  localParticipant = {
+    isMicrophoneEnabled: false,
+    setMicrophoneEnabled: vi.fn(async (on: boolean) => {
+      if (on && FakeRoom.micError) throw FakeRoom.micError;
+      this.localParticipant.isMicrophoneEnabled = on;
+    }),
+  };
+  connect = vi.fn(async (_url: string, _token: string) => undefined);
+  constructor() {
+    FakeRoom.all.push(this);
+  }
+  on(event: string, handler: Handler) {
+    this.handlers.set(event, handler);
+    return this;
+  }
+  emit(event: string, ...args: unknown[]) {
+    this.handlers.get(event)?.(...(args as never[]));
+  }
+  async disconnect() {
+    this.gone = true;
+    this.emit("Disconnected", 1);
+  }
+}
+const RoomEvent = new Proxy({}, { get: (_t, name) => name });
+const DisconnectReason = {
+  DUPLICATE_IDENTITY: 2,
+  PARTICIPANT_REMOVED: 4,
+  ROOM_DELETED: 5,
+};
+const load = async () =>
+  ({ Room: FakeRoom, RoomEvent, DisconnectReason }) as never;
+
+const settle = () => vi.advanceTimersByTimeAsync(0);
+const setUp = () => {
+  const settings = createAudioSettings();
+  const sound = vi.fn();
+  const beats: Array<Record<string, unknown>> = [];
+  let shownIn: string | null | undefined;
+  const api = {
+    joinVoice: vi.fn(async (_server: string, channelId: string) => ({
+      url: "ws://voice",
+      token: `pass for ${channelId}`,
+      canTalk: true,
+    })),
+    heartbeat: vi.fn(async (beat: Record<string, unknown>) => {
+      beats.push(beat);
+      const voiceChannelId =
+        shownIn === undefined ? beat.voiceChannelId : shownIn;
+      return [{ userId: "me", voiceChannelId }] as never;
+    }),
+    leave: vi.fn(),
+  };
+  const voice = createVoice({ load, settings, sound, windowId: "w" });
+  const target = (channelId = "lounge"): CallTarget => ({
+    api,
+    me: { id: "me", name: "Me", color: "#fff", signedIn: true },
+    serverId: "s",
+    serverName: "Server",
+    driveId: "d",
+    channelId,
+    channelName: channelId,
+    leavePath: "/leave",
+  });
+  const showIn = (value: string | null) => (shownIn = value);
+  return { settings, sound, beats, api, voice, target, showIn };
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  FakeRoom.all = [];
+  FakeRoom.micError = null;
+});
+afterEach(() => vi.useRealTimers());
+
+describe("a call", () => {
+  it("starts with the mic off, and shows up only once connected", async () => {
+    const { voice, target, beats, sound } = setUp();
+    const joining = voice.join(target());
+    expect(voice.get().phase).toBe("connecting");
+    expect(beats).toEqual([]);
+    await joining;
+    await settle();
+    const [room] = FakeRoom.all;
+    expect(room.connect).toHaveBeenCalledWith("ws://voice", "pass for lounge");
+    expect(room.localParticipant.setMicrophoneEnabled).not.toHaveBeenCalled();
+    expect(beats).toMatchObject([
+      { voiceChannelId: "lounge", muted: true, windowId: "w" },
+    ]);
+    expect(sound.mock.calls).toEqual([["join"]]);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(beats).toHaveLength(2);
+  });
+
+  it("turns the mic on and off with the settings; deafened, it is off", async () => {
+    const { voice, target, settings } = setUp();
+    await voice.join(target());
+    const mic = FakeRoom.all[0].localParticipant;
+    settings.set({ muted: false });
+    await settle();
+    expect(mic.isMicrophoneEnabled).toBe(true);
+    settings.set({ deafened: true });
+    await settle();
+    expect(mic.isMicrophoneEnabled).toBe(false);
+    settings.set({ deafened: false });
+    settings.set({ muted: true });
+    await settle();
+    expect(mic.isMicrophoneEnabled).toBe(false);
+  });
+
+  it("shows the mic as off when the browser refuses it, and says why", async () => {
+    const { voice, target, settings } = setUp();
+    await voice.join(target());
+    FakeRoom.micError = Object.assign(new Error("no"), {
+      name: "NotAllowedError",
+    });
+    settings.set({ muted: false });
+    await settle();
+    expect(settings.get().muted).toBe(true);
+    expect(voice.get()).toMatchObject({
+      phase: "connected",
+      micProblem: expect.stringMatching(/blocks the microphone/) as string,
+    });
+    FakeRoom.micError = null;
+    settings.set({ muted: false });
+    await settle();
+    expect(voice.get().micProblem).toBeNull();
+  });
+
+  it("never opens the mic of a listener", async () => {
+    const { voice, target, settings, api } = setUp();
+    api.joinVoice.mockResolvedValue({ url: "u", token: "t", canTalk: false });
+    settings.set({ muted: false });
+    await voice.join(target());
+    await settle();
+    const { localParticipant } = FakeRoom.all[0];
+    expect(localParticipant.setMicrophoneEnabled).not.toHaveBeenCalled();
+  });
+
+  it("silences and unsilences everyone with the headphones", async () => {
+    vi.stubGlobal("document", { body: { append: () => undefined } });
+    const { voice, target, settings } = setUp();
+    await voice.join(target());
+    const player = { muted: false, style: {}, remove: vi.fn() };
+    FakeRoom.all[0].emit("TrackSubscribed", {
+      kind: "audio",
+      attach: () => player,
+    });
+    settings.set({ deafened: true });
+    expect(player.muted).toBe(true);
+    settings.set({ deafened: false });
+    expect(player.muted).toBe(false);
+    voice.leave();
+    expect(player.remove).toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("ends for good on leaving", async () => {
+    const { voice, target, beats, sound } = setUp();
+    await voice.join(target());
+    await settle();
+    voice.leave();
+    expect(voice.get().phase).toBe("idle");
+    expect(FakeRoom.all[0].gone).toBe(true);
+    expect(beats.at(-1)).toMatchObject({ leaving: true, windowId: "w" });
+    expect(sound.mock.calls).toEqual([["join"], ["leave"]]);
+    const count = beats.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(beats).toHaveLength(count);
+  });
+
+  it("isn't joined when someone cancels while it connects", async () => {
+    const { voice, target } = setUp();
+    const joining = voice.join(target());
+    voice.leave();
+    await joining;
+    expect(voice.get().phase).toBe("idle");
+    expect(FakeRoom.all.every((room) => room.gone)).toBe(true);
+  });
+
+  it("goes over to another channel without failing", async () => {
+    const { voice, target } = setUp();
+    await voice.join(target());
+    await voice.join(target("games"));
+    await settle();
+    expect(FakeRoom.all[0].gone).toBe(true);
+    expect(voice.get()).toMatchObject({
+      phase: "connected",
+      target: { channelId: "games" },
+    });
+  });
+});
+
+describe("a call that is ended", () => {
+  it("by the same person elsewhere, says so and stays ended", async () => {
+    for (const reason of [2, 4]) {
+      const { voice, target, api } = setUp();
+      await voice.join(target());
+      FakeRoom.all.at(-1)!.emit("Disconnected", reason);
+      await settle();
+      expect(voice.get()).toMatchObject({
+        phase: "failed",
+        problem: expect.stringMatching(/another device/) as string,
+      });
+      expect(api.joinVoice).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("because the channel has a new room, goes on there quietly", async () => {
+    const { voice, target, sound } = setUp();
+    await voice.join(target());
+    FakeRoom.all[0].emit("Disconnected", 5);
+    expect(voice.get().phase).toBe("reconnecting");
+    await settle();
+    expect(FakeRoom.all).toHaveLength(2);
+    expect(voice.get().phase).toBe("connected");
+    expect(sound.mock.calls).toEqual([["join"]]);
+  });
+
+  it("by a crash of the voice server, comes back once it can", async () => {
+    const { voice, target, api, sound, beats } = setUp();
+    await voice.join(target());
+    const down = Object.assign(new Error("down"), { code: "VOICE_DOWN" });
+    api.joinVoice.mockRejectedValue(down);
+    FakeRoom.all[0].emit("Disconnected", undefined);
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(voice.get().phase).toBe("reconnecting");
+    // Still listed for the others meanwhile.
+    expect(beats.at(-1)).toMatchObject({ voiceChannelId: "lounge" });
+    api.joinVoice.mockResolvedValue({ url: "u", token: "t", canTalk: true });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(voice.get().phase).toBe("connected");
+    expect(sound.mock.calls).toEqual([["join"]]);
+  });
+
+  it("gives up after about a minute, and can be left before", async () => {
+    const { voice, target, api } = setUp();
+    api.joinVoice.mockResolvedValueOnce({
+      url: "u",
+      token: "t",
+      canTalk: true,
+    });
+    api.joinVoice.mockRejectedValue(new TypeError("Failed to fetch"));
+    await voice.join(target());
+    FakeRoom.all[0].emit("Disconnected", undefined);
+    await vi.advanceTimersByTimeAsync(5000);
+    voice.leave();
+    const asked = api.joinVoice.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(api.joinVoice).toHaveBeenCalledTimes(asked);
+    expect(voice.get().phase).toBe("idle");
+
+    api.joinVoice.mockResolvedValueOnce({
+      url: "u",
+      token: "t",
+      canTalk: true,
+    });
+    await voice.join(target());
+    FakeRoom.all.at(-1)!.emit("Disconnected", undefined);
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(voice.get()).toMatchObject({
+      phase: "failed",
+      problem: expect.stringMatching(/Switchboard can't be reached/) as string,
+    });
+  });
+
+  it("because access is gone, gets no new pass and says why", async () => {
+    const { voice, target, api, beats } = setUp();
+    await voice.join(target());
+    api.joinVoice.mockRejectedValue(new Error("You don't have permission."));
+    FakeRoom.all[0].emit("Disconnected", 5);
+    await settle();
+    expect(voice.get()).toMatchObject({
+      phase: "failed",
+      problem: "You don't have permission.",
+    });
+    expect(beats.at(-1)).toMatchObject({ leaving: true });
+  });
+
+  it("doesn't go on unseen when the server no longer shows it", async () => {
+    const { voice, target, showIn } = setUp();
+    await voice.join(target());
+    await settle();
+    showIn(null);
+    // Once may be a login being renewed.
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(voice.get().phase).toBe("connected");
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(voice.get().phase).toBe("failed");
+    expect(FakeRoom.all[0].gone).toBe(true);
+  });
+
+  it("doesn't go on when the server refuses it", async () => {
+    const { voice, target, api } = setUp();
+    await voice.join(target());
+    await settle();
+    api.heartbeat.mockRejectedValue(
+      Object.assign(new Error("no"), { code: "FORBIDDEN" }),
+    );
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(voice.get().phase).toBe("failed");
+  });
+
+  it("is asked for again, never resumed with the old pass", async () => {
+    const { voice, target, api } = setUp();
+    await voice.join(target());
+    expect(api.joinVoice.mock.calls[0].slice(3)).toEqual(["w", false]);
+    api.joinVoice.mockRejectedValue(
+      Object.assign(new Error("You joined voice from another device or tab."), {
+        code: "VOICE_ELSEWHERE",
+      }),
+    );
+    FakeRoom.all[0].emit("Reconnecting");
+    expect(FakeRoom.all[0].gone).toBe(true);
+    await settle();
+    expect(api.joinVoice.mock.calls[1].slice(3)).toEqual(["w", true]);
+    expect(voice.get()).toMatchObject({
+      phase: "failed",
+      problem: expect.stringMatching(/another device/) as string,
+    });
+  });
+
+  it("comes back with the mic off after a long gap, on after a short one", async () => {
+    for (const [gap, muted] of [
+      [20_000, false],
+      [200_000, true],
+    ] as const) {
+      const { voice, target, settings } = setUp();
+      await voice.join(target());
+      settings.set({ muted: false });
+      await settle();
+      // Asleep: the clock goes on, the timers don't.
+      vi.setSystemTime(Date.now() + gap);
+      FakeRoom.all.at(-1)!.emit("Reconnecting");
+      await settle();
+      expect(voice.get().phase).toBe("connected");
+      expect(settings.get().muted).toBe(muted);
+      voice.leave();
+    }
+  });
+
+  it("stays ended after hours asleep", async () => {
+    const { voice, target, api } = setUp();
+    await voice.join(target());
+    await settle();
+    vi.setSystemTime(Date.now() + 3 * 3600_000);
+    FakeRoom.all[0].emit("Disconnected", 1);
+    await settle();
+    expect(voice.get().phase).toBe("failed");
+    expect(api.joinVoice).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends with the page, also for one that comes back", async () => {
+    const { voice, target, api } = setUp();
+    await voice.join(target());
+    voice.close();
+    expect(api.leave).toHaveBeenCalledWith("/leave", "w");
+    expect(voice.get().phase).toBe("idle");
+    expect(FakeRoom.all[0].gone).toBe(true);
+  });
+
+  it("opens the mic in the new room when the answer comes late", async () => {
+    const { voice, target, settings } = setUp();
+    await voice.join(target());
+    let answer = () => undefined as void;
+    FakeRoom.all[0].localParticipant.setMicrophoneEnabled = vi.fn(
+      () => new Promise<void>((resolve) => (answer = resolve)),
+    );
+    settings.set({ muted: false });
+    FakeRoom.all[0].emit("Disconnected", 5);
+    await settle();
+    answer();
+    await settle();
+    expect(FakeRoom.all[1].localParticipant.isMicrophoneEnabled).toBe(true);
+  });
+
+  it("goes on when a heartbeat gets lost", async () => {
+    const { voice, target, api } = setUp();
+    await voice.join(target());
+    await settle();
+    api.heartbeat.mockRejectedValue(new TypeError("Failed to fetch"));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(voice.get().phase).toBe("connected");
+  });
+
+  it("hides the library's words when the voice server is away", async () => {
+    const { voice, target } = setUp();
+    const connect = vi
+      .spyOn(FakeRoom.prototype, "on")
+      .mockImplementation(() => {
+        throw new Error("could not establish pc connection");
+      });
+    await voice.join(target());
+    connect.mockRestore();
+    expect(voice.get().problem).toMatch(/voice server can't be reached/);
+  });
+});
+
+it("tells apart why a microphone stays off", () => {
+  const named = (name: string) =>
+    micMessage(Object.assign(new Error(), { name }));
+  expect(named("NotFoundError")).toMatch(/No microphone/);
+  expect(named("NotReadableError")).toMatch(/Another app/);
+  expect(named("Whatever")).toMatch(/Try unmuting again/);
+});

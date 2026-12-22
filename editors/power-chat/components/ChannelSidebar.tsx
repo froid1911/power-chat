@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { PresenceUser } from "../lib/api.js";
+import { type VoiceState, voice } from "../lib/voice.js";
 import type { Me } from "../lib/identity.js";
 import {
   can,
@@ -15,6 +16,7 @@ import {
   MegaphoneIcon,
   MicIcon,
   MicOffIcon,
+  PhoneOffIcon,
   PlusIcon,
   SettingsIcon,
   SpeakerIcon,
@@ -40,7 +42,7 @@ export function ChannelSidebar({
   channelId,
   me,
   presence,
-  voiceChannelId,
+  call,
   unread,
   mentionCounts,
   muted,
@@ -57,7 +59,8 @@ export function ChannelSidebar({
   channelId: string | null;
   me: Me;
   presence: PresenceUser[];
-  voiceChannelId: string | null;
+  /** The page's call, while it is in this server. */
+  call: VoiceState | null;
   unread: Set<string>;
   mentionCounts: Map<string, number>;
   muted: boolean;
@@ -89,7 +92,13 @@ export function ChannelSidebar({
       channels: shown.filter((c) => c.categoryId === category.id),
     })),
   ];
-  const voiceChannel = state.channels.find((c) => c.id === voiceChannelId);
+  const inCall =
+    call?.phase === "connected" ||
+    call?.phase === "reconnecting" ||
+    call?.phase === "connecting";
+  const voiceChannel = inCall
+    ? state.channels.find((c) => c.id === call.target?.channelId)
+    : undefined;
 
   const toggle = (id: string) =>
     setCollapsed((prev) => {
@@ -199,6 +208,10 @@ export function ChannelSidebar({
                               name={user.userName}
                               color={user.avatarColor}
                               size={22}
+                              speaking={
+                                voiceChannel?.id === channel.id &&
+                                call?.speaking.has(user.userId)
+                              }
                             />
                             <span className="truncate">{user.userName}</span>
                             {user.muted && (
@@ -226,13 +239,28 @@ export function ChannelSidebar({
       </div>
 
       {voiceChannel && (
-        <div className="border-t border-black/25 bg-[#1d1829] px-3 py-2">
-          <div className="text-[13px] font-semibold text-[var(--pc-teal)]">
-            Voice connected
+        <div className="flex items-center gap-2 border-t border-black/25 bg-[#1d1829] px-3 py-2">
+          <div className="min-w-0 flex-1">
+            <div
+              className={`text-[13px] font-semibold ${call?.phase === "connected" ? "text-[var(--pc-teal)]" : "text-[var(--pc-amber)]"}`}
+            >
+              {call?.phase === "connected"
+                ? "Voice connected"
+                : call?.phase === "reconnecting"
+                  ? "Reconnecting…"
+                  : "Connecting…"}
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelect(voiceChannel)}
+              className="block max-w-full truncate text-[12.5px] text-[var(--pc-text-2)] hover:underline"
+            >
+              {voiceChannel.name}
+            </button>
           </div>
-          <div className="truncate text-[12.5px] text-[var(--pc-text-2)]">
-            {voiceChannel.name} on {serverName}
-          </div>
+          <IconButton label="Leave the voice channel" onClick={voice.leave}>
+            <PhoneOffIcon size={19} className="text-[var(--pc-danger)]" />
+          </IconButton>
         </div>
       )}
 

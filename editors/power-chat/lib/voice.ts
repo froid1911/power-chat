@@ -1,0 +1,436 @@
+/**
+ * The voice call of this page. There is one at most, and it belongs to the
+ * page, not to a component: opening another drive closes the chat, and the
+ * call goes on. This is the only file that knows LiveKit; its library loads
+ * with the first call.
+ */
+import type * as LiveKit from "livekit-client";
+import { useSyncExternalStore } from "react";
+import { audioSettings, type createAudioSettings } from "./audio-settings.js";
+import type { ChatApi, PresenceUser } from "./api.js";
+import type { Me } from "./identity.js";
+import type { RoomSoundName } from "./sound.js";
+import { playRoomSound } from "./use-sound.js";
+
+/** The channel to talk in, and who talks. */
+export type CallTarget = {
+  api: Pick<ChatApi, "joinVoice" | "heartbeat" | "leave">;
+  me: Me;
+  serverId: string;
+  serverName: string;
+  driveId: string | null;
+  channelId: string;
+  channelName: string;
+  /** Where a closing window says so; see ChatFeatures. */
+  leavePath: string | null;
+};
+
+export type VoiceState = {
+  phase: "idle" | "connecting" | "connected" | "reconnecting" | "failed";
+  target: CallTarget | null;
+  /** Why it failed, for people to read. */
+  problem: string | null;
+  /** Who is speaking, by user id. */
+  speaking: ReadonlySet<string>;
+  /** False for someone who may only listen. */
+  canTalk: boolean;
+  /** Why the microphone didn't turn on. */
+  micProblem: string | null;
+  /** The browser holds the sound back until a click. */
+  silenced: boolean;
+};
+
+const IDLE: VoiceState = {
+  phase: "idle",
+  target: null,
+  problem: null,
+  speaking: new Set(),
+  canTalk: true,
+  micProblem: null,
+  silenced: false,
+};
+
+const BEAT_MS = 15_000;
+/** The waits before each try to get back into a call: about a minute in all. */
+const RETRY_MS = [0, 1000, 2000, 4000, 8000, 15_000, 30_000];
+/** A call that held this long starts over with its tries. */
+const HELD_MS = 60_000;
+/** After such a gap, as when the device slept, nobody expects to be heard. */
+const LONG_GAP_MS = 90_000;
+/** Heartbeats in a row that say someone has no place in the room. */
+const MISSES = 2;
+
+type Deps = {
+  load: () => Promise<typeof LiveKit>;
+  settings: ReturnType<typeof createAudioSettings>;
+  sound: (name: RoomSoundName) => void;
+  windowId: string;
+};
+
+class Refused extends Error {
+  constructor(
+    message: string,
+    /** It may work in a moment: nobody said no. */
+    readonly passing: boolean,
+  ) {
+    super(message);
+  }
+}
+
+/** What to tell someone whose microphone didn't turn on. */
+export function micMessage(error: unknown): string {
+  const name = (error as { name?: string } | null)?.name;
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    return "Your browser blocks the microphone here. Allow it in the site settings next to the address, then unmute.";
+  }
+  if (name === "NotFoundError" || name === "OverconstrainedError") {
+    return "No microphone was found. Connect one, then unmute.";
+  }
+  if (name === "NotReadableError" || name === "AbortError") {
+    return "Another app is using the microphone. Close it, then unmute.";
+  }
+  return "The microphone couldn't be turned on. Try unmuting again.";
+}
+
+export function createVoice({ load, settings, sound, windowId }: Deps) {
+  let state = IDLE;
+  const listeners = new Set<() => void>();
+  const set = (change: Partial<VoiceState>) => {
+    state = { ...state, ...change };
+    for (const listener of listeners) listener();
+  };
+
+  /** Counts calls: whatever an earlier one still does is ignored. */
+  let call = 0;
+  let room: LiveKit.Room | null = null;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  /** When the call last worked, as far as this page was awake to see it. */
+  let alive = 0;
+  let misses = 0;
+  const players = new Set<HTMLMediaElement>();
+
+  const inCall = () =>
+    state.phase === "connected" || state.phase === "reconnecting";
+
+  // ── presence ────────────────────────────────────────────────────────────
+
+  const beat = (): void => {
+    const { target } = state;
+    if (!target || !inCall()) return;
+    const { muted, deafened } = settings.get();
+    if (state.phase === "connected") alive = Date.now();
+    // Access or the sign-in is gone: nobody stays in a room unseen. Once may
+    // be a login being renewed; twice is not.
+    const missing = () => {
+      if (state.target !== target || state.phase !== "connected") return;
+      misses += 1;
+      if (misses >= MISSES) fail("You're no longer in this voice channel.");
+    };
+    void target.api
+      .heartbeat({
+        serverId: target.serverId,
+        userId: target.me.id,
+        userName: target.me.name,
+        avatarColor: target.me.color,
+        voiceChannelId: target.channelId,
+        muted: muted || deafened || !state.canTalk,
+        windowId,
+        active: false,
+      })
+      .then((online) => {
+        const shown = online.find((p) => p.userId === target.me.id);
+        if (shown?.voiceChannelId === target.channelId) misses = 0;
+        else missing();
+      })
+      .catch((error: { code?: string }) => {
+        // A refusal counts; a request that got lost doesn't.
+        if (error.code === "FORBIDDEN" || error.code === "SIGNED_OUT") {
+          missing();
+        }
+      });
+  };
+  const gone = (target: CallTarget) => {
+    void target.api
+      .heartbeat({
+        serverId: target.serverId,
+        userId: target.me.id,
+        userName: target.me.name,
+        leaving: true,
+        windowId,
+      })
+      .catch((): PresenceUser[] => []);
+  };
+
+  // ── microphone and headphones ───────────────────────────────────────────
+
+  let applying: Promise<void> | null = null;
+  /** Brings the microphone in line with the settings, one step at a time. */
+  const applyMic = (): Promise<void> => {
+    applying ??= (async () => {
+      for (;;) {
+        const live = room;
+        if (!live || !inCall()) return;
+        const { muted, deafened } = settings.get();
+        const on = !muted && !deafened && state.canTalk;
+        if (live.localParticipant.isMicrophoneEnabled === on) return;
+        try {
+          await live.localParticipant.setMicrophoneEnabled(on);
+          // The call got a new room meanwhile: do the same there.
+          if (room !== live) continue;
+          if (on) set({ micProblem: null });
+          if (live.localParticipant.isMicrophoneEnabled !== on) return;
+        } catch (error) {
+          if (room !== live) continue;
+          // Off again, so that the button shows what is true.
+          set({ micProblem: micMessage(error) });
+          if (on) settings.set({ muted: true });
+          return;
+        }
+      }
+    })().finally(() => {
+      applying = null;
+    });
+    return applying;
+  };
+  const applySettings = () => {
+    const { deafened } = settings.get();
+    for (const player of players) player.muted = deafened;
+    void applyMic();
+    beat();
+  };
+  settings.subscribe(applySettings);
+
+  // ── the call ────────────────────────────────────────────────────────────
+
+  /** Drops the connection without a word to anyone. */
+  const drop = () => {
+    const old = room;
+    room = null;
+    for (const player of players) player.remove();
+    players.clear();
+    void old?.disconnect().catch(() => undefined);
+  };
+
+  const fail = (problem: string): void => {
+    call += 1;
+    const { target } = state;
+    const was = inCall();
+    clearInterval(timer);
+    drop();
+    set({ ...IDLE, phase: "failed", target, problem });
+    if (target && was) gone(target);
+    if (was) sound("leave");
+  };
+
+  const muteAfterGap = () => {
+    if (Date.now() - alive > LONG_GAP_MS) settings.set({ muted: true });
+  };
+
+  /** Into the room, or back into it: `tries` counts the ways back so far. */
+  const connect = async (target: CallTarget, tries: number): Promise<void> => {
+    const mine = ++call;
+    const current = () => mine === call;
+    // What still comes from the call before this one must not end this one.
+    drop();
+    const back = tries > 0;
+    let since = Infinity;
+    /** Tries once more with a fresh pass; people stay listed meanwhile. */
+    const again = async (problem: string) => {
+      const done = Date.now() - since > HELD_MS ? 0 : tries;
+      const wait = RETRY_MS.at(done);
+      // By the clock too: a device that slept long doesn't walk back in.
+      if (wait === undefined || Date.now() - alive > 10 * LONG_GAP_MS) {
+        fail(problem);
+        return;
+      }
+      drop();
+      set({ phase: "reconnecting", speaking: new Set() });
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      if (current()) await connect(target, done + 1);
+    };
+    try {
+      const [pass, livekit] = await Promise.all([
+        target.api
+          .joinVoice(
+            target.serverId,
+            target.channelId,
+            target.me,
+            windowId,
+            back,
+          )
+          .catch((error: Error) => {
+            // A refusal says why; a request that got nowhere doesn't.
+            throw new Refused(
+              error instanceof TypeError
+                ? "Switchboard can't be reached. Try again in a moment."
+                : error.message,
+              error instanceof TypeError ||
+                (error as { code?: string }).code === "VOICE_DOWN",
+            );
+          }),
+        load(),
+      ]);
+      if (!current()) return;
+      const { DisconnectReason, Room, RoomEvent } = livekit;
+      const next = new Room({
+        // `close` does it, for good: a page that comes back is in no call.
+        disconnectOnPageLeave: false,
+        audioCaptureDefaults: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        // Muted means off: the browser's recording sign goes out too.
+        publishDefaults: { stopMicTrackOnMute: true },
+      });
+      const here = () => current() && room === next;
+      next
+        .on(RoomEvent.TrackSubscribed, (track) => {
+          if (!here() || track.kind !== "audio") return;
+          const player = track.attach();
+          player.muted = settings.get().deafened;
+          player.style.display = "none";
+          document.body.append(player);
+          players.add(player);
+        })
+        .on(RoomEvent.TrackUnsubscribed, (track) => {
+          for (const player of track.detach()) {
+            player.remove();
+            players.delete(player);
+          }
+        })
+        .on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+          if (here()) {
+            set({ speaking: new Set(speakers.map((s) => s.identity)) });
+          }
+        })
+        .on(RoomEvent.ParticipantConnected, () => {
+          if (here()) sound("join");
+        })
+        .on(RoomEvent.ParticipantDisconnected, () => {
+          if (here() && state.phase === "connected") sound("leave");
+        })
+        .on(RoomEvent.ParticipantPermissionsChanged, (_before, person) => {
+          if (!here() || person !== next.localParticipant) return;
+          set({ canTalk: person.permissions?.canPublish ?? false });
+          applySettings();
+        })
+        .on(RoomEvent.AudioPlaybackStatusChanged, () => {
+          if (here()) set({ silenced: !next.canPlaybackAudio });
+        })
+        .on(RoomEvent.SignalReconnecting, () => {
+          if (here()) set({ phase: "reconnecting" });
+        })
+        .on(RoomEvent.Reconnecting, () => {
+          // It would use the old pass. Ask Switchboard instead, which knows
+          // whether the call went on elsewhere.
+          if (here())
+            void again("The connection to the voice server was lost.");
+        })
+        .on(RoomEvent.Reconnected, () => {
+          if (!here()) return;
+          muteAfterGap();
+          set({ phase: "connected" });
+          applySettings();
+        })
+        .on(RoomEvent.Disconnected, (reason) => {
+          if (!here()) return;
+          if (
+            reason === DisconnectReason.DUPLICATE_IDENTITY ||
+            reason === DisconnectReason.PARTICIPANT_REMOVED
+          ) {
+            fail("You joined voice from another device or tab.");
+          } else {
+            // The channel has a new room, because someone lost access, or
+            // the voice server went away. Whoever may enter gets a new pass.
+            void again("The connection to the voice server was lost.");
+          }
+        });
+      room = next;
+      await next.connect(pass.url, pass.token);
+      if (!here()) {
+        void next.disconnect().catch(() => undefined);
+        return;
+      }
+      set({
+        phase: "connected",
+        canTalk: pass.canTalk,
+        silenced: !next.canPlaybackAudio,
+      });
+      since = Date.now();
+      misses = 0;
+      if (back) muteAfterGap();
+      clearInterval(timer);
+      timer = setInterval(beat, BEAT_MS);
+      if (!back) sound("join");
+      applySettings();
+    } catch (error) {
+      if (!current()) return;
+      const refused = error instanceof Refused ? error : null;
+      // Ours are written for people; the library's aren't.
+      const problem =
+        refused?.message ??
+        "The voice server can't be reached. Try again in a moment.";
+      if (back && refused?.passing !== false) await again(problem);
+      else fail(problem);
+    }
+  };
+
+  return {
+    get: () => state,
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    join(target: CallTarget): Promise<void> {
+      const before = state.target;
+      if (before && inCall()) gone(before);
+      clearInterval(timer);
+      set({ ...IDLE, phase: "connecting", target });
+      return connect(target, 0);
+    },
+    leave(): void {
+      const { target } = state;
+      const was = inCall();
+      call += 1;
+      clearInterval(timer);
+      drop();
+      set(IDLE);
+      if (target && was) gone(target);
+      if (was) sound("leave");
+    },
+    /** From a click: lets the browser play what it held back. */
+    async hear(): Promise<void> {
+      await room?.startAudio().catch(() => undefined);
+      if (room) set({ silenced: !room.canPlaybackAudio });
+    },
+    /** The page is closing: only a beacon still gets out. */
+    close(): void {
+      const { target } = state;
+      if (!target) return;
+      if (target.leavePath && inCall()) {
+        target.api.leave(target.leavePath, windowId);
+      }
+      call += 1;
+      clearInterval(timer);
+      drop();
+      set(IDLE);
+    },
+  };
+}
+
+export const voice = createVoice({
+  load: () => import("livekit-client"),
+  settings: audioSettings,
+  sound: playRoomSound,
+  windowId: crypto.randomUUID(),
+});
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => voice.close());
+}
+
+export function useVoice(): VoiceState {
+  return useSyncExternalStore(voice.subscribe, voice.get);
+}

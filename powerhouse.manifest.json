@@ -93,6 +93,22 @@
       "type": "var",
       "description": "How long to wait for clamd before holding a file back.",
       "default": "30000"
+    },
+    {
+      "name": "LIVEKIT_URL",
+      "type": "var",
+      "description": "The LiveKit server that carries voice channels, such as wss://voice.example.com. Voice needs this address, the key and the secret; without them the channels have no sound and can't be joined."
+    },
+    {
+      "name": "LIVEKIT_API_KEY",
+      "type": "var",
+      "description": "The LiveKit server's API key."
+    },
+    {
+      "name": "LIVEKIT_API_SECRET",
+      "type": "secret",
+      "description": "The secret of that API key. The Power Chat API signs entry passes with it and never hands it out.",
+      "required": false
     }
   ]
 }

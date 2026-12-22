@@ -551,10 +551,8 @@ export function useTyping(channelId: string | null): string[] {
 /** Tells this window apart from the person's other ones. */
 const WINDOW_ID = crypto.randomUUID();
 
-export function usePresence(
-  voiceChannelId: string | null,
-  muted: boolean,
-): PresenceUser[] {
+/** Who is online. A call reports for itself; see voice.ts. */
+export function usePresence(): PresenceUser[] {
   const { api, me, serverId, features } = useChat();
   const [users, setUsers] = useState<PresenceUser[]>([]);
   // In use, this window keeps the person's phone quiet. A change is told at
@@ -577,8 +575,6 @@ export function usePresence(
           userId: me.id,
           userName: me.name,
           avatarColor: me.color,
-          voiceChannelId,
-          muted,
           windowId: WINDOW_ID,
           active,
           chimes,
@@ -592,17 +588,7 @@ export function usePresence(
       alive = false;
       clearInterval(timer);
     };
-  }, [
-    api,
-    serverId,
-    me.id,
-    me.name,
-    me.color,
-    voiceChannelId,
-    muted,
-    active,
-    canChime,
-  ]);
+  }, [api, serverId, me.id, me.name, me.color, active, canChime]);
 
   useEffect(() => {
     const leave = () => {

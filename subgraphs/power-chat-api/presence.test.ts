@@ -43,3 +43,14 @@ describe("someone with a phone and a desktop open", () => {
     expect(book.live("s1", 105_001)).toEqual([]);
   });
 });
+
+it("knows a report that a later one of the same window overtook", () => {
+  const book = new PresenceBook();
+  const talking = book.arrived("desk");
+  const phone = book.arrived("phone");
+  expect(talking()).toBe(true);
+  const leaving = book.arrived("desk");
+  expect(leaving()).toBe(true);
+  expect(talking()).toBe(false);
+  expect(phone()).toBe(true);
+});

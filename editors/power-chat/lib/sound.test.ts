@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createChimer,
-  createRoomWatch,
   createSoundSettings,
   ROOM_SOUNDS,
   SOUNDS,
@@ -76,38 +75,6 @@ describe("the chime", () => {
     createChimer({ hold, play }).hush();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(play).not.toHaveBeenCalled();
-  });
-});
-
-describe("sounds in a voice room", () => {
-  const people = (...ids: string[]) =>
-    ids.map((userId) => ({ userId, voiceChannelId: "v1" }));
-
-  it("tell when someone else comes or goes", () => {
-    const watch = createRoomWatch("me");
-    expect(watch.update("v1", people("me", "ann"))).toBeNull();
-    expect(watch.update("v1", people("me", "ann", "bob"))).toBe("join");
-    expect(watch.update("v1", people("me", "ann", "bob"))).toBeNull();
-    expect(watch.update("v1", people("me", "bob"))).toBe("leave");
-  });
-
-  it("are only for the room one is in", () => {
-    const watch = createRoomWatch("me");
-    expect(watch.update(null, people("ann"))).toBeNull();
-    expect(watch.update(null, people("ann", "bob"))).toBeNull();
-    // Whoever is there already doesn't come in.
-    expect(watch.update("v1", people("ann", "bob"))).toBeNull();
-    // Another room, with others in it.
-    expect(
-      watch.update("v2", [{ userId: "cleo", voiceChannelId: "v2" }]),
-    ).toBeNull();
-    // One's own other device is no visitor.
-    expect(
-      watch.update("v2", [
-        { userId: "cleo", voiceChannelId: "v2" },
-        { userId: "me", voiceChannelId: "v2" },
-      ]),
-    ).toBeNull();
   });
 });
 

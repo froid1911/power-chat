@@ -107,6 +107,7 @@ import {
   PowerChatStats,
   PowerChatPushSettings,
   PowerChatUnread,
+  PowerChatVoicePass,
 } from "./schema.js";
 import {
   markRead,
@@ -117,6 +118,26 @@ import {
 } from "./reads.js";
 import { CAST, generateMessages } from "./seed-content.js";
 import { serverTemplate } from "./template.js";
+import {
+  allRooms,
+  callOf,
+  CHECK_EVERY_MS,
+  checkRooms,
+  entryPass,
+  liveKit,
+  MAX_IN_ROOM,
+  replaceRoom,
+  retiredRooms,
+  roomOf,
+  setCall,
+  setUpVoice,
+  VOICE_NAMESPACE,
+  voiceConfig,
+  type VoiceDB,
+  type VoiceRight,
+  voiceRight,
+  type VoiceServer,
+} from "./voice.js";
 
 type Clients = Context["clients"];
 type ReadClient = Clients["read"];
@@ -212,6 +233,7 @@ function activeWindows(): ActiveWindows {
 function chimingDevices(): ActiveWindows {
   return (cache().chiming ??= new ActiveWindows(BACKGROUND_SILENCE_MS));
 }
+
 /** Someone can only speak for a device they are signed in on. */
 const deviceKey = (userId: string, serverId: string, endpoint: string) =>
   [userId, serverId, endpoint].join("\n");
@@ -324,6 +346,197 @@ export class PowerChatApiSubgraph extends Subgraph {
       throw error;
     });
     return this.readsDb;
+  }
+
+  // ── voice ───────────────────────────────────────────────────────────────
+
+  private voiceDb: Promise<IRelationalDb<VoiceDB>> | null = null;
+  private voiceTimer: ReturnType<typeof setInterval> | undefined;
+  private voiceCheck: Promise<void> | null = null;
+  private voiceCheckAgain = false;
+
+  /** Which LiveKit room each voice channel uses, set up once. */
+  voices(): Promise<IRelationalDb<VoiceDB>> {
+    this.voiceDb ??= (async () => {
+      const db =
+        await this.relationalDb.createNamespace<VoiceDB>(VOICE_NAMESPACE);
+      await setUpVoice(db);
+      return db;
+    })().catch((error: unknown) => {
+      this.voiceDb = null;
+      throw error;
+    });
+    return this.voiceDb;
+  }
+
+  /**
+   * Who asks to talk. On a Switchboard that checks identity only a signed-in
+   * wallet: other members can see a guest's id and could take their place.
+   */
+  voiceUser(request: Context, claimed: string): string {
+    const checksIdentity = this.authorizationService.config.policy !== "OPEN";
+    if (checksIdentity && !request.user?.address) {
+      throw new GraphQLError("Sign in to join voice.", {
+        extensions: { code: "SIGN_IN" },
+      });
+    }
+    const userId = this.actor(request, claimed);
+    if (!userId) throw new ForbiddenError("to join voice");
+    return userId;
+  }
+
+  /** Lets someone into a voice channel, and out of the one they were in. */
+  async joinVoice(
+    read: ReadClient,
+    serverId: string,
+    channelId: string,
+    person: {
+      id: string;
+      name: string;
+      /** The window that asks. */
+      windowId: string;
+      /** It was in the call and lost it, and nobody pressed Join. */
+      rejoin?: boolean;
+    },
+    server?: VoiceServer,
+  ): Promise<{ url: string; token: string; canTalk: boolean }> {
+    const config = voiceConfig();
+    if (!config) {
+      throw new GraphQLError("Voice isn't set up on this Switchboard.", {
+        extensions: { code: "VOICE_OFF" },
+      });
+    }
+    const { state } = await this.loadServer(read, serverId);
+    const right = voiceRight(state, person.id, channelId);
+    if (right === "NONE")
+      throw new ForbiddenError("to join this voice channel");
+    const live = server ?? liveKit(config);
+    const db = await this.voices();
+    const before = await callOf(db, person.id);
+    // A device that slept must not take the call back from the one in use.
+    if (person.rejoin && before && before.windowId !== person.windowId) {
+      throw new GraphQLError("You joined voice from another device or tab.", {
+        extensions: { code: "VOICE_ELSEWHERE" },
+      });
+    }
+    let room = await roomOf(db, serverId, channelId);
+    let full: boolean;
+    try {
+      for (;;) {
+        full =
+          (await live.open(room)) >= MAX_IN_ROOM &&
+          !(await live.people(room)).some((p) => p.identity === person.id);
+        // The channel may have got a new room meanwhile.
+        const now = await roomOf(db, serverId, channelId);
+        if (now === room) break;
+        room = now;
+      }
+    } catch (error) {
+      console.warn(
+        `[power-chat] the voice server failed: ${(error as Error).message}`,
+      );
+      throw new GraphQLError("The voice server can't be reached right now.", {
+        extensions: { code: "VOICE_DOWN" },
+      });
+    }
+    if (full) {
+      throw new GraphQLError("This room is full.", {
+        extensions: { code: "VOICE_FULL" },
+      });
+    }
+    await setCall(db, person.id, { room, windowId: person.windowId });
+    if (before && before.room !== room) {
+      await live.remove(before.room, person.id).catch(() => undefined);
+    }
+    return {
+      url: config.url,
+      token: entryPass(config, person, room, right),
+      canTalk: right === "TALK",
+    };
+  }
+
+  /** Whether someone may be shown in a voice channel; not a guest who can't join. */
+  async mayShowInVoice(
+    request: Context,
+    serverId: string,
+    channelId: string,
+    userId: string,
+  ): Promise<boolean> {
+    const checksIdentity = this.authorizationService.config.policy !== "OPEN";
+    if (checksIdentity && !request.user?.address) return false;
+    const { state } = await this.loadServer(request.clients.read, serverId);
+    return voiceRight(state, userId, channelId) !== "NONE";
+  }
+
+  /** Who is online, without the private voice channels the viewer can't see. */
+  async presenceFor(
+    read: ReadClient,
+    serverId: string,
+    viewer: string,
+  ): Promise<Presence[]> {
+    const people = livePresence(serverId);
+    if (!people.some((person) => person.voiceChannelId)) return people;
+    const { hidden } = await this.viewOf(read, serverId, viewer);
+    return people.map((person) =>
+      person.voiceChannelId && hidden.has(person.voiceChannelId)
+        ? { ...person, voiceChannelId: null }
+        : person,
+    );
+  }
+
+  /** What someone in a call may do now: the drive first, then the channel. */
+  async voiceRightNow(
+    serverId: string,
+    channelId: string,
+    personId: string,
+  ): Promise<VoiceRight> {
+    const read = this.clientsOf(undefined).read;
+    const driveId = (await this.serverDriveId(read, serverId)) ?? serverId;
+    const canRead = await this.authorizationService.canRead(
+      driveId as Parameters<typeof this.authorizationService.canRead>[0],
+      RENOWN_ADDRESS.test(personId) ? personId : undefined,
+    );
+    if (!canRead) return "NONE";
+    const { state } = await this.loadServer(read, serverId);
+    return voiceRight(state, personId, channelId);
+  }
+
+  /**
+   * Puts out of the voice rooms who may no longer be there. One check runs at
+   * a time; asked for during one, another follows, since rights may have
+   * changed after the first one read them.
+   */
+  checkVoice(): Promise<void> {
+    const config = voiceConfig();
+    if (!config) return Promise.resolve();
+    if (this.voiceCheck) {
+      this.voiceCheckAgain = true;
+      return this.voiceCheck;
+    }
+    this.voiceCheck = (async () => {
+      do {
+        this.voiceCheckAgain = false;
+        const db = await this.voices();
+        await checkRooms({
+          server: liveKit(config),
+          rooms: () => allRooms(db),
+          replace: (room) => replaceRoom(db, room),
+          retired: () => retiredRooms(db),
+          current: async (personId) => (await callOf(db, personId))?.room,
+          right: (serverId, channelId, personId) =>
+            this.voiceRightNow(serverId, channelId, personId),
+        });
+      } while (this.voiceCheckAgain);
+    })()
+      .catch((error: unknown) => {
+        console.warn(
+          `[power-chat] couldn't check the voice rooms: ${(error as Error).message}`,
+        );
+      })
+      .finally(() => {
+        this.voiceCheck = null;
+      });
+    return this.voiceCheck;
   }
 
   // ── push notifications ──────────────────────────────────────────────────
@@ -708,6 +921,9 @@ export class PowerChatApiSubgraph extends Subgraph {
 
   override async onSetup(): Promise<void> {
     await super.onSetup();
+    clearInterval(this.voiceTimer);
+    this.voiceTimer = setInterval(() => void this.checkVoice(), CHECK_EVERY_MS);
+    this.voiceTimer.unref();
     try {
       const route = this.http.get(
         "files/:messageId/:fileId",
@@ -750,6 +966,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   }
 
   override async onDisconnect(): Promise<void> {
+    clearInterval(this.voiceTimer);
     for (const route of this.routes.splice(0)) route.dispose();
     await super.onDisconnect();
   }
@@ -765,6 +982,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       blockedFileTypes: blockedFileTypes(),
       virusScan: clamavConfig() !== null,
       gifs: Boolean(process.env.GIPHY_API_KEY),
+      voice: voiceConfig() !== null,
     };
   }
 
@@ -1920,15 +2138,10 @@ export class PowerChatApiSubgraph extends Subgraph {
         }),
         resolve: async ({ args, request, subgraph }) => {
           await subgraph.assertCanUseServer(args.serverId, request);
-          const { hidden } = await subgraph.viewOf(
+          return subgraph.presenceFor(
             request.clients.read,
             args.serverId,
             subgraph.actor(request, args.viewerId ?? ""),
-          );
-          return livePresence(args.serverId).map((user) =>
-            user.voiceChannelId && hidden.has(user.voiceChannelId)
-              ? { ...user, voiceChannelId: null }
-              : user,
           );
         },
       }),
@@ -2155,6 +2368,8 @@ export class PowerChatApiSubgraph extends Subgraph {
             await subgraph.mirrorChannel(read, args.serverId, channelId, actor);
           }
           serverUpdated(args.serverId);
+          // Someone in a call may have lost their place there.
+          void subgraph.checkVoice();
           return true;
         },
       }),
@@ -2526,6 +2741,10 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: async ({ args, request, subgraph }) => {
+          // Checks take their time: a report overtaken by a later one of the
+          // same window, such as that it left, no longer counts.
+          const windowId = args.windowId?.slice(0, 64) ?? "";
+          const latest = online().arrived(windowId);
           await subgraph.assertCanUseServer(args.serverId, request);
           const people = online();
           const userId = subgraph.actor(request, args.userId);
@@ -2547,8 +2766,24 @@ export class PowerChatApiSubgraph extends Subgraph {
               );
             }
           }
-          const windowId = args.windowId?.slice(0, 64) ?? "";
+          // Nobody shows up in a voice room they may not enter.
+          const inVoice =
+            args.voiceChannelId && !args.leaving
+              ? await subgraph.mayShowInVoice(
+                  request,
+                  args.serverId,
+                  args.voiceChannelId,
+                  userId,
+                )
+              : false;
           const before = people.of(args.serverId, userId, Date.now());
+          if (!latest()) {
+            return subgraph.presenceFor(
+              request.clients.read,
+              args.serverId,
+              userId,
+            );
+          }
           if (args.leaving) {
             people.leave(args.serverId, userId, windowId);
           } else {
@@ -2556,14 +2791,16 @@ export class PowerChatApiSubgraph extends Subgraph {
               userId,
               userName: args.userName,
               avatarColor: args.avatarColor ?? null,
-              voiceChannelId: args.voiceChannelId ?? null,
+              voiceChannelId: inVoice ? (args.voiceChannelId ?? null) : null,
               muted: args.muted ?? false,
               windowId,
             };
             people.beat(args.serverId, beat, Date.now());
           }
           const after = people.of(args.serverId, userId, Date.now());
-          if (!before && !after) return livePresence(args.serverId);
+          const list = () =>
+            subgraph.presenceFor(request.clients.read, args.serverId, userId);
+          if (!before && !after) return list();
           if (
             !before ||
             !after ||
@@ -2578,7 +2815,41 @@ export class PowerChatApiSubgraph extends Subgraph {
               at: now(),
             });
           }
-          return livePresence(args.serverId);
+          return list();
+        },
+      }),
+
+      schema.mutation("powerChatJoinVoice", {
+        description:
+          "Lets the caller into a voice channel: where to connect, and a pass for its room that is good for five minutes. Ends a call they are in elsewhere. Needs LIVEKIT_URL, LIVEKIT_API_KEY and LIVEKIT_API_SECRET on Switchboard.",
+        args: {
+          serverId: ph.String({ required: true }),
+          channelId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          userName: ph.String({ required: true }),
+          windowId: ph.String({
+            required: true,
+            description: "The caller's window, which the call runs in.",
+          }),
+          rejoin: ph.Boolean({
+            description:
+              "Whether the window lost this call and comes back by itself. Refused when the caller has joined elsewhere since.",
+          }),
+        },
+        type: ph.ref(PowerChatVoicePass, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          await subgraph.assertCanUseServer(args.serverId, request);
+          return subgraph.joinVoice(
+            request.clients.read,
+            args.serverId,
+            args.channelId,
+            {
+              id: subgraph.voiceUser(request, args.userId),
+              name: args.userName.slice(0, 100),
+              windowId: args.windowId.slice(0, 64),
+              rejoin: args.rejoin ?? false,
+            },
+          );
         },
       }),
 

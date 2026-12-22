@@ -23,18 +23,15 @@ import {
   useStats,
 } from "../lib/chat.js";
 import { audioSettings, useAudioSettings } from "../lib/audio-settings.js";
+import { useVoice, voice } from "../lib/voice.js";
+import { chatShown } from "../lib/voice-bar.js";
 import { mentions } from "../lib/mentions.js";
 import { nameProblem } from "../lib/names.js";
 import { useNarrow } from "../lib/narrow.js";
 import { useSession } from "../lib/use-session.js";
 import { channelFromSearch } from "../lib/push.js";
 import { wantsSound } from "../lib/sound.js";
-import {
-  chimer,
-  playRoomSound,
-  soundSettings,
-  useRoomSounds,
-} from "../lib/use-sound.js";
+import { chimer, playRoomSound, soundSettings } from "../lib/use-sound.js";
 import { usePushRenewal, usePushSignOut } from "../lib/push-browser.js";
 import { unreadStore, useUnread } from "../lib/unread.js";
 import { AVATAR_COLORS, profileIn, useMe, type Me } from "../lib/identity.js";
@@ -342,7 +339,7 @@ function ServerScreen({
   onRefresh: () => void;
   onSaveProfile: (name: string, color: string) => void;
 }) {
-  const { api, me, serverId } = useChat();
+  const { api, me, serverId, features } = useChat();
   const [channelByServer, setChannelByServer] = useStored<
     Record<string, string>
   >("power-chat:channels", {});
@@ -350,7 +347,6 @@ function ServerScreen({
   const [scaleOpen, setScaleOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
   const [jumpRequest, setJumpRequest] = useState<string | null>(null);
-  const [voiceChannelId, setVoiceChannelId] = useState<string | null>(null);
   const { muted, deafened } = useAudioSettings();
   const [addingChannel, setAddingChannel] = useState<string | null | undefined>(
     undefined,
@@ -477,11 +473,40 @@ function ServerScreen({
   const [accessChannelId, setAccessChannelId] = useState<string | null>(null);
   const accessChannel = state.channels.find((c) => c.id === accessChannelId);
 
-  const presence = usePresence(voiceChannelId, muted || deafened);
-  useRoomSounds(me.id, voiceChannelId, presence);
+  const presence = usePresence();
+  // The page's call, if it is in this server.
+  const pageCall = useVoice();
+  const call = pageCall.target?.serverId === serverId ? pageCall : null;
+  // On a phone the call's buttons are in the drawer, or in its own channel.
+  const callButtonsShown =
+    !narrow || navOpen || call?.target?.channelId === channel?.id;
+  useEffect(
+    () => (callButtonsShown ? chatShown(serverId) : undefined),
+    [callButtonsShown, serverId],
+  );
+  // Signed in as someone else now: they don't talk under the old name.
+  const callerId = call?.target?.me.id;
+  useEffect(() => {
+    if (callerId && callerId !== me.id) voice.leave();
+  }, [callerId, me.id]);
+  const joinVoice = (target: Channel) =>
+    void voice.join({
+      api,
+      me,
+      serverId,
+      serverName: name,
+      driveId,
+      channelId: target.id,
+      channelName: target.name,
+      leavePath: features?.leavePath ?? null,
+    });
   const toggleMute = () => {
-    playRoomSound(muted ? "unmute" : "mute");
-    audioSettings.set({ muted: !muted });
+    // Deafened, the mic is off as well: unmuting turns both back on.
+    const off = muted || deafened;
+    playRoomSound(off ? "unmute" : "mute");
+    audioSettings.set(
+      off ? { muted: false, deafened: false } : { muted: true },
+    );
   };
   const toggleDeafen = () => {
     playRoomSound(deafened ? "unmute" : "mute");
@@ -644,10 +669,10 @@ function ServerScreen({
           channelId={channel?.id ?? null}
           me={me}
           presence={presence}
-          voiceChannelId={voiceChannelId}
+          call={call}
           unread={unread}
           mentionCounts={mentionCounts}
-          muted={muted}
+          muted={muted || deafened}
           deafened={deafened}
           onSelect={selectChannel}
           onAddChannel={(categoryId) => setAddingChannel(categoryId)}
@@ -663,10 +688,12 @@ function ServerScreen({
             channel={channel}
             me={me}
             presence={presence}
-            joined={voiceChannelId === channel.id}
+            available={features === null ? null : features.voice}
+            call={call?.target?.channelId === channel.id ? call : null}
             muted={muted || deafened}
-            onJoin={() => setVoiceChannelId(channel.id)}
-            onLeave={() => setVoiceChannelId(null)}
+            onJoin={() => joinVoice(channel)}
+            onLeave={voice.leave}
+            onHear={() => void voice.hear()}
             onToggleMute={toggleMute}
             onOpenNav={() => setNavOpen(true)}
           />

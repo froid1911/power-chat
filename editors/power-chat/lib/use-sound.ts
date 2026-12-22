@@ -1,8 +1,7 @@
 /** The sounds in this browser: its audio, its tabs, and its settings. */
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import {
   createChimer,
-  createRoomWatch,
   createSoundSettings,
   playSound,
   type RoomSoundName,
@@ -73,23 +72,6 @@ export const chimer = createChimer({
     if (context && ready) playSound(context, soundSettings.get().name);
   },
 });
-
-/** Sounds as people come to and leave the voice room this window is in. */
-export function useRoomSounds(
-  me: string,
-  room: string | null,
-  online: Array<{ userId: string; voiceChannelId: string | null }>,
-): void {
-  const watch = useMemo(() => createRoomWatch(me), [me]);
-  const last = useRef<string | null>(null);
-  useEffect(() => {
-    // Oneself, at once: the server's list takes a moment.
-    if (last.current !== room) playRoomSound(room === null ? "leave" : "join");
-    last.current = room;
-    const change = watch.update(room, online);
-    if (change) playRoomSound(change);
-  }, [watch, room, online]);
-}
 
 export function useSoundSettings() {
   return useSyncExternalStore(soundSettings.subscribe, soundSettings.get);

@@ -70,7 +70,10 @@ export type ChatFeatures = {
   /** Whether files are scanned for viruses before anyone downloads them. */
   virusScan: boolean;
   gifs: boolean;
+  /** Whether voice channels carry sound. */
+  voice: boolean;
 };
+export type VoicePass = { url: string; token: string; canTalk: boolean };
 export type Gif = {
   id: string;
   title: string;
@@ -483,7 +486,7 @@ export class ChatApi {
   async features(): Promise<ChatFeatures> {
     try {
       const data = await this.call<{ powerChatFeatures: ChatFeatures }>(
-        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs } }`,
+        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice } }`,
       );
       return data.powerChatFeatures;
     } catch {
@@ -496,6 +499,7 @@ export class ChatApi {
         blockedFileTypes: [],
         virusScan: false,
         gifs: false,
+        voice: false,
       };
     }
   }
@@ -629,6 +633,29 @@ export class ChatApi {
       args,
     );
     return data.powerChatHeartbeat;
+  }
+
+  /** Asks to be let into a voice channel. */
+  async joinVoice(
+    serverId: string,
+    channelId: string,
+    user: { id: string; name: string },
+    windowId: string,
+    /** Coming back by itself, not because someone pressed Join. */
+    rejoin: boolean,
+  ): Promise<VoicePass> {
+    const data = await this.call<{ powerChatJoinVoice: VoicePass }>(
+      `mutation($serverId:String!,$channelId:String!,$userId:String!,$userName:String!,$windowId:String!,$rejoin:Boolean){ powerChatJoinVoice(serverId:$serverId,channelId:$channelId,userId:$userId,userName:$userName,windowId:$windowId,rejoin:$rejoin){ url token canTalk } }`,
+      {
+        serverId,
+        channelId,
+        userId: user.id,
+        userName: user.name,
+        windowId,
+        rejoin,
+      },
+    );
+    return data.powerChatJoinVoice;
   }
 
   /** The drive's chat server: every drive is one server, created on first use. */

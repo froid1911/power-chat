@@ -23,6 +23,24 @@ export class PresenceBook {
     Map<string, Map<string, Presence>>
   >();
 
+  private readonly arrivals = new Map<string, number>();
+  private count = 0;
+
+  /** Notes a window's report; the answer tells whether it is still its last. */
+  arrived(windowId: string): () => boolean {
+    if (!windowId) return () => true;
+    const mine = ++this.count;
+    this.arrivals.delete(windowId);
+    this.arrivals.set(windowId, mine);
+    if (this.arrivals.size > 10_000) {
+      for (const oldest of this.arrivals.keys()) {
+        this.arrivals.delete(oldest);
+        break;
+      }
+    }
+    return () => (this.arrivals.get(windowId) ?? mine) === mine;
+  }
+
   beat(serverId: string, beat: Beat, at: number): void {
     const { windowId, ...presence } = beat;
     let users = this.servers.get(serverId);

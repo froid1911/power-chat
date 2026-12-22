@@ -117,6 +117,8 @@ How it works: the app hashes and uploads the bytes with Connect's attachment cli
 | `GIPHY_API_KEY`                                   | off                  | Turns on GIF search. Keep it out of git: in Vetra, put it in the project's `.env`, which is ignored. |
 | `GIPHY_MAX_CALLS_PER_HOUR`                        | `100`                | Giphy calls this Switchboard may make an hour. Raise it with a production key.                       |
 | `GIPHY_RATING`                                    | `r`                  | The highest Giphy content rating shown.                                                              |
+| `LIVEKIT_URL`                                     | off                  | The LiveKit server for voice, such as `wss://voice.example.com`.                                     |
+| `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`           | off                  | That server's API key and its secret. Keep the secret out of git.                                    |
 
 The package manifest declares these settings under `config`, so a host that reads it can ask for them. Files need Switchboard's `attachments` plugin, which `ph init` and Vetra include. On a deployed Switchboard with filesystem storage, set `PH_ATTACHMENT_URL_SIGNING_SECRET` (32 characters or more), or use S3 storage; see the Powerhouse docs on storing attachments. Switchboard reads `.env` only when it starts, so restart it after changing these settings.
 
@@ -160,15 +162,29 @@ After a message is posted, the API waits 5 seconds. It then leaves out whoever i
 
 There is nothing to configure. The API makes its signing keys on first use and keeps them with the subscriptions in its own tables (`power-chat-push`). If those tables are lost, each browser subscribes again the next time its chat opens.
 
+## Voice
+
+Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livekit.io) server: set `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`, and restart it. One's own server or LiveKit Cloud both work. Without the three, a voice channel says that voice isn't set up and can't be joined.
+
+**Trying it locally.** `livekit-server --dev` listens on `ws://localhost:7880` with the key `devkey` and the secret `secret`. Browsers give a page the microphone only on `https://` or `localhost`.
+
+**Who gets in.** The API checks each person and signs a pass for one room, good for five minutes. It takes being able to see the channel and the `CONNECT_VOICE` permission. In a private channel, READ access is for listening, WRITE and above for talking. On a Switchboard that checks identity only people signed in with Renown can join, because a guest's id is visible to others. A room holds 50 people.
+
+**Losing access.** Every 30 seconds, and after each change to roles or channels, the API checks everyone in the rooms, drive access included. If someone may no longer be there, the channel gets a new LiveKit room, the others move over by themselves, and the old room closes. LiveKit can't cancel a pass, so removing the person alone wouldn't keep them out. Removing a member who can still open the drive isn't a ban: the app makes them a member again.
+
+**In the call.** The mic starts off, and the browser asks for it at the first unmute. A call belongs to the page: it goes on in other drives, with a small bar to mute, leave or go back. One person has one call, so joining on another device ends it on the first. If the connection drops, the app tries for about a minute to get back. The sound runs between the browsers and LiveKit, encrypted on the way; the LiveKit server itself could hear it. Switchboard never does.
+
+LiveKit needs its UDP or TCP media port open to the internet, not only the web address; see [ports and firewall](https://docs.livekit.io/transport/self-hosting/ports-firewall/). In a local test with 20 people, 5 of them talking, it used about 140 MB of memory and a tenth of a core.
+
 ## Sounds
 
-While the chat is open in a tab, a message you'd be notified of plays a short sound: not in a muted channel, and not in the one you are reading. With several tabs open only one plays, at most every 3 seconds. In a voice room you hear people come and go, and your own mic switch; only for the room this window is in. The bell's dialog has a choice of three message sounds and a switch for each kind, kept on the device.
+While the chat is open in a tab, a message you'd be notified of plays a short sound: not in a muted channel, and not in the one you are reading. With several tabs open only one plays, at most every 3 seconds. In a voice room you hear people come and go, and your own mic switch; only for the call of this page. The bell's dialog has a choice of three message sounds and a switch for each kind, kept on the device.
 
 The sounds are Power Chat's own, made of a few notes when they play (`editors/power-chat/lib/sound.ts`), so there are no audio files. Browsers allow sound only after the first click or key press on a page. With the chat closed, the system's notification sound plays instead: a website can't choose it. Where an open window plays its own sound, that browser's push notifications are silent, so there is one sound, not two.
 
 ## Known limits and next steps
 
-- **Voice audio** isn't connected. Everyone starts with their mic off, after each reload too; mic and headphones otherwise stay as set, also in other chat drives. Voice rooms show who's there live; audio needs a media server such as LiveKit, with the API issuing join tokens after a permission check.
+- **Voice** has no video, screen sharing or end-to-end encryption. Networks that allow only HTTPS on port 443 can't reach it unless the LiveKit server offers TURN over TLS. How long a phone keeps the call with its screen locked is up to the phone.
 - **Identity** is a guest id per browser unless the user signs in with Renown. Signed in, the app sends the Renown token and the API takes the caller's address from it instead of from the client; on an open Switchboard without authentication, the API trusts the id the client sends.
 - **One Switchboard process.** The event bus is in memory; several replicas need a shared pub/sub such as Redis behind the same interface. Who is active, and how recently each channel notified someone, are in memory too, so several replicas could send an extra notification.
 - **Production storage** should be Postgres (`PH_REACTOR_DATABASE_URL`, `DATABASE_URL`). PGlite caps write throughput, and a very long bulk import grows Vetra's memory.
