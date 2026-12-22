@@ -98,7 +98,9 @@ describe("channel access", () => {
         );
       }
       const hidden = new Set(hiddenChannelIds(state, member));
-      expect(client.visibleChannels(state, member).map((c) => c.id)).toEqual(
+      expect(
+        client.visibleChannels(state, member, true).map((c) => c.id),
+      ).toEqual(
         state.channels.filter((c) => !hidden.has(c.id)).map((c) => c.id),
       );
     }

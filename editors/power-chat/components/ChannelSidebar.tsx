@@ -4,6 +4,7 @@ import { type VoiceState, voice } from "../lib/voice.js";
 import type { Me } from "../lib/identity.js";
 import {
   can,
+  visibleCategories,
   visibleChannels,
   type Channel,
   type ServerState,
@@ -42,6 +43,7 @@ export function ChannelSidebar({
   channelId,
   me,
   presence,
+  hasVoice,
   call,
   unread,
   mentionCounts,
@@ -59,6 +61,8 @@ export function ChannelSidebar({
   channelId: string | null;
   me: Me;
   presence: PresenceUser[];
+  /** Whether voice channels, the mic and the headphones are of any use here. */
+  hasVoice: boolean;
   /** The page's call, while it is in this server. */
   call: VoiceState | null;
   unread: Set<string>;
@@ -75,7 +79,7 @@ export function ChannelSidebar({
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const manage = can(state, me.id, "MANAGE_CHANNELS");
   // Private channels show only to the people on them, and to admins.
-  const shown = visibleChannels(state, me.id);
+  const shown = visibleChannels(state, me.id, hasVoice);
   const groups: Array<{
     id: string | null;
     name: string | null;
@@ -86,7 +90,7 @@ export function ChannelSidebar({
       name: null,
       channels: shown.filter((c) => !c.categoryId),
     },
-    ...state.categories.map((category) => ({
+    ...visibleCategories(state, hasVoice).map((category) => ({
       id: category.id,
       name: category.name,
       channels: shown.filter((c) => c.categoryId === category.id),
@@ -283,27 +287,31 @@ export function ChannelSidebar({
             </span>
           </span>
         </button>
-        <IconButton
-          label={muted ? "Unmute" : "Mute"}
-          onClick={onToggleMute}
-          active={muted}
-        >
-          {muted ? (
-            <MicOffIcon size={19} className="text-[var(--pc-danger)]" />
-          ) : (
-            <MicIcon size={19} />
-          )}
-        </IconButton>
-        <IconButton
-          label={deafened ? "Undeafen" : "Deafen"}
-          onClick={onToggleDeafen}
-          active={deafened}
-        >
-          <HeadphonesIcon
-            size={19}
-            className={deafened ? "text-[var(--pc-danger)]" : ""}
-          />
-        </IconButton>
+        {hasVoice && (
+          <>
+            <IconButton
+              label={muted ? "Unmute" : "Mute"}
+              onClick={onToggleMute}
+              active={muted}
+            >
+              {muted ? (
+                <MicOffIcon size={19} className="text-[var(--pc-danger)]" />
+              ) : (
+                <MicIcon size={19} />
+              )}
+            </IconButton>
+            <IconButton
+              label={deafened ? "Undeafen" : "Deafen"}
+              onClick={onToggleDeafen}
+              active={deafened}
+            >
+              <HeadphonesIcon
+                size={19}
+                className={deafened ? "text-[var(--pc-danger)]" : ""}
+              />
+            </IconButton>
+          </>
+        )}
         <IconButton label="Edit your profile" onClick={onEditProfile}>
           <SettingsIcon size={19} />
         </IconButton>

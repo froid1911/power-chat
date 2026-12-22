@@ -482,14 +482,18 @@ export class ChatApi {
     return data.powerChatPost;
   }
 
-  /** What this Switchboard offers; an older one without the query offers neither. */
+  /**
+   * What this Switchboard offers; an older one without the query offers
+   * nothing. Fails when it can't be reached: that says nothing about it.
+   */
   async features(): Promise<ChatFeatures> {
     try {
       const data = await this.call<{ powerChatFeatures: ChatFeatures }>(
         `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice } }`,
       );
       return data.powerChatFeatures;
-    } catch {
+    } catch (error) {
+      if (error instanceof TypeError) throw error;
       return {
         files: false,
         filesPath: null,

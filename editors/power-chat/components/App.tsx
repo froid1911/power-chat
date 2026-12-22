@@ -383,7 +383,9 @@ function ServerScreen({
   const joining = useRef(false);
 
   // Private channels you're not on are left out, as the API leaves them out.
-  const shown = visibleChannels(state, me.id);
+  const hasVoice = features?.voice ?? false;
+  // Until the Switchboard has answered, a voice channel left open stays open.
+  const shown = visibleChannels(state, me.id, features?.voice ?? true);
   const textChannels = shown.filter((c) => c.kind !== "VOICE");
   const wanted = channelByServer[serverId];
   const channel: Channel | undefined =
@@ -602,7 +604,7 @@ function ServerScreen({
   const asked = channelFromSearch(location.searchStr);
   useEffect(() => {
     if (!asked) return;
-    const target = visibleChannels(state, me.id).find((c) => c.id === asked);
+    const target = shown.find((c) => c.id === asked);
     if (target) {
       setChannelByServer({ ...channelByServer, [serverId]: target.id });
       closeDrawers();
@@ -669,6 +671,7 @@ function ServerScreen({
           channelId={channel?.id ?? null}
           me={me}
           presence={presence}
+          hasVoice={hasVoice}
           call={call}
           unread={unread}
           mentionCounts={mentionCounts}
@@ -757,6 +760,7 @@ function ServerScreen({
           state={state}
           meId={me.id}
           categoryId={addingChannel}
+          hasVoice={hasVoice}
           onClose={() => setAddingChannel(undefined)}
           onCreate={async (input) => {
             const id = generateId();
@@ -828,6 +832,7 @@ function ServerScreen({
           channel={channel && channel.kind !== "VOICE" ? channel : null}
           drive={pushDrive}
           settings={pushSettings}
+          hasVoice={hasVoice}
           onChange={changePushSettings}
           onClose={() => setNotifyOpen(false)}
         />

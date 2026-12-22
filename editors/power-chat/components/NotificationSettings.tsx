@@ -41,6 +41,7 @@ export function NotificationSettings({
   channel,
   drive,
   settings,
+  hasVoice,
   onChange,
   onClose,
 }: {
@@ -51,6 +52,8 @@ export function NotificationSettings({
   channel: { id: string; name: string } | null;
   drive: { id: string; icon: string | null } | null;
   settings: PushSettings | null;
+  /** Whether this Switchboard has a voice server. */
+  hasVoice: boolean;
   onChange: (settings: PushSettings) => void;
   onClose: () => void;
 }) {
@@ -106,7 +109,7 @@ export function NotificationSettings({
           Sign in to Connect to get notifications. They are tied to your wallet,
           so that only you receive them.
         </p>
-        <SoundSection />
+        <SoundSection hasVoice={hasVoice} />
       </Modal>
     );
   }
@@ -153,7 +156,7 @@ export function NotificationSettings({
           />
         </div>
       </section>
-      <SoundSection />
+      <SoundSection hasVoice={hasVoice} />
 
       {settings && (
         <>
@@ -219,7 +222,7 @@ export function NotificationSettings({
 }
 
 /** The sound of new messages while the chat is open, on this device. */
-function SoundSection() {
+function SoundSection({ hasVoice }: { hasVoice: boolean }) {
   const settings = useSoundSettings();
   const { on, name, rooms } = settings;
   return (
@@ -266,24 +269,26 @@ function SoundSection() {
           ))}
         </div>
       )}
-      <div className="mt-4 flex items-center justify-between gap-4">
-        <span>
-          <span className="block text-[15px] font-medium">
-            Voice room sounds
+      {hasVoice && (
+        <div className="mt-4 flex items-center justify-between gap-4">
+          <span>
+            <span className="block text-[15px] font-medium">
+              Voice room sounds
+            </span>
+            <span className="text-[13.5px] text-[var(--pc-text-2)]">
+              When people join or leave your room, and when you mute
+            </span>
           </span>
-          <span className="text-[13.5px] text-[var(--pc-text-2)]">
-            When people join or leave your room, and when you mute
-          </span>
-        </span>
-        <Switch
-          label="Voice room sounds"
-          checked={rooms}
-          onChange={(next) => {
-            soundSettings.set({ ...settings, rooms: next });
-            if (next) previewSound("join");
-          }}
-        />
-      </div>
+          <Switch
+            label="Voice room sounds"
+            checked={rooms}
+            onChange={(next) => {
+              soundSettings.set({ ...settings, rooms: next });
+              if (next) previewSound("join");
+            }}
+          />
+        </div>
+      )}
     </section>
   );
 }

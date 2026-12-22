@@ -164,7 +164,7 @@ There is nothing to configure. The API makes its signing keys on first use and k
 
 ## Voice
 
-Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livekit.io) server: set `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`, and restart it. One's own server or LiveKit Cloud both work. Without the three, a voice channel says that voice isn't set up and can't be joined.
+Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livekit.io) server: set `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`, and restart it. One's own server or LiveKit Cloud both work. Without the three, the app hides voice channels, the mic and the headphones; the channels stay in the server and show up once voice is there. On Vetra, the environment's **Voice Rooms** add-on sets all three.
 
 **Trying it locally.** `livekit-server --dev` listens on `ws://localhost:7880` with the key `devkey` and the secret `secret`. Browsers give a page the microphone only on `https://` or `localhost`.
 

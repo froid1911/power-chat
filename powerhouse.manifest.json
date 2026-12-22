@@ -97,7 +97,7 @@
     {
       "name": "LIVEKIT_URL",
       "type": "var",
-      "description": "The LiveKit server that carries voice channels, such as wss://voice.example.com. Voice needs this address, the key and the secret; without them the channels have no sound and can't be joined."
+      "description": "The LiveKit server that carries voice channels, such as wss://voice.example.com. Voice needs this address, the key and the secret; without them the app hides voice channels."
     },
     {
       "name": "LIVEKIT_API_KEY",

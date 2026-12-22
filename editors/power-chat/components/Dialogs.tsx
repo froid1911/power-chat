@@ -130,12 +130,15 @@ export function CreateChannelDialog({
   state,
   meId,
   categoryId,
+  hasVoice,
   onCreate,
   onClose,
 }: {
   state: ServerState;
   meId: string;
   categoryId: string | null;
+  /** Whether this Switchboard has a voice server. */
+  hasVoice: boolean;
   onCreate: (input: {
     name: string;
     kind: "TEXT" | "VOICE" | "ANNOUNCEMENT";
@@ -182,7 +185,13 @@ export function CreateChannelDialog({
   };
   const kinds = [
     ["TEXT", "Text", "Messages, links and code"],
-    ["VOICE", "Voice", "Hang out and talk"],
+    [
+      "VOICE",
+      "Voice",
+      hasVoice
+        ? "Hang out and talk"
+        : "Turn on Voice Rooms for this environment first",
+    ],
     ["ANNOUNCEMENT", "Announcements", "Moderators post, everyone reads"],
   ] as const;
   return (
@@ -199,8 +208,9 @@ export function CreateChannelDialog({
               type="button"
               role="radio"
               aria-checked={kind === value}
+              disabled={value === "VOICE" && !hasVoice}
               onClick={() => setKind(value)}
-              className={`flex w-full items-center justify-between rounded-lg border px-3 py-2.5 text-left transition ${
+              className={`flex w-full items-center justify-between rounded-lg border px-3 py-2.5 text-left transition disabled:cursor-not-allowed! disabled:opacity-50! ${
                 kind === value
                   ? "border-[var(--pc-amber)] bg-[var(--pc-amber-glow)]"
                   : "border-[var(--pc-line)] hover:bg-[var(--pc-hover)]"

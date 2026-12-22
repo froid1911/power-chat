@@ -86,13 +86,18 @@ export function ChatProvider({
   );
   useEffect(() => {
     let live = true;
-    void api.features().then((f) => {
-      if (live) setFeatures(f);
-    });
+    // Asked again with each new connection: the first try may have failed,
+    // or Switchboard restarted with something switched on.
+    void api
+      .features()
+      .then((f) => {
+        if (live) setFeatures(f);
+      })
+      .catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [api]);
+  }, [api, connected]);
   const writer = `${viewerApi.graphqlBase}|${serverId}|${me.id}`;
   const line = useRef<{ wake: () => void } | null>(null);
   useEffect(() => {

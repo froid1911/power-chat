@@ -86,14 +86,32 @@ export function canPostIn(
   );
 }
 
-/** The channels a member sees: every public one, and the private ones they're on. */
+/**
+ * The channels a member sees: every public one, and the private ones they're
+ * on. Voice channels only where the Switchboard has a voice server.
+ */
 export function visibleChannels(
   state: ServerState,
   memberId: string,
+  withVoice: boolean,
 ): Channel[] {
   return state.channels.filter(
-    (c) => !c.private || channelLevel(state, memberId, c) !== "NONE",
+    (c) =>
+      (withVoice || c.kind !== "VOICE") &&
+      (!c.private || channelLevel(state, memberId, c) !== "NONE"),
   );
+}
+
+/** The headings to show: not one whose channels are all hidden voice channels. */
+export function visibleCategories(
+  state: ServerState,
+  withVoice: boolean,
+): ServerState["categories"] {
+  if (withVoice) return state.categories;
+  return state.categories.filter((category) => {
+    const inside = state.channels.filter((c) => c.categoryId === category.id);
+    return inside.length === 0 || inside.some((c) => c.kind !== "VOICE");
+  });
 }
 
 /** The highest-ranked role a member holds, other than @everyone. */
