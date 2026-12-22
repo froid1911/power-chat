@@ -202,6 +202,33 @@ export const PowerChatChannelUnread = ph.object("PowerChatChannelUnread", {
   },
 });
 
+export const PowerChatMutedChannel = ph.object("PowerChatMutedChannel", {
+  description: "A channel the caller muted.",
+  fields: {
+    channelId: ph.String({ required: true }),
+    until: ph.String({ required: true }),
+  },
+});
+
+export const PowerChatPushSettings = ph.object("PowerChatPushSettings", {
+  description:
+    "What the signed-in caller wants to be notified of in a server, and the key their browser subscribes with.",
+  fields: {
+    publicKey: ph.String({ required: true }),
+    level: ph.String({
+      required: true,
+      description: "ALL, MENTIONS or NOTHING.",
+    }),
+    mutedUntil: ph.String({
+      description:
+        "When the server's mute ends, or `forever`. Null: not muted.",
+    }),
+    mutedChannels: ph.list(ph.ref(PowerChatMutedChannel, { required: true }), {
+      required: true,
+    }),
+  },
+});
+
 export const PowerChatUnread = ph.object("PowerChatUnread", {
   description:
     "What waits for the caller in a server: per channel they may read, and in all.",

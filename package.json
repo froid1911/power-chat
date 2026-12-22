@@ -172,5 +172,8 @@
     "keccak",
     "protobufjs",
     "utf-8-validate"
-  ]
+  ],
+  "dependencies": {
+    "web-push": "4.0.0"
+  }
 }

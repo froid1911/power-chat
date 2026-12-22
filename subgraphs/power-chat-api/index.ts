@@ -22,6 +22,8 @@ import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { generateId, ph, type PHDocument } from "document-model";
 import { GraphQLError } from "graphql";
 import { sql } from "kysely";
+import { createHash } from "node:crypto";
+import * as webpush from "web-push";
 import {
   ChatServer,
   chatServerUpgradeManifest,
@@ -57,7 +59,24 @@ import {
   type AttachmentDto,
   type GifDto,
 } from "./attachments.js";
+import { ActiveWindows } from "./active.js";
 import { publish, subscribe, type ChatEvent } from "./bus.js";
+import { muteUntil, parseSubscription } from "./push-input.js";
+import { type Posted, PushSender } from "./push-send.js";
+import {
+  type Level,
+  levelFor,
+  LEVELS,
+  mutesOf,
+  PUSH_NAMESPACE,
+  type PushDB,
+  removeSubscription,
+  saveSubscription,
+  setPreference,
+  setUpPush,
+  subscriptionsFor,
+  vapidKeys,
+} from "./push-store.js";
 import {
   clamavConfig,
   scanBytes,
@@ -85,6 +104,7 @@ import {
   PowerChatSearchResult,
   PowerChatSeedResult,
   PowerChatStats,
+  PowerChatPushSettings,
   PowerChatUnread,
 } from "./schema.js";
 import {
@@ -168,11 +188,15 @@ type ChatCache = {
   locks: Map<string, Promise<unknown>>;
   presence: Map<string, Map<string, Presence>>;
   floors: Map<string, { minMs: number; minSequence: number }>;
+  active?: ActiveWindows;
 };
 
 const CACHE_KEY = Symbol.for("power-chat.cache");
 const RECENT_LIMIT = 5000;
 const PRESENCE_TTL_MS = 45_000;
+/** Push services want to know whom to contact about a sender. */
+const PUSH_SUBJECT = "https://www.powerhouse.inc";
+const PUSH_TTL_SECONDS = 4 * 60 * 60;
 const MAX_SEED_PER_CALL = 25_000;
 
 function cache(): ChatCache {
@@ -185,6 +209,11 @@ function cache(): ChatCache {
     floors: new Map(),
   };
   return holder[CACHE_KEY];
+}
+
+/** Who is using the app now; on the cache, so a code reload keeps it. */
+function activeWindows(): ActiveWindows {
+  return (cache().active ??= new ActiveWindows());
 }
 
 function remember(message: MessageDto): void {
@@ -295,6 +324,180 @@ export class PowerChatApiSubgraph extends Subgraph {
       throw error;
     });
     return this.readsDb;
+  }
+
+  // ── push notifications ──────────────────────────────────────────────────
+
+  private pushDb: Promise<IRelationalDb<PushDB>> | null = null;
+
+  /** Where push subscriptions and choices are kept, set up once. */
+  pushes(): Promise<IRelationalDb<PushDB>> {
+    this.pushDb ??= (async () => {
+      const db =
+        await this.relationalDb.createNamespace<PushDB>(PUSH_NAMESPACE);
+      await setUpPush(db);
+      return db;
+    })().catch((error: unknown) => {
+      this.pushDb = null;
+      throw error;
+    });
+    return this.pushDb;
+  }
+
+  /**
+   * The wallet that asks for notifications, from its token only. The id the
+   * app claims is never enough: it would send someone's mentions elsewhere.
+   */
+  pushUser(request: Context): string {
+    const address = request.user?.address;
+    if (!address) {
+      throw new GraphQLError("Sign in to get notifications.", {
+        extensions: { code: "SIGN_IN_REQUIRED" },
+      });
+    }
+    return address.toLowerCase();
+  }
+
+  /** {@link pushUser}, who must also be a member of the server. */
+  async pushMember(request: Context, serverId: string): Promise<string> {
+    const user = this.pushUser(request);
+    await this.assertCanUseServer(serverId, request);
+    const { state } = await this.loadServer(request.clients.read, serverId);
+    if (!isMember(state, user)) {
+      throw new ForbiddenError("to follow a server you haven't joined");
+    }
+    return user;
+  }
+
+  async pushSettings(user: string, serverId: string) {
+    const db = await this.pushes();
+    const { level, server, channels } = await mutesOf(
+      db,
+      user,
+      serverId,
+      now(),
+    );
+    return {
+      publicKey: (await vapidKeys(db)).publicKey,
+      level,
+      mutedUntil: server,
+      mutedChannels: Object.entries(channels).map(([channelId, until]) => ({
+        channelId,
+        until,
+      })),
+    };
+  }
+
+  private readonly pushSender = new PushSender({
+    now: () => Date.now(),
+    wait: (ms) =>
+      new Promise((resolve) => {
+        // A pending notification is no reason to keep a process alive.
+        setTimeout(resolve, ms).unref();
+      }),
+    subscriptions: async (serverId) =>
+      subscriptionsFor(await this.pushes(), serverId),
+    levels: async (serverId, channelId, userIds) =>
+      levelFor(await this.pushes(), serverId, channelId, userIds, now()),
+    isActive: (userId) => activeWindows().isActive(userId, Date.now()),
+    lastRead: async (userId, channelId) => {
+      const row = await (
+        await this.reads()
+      )
+        .selectFrom("channel_reads")
+        .select("last_read_at")
+        .where("user_id", "=", userId)
+        .where("channel_id", "=", channelId)
+        .executeTakeFirst();
+      return row?.last_read_at ?? null;
+    },
+    isDeleted: async (messageId) =>
+      (await this.findMessage(messageId))?.deleted ?? false,
+    canSee: (userId, message) => this.canStillSee(userId, message),
+    send: async (subscription, payload) => {
+      const keys = await vapidKeys(await this.pushes());
+      try {
+        const { statusCode } = await webpush.sendNotification(
+          {
+            endpoint: subscription.endpoint,
+            keys: { p256dh: subscription.p256dh, auth: subscription.auth },
+          },
+          JSON.stringify(payload),
+          {
+            vapidDetails: { subject: PUSH_SUBJECT, ...keys },
+            TTL: PUSH_TTL_SECONDS,
+            urgency: "high",
+            timeout: 10_000,
+            // A phone that was off gets a channel's newest notification only.
+            topic: createHash("sha256")
+              .update(payload.tag)
+              .digest("base64url")
+              .slice(0, 32),
+          },
+        );
+        return statusCode;
+      } catch (error) {
+        const status = (error as { statusCode?: number }).statusCode;
+        // The endpoint is a secret: name only its host.
+        console.warn(
+          `[power-chat] ${new URL(subscription.endpoint).host} refused a push: ${status ?? "no answer"}`,
+        );
+        if (status) return status;
+        throw error;
+      }
+    },
+    remove: async (endpoint) =>
+      removeSubscription(await this.pushes(), endpoint),
+  });
+
+  /** Asked when a push goes out, with the server and grants as they are then. */
+  private async canStillSee(userId: string, message: Posted): Promise<boolean> {
+    const allowed = await this.authorizationService.canRead(
+      message.driveId as Parameters<
+        typeof this.authorizationService.canRead
+      >[0],
+      userId,
+    );
+    if (!allowed) return false;
+    const { state, hidden } = await this.viewOf(
+      this.clientsOf(undefined).read,
+      message.serverId,
+      userId,
+    );
+    return (
+      isMember(state, userId) &&
+      state.channels.some((channel) => channel.id === message.channelId) &&
+      !hidden.has(message.channelId)
+    );
+  }
+
+  /** Notifies people of a new message, after the post was answered. */
+  notifyOf(message: MessageDto, state: ServerState): void {
+    const channel = state.channels.find((c) => c.id === message.channelId);
+    void (async () => {
+      const driveId = await this.serverDriveId(
+        this.clientsOf(undefined).read,
+        message.serverId,
+      );
+      await this.pushSender.posted({
+        id: message.id,
+        serverId: message.serverId,
+        driveId: driveId ?? message.serverId,
+        channelId: message.channelId,
+        channelName: channel?.name ?? "channel",
+        authorId: message.authorId,
+        authorName: message.authorName,
+        content: message.content,
+        createdAt: message.createdAt,
+        replyToAuthorId: message.reply?.authorId ?? null,
+        hasFiles: message.attachments.length > 0,
+        members: state.members,
+      });
+    })().catch((error: unknown) => {
+      console.warn(
+        `[power-chat] couldn't notify of a message: ${(error as Error).message}`,
+      );
+    });
   }
 
   /** What waits for the viewer in each channel they may read. */
@@ -1495,6 +1698,131 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
       }),
 
+      schema.query("powerChatPushSettings", {
+        description:
+          "What the signed-in caller wants to be notified of in a server.",
+        args: { serverId: ph.String({ required: true }) },
+        type: ph.ref(PowerChatPushSettings, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const user = await subgraph.pushMember(request, args.serverId);
+          return subgraph.pushSettings(user, args.serverId);
+        },
+      }),
+
+      schema.mutation("powerChatPushSubscribe", {
+        description:
+          "Sends the signed-in caller's notifications of a server to this browser. Call it again to renew it.",
+        args: {
+          serverId: ph.String({ required: true }),
+          endpoint: ph.String({ required: true }),
+          p256dh: ph.String({ required: true }),
+          auth: ph.String({ required: true }),
+          drivePath: ph.String({
+            required: true,
+            description: "Where the drive is in this browser's Connect.",
+          }),
+          hideText: ph.Boolean({
+            description: "Leave author and text out of notifications.",
+          }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const user = await subgraph.pushMember(request, args.serverId);
+          await saveSubscription(
+            await subgraph.pushes(),
+            {
+              ...parseSubscription(args),
+              userId: user,
+              serverId: args.serverId,
+              hideText: args.hideText ?? false,
+            },
+            now(),
+          );
+          return true;
+        },
+      }),
+
+      schema.mutation("powerChatPushUnsubscribe", {
+        description:
+          "Stops the signed-in caller's notifications in a browser: of one server, or of all.",
+        args: {
+          endpoint: ph.String({ required: true }),
+          serverId: ph.String(),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          await removeSubscription(
+            await subgraph.pushes(),
+            args.endpoint,
+            subgraph.pushUser(request),
+            args.serverId ?? undefined,
+          );
+          return true;
+        },
+      }),
+
+      schema.mutation("powerChatPushLevel", {
+        description:
+          "Sets what the signed-in caller is notified of in a server: ALL, MENTIONS or NOTHING.",
+        args: {
+          serverId: ph.String({ required: true }),
+          level: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatPushSettings, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const user = await subgraph.pushMember(request, args.serverId);
+          if (!LEVELS.includes(args.level as Level)) {
+            throw new GraphQLError("The level is ALL, MENTIONS or NOTHING.");
+          }
+          await setPreference(
+            await subgraph.pushes(),
+            user,
+            args.serverId,
+            "",
+            { level: args.level as Level },
+          );
+          return subgraph.pushSettings(user, args.serverId);
+        },
+      }),
+
+      schema.mutation("powerChatMute", {
+        description:
+          "Mutes a server, or one of its channels, for the signed-in caller on all their devices.",
+        args: {
+          serverId: ph.String({ required: true }),
+          channelId: ph.String(),
+          minutes: ph.Int({
+            required: true,
+            description: "How long; -1 until it is unmuted, 0 to unmute.",
+          }),
+        },
+        type: ph.ref(PowerChatPushSettings, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const user = await subgraph.pushMember(request, args.serverId);
+          if (args.channelId) {
+            const { state, hidden } = await subgraph.viewOf(
+              request.clients.read,
+              args.serverId,
+              user,
+            );
+            if (
+              hidden.has(args.channelId) ||
+              !state.channels.some((c) => c.id === args.channelId)
+            ) {
+              throw new ForbiddenError("to mute this channel");
+            }
+          }
+          await setPreference(
+            await subgraph.pushes(),
+            user,
+            args.serverId,
+            args.channelId ?? "",
+            { mutedUntil: muteUntil(args.minutes, Date.now()) },
+          );
+          return subgraph.pushSettings(user, args.serverId);
+        },
+      }),
+
       schema.mutation("powerChatMarkRead", {
         description:
           "Moves the caller's read position in a channel up to `at`, the time of the newest message they have seen (now by default). It never moves back.",
@@ -1910,6 +2238,7 @@ export class PowerChatApiSubgraph extends Subgraph {
                 message,
                 at: createdAt,
               });
+              subgraph.notifyOf(message, state);
               return message;
             }
             if (/holds \d+ messages|is sealed/.test(outcome.message ?? "")) {
@@ -2110,6 +2439,13 @@ export class PowerChatApiSubgraph extends Subgraph {
           voiceChannelId: ph.String(),
           muted: ph.Boolean(),
           leaving: ph.Boolean(),
+          windowId: ph.String({
+            description: "Tells the caller's open windows apart.",
+          }),
+          active: ph.Boolean({
+            description:
+              "Whether the caller is using this window now. While one is, their devices get no push notifications.",
+          }),
         },
         type: ph.list(ph.ref(PowerChatPresenceUser, { required: true }), {
           required: true,
@@ -2118,6 +2454,14 @@ export class PowerChatApiSubgraph extends Subgraph {
           await subgraph.assertCanUseServer(args.serverId, request);
           const users = presenceOf(args.serverId);
           const userId = subgraph.actor(request, args.userId);
+          if (args.windowId && args.windowId.length <= 64 && userId) {
+            activeWindows().note(
+              userId,
+              args.windowId,
+              !!args.active && !args.leaving,
+              Date.now(),
+            );
+          }
           const before = users.get(userId);
           if (args.leaving) {
             users.delete(userId);
