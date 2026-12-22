@@ -89,6 +89,11 @@ describe("cutting at pauses", () => {
     expect(spans(file([]))).toEqual([]);
   });
 
+  it("hears a quick yes", () => {
+    const yes = talk(1).slice(0, 10);
+    expect(spans(file(quiet(3), yes, quiet(3)))).toEqual([[2800, 3400]]);
+  });
+
   it("makes each piece a file of its own", () => {
     const [, second] = cutSpeech(file(talk(2), quiet(5), talk(3)));
     const { packets } = readOpus(second.file);

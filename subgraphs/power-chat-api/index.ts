@@ -187,7 +187,11 @@ import {
 } from "./recording-store.js";
 import { liveKitRecorder } from "./recorder.js";
 import { objectStorage, storageConfig } from "./storage.js";
-import { transcriber, transcriptionConfig } from "./transcribe.js";
+import {
+  transcribedBy,
+  transcriber,
+  transcriptionConfig,
+} from "./transcribe.js";
 import { CAST, generateMessages } from "./seed-content.js";
 import { serverTemplate } from "./template.js";
 import {
@@ -2013,6 +2017,7 @@ export class PowerChatApiSubgraph extends Subgraph {
 
   /** What the app may offer here: files, and GIF search. */
   features() {
+    const transcription = transcriptionConfig();
     return {
       files: this.filesPath !== null && serverAttachments() !== undefined,
       filesPath: this.filesPath,
@@ -2026,6 +2031,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       recording: this.canRecord(),
       recordingsPath: this.recordingsPath,
       recordingDays: keepDays(),
+      transcribedBy: transcription && transcribedBy(transcription),
       checksIdentity: this.checksIdentity(),
     };
   }

@@ -77,6 +77,8 @@ export type ChatFeatures = {
   recordingsPath: string | null;
   /** Days until a recording's sound is deleted. */
   recordingDays: number;
+  /** Who turns the sound into text. */
+  transcribedBy: string | null;
   /** Whether it knows who is calling; an open one believes any id. */
   checksIdentity: boolean;
 };
@@ -579,7 +581,7 @@ export class ChatApi {
   async features(): Promise<ChatFeatures> {
     try {
       const data = await this.call<{ powerChatFeatures: ChatFeatures }>(
-        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice recording recordingsPath recordingDays checksIdentity } }`,
+        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice recording recordingsPath recordingDays transcribedBy checksIdentity } }`,
       );
       return data.powerChatFeatures;
     } catch (error) {
@@ -597,6 +599,7 @@ export class ChatApi {
         recording: false,
         recordingsPath: null,
         recordingDays: 0,
+        transcribedBy: null,
         checksIdentity: true,
       };
     }

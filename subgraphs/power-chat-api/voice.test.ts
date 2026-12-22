@@ -142,6 +142,25 @@ describe("a pass", () => {
 });
 
 describe("the voice server's API", () => {
+  it("doesn't take the recorder for a person", async () => {
+    const participants = [
+      { identity: "EG_1", kind: "EGRESS" },
+      {
+        identity: "ann",
+        kind: "STANDARD",
+        tracks: [
+          { sid: "TR_cam", source: "CAMERA" },
+          { sid: "TR_mic", source: "MICROPHONE" },
+        ],
+      },
+    ];
+    const api = liveKit(config, (() =>
+      Promise.resolve(Response.json({ participants }))) as typeof fetch);
+    expect(await api.people("pc-1")).toEqual([
+      { identity: "ann", joinedAt: 0, canPublish: false, microphone: "TR_mic" },
+    ]);
+  });
+
   it("is asked with a short pass, never with the secret itself", async () => {
     const request = vi.fn(async (_url: string, _init: RequestInit) =>
       Response.json({ num_participants: 3 }),

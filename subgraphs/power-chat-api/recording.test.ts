@@ -305,7 +305,13 @@ describe("the text", () => {
       state: "TRANSCRIBING",
       problem: "The budget is used up.",
     });
-    // Two files, but one answer is enough for both.
+    // Two files, but one answer is enough for both, and for one that comes
+    // in later.
+    await world.db
+      .updateTable("recording_files")
+      .set({ next_try: null })
+      .where("user_id", "=", "bob")
+      .execute();
     expect(world.asked).toBeLessThanOrEqual(2);
     const before = world.asked;
     await step(3);

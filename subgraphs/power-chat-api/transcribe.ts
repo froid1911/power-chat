@@ -26,6 +26,14 @@ export function transcriptionConfig(
   };
 }
 
+/** Who gets to hear the audio, for people who are asked to agree. */
+export function transcribedBy(config: TranscriptionConfig): string {
+  if (config.url !== OPENROUTER) return new URL(config.url).hostname;
+  return config.model.startsWith("cohere/")
+    ? "OpenRouter and Cohere, who don't keep it"
+    : `OpenRouter and a provider of ${config.model}, who don't keep it`;
+}
+
 /** `all`: it isn't about this piece; no other would do better now. */
 export class TranscriptionError extends Error {
   constructor(

@@ -83,6 +83,8 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     recordingsPath: ph.String(),
     /** Days until a recording's sound is deleted. */
     recordingDays: ph.Int({ required: true }),
+    /** Who turns the sound into text, for those who are asked to agree. */
+    transcribedBy: ph.String(),
     /** Whether it knows who is calling; an open one believes any id. */
     checksIdentity: ph.Boolean({ required: true }),
   },

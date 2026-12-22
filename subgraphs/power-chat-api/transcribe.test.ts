@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { transcriber, transcriptionConfig } from "./transcribe.js";
+import {
+  transcribedBy,
+  transcriber,
+  transcriptionConfig,
+} from "./transcribe.js";
 
 const config = transcriptionConfig({ OPENROUTER_API_KEY: "or" })!;
 const answering =
@@ -27,6 +31,15 @@ describe("the transcription settings", () => {
       transcriptionConfig({ OPENROUTER_API_KEY: "or", TRANSCRIPTION_URL }),
     ).toBeNull();
   });
+});
+
+it("says who hears the audio, and promises nothing for others", () => {
+  expect(transcribedBy(config)).toBe(
+    "OpenRouter and Cohere, who don't keep it",
+  );
+  expect(transcribedBy({ ...config, url: "https://asr.example.com/v1" })).toBe(
+    "asr.example.com",
+  );
 });
 
 describe("transcribing", () => {

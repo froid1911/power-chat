@@ -185,6 +185,7 @@ export function liveKit(
     joined_at?: string;
     permission?: { can_publish?: boolean };
     tracks?: Array<{ sid: string; source?: string }>;
+    kind?: string;
   };
   return {
     async open(room) {
@@ -215,7 +216,11 @@ export function liveKit(
         { room, roomAdmin: true },
         { room },
       );
-      return (participants ?? []).map((p) => ({
+      // The recorder sits in the room too. It is nobody: taken for someone
+      // without access, it would have the room replaced at every check. Only
+      // the voice server says that it is one; no pass of ours can.
+      const people = (participants ?? []).filter((p) => p.kind !== "EGRESS");
+      return people.map((p) => ({
         identity: p.identity,
         joinedAt: Number(p.joined_at ?? 0),
         canPublish: p.permission?.can_publish ?? false,

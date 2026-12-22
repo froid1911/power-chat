@@ -11,8 +11,8 @@ const QUIET_BYTES = 12;
 const PAUSE = 1.5 * RATE;
 /** Kept of the silence before and after speech. */
 const MARGIN = 0.2 * RATE;
-/** Shorter than this it is a click, not a word. */
-const LEAST = 0.3 * RATE;
+/** Shorter than this it is a click; even a quick "yes" is longer. */
+const LEAST = 0.15 * RATE;
 /** A piece at most, and from where on a good moment to cut is looked for. */
 const MOST = 30 * RATE;
 const EARLIEST_CUT = 15 * RATE;

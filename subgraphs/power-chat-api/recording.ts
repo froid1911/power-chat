@@ -228,6 +228,7 @@ export async function tryAgain(
 ): Promise<boolean> {
   const row = await recordingById(db, id);
   if (row?.state !== "INCOMPLETE" || row.cleared_at) return false;
+  paused.delete(db);
   await db
     .updateTable("recording_files")
     .set({ state: "STORED", tries: 0, next_try: null })
@@ -433,6 +434,9 @@ async function some<T>(
 /** Waits a minute, then two, four and so on, but never over an hour. */
 const wait = (tries: number) => Math.min(60_000 * 2 ** tries, 60 * 60_000);
 
+/** Until when the service needn't be asked: it refused everything. */
+const paused = new WeakMap<RecordingStore, number>();
+
 /** Turns one file into lines. What was done stays when a later piece fails. */
 async function transcribeFile(
   deps: RecordingDeps,
@@ -441,6 +445,7 @@ async function transcribeFile(
 ): Promise<"DONE" | "WAIT" | "STOP"> {
   const { db, now } = deps;
   if (file.next_try && Date.parse(file.next_try) > now()) return "WAIT";
+  if ((paused.get(db) ?? 0) > now()) return "STOP";
   try {
     const bytes = await deps.storage.read(file.storage_key);
     if (!bytes) {
@@ -487,7 +492,8 @@ async function transcribeFile(
     };
     await setFile(db, file, later);
     if (all) {
-      // The others needn't ask to hear the same.
+      // The others needn't ask to hear the same, nor those still to come.
+      paused.set(db, Date.parse(later.next_try));
       await db
         .updateTable("recording_files")
         .set(later)

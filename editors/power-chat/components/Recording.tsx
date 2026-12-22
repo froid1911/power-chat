@@ -43,7 +43,7 @@ export function RecordingQuestion({
           onClick={() => onAnswer(!recording.agreed)}
           className="font-semibold text-[var(--pc-text)] underline underline-offset-2"
         >
-          {recording.agreed ? "Stop recording me" : "Record me too"}
+          {recording.agreed ? "Don't record me" : "Record me too"}
         </button>
       </p>
     );
@@ -58,10 +58,10 @@ export function RecordingQuestion({
         This meeting is being recorded
       </p>
       <p className="mt-1 text-[14px] text-[var(--pc-text-2)]">
-        If you agree, your voice is recorded and turned into text by an outside
-        service, which doesn't keep it. The recording is deleted after{" "}
-        {features?.recordingDays ?? 30} days, the text stays. Everyone who can
-        see this room can open both.
+        If you agree, your voice is recorded and turned into text by{" "}
+        {features?.transcribedBy ?? "an outside service"}. The recording is
+        deleted after {features?.recordingDays ?? 30} days, the text stays.
+        Everyone who can see this room can open both.
       </p>
       <div className="mt-3 flex flex-wrap justify-center gap-2">
         <GhostButton onClick={() => onAnswer(false)}>
