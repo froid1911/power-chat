@@ -453,12 +453,12 @@ export function ChatView({
           </p>
         </div>
       )}
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-black/25 px-4 max-md:gap-1.5 max-md:px-2">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-black/25 px-4 max-md:gap-1.5! max-md:px-2!">
         {onOpenNav && (
           <IconButton
             label="Channels"
             onClick={onOpenNav}
-            className="md:hidden"
+            className="md:hidden!"
           >
             <MenuIcon size={22} />
           </IconButton>
@@ -466,21 +466,21 @@ export function ChatView({
         <span className="text-[var(--pc-text-3)]">
           <ChannelIcon channel={channel} size={22} />
         </span>
-        <h1 className="min-w-0 shrink truncate text-[16px] font-semibold md:shrink-0">
+        <h1 className="min-w-0 shrink truncate text-[16px] font-semibold md:shrink-0!">
           {channel.name}
         </h1>
         {channel.topic && (
           <>
-            <span className="h-6 w-px shrink-0 bg-[var(--pc-line)] max-md:hidden" />
+            <span className="h-6 w-px shrink-0 bg-[var(--pc-line)] max-md:hidden!" />
             <p
-              className="min-w-0 flex-1 truncate text-[14px] text-[var(--pc-text-2)] max-md:hidden"
+              className="min-w-0 flex-1 truncate text-[14px] text-[var(--pc-text-2)] max-md:hidden!"
               title={channel.topic}
             >
               {channel.topic}
             </p>
           </>
         )}
-        <div className={channel.topic ? "flex-1 md:hidden" : "flex-1"} />
+        <div className={channel.topic ? "flex-1 md:hidden!" : "flex-1"} />
         {level === "ADMIN" && onOpenAccess && (
           <IconButton
             label="Channel access"
@@ -499,7 +499,7 @@ export function ChatView({
           label="Scale Lab"
           active={scaleOpen}
           onClick={onToggleScale}
-          className="max-md:hidden"
+          className="max-md:hidden!"
         >
           <BoltIcon
             size={20}
@@ -526,7 +526,7 @@ export function ChatView({
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search"
             aria-label="Search messages"
-            className="h-8 w-[168px] rounded-md bg-[var(--pc-rail)] pl-2.5 pr-8 text-[14px] outline-none transition-[width] placeholder:text-[var(--pc-text-3)] focus:w-[260px] max-md:w-[104px] max-md:text-base max-md:focus:w-[150px]"
+            className="h-8 w-[168px] rounded-md bg-[var(--pc-rail)] pl-2.5 pr-8 text-[14px] outline-none transition-[width] placeholder:text-[var(--pc-text-3)] focus:w-[260px] max-md:w-[104px]! max-md:text-base! max-md:focus:w-[150px]!"
           />
           <SearchIcon
             size={16}
@@ -561,7 +561,7 @@ export function ChatView({
             </div>
           ))}
         </div>
-        <span className="shrink-0 text-[12.5px] tabular-nums text-[var(--pc-text-2)] group-hover:text-[var(--pc-text)]">
+        <span className="shrink-0 text-[12.5px] tabular-nums text-[var(--pc-text-2)] group-hover:text-[var(--pc-text)]!">
           {count(view.total || channelStats?.messages || 0, "message")} in{" "}
           {count(channelStats?.buckets ?? 0, "document")}
           {view.tookMs !== null && (

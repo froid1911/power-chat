@@ -580,8 +580,8 @@ function ServerScreen({
     <>
       {/* On a phone the channel list slides in from the left, over the chat. */}
       <div
-        className={`md:contents max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:flex max-md:w-[min(85vw,320px)] max-md:shadow-2xl max-md:transition-transform max-md:duration-200 max-md:*:w-full! ${
-          navOpen ? "max-md:translate-x-0" : "max-md:-translate-x-full"
+        className={`md:contents! max-md:absolute! max-md:inset-y-0! max-md:left-0! max-md:z-40! max-md:flex! max-md:w-[min(85vw,320px)]! max-md:shadow-2xl! max-md:transition-transform! max-md:duration-200! max-md:*:w-full! ${
+          navOpen ? "max-md:translate-x-0!" : "max-md:-translate-x-full!"
         }`}
         inert={narrow && !navOpen ? true : undefined}
       >
@@ -659,7 +659,7 @@ function ServerScreen({
       )}
       {right && (
         // On a phone the right panel slides in from the right, over the chat.
-        <div className="md:contents max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-40 max-md:flex max-md:w-[min(92vw,420px)] max-md:shadow-2xl max-md:*:w-full!">
+        <div className="md:contents! max-md:absolute! max-md:inset-y-0! max-md:right-0! max-md:z-40! max-md:flex! max-md:w-[min(92vw,420px)]! max-md:shadow-2xl! max-md:*:w-full!">
           {right}
         </div>
       )}
@@ -667,7 +667,7 @@ function ServerScreen({
         <button
           type="button"
           aria-label="Close panel"
-          className="absolute inset-0 z-30 bg-black/55 md:hidden"
+          className="absolute inset-0 z-30 bg-black/55 md:hidden!"
           onClick={closeDrawers}
         />
       )}

@@ -86,14 +86,14 @@ export function VoiceStage({
       className="flex min-w-0 flex-1 flex-col bg-[#15121e]"
       aria-label={`Voice channel ${channel.name}`}
     >
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-black/30 px-4 max-md:px-2">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-black/30 px-4 max-md:px-2!">
         {onOpenNav && (
           <button
             type="button"
             aria-label="Channels"
             title="Channels"
             onClick={onOpenNav}
-            className="rounded-md p-1.5 text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)] md:hidden"
+            className="rounded-md p-1.5 text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)] md:hidden!"
           >
             <MenuIcon size={22} />
           </button>

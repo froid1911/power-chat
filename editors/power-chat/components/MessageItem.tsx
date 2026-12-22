@@ -129,7 +129,7 @@ export const MessageItem = memo(function MessageItem({
       ref={rootRef}
       id={`msg-${message.id}`}
       data-message-id={message.id}
-      className={`group relative flex gap-4 px-4 pr-12 max-md:gap-3 max-md:px-3 max-md:pr-3 ${grouped ? "py-[2px]" : "mt-[17px] pt-[2px] pb-[2px]"} ${
+      className={`group relative flex gap-4 px-4 pr-12 max-md:gap-3! max-md:px-3! max-md:pr-3! ${grouped ? "py-[2px]" : "mt-[17px] pt-[2px] pb-[2px]"} ${
         mentioned
           ? "border-l-2 border-[var(--pc-amber)] bg-[var(--pc-mention)] pl-[14px]"
           : "hover:bg-black/[0.06]"
@@ -179,7 +179,7 @@ export const MessageItem = memo(function MessageItem({
       <div className="w-10 shrink-0">
         {grouped ? (
           <span
-            className={`block pt-[3px] text-right text-[11px] text-[var(--pc-text-3)] group-hover:visible ${active ? "visible" : "invisible"}`}
+            className={`block pt-[3px] text-right text-[11px] text-[var(--pc-text-3)] group-hover:visible! ${active ? "visible" : "invisible"}`}
           >
             {shortTime(message.createdAt)}
           </span>
@@ -326,10 +326,10 @@ export const MessageItem = memo(function MessageItem({
                 aria-label="Add a reaction"
                 title="Add a reaction"
                 onClick={(e) => openPicker("pill", e.currentTarget, "left")}
-                className={`flex h-[26px] items-center gap-0.5 rounded-lg border border-transparent bg-[var(--pc-raised)] px-1.5 text-[var(--pc-text-2)] transition hover:border-[var(--pc-line)] hover:text-[var(--pc-text)] focus-visible:opacity-100 ${
+                className={`flex h-[26px] items-center gap-0.5 rounded-lg border border-transparent bg-[var(--pc-raised)] px-1.5 text-[var(--pc-text-2)] transition hover:border-[var(--pc-line)] hover:text-[var(--pc-text)] focus-visible:opacity-100! ${
                   picker?.from === "pill" || active
                     ? "opacity-100"
-                    : "opacity-0 group-hover:opacity-100"
+                    : "opacity-0 group-hover:opacity-100!"
                 }`}
               >
                 <SmileIcon size={16} />
@@ -354,7 +354,7 @@ export const MessageItem = memo(function MessageItem({
               ? "hidden"
               : picker?.from === "toolbar" || active
                 ? "flex"
-                : "hidden group-focus-within:flex group-hover:flex"
+                : "hidden group-focus-within:flex! group-hover:flex!"
           }`}
         >
           {quick.slice(0, 3).map((emoji) => (

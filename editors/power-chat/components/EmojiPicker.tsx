@@ -271,7 +271,7 @@ export function EmojiPicker({
               className={`flex h-8 w-8 items-center justify-center rounded-md text-[17px] transition ${
                 !results && active === s.id
                   ? "bg-[var(--pc-hover)] grayscale-0"
-                  : "opacity-70 grayscale hover:opacity-100 hover:grayscale-0"
+                  : "opacity-70 grayscale hover:opacity-100! hover:grayscale-0!"
               }`}
             >
               {s.id === "recent" ? "🕘" : s.emojis[0]}

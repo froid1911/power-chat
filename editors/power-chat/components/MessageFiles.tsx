@@ -104,7 +104,7 @@ function Picture({
         <img
           src={url}
           alt={file.fileName}
-          className="h-full w-full object-cover transition group-hover/pic:brightness-110"
+          className="h-full w-full object-cover transition group-hover/pic:brightness-110!"
           draggable={false}
         />
       ) : (

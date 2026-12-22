@@ -222,7 +222,7 @@ function MuteRow({
   onMute: (minutes: number) => void;
 }) {
   return (
-    <section className="border-t border-[var(--pc-line)] py-4 last:pb-0">
+    <section className="border-t border-[var(--pc-line)] py-4 last:pb-0!">
       <h3 className="mb-2 text-[15px] font-medium">Mute {what}</h3>
       {until ? (
         <div className="flex items-center justify-between gap-4">
