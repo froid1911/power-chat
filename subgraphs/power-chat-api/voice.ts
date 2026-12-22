@@ -129,6 +129,8 @@ export type InRoom = {
   identity: string;
   joinedAt: number;
   canPublish: boolean;
+  /** Their microphone's track, muted or not, once they turned it on. */
+  microphone?: string;
 };
 
 export interface VoiceServer {
@@ -182,6 +184,7 @@ export function liveKit(
     identity: string;
     joined_at?: string;
     permission?: { can_publish?: boolean };
+    tracks?: Array<{ sid: string; source?: string }>;
   };
   return {
     async open(room) {
@@ -216,6 +219,7 @@ export function liveKit(
         identity: p.identity,
         joinedAt: Number(p.joined_at ?? 0),
         canPublish: p.permission?.can_publish ?? false,
+        microphone: p.tracks?.find((t) => t.source === "MICROPHONE")?.sid,
       }));
     },
     async remove(room, identity) {

@@ -1,0 +1,102 @@
+/** Turns speech into text, at OpenRouter or a server with the same interface. */
+
+export type TranscriptionConfig = {
+  url: string;
+  model: string;
+  key: string;
+  language: string;
+};
+
+const OPENROUTER = "https://openrouter.ai/api/v1";
+
+export function transcriptionConfig(
+  env: Record<string, string | undefined> = process.env,
+): TranscriptionConfig | null {
+  const url = (env.TRANSCRIPTION_URL?.trim() || OPENROUTER).replace(/\/+$/, "");
+  const own = env.TRANSCRIPTION_API_KEY?.trim();
+  // OpenRouter's key is for OpenRouter, not for whatever address is set.
+  const key =
+    own || (url === OPENROUTER ? env.OPENROUTER_API_KEY?.trim() : undefined);
+  if (!key || !/^https?:\/\/[^/]/i.test(url)) return null;
+  return {
+    url,
+    key,
+    model: env.TRANSCRIPTION_MODEL?.trim() || "cohere/transcribe-2",
+    language: env.TRANSCRIPTION_LANGUAGE?.trim() || "en",
+  };
+}
+
+/** `all`: it isn't about this piece; no other would do better now. */
+export class TranscriptionError extends Error {
+  constructor(
+    message: string,
+    readonly all: boolean,
+  ) {
+    super(message);
+  }
+}
+
+const REASONS: Record<number, string> = {
+  401: "The transcription service doesn't accept the API key.",
+  402: "The transcription budget is used up.",
+  403: "The transcription service doesn't accept the API key.",
+  404: "The transcription model isn't available without storing the audio.",
+  429: "The transcription service is busy.",
+};
+
+export type Transcribe = (file: Buffer) => Promise<string>;
+
+export function transcriber(
+  config: TranscriptionConfig,
+  request: typeof fetch = fetch,
+): Transcribe {
+  return async (file) => {
+    const form = new FormData();
+    form.set("model", config.model);
+    form.set("language", config.language);
+    form.set("response_format", "json");
+    if (config.url === OPENROUTER) {
+      // Only providers that keep nothing. If there is none, the call fails.
+      form.set(
+        "provider",
+        JSON.stringify({ zdr: true, data_collection: "deny" }),
+      );
+    }
+    form.set(
+      "file",
+      new Blob([new Uint8Array(file)], { type: "audio/ogg" }),
+      "speech.ogg",
+    );
+    let response: Response;
+    try {
+      response = await request(`${config.url}/audio/transcriptions`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${config.key}` },
+        body: form,
+        signal: AbortSignal.timeout(90_000),
+      });
+    } catch {
+      throw new TranscriptionError(
+        "The transcription service can't be reached.",
+        true,
+      );
+    }
+    if (!response.ok) {
+      const reason = REASONS[response.status];
+      throw new TranscriptionError(
+        reason ?? `The transcription service answered ${response.status}.`,
+        reason !== undefined,
+      );
+    }
+    const said = (await response.json().catch(() => null)) as {
+      text?: unknown;
+    } | null;
+    if (typeof said?.text !== "string") {
+      throw new TranscriptionError(
+        "The transcription service gave no text.",
+        false,
+      );
+    }
+    return said.text.trim();
+  };
+}

@@ -18,6 +18,10 @@
     {
       "id": "powerchat/conversation",
       "name": "Conversation"
+    },
+    {
+      "id": "powerchat/meeting",
+      "name": "Meeting"
     }
   ],
   "apps": [

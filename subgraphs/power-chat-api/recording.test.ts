@@ -1,0 +1,421 @@
+import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { type OpusPacket, writeOpus } from "./ogg.js";
+import type { RecorderFile } from "./recorder.js";
+import {
+  advance,
+  answer,
+  deleteRecording,
+  EMPTY_MS,
+  filesOf,
+  GIVE_UP_MS,
+  keepDays,
+  MAX_RECORDING_MS,
+  type MeetingUpdate,
+  pieceOf,
+  type RecordingDeps,
+  recordingById,
+  startRecording,
+  stopRecording,
+  tryAgain,
+} from "./recording.js";
+import {
+  RECORDING_NAMESPACE,
+  type RecordingDB,
+  type RecordingStore,
+  setUpRecording,
+} from "./recording-store.js";
+import { TranscriptionError } from "./transcribe.js";
+import type { InRoom } from "./voice.js";
+
+const T0 = Date.parse("2026-12-22T10:00:00.000Z");
+const MINUTE = 60_000;
+
+/** Speech and silence by turns, in seconds. */
+function sound(...seconds: number[]): Buffer {
+  const packets: OpusPacket[] = [];
+  let at = 0;
+  for (const [i, length] of seconds.entries()) {
+    for (let n = 0; n < length * 50; n++) {
+      const data = Buffer.alloc(i % 2 ? 3 : 300, 1);
+      data[0] = 252;
+      packets.push({ data, at, samples: 960 });
+      at += 960;
+    }
+  }
+  return writeOpus(packets);
+}
+
+/** A LiveKit, a storage, OpenRouter and a document that do as they're told. */
+class World {
+  time = T0;
+  room = "room-1";
+  inside: InRoom[] = [];
+  silenced = new Set<string>();
+  running = new Map<string, RecorderFile & { room: string; track: string }>();
+  files = new Map<string, Buffer>();
+  heard = 0;
+  asked = 0;
+  failWith: Error | null = null;
+  document: MeetingUpdate[] | null = [];
+  recorderFails = false;
+
+  constructor(readonly db: RecordingStore) {}
+
+  enter(...ids: string[]) {
+    for (const id of ids) {
+      this.inside.push({
+        identity: id,
+        joinedAt: 0,
+        canPublish: true,
+        microphone: `mic-${id}`,
+      });
+    }
+  }
+  /** The recorder ends a file, as when its microphone goes away. */
+  end(who: string, bytes: Buffer | null) {
+    for (const file of this.running.values()) {
+      if (file.track !== `mic-${who}` || file.state !== "RUNNING") continue;
+      file.state = bytes ? "DONE" : "FAILED";
+      if (bytes) this.files.set(file.key, bytes);
+    }
+  }
+  get status() {
+    const last = this.document?.findLast((u) => u.kind === "STATUS");
+    return last?.kind === "STATUS" ? last.status : "RECORDING";
+  }
+  get lines() {
+    return (this.document ?? []).flatMap((u) =>
+      u.kind === "LINES" ? u.lines : [],
+    );
+  }
+  deps: RecordingDeps = {
+    db: undefined as unknown as RecordingStore,
+    prefix: "env",
+    keepDays: 30,
+    now: () => this.time,
+    recorder: {
+      start: (room, track, key) => {
+        const egressId = `eg-${this.running.size}`;
+        this.running.set(egressId, {
+          egressId,
+          key,
+          room,
+          track,
+          state: "RUNNING",
+          startedAt: this.time,
+          error: null,
+        });
+        return this.recorderFails
+          ? Promise.reject(new Error("timeout"))
+          : Promise.resolve(egressId);
+      },
+      stop: (id) => {
+        const file = this.running.get(id)!;
+        file.state = "DONE";
+        this.files.set(file.key, sound(2));
+        return Promise.resolve();
+      },
+      find: (id) => Promise.resolve(this.running.get(id) ?? null),
+      inRoom: (room) =>
+        Promise.resolve([...this.running.values()].filter((f) => f.room === room)),
+    },
+    storage: {
+      read: (key) => Promise.resolve(this.files.get(key) ?? null),
+      remove: (key) => {
+        this.files.delete(key);
+        return Promise.resolve();
+      },
+    },
+    transcribe: () => {
+      this.asked += 1;
+      if (this.failWith) return Promise.reject(this.failWith);
+      this.heard += 1;
+      return Promise.resolve(`text ${this.heard}`);
+    },
+    roomOf: () => Promise.resolve(this.room),
+    people: () => Promise.resolve(this.inside),
+    mayTalk: (_server, _channel, id) => Promise.resolve(!this.silenced.has(id)),
+    write: (_id, updates) => {
+      this.document?.push(...updates);
+      return Promise.resolve();
+    },
+    statusOf: () => Promise.resolve(this.document && this.status),
+    removeDocument: () => {
+      this.document = null;
+      return Promise.resolve();
+    },
+    changed: () => undefined,
+  };
+}
+
+let world: World;
+let id: string;
+const step = (times = 1) =>
+  (async () => {
+    for (let i = 0; i < times; i++) await advance(world.deps);
+  })();
+const agree = (who: string, yes = true) =>
+  answer(world.db, id, { id: who, name: who.toUpperCase() }, yes);
+const files = () => filesOf(world.db, id);
+const row = () => recordingById(world.db, id);
+
+beforeEach(async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const db =
+    await createTestRelationalDb().createNamespace<RecordingDB>(
+      RECORDING_NAMESPACE,
+    );
+  await setUpRecording(db);
+  world = new World(db);
+  world.deps.db = db;
+  const started = await startRecording(db, {
+    serverId: "s",
+    channelId: "c",
+    channelName: "Standup",
+    title: "Standup",
+    documentId: "doc",
+    startedBy: "ann",
+    startedAt: new Date(T0).toISOString(),
+  });
+  id = started.id;
+});
+
+describe("who is recorded", () => {
+  it("records only who agreed, once each", async () => {
+    world.enter("ann", "bob", "cleo");
+    await agree("ann");
+    await agree("bob", false);
+    await step(3);
+    expect((await files()).map((f) => f.user_id)).toEqual(["ann"]);
+    expect(world.running.size).toBe(1);
+  });
+
+  it("doesn't record someone who may only listen", async () => {
+    world.enter("ann");
+    world.silenced.add("ann");
+    await agree("ann");
+    await step();
+    expect(world.running.size).toBe(0);
+  });
+
+  it("starts another file when someone comes back or the room is replaced", async () => {
+    world.enter("ann");
+    await agree("ann");
+    await step();
+    world.end("ann", sound(1));
+    world.inside[0].microphone = "mic-ann-2";
+    world.room = "room-2";
+    await step();
+    expect((await files()).map((f) => [f.room, f.track_id])).toEqual([
+      ["room-1", "mic-ann"],
+      ["room-2", "mic-ann-2"],
+    ]);
+  });
+
+  it("deletes what was recorded of someone who changes their mind", async () => {
+    world.enter("ann", "bob");
+    await agree("ann");
+    await agree("bob");
+    await step();
+    await agree("bob", false);
+    await step(3);
+    expect((await files()).map((f) => f.user_id)).toEqual(["ann"]);
+    expect([...world.files.keys()]).toEqual([]);
+    await stopRecording(world.db, id, world.time);
+    await step(3);
+    expect(world.lines.every((l) => l.speakerId === "ann")).toBe(true);
+  });
+
+  it("finds a file the recorder started although its answer got lost", async () => {
+    world.enter("ann");
+    await agree("ann");
+    world.recorderFails = true;
+    await step();
+    world.recorderFails = false;
+    await step();
+    expect(world.running.size).toBe(1);
+    expect((await files())[0].egress_id).toBe("eg-0");
+  });
+});
+
+describe("the end of a recording", () => {
+  it("comes by itself when the room stays empty", async () => {
+    world.time += EMPTY_MS - 1;
+    await step();
+    expect((await row())?.state).toBe("RECORDING");
+    world.time += 1;
+    await step();
+    expect((await row())?.state).not.toBe("RECORDING");
+  });
+
+  it("comes after four hours", async () => {
+    world.enter("ann");
+    world.time += MAX_RECORDING_MS;
+    await step();
+    expect((await row())?.ended_at).toBe(new Date(world.time).toISOString());
+  });
+
+  it("without a word said is a finished meeting too", async () => {
+    await stopRecording(world.db, id, world.time);
+    await step(2);
+    expect((await row())?.state).toBe("READY");
+    expect(world.lines).toEqual([]);
+  });
+});
+
+describe("the text", () => {
+  beforeEach(async () => {
+    world.enter("ann", "bob");
+    await agree("ann");
+    world.time += 10_000;
+    await step();
+    world.time += 5000;
+    await agree("bob");
+    await step();
+    world.time += MINUTE;
+    world.end("ann", sound(2, 5, 3));
+    world.end("bob", sound(4));
+    await step();
+    await stopRecording(world.db, id, world.time);
+  });
+
+  it("puts everyone's words at their time in the meeting", async () => {
+    await step(2);
+    const lines = [...world.lines].sort((a, b) => a.startMs - b.startMs);
+    expect(lines.map((l) => [l.speakerId, l.startMs, l.endMs])).toEqual([
+      ["ann", 10_000, 12_200],
+      ["bob", 15_000, 19_000],
+      ["ann", 16_800, 20_000],
+    ]);
+    expect(await row()).toMatchObject({ state: "READY", problem: null });
+    expect(world.document).toContainEqual({
+      kind: "SPEAKER",
+      id: "ann",
+      name: "ANN",
+    });
+  });
+
+  it("waits while the budget is used up, says so, and pays for nothing twice", async () => {
+    world.failWith = new TranscriptionError("The budget is used up.", true);
+    await step(3);
+    expect(await row()).toMatchObject({
+      state: "TRANSCRIBING",
+      problem: "The budget is used up.",
+    });
+    // Two files, but one answer is enough for both.
+    expect(world.asked).toBeLessThanOrEqual(2);
+    const before = world.asked;
+    await step(3);
+    expect(world.asked).toBe(before);
+    world.failWith = null;
+    world.time += 2 * MINUTE;
+    await step(3);
+    expect((await row())?.state).toBe("READY");
+    expect(world.heard).toBe(3);
+  });
+
+  it("is given up after a day, and can be tried again", async () => {
+    world.failWith = new TranscriptionError("It answered 400.", false);
+    for (let i = 0; i < 6; i++) {
+      await step();
+      world.time += 60 * MINUTE;
+    }
+    expect((await row())?.state).toBe("TRANSCRIBING");
+    world.time += GIVE_UP_MS;
+    await step(2);
+    expect(await row()).toMatchObject({
+      state: "INCOMPLETE",
+      problem: "It answered 400.",
+    });
+    world.failWith = null;
+    expect(await tryAgain(world.db, id)).toBe(true);
+    await step(3);
+    expect(await row()).toMatchObject({ state: "READY", problem: null });
+    expect(world.heard).toBe(3);
+  });
+
+  it("plays a line's own sound, and nothing for a made-up one", async () => {
+    await step(2);
+    const { deps } = world;
+    const line = world.lines.find((l) => l.speakerId === "bob")!;
+    expect((await pieceOf(deps, id, line.id))?.toString("latin1", 0, 4)).toBe(
+      "OggS",
+    );
+    expect(await pieceOf(deps, id, `${line.id}9`)).toBeNull();
+    expect(await pieceOf(deps, id, "../../x-0")).toBeNull();
+    expect(await pieceOf(deps, "other", line.id)).toBeNull();
+  });
+});
+
+describe("a recorder or voice server in trouble", () => {
+  it("loses only the file that failed, and says that a part is missing", async () => {
+    world.enter("ann", "bob");
+    await agree("ann");
+    await agree("bob");
+    await step();
+    world.end("ann", null);
+    world.end("bob", sound(2));
+    await stopRecording(world.db, id, world.time);
+    await step(3);
+    expect(await row()).toMatchObject({
+      state: "INCOMPLETE",
+      problem: "A part couldn't be recorded.",
+    });
+    expect(world.lines.map((l) => l.speakerId)).toEqual(["bob"]);
+  });
+
+  it("keeps a file the voice server forgot", async () => {
+    world.enter("ann");
+    await agree("ann");
+    await step(2);
+    const [file] = await files();
+    world.files.set(file.storage_key, sound(2));
+    world.running.clear();
+    world.inside = [];
+    world.time += 2 * MINUTE;
+    await step();
+    world.time += 2 * MINUTE;
+    await step(3);
+    expect((await row())?.state).toBe("READY");
+    expect(world.lines).toHaveLength(1);
+  });
+});
+
+describe("deleting", () => {
+  it("removes files, text and document of a recording that still runs", async () => {
+    world.enter("ann");
+    await agree("ann");
+    await step();
+    await deleteRecording(world.db, id);
+    expect(await row()).toBeUndefined();
+    await step(4);
+    expect(world.document).toBeNull();
+    expect(world.files.size).toBe(0);
+    expect(await world.db.selectFrom("recordings").selectAll().execute()).toEqual(
+      [],
+    );
+  });
+
+  it("removes the sound after its days, and keeps the text", async () => {
+    world.enter("ann");
+    await agree("ann");
+    await step();
+    await stopRecording(world.db, id, world.time);
+    await step(4);
+    expect(world.files.size).toBe(1);
+    world.time += 31 * 24 * 60 * MINUTE;
+    await step();
+    expect(world.files.size).toBe(0);
+    expect(await row()).toMatchObject({ state: "READY" });
+    expect((await row())?.cleared_at).toBeTruthy();
+    expect(await tryAgain(world.db, id)).toBe(false);
+  });
+
+  it("takes the days from the settings, within reason", () => {
+    expect(keepDays({})).toBe(30);
+    expect(keepDays({ RECORDING_KEEP_DAYS: "7" })).toBe(7);
+    expect(keepDays({ RECORDING_KEEP_DAYS: "0" })).toBe(30);
+    expect(keepDays({ RECORDING_KEEP_DAYS: "forever" })).toBe(30);
+  });
+});
