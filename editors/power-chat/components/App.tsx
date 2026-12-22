@@ -140,6 +140,9 @@ export function PowerChatApp() {
   const [drive, dispatchDrive] = useSelectedDriveSafe();
   const { id, state, hasDoc, setCreated, refresh, loaded } =
     useDriveServer(api);
+  const refreshHere = useCallback(() => {
+    if (id) void refresh(id);
+  }, [id, refresh]);
   const me = useMemo(
     () => profileIn(stored, signedInId, state?.members ?? []),
     [stored, signedInId, state?.members],
@@ -282,7 +285,7 @@ export function PowerChatApp() {
             (drive?.state as { global?: { icon?: string | null } } | undefined)
               ?.global?.icon ?? null
           }
-          onRefresh={() => void refresh(id)}
+          onRefresh={refreshHere}
           onSaveProfile={save}
           onSignIn={session.signIn}
         />
@@ -573,7 +576,20 @@ function ServerScreen({
   // or guests no longer wanted.
   const [refused, setRefused] = useState<Refused | null>(null);
   const [knocks, setKnocks] = useState(0);
-  const knock = useCallback(() => setKnocks((n) => n + 1), []);
+  const knocking = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (knocking.current) clearTimeout(knocking.current);
+    },
+    [],
+  );
+  /** Not everyone at once, when a change reaches a full room. */
+  const knock = useCallback((within: number) => {
+    knocking.current ??= setTimeout(() => {
+      knocking.current = null;
+      setKnocks((n) => n + 1);
+    }, Math.random() * within);
+  }, []);
   const knocked = useRef(0);
   useEffect(() => {
     if (joining.current) return;
@@ -598,7 +614,7 @@ function ServerScreen({
   useChatEvents((event) => {
     if (event.kind === "SERVER_UPDATED") {
       onRefresh();
-      knock();
+      knock(3000);
       return;
     }
     if (event.kind !== "MESSAGE_CREATED" || !event.message || !event.channelId)
@@ -703,7 +719,9 @@ function ServerScreen({
   }, [drawerOpen, closeDrawers]);
 
   if (refused) {
-    return <KeptOut why={refused} onSignIn={onSignIn} onRetry={knock} />;
+    return (
+      <KeptOut why={refused} onSignIn={onSignIn} onRetry={() => knock(0)} />
+    );
   }
 
   return (

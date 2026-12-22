@@ -1,16 +1,17 @@
 import type { Context } from "@powerhousedao/reactor-api";
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import { describe, expect, it, vi } from "vitest";
-import { ChatServerV1 } from "../../document-models/chat-server/index.js";
+import { ChatServer } from "../../document-models/chat-server/index.js";
 import { PowerChatApiSubgraph } from "./index.js";
 import {
   addBan,
+  administrators,
   allowGuests,
   type Ban,
   bansOf,
   Door,
   guestsAllowed,
-  keepsAnAdmin,
+  guestsManage,
   liftBan,
   MODERATION_NAMESPACE,
   type ModerationDB,
@@ -20,12 +21,12 @@ import {
 } from "./moderation.js";
 import type { ServerState } from "./permissions.js";
 
-const { actions, reducer, utils } = ChatServerV1;
+const { actions, reducer, utils } = ChatServer;
 const wallet = (digit: string) => "0x" + digit.repeat(40);
 const [ANN, BOB, CLEO, DAN] = ["a", "b", "c", "d"].map(wallet);
 
 // Ann is the administrator, Bob manages the server and its roles.
-const state: ServerState = [
+const base = [
   actions.addRole({
     id: "admin",
     name: "Admin",
@@ -45,11 +46,22 @@ const state: ServerState = [
   ),
   actions.assignRole({ memberId: ANN, roleId: "admin" }),
   actions.assignRole({ memberId: BOB, roleId: "mod" }),
+  // Cleo manages one channel, and not the other.
+  ...["mine", "victim"].map((id) =>
+    actions.addChannel({ id, name: id, kind: "TEXT" }),
+  ),
+  actions.setChannelPrivacy({ channelId: "mine", private: true }),
+  actions.setChannelAccess({
+    channelId: "mine",
+    memberId: CLEO,
+    level: "ADMIN",
+  }),
 ].reduce((doc, action) => {
   const next = reducer(doc, action);
   expect(next.operations.global.at(-1)?.error).toBeUndefined();
   return next;
-}, utils.createDocument()).state.global;
+}, utils.createDocument());
+const state: ServerState = base.state.global;
 
 async function tables() {
   const db =
@@ -131,25 +143,14 @@ describe("acting on others", () => {
     expect(outranks(state, BOB, CLEO)).toBe(true);
     expect(outranks(state, CLEO, BOB)).toBe(false);
   });
-  it.each([
-    [[{ type: "REMOVE_MEMBER", input: { id: ANN } }], false],
-    [
-      [{ type: "UNASSIGN_ROLE", input: { memberId: ANN, roleId: "admin" } }],
-      false,
-    ],
-    [[{ type: "REMOVE_ROLE", input: { id: "admin" } }], false],
-    [[{ type: "UPDATE_ROLE", input: { id: "admin", permissions: [] } }], false],
-    [[{ type: "REMOVE_MEMBER", input: { id: BOB } }], true],
-    [
-      [
-        { type: "ASSIGN_ROLE", input: { memberId: CLEO, roleId: "admin" } },
-        { type: "REMOVE_MEMBER", input: { id: ANN } },
-      ],
-      true,
-    ],
-  ])("%j keeps an administrator: %s", (list, kept) =>
-    expect(keepsAnAdmin(state, list)).toBe(kept),
-  );
+  it("on a guest's word only where every administrator is a guest", () => {
+    expect(administrators(state)).toEqual([ANN]);
+    expect(guestsManage(state)).toBe(false);
+    const members = state.members.map((m) =>
+      m.id === ANN ? { ...m, id: "guest-1" } : m,
+    );
+    expect(guestsManage({ ...state, members })).toBe(true);
+  });
 });
 
 describe("the API", () => {
@@ -158,10 +159,26 @@ describe("the API", () => {
     const api = Object.create(
       PowerChatApiSubgraph.prototype,
     ) as PowerChatApiSubgraph;
-    const execute = vi.fn();
+    // Keeps the server as the reactor would: a refused action changes nothing,
+    // and the ones after it still count.
+    let document = base;
+    let drive = true;
+    const execute = vi.fn(
+      async (
+        _id: string,
+        _branch: string,
+        list: Parameters<typeof reducer>[1][],
+      ) => {
+        document = list.reduce((doc, action) => reducer(doc, action), document);
+        return { readable: Promise.resolve({ job: {} }) };
+      },
+    );
     Object.defineProperties(api, {
       authorizationService: {
-        value: { config: { policy: "DOCUMENT_PERMISSIONS" } },
+        value: {
+          config: { policy: "DOCUMENT_PERMISSIONS" },
+          canRead: async () => drive,
+        },
       },
       moderation: { value: async () => db },
       door: {
@@ -172,14 +189,31 @@ describe("the API", () => {
       },
       serverDriveId: { value: async () => "drive" },
       assertCanRead: { value: async () => undefined },
-      loadServer: { value: async () => ({ id: "s", state, version: 2 }) },
+      loadServer: {
+        value: async () => ({
+          id: "s",
+          state: document.state.global,
+          version: 2,
+          document,
+        }),
+      },
+      clientsOf: { value: () => ({ read: {} }) },
+      mirrorChannel: { value: async () => undefined },
+      checkVoice: { value: async () => undefined },
     });
     const as = (address?: string) =>
       ({
         user: address ? { address } : undefined,
         clients: { read: {}, write: { execute } },
       }) as unknown as Context;
-    return { api, db, as, execute };
+    return {
+      api,
+      db,
+      as,
+      execute,
+      now: () => document.state.global,
+      loseDrive: () => (drive = false),
+    };
   };
 
   it("lets nobody banned use the chat, by any of its calls", async () => {
@@ -210,18 +244,74 @@ describe("the API", () => {
   ])("no manager %s", async (_what, action) => {
     const { api, as, execute } = await setUp();
     await expect(
-      api.applyManage(as(BOB).clients, "s", state, BOB, [action]),
+      api.applyManage(as(BOB).clients, "s", BOB, [action]),
     ).rejects.toThrow();
     expect(execute).not.toHaveBeenCalled();
   });
   it("keeps the last administrator, also from their own hand", async () => {
     const { api, as, execute } = await setUp();
     await expect(
-      api.applyManage(as(ANN).clients, "s", state, ANN, [
+      api.applyManage(as(ANN).clients, "s", ANN, [
         { type: "REMOVE_MEMBER", input: { id: ANN } },
       ]),
     ).rejects.toThrow(/stay an administrator/);
     expect(execute).not.toHaveBeenCalled();
+  });
+  it("lets a channel's admin at that channel only, whatever else they send", async () => {
+    const { api, as, now } = await setUp();
+    const by = (type: string, input: Record<string, unknown>) =>
+      api.applyManage(as(CLEO).clients, "s", CLEO, [{ type, input }]);
+    await expect(
+      by("REMOVE_CHANNEL", { id: "victim", channelId: "mine" }),
+    ).rejects.toThrow(/manage this channel/);
+    await expect(
+      by("SET_CHANNEL_PRIVACY", {
+        channelId: "victim",
+        id: "mine",
+        private: true,
+      }),
+    ).rejects.toThrow(/manage this channel/);
+    await by("UPDATE_CHANNEL", { id: "mine", name: "ours" });
+    expect(now().channels.map((c) => c.name)).toEqual(["ours", "victim"]);
+  });
+  it("takes all of a batch or nothing", async () => {
+    const { api, as, now, execute } = await setUp();
+    // The first is refused by the model; alone, the second leaves no admin.
+    await expect(
+      api.applyManage(as(ANN).clients, "s", ANN, [
+        {
+          type: "UPDATE_ROLE",
+          input: { id: "everyone", name: " ", permissions: ["ADMINISTRATOR"] },
+        },
+        { type: "REMOVE_MEMBER", input: { id: ANN } },
+      ]),
+    ).rejects.toThrow(/needs a name/);
+    expect(execute).not.toHaveBeenCalled();
+    // Handing over in one go is fine.
+    await api.applyManage(as(ANN).clients, "s", ANN, [
+      { type: "ASSIGN_ROLE", input: { memberId: CLEO, roleId: "admin" } },
+      { type: "REMOVE_MEMBER", input: { id: ANN } },
+    ]);
+    expect(administrators(now())).toEqual([CLEO]);
+  });
+  it("leaves one of two administrators who ban each other", async () => {
+    const { api, as, now, db } = await setUp();
+    await api.applyManage(as(ANN).clients, "s", ANN, [
+      { type: "ASSIGN_ROLE", input: { memberId: BOB, roleId: "admin" } },
+    ]);
+    const results = await Promise.allSettled([
+      api.ban(as(ANN).clients, "s", ANN, BOB, ""),
+      api.ban(as(BOB).clients, "s", BOB, ANN, ""),
+    ]);
+    expect(results.map((x) => x.status)).toEqual(["fulfilled", "rejected"]);
+    expect(administrators(now())).toEqual([ANN]);
+    expect((await bansOf(db, "s")).map((b) => b.userId)).toEqual([BOB]);
+  });
+  it("stops the live events of someone who lost the drive", async () => {
+    const { api, loseDrive } = await setUp();
+    const event = { kind: "TYPING", serverId: "s", at: "" } as const;
+    loseDrive();
+    expect(await api.eventFilter("s", CLEO)(event)).toBeNull();
   });
   it("sends a banned person's open window nothing more", async () => {
     const { api, db } = await setUp();

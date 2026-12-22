@@ -4,12 +4,7 @@
  * Server document, which everyone in the drive can read.
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
-import {
-  can,
-  permissionsOf,
-  type Permission,
-  type ServerState,
-} from "./permissions.js";
+import { can, permissionsOf, type ServerState } from "./permissions.js";
 
 export const MODERATION_NAMESPACE = "power-chat-moderation";
 
@@ -155,7 +150,13 @@ export function refusalFor(
 ): Refusal | null {
   const address = person.address?.toLowerCase();
   if (address) return rules.banned.has(address) ? "BANNED" : null;
-  if (person.claimed && rules.banned.has(person.claimed)) return "BANNED";
+  const claimed = person.claimed;
+  if (
+    claimed &&
+    (rules.banned.has(claimed) || rules.banned.has(claimed.toLowerCase()))
+  ) {
+    return "BANNED";
+  }
   return checksIdentity && !rules.guests ? "MEMBERS_ONLY" : null;
 }
 
@@ -202,38 +203,20 @@ export function outranks(
   );
 }
 
-type ManageAction = { type: string; input: Record<string, unknown> };
+/** The members who may do everything. */
+export function administrators(state: ServerState): string[] {
+  return state.members
+    .filter((member) => permissionsOf(state, member.id).has("ADMINISTRATOR"))
+    .map((member) => member.id);
+}
 
-/** Whether anyone would still be an administrator after these actions. */
-export function keepsAnAdmin(
-  state: ServerState,
-  actions: ManageAction[],
-): boolean {
-  const roles = new Map(
-    state.roles.map((role) => [role.id, new Set<Permission>(role.permissions)]),
-  );
-  const members = new Map(
-    state.members.map((member) => [member.id, new Set(member.roleIds)]),
-  );
-  const admins = () =>
-    [...members.values()].some((held) =>
-      ["everyone", ...held].some((id) => roles.get(id)?.has("ADMINISTRATOR")),
-    );
-  // A server without one, as some old ones are, can't lose its last.
-  if (!admins()) return true;
-  for (const { type, input } of actions) {
-    const id = String(input.id);
-    if (type === "REMOVE_MEMBER") members.delete(id);
-    if (type === "REMOVE_ROLE") roles.delete(id);
-    if (type === "UNASSIGN_ROLE") {
-      members.get(String(input.memberId))?.delete(String(input.roleId));
-    }
-    if (type === "ASSIGN_ROLE") {
-      members.get(String(input.memberId))?.add(String(input.roleId));
-    }
-    if (type === "UPDATE_ROLE" && Array.isArray(input.permissions)) {
-      roles.set(id, new Set(input.permissions as Permission[]));
-    }
-  }
-  return admins();
+const WALLET = /^0x[0-9a-f]{40}$/i;
+
+/**
+ * Whether a caller nobody vouches for may manage a server. Anyone can claim a
+ * guest's id, so not where an administrator has a wallet. Where all of them
+ * are guests, someone has to, or nobody could.
+ */
+export function guestsManage(state: ServerState): boolean {
+  return !administrators(state).some((id) => WALLET.test(id));
 }

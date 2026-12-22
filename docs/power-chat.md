@@ -168,7 +168,7 @@ A click on the server's name opens them. **General** holds name, description and
 
 **Two kinds of access.** The drive decides who gets in, by Switchboard's own authorization tables; the role decides what they may do in the chat. The Security page shows both. Changes to the drive's access go to Switchboard's own `auth` API with the caller's sign-in, so only people who manage the drive can see or change them, and they count for every app on the drive.
 
-**The API checks every change.** Nobody hands out a permission they don't hold, or acts on a member who has more than they do. Somebody always stays an administrator.
+**The API checks every change.** Nobody hands out a permission they don't hold, or acts on a member who has more than they do. Somebody always stays an administrator. Several changes sent together all count or none does. On a Switchboard that checks identity, guests can't manage a server that has a signed-in administrator, since anyone could claim their id.
 
 **Removed or banned.** A removed member can join again as long as they can open the drive. A banned one can't use the chat's API at all: not read, write, join, download files or stay in a voice room, and their open window says so at once. Bans are kept in the API's own tables (`power-chat-moderation`), not in the Chat Server document, which everyone in the drive can read. Two limits: a banned person who may still open the drive can read its documents through Switchboard itself, so take away their drive access as well; and on a drive open to anyone they can return as a guest, unless guests are kept out.
 

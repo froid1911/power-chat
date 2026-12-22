@@ -29,7 +29,7 @@ describe("who the API acts for", () => {
     expect(anonymous(ADDRESS.toLowerCase())).toBe("");
   });
 
-  it("trusts the claimed id on an open Switchboard, which checks nothing", () => {
-    expect(actor("OPEN")(ADDRESS)).toBe(ADDRESS);
+  it("trusts the claimed id on an open Switchboard, in the usual spelling", () => {
+    expect(actor("OPEN")(ADDRESS)).toBe(ADDRESS.toLowerCase());
   });
 });
