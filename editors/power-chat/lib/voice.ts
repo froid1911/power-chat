@@ -158,6 +158,8 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
   const players = new Set<HTMLMediaElement>();
   /** The camera comes back by itself after a short break in the call. */
   let wantsCamera = false;
+  /** The microphone is there, muted, for a recording to start with. */
+  let standsBy = false;
 
   const inCall = () =>
     state.phase === "connected" || state.phase === "reconnecting";
@@ -227,8 +229,27 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
         if (!live || !inCall()) return;
         const { muted, deafened } = settings.get();
         const on = !muted && !deafened && state.canTalk;
-        if (live.localParticipant.isMicrophoneEnabled === on) return;
+        if (live.localParticipant.isMicrophoneEnabled === on) {
+          const has = live.localParticipant.getTrackPublication(
+            "microphone" as LiveKit.Track.Source,
+          );
+          if (on || !standsBy || has || !state.canTalk) return;
+        }
         try {
+          if (!on && !live.localParticipant.isMicrophoneEnabled) {
+            // Muted before it is sent: nobody hears a moment of it.
+            const [track] = await live.localParticipant.createTracks({
+              audio: true,
+            });
+            await track.mute();
+            if (room !== live) {
+              track.stop();
+              continue;
+            }
+            await live.localParticipant.publishTrack(track);
+            set({ micProblem: null });
+            continue;
+          }
           await live.localParticipant.setMicrophoneEnabled(on);
           // The call got a new room meanwhile: do the same there.
           if (room !== live) continue;
@@ -239,6 +260,7 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
           // Off again, so that the button shows what is true.
           set({ micProblem: micMessage(error) });
           if (on) settings.set({ muted: true });
+          standsBy = false;
           return;
         }
       }
@@ -566,6 +588,7 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
       if (before && inCall()) gone(before);
       clearInterval(timer);
       wantsCamera = false;
+      standsBy = false;
       set({ ...IDLE, phase: "connecting", target });
       return connect(target, 0);
     },
@@ -579,6 +602,14 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
       set(IDLE);
       if (target && was) gone(target);
       if (was) sound("leave");
+    },
+    /**
+     * Gets the microphone ready without turning it on. A recording starts
+     * with it, and would miss the first words if it only came with them.
+     */
+    standBy(): Promise<void> {
+      standsBy = true;
+      return applyMic();
     },
     setCamera: (on: boolean) => setCamera(on),
     setScreen,

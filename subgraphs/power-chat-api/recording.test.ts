@@ -118,7 +118,9 @@ class World {
       },
       find: (id) => Promise.resolve(this.running.get(id) ?? null),
       inRoom: (room) =>
-        Promise.resolve([...this.running.values()].filter((f) => f.room === room)),
+        Promise.resolve(
+          [...this.running.values()].filter((f) => f.room === room),
+        ),
     },
     storage: {
       read: (key) => Promise.resolve(this.files.get(key) ?? null),
@@ -392,9 +394,9 @@ describe("deleting", () => {
     await step(4);
     expect(world.document).toBeNull();
     expect(world.files.size).toBe(0);
-    expect(await world.db.selectFrom("recordings").selectAll().execute()).toEqual(
-      [],
-    );
+    expect(
+      await world.db.selectFrom("recordings").selectAll().execute(),
+    ).toEqual([]);
   });
 
   it("removes the sound after its days, and keeps the text", async () => {

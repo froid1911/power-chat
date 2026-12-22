@@ -18,7 +18,9 @@ describe("the recording storage", () => {
       prefix: "env-a",
     });
     for (const name of ["ENDPOINT", "BUCKET", "ACCESS_KEY", "SECRET_KEY"]) {
-      expect(storageConfig({ ...env, [`RECORDING_S3_${name}`]: " " })).toBeNull();
+      expect(
+        storageConfig({ ...env, [`RECORDING_S3_${name}`]: " " }),
+      ).toBeNull();
     }
     expect(storageConfig({ ...env, RECORDING_S3_ENDPOINT: "fsn1" })).toBeNull();
   });
@@ -32,7 +34,9 @@ describe("the recording storage", () => {
 
   it("tells a missing file from a missing bucket", async () => {
     const answer = (status: number, body: string) =>
-      objectStorage(config, () => Promise.resolve(new Response(body, { status })));
+      objectStorage(config, () =>
+        Promise.resolve(new Response(body, { status })),
+      );
     expect(await answer(404, "NoSuchKey").read("x")).toBeNull();
     await answer(404, "NoSuchKey").remove("x");
     await expect(answer(404, "NoSuchBucket").read("x")).rejects.toThrow("404");

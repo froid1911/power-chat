@@ -117,6 +117,72 @@
       "type": "secret",
       "description": "The secret of that API key. The Power Chat API signs entry passes with it and never hands it out.",
       "required": false
+    },
+    {
+      "name": "RECORDING_S3_ENDPOINT",
+      "type": "var",
+      "description": "The object storage recordings of calls go to, such as https://fsn1.your-objectstorage.com. Recording needs voice, this storage and a transcription key; without them the Record button stays hidden."
+    },
+    {
+      "name": "RECORDING_S3_REGION",
+      "type": "var",
+      "description": "The region of that storage."
+    },
+    {
+      "name": "RECORDING_S3_BUCKET",
+      "type": "var",
+      "description": "The bucket recordings go to. It must not be public."
+    },
+    {
+      "name": "RECORDING_S3_PREFIX",
+      "type": "var",
+      "description": "Put before the name of every recording in the bucket."
+    },
+    {
+      "name": "RECORDING_S3_ACCESS_KEY",
+      "type": "var",
+      "description": "The storage's access key."
+    },
+    {
+      "name": "RECORDING_S3_SECRET_KEY",
+      "type": "secret",
+      "description": "The secret of that access key.",
+      "required": false
+    },
+    {
+      "name": "RECORDING_KEEP_DAYS",
+      "type": "var",
+      "description": "Days until the sound of a recording is deleted, 1 to 365. The text stays.",
+      "default": "30"
+    },
+    {
+      "name": "OPENROUTER_API_KEY",
+      "type": "secret",
+      "description": "This environment's OpenRouter key, which recorded calls are transcribed with. A Vetra Studio environment has one already. Only providers that don't store the audio are used.",
+      "required": false
+    },
+    {
+      "name": "TRANSCRIPTION_API_KEY",
+      "type": "secret",
+      "description": "A key for transcription alone, used instead of OPENROUTER_API_KEY.",
+      "required": false
+    },
+    {
+      "name": "TRANSCRIPTION_URL",
+      "type": "var",
+      "description": "Another transcription service with the same interface as OpenRouter. It needs TRANSCRIPTION_API_KEY."
+    },
+    {
+      "name": "TRANSCRIPTION_MODEL",
+      "type": "var",
+      "description": "The transcription model.",
+      "default": "cohere/transcribe-2"
+    },
+    {
+      "name": "TRANSCRIPTION_LANGUAGE",
+      "type": "var",
+      "description": "The language spoken in calls, as a two-letter code.",
+      "default": "en"
     }
   ]
 }

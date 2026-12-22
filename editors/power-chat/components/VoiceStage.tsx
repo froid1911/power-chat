@@ -2,6 +2,8 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { PresenceUser } from "../lib/api.js";
 import { handsIn } from "../lib/hands.js";
 import type { Me } from "../lib/identity.js";
+import { useChat } from "../lib/chat.js";
+import { useRecordings } from "../lib/recordings.js";
 import type { Channel } from "../lib/server.js";
 import type { VideoFeed, VoiceState } from "../lib/voice.js";
 import {
@@ -11,6 +13,7 @@ import {
   MicIcon,
   MicOffIcon,
   PhoneOffIcon,
+  RecordIcon,
   ScreenIcon,
   ScreenOffIcon,
   SmileIcon,
@@ -19,7 +22,12 @@ import {
   VideoOffIcon,
 } from "./icons.js";
 import { FloatingReactions, ReactionBar } from "./CallReactions.js";
-import { Avatar } from "./ui.js";
+import {
+  RecordingQuestion,
+  RecordingsDialog,
+  RecordingSign,
+} from "./Recording.js";
+import { Avatar, GhostButton } from "./ui.js";
 
 /** Phones can't share their screen from a browser. */
 const canShareScreen =
@@ -191,8 +199,10 @@ export function VoiceStage({
   onScreen,
   onHand,
   onReact,
+  onAgree,
   onToggleMute,
   onOpenNav,
+  onError,
 }: {
   channel: Channel;
   me: Me;
@@ -210,10 +220,40 @@ export function VoiceStage({
   onScreen: (on: boolean) => void;
   onHand: (up: boolean) => void;
   onReact: (emoji: string) => void;
+  /** Gets the microphone ready to be recorded, still muted. */
+  onAgree: () => void;
   onToggleMute: () => void;
   /** Opens the channel list, which is a drawer on a phone. */
   onOpenNav?: () => void;
+  onError: (message: string) => void;
 }) {
+  const { api, serverId } = useChat();
+  const { recordings, refresh } = useRecordings(channel.id);
+  const [listed, setListed] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const running = recordings.items.find((r) => r.state === "RECORDING");
+  const say = (error: Error) => onError(error.message);
+  const answerTo = (id: string, agreed: boolean) => {
+    if (agreed) onAgree();
+    void api
+      .agreeToRecording(serverId, id, { id: me.id, name: me.name }, agreed)
+      .catch(say)
+      .finally(refresh);
+  };
+  const toggleRecording = () => {
+    if (starting) return;
+    setStarting(true);
+    void (
+      running
+        ? api.changeRecording("Stop", serverId, running.id, me.id)
+        : api.startRecording(serverId, channel.id, me.id)
+    )
+      .catch(say)
+      .finally(() => {
+        setStarting(false);
+        refresh();
+      });
+  };
   const hands = handsIn(presence, channel.id);
   const turnOf = (userId: string) => hands.indexOf(userId) + 1;
   // Whoever wants to speak comes first, in their order.
@@ -300,6 +340,13 @@ export function VoiceStage({
             ? "Nobody here yet"
             : `${people.length} here now`}
         </span>
+        <span className="flex-1" />
+        {running && <RecordingSign recording={running} />}
+        {recordings.items.length > 0 && (
+          <GhostButton className="shrink-0" onClick={() => setListed(true)}>
+            Recordings
+          </GhostButton>
+        )}
       </header>
       <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-5 p-6 max-md:p-3!">
         {joined && <FloatingReactions channelId={channel.id} />}
@@ -329,6 +376,12 @@ export function VoiceStage({
                 .map((item) => tile(item, false))}
             </div>
           </div>
+        )}
+        {joined && running && call?.canTalk && (
+          <RecordingQuestion
+            recording={running}
+            onAnswer={(agreed) => answerTo(running.id, agreed)}
+          />
         )}
         <div className="relative flex shrink-0 flex-wrap items-center justify-center gap-3 max-md:gap-2!">
           {joined && reacting && (
@@ -399,6 +452,16 @@ export function VoiceStage({
               >
                 <HandIcon size={22} />
               </RoundButton>
+              {(running ? running.mine : recordings.canRecord) && (
+                <RoundButton
+                  label={running ? "Stop recording" : "Record this meeting"}
+                  tone={running ? "off" : "plain"}
+                  pressed={running !== undefined}
+                  onClick={toggleRecording}
+                >
+                  <RecordIcon size={22} />
+                </RoundButton>
+              )}
               {call?.silenced && (
                 <button
                   type="button"
@@ -441,6 +504,14 @@ export function VoiceStage({
           {note}
         </p>
       </div>
+      {listed && (
+        <RecordingsDialog
+          items={recordings.items}
+          onChange={refresh}
+          onClose={() => setListed(false)}
+          onError={onError}
+        />
+      )}
     </section>
   );
 }

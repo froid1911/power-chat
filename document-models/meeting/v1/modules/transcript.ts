@@ -1,6 +1,10 @@
 /** A recording's course, and the words said in it. */
 import { ph } from "document-model";
-import { MAX_LINES_AT_ONCE, meetingModel, MeetingStatus } from "../definition.js";
+import {
+  MAX_LINES_AT_ONCE,
+  meetingModel,
+  MeetingStatus,
+} from "../definition.js";
 import { AlreadyStarted, NotStarted, WrongLines } from "../errors.js";
 
 export const MeetingLineInput = ph.input("MeetingLineInput", {
@@ -82,7 +86,9 @@ export const meetingTranscript = meetingModel.module("transcript", {
         // All are checked before any is added: an error doesn't undo changes.
         for (const line of input.lines) {
           if (!speakers.has(line.speakerId)) {
-            throw new errors.WrongLines("A line's speaker isn't in the meeting.");
+            throw new errors.WrongLines(
+              "A line's speaker isn't in the meeting.",
+            );
           }
           if (line.startMs < 0 || line.endMs < line.startMs) {
             throw new errors.WrongLines("A line ends before it starts.");

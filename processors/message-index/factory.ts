@@ -13,6 +13,7 @@ import {
 } from "./config.js";
 import { MessageIndex } from "./processor.js";
 import { setServerAttachments } from "./server-attachments.js";
+import { setServerWriter } from "./server-writer.js";
 
 /**
  * The host calls the factory once per drive, and every drive's processor
@@ -53,8 +54,11 @@ export const messageIndexFactoryBuilder: ProcessorFactoryBuilder =
     processor.isArchived = (documentId) =>
       relations.hasRelationship(driveHeader.id, documentId, ["child"]);
     // In Switchboard (it has an HTTP scope; Connect hasn't), let the API
-    // serve message files.
-    if (module.http) setServerAttachments(module.attachments);
+    // serve message files, and write the text of recorded meetings.
+    if (module.http) {
+      setServerAttachments(module.attachments);
+      setServerWriter(module.dispatch);
+    }
     await processor.initAndUpgrade();
 
     return [

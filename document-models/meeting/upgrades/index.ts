@@ -8,11 +8,10 @@ import { latestVersionOf, type UpgradeManifest } from "document-model";
 
 const supportedVersions = [1] as const;
 
-export const meetingUpgradeManifest: UpgradeManifest<
-  typeof supportedVersions
-> = {
-  documentType: "powerchat/meeting",
-  latestVersion: latestVersionOf(supportedVersions),
-  supportedVersions,
-  upgrades: {},
-};
+export const meetingUpgradeManifest: UpgradeManifest<typeof supportedVersions> =
+  {
+    documentType: "powerchat/meeting",
+    latestVersion: latestVersionOf(supportedVersions),
+    supportedVersions,
+    upgrades: {},
+  };

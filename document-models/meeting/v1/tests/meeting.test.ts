@@ -15,7 +15,12 @@ const start = actions.startMeeting({
 });
 const ann = actions.addSpeaker({ id: "ann", name: "Ann" });
 const bob = actions.addSpeaker({ id: "bob", name: "Bob" });
-const line = (id: string, speakerId: string, startMs: number, endMs = startMs) => ({
+const line = (
+  id: string,
+  speakerId: string,
+  startMs: number,
+  endMs = startMs,
+) => ({
   id,
   speakerId,
   startMs,
@@ -51,8 +56,12 @@ describe("a meeting", () => {
       start,
       ann,
       bob,
-      actions.addLines({ lines: [line("a2", "ann", 5000), line("a1", "ann", 0)] }),
-      actions.addLines({ lines: [line("b1", "bob", 2000), line("a1", "ann", 0)] }),
+      actions.addLines({
+        lines: [line("a2", "ann", 5000), line("a1", "ann", 0)],
+      }),
+      actions.addLines({
+        lines: [line("b1", "bob", 2000), line("a1", "ann", 0)],
+      }),
     );
     expect(state.lines.map((l) => l.id)).toEqual(["a1", "b1", "a2"]);
   });

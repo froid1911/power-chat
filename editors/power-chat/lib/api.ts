@@ -72,6 +72,11 @@ export type ChatFeatures = {
   gifs: boolean;
   /** Whether voice channels carry sound. */
   voice: boolean;
+  /** Whether calls can be recorded and transcribed. */
+  recording: boolean;
+  recordingsPath: string | null;
+  /** Days until a recording's sound is deleted. */
+  recordingDays: number;
   /** Whether it knows who is calling; an open one believes any id. */
   checksIdentity: boolean;
 };
@@ -117,6 +122,34 @@ export type DriveAccess = {
     permission: AccessLevel;
     grantedBy: string;
   }>;
+};
+/** A recorded call, or one that is being recorded. */
+export type Recording = {
+  id: string;
+  title: string;
+  state: "RECORDING" | "TRANSCRIBING" | "READY" | "INCOMPLETE";
+  startedBy: string;
+  startedAt: string;
+  endedAt: string | null;
+  /** Why the text is late or lacks something. */
+  problem: string | null;
+  /** Until when its sound is kept; null when it is gone. */
+  audioUntil: string | null;
+  /** Who agreed to be recorded. */
+  people: Array<{ id: string; name: string }>;
+  /** Whether one agreed oneself; null while one hasn't said. */
+  agreed: boolean | null;
+  /** Whether one may stop, delete and retry it. */
+  mine: boolean;
+};
+export type Recordings = { canRecord: boolean; items: Recording[] };
+export type MeetingLine = {
+  id: string;
+  speakerId: string;
+  speakerName: string;
+  startMs: number;
+  endMs: number;
+  text: string;
 };
 export type VoicePass = { url: string; token: string; canTalk: boolean };
 export type Gif = {
@@ -202,6 +235,7 @@ export type ChatEvent = {
     | "TYPING"
     | "PRESENCE"
     | "CALL_REACTION"
+    | "RECORDING"
     | "SERVER_UPDATED"
     | "CONVERSATION_UPDATED";
   serverId: string;
@@ -214,6 +248,8 @@ export type ChatEvent = {
   at: string;
 };
 
+const RECORDING =
+  "id title state startedBy startedAt endedAt problem audioUntil people { id name } agreed mine";
 const REPLY =
   "id authorId authorName authorColor content deleted attachmentCount";
 export const MESSAGE = `id serverId channelId bucketId authorId authorName authorColor content createdAt editedAt deleted replyToId reply { ${REPLY} } reactions { emoji count userIds } attachments { id ref fileName mimeType sizeBytes width height }`;
@@ -543,7 +579,7 @@ export class ChatApi {
   async features(): Promise<ChatFeatures> {
     try {
       const data = await this.call<{ powerChatFeatures: ChatFeatures }>(
-        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice checksIdentity } }`,
+        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice recording recordingsPath recordingDays checksIdentity } }`,
       );
       return data.powerChatFeatures;
     } catch (error) {
@@ -558,6 +594,9 @@ export class ChatApi {
         virusScan: false,
         gifs: false,
         voice: false,
+        recording: false,
+        recordingsPath: null,
+        recordingDays: 0,
         checksIdentity: true,
       };
     }
@@ -855,6 +894,83 @@ export class ChatApi {
       { serverId, channelId, userId, emoji },
     );
     return data.powerChatCallReact;
+  }
+
+  async recordings(serverId: string, channelId: string, userId: string) {
+    const data = await this.call<{ powerChatRecordings: Recordings }>(
+      `query($serverId:String!,$channelId:String!,$userId:String!){ powerChatRecordings(serverId:$serverId,channelId:$channelId,userId:$userId){ canRecord items { ${RECORDING} } } }`,
+      { serverId, channelId, userId },
+    );
+    return data.powerChatRecordings;
+  }
+
+  async meeting(serverId: string, recordingId: string, userId: string) {
+    const data = await this.call<{ powerChatMeeting: MeetingLine[] }>(
+      `query($serverId:String!,$recordingId:String!,$userId:String!){ powerChatMeeting(serverId:$serverId,recordingId:$recordingId,userId:$userId){ id speakerId speakerName startMs endMs text } }`,
+      { serverId, recordingId, userId },
+    );
+    return data.powerChatMeeting;
+  }
+
+  async startRecording(serverId: string, channelId: string, userId: string) {
+    const data = await this.call<{ powerChatStartRecording: Recording }>(
+      `mutation($serverId:String!,$channelId:String!,$userId:String!){ powerChatStartRecording(serverId:$serverId,channelId:$channelId,userId:$userId){ ${RECORDING} } }`,
+      { serverId, channelId, userId },
+    );
+    return data.powerChatStartRecording;
+  }
+
+  /** Whether one lets oneself be recorded; false when it has ended. */
+  async agreeToRecording(
+    serverId: string,
+    recordingId: string,
+    user: { id: string; name: string },
+    agreed: boolean,
+  ): Promise<boolean> {
+    const data = await this.call<{ powerChatAgreeToRecording: boolean }>(
+      `mutation($serverId:String!,$recordingId:String!,$userId:String!,$userName:String!,$agreed:Boolean!){ powerChatAgreeToRecording(serverId:$serverId,recordingId:$recordingId,userId:$userId,userName:$userName,agreed:$agreed) }`,
+      {
+        serverId,
+        recordingId,
+        userId: user.id,
+        userName: user.name,
+        agreed,
+      },
+    );
+    return data.powerChatAgreeToRecording;
+  }
+
+  /** Ends a recording, deletes it, or tries to get its missing text again. */
+  async changeRecording(
+    what: "Stop" | "Delete" | "Retry",
+    serverId: string,
+    recordingId: string,
+    userId: string,
+  ): Promise<void> {
+    await this.call(
+      `mutation($serverId:String!,$recordingId:String!,$userId:String!){ powerChat${what}Recording(serverId:$serverId,recordingId:$recordingId,userId:$userId) }`,
+      { serverId, recordingId, userId },
+    );
+  }
+
+  /** The sound of one line of a meeting. */
+  async fetchLine(
+    recordingsPath: string,
+    recordingId: string,
+    lineId: string,
+  ): Promise<Blob> {
+    const auth = await headers();
+    delete auth["content-type"];
+    const response = await fetch(
+      // Built the same way: a path, two ids, and who is looking.
+      this.fileUrl(recordingsPath, recordingId, lineId),
+      { headers: auth },
+    );
+    if (response.ok) return response.blob();
+    throw new ChatApiError(
+      "This part of the recording isn't available.",
+      "RECORDING_NOT_FOUND",
+    );
   }
 
   /** Asks to be let into a voice channel. */

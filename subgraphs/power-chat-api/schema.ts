@@ -77,6 +77,12 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     gifs: ph.Boolean({ required: true }),
     /** Whether voice channels carry sound (LIVEKIT_URL and its key). */
     voice: ph.Boolean({ required: true }),
+    /** Whether calls can be recorded and transcribed (RECORDING_S3_*, OPENROUTER_API_KEY). */
+    recording: ph.Boolean({ required: true }),
+    /** The path of a line's sound, below the Switchboard's origin. */
+    recordingsPath: ph.String(),
+    /** Days until a recording's sound is deleted. */
+    recordingDays: ph.Int({ required: true }),
     /** Whether it knows who is calling; an open one believes any id. */
     checksIdentity: ph.Boolean({ required: true }),
   },
@@ -90,6 +96,61 @@ export const PowerChatVoicePass = ph.object("PowerChatVoicePass", {
     token: ph.String({ required: true }),
     /** False for someone who may only listen. */
     canTalk: ph.Boolean({ required: true }),
+  },
+});
+
+export const PowerChatRecordedPerson = ph.object("PowerChatRecordedPerson", {
+  fields: {
+    id: ph.String({ required: true }),
+    name: ph.String({ required: true }),
+  },
+});
+
+export const PowerChatRecording = ph.object("PowerChatRecording", {
+  description: "A recorded call, or one that is being recorded.",
+  fields: {
+    id: ph.String({ required: true }),
+    title: ph.String({ required: true }),
+    /** RECORDING, TRANSCRIBING, READY or INCOMPLETE. */
+    state: ph.String({ required: true }),
+    startedBy: ph.String({ required: true }),
+    startedAt: ph.String({ required: true }),
+    endedAt: ph.String(),
+    /** Why the text is late or lacks something. */
+    problem: ph.String(),
+    /** Until when its sound is kept; null when it is gone. */
+    audioUntil: ph.String(),
+    /** Who agreed to be recorded. */
+    people: ph.list(ph.ref(PowerChatRecordedPerson, { required: true }), {
+      required: true,
+    }),
+    /** Whether the viewer agreed; null while they haven't said. */
+    agreed: ph.Boolean(),
+    /** Whether the viewer may stop, delete and retry it. */
+    mine: ph.Boolean({ required: true }),
+  },
+});
+
+export const PowerChatRecordings = ph.object("PowerChatRecordings", {
+  fields: {
+    /** Whether the viewer may start one here. */
+    canRecord: ph.Boolean({ required: true }),
+    /** The newest first. */
+    items: ph.list(ph.ref(PowerChatRecording, { required: true }), {
+      required: true,
+    }),
+  },
+});
+
+export const PowerChatMeetingLine = ph.object("PowerChatMeetingLine", {
+  fields: {
+    id: ph.String({ required: true }),
+    speakerId: ph.String({ required: true }),
+    speakerName: ph.String({ required: true }),
+    /** Milliseconds since the recording started. */
+    startMs: ph.Int({ required: true }),
+    endMs: ph.Int({ required: true }),
+    text: ph.String({ required: true }),
   },
 });
 

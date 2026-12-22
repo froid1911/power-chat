@@ -22,12 +22,7 @@ export type RecordingState =
  * text is there, then DONE; LOST has no file or no text. UNWANTED is deleted
  * unheard: its speaker took back that they agreed.
  */
-export type FileState =
-  | "RECORDING"
-  | "STORED"
-  | "DONE"
-  | "LOST"
-  | "UNWANTED";
+export type FileState = "RECORDING" | "STORED" | "DONE" | "LOST" | "UNWANTED";
 
 export type RecordingRow = {
   id: string;

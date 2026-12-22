@@ -13,8 +13,10 @@ describe("the transcription settings", () => {
   it("use the environment's OpenRouter key, or one of their own", () => {
     expect(config).toMatchObject({ key: "or", model: "cohere/transcribe-2" });
     expect(
-      transcriptionConfig({ OPENROUTER_API_KEY: "or", TRANSCRIPTION_API_KEY: "own" })
-        ?.key,
+      transcriptionConfig({
+        OPENROUTER_API_KEY: "or",
+        TRANSCRIPTION_API_KEY: "own",
+      })?.key,
     ).toBe("own");
     expect(transcriptionConfig({})).toBeNull();
   });
@@ -32,7 +34,10 @@ describe("transcribing", () => {
     const seen: Array<[string, RequestInit]> = [];
     const text = await transcriber(
       config,
-      answering(() => Response.json({ text: " Hello. " }), seen) as typeof fetch,
+      answering(
+        () => Response.json({ text: " Hello. " }),
+        seen,
+      ) as typeof fetch,
     )(Buffer.from("ogg"));
     expect(text).toBe("Hello.");
     const [url, init] = seen[0];

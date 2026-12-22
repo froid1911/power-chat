@@ -861,8 +861,10 @@ function ServerScreen({
                 .callReact(serverId, channel.id, me.id, emoji)
                 .catch(() => undefined)
             }
+            onAgree={() => void voice.standBy()}
             onToggleMute={toggleMute}
             onOpenNav={() => setNavOpen(true)}
+            onError={toast}
           />
         ) : (
           <ChatView

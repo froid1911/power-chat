@@ -139,6 +139,12 @@ export const ExpandIcon = make(
 export const HandIcon = make(
   <path d="M7 12V6.5a1.5 1.5 0 0 1 3 0V11m0-6.5a1.5 1.5 0 0 1 3 0V11m0-5.5a1.5 1.5 0 0 1 3 0V12m0-3.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.5a6 6 0 0 1-4.7-2.3L3.6 14.800a1.6 1.6 0 0 1 2.400-2.100L7 13.7" />,
 );
+export const RecordIcon = make(
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="12" cy="12" r="4" fill="currentColor" stroke="none" />
+  </>,
+);
 export const PhoneOffIcon = make(
   <path d="M3 3l18 18M10.7 13.3A12 12 0 0 1 8 9.6L9.5 8a1 1 0 0 0 .2-1.1L8 3.6A1 1 0 0 0 6.8 3L3.8 4a1 1 0 0 0-.7 1A17 17 0 0 0 7 14.3M10.3 17.6a17 17 0 0 0 8.7 3.3 1 1 0 0 0 1-.7l1-3a1 1 0 0 0-.6-1.2l-3.3-1.6a1 1 0 0 0-1.1.2l-1.2 1.2" />,
 );

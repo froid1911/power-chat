@@ -602,57 +602,82 @@ async function remove(deps: RecordingDeps, row: RecordingRow): Promise<void> {
   await db.deleteFrom("recordings").where("id", "=", row.id).execute();
 }
 
-/** Takes every recording one step further. False when all are at rest. */
-export async function advance(deps: RecordingDeps): Promise<boolean> {
+/** One step at a time for each recording, whoever takes it. */
+const busy = new Map<string, Promise<unknown>>();
+async function alone(id: string, step: () => Promise<void>): Promise<void> {
+  const mine = (busy.get(id) ?? Promise.resolve()).then(step, step);
+  busy.set(id, mine);
+  try {
+    await mine;
+  } finally {
+    if (busy.get(id) === mine) busy.delete(id);
+  }
+}
+
+export type Course = "RECORDING" | "TRANSCRIBING" | "DELETING";
+
+/**
+ * Takes every recording one step further; false when all are at rest. Those
+ * that run are taken apart from those that end, which can take minutes.
+ */
+export async function advance(
+  deps: RecordingDeps,
+  states: Course[] = ["RECORDING", "TRANSCRIBING", "DELETING"],
+): Promise<boolean> {
   const { db, now } = deps;
   const rows = await db
     .selectFrom("recordings")
     .selectAll()
-    .where("state", "in", ["RECORDING", "TRANSCRIBING", "DELETING"])
+    .where("state", "in", states)
     .orderBy("started_at")
     .execute();
   let stop = false;
-  for (const row of rows) {
-    try {
-      if (row.state === "RECORDING") await recordRoom(deps, row);
-      const current =
-        (await db
-          .selectFrom("recordings")
-          .selectAll()
-          .where("id", "=", row.id)
-          .executeTakeFirst()) ?? row;
-      for (const file of await filesOf(db, row.id)) {
-        if (file.state !== "RECORDING" && file.state !== "UNWANTED") continue;
-        await follow(deps, current, file);
-      }
-      if (current.state === "DELETING") {
-        await remove(deps, current);
-        continue;
-      }
-      if (current.state !== "TRANSCRIBING") continue;
-      const files = await filesOf(db, row.id);
-      const given =
-        now() - Date.parse(current.ended_at ?? current.started_at) >=
-        GIVE_UP_MS;
-      for (const file of files) {
-        if (file.state !== "STORED") continue;
-        // Asked to try again a day later, it gets its tries.
-        if (given && file.tries >= 5) {
-          await setFile(db, file, { state: "LOST" });
-        } else if (!stop) {
-          stop = (await transcribeFile(deps, current, file)) === "STOP";
-        }
-      }
-      const after = await filesOf(db, row.id);
-      const open = ["RECORDING", "STORED", "UNWANTED"];
-      if (!after.some((f) => open.includes(f.state))) {
-        await finish(deps, current, after);
-      }
-    } catch (error) {
-      warn("a recording has to wait", error);
+  const read = (id: string) =>
+    db
+      .selectFrom("recordings")
+      .selectAll()
+      .where("id", "=", id)
+      .executeTakeFirst();
+  const step = async (id: string): Promise<void> => {
+    const before = await read(id);
+    if (before?.state === "RECORDING") await recordRoom(deps, before);
+    const row = await read(id);
+    if (!row) return;
+    for (const file of await filesOf(db, id)) {
+      if (file.state !== "RECORDING" && file.state !== "UNWANTED") continue;
+      await follow(deps, row, file);
     }
+    if (row.state === "DELETING") {
+      await remove(deps, row);
+      return;
+    }
+    // Only where it may take its time.
+    if (row.state !== "TRANSCRIBING" || !states.includes("TRANSCRIBING")) {
+      return;
+    }
+    const given =
+      now() - Date.parse(row.ended_at ?? row.started_at) >= GIVE_UP_MS;
+    for (const file of await filesOf(db, id)) {
+      if (file.state !== "STORED") continue;
+      // Asked to try again a day later, it gets its tries.
+      if (given && file.tries >= 5) {
+        await setFile(db, file, { state: "LOST" });
+      } else if (!stop) {
+        stop = (await transcribeFile(deps, row, file)) === "STOP";
+      }
+    }
+    const after = await filesOf(db, id);
+    const open = ["RECORDING", "STORED", "UNWANTED"];
+    if (!after.some((f) => open.includes(f.state))) {
+      await finish(deps, row, after);
+    }
+  };
+  for (const { id } of rows) {
+    await alone(id, () => step(id)).catch((error: unknown) =>
+      warn("a recording has to wait", error),
+    );
   }
-  await clear(deps);
+  if (states.includes("DELETING")) await clear(deps);
   return rows.length > 0;
 }
 
