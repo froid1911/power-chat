@@ -138,11 +138,25 @@ Each person's place is kept on Switchboard: for every channel, the time of the n
 
 The app and the badge share one request per server, asked again every 30 seconds and when the window gets focus; live events count new messages in between. Read places live in their own tables (`power-chat-reads`), apart from the message index, so rebuilding the index loses nobody's place.
 
+## Push notifications
+
+The bell in a channel's header turns on notifications for this device. They arrive when you aren't using Power Chat: in another tab, with Connect closed, and on a phone. Clicking one opens its channel. They need Connect 6.3.4 or later, built with offline support (the default); in Vetra's development Connect they aren't available.
+
+- **What you hear about** is set per server: all messages, only mentions (@you, @everyone and replies to you; the default), or nothing.
+- **Mute** a server or a channel for 1 hour, 8 hours, or until you turn it back on. It applies on all your devices. A muted channel shows no unread mark, in the app and on the drive's badge, but still counts mentions.
+- **Signed-in people only.** Subscriptions belong to the wallet in the request's Renown token. Guests get none, and signing out ends them on that device.
+- **On iPhone and iPad** they need iOS 16.4 or later and Connect on the Home Screen. This hasn't been tested on a real device yet.
+- **On Android,** the phone may show the browser's logo as the small icon; the drive's icon is the larger picture.
+
+After a message is posted, the API waits 5 seconds. It then leaves out whoever is using Power Chat, has read the message, or may no longer read the channel, and sends the rest. Each channel has one notification, which updates in place with the number of new messages: mentions always make a sound, other messages at most every 30 seconds. The text travels encrypted through the browser maker's push service (Google, Mozilla, Apple or Microsoft); "Hide who wrote and what" leaves it out altogether.
+
+There is nothing to configure. The API makes its signing keys on first use and keeps them with the subscriptions in its own tables (`power-chat-push`). If those tables are lost, each browser subscribes again the next time its chat opens.
+
 ## Known limits and next steps
 
 - **Voice audio** isn't connected. Voice rooms show who's there live; audio needs a media server such as LiveKit, with the API issuing join tokens after a permission check.
 - **Identity** is a guest id per browser unless the user signs in with Renown. Signed in, the app sends the Renown token and the API takes the caller's address from it instead of from the client; on an open Switchboard without authentication, the API trusts the id the client sends.
-- **One Switchboard process.** The event bus is in memory; several replicas need a shared pub/sub such as Redis behind the same interface.
+- **One Switchboard process.** The event bus is in memory; several replicas need a shared pub/sub such as Redis behind the same interface. Who is active, and how recently each channel notified someone, are in memory too, so several replicas could send an extra notification.
 - **Production storage** should be Postgres (`PH_REACTOR_DATABASE_URL`, `DATABASE_URL`). PGlite caps write throughput, and a very long bulk import grows Vetra's memory.
 - **Deleting a message hides it but keeps its text in the operation history.** Real erasure works on whole documents; options are compacting a bucket into a new one or encrypting message text with keys kept outside the history.
 - **Very large servers.** Members live in the Chat Server document, which suits thousands of members, not hundreds of thousands. Reactor permission groups also cap at 1,000 members, which is why roles are evaluated by the API.
