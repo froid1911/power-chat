@@ -3,20 +3,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type OpusPacket, writeOpus } from "./ogg.js";
 import type { RecorderFile } from "./recorder.js";
 import {
-  advance,
   answer,
   deleteRecording,
+  dropOrphans,
   EMPTY_MS,
   filesOf,
   GIVE_UP_MS,
   keepDays,
+  LATE_FILE_MS,
+  linesOf,
   MAX_RECORDING_MS,
-  type MeetingUpdate,
-  pieceOf,
+  record,
   type RecordingDeps,
   recordingById,
+  soundOf,
   startRecording,
   stopRecording,
+  tidy,
+  transcribe,
   tryAgain,
 } from "./recording.js";
 import {
@@ -57,7 +61,10 @@ class World {
   heard = 0;
   asked = 0;
   failWith: Error | null = null;
-  document: MeetingUpdate[] | null = [];
+  document: string | null = "RECORDING";
+  /** Runs while the recorder starts, or a piece is being transcribed. */
+  meanwhile: (() => Promise<void>) | null = null;
+  gone = false;
   recorderFails = false;
 
   constructor(readonly db: RecordingStore) {}
@@ -80,22 +87,13 @@ class World {
       if (bytes) this.files.set(file.key, bytes);
     }
   }
-  get status() {
-    const last = this.document?.findLast((u) => u.kind === "STATUS");
-    return last?.kind === "STATUS" ? last.status : "RECORDING";
-  }
-  get lines() {
-    return (this.document ?? []).flatMap((u) =>
-      u.kind === "LINES" ? u.lines : [],
-    );
-  }
   deps: RecordingDeps = {
     db: undefined as unknown as RecordingStore,
     prefix: "env",
     keepDays: 30,
     now: () => this.time,
     recorder: {
-      start: (room, track, key) => {
+      start: async (room, track, key) => {
         const egressId = `eg-${this.running.size}`;
         this.running.set(egressId, {
           egressId,
@@ -106,9 +104,9 @@ class World {
           startedAt: this.time,
           error: null,
         });
-        return this.recorderFails
-          ? Promise.reject(new Error("timeout"))
-          : Promise.resolve(egressId);
+        await this.meanwhile?.();
+        if (this.recorderFails) throw new Error("timeout");
+        return egressId;
       },
       stop: (id) => {
         const file = this.running.get(id)!;
@@ -123,26 +121,33 @@ class World {
         ),
     },
     storage: {
-      read: (key) => Promise.resolve(this.files.get(key) ?? null),
+      stream: (key) => {
+        const file = this.files.get(key);
+        return Promise.resolve(file ? [file] : null);
+      },
+      part: (key, from, to) =>
+        Promise.resolve(this.files.get(key)?.subarray(from, to) ?? null),
       remove: (key) => {
         this.files.delete(key);
         return Promise.resolve();
       },
     },
-    transcribe: () => {
+    transcribe: async () => {
       this.asked += 1;
-      if (this.failWith) return Promise.reject(this.failWith);
+      await this.meanwhile?.();
+      if (this.failWith) throw this.failWith;
       this.heard += 1;
-      return Promise.resolve(`text ${this.heard}`);
+      return `text ${this.heard}`;
     },
     roomOf: () => Promise.resolve(this.room),
     people: () => Promise.resolve(this.inside),
     mayTalk: (_server, _channel, id) => Promise.resolve(!this.silenced.has(id)),
-    write: (_id, updates) => {
-      this.document?.push(...updates);
+    exists: () => Promise.resolve(!this.gone),
+    setStatus: (_id, status) => {
+      this.document = status;
       return Promise.resolve();
     },
-    statusOf: () => Promise.resolve(this.document && this.status),
+    statusOf: () => Promise.resolve(this.document),
     removeDocument: () => {
       this.document = null;
       return Promise.resolve();
@@ -155,10 +160,15 @@ let world: World;
 let id: string;
 const step = (times = 1) =>
   (async () => {
-    for (let i = 0; i < times; i++) await advance(world.deps);
+    for (let i = 0; i < times; i++) {
+      await record(world.deps);
+      await transcribe(world.deps);
+      await tidy(world.deps);
+    }
   })();
 const agree = (who: string, yes = true) =>
   answer(world.db, id, { id: who, name: who.toUpperCase() }, yes);
+const lines = () => linesOf(world.db, id);
 const files = () => filesOf(world.db, id);
 const row = () => recordingById(world.db, id);
 
@@ -226,7 +236,7 @@ describe("who is recorded", () => {
     expect([...world.files.keys()]).toEqual([]);
     await stopRecording(world.db, id, world.time);
     await step(3);
-    expect(world.lines.every((l) => l.speakerId === "ann")).toBe(true);
+    expect((await lines()).every((l) => l.speakerId === "ann")).toBe(true);
   });
 
   it("finds a file the recorder started although its answer got lost", async () => {
@@ -262,7 +272,7 @@ describe("the end of a recording", () => {
     await stopRecording(world.db, id, world.time);
     await step(2);
     expect((await row())?.state).toBe("READY");
-    expect(world.lines).toEqual([]);
+    expect(await lines()).toEqual([]);
   });
 });
 
@@ -284,18 +294,15 @@ describe("the text", () => {
 
   it("puts everyone's words at their time in the meeting", async () => {
     await step(2);
-    const lines = [...world.lines].sort((a, b) => a.startMs - b.startMs);
-    expect(lines.map((l) => [l.speakerId, l.startMs, l.endMs])).toEqual([
+    expect(
+      (await lines()).map((l) => [l.speakerId, l.startMs, l.endMs]),
+    ).toEqual([
       ["ann", 10_000, 12_200],
       ["bob", 15_000, 19_000],
       ["ann", 16_800, 20_000],
     ]);
     expect(await row()).toMatchObject({ state: "READY", problem: null });
-    expect(world.document).toContainEqual({
-      kind: "SPEAKER",
-      id: "ann",
-      name: "ANN",
-    });
+    expect(world.document).toBe("READY");
   });
 
   it("waits while the budget is used up, says so, and pays for nothing twice", async () => {
@@ -305,13 +312,7 @@ describe("the text", () => {
       state: "TRANSCRIBING",
       problem: "The budget is used up.",
     });
-    // Two files, but one answer is enough for both, and for one that comes
-    // in later.
-    await world.db
-      .updateTable("recording_files")
-      .set({ next_try: null })
-      .where("user_id", "=", "bob")
-      .execute();
+    // Two files, but one answer is enough for both.
     expect(world.asked).toBeLessThanOrEqual(2);
     const before = world.asked;
     await step(3);
@@ -337,7 +338,7 @@ describe("the text", () => {
       problem: "It answered 400.",
     });
     world.failWith = null;
-    expect(await tryAgain(world.db, id)).toBe(true);
+    expect(await tryAgain(world.db, id, world.time)).toBe(true);
     await step(3);
     expect(await row()).toMatchObject({ state: "READY", problem: null });
     expect(world.heard).toBe(3);
@@ -346,13 +347,150 @@ describe("the text", () => {
   it("plays a line's own sound, and nothing for a made-up one", async () => {
     await step(2);
     const { deps } = world;
-    const line = world.lines.find((l) => l.speakerId === "bob")!;
-    expect((await pieceOf(deps, id, line.id))?.toString("latin1", 0, 4)).toBe(
-      "OggS",
+    const line = (await lines()).find((l) => l.speakerId === "bob")!;
+    const sound = await soundOf(deps, id, line.id);
+    expect(sound?.toString("latin1", 0, 4)).toBe("OggS");
+    expect(await soundOf(deps, id, `${line.id}9`)).toBeNull();
+    expect(await soundOf(deps, id, "../../x-0")).toBeNull();
+    expect(await soundOf(deps, "other", line.id)).toBeNull();
+  });
+
+  it("goes at once when someone takes back their word after the meeting", async () => {
+    await step(2);
+    const theirs = (await lines()).find((l) => l.speakerId === "bob")!;
+    await agree("bob", false);
+    expect((await lines()).map((l) => l.speakerId)).toEqual(["ann", "ann"]);
+    expect(await soundOf(world.deps, id, theirs.id)).toBeNull();
+    await step();
+    expect(world.files.size).toBe(1);
+  });
+
+  it("isn't asked for any more once someone says no or it is deleted", async () => {
+    world.meanwhile = async () => {
+      world.meanwhile = null;
+      await deleteRecording(world.db, id);
+    };
+    await step(4);
+    // One was on its way; it isn't kept, and no other follows.
+    expect(world.asked).toBeLessThanOrEqual(2);
+    expect(await lines()).toEqual([]);
+    expect(
+      await world.db.selectFrom("recording_lines").selectAll().execute(),
+    ).toEqual([]);
+    expect(world.files.size).toBe(0);
+  });
+
+  it("of others doesn't wait for a file that always fails", async () => {
+    const fails = world.deps.transcribe!;
+    let first = "";
+    world.deps.transcribe = (file) => {
+      const which = file.length.toString();
+      first ||= which;
+      return which === first
+        ? Promise.reject(new TranscriptionError("It took too long.", false))
+        : fails(file);
+    };
+    await step(2);
+    expect((await lines()).length).toBeGreaterThan(0);
+  });
+
+  it("comes back whole on a second try though a recording failed", async () => {
+    world.enter("cleo");
+    await world.db
+      .updateTable("recording_files")
+      .set({ state: "LOST", started_at: null })
+      .where("user_id", "=", "ann")
+      .execute();
+    world.failWith = new TranscriptionError("It answered 400.", false);
+    await step();
+    world.time += GIVE_UP_MS;
+    await step(2);
+    expect((await row())?.state).toBe("INCOMPLETE");
+    world.failWith = null;
+    await tryAgain(world.db, id, world.time);
+    await step(2);
+    expect((await row())?.state).toBe("INCOMPLETE");
+    expect((await lines()).map((l) => l.speakerId)).toEqual(["bob"]);
+  });
+
+  it("is of no more than the meeting's length", async () => {
+    for (const key of world.files.keys()) {
+      world.files.set(key, sound(2, 3600, 2));
+    }
+    await step(2);
+    expect(await lines()).toHaveLength(2);
+  });
+
+  it("of a file that isn't sound is given up at once", async () => {
+    for (const key of world.files.keys()) {
+      world.files.set(key, Buffer.from("<html>"));
+    }
+    await step(2);
+    expect((await row())?.state).toBe("INCOMPLETE");
+    expect(world.asked).toBe(0);
+  });
+});
+
+describe("a no at an awkward moment", () => {
+  const notRecorded = async () => {
+    await step(3);
+    expect([...world.running.values()].map((f) => f.state)).not.toContain(
+      "RUNNING",
     );
-    expect(await pieceOf(deps, id, `${line.id}9`)).toBeNull();
-    expect(await pieceOf(deps, id, "../../x-0")).toBeNull();
-    expect(await pieceOf(deps, "other", line.id)).toBeNull();
+    world.time += LATE_FILE_MS;
+    await step(2);
+    expect(await files()).toEqual([]);
+    expect(world.files.size).toBe(0);
+  };
+
+  it("counts while it is checked whether they may talk", async () => {
+    world.enter("bob");
+    await agree("bob");
+    world.deps.mayTalk = async () => {
+      await agree("bob", false);
+      return true;
+    };
+    await record(world.deps);
+    expect(world.running.size).toBe(0);
+    await notRecorded();
+  });
+
+  it("counts while the recorder starts", async () => {
+    world.enter("bob");
+    await agree("bob");
+    world.meanwhile = () => agree("bob", false);
+    await record(world.deps);
+    expect([...world.running.values()].map((f) => f.state)).toEqual(["DONE"]);
+    await notRecorded();
+  });
+
+  it("counts though another's file is in trouble", async () => {
+    world.enter("ann", "bob");
+    await agree("ann");
+    await agree("bob");
+    await step();
+    const find = world.deps.recorder.find;
+    world.deps.recorder.find = (egress) =>
+      egress === "eg-0" ? Promise.reject(new Error("down")) : find(egress);
+    world.deps.mayTalk = () => Promise.reject(new Error("no server"));
+    await agree("bob", false);
+    await step();
+    expect(world.running.get("eg-1")?.state).toBe("DONE");
+  });
+
+  it("deletes a file that comes in hours later, too", async () => {
+    world.enter("bob");
+    await agree("bob");
+    await step();
+    const [{ storage_key }] = await files();
+    world.running.clear();
+    await agree("bob", false);
+    world.time += 5 * MINUTE;
+    await step();
+    world.files.set(storage_key, sound(2));
+    world.time += 60 * MINUTE;
+    await step();
+    expect(world.files.size).toBe(0);
   });
 });
 
@@ -370,7 +508,7 @@ describe("a recorder or voice server in trouble", () => {
       state: "INCOMPLETE",
       problem: "A part couldn't be recorded.",
     });
-    expect(world.lines.map((l) => l.speakerId)).toEqual(["bob"]);
+    expect((await lines()).map((l) => l.speakerId)).toEqual(["bob"]);
   });
 
   it("keeps a file the voice server forgot", async () => {
@@ -386,11 +524,33 @@ describe("a recorder or voice server in trouble", () => {
     world.time += 2 * MINUTE;
     await step(3);
     expect((await row())?.state).toBe("READY");
-    expect(world.lines).toHaveLength(1);
+    expect(await lines()).toHaveLength(1);
+  });
+});
+
+describe("a recorder that always fails", () => {
+  it("is asked a few times, not all meeting long", async () => {
+    world.enter("ann");
+    await agree("ann");
+    for (let i = 0; i < 60; i++) {
+      await step();
+      world.end("ann", null);
+      world.time += MINUTE;
+    }
+    expect(world.running.size).toBe(3);
+    expect((await row())?.problem).toBe("A part couldn't be recorded.");
   });
 });
 
 describe("deleting", () => {
+  it("happens by itself once the room is gone", async () => {
+    await dropOrphans(world.deps);
+    expect(await row()).toBeDefined();
+    world.gone = true;
+    await dropOrphans(world.deps);
+    expect(await row()).toBeUndefined();
+  });
+
   it("removes files, text and document of a recording that still runs", async () => {
     world.enter("ann");
     await agree("ann");
@@ -417,7 +577,7 @@ describe("deleting", () => {
     expect(world.files.size).toBe(0);
     expect(await row()).toMatchObject({ state: "READY" });
     expect((await row())?.cleared_at).toBeTruthy();
-    expect(await tryAgain(world.db, id)).toBe(false);
+    expect(await tryAgain(world.db, id, world.time)).toBe(false);
   });
 
   it("takes the days from the settings, within reason", () => {

@@ -55,7 +55,8 @@ function fileOf(item: Item): RecorderFile {
 
 export function liveKitRecorder(
   voice: VoiceConfig,
-  storage: StorageConfig,
+  /** Without one it can still be stopped. */
+  storage: StorageConfig | null,
   request: typeof fetch = fetch,
 ): Recorder {
   const call = async <T>(method: string, body: object): Promise<T> => {
@@ -86,6 +87,7 @@ export function liveKitRecorder(
   };
   return {
     async start(room, trackId, key) {
+      if (!storage) throw new Error("The recording storage isn't set up.");
       const started = await call<Item>("StartTrackEgress", {
         room_name: room,
         track_id: trackId,

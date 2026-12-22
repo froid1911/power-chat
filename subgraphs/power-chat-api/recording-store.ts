@@ -1,6 +1,8 @@
 /**
  * What is known of each recording: kept in tables, so that a restart of
  * Switchboard loses neither a recording that runs nor text already paid for.
+ * The text is here and nowhere else. A document would keep what was deleted
+ * from it in its history, and words must go when their speaker says so.
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 
@@ -19,8 +21,9 @@ export type RecordingState =
 
 /**
  * A file is RECORDING until the recorder is done with it, STORED until its
- * text is there, then DONE; LOST has no file or no text. UNWANTED is deleted
- * unheard: its speaker took back that they agreed.
+ * text is there, then DONE; LOST has no file, or not all of its text.
+ * UNWANTED goes away unheard: its speaker doesn't agree, or no longer does, or
+ * the recording is being deleted. Nothing leads back from there.
  */
 export type FileState = "RECORDING" | "STORED" | "DONE" | "LOST" | "UNWANTED";
 
@@ -37,6 +40,8 @@ export type RecordingRow = {
   /** ISO times throughout. */
   started_at: string;
   ended_at: string | null;
+  /** When missing text is given up. */
+  give_up_at: string | null;
   /** When someone was last in the room. */
   seen_at: string;
   /** Why text is late or missing, as people may read it. */
@@ -73,6 +78,11 @@ export type LineRow = {
   start_ms: number;
   end_ms: number;
   text: string;
+  /** Where its sound is in the file; see `Piece`. */
+  from_sample: number;
+  to_sample: number;
+  from_byte: number;
+  to_byte: number;
 };
 
 export interface RecordingDB {
@@ -97,6 +107,7 @@ export async function setUpRecording(db: RecordingStore): Promise<void> {
     .addColumn("started_by", "varchar(255)", (c) => c.notNull())
     .addColumn("started_at", "varchar(32)", (c) => c.notNull())
     .addColumn("ended_at", "varchar(32)")
+    .addColumn("give_up_at", "varchar(32)")
     .addColumn("seen_at", "varchar(32)", (c) => c.notNull())
     .addColumn("problem", "text")
     .addColumn("cleared_at", "varchar(32)")
@@ -151,6 +162,10 @@ export async function setUpRecording(db: RecordingStore): Promise<void> {
     .addColumn("start_ms", "integer", (c) => c.notNull())
     .addColumn("end_ms", "integer", (c) => c.notNull())
     .addColumn("text", "text", (c) => c.notNull())
+    .addColumn("from_sample", "integer", (c) => c.notNull())
+    .addColumn("to_sample", "integer", (c) => c.notNull())
+    .addColumn("from_byte", "integer", (c) => c.notNull())
+    .addColumn("to_byte", "integer", (c) => c.notNull())
     .addPrimaryKeyConstraint("recording_lines_pk", ["file_id", "piece"])
     .execute();
 }

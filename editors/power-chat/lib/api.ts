@@ -915,30 +915,33 @@ export class ChatApi {
     return data.powerChatMeeting;
   }
 
-  async startRecording(serverId: string, channelId: string, userId: string) {
+  async startRecording(
+    serverId: string,
+    channelId: string,
+    userId: string,
+    windowId: string,
+  ) {
     const data = await this.call<{ powerChatStartRecording: Recording }>(
-      `mutation($serverId:String!,$channelId:String!,$userId:String!){ powerChatStartRecording(serverId:$serverId,channelId:$channelId,userId:$userId){ ${RECORDING} } }`,
-      { serverId, channelId, userId },
+      `mutation($serverId:String!,$channelId:String!,$userId:String!,$windowId:String!){ powerChatStartRecording(serverId:$serverId,channelId:$channelId,userId:$userId,windowId:$windowId){ ${RECORDING} } }`,
+      { serverId, channelId, userId, windowId },
     );
     return data.powerChatStartRecording;
   }
 
-  /** Whether one lets oneself be recorded; false when it has ended. */
+  /**
+   * Whether one lets oneself be recorded. A no counts after the meeting too;
+   * false when one agrees to a recording that has ended.
+   */
   async agreeToRecording(
     serverId: string,
     recordingId: string,
-    user: { id: string; name: string },
+    userId: string,
+    windowId: string,
     agreed: boolean,
   ): Promise<boolean> {
     const data = await this.call<{ powerChatAgreeToRecording: boolean }>(
-      `mutation($serverId:String!,$recordingId:String!,$userId:String!,$userName:String!,$agreed:Boolean!){ powerChatAgreeToRecording(serverId:$serverId,recordingId:$recordingId,userId:$userId,userName:$userName,agreed:$agreed) }`,
-      {
-        serverId,
-        recordingId,
-        userId: user.id,
-        userName: user.name,
-        agreed,
-      },
+      `mutation($serverId:String!,$recordingId:String!,$userId:String!,$windowId:String!,$agreed:Boolean!){ powerChatAgreeToRecording(serverId:$serverId,recordingId:$recordingId,userId:$userId,windowId:$windowId,agreed:$agreed) }`,
+      { serverId, recordingId, userId, windowId, agreed },
     );
     return data.powerChatAgreeToRecording;
   }

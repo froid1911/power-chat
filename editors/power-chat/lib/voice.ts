@@ -576,6 +576,8 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
   };
 
   return {
+    /** The window this call runs in, as Switchboard knows it. */
+    windowId,
     get: () => state,
     subscribe(listener: () => void): () => void {
       listeners.add(listener);

@@ -23,7 +23,7 @@ const LULL_PACKETS = 10;
 export type OpusPacket = { data: Buffer; at: number; samples: number };
 
 /** How long a packet sounds, from its first bytes (RFC 6716, section 3.1). */
-function samplesOf(packet: Buffer): number {
+function samplesOf(packet: Uint8Array): number {
   if (packet.length === 0) return 0;
   const config = packet[0] >> 3;
   const frame =
@@ -34,50 +34,115 @@ function samplesOf(packet: Buffer): number {
         : [120, 240, 480, 960][config & 3];
   const code = packet[0] & 3;
   const frames = code === 0 ? 1 : code < 3 ? 2 : (packet[1] ?? 0) & 63;
+  // No packet may be longer than 120 ms. One that says so would make a short
+  // file look like hours, all to be paid for.
+  if (frame * frames > 5760) throw new Error("This isn't Opus sound.");
   return frame * frames;
 }
 
-export function readOpus(bytes: Buffer): {
-  packets: OpusPacket[];
-} {
-  if (bytes.toString("latin1", 0, 4) !== "OggS") {
-    throw new Error("This isn't an Ogg file.");
+type Page = {
+  /** Where it starts in the file. */
+  from: number;
+  packets: Uint8Array[];
+};
+
+/**
+ * Takes a file as it comes in, in chunks of any size, and hands on the packets
+ * of each page with their time. Only the page at hand is kept.
+ */
+class PageReader {
+  private held: Buffer = Buffer.alloc(0);
+  private offset = 0;
+  private rest: Uint8Array[] = [];
+  private end = 0;
+  private started = false;
+  private broken = false;
+
+  constructor(
+    private readonly onPage: (page: Page, at: number, last: number) => void,
+    /** In a part of a file, the first packet may lack its beginning. */
+    private readonly part = false,
+  ) {}
+
+  push(chunk: Uint8Array): void {
+    if (this.broken) return;
+    this.held = this.held.length
+      ? Buffer.concat([this.held, chunk])
+      : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+    let at = 0;
+    for (;;) {
+      const { held } = this;
+      if (held.length - at < 27) break;
+      if (held.toString("latin1", at, at + 4) !== "OggS") {
+        if (!this.started) throw new Error("This isn't an Ogg file.");
+        this.broken = true;
+        break;
+      }
+      const count = held[at + 26];
+      if (held.length - at < 27 + count) break;
+      const sizes = held.subarray(at + 27, at + 27 + count);
+      const body = sizes.reduce((sum, size) => sum + size, 0);
+      if (held.length - at < 27 + count + body) break;
+      this.page(held.subarray(at, at + 27 + count + body), count);
+      this.started = true;
+      this.offset += 27 + count + body;
+      at += 27 + count + body;
+    }
+    this.held = this.held.subarray(at);
   }
-  const packets: OpusPacket[] = [];
-  let rest: Buffer[] = [];
-  let headers = 2;
-  let end = 0;
-  let offset = 0;
-  while (offset + 27 <= bytes.length) {
-    if (bytes.toString("latin1", offset, offset + 4) !== "OggS") break;
-    const granule = Number(bytes.readBigInt64LE(offset + 6));
-    const count = bytes[offset + 26];
-    const sizes = bytes.subarray(offset + 27, offset + 27 + count);
-    let from = offset + 27 + count;
-    // A page that was cut off isn't used.
-    if (from + sizes.reduce((sum, size) => sum + size, 0) > bytes.length) break;
-    const done: Buffer[] = [];
-    for (const size of sizes) {
-      rest.push(bytes.subarray(from, from + size));
+
+  /** To be called at the end, for a file with nothing in it. */
+  finish(): void {
+    if (!this.started) throw new Error("This isn't an Ogg file.");
+  }
+
+  private page(page: Buffer, count: number): void {
+    const granule = Number(page.readBigInt64LE(6));
+    let from = 27 + count;
+    // The rest of a packet whose beginning isn't in this part.
+    let orphan = this.part && !this.started && (page[5] & 1) === 1;
+    const packets: Uint8Array[] = [];
+    for (const size of page.subarray(27, 27 + count)) {
+      this.rest.push(page.subarray(from, from + size));
       from += size;
       if (size === 255) continue;
-      const data = Buffer.concat(rest);
-      rest = [];
-      if (headers > 0) headers -= 1;
-      else done.push(data);
+      const data =
+        this.rest.length > 1 ? Buffer.concat(this.rest) : this.rest[0];
+      this.rest = [];
+      if (orphan) orphan = false;
+      else if (!isHeader(data)) packets.push(data);
     }
-    offset = from;
-    if (done.length === 0) continue;
-    const lengths = done.map(samplesOf);
-    const length = lengths.reduce((sum, one) => sum + one, 0);
+    // Bytes that go on in the next page outlive this chunk.
+    this.rest = this.rest.map((bytes) => Buffer.from(bytes));
+    if (packets.length === 0) return;
+    const length = packets.reduce((sum, p) => sum + samplesOf(p), 0);
     // The page says when it ends. A later time than counted is a gap.
-    let at = Math.max(end, granule - length);
-    for (const [i, data] of done.entries()) {
-      packets.push({ data, at, samples: lengths[i] });
-      at += lengths[i];
-    }
-    end = at;
+    const at = Math.max(this.end, granule - length);
+    this.end = at + length;
+    this.onPage({ from: this.offset, packets }, at, this.offset + page.length);
   }
+}
+
+const isHeader = (data: Uint8Array) =>
+  data.length >= 8 &&
+  /^Opus(Head|Tags)$/.test(Buffer.from(data.subarray(0, 8)).toString("latin1"));
+
+/** All packets of a file, or of whole pages cut out of one. */
+export function readOpus(
+  bytes: Uint8Array,
+  part = false,
+): { packets: OpusPacket[] } {
+  const packets: OpusPacket[] = [];
+  const reader = new PageReader((page, start) => {
+    let at = start;
+    for (const data of page.packets) {
+      const samples = samplesOf(data);
+      packets.push({ data: Buffer.from(data), at, samples });
+      at += samples;
+    }
+  }, part);
+  reader.push(bytes);
+  reader.finish();
   return { packets };
 }
 
@@ -163,41 +228,99 @@ export function writeOpus(packets: OpusPacket[]): Buffer {
   return Buffer.concat(pages);
 }
 
-export type Piece = { startMs: number; endMs: number; file: Buffer };
+/** One stretch of speech: when it is, and which bytes of the file hold it. */
+export type Piece = {
+  startMs: number;
+  endMs: number;
+  /** In 48,000ths of a second. */
+  from: number;
+  to: number;
+  fromByte: number;
+  /** The first byte after it. */
+  toByte: number;
+};
 
-/** Someone's speech in pieces of at most 30 seconds, long pauses left out. */
-export function cutSpeech(bytes: Buffer): Piece[] {
-  const { packets } = readOpus(bytes);
-  const end = (p: OpusPacket) => p.at + p.samples;
-  // Stretches of speech: from the first loud packet to the last before a pause.
+const ms = (samples: number) => Math.round((samples / RATE) * 1000);
+
+/**
+ * Finds someone's speech in a file that comes in chunks: pieces of at most 30
+ * seconds, long pauses left out. Keeps a few numbers for each packet, never
+ * the sound, so that hours of it take little memory.
+ */
+export async function findSpeech(
+  chunks: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+): Promise<Piece[]> {
+  const size: number[] = [];
+  const at: number[] = [];
+  const samples: number[] = [];
+  const pageOf: number[] = [];
+  const pages: Array<[from: number, to: number]> = [];
+  const reader = new PageReader((page, start, last) => {
+    pages.push([page.from, last]);
+    let time = start;
+    for (const data of page.packets) {
+      size.push(data.length);
+      at.push(time);
+      samples.push(samplesOf(data));
+      pageOf.push(pages.length - 1);
+      time += samples.at(-1)!;
+    }
+  });
+  for await (const chunk of chunks) reader.push(chunk);
+  reader.finish();
+  const end = (i: number) => at[i] + samples[i];
+
+  // From the first loud packet to the last before a pause.
   const stretches: Array<{ from: number; to: number; loud: number }> = [];
-  for (const [i, packet] of packets.entries()) {
-    if (packet.data.length <= QUIET_BYTES) continue;
+  for (let i = 0; i < size.length; i++) {
+    if (size[i] <= QUIET_BYTES) continue;
     const last = stretches.at(-1);
-    if (last && packet.at - end(packets[last.to]) < PAUSE) {
+    if (last && at[i] - end(last.to) < PAUSE) {
       last.to = i;
-      last.loud += packet.samples;
+      last.loud += samples[i];
     } else {
-      stretches.push({ from: i, to: i, loud: packet.samples });
+      stretches.push({ from: i, to: i, loud: samples[i] });
     }
   }
+  /** Where a piece ends: at the end, or at the quietest moment before 30 s. */
+  const lastOfPiece = (from: number, to: number): number => {
+    const ends = (i: number) => end(i) - at[from];
+    if (ends(to) <= MOST) return to;
+    let best = from;
+    let least = Infinity;
+    let sum = 0;
+    for (let i = from; i <= to && ends(i) <= MOST; i++) {
+      sum += size[i];
+      if (i - from >= LULL_PACKETS) sum -= size[i - LULL_PACKETS];
+      // Of two equal moments the later one, for fewer pieces.
+      if (ends(i) < EARLIEST_CUT || sum <= least) {
+        if (ends(i) >= EARLIEST_CUT) least = sum;
+        best = i;
+      }
+    }
+    // The middle of the lull, not its end.
+    return ends(best) > EARLIEST_CUT
+      ? Math.max(from, best - LULL_PACKETS / 2)
+      : best;
+  };
   const pieces: Piece[] = [];
   for (const stretch of stretches) {
     if (stretch.loud < LEAST) continue;
     let { from, to } = stretch;
-    const [start, stop] = [packets[from].at, end(packets[to])];
-    while (from > 0 && start - packets[from - 1].at <= MARGIN) from -= 1;
-    while (to < packets.length - 1 && end(packets[to + 1]) - stop <= MARGIN) {
-      to += 1;
-    }
+    const [start, stop] = [at[from], end(to)];
+    while (from > 0 && start - at[from - 1] <= MARGIN) from -= 1;
+    while (to < size.length - 1 && end(to + 1) - stop <= MARGIN) to += 1;
     while (from <= to) {
-      const until = lastOfPiece(packets, from, to);
-      const cut = packets.slice(from, until + 1);
-      const first = cut[0].at;
+      const until = lastOfPiece(from, to);
+      // A packet may have begun on the page before.
+      const page = Math.max(0, pageOf[from] - 1);
       pieces.push({
-        startMs: Math.round((first / RATE) * 1000),
-        endMs: Math.round((end(packets[until]) / RATE) * 1000),
-        file: writeOpus(cut.map((p) => ({ ...p, at: p.at - first }))),
+        startMs: ms(at[from]),
+        endMs: ms(end(until)),
+        from: at[from],
+        to: end(until),
+        fromByte: pages[page][0],
+        toByte: pages[pageOf[until]][1],
       });
       from = until + 1;
     }
@@ -205,27 +328,16 @@ export function cutSpeech(bytes: Buffer): Piece[] {
   return pieces;
 }
 
-/** Where a piece ends: at the end, or at the quietest moment before 30 s. */
-function lastOfPiece(packets: OpusPacket[], from: number, to: number): number {
-  const start = packets[from].at;
-  const ends = (i: number) => packets[i].at + packets[i].samples - start;
-  if (ends(to) <= MOST) return to;
-  let best = from;
-  let least = Infinity;
-  let sum = 0;
-  for (let i = from; i <= to && ends(i) <= MOST; i++) {
-    sum += packets[i].data.length;
-    if (i - from >= LULL_PACKETS) sum -= packets[i - LULL_PACKETS].data.length;
-    if (ends(i) < EARLIEST_CUT) {
-      best = i;
-      continue;
-    }
-    // The later of two equal moments, for fewer pieces.
-    if (sum <= least) {
-      least = sum;
-      best = i;
-    }
-  }
-  // The middle of the lull, not its end.
-  return ends(best) > EARLIEST_CUT ? best - LULL_PACKETS / 2 : best;
+/** A piece as a file of its own, from the bytes that hold it. */
+export function cutOut(
+  bytes: Uint8Array,
+  { from, to }: Pick<Piece, "from" | "to">,
+): Buffer {
+  const { packets } = readOpus(bytes, true);
+  const inside = packets.filter((p) => {
+    const middle = p.at + p.samples / 2;
+    return middle >= from && middle < to;
+  });
+  const first = inside[0]?.at ?? 0;
+  return writeOpus(inside.map((p) => ({ ...p, at: p.at - first })));
 }

@@ -8,8 +8,3 @@ export const AlreadyStarted = ph.error("AlreadyStarted", {
 export const NotStarted = ph.error("NotStarted", {
   description: "The meeting has no recording yet.",
 });
-
-export const WrongLines = ph.error("WrongLines", {
-  description:
-    "Lines need a speaker of the meeting, a time that doesn't run backwards, and come at most 200 at once.",
-});

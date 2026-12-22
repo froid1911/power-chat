@@ -5,7 +5,7 @@ import type { Me } from "../lib/identity.js";
 import { useChat } from "../lib/chat.js";
 import { useRecordings } from "../lib/recordings.js";
 import type { Channel } from "../lib/server.js";
-import type { VideoFeed, VoiceState } from "../lib/voice.js";
+import { type VideoFeed, voice, type VoiceState } from "../lib/voice.js";
 import {
   ExpandIcon,
   HandIcon,
@@ -236,7 +236,7 @@ export function VoiceStage({
   const answerTo = (id: string, agreed: boolean) => {
     if (agreed) onAgree();
     void api
-      .agreeToRecording(serverId, id, { id: me.id, name: me.name }, agreed)
+      .agreeToRecording(serverId, id, me.id, voice.windowId, agreed)
       .catch(say)
       .finally(refresh);
   };
@@ -246,7 +246,7 @@ export function VoiceStage({
     void (
       running
         ? api.changeRecording("Stop", serverId, running.id, me.id)
-        : api.startRecording(serverId, channel.id, me.id)
+        : api.startRecording(serverId, channel.id, me.id, voice.windowId)
     )
       .catch(say)
       .finally(() => {

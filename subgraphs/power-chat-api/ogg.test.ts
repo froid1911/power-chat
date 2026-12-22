@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { cutSpeech, readOpus, writeOpus, type OpusPacket } from "./ogg.js";
+import {
+  cutOut,
+  findSpeech,
+  readOpus,
+  writeOpus,
+  type OpusPacket,
+} from "./ogg.js";
 
 /** 20 ms of stereo sound, as LiveKit's recorder writes it (TOC 252). */
 const packet = (size: number, fill = 7) => {
@@ -20,8 +26,14 @@ const file = (...parts: Buffer[][]) => {
   });
   return writeOpus(packets);
 };
-const spans = (bytes: Buffer) =>
-  cutSpeech(bytes).map((p) => [p.startMs, p.endMs]);
+/** In odd chunks, as a network gives them. */
+function* chunked(bytes: Buffer, size = 1000) {
+  for (let i = 0; i < bytes.length; i += size) {
+    yield bytes.subarray(i, i + size);
+  }
+}
+const spans = async (bytes: Buffer) =>
+  (await findSpeech(chunked(bytes))).map((p) => [p.startMs, p.endMs]);
 
 describe("Ogg Opus files", () => {
   it("reads back what it wrote, packets longer than a page segment included", () => {
@@ -58,46 +70,71 @@ describe("Ogg Opus files", () => {
 });
 
 describe("cutting at pauses", () => {
-  it("leaves out long silence and keeps each piece's time", () => {
-    expect(spans(file(quiet(5), talk(4), quiet(10), talk(2)))).toEqual([
+  it("leaves out long silence and keeps each piece's time", async () => {
+    expect(await spans(file(quiet(5), talk(4), quiet(10), talk(2)))).toEqual([
       [4800, 9200],
       [18800, 21000],
     ]);
   });
 
-  it("keeps a short pause inside a sentence", () => {
-    expect(spans(file(talk(2), quiet(1), talk(2)))).toEqual([[0, 5000]]);
+  it("keeps a short pause inside a sentence", async () => {
+    expect(await spans(file(talk(2), quiet(1), talk(2)))).toEqual([[0, 5000]]);
   });
 
-  it("cuts someone who talks on at the quietest moment", () => {
-    const pieces = spans(file(talk(24), talk(1, 40), talk(20)));
+  it("cuts someone who talks on at the quietest moment", async () => {
+    const pieces = await spans(file(talk(24), talk(1, 40), talk(20)));
     expect(pieces).toHaveLength(2);
     expect(pieces[0][1]).toBeGreaterThanOrEqual(24_000);
     expect(pieces[0][1]).toBeLessThanOrEqual(25_000);
     expect(pieces[1][0]).toBe(pieces[0][1]);
   });
 
-  it("never makes a piece longer than 30 seconds", () => {
-    for (const [start, end] of spans(file(talk(200)))) {
+  it("never makes a piece longer than 30 seconds", async () => {
+    for (const [start, end] of await spans(file(talk(200)))) {
       expect(end - start).toBeLessThanOrEqual(30_000);
     }
   });
 
-  it("gives nothing for silence, a click or an empty file", () => {
-    expect(spans(file(quiet(60)))).toEqual([]);
-    expect(spans(file(quiet(3), [packet(300)], quiet(3)))).toEqual([]);
-    expect(spans(file([]))).toEqual([]);
+  it("gives nothing for silence, a click or an empty file", async () => {
+    expect(await spans(file(quiet(60)))).toEqual([]);
+    expect(await spans(file(quiet(3), [packet(300)], quiet(3)))).toEqual([]);
+    expect(await spans(file([]))).toEqual([]);
   });
 
-  it("hears a quick yes", () => {
+  it("hears a quick yes", async () => {
     const yes = talk(1).slice(0, 10);
-    expect(spans(file(quiet(3), yes, quiet(3)))).toEqual([[2800, 3400]]);
+    expect(await spans(file(quiet(3), yes, quiet(3)))).toEqual([[2800, 3400]]);
   });
 
-  it("makes each piece a file of its own", () => {
-    const [, second] = cutSpeech(file(talk(2), quiet(5), talk(3)));
-    const { packets } = readOpus(second.file);
-    expect(packets[0].at).toBe(0);
-    expect(packets).toHaveLength(160);
+  it("cuts each piece out of the bytes it names, whatever the chunks", async () => {
+    const whole = file(talk(40), quiet(5), talk(3), quiet(2), talk(1));
+    const pieces = await findSpeech(chunked(whole, 777));
+    expect(pieces).toEqual(await findSpeech([whole]));
+    expect(pieces.length).toBeGreaterThanOrEqual(4);
+    for (const piece of pieces) {
+      const bytes = whole.subarray(piece.fromByte, piece.toByte);
+      const { packets } = readOpus(cutOut(bytes, piece));
+      expect(packets[0].at).toBe(0);
+      expect(packets).toHaveLength((piece.to - piece.from) / 960);
+    }
+    const { fromByte, toByte } = pieces.at(-1)!;
+    expect(toByte - fromByte).toBeLessThan(whole.length / 10);
+  });
+
+  it("refuses packets that claim to be longer than any can be", async () => {
+    // 63 frames of 60 ms in a few bytes.
+    const liar = Buffer.alloc(20, 7);
+    liar[0] = 27;
+    liar[1] = 63;
+    await expect(spans(file([liar, liar]))).rejects.toThrow("Opus");
+  });
+
+  it("goes through a four-hour file quickly", async () => {
+    const hours = file(
+      ...Array.from({ length: 480 }, () => [talk(1), quiet(29)]).flat(),
+    );
+    const start = performance.now();
+    expect(await spans(hours)).toHaveLength(480);
+    expect(performance.now() - start).toBeLessThan(5000);
   });
 });

@@ -163,19 +163,21 @@ import {
   unreadFor,
 } from "./reads.js";
 import {
-  advance,
   answer,
   answersOf,
-  type Course,
   deleteRecording,
+  dropOrphans,
   keepDays,
-  type MeetingUpdate,
-  pieceOf,
-  type RecordingDeps,
+  linesOf,
+  record as takeRecordings,
   recordingById,
+  type RecordingDeps,
   runningIn,
+  soundOf,
   startRecording,
   stopRecording,
+  tidy,
+  transcribe as transcribeRecordings,
   tryAgain,
 } from "./recording.js";
 import {
@@ -406,21 +408,6 @@ function rejection(outcome: unknown): Error {
   return rejectionGraphQLError(
     outcome as Parameters<typeof rejectionGraphQLError>[0],
   );
-}
-
-/** One step of the engine, as the meeting document's own action. */
-function meetingAction(update: MeetingUpdate) {
-  switch (update.kind) {
-    case "SPEAKER":
-      return Meeting.actions.addSpeaker({ id: update.id, name: update.name });
-    case "LINES":
-      return Meeting.actions.addLines({ lines: update.lines });
-    case "STATUS":
-      return Meeting.actions.setMeetingStatus({
-        status: update.status,
-        endedAt: update.endedAt,
-      });
-  }
 }
 
 type Outcome = { kind: string; message?: string };
@@ -1104,7 +1091,11 @@ export class PowerChatApiSubgraph extends Subgraph {
   // ── recordings ──────────────────────────────────────────────────────────
 
   private recordingDb: Promise<RecordingStore> | null = null;
-  private courses = new Map<string, { again: boolean }>();
+  private courses = new Map<
+    string,
+    { again: boolean; busy: boolean; timer?: ReturnType<typeof setTimeout> }
+  >();
+  private orphansAt = 0;
   private recordingsPath: string | null = null;
 
   recordings(): Promise<RecordingStore> {
@@ -1132,42 +1123,51 @@ export class PowerChatApiSubgraph extends Subgraph {
     );
   }
 
+  /**
+   * Also with only a part of it set up: what runs must still end, and what
+   * is to be deleted must go.
+   */
   private async recordingDeps(): Promise<RecordingDeps | null> {
     const voice = voiceConfig();
     const storage = storageConfig();
     const transcription = transcriptionConfig();
     const writer = serverWriter();
-    if (!voice || !storage || !transcription || !writer) return null;
+    if (!voice || !writer) return null;
+    const none = () =>
+      Promise.reject(new Error("The recording storage isn't set up."));
     const rooms = await this.voices();
     const live = liveKit(voice);
     const read = this.clientsOf(undefined).read;
     return {
       db: await this.recordings(),
       recorder: liveKitRecorder(voice, storage),
-      storage: objectStorage(storage),
-      transcribe: transcriber(transcription),
-      prefix: storage.prefix,
+      storage: storage
+        ? objectStorage(storage)
+        : { stream: none, part: none, remove: none },
+      transcribe: transcription && transcriber(transcription),
+      prefix: storage?.prefix ?? "",
       keepDays: keepDays(),
       roomOf: (serverId, channelId) => roomOf(rooms, serverId, channelId),
       people: async (room) =>
         (await live.among([room])).length > 0 ? live.people(room) : [],
       mayTalk: async (serverId, channelId, userId) =>
         (await this.voiceRightNow(serverId, channelId, userId)) === "TALK",
-      write: async (documentId, updates) => {
-        await writer.execute(documentId, "main", updates.map(meetingAction));
+      exists: async (serverId, channelId) => {
+        const document = await this.documentOrNull(serverId);
+        if (!document) return false;
+        const { state } = await this.loadServer(read, serverId);
+        return state.channels.some((c) => c.id === channelId);
+      },
+      setStatus: async (documentId, status, endedAt) => {
+        await writer.execute(documentId, "main", [
+          Meeting.actions.setMeetingStatus({ status, endedAt }),
+        ]);
       },
       statusOf: async (documentId) => {
-        try {
-          const document = await read.get(documentId);
-          return Meeting.utils.isDocumentOfType(document)
-            ? (document.state.global.status ?? "NONE")
-            : null;
-        } catch (error) {
-          if (/not found|does not exist|no document/i.test(String(error))) {
-            return null;
-          }
-          throw error;
-        }
+        const document = await this.documentOrNull(documentId);
+        return Meeting.utils.isDocumentOfType(document)
+          ? (document.state.global.status ?? "NONE")
+          : null;
       },
       removeDocument: async (documentId) => {
         await writer.deleteDocument(documentId, "none");
@@ -1175,6 +1175,23 @@ export class PowerChatApiSubgraph extends Subgraph {
       changed: (row) => this.recordingChanged(row),
       now: () => Date.now(),
     };
+  }
+
+  /** A document, or null once it is deleted; any other failure is one. */
+  private async documentOrNull(id: string) {
+    try {
+      const document = await this.clientsOf(undefined).read.get(id);
+      // Some Switchboards still give out a deleted one.
+      const { document: about } = document.state as {
+        document?: { isDeleted?: boolean };
+      };
+      return about?.isDeleted ? null : document;
+    } catch (error) {
+      if (/not found|does not exist|no document/i.test(String(error))) {
+        return null;
+      }
+      throw error;
+    }
   }
 
   recordingChanged(row: RecordingRow): void {
@@ -1191,36 +1208,49 @@ export class PowerChatApiSubgraph extends Subgraph {
    * that run don't wait for the text of others.
    */
   tendRecordings(): void {
-    void this.tend("live", ["RECORDING"]);
-    void this.tend("ended", ["TRANSCRIBING", "DELETING"]);
+    void this.tend("live", takeRecordings);
+    void this.tend("ended", transcribeRecordings);
+    void this.tend("unwanted", async (deps) => {
+      if (Date.now() - this.orphansAt > 10 * 60_000) {
+        this.orphansAt = Date.now();
+        await dropOrphans(deps);
+      }
+      return tidy(deps);
+    });
   }
 
-  private async tend(which: string, states: Course[]): Promise<void> {
-    const course = this.courses.get(which);
-    if (course) {
+  /** One pass at a time and one timer for each, however often it is asked. */
+  private async tend(
+    which: string,
+    pass: (deps: RecordingDeps) => Promise<boolean>,
+  ): Promise<void> {
+    const course = this.courses.get(which) ?? { again: false, busy: false };
+    this.courses.set(which, course);
+    if (course.busy) {
       course.again = true;
       return;
     }
-    const mine = { again: false };
-    this.courses.set(which, mine);
+    course.busy = true;
+    clearTimeout(course.timer);
     let more = false;
     try {
       const deps = await this.recordingDeps();
       do {
-        mine.again = false;
-        more = deps !== null && (await advance(deps, states));
-      } while (mine.again);
+        course.again = false;
+        more = deps !== null && (await pass(deps));
+      } while (course.again && !this.closed);
     } catch (error) {
       console.warn(
         `[power-chat] couldn't look after the recordings: ${(error as Error).message}`,
       );
     } finally {
-      this.courses.delete(which);
+      course.busy = false;
     }
     if (!more || this.closed) return;
-    setTimeout(() => {
-      if (!this.closed) void this.tend(which, states);
-    }, 3000).unref();
+    course.timer = setTimeout(() => {
+      if (!this.closed) void this.tend(which, pass);
+    }, 3000);
+    course.timer.unref();
   }
   private closed = false;
 
@@ -1237,7 +1267,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     if (!channel || level === "NONE") {
       throw new ForbiddenError("to see this room's recordings");
     }
-    return { channel, manages: atLeast(level, "ADMIN") };
+    return { state, channel, manages: atLeast(level, "ADMIN") };
   }
 
   private async asRecording(
@@ -1287,7 +1317,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       .where("channel_id", "=", channelId)
       .where("state", "!=", "DELETING")
       .orderBy("started_at", "desc")
-      .limit(100)
+      .limit(1000)
       .execute();
     return {
       canRecord: manages && channel.kind === "VOICE" && this.canRecord(),
@@ -1310,13 +1340,100 @@ export class PowerChatApiSubgraph extends Subgraph {
         extensions: { code: "RECORDING_NOT_FOUND" },
       });
     }
-    const { manages } = await this.recordingRights(
+    const { state, manages } = await this.recordingRights(
       read,
       serverId,
       row.channel_id,
       viewer,
     );
-    return { row, manages, mine: manages || row.started_by === viewer };
+    return { row, state, mine: manages || row.started_by === viewer };
+  }
+
+  /** Refuses whoever isn't in this room's call with this very window. */
+  async assertInCall(
+    serverId: string,
+    channelId: string,
+    userId: string,
+    windowId: string,
+  ): Promise<void> {
+    const rooms = await this.voices();
+    const [call, room] = await Promise.all([
+      callOf(rooms, userId),
+      roomOf(rooms, serverId, channelId),
+    ]);
+    // Only the window knows its id: on an open Switchboard, where anyone may
+    // claim to be anyone, nobody else can say yes for them.
+    if (call?.room !== room || call.windowId !== windowId) {
+      throw new GraphQLError("Join the room first.", {
+        extensions: { code: "NOT_IN_CALL" },
+      });
+    }
+  }
+
+  /** Whether someone lets themselves be recorded; false when it has ended. */
+  async answerRecording(
+    request: Context,
+    args: {
+      serverId: string;
+      recordingId: string;
+      userId: string;
+      windowId: string;
+      agreed: boolean;
+    },
+  ): Promise<boolean> {
+    const userId = this.voiceUser(request, args.userId);
+    const db = await this.recordings();
+    if (!args.agreed) {
+      // A no needs nothing but to be theirs: not the room, which they may
+      // have lost, nor a recording that still runs.
+      const row = await recordingById(db, args.recordingId);
+      if (!row || row.server_id !== args.serverId) return true;
+      const before = (await answersOf(db, row.id)).get(userId);
+      if (before || row.state === "RECORDING") {
+        const name = before?.name ?? "";
+        await answer(db, row.id, { id: userId, name }, false);
+        this.recordingChanged(row);
+        this.tendRecordings();
+      }
+      return true;
+    }
+    await this.assertCanUseServer(args.serverId, request, userId);
+    const { row, state } = await this.recordingFor(
+      request.clients.read,
+      args.serverId,
+      args.recordingId,
+      userId,
+    );
+    await this.assertInCall(
+      args.serverId,
+      row.channel_id,
+      userId,
+      args.windowId,
+    );
+    if (row.state !== "RECORDING") return false;
+    // The name everyone knows them by here, not one they send along.
+    const name = state.members.find((m) => m.id === userId)?.name ?? userId;
+    await answer(db, row.id, { id: userId, name }, true);
+    this.recordingChanged(row);
+    this.tendRecordings();
+    return true;
+  }
+
+  /** A recording the caller may stop, delete or retry, or an error. */
+  async ownRecording(
+    request: Context,
+    args: { serverId: string; recordingId: string; userId: string },
+  ): Promise<RecordingRow> {
+    const userId = this.voiceUser(request, args.userId);
+    await this.assertCanUseServer(args.serverId, request, userId);
+    const { row, mine } = await this.recordingFor(
+      request.clients.read,
+      args.serverId,
+      args.recordingId,
+      userId,
+    );
+    if (!mine) throw new ForbiddenError("to change this recording");
+    return row;
   }
 
   /** Records the call someone is in, for everyone who then agrees. */
@@ -1325,6 +1442,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     serverId: string,
     channelId: string,
     userId: string,
+    windowId: string,
   ) {
     if (!this.canRecord()) {
       throw new GraphQLError("Recording isn't set up on this Switchboard.", {
@@ -1340,11 +1458,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     if (!manages || channel.kind !== "VOICE") {
       throw new ForbiddenError("to record this room");
     }
-    const rooms = await this.voices();
-    const call = await callOf(rooms, userId);
-    if (call?.room !== (await roomOf(rooms, serverId, channelId))) {
-      throw new GraphQLError("Join the room to record it.");
-    }
+    await this.assertInCall(serverId, channelId, userId, windowId);
     const db = await this.recordings();
     const row = await withLock(`record:${serverId}:${channelId}`, async () => {
       const running = await runningIn(db, serverId, channelId);
@@ -1409,7 +1523,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     } catch {
       return missing();
     }
-    const sound = await pieceOf(
+    const sound = await soundOf(
       { db, storage: objectStorage(storage) },
       row.id,
       line,
@@ -2011,6 +2125,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   override async onDisconnect(): Promise<void> {
     clearInterval(this.voiceTimer);
     this.closed = true;
+    for (const { timer } of this.courses.values()) clearTimeout(timer);
     for (const route of this.routes.splice(0)) route.dispose();
     await super.onDisconnect();
   }
@@ -4302,16 +4417,14 @@ export class PowerChatApiSubgraph extends Subgraph {
             subgraph.actor(request, args.userId),
           );
           if (row.state !== "READY" && row.state !== "INCOMPLETE") return [];
-          // The document is protected; the checks above stand for it.
-          const document = await subgraph
-            .clientsOf(undefined)
-            .read.get(row.document_id);
-          if (!Meeting.utils.isDocumentOfType(document)) return [];
-          const { lines, speakers } = document.state.global;
-          const names = new Map(speakers.map((s) => [s.id, s.name]));
+          const db = await subgraph.recordings();
+          const [lines, people] = await Promise.all([
+            linesOf(db, row.id),
+            answersOf(db, row.id),
+          ]);
           return lines.map((line) => ({
             ...line,
-            speakerName: names.get(line.speakerId) ?? line.speakerId,
+            speakerName: people.get(line.speakerId)?.name ?? line.speakerId,
           }));
         },
       }),
@@ -4323,6 +4436,10 @@ export class PowerChatApiSubgraph extends Subgraph {
           serverId: ph.String({ required: true }),
           channelId: ph.String({ required: true }),
           userId: ph.String({ required: true }),
+          windowId: ph.String({
+            required: true,
+            description: "The window the caller's call runs in.",
+          }),
         },
         type: ph.ref(PowerChatRecording, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
@@ -4336,45 +4453,27 @@ export class PowerChatApiSubgraph extends Subgraph {
             args.serverId,
             args.channelId,
             subgraph.voiceUser(request, args.userId),
+            args.windowId,
           );
         },
       }),
 
       schema.mutation("powerChatAgreeToRecording", {
         description:
-          "Says whether the caller agrees to be recorded. Taking it back deletes what was recorded of them. False when the recording has ended.",
+          "Says whether the caller agrees to be recorded. A no counts at any time, also after the meeting and without access to the room: their sound and their words are deleted. False when they agree to a recording that has ended.",
         args: {
           serverId: ph.String({ required: true }),
           recordingId: ph.String({ required: true }),
           userId: ph.String({ required: true }),
-          userName: ph.String({ required: true }),
+          windowId: ph.String({
+            required: true,
+            description: "The window the caller's call runs in.",
+          }),
           agreed: ph.Boolean({ required: true }),
         },
         type: ph.Boolean({ required: true }),
-        resolve: async ({ args, request, subgraph }) => {
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.userId),
-          );
-          const userId = subgraph.voiceUser(request, args.userId);
-          const { row } = await subgraph.recordingFor(
-            request.clients.read,
-            args.serverId,
-            args.recordingId,
-            userId,
-          );
-          if (row.state !== "RECORDING") return false;
-          await answer(
-            await subgraph.recordings(),
-            row.id,
-            { id: userId, name: args.userName.trim().slice(0, 100) || userId },
-            args.agreed,
-          );
-          subgraph.recordingChanged(row);
-          subgraph.tendRecordings();
-          return true;
-        },
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.answerRecording(request, args),
       }),
 
       schema.mutation("powerChatStopRecording", {
@@ -4387,19 +4486,9 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.userId),
-          );
-          const { row, mine } = await subgraph.recordingFor(
-            request.clients.read,
-            args.serverId,
-            args.recordingId,
-            subgraph.actor(request, args.userId),
-          );
-          if (!mine) throw new ForbiddenError("to stop this recording");
-          await stopRecording(await subgraph.recordings(), row.id, Date.now());
+          const row = await subgraph.ownRecording(request, args);
+          const db = await subgraph.recordings();
+          await stopRecording(db, row.id, Date.now());
           subgraph.recordingChanged(row);
           subgraph.tendRecordings();
           return true;
@@ -4416,19 +4505,9 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.userId),
-          );
-          const { row, mine } = await subgraph.recordingFor(
-            request.clients.read,
-            args.serverId,
-            args.recordingId,
-            subgraph.actor(request, args.userId),
-          );
-          if (!mine) throw new ForbiddenError("to delete this recording");
-          await deleteRecording(await subgraph.recordings(), row.id);
+          const row = await subgraph.ownRecording(request, args);
+          const db = await subgraph.recordings();
+          await deleteRecording(db, row.id);
           subgraph.recordingChanged(row);
           subgraph.tendRecordings();
           return true;
@@ -4445,24 +4524,12 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.userId),
-          );
-          const { row, mine } = await subgraph.recordingFor(
-            request.clients.read,
-            args.serverId,
-            args.recordingId,
-            subgraph.actor(request, args.userId),
-          );
-          if (!mine) throw new ForbiddenError("to retry this recording");
-          const again = await tryAgain(await subgraph.recordings(), row.id);
-          if (again) {
-            subgraph.recordingChanged(row);
-            subgraph.tendRecordings();
-          }
-          return again;
+          const row = await subgraph.ownRecording(request, args);
+          const db = await subgraph.recordings();
+          if (!(await tryAgain(db, row.id, Date.now()))) return false;
+          subgraph.recordingChanged(row);
+          subgraph.tendRecordings();
+          return true;
         },
       }),
 

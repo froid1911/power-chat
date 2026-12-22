@@ -1,43 +1,23 @@
 /**
  * Version 1 of the Meeting document model.
  *
- * What was said in a recorded call: who was in the recording, and their words
- * with the time. The sound itself is kept elsewhere, and not for long. Only
- * the Power Chat API writes one, in the archive drive.
+ * That a call was recorded, and whether its text is there: a workflow can
+ * start from it. What was said, and by whom, is not in here but with the Power
+ * Chat API: a document keeps in its history what was deleted from it, and
+ * people may have their words deleted. Only the API writes one, in the archive
+ * drive.
  */
 import { defineDocumentModel, ph } from "document-model";
 
-/** Lines one operation may add. */
-export const MAX_LINES_AT_ONCE = 200;
-
 export const MeetingStatus = ph.enum("MeetingStatus", {
-  values: ["RECORDING", "TRANSCRIBING", "READY", "INCOMPLETE"],
-});
-
-export const MeetingSpeaker = ph.object("MeetingSpeaker", {
-  fields: {
-    id: ph.String({ required: true }),
-    /** As they were called in the meeting. */
-    name: ph.String({ required: true }),
-  },
-});
-
-export const MeetingLine = ph.object("MeetingLine", {
-  fields: {
-    id: ph.String({ required: true }),
-    speakerId: ph.String({ required: true }),
-    /** Milliseconds since the recording started. */
-    startMs: ph.Int({ required: true }),
-    endMs: ph.Int({ required: true }),
-    text: ph.String({ required: true }),
-  },
+  values: ["RECORDING", "READY", "INCOMPLETE"],
 });
 
 export const meetingModel = defineDocumentModel({
   id: "powerchat/meeting",
   name: "Meeting",
   description:
-    "The transcript of a recorded call in a voice room: who spoke, when, and what they said.",
+    "A recorded call in a voice room, and whether its transcript is ready. The Power Chat API has the text.",
   extension: ".pcmeeting",
   version: 1,
   author: {
@@ -59,13 +39,6 @@ export const meetingModel = defineDocumentModel({
           startedBy: ph.String(),
           startedAt: ph.DateTime(),
           endedAt: ph.DateTime(),
-          speakers: ph.list(ph.ref(MeetingSpeaker, { required: true }), {
-            required: true,
-          }),
-          /** In the order of their time. */
-          lines: ph.list(ph.ref(MeetingLine, { required: true }), {
-            required: true,
-          }),
         },
       }),
       initialValue: {
@@ -78,8 +51,6 @@ export const meetingModel = defineDocumentModel({
         startedBy: null,
         startedAt: null,
         endedAt: null,
-        speakers: [],
-        lines: [],
       },
     },
   },

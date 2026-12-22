@@ -25,6 +25,24 @@ describe("the transcription settings", () => {
     expect(transcriptionConfig({})).toBeNull();
   });
 
+  it("know OpenRouter however it is spelled", () => {
+    for (const TRANSCRIPTION_URL of [
+      "https://OpenRouter.ai/api/v1/",
+      "https://openrouter.ai:443/api/v1",
+      "http://openrouter.ai/api/v1",
+    ]) {
+      expect(
+        transcriptionConfig({ OPENROUTER_API_KEY: "or", TRANSCRIPTION_URL }),
+      ).toEqual(config);
+    }
+    expect(
+      transcriptionConfig({
+        TRANSCRIPTION_API_KEY: "k",
+        TRANSCRIPTION_URL: "x",
+      }),
+    ).toBeNull();
+  });
+
   it("never give OpenRouter's key to another address", () => {
     const TRANSCRIPTION_URL = "https://asr.example.com/v1";
     expect(
@@ -75,5 +93,10 @@ describe("transcribing", () => {
     });
     await expect(fail(400)).rejects.toMatchObject({ all: false });
     await expect(fail(200)).rejects.toThrow("no text");
+    const slow = (() =>
+      Promise.reject(new DOMException("late", "TimeoutError"))) as typeof fetch;
+    await expect(
+      transcriber(config, slow)(Buffer.from("ogg")),
+    ).rejects.toMatchObject({ all: false });
   });
 });

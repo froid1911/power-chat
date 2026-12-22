@@ -37,10 +37,25 @@ describe("the recording storage", () => {
       objectStorage(config, () =>
         Promise.resolve(new Response(body, { status })),
       );
-    expect(await answer(404, "NoSuchKey").read("x")).toBeNull();
+    expect(await answer(404, "NoSuchKey").stream("x")).toBeNull();
     await answer(404, "NoSuchKey").remove("x");
-    await expect(answer(404, "NoSuchBucket").read("x")).rejects.toThrow("404");
+    await expect(answer(404, "NoSuchBucket").stream("x")).rejects.toThrow(
+      "404",
+    );
     await expect(answer(403, "").remove("x")).rejects.toThrow("403");
-    expect((await answer(200, "abc").read("x"))?.toString()).toBe("abc");
+    const chunks = [];
+    for await (const chunk of (await answer(200, "abc").stream("x"))!) {
+      chunks.push(chunk);
+    }
+    expect(Buffer.concat(chunks).toString()).toBe("abc");
+  });
+
+  it("reads a part, from a storage that ignores ranges too", async () => {
+    const part = (status: number, body: string) =>
+      objectStorage(config, () =>
+        Promise.resolve(new Response(body, { status })),
+      ).part("x", 1, 3);
+    expect((await part(206, "bc"))?.toString()).toBe("bc");
+    expect((await part(200, "abcd"))?.toString()).toBe("bc");
   });
 });

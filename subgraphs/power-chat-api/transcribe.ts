@@ -12,12 +12,17 @@ const OPENROUTER = "https://openrouter.ai/api/v1";
 export function transcriptionConfig(
   env: Record<string, string | undefined> = process.env,
 ): TranscriptionConfig | null {
-  const url = (env.TRANSCRIPTION_URL?.trim() || OPENROUTER).replace(/\/+$/, "");
+  const given = env.TRANSCRIPTION_URL?.trim() || OPENROUTER;
+  if (!URL.canParse(given) || !/^https?:/i.test(given)) return null;
+  // However it is spelled, OpenRouter is OpenRouter, and its rules apply.
+  const url = /(^|\.)openrouter\.ai\.?$/i.test(new URL(given).hostname)
+    ? OPENROUTER
+    : given.replace(/\/+$/, "");
   const own = env.TRANSCRIPTION_API_KEY?.trim();
   // OpenRouter's key is for OpenRouter, not for whatever address is set.
   const key =
     own || (url === OPENROUTER ? env.OPENROUTER_API_KEY?.trim() : undefined);
-  if (!key || !/^https?:\/\/[^/]/i.test(url)) return null;
+  if (!key) return null;
   return {
     url,
     key,
@@ -83,10 +88,14 @@ export function transcriber(
         body: form,
         signal: AbortSignal.timeout(90_000),
       });
-    } catch {
+    } catch (error) {
+      // One piece may take too long; that says nothing about the others.
+      const slow = (error as Error).name === "TimeoutError";
       throw new TranscriptionError(
-        "The transcription service can't be reached.",
-        true,
+        slow
+          ? "The transcription service took too long."
+          : "The transcription service can't be reached.",
+        !slow,
       );
     }
     if (!response.ok) {

@@ -82,8 +82,12 @@ export function signed(
 }
 
 export interface RecordingStorage {
-  /** The file, or null when there is none. */
-  read(key: string): Promise<Buffer | null>;
+  /** The file as it comes in, or null when there is none. */
+  stream(
+    key: string,
+  ): Promise<AsyncIterable<Uint8Array> | Iterable<Uint8Array> | null>;
+  /** The bytes from the first to before the last, or null without a file. */
+  part(key: string, from: number, to: number): Promise<Buffer | null>;
   /** Fine when it is gone already. */
   remove(key: string): Promise<void>;
 }
@@ -92,12 +96,18 @@ export function objectStorage(
   config: StorageConfig,
   request: typeof fetch = fetch,
 ): RecordingStorage {
-  const ask = async (method: "GET" | "DELETE", key: string) => {
+  const ask = async (
+    method: "GET" | "DELETE",
+    key: string,
+    range?: string,
+    /** The whole answer has to be there by then. */
+    within = 60_000,
+  ) => {
     const { url, headers } = signed(config, method, key);
     const response = await request(url, {
       method,
-      headers,
-      signal: AbortSignal.timeout(60_000),
+      headers: range ? { ...headers, range } : headers,
+      signal: AbortSignal.timeout(within),
     });
     if (response.ok) return response;
     const said = await response.text().catch(() => "");
@@ -106,9 +116,16 @@ export function objectStorage(
     throw new Error(`The recording storage answered ${response.status}.`);
   };
   return {
-    async read(key) {
-      const response = await ask("GET", key);
-      return response && Buffer.from(await response.arrayBuffer());
+    async stream(key) {
+      const response = await ask("GET", key, undefined, 10 * 60_000);
+      return response && (response.body ?? []);
+    },
+    async part(key, from, to) {
+      const response = await ask("GET", key, `bytes=${from}-${to - 1}`);
+      if (!response) return null;
+      const bytes = Buffer.from(await response.arrayBuffer());
+      // One that ignores ranges sends all of it.
+      return response.status === 206 ? bytes : bytes.subarray(from, to);
     },
     async remove(key) {
       await ask("DELETE", key);

@@ -18,7 +18,8 @@ export function useRecordings(channelId: string): {
   });
   const [round, setRound] = useState(0);
   const refresh = useCallback(() => setRound((n) => n + 1), []);
-  const on = features?.recording ?? false;
+  // Not only where recording is set up now: one that runs has to show.
+  const on = features?.voice ?? false;
   useEffect(() => {
     if (!on) return;
     let live = true;

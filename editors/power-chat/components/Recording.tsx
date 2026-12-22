@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MeetingLine, Recording } from "../lib/api.js";
 import { useChat } from "../lib/chat.js";
 import { asText, clock, turnsOf } from "../lib/recordings.js";
+import { voice } from "../lib/voice.js";
 import { PlayIcon } from "./icons.js";
 import { DangerButton, GhostButton, Modal, PrimaryButton } from "./ui.js";
 
@@ -61,7 +62,9 @@ export function RecordingQuestion({
         If you agree, your voice is recorded and turned into text by{" "}
         {features?.transcribedBy ?? "an outside service"}. The recording is
         deleted after {features?.recordingDays ?? 30} days, the text stays.
-        Everyone who can see this room can open both.
+        Everyone who can see this room can open both. You can take this back at
+        any time, after the meeting too: your recording and your words are then
+        deleted.
       </p>
       <div className="mt-3 flex flex-wrap justify-center gap-2">
         <GhostButton onClick={() => onAnswer(false)}>
@@ -248,13 +251,22 @@ export function RecordingsDialog({
 }) {
   const { api, me, serverId } = useChat();
   const [openId, setOpenId] = useState<string | null>(null);
-  const [sure, setSure] = useState(false);
+  const [sure, setSure] = useState<"all" | "mine" | null>(null);
   const open = items.find((item) => item.id === openId);
   const change = (what: "Delete" | "Retry", id: string) =>
     api.changeRecording(what, serverId, id, me.id).then(
       () => {
         if (what === "Delete") setOpenId(null);
-        setSure(false);
+        setSure(null);
+        onChange();
+      },
+      (error: Error) => onError(error.message),
+    );
+  const takeBack = (id: string) =>
+    api.agreeToRecording(serverId, id, me.id, voice.windowId, false).then(
+      () => {
+        setSure(null);
+        setOpenId(null);
         onChange();
       },
       (error: Error) => onError(error.message),
@@ -271,22 +283,40 @@ export function RecordingsDialog({
             <GhostButton
               onClick={() => {
                 setOpenId(null);
-                setSure(false);
+                setSure(null);
               }}
             >
               All recordings
             </GhostButton>
-            {open.mine &&
-              (sure ? (
-                <span className="flex items-center gap-2">
-                  <GhostButton onClick={() => setSure(false)}>Keep</GhostButton>
-                  <DangerButton onClick={() => void change("Delete", open.id)}>
-                    Delete sound and text
-                  </DangerButton>
-                </span>
-              ) : (
-                <GhostButton onClick={() => setSure(true)}>Delete…</GhostButton>
-              ))}
+            {sure ? (
+              <span className="flex items-center gap-2">
+                <GhostButton onClick={() => setSure(null)}>Keep</GhostButton>
+                <DangerButton
+                  onClick={() =>
+                    void (sure === "mine"
+                      ? takeBack(open.id)
+                      : change("Delete", open.id))
+                  }
+                >
+                  {sure === "mine"
+                    ? "Delete my voice and words"
+                    : "Delete sound and text"}
+                </DangerButton>
+              </span>
+            ) : (
+              <span className="flex items-center gap-2">
+                {open.agreed && open.state !== "RECORDING" && (
+                  <GhostButton onClick={() => setSure("mine")}>
+                    Remove me…
+                  </GhostButton>
+                )}
+                {open.mine && (
+                  <GhostButton onClick={() => setSure("all")}>
+                    Delete…
+                  </GhostButton>
+                )}
+              </span>
+            )}
           </div>
           {open.problem && (
             <p className="mb-3 rounded-lg bg-[var(--pc-raised)] p-3 text-[14px]">
