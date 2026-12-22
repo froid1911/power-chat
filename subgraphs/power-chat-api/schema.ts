@@ -199,6 +199,8 @@ export const PowerChatChannelUnread = ph.object("PowerChatChannelUnread", {
     unread: ph.Int({ required: true }),
     /** Of those, the ones that @mention the caller, @everyone, or reply to them. */
     mentions: ph.Int({ required: true }),
+    /** Muted by the caller, with its server or alone: shows mentions only. */
+    muted: ph.Boolean({ required: true }),
   },
 });
 

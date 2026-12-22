@@ -23,11 +23,11 @@ People miss messages unless Power Chat is in front of them. As in Discord, a men
 
 ## Approaches considered
 
-| Approach | Trade-off |
-| --- | --- |
-| **A. Power Chat sends its own pushes (chosen)** | Small Connect change. Each app that wants push has to send its own. |
-| B. A Switchboard-wide push service | Any app could notify, but needs new reactor API, storage and sign-in work first. |
-| C. Only notify while a tab is open | No Connect release, but nothing reaches a phone, because a phone suspends background apps. |
+| Approach                                        | Trade-off                                                                                  |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| **A. Power Chat sends its own pushes (chosen)** | Small Connect change. Each app that wants push has to send its own.                        |
+| B. A Switchboard-wide push service              | Any app could notify, but needs new reactor API, storage and sign-in work first.           |
+| C. Only notify while a tab is open              | No Connect release, but nothing reaches a phone, because a phone suspends background apps. |
 
 ## Connect 6.3.4
 

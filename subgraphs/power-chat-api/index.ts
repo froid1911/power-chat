@@ -507,17 +507,24 @@ export class PowerChatApiSubgraph extends Subgraph {
     const channelIds = state.channels
       .filter((channel) => channel.kind !== "VOICE" && !hidden.has(channel.id))
       .map((channel) => channel.id);
-    const channels = await unreadFor(this.index(), await this.reads(), {
-      serverId,
-      userId: viewer,
-      userName: state.members.find((m) => m.id === viewer)?.name ?? "",
-      channelIds,
-      now: now(),
-    });
+    const [counts, mutes] = await Promise.all([
+      unreadFor(this.index(), await this.reads(), {
+        serverId,
+        userId: viewer,
+        userName: state.members.find((m) => m.id === viewer)?.name ?? "",
+        channelIds,
+        now: now(),
+      }),
+      mutesOf(await this.pushes(), viewer, serverId, now()),
+    ]);
+    const channels = counts.map((c) => ({
+      ...c,
+      muted: mutes.server !== null || c.channelId in mutes.channels,
+    }));
     return {
       serverId,
       channels,
-      unread: channels.reduce((sum, c) => sum + c.unread, 0),
+      unread: channels.reduce((sum, c) => sum + (c.muted ? 0 : c.unread), 0),
       mentions: channels.reduce((sum, c) => sum + c.mentions, 0),
     };
   }

@@ -126,4 +126,21 @@ describe("the unread store", () => {
     expect(store.get(me, "s1")?.unread).toBe(4);
     expect(store.get(bob, "s1")?.unread).toBe(0);
   });
+
+  it("keeps a muted channel out of the total, but not its mentions", async () => {
+    const store = createUnreadStore(30_000);
+    const api = fakeApi();
+    store.watch(api, "s1", () => {});
+    const value = counts(0);
+    await api.answer({
+      ...value,
+      channels: value.channels.map((c) => ({ ...c, muted: true })),
+    });
+    store.bump(api, "s1", "general", false);
+    expect(store.get(api, "s1")).toMatchObject({ unread: 0, mentions: 0 });
+    store.bump(api, "s1", "general", true);
+    expect(store.get(api, "s1")).toMatchObject({ unread: 0, mentions: 1 });
+    // Still counted for the channel, so opening it marks it read.
+    expect(store.get(api, "s1")?.channels[0].unread).toBe(2);
+  });
 });

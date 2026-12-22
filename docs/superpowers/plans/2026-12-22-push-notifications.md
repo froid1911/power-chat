@@ -45,6 +45,7 @@
 ### Task 1: The push worker
 
 **Files:**
+
 - Create: `packages/builder-tools/connect-utils/service-worker/push-worker.js` (plain JS, no imports; the folder is already copied to dist)
 - Modify: `packages/builder-tools/connect-utils/vite-plugins/pwa.ts`
 - Test: `packages/builder-tools/connect-utils/service-worker/push-worker.test.ts`, `vite-plugins/pwa.e2e.test.ts`
@@ -66,15 +67,19 @@
 ### Task 2: Functions for apps
 
 **Files:**
+
 - Create: `packages/reactor-browser/src/push/index.ts`, `push/push.test.ts`
 - Modify: `packages/reactor-browser/index.ts`
 
 **Produces:**
+
 ```ts
 type PushSupport = "ready" | "install-first" | "denied" | "unsupported";
 function pushSupport(): PushSupport;
 function subscribeToPush(publicKey: string): Promise<PushSubscriptionJSON>;
-function currentPushSubscription(publicKey: string): Promise<PushSubscriptionJSON | null>;
+function currentPushSubscription(
+  publicKey: string,
+): Promise<PushSubscriptionJSON | null>;
 function keepPushIcon(driveId: string, icon: string): Promise<boolean>; // cache "ph-push-icons", false if it can't be drawn
 function unsubscribeFromPush(publicKey: string): Promise<string | null>; // the endpoint removed
 ```
@@ -103,6 +108,7 @@ function unsubscribeFromPush(publicKey: string): Promise<string | null>; // the 
 ### Task 4: Badge total
 
 **Files:**
+
 - Create: `apps/connect/src/generic/badge-total.ts`, `badge-total.test.ts`
 - Modify: `apps/connect/src/generic/drive-badge.tsx`, `packages/connect-core/src/router/titles.ts`
 
@@ -122,6 +128,7 @@ Then a 6.3.4 staging release, with approval, for Part 2 to build on.
 **Files:** Create `subgraphs/power-chat-api/push-store.ts`, `push-store.test.ts` (set up like `reads.test.ts`)
 
 **Produces:**
+
 ```ts
 const PUSH_NAMESPACE = "power-chat-push";
 type Level = "ALL" | "MENTIONS" | "NOTHING";
@@ -135,6 +142,7 @@ setPreference(db, userId, serverId, channelId: string | "", change: { level?: Le
 levelFor(db, serverId, channelId, userIds: string[], now: string): Promise<Map<string, Level>>; // NOTHING while muted
 mutesOf(db, userId, serverId, now: string): Promise<{ server: string | null; channels: Record<string, string> }>;
 ```
+
 One browser can watch several servers, so the subscriptions key is (`endpoint`, `server_id`).
 
 - [ ] **Step 1: Failing tests:** two simultaneous first calls give the same key pair; an 11th device removes the oldest; the default level is `MENTIONS`; a muted channel or server beats `ALL`; a mute ends at its time and the old level returns; one person can't remove another's subscription.
@@ -147,6 +155,7 @@ One browser can watch several servers, so the subscriptions key is (`endpoint`, 
 **Files:** Modify `subgraphs/power-chat-api/index.ts`, `schema.ts`. Create `push-endpoint.ts`, `push-api.test.ts`.
 
 **Produces:**
+
 - `knownPushHost(endpoint: string): boolean`
 - query `powerChatPushSettings(serverId)`: `{ publicKey, level, mutedUntil, mutedChannels: [{ channelId, until }] }`
 - mutations `powerChatPushSubscribe(serverId, endpoint, p256dh, auth, drivePath, hideText)`, `powerChatPushUnsubscribe(endpoint)`, `powerChatPushLevel(serverId, level)`, `powerChatMute(serverId, channelId, until)`. Muting needs a verified wallet but no subscription

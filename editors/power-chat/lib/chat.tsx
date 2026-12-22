@@ -2,6 +2,7 @@
  * Chat state for one open server: the live event stream, channel history,
  * presence, typing and stats.
  */
+import { useActive } from "./active.js";
 import {
   createContext,
   useCallback,
@@ -443,12 +444,18 @@ export function useTyping(channelId: string | null): string[] {
 
 // ── presence ──────────────────────────────────────────────────────────────
 
+/** Tells this window apart from the person's other ones. */
+const WINDOW_ID = crypto.randomUUID();
+
 export function usePresence(
   voiceChannelId: string | null,
   muted: boolean,
 ): PresenceUser[] {
   const { api, me, serverId } = useChat();
   const [users, setUsers] = useState<PresenceUser[]>([]);
+  // In use, this window keeps the person's phone quiet. A change is told at
+  // once, by the effect below starting over.
+  const active = useActive();
 
   useEffect(() => {
     let alive = true;
@@ -461,6 +468,8 @@ export function usePresence(
           avatarColor: me.color,
           voiceChannelId,
           muted,
+          windowId: WINDOW_ID,
+          active,
         })
         .then((list) => alive && setUsers(list))
         .catch(() => undefined);
@@ -470,7 +479,7 @@ export function usePresence(
       alive = false;
       clearInterval(timer);
     };
-  }, [api, serverId, me.id, me.name, me.color, voiceChannelId, muted]);
+  }, [api, serverId, me.id, me.name, me.color, voiceChannelId, muted, active]);
 
   useEffect(() => {
     const leave = () => {
@@ -480,6 +489,7 @@ export function usePresence(
           userId: me.id,
           userName: me.name,
           leaving: true,
+          windowId: WINDOW_ID,
         })
         .catch(() => undefined);
     };

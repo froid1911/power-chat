@@ -88,6 +88,12 @@ export const MoreIcon = make(
   </>,
 );
 export const MenuIcon = make(<path d="M4 6h16M4 12h16M4 18h16" />);
+export const BellIcon = make(
+  <path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 8h-17c0-1 2.5-2 2.5-8M10 20.5a2.2 2.2 0 0 0 4 0" />,
+);
+export const BellOffIcon = make(
+  <path d="M8 4.6A6 6 0 0 1 18 9c0 2.6.5 4.3 1.1 5.5M6.3 8Q6 8.5 6 9c0 6-2.5 7-2.5 8H17M10 20.5a2.2 2.2 0 0 0 4 0M3 3l18 18" />,
+);
 export const ReplyIcon = make(
   <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v4" />,
 );

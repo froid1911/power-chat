@@ -30,6 +30,8 @@ import { Composer } from "./Composer.js";
 import { rememberEmoji } from "./EmojiPicker.js";
 import {
   ArrowDownIcon,
+  BellIcon,
+  BellOffIcon,
   BoltIcon,
   MenuIcon,
   SearchIcon,
@@ -56,6 +58,8 @@ export function ChatView({
   onPageTime,
   onOpenAccess,
   onOpenNav,
+  silenced,
+  onOpenNotifications,
 }: {
   state: ServerState;
   channel: Channel;
@@ -72,6 +76,9 @@ export function ChatView({
   onOpenAccess?: (channel: Channel) => void;
   /** Opens the channel list, which is a drawer on a phone. */
   onOpenNav?: () => void;
+  /** This channel, or its server, is muted for the person looking. */
+  silenced: boolean;
+  onOpenNotifications: () => void;
 }) {
   const { api, me, serverId, features } = useChat();
   // Files for the next message, from the + button, a paste or a drop.
@@ -482,6 +489,12 @@ export function ChatView({
             <ShieldIcon size={20} />
           </IconButton>
         )}
+        <IconButton
+          label={silenced ? "Notifications (muted)" : "Notifications"}
+          onClick={onOpenNotifications}
+        >
+          {silenced ? <BellOffIcon size={20} /> : <BellIcon size={20} />}
+        </IconButton>
         <IconButton
           label="Scale Lab"
           active={scaleOpen}

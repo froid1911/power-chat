@@ -1,0 +1,256 @@
+/** The bell's dialog: notifications on this device, what to hear, and mutes. */
+import { useEffect, useState } from "react";
+import type { ChatApi, PushLevel, PushSettings } from "../lib/api.js";
+import { drivePathOf, muteLabel } from "../lib/push.js";
+import { keepPushIcon, pushDevice, pushSupport } from "../lib/push-browser.js";
+import { GhostButton, Modal, PrimaryButton, Switch } from "./ui.js";
+
+const LEVELS: Array<{ level: PushLevel; label: string; hint: string }> = [
+  { level: "ALL", label: "All messages", hint: "Every new message" },
+  {
+    level: "MENTIONS",
+    label: "Only mentions",
+    hint: "@you, @everyone and replies to you",
+  },
+  { level: "NOTHING", label: "Nothing", hint: "No notifications" },
+];
+const MUTES = [
+  { label: "1 hour", minutes: 60 },
+  { label: "8 hours", minutes: 480 },
+  { label: "Until I turn it back on", minutes: -1 },
+];
+
+const WHY_NOT = {
+  "install-first":
+    "On iPhone and iPad, add Connect to your Home Screen first: tap Share, then Add to Home Screen, and open it from there.",
+  denied:
+    "Your browser blocks notifications for this site. Allow them in the browser's site settings, then come back.",
+  unsupported: "This browser can't show notifications from Connect.",
+} as const;
+
+export function NotificationSettings({
+  api,
+  serverId,
+  address,
+  channel,
+  drive,
+  settings,
+  onChange,
+  onClose,
+}: {
+  api: ChatApi;
+  serverId: string;
+  /** The signed-in wallet; guests get no notifications. */
+  address: string | null;
+  channel: { id: string; name: string } | null;
+  drive: { id: string; icon: string | null } | null;
+  settings: PushSettings | null;
+  onChange: (settings: PushSettings) => void;
+  onClose: () => void;
+}) {
+  const [entry, setEntry] = useState(() => pushDevice.get(api, serverId));
+  const [hideText, setHideText] = useState(entry?.hideText ?? false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // The dialog may open before the settings are known: ask, so the switch
+  // has the key it needs the moment it is clicked.
+  useEffect(() => {
+    if (!address) return;
+    let open = true;
+    api.pushSettings(serverId).then(
+      (next) => open && onChange(next),
+      (e: Error) => open && setError(e.message),
+    );
+    return () => {
+      open = false;
+    };
+  }, [api, serverId, address, onChange]);
+
+  const run = (job: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    job()
+      .catch((e: Error) => setError(e.message))
+      .finally(() => {
+        setEntry(pushDevice.get(api, serverId));
+        setBusy(false);
+      });
+  };
+  const turnOn = (hide: boolean) => {
+    const drivePath = drivePathOf(window.location.pathname);
+    if (!settings || !address || !drivePath) return;
+    const { publicKey } = settings;
+    run(async () => {
+      await pushDevice.turnOn(api, {
+        serverId,
+        drivePath,
+        address,
+        publicKey,
+        hideText: hide,
+      });
+      if (drive?.icon) await keepPushIcon(drive.id, drive.icon);
+    });
+  };
+
+  if (!address) {
+    return (
+      <Modal title="Notifications" onClose={onClose}>
+        <p className="text-[15px] leading-6 text-[var(--pc-text-2)]">
+          Sign in to Connect to get notifications. They are tied to your wallet,
+          so that only you receive them.
+        </p>
+      </Modal>
+    );
+  }
+
+  const support = pushSupport();
+  const channelMute = channel
+    ? (settings?.mutedChannels.find((c) => c.channelId === channel.id)?.until ??
+      null)
+    : null;
+
+  return (
+    <Modal title="Notifications" onClose={onClose}>
+      <section className="mb-5">
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-[15px] font-medium">On this device</span>
+          <Switch
+            label="Notifications on this device"
+            checked={!!entry}
+            disabled={busy || !settings || (!entry && support !== "ready")}
+            onChange={(on) =>
+              on
+                ? turnOn(hideText)
+                : run(() => pushDevice.turnOff(api, serverId))
+            }
+          />
+        </div>
+        <p className="mt-1 text-[13.5px] leading-5 text-[var(--pc-text-2)]">
+          {support === "ready"
+            ? "They arrive when you aren't using Power Chat, also with Connect closed."
+            : WHY_NOT[support]}
+        </p>
+        <div className="mt-3 flex items-center justify-between gap-4">
+          <span className="text-[14px] text-[var(--pc-text-2)]">
+            Hide who wrote and what
+          </span>
+          <Switch
+            label="Hide who wrote and what"
+            checked={hideText}
+            disabled={busy}
+            onChange={(hide) => {
+              setHideText(hide);
+              if (entry) turnOn(hide);
+            }}
+          />
+        </div>
+      </section>
+
+      {settings && (
+        <>
+          <fieldset
+            className="mb-5 border-t border-[var(--pc-line)] pt-4"
+            disabled={busy}
+          >
+            <legend className="float-left mb-2 w-full text-[15px] font-medium">
+              Notify me about
+            </legend>
+            {LEVELS.map(({ level, label, hint }) => (
+              <label
+                key={level}
+                className="clear-both flex cursor-pointer items-baseline gap-2.5 rounded-md px-2 py-1.5 hover:bg-[var(--pc-hover)]"
+              >
+                <input
+                  type="radio"
+                  name="pc-push-level"
+                  checked={settings.level === level}
+                  onChange={() =>
+                    run(async () =>
+                      onChange(await api.pushLevel(serverId, level)),
+                    )
+                  }
+                  className="accent-[var(--pc-amber)]"
+                />
+                <span className="text-[15px]">{label}</span>
+                <span className="text-[13px] text-[var(--pc-text-3)]">
+                  {hint}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          <MuteRow
+            what="this server"
+            until={settings.mutedUntil}
+            busy={busy}
+            onMute={(minutes) =>
+              run(async () => onChange(await api.mute(serverId, null, minutes)))
+            }
+          />
+          {channel && (
+            <MuteRow
+              what={`#${channel.name}`}
+              until={channelMute}
+              busy={busy}
+              onMute={(minutes) =>
+                run(async () =>
+                  onChange(await api.mute(serverId, channel.id, minutes)),
+                )
+              }
+            />
+          )}
+        </>
+      )}
+      {error && (
+        <p role="alert" className="mt-3 text-[14px] text-[var(--pc-danger)]">
+          {error}
+        </p>
+      )}
+    </Modal>
+  );
+}
+
+function MuteRow({
+  what,
+  until,
+  busy,
+  onMute,
+}: {
+  what: string;
+  until: string | null;
+  busy: boolean;
+  onMute: (minutes: number) => void;
+}) {
+  return (
+    <section className="border-t border-[var(--pc-line)] py-4 last:pb-0">
+      <h3 className="mb-2 text-[15px] font-medium">Mute {what}</h3>
+      {until ? (
+        <div className="flex items-center justify-between gap-4">
+          <span className="text-[14px] text-[var(--pc-text-2)]">
+            {muteLabel(until)}
+          </span>
+          <PrimaryButton
+            aria-label={`Unmute ${what}`}
+            disabled={busy}
+            onClick={() => onMute(0)}
+          >
+            Unmute
+          </PrimaryButton>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          {MUTES.map(({ label, minutes }) => (
+            <GhostButton
+              key={minutes}
+              aria-label={`Mute ${what}: ${label}`}
+              disabled={busy}
+              onClick={() => onMute(minutes)}
+            >
+              {label}
+            </GhostButton>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

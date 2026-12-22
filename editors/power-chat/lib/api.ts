@@ -34,12 +34,25 @@ export type ChannelUnread = {
   channelId: string;
   unread: number;
   mentions: number;
+  /** Shows its mentions only. */
+  muted?: boolean;
 };
 export type Unread = {
   serverId: string;
   channels: ChannelUnread[];
   unread: number;
   mentions: number;
+};
+
+export type PushLevel = "ALL" | "MENTIONS" | "NOTHING";
+/** What the signed-in person wants to be notified of in a server. */
+export type PushSettings = {
+  /** The key this browser subscribes with. */
+  publicKey: string;
+  level: PushLevel;
+  /** A time, `forever`, or null when not muted. */
+  mutedUntil: string | null;
+  mutedChannels: Array<{ channelId: string; until: string }>;
 };
 
 export type ChatFeatures = {
@@ -191,6 +204,9 @@ async function headers(
   };
 }
 
+const PUSH_SETTINGS =
+  "publicKey level mutedUntil mutedChannels { channelId until }";
+
 export class ChatApi {
   readonly endpoint: string;
 
@@ -340,10 +356,62 @@ export class ChatApi {
   /** What waits for the viewer: unread messages and mentions per channel. */
   async unread(serverId: string): Promise<Unread> {
     const data = await this.call<{ powerChatUnread: Unread }>(
-      `query($serverId:String!,$viewerId:String){ powerChatUnread(serverId:$serverId,viewerId:$viewerId){ serverId unread mentions channels { channelId unread mentions } } }`,
+      `query($serverId:String!,$viewerId:String){ powerChatUnread(serverId:$serverId,viewerId:$viewerId){ serverId unread mentions channels { channelId unread mentions muted } } }`,
       { serverId, viewerId: this.viewerId },
     );
     return data.powerChatUnread;
+  }
+
+  async pushSettings(serverId: string): Promise<PushSettings> {
+    const data = await this.call<{ powerChatPushSettings: PushSettings }>(
+      `query($serverId:String!){ powerChatPushSettings(serverId:$serverId){ ${PUSH_SETTINGS} } }`,
+      { serverId },
+    );
+    return data.powerChatPushSettings;
+  }
+
+  async pushLevel(serverId: string, level: PushLevel): Promise<PushSettings> {
+    const data = await this.call<{ powerChatPushLevel: PushSettings }>(
+      `mutation($serverId:String!,$level:String!){ powerChatPushLevel(serverId:$serverId,level:$level){ ${PUSH_SETTINGS} } }`,
+      { serverId, level },
+    );
+    return data.powerChatPushLevel;
+  }
+
+  /** Mutes a server, or one channel: -1 minutes has no end, 0 unmutes. */
+  async mute(
+    serverId: string,
+    channelId: string | null,
+    minutes: number,
+  ): Promise<PushSettings> {
+    const data = await this.call<{ powerChatMute: PushSettings }>(
+      `mutation($serverId:String!,$channelId:String,$minutes:Int!){ powerChatMute(serverId:$serverId,channelId:$channelId,minutes:$minutes){ ${PUSH_SETTINGS} } }`,
+      { serverId, channelId, minutes },
+    );
+    return data.powerChatMute;
+  }
+
+  async pushSubscribe(args: {
+    serverId: string;
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+    drivePath: string;
+    hideText: boolean;
+  }): Promise<boolean> {
+    const data = await this.call<{ powerChatPushSubscribe: boolean }>(
+      `mutation($serverId:String!,$endpoint:String!,$p256dh:String!,$auth:String!,$drivePath:String!,$hideText:Boolean){ powerChatPushSubscribe(serverId:$serverId,endpoint:$endpoint,p256dh:$p256dh,auth:$auth,drivePath:$drivePath,hideText:$hideText) }`,
+      args,
+    );
+    return data.powerChatPushSubscribe;
+  }
+
+  async pushUnsubscribe(endpoint: string, serverId: string): Promise<boolean> {
+    const data = await this.call<{ powerChatPushUnsubscribe: boolean }>(
+      `mutation($endpoint:String!,$serverId:String){ powerChatPushUnsubscribe(endpoint:$endpoint,serverId:$serverId) }`,
+      { endpoint, serverId },
+    );
+    return data.powerChatPushUnsubscribe;
   }
 
   /** Marks a channel read up to `at`, the newest message's time. */
@@ -519,9 +587,12 @@ export class ChatApi {
     voiceChannelId?: string | null;
     muted?: boolean;
     leaving?: boolean;
+    windowId?: string;
+    /** Whether this window is in use now. */
+    active?: boolean;
   }): Promise<PresenceUser[]> {
     const data = await this.call<{ powerChatHeartbeat: PresenceUser[] }>(
-      `mutation($serverId:String!,$userId:String!,$userName:String!,$avatarColor:String,$voiceChannelId:String,$muted:Boolean,$leaving:Boolean){ powerChatHeartbeat(serverId:$serverId,userId:$userId,userName:$userName,avatarColor:$avatarColor,voiceChannelId:$voiceChannelId,muted:$muted,leaving:$leaving){ ${PRESENCE} } }`,
+      `mutation($serverId:String!,$userId:String!,$userName:String!,$avatarColor:String,$voiceChannelId:String,$muted:Boolean,$leaving:Boolean,$windowId:String,$active:Boolean){ powerChatHeartbeat(serverId:$serverId,userId:$userId,userName:$userName,avatarColor:$avatarColor,voiceChannelId:$voiceChannelId,muted:$muted,leaving:$leaving,windowId:$windowId,active:$active){ ${PRESENCE} } }`,
       args,
     );
     return data.powerChatHeartbeat;

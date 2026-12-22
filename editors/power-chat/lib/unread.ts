@@ -12,6 +12,7 @@ import type { DriveBadge } from "document-model";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { ChatApi, type Unread, useGraphqlBase } from "./api.js";
 import { useMe } from "./identity.js";
+import { usePushSignOut } from "./push-browser.js";
 
 /** What the store needs of the API client. */
 export type UnreadSource = Pick<
@@ -50,7 +51,7 @@ function withChannel(
   return {
     ...value,
     channels,
-    unread: channels.reduce((sum, c) => sum + c.unread, 0),
+    unread: channels.reduce((sum, c) => sum + (c.muted ? 0 : c.unread), 0),
     mentions: channels.reduce((sum, c) => sum + c.mentions, 0),
   };
 }
@@ -269,6 +270,8 @@ export function useChatDriveBadge(drive: {
 }): DriveBadge | null {
   const base = useGraphqlBase();
   const { me } = useMe();
+  // Here too: people sign out from pages where no chat is open.
+  usePushSignOut();
   const serverId = serverIdOf(drive);
   const viewerId = me?.id ?? null;
   const api = useMemo(

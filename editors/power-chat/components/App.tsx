@@ -4,12 +4,18 @@ import {
   useSelectedDriveSafe,
   useUser,
 } from "@powerhousedao/reactor-browser";
+import { useLocation, useRouter } from "@tanstack/react-router";
 import { generateId } from "document-model";
 import { ChatServer } from "document-models/chat-server";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { driveIconAction } from "../kit/browser-icon.js";
-import { ChatApi, ChatApiError, useGraphqlBase } from "../lib/api.js";
+import {
+  ChatApi,
+  ChatApiError,
+  type PushSettings,
+  useGraphqlBase,
+} from "../lib/api.js";
 import {
   ChatProvider,
   useChat,
@@ -20,7 +26,9 @@ import {
 import { mentions } from "../lib/mentions.js";
 import { nameProblem } from "../lib/names.js";
 import { useNarrow } from "../lib/narrow.js";
-import { useUnread } from "../lib/unread.js";
+import { channelFromSearch } from "../lib/push.js";
+import { usePushRenewal, usePushSignOut } from "../lib/push-browser.js";
+import { unreadStore, useUnread } from "../lib/unread.js";
 import { AVATAR_COLORS, useMe, type Me } from "../lib/identity.js";
 import {
   can,
@@ -39,6 +47,7 @@ import {
 } from "./Dialogs.js";
 import { PowerChatMark } from "./icons.js";
 import { MemberList } from "./MemberList.js";
+import { NotificationSettings } from "./NotificationSettings.js";
 import { ScaleLab } from "./ScaleLab.js";
 import { SearchPanel } from "./SearchPanel.js";
 import { PrimaryButton } from "./ui.js";
@@ -124,6 +133,7 @@ export function PowerChatApp() {
   const signedInId =
     (useUser() as { address?: string } | undefined)?.address?.toLowerCase() ??
     null;
+  usePushSignOut();
   const [drive, dispatchDrive] = useSelectedDriveSafe();
   const { id, state, hasDoc, setCreated, refresh, loaded } =
     useDriveServer(api);
@@ -244,6 +254,12 @@ export function PowerChatApp() {
         <ServerScreen
           name={state.name || driveName}
           state={state}
+          address={signedInId}
+          driveId={driveId ?? null}
+          driveIcon={
+            (drive?.state as { global?: { icon?: string | null } } | undefined)
+              ?.global?.icon ?? null
+          }
           onRefresh={() => void refresh(id)}
           onSaveProfile={save}
         />
@@ -284,11 +300,18 @@ type Toast = { id: number; text: string };
 function ServerScreen({
   name,
   state,
+  address,
+  driveId,
+  driveIcon,
   onRefresh,
   onSaveProfile,
 }: {
   name: string;
   state: ServerState;
+  /** The signed-in wallet, if any. */
+  address: string | null;
+  driveId: string | null;
+  driveIcon: string | null;
   onRefresh: () => void;
   onSaveProfile: (name: string, color: string) => void;
 }) {
@@ -318,6 +341,21 @@ function ServerScreen({
   // What waits in each channel, as the server counts it from where this
   // person last read: it survives reloads and follows them across devices.
   const { unread: counts, markRead, bump } = useUnread(api, serverId);
+  const [notifyOpen, setNotifyOpen] = useState(false);
+  const [pushSettings, setPushSettings] = useState<PushSettings | null>(null);
+  const changePushSettings = useCallback(
+    (next: PushSettings) => {
+      setPushSettings(next);
+      // Muting changes what shows as unread, on the drive's badge too.
+      unreadStore.refresh(api, serverId);
+    },
+    [api, serverId],
+  );
+  const pushDrive = useMemo(
+    () => (driveId ? { id: driveId, icon: driveIcon } : null),
+    [driveId, driveIcon],
+  );
+  usePushRenewal(api, serverId, address, pushDrive);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [lastPageMs, setLastPageMs] = useState<number | null>(null);
   const joining = useRef(false);
@@ -335,7 +373,8 @@ function ServerScreen({
     () =>
       new Set(
         (counts?.channels ?? [])
-          .filter((c) => c.unread > 0)
+          // A muted channel shows its mentions only.
+          .filter((c) => c.unread > 0 && !c.muted)
           .map((c) => c.channelId),
       ),
     [counts],
@@ -353,7 +392,10 @@ function ServerScreen({
   // The open channel is read while the page shows it: when it opens, and
   // when the page shows again with something new in it.
   const openChannelId = channel && channel.kind !== "VOICE" ? channel.id : null;
-  const openHasNews = !!openChannelId && unread.has(openChannelId);
+  // Counted for a muted channel too: it is read all the same.
+  const openHasNews = !!counts?.channels.some(
+    (c) => c.channelId === openChannelId && c.unread > 0,
+  );
   useEffect(() => {
     if (openChannelId && !document.hidden) markRead(openChannelId);
   }, [openChannelId, markRead]);
@@ -475,6 +517,25 @@ function ServerScreen({
     setScaleOpen(false);
   }, []);
 
+  // A clicked notification names its channel in the address. Take it from
+  // there once, so that choosing another channel or reloading isn't undone.
+  const router = useRouter();
+  const location = useLocation();
+  const asked = channelFromSearch(location.searchStr);
+  useEffect(() => {
+    if (!asked) return;
+    const target = visibleChannels(state, me.id).find((c) => c.id === asked);
+    if (target) {
+      setChannelByServer({ ...channelByServer, [serverId]: target.id });
+      closeDrawers();
+    }
+    const url = new URL(router.history.location.href, window.location.origin);
+    url.searchParams.delete("channel");
+    router.history.replace(url.pathname + url.search + url.hash);
+    // Only when an address asks for a channel.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked]);
+
   const manage = async (
     actions: Array<{ type: string; input: Record<string, unknown> }>,
   ) => {
@@ -584,6 +645,11 @@ function ServerScreen({
             onError={toast}
             onPageTime={setLastPageMs}
             onOpenAccess={(c) => setAccessChannelId(c.id)}
+            silenced={
+              counts?.channels.find((c) => c.channelId === channel.id)?.muted ??
+              false
+            }
+            onOpenNotifications={() => setNotifyOpen(true)}
           />
         )
       ) : (
@@ -672,6 +738,18 @@ function ServerScreen({
               },
             ])
           }
+        />
+      )}
+      {notifyOpen && (
+        <NotificationSettings
+          api={api}
+          serverId={serverId}
+          address={address}
+          channel={channel && channel.kind !== "VOICE" ? channel : null}
+          drive={pushDrive}
+          settings={pushSettings}
+          onChange={changePushSettings}
+          onClose={() => setNotifyOpen(false)}
         />
       )}
       {profileOpen && (

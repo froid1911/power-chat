@@ -90,23 +90,26 @@
     "vetra": "ph-cli run vetra",
     "mcp": "ph-cli mcp"
   },
+  "dependencies": {
+    "web-push": "4.0.0"
+  },
   "devDependencies": {
     "@electric-sql/pglite": "0.3.15",
     "@electric-sql/pglite-tools": "0.2.20",
-    "@powerhousedao/clint": "6.3.3",
-    "@powerhousedao/connect": "6.3.3",
-    "@powerhousedao/connect-core": "6.3.3",
-    "@powerhousedao/design-system": "6.3.3",
-    "@powerhousedao/desktop": "6.3.3",
+    "@powerhousedao/clint": "6.3.4-staging.1",
+    "@powerhousedao/connect": "6.3.4-staging.1",
+    "@powerhousedao/connect-core": "6.3.4-staging.1",
+    "@powerhousedao/design-system": "6.3.4-staging.1",
+    "@powerhousedao/desktop": "6.3.4-staging.1",
     "@powerhousedao/document-engineering": "1.40.5",
-    "@powerhousedao/host-core": "6.3.3",
-    "@powerhousedao/ph-cli": "6.3.3",
-    "@powerhousedao/reactor": "6.3.3",
-    "@powerhousedao/reactor-api": "6.3.3",
-    "@powerhousedao/reactor-browser": "6.3.3",
-    "@powerhousedao/shared": "6.3.3",
-    "@powerhousedao/switchboard": "6.3.3",
-    "@powerhousedao/vetra-studio": "6.3.3",
+    "@powerhousedao/host-core": "6.3.4-staging.1",
+    "@powerhousedao/ph-cli": "6.3.4-staging.1",
+    "@powerhousedao/reactor": "6.3.4-staging.1",
+    "@powerhousedao/reactor-api": "6.3.4-staging.1",
+    "@powerhousedao/reactor-browser": "6.3.4-staging.1",
+    "@powerhousedao/shared": "6.3.4-staging.1",
+    "@powerhousedao/switchboard": "6.3.4-staging.1",
+    "@powerhousedao/vetra-studio": "6.3.4-staging.1",
     "@tailwindcss/cli": "^4.1.18",
     "@tailwindcss/vite": "^4.1.18",
     "@tanstack/react-router": "1.170.41",
@@ -116,7 +119,7 @@
     "@vitejs/plugin-react": "^6.0.1",
     "@vitest/coverage-v8": "5.0.3",
     "date-fns": "4.3.0",
-    "document-model": "6.3.3",
+    "document-model": "6.3.4-staging.1",
     "graphql": "16.12.0",
     "graphql-tag": "2.12.6",
     "kysely": "0.28.16",
@@ -133,12 +136,12 @@
     "zod": "4.6.5"
   },
   "peerDependencies": {
-    "@powerhousedao/connect-core": "6.3.3",
-    "@powerhousedao/reactor-api": "6.3.3",
-    "@powerhousedao/reactor-browser": "6.3.3",
-    "@powerhousedao/shared": "6.3.3",
+    "@powerhousedao/connect-core": "6.3.4-staging.1",
+    "@powerhousedao/reactor-api": "6.3.4-staging.1",
+    "@powerhousedao/reactor-browser": "6.3.4-staging.1",
+    "@powerhousedao/shared": "6.3.4-staging.1",
     "@tanstack/react-router": "^1.170.41",
-    "document-model": "6.3.3",
+    "document-model": "6.3.4-staging.1",
     "graphql": "^16",
     "graphql-tag": "^2",
     "kysely": "^0.28",
@@ -172,8 +175,5 @@
     "keccak",
     "protobufjs",
     "utf-8-validate"
-  ],
-  "dependencies": {
-    "web-push": "4.0.0"
-  }
+  ]
 }
