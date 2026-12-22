@@ -21,7 +21,7 @@ function button(label: string, css: string, onClick: () => void) {
 }
 
 function render(): void {
-  const { phase, target, canTalk } = voice.get();
+  const { phase, target, canTalk, camera, screen } = voice.get();
   const live = phase === "connected" || phase === "reconnecting";
   bar?.remove();
   bar = null;
@@ -35,7 +35,7 @@ function render(): void {
   bar.setAttribute("aria-label", "Voice call");
   // Above where apps have their message field or buttons.
   bar.style.cssText =
-    "position:fixed;z-index:2147483000;right:16px;bottom:calc(92px + env(safe-area-inset-bottom));max-width:calc(100vw - 32px);display:flex;align-items:center;gap:8px;padding:8px;border-radius:999px;background:#1d1829;color:#f3eefc;box-shadow:0 8px 30px rgb(0 0 0 / .45);font:13px system-ui,sans-serif";
+    "position:fixed;z-index:2147483000;right:16px;bottom:calc(92px + env(safe-area-inset-bottom));max-width:calc(100vw - 32px);display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border-radius:26px;background:#1d1829;color:#f3eefc;box-shadow:0 8px 30px rgb(0 0 0 / .45);font:13px system-ui,sans-serif";
   const name = button(
     `${phase === "reconnecting" ? "Reconnecting…" : target.channelName} · ${target.serverName}`,
     "background:transparent;color:#3dd6c4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0",
@@ -59,22 +59,31 @@ function render(): void {
       ),
     );
   }
-  bar.append(
-    button("Leave", "background:#352e47;color:#f3eefc", () => voice.leave()),
-  );
+  const plain = "background:#352e47;color:#f3eefc";
+  if (camera) {
+    bar.append(button("Stop video", plain, () => void voice.setCamera(false)));
+  }
+  if (screen) {
+    bar.append(
+      button("Stop sharing", plain, () => void voice.setScreen(false)),
+    );
+  }
+  bar.append(button("Leave", plain, () => voice.leave()));
   document.body.append(bar);
 }
 
 let last = "";
 /** Draws again only for what the bar shows, not each time someone speaks. */
 function update(): void {
-  const { phase, target, canTalk } = voice.get();
+  const { phase, target, canTalk, camera, screen } = voice.get();
   const { muted, deafened } = audioSettings.get();
   const next = JSON.stringify([
     phase,
     target?.serverId,
     target?.channelId,
     canTalk,
+    camera,
+    screen,
     muted || deafened,
     !!target && open.has(target.serverId),
   ]);

@@ -162,15 +162,17 @@ After a message is posted, the API waits 5 seconds. It then leaves out whoever i
 
 There is nothing to configure. The API makes its signing keys on first use and keeps them with the subscriptions in its own tables (`power-chat-push`). If those tables are lost, each browser subscribes again the next time its chat opens.
 
-## Voice
+## Voice rooms
 
-Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livekit.io) server: set `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`, and restart it. One's own server or LiveKit Cloud both work. Without the three, the app hides voice channels, the mic and the headphones; the channels stay in the server and show up once voice is there. On Vetra, the environment's **Voice Rooms** add-on sets all three.
+Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livekit.io) server: set `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`, and restart it. One's own server or LiveKit Cloud both work. Without the three, the app hides voice channels, the mic and the headphones; the channels stay in the server and show up once voice is there. On Vetra, the environment's **LiveKit** add-on sets all three.
 
 **Trying it locally.** `livekit-server --dev` listens on `ws://localhost:7880` with the key `devkey` and the secret `secret`. Browsers give a page the microphone only on `https://` or `localhost`.
 
 **Who gets in.** The API checks each person and signs a pass for one room, good for five minutes. It takes being able to see the channel and the `CONNECT_VOICE` permission. In a private channel, READ access is for listening, WRITE and above for talking. On a Switchboard that checks identity only people signed in with Renown can join, because a guest's id is visible to others. A room holds 50 people.
 
 **Losing access.** Every 30 seconds, and after each change to roles or channels, the API checks everyone in the rooms, drive access included. If someone may no longer be there, the channel gets a new LiveKit room, the others move over by themselves, and the old room closes. LiveKit can't cancel a pass, so removing the person alone wouldn't keep them out. Removing a member who can still open the drive isn't a ban: the app makes them a member again.
+
+**Camera and screen.** Whoever may talk may also turn on their camera or share a screen, a window or a tab, a tab with its sound. Someone else's screen comes to the front by itself; a click on any picture enlarges it or shows all again. Both are off in every new call. After a short break in the connection the camera comes back, a shared screen doesn't. Pictures are sent only as large as somebody shows them, and to nobody who doesn't have the room open. Phones can't share their screen from a browser.
 
 **In the call.** The mic starts off, and the browser asks for it at the first unmute. A call belongs to the page: it goes on in other drives, with a small bar to mute, leave or go back. One person has one call, so joining on another device ends it on the first. If the connection drops, the app tries for about a minute to get back. The sound runs between the browsers and LiveKit, encrypted on the way; the LiveKit server itself could hear it. Switchboard never does.
 
@@ -184,7 +186,7 @@ The sounds are Power Chat's own, made of a few notes when they play (`editors/po
 
 ## Known limits and next steps
 
-- **Voice** has no video, screen sharing or end-to-end encryption. Networks that allow only HTTPS on port 443 can't reach it unless the LiveKit server offers TURN over TLS. How long a phone keeps the call with its screen locked is up to the phone.
+- **Voice rooms** have no end-to-end encryption or recording. Networks that allow only HTTPS on port 443 can't reach it unless the LiveKit server offers TURN over TLS. How long a phone keeps the call with its screen locked is up to the phone.
 - **Identity** is a guest id per browser unless the user signs in with Renown. Signed in, the app sends the Renown token and the API takes the caller's address from it instead of from the client; on an open Switchboard without authentication, the API trusts the id the client sends.
 - **One Switchboard process.** The event bus is in memory; several replicas need a shared pub/sub such as Redis behind the same interface. Who is active, and how recently each channel notified someone, are in memory too, so several replicas could send an extra notification.
 - **Production storage** should be Postgres (`PH_REACTOR_DATABASE_URL`, `DATABASE_URL`). PGlite caps write throughput, and a very long bulk import grows Vetra's memory.

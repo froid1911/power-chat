@@ -187,10 +187,10 @@ export function CreateChannelDialog({
     ["TEXT", "Text", "Messages, links and code"],
     [
       "VOICE",
-      "Voice",
+      "Voice room",
       hasVoice
-        ? "Hang out and talk"
-        : "Turn on Voice Rooms for this environment first",
+        ? "Talk, with camera and screen sharing"
+        : "Turn on the LiveKit add-on for this environment first",
     ],
     ["ANNOUNCEMENT", "Announcements", "Moderators post, everyone reads"],
   ] as const;

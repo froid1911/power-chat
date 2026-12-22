@@ -48,7 +48,7 @@ export function serverTemplate(name: string, owner: ServerOwner) {
     actions.addCategory({ id: info, name: "Information" }),
     actions.addCategory({ id: text, name: "Text Channels" }),
     actions.addCategory({ id: build, name: "Build" }),
-    actions.addCategory({ id: voice, name: "Voice Channels" }),
+    actions.addCategory({ id: voice, name: "Voice Rooms" }),
     actions.addChannel({
       id: generateId(),
       name: "announcements",

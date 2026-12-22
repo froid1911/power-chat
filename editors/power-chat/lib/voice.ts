@@ -25,6 +25,16 @@ export type CallTarget = {
   leavePath: string | null;
 };
 
+/** A picture in the call: someone's camera, or their screen. */
+export type VideoFeed = {
+  id: string;
+  userId: string;
+  kind: "camera" | "screen";
+  mine: boolean;
+  /** Shows it in a video element, until the returned call. */
+  show: (element: HTMLVideoElement) => () => void;
+};
+
 export type VoiceState = {
   phase: "idle" | "connecting" | "connected" | "reconnecting" | "failed";
   target: CallTarget | null;
@@ -38,6 +48,12 @@ export type VoiceState = {
   micProblem: string | null;
   /** The browser holds the sound back until a click. */
   silenced: boolean;
+  videos: readonly VideoFeed[];
+  /** Whether this person's own camera is on, and their screen shared. */
+  camera: boolean;
+  screen: boolean;
+  /** Why the camera or the screen isn't shown. */
+  videoProblem: string | null;
 };
 
 const IDLE: VoiceState = {
@@ -48,7 +64,14 @@ const IDLE: VoiceState = {
   canTalk: true,
   micProblem: null,
   silenced: false,
+  videos: [],
+  camera: false,
+  screen: false,
+  videoProblem: null,
 };
+
+/** Without a call that works there is nothing to see. */
+const NO_PICTURES = { videos: [], camera: false, screen: false };
 
 const BEAT_MS = 15_000;
 /** The waits before each try to get back into a call: about a minute in all. */
@@ -92,6 +115,28 @@ export function micMessage(error: unknown): string {
   return "The microphone couldn't be turned on. Try unmuting again.";
 }
 
+/** What to tell someone whose camera didn't turn on. */
+export function cameraMessage(error: unknown): string {
+  return micMessage(error)
+    .replaceAll("microphone", "camera")
+    .replace("then unmute", "then turn it on again")
+    .replace("Try unmuting again", "Try again");
+}
+
+/** Why a screen isn't shared; null for someone who changed their mind. */
+export function screenMessage(error: unknown): string | null {
+  const { name, message } = (error ?? {}) as {
+    name?: string;
+    message?: string;
+  };
+  if (name === "NotAllowedError") {
+    return /system/i.test(message ?? "")
+      ? "Your computer doesn't let the browser record the screen. Allow it in the system's privacy settings."
+      : null;
+  }
+  return "The screen couldn't be shared. Try again.";
+}
+
 export function createVoice({ load, settings, sound, windowId }: Deps) {
   let state = IDLE;
   const listeners = new Set<() => void>();
@@ -108,6 +153,8 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
   let alive = 0;
   let misses = 0;
   const players = new Set<HTMLMediaElement>();
+  /** The camera comes back by itself after a short break in the call. */
+  let wantsCamera = false;
 
   const inCall = () =>
     state.phase === "connected" || state.phase === "reconnecting";
@@ -124,7 +171,7 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
     const missing = () => {
       if (state.target !== target || state.phase !== "connected") return;
       misses += 1;
-      if (misses >= MISSES) fail("You're no longer in this voice channel.");
+      if (misses >= MISSES) fail("You're no longer in this voice room.");
     };
     void target.api
       .heartbeat({
@@ -200,6 +247,93 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
   };
   settings.subscribe(applySettings);
 
+  // ── camera and screens ──────────────────────────────────────────────────
+
+  /** Looks again at who shows what. */
+  const lookAround = () => {
+    const live = room;
+    if (!live) return;
+    const videos: VideoFeed[] = [];
+    let camera = false;
+    let screen = false;
+    for (const person of [
+      live.localParticipant,
+      ...live.remoteParticipants.values(),
+    ]) {
+      const mine = person === live.localParticipant;
+      for (const publication of person.trackPublications.values()) {
+        const track = publication.videoTrack;
+        if (!track || publication.isMuted) continue;
+        const kind = publication.source === "camera" ? "camera" : "screen";
+        if (mine && kind === "camera") camera = true;
+        if (mine && kind === "screen") screen = true;
+        // The same picture stays the same feed, so it isn't drawn anew.
+        const id = `${person.identity}/${publication.trackSid}`;
+        videos.push(
+          state.videos.find((v) => v.id === id) ?? {
+            id,
+            userId: person.identity,
+            kind,
+            mine,
+            show(element) {
+              track.attach(element);
+              return () => {
+                track.detach(element);
+              };
+            },
+          },
+        );
+      }
+    }
+    set({ videos, camera, screen });
+  };
+
+  const setCamera = async (
+    on: boolean,
+    /** After a break in the call: what it says about that stays. */
+    restoring = false,
+  ): Promise<void> => {
+    const live = room;
+    if (!live || state.phase !== "connected" || (on && !state.canTalk)) return;
+    wantsCamera = on;
+    if (!restoring) set({ videoProblem: null });
+    try {
+      await live.localParticipant.setCameraEnabled(on);
+    } catch (error) {
+      if (room !== live) return;
+      wantsCamera = false;
+      set({ videoProblem: cameraMessage(error) });
+    }
+    // Turned off, or out of the call, while the browser was still asking.
+    if (on && (!wantsCamera || room !== live)) {
+      await live.localParticipant
+        .setCameraEnabled(false)
+        .catch(() => undefined);
+    }
+    if (room === live) lookAround();
+  };
+
+  const setScreen = async (on: boolean): Promise<void> => {
+    const live = room;
+    if (!live || state.phase !== "connected" || (on && !state.canTalk)) return;
+    set({ videoProblem: null });
+    try {
+      await live.localParticipant.setScreenShareEnabled(on, {
+        // A tab's sound comes along. The computer's doesn't: the others would
+        // hear themselves.
+        audio: true,
+        systemAudio: "exclude",
+        selfBrowserSurface: "exclude",
+        surfaceSwitching: "include",
+        contentHint: "detail",
+        resolution: { width: 1920, height: 1080, frameRate: 15 },
+      });
+    } catch (error) {
+      if (room === live) set({ videoProblem: screenMessage(error) });
+    }
+    if (room === live) lookAround();
+  };
+
   // ── the call ────────────────────────────────────────────────────────────
 
   /** Drops the connection without a word to anyone. */
@@ -213,6 +347,7 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
 
   const fail = (problem: string): void => {
     call += 1;
+    wantsCamera = false;
     const { target } = state;
     const was = inCall();
     clearInterval(timer);
@@ -223,7 +358,9 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
   };
 
   const muteAfterGap = () => {
-    if (Date.now() - alive > LONG_GAP_MS) settings.set({ muted: true });
+    if (Date.now() - alive <= LONG_GAP_MS) return;
+    settings.set({ muted: true });
+    wantsCamera = false;
   };
 
   /** Into the room, or back into it: `tries` counts the ways back so far. */
@@ -243,8 +380,15 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
         fail(problem);
         return;
       }
+      const shared = state.screen;
       drop();
-      set({ phase: "reconnecting", speaking: new Set() });
+      set({ ...NO_PICTURES, phase: "reconnecting", speaking: new Set() });
+      if (shared) {
+        set({
+          videoProblem:
+            "The connection dropped, so your screen is no longer shared.",
+        });
+      }
       await new Promise((resolve) => setTimeout(resolve, wait));
       if (current()) await connect(target, done + 1);
     };
@@ -281,12 +425,27 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
           autoGainControl: true,
         },
         // Muted means off: the browser's recording sign goes out too.
-        publishDefaults: { stopMicTrackOnMute: true },
+        publishDefaults: {
+          stopMicTrackOnMute: true,
+          videoEncoding: { maxBitrate: 1_200_000, maxFramerate: 30 },
+          screenShareEncoding: { maxBitrate: 2_500_000, maxFramerate: 15 },
+        },
+        videoCaptureDefaults: {
+          resolution: { width: 1280, height: 720, frameRate: 30 },
+        },
+        // Nobody sends or gets a picture larger than it is shown, or one
+        // that isn't on the page.
+        adaptiveStream: true,
+        dynacast: true,
       });
       const here = () => current() && room === next;
       next
         .on(RoomEvent.TrackSubscribed, (track) => {
-          if (!here() || track.kind !== "audio") return;
+          if (!here()) return;
+          if (track.kind !== "audio") {
+            lookAround();
+            return;
+          }
           const player = track.attach();
           player.muted = settings.get().deafened;
           player.style.display = "none";
@@ -295,10 +454,16 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
         })
         .on(RoomEvent.TrackUnsubscribed, (track) => {
           for (const player of track.detach()) {
+            // A picture's element belongs to the page.
+            if (!players.delete(player)) continue;
             player.remove();
-            players.delete(player);
           }
+          if (here()) lookAround();
         })
+        .on(RoomEvent.TrackMuted, () => here() && lookAround())
+        .on(RoomEvent.TrackUnmuted, () => here() && lookAround())
+        .on(RoomEvent.LocalTrackPublished, () => here() && lookAround())
+        .on(RoomEvent.LocalTrackUnpublished, () => here() && lookAround())
         .on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
           if (here()) {
             set({ speaking: new Set(speakers.map((s) => s.identity)) });
@@ -308,7 +473,9 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
           if (here()) sound("join");
         })
         .on(RoomEvent.ParticipantDisconnected, () => {
-          if (here() && state.phase === "connected") sound("leave");
+          if (!here()) return;
+          lookAround();
+          if (state.phase === "connected") sound("leave");
         })
         .on(RoomEvent.ParticipantPermissionsChanged, (_before, person) => {
           if (!here() || person !== next.localParticipant) return;
@@ -364,6 +531,8 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
       timer = setInterval(beat, BEAT_MS);
       if (!back) sound("join");
       applySettings();
+      lookAround();
+      if (wantsCamera) void setCamera(true, true);
     } catch (error) {
       if (!current()) return;
       const refused = error instanceof Refused ? error : null;
@@ -388,6 +557,7 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
       const before = state.target;
       if (before && inCall()) gone(before);
       clearInterval(timer);
+      wantsCamera = false;
       set({ ...IDLE, phase: "connecting", target });
       return connect(target, 0);
     },
@@ -395,12 +565,15 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
       const { target } = state;
       const was = inCall();
       call += 1;
+      wantsCamera = false;
       clearInterval(timer);
       drop();
       set(IDLE);
       if (target && was) gone(target);
       if (was) sound("leave");
     },
+    setCamera: (on: boolean) => setCamera(on),
+    setScreen,
     /** From a click: lets the browser play what it held back. */
     async hear(): Promise<void> {
       await room?.startAudio().catch(() => undefined);

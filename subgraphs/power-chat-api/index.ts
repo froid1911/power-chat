@@ -408,8 +408,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     }
     const { state } = await this.loadServer(read, serverId);
     const right = voiceRight(state, person.id, channelId);
-    if (right === "NONE")
-      throw new ForbiddenError("to join this voice channel");
+    if (right === "NONE") throw new ForbiddenError("to join this voice room");
     const live = server ?? liveKit(config);
     const db = await this.voices();
     const before = await callOf(db, person.id);

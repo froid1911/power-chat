@@ -84,6 +84,14 @@ export function signToken(
   return `${body}.${signature}`;
 }
 
+/** What someone may send, by LiveKit's name and number for it. */
+const SOURCES = {
+  camera: 1,
+  microphone: 2,
+  screen_share: 3,
+  screen_share_audio: 4,
+};
+
 const permission = (right: VoiceRight) => ({
   canSubscribe: true,
   canPublish: right === "TALK",
@@ -107,7 +115,7 @@ export function entryPass(
         room,
         roomJoin: true,
         ...permission(right),
-        canPublishSources: ["microphone"],
+        canPublishSources: Object.keys(SOURCES),
       },
     },
     PASS_SECONDS,
@@ -229,8 +237,7 @@ export function liveKit(
             can_subscribe: canSubscribe,
             can_publish: canPublish,
             can_publish_data: canPublishData,
-            // 2 is MICROPHONE.
-            can_publish_sources: [2],
+            can_publish_sources: Object.values(SOURCES),
           },
         },
       ).catch(gone);

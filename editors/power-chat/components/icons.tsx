@@ -110,6 +110,32 @@ export const SmileIcon = make(
 export const CloseIcon = make(<path d="M6 6l12 12M18 6 6 18" />);
 export const SendIcon = make(<path d="M4 12 20 4l-6 16-3-7z" />);
 export const ArrowDownIcon = make(<path d="M12 5v14M6 13l6 6 6-6" />);
+export const VideoIcon = make(
+  <>
+    <rect x="3" y="6" width="12" height="12" rx="2.5" />
+    <path d="m15 11 6-3.5v9L15 13" />
+  </>,
+);
+export const VideoOffIcon = make(
+  <>
+    <path d="M10 6h2.5A2.5 2.5 0 0 1 15 8.5V11l6-3.5v9L18 14.7M15 15v.5a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 3 15.5v-7a2.5 2.5 0 0 1 2-2.45M3 3l18 18" />
+  </>,
+);
+export const ScreenIcon = make(
+  <>
+    <rect x="3" y="4" width="18" height="13" rx="2.5" />
+    <path d="M8 21h8M12 14V8M9.5 10.5 12 8l2.5 2.5" />
+  </>,
+);
+export const ScreenOffIcon = make(
+  <>
+    <rect x="3" y="4" width="18" height="13" rx="2.5" />
+    <path d="M8 21h8M9.5 8l5 5M14.5 8l-5 5" />
+  </>,
+);
+export const ExpandIcon = make(
+  <path d="M8 4H4v4M16 4h4v4M8 20H4v-4M16 20h4v-4" />,
+);
 export const PhoneOffIcon = make(
   <path d="M3 3l18 18M10.7 13.3A12 12 0 0 1 8 9.6L9.5 8a1 1 0 0 0 .2-1.1L8 3.6A1 1 0 0 0 6.8 3L3.8 4a1 1 0 0 0-.7 1A17 17 0 0 0 7 14.3M10.3 17.6a17 17 0 0 0 8.7 3.3 1 1 0 0 0 1-.7l1-3a1 1 0 0 0-.6-1.2l-3.3-1.6a1 1 0 0 0-1.1.2l-1.2 1.2" />,
 );

@@ -112,7 +112,7 @@ describe("who may enter a voice channel", () => {
 });
 
 describe("a pass", () => {
-  it("is for one person, one room, five minutes and the microphone", () => {
+  it("is for one person, one room, five minutes, sound and pictures", () => {
     const now = Date.parse("2026-12-22T10:00:00.000Z");
     const claims = read(
       entryPass(config, { id: "ann", name: "Ann" }, "pc-1", "TALK", now),
@@ -125,7 +125,12 @@ describe("a pass", () => {
       canSubscribe: true,
       canPublish: true,
       canPublishData: false,
-      canPublishSources: ["microphone"],
+      canPublishSources: [
+        "camera",
+        "microphone",
+        "screen_share",
+        "screen_share_audio",
+      ],
     });
   });
   it("lets a listener listen only", () => {

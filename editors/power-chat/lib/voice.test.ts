@@ -2,6 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAudioSettings } from "./audio-settings.js";
 import { type CallTarget, createVoice, micMessage } from "./voice.js";
 
+const picture = (source: string) => ({
+  source,
+  trackSid: `sid-${source}`,
+  isMuted: false,
+  videoTrack: { attach: vi.fn(), detach: vi.fn() },
+});
+
 type Handler = (...args: never[]) => void;
 /** Stands in for LiveKit's room. */
 class FakeRoom {
@@ -11,12 +18,26 @@ class FakeRoom {
   canPlaybackAudio = true;
   gone = false;
   localParticipant = {
+    identity: "me",
+    trackPublications: new Map<string, unknown>(),
     isMicrophoneEnabled: false,
+    setCameraEnabled: vi.fn(async (on: boolean) => this.publish("camera", on)),
+    setScreenShareEnabled: vi.fn(async (on: boolean) =>
+      this.publish("screen_share", on),
+    ),
     setMicrophoneEnabled: vi.fn(async (on: boolean) => {
       if (on && FakeRoom.micError) throw FakeRoom.micError;
       this.localParticipant.isMicrophoneEnabled = on;
     }),
   };
+  remoteParticipants = new Map<string, unknown>();
+  static cameraError: Error | null = null;
+  publish(source: string, on: boolean) {
+    if (on && FakeRoom.cameraError) throw FakeRoom.cameraError;
+    const { trackPublications } = this.localParticipant;
+    if (on) trackPublications.set(source, picture(source));
+    else trackPublications.delete(source);
+  }
   connect = vi.fn(async (_url: string, _token: string) => undefined);
   constructor() {
     FakeRoom.all.push(this);
@@ -81,6 +102,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   FakeRoom.all = [];
   FakeRoom.micError = null;
+  FakeRoom.cameraError = null;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -199,6 +221,106 @@ describe("a call", () => {
       phase: "connected",
       target: { channelId: "games" },
     });
+  });
+});
+
+describe("pictures in a call", () => {
+  it("are off until asked for, and one's own go off again", async () => {
+    const { voice, target } = setUp();
+    await voice.join(target());
+    expect(voice.get()).toMatchObject({ camera: false, screen: false });
+    await voice.setCamera(true);
+    await voice.setScreen(true);
+    expect(voice.get()).toMatchObject({ camera: true, screen: true });
+    expect(voice.get().videos.map((v) => [v.userId, v.kind, v.mine])).toEqual([
+      ["me", "camera", true],
+      ["me", "screen", true],
+    ]);
+    await voice.setCamera(false);
+    expect(voice.get()).toMatchObject({ camera: false, screen: true });
+  });
+
+  it("of others show up and keep their place while someone else's change", async () => {
+    const { voice, target } = setUp();
+    await voice.join(target());
+    const [room] = FakeRoom.all;
+    room.remoteParticipants.set("ann", {
+      identity: "ann",
+      trackPublications: new Map([["c", picture("camera")]]),
+    });
+    room.emit("TrackSubscribed", { kind: "video" });
+    const [ann] = voice.get().videos;
+    expect(ann).toMatchObject({ userId: "ann", mine: false });
+    await voice.setCamera(true);
+    expect(voice.get().videos.find((v) => v.userId === "ann")).toBe(ann);
+  });
+
+  it("aren't for listeners to send", async () => {
+    const { voice, target, api } = setUp();
+    api.joinVoice.mockResolvedValue({ url: "u", token: "t", canTalk: false });
+    await voice.join(target());
+    await voice.setCamera(true);
+    await voice.setScreen(true);
+    const { localParticipant } = FakeRoom.all[0];
+    expect(localParticipant.setCameraEnabled).not.toHaveBeenCalled();
+    expect(localParticipant.setScreenShareEnabled).not.toHaveBeenCalled();
+  });
+
+  it("come back after a short break: the camera, not the screen", async () => {
+    const { voice, target } = setUp();
+    await voice.join(target());
+    await voice.setCamera(true);
+    await voice.setScreen(true);
+    FakeRoom.all[0].emit("Disconnected", 5);
+    expect(voice.get().videos).toEqual([]);
+    await settle();
+    expect(voice.get()).toMatchObject({
+      phase: "connected",
+      camera: true,
+      screen: false,
+      videoProblem: expect.stringMatching(/no longer shared/) as string,
+    });
+  });
+
+  it("stay off after a long break, and in the next call", async () => {
+    const { voice, target } = setUp();
+    await voice.join(target());
+    await voice.setCamera(true);
+    vi.setSystemTime(Date.now() + 200_000);
+    FakeRoom.all[0].emit("Disconnected", 5);
+    await settle();
+    expect(voice.get()).toMatchObject({ phase: "connected", camera: false });
+    await voice.setCamera(true);
+    voice.leave();
+    await voice.join(target());
+    expect(voice.get().camera).toBe(false);
+  });
+
+  it("go off again when turned off while the browser still asked", async () => {
+    const { voice, target } = setUp();
+    await voice.join(target());
+    const { localParticipant } = FakeRoom.all[0];
+    let allow = () => undefined as void;
+    localParticipant.setCameraEnabled.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (allow = resolve)),
+    );
+    const asking = voice.setCamera(true);
+    voice.leave();
+    allow();
+    await asking;
+    expect(localParticipant.setCameraEnabled).toHaveBeenLastCalledWith(false);
+  });
+
+  it("say why they stay off, but not to who changed their mind", async () => {
+    const { voice, target } = setUp();
+    await voice.join(target());
+    FakeRoom.cameraError = Object.assign(new Error("no"), {
+      name: "NotAllowedError",
+    });
+    await voice.setCamera(true);
+    expect(voice.get().videoProblem).toMatch(/blocks the camera/);
+    await voice.setScreen(true);
+    expect(voice.get().videoProblem).toBeNull();
   });
 });
 

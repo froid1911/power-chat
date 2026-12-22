@@ -18,6 +18,8 @@ import {
   MicIcon,
   MicOffIcon,
   PhoneOffIcon,
+  ScreenIcon,
+  VideoIcon,
   PlusIcon,
   SettingsIcon,
   SpeakerIcon,
@@ -262,7 +264,23 @@ export function ChannelSidebar({
               {voiceChannel.name}
             </button>
           </div>
-          <IconButton label="Leave the voice channel" onClick={voice.leave}>
+          {call?.camera && (
+            <IconButton
+              label="Turn off the camera"
+              onClick={() => void voice.setCamera(false)}
+            >
+              <VideoIcon size={19} className="text-[var(--pc-teal)]" />
+            </IconButton>
+          )}
+          {call?.screen && (
+            <IconButton
+              label="Stop sharing the screen"
+              onClick={() => void voice.setScreen(false)}
+            >
+              <ScreenIcon size={19} className="text-[var(--pc-teal)]" />
+            </IconButton>
+          )}
+          <IconButton label="Leave the voice room" onClick={voice.leave}>
             <PhoneOffIcon size={19} className="text-[var(--pc-danger)]" />
           </IconButton>
         </div>

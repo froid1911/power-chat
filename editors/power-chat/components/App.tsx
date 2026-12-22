@@ -697,6 +697,8 @@ function ServerScreen({
             onJoin={() => joinVoice(channel)}
             onLeave={voice.leave}
             onHear={() => void voice.hear()}
+            onCamera={(on) => void voice.setCamera(on)}
+            onScreen={(on) => void voice.setScreen(on)}
             onToggleMute={toggleMute}
             onOpenNav={() => setNavOpen(true)}
           />
