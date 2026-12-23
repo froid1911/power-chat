@@ -1,10 +1,12 @@
 /**
  * Who is chatting in this browser: the signed-in Renown address when there is
- * one, otherwise a guest id kept in localStorage. The display name and color
- * are the user's choice either way.
+ * one, otherwise a guest id kept in localStorage. A guest chooses a name and
+ * color; a signed-in person's come from Renown when they have a name there.
  */
 import { useUser } from "@powerhousedao/reactor-browser";
 import { useCallback, useEffect, useState } from "react";
+import type { OwnProfile } from "./api.js";
+import { shortId } from "./server.js";
 
 export type Me = { id: string; name: string; color: string; signedIn: boolean };
 
@@ -56,6 +58,21 @@ export function profileIn(
     color: member.avatarColor ?? me?.color ?? AVATAR_COLORS[0],
     signedIn: me?.signedIn ?? true,
   };
+}
+
+/**
+ * Who a signed-in person is before they are in the chat and without a name
+ * in this browser: as Renown knows them. Null when they should choose a name,
+ * because Renown has none. While Renown can't say, their address will do.
+ */
+export function profileAtRenown(
+  address: string | null,
+  own: OwnProfile | null | undefined,
+  color: string,
+): Me | null {
+  if (!address || !own || (own.known && !own.name)) return null;
+  const name = own.name ?? shortId(address);
+  return { id: address, name, color, signedIn: true };
 }
 
 export function useMe(): {

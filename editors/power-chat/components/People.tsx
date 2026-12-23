@@ -242,7 +242,12 @@ function PersonRow({
       className="rounded-xl border border-[var(--pc-line)] px-3 py-2"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-md:gap-x-1.5!">
-        <Avatar name={who} color={member?.avatarColor} size={34} />
+        <Avatar
+          userId={member?.id}
+          name={who}
+          color={member?.avatarColor}
+          size={34}
+        />
         <span className="min-w-40 flex-1" title={person.id}>
           <span className="flex flex-wrap items-center gap-x-2">
             <span className="min-w-0 truncate text-[14.5px] font-semibold">

@@ -77,17 +77,40 @@ export function insertMention(
   };
 }
 
+/** Someone an @mention can mean, among the others it could mean instead. */
+export type Mentioned = {
+  name: string;
+  /** Names they had here before, which older messages and drafts still use. */
+  former?: readonly string[];
+  /** What the other members are called. */
+  others?: readonly string[];
+};
+
+const handleKey = (name: string) => mentionHandle(name).toLowerCase();
+
+/** Whether `@handle` means this person, or everyone. */
+export function meansThem(handle: string, who: Mentioned): boolean {
+  const said = handle.toLowerCase();
+  if (said === "everyone") return true;
+  if (said.length < 2) return false;
+  const name = handleKey(who.name);
+  if (said === name) return true;
+  // "@Frank" is Frank, not "Frank (3aC6)" or Frank Smith, who are here too.
+  if (who.others?.some((other) => handleKey(other) === said)) return false;
+  return (
+    name.startsWith(said) ||
+    (who.former ?? []).some((former) => handleKey(former) === said)
+  );
+}
+
 /**
- * Whether a message mentions this user by name or @everyone. The server
+ * Whether a message mentions this person by name or @everyone. The server
  * counts mentions with it too, so the app and the badge agree.
  */
-export function mentions(content: string, myName: string): boolean {
-  const compact = mentionHandle(myName).toLowerCase();
+export function mentions(content: string, who: string | Mentioned): boolean {
+  const person = typeof who === "string" ? { name: who } : who;
   for (const match of content.matchAll(/@([\p{L}\p{N}_.-]+)/gu)) {
-    const name = match[1].toLowerCase();
-    if (name === "everyone" || (name.length > 1 && compact.startsWith(name))) {
-      return true;
-    }
+    if (meansThem(match[1], person)) return true;
   }
   return false;
 }

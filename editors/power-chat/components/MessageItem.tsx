@@ -2,7 +2,8 @@ import { memo, useEffect, useRef, useState } from "react";
 import type { ChatMessage } from "../lib/api.js";
 import { gifOf } from "../lib/files.js";
 import { isEmojiOnly, renderMessage, shortTime, stamp } from "../lib/format.js";
-import { mentions } from "../lib/mentions.js";
+import { useNames } from "../lib/profiles.js";
+import { mentions, type Mentioned } from "../lib/mentions.js";
 import {
   EmojiPicker,
   useQuickReactions,
@@ -55,7 +56,7 @@ export const MessageItem = memo(function MessageItem({
   message,
   grouped,
   meId,
-  meName,
+  who,
   roleColor,
   canModerate,
   highlighted,
@@ -65,7 +66,8 @@ export const MessageItem = memo(function MessageItem({
   message: ChatMessage;
   grouped: boolean;
   meId: string;
-  meName: string;
+  /** The person looking, as @mentions read them. */
+  who: Mentioned;
   roleColor?: string;
   canModerate: boolean;
   highlighted: boolean;
@@ -89,11 +91,16 @@ export const MessageItem = memo(function MessageItem({
   const editRef = useRef<HTMLTextAreaElement>(null);
   const press = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quick = useQuickReactions(4);
+  const nameOf = useNames();
+  const authorName = nameOf(message.authorId, message.authorName);
+  const replyName = message.reply
+    ? nameOf(message.reply.authorId, message.reply.authorName)
+    : "";
   const own = message.authorId === meId;
   // A reply to you counts as a mention, as it does in the channel list.
   const mentioned =
     !own &&
-    (mentions(message.content, meName) || message.reply?.authorId === meId);
+    (mentions(message.content, who) || message.reply?.authorId === meId);
   const bigEmoji = isEmojiOnly(message.content);
   const gif = gifOf(message.content);
   const actionable =
@@ -202,7 +209,8 @@ export const MessageItem = memo(function MessageItem({
           </span>
         ) : (
           <Avatar
-            name={message.authorName}
+            userId={message.authorId}
+            name={authorName}
             color={message.authorColor}
             size={40}
             className={message.reply ? "mt-[22px]" : "mt-0.5"}
@@ -218,7 +226,8 @@ export const MessageItem = memo(function MessageItem({
           >
             <span className="absolute left-[19px] top-[9px] h-[10px] w-[30px] rounded-tl-md border-l-2 border-t-2 border-[var(--pc-line)]" />
             <Avatar
-              name={message.reply.authorName}
+              userId={message.reply.authorId}
+              name={replyName}
               color={message.reply.authorColor}
               size={16}
             />
@@ -226,7 +235,7 @@ export const MessageItem = memo(function MessageItem({
               className="shrink-0 font-medium"
               style={{ color: message.reply.authorColor ?? undefined }}
             >
-              {message.reply.authorName}
+              {replyName}
             </span>
             <span className="truncate">
               {message.reply.deleted
@@ -241,7 +250,7 @@ export const MessageItem = memo(function MessageItem({
             onClick={() => actions.onJump(message.reply!.id)}
             className="mb-0.5 block max-w-full truncate text-left text-[13px] text-[var(--pc-text-2)] hover:text-[var(--pc-text)]"
           >
-            Replying to {message.reply.authorName}: {quoteOf(message.reply)}
+            Replying to {replyName}: {quoteOf(message.reply)}
           </button>
         )}
         {!grouped && (
@@ -250,7 +259,7 @@ export const MessageItem = memo(function MessageItem({
               className="truncate font-semibold"
               style={{ color: roleColor ?? "var(--pc-text)" }}
             >
-              {message.authorName}
+              {authorName}
             </span>
             <time
               dateTime={message.createdAt}
@@ -292,7 +301,7 @@ export const MessageItem = memo(function MessageItem({
           <div
             className={`pc-message-text ${bigEmoji ? "text-[40px] leading-[1.2]" : "text-[var(--pc-text)]/95"}`}
           >
-            {renderMessage(message.content, meName)}
+            {renderMessage(message.content, who)}
             {message.editedAt && (
               <span
                 className="ml-1 align-baseline text-[11px] text-[var(--pc-text-3)]"

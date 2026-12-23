@@ -13,7 +13,10 @@ import type {
   IRelationalQueryBuilder,
 } from "@powerhousedao/shared/processors";
 import type { ExpressionBuilder } from "kysely";
-import { mentions } from "../../editors/power-chat/lib/mentions.js";
+import {
+  mentions,
+  type Mentioned,
+} from "../../editors/power-chat/lib/mentions.js";
 import type { DB } from "../../processors/message-index/schema.js";
 
 export const READS_NAMESPACE = "power-chat-reads";
@@ -127,12 +130,13 @@ export async function unreadFor(
   args: {
     serverId: string;
     userId: string;
-    userName: string;
+    /** What they are called, as an @mention reads it. */
+    who: Mentioned;
     channelIds: string[];
     now: string;
   },
 ): Promise<ChannelUnread[]> {
-  const { serverId, userId, userName, channelIds, now } = args;
+  const { serverId, userId, who, channelIds, now } = args;
   const result = channelIds.map((channelId) => ({
     channelId,
     unread: 0,
@@ -206,7 +210,7 @@ export async function unreadFor(
     ids.add(messageId);
   };
   for (const { message_id, channel_id, content } of named) {
-    if (mentions(content, userName)) note(channel_id, message_id);
+    if (mentions(content, who)) note(channel_id, message_id);
   }
   for (const { message_id, channel_id } of replies)
     note(channel_id, message_id);

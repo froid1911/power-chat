@@ -16,6 +16,7 @@ import type {
 import type { Attachment, ChatMessage, ChatStats } from "../lib/api.js";
 import { useChannel, useChat, useOutbox, useTyping } from "../lib/chat.js";
 import { count, dayKey, dayLabel } from "../lib/format.js";
+import { useFormerNames, useNames } from "../lib/profiles.js";
 import { withReaction } from "../lib/reactions.js";
 import { useUploads } from "../lib/uploads.js";
 import {
@@ -215,6 +216,16 @@ export function ChatView({
         })),
     [state, channel, me.id],
   );
+  const nameOf = useNames();
+  const former = useFormerNames();
+  const who = useMemo(
+    () => ({
+      name: me.name,
+      former,
+      others: state.members.filter((m) => m.id !== me.id).map((m) => m.name),
+    }),
+    [me.id, me.name, former, state.members],
+  );
   const recentAuthors = useMemo(
     () => [
       ...new Set(
@@ -385,7 +396,7 @@ export function ChatView({
         ? {
             id: reply.id,
             authorId: reply.authorId,
-            authorName: reply.authorName,
+            authorName: nameOf(reply.authorId, reply.authorName),
             authorColor: reply.authorColor,
             content: reply.content,
             deleted: reply.deleted,
@@ -686,7 +697,7 @@ export function ChatView({
                   message={message}
                   grouped={grouped}
                   meId={me.id}
-                  meName={me.name}
+                  who={who}
                   roleColor={nameColor(state, message.authorId)}
                   canModerate={canModerate}
                   highlighted={view.highlightId === message.id}
@@ -726,13 +737,14 @@ export function ChatView({
           </p>
           <div className="mb-5 flex gap-3 rounded-lg border border-[var(--pc-line)] bg-[var(--pc-rail)] p-3">
             <Avatar
-              name={confirmDelete.authorName}
+              userId={confirmDelete.authorId}
+              name={nameOf(confirmDelete.authorId, confirmDelete.authorName)}
               color={confirmDelete.authorColor}
               size={32}
             />
             <div className="min-w-0">
               <div className="text-[14px] font-semibold">
-                {confirmDelete.authorName}
+                {nameOf(confirmDelete.authorId, confirmDelete.authorName)}
               </div>
               <div className="pc-message-text line-clamp-4 text-[14px] text-[var(--pc-text-2)]">
                 {confirmDelete.content}

@@ -1,0 +1,293 @@
+import type { Context } from "@powerhousedao/reactor-api";
+import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
+import { describe, expect, it, vi } from "vitest";
+import { ChatServer } from "../../document-models/chat-server/index.js";
+import { setServerWriter } from "../../processors/message-index/server-writer.js";
+import { PowerChatApiSubgraph } from "./index.js";
+import { ProfileBook } from "./profile-book.js";
+import {
+  formerNames,
+  PROFILES_NAMESPACE,
+  type ProfilesDB,
+  setUpProfiles,
+} from "./profile-store.js";
+import { RenownSource } from "./renown.js";
+
+const ANN = `0x${"a".repeat(36)}0001`;
+const BOB = `0x${"b".repeat(36)}0002`;
+const CLEO = `0x${"c".repeat(36)}0003`;
+const PNG = { type: "image/png", bytes: Buffer.from("png") };
+
+/**
+ * The API over one real Chat Server document in memory, with `renown` for
+ * what Renown says; null while it is down.
+ */
+async function setUp(
+  members: Array<[string, string]>,
+  renown: { says: Record<string, { name?: string; picture?: string }> | null },
+  policy = "DOCUMENT_PERMISSIONS",
+) {
+  const db =
+    await createTestRelationalDb().createNamespace<ProfilesDB>(
+      PROFILES_NAMESPACE,
+    );
+  await setUpProfiles(db);
+  let document = ChatServer.utils.createDocument();
+  for (const [id, name] of members) {
+    document = ChatServer.reducer(
+      document,
+      ChatServer.actions.addMember({
+        id,
+        name,
+        joinedAt: "2026-12-23T10:00:00.000Z",
+      }),
+    );
+  }
+  let time = 1_000_000;
+  const jobs: unknown[] = [];
+  const execute = vi.fn(
+    (
+      _id: string,
+      _branch: string,
+      actions: Array<Parameters<typeof ChatServer.reducer>[1]>,
+    ) => {
+      const outcomes = actions.map((action) => {
+        document = ChatServer.reducer(document, action);
+        const failed = document.operations.global.at(-1)?.error;
+        return { kind: failed ? "rejected" : "applied" };
+      });
+      jobs.push({ result: { actions: outcomes } });
+      return Promise.resolve({
+        id: String(jobs.length - 1),
+        status: "PENDING",
+      });
+    },
+  );
+  const clients = {
+    read: { waitForJob: (id: string) => Promise.resolve(jobs[Number(id)]) },
+  };
+  // Outside a mutation, a request's own write client refuses.
+  setServerWriter({ execute } as never);
+  const pictures = vi.fn(() => Promise.resolve(PNG));
+  const host = Object.create(
+    PowerChatApiSubgraph.prototype,
+  ) as PowerChatApiSubgraph;
+  for (const [key, value] of Object.entries({
+    authorizationService: { config: { policy } },
+    syncing: new Map(),
+    profiles: () => Promise.resolve(db),
+    book: new ProfileBook(
+      () => Promise.resolve(db),
+      new RenownSource("https://renown.example"),
+      () => time,
+      (addresses) =>
+        renown.says
+          ? Promise.resolve(
+              new Map(
+                addresses.map((a) => [
+                  a,
+                  {
+                    name: renown.says?.[a]?.name ?? null,
+                    picture: renown.says?.[a]?.picture ?? null,
+                  },
+                ]),
+              ),
+            )
+          : Promise.reject(new Error("down")),
+    ),
+    pictures: { get: pictures },
+    clientsOf: () => clients,
+    loadServer: () =>
+      Promise.resolve({ state: document.state.global, version: 2, document }),
+    refreshNameOf: () => Promise.resolve(),
+    barred: (_server: string, address?: string) =>
+      Promise.resolve(address === CLEO ? "FORBIDDEN" : null),
+  })) {
+    Object.defineProperty(host, key, { value });
+  }
+  const as = (address?: string) =>
+    ({
+      user: address ? { address } : undefined,
+      clients,
+    }) as unknown as Context;
+  return {
+    host,
+    db,
+    as,
+    execute,
+    pictures,
+    later: () => (time += 10 * 60_000),
+    names: () => document.state.global.members.map((m) => m.name),
+    state: () => document.state.global,
+  };
+}
+
+describe("names from Renown in a server", () => {
+  it("replace the chosen ones; the earlier of two keeps a name", async () => {
+    const renown = {
+      says: { [ANN]: { name: "Frank" }, [BOB]: { name: "Frаnk" } },
+    };
+    const { host, names, db, state } = await setUp(
+      [
+        [ANN, "Frank"],
+        [BOB, "Bobby"],
+        [CLEO, "Cleo"],
+        ["guest-1", "Gus"],
+      ],
+      renown,
+    );
+    await host.syncProfiles("s");
+    expect(names()).toEqual(["Frank", "Frаnk (0002)", "Cleo", "Gus"]);
+    const former = await formerNames(db, "s", state().members);
+    expect(former.get(BOB)).toEqual(["Bobby"]);
+  });
+
+  it("aren't inherited from someone who is still here, but come back to them", async () => {
+    const says: Record<string, { name: string }> = {
+      [ANN]: { name: "Ann" },
+      [BOB]: { name: "Ann" },
+    };
+    const { host, names, later } = await setUp(
+      [
+        [ANN, "Ann"],
+        [BOB, "Bob"],
+      ],
+      { says },
+    );
+    await host.syncProfiles("s");
+    expect(names()).toEqual(["Ann", "Ann (0002)"]);
+    says[ANN] = { name: "Ada" };
+    for (let i = 0; i < 2; i++) {
+      later();
+      await host.syncProfiles("s");
+      expect(names()).toEqual(["Ada", "Ann (0002)"]);
+    }
+    says[ANN] = { name: "Ann" };
+    later();
+    await host.syncProfiles("s");
+    expect(names()).toEqual(["Ann", "Ann (0002)"]);
+  });
+
+  it("change nothing when nothing changed, and nothing while Renown is down", async () => {
+    const renown: Parameters<typeof setUp>[1] = {
+      says: { [ANN]: { name: "Ann" } },
+    };
+    const { host, names, execute, later } = await setUp([[ANN, "Ann"]], renown);
+    await host.syncProfiles("s");
+    renown.says = null;
+    later();
+    await host.syncProfiles("s");
+    expect(execute).not.toHaveBeenCalled();
+    renown.says = { [ANN]: { name: "Anna" } };
+    later();
+    await host.syncProfiles("s");
+    expect(names()).toEqual(["Anna"]);
+  });
+
+  it("stay when someone takes their name away at Renown", async () => {
+    const renown = { says: { [ANN]: { name: "Ann" } } as object };
+    const { host, names, later } = await setUp([[ANN, "x"]], renown as never);
+    await host.syncProfiles("s");
+    renown.says = {};
+    later();
+    await host.syncProfiles("s");
+    expect(names()).toEqual(["Ann"]);
+  });
+
+  it("aren't used on a Switchboard that doesn't check who calls", async () => {
+    const renown = { says: { [ANN]: { name: "Frank" } } };
+    const { host, names, as } = await setUp([[ANN, "Ann"]], renown, "OPEN");
+    await host.syncProfiles("s");
+    expect(names()).toEqual(["Ann"]);
+    const pick = await host.nameToJoin(as(ANN), ANN, "Mine");
+    expect(pick({ members: [] })).toBe("Mine");
+  });
+});
+
+describe("the name someone joins with", () => {
+  const join = async (
+    says: Record<string, { name?: string }> | null,
+    who: string | undefined,
+    chosen: string,
+  ) => {
+    const { host, as, state } = await setUp([[ANN, "Frank"]], { says });
+    return (await host.nameToJoin(as(who), who ?? "guest-2", chosen))(state());
+  };
+  it("is Renown's, whatever the browser says", async () => {
+    expect(await join({ [BOB]: { name: "Bob" } }, BOB, "Ann")).toBe("Bob");
+    expect(await join({ [BOB]: { name: "Frank" } }, BOB, "")).toBe(
+      "Frank (0002)",
+    );
+  });
+  it("is their own choice when they have none at Renown", async () => {
+    expect(await join({}, BOB, "Bobby")).toBe("Bobby");
+    expect(await join({}, BOB, " ")).toBe("0xbbbb…0002");
+  });
+  it("is the short address while Renown is down", async () => {
+    expect(await join(null, BOB, "Ann")).toBe("0xbbbb…0002");
+  });
+  it("is a guest's own, as before", async () => {
+    expect(await join(null, undefined, "Gus")).toBe("Gus");
+  });
+});
+
+describe("how a caller is shown", () => {
+  it("is as the server knows them, not as their app says", async () => {
+    const { host, as } = await setUp([[ANN, "Ann"]], { says: {} });
+    const claimed = { name: "Admin", color: "#fff" };
+    expect(await host.shownAs(as(ANN), "s", ANN, claimed)).toEqual({
+      name: "Ann",
+      color: null,
+    });
+    expect((await host.shownAs(as(BOB), "s", BOB, claimed)).name).toBe(
+      "0xbbbb…0002",
+    );
+    expect(await host.shownAs(as(), "s", "guest-1", claimed)).toEqual(claimed);
+  });
+});
+
+describe("who gets a picture", () => {
+  const X = "https://a.example/x.png";
+  const ready = async (policy?: string) => {
+    const all = await setUp(
+      [
+        [ANN, "Ann"],
+        ["guest-1", "Gus"],
+      ],
+      { says: { [ANN]: { picture: X }, [BOB]: { picture: X } } },
+      policy,
+    );
+    await all.host.book.refresh([ANN, BOB]);
+    return all;
+  };
+  it("is whoever may use the server, for its members alone", async () => {
+    const { host, pictures } = await ready();
+    const good = await host.servePicture("s", ANN, ANN, "");
+    expect(good.status).toBe(200);
+    expect(good.headers.get("content-type")).toBe("image/png");
+    expect(good.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(good.headers.get("cache-control")).toMatch(/private/);
+    expect(pictures).toHaveBeenCalledTimes(1);
+    // Kept out; not a member; a guest; someone unheard of.
+    for (const [who, by] of [
+      [ANN, CLEO],
+      [BOB, ANN],
+      ["guest-1", ANN],
+      [CLEO, ANN],
+    ]) {
+      expect((await host.servePicture("s", who, by, "")).status).toBe(404);
+    }
+    expect(pictures).toHaveBeenCalledTimes(1);
+  });
+  it("is nobody on an open Switchboard", async () => {
+    const { host } = await ready("OPEN");
+    expect((await host.servePicture("s", ANN, ANN, "")).status).toBe(404);
+  });
+  it("tells the app that there is one, but not where", async () => {
+    const { host } = await ready();
+    const { people } = await host.profilesIn({} as never, "s", ANN);
+    expect(people).toHaveLength(1);
+    expect(people[0].picture).toMatch(/^[0-9a-f]{12}$/);
+    expect(JSON.stringify(people)).not.toContain("example");
+  });
+});

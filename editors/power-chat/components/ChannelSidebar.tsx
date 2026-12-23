@@ -216,6 +216,7 @@ export function ChannelSidebar({
                             className="flex items-center gap-2 rounded px-1.5 py-0.5 text-[13.5px] text-[var(--pc-text-2)]"
                           >
                             <Avatar
+                              userId={user.userId}
                               name={user.userName}
                               color={user.avatarColor}
                               size={22}
@@ -307,7 +308,13 @@ export function ChannelSidebar({
           className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-[var(--pc-hover)]"
           title="Edit your profile"
         >
-          <Avatar name={me.name} color={me.color} size={34} status="online" />
+          <Avatar
+            userId={me.id}
+            name={me.name}
+            color={me.color}
+            size={34}
+            status="online"
+          />
           <span className="min-w-0">
             <span className="block truncate text-[14px] font-semibold leading-tight">
               {me.name}

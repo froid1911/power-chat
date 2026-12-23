@@ -37,7 +37,19 @@ import { wantsSound } from "../lib/sound.js";
 import { chimer, playRoomSound, soundSettings } from "../lib/use-sound.js";
 import { usePushRenewal, usePushSignOut } from "../lib/push-browser.js";
 import { unreadStore, useUnread } from "../lib/unread.js";
-import { AVATAR_COLORS, profileIn, useMe, type Me } from "../lib/identity.js";
+import {
+  AVATAR_COLORS,
+  profileAtRenown,
+  profileIn,
+  useMe,
+  type Me,
+} from "../lib/identity.js";
+import {
+  useFormerNames,
+  useOwnProfile,
+  useProfile,
+  useRenownEditUrl,
+} from "../lib/profiles.js";
 import {
   visibleChannels,
   type Channel,
@@ -48,7 +60,11 @@ import {
 import { ChannelAccessDialog } from "./ChannelAccessDialog.js";
 import { ChannelSidebar } from "./ChannelSidebar.js";
 import { ChatView } from "./ChatView.js";
-import { CreateChannelDialog, ProfileDialog } from "./Dialogs.js";
+import {
+  CreateChannelDialog,
+  ProfileDialog,
+  RenownProfileDialog,
+} from "./Dialogs.js";
 import { PowerChatMark } from "./icons.js";
 import { MemberList } from "./MemberList.js";
 import { NotificationSettings } from "./NotificationSettings.js";
@@ -147,18 +163,23 @@ export function PowerChatApp() {
   const refreshHere = useCallback(() => {
     if (id) void refresh(id);
   }, [id, refresh]);
+  const [firstColor] = useState(
+    () => AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)],
+  );
+  // New here and signed in: the name may be known at Renown already.
+  const own = useOwnProfile(api, stored ? null : signedInId);
+  const editUrl = useRenownEditUrl();
   const me = useMemo(
-    () => profileIn(stored, signedInId, state?.members ?? []),
-    [stored, signedInId, state?.members],
+    () =>
+      profileIn(stored, signedInId, state?.members ?? []) ??
+      profileAtRenown(signedInId, own, firstColor),
+    [stored, signedInId, state?.members, own, firstColor],
   );
   const [setupError, setSetupError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const settingUp = useRef(false);
   const iconTried = useRef<string | null>(null);
   const ensured = useRef(new Set<string>());
-  const [firstColor] = useState(
-    () => AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)],
-  );
   const driveId = drive?.header.id;
   const driveName = drive ? getDriveName(drive) : "this drive";
 
@@ -229,7 +250,9 @@ export function PowerChatApp() {
   }
 
   // On a new device a member needs no name: wait until the server is known.
-  if (!me && signedInId && !state && !loaded) return <Shell>{null}</Shell>;
+  if (!me && signedInId && ((!state && !loaded) || own === undefined)) {
+    return <Shell>{null}</Shell>;
+  }
 
   if (!me) {
     return (
@@ -238,6 +261,7 @@ export function PowerChatApp() {
           firstRun
           initialName=""
           initialColor={firstColor}
+          renownUrl={own ? editUrl : null}
           // A signed-in member setting up a new browser keeps their name.
           checkName={(name) =>
             state ? nameProblem(state.members, signedInId, name) : null
@@ -582,6 +606,14 @@ function ServerScreen({
   };
   const { stats } = useStats(channel?.id ?? null, 6000);
 
+  const profile = useProfile(me.id);
+  const former = useFormerNames();
+  const editUrl = useRenownEditUrl();
+  const own = useOwnProfile(
+    api,
+    profileOpen && profile?.fromRenown ? me.id : null,
+  );
+
   const toast = useCallback((text: string) => {
     const id = Date.now() + Math.random();
     setToasts((prev) => [...prev.slice(-2), { id, text }]);
@@ -670,8 +702,11 @@ function ServerScreen({
     const channelId = event.channelId;
     // A reply to you counts as a mention, as Discord counts it.
     const mention =
-      mentions(event.message.content, me.name) ||
-      event.message.reply?.authorId === me.id;
+      mentions(event.message.content, {
+        name: me.name,
+        former,
+        others: state.members.filter((m) => m.id !== me.id).map((m) => m.name),
+      }) || event.message.reply?.authorId === me.id;
     const shown = channelId === openChannelId && !document.hidden;
     if (shown && document.hasFocus()) chimer.hush();
     else if (
@@ -848,6 +883,7 @@ function ServerScreen({
           <VoiceStage
             channel={channel}
             me={me}
+            members={state.members}
             presence={presence}
             available={features === null ? null : features.voice}
             call={call?.target?.channelId === channel.id ? call : null}
@@ -1028,9 +1064,25 @@ function ServerScreen({
           onClose={() => setNotifyOpen(false)}
         />
       )}
-      {profileOpen && (
+      {profileOpen && profile?.fromRenown && (
+        <RenownProfileDialog
+          userId={me.id}
+          name={me.name}
+          color={me.color}
+          renownName={own?.name ?? null}
+          hasPicture={profile.picture !== null}
+          editUrl={editUrl}
+          onClose={() => {
+            setProfileOpen(false);
+            setNameError(null);
+          }}
+        />
+      )}
+      {profileOpen && !profile?.fromRenown && (
         <ProfileDialog
           firstRun={false}
+          userId={me.id}
+          renownUrl={me.signedIn && checksIdentity ? editUrl : null}
           initialName={me.name}
           initialColor={me.color}
           checkName={(name) => nameProblem(state.members, me.id, name)}

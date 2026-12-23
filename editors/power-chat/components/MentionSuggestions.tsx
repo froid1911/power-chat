@@ -88,7 +88,12 @@ export function MentionSuggestions({
                 @
               </span>
             ) : (
-              <Avatar name={item.name} color={item.avatarColor} size={24} />
+              <Avatar
+                userId={item.id}
+                name={item.name}
+                color={item.avatarColor}
+                size={24}
+              />
             )}
             <span
               className="min-w-0 truncate text-[14.5px] font-medium text-[var(--pc-text-2)]"

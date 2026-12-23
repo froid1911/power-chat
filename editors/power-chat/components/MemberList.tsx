@@ -76,6 +76,7 @@ export function MemberList({
                         className={`flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-[var(--pc-hover)] ${live ? "" : "opacity-45"}`}
                       >
                         <Avatar
+                          userId={member.id}
                           name={member.name}
                           color={member.avatarColor}
                           size={32}

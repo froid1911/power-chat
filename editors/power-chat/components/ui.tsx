@@ -1,7 +1,8 @@
 /** Small building blocks shared by the Power Chat components. */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { initials } from "../lib/format.js";
+import { usePicture } from "../lib/profiles.js";
 import { CloseIcon } from "./icons.js";
 
 export function Avatar({
@@ -11,8 +12,14 @@ export function Avatar({
   status,
   className = "",
   speaking = false,
+  userId,
+  picture,
 }: {
   name: string;
+  /** Whose it is, to show their picture. */
+  userId?: string;
+  /** Their picture in another place than the chat that is open. */
+  picture?: { place: string; version: string | null };
   color?: string | null;
   size?: number;
   status?: "online" | "offline" | null;
@@ -20,6 +27,8 @@ export function Avatar({
   speaking?: boolean;
 }) {
   const bg = color ?? "#7a7290";
+  const url = usePicture(userId, picture);
+  const [broken, setBroken] = useState<string | null>(null);
   return (
     <span
       className={`relative inline-flex shrink-0 select-none items-center justify-center rounded-full font-semibold ${speaking ? "pc-speaking" : ""} ${className}`}
@@ -32,7 +41,17 @@ export function Avatar({
       }}
       aria-hidden="true"
     >
-      {initials(name)}
+      {url && url !== broken ? (
+        <img
+          src={url}
+          alt=""
+          draggable={false}
+          className="absolute inset-0 h-full! w-full! max-w-none! rounded-full object-cover"
+          onError={() => setBroken(url)}
+        />
+      ) : (
+        initials(name)
+      )}
       {status && (
         <span
           className="absolute rounded-full border-[3px]"

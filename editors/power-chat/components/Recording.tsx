@@ -5,7 +5,15 @@ import { useChat } from "../lib/chat.js";
 import { asText, clock, turnsOf } from "../lib/recordings.js";
 import { voice } from "../lib/voice.js";
 import { PlayIcon } from "./icons.js";
-import { DangerButton, GhostButton, Modal, PrimaryButton } from "./ui.js";
+import type { Member } from "../lib/server.js";
+import { useNames } from "../lib/profiles.js";
+import {
+  Avatar,
+  DangerButton,
+  GhostButton,
+  Modal,
+  PrimaryButton,
+} from "./ui.js";
 
 /** Seen by everyone who sees the room, for as long as it runs. */
 export function RecordingSign({ recording }: { recording: Recording }) {
@@ -146,12 +154,15 @@ function usePlayer(recordingId: string, onError: (message: string) => void) {
 
 function Transcript({
   recording,
+  members,
   onError,
 }: {
   recording: Recording;
+  members: readonly Member[];
   onError: (message: string) => void;
 }) {
   const { api, me, serverId } = useChat();
+  const nameOf = useNames();
   const [lines, setLines] = useState<MeetingLine[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -198,8 +209,18 @@ function Transcript({
       <ol className="flex flex-col gap-4">
         {turnsOf(lines).map((turn) => (
           <li key={turn.lines[0].id}>
-            <p className="mb-0.5 flex items-baseline gap-2">
-              <span className="font-semibold">{turn.speakerName}</span>
+            <p className="mb-0.5 flex items-center gap-2">
+              <Avatar
+                userId={turn.speakerId}
+                name={nameOf(turn.speakerId, turn.speakerName)}
+                color={
+                  members.find((m) => m.id === turn.speakerId)?.avatarColor
+                }
+                size={24}
+              />
+              <span className="font-semibold">
+                {nameOf(turn.speakerId, turn.speakerName)}
+              </span>
               <span className="text-[13px] text-[var(--pc-text-3)]">
                 {clock(turn.lines[0].startMs)}
               </span>
@@ -240,11 +261,13 @@ function Transcript({
 /** The room's recorded meetings, and the text of the one that is open. */
 export function RecordingsDialog({
   items,
+  members,
   onChange,
   onClose,
   onError,
 }: {
   items: Recording[];
+  members: readonly Member[];
   onChange: () => void;
   onClose: () => void;
   onError: (message: string) => void;
@@ -338,6 +361,7 @@ export function RecordingsDialog({
             <Transcript
               key={open.id + open.state}
               recording={open}
+              members={members}
               onError={onError}
             />
           ) : (

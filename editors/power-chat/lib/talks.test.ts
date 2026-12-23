@@ -15,6 +15,7 @@ const person = (userId: string) => ({
   avatarColor: null,
   online: false,
   blocked: false,
+  picture: null,
 });
 const talk = (id: string, more: Partial<Talk> = {}): Talk => ({
   id,

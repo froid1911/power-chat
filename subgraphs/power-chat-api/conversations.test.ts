@@ -139,6 +139,7 @@ const TAKE_CONVERSATIONS = [
   "powerChatMute",
   "powerChatPost",
   "powerChatPresence",
+  "powerChatProfiles",
   "powerChatPushLevel",
   "powerChatPushSettings",
   "powerChatReact",

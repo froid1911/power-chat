@@ -4,12 +4,12 @@
  * links and @mentions.
  */
 import type { ReactNode } from "react";
-import { mentionHandle } from "./mentions.js";
+import { meansThem, type Mentioned } from "./mentions.js";
 
 const INLINE =
   /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>]+[^\s<>.,;:!?)])|(@[\p{L}\p{N}_.-]+)/gu;
 
-function inline(text: string, key: string, myName?: string): ReactNode[] {
+function inline(text: string, key: string, me?: Mentioned): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   let i = 0;
@@ -29,11 +29,7 @@ function inline(text: string, key: string, myName?: string): ReactNode[] {
         </a>,
       );
     else if (match[6]) {
-      const name = token.slice(1).toLowerCase();
-      const mine =
-        !!myName &&
-        (name === "everyone" ||
-          mentionHandle(myName).toLowerCase().startsWith(name));
+      const mine = !!me && meansThem(token.slice(1), me);
       out.push(
         <span
           key={k}
@@ -49,7 +45,7 @@ function inline(text: string, key: string, myName?: string): ReactNode[] {
   return out;
 }
 
-export function renderMessage(content: string, myName?: string): ReactNode[] {
+export function renderMessage(content: string, me?: Mentioned): ReactNode[] {
   const parts = content.split(/```/);
   return parts.map((part, index) => {
     if (index % 2 === 1) {
@@ -60,7 +56,7 @@ export function renderMessage(content: string, myName?: string): ReactNode[] {
         </pre>
       );
     }
-    return <span key={`t-${index}`}>{inline(part, `t${index}`, myName)}</span>;
+    return <span key={`t-${index}`}>{inline(part, `t${index}`, me)}</span>;
   });
 }
 
@@ -124,7 +120,12 @@ export function count(n: number, word: string): string {
 }
 
 export function initials(name: string): string {
-  const words = name.trim().split(/\s+/).filter(Boolean);
+  // Without the piece of an address that tells two people apart.
+  const words = name
+    .replace(/ \([0-9a-f]+\)$/i, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   if (words.length === 0) return "?";
   if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
   return (words[0][0] + words[1][0]).toUpperCase();

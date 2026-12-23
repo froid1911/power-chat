@@ -6,7 +6,7 @@ A chat app in the style of Discord, built on Powerhouse: servers, channels (text
 
 1. `npm run vetra`, or let a coding agent call any `reactor-mcp` tool.
 2. Open Connect at the `connectUrl` in `.ph/vetra-runtime.json` (for this project `http://localhost:2463/`).
-3. Open the **Power Chat** drive and pick a display name.
+3. Open the **Power Chat** drive and pick a display name. (Signed in, on a Switchboard that checks identity, it comes from Renown.)
 
 Each drive is one chat server, and Connect's drive list is the server list. To start another server, create a drive in Connect and choose **Power Chat** as its app. The first person to open it gets a server named after the drive, with channels, voice rooms and roles, and becomes its admin.
 
@@ -109,28 +109,43 @@ How it works: the app hashes and uploads the bytes with Connect's attachment cli
 
 **GIFs.** With `GIPHY_API_KEY` set on Switchboard, the composer gets a GIF button: trending GIFs, and search after a pause in typing. A picked GIF is sent as its Giphy link and shows as the GIF. Searches go through the Power Chat API, which keeps the key. A Giphy beta key allows 100 calls an hour for the whole Switchboard, so answers are kept for an hour, and the API spends at most `GIPHY_MAX_CALLS_PER_HOUR` calls; past that it serves earlier answers or says when to try again. Readers' browsers load the GIFs from Giphy's servers, which see their IP address; only Giphy's media hosts are embedded.
 
-| Setting on Switchboard                            | Default              | What it does                                                                                         |
-| ------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------- |
-| `POWER_CHAT_MAX_FILE_MB`                          | `8`                  | The largest file a message may carry.                                                                |
-| `POWER_CHAT_BLOCKED_FILE_TYPES`                   | none                 | Extensions nobody may send, such as `exe,msi,bat,scr`.                                               |
-| `CLAMAV_HOST`, `CLAMAV_PORT`, `CLAMAV_TIMEOUT_MS` | off, `3310`, `30000` | Scan files with a clamd server before anyone downloads them.                                         |
-| `GIPHY_API_KEY`                                   | off                  | Turns on GIF search. Keep it out of git: in Vetra, put it in the project's `.env`, which is ignored. |
-| `GIPHY_MAX_CALLS_PER_HOUR`                        | `100`                | Giphy calls this Switchboard may make an hour. Raise it with a production key.                       |
-| `GIPHY_RATING`                                    | `r`                  | The highest Giphy content rating shown.                                                              |
-| `LIVEKIT_URL`                                     | off                  | The LiveKit server for voice, such as `wss://voice.example.com`.                                     |
-| `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`           | off                  | That server's API key and its secret. Keep the secret out of git.                                    |
+| Setting on Switchboard                            | Default                 | What it does                                                                                         |
+| ------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------- |
+| `POWER_CHAT_MAX_FILE_MB`                          | `8`                     | The largest file a message may carry.                                                                |
+| `POWER_CHAT_BLOCKED_FILE_TYPES`                   | none                    | Extensions nobody may send, such as `exe,msi,bat,scr`.                                               |
+| `CLAMAV_HOST`, `CLAMAV_PORT`, `CLAMAV_TIMEOUT_MS` | off, `3310`, `30000`    | Scan files with a clamd server before anyone downloads them.                                         |
+| `RENOWN_URL`                                      | `https://www.renown.id` | Where sign-ins are checked, and names and pictures come from.                                        |
+| `GIPHY_API_KEY`                                   | off                     | Turns on GIF search. Keep it out of git: in Vetra, put it in the project's `.env`, which is ignored. |
+| `GIPHY_MAX_CALLS_PER_HOUR`                        | `100`                   | Giphy calls this Switchboard may make an hour. Raise it with a production key.                       |
+| `GIPHY_RATING`                                    | `r`                     | The highest Giphy content rating shown.                                                              |
+| `LIVEKIT_URL`                                     | off                     | The LiveKit server for voice, such as `wss://voice.example.com`.                                     |
+| `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`           | off                     | That server's API key and its secret. Keep the secret out of git.                                    |
 
 The package manifest declares these settings under `config`, so a host that reads it can ask for them. Files need Switchboard's `attachments` plugin, which `ph init` and Vetra include. On a deployed Switchboard with filesystem storage, set `PH_ATTACHMENT_URL_SIGNING_SECRET` (32 characters or more), or use S3 storage; see the Powerhouse docs on storing attachments. Switchboard reads `.env` only when it starts, so restart it after changing these settings.
 
 ## Names are unique in a server
 
-Two members of a server can't have the same name. Names are compared the way @mentions read them: without case, spaces or punctuation, with full-width forms and look-alike Cyrillic and Greek letters read as the Latin ones, so "Frank", "frank", "F r a n k" and "Frаnk" (with a Cyrillic а) are one name. "everyone" and "here" are reserved for @mentions. The first member to take a name keeps it; anyone else picking it sees "That name is taken in this server by Frank (0x9273…f1c5)" as they type, and can't save it. Each member in the list shows their wallet address, or "guest", so people can check who is who.
+Two members of a server can't have the same name. Names are compared the way @mentions read them: without case, spaces or punctuation, with full-width forms and look-alike Cyrillic and Greek letters read as the Latin ones, so "Frank", "frank", "F r a n k" and "Frаnk" (with a Cyrillic а) are one name. "everyone" and "here" are reserved for @mentions. The first member to take a name keeps it; someone choosing it in the chat sees "That name is taken in this server by Frank (0x9273…f1c5)" as they type, and can't save it. Each member in the list shows their wallet address, or "guest", so people can check who is who.
 
 The Chat Server model enforces this from version 2, so a member can't take another's name by writing to the document directly either. The API moves a server to version 2 the next time someone joins it or changes it; the upgrade keeps everything, including names two members already shared, until one of them changes theirs. Messages always show the author's name from the server, never one the app sends.
 
+## Names and pictures from Renown
+
+On a Switchboard that checks identity, someone signed in with Renown is called what they are called there: their display name, else their handle, else their username. Their profile dialog shows name and picture with a link to edit them at the Renown that Connect uses. Guests, and an open Switchboard, know nothing of Renown and stay as they were.
+
+**No real name there.** Empty, only an address such as `0x2BbE...3aC6`, or a name reserved for @mentions: then they choose a name and color in the chat, until Renown has one. The dialog tells them.
+
+**Two with the same name.** Renown's names aren't unique, a server's are. Whoever has a name in the server keeps it, guest or not. Anyone who comes later with the same name, or a look-alike, gets a piece of their address after it: "Frank (3aC6)", or a longer piece if that is taken too. A Renown name that already ends in such a piece loses it, so nobody can wear another's. A name someone had before stays theirs while they are a member: nobody else from Renown gets it without the piece.
+
+**After a new name.** It shows on older messages too. An @mention of an earlier name, in an old message or a draft, still reaches whoever had it, unless someone else has that name now. And `@Frank` means the one called exactly that, not also "Frank (3aC6)" or "Frank Smith".
+
+**How fresh.** The server asks Renown itself (`RENOWN_URL`, by default `https://www.renown.id`, the same setting Switchboard checks sign-ins with) and trusts nothing the browser says about a signed-in person. Members of a chat that is open are looked up every 90 seconds or so, one's own profile on a reload or on coming back to the tab. While Renown is slow or down, the last known name and picture stay; someone new waits at most 2.5 seconds and goes in with their short address, which the real name replaces later. Roles and access go by the address, never the name.
+
+**Pictures come through this server.** A picture's address is whatever someone typed at Renown, so no browser contacts it. The app asks `pictures/<server or conversation>/<address>`, which answers only for members, and only to those who may use that server. The server fetches the picture over https on port 443, from public addresses only, checked after the DNS lookup and again on each of at most 3 redirects, within 8 seconds and 4 MB. PNG, JPEG, GIF and WebP pass, told by their bytes and up to 8192 pixels a side; SVG doesn't. Pictures stay in memory for 5 minutes, 64 MB in all. Without a picture, or with a broken one, initials on a color show.
+
 ## Several devices, and signing out
 
-A member's name and color belong to the server, so they are the same on all their devices, and a new device asks for neither. Only changing them in the profile dialog writes them. Each open window reports for itself: someone is online while any of them is, and stays in a voice room that only one of them is in.
+A member's name and color belong to the server, so they are the same on all their devices, and a new device asks for neither. Only the profile dialog, or a change at Renown, writes them. Each open window reports for itself: someone is online while any of them is, and stays in a voice room that only one of them is in.
 
 Without a session the server shows no messages and takes none. The app then says "You're signed out", or "Your login has expired" when Switchboard rejects the login, and offers to sign in.
 
@@ -265,7 +280,8 @@ The sounds are Power Chat's own, made of a few notes when they play (`editors/po
 - **Production storage** should be Postgres (`PH_REACTOR_DATABASE_URL`, `DATABASE_URL`). PGlite caps write throughput, and a very long bulk import grows Vetra's memory.
 - **Deleting a message hides it but keeps its text in the operation history.** Real erasure works on whole documents; options are compacting a bucket into a new one or encrypting message text with keys kept outside the history.
 - **Very large servers.** Members live in the Chat Server document, which suits thousands of members, not hundreds of thousands. Reactor permission groups also cap at 1,000 members, which is why roles are evaluated by the API.
-- **One name per server.** Joining a server uses the name this browser remembers; if it is taken there, you pick another, which counts for that server.
+- **One name per server.** Joining a server uses the name from Renown, else the one this browser remembers; if that is taken there, you pick another, which counts for that server.
+- **Names in the text of earlier things.** `from:` in search finds messages by the name they were posted under.
 
 ## Where the code is
 

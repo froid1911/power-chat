@@ -60,3 +60,25 @@ describe("@mention autocomplete", () => {
     });
   });
 });
+
+describe("who an @mention means", () => {
+  const frank = { name: "Frank", others: ["Frank (3aC6)", "Bob"] };
+  const later = { name: "Frank (3aC6)", others: ["Frank", "Bob"] };
+
+  it("is the one with exactly that name, not one it begins", () => {
+    expect(mentions("hi @Frank", frank)).toBe(true);
+    expect(mentions("hi @Frank", later)).toBe(false);
+    expect(mentions(`hi @${mentionHandle(later.name)}`, later)).toBe(true);
+    expect(mentions(`hi @${mentionHandle(later.name)}`, frank)).toBe(false);
+    expect(mentions("hi @Frank", { ...later, others: ["Bob"] })).toBe(true);
+  });
+
+  it("is still someone who changed their name, unless another has it now", () => {
+    const renamed = { name: "Ada", former: ["Ann Lee"], others: ["Bob"] };
+    expect(mentions("@AnnLee look", renamed)).toBe(true);
+    expect(mentions("@Ann look", renamed)).toBe(false);
+    expect(mentions("@AnnLee look", { ...renamed, others: ["Ann Lee"] })).toBe(
+      false,
+    );
+  });
+});

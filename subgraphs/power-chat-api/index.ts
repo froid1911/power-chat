@@ -33,6 +33,16 @@ import {
   RESERVED_NAME_KEYS,
 } from "../../document-models/chat-server/v2/names.js";
 import { Conversation } from "../../document-models/conversation/index.js";
+import { ProfileBook } from "./profile-book.js";
+import {
+  formerNames,
+  PROFILES_NAMESPACE,
+  type ProfilesDB,
+  rememberName,
+  setUpProfiles,
+} from "./profile-store.js";
+import { type PictureType, PictureCache } from "./pictures.js";
+import { addressName, RenownSource, renownUrl, shownName } from "./renown.js";
 import { Meeting } from "../../document-models/meeting/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import {
@@ -150,7 +160,9 @@ import {
   PowerChatMessagePage,
   PowerChatModeration,
   PowerChatMeetingLine,
+  PowerChatOwnProfile,
   PowerChatPresenceUser,
+  PowerChatProfiles,
   PowerChatRecording,
   PowerChatRecordings,
   PowerChatSearchResult,
@@ -228,6 +240,17 @@ import {
 
 type Clients = Context["clients"];
 type ReadClient = Clients["read"];
+/** What it takes to change a document, in a request or without one. */
+type Changing = {
+  read: ReadClient;
+  write: {
+    execute(
+      id: string,
+      branch: string,
+      actions: Parameters<Clients["write"]["execute"]>[2],
+    ): Promise<{ readable: Promise<{ job: unknown }> }>;
+  };
+};
 type ChatServerDocument = ReturnType<typeof ChatServer.utils.createDocument>;
 type BucketAction = Parameters<Clients["write"]["execute"]>[2][number];
 
@@ -367,6 +390,10 @@ async function withLock<T>(key: string, task: () => Promise<T>): Promise<T> {
 
 const now = () => new Date().toISOString();
 
+/** Tells one picture from the next, without telling where it is. */
+const pictureVersion = (url: string | null | undefined): string | null =>
+  url ? createHash("sha256").update(url).digest("hex").slice(0, 12) : null;
+
 /** A member's id as people can check it: a short wallet address, or "a guest". */
 function shortMemberId(id: string): string {
   return /^0x[0-9a-f]{40}$/i.test(id)
@@ -416,6 +443,14 @@ function rejection(outcome: unknown): Error {
     outcome as Parameters<typeof rejectionGraphQLError>[0],
   );
 }
+
+const nameFromRenown = () =>
+  new GraphQLError(
+    "This name comes from Renown. It can only be changed there.",
+    {
+      extensions: { code: "NAME_FROM_RENOWN" },
+    },
+  );
 
 const notInCall = () =>
   new GraphQLError("Join the room first.", {
@@ -483,6 +518,302 @@ export class PowerChatApiSubgraph extends Subgraph {
   });
 
   /** Whether this Switchboard knows who is calling. */
+  // ── Renown profiles ─────────────────────────────────────────────────────
+
+  private profilesDb: Promise<IRelationalDb<ProfilesDB>> | null = null;
+
+  /** What Renown said last, and members' earlier names, set up once. */
+  profiles(): Promise<IRelationalDb<ProfilesDB>> {
+    this.profilesDb ??= (async () => {
+      const db =
+        await this.relationalDb.createNamespace<ProfilesDB>(PROFILES_NAMESPACE);
+      await setUpProfiles(db);
+      return db;
+    })().catch((error: unknown) => {
+      this.profilesDb = null;
+      throw error;
+    });
+    return this.profilesDb;
+  }
+
+  readonly book = new ProfileBook(
+    () => this.profiles(),
+    new RenownSource(renownUrl()),
+  );
+  private readonly pictures = new PictureCache();
+  private picturesPath: string | null = null;
+
+  /**
+   * Whether the caller is signed in with Renown and this Switchboard knows
+   * it. Only then do their name and picture come from there; an open one,
+   * which believes any id, leaves both to the app.
+   */
+  vouched(request: Context): boolean {
+    return this.checksIdentity() && !!request.user?.address;
+  }
+
+  /** The members of a server or conversation whom Renown can know. */
+  private atRenown(state: ServerState): string[] {
+    if (!this.checksIdentity()) return [];
+    return state.members
+      .map((member) => member.id)
+      .filter((id) => RENOWN_ADDRESS.test(id));
+  }
+
+  /**
+   * How to show the caller: a signed-in one as the server knows them,
+   * whatever the app says; a guest as they say.
+   */
+  async shownAs(
+    request: Context,
+    serverId: string,
+    actor: string,
+    claimed: { name: string; color?: string | null },
+  ): Promise<{ name: string; color: string | null }> {
+    const color = claimed.color ?? null;
+    if (!this.vouched(request)) return { name: claimed.name, color };
+    const { state } = await this.loadServer(request.clients.read, serverId);
+    const member = state.members.find((m) => m.id === actor);
+    return member
+      ? { name: member.name, color: member.avatarColor ?? null }
+      : { name: addressName(state, actor), color };
+  }
+
+  /**
+   * What someone who isn't a member yet will be called, once the members are
+   * known: their name at Renown; else, when Renown says they have none, the
+   * one they chose; else their short address. Waits only briefly for Renown.
+   */
+  async nameToJoin(
+    request: Context,
+    actor: string,
+    chosen: string,
+    /** Not for a server that is only being made. */
+    serverId?: string,
+  ): Promise<(state: Pick<ServerState, "members">) => string> {
+    if (!this.vouched(request)) return () => chosen;
+    const profile = await this.book.latest(actor);
+    const earlier = serverId ? await this.earlierNames(serverId) : () => [];
+    return (state) => {
+      if (profile?.name) {
+        return shownName(state, actor, profile.name, earlier(state.members));
+      }
+      return profile && chosen.trim() ? chosen : addressName(state, actor);
+    };
+  }
+
+  /** The names members had before, which nobody has now. */
+  private async earlierNames(serverId: string) {
+    const db = await this.profiles();
+    const all = await formerNames(db, serverId, []);
+    return (members: ServerState["members"]) =>
+      members.flatMap(({ id }) =>
+        (all.get(id) ?? []).map((name) => ({ id, name })),
+      );
+  }
+
+  /** The members and their earlier names, as @mentions read them. */
+  async withFormerNames(serverId: string, state: ServerState) {
+    const former = await this.profiles()
+      .then((db) => formerNames(db, serverId, state.members))
+      .catch(() => new Map<string, string[]>());
+    return state.members.map(({ id, name }) => ({
+      id,
+      name,
+      former: former.get(id),
+    }));
+  }
+
+  private readonly syncing = new Map<string, Promise<void>>();
+
+  /**
+   * Brings a server's members in line with Renown, in the background: asks
+   * about those not asked about lately, and renames whoever has a new name.
+   */
+  syncProfiles(serverId: string): Promise<void> {
+    let running = this.syncing.get(serverId);
+    if (!running) {
+      running = (async () => {
+        const read = this.clientsOf(undefined).read;
+        const { state, document } = await this.loadServer(read, serverId);
+        const addresses = this.atRenown(state);
+        if (addresses.length === 0) return;
+        const before = await this.book.known(addresses);
+        // Down or slow: what is known already still counts.
+        await this.book.refresh(addresses).catch(() => undefined);
+        if (!document) return;
+        const after = await this.book.known(addresses);
+        const renamed = await this.takeRenownNames(serverId);
+        const repainted = addresses.some(
+          (a) => before.get(a)?.picture !== after.get(a)?.picture,
+        );
+        if (repainted && !renamed) serverUpdated(serverId);
+      })()
+        .catch((error: Error) => {
+          console.warn(
+            `[power-chat] couldn't bring profiles up to date: ${error.message}`,
+          );
+        })
+        .finally(() => this.syncing.delete(serverId));
+      this.syncing.set(serverId, running);
+    }
+    return running;
+  }
+
+  /**
+   * Changes documents when no mutation is running, through the Message
+   * Index's host; null until that runs, which it does from the first visit.
+   */
+  private unasked(): Changing | null {
+    const writer = serverWriter();
+    if (!writer) return null;
+    const read = this.clientsOf(undefined).read;
+    return {
+      read,
+      write: {
+        execute: async (id, branch, actions) => {
+          // Answers before the change is in, so wait for that here.
+          const { id: jobId } = await writer.execute(id, branch, actions);
+          const job = read.waitForJob(jobId, AbortSignal.timeout(20_000));
+          return { readable: job.then((done) => ({ job: done })) };
+        },
+      },
+    };
+  }
+
+  /** Gives members the names Renown last said. Whether any changed. */
+  async takeRenownNames(serverId: string): Promise<boolean> {
+    const clients = this.unasked();
+    if (!clients) return false;
+    const { state } = await this.loadServer(clients.read, serverId);
+    const known = await this.book.known(this.atRenown(state));
+    /** Who gets another name, each seeing the names given before. */
+    const earlierNames = await this.earlierNames(serverId);
+    const renames = (now: ServerState) => {
+      const earlier = earlierNames(now.members);
+      const members = now.members.map(({ id, name }) => ({ id, name }));
+      return members.flatMap((member) => {
+        const real = known.get(member.id)?.name;
+        const name = real && shownName({ members }, member.id, real, earlier);
+        if (!name || name === member.name) return [];
+        const from = member.name;
+        earlier.push({ ...member });
+        member.name = name;
+        return [{ id: member.id, from, name }];
+      });
+    };
+    if (renames(state).length === 0) return false;
+    const changed = await withLock(`server:${serverId}`, async () => {
+      const { state: now } = await this.loadServer(clients.read, serverId);
+      const list = renames(now);
+      if (list.length === 0) return [];
+      const handle = await clients.write.execute(
+        serverId,
+        "main",
+        list.map(({ id, name }) =>
+          ChatServer.actions.updateMember({ id, name }),
+        ),
+      );
+      const { job } = await handle.readable;
+      const outcomes = outcomesOf(job);
+      return list.filter(
+        (_, i) => (outcomes[i]?.kind ?? "applied") === "applied",
+      );
+    });
+    if (changed.length === 0) return false;
+    for (const { id, from } of changed) {
+      await rememberName(await this.profiles(), serverId, id, from, Date.now());
+    }
+    serverUpdated(serverId);
+    for (const { id } of changed) {
+      await this.renameInConversations(clients, serverId, id);
+    }
+    return true;
+  }
+
+  /** {@link refreshNameOf}, which must not undo what it follows. */
+  async renameInConversations(
+    clients: Changing,
+    serverId: string,
+    userId: string,
+  ): Promise<void> {
+    await this.refreshNameOf(clients, serverId, userId).catch(
+      (error: Error) => {
+        if (isMissingTable(error)) return;
+        console.warn(
+          `[power-chat] couldn't rename someone in conversations: ${error.message}`,
+        );
+      },
+    );
+  }
+
+  /** The signed-in members of a server or conversation, for the viewer. */
+  async profilesIn(read: ReadClient, serverId: string, viewer: string) {
+    const { state } = await this.loadServer(read, serverId);
+    const addresses = this.atRenown(state);
+    const known = await this.book.known(addresses);
+    const former = await formerNames(
+      await this.profiles(),
+      serverId,
+      state.members,
+      viewer,
+    );
+    return {
+      people: state.members
+        .filter((member) => addresses.includes(member.id))
+        .map(({ id, name }) => ({
+          userId: id,
+          name,
+          fromRenown: !!known.get(id)?.name,
+          picture: pictureVersion(known.get(id)?.picture),
+        })),
+      former: former.get(viewer) ?? [],
+    };
+  }
+
+  /**
+   * A member's profile picture, for whoever may use the server or
+   * conversation they are both in. Every refusal looks like a person without
+   * a picture. Fetched by the server, so nobody's browser contacts an
+   * address someone else typed.
+   */
+  async servePicture(
+    serverId: string,
+    userId: string,
+    address: string | undefined,
+    claimed: string,
+  ): Promise<Response> {
+    const missing = () =>
+      Response.json(
+        { error: "No picture." },
+        { status: 404, headers: { "cache-control": "no-store" } },
+      );
+    const barred = await this.barred(serverId, address, claimed).catch(
+      () => "FORBIDDEN" as const,
+    );
+    if (barred) return missing();
+    const { state } = await this.loadServer(
+      this.clientsOf(undefined).read,
+      serverId,
+    );
+    if (!this.atRenown(state).includes(userId)) return missing();
+    const url = (await this.book.known([userId])).get(userId)?.picture;
+    const picture = url ? await this.pictures.get(url) : null;
+    if (!picture) return missing();
+    const type: PictureType = picture.type;
+    return new Response(new Uint8Array(picture.bytes), {
+      headers: {
+        "content-type": type,
+        "content-length": String(picture.bytes.length),
+        "content-security-policy": "default-src 'none'; sandbox",
+        "x-content-type-options": "nosniff",
+        // Whoever asks was checked, so no shared cache may keep it.
+        "cache-control": "private, max-age=300",
+        vary: "authorization",
+      },
+    });
+  }
+
   checksIdentity(): boolean {
     return this.authorizationService.config.policy !== "OPEN";
   }
@@ -745,7 +1076,7 @@ export class PowerChatApiSubgraph extends Subgraph {
 
   /** Changes a conversation for someone in it; `change` checks the rest. */
   async changeConversation(
-    clients: Clients,
+    clients: Changing,
     id: string,
     actor: string,
     change: (
@@ -827,6 +1158,11 @@ export class PowerChatApiSubgraph extends Subgraph {
     const time = Date.now();
     const reads = await this.reads();
     const pushes = await this.pushes();
+    const people = this.checksIdentity()
+      ? [...new Set(shown.flatMap((c) => c.participants.map((p) => p.id)))]
+      : [];
+    const profiles = await this.book.known(people);
+    void this.book.refresh(people).catch(() => undefined);
     return Promise.all(
       shown.map(async (c) => {
         const [counts, mutes] = await Promise.all([
@@ -834,7 +1170,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             ? unreadFor(this.index(), reads, {
                 serverId: c.id,
                 userId: viewer,
-                userName: "",
+                who: { name: "" },
                 channelIds: [c.id],
                 now:
                   c.participants.find((p) => p.id === viewer)?.joinedAt ??
@@ -858,6 +1194,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             avatarColor: p.avatarColor,
             online: online().anywhere(p.id, time),
             blocked: blocks.byThem.has(p.id),
+            picture: pictureVersion(profiles.get(p.id)?.picture),
           })),
         };
       }),
@@ -866,7 +1203,7 @@ export class PowerChatApiSubgraph extends Subgraph {
 
   /** Shows someone in their conversations by the name they just took. */
   async refreshNameOf(
-    clients: Clients,
+    clients: Changing,
     serverId: string,
     userId: string,
   ): Promise<void> {
@@ -1808,7 +2145,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         createdAt: message.createdAt,
         replyToAuthorId: message.reply?.authorId ?? null,
         hasFiles: message.attachments.length > 0,
-        members: state.members,
+        members: await this.withFormerNames(message.serverId, state),
         conversation: conversation?.kind ?? undefined,
       });
     })().catch((error: unknown) => {
@@ -1833,11 +2170,16 @@ export class PowerChatApiSubgraph extends Subgraph {
     const channelIds = state.channels
       .filter((channel) => channel.kind !== "VOICE" && !hidden.has(channel.id))
       .map((channel) => channel.id);
+    const people = await this.withFormerNames(serverId, state);
     const [counts, mutes] = await Promise.all([
       unreadFor(this.index(), await this.reads(), {
         serverId,
         userId: viewer,
-        userName: state.members.find((m) => m.id === viewer)?.name ?? "",
+        who: {
+          name: people.find((m) => m.id === viewer)?.name ?? "",
+          former: people.find((m) => m.id === viewer)?.former,
+          others: people.filter((m) => m.id !== viewer).map((m) => m.name),
+        },
         channelIds,
         now: now(),
       }),
@@ -2168,6 +2510,25 @@ export class PowerChatApiSubgraph extends Subgraph {
       );
     }
     try {
+      const route = this.http.get(
+        "pictures/:serverId/:userId",
+        { auth: "renown-optional", body: "none" },
+        (request, ctx) =>
+          this.servePicture(
+            ctx.params.serverId,
+            ctx.params.userId,
+            ctx.user?.address,
+            new URL(request.url).searchParams.get("viewer") ?? "",
+          ),
+      );
+      this.routes.push(route);
+      this.picturesPath = `${new URL(this.http.baseUrl).pathname.replace(/\/$/, "")}/pictures`;
+    } catch (error) {
+      console.warn(
+        `[power-chat] profile pictures are unavailable: ${(error as Error).message}`,
+      );
+    }
+    try {
       // Public: a beacon carries no token. All it can do is end the activity
       // of the window whose random id it knows, never start one.
       const route = this.http.post(
@@ -2215,6 +2576,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       recordingsPath: this.recordingsPath,
       recordingDays: keepDays(),
       transcribedBy: transcription && transcribedBy(transcription),
+      picturesPath: this.checksIdentity() ? this.picturesPath : null,
       checksIdentity: this.checksIdentity(),
     };
   }
@@ -3343,6 +3705,58 @@ export class PowerChatApiSubgraph extends Subgraph {
         resolve: ({ subgraph }) => subgraph.features(),
       }),
 
+      schema.query("powerChatProfiles", {
+        description:
+          "The signed-in members of a server or conversation, with their names and pictures from Renown as last known. Asks Renown again in the background when that is old.",
+        args: {
+          serverId: ph.String({ required: true }),
+          viewerId: ph.String(),
+          fresh: ph.Boolean({
+            description:
+              "Whether to wait a moment for the caller's own newest profile.",
+          }),
+        },
+        type: ph.ref(PowerChatProfiles, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const viewer = subgraph.actor(request, args.viewerId ?? "");
+          await subgraph.assertCanUseServer(
+            args.serverId,
+            request,
+            viewer,
+            "ANY",
+          );
+          const { read } = request.clients;
+          if (args.fresh && subgraph.vouched(request)) {
+            await subgraph.book.latest(viewer);
+            if (!(await subgraph.isConversation(read, args.serverId))) {
+              // The names known so far do, should this fail.
+              await subgraph
+                .takeRenownNames(args.serverId)
+                .catch(() => undefined);
+            }
+          }
+          void subgraph.syncProfiles(args.serverId);
+          return subgraph.profilesIn(read, args.serverId, viewer);
+        },
+      }),
+
+      schema.query("powerChatOwnProfile", {
+        description:
+          "The signed-in caller's name at Renown. Null for guests, and on a Switchboard that doesn't check identity.",
+        args: {},
+        type: ph.ref(PowerChatOwnProfile),
+        resolve: async ({ request, subgraph }) => {
+          const address = request.user?.address;
+          if (!address || !subgraph.vouched(request)) return null;
+          const profile = await subgraph.book.latest(address.toLowerCase());
+          return {
+            known: profile !== undefined,
+            name: profile?.name ?? null,
+            hasPicture: !!profile?.picture,
+          };
+        },
+      }),
+
       schema.query("powerChatGifs", {
         description:
           "GIFs from Giphy for a search, or trending ones for an empty query. Needs GIPHY_API_KEY on Switchboard.",
@@ -3607,6 +4021,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           const drive = await subgraph.assertCanWrite(args.driveId, request);
           const { read, write } = request.clients;
           const driveId = await read.resolveIdOrSlug(drive.fetchIdentifier);
+          const owner = subgraph.actor(request, args.ownerId);
           // One lock per drive, so two people opening a new drive at once
           // still get one server.
           return withLock(`drive:${driveId}`, async () => {
@@ -3655,8 +4070,10 @@ export class PowerChatApiSubgraph extends Subgraph {
               added.documentId,
               "main",
               serverTemplate(name, {
-                id: subgraph.actor(request, args.ownerId),
-                name: args.ownerName,
+                id: owner,
+                name: await subgraph
+                  .nameToJoin(request, owner, args.ownerName)
+                  .then((pick) => pick({ members: [] })),
                 color: args.ownerColor,
               }),
             );
@@ -3692,6 +4109,12 @@ export class PowerChatApiSubgraph extends Subgraph {
             const { state } = await subgraph.loadServer(read, args.serverId);
             if (isMember(state, actor)) return true;
           }
+          const nameToJoin = await subgraph.nameToJoin(
+            request,
+            actor,
+            args.userName,
+            args.serverId,
+          );
           await withLock(`server:${args.serverId}`, async () => {
             // They may have been banned while waiting.
             await subgraph.assertCanUseServer(args.serverId, request, actor);
@@ -3715,15 +4138,20 @@ export class PowerChatApiSubgraph extends Subgraph {
                 { extensions: { code: "RELOAD_REQUIRED" } },
               );
             }
+            if (known && subgraph.vouched(request)) {
+              const profile = (await subgraph.book.known([actor])).get(actor);
+              if (profile?.name) throw nameFromRenown();
+            }
             if (
               known?.name === args.userName &&
               (known.avatarColor ?? null) === (args.avatarColor ?? null)
             ) {
               return;
             }
+            const name = known ? args.userName : nameToJoin(state);
             // Said before writing, with who holds the name; the model refuses
             // it too, should two people take it at once.
-            const refusal = nameRefusal(state, actor, args.userName.trim());
+            const refusal = nameRefusal(state, actor, name.trim());
             if (refusal) {
               throw new GraphQLError(refusal, {
                 extensions: { code: "NAME_TAKEN" },
@@ -3733,12 +4161,12 @@ export class PowerChatApiSubgraph extends Subgraph {
             const action = isMember(state, actor)
               ? ChatServer.actions.updateMember({
                   id: actor,
-                  name: args.userName,
+                  name,
                   avatarColor: args.avatarColor ?? undefined,
                 })
               : ChatServer.actions.addMember({
                   id: actor,
-                  name: args.userName,
+                  name,
                   avatarColor: args.avatarColor ?? null,
                   joinedAt: now(),
                 });
@@ -3746,16 +4174,22 @@ export class PowerChatApiSubgraph extends Subgraph {
             const { job } = await handle.readable;
             const outcome = outcomesOf(job)[0];
             if (outcome && outcome.kind !== "applied") throw rejection(outcome);
+            if (known && known.name !== name && subgraph.vouched(request)) {
+              await rememberName(
+                await subgraph.profiles(),
+                args.serverId,
+                actor,
+                known.name,
+                Date.now(),
+              );
+            }
             serverUpdated(args.serverId);
           });
-          await subgraph
-            .refreshNameOf(request.clients, args.serverId, actor)
-            .catch((error: Error) => {
-              if (isMissingTable(error)) return;
-              console.warn(
-                `[power-chat] couldn't rename someone in conversations: ${error.message}`,
-              );
-            });
+          await subgraph.renameInConversations(
+            request.clients,
+            args.serverId,
+            actor,
+          );
           return true;
         },
       }),
@@ -3783,6 +4217,13 @@ export class PowerChatApiSubgraph extends Subgraph {
           );
           const parsed = parseManageActions(args.actions);
           subgraph.assertVouchedFor(request, state);
+          const restyled = parsed
+            .filter(({ type }) => type === "UPDATE_MEMBER")
+            .map(({ input }) => String(input.id));
+          if (restyled.length > 0 && subgraph.checksIdentity()) {
+            const known = await subgraph.book.known(restyled);
+            if ([...known.values()].some((p) => p.name)) throw nameFromRenown();
+          }
           await subgraph.applyManage(
             request.clients,
             args.serverId,
@@ -3985,7 +4426,12 @@ export class PowerChatApiSubgraph extends Subgraph {
           }
           const id = args.id ?? generateId();
           const createdAt = now();
-          const authorName = member?.name ?? args.authorName;
+          const shown = member
+            ? null
+            : await subgraph.shownAs(request, args.serverId, actor, {
+                name: args.authorName,
+              });
+          const authorName = member?.name ?? shown?.name ?? args.authorName;
           const authorColor = member?.avatarColor ?? args.authorColor ?? null;
           for (let attempt = 0; attempt < 3; attempt++) {
             const slot = await subgraph.reserveSlot(
@@ -4276,13 +4722,19 @@ export class PowerChatApiSubgraph extends Subgraph {
               () => true,
             );
           if (blocked) return false;
+          const shown = await subgraph.shownAs(
+            request,
+            args.serverId,
+            subgraph.actor(request, args.userId),
+            { name: args.userName },
+          );
           publish({
             kind: "TYPING",
             serverId: args.serverId,
             channelId: args.channelId,
             user: {
               userId: subgraph.actor(request, args.userId),
-              userName: args.userName,
+              userName: shown.name,
               avatarColor: null,
               voiceChannelId: null,
               muted: false,
@@ -4367,6 +4819,12 @@ export class PowerChatApiSubgraph extends Subgraph {
                   userId,
                 )
               : false;
+          const shown = args.leaving
+            ? null
+            : await subgraph.shownAs(request, args.serverId, userId, {
+                name: args.userName,
+                color: args.avatarColor,
+              });
           const before = people.of(args.serverId, userId, Date.now());
           if (!latest()) {
             return subgraph.presenceFor(
@@ -4380,8 +4838,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           } else {
             const beat = {
               userId,
-              userName: args.userName,
-              avatarColor: args.avatarColor ?? null,
+              userName: shown?.name ?? args.userName,
+              avatarColor: shown?.color ?? null,
               voiceChannelId: inVoice ? (args.voiceChannelId ?? null) : null,
               muted: args.muted ?? false,
               hand: args.hand ?? false,
@@ -4637,13 +5095,17 @@ export class PowerChatApiSubgraph extends Subgraph {
             subgraph.actor(request, args.userId),
             "ANY",
           );
+          const id = subgraph.voiceUser(request, args.userId);
+          const shown = await subgraph.shownAs(request, args.serverId, id, {
+            name: args.userName,
+          });
           return subgraph.joinVoice(
             request.clients.read,
             args.serverId,
             args.channelId,
             {
-              id: subgraph.voiceUser(request, args.userId),
-              name: args.userName.slice(0, 100),
+              id,
+              name: shown.name.slice(0, 100),
               windowId: args.windowId.slice(0, 64),
               rejoin: args.rejoin ?? false,
             },

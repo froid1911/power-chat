@@ -62,6 +62,8 @@ function TalkAvatar({
   if (other) {
     return (
       <Avatar
+        userId={other.userId}
+        picture={{ place: talk.id, version: other.picture ?? null }}
         name={other.userName}
         color={other.avatarColor}
         size={size}
@@ -192,7 +194,12 @@ export function MemberCard({
   return (
     <Modal title={member.name} onClose={onClose} width={360}>
       <div className="mb-4 flex items-center gap-4">
-        <Avatar name={member.name} color={member.avatarColor} size={64} />
+        <Avatar
+          userId={member.id}
+          name={member.name}
+          color={member.avatarColor}
+          size={64}
+        />
         <div className="min-w-0">
           <p
             className="break-all font-mono text-[12px] text-[var(--pc-text-2)]"
@@ -581,6 +588,7 @@ function TalkDialog({
         {talk.participants.map((person) => (
           <Row key={person.userId}>
             <Avatar
+              userId={person.userId}
               name={person.userName}
               color={person.avatarColor}
               size={32}

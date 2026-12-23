@@ -5,6 +5,7 @@
 import { useActive } from "./active.js";
 import { pushDevice } from "./push-browser.js";
 import { useCanChime } from "./use-sound.js";
+import { ProfilesProvider } from "./profiles.js";
 import { createOutbox, type Unsent } from "./outbox.js";
 import { type Attempt, catchUp, keepTrying } from "./retry.js";
 import { CATCH_UP_MS } from "./talks.js";
@@ -140,7 +141,26 @@ export function ChatProvider({
     () => ({ api: viewerApi, me, serverId, hub, connected, features, writer }),
     [viewerApi, me, serverId, hub, connected, features, writer],
   );
-  return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
+  const onServerChange = useCallback(
+    (listener: () => void) =>
+      hub.on((event) => {
+        if (event.kind === "SERVER_UPDATED") listener();
+      }),
+    [hub],
+  );
+  return (
+    <ChatContext.Provider value={value}>
+      <ProfilesProvider
+        api={viewerApi}
+        serverId={serverId}
+        picturesPath={features?.picturesPath ?? null}
+        signedIn={me.signedIn}
+        onServerChange={onServerChange}
+      >
+        {children}
+      </ProfilesProvider>
+    </ChatContext.Provider>
+  );
 }
 
 export function useChat(): ChatContextValue {

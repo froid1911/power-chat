@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Attachment, ChatMessage, Gif } from "../lib/api.js";
 import { expandShortcodes } from "../lib/format.js";
+import { useNames } from "../lib/profiles.js";
 import {
   activeMention,
   insertMention,
@@ -79,6 +80,7 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
   }, [text]);
 
+  const nameOf = useNames();
   const mention = activeMention(text, caret);
   const open = mention !== null && mention.start !== dismissed;
   const suggestions: MentionCandidate[] = open
@@ -163,7 +165,7 @@ export function Composer({
           <span className="truncate">
             Replying to{" "}
             <span className="font-semibold text-[var(--pc-text)]">
-              {replyTo.authorName}
+              {nameOf(replyTo.authorId, replyTo.authorName)}
             </span>
           </span>
           <button

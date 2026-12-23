@@ -33,7 +33,8 @@ export type Posted = {
   createdAt: string;
   replyToAuthorId: string | null;
   hasFiles: boolean;
-  members: Array<{ id: string; name: string }>;
+  /** With the names they had here before, if any. */
+  members: Array<{ id: string; name: string; former?: string[] }>;
   /** Set for a message in no server's channel. */
   conversation?: "DIRECT" | "GROUP";
 };
@@ -100,7 +101,7 @@ export class PushSender {
       (s) => s.userId !== message.authorId,
     );
     if (listeners.length === 0) return;
-    const names = new Map(message.members.map((m) => [m.id, m.name]));
+    const people = new Map(message.members.map((m) => [m.id, m]));
     const userIds = [...new Set(listeners.map((s) => s.userId))];
     const levels = await deps.levels(
       message.serverId,
@@ -108,11 +109,17 @@ export class PushSender {
       userIds,
     );
     const hearers = userIds.flatMap((userId) => {
-      const name = names.get(userId);
+      const person = people.get(userId);
       const level = levels.get(userId) ?? "MENTIONS";
-      if (name === undefined || level === "NOTHING") return [];
+      if (person === undefined || level === "NOTHING") return [];
       const mentioned =
-        message.replyToAuthorId === userId || mentions(message.content, name);
+        message.replyToAuthorId === userId ||
+        mentions(message.content, {
+          ...person,
+          others: message.members
+            .filter((m) => m.id !== userId)
+            .map((m) => m.name),
+        });
       return mentioned || level === "ALL" ? [{ userId, mentioned }] : [];
     });
     if (hearers.length === 0) return;

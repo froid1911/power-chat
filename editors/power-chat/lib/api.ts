@@ -79,6 +79,8 @@ export type ChatFeatures = {
   recordingDays: number;
   /** Who turns the sound into text. */
   transcribedBy: string | null;
+  /** Where profile pictures are; null where Renown has no say. */
+  picturesPath: string | null;
   /** Whether it knows who is calling; an open one believes any id. */
   checksIdentity: boolean;
 };
@@ -97,6 +99,8 @@ export type Talk = {
     online: boolean;
     /** Blocked by the person looking. */
     blocked: boolean;
+    /** Which picture they have; see {@link Profile}. */
+    picture: string | null;
   }>;
   unread: number;
   muted: boolean;
@@ -284,6 +288,24 @@ export function useGraphqlBase(): string {
     return `${window.location.protocol}//${window.location.hostname}:7463/graphql`;
   }, [switchboardUrl, drivesUrl]);
 }
+
+/** What Renown says about a signed-in member. */
+export type Profile = {
+  userId: string;
+  /** What they are called here. */
+  name: string;
+  /** Whether that name comes from Renown. */
+  fromRenown: boolean;
+  /** Which picture they have, or null; changes with the picture. */
+  picture: string | null;
+};
+export type OwnProfile = {
+  /** False when Renown has never answered. */
+  known: boolean;
+  /** Their real name there, or null. */
+  name: string | null;
+  hasPicture: boolean;
+};
 
 export class ChatApiError extends Error {
   constructor(
@@ -584,7 +606,7 @@ export class ChatApi {
   async features(): Promise<ChatFeatures> {
     try {
       const data = await this.call<{ powerChatFeatures: ChatFeatures }>(
-        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice recording recordingsPath recordingDays transcribedBy checksIdentity } }`,
+        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice recording recordingsPath recordingDays transcribedBy picturesPath checksIdentity } }`,
       );
       return data.powerChatFeatures;
     } catch (error) {
@@ -603,9 +625,53 @@ export class ChatApi {
         recordingsPath: null,
         recordingDays: 0,
         transcribedBy: null,
+        picturesPath: null,
         checksIdentity: true,
       };
     }
+  }
+
+  /** The signed-in people here; `fresh` waits a moment for one's own changes. */
+  async profiles(
+    serverId: string,
+    fresh: boolean,
+  ): Promise<{ people: Profile[]; former: string[] }> {
+    const data = await this.call<{
+      powerChatProfiles: { people: Profile[]; former: string[] };
+    }>(
+      `query($serverId:String!,$viewerId:String,$fresh:Boolean){ powerChatProfiles(serverId:$serverId,viewerId:$viewerId,fresh:$fresh){ people { userId name fromRenown picture } former } }`,
+      { serverId, viewerId: this.viewerId, fresh },
+    );
+    return data.powerChatProfiles;
+  }
+
+  /** The caller at Renown; null where names don't come from there. */
+  async ownProfile(): Promise<OwnProfile | null> {
+    const data = await this.call<{ powerChatOwnProfile: OwnProfile | null }>(
+      `{ powerChatOwnProfile { known name hasPicture } }`,
+    );
+    return data.powerChatOwnProfile;
+  }
+
+  /** Someone's profile picture, through this server and never from elsewhere. */
+  async fetchPicture(
+    picturesPath: string,
+    serverId: string,
+    userId: string,
+  ): Promise<Blob> {
+    const url = new URL(
+      `${picturesPath}/${encodeURIComponent(serverId)}/${encodeURIComponent(userId)}`,
+      new URL(this.graphqlBase).origin,
+    );
+    if (this.viewerId) url.searchParams.set("viewer", this.viewerId);
+    const auth = await headers();
+    delete auth["content-type"];
+    // Not from the browser's cache: a changed picture has the same address.
+    const response = await fetch(url, { headers: auth, cache: "no-cache" });
+    if (!response.ok) {
+      throw new ChatApiError(`No picture (${response.status}).`);
+    }
+    return response.blob();
   }
 
   async gifs(serverId: string, query: string): Promise<Gif[]> {
@@ -744,7 +810,7 @@ export class ChatApi {
 
   async talks(): Promise<Talk[]> {
     const data = await this.call<{ powerChatConversations: Talk[] }>(
-      `query($viewerId:String!){ powerChatConversations(viewerId:$viewerId){ id kind name createdBy createdAt lastMessageAt unread muted participants { userId userName avatarColor online blocked } } }`,
+      `query($viewerId:String!){ powerChatConversations(viewerId:$viewerId){ id kind name createdBy createdAt lastMessageAt unread muted participants { userId userName avatarColor online blocked picture } } }`,
       { viewerId: this.viewerId },
     );
     return data.powerChatConversations;

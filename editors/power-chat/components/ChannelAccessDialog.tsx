@@ -82,6 +82,7 @@ export function MemberChecklist({
                   className="h-4 w-4 accent-[var(--pc-amber)]"
                 />
                 <Avatar
+                  userId={member.id}
                   name={member.name}
                   color={member.avatarColor}
                   size={26}
@@ -211,6 +212,7 @@ export function ChannelAccessDialog({
                   className="flex items-center gap-3 px-3 py-2"
                 >
                   <Avatar
+                    userId={member.id}
                     name={member.name}
                     color={member.avatarColor}
                     size={26}
@@ -264,6 +266,7 @@ export function ChannelAccessDialog({
                   className="flex items-center gap-3 py-1.5"
                 >
                   <Avatar
+                    userId={entry.memberId}
                     name={member?.name ?? "?"}
                     color={member?.avatarColor}
                     size={30}

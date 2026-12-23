@@ -4,7 +4,7 @@ import { handsIn } from "../lib/hands.js";
 import type { Me } from "../lib/identity.js";
 import { useChat } from "../lib/chat.js";
 import { useRecordings } from "../lib/recordings.js";
-import type { Channel } from "../lib/server.js";
+import type { Channel, Member } from "../lib/server.js";
 import { voiceOptions } from "../lib/voice-options.js";
 import { type VideoFeed, voice, type VoiceState } from "../lib/voice.js";
 import {
@@ -100,6 +100,7 @@ function Tile({
         <Picture feed={feed} />
       ) : (
         <Avatar
+          userId={person.userId}
           name={person.userName}
           color={person.avatarColor}
           size={large ? 112 : 64}
@@ -191,6 +192,7 @@ function RoundButton({
 export function VoiceStage({
   channel,
   me,
+  members,
   presence,
   available,
   call,
@@ -209,6 +211,7 @@ export function VoiceStage({
 }: {
   channel: Channel;
   me: Me;
+  members: readonly Member[];
   presence: PresenceUser[];
   /** Whether this Switchboard has a voice server; null until it answered. */
   available: boolean | null;
@@ -537,6 +540,7 @@ export function VoiceStage({
       {listed && (
         <RecordingsDialog
           items={recordings.items}
+          members={members}
           onChange={refresh}
           onClose={() => setListed(false)}
           onError={onError}

@@ -85,6 +85,8 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     recordingDays: ph.Int({ required: true }),
     /** Who turns the sound into text, for those who are asked to agree. */
     transcribedBy: ph.String(),
+    /** The path of profile pictures, below the Switchboard's origin. */
+    picturesPath: ph.String(),
     /** Whether it knows who is calling; an open one believes any id. */
     checksIdentity: ph.Boolean({ required: true }),
   },
@@ -360,6 +362,43 @@ export const PowerChatModeration = ph.object("PowerChatModeration", {
   },
 });
 
+export const PowerChatProfile = ph.object("PowerChatProfile", {
+  description: "A signed-in member, with what Renown says about them.",
+  fields: {
+    userId: ph.String({ required: true }),
+    /** What they are called in this server. */
+    name: ph.String({ required: true }),
+    /** Whether that name comes from Renown. */
+    fromRenown: ph.Boolean({ required: true }),
+    /**
+     * Which picture they have; null without one. It is served from
+     * `picturesPath`/<server id>/<user id>, and changes with the picture.
+     */
+    picture: ph.String(),
+  },
+});
+
+export const PowerChatProfiles = ph.object("PowerChatProfiles", {
+  fields: {
+    people: ph.list(ph.ref(PowerChatProfile, { required: true }), {
+      required: true,
+    }),
+    /** What the caller was called here before; @mentions of it still count. */
+    former: ph.list(ph.String({ required: true }), { required: true }),
+  },
+});
+
+export const PowerChatOwnProfile = ph.object("PowerChatOwnProfile", {
+  description: "The caller's own profile at Renown.",
+  fields: {
+    /** False until Renown has answered once: then nothing is known. */
+    known: ph.Boolean({ required: true }),
+    /** Their real name there, or null. */
+    name: ph.String(),
+    hasPicture: ph.Boolean({ required: true }),
+  },
+});
+
 export const PowerChatParticipant = ph.object("PowerChatParticipant", {
   fields: {
     userId: ph.String({ required: true }),
@@ -369,6 +408,8 @@ export const PowerChatParticipant = ph.object("PowerChatParticipant", {
     online: ph.Boolean({ required: true }),
     /** Whether the caller blocked them. */
     blocked: ph.Boolean({ required: true }),
+    /** Which picture they have at Renown, if any; see PowerChatProfile. */
+    picture: ph.String(),
   },
 });
 

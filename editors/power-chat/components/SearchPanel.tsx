@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { SearchResult } from "../lib/api.js";
 import { useChat } from "../lib/chat.js";
 import { number, stamp } from "../lib/format.js";
+import { useNames } from "../lib/profiles.js";
 import type { ServerState } from "../lib/server.js";
 import { CloseIcon, HashIcon } from "./icons.js";
 import { Avatar, IconButton } from "./ui.js";
@@ -39,6 +40,7 @@ export function SearchPanel({
   onJump: (channelId: string, messageId: string) => void;
 }) {
   const { api, serverId } = useChat();
+  const nameOf = useNames();
   const [result, setResult] = useState<SearchResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const words = query
@@ -105,14 +107,15 @@ export function SearchPanel({
               </span>
               <span className="flex gap-3">
                 <Avatar
-                  name={message.authorName}
+                  userId={message.authorId}
+                  name={nameOf(message.authorId, message.authorName)}
                   color={message.authorColor}
                   size={32}
                 />
                 <span className="min-w-0">
                   <span className="flex items-baseline gap-2">
                     <span className="truncate text-[14px] font-semibold">
-                      {message.authorName}
+                      {nameOf(message.authorId, message.authorName)}
                     </span>
                     <span className="shrink-0 text-[11.5px] text-[var(--pc-text-3)]">
                       {stamp(message.createdAt)}

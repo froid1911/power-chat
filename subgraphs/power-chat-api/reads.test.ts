@@ -60,7 +60,7 @@ async function setUp() {
     unreadFor(index, reads, {
       serverId: "s1",
       userId,
-      userName: userId === ME ? MY_NAME : "Bob",
+      who: { name: userId === ME ? MY_NAME : "Bob" },
       channelIds,
       now: at(now),
     });

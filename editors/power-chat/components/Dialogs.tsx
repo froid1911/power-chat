@@ -1,7 +1,7 @@
 import { useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { AVATAR_COLORS } from "../lib/identity.js";
-import type { ServerState } from "../lib/server.js";
+import { type ServerState, shortId } from "../lib/server.js";
 import { MemberChecklist } from "./ChannelAccessDialog.js";
 import { LockIcon, PowerChatMark } from "./icons.js";
 import {
@@ -53,10 +53,15 @@ export function ProfileDialog({
   error,
   onSave,
   onClose,
+  userId,
+  renownUrl,
 }: {
   initialName: string;
   initialColor: string;
   firstRun: boolean;
+  userId?: string;
+  /** Where a signed-in person without a name at Renown can set one. */
+  renownUrl?: string | null;
   /** Why a name can't be taken here, such as another member holding it. */
   checkName?: (name: string) => string | null;
   /** Why the server refused the name last saved. */
@@ -88,7 +93,7 @@ export function ProfileDialog({
           </div>
         )}
         <div className="mb-5 flex items-center gap-4">
-          <Avatar name={name || "?"} color={color} size={56} />
+          <Avatar userId={userId} name={name || "?"} color={color} size={56} />
           <div className="min-w-0 flex-1">
             <Field label="Display name">
               <input
@@ -115,6 +120,13 @@ export function ProfileDialog({
         <Field label="Color">
           <Swatches value={color} onChange={setColor} />
         </Field>
+        {renownUrl && (
+          <p className="mt-5 rounded-lg bg-[var(--pc-side)] px-3 py-2.5 text-[13.5px] leading-5 text-[var(--pc-text-2)]">
+            You can set your name and picture at Renown instead. This chat then
+            uses those.{" "}
+            <RenownLink url={renownUrl}>Set them at Renown</RenownLink>
+          </p>
+        )}
         <div className="mt-6 flex justify-end gap-2">
           {onClose && <GhostButton onClick={onClose}>Cancel</GhostButton>}
           <PrimaryButton type="submit" disabled={!name.trim() || !!problem}>
@@ -122,6 +134,74 @@ export function ProfileDialog({
           </PrimaryButton>
         </div>
       </form>
+    </Modal>
+  );
+}
+
+/** Opens Renown next to the chat, which looks for changes on the way back. */
+function RenownLink({ url, children }: { url: string; children: ReactNode }) {
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer noopener"
+      className="font-semibold text-[var(--pc-amber)] underline underline-offset-2"
+    >
+      {children}
+    </a>
+  );
+}
+
+/** The profile of someone whose name comes from Renown: shown, not changed. */
+export function RenownProfileDialog({
+  userId,
+  name,
+  color,
+  renownName,
+  hasPicture,
+  editUrl,
+  onClose,
+}: {
+  userId: string;
+  /** What they are called here. */
+  name: string;
+  color: string;
+  /** Their name at Renown, once it is known. */
+  renownName: string | null;
+  hasPicture: boolean;
+  editUrl: string | null;
+  onClose: () => void;
+}) {
+  return (
+    <Modal title="Your profile" onClose={onClose}>
+      <div className="mb-5 flex items-center gap-4">
+        <Avatar userId={userId} name={name} color={color} size={72} />
+        <div className="min-w-0">
+          <p className="break-words text-[18px] font-semibold">{name}</p>
+          <p className="font-mono text-[12px] text-[var(--pc-text-3)]">
+            {shortId(userId)}
+          </p>
+        </div>
+      </div>
+      {renownName && renownName !== name && (
+        <p className="mb-3 text-[14px] text-[var(--pc-text-2)]">
+          Someone here is already called “{renownName}”, so a piece of your
+          address follows your name.
+        </p>
+      )}
+      <p className="text-[14px] text-[var(--pc-text-2)]">
+        Your name and picture come from your Renown profile. Changes there show
+        here within a few minutes.
+        {!hasPicture && " You have no picture there yet."}
+      </p>
+      <div className="mt-6 flex items-center justify-between gap-2">
+        {editUrl ? (
+          <RenownLink url={editUrl}>Edit at Renown</RenownLink>
+        ) : (
+          <span />
+        )}
+        <PrimaryButton onClick={onClose}>Done</PrimaryButton>
+      </div>
     </Modal>
   );
 }
