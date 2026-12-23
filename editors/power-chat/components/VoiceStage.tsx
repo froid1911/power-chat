@@ -5,6 +5,7 @@ import type { Me } from "../lib/identity.js";
 import { useChat } from "../lib/chat.js";
 import { useRecordings } from "../lib/recordings.js";
 import type { Channel } from "../lib/server.js";
+import { voiceOptions } from "../lib/voice-options.js";
 import { type VideoFeed, voice, type VoiceState } from "../lib/voice.js";
 import {
   ExpandIcon,
@@ -16,6 +17,7 @@ import {
   RecordIcon,
   ScreenIcon,
   ScreenOffIcon,
+  SettingsIcon,
   SmileIcon,
   SpeakerIcon,
   VideoIcon,
@@ -28,6 +30,7 @@ import {
   RecordingSign,
 } from "./Recording.js";
 import { Avatar, GhostButton } from "./ui.js";
+import { VoiceSettings } from "./VoiceSettings.js";
 
 /** Phones can't share their screen from a browser. */
 const canShareScreen =
@@ -230,6 +233,7 @@ export function VoiceStage({
   const { api, serverId } = useChat();
   const { recordings, refresh } = useRecordings(channel.id);
   const [listed, setListed] = useState(false);
+  const [settingUp, setSettingUp] = useState(false);
   const [starting, setStarting] = useState(false);
   const running = recordings.items.find((r) => r.state === "RECORDING");
   const say = (error: Error) => onError(error.message);
@@ -328,9 +332,11 @@ export function VoiceStage({
               ? (call?.micProblem ?? call?.videoProblem)
               : joined && muted
                 ? "Your mic is off."
-                : phase === "idle" && available
-                  ? "You join with your mic off."
-                  : null;
+                : joined && voiceOptions.phone
+                  ? "Others hear an echo? Use headphones."
+                  : phase === "idle" && available
+                    ? "You join with your mic off."
+                    : null;
 
   return (
     <section
@@ -478,6 +484,13 @@ export function VoiceStage({
                   <RecordIcon size={22} />
                 </RoundButton>
               )}
+              <RoundButton
+                label="Voice settings"
+                tone="plain"
+                onClick={() => setSettingUp(true)}
+              >
+                <SettingsIcon size={22} />
+              </RoundButton>
               {call?.silenced && (
                 <button
                   type="button"
@@ -520,6 +533,7 @@ export function VoiceStage({
           {note}
         </p>
       </div>
+      {settingUp && <VoiceSettings onClose={() => setSettingUp(false)} />}
       {listed && (
         <RecordingsDialog
           items={recordings.items}

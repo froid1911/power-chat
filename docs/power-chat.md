@@ -208,6 +208,16 @@ Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livek
 
 LiveKit needs its UDP or TCP media port open to the internet, not only the web address; see [ports and firewall](https://docs.livekit.io/transport/self-hosting/ports-firewall/). In a local test with 20 people, 5 of them talking, it used about 140 MB of memory and a tenth of a core.
 
+### Echo and background noise
+
+The gear in a voice room opens **Voice settings**, which hold for this device.
+
+**On phones and tablets: Echo guard**, on by default. A phone's loudspeaker plays the others into its microphone, and some phones' own echo cancellation removes too little of it. While the others sound, the guard turns the microphone down by 24 dB, and for 0.35 s after them. It lets a voice through that is 9 dB louder than the loudest echo to expect. That starts out as an echo 6 dB below what is played and is learned during the call, so with headphones a quiet voice is soon enough. In a test call with an echo 2 to 6 dB below the others' voices, 22 to 23 dB less of it came back. Talking over each other gets harder: a voice no louder than the others is partly held back. The browser is also asked to cancel everything the device plays (`echoCancellation: "all"`), where it knows that. Headphones remain the sure way.
+
+**On computers: Suppress background noise**, on by default: [RNNoise](https://github.com/xiph/rnnoise), on top of the browser's own. In a test with recorded speech and synthetic typing, typing got 17 dB quieter between words and 6 dB during them; the level of the speech changed by less than 0.1 dB, also for quiet speech. It adds 20 ms of delay and takes under 1% of a processor core. It takes out music too, so turn it off to play an instrument.
+
+Both run in this browser; no sound goes anywhere else for it, and RNNoise is part of the package. Where they can't run, the plain microphone is sent. The last line in the dialog shows what the microphone goes through at the moment.
+
 ## Recording a call
 
 Whoever manages a voice channel can record the call they are in. Everyone in the room sees a red sign and is asked. **Only who agrees is recorded**, muted people send nothing, and whoever takes it back, during the call or any time later, has their sound and words deleted. A recording ends with the button, when the room has been empty for a minute and a half, or after four hours. A few minutes later **Recordings**, at the top of the room, has the text with names and times; a click on a line plays it. Whoever can see the room can open it. Its starter and whoever manages the channel can delete it, sound and text.

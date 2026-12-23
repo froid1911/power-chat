@@ -1,0 +1,69 @@
+/** How the microphone is treated on this device; kept in this browser. */
+import { useSyncExternalStore } from "react";
+
+export type VoiceOptions = { guard: boolean; denoise: boolean };
+
+const KEY = "power-chat:voice-options";
+
+/** A phone or tablet: its loudspeaker sits next to its microphone. */
+export const isPhone = (
+  nav:
+    | Pick<Navigator, "userAgent" | "maxTouchPoints">
+    | undefined = globalThis.navigator,
+): boolean =>
+  !!nav &&
+  (/Android|iPhone|iPad|iPod|Mobile/i.test(nav.userAgent) ||
+    // An iPad says it is a Mac.
+    (/Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1));
+
+type Keep = Pick<Storage, "getItem" | "setItem">;
+
+export function createVoiceOptions(phone: boolean, storage?: Keep) {
+  let chosen: Partial<VoiceOptions> = {};
+  try {
+    const kept: unknown = JSON.parse(storage?.getItem(KEY) ?? "{}");
+    if (kept && typeof kept === "object") chosen = kept;
+  } catch {
+    // Without storage, or with a broken entry: the defaults.
+  }
+  // Each is offered only where it helps; see docs/power-chat.md.
+  const read = (): VoiceOptions => ({
+    guard: phone && chosen.guard !== false,
+    denoise: !phone && chosen.denoise !== false,
+  });
+  let value = read();
+  const listeners = new Set<() => void>();
+  return {
+    phone,
+    get: () => value,
+    set(change: Partial<VoiceOptions>): void {
+      chosen = { ...chosen, ...change };
+      value = read();
+      try {
+        storage?.setItem(KEY, JSON.stringify(chosen));
+      } catch {
+        // Then it holds for this visit.
+      }
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
+const storage = (() => {
+  try {
+    return globalThis.localStorage;
+  } catch {
+    return undefined;
+  }
+})();
+export const voiceOptions = createVoiceOptions(isPhone(), storage);
+
+export function useVoiceOptions(): VoiceOptions {
+  return useSyncExternalStore(voiceOptions.subscribe, voiceOptions.get);
+}
