@@ -123,6 +123,7 @@ export type DriveAccess = {
     userAddress: string;
     permission: AccessLevel;
     grantedBy: string;
+    createdAt: string;
   }>;
 };
 /** A recorded call, or one that is being recorded. */
@@ -857,7 +858,7 @@ export class ChatApi {
       documentProtection: { protected: boolean; ownerAddress: string | null };
       documentAccess: { permissions: DriveAccess["entries"] };
     }>(
-      `query($id:String!){ documentProtection(documentIdOrSlug:$id){ protected ownerAddress } documentAccess(documentIdOrSlug:$id){ permissions { userAddress permission grantedBy } } }`,
+      `query($id:String!){ documentProtection(documentIdOrSlug:$id){ protected ownerAddress } documentAccess(documentIdOrSlug:$id){ permissions { userAddress permission grantedBy createdAt } } }`,
       { id: driveId },
     );
     return {

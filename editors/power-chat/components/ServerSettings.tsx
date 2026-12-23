@@ -4,26 +4,13 @@
  * what someone can't do.
  */
 import { generateId } from "document-model";
-import {
-  type FormEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useState,
-} from "react";
-import type {
-  AccessLevel,
-  ChatApi,
-  DriveAccess,
-  Moderation,
-} from "../lib/api.js";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
+import type { ChatApi, Moderation } from "../lib/api.js";
 import { AVATAR_COLORS, type Me } from "../lib/identity.js";
 import {
   can,
   type Channel,
   channelLevel,
-  type Member,
-  outranks,
   type Permission,
   type Role,
   type ServerState,
@@ -37,9 +24,16 @@ import {
   PlusIcon,
   SpeakerIcon,
 } from "./icons.js";
+import { People } from "./People.js";
 import {
-  Avatar,
-  DangerButton,
+  type Action,
+  Confirm,
+  countOf,
+  Heading,
+  Note,
+  type PageProps,
+} from "./settings-parts.js";
+import {
   Field,
   GhostButton,
   inputClass,
@@ -48,22 +42,9 @@ import {
   Switch,
 } from "./ui.js";
 
-type Action = { type: string; input: Record<string, unknown> };
-type PageProps = {
-  state: ServerState;
-  me: Me;
-  api: ChatApi;
-  serverId: string;
-  driveId: string | null;
-  /** Applies changes; false when they were refused, and the reason shows. */
-  run: (work: () => Promise<void>) => Promise<boolean>;
-  manage: (actions: Action[]) => Promise<void>;
-  busy: boolean;
-};
-
 const PAGES = {
   general: "General",
-  members: "Members",
+  people: "People",
   channels: "Channels",
   roles: "Roles",
   security: "Security",
@@ -93,6 +74,7 @@ export function ServerSettings({
   api,
   serverId,
   driveId,
+  checksIdentity,
   onManage,
   onOpenAccess,
   onAddChannel,
@@ -104,6 +86,8 @@ export function ServerSettings({
   api: ChatApi;
   serverId: string;
   driveId: string | null;
+  /** False on an open Switchboard, which believes any id. */
+  checksIdentity: boolean;
   onManage: (actions: Action[]) => Promise<void>;
   /** Opens who may use a private channel. */
   onOpenAccess: (channel: Channel) => void;
@@ -183,7 +167,9 @@ export function ServerSettings({
           {page === "general" && (
             <General {...props} fallbackName={fallbackName} />
           )}
-          {page === "members" && <Members {...props} />}
+          {page === "people" && (
+            <People {...props} checksIdentity={checksIdentity} />
+          )}
           {page === "channels" && (
             <Channels
               {...props}
@@ -196,65 +182,6 @@ export function ServerSettings({
         </div>
       </div>
     </Modal>
-  );
-}
-
-const countOf = (count: number, what: string) =>
-  `${count} ${what}${count === 1 ? "" : "s"}`;
-
-function Note({ children }: { children: ReactNode }) {
-  return (
-    <p className="mb-3 text-[13px] leading-5 text-[var(--pc-text-2)]">
-      {children}
-    </p>
-  );
-}
-
-function Heading({ children }: { children: ReactNode }) {
-  return <h3 className="mb-1 text-[15px] font-semibold">{children}</h3>;
-}
-
-const smallSelect =
-  "rounded-lg border border-[var(--pc-line)] bg-[var(--pc-rail)] px-2 py-1.5 text-[13.5px]";
-
-/** Asks once more, in place, before something that hurts. */
-function Confirm({
-  label,
-  question,
-  confirm,
-  busy,
-  onConfirm,
-}: {
-  label: string;
-  question: ReactNode;
-  confirm: string;
-  busy: boolean;
-  onConfirm: () => void;
-}) {
-  const [asking, setAsking] = useState(false);
-  if (!asking) {
-    return (
-      <GhostButton disabled={busy} onClick={() => setAsking(true)}>
-        {label}
-      </GhostButton>
-    );
-  }
-  return (
-    <div className="w-full rounded-xl border border-[var(--pc-danger)]/50 p-3">
-      <div className="mb-2 text-[13.5px]">{question}</div>
-      <div className="flex gap-2">
-        <DangerButton
-          disabled={busy}
-          onClick={() => {
-            setAsking(false);
-            onConfirm();
-          }}
-        >
-          {confirm}
-        </DangerButton>
-        <GhostButton onClick={() => setAsking(false)}>Cancel</GhostButton>
-      </div>
-    </div>
   );
 }
 
@@ -333,184 +260,6 @@ function General({
 }
 
 // ── members ───────────────────────────────────────────────────────────────
-
-function RoleChip({ role }: { role: Role }) {
-  return (
-    <span className="flex items-center gap-1 rounded-full bg-[var(--pc-raised)] px-2 py-0.5 text-[12px]">
-      <span
-        className="h-2 w-2 rounded-full"
-        style={{ background: role.color }}
-      />
-      {role.name}
-    </span>
-  );
-}
-
-function Members(props: PageProps) {
-  const { state } = props;
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
-  const wanted = query.trim().toLowerCase();
-  const isAdmin = (m: Member) => can(state, m.id, "ADMINISTRATOR");
-  const members = state.members
-    .filter(
-      (m) =>
-        !wanted ||
-        m.name.toLowerCase().includes(wanted) ||
-        m.id.toLowerCase().includes(wanted),
-    )
-    .sort(
-      (a, b) =>
-        Number(isAdmin(b)) - Number(isAdmin(a)) || a.name.localeCompare(b.name),
-    );
-  return (
-    <>
-      <input
-        className={`${inputClass} mb-3`}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder={`Search ${countOf(state.members.length, "member")}`}
-        aria-label="Search members"
-      />
-      <ul className="space-y-1">
-        {members.slice(0, 200).map((member) => (
-          <li
-            key={member.id}
-            className="rounded-xl border border-[var(--pc-line)]"
-          >
-            <button
-              type="button"
-              aria-expanded={open === member.id}
-              onClick={() => setOpen(open === member.id ? null : member.id)}
-              className="flex w-full items-center gap-3 px-3 py-2 text-left"
-            >
-              <Avatar name={member.name} color={member.avatarColor} size={34} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[14.5px] font-semibold">
-                  {member.name}
-                </span>
-                <span className="block font-mono text-[12px] text-[var(--pc-text-3)]">
-                  {shortId(member.id)}
-                </span>
-              </span>
-              <span className="flex flex-wrap justify-end gap-1">
-                {state.roles
-                  .filter((role) => member.roleIds.includes(role.id))
-                  .map((role) => (
-                    <RoleChip key={role.id} role={role} />
-                  ))}
-              </span>
-            </button>
-            {open === member.id && <MemberActions {...props} member={member} />}
-          </li>
-        ))}
-      </ul>
-      {members.length > 200 && (
-        <Note>Showing 200 of {members.length}. Search to find others.</Note>
-      )}
-    </>
-  );
-}
-
-function MemberActions({
-  state,
-  me,
-  api,
-  serverId,
-  run,
-  manage,
-  busy,
-  member,
-}: PageProps & { member: Member }) {
-  const [reason, setReason] = useState("");
-  const self = member.id === me.id;
-  const above = !self && !outranks(state, me.id, member.id);
-  const givesRoles = can(state, me.id, "MANAGE_ROLES") && !above;
-  const removes = can(state, me.id, "MANAGE_SERVER") && !above && !self;
-  const roles = state.roles.filter((role) => role.id !== "everyone");
-  return (
-    <div className="border-t border-[var(--pc-line)] px-3 py-3">
-      <p className="mb-3 break-all font-mono text-[12px] text-[var(--pc-text-3)]">
-        {member.id}
-      </p>
-      {above && <Note>They have more permissions than you.</Note>}
-      {givesRoles && roles.length > 0 && (
-        <div className="mb-3 space-y-2">
-          {roles.map((role) => {
-            const held = member.roleIds.includes(role.id);
-            const mine = role.permissions.every((p) => can(state, me.id, p));
-            return (
-              <div
-                key={role.id}
-                className="flex items-center justify-between gap-3"
-              >
-                <RoleChip role={role} />
-                <Switch
-                  label={`${role.name} for ${member.name}`}
-                  checked={held}
-                  disabled={busy || !mine}
-                  onChange={() =>
-                    void run(() =>
-                      manage([
-                        {
-                          type: held ? "UNASSIGN_ROLE" : "ASSIGN_ROLE",
-                          input: { memberId: member.id, roleId: role.id },
-                        },
-                      ]),
-                    )
-                  }
-                />
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {removes && (
-        <div className="flex flex-wrap gap-2">
-          <Confirm
-            label="Remove"
-            confirm="Remove"
-            busy={busy}
-            question={`${member.name} loses their roles, but can join again as long as they can open the drive. Ban them to keep them out.`}
-            onConfirm={() =>
-              void run(() =>
-                manage([{ type: "REMOVE_MEMBER", input: { id: member.id } }]),
-              )
-            }
-          />
-          <Confirm
-            label="Ban"
-            confirm="Ban"
-            busy={busy}
-            question={
-              <>
-                <p className="mb-2">
-                  {shortId(member.id) === "guest"
-                    ? `${member.name} is a guest. They can come back with a new browser unless you keep guests out, under Security.`
-                    : `${member.name} can't read or write here any more, also not in private channels. Their messages stay. Access to the drive itself is separate, under Security.`}
-                </p>
-                <input
-                  className={inputClass}
-                  value={reason}
-                  maxLength={500}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Reason, for other moderators (optional)"
-                  aria-label="Reason for the ban"
-                />
-              </>
-            }
-            onConfirm={() =>
-              void run(() => api.ban(serverId, me.id, member.id, reason))
-            }
-          />
-        </div>
-      )}
-      {!givesRoles && !removes && !above && (
-        <Note>You can't change anything here.</Note>
-      )}
-    </div>
-  );
-}
 
 // ── channels ──────────────────────────────────────────────────────────────
 
@@ -1003,7 +752,7 @@ function Security(props: PageProps) {
           <section>
             <Heading>Banned</Heading>
             {rules.bans.length === 0 ? (
-              <Note>Nobody. You can ban someone under Members.</Note>
+              <Note>Nobody. You can ban someone under People.</Note>
             ) : (
               <ul className="space-y-1">
                 {rules.bans.map((ban) => (
@@ -1042,229 +791,6 @@ function Security(props: PageProps) {
           </section>
         </>
       )}
-      <DriveAccessSection {...props} open={rules?.checksIdentity === false} />
     </div>
-  );
-}
-
-const LEVELS: Array<[AccessLevel, string]> = [
-  ["READ", "Can read"],
-  ["WRITE", "Can edit"],
-  ["ADMIN", "Can manage"],
-];
-
-function DriveAccessSection({
-  state,
-  me,
-  api,
-  driveId,
-  run,
-  busy,
-  open,
-}: PageProps & { open: boolean }) {
-  const [access, setAccess] = useState<DriveAccess | null>(null);
-  const [refused, setRefused] = useState(false);
-  const [address, setAddress] = useState("");
-  const [level, setLevel] = useState<AccessLevel>("READ");
-  const load = useCallback(
-    () =>
-      (driveId ? api.driveAccess(driveId) : Promise.resolve(null)).then(
-        (found) => {
-          setAccess(found);
-          setRefused(false);
-        },
-        () => {
-          setAccess(null);
-          setRefused(true);
-        },
-      ),
-    [api, driveId],
-  );
-  useEffect(() => {
-    if (!open) void load();
-  }, [load, open]);
-  const memberOf = (id: string) =>
-    state.members.find((m) => m.id === id.toLowerCase());
-  const change = (work: () => Promise<void>) =>
-    run(async () => {
-      await work();
-      await load();
-    });
-  const valid = /^0x[0-9a-f]{40}$/i.test(address.trim());
-  return (
-    <section>
-      <Heading>Access to the drive</Heading>
-      <Note>
-        Whoever can open the drive can join the chat. This counts for the whole
-        drive, not only for the chat, and comes from Switchboard's own
-        authorization tables.
-      </Note>
-      {open ? (
-        <Note>
-          This Switchboard is open: anyone who can reach it can open the drive.
-        </Note>
-      ) : refused ? (
-        <Note>
-          Only people who manage the drive can see and change this. Being an
-          admin of the chat isn't enough.
-        </Note>
-      ) : (
-        access && (
-          <>
-            <Note>
-              {access.protected
-                ? "The drive is protected: only the people below and the Switchboard's own admins can open it."
-                : "The drive isn't protected: anyone can open it, signed in or not. The list below says who may do more."}
-            </Note>
-            <ul className="mb-3 space-y-1">
-              {access.owner && (
-                <AccessRow
-                  address={access.owner}
-                  member={memberOf(access.owner)}
-                >
-                  <span className="text-[13.5px] text-[var(--pc-text-2)]">
-                    Owner
-                  </span>
-                </AccessRow>
-              )}
-              {access.entries
-                .filter(
-                  (e) =>
-                    e.userAddress.toLowerCase() !== access.owner?.toLowerCase(),
-                )
-                .map((entry) => {
-                  const own =
-                    entry.userAddress.toLowerCase() === me.id.toLowerCase();
-                  const who =
-                    memberOf(entry.userAddress)?.name ??
-                    shortId(entry.userAddress);
-                  return (
-                    <AccessRow
-                      key={entry.userAddress}
-                      address={entry.userAddress}
-                      member={memberOf(entry.userAddress)}
-                    >
-                      <select
-                        className={smallSelect}
-                        value={entry.permission}
-                        // Nobody shuts themselves out by a slip.
-                        disabled={busy || own}
-                        aria-label={`Drive access for ${who}`}
-                        onChange={(e) => {
-                          const next = e.target.value as AccessLevel;
-                          void change(() =>
-                            api.grantDrive(
-                              driveId as string,
-                              entry.userAddress,
-                              next,
-                            ),
-                          );
-                        }}
-                      >
-                        {LEVELS.map(([value, label]) => (
-                          <option key={value} value={value}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                      {!own && (
-                        <Confirm
-                          label="Remove"
-                          confirm="Remove access"
-                          busy={busy}
-                          question={
-                            access.protected
-                              ? `${who} can't open the drive any more, in any app.`
-                              : `${who} can still open the drive, as anyone can, but not change it.`
-                          }
-                          onConfirm={() =>
-                            void change(() =>
-                              api.revokeDrive(
-                                driveId as string,
-                                entry.userAddress,
-                              ),
-                            )
-                          }
-                        />
-                      )}
-                    </AccessRow>
-                  );
-                })}
-            </ul>
-            <form
-              className="flex flex-wrap gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!valid) return;
-                void change(() =>
-                  api.grantDrive(
-                    driveId as string,
-                    address.trim().toLowerCase(),
-                    level,
-                  ),
-                ).then((ok) => ok && setAddress(""));
-              }}
-            >
-              <input
-                className={`${inputClass} min-w-48 flex-1 font-mono text-[13px]!`}
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                placeholder="0x… wallet address"
-                aria-label="Wallet address"
-                list="power-chat-wallets"
-              />
-              <datalist id="power-chat-wallets">
-                {state.members
-                  .filter((m) => shortId(m.id) !== "guest")
-                  .map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-              </datalist>
-              <select
-                className={smallSelect}
-                value={level}
-                aria-label="Access for the new person"
-                onChange={(e) => setLevel(e.target.value as AccessLevel)}
-              >
-                {LEVELS.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <PrimaryButton type="submit" disabled={busy || !valid}>
-                Give access
-              </PrimaryButton>
-            </form>
-          </>
-        )
-      )}
-    </section>
-  );
-}
-
-function AccessRow({
-  address,
-  member,
-  children,
-}: {
-  address: string;
-  member: Member | undefined;
-  children: ReactNode;
-}) {
-  return (
-    <li className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--pc-line)] px-3 py-2">
-      <span className="min-w-0 flex-1" title={address}>
-        <span className="block truncate text-[14px] font-semibold">
-          {member?.name ?? "Not in the chat"}
-        </span>
-        <span className="block font-mono text-[12px] text-[var(--pc-text-3)]">
-          {shortId(address)}
-        </span>
-      </span>
-      {children}
-    </li>
   );
 }

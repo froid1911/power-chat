@@ -180,9 +180,13 @@ There is nothing to configure. The API makes its signing keys on first use and k
 
 ## Server settings
 
-A click on the server's name opens them. **General** holds name, description and icon. **Members** gives and takes roles, removes and bans. **Channels** creates, renames, moves and deletes channels and categories, and opens who may use a private one. **Roles** says what each role may do. **Security**, for who may manage the server, holds bans, guests and access to the drive.
+A click on the server's name opens them. **General** holds name, description and icon. **People** holds everyone in the chat and everyone who may open its drive. **Channels** creates, renames, moves and deletes channels and categories, and opens who may use a private one. **Roles** says what each role may do. **Security**, for who may manage the server, holds bans and guests.
 
-**Two kinds of access.** The drive decides who gets in, by Switchboard's own authorization tables; the role decides what they may do in the chat. The Security page shows both. Changes to the drive's access go to Switchboard's own `auth` API with the caller's sign-in, so only people who manage the drive can see or change them, and they count for every app on the drive.
+**Two kinds of access.** The drive decides who gets in, by Switchboard's own authorization tables; the role decides what they may do in the chat. The People page shows both in one list, joined by wallet address. A row shows the access to the drive (can read, edit or manage), who gave it and when; **More** has the roles, removing from the chat and banning. Changes to the drive's access go to Switchboard's own `auth` API with the caller's sign-in, so only people who manage the drive can see or change them, and they count for every app on the drive. Anyone else sees the chat's members and roles, without the access.
+
+Reading the drive is enough to chat, because the API writes every message. A member who isn't on a protected drive's list can't open the chat; the page names them, with a button to let them read. It can't know a Switchboard's own admins (`ADMINS`), who get in without being on the list.
+
+**Locks.** The page doesn't change the owner's row, one's own, or the last one who can manage the drive, so nobody shuts everyone out by a slip. They are a help in the page, not a rule of the server: Switchboard's `auth` API takes such a change from anyone who manages the drive.
 
 **The API checks every change.** Nobody hands out a permission they don't hold, or acts on a member who has more than they do. Somebody always stays an administrator. Several changes sent together all count or none does. On a Switchboard that checks identity, guests can't manage a server that has a signed-in administrator, since anyone could claim their id.
 
