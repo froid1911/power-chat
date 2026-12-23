@@ -212,6 +212,39 @@ async function forget(
   }
   await files.execute();
   await lines.execute();
+  await forgetForVault(db, recordingId, userId === undefined);
+}
+
+/**
+ * What isn't in the knowledge vault yet doesn't go there with these words, nor
+ * with a summary that may repeat them. A copy that is there stays: a document
+ * keeps its history, so changing it wouldn't take the words out.
+ */
+async function forgetForVault(
+  db: RecordingStore,
+  recordingId: string,
+  all: boolean,
+): Promise<void> {
+  if (all) {
+    await db
+      .deleteFrom("meeting_sends")
+      .where("recording_id", "=", recordingId)
+      .execute();
+    return;
+  }
+  await db
+    .updateTable("meeting_sends")
+    .set((eb) => ({
+      round: eb("round", "+", 1),
+      state: "ASKED" as const,
+      summary: null,
+      tries: 0,
+      next_try: null,
+      ready_at: null,
+    }))
+    .where("recording_id", "=", recordingId)
+    .where("state", "in", ["ASKED", "READY"])
+    .execute();
 }
 
 /** The answers of several recordings at once. */

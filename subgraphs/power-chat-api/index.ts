@@ -153,6 +153,9 @@ import {
   PowerChatPresenceUser,
   PowerChatRecording,
   PowerChatRecordings,
+  PowerChatMeetingForVault,
+  PowerChatMeetingText,
+  PowerChatMeetingVault,
   PowerChatSearchResult,
   PowerChatSeedResult,
   PowerChatStats,
@@ -192,8 +195,26 @@ import {
   type RecordingDB,
   type RecordingRow,
   type RecordingStore,
+  type SendRow,
   setUpRecording,
+  type VaultRow,
 } from "./recording-store.js";
+import { summarizedBy, summarizer, summaryConfig } from "./summary.js";
+import {
+  meetingsFor,
+  sendOf,
+  sendToVault,
+  setVault,
+  noteWorkflow,
+  runs,
+  shownVault,
+  tellVault,
+  tendVault,
+  textForVault,
+  type VaultDeps,
+  vaultOf,
+  workflowOf,
+} from "./vault.js";
 import { liveKitRecorder } from "./recorder.js";
 import { objectStorage, storageConfig } from "./storage.js";
 import {
@@ -366,6 +387,8 @@ async function withLock<T>(key: string, task: () => Promise<T>): Promise<T> {
 }
 
 const now = () => new Date().toISOString();
+const driveName = ({ header }: PHDocument) =>
+  (header.name || header.slug || header.id).slice(0, 255);
 
 /** A member's id as people can check it: a short wallet address, or "a guest". */
 function shortMemberId(id: string): string {
@@ -1242,6 +1265,219 @@ export class PowerChatApiSubgraph extends Subgraph {
     }
   }
 
+  // ── meetings for a knowledge vault ─────────────────────────────────────
+
+  private async vaultDeps(): Promise<VaultDeps> {
+    const summary = summaryConfig();
+    const read = this.clientsOf(undefined).read;
+    return {
+      db: await this.recordings(),
+      summarize: summary && summarizer(summary),
+      isPrivate: async (serverId, channelId) => {
+        const { state } = await this.loadServer(read, serverId);
+        return (
+          state.channels.find((c) => c.id === channelId)?.private !== false
+        );
+      },
+      newSource: async () => {
+        const { header } = await read.newDocument("bai/source");
+        const { id, sig, createdAtUtcIso, protocolVersions } = header;
+        return {
+          id,
+          header: JSON.stringify({
+            id,
+            sig,
+            createdAtUtcIso,
+            protocolVersions,
+          }),
+        };
+      },
+      arrival: async (sourceId, driveId) => {
+        const source = await this.documentOrNull(sourceId);
+        const { content, status } = ((
+          source?.state as { global?: unknown } | undefined
+        )?.global ?? {}) as {
+          content?: string | null;
+          status?: string | null;
+        };
+        if (!content) return "NONE";
+        // The workflow sets the status last, when its task is there too. A
+        // vault without a pipeline gets no task, and its source stays new.
+        if (status !== "INBOX") return "ALL";
+        const queues = await read.find({
+          type: "bai/pipeline-queue",
+          parentId: driveId,
+        });
+        return queues.results.length > 0 ? "PART" : "ALL";
+      },
+      mayChoose: async (vault) => {
+        const { state } = await this.loadServer(read, vault.server_id);
+        return (
+          can(state, vault.set_by, "MANAGE_SERVER") &&
+          (await this.managesDrive(vault.drive_id, vault.set_by))
+        );
+      },
+      changed: (row) => this.recordingChanged(row),
+      now: () => Date.now(),
+    };
+  }
+
+  private managesDrive(driveId: string, address: string | undefined) {
+    return this.authorizationService.canManage(
+      driveId as Parameters<typeof this.authorizationService.canManage>[0],
+      address?.toLowerCase(),
+    );
+  }
+
+  /** Where this server's meetings go, for whoever runs the server. */
+  async meetingVault(request: Context, serverId: string, userId: string) {
+    const actor = await this.assertRunsServer(request, serverId, userId);
+    const deps = await this.vaultDeps();
+    const vault = await vaultOf(deps.db, serverId);
+    const workflow = await workflowOf(deps.db, vault?.set_by ?? actor);
+    return {
+      driveId: vault?.drive_id ?? null,
+      driveName: vault?.drive_name ?? null,
+      setBy: vault?.set_by ?? null,
+      allowed: vault ? await deps.mayChoose(vault) : true,
+      runs: runs(workflow, Date.now()),
+      workflowId: workflow?.workflow_id ?? null,
+      ownWorkflowId: (await workflowOf(deps.db, actor))?.workflow_id ?? null,
+      choices: await this.vaultsOf(request),
+    };
+  }
+
+  /** The knowledge vaults the caller manages. */
+  private async vaultsOf(request: Context) {
+    const { read } = request.clients;
+    const found: Array<{ id: string; name: string }> = [];
+    let page = await read.find({ type: "powerhouse/document-drive" });
+    for (;;) {
+      for (const drive of page.results) {
+        if (
+          (await this.isVault(read, drive)) &&
+          (await this.managesDrive(drive.header.id, request.user?.address))
+        ) {
+          found.push({ id: drive.header.id, name: driveName(drive) });
+        }
+      }
+      if (!page.next) break;
+      page = await page.next();
+    }
+    return found.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** As the vault app tells its drives from others. */
+  private async isVault(read: ReadClient, drive: PHDocument) {
+    const app = drive.header.meta?.preferredEditor;
+    if (app) return app === "knowledge-vault";
+    const marks = await read.find({
+      type: "bai/vault-config",
+      parentId: drive.header.id,
+    });
+    return marks.results.length > 0;
+  }
+
+  private async assertRunsServer(
+    request: Context,
+    serverId: string,
+    userId: string,
+  ): Promise<string> {
+    const actor = this.voiceUser(request, userId);
+    await this.assertCanUseServer(serverId, request, actor);
+    const { state } = await this.loadServer(request.clients.read, serverId);
+    if (!can(state, actor, "MANAGE_SERVER")) {
+      throw new ForbiddenError("to change where meetings go");
+    }
+    return actor;
+  }
+
+  /** Sends this server's meetings to a vault from now on, or to none. */
+  async chooseVault(
+    request: Context,
+    serverId: string,
+    userId: string,
+    driveId: string | null,
+    workflowId: string | null,
+  ): Promise<void> {
+    const actor = await this.assertRunsServer(request, serverId, userId);
+    const db = await this.recordings();
+    if (driveId === null) {
+      await setVault(db, serverId, null, Date.now());
+      return;
+    }
+    // Where anyone may claim to be anyone, so could who fetches the text.
+    if (!this.checksIdentity()) {
+      throw new GraphQLError(
+        "This Switchboard doesn't check who is who, so meetings stay here.",
+        { extensions: { code: "RECORDING_OFF" } },
+      );
+    }
+    const { read } = request.clients;
+    // Only who manages the vault may fill it.
+    if (!(await this.managesDrive(driveId, request.user?.address))) {
+      throw new ForbiddenError("to choose this vault");
+    }
+    const drive = await read.get(driveId);
+    if (!(await this.isVault(read, drive))) {
+      throw new GraphQLError("That drive isn't a knowledge vault.", {
+        extensions: { code: "NOT_A_VAULT" },
+      });
+    }
+    if (workflowId) await noteWorkflow(db, actor, { workflow_id: workflowId });
+    await setVault(
+      db,
+      serverId,
+      { driveId: drive.header.id, name: driveName(drive), by: actor },
+      Date.now(),
+    );
+    this.tendRecordings();
+  }
+
+  /** Has a meeting brought to the vault that doesn't go there by itself. */
+  async sendMeeting(
+    request: Context,
+    args: { serverId: string; recordingId: string; userId: string },
+  ): Promise<void> {
+    const row = await this.ownRecording(request, args);
+    const refused = await sendToVault(
+      await this.recordings(),
+      row,
+      this.voiceUser(request, args.userId),
+    );
+    if (refused) {
+      const why = {
+        NOT_TOLD:
+          "The people in this meeting weren't told that it may go to a knowledge vault, so it stays here.",
+        VAULT_OFF:
+          "The knowledge vault these people were told about isn't set up any more.",
+        NOT_READY: "The text of this meeting isn't ready yet.",
+      }[refused];
+      throw new GraphQLError(why, { extensions: { code: refused } });
+    }
+    this.recordingChanged(row);
+    this.tendRecordings();
+  }
+
+  /** What the caller's workflow is to bring to a vault now. */
+  async meetingsForVault(request: Context, userId: string) {
+    const due = await meetingsFor(
+      await this.vaultDeps(),
+      this.voiceUser(request, userId),
+    );
+    // Also tries again what failed since.
+    this.tendVaults();
+    return due;
+  }
+
+  async meetingForVault(request: Context, recordingId: string, userId: string) {
+    return textForVault(
+      await this.vaultDeps(),
+      recordingId,
+      this.voiceUser(request, userId),
+    );
+  }
+
   recordingChanged(row: RecordingRow): void {
     publish({
       kind: "RECORDING",
@@ -1257,7 +1493,12 @@ export class PowerChatApiSubgraph extends Subgraph {
    */
   tendRecordings(): void {
     void this.tend("live", takeRecordings);
-    void this.tend("ended", transcribeRecordings);
+    void this.tend("ended", async (deps) => {
+      const more = await transcribeRecordings(deps);
+      // On its own: a slow text model must not hold up the next meeting.
+      this.tendVaults();
+      return more;
+    });
     void this.tend("unwanted", async (deps) => {
       if (Date.now() - this.orphansAt > 10 * 60_000) {
         this.orphansAt = Date.now();
@@ -1265,6 +1506,10 @@ export class PowerChatApiSubgraph extends Subgraph {
       }
       return tidy(deps);
     });
+  }
+
+  private tendVaults(): void {
+    void this.tend("vault", async () => tendVault(await this.vaultDeps()));
   }
 
   /** One pass at a time and one timer for each, however often it is asked. */
@@ -1323,8 +1568,11 @@ export class PowerChatApiSubgraph extends Subgraph {
     answers: Awaited<ReturnType<typeof answersOf>>,
     viewer: string,
     manages: boolean,
+    send: SendRow | undefined,
+    vault: VaultRow | undefined,
   ) {
     return {
+      vault: shownVault(send, row, vault, Date.now()),
       id: row.id,
       title: row.title,
       state: row.state,
@@ -1367,14 +1615,30 @@ export class PowerChatApiSubgraph extends Subgraph {
       .orderBy("started_at", "desc")
       .limit(1000)
       .execute();
-    const answers = await answersOfAll(
-      db,
-      rows.map((row) => row.id),
-    );
+    const ids = rows.map((row) => row.id);
+    const [answers, vault, sends] = await Promise.all([
+      answersOfAll(db, ids),
+      vaultOf(db, serverId),
+      ids.length === 0
+        ? []
+        : db
+            .selectFrom("meeting_sends")
+            .selectAll()
+            .where("recording_id", "in", ids)
+            .execute(),
+    ]);
+    const sendsById = new Map(sends.map((send) => [send.recording_id, send]));
     return {
       canRecord: manages && channel.kind === "VOICE" && this.canRecord(),
       items: rows.map((row) =>
-        this.asRecording(row, answers.get(row.id)!, viewer, manages),
+        this.asRecording(
+          row,
+          answers.get(row.id)!,
+          viewer,
+          manages,
+          sendsById.get(row.id),
+          vault,
+        ),
       ),
     };
   }
@@ -1550,7 +1814,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       const { job } = await handle.readable;
       const failed = outcomesOf(job).find((o) => o.kind !== "applied");
       if (failed) throw rejection(failed);
-      return startRecording(db, {
+      const started = await startRecording(db, {
         serverId,
         channelId,
         channelName: channel.name,
@@ -1559,11 +1823,18 @@ export class PowerChatApiSubgraph extends Subgraph {
         startedBy: userId,
         startedAt,
       });
+      // Before anyone is asked: the question says where the text goes.
+      await tellVault(db, started, channel.private === true);
+      return started;
     });
     this.recordingChanged(row);
     this.tendRecordings();
-    const answers = await answersOf(db, row.id);
-    return this.asRecording(row, answers, userId, manages);
+    const [answers, send, vault] = await Promise.all([
+      answersOf(db, row.id),
+      sendOf(db, row.id),
+      vaultOf(db, serverId),
+    ]);
+    return this.asRecording(row, answers, userId, manages, send, vault);
   }
 
   /** The sound of one line, for whoever may read it. */
@@ -2201,6 +2472,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   /** What the app may offer here: files, and GIF search. */
   features() {
     const transcription = transcriptionConfig();
+    const summary = summaryConfig();
     return {
       files: this.filesPath !== null && serverAttachments() !== undefined,
       filesPath: this.filesPath,
@@ -2215,6 +2487,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       recordingsPath: this.recordingsPath,
       recordingDays: keepDays(),
       transcribedBy: transcription && transcribedBy(transcription),
+      summarizedBy: summary && summarizedBy(summary),
       checksIdentity: this.checksIdentity(),
     };
   }
@@ -4610,6 +4883,80 @@ export class PowerChatApiSubgraph extends Subgraph {
           subgraph.tendRecordings();
           return true;
         },
+      }),
+
+      schema.query("powerChatMeetingVault", {
+        description:
+          "The knowledge vault this server's recorded meetings go to, and those the caller could choose. For who manages the server.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatMeetingVault, { required: true }),
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.meetingVault(request, args.serverId, args.userId),
+      }),
+
+      schema.mutation("powerChatSetMeetingVault", {
+        description:
+          "Chooses the knowledge vault this server's meetings go to from now on, or none. For who manages both the server and that drive. Meetings recorded before stay where they are.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          driveId: ph.String({ description: "None turns it off." }),
+          workflowId: ph.String({
+            description: "The caller's workflow that brings them there.",
+          }),
+        },
+        type: ph.ref(PowerChatMeetingVault, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          await subgraph.chooseVault(
+            request,
+            args.serverId,
+            args.userId,
+            args.driveId ?? null,
+            args.workflowId ?? null,
+          );
+          return subgraph.meetingVault(request, args.serverId, args.userId);
+        },
+      }),
+
+      schema.mutation("powerChatSendMeeting", {
+        description:
+          "Has a meeting brought to the knowledge vault that doesn't go there by itself: from a private room, or with a part missing. For who started it and who manages the channel. Refused when its people weren't told of the vault.",
+        args: {
+          serverId: ph.String({ required: true }),
+          recordingId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          await subgraph.sendMeeting(request, args);
+          return true;
+        },
+      }),
+
+      schema.query("powerChatMeetingsForVault", {
+        description:
+          "For the workflow that brings meetings to a knowledge vault: which ones to bring now, for the caller who chose the vault. One that doesn't arrive is given out again after a while.",
+        args: { userId: ph.String({ required: true }) },
+        type: ph.list(ph.ref(PowerChatMeetingForVault, { required: true }), {
+          required: true,
+        }),
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.meetingsForVault(request, args.userId),
+      }),
+
+      schema.query("powerChatMeetingForVault", {
+        description:
+          "For the same workflow: a meeting as the vault gets it. Null when it no longer goes there.",
+        args: {
+          recordingId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatMeetingText),
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.meetingForVault(request, args.recordingId, args.userId),
       }),
 
       schema.mutation("powerChatJoinVoice", {
