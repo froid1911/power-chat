@@ -34,6 +34,7 @@ import {
   BellIcon,
   BellOffIcon,
   BoltIcon,
+  CloseIcon,
   MenuIcon,
   SearchIcon,
   ShieldIcon,
@@ -113,6 +114,7 @@ export function ChatView({
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ChatMessage | null>(null);
   const [search, setSearch] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const anchor = useRef<{ id: string; offset: number } | null>(null);
@@ -450,7 +452,7 @@ export function ChatView({
           </p>
         </div>
       )}
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-black/25 px-4 max-md:gap-1.5! max-md:px-2!">
+      <header className="relative flex h-14 shrink-0 items-center gap-3 border-b border-black/25 px-4 max-md:gap-1.5! max-md:px-2!">
         {onOpenNav && (
           <IconButton
             label="Channels"
@@ -524,33 +526,50 @@ export function ChatView({
             </IconButton>
           </>
         )}
-        <form
-          role="search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (search.trim()) onSearch(search.trim());
-          }}
-          className="relative"
+        <IconButton
+          label="Search messages"
+          onClick={() => setSearchOpen(true)}
+          className="md:hidden!"
         >
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search"
-            aria-label="Search messages"
-            className="h-8 w-[168px] rounded-md bg-[var(--pc-rail)] pl-2.5 pr-8 text-[14px] outline-none transition-[width] placeholder:text-[var(--pc-text-3)] focus:w-[260px] max-md:w-[104px]! max-md:text-base! max-md:focus:w-[150px]!"
-          />
-          <SearchIcon
-            size={16}
-            className="pointer-events-none absolute right-2.5 top-2 text-[var(--pc-text-3)]"
-          />
-        </form>
+          <SearchIcon size={20} />
+        </IconButton>
+        <SearchBox
+          value={search}
+          onChange={setSearch}
+          onSearch={onSearch}
+          className="max-md:hidden!"
+          inputClassName="w-[168px] transition-[width] focus:w-[260px]"
+        />
+        {searchOpen && (
+          // A phone's header has no room for the box: it takes the header's place
+          <div className="absolute inset-0 z-10 flex items-center gap-1.5 bg-[var(--pc-chat)] px-2 md:hidden!">
+            <SearchBox
+              value={search}
+              onChange={setSearch}
+              onSearch={(query) => {
+                setSearchOpen(false);
+                onSearch(query);
+              }}
+              onEscape={() => setSearchOpen(false)}
+              autoFocus
+              className="min-w-0 flex-1"
+              inputClassName="h-10! w-full text-base!"
+            />
+            <IconButton
+              label="Close search"
+              onClick={() => setSearchOpen(false)}
+            >
+              <CloseIcon size={20} />
+            </IconButton>
+          </div>
+        )}
       </header>
 
-      {!talk && (
+      {!talk && level === "ADMIN" && (
         <button
           type="button"
           onClick={onToggleScale}
-          className="group flex shrink-0 items-center gap-3 border-b border-black/20 bg-[#241f34] px-4 py-1.5 text-left"
+          className="group flex shrink-0 items-center gap-3 border-b border-black/20 bg-[#241f34] px-4 py-1.5 text-left max-md:hidden!"
           title="Open the Scale Lab"
         >
           <div
@@ -782,5 +801,51 @@ function SkeletonRows({ count = 3 }: { count?: number }) {
         </div>
       ))}
     </div>
+  );
+}
+
+function SearchBox({
+  value,
+  onChange,
+  onSearch,
+  onEscape,
+  autoFocus,
+  className,
+  inputClassName,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  onSearch: (query: string) => void;
+  onEscape?: () => void;
+  autoFocus?: boolean;
+  className: string;
+  inputClassName: string;
+}) {
+  return (
+    <form
+      role="search"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (value.trim()) onSearch(value.trim());
+      }}
+      className={`relative ${className}`}
+    >
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onEscape?.();
+        }}
+        autoFocus={autoFocus}
+        enterKeyHint="search"
+        placeholder="Search"
+        aria-label="Search messages"
+        className={`h-8 rounded-md bg-[var(--pc-rail)] pl-2.5 pr-8 text-[14px] outline-none placeholder:text-[var(--pc-text-3)] ${inputClassName}`}
+      />
+      <SearchIcon
+        size={16}
+        className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--pc-text-3)]"
+      />
+    </form>
   );
 }

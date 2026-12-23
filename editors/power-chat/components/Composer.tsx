@@ -148,7 +148,7 @@ export function Composer({
           : "Several people are typing";
 
   return (
-    <div className="relative shrink-0 px-4 pb-1 max-md:px-2! max-md:pb-[max(0.25rem,env(safe-area-inset-bottom))]!">
+    <div className="relative shrink-0 px-4 pb-1 max-md:px-2!">
       {showing && mention && (
         <MentionSuggestions
           query={mention.query}
