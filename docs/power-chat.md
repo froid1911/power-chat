@@ -266,6 +266,35 @@ Whoever manages a voice channel can record the call they are in. Everyone in the
 
 **Before you use it.** Recording people without their consent is a crime in some countries, Germany among them, and at work more rules apply. Have the wording of the question and the 30 days checked.
 
+## Meetings in a knowledge vault
+
+The text of a recorded meeting can also go to a [Knowledge Vault](https://www.npmjs.com/package/@powerhousedao/knowledge-note) drive on the same Switchboard: one source of type `TRANSCRIPT` with a summary, the people who agreed, and who said what in order, plus a task for the vault's pipeline if it has one.
+
+**To turn it on**, open **Server settings → Meetings**, pick the vault and flip the switch. It is off by default, and only someone who may manage both the chat server and the vault drive can turn it on. Connect needs the **Workflows** drive, and Switchboard has to run workflows. The switch makes and publishes a workflow, **Meetings to the knowledge vault**, in that drive. It works with the rights of the person who turned it on: once they may no longer manage the server or the vault, nothing is sent until someone else takes it over there. The page says whether the workflow is running.
+
+| Meeting                                                  | What happens                                                                          |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Complete, from a room open to all                        | Goes there by itself, usually within a minute or two of its text being ready.         |
+| From a private room, or with a part missing              | Waits until its starter or whoever manages the channel presses **Send to the vault**. |
+| Recorded before the vault was chosen, or told of another | Never goes there: its people didn't agree to that.                                    |
+
+Under **Recordings**, each meeting says whether it is in the vault, with a link, or why not.
+
+**What people are told.** The question before a recording names the vault, says that everyone who can open it can read the text, and that it stays there. Someone who declines isn't in the text or the list of people. Others may still mention their name.
+
+**Words deleted later.** Until the meeting is in the vault, words someone takes back don't go there, and the summary is written anew without them. A copy that is already there stays, also when the whole meeting is deleted: Power Chat doesn't change it, since the document's history would keep the words anyway. The app says so before it deletes. Someone who can change the vault has to remove the source, and any notes made from it. In the seconds while the workflow is carrying a meeting over, words taken back can still arrive.
+
+| Setting on Switchboard    | Default                      | What it does                                                                 |
+| ------------------------- | ---------------------------- | ---------------------------------------------------------------------------- |
+| `OPENROUTER_API_KEY`      | off                          | Pays for the summary too. Without a key, meetings go there without one.      |
+| `MEETING_SUMMARY_API_KEY` | off                          | A key for summaries alone, used instead.                                     |
+| `MEETING_SUMMARY_MODEL`   | `anthropic/claude-haiku-5.5` | The text model.                                                              |
+| `MEETING_SUMMARY_URL`     | OpenRouter                   | Another service with the same interface; it needs `MEETING_SUMMARY_API_KEY`. |
+
+At OpenRouter only providers that store nothing may take the text (`zdr`, `data_collection: "deny"`). If the summary fails three times, the transcript goes without it.
+
+**How it works.** The API decides what may go and writes the summary. The package's workflow piece (`pieces/meetings/`) asks it twice a minute what to bring, and writes the source and the task as the person who published the workflow. Its run journal, which is kept for 30 days, gets ids only, never what was said. The API chooses the source's id once and keeps it, and every step first looks whether it is done, so a retry, a restart or a double click makes no second source or task. A failed run is tried again, less and less often. A document that a workflow creates is normally readable only by the person behind the workflow; the piece opens the source to whoever the vault's drive lets in.
+
 ## Sounds
 
 While the chat is open in a tab, a message you'd be notified of plays a short sound: not in a muted channel, and not in the one you are reading. With several tabs open only one plays, at most every 3 seconds. In a voice room you hear people come and go, and your own mic switch; only for the call of this page. The bell's dialog has a choice of three message sounds and a switch for each kind, kept on the device.
@@ -274,7 +303,7 @@ The sounds are Power Chat's own, made of a few notes when they play (`editors/po
 
 ## Known limits and next steps
 
-- **Voice rooms** have no end-to-end encryption or recording. Networks that allow only HTTPS on port 443 can't reach it unless the LiveKit server offers TURN over TLS. How long a phone keeps the call with its screen locked is up to the phone.
+- **Voice rooms** have no end-to-end encryption. Networks that allow only HTTPS on port 443 can't reach it unless the LiveKit server offers TURN over TLS. How long a phone keeps the call with its screen locked is up to the phone.
 - **Identity** is a guest id per browser unless the user signs in with Renown. Signed in, the app sends the Renown token and the API takes the caller's address from it instead of from the client; on an open Switchboard without authentication, the API trusts the id the client sends.
 - **One Switchboard process.** The event bus is in memory; several replicas need a shared pub/sub such as Redis behind the same interface. Who is active, and how recently each channel notified someone, are in memory too, so several replicas could send an extra notification.
 - **Production storage** should be Postgres (`PH_REACTOR_DATABASE_URL`, `DATABASE_URL`). PGlite caps write throughput, and a very long bulk import grows Vetra's memory.
@@ -291,5 +320,6 @@ The sounds are Power Chat's own, made of a few notes when they play (`editors/po
 | `document-models/message-bucket/` | One bucket of a channel's history: post, edit, delete, react, seal                                                                           |
 | `processors/message-index/`       | Builds the `buckets`, `messages` and `reactions` tables from bucket operations                                                               |
 | `subgraphs/power-chat-api/`       | The API: history, search, posting with bucket rollover, permissions, presence, live events, read places and unread counts, synthetic history |
+| `pieces/meetings/`                | The workflow piece that brings recorded meetings to a knowledge vault                                                                        |
 | `editors/power-chat/`             | The drive app: the chat UI                                                                                                                   |
 | `hosts/switchboard/host.js`       | Declares the Power Chat and Power Chat Archive drives                                                                                        |

@@ -1,6 +1,6 @@
 /** The recorded calls of a voice channel, kept up to date. */
 import { useCallback, useEffect, useState } from "react";
-import type { MeetingLine, Recordings } from "./api.js";
+import type { MeetingLine, Recording, Recordings } from "./api.js";
 import { useChat, useChatEvents } from "./chat.js";
 
 const NONE: Recordings = { canRecord: false, items: [] };
@@ -88,4 +88,56 @@ export function asText(lines: readonly MeetingLine[]): string {
           .join(" ")}`,
     )
     .join("\n\n");
+}
+
+/** What a meeting says about the knowledge vault, and why it isn't there. */
+export function vaultNote(
+  recording: Pick<Recording, "vault" | "state" | "mine">,
+  isPrivate: boolean,
+): string | null {
+  const { vault, state, mine } = recording;
+  if (!vault) return null;
+  const name = `the vault ${vault.driveName}`;
+  switch (vault.state) {
+    case "SENT":
+      return `In ${name}.`;
+    case "COMING":
+      return `On its way to ${name}.`;
+    case "LATE":
+      return `Not in ${name} yet: the workflow that brings it there hasn't done so. Whoever manages the server sees more under Server settings, Meetings.`;
+    case "TOLD":
+      return `Goes to ${name} once its text is complete.`;
+    case "HAND":
+      if (state !== "READY" && state !== "INCOMPLETE") {
+        return `Goes to ${name} only if someone sends it.`;
+      }
+      return `Not in ${name}: ${
+        state === "INCOMPLETE"
+          ? "a part of the text is missing"
+          : isPrivate
+            ? "this room is private"
+            : "this room is or was private"
+      }, so it goes there only when ${mine ? "you send it" : "who started it or manages the room sends it"}.`;
+    case "NOT_TOLD":
+      return `Not in ${name}: its people weren't told about the vault when they agreed, so it stays here.`;
+    case "EMPTY":
+      return `Not in ${name}: nobody who agreed to be recorded said anything.`;
+    case "OFF":
+      return `Not in ${name}: meetings no longer go there.`;
+  }
+}
+
+/** What someone reads before they agree, when the text may go further. */
+export function vaultNotice(
+  recording: Pick<Recording, "vault">,
+  summarizedBy: string | null,
+): string | null {
+  const { vault } = recording;
+  if (!vault || vault.state === "NOT_TOLD" || vault.state === "OFF") {
+    return null;
+  }
+  const summary = summarizedBy ? ` and a summary by ${summarizedBy}` : "";
+  return `The text with your name${summary} ${
+    vault.state === "HAND" ? "may also be sent" : "also goes"
+  } to the knowledge vault ${vault.driveName}, for everyone who can open it. What is there stays there, even if you take this back later.`;
 }

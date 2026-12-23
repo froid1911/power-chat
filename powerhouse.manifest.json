@@ -55,6 +55,12 @@
       "name": "power-chat-api"
     }
   ],
+  "pieces": [
+    {
+      "id": "@froid1911/piece-power-chat",
+      "name": "Power Chat"
+    }
+  ],
   "config": [
     {
       "name": "GIPHY_API_KEY",
@@ -158,7 +164,7 @@
     {
       "name": "OPENROUTER_API_KEY",
       "type": "secret",
-      "description": "This environment's OpenRouter key, which recorded calls are transcribed with. A Vetra Studio environment has one already. Only providers that don't store the audio are used.",
+      "description": "This environment's OpenRouter key, which recorded calls are transcribed and summed up with. A Vetra Studio environment has one already. Only providers that store neither sound nor text are used.",
       "required": false
     },
     {
@@ -183,6 +189,24 @@
       "type": "var",
       "description": "The language spoken in calls, as a two-letter code.",
       "default": "en"
+    },
+    {
+      "name": "MEETING_SUMMARY_MODEL",
+      "type": "var",
+      "description": "The text model that sums up a recorded meeting on its way to a knowledge vault, as OpenRouter names it.",
+      "default": "anthropic/claude-haiku-5.5"
+    },
+    {
+      "name": "MEETING_SUMMARY_API_KEY",
+      "type": "secret",
+      "description": "A key for summaries alone, used instead of OPENROUTER_API_KEY. Without either, meetings go to the vault without a summary.",
+      "required": false
+    },
+    {
+      "name": "MEETING_SUMMARY_URL",
+      "type": "var",
+      "description": "Another service with OpenRouter's chat interface; it needs MEETING_SUMMARY_API_KEY.",
+      "default": "https://openrouter.ai/api/v1"
     }
   ]
 }

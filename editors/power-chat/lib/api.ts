@@ -81,6 +81,8 @@ export type ChatFeatures = {
   transcribedBy: string | null;
   /** Where profile pictures are; null where Renown has no say. */
   picturesPath: string | null;
+  /** Who sums up what goes to a knowledge vault; null without a summary. */
+  summarizedBy: string | null;
   /** Whether it knows who is calling; an open one believes any id. */
   checksIdentity: boolean;
 };
@@ -148,6 +150,37 @@ export type Recording = {
   agreed: boolean | null;
   /** Whether one may stop, delete and retry it. */
   mine: boolean;
+  /** Null while nothing goes to a knowledge vault. */
+  vault: RecordingVault | null;
+};
+export type RecordingVault = {
+  state:
+    | "NOT_TOLD"
+    | "TOLD"
+    | "HAND"
+    | "COMING"
+    | "LATE"
+    | "SENT"
+    | "EMPTY"
+    | "OFF";
+  driveId: string;
+  driveName: string;
+  /** The document it is there, once it is. */
+  sourceId: string | null;
+};
+/** Where a server's meetings go. */
+export type MeetingVault = {
+  driveId: string | null;
+  driveName: string | null;
+  setBy: string | null;
+  /** Whether who chose it still may. */
+  allowed: boolean;
+  /** Whether their workflow has been at work in the last minutes. */
+  runs: boolean;
+  workflowId: string | null;
+  /** One's own, from an earlier time. */
+  ownWorkflowId: string | null;
+  choices: Array<{ id: string; name: string }>;
 };
 export type Recordings = { canRecord: boolean; items: Recording[] };
 export type MeetingLine = {
@@ -258,7 +291,9 @@ export type ChatEvent = {
 };
 
 const RECORDING =
-  "id title state startedBy startedAt endedAt problem audioUntil people { id name } agreed mine";
+  "id title state startedBy startedAt endedAt problem audioUntil people { id name } agreed mine vault { state driveId driveName sourceId }";
+const MEETING_VAULT =
+  "driveId driveName setBy allowed runs workflowId ownWorkflowId choices { id name }";
 const REPLY =
   "id authorId authorName authorColor content deleted attachmentCount";
 export const MESSAGE = `id serverId channelId bucketId authorId authorName authorColor content createdAt editedAt deleted replyToId reply { ${REPLY} } reactions { emoji count userIds } attachments { id ref fileName mimeType sizeBytes width height }`;
@@ -606,7 +641,7 @@ export class ChatApi {
   async features(): Promise<ChatFeatures> {
     try {
       const data = await this.call<{ powerChatFeatures: ChatFeatures }>(
-        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice recording recordingsPath recordingDays transcribedBy picturesPath checksIdentity } }`,
+        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice recording recordingsPath recordingDays transcribedBy summarizedBy picturesPath checksIdentity } }`,
       );
       return data.powerChatFeatures;
     } catch (error) {
@@ -626,6 +661,7 @@ export class ChatApi {
         recordingDays: 0,
         transcribedBy: null,
         picturesPath: null,
+        summarizedBy: null,
         checksIdentity: true,
       };
     }
@@ -1035,6 +1071,39 @@ export class ChatApi {
       `mutation($serverId:String!,$recordingId:String!,$userId:String!){ powerChat${what}Recording(serverId:$serverId,recordingId:$recordingId,userId:$userId) }`,
       { serverId, recordingId, userId },
     );
+  }
+
+  /** Has a meeting brought to the knowledge vault its people were told of. */
+  async sendMeeting(
+    serverId: string,
+    recordingId: string,
+    userId: string,
+  ): Promise<void> {
+    await this.call(
+      `mutation($serverId:String!,$recordingId:String!,$userId:String!){ powerChatSendMeeting(serverId:$serverId,recordingId:$recordingId,userId:$userId) }`,
+      { serverId, recordingId, userId },
+    );
+  }
+
+  async meetingVault(serverId: string, userId: string): Promise<MeetingVault> {
+    const data = await this.call<{ powerChatMeetingVault: MeetingVault }>(
+      `query($serverId:String!,$userId:String!){ powerChatMeetingVault(serverId:$serverId,userId:$userId){ ${MEETING_VAULT} } }`,
+      { serverId, userId },
+    );
+    return data.powerChatMeetingVault;
+  }
+
+  /** Chooses the vault, with the workflow that fills it, or none. */
+  async setMeetingVault(
+    serverId: string,
+    userId: string,
+    to: { driveId: string; workflowId: string } | null,
+  ): Promise<MeetingVault> {
+    const data = await this.call<{ powerChatSetMeetingVault: MeetingVault }>(
+      `mutation($serverId:String!,$userId:String!,$driveId:String,$workflowId:String){ powerChatSetMeetingVault(serverId:$serverId,userId:$userId,driveId:$driveId,workflowId:$workflowId){ ${MEETING_VAULT} } }`,
+      { serverId, userId, ...to },
+    );
+    return data.powerChatSetMeetingVault;
   }
 
   /** The sound of one line of a meeting. */

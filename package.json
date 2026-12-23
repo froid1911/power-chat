@@ -105,6 +105,7 @@
     "@powerhousedao/document-engineering": "1.40.5",
     "@powerhousedao/host-core": "6.3.7",
     "@powerhousedao/ph-cli": "6.3.7",
+    "@powerhousedao/pieces-framework": "6.3.7",
     "@powerhousedao/reactor": "6.3.7",
     "@powerhousedao/reactor-api": "6.3.7",
     "@powerhousedao/reactor-browser": "6.3.7",

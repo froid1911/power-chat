@@ -86,7 +86,57 @@ export type LineRow = {
   to_byte: number;
 };
 
+/** The knowledge vault a chat server's meetings go to. */
+export type VaultRow = {
+  server_id: string;
+  drive_id: string;
+  drive_name: string;
+  /** Who chose it. Their workflow brings the meetings over. */
+  set_by: string;
+  set_at: string;
+};
+/**
+ * TOLD: its people know that it may go to the vault. ASKED: it goes, and waits
+ * for a summary. READY: the workflow may take it. EMPTY: nothing was said.
+ */
+export type SendRow = {
+  recording_id: string;
+  server_id: string;
+  drive_id: string;
+  drive_name: string;
+  /**
+   * The document it becomes in the vault: chosen once, before the workflow
+   * hears of it, so that no retry can make a second one. An id is made from
+   * its header, so that is kept too.
+   */
+  source_id: string | null;
+  source_header: string | null;
+  /** 1 when it goes only if someone sends it: its room is or was private. */
+  by_hand: number;
+  state: "TOLD" | "ASKED" | "READY" | "SENT" | "EMPTY";
+  /** Counts up when words go: what was made of them before is void. */
+  round: number;
+  asked_by: string | null;
+  summary: string | null;
+  /** Of the summary, then of handing it to the workflow. */
+  tries: number;
+  next_try: string | null;
+  ready_at: string | null;
+  sent_at: string | null;
+};
+
+/** The workflow with which someone brings meetings to a vault. */
+export type WorkflowRow = {
+  user_id: string;
+  workflow_id: string | null;
+  /** When it last asked for meetings: the sign that it runs. */
+  asked_at: string | null;
+};
+
 export interface RecordingDB {
+  meeting_workflows: WorkflowRow;
+  meeting_vaults: VaultRow;
+  meeting_sends: SendRow;
   recordings: RecordingRow;
   recording_answers: AnswerRow;
   recording_files: FileRow;
@@ -118,6 +168,41 @@ export async function setUpRecording(db: RecordingStore): Promise<void> {
     .ifNotExists()
     .on("recordings")
     .columns(["server_id", "channel_id"])
+    .execute();
+  await db.schema
+    .createTable("meeting_vaults")
+    .ifNotExists()
+    .addColumn("server_id", "varchar(255)", (c) => c.primaryKey())
+    .addColumn("drive_id", "varchar(255)", (c) => c.notNull())
+    .addColumn("drive_name", "varchar(255)", (c) => c.notNull())
+    .addColumn("set_by", "varchar(255)", (c) => c.notNull())
+    .addColumn("set_at", "varchar(32)", (c) => c.notNull())
+    .execute();
+  await db.schema
+    .createTable("meeting_workflows")
+    .ifNotExists()
+    .addColumn("user_id", "varchar(255)", (c) => c.primaryKey())
+    .addColumn("workflow_id", "varchar(255)")
+    .addColumn("asked_at", "varchar(32)")
+    .execute();
+  await db.schema
+    .createTable("meeting_sends")
+    .ifNotExists()
+    .addColumn("recording_id", "varchar(64)", (c) => c.primaryKey())
+    .addColumn("server_id", "varchar(255)", (c) => c.notNull())
+    .addColumn("drive_id", "varchar(255)", (c) => c.notNull())
+    .addColumn("drive_name", "varchar(255)", (c) => c.notNull())
+    .addColumn("source_id", "varchar(64)")
+    .addColumn("source_header", "text")
+    .addColumn("by_hand", "integer", (c) => c.notNull())
+    .addColumn("state", "varchar(16)", (c) => c.notNull())
+    .addColumn("round", "integer", (c) => c.notNull())
+    .addColumn("asked_by", "varchar(255)")
+    .addColumn("summary", "text")
+    .addColumn("tries", "integer", (c) => c.notNull())
+    .addColumn("next_try", "varchar(32)")
+    .addColumn("ready_at", "varchar(32)")
+    .addColumn("sent_at", "varchar(32)")
     .execute();
   await db.schema
     .createTable("recording_answers")

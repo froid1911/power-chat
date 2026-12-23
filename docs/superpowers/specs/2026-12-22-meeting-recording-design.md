@@ -100,7 +100,7 @@ Audio is removed after 30 days by Switchboard. The text stays until someone dele
 
 ## Second step: the knowledge vault
 
-A workflow starts when a meeting is ready, has a text model write a summary, and adds a source of type `TRANSCRIPT` with a task for the vault's pipeline. Meetings from private rooms, or with an incomplete transcript, go there only when someone presses **Send to vault**. It gets its own short design.
+A workflow starts when a meeting is ready, has a text model write a summary, and adds a source of type `TRANSCRIPT` with a task for the vault's pipeline. Meetings from private rooms, or with an incomplete transcript, go there only when someone presses **Send to vault**. How it was built: [Meetings in a knowledge vault](../../power-chat.md#meetings-in-a-knowledge-vault).
 
 ## Before anyone uses it
 

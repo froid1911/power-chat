@@ -2,8 +2,15 @@
 import { useEffect, useRef, useState } from "react";
 import type { MeetingLine, Recording } from "../lib/api.js";
 import { useChat } from "../lib/chat.js";
-import { asText, clock, turnsOf } from "../lib/recordings.js";
+import {
+  asText,
+  clock,
+  turnsOf,
+  vaultNote,
+  vaultNotice,
+} from "../lib/recordings.js";
 import { voice } from "../lib/voice.js";
+import { DriveLink } from "./DriveLink.js";
 import { PlayIcon } from "./icons.js";
 import type { Member } from "../lib/server.js";
 import { useNames } from "../lib/profiles.js";
@@ -43,6 +50,7 @@ export function RecordingQuestion({
   onAnswer: (agreed: boolean) => void;
 }) {
   const { features } = useChat();
+  const vault = vaultNotice(recording, features?.summarizedBy ?? null);
   if (recording.agreed !== null) {
     return (
       <p className="flex shrink-0 flex-wrap items-center justify-center gap-x-2 text-[14px] text-[var(--pc-text-2)]">
@@ -72,8 +80,11 @@ export function RecordingQuestion({
         deleted after {features?.recordingDays ?? 30} days, the text stays.
         Everyone who can see this room can open both. You can take this back at
         any time, after the meeting too: your recording and your words are then
-        deleted.
+        deleted here.
       </p>
+      {vault && (
+        <p className="mt-2 text-[14px] text-[var(--pc-text)]">{vault}</p>
+      )}
       <div className="mt-3 flex flex-wrap justify-center gap-2">
         <GhostButton onClick={() => onAnswer(false)}>
           Don't record me
@@ -96,6 +107,54 @@ const when = (iso: string) =>
     dateStyle: "medium",
     timeStyle: "short",
   });
+
+/** Where a meeting is besides here, and the way there. */
+function VaultLine({
+  recording,
+  isPrivate,
+  onChange,
+  onError,
+}: {
+  recording: Recording;
+  isPrivate: boolean;
+  onChange: () => void;
+  onError: (message: string) => void;
+}) {
+  const { api, me, serverId } = useChat();
+  const [sending, setSending] = useState(false);
+  const { vault, state, mine } = recording;
+  const note = vaultNote(recording, isPrivate);
+  if (!vault || !note) return null;
+  const send = () => {
+    setSending(true);
+    api
+      .sendMeeting(serverId, recording.id, me.id)
+      .then(onChange, (error: Error) => onError(error.message))
+      .finally(() => setSending(false));
+  };
+  return (
+    <div
+      role="status"
+      className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--pc-raised)] p-3 text-[14px]"
+    >
+      <span className="min-w-0 flex-1">
+        {note}{" "}
+        {vault.sourceId && (
+          <DriveLink driveId={vault.driveId} documentId={vault.sourceId}>
+            Open it there
+          </DriveLink>
+        )}
+      </span>
+      {vault.state === "HAND" &&
+        mine &&
+        (state === "READY" || state === "INCOMPLETE") && (
+          <GhostButton disabled={sending} onClick={send}>
+            Send to the vault
+          </GhostButton>
+        )}
+    </div>
+  );
+}
 
 /** Plays one line at a time. */
 function usePlayer(recordingId: string, onError: (message: string) => void) {
@@ -262,12 +321,15 @@ function Transcript({
 export function RecordingsDialog({
   items,
   members,
+  isPrivate,
   onChange,
   onClose,
   onError,
 }: {
   items: Recording[];
   members: readonly Member[];
+  /** Whether the room is. */
+  isPrivate: boolean;
   onChange: () => void;
   onClose: () => void;
   onError: (message: string) => void;
@@ -341,6 +403,20 @@ export function RecordingsDialog({
               </span>
             )}
           </div>
+          {sure && open.vault?.state === "SENT" && (
+            <p className="mb-3 rounded-lg border border-[var(--pc-danger)]/50 p-3 text-[14px]">
+              This deletes it here only. The copy in the vault{" "}
+              {open.vault.driveName} stays, with{" "}
+              {sure === "mine" ? "your words" : "all words"} in it. Ask someone
+              who can change that vault to remove it.
+            </p>
+          )}
+          <VaultLine
+            recording={open}
+            isPrivate={isPrivate}
+            onChange={onChange}
+            onError={onError}
+          />
           {open.problem && (
             <p className="mb-3 rounded-lg bg-[var(--pc-raised)] p-3 text-[14px]">
               {open.problem}{" "}
@@ -396,6 +472,11 @@ export function RecordingsDialog({
                 </span>
                 <span className="shrink-0 text-right text-[13px] text-[var(--pc-text-2)]">
                   <span className="block">{STATES[item.state]}</span>
+                  {item.vault?.state === "SENT" && (
+                    <span className="block text-[var(--pc-text-3)]">
+                      In the vault
+                    </span>
+                  )}
                   {item.endedAt && (
                     <span className="block text-[var(--pc-text-3)]">
                       {clock(

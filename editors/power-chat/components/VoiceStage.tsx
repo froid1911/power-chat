@@ -541,6 +541,7 @@ export function VoiceStage({
         <RecordingsDialog
           items={recordings.items}
           members={members}
+          isPrivate={channel.private === true}
           onChange={refresh}
           onClose={() => setListed(false)}
           onError={onError}

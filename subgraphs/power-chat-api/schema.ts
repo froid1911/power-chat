@@ -87,6 +87,8 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     transcribedBy: ph.String(),
     /** The path of profile pictures, below the Switchboard's origin. */
     picturesPath: ph.String(),
+    /** Who sums up what goes to a knowledge vault; null without a summary. */
+    summarizedBy: ph.String(),
     /** Whether it knows who is calling; an open one believes any id. */
     checksIdentity: ph.Boolean({ required: true }),
   },
@@ -107,6 +109,71 @@ export const PowerChatRecordedPerson = ph.object("PowerChatRecordedPerson", {
   fields: {
     id: ph.String({ required: true }),
     name: ph.String({ required: true }),
+  },
+});
+
+export const PowerChatRecordingVault = ph.object("PowerChatRecordingVault", {
+  description: "The knowledge vault a meeting's people were told about.",
+  fields: {
+    /**
+     * NOT_TOLD was recorded before a vault was chosen, and stays here. TOLD
+     * goes there by itself when it is ready; HAND waits for someone to send it; COMING is on its way; LATE should be there; SENT is; EMPTY has
+     * no words; OFF: that vault isn't set up any more.
+     */
+    state: ph.String({ required: true }),
+    driveId: ph.String({ required: true }),
+    driveName: ph.String({ required: true }),
+    /** The document it is there, once it is. */
+    sourceId: ph.String(),
+  },
+});
+
+export const PowerChatVaultChoice = ph.object("PowerChatVaultChoice", {
+  fields: {
+    id: ph.String({ required: true }),
+    name: ph.String({ required: true }),
+  },
+});
+
+export const PowerChatMeetingVault = ph.object("PowerChatMeetingVault", {
+  fields: {
+    /** Null while meetings stay in Power Chat. */
+    driveId: ph.String(),
+    driveName: ph.String(),
+    /** Whose workflow brings the meetings there. */
+    setBy: ph.String(),
+    /** False once that person may no longer manage the server or the vault. */
+    allowed: ph.Boolean({ required: true }),
+    /** Whether that workflow asked for meetings in the last minutes. */
+    runs: ph.Boolean({ required: true }),
+    workflowId: ph.String(),
+    /** The caller's own, to use again. */
+    ownWorkflowId: ph.String(),
+    /** The vaults the caller manages. */
+    choices: ph.list(ph.ref(PowerChatVaultChoice, { required: true }), {
+      required: true,
+    }),
+  },
+});
+
+export const PowerChatMeetingForVault = ph.object("PowerChatMeetingForVault", {
+  fields: {
+    recordingId: ph.String({ required: true }),
+    serverId: ph.String({ required: true }),
+    driveId: ph.String({ required: true }),
+    sourceId: ph.String({ required: true }),
+  },
+});
+
+export const PowerChatMeetingText = ph.object("PowerChatMeetingText", {
+  fields: {
+    /** Of the document to create, as JSON: its id is made from it. */
+    header: ph.String({ required: true }),
+    title: ph.String({ required: true }),
+    description: ph.String({ required: true }),
+    content: ph.String({ required: true }),
+    author: ph.String({ required: true }),
+    startedAt: ph.String({ required: true }),
   },
 });
 
@@ -132,6 +199,8 @@ export const PowerChatRecording = ph.object("PowerChatRecording", {
     agreed: ph.Boolean(),
     /** Whether the viewer may stop, delete and retry it. */
     mine: ph.Boolean({ required: true }),
+    /** Null when no vault was set up as it started. */
+    vault: ph.ref(PowerChatRecordingVault),
   },
 });
 
