@@ -101,6 +101,12 @@ import {
   setBlocked,
   setUpPersonal,
 } from "./conversations.js";
+import {
+  CatchingUp,
+  CATCHING_UP_NAMESPACE,
+  type CatchingUpDB,
+  setUpCatchingUp,
+} from "./catching-up.js";
 import { muteUntil, parseSubscription } from "./push-input.js";
 import { type Posted, PushSender } from "./push-send.js";
 import {
@@ -513,6 +519,26 @@ export class PowerChatApiSubgraph extends Subgraph {
     return this.personalDb;
   }
 
+  private catchingUpDb: Promise<IRelationalDb<CatchingUpDB>> | null = null;
+
+  /** Knows what is stored and not in the index yet. */
+  readonly catchingUp = new CatchingUp(
+    () => this.index(),
+    () => {
+      this.catchingUpDb ??= (async () => {
+        const db = await this.relationalDb.createNamespace<CatchingUpDB>(
+          CATCHING_UP_NAMESPACE,
+        );
+        await setUpCatchingUp(db);
+        return db;
+      })().catch((error: unknown) => {
+        this.catchingUpDb = null;
+        throw error;
+      });
+      return this.catchingUpDb;
+    },
+  );
+
   /**
    * Who asks for conversations. Where identity is checked, only a signed-in
    * wallet: a guest's id is anyone's, and so would their messages be.
@@ -673,6 +699,12 @@ export class PowerChatApiSubgraph extends Subgraph {
       const failed = outcomesOf(job).find((o) => o.kind !== "applied");
       if (failed) throw rejection(failed);
       cache().conversationIds?.set(id, true);
+      this.catchingUp.stored({
+        id,
+        channelId: id,
+        // The other one hears of it with the first message.
+        people: direct ? [actor] : participants.map((p) => p.id),
+      });
       if (direct) await keepDirectPair(personal, key, id);
       await openConversation(personal, actor, id);
       await this.mirrorConversation(clients.read, id, actor);
@@ -2160,6 +2192,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   override async onDisconnect(): Promise<void> {
     clearInterval(this.voiceTimer);
     this.closed = true;
+    this.catchingUp.stop();
     for (const { timer } of this.courses.values()) clearTimeout(timer);
     for (const route of this.routes.splice(0)) route.dispose();
     await super.onDisconnect();
@@ -3010,9 +3043,13 @@ export class PowerChatApiSubgraph extends Subgraph {
           if (rows.some((row) => row.server_id !== args.serverId)) {
             throw new GraphQLError("No channel of this server has this id.");
           }
-          const [messages, totalInChannel] = await Promise.all([
+          const [messages, totalInChannel, catchingUp] = await Promise.all([
             subgraph.toDtos(rows),
             subgraph.channelTotal(args.channelId),
+            // Older pages lack nothing.
+            !args.before && !hasNewer
+              ? subgraph.catchingUp.inChannel(args.channelId)
+              : false,
           ]);
           return {
             messages,
@@ -3021,6 +3058,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             cursor: rows[0] ? encodeCursor(rows[0]) : null,
             totalInChannel,
             tookMs: ms(start),
+            catchingUp,
           };
         },
       }),
@@ -3112,6 +3150,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             cursor: rows[0] ? encodeCursor(rows[0]) : null,
             totalInChannel,
             tookMs: ms(start),
+            catchingUp: null,
           };
         },
       }),
@@ -4012,6 +4051,11 @@ export class PowerChatApiSubgraph extends Subgraph {
                 })),
               };
               remember(message);
+              subgraph.catchingUp.stored({
+                id,
+                channelId: args.channelId,
+                people: conversation?.participants.map((p) => p.id) ?? null,
+              });
               publish({
                 kind: "MESSAGE_CREATED",
                 serverId: args.serverId,
@@ -4694,6 +4738,19 @@ export class PowerChatApiSubgraph extends Subgraph {
           await runPool(jobs, 2);
           return { written: total, buckets, tookMs: ms(start) };
         },
+      }),
+
+      schema.query("powerChatConversationsCatchingUp", {
+        description:
+          "Whether conversations or messages in them are stored and not listed yet, as after an update of the Switchboard. Nothing is lost.",
+        args: {
+          viewerId: ph.String({ required: true }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.catchingUp.inConversationsOf(
+            subgraph.correspondent(request, args.viewerId),
+          ),
       }),
 
       schema.query("powerChatConversations", {
