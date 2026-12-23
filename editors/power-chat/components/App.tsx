@@ -996,6 +996,7 @@ function ServerScreen({
           serverId={serverId}
           driveId={driveId}
           checksIdentity={checksIdentity}
+          features={features}
           onManage={manage}
           onOpenAccess={(c) => setAccessChannelId(c.id)}
           onAddChannel={() => {

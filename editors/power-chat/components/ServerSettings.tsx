@@ -5,7 +5,7 @@
  */
 import { generateId } from "document-model";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import type { ChatApi, Moderation } from "../lib/api.js";
+import type { ChatApi, ChatFeatures, Moderation } from "../lib/api.js";
 import { AVATAR_COLORS, type Me } from "../lib/identity.js";
 import {
   can,
@@ -24,6 +24,7 @@ import {
   PlusIcon,
   SpeakerIcon,
 } from "./icons.js";
+import { MeetingsSettings } from "./MeetingsSettings.js";
 import { People } from "./People.js";
 import {
   type Action,
@@ -46,6 +47,7 @@ const PAGES = {
   general: "General",
   people: "People",
   channels: "Channels",
+  meetings: "Meetings",
   roles: "Roles",
   security: "Security",
 };
@@ -75,6 +77,7 @@ export function ServerSettings({
   serverId,
   driveId,
   checksIdentity,
+  features,
   onManage,
   onOpenAccess,
   onAddChannel,
@@ -88,6 +91,7 @@ export function ServerSettings({
   driveId: string | null;
   /** False on an open Switchboard, which believes any id. */
   checksIdentity: boolean;
+  features: ChatFeatures | null;
   onManage: (actions: Action[]) => Promise<void>;
   /** Opens who may use a private channel. */
   onOpenAccess: (channel: Channel) => void;
@@ -121,7 +125,10 @@ export function ServerSettings({
     busy,
   };
   const pages = (Object.keys(PAGES) as Page[]).filter(
-    (p) => p !== "security" || can(state, me.id, "MANAGE_SERVER"),
+    (p) =>
+      (p !== "security" && p !== "meetings") ||
+      (can(state, me.id, "MANAGE_SERVER") &&
+        (p !== "meetings" || features?.recording)),
   );
   return (
     <Modal title="Server settings" onClose={onClose} width={860}>
@@ -175,6 +182,12 @@ export function ServerSettings({
               {...props}
               onOpenAccess={onOpenAccess}
               onAddChannel={onAddChannel}
+            />
+          )}
+          {page === "meetings" && (
+            <MeetingsSettings
+              {...props}
+              summarizedBy={features?.summarizedBy ?? null}
             />
           )}
           {page === "roles" && <Roles {...props} />}
