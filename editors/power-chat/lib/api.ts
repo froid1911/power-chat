@@ -193,6 +193,8 @@ export type MessagePage = {
   hasNewer: boolean;
   cursor: string | null;
   totalInChannel: number;
+  /** Newer messages are stored, and the server can't list them yet. */
+  catchingUp?: boolean | null;
   tookMs: number;
 };
 export type SearchResult = {
@@ -256,7 +258,7 @@ const RECORDING =
 const REPLY =
   "id authorId authorName authorColor content deleted attachmentCount";
 export const MESSAGE = `id serverId channelId bucketId authorId authorName authorColor content createdAt editedAt deleted replyToId reply { ${REPLY} } reactions { emoji count userIds } attachments { id ref fileName mimeType sizeBytes width height }`;
-const PAGE = `messages { ${MESSAGE} } hasMore hasNewer cursor totalInChannel tookMs`;
+const PAGE = `messages { ${MESSAGE} } hasMore hasNewer cursor totalInChannel tookMs catchingUp`;
 const PRESENCE =
   "userId userName avatarColor voiceChannelId muted handSince lastSeen";
 const EVENT = `kind serverId channelId messageId emoji at message { ${MESSAGE} } user { ${PRESENCE} }`;
@@ -746,6 +748,15 @@ export class ChatApi {
       { viewerId: this.viewerId },
     );
     return data.powerChatConversations;
+  }
+
+  /** Whether the list above lacks something the server has stored. */
+  async talksCatchingUp(): Promise<boolean> {
+    const data = await this.call<{ powerChatConversationsCatchingUp: boolean }>(
+      `query($viewerId:String!){ powerChatConversationsCatchingUp(viewerId:$viewerId) }`,
+      { viewerId: this.viewerId },
+    );
+    return data.powerChatConversationsCatchingUp;
   }
 
   /** Starts a conversation with members of a server; its id. */

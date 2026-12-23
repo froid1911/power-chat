@@ -9,8 +9,10 @@ import { useSyncExternalStore } from "react";
 import { audioSettings, type createAudioSettings } from "./audio-settings.js";
 import type { ChatApi, PresenceUser } from "./api.js";
 import type { Me } from "./identity.js";
+import { createMicPipeline, type MicPipeline } from "./mic-pipeline.js";
 import type { RoomSoundName } from "./sound.js";
 import { playRoomSound } from "./use-sound.js";
+import { voiceOptions, type createVoiceOptions } from "./voice-options.js";
 
 /** The channel to talk in, and who talks. */
 export type CallTarget = {
@@ -35,6 +37,16 @@ export type VideoFeed = {
   show: (element: HTMLVideoElement) => () => void;
 };
 
+/** How the microphone is treated: by the browser, and by this app. */
+export type MicReport = {
+  /** The browser's own; undefined where it doesn't say. */
+  echoCancellation: boolean | string | undefined;
+  noiseSuppression: boolean | undefined;
+  autoGainControl: boolean | undefined;
+  guard: boolean;
+  denoise: boolean;
+};
+
 export type VoiceState = {
   phase: "idle" | "connecting" | "connected" | "reconnecting" | "failed";
   target: CallTarget | null;
@@ -48,6 +60,8 @@ export type VoiceState = {
   hand: boolean;
   /** Why the microphone didn't turn on. */
   micProblem: string | null;
+  /** Null while the microphone is off. */
+  mic: MicReport | null;
   /** The browser holds the sound back until a click. */
   silenced: boolean;
   videos: readonly VideoFeed[];
@@ -66,6 +80,7 @@ const IDLE: VoiceState = {
   canTalk: true,
   hand: false,
   micProblem: null,
+  mic: null,
   silenced: false,
   videos: [],
   camera: false,
@@ -91,6 +106,8 @@ type Deps = {
   settings: ReturnType<typeof createAudioSettings>;
   sound: (name: RoomSoundName) => void;
   windowId: string;
+  options: ReturnType<typeof createVoiceOptions>;
+  pipeline: (onBroken: () => void) => MicPipeline;
 };
 
 class Refused extends Error {
@@ -140,7 +157,14 @@ export function screenMessage(error: unknown): string | null {
   return "The screen couldn't be shared. Try again.";
 }
 
-export function createVoice({ load, settings, sound, windowId }: Deps) {
+export function createVoice({
+  load,
+  settings,
+  sound,
+  windowId,
+  options,
+  pipeline,
+}: Deps) {
   let state = IDLE;
   const listeners = new Set<() => void>();
   const set = (change: Partial<VoiceState>) => {
@@ -156,6 +180,8 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
   let alive = 0;
   let misses = 0;
   const players = new Set<HTMLMediaElement>();
+  /** The sound of the others, for the echo guard. */
+  const others = new Map<unknown, MediaStreamTrack>();
   /** The camera comes back by itself after a short break in the call. */
   let wantsCamera = false;
   /** The microphone is there, muted, for a recording to start with. */
@@ -220,6 +246,74 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
 
   // ── microphone and headphones ───────────────────────────────────────────
 
+  const micTrack = (): LiveKit.LocalAudioTrack | undefined =>
+    room?.localParticipant.getTrackPublication(
+      "microphone" as LiveKit.Track.Source,
+    )?.audioTrack;
+  /** What the microphone goes through, if anything. */
+  const pipelineOf = (track: LiveKit.LocalAudioTrack | undefined) =>
+    track?.getProcessor() as MicPipeline | undefined;
+  /** The others as the loudspeaker plays them. */
+  const audible = () => (settings.get().deafened ? [] : others.values());
+
+  const reportMic = () => {
+    const track = micTrack();
+    if (!track || track.isMuted) {
+      if (state.mic) set({ mic: null });
+      return;
+    }
+    const from = track.getSourceTrackSettings();
+    const { guard, denoise } = options.get();
+    const works = pipelineOf(track)?.works() ?? false;
+    set({
+      mic: {
+        echoCancellation: from.echoCancellation,
+        noiseSuppression: from.noiseSuppression,
+        autoGainControl: from.autoGainControl,
+        guard: works && guard,
+        denoise: works && denoise,
+      },
+    });
+  };
+
+  let treating = Promise.resolve();
+  /**
+   * Echo guard and noise suppression, as chosen on this device. After the
+   * microphone is on, and never in its way: what fails here leaves it plain.
+   */
+  const treatMic = (): Promise<void> => {
+    treating = treating.then(async () => {
+      const track = micTrack();
+      if (!track || track.isMuted) return reportMic();
+      const stages = options.get();
+      try {
+        const has = pipelineOf(track);
+        if (!stages.guard && !stages.denoise) {
+          if (has) await track.stopProcessor();
+        } else if (has?.works()) {
+          await has.setStages(stages);
+        } else {
+          const next = pipeline(() => {
+            void track
+              .stopProcessor()
+              .catch(() => undefined)
+              .then(reportMic);
+          });
+          next.hear(audible());
+          await next.setStages(stages);
+          await track.setProcessor(next);
+          if (!next.works()) await track.stopProcessor();
+        }
+      } catch {
+        await track.stopProcessor().catch(() => undefined);
+      }
+      reportMic();
+    });
+    return treating;
+  };
+  const listenToOthers = () => pipelineOf(micTrack())?.hear(audible());
+  options.subscribe(() => void treatMic());
+
   let applying: Promise<void> | null = null;
   /** Brings the microphone in line with the settings, one step at a time. */
   const bringInLine = async (): Promise<void> => {
@@ -259,6 +353,7 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
         await live.localParticipant.setMicrophoneEnabled(on);
         // The call got a new room meanwhile: do the same there.
         if (room !== live) continue;
+        void treatMic();
         if (on) set({ micProblem: null });
         if (live.localParticipant.isMicrophoneEnabled !== on) return;
       } catch (error) {
@@ -291,6 +386,7 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
   const applySettings = () => {
     const { deafened } = settings.get();
     for (const player of players) player.muted = deafened;
+    listenToOthers();
     void applyMic();
     beat();
   };
@@ -391,6 +487,7 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
     room = null;
     for (const player of players) player.remove();
     players.clear();
+    others.clear();
     void old?.disconnect().catch(() => undefined);
   };
 
@@ -469,7 +566,9 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
         // `close` does it, for good: a page that comes back is in no call.
         disconnectOnPageLeave: false,
         audioCaptureDefaults: {
-          echoCancellation: true,
+          // A phone plays through its loudspeaker: "all" also takes out what
+          // other apps play. A browser that doesn't know it takes it as true.
+          echoCancellation: (options.phone ? "all" : true) as boolean,
           noiseSuppression: true,
           autoGainControl: true,
         },
@@ -500,8 +599,11 @@ export function createVoice({ load, settings, sound, windowId }: Deps) {
           player.style.display = "none";
           document.body.append(player);
           players.add(player);
+          others.set(track, track.mediaStreamTrack);
+          listenToOthers();
         })
         .on(RoomEvent.TrackUnsubscribed, (track) => {
+          if (others.delete(track)) listenToOthers();
           for (const player of track.detach()) {
             // A picture's element belongs to the page.
             if (!players.delete(player)) continue;
@@ -665,6 +767,8 @@ export const voice = createVoice({
   settings: audioSettings,
   sound: playRoomSound,
   windowId: crypto.randomUUID(),
+  options: voiceOptions,
+  pipeline: createMicPipeline,
 });
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", () => voice.close());

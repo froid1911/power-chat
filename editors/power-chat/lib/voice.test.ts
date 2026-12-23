@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAudioSettings } from "./audio-settings.js";
 import { type CallTarget, createVoice, micMessage } from "./voice.js";
+import { createVoiceOptions } from "./voice-options.js";
 
 const picture = (source: string) => ({
   source,
@@ -38,6 +39,13 @@ class FakeRoom {
     setMicrophoneEnabled: vi.fn(async (on: boolean) => {
       if (on && FakeRoom.micError) throw FakeRoom.micError;
       this.localParticipant.isMicrophoneEnabled = on;
+      const { trackPublications } = this.localParticipant;
+      const has = trackPublications.get("microphone") as
+        | { audioTrack?: FakeMic }
+        | undefined;
+      const audioTrack = has?.audioTrack ?? new FakeMic();
+      audioTrack.isMuted = !on;
+      trackPublications.set("microphone", { audioTrack });
     }),
   };
   remoteParticipants = new Map<string, unknown>();
@@ -49,7 +57,7 @@ class FakeRoom {
     else trackPublications.delete(source);
   }
   connect = vi.fn(async (_url: string, _token: string) => undefined);
-  constructor() {
+  constructor(readonly options?: { audioCaptureDefaults: object }) {
     FakeRoom.all.push(this);
   }
   on(event: string, handler: Handler) {
@@ -74,7 +82,36 @@ const load = async () =>
   ({ Room: FakeRoom, RoomEvent, DisconnectReason }) as never;
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
-const setUp = () => {
+/** Stands in for LiveKit's track of the own microphone. */
+class FakeMic {
+  isMuted = false;
+  processor: FakePipeline | undefined;
+  getProcessor = () => this.processor;
+  setProcessor = vi.fn(async (next: FakePipeline) => {
+    this.processor = next;
+  });
+  stopProcessor = vi.fn(async () => {
+    this.processor = undefined;
+  });
+  getSourceTrackSettings = () => ({
+    echoCancellation: "all",
+    noiseSuppression: true,
+  });
+}
+class FakePipeline {
+  static all: FakePipeline[] = [];
+  static working = true;
+  working = FakePipeline.working;
+  heard: unknown[] = [];
+  setStages = vi.fn(async () => {});
+  constructor(readonly onBroken: () => void) {
+    FakePipeline.all.push(this);
+  }
+  works = () => this.working;
+  hear = (others: Iterable<unknown>) => (this.heard = [...others]);
+}
+
+const setUp = (phone = false) => {
   const settings = createAudioSettings();
   const sound = vi.fn();
   const beats: Array<Record<string, unknown>> = [];
@@ -93,7 +130,15 @@ const setUp = () => {
     }),
     leave: vi.fn(),
   };
-  const voice = createVoice({ load, settings, sound, windowId: "w" });
+  const options = createVoiceOptions(phone);
+  const voice = createVoice({
+    load,
+    settings,
+    sound,
+    windowId: "w",
+    options,
+    pipeline: (onBroken) => new FakePipeline(onBroken) as never,
+  });
   const target = (channelId = "lounge"): CallTarget => ({
     api,
     me: { id: "me", name: "Me", color: "#fff", signedIn: true },
@@ -105,7 +150,7 @@ const setUp = () => {
     leavePath: "/leave",
   });
   const showIn = (value: string | null) => (shownIn = value);
-  return { settings, sound, beats, api, voice, target, showIn };
+  return { settings, sound, beats, api, voice, target, showIn, options };
 };
 
 beforeEach(() => {
@@ -113,6 +158,8 @@ beforeEach(() => {
   FakeRoom.all = [];
   FakeRoom.micError = null;
   FakeRoom.cameraError = null;
+  FakePipeline.all = [];
+  FakePipeline.working = true;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -278,6 +325,118 @@ describe("a call", () => {
       phase: "connected",
       target: { channelId: "games" },
     });
+  });
+});
+
+describe("the microphone's treatment", () => {
+  const micOf = (room = FakeRoom.all.at(-1)!) =>
+    (
+      room.localParticipant.trackPublications.get("microphone") as {
+        audioTrack: FakeMic;
+      }
+    ).audioTrack;
+  const talk = async (phone: boolean) => {
+    const all = setUp(phone);
+    await all.voice.join(all.target());
+    all.settings.set({ muted: false });
+    await settle();
+    return all;
+  };
+
+  it("is against noise on a computer, and against echo on a phone", async () => {
+    const computer = await talk(false);
+    expect(computer.voice.get().mic).toMatchObject({
+      guard: false,
+      denoise: true,
+    });
+    expect(FakeRoom.all[0].options?.audioCaptureDefaults).toMatchObject({
+      echoCancellation: true,
+    });
+
+    const phone = await talk(true);
+    expect(FakePipeline.all).toHaveLength(2);
+    expect(FakePipeline.all[1].setStages).toHaveBeenCalledWith({
+      guard: true,
+      denoise: false,
+    });
+    expect(FakeRoom.all[1].options?.audioCaptureDefaults).toMatchObject({
+      echoCancellation: "all",
+    });
+    expect(phone.voice.get().mic).toEqual({
+      echoCancellation: "all",
+      noiseSuppression: true,
+      autoGainControl: undefined,
+      guard: true,
+      denoise: false,
+    });
+  });
+
+  it("comes and goes with the switch, during the call", async () => {
+    const { voice, options } = await talk(false);
+    options.set({ denoise: false });
+    await settle();
+    expect(micOf().getProcessor()).toBeUndefined();
+    expect(voice.get().mic).toMatchObject({ denoise: false });
+    options.set({ denoise: true });
+    await settle();
+    expect(voice.get().mic).toMatchObject({ denoise: true });
+  });
+
+  it("stays with the mic through mute, and starts anew in a new room", async () => {
+    const { voice, settings } = await talk(true);
+    settings.set({ muted: true });
+    await settle();
+    expect(voice.get().mic).toBeNull();
+    settings.set({ muted: false });
+    await settle();
+    expect(FakePipeline.all).toHaveLength(1);
+    FakeRoom.all[0].emit("Disconnected", 5);
+    await vi.advanceTimersByTimeAsync(0);
+    await settle();
+    expect(FakeRoom.all).toHaveLength(2);
+    expect(FakePipeline.all).toHaveLength(2);
+    expect(micOf().getProcessor()).toBe(FakePipeline.all[1]);
+  });
+
+  it("leaves the plain mic on when it doesn't work, or stops working", async () => {
+    FakePipeline.working = false;
+    const { voice } = await talk(true);
+    expect(micOf().getProcessor()).toBeUndefined();
+    expect(voice.get()).toMatchObject({
+      micProblem: null,
+      mic: { guard: false },
+    });
+
+    FakePipeline.working = true;
+    const second = await talk(true);
+    FakePipeline.all[1].working = false;
+    FakePipeline.all[1].onBroken();
+    await settle();
+    expect(micOf().getProcessor()).toBeUndefined();
+    expect(second.voice.get().mic).toMatchObject({ guard: false });
+    expect(second.settings.get().muted).toBe(false);
+  });
+
+  it("listens to the others that can be heard", async () => {
+    const { settings } = await talk(true);
+    const [room] = FakeRoom.all;
+    vi.stubGlobal("document", { body: { append: vi.fn() } });
+    const player = { style: {}, remove: vi.fn(), muted: false };
+    const track = {
+      kind: "audio",
+      mediaStreamTrack: "sound",
+      attach: () => player,
+      detach: () => [player],
+    };
+    room.emit("TrackSubscribed", track);
+    expect(FakePipeline.all[0].heard).toEqual(["sound"]);
+    settings.set({ deafened: true });
+    expect(FakePipeline.all[0].heard).toEqual([]);
+    settings.set({ deafened: false });
+    expect(FakePipeline.all[0].heard).toEqual(["sound"]);
+    room.emit("TrackUnsubscribed", track);
+    expect(FakePipeline.all[0].heard).toEqual([]);
+    vi.unstubAllGlobals();
   });
 });
 
