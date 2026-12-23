@@ -65,9 +65,12 @@ export function MeetingsSettings({
       setChosen("");
     });
   const turnOff = () =>
-    void run(async () =>
-      setVault(await api.setMeetingVault(serverId, me.id, null)),
-    );
+    void run(async () => {
+      const before = vault.driveId;
+      setVault(await api.setMeetingVault(serverId, me.id, null));
+      // Turned on again, it goes to the same vault, not to the first.
+      setChosen(before ?? "");
+    });
   return (
     <div className="space-y-5">
       <section>

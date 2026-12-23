@@ -136,7 +136,7 @@ export function ServerSettings({
         <div
           role="tablist"
           aria-label="Settings"
-          className="flex w-36 shrink-0 flex-col gap-1 max-md:w-full! max-md:flex-row! max-md:overflow-x-auto!"
+          className="flex w-36 shrink-0 flex-col gap-1 max-md:w-full! max-md:flex-row! max-md:flex-wrap!"
         >
           {pages.map((p) => (
             <button

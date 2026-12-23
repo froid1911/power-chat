@@ -280,7 +280,7 @@ The text of a recorded meeting can also go to a [Knowledge Vault](https://www.np
 
 Under **Recordings**, each meeting says whether it is in the vault, with a link, or why not.
 
-**What people are told.** The question before a recording names the vault, says that everyone who can open it can read the text, and that it stays there. Someone who declines isn't in the text or the list of people. Others may still mention their name.
+**What people are told.** The question before a recording names the vault, says that everyone who can open it can read the text, and that it stays there. Someone who declines isn't in the text or the list of people. Others may still mention their name. People carry the name Renown gives them when the text is sent, else the one they had when they agreed; never their full address.
 
 **Words deleted later.** Until the meeting is in the vault, words someone takes back don't go there, and the summary is written anew without them. A copy that is already there stays, also when the whole meeting is deleted: Power Chat doesn't change it, since the document's history would keep the words anyway. The app says so before it deletes. Someone who can change the vault has to remove the source, and any notes made from it. In the seconds while the workflow is carrying a meeting over, words taken back can still arrive.
 

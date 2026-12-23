@@ -43,6 +43,10 @@ export type VaultDeps = {
    * go on getting this server's meetings.
    */
   mayChoose: (vault: VaultRow) => Promise<boolean>;
+  /** What to call people of this server now, given their name back then. */
+  names: (
+    serverId: string,
+  ) => Promise<(userId: string, name: string) => string>;
   changed: (recording: RecordingRow) => void;
   now: () => number;
 };
@@ -225,17 +229,22 @@ export function transcriptOf(
 }
 
 /** What was said by those who agree, and who they are, by name only. */
-async function saidIn(db: RecordingStore, recordingId: string) {
-  const [lines, answers] = await Promise.all([
-    linesOf(db, recordingId),
-    answersOf(db, recordingId),
+async function saidIn(
+  { db, names: namesOf }: Pick<VaultDeps, "db" | "names">,
+  recording: RecordingRow,
+) {
+  const [lines, answers, nameNow] = await Promise.all([
+    linesOf(db, recording.id),
+    answersOf(db, recording.id),
+    namesOf(recording.server_id),
   ]);
   const agreed = lines.filter((line) => answers.get(line.speakerId)?.agreed);
   // Two people of one name are still two.
   const names = new Map<string, string>();
   for (const { speakerId } of agreed) {
     if (names.has(speakerId)) continue;
-    const name = answers.get(speakerId)?.name || "Someone";
+    const then = answers.get(speakerId)?.name ?? "";
+    const name = nameNow(speakerId, then) || "Someone";
     const taken = new Set(names.values());
     let free = name;
     for (let n = 2; taken.has(free); n++) free = `${name} (${n})`;
@@ -255,7 +264,7 @@ async function prepare(
 ): Promise<boolean> {
   const { db, now } = deps;
   if (send.next_try && Date.parse(send.next_try) > now()) return true;
-  const { spoken } = await saidIn(db, recording.id);
+  const { spoken } = await saidIn(deps, recording);
   if (spoken.length === 0) {
     if (await change(db, send, { state: "EMPTY" })) deps.changed(recording);
     return false;
@@ -435,7 +444,7 @@ export type VaultText = {
  * bring or no longer goes there.
  */
 export async function textForVault(
-  { db, mayChoose }: Pick<VaultDeps, "db" | "mayChoose">,
+  { db, mayChoose, names }: Pick<VaultDeps, "db" | "mayChoose" | "names">,
   recordingId: string,
   userId: string,
 ): Promise<VaultText | null> {
@@ -447,7 +456,7 @@ export async function textForVault(
   const vault = await vaultOf(db, recording.server_id);
   if (vault?.drive_id !== send.drive_id || vault.set_by !== userId) return null;
   if (!(await mayChoose(vault))) return null;
-  const { spoken, people } = await saidIn(db, recordingId);
+  const { spoken, people } = await saidIn({ db, names }, recording);
   if (spoken.length === 0) return null;
   const start = recording.started_at.slice(0, 16).replace("T", " ");
   const minutes = recording.ended_at

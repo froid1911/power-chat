@@ -346,7 +346,7 @@ export function VoiceStage({
       className="flex min-w-0 flex-1 flex-col bg-[#15121e]"
       aria-label={`Voice room ${channel.name}`}
     >
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-black/30 px-4 max-md:px-2!">
+      <header className="flex h-14 shrink-0 items-center gap-3 max-md:gap-2! border-b border-black/30 px-4 max-md:px-2!">
         {onOpenNav && (
           <button
             type="button"
@@ -358,9 +358,16 @@ export function VoiceStage({
             <MenuIcon size={22} />
           </button>
         )}
-        <SpeakerIcon size={22} className="text-[var(--pc-text-3)]" />
-        <h1 className="text-[16px] font-semibold">{channel.name}</h1>
-        <span className="text-[13px] text-[var(--pc-text-3)]">
+        <SpeakerIcon
+          size={22}
+          className={`shrink-0 text-[var(--pc-text-3)] ${running ? "max-md:hidden!" : ""}`}
+        />
+        <h1 className="min-w-0 truncate text-[16px] font-semibold">
+          {channel.name}
+        </h1>
+        <span
+          className={`shrink-0 text-[13px] text-[var(--pc-text-3)] ${running ? "max-md:hidden!" : ""}`}
+        >
           {people.length === 0
             ? "Nobody here yet"
             : `${people.length} here now`}
@@ -368,7 +375,10 @@ export function VoiceStage({
         <span className="flex-1" />
         {running && <RecordingSign recording={running} />}
         {recordings.items.length > 0 && (
-          <GhostButton className="shrink-0" onClick={() => setListed(true)}>
+          <GhostButton
+            className="shrink-0 max-md:px-1!"
+            onClick={() => setListed(true)}
+          >
             Recordings
           </GhostButton>
         )}
@@ -393,7 +403,7 @@ export function VoiceStage({
               className={
                 front
                   ? "pc-scroll flex w-full shrink-0 gap-3 overflow-x-auto *:w-44! *:shrink-0"
-                  : "pc-scroll grid max-h-full w-full max-w-5xl grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-4 overflow-y-auto p-1"
+                  : "pc-scroll grid max-h-full w-full max-w-5xl auto-rows-max grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-4 overflow-y-auto p-1"
               }
             >
               {tiles

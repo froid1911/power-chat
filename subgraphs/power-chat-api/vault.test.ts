@@ -42,6 +42,7 @@ let there: Map<string, Arrival>;
 let nowPrivate: boolean;
 let mayChoose: boolean;
 let sources: number;
+let renamed: Map<string, string>;
 let summarize: ReturnType<typeof vi.fn<NonNullable<VaultDeps["summarize"]>>>;
 let deps: VaultDeps;
 
@@ -56,6 +57,7 @@ beforeEach(async () => {
   nowPrivate = false;
   mayChoose = true;
   sources = 0;
+  renamed = new Map();
   summarize = vi.fn(() =>
     Promise.resolve("They planned the launch. **Next steps**\n- Ann: page"),
   );
@@ -67,6 +69,7 @@ beforeEach(async () => {
     newSource: () =>
       Promise.resolve({ id: `source-${++sources}`, header: '{"nonce":"n"}' }),
     mayChoose: () => Promise.resolve(mayChoose),
+    names: () => Promise.resolve((id, name) => renamed.get(id) ?? name),
     changed: () => undefined,
     now: () => time,
   };
@@ -353,6 +356,17 @@ describe("the text for the vault", () => {
     expect(text.content).toContain("## Summary");
     expect(JSON.stringify(text)).not.toMatch(/Eve|secret|0x/);
     expect(JSON.stringify(summarize.mock.calls)).not.toMatch(/Eve|secret|0x/);
+  });
+
+  it("calls people what they are called now, in summary and text", async () => {
+    await on();
+    const { id } = await meeting();
+    renamed.set(BOB, "Robert (2222)");
+    await tend();
+    const text = (await textForVault(deps, id, ANN))!;
+    expect(text.author).toBe("Ann, Robert (2222)");
+    expect(text.content).toContain("**Robert (2222)** (0:05): Yes, let's.");
+    expect(JSON.stringify([text, summarize.mock.calls])).not.toMatch(/Bob/);
   });
 
   it("keeps two people of one name apart", async () => {

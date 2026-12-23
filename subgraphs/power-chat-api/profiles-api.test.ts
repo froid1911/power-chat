@@ -103,7 +103,7 @@ async function setUp(
     barred: (_server: string, address?: string) =>
       Promise.resolve(address === CLEO ? "FORBIDDEN" : null),
   })) {
-    Object.defineProperty(host, key, { value });
+    Object.defineProperty(host, key, { value, configurable: true });
   }
   const as = (address?: string) =>
     ({
@@ -228,6 +228,31 @@ describe("the name someone joins with", () => {
   });
   it("is a guest's own, as before", async () => {
     expect(await join(null, undefined, "Gus")).toBe("Gus");
+  });
+});
+
+describe("names in a recorded meeting", () => {
+  it("are the present ones for people named by Renown, else as they were", async () => {
+    const renown = { says: { [ANN]: { name: "Ada" } } };
+    const { host } = await setUp(
+      [
+        [ANN, "0xaaaa…0001"],
+        [BOB, "Bobby"],
+      ],
+      renown,
+    );
+    await host.syncProfiles("s");
+    const nameOf = await host.namesNow("s");
+    expect(nameOf(ANN, "0xaaaa…0001")).toBe("Ada");
+    expect(nameOf(BOB, "Bob")).toBe("Bob");
+    expect(nameOf(CLEO, "Cleo, who left")).toBe("Cleo, who left");
+  });
+  it("are as they were when the chat is gone", async () => {
+    const { host } = await setUp([[ANN, "Ann"]], { says: {} });
+    Object.defineProperty(host, "loadServer", {
+      value: () => Promise.reject(new Error("gone")),
+    });
+    expect((await host.namesNow("s"))(ANN, "Ann then")).toBe("Ann then");
   });
 });
 

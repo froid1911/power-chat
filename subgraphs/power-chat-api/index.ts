@@ -635,6 +635,27 @@ export class PowerChatApiSubgraph extends Subgraph {
       );
   }
 
+  /**
+   * What to call people in things from before: their present name where it
+   * comes from Renown, as the app shows them, else the name they had then.
+   */
+  async namesNow(
+    serverId: string,
+  ): Promise<(userId: string, name: string) => string> {
+    const present = new Map<string, string>();
+    try {
+      const read = this.clientsOf(undefined).read;
+      const { state } = await this.loadServer(read, serverId);
+      const known = await this.book.known(this.atRenown(state));
+      for (const { id, name } of state.members) {
+        if (known.get(id)?.name) present.set(id, name);
+      }
+    } catch {
+      // The names from back then do.
+    }
+    return (userId, name) => present.get(userId) ?? name;
+  }
+
   /** The members and their earlier names, as @mentions read them. */
   async withFormerNames(serverId: string, state: ServerState) {
     const former = await this.profiles()
@@ -1654,6 +1675,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           (await this.managesDrive(vault.drive_id, vault.set_by))
         );
       },
+      names: (serverId) => this.namesNow(serverId),
       changed: (row) => this.recordingChanged(row),
       now: () => Date.now(),
     };
@@ -1907,6 +1929,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     manages: boolean,
     send: SendRow | undefined,
     vault: VaultRow | undefined,
+    nameNow: Awaited<ReturnType<PowerChatApiSubgraph["namesNow"]>>,
   ) {
     return {
       vault: shownVault(send, row, vault, Date.now()),
@@ -1924,7 +1947,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           ).toISOString(),
       people: [...answers]
         .filter(([, one]) => one.agreed)
-        .map(([id, { name }]) => ({ id, name })),
+        .map(([id, { name }]) => ({ id, name: nameNow(id, name) })),
       agreed: answers.get(viewer)?.agreed ?? null,
       mine: manages || row.started_by === viewer,
     };
@@ -1964,6 +1987,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             .where("recording_id", "in", ids)
             .execute(),
     ]);
+    const nameNow = await this.namesNow(serverId);
     const sendsById = new Map(sends.map((send) => [send.recording_id, send]));
     return {
       canRecord: manages && channel.kind === "VOICE" && this.canRecord(),
@@ -1975,6 +1999,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           manages,
           sendsById.get(row.id),
           vault,
+          nameNow,
         ),
       ),
     };
@@ -2171,7 +2196,15 @@ export class PowerChatApiSubgraph extends Subgraph {
       sendOf(db, row.id),
       vaultOf(db, serverId),
     ]);
-    return this.asRecording(row, answers, userId, manages, send, vault);
+    return this.asRecording(
+      row,
+      answers,
+      userId,
+      manages,
+      send,
+      vault,
+      await this.namesNow(serverId),
+    );
   }
 
   /** The sound of one line, for whoever may read it. */
@@ -5228,13 +5261,17 @@ export class PowerChatApiSubgraph extends Subgraph {
           );
           if (row.state !== "READY" && row.state !== "INCOMPLETE") return [];
           const db = await subgraph.recordings();
-          const [lines, people] = await Promise.all([
+          const [lines, people, nameNow] = await Promise.all([
             linesOf(db, row.id),
             answersOf(db, row.id),
+            subgraph.namesNow(row.server_id),
           ]);
           return lines.map((line) => ({
             ...line,
-            speakerName: people.get(line.speakerId)?.name ?? line.speakerId,
+            speakerName: nameNow(
+              line.speakerId,
+              people.get(line.speakerId)?.name ?? line.speakerId,
+            ),
           }));
         },
       }),
