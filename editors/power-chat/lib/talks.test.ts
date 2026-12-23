@@ -63,6 +63,7 @@ describe("the list", () => {
 
   const setUp = () => {
     let answer: Talk[] = [talk("a"), talk("b")];
+    let behind: boolean | Error = false;
     let emit: (event: ChatEvent) => void = () => undefined;
     let status: (connected: boolean) => void = () => undefined;
     const stopEvents = vi.fn();
@@ -70,6 +71,10 @@ describe("the list", () => {
       graphqlBase: "http://x",
       viewerId: "me",
       talks: vi.fn(async () => answer),
+      talksCatchingUp: vi.fn(async () => {
+        if (behind instanceof Error) throw behind;
+        return behind;
+      }),
       markRead: vi.fn(async () => true),
       myEvents: vi.fn((onEvent: typeof emit, onStatus: typeof status) => {
         emit = onEvent;
@@ -87,6 +92,7 @@ describe("the list", () => {
       emit: (event: ChatEvent) => emit(event),
       connect: (on: boolean) => status(on),
       answerWith: (talks: Talk[]) => (answer = talks),
+      behindIs: (value: boolean | Error) => (behind = value),
       ids: () => store.get(api)?.map((t) => `${t.id}:${t.unread}`),
     };
   };
@@ -124,6 +130,42 @@ describe("the list", () => {
     await settle(300);
     expect(source.talks).toHaveBeenCalledTimes(2);
     expect(ids()).toEqual(["new:1"]);
+  });
+
+  it("says while the server is catching up, and asks again soon until it has", async () => {
+    const { store, api, source, answerWith, behindIs, ids } = setUp();
+    behindIs(true);
+    const stop = store.watch(api, () => undefined);
+    await settle();
+    expect(store.catchingUp(api)).toBe(true);
+    await settle(10_000);
+    expect(source.talks).toHaveBeenCalledTimes(2);
+
+    answerWith([talk("late")]);
+    behindIs(false);
+    await settle(10_000);
+    expect(store.catchingUp(api)).toBe(false);
+    expect(ids()).toEqual(["late:0"]);
+    await settle(20_000);
+    expect(source.talks).toHaveBeenCalledTimes(3);
+
+    behindIs(true);
+    await settle(60_000);
+    stop();
+    const asked = source.talks.mock.calls.length;
+    await settle(120_000);
+    expect(source.talks).toHaveBeenCalledTimes(asked);
+  });
+
+  it("stops saying so when that can't be asked, and still lists", async () => {
+    const { store, api, behindIs, ids } = setUp();
+    behindIs(true);
+    store.watch(api, () => undefined);
+    await settle();
+    behindIs(new Error("unknown field"));
+    await settle(10_000);
+    expect(store.catchingUp(api)).toBe(false);
+    expect(ids()).toEqual(["a:0", "b:0"]);
   });
 
   it("isn't undone by an answer that was on its way", async () => {

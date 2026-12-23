@@ -190,6 +190,10 @@ export const PowerChatMessagePage = ph.object("PowerChatMessagePage", {
     cursor: ph.String(),
     totalInChannel: ph.Int({ required: true }),
     tookMs: ph.Float({ required: true }),
+    catchingUp: ph.Boolean({
+      description:
+        "Messages of this channel are stored and not listed yet, as after an update of the Switchboard. Nothing is lost.",
+    }),
   },
 });
 

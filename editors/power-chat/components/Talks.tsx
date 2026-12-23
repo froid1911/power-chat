@@ -83,12 +83,14 @@ function TalkAvatar({
 
 export function TalkList({
   talks,
+  catchingUp,
   me,
   openId,
   onOpen,
   onStart,
 }: {
   talks: Talk[];
+  catchingUp: boolean;
   me: Me;
   openId: string | null;
   onOpen: (id: string) => void;
@@ -111,6 +113,14 @@ export function TalkList({
           <PlusIcon size={15} />
         </IconButton>
       </div>
+      {catchingUp && (
+        <p
+          role="status"
+          className="px-2 pb-1 text-[12.5px] text-[var(--pc-text-3)]"
+        >
+          Catching up. More will appear shortly; nothing is lost.
+        </p>
+      )}
       {shown.map((talk) => {
         const active = talk.id === openId;
         const waiting = talk.unread > 0 && !active;

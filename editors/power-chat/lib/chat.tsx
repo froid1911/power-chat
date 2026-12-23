@@ -7,6 +7,7 @@ import { pushDevice } from "./push-browser.js";
 import { useCanChime } from "./use-sound.js";
 import { createOutbox, type Unsent } from "./outbox.js";
 import { type Attempt, catchUp, keepTrying } from "./retry.js";
+import { CATCH_UP_MS } from "./talks.js";
 import {
   createContext,
   useCallback,
@@ -194,6 +195,8 @@ export type ChannelState = {
   error: string | null;
   /** The Switchboard can't be reached; loading goes on by itself. */
   retrying: boolean;
+  /** Newer messages are stored, and the server can't list them yet. */
+  catchingUp: boolean;
   highlightId: string | null;
   unseen: number;
 };
@@ -209,6 +212,7 @@ const EMPTY: ChannelState = {
   tookMs: null,
   error: null,
   retrying: false,
+  catchingUp: false,
   highlightId: null,
   unseen: 0,
 };
@@ -280,6 +284,7 @@ export function useChannel(channelId: string | null) {
           hasMore: page.hasMore,
           total: page.totalInChannel,
           tookMs: page.tookMs,
+          catchingUp: page.catchingUp ?? false,
         });
       })
       .catch((error: Error) => {
@@ -308,6 +313,47 @@ export function useChannel(channelId: string | null) {
     };
   }, [start]);
 
+  /** Brings the channel up to date with what the server lists by now. */
+  const refresh = useCallback(async () => {
+    if (!channelId) return;
+    const gen = generation.current;
+    const page = await api.messages({ serverId, channelId, limit: PAGE });
+    if (gen !== generation.current) return;
+    setState((prev) => {
+      const catchingUp = page.catchingUp ?? false;
+      if (prev.hasNewer) return { ...prev, catchingUp };
+      const { messages, gap } = catchUp(prev.messages, page.messages);
+      const cut = messages.length > WINDOW;
+      return {
+        ...prev,
+        messages: cut ? messages.slice(-WINDOW) : messages,
+        hasMore:
+          gap || prev.messages.length === 0
+            ? page.hasMore
+            : prev.hasMore || cut,
+        total: page.totalInChannel,
+        error: null,
+        catchingUp,
+      };
+    });
+  }, [api, serverId, channelId]);
+
+  // The server is catching up: ask again until it has, and stop saying so
+  // when it can't be asked.
+  useEffect(() => {
+    if (!state.catchingUp) return;
+    let failures = 0;
+    const timer = setInterval(() => {
+      refresh().then(
+        () => (failures = 0),
+        () => {
+          if (++failures >= 3) setState((s) => ({ ...s, catchingUp: false }));
+        },
+      );
+    }, CATCH_UP_MS);
+    return () => clearInterval(timer);
+  }, [state.catchingUp, refresh]);
+
   // The live stream is back after a break: load now what was still waiting,
   // or bring the channel up to date with what happened meanwhile.
   const wasConnected = useRef(false);
@@ -320,31 +366,10 @@ export function useChannel(channelId: string | null) {
       return;
     }
     if (!again || !channelId || stateRef.current.hasNewer) return;
-    const gen = generation.current;
-    api
-      .messages({ serverId, channelId, limit: PAGE })
-      .then((page) => {
-        if (gen !== generation.current) return;
-        setState((prev) => {
-          if (prev.hasNewer) return prev;
-          const { messages, gap } = catchUp(prev.messages, page.messages);
-          const cut = messages.length > WINDOW;
-          return {
-            ...prev,
-            messages: cut ? messages.slice(-WINDOW) : messages,
-            hasMore:
-              gap || prev.messages.length === 0
-                ? page.hasMore
-                : prev.hasMore || cut,
-            total: page.totalInChannel,
-            error: null,
-          };
-        });
-      })
-      .catch(() => {
-        // Gone again: the next return tries once more.
-      });
-  }, [connected, api, serverId, channelId]);
+    refresh().catch(() => {
+      // Gone again: the next return tries once more.
+    });
+  }, [connected, channelId, refresh]);
 
   const loadOlder = useCallback(async () => {
     const s = stateRef.current;

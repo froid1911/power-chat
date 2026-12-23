@@ -14,6 +14,18 @@ export function useTalks(source: TalkSource | null) {
   );
 }
 
+/** Whether the server has conversations or messages it can't list yet. */
+export function useTalksCatchingUp(source: TalkSource | null): boolean {
+  const subscribe = useCallback(
+    (listener: () => void) =>
+      source ? talkStore.watch(source, listener) : () => {},
+    [source],
+  );
+  return useSyncExternalStore(subscribe, () =>
+    source ? talkStore.catchingUp(source) : false,
+  );
+}
+
 /** The live events of one conversation, from the stream of all of them. */
 export function useTalkEvents(source: TalkSource, id: string) {
   return useMemo(

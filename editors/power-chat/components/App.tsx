@@ -27,7 +27,7 @@ import { useVoice, voice } from "../lib/voice.js";
 import { chatShown } from "../lib/voice-bar.js";
 import { handsIn } from "../lib/hands.js";
 import { badgeDrive, talkStore } from "../lib/talks.js";
-import { useTalks } from "../lib/use-talks.js";
+import { useTalks, useTalksCatchingUp } from "../lib/use-talks.js";
 import { mentions } from "../lib/mentions.js";
 import { nameProblem } from "../lib/names.js";
 import { useNarrow } from "../lib/narrow.js";
@@ -427,6 +427,7 @@ function ServerScreen({
   const checksIdentity = features?.checksIdentity ?? true;
   const canTalk = features !== null && (me.signedIn || !checksIdentity);
   const talks = useTalks(canTalk ? api : null);
+  const talksCatchingUp = useTalksCatchingUp(canTalk ? api : null);
   const talk = talks?.find((t) => t.id === talkId);
 
   // The open channel is read while the page shows it: when it opens, and
@@ -808,6 +809,7 @@ function ServerScreen({
             canTalk && (
               <TalkList
                 talks={talks ?? []}
+                catchingUp={talksCatchingUp}
                 me={me}
                 openId={talkId}
                 onOpen={openTalk}

@@ -717,6 +717,8 @@ export function ChatView({
         )}
       </div>
 
+      {view.catchingUp && <CatchingUpNote />}
+
       {confirmDelete && (
         <Modal title="Delete message" onClose={() => setConfirmDelete(null)}>
           <p className="mb-3 text-[14px] text-[var(--pc-text-2)]">
@@ -801,6 +803,19 @@ function SkeletonRows({ count = 3 }: { count?: number }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** Stored messages the server can't list yet, as after an update. */
+function CatchingUpNote() {
+  return (
+    <p
+      role="status"
+      className="mx-4 mb-2 shrink-0 rounded-lg border border-[var(--pc-line)] bg-[var(--pc-rail)] px-3 py-2 text-[13px] text-[var(--pc-text-2)] max-md:mx-2!"
+    >
+      The server is catching up. Newer messages will appear shortly; nothing is
+      lost.
+    </p>
   );
 }
 

@@ -8,13 +8,24 @@ import type { Channel, ServerState } from "./server.js";
 
 export type TalkSource = Pick<
   ChatApi,
-  "graphqlBase" | "viewerId" | "talks" | "myEvents" | "markRead"
+  | "graphqlBase"
+  | "viewerId"
+  | "talks"
+  | "talksCatchingUp"
+  | "myEvents"
+  | "markRead"
 >;
 type EventListener = (event: ChatEvent) => void;
+
+/** How often to ask again while the server catches up. */
+export const CATCH_UP_MS = 10_000;
 
 type Entry = {
   source: TalkSource;
   talks: Talk[] | null;
+  /** The server has more than it can list; asked again soon. */
+  catchingUp: boolean;
+  again: ReturnType<typeof setTimeout> | null;
   connected: boolean;
   listeners: Set<() => void>;
   events: Set<EventListener>;
@@ -27,7 +38,11 @@ type Entry = {
 const keyOf = (source: TalkSource) =>
   `${source.graphqlBase}|${source.viewerId ?? ""}`;
 
-export function createTalkStore(pollMs: number, settleMs: number) {
+export function createTalkStore(
+  pollMs: number,
+  settleMs: number,
+  catchUpMs = CATCH_UP_MS,
+) {
   const entries = new Map<string, Entry>();
   const told = (entry: Entry) => {
     for (const listener of entry.listeners) listener();
@@ -35,7 +50,20 @@ export function createTalkStore(pollMs: number, settleMs: number) {
 
   const load = async (entry: Entry): Promise<void> => {
     const version = ++entry.version;
-    const talks = await entry.source.talks().catch(() => null);
+    const [talks, catchingUp] = await Promise.all([
+      entry.source.talks().catch(() => null),
+      // Better no word of it than one that stays.
+      entry.source.talksCatchingUp().catch(() => false),
+    ]);
+    if (entry.catchingUp !== catchingUp) {
+      entry.catchingUp = catchingUp;
+      told(entry);
+    }
+    if (entry.again) clearTimeout(entry.again);
+    entry.again =
+      catchingUp && entry.listeners.size > 0
+        ? setTimeout(() => void load(entry), catchUpMs)
+        : null;
     if (!talks || version !== entry.version) return;
     entry.talks = talks;
     told(entry);
@@ -84,6 +112,8 @@ export function createTalkStore(pollMs: number, settleMs: number) {
     const entry: Entry = {
       source,
       talks: null,
+      catchingUp: false,
+      again: null,
       connected: false,
       listeners: new Set(),
       events: new Set(),
@@ -98,6 +128,8 @@ export function createTalkStore(pollMs: number, settleMs: number) {
   return {
     get: (source: TalkSource): Talk[] | null =>
       entries.get(keyOf(source))?.talks ?? null,
+    catchingUp: (source: TalkSource): boolean =>
+      entries.get(keyOf(source))?.catchingUp ?? false,
     connected: (source: TalkSource): boolean =>
       entries.get(keyOf(source))?.connected ?? false,
 
@@ -121,6 +153,8 @@ export function createTalkStore(pollMs: number, settleMs: number) {
           clearInterval(timer);
           if (entry.soon) clearTimeout(entry.soon);
           entry.soon = null;
+          if (entry.again) clearTimeout(entry.again);
+          entry.again = null;
           stopEvents();
           entry.connected = false;
         };
