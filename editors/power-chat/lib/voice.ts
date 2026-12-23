@@ -246,10 +246,10 @@ export function createVoice({
 
   // ── microphone and headphones ───────────────────────────────────────────
 
-  const micTrack = () =>
+  const micTrack = (): LiveKit.LocalAudioTrack | undefined =>
     room?.localParticipant.getTrackPublication(
       "microphone" as LiveKit.Track.Source,
-    )?.audioTrack as LiveKit.LocalAudioTrack | undefined;
+    )?.audioTrack;
   /** What the microphone goes through, if anything. */
   const pipelineOf = (track: LiveKit.LocalAudioTrack | undefined) =>
     track?.getProcessor() as MicPipeline | undefined;

@@ -65,5 +65,8 @@ const storage = (() => {
 export const voiceOptions = createVoiceOptions(isPhone(), storage);
 
 export function useVoiceOptions(): VoiceOptions {
-  return useSyncExternalStore(voiceOptions.subscribe, voiceOptions.get);
+  return useSyncExternalStore(
+    (listener) => voiceOptions.subscribe(listener),
+    voiceOptions.get,
+  );
 }
