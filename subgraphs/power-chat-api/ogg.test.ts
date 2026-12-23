@@ -78,7 +78,8 @@ describe("cutting at pauses", () => {
   });
 
   it("keeps a short pause inside a sentence", async () => {
-    expect(await spans(file(talk(2), quiet(1), talk(2)))).toEqual([[0, 5000]]);
+    const pause = quiet(1).slice(0, 30);
+    expect(await spans(file(talk(2), pause, talk(2)))).toEqual([[0, 4600]]);
   });
 
   it("cuts someone who talks on at the quietest moment", async () => {
@@ -93,6 +94,40 @@ describe("cutting at pauses", () => {
     for (const [start, end] of await spans(file(talk(200)))) {
       expect(end - start).toBeLessThanOrEqual(30_000);
     }
+  });
+
+  /** Silence as a browser sends it: every 0.4 s a few packets of full size. */
+  const browserQuiet = (seconds: number, burst: number) =>
+    Array.from({ length: seconds * 50 }, (_, i) =>
+      packet(i % 20 < burst ? 321 : 3),
+    );
+
+  it.each([1, 2, 4])(
+    "takes a browser's signs of life (%i packets) for silence, so turns stay apart",
+    async (burst) => {
+      const found = await spans(
+        file(
+          browserQuiet(2, burst),
+          talk(3),
+          browserQuiet(3, burst),
+          talk(2),
+          browserQuiet(4, burst),
+        ),
+      );
+      expect(found).toHaveLength(2);
+      for (const [n, [from, to]] of [
+        [2000, 5000],
+        [8000, 10_000],
+      ].entries()) {
+        expect(Math.abs(found[n][0] - from)).toBeLessThanOrEqual(300);
+        expect(Math.abs(found[n][1] - to)).toBeLessThanOrEqual(300);
+      }
+      expect(await spans(file(browserQuiet(5, burst)))).toEqual([]);
+    },
+  );
+
+  it("starts a new piece after a second of silence, as when others answer", async () => {
+    expect(await spans(file(talk(2), quiet(1), talk(2)))).toHaveLength(2);
   });
 
   it("gives nothing for silence, a click or an empty file", async () => {

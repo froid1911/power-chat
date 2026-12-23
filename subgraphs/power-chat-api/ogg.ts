@@ -7,10 +7,12 @@
 const RATE = 48_000;
 /** Up to this many bytes, 20 ms of sound are silence. */
 const QUIET_BYTES = 12;
-/** A pause this long ends a piece. */
-const PAUSE = 1.5 * RATE;
+/** A pause this long ends a piece: about when others answer. */
+const PAUSE = 0.8 * RATE;
 /** Kept of the silence before and after speech. */
 const MARGIN = 0.2 * RATE;
+/** Loud packets this close belong together, as the sounds of one word. */
+const CLOSE = 0.1 * RATE;
 /** Shorter than this it is a click; even a quick "yes" is longer. */
 const LEAST = 0.15 * RATE;
 /** A piece at most, and from where on a good moment to cut is looked for. */
@@ -270,17 +272,26 @@ export async function findSpeech(
   reader.finish();
   const end = (i: number) => at[i] + samples[i];
 
-  // From the first loud packet to the last before a pause.
-  const stretches: Array<{ from: number; to: number; loud: number }> = [];
+  // Loud packets in a row. In silence a browser still sends a few of full size
+  // every 0.4 seconds: too short for speech, they must not hide a pause.
+  const runs: Array<{ from: number; to: number; loud: number }> = [];
   for (let i = 0; i < size.length; i++) {
     if (size[i] <= QUIET_BYTES) continue;
-    const last = stretches.at(-1);
-    if (last && at[i] - end(last.to) < PAUSE) {
+    const last = runs.at(-1);
+    if (last && at[i] - end(last.to) <= CLOSE) {
       last.to = i;
       last.loud += samples[i];
     } else {
-      stretches.push({ from: i, to: i, loud: samples[i] });
+      runs.push({ from: i, to: i, loud: samples[i] });
     }
+  }
+  // From the first speech to the last before a pause.
+  const stretches: Array<{ from: number; to: number }> = [];
+  for (const { from, to, loud } of runs) {
+    if (loud < LEAST) continue;
+    const last = stretches.at(-1);
+    if (last && at[from] - end(last.to) < PAUSE) last.to = to;
+    else stretches.push({ from, to });
   }
   /** Where a piece ends: at the end, or at the quietest moment before 30 s. */
   const lastOfPiece = (from: number, to: number): number => {
@@ -305,7 +316,6 @@ export async function findSpeech(
   };
   const pieces: Piece[] = [];
   for (const stretch of stretches) {
-    if (stretch.loud < LEAST) continue;
     let { from, to } = stretch;
     const [start, stop] = [at[from], end(to)];
     while (from > 0 && start - at[from - 1] <= MARGIN) from -= 1;
