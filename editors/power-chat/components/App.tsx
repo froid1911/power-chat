@@ -914,6 +914,7 @@ function ServerScreen({
             onLeave={voice.leave}
             onHear={() => void voice.hear()}
             onCamera={(on) => void voice.setCamera(on)}
+            onFlipCamera={() => void voice.flipCamera()}
             onScreen={(on) => void voice.setScreen(on)}
             onHand={voice.setHand}
             onReact={(emoji) =>

@@ -121,6 +121,13 @@ export const VideoOffIcon = make(
     <path d="M10 6h2.5A2.5 2.5 0 0 1 15 8.5V11l6-3.5v9L18 14.7M15 15v.5a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 3 15.5v-7a2.5 2.5 0 0 1 2-2.45M3 3l18 18" />
   </>,
 );
+export const FlipCameraIcon = make(
+  <>
+    <path d="M20 11a8 8 0 0 0-14.5-3.6M4 13a8 8 0 0 0 14.5 3.6" />
+    <path d="M5 3.5v4.2h4.2M19 20.5v-4.2h-4.2" />
+    <circle cx="12" cy="12" r="2.4" />
+  </>,
+);
 export const ScreenIcon = make(
   <>
     <rect x="3" y="4" width="18" height="13" rx="2.5" />

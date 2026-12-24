@@ -3,11 +3,29 @@ import { createAudioSettings } from "./audio-settings.js";
 import { type CallTarget, createVoice, micMessage } from "./voice.js";
 import { createVoiceOptions } from "./voice-options.js";
 
+/** Stands in for LiveKit's track of a phone's camera. */
+class FakeCamera {
+  /** The cameras the phone has, and the ones that don't start. */
+  static has = ["user", "environment"];
+  static broken: string[] = [];
+  facing = "user";
+  attach = vi.fn();
+  detach = vi.fn();
+  stop = vi.fn();
+  attachedElements = [{ play: vi.fn(async () => undefined) }];
+  mediaStreamTrack = { getSettings: () => ({ facingMode: this.facing }) };
+  restartTrack = vi.fn(async ({ facingMode }: { facingMode: string }) => {
+    if (FakeCamera.broken.includes(facingMode)) {
+      throw Object.assign(new Error("no"), { name: "NotReadableError" });
+    }
+    if (FakeCamera.has.includes(facingMode)) this.facing = facingMode;
+  });
+}
 const picture = (source: string) => ({
   source,
   trackSid: `sid-${source}`,
   isMuted: false,
-  videoTrack: { attach: vi.fn(), detach: vi.fn() },
+  videoTrack: new FakeCamera(),
 });
 
 type Handler = (...args: never[]) => void;
@@ -32,7 +50,12 @@ class FakeRoom {
       const muted = track.mute.mock.calls.length > 0;
       this.localParticipant.trackPublications.set("microphone", { muted });
     }),
-    setCameraEnabled: vi.fn(async (on: boolean) => this.publish("camera", on)),
+    setCameraEnabled: vi.fn(
+      async (on: boolean, options?: { facingMode: string }) => {
+        this.publish("camera", on);
+        if (on && options) this.camera.facing = options.facingMode;
+      },
+    ),
     setScreenShareEnabled: vi.fn(async (on: boolean) =>
       this.publish("screen_share", on),
     ),
@@ -49,6 +72,11 @@ class FakeRoom {
     }),
   };
   remoteParticipants = new Map<string, unknown>();
+  get camera() {
+    const { trackPublications } = this.localParticipant;
+    return (trackPublications.get("camera") as ReturnType<typeof picture>)
+      .videoTrack;
+  }
   static cameraError: Error | null = null;
   publish(source: string, on: boolean) {
     if (on && FakeRoom.cameraError) throw FakeRoom.cameraError;
@@ -57,7 +85,12 @@ class FakeRoom {
     else trackPublications.delete(source);
   }
   connect = vi.fn(async (_url: string, _token: string) => undefined);
-  constructor(readonly options?: { audioCaptureDefaults: object }) {
+  constructor(
+    readonly options: {
+      audioCaptureDefaults?: object;
+      videoCaptureDefaults?: { resolution: object };
+    } = {},
+  ) {
     FakeRoom.all.push(this);
   }
   on(event: string, handler: Handler) {
@@ -158,6 +191,8 @@ beforeEach(() => {
   FakeRoom.all = [];
   FakeRoom.micError = null;
   FakeRoom.cameraError = null;
+  FakeCamera.has = ["user", "environment"];
+  FakeCamera.broken = [];
   FakePipeline.all = [];
   FakePipeline.working = true;
 });
@@ -554,6 +589,89 @@ describe("pictures in a call", () => {
     expect(voice.get().videoProblem).toMatch(/blocks the camera/);
     await voice.setScreen(true);
     expect(voice.get().videoProblem).toBeNull();
+  });
+});
+
+describe("a phone's two cameras", () => {
+  const withCamera = async () => {
+    const all = setUp(true);
+    await all.voice.join(all.target());
+    await all.voice.setCamera(true);
+    return { ...all, room: FakeRoom.all[0] };
+  };
+
+  it("take turns, as sharp as before, and the picture keeps its place", async () => {
+    const { voice, room } = await withCamera();
+    const [mine] = voice.get().videos;
+    expect(voice.get().backCamera).toBe(false);
+    await voice.flipCamera();
+    expect(voice.get()).toMatchObject({ camera: true, backCamera: true });
+    expect(room.camera.restartTrack).toHaveBeenLastCalledWith({
+      facingMode: "environment",
+      resolution: room.options.videoCaptureDefaults?.resolution,
+    });
+    expect(voice.get().videos).toEqual([mine]);
+    // The browser pauses it when its first camera goes.
+    expect(room.camera.attachedElements[0].play).toHaveBeenCalledTimes(1);
+    await voice.flipCamera();
+    expect(voice.get().backCamera).toBe(false);
+  });
+
+  it("swap once for two quick taps, and not while the camera is off", async () => {
+    const { voice, room } = await withCamera();
+    await Promise.all([voice.flipCamera(), voice.flipCamera()]);
+    expect(room.camera.restartTrack).toHaveBeenCalledTimes(1);
+    const { camera } = room;
+    await voice.setCamera(false);
+    await voice.flipCamera();
+    expect(camera.restartTrack).toHaveBeenCalledTimes(1);
+  });
+
+  it("keep the one in use through a break, and start with the front one in the next call", async () => {
+    const { voice, target } = await withCamera();
+    await voice.flipCamera();
+    FakeRoom.all[0].emit("Disconnected", 5);
+    await settle();
+    expect(voice.get()).toMatchObject({ camera: true, backCamera: true });
+    voice.leave();
+    await voice.join(target());
+    await voice.setCamera(true);
+    expect(voice.get()).toMatchObject({ camera: true, backCamera: false });
+  });
+
+  it("say so when there is only one", async () => {
+    const { voice } = await withCamera();
+    FakeCamera.has = ["user"];
+    await voice.flipCamera();
+    expect(voice.get()).toMatchObject({ camera: true, backCamera: false });
+    expect(voice.get().videoProblem).toMatch(/No other camera/);
+  });
+
+  it("go back to the first when the other doesn't start, or off when neither does", async () => {
+    const { voice } = await withCamera();
+    FakeCamera.broken = ["environment"];
+    await voice.flipCamera();
+    expect(voice.get()).toMatchObject({ camera: true, backCamera: false });
+    expect(voice.get().videoProblem).toMatch(/other camera couldn't/);
+    FakeCamera.broken = ["user", "environment"];
+    await voice.flipCamera();
+    expect(voice.get().camera).toBe(false);
+    expect(voice.get().videoProblem).toMatch(/Another app is using the camera/);
+  });
+
+  it("let go when the call ended while they swapped", async () => {
+    const { voice, room } = await withCamera();
+    const { camera } = room;
+    let taken = () => undefined as void;
+    camera.restartTrack.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (taken = resolve)),
+    );
+    const flipping = voice.flipCamera();
+    voice.leave();
+    taken();
+    await flipping;
+    expect(camera.stop).toHaveBeenCalled();
+    expect(voice.get()).toMatchObject({ phase: "idle", backCamera: false });
   });
 });
 

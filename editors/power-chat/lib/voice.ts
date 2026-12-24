@@ -68,6 +68,8 @@ export type VoiceState = {
   /** Whether this person's own camera is on, and their screen shared. */
   camera: boolean;
   screen: boolean;
+  /** One's own camera is the one on the back of a phone. */
+  backCamera: boolean;
   /** Why the camera or the screen isn't shown. */
   videoProblem: string | null;
 };
@@ -85,6 +87,7 @@ const IDLE: VoiceState = {
   videos: [],
   camera: false,
   screen: false,
+  backCamera: false,
   videoProblem: null,
 };
 
@@ -184,6 +187,9 @@ export function createVoice({
   const others = new Map<unknown, MediaStreamTrack>();
   /** The camera comes back by itself after a short break in the call. */
   let wantsCamera = false;
+  /** Which of a phone's cameras it is: the front one, or the one on the back. */
+  let facing: "user" | "environment" = "user";
+  let flipping = false;
   /** The microphone is there, muted, for a recording to start with. */
   let standsBy = false;
 
@@ -430,7 +436,19 @@ export function createVoice({
         );
       }
     }
-    set({ videos, camera, screen });
+    const backCamera = camera && facing === "environment";
+    set({ videos, camera, screen, backCamera });
+  };
+
+  /** One's own camera in the call, as the library holds it. */
+  const ownCamera = (live: LiveKit.Room) =>
+    live.localParticipant.getTrackPublication("camera" as LiveKit.Track.Source)
+      ?.videoTrack;
+
+  /** Goes by the camera the browser took, which may not be the one asked for. */
+  const seeFacing = (live: LiveKit.Room) => {
+    const taken = ownCamera(live)?.mediaStreamTrack.getSettings().facingMode;
+    if (taken === "user" || taken === "environment") facing = taken;
   };
 
   const setCamera = async (
@@ -443,7 +461,12 @@ export function createVoice({
     wantsCamera = on;
     if (!restoring) set({ videoProblem: null });
     try {
-      await live.localParticipant.setCameraEnabled(on);
+      await live.localParticipant.setCameraEnabled(
+        on,
+        // After a break in the call, the same one again.
+        on && facing === "environment" ? { facingMode: facing } : undefined,
+      );
+      if (on && room === live) seeFacing(live);
     } catch (error) {
       if (room !== live) return;
       wantsCamera = false;
@@ -456,6 +479,47 @@ export function createVoice({
         .catch(() => undefined);
     }
     if (room === live) lookAround();
+  };
+
+  /** Swaps a phone's front camera for the one on its back, or back again. */
+  const flipCamera = async (): Promise<void> => {
+    const live = room;
+    const track = live && ownCamera(live);
+    if (!track || !state.camera || flipping) return;
+    flipping = true;
+    set({ videoProblem: null });
+    const before = facing;
+    const { resolution } = live.options.videoCaptureDefaults ?? {};
+    const take = async (facingMode: typeof facing) => {
+      await track.restartTrack({ facingMode, resolution });
+      facing = facingMode;
+      seeFacing(live);
+      // One's own picture stopped with the first camera, and stays frozen.
+      for (const element of track.attachedElements) {
+        void element.play().catch(() => undefined);
+      }
+    };
+    let videoProblem: string | null = null;
+    try {
+      await take(before === "user" ? "environment" : "user");
+      if (facing === before) videoProblem = "No other camera was found.";
+    } catch {
+      // The library let go of the first camera to try the other one.
+      videoProblem = "The other camera couldn't be turned on.";
+      await take(before).catch(async (error: unknown) => {
+        videoProblem = cameraMessage(error);
+        if (room === live) await setCamera(false);
+      });
+    } finally {
+      flipping = false;
+    }
+    if (room !== live) {
+      // Out of the call while the browser was still asking.
+      track.stop();
+      return;
+    }
+    lookAround();
+    set({ videoProblem });
   };
 
   const setScreen = async (on: boolean): Promise<void> => {
@@ -711,6 +775,7 @@ export function createVoice({
       if (before && inCall()) gone(before);
       clearInterval(timer);
       wantsCamera = false;
+      facing = "user";
       standsBy = false;
       set({ ...IDLE, phase: "connecting", target });
       return connect(target, 0);
@@ -735,6 +800,7 @@ export function createVoice({
       return applyMic();
     },
     setCamera: (on: boolean) => setCamera(on),
+    flipCamera,
     setScreen,
     /** Raises one's hand, or lowers it. */
     setHand(hand: boolean): void {

@@ -9,6 +9,7 @@ import { voiceOptions } from "../lib/voice-options.js";
 import { type VideoFeed, voice, type VoiceState } from "../lib/voice.js";
 import {
   ExpandIcon,
+  FlipCameraIcon,
   HandIcon,
   MenuIcon,
   MicIcon,
@@ -38,7 +39,7 @@ const canShareScreen =
   "mediaDevices" in navigator &&
   "getDisplayMedia" in navigator.mediaDevices;
 
-function Picture({ feed }: { feed: VideoFeed }) {
+function Picture({ feed, mirrored }: { feed: VideoFeed; mirrored: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => (ref.current ? feed.show(ref.current) : undefined), [feed]);
   return (
@@ -50,12 +51,7 @@ function Picture({ feed }: { feed: VideoFeed }) {
       className={`absolute inset-0 h-full w-full ${
         feed.kind === "screen" ? "bg-black object-contain" : "object-cover"
       }`}
-      // One's own camera like a mirror, as everyone is used to.
-      style={
-        feed.mine && feed.kind === "camera"
-          ? { transform: "scaleX(-1)" }
-          : undefined
-      }
+      style={mirrored ? { transform: "scaleX(-1)" } : undefined}
     />
   );
 }
@@ -72,6 +68,7 @@ function Tile({
   talking,
   turn,
   large,
+  mirrored,
   onPick,
 }: {
   item: TileItem;
@@ -81,6 +78,7 @@ function Tile({
   turn: number;
   /** The one in front, with the others in a row below. */
   large: boolean;
+  mirrored: boolean;
   /** Brings it to the front, or back into the row. */
   onPick: () => void;
 }) {
@@ -97,7 +95,7 @@ function Tile({
       }}
     >
       {feed ? (
-        <Picture feed={feed} />
+        <Picture feed={feed} mirrored={mirrored} />
       ) : (
         <Avatar
           userId={person.userId}
@@ -201,6 +199,7 @@ export function VoiceStage({
   onLeave,
   onHear,
   onCamera,
+  onFlipCamera,
   onScreen,
   onHand,
   onReact,
@@ -223,6 +222,7 @@ export function VoiceStage({
   /** Lets the browser play the sound it held back. */
   onHear: () => void;
   onCamera: (on: boolean) => void;
+  onFlipCamera: () => void;
   onScreen: (on: boolean) => void;
   onHand: (up: boolean) => void;
   onReact: (emoji: string) => void;
@@ -319,6 +319,11 @@ export function VoiceStage({
       talking={joined && !!call?.speaking.has(item.person.userId)}
       turn={turnOf(item.person.userId)}
       large={large}
+      // One's own camera like a mirror, as everyone is used to; what the one
+      // on the back sees isn't oneself.
+      mirrored={
+        !!item.feed?.mine && item.feed.kind === "camera" && !call?.backCamera
+      }
       onPick={() => setPicked(large ? "all" : item.id)}
     />
   );
@@ -450,6 +455,19 @@ export function VoiceStage({
                       <VideoOffIcon size={22} />
                     )}
                   </RoundButton>
+                  {voiceOptions.phone && call.camera && (
+                    <RoundButton
+                      label={
+                        call.backCamera
+                          ? "Switch to the front camera"
+                          : "Switch to the back camera"
+                      }
+                      tone="plain"
+                      onClick={onFlipCamera}
+                    >
+                      <FlipCameraIcon size={22} />
+                    </RoundButton>
+                  )}
                   {canShareScreen && (
                     <RoundButton
                       label={
