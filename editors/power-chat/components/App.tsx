@@ -881,6 +881,7 @@ function ServerScreen({
           onSelect={selectChannel}
           onAddChannel={(categoryId) => setAddingChannel(categoryId)}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenNotifications={() => setNotifyOpen(true)}
           onEditProfile={() => setProfileOpen(true)}
           onToggleMute={toggleMute}
           onToggleDeafen={toggleDeafen}
@@ -1078,7 +1079,9 @@ function ServerScreen({
           api={api}
           serverId={serverId}
           address={address}
-          channel={channel && channel.kind !== "VOICE" ? channel : null}
+          channel={
+            !talk && channel && channel.kind !== "VOICE" ? channel : null
+          }
           drive={pushDrive}
           settings={pushSettings}
           hasVoice={hasVoice}

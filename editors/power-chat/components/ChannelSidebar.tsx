@@ -10,6 +10,7 @@ import {
   type ServerState,
 } from "../lib/server.js";
 import {
+  BellIcon,
   ChevronIcon,
   HashIcon,
   HeadphonesIcon,
@@ -56,6 +57,7 @@ export function ChannelSidebar({
   onSelect,
   onAddChannel,
   onOpenSettings,
+  onOpenNotifications,
   onEditProfile,
   onToggleMute,
   onToggleDeafen,
@@ -78,6 +80,7 @@ export function ChannelSidebar({
   onSelect: (channel: Channel) => void;
   onAddChannel: (categoryId: string | null) => void;
   onOpenSettings: () => void;
+  onOpenNotifications: () => void;
   onEditProfile: () => void;
   onToggleMute: () => void;
   onToggleDeafen: () => void;
@@ -351,6 +354,14 @@ export function ChannelSidebar({
             </IconButton>
           </>
         )}
+        {/* On a phone, where a conversation's header has no bell. */}
+        <IconButton
+          label="Notifications"
+          onClick={onOpenNotifications}
+          className="md:hidden!"
+        >
+          <BellIcon size={19} />
+        </IconButton>
         <IconButton label="Edit your profile" onClick={onEditProfile}>
           <SettingsIcon size={19} />
         </IconButton>

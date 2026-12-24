@@ -189,6 +189,10 @@ export function NotificationSettings({
                 </span>
               </label>
             ))}
+            <p className="mt-2 text-[13.5px] leading-5 text-[var(--pc-text-2)]">
+              Direct messages always notify you, unless you mute the
+              conversation.
+            </p>
           </fieldset>
           <MuteRow
             what="this server"

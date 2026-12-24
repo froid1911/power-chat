@@ -169,7 +169,7 @@ The app and the badge share one request per server, asked again every 30 seconds
 
 ## Push notifications
 
-The bell in a channel's header turns on notifications for this device. They arrive when you aren't using Power Chat: in another tab, with Connect closed, and on a phone. Clicking one opens its channel. They need Connect 6.3.4 or later, built with offline support (the default); in Vetra's development Connect they aren't available.
+The bell in a channel's header, and on a phone also next to your name under the channel list, turns on notifications for this device. They arrive when you aren't using Power Chat: in another tab, with Connect closed, and on a phone. Clicking one opens its channel. They need Connect 6.3.4 or later, built with offline support (the default); in Vetra's development Connect they aren't available.
 
 - **What you hear about** is set per server: all messages, only mentions (@you, @everyone and replies to you; the default), or nothing.
 - **Mute** a server or a channel for 1 hour, 8 hours, or until you turn it back on. It applies on all your devices. A muted channel shows no unread mark, in the app and on the drive's badge, but still counts mentions.
