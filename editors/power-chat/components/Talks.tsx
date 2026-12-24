@@ -9,6 +9,7 @@ import {
 import type { ChatApi, Talk } from "../lib/api.js";
 import { ChatProvider, useChatEvents } from "../lib/chat.js";
 import type { Me } from "../lib/identity.js";
+import { useNarrow } from "../lib/narrow.js";
 import {
   type Member,
   type ServerState,
@@ -16,6 +17,7 @@ import {
   topRole,
 } from "../lib/server.js";
 import { muteLabel } from "../lib/push.js";
+import { useSwipe } from "../lib/swipe.js";
 import {
   otherIn,
   talkAsServer,
@@ -386,6 +388,9 @@ function OpenTalk({
   const [managing, setManaging] = useState(false);
   const [query, setQuery] = useState<string | null>(null);
   const [jump, setJump] = useState<string | null>(null);
+  const swipe = useSwipe(useNarrow(), (to) => {
+    if (to === "right") setQuery(null);
+  });
   const source: TalkSource = api;
 
   // Read while the page shows it: when it opens, when something new comes,
@@ -450,7 +455,10 @@ function OpenTalk({
         }}
       />
       {query && (
-        <div className="md:contents! max-md:absolute! max-md:inset-y-0! max-md:right-0! max-md:z-40! max-md:flex! max-md:w-[min(92vw,420px)]! max-md:shadow-2xl! max-md:*:w-full!">
+        <div
+          className="md:contents! max-md:absolute! max-md:inset-y-0! max-md:right-0! max-md:z-40! max-md:flex! max-md:w-[min(92vw,420px)]! max-md:shadow-2xl! max-md:*:w-full!"
+          {...swipe}
+        >
           <SearchPanel
             key={query}
             query={query}

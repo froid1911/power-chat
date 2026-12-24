@@ -4,6 +4,7 @@ import { gifOf } from "../lib/files.js";
 import { isEmojiOnly, renderMessage, shortTime, stamp } from "../lib/format.js";
 import { useNames } from "../lib/profiles.js";
 import { mentions, type Mentioned } from "../lib/mentions.js";
+import { LONG_PRESS_MS } from "../lib/swipe.js";
 import {
   EmojiPicker,
   useQuickReactions,
@@ -13,8 +14,6 @@ import { EditIcon, MoreIcon, ReplyIcon, SmileIcon } from "./icons.js";
 import { GifEmbed, MessageFiles } from "./MessageFiles.js";
 import { MessageMenu } from "./MessageMenu.js";
 import { Avatar } from "./ui.js";
-
-const LONG_PRESS_MS = 450;
 
 /** A quoted message's text, or what it sent when it was only files. */
 function quoteOf(reply: NonNullable<ChatMessage["reply"]>): string {

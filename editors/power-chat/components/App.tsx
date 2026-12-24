@@ -31,6 +31,7 @@ import { useTalks, useTalksCatchingUp } from "../lib/use-talks.js";
 import { mentions } from "../lib/mentions.js";
 import { nameProblem } from "../lib/names.js";
 import { useNarrow } from "../lib/narrow.js";
+import { useSwipe } from "../lib/swipe.js";
 import { useSession } from "../lib/use-session.js";
 import { channelFromSearch, talkFromSearch } from "../lib/push.js";
 import { wantsSound } from "../lib/sound.js";
@@ -343,7 +344,7 @@ function useFonts(): void {
 function Shell({ children }: { children: ReactNode }) {
   useFonts();
   return (
-    <div className="pc-root relative flex h-full min-h-[560px] w-full overflow-hidden">
+    <div className="pc-root relative flex h-full w-full overflow-hidden">
       {children}
     </div>
   );
@@ -807,6 +808,16 @@ function ServerScreen({
     />
   ) : null;
   const drawerOpen = narrow && (navOpen || right !== null);
+  // A swipe pulls in the panel of the side it comes from, or pushes the open
+  // one back out.
+  const swipe = useSwipe(narrow, (to) => {
+    if (to === "right") {
+      if (right) closeDrawers();
+      else setNavOpen(true);
+    } else if (navOpen) closeDrawers();
+    else if (!right && !talk && channel?.kind !== "VOICE")
+      setMobileMembers(true);
+  });
 
   // Escape closes a drawer on a phone, as it closes a dialog.
   useEffect(() => {
@@ -825,7 +836,7 @@ function ServerScreen({
   }
 
   return (
-    <>
+    <div className="contents" {...swipe}>
       {/* On a phone the channel list slides in from the left, over the chat. */}
       <div
         className={`md:contents! max-md:absolute! max-md:inset-y-0! max-md:left-0! max-md:z-40! max-md:flex! max-md:w-[min(85vw,320px)]! max-md:shadow-2xl! max-md:transition-transform! max-md:duration-200! max-md:*:w-full! ${
@@ -1114,7 +1125,7 @@ function ServerScreen({
           </div>
         ))}
       </div>
-    </>
+    </div>
   );
 }
 

@@ -41,6 +41,13 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  /* Connect's page is 100vh high, which a phone's browser counts as if its
+     address bar were hidden: the page is taller than the screen, and scrolls
+     the chat's header away. This is the height one can see. */
+  .h-screen:has(.pc-root) {
+    height: 100dvh !important;
+  }
+
   .pc-root *::selection {
     background: rgba(255, 181, 71, 0.35);
   }
