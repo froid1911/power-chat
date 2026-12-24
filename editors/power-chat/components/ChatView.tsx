@@ -633,7 +633,7 @@ export function ChatView({
             e.preventDefault();
             openActiveMenu();
           }}
-          className="pc-scroll absolute inset-0 overflow-y-auto pb-4 outline-none focus-visible:shadow-[inset_0_0_0_2px_rgba(255,181,71,0.35)]"
+          className="pc-scroll absolute inset-0 overflow-x-hidden overflow-y-auto pb-4 outline-none focus-visible:shadow-[inset_0_0_0_2px_rgba(255,181,71,0.35)]"
         >
           {!view.hasMore && !view.loading && (
             <div className="px-4 pb-2 pt-10">

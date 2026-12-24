@@ -78,15 +78,21 @@ function useDownload(message: ChatMessage, file: Attachment) {
   };
 }
 
+/** The size of a picture on its own, which keeps its shape on a narrow screen. */
+function ownShape(file: Attachment) {
+  const { width, height } = fitBox(file.width, file.height, 400, 320);
+  return { width, aspectRatio: width / height };
+}
+
 function Picture({
   message,
   file,
-  box,
+  size,
   onOpen,
 }: {
   message: ChatMessage;
   file: Attachment;
-  box: { width: number; height: number };
+  size: { width: number; height?: number; aspectRatio?: number };
   onOpen: (url: string) => void;
 }) {
   const [ref, seen] = useSeen<HTMLButtonElement>();
@@ -98,7 +104,7 @@ function Picture({
       onClick={() => url && onOpen(url)}
       aria-label={`Open ${file.fileName}`}
       className="group/pic relative block overflow-hidden rounded-lg bg-[var(--pc-raised)]"
-      style={{ width: box.width, height: box.height, maxWidth: "100%" }}
+      style={{ ...size, maxWidth: "100%" }}
     >
       {url ? (
         <img
@@ -308,17 +314,17 @@ export function MessageFiles({ message }: { message: ChatMessage }) {
   return (
     <div className="mt-1.5 flex flex-col items-start gap-1.5">
       {pictures.length > 0 && (
-        <div className={single ? "" : "grid max-w-[448px] grid-cols-2 gap-1"}>
+        <div
+          className={
+            single ? "max-w-full" : "grid max-w-[448px] grid-cols-2 gap-1"
+          }
+        >
           {pictures.map((file) => (
             <Picture
               key={file.id}
               message={message}
               file={file}
-              box={
-                single
-                  ? fitBox(file.width, file.height, 400, 320)
-                  : { width: 222, height: 180 }
-              }
+              size={single ? ownShape(file) : { width: 222, height: 180 }}
               onOpen={(url) => setOpen({ file, url })}
             />
           ))}
@@ -364,7 +370,7 @@ export function GifEmbed({ url }: { url: string }) {
       loading="lazy"
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
-      className="mt-0.5 max-h-[300px] max-w-[400px] rounded-lg"
+      className="mt-0.5 max-h-[300px] max-w-[min(100%,400px)] rounded-lg"
     />
   );
 }
