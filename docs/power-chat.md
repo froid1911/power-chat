@@ -151,7 +151,11 @@ Without a session the server shows no messages and takes none. The app then says
 
 ## On a phone
 
-Below 768px the chat fills the screen, and its header and composer always show. ☰ in the header slides the channel list in from the left; the members button slides the member list in from the right, as do search and the Scale Lab. Swiping does the same, from anywhere in the chat: to the right for the channels, to the left for the members, and back to close either. Swiping in a code block, a text field or a dialog leaves the panels alone. Tapping outside a panel, picking a channel or pressing Escape closes it too. The composer uses 16px text, so phones don't zoom into it, and keeps clear of the screen's bottom edge; long-press a message for its menu. Connect shows its own drive bar under the page.
+Below 768px the chat fills the screen, and its header and composer always show. ☰ in the header slides the channel list in from the left; the members button slides the member list in from the right, as do search and the Scale Lab. Swiping to the right goes back to the channels from anywhere in the chat, or closes the panel on the right. Swiping to the left closes the channels; on the header or beside the messages it opens the members.
+
+A message follows a finger to the left, as in Discord, and the gap shows what letting go does: reply, or, pulled further, edit when it is your own. A code block that scrolls sideways scrolls first, and dialogs and players keep their own touches.
+
+Tapping outside a panel, picking a channel or pressing Escape closes it too. The composer uses 16px text, so phones don't zoom into it, and keeps clear of the screen's bottom edge; long-press a message for its menu. An open chat takes the whole screen: Connect's bar of apps, which it shows under the page on a phone, comes with the channel list instead, by swiping to the right or with ☰.
 
 ## Unread messages and the drive badge
 

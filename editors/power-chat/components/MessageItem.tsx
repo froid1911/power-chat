@@ -4,7 +4,7 @@ import { gifOf } from "../lib/files.js";
 import { isEmojiOnly, renderMessage, shortTime, stamp } from "../lib/format.js";
 import { useNames } from "../lib/profiles.js";
 import { mentions, type Mentioned } from "../lib/mentions.js";
-import { LONG_PRESS_MS } from "../lib/swipe.js";
+import { LONG_PRESS_MS, usePull } from "../lib/swipe.js";
 import {
   EmojiPicker,
   useQuickReactions,
@@ -128,6 +128,12 @@ export const MessageItem = memo(function MessageItem({
     if (press.current) clearTimeout(press.current);
     press.current = null;
   };
+  // Pulled to the left by a finger, as in Discord: reply, or further, edit.
+  const { pull, ...pulling } = usePull(
+    rootRef,
+    { enabled: actionable && !menu && !picker, canEdit: own },
+    (to) => (to === "edit" ? startEdit() : actions.onReply(message)),
+  );
 
   useEffect(() => {
     if (editing) {
@@ -158,7 +164,7 @@ export const MessageItem = memo(function MessageItem({
           : "hover:bg-black/[0.06]"
       } ${highlighted ? "pc-flash" : ""} ${message.pending ? "opacity-60" : ""} ${menu || active ? "bg-black/[0.06]" : ""} ${
         active ? "shadow-[inset_2px_0_0_var(--pc-amber)]" : ""
-      }`}
+      } ${pull ? "pc-pull" : ""} ${pull?.letGo ? "pc-pull-back" : ""}`}
       onContextMenu={(e) => {
         // Keep the browser's menu for copying a selection or a link, and
         // leave the open menu and picker, which sit inside this row, alone.
@@ -183,6 +189,7 @@ export const MessageItem = memo(function MessageItem({
         );
       }}
       onTouchStart={(e) => {
+        pulling.onTouchStart(e);
         if (
           !actionable ||
           (e.target as HTMLElement).closest("[role=menu], [role=dialog]")
@@ -195,10 +202,36 @@ export const MessageItem = memo(function MessageItem({
           setMenu({ x: touch.clientX, y: touch.clientY, keyboard: false });
         }, LONG_PRESS_MS);
       }}
-      onTouchMove={cancelPress}
-      onTouchEnd={cancelPress}
-      onTouchCancel={cancelPress}
+      onTouchMove={(e) => {
+        cancelPress();
+        pulling.onTouchMove(e);
+      }}
+      onTouchEnd={() => {
+        cancelPress();
+        pulling.onTouchEnd();
+      }}
+      onTouchCancel={() => {
+        cancelPress();
+        pulling.onTouchCancel();
+      }}
     >
+      {pull && (
+        <div aria-hidden="true" className="pc-pull-gap">
+          <span
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition duration-150 ${
+              pull.step
+                ? "bg-[var(--pc-amber)] text-[var(--pc-amber-ink)]"
+                : "scale-75 bg-[var(--pc-raised)] text-[var(--pc-text-2)]"
+            }`}
+          >
+            {pull.step === "edit" ? (
+              <EditIcon size={18} />
+            ) : (
+              <ReplyIcon size={19} />
+            )}
+          </span>
+        </div>
+      )}
       <div className="w-10 shrink-0">
         {grouped ? (
           <span

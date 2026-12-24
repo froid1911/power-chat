@@ -48,6 +48,17 @@
     height: 100dvh !important;
   }
 
+  /* On a phone Connect puts its bar of apps under the page. An open chat takes
+     that room; the bar comes with the chat's menu. */
+  @media (width < 40rem) {
+    [data-connect-sidebar]:has(~ * [data-full-view]) {
+      display: none !important;
+    }
+    [data-connect-sidebar] ~ * .pc-root:has([data-full-view]) {
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+  }
+
   .pc-root *::selection {
     background: rgba(255, 181, 71, 0.35);
   }
@@ -102,6 +113,31 @@
   .pc-message-text {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  /* The browser scrolls the messages up and down; sideways moves are ours. */
+  .pc-root [data-message-list] {
+    touch-action: pan-y pinch-zoom;
+  }
+  /* A message pulled to the left by a finger, and the gap it leaves, with
+     the icon of what letting go does. */
+  .pc-pull {
+    transform: translateX(calc(var(--pc-pull, 0px) * -1));
+  }
+  .pc-pull-back {
+    transition: transform 180ms ease-out;
+  }
+  .pc-pull-gap {
+    position: absolute;
+    inset: 0 auto 0 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--pc-pull, 0px);
+    overflow-x: clip;
+    pointer-events: none;
+  }
+  .pc-pull-back > .pc-pull-gap {
+    transition: width 180ms ease-out;
   }
   .pc-message-text code {
     font-family: var(--pc-mono);

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { followFinger, type Swipe } from "./swipe.js";
+import { followFinger, pullAt, pulledBy, type Swipe } from "./swipe.js";
 
 /** Moves a finger through points `[x, y, ms]` and lists the swipes seen. */
 function swipesOf(...points: Array<[number, number, number]>): Swipe[] {
@@ -44,4 +44,20 @@ it("ends with the touch", () => {
   finger.start(20, 300, 0);
   finger.stop();
   expect(finger.move(200, 300, 40)).toBeNull();
+});
+
+it("replies to a pulled message, and edits your own when pulled further", () => {
+  const steps = (canEdit: boolean) =>
+    [0, -40, -80, -160, -400].map((dx) =>
+      pullAt(pulledBy(dx, canEdit), canEdit),
+    );
+  expect(steps(true)).toEqual([null, null, "reply", "edit", "edit"]);
+  expect(steps(false)).toEqual([null, null, "reply", "reply", "reply"]);
+});
+
+it("holds a pulled message back past its last step, and never to the right", () => {
+  expect(pulledBy(-60, false)).toBe(50);
+  expect(pulledBy(-400, false)).toBeLessThan(150);
+  expect(pulledBy(-400, true)).toBeLessThan(220);
+  expect(pulledBy(80, true)).toBe(0);
 });

@@ -813,7 +813,11 @@ function ServerScreen({
   const swipe = useSwipe(narrow, (to) => {
     if (to === "right") {
       if (right) closeDrawers();
-      else setNavOpen(true);
+      else {
+        // The keyboard would cover the menu.
+        (document.activeElement as HTMLElement | null)?.blur();
+        setNavOpen(true);
+      }
     } else if (navOpen) closeDrawers();
     else if (!right && !talk && channel?.kind !== "VOICE")
       setMobileMembers(true);
@@ -836,7 +840,13 @@ function ServerScreen({
   }
 
   return (
-    <div className="contents" {...swipe}>
+    // On a phone the chat then has the whole screen (see style.css). Without a
+    // channel there is no ☰ to bring Connect's bar of apps back, so it stays.
+    <div
+      className="contents"
+      data-full-view={!navOpen && (talk || channel) ? "" : undefined}
+      {...swipe}
+    >
       {/* On a phone the channel list slides in from the left, over the chat. */}
       <div
         className={`md:contents! max-md:absolute! max-md:inset-y-0! max-md:left-0! max-md:z-40! max-md:flex! max-md:w-[min(85vw,320px)]! max-md:shadow-2xl! max-md:transition-transform! max-md:duration-200! max-md:*:w-full! ${
