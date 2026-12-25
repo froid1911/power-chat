@@ -80,8 +80,6 @@ export type ChatFeatures = {
   recordingDays: number;
   /** Who turns the sound into text. */
   transcribedBy: string | null;
-  /** Where profile pictures are; null where Renown has no say. */
-  picturesPath: string | null;
   /** Who sums up what goes to a knowledge vault; null without a summary. */
   summarizedBy: string | null;
   /** Whether it knows who is calling; an open one believes any id. */
@@ -102,8 +100,6 @@ export type Talk = {
     online: boolean;
     /** Blocked by the person looking. */
     blocked: boolean;
-    /** Which picture they have; see {@link Profile}. */
-    picture: string | null;
   }>;
   unread: number;
   muted: boolean;
@@ -332,15 +328,19 @@ export type Profile = {
   name: string;
   /** Whether that name comes from Renown. */
   fromRenown: boolean;
-  /** Which picture they have, or null; changes with the picture. */
-  picture: string | null;
+};
+/** A name someone has at Renown. */
+export type OwnName = {
+  kind: "DISPLAY_NAME" | "HANDLE" | "USERNAME";
+  name: string;
 };
 export type OwnProfile = {
   /** False when Renown has never answered. */
   known: boolean;
-  /** Their real name there, or null. */
+  /** The name there that they go by, or null. */
   name: string | null;
-  hasPicture: boolean;
+  /** All their names there. A server from before 1.15.0 doesn't say. */
+  names?: OwnName[];
 };
 
 export class ChatApiError extends Error {
@@ -648,7 +648,7 @@ export class ChatApi {
   async features(): Promise<ChatFeatures> {
     try {
       const data = await this.call<{ powerChatFeatures: ChatFeatures }>(
-        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice recording recordingsPath recordingDays transcribedBy summarizedBy picturesPath checksIdentity } }`,
+        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice recording recordingsPath recordingDays transcribedBy summarizedBy checksIdentity } }`,
       );
       return data.powerChatFeatures;
     } catch (error) {
@@ -667,7 +667,6 @@ export class ChatApi {
         recordingsPath: null,
         recordingDays: 0,
         transcribedBy: null,
-        picturesPath: null,
         summarizedBy: null,
         checksIdentity: true,
       };
@@ -682,7 +681,7 @@ export class ChatApi {
     const data = await this.call<{
       powerChatProfiles: { people: Profile[]; former: string[] };
     }>(
-      `query($serverId:String!,$viewerId:String,$fresh:Boolean){ powerChatProfiles(serverId:$serverId,viewerId:$viewerId,fresh:$fresh){ people { userId name fromRenown picture } former } }`,
+      `query($serverId:String!,$viewerId:String,$fresh:Boolean){ powerChatProfiles(serverId:$serverId,viewerId:$viewerId,fresh:$fresh){ people { userId name fromRenown } former } }`,
       { serverId, viewerId: this.viewerId, fresh },
     );
     return data.powerChatProfiles;
@@ -690,31 +689,21 @@ export class ChatApi {
 
   /** The caller at Renown; null where names don't come from there. */
   async ownProfile(): Promise<OwnProfile | null> {
-    const data = await this.call<{ powerChatOwnProfile: OwnProfile | null }>(
-      `{ powerChatOwnProfile { known name hasPicture } }`,
-    );
-    return data.powerChatOwnProfile;
+    const ask = async (fields: string) => {
+      const data = await this.call<{ powerChatOwnProfile: OwnProfile | null }>(
+        `{ powerChatOwnProfile { ${fields} } }`,
+      );
+      return data.powerChatOwnProfile;
+    };
+    return ask("known name names { kind name }").catch(() => ask("known name"));
   }
 
-  /** Someone's profile picture, through this server and never from elsewhere. */
-  async fetchPicture(
-    picturesPath: string,
-    serverId: string,
-    userId: string,
-    /** Part of the address, so that the browser keeps each one. */
-    version: string,
-  ): Promise<Blob> {
-    const url = new URL(
-      `${picturesPath}/${encodeURIComponent(serverId)}/${encodeURIComponent(userId)}`,
-      new URL(this.graphqlBase).origin,
+  /** Has the caller go by another of their names at Renown. */
+  async chooseName(serverId: string, kind: OwnName["kind"]): Promise<void> {
+    await this.call(
+      `mutation($serverId:String!,$kind:PowerChatNameKind!){ powerChatChooseName(serverId:$serverId,kind:$kind) }`,
+      { serverId, kind },
     );
-    url.searchParams.set("v", version);
-    if (this.viewerId) url.searchParams.set("viewer", this.viewerId);
-    const response = await fetch(url, { headers: await authorization() });
-    if (!response.ok) {
-      throw new ChatApiError(`No picture (${response.status}).`);
-    }
-    return response.blob();
   }
 
   async gifs(serverId: string, query: string): Promise<Gif[]> {
@@ -855,7 +844,7 @@ export class ChatApi {
 
   async talks(): Promise<Talk[]> {
     const data = await this.call<{ powerChatConversations: Talk[] }>(
-      `query($viewerId:String!){ powerChatConversations(viewerId:$viewerId){ id kind name createdBy createdAt lastMessageAt unread muted participants { userId userName avatarColor online blocked picture } } }`,
+      `query($viewerId:String!){ powerChatConversations(viewerId:$viewerId){ id kind name createdBy createdAt lastMessageAt unread muted participants { userId userName avatarColor online blocked } } }`,
       { viewerId: this.viewerId },
     );
     return data.powerChatConversations;

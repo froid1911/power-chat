@@ -1,11 +1,15 @@
 /**
- * What Renown last said about each signed-in person, so that names and
- * pictures survive a Renown that is slow or down, and the names people had
- * in a server, so that older @mentions still find them.
+ * What Renown last said about each signed-in person, so that names survive a
+ * Renown that is slow or down, and the names people had in a server, so that
+ * older @mentions still find them.
  */
-import type { IRelationalDb } from "@powerhousedao/shared/processors";
+import {
+  type IRelationalDb,
+  namespaceSchemaOf,
+} from "@powerhousedao/shared/processors";
+import { sql } from "kysely";
 import { nameKey } from "../../document-models/chat-server/v2/names.js";
-import type { RenownAnswer } from "./renown.js";
+import { chosenName, type NameKind, type RenownAnswer } from "./renown.js";
 
 export const PROFILES_NAMESPACE = "power-chat-profiles";
 
@@ -13,8 +17,12 @@ export interface ProfilesDB {
   profiles: {
     /** In lower case. */
     address: string;
+    /** The first of their names; all a version before 1.15 knows. */
     name: string | null;
-    picture: string | null;
+    /** All of them, as JSON. Null until Renown was asked by 1.15 or later. */
+    names: string | null;
+    /** The kind of name they want to go by. */
+    chosen: string | null;
     checked_at: string;
   };
   former_names: {
@@ -25,7 +33,14 @@ export interface ProfilesDB {
   };
 }
 
-export type KnownProfile = RenownAnswer & { checkedAt: number };
+export type KnownProfile = {
+  /** What they go by, or null for someone without a name at Renown. */
+  name: string | null;
+  names: RenownAnswer;
+  /** The kind they chose, which Renown may not have a name of any more. */
+  chosen: string | null;
+  checkedAt: number;
+};
 
 /** At most this many earlier names of one person count. */
 const MAX_FORMER = 10;
@@ -38,9 +53,16 @@ export async function setUpProfiles(
     .ifNotExists()
     .addColumn("address", "varchar(64)", (col) => col.primaryKey())
     .addColumn("name", "varchar(255)")
+    // Unused since 1.15.0; a Switchboard that goes back to 1.14 needs it.
     .addColumn("picture", "text")
     .addColumn("checked_at", "varchar(32)", (col) => col.notNull())
     .execute();
+  // Since 1.15.0. A raw statement isn't namespaced for us: name the schema.
+  const schema = namespaceSchemaOf(db);
+  const profiles = schema ? sql.id(schema, "profiles") : sql.id("profiles");
+  await sql`alter table ${profiles}
+    add column if not exists names text,
+    add column if not exists chosen varchar(16)`.execute(db);
   await db.schema
     .createTable("former_names")
     .ifNotExists()
@@ -68,14 +90,18 @@ export async function profilesOf(
     .where("address", "in", addresses)
     .execute();
   return new Map(
-    rows.map((row) => [
-      row.address,
-      {
-        name: row.name,
-        picture: row.picture,
-        checkedAt: Date.parse(row.checked_at),
-      },
-    ]),
+    rows.map(({ address, name, names: json, chosen, checked_at }) => {
+      const names = json ? (JSON.parse(json) as RenownAnswer) : [];
+      return [
+        address,
+        {
+          name: chosenName(names, chosen) ?? name,
+          names,
+          chosen,
+          checkedAt: Date.parse(checked_at),
+        },
+      ];
+    }),
   );
 }
 
@@ -89,20 +115,33 @@ export async function saveProfiles(
   await db
     .insertInto("profiles")
     .values(
-      [...answers].map(([address, { name, picture }]) => ({
+      [...answers].map(([address, names]) => ({
         address,
-        name,
-        picture,
+        name: chosenName(names, null),
+        names: JSON.stringify(names),
         checked_at,
       })),
     )
     .onConflict((oc) =>
       oc.column("address").doUpdateSet((eb) => ({
         name: eb.ref("excluded.name"),
-        picture: eb.ref("excluded.picture"),
+        names: eb.ref("excluded.names"),
         checked_at: eb.ref("excluded.checked_at"),
       })),
     )
+    .execute();
+}
+
+/** Remembers which kind of name someone known wants to go by. */
+export async function chooseKind(
+  db: IRelationalDb<ProfilesDB>,
+  address: string,
+  chosen: NameKind,
+): Promise<void> {
+  await db
+    .updateTable("profiles")
+    .set({ chosen })
+    .where("address", "=", address)
     .execute();
 }
 

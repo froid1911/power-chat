@@ -9,7 +9,7 @@ import { ChatLinks, readLink } from "./links.js";
 import { meansThem, type Mentioned } from "./mentions.js";
 
 const INLINE =
-  /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>]+[^\s<>.,;:!?)])|(@[\p{L}\p{N}_.-]+)/gu;
+  /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>]+[^\s<>.,;:!?)])|(@[\p{L}\p{N}_.-]*[\p{L}\p{N}_-])/gu;
 
 /** A link in a message. One into the chat says where it leads, and stays here. */
 function Link({ url }: { url: string }) {
@@ -34,7 +34,6 @@ function Link({ url }: { url: string }) {
       }}
     >
       {links.nameOf(link)}
-      {link.messageId && " › message"}
     </a>
   );
 }

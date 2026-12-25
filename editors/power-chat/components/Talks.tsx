@@ -65,7 +65,6 @@ function TalkAvatar({
     return (
       <Avatar
         userId={other.userId}
-        picture={{ place: talk.id, version: other.picture ?? null }}
         name={other.userName}
         color={other.avatarColor}
         size={size}

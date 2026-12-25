@@ -11,12 +11,11 @@ import {
   type ProfilesDB,
   setUpProfiles,
 } from "./profile-store.js";
-import { RenownSource } from "./renown.js";
+import { realNames, RenownSource } from "./renown.js";
 
 const ANN = `0x${"a".repeat(36)}0001`;
 const BOB = `0x${"b".repeat(36)}0002`;
 const CLEO = `0x${"c".repeat(36)}0003`;
-const PNG = { type: "image/png", bytes: Buffer.from("png") };
 
 /**
  * The API over one real Chat Server document in memory, with `renown` for
@@ -24,7 +23,7 @@ const PNG = { type: "image/png", bytes: Buffer.from("png") };
  */
 async function setUp(
   members: Array<[string, string]>,
-  renown: { says: Record<string, { name?: string; picture?: string }> | null },
+  renown: { says: Record<string, { name?: string; ens?: string }> | null },
   policy = "DOCUMENT_PERMISSIONS",
 ) {
   const db =
@@ -68,7 +67,6 @@ async function setUp(
   };
   // Outside a mutation, a request's own write client refuses.
   setServerWriter({ execute } as never);
-  const pictures = vi.fn(() => Promise.resolve(PNG));
   const host = Object.create(
     PowerChatApiSubgraph.prototype,
   ) as PowerChatApiSubgraph;
@@ -84,18 +82,14 @@ async function setUp(
         renown.says
           ? Promise.resolve(
               new Map(
-                addresses.map((a) => [
-                  a,
-                  {
-                    name: renown.says?.[a]?.name ?? null,
-                    picture: renown.says?.[a]?.picture ?? null,
-                  },
-                ]),
+                addresses.map((a) => {
+                  const { name, ens } = renown.says?.[a] ?? {};
+                  return [a, realNames({ displayName: name, username: ens })];
+                }),
               ),
             )
           : Promise.reject(new Error("down")),
     ),
-    pictures: { get: pictures },
     clientsOf: () => clients,
     loadServer: () =>
       Promise.resolve({ state: document.state.global, version: 2, document }),
@@ -115,7 +109,6 @@ async function setUp(
     db,
     as,
     execute,
-    pictures,
     later: () => (time += 10 * 60_000),
     names: () => document.state.global.members.map((m) => m.name),
     state: () => document.state.global,
@@ -204,6 +197,43 @@ describe("names from Renown in a server", () => {
   });
 });
 
+describe("the name someone goes by", () => {
+  const both = { [ANN]: { name: "Ann", ens: "ann.eth" } };
+  it("is the one they chose, here and in what they were called", async () => {
+    const { host, names, db, state, later } = await setUp([[ANN, "Ann"]], {
+      says: both,
+    });
+    await host.syncProfiles("s");
+    expect(names()).toEqual(["Ann"]);
+    expect(await host.book.choose(ANN, "USERNAME")).toBe(true);
+    await host.takeRenownNames("s");
+    expect(names()).toEqual(["ann.eth"]);
+    expect((await formerNames(db, "s", state().members)).get(ANN)).toEqual([
+      "Ann",
+    ]);
+    later();
+    await host.syncProfiles("s");
+    expect(names()).toEqual(["ann.eth"]);
+    // And back: the earlier name was still theirs.
+    await host.book.choose(ANN, "DISPLAY_NAME");
+    await host.takeRenownNames("s");
+    expect(names()).toEqual(["Ann"]);
+  });
+  it("can't become someone else's", async () => {
+    const { host, names } = await setUp(
+      [
+        [BOB, "ann.eth"],
+        [ANN, "Ann"],
+      ],
+      { says: both },
+    );
+    await host.syncProfiles("s");
+    await host.book.choose(ANN, "USERNAME");
+    await host.takeRenownNames("s");
+    expect(names()).toEqual(["ann.eth", "ann.eth (0001)"]);
+  });
+});
+
 describe("the name someone joins with", () => {
   const join = async (
     says: Record<string, { name?: string }> | null,
@@ -268,62 +298,5 @@ describe("how a caller is shown", () => {
       "0xbbbb…0002",
     );
     expect(await host.shownAs(as(), "s", "guest-1", claimed)).toEqual(claimed);
-  });
-});
-
-describe("who gets a picture", () => {
-  const X = "https://a.example/x.png";
-  const ready = async (policy?: string) => {
-    const all = await setUp(
-      [
-        [ANN, "Ann"],
-        ["guest-1", "Gus"],
-      ],
-      { says: { [ANN]: { picture: X }, [BOB]: { picture: X } } },
-      policy,
-    );
-    await all.host.book.refresh([ANN, BOB]);
-    return all;
-  };
-  it("is whoever may use the server, for its members alone", async () => {
-    const { host, pictures } = await ready();
-    const good = await host.servePicture("s", ANN, ANN, "");
-    expect(good.status).toBe(200);
-    expect(good.headers.get("content-type")).toBe("image/png");
-    expect(good.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(good.headers.get("cache-control")).toMatch(/private/);
-    expect(pictures).toHaveBeenCalledTimes(1);
-    // Kept out; not a member; a guest; someone unheard of.
-    for (const [who, by] of [
-      [ANN, CLEO],
-      [BOB, ANN],
-      ["guest-1", ANN],
-      [CLEO, ANN],
-    ]) {
-      expect((await host.servePicture("s", who, by, "")).status).toBe(404);
-    }
-    expect(pictures).toHaveBeenCalledTimes(1);
-  });
-  it("may keep the one they asked for, until there is another", async () => {
-    const { host } = await ready();
-    const { people } = await host.profilesIn({} as never, "s", ANN);
-    const keep = async (version?: string) =>
-      (await host.servePicture("s", ANN, ANN, "", version)).headers.get(
-        "cache-control",
-      );
-    expect(await keep(people[0].picture ?? "")).toMatch(/immutable/);
-    expect(await keep("0123456789ab")).not.toMatch(/immutable/);
-    expect(await keep()).not.toMatch(/immutable/);
-  });
-  it("is nobody on an open Switchboard", async () => {
-    const { host } = await ready("OPEN");
-    expect((await host.servePicture("s", ANN, ANN, "")).status).toBe(404);
-  });
-  it("tells the app that there is one, but not where", async () => {
-    const { host } = await ready();
-    const { people } = await host.profilesIn({} as never, "s", ANN);
-    expect(people).toHaveLength(1);
-    expect(people[0].picture).toMatch(/^[0-9a-f]{12}$/);
-    expect(JSON.stringify(people)).not.toContain("example");
   });
 });

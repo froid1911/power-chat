@@ -32,16 +32,14 @@ describe("someone new who is signed in", () => {
     profileAtRenown(address, own, "#ffb547")?.name ?? null;
 
   it("has their Renown name and isn't asked for one", () => {
-    expect(at({ known: true, name: "Ann", hasPicture: true })).toBe("Ann");
+    expect(at({ known: true, name: "Ann" })).toBe("Ann");
   });
   it("chooses one when Renown has none, or has no say", () => {
-    expect(at({ known: true, name: null, hasPicture: false })).toBeNull();
+    expect(at({ known: true, name: null })).toBeNull();
     expect(at(null)).toBeNull();
     expect(at(undefined)).toBeNull();
   });
   it("goes in with their address while Renown is down", () => {
-    expect(at({ known: false, name: null, hasPicture: false })).toBe(
-      "0xabab…abab",
-    );
+    expect(at({ known: false, name: null })).toBe("0xabab…abab");
   });
 });

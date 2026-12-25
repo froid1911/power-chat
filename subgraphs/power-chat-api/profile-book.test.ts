@@ -26,8 +26,12 @@ async function setUp(
   );
   return { book, clock, asked };
 }
-const named = (name: string) => (addresses: string[]) =>
-  Promise.resolve(new Map(addresses.map((a) => [a, { name, picture: null }])));
+const named =
+  (name: string) =>
+  (addresses: string[]): Promise<Map<string, RenownAnswer>> =>
+    Promise.resolve(
+      new Map(addresses.map((a) => [a, [{ kind: "HANDLE", name }]])),
+    );
 
 it("asks once for many who want to know, and not again for a while", async () => {
   const { book, clock, asked } = await setUp(named("Ann"));
@@ -51,6 +55,30 @@ it("keeps the last known profile while Renown is down, and leaves it alone", asy
   asked.mockImplementation(named("Anna"));
   clock.now += 30_000;
   expect((await book.latest("0xa"))?.name).toBe("Anna");
+});
+
+it("lets someone choose among the names they have, even with Renown down", async () => {
+  const { book, clock, asked } = await setUp((addresses) =>
+    Promise.resolve(
+      new Map(
+        addresses.map((a) => [
+          a,
+          [
+            { kind: "HANDLE", name: "ann" },
+            { kind: "USERNAME", name: "ann.eth" },
+          ],
+        ]),
+      ),
+    ),
+  );
+  expect((await book.latest("0xa"))?.name).toBe("ann");
+  asked.mockRejectedValue(new Error("down"));
+  clock.now += 100_000;
+  expect(await book.choose("0xa", "USERNAME")).toBe(true);
+  expect((await book.latest("0xa"))?.name).toBe("ann.eth");
+  expect(await book.choose("0xa", "DISPLAY_NAME")).toBe(false);
+  expect(await book.choose("0xnew", "HANDLE")).toBe(false);
+  expect((await book.latest("0xa"))?.name).toBe("ann.eth");
 });
 
 it("doesn't wait for a slow Renown", async () => {

@@ -3,6 +3,7 @@
  * `PowerChat` so none collides with another subgraph in the supergraph.
  */
 import { ph } from "document-model";
+import { NAME_KINDS } from "./renown.js";
 
 export const PowerChatReaction = ph.object("PowerChatReaction", {
   fields: {
@@ -57,6 +58,9 @@ export const PowerChatGifResult = ph.object("PowerChatGifResult", {
   },
 });
 
+/** Fields that an app from before 1.15.0 still asks for. */
+const PICTURES_MOVED = "The app gets pictures from Renown itself.";
+
 export const PowerChatFeatures = ph.object("PowerChatFeatures", {
   fields: {
     /** Whether this Switchboard serves message files. */
@@ -85,8 +89,7 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     recordingDays: ph.Int({ required: true }),
     /** Who turns the sound into text, for those who are asked to agree. */
     transcribedBy: ph.String(),
-    /** The path of profile pictures, below the Switchboard's origin. */
-    picturesPath: ph.String(),
+    picturesPath: ph.String({ deprecated: PICTURES_MOVED }),
     /** Who sums up what goes to a knowledge vault; null without a summary. */
     summarizedBy: ph.String(),
     /** Whether it knows who is calling; an open one believes any id. */
@@ -439,11 +442,7 @@ export const PowerChatProfile = ph.object("PowerChatProfile", {
     name: ph.String({ required: true }),
     /** Whether that name comes from Renown. */
     fromRenown: ph.Boolean({ required: true }),
-    /**
-     * Which picture they have; null without one. It is served from
-     * `picturesPath`/<server id>/<user id>, and changes with the picture.
-     */
-    picture: ph.String(),
+    picture: ph.String({ deprecated: PICTURES_MOVED }),
   },
 });
 
@@ -457,14 +456,30 @@ export const PowerChatProfiles = ph.object("PowerChatProfiles", {
   },
 });
 
+export const PowerChatNameKind = ph.enum("PowerChatNameKind", {
+  description: "The names a Renown profile can have.",
+  values: NAME_KINDS,
+});
+
+export const PowerChatOwnName = ph.object("PowerChatOwnName", {
+  fields: {
+    kind: ph.ref(PowerChatNameKind, { required: true }),
+    name: ph.String({ required: true }),
+  },
+});
+
 export const PowerChatOwnProfile = ph.object("PowerChatOwnProfile", {
   description: "The caller's own profile at Renown.",
   fields: {
     /** False until Renown has answered once: then nothing is known. */
     known: ph.Boolean({ required: true }),
-    /** Their real name there, or null. */
+    /** The name there that they go by, or null. */
     name: ph.String(),
-    hasPicture: ph.Boolean({ required: true }),
+    /** All their real names there, which powerChatChooseName chooses among. */
+    names: ph.list(ph.ref(PowerChatOwnName, { required: true }), {
+      required: true,
+    }),
+    hasPicture: ph.Boolean({ required: true, deprecated: PICTURES_MOVED }),
   },
 });
 
@@ -477,8 +492,7 @@ export const PowerChatParticipant = ph.object("PowerChatParticipant", {
     online: ph.Boolean({ required: true }),
     /** Whether the caller blocked them. */
     blocked: ph.Boolean({ required: true }),
-    /** Which picture they have at Renown, if any; see PowerChatProfile. */
-    picture: ph.String(),
+    picture: ph.String({ deprecated: PICTURES_MOVED }),
   },
 });
 

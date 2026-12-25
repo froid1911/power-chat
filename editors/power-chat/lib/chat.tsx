@@ -209,7 +209,8 @@ export function ChatProvider({
       <ProfilesProvider
         api={viewerApi}
         serverId={serverId}
-        picturesPath={features?.picturesPath ?? null}
+        fromRenown={features?.checksIdentity ?? false}
+        myId={me.id}
         signedIn={me.signedIn}
         onServerChange={onServerChange}
       >
