@@ -13,9 +13,10 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { createSessionWatch, loginWatch } from "./session.js";
+import type { ChatApi } from "./api.js";
+import { createSessionWatch, loginWatch, tryAgain } from "./session.js";
 
-export function useSession() {
+export function useSession(api: ChatApi) {
   const user = useUser() as { address?: string } | undefined;
   const address = user?.address?.toLowerCase() ?? null;
   const status = useLoginStatus();
@@ -30,6 +31,10 @@ export function useSession() {
   const rejected = useSyncExternalStore(
     loginWatch.subscribe,
     loginWatch.isRejected,
+  );
+  useEffect(
+    () => (rejected ? tryAgain(() => api.greet()) : undefined),
+    [api, rejected],
   );
   const methods = useRenownLoginMethods();
   // As Connect's own login button: in the page where it can, else at Renown.

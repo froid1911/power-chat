@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatEvent, Talk } from "./api.js";
+import type { ChatEvent, Talk, TalkCall } from "./api.js";
 import { canPostIn } from "./server.js";
 import {
   createTalkStore,
@@ -72,6 +72,7 @@ describe("the list", () => {
       graphqlBase: "http://x",
       viewerId: "me",
       talks: vi.fn(async () => answer),
+      calls: vi.fn(async (): Promise<TalkCall[] | null> => null),
       talksCatchingUp: vi.fn(async () => {
         if (behind instanceof Error) throw behind;
         return behind;
@@ -83,12 +84,23 @@ describe("the list", () => {
         return stopEvents;
       }),
     };
-    const store = createTalkStore(60_000, 250);
+    /** The notifications it would take down. */
+    const down: string[] = [];
+    const store = createTalkStore(60_000, 250, 10_000, {
+      async askTidily(ask, isRead) {
+        const talks = await ask();
+        const tags = ["a:a", "b:b", "s:a", "call:a"];
+        down.push(...tags.filter((tag) => isRead(talks, tag)));
+        return talks;
+      },
+      takeDown: async (tag) => void down.push(tag),
+    });
     const api = source as unknown as TalkSource;
     return {
       store,
       api,
       source,
+      down,
       stopEvents,
       emit: (event: ChatEvent) => emit(event),
       connect: (on: boolean) => status(on),
@@ -119,6 +131,32 @@ describe("the list", () => {
     store.onEvent(api, (event) => store.markRead(api, event.serverId));
     emit(message("a", "ann"));
     expect(ids()).toEqual(["a:0", "b:0"]);
+  });
+
+  it("follows what was read on another device", async () => {
+    const { store, api, source, down, emit, answerWith, ids } = setUp();
+    answerWith([talk("a", { unread: 2 }), talk("b", { unread: 1 })]);
+    store.watch(api, () => undefined);
+    await settle();
+    expect(down).toEqual([]);
+    // Its missed call too, but not one that rings.
+    source.calls.mockResolvedValue([{ conversationId: "b" } as TalkCall]);
+    emit({ kind: "CALL", serverId: "b" } as ChatEvent);
+    answerWith([talk("a"), talk("b", { unread: 1 })]);
+    emit({ kind: "READ", serverId: "a" } as ChatEvent);
+    // A channel of a server: nothing to do with these.
+    emit({ kind: "READ", serverId: "s", channelId: "a" } as ChatEvent);
+    await settle(300);
+    expect(ids()).toEqual(["a:0", "b:1"]);
+    expect(down).toEqual(["a:a", "call:a"]);
+    expect(source.talks).toHaveBeenCalledTimes(2);
+    // Read here, it needs no asking.
+    store.markRead(api, "b");
+    emit({ kind: "READ", serverId: "b" } as ChatEvent);
+    await settle(300);
+    expect(ids()).toEqual(["a:0", "b:0"]);
+    expect(down).toEqual(["a:a", "call:a", "b:b"]);
+    expect(source.talks).toHaveBeenCalledTimes(2);
   });
 
   it("asks again for one it doesn't know, once for several events", async () => {
@@ -167,6 +205,32 @@ describe("the list", () => {
     await settle(10_000);
     expect(store.catchingUp(api)).toBe(false);
     expect(ids()).toEqual(["a:0", "b:0"]);
+  });
+
+  it("knows the calls as they are after the last word of them", async () => {
+    const { store, api, source, emit } = setUp();
+    const told = vi.fn();
+    const ringing = { id: "call-1", conversationId: "a" } as TalkCall;
+    source.calls.mockResolvedValue([]);
+    store.watch(api, told);
+    await settle();
+    // Asked just before it rang: that answer says nothing about it.
+    let late = (_: TalkCall[]) => undefined as void;
+    source.calls.mockImplementationOnce(
+      () => new Promise<TalkCall[]>((resolve) => (late = resolve)),
+    );
+    source.calls.mockResolvedValue([ringing]);
+    emit({ kind: "CALL", serverId: "a" } as ChatEvent);
+    const known = store.refreshCalls(api).then(() => store.calls(api));
+    late([]);
+    expect(await known).toEqual([ringing]);
+    // While there is one, a lost word of its end isn't missed for long.
+    source.calls.mockResolvedValue([]);
+    await settle(5_000);
+    expect(store.calls(api)).toEqual([]);
+    const asked = source.calls.mock.calls.length;
+    await settle(20_000);
+    expect(source.calls).toHaveBeenCalledTimes(asked);
   });
 
   it("isn't undone by an answer that was on its way", async () => {

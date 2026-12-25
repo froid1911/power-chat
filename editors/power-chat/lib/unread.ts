@@ -9,12 +9,20 @@
  * background, and when the window gets focus; the app's live events count new
  * messages in between.
  */
+import { useUser } from "@powerhousedao/reactor-browser";
 import type { DriveBadge } from "document-model";
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { ChatApi, type Unread, useGraphqlBase } from "./api.js";
-import { useMe } from "./identity.js";
+import { useIncomingCalls } from "./call-card.js";
+import { AVATAR_COLORS, useMe } from "./identity.js";
+import { createOwnReads, noNotices, type Notices, notices } from "./notices.js";
+import { picturesAt } from "./pictures.js";
 import { pollWhileSeen } from "./poll.js";
-import { badgeDrive } from "./talks.js";
+import { useRenownBase } from "./profiles.js";
+import { channelTag } from "./push.js";
+import { shortId } from "./server.js";
+import { badgeDrive, talkStore } from "./talks.js";
+import { useUnlock } from "./unlock.js";
 import { useTalks } from "./use-talks.js";
 import { usePushSignOut } from "./push-browser.js";
 
@@ -60,8 +68,12 @@ function withChannel(
   };
 }
 
-export function createUnreadStore(pollMs: number) {
+export function createUnreadStore(
+  pollMs: number,
+  notices: Notices = noNotices,
+) {
   const entries = new Map<string, Entry>();
+  const ownReads = createOwnReads();
 
   const emit = (entry: Entry) => {
     for (const listener of entry.listeners) listener();
@@ -75,8 +87,15 @@ export function createUnreadStore(pollMs: number) {
     entry.asking = true;
     entry.again = false;
     const version = entry.version;
-    entry.source
-      .unread(entry.serverId)
+    notices
+      .askTidily(
+        () => entry.source.unread(entry.serverId),
+        ({ channels }, tag) =>
+          channels.some(
+            ({ channelId, unread }) =>
+              unread === 0 && tag === channelTag(entry.serverId, channelId),
+          ),
+      )
       .then((value) => {
         // Changed here since the question was asked: the next answer counts.
         if (entry.version !== version) return;
@@ -165,6 +184,11 @@ export function createUnreadStore(pollMs: number) {
       if (entry) ask(entry);
     },
 
+    /** The person read a channel: on another device, unless it was here. */
+    heardOfRead(source: UnreadSource, serverId: string, channelId: string) {
+      if (!ownReads.has(channelId)) this.refresh(source, serverId);
+    },
+
     /** Clears a channel at once, tells the server, then asks again. */
     markRead(
       source: UnreadSource,
@@ -185,6 +209,8 @@ export function createUnreadStore(pollMs: number) {
           emit(entry);
         }
       }
+      ownReads.note(channelId);
+      void notices.takeDown(channelTag(serverId, channelId));
       void source
         .markRead(serverId, channelId, at)
         .then(() => {
@@ -214,16 +240,13 @@ export function createUnreadStore(pollMs: number) {
 export const POLL_MS = 30_000;
 
 /** The one store the app and the drive badge share. */
-export const unreadStore = createUnreadStore(POLL_MS);
+export const unreadStore = createUnreadStore(POLL_MS, notices);
 
 /**
  * A server's counts for the API client's viewer, and how to change them.
  * Pass null while there is no server yet.
  */
-export function useUnread(
-  source: UnreadSource | null,
-  serverId: string | null,
-) {
+export function useUnread(source: ChatApi | null, serverId: string | null) {
   const subscribe = useCallback(
     (listener: () => void) =>
       source && serverId
@@ -234,6 +257,16 @@ export function useUnread(
   const unread = useSyncExternalStore(subscribe, () =>
     source && serverId ? unreadStore.get(source, serverId) : null,
   );
+  // What one read on another device is no news here any more.
+  useEffect(() => {
+    if (!source || !serverId) return;
+    return talkStore.onEvent(source, (event) => {
+      const { kind, channelId } = event;
+      if (kind === "READ" && event.serverId === serverId && channelId) {
+        unreadStore.heardOfRead(source, serverId, channelId);
+      }
+    });
+  }, [source, serverId]);
   const markRead = useCallback(
     (channelId: string, at?: string) => {
       if (source && serverId) {
@@ -274,19 +307,48 @@ export function useChatDriveBadge(drive: {
   state?: unknown;
 }): DriveBadge | null {
   const base = useGraphqlBase();
-  const { me } = useMe();
+  // Someone signed in needs no name in this browser: theirs is in the chat.
+  const { me: stored } = useMe();
+  const user = useUser() as { address?: string } | undefined;
+  const address = user?.address?.toLowerCase() ?? null;
   // Here too: people sign out from pages where no chat is open.
   usePushSignOut();
+  // And Connect's card has the chat's place when it is needed.
+  useUnlock(address !== null);
   const serverId = serverIdOf(drive);
-  const viewerId = me?.id ?? null;
+  const viewerId = address ?? stored?.id ?? null;
   const api = useMemo(
     () => (viewerId ? new ChatApi(base, viewerId) : null),
     [base, viewerId],
   );
   const { unread } = useUnread(api, serverId);
   const driveId = drive.header?.id;
-  const counts = !!me?.signedIn && !!driveId && badgeDrive.get() === driveId;
+  const renown = useRenownBase();
+  const pictures = renown ? picturesAt(renown) : null;
+  const talksAt = useSyncExternalStore(badgeDrive.subscribe, badgeDrive.get);
+  const counts = !!address && !!driveId && talksAt === driveId;
   const talks = useTalks(counts ? api : null) ?? [];
+  const self = talks
+    .flatMap((talk) => talk.participants)
+    .find((p) => p.userId === address);
+  const name = self?.userName ?? stored?.name ?? shortId(address ?? "");
+  const color = self?.avatarColor ?? stored?.color ?? AVATAR_COLORS[0];
+  // On every page of Connect, so that a call rings with another app open too.
+  useIncomingCalls(
+    useMemo(
+      () =>
+        counts && api
+          ? {
+              api,
+              me: { id: address, name, color, signedIn: true },
+              driveId: driveId ?? null,
+              open: false,
+              pictures,
+            }
+          : null,
+      [counts, api, address, name, color, driveId, pictures],
+    ),
+  );
   const direct = talks.reduce((sum, t) => sum + (t.muted ? 0 : t.unread), 0);
   const mentions = unread?.mentions ?? 0;
   if (!direct && !mentions && !unread?.unread) return null;

@@ -85,6 +85,25 @@ export type ChatFeatures = {
   /** Whether it knows who is calling; an open one believes any id. */
   checksIdentity: boolean;
 };
+/** A call in a conversation that rings or runs now. */
+export type TalkCall = {
+  id: string;
+  conversationId: string;
+  kind: "DIRECT" | "GROUP";
+  /** What the conversation is called for the person looking. */
+  title: string;
+  callerId: string;
+  callerName: string;
+  callerColor: string | null;
+  video: boolean;
+  startedAt: string;
+  /** Null until someone took it. */
+  answeredAt: string | null;
+  /** Whom it still rings for. */
+  ringing: string[];
+  /** Who is in it, or on the way in. */
+  people: string[];
+};
 /** A direct conversation or a group; its id is its serverId and channelId. */
 export type Talk = {
   id: string;
@@ -221,6 +240,36 @@ export type ChatMessage = {
   /** Why the server refused it. */
   reason?: string;
 };
+/** What a link in a message leads to: a page, or a message in the chat. */
+export type LinkPreview = {
+  link: string;
+  site: string | null;
+  author: string | null;
+  title: string | null;
+  text: string | null;
+  /** When it was published. */
+  at: string | null;
+  picture: {
+    path: string;
+    width: number;
+    height: number;
+    large: boolean;
+  } | null;
+  /** What plays its video; X shows a post's photos with it, too. */
+  player: {
+    kind: "X" | "YOUTUBE" | "VIMEO" | "LOOM" | "FILE";
+    id: string;
+    start: number | null;
+    tall: boolean;
+  } | null;
+  message: ChatMessage | null;
+};
+export type MessageLinks = {
+  messageId: string;
+  previews: LinkPreview[];
+  /** Some are still being looked up. */
+  pending: boolean;
+};
 export type MessagePage = {
   messages: ChatMessage[];
   hasMore: boolean;
@@ -276,7 +325,12 @@ export type ChatEvent = {
     | "CALL_REACTION"
     | "RECORDING"
     | "SERVER_UPDATED"
-    | "CONVERSATION_UPDATED";
+    | "CONVERSATION_UPDATED"
+    | "CALL"
+    /** Read by the viewer, on this device or another. */
+    | "READ"
+    /** The viewer is using the chat, in this window or another. */
+    | "IN_USE";
   serverId: string;
   channelId: string | null;
   messageId: string | null;
@@ -440,6 +494,11 @@ export class ChatApi {
     }
     if (!json.data) throw new ChatApiError(`Switchboard answered ${status}.`);
     return json.data;
+  }
+
+  /** Only whether the server takes this login, which the watch then knows. */
+  async greet(): Promise<void> {
+    await this.call("{ __typename }");
   }
 
   /** Asks Switchboard; without `json` something else than GraphQL answered. */
@@ -716,14 +775,41 @@ export class ChatApi {
     return data.powerChatGifs.gifs;
   }
 
-  /** The URL a message's file is served from. */
-  fileUrl(filesPath: string, messageId: string, fileId: string): string {
-    const url = new URL(
-      `${filesPath}/${encodeURIComponent(messageId)}/${encodeURIComponent(fileId)}`,
-      new URL(this.graphqlBase).origin,
-    );
+  /** An address on this Switchboard that says who is looking. */
+  private urlOf(path: string): string {
+    const url = new URL(path, new URL(this.graphqlBase).origin);
     if (this.viewerId) url.searchParams.set("viewer", this.viewerId);
     return url.toString();
+  }
+
+  /** The URL a message's file is served from. */
+  fileUrl(filesPath: string, messageId: string, fileId: string): string {
+    return this.urlOf(
+      `${filesPath}/${encodeURIComponent(messageId)}/${encodeURIComponent(fileId)}`,
+    );
+  }
+
+  /** What the links in messages lead to; null from a server that can't say. */
+  async previews(messageIds: string[]): Promise<MessageLinks[] | null> {
+    try {
+      const data = await this.call<{ powerChatPreviews: MessageLinks[] }>(
+        `query($messageIds:[String!]!,$viewerId:String){ powerChatPreviews(messageIds:$messageIds,viewerId:$viewerId){ messageId pending previews { link site author title text at picture { path width height large } player { kind id start tall } message { ${MESSAGE} } } } }`,
+        { messageIds, viewerId: this.viewerId },
+      );
+      return data.powerChatPreviews;
+    } catch (error) {
+      if (/cannot query field/i.test((error as Error).message)) return null;
+      throw error;
+    }
+  }
+
+  /** The picture of such a preview. */
+  async fetchPicture(path: string): Promise<Blob> {
+    const response = await fetch(this.urlOf(path), {
+      headers: await authorization(),
+    });
+    if (!response.ok) throw new ChatApiError("This picture isn't available.");
+    return response.blob();
   }
 
   /**
@@ -857,6 +943,57 @@ export class ChatApi {
       { viewerId: this.viewerId },
     );
     return data.powerChatConversationsCatchingUp;
+  }
+
+  /** The calls in one's conversations; null where the server has none yet. */
+  async calls(): Promise<TalkCall[] | null> {
+    try {
+      const data = await this.call<{ powerChatCalls: TalkCall[] }>(
+        `query($viewerId:String!){ powerChatCalls(viewerId:$viewerId){ id conversationId kind title callerId callerName callerColor video startedAt answeredAt ringing people } }`,
+        { viewerId: this.viewerId },
+      );
+      return data.powerChatCalls;
+    } catch (error) {
+      if (/cannot query field/i.test((error as Error).message)) return null;
+      throw error;
+    }
+  }
+
+  /** Rings the others in a conversation whose voice channel one is in. */
+  async ring(
+    conversationId: string,
+    userId: string,
+    video: boolean,
+  ): Promise<void> {
+    await this.call(
+      `mutation($serverId:String!,$userId:String!,$video:Boolean){ powerChatRing(serverId:$serverId,userId:$userId,video:$video) }`,
+      { serverId: conversationId, userId, video },
+    );
+  }
+
+  /** Takes a call or declines it, on all devices; false once it is over. */
+  async answerCall(
+    conversationId: string,
+    userId: string,
+    accept: boolean,
+    windowId: string,
+    /** This browser's push endpoint, which needs no word of it. */
+    endpoint: string | null,
+  ): Promise<boolean> {
+    const data = await this.call<{ powerChatAnswer: boolean }>(
+      `mutation($serverId:String!,$userId:String!,$accept:Boolean!,$windowId:String!,$endpoint:String){ powerChatAnswer(serverId:$serverId,userId:$userId,accept:$accept,windowId:$windowId,endpoint:$endpoint) }`,
+      { serverId: conversationId, userId, accept, windowId, endpoint },
+    );
+    return data.powerChatAnswer;
+  }
+
+  /** Who is on a server, and in which voice room, without showing up there. */
+  async presence(serverId: string): Promise<PresenceUser[]> {
+    const data = await this.call<{ powerChatPresence: PresenceUser[] }>(
+      `query($serverId:String!,$viewerId:String){ powerChatPresence(serverId:$serverId,viewerId:$viewerId){ userId userName avatarColor voiceChannelId muted handSince lastSeen } }`,
+      { serverId, viewerId: this.viewerId },
+    );
+    return data.powerChatPresence;
   }
 
   /** Starts a conversation with members of a server; its id. */

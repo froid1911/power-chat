@@ -81,6 +81,14 @@ describe("turning notifications on for this device", () => {
   });
 });
 
+it("knows this browser's address at a Switchboard, for any chat there", async () => {
+  expect(await s.device.endpointAt(s.api)).toBeNull();
+  await s.device.turnOn(s.api, { ...target, publicKey: KEY, hideText: false });
+  expect(await s.device.endpointAt(s.api)).toBe("https://push.example/1");
+  const other = { graphqlBase: "http://other/graphql" };
+  expect(await s.device.endpointAt(other)).toBeNull();
+});
+
 describe("turning them off", () => {
   it("keeps the browser subscribed while another server uses it", async () => {
     const on = { publicKey: KEY, hideText: false };

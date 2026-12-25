@@ -97,6 +97,26 @@ export const ROOM_SOUNDS = {
   },
 } satisfies Record<string, { notes: Note[] }>;
 export type RoomSoundName = keyof typeof ROOM_SOUNDS;
+
+/** What a call sounds like to whom it rings for, and to who is calling. */
+const CALL_SOUNDS = {
+  ringing: {
+    everySeconds: 2.6,
+    notes: [0, 0.62].flatMap((at): Note[] => [
+      { from: 784, at, length: 0.3, gain: 0.26, shape: "triangle" },
+      { from: 988, at: at + 0.13, length: 0.3, gain: 0.24, shape: "triangle" },
+      { from: 1175, at: at + 0.26, length: 0.5, gain: 0.22, shape: "triangle" },
+    ]),
+  },
+  calling: {
+    everySeconds: 3.6,
+    notes: [
+      { from: 440, at: 0, length: 1.3, gain: 0.09, shape: "sine" },
+      { from: 554, at: 0, length: 1.3, gain: 0.06, shape: "sine" },
+    ],
+  },
+} satisfies Record<string, { everySeconds: number; notes: Note[] }>;
+export type CallSoundName = keyof typeof CALL_SOUNDS;
 const ALL_SOUNDS: Record<SoundName | RoomSoundName, { notes: Note[] }> = {
   ...SOUNDS,
   ...ROOM_SOUNDS,
@@ -108,7 +128,39 @@ export function playSound(
 ): void {
   // Now, or a sound asked for in the past is cut at its start.
   const start = context.currentTime + 0.01;
-  for (const note of ALL_SOUNDS[name].notes) {
+  playNotes(context, ALL_SOUNDS[name].notes, start, context.destination);
+}
+
+/**
+ * Plays a call's sound again and again until the returned call. All of it is
+ * planned at once: in a tab that nobody sees, a timer may take a minute.
+ */
+export function playCallSound(
+  context: BaseAudioContext,
+  name: CallSoundName,
+  seconds: number,
+): () => void {
+  const { everySeconds, notes } = CALL_SOUNDS[name];
+  const all = context.createGain();
+  all.connect(context.destination);
+  const start = context.currentTime + 0.01;
+  for (let at = 0; at < seconds; at += everySeconds) {
+    playNotes(context, notes, start + at, all);
+  }
+  return () => {
+    // Out without a click; what is still planned plays to nobody.
+    all.gain.setTargetAtTime(0, context.currentTime, 0.02);
+    setTimeout(() => all.disconnect(), 200);
+  };
+}
+
+function playNotes(
+  context: BaseAudioContext,
+  notes: readonly Note[],
+  start: number,
+  to: AudioNode,
+): void {
+  for (const note of notes) {
     const tone = context.createOscillator();
     const volume = context.createGain();
     const at = start + note.at;
@@ -120,7 +172,7 @@ export function playSound(
     volume.gain.setValueAtTime(0.0001, at);
     volume.gain.exponentialRampToValueAtTime(note.gain, at + 0.008);
     volume.gain.exponentialRampToValueAtTime(0.0001, end);
-    tone.connect(volume).connect(context.destination);
+    tone.connect(volume).connect(to);
     tone.start(at);
     tone.stop(end);
   }
@@ -150,10 +202,17 @@ export type SoundSettings = {
   name: SoundName;
   /** In voice rooms. */
   rooms: boolean;
+  /** Ringing, when someone calls. */
+  calls: boolean;
 };
 
 export function createSoundSettings(storage: SmallStorage) {
-  let value: SoundSettings = { on: true, name: "chime", rooms: true };
+  let value: SoundSettings = {
+    on: true,
+    name: "chime",
+    rooms: true,
+    calls: true,
+  };
   try {
     const kept = JSON.parse(
       storage.getItem(SETTINGS_KEY) ?? "{}",
@@ -162,6 +221,7 @@ export function createSoundSettings(storage: SmallStorage) {
       on: kept.on ?? value.on,
       name: kept.name && kept.name in SOUNDS ? kept.name : value.name,
       rooms: kept.rooms ?? value.rooms,
+      calls: kept.calls ?? value.calls,
     };
   } catch {
     // Unreadable: the defaults.
@@ -191,6 +251,9 @@ const LISTEN_FIRST_MS = 250;
 const SHOWN_FOR_MS = 1_000;
 
 /** Every open tab hears of a message; only one may play the sound for it. */
+/** The server takes a window that said so for in use as long as this. */
+const IN_USE_FOR_MS = 20_000;
+
 export function createChimer(deps: {
   /**
    * Takes the turn all tabs share, for so long; false while another has it.
@@ -200,8 +263,18 @@ export function createChimer(deps: {
   hold: (ms: number) => Promise<boolean>;
   play: () => void;
 }) {
+  /** The chats in windows in use elsewhere, and until when that holds. */
+  const elsewhere = new Map<string, number>();
+  const soundsThere = (serverId: string | null) => {
+    const now = Date.now();
+    return [...elsewhere].some(
+      ([id, until]) => until > now && (serverId === null || id === serverId),
+    );
+  };
   return {
-    chime(): void {
+    /** `serverId`: null for a conversation, which every window hears of. */
+    chime(serverId: string | null): void {
+      if (soundsThere(serverId)) return;
       setTimeout(() => {
         void deps.hold(AT_MOST_EVERY_MS).then((mine) => {
           if (mine) deps.play();
@@ -211,6 +284,14 @@ export function createChimer(deps: {
     /** This tab shows the message: no tab needs to play anything. */
     hush(): void {
       void deps.hold(SHOWN_FOR_MS);
+    },
+    /** They are using this chat in another window, such as on their phone. */
+    usedElsewhere(serverId: string): void {
+      elsewhere.set(serverId, Date.now() + IN_USE_FOR_MS);
+    },
+    /** They are using this window. */
+    usedHere(): void {
+      elsewhere.clear();
     },
   };
 }

@@ -684,6 +684,7 @@ describe("a call that is ended", () => {
       await settle();
       expect(voice.get()).toMatchObject({
         phase: "failed",
+        elsewhere: true,
         problem: expect.stringMatching(/another device/) as string,
       });
       expect(api.joinVoice).toHaveBeenCalledTimes(1);
@@ -804,6 +805,7 @@ describe("a call that is ended", () => {
     expect(api.joinVoice.mock.calls[1].slice(3)).toEqual(["w", true]);
     expect(voice.get()).toMatchObject({
       phase: "failed",
+      elsewhere: true,
       problem: expect.stringMatching(/another device/) as string,
     });
   });

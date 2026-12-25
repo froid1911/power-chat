@@ -15,6 +15,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ChatApi, OwnProfile, Profile } from "./api.js";
+import { type Details, freshDetails, knownDetails } from "./details.js";
 import { type Pictures, picturesAt } from "./pictures.js";
 
 /** How often an open window looks for changes made at Renown. */
@@ -122,6 +123,11 @@ export function useProfile(userId: string | undefined): Profile | undefined {
   return userId === undefined ? undefined : people.get(userId);
 }
 
+/** Everyone's pictures; null where nobody has a Renown profile. */
+export function usePictures(): Pictures | null {
+  return useContext(ProfilesContext).pictures;
+}
+
 export function useFormerNames(): readonly string[] {
   return useContext(ProfilesContext).former;
 }
@@ -164,6 +170,48 @@ export function usePicture(
 }
 
 /**
+ * What someone says about themselves at Renown: undefined until it answers,
+ * null without a profile there. `away` when it can't be asked.
+ */
+export function useDetails(userId: string): {
+  details: Details | null | undefined;
+  away: boolean;
+} {
+  const { pictures } = useContext(ProfilesContext);
+  const base = useRenownBase();
+  const address =
+    pictures && /^0x[\da-f]{40}$/i.test(userId) ? userId.toLowerCase() : null;
+  const [found, setFound] = useState<{
+    address: string;
+    details: Details | null | undefined;
+    away: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (!address || !base) return;
+    let live = true;
+    void freshDetails(address, base).then(
+      (details) => live && setFound({ address, details, away: false }),
+      () =>
+        live &&
+        setFound({ address, details: knownDetails(address, base), away: true }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [address, base]);
+  if (!address || !base) return { details: null, away: false };
+  return found?.address === address
+    ? found
+    : { details: knownDetails(address, base), away: false };
+}
+
+/** Someone's page at the Renown that Connect uses. */
+export function useRenownPage(handle: string | null | undefined) {
+  const base = useRenownBase();
+  return base && handle ? `${base}/@${encodeURIComponent(handle)}` : null;
+}
+
+/**
  * What Renown says about the person signed in, asked for one address or not
  * at all. Undefined until known, null where Renown has no say.
  */
@@ -198,7 +246,8 @@ export function useOwnProfile(
 }
 
 /** The Renown that Connect uses. */
-function useRenownBase(): string | null {
+/** The Renown that Connect uses. */
+export function useRenownBase(): string | null {
   const renown = useRenown();
   const configured = useRenownUrl();
   const base =

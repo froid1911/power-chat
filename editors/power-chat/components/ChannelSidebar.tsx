@@ -26,6 +26,7 @@ import {
   SettingsIcon,
   SpeakerIcon,
 } from "./icons.js";
+import { PersonButton } from "./ProfileCard.js";
 import { Avatar, IconButton } from "./ui.js";
 
 export function ChannelIcon({
@@ -50,6 +51,7 @@ export function ChannelSidebar({
   hasVoice,
   talks,
   call,
+  talkInCall,
   unread,
   mentionCounts,
   muted,
@@ -71,8 +73,10 @@ export function ChannelSidebar({
   hasVoice: boolean;
   /** The direct messages, above the channels. */
   talks: ReactNode;
-  /** The page's call, while it is in this server. */
+  /** The page's call, while it is in this server or in a conversation. */
   call: VoiceState | null;
+  /** The conversation it is in, if it is in one. */
+  talkInCall: { name: string; onOpen: () => void } | null;
   unread: Set<string>;
   mentionCounts: Map<string, number>;
   muted: boolean;
@@ -112,6 +116,12 @@ export function ChannelSidebar({
   const voiceChannel = inCall
     ? state.channels.find((c) => c.id === call.target?.channelId)
     : undefined;
+  const callPlace =
+    (inCall && talkInCall) ||
+    (voiceChannel && {
+      name: voiceChannel.name,
+      onOpen: () => onSelect(voiceChannel),
+    });
 
   const toggle = (id: string) =>
     setCollapsed((prev) => {
@@ -214,36 +224,42 @@ export function ChannelSidebar({
                     {occupants.length > 0 && (
                       <ul className="mb-1 ml-7 mt-0.5 space-y-0.5">
                         {occupants.map((user) => (
-                          <li
-                            key={user.userId}
-                            className="flex items-center gap-2 rounded px-1.5 py-0.5 text-[13.5px] text-[var(--pc-text-2)]"
-                          >
-                            <Avatar
-                              userId={user.userId}
-                              name={user.userName}
-                              color={user.avatarColor}
-                              size={22}
-                              speaking={
-                                voiceChannel?.id === channel.id &&
-                                call?.speaking.has(user.userId)
-                              }
-                            />
-                            <span className="truncate">{user.userName}</span>
-                            {user.handSince && (
-                              <span
-                                role="img"
-                                aria-label="Hand raised"
-                                className="ml-auto text-[var(--pc-amber)]"
-                              >
-                                <HandIcon size={15} />
-                              </span>
-                            )}
-                            {user.muted && (
-                              <MicOffIcon
-                                size={14}
-                                className={`text-[var(--pc-danger)] ${user.handSince ? "" : "ml-auto"}`}
+                          <li key={user.userId}>
+                            <PersonButton
+                              person={{
+                                id: user.userId,
+                                name: user.userName,
+                                color: user.avatarColor,
+                              }}
+                              className="flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left text-[13.5px] text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)]"
+                            >
+                              <Avatar
+                                userId={user.userId}
+                                name={user.userName}
+                                color={user.avatarColor}
+                                size={22}
+                                speaking={
+                                  voiceChannel?.id === channel.id &&
+                                  call?.speaking.has(user.userId)
+                                }
                               />
-                            )}
+                              <span className="truncate">{user.userName}</span>
+                              {user.handSince && (
+                                <span
+                                  role="img"
+                                  aria-label="Hand raised"
+                                  className="ml-auto text-[var(--pc-amber)]"
+                                >
+                                  <HandIcon size={15} />
+                                </span>
+                              )}
+                              {user.muted && (
+                                <MicOffIcon
+                                  size={14}
+                                  className={`text-[var(--pc-danger)] ${user.handSince ? "" : "ml-auto"}`}
+                                />
+                              )}
+                            </PersonButton>
                           </li>
                         ))}
                       </ul>
@@ -262,24 +278,26 @@ export function ChannelSidebar({
         )}
       </div>
 
-      {voiceChannel && (
+      {callPlace && (
         <div className="flex items-center gap-2 border-t border-black/25 bg-[#1d1829] px-3 py-2">
           <div className="min-w-0 flex-1">
             <div
               className={`text-[13px] font-semibold ${call?.phase === "connected" ? "text-[var(--pc-teal)]" : "text-[var(--pc-amber)]"}`}
             >
               {call?.phase === "connected"
-                ? "Voice connected"
+                ? talkInCall
+                  ? "In a call"
+                  : "Voice connected"
                 : call?.phase === "reconnecting"
                   ? "Reconnecting…"
                   : "Connecting…"}
             </div>
             <button
               type="button"
-              onClick={() => onSelect(voiceChannel)}
+              onClick={callPlace.onOpen}
               className="block max-w-full truncate text-[12.5px] text-[var(--pc-text-2)] hover:underline"
             >
-              {voiceChannel.name}
+              {callPlace.name}
             </button>
           </div>
           {call?.camera && (
@@ -298,18 +316,21 @@ export function ChannelSidebar({
               <ScreenIcon size={19} className="text-[var(--pc-teal)]" />
             </IconButton>
           )}
-          <IconButton label="Leave the voice room" onClick={voice.leave}>
+          <IconButton
+            label={talkInCall ? "Hang up" : "Leave the voice room"}
+            onClick={voice.leave}
+          >
             <PhoneOffIcon size={19} className="text-[var(--pc-danger)]" />
           </IconButton>
         </div>
       )}
 
       <div className="flex items-center gap-2 bg-[#1d1829] px-2 py-2">
-        <button
-          type="button"
-          onClick={onEditProfile}
+        <PersonButton
+          person={me}
+          side="above"
           className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1 text-left hover:bg-[var(--pc-hover)]"
-          title="Edit your profile"
+          title="Your profile"
         >
           <Avatar
             userId={me.id}
@@ -328,7 +349,7 @@ export function ChannelSidebar({
                 : "Guest on this browser"}
             </span>
           </span>
-        </button>
+        </PersonButton>
         {hasVoice && (
           <>
             <IconButton

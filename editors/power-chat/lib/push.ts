@@ -108,6 +108,17 @@ export function createPushDevice(deps: {
       return (await browser.current(entry.publicKey))?.endpoint ?? null;
     },
 
+    /** The same for a conversation: any chat's notifications tell of it. */
+    async endpointAt(
+      api: Pick<PushApi, "graphqlBase">,
+    ): Promise<string | null> {
+      const entry = Object.entries(read()).find(([key]) =>
+        key.startsWith(`${api.graphqlBase}|`),
+      )?.[1];
+      if (!entry) return null;
+      return (await browser.current(entry.publicKey))?.endpoint ?? null;
+    },
+
     async turnOff(api: PushApi, serverId: string): Promise<void> {
       const key = keyOf(api, serverId);
       const entry = read()[key];
@@ -156,6 +167,10 @@ export function createPushDevice(deps: {
     },
   };
 }
+
+/** Which notification tells of a channel: there is one for each. */
+export const channelTag = (serverId: string, channelId: string): string =>
+  `${serverId}:${channelId}`;
 
 /** The drive's page, from the address of anything open in it. */
 export function drivePathOf(pathname: string): string | null {

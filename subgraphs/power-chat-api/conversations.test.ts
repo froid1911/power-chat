@@ -130,6 +130,7 @@ describe("whose list a conversation is on", () => {
  * that nothing in it goes by a server's roles or drive.
  */
 const TAKE_CONVERSATIONS = [
+  "powerChatAnswer",
   "powerChatAround",
   "powerChatCallReact",
   "powerChatCloseConversation",
@@ -148,6 +149,7 @@ const TAKE_CONVERSATIONS = [
   "powerChatPushLevel",
   "powerChatPushSettings",
   "powerChatReact",
+  "powerChatRing",
   "powerChatSearch",
   "powerChatStats",
   "powerChatTyping",

@@ -8,6 +8,8 @@ import type { Channel, Member } from "../lib/server.js";
 import { voiceOptions } from "../lib/voice-options.js";
 import { type VideoFeed, voice, type VoiceState } from "../lib/voice.js";
 import {
+  ArrowDownIcon,
+  CloseIcon,
   ExpandIcon,
   FlipCameraIcon,
   HandIcon,
@@ -60,10 +62,21 @@ type TileItem = {
   id: string;
   person: PresenceUser;
   feed: VideoFeed | undefined;
+  /** It still rings for them. */
+  ringing?: boolean;
+};
+
+/** A call in a conversation shows above its messages, or over them. */
+export type InTalk = {
+  /** For whom it rings. */
+  ringing: PresenceUser[];
+  /** Over the messages. */
+  large: boolean;
+  onResize: () => void;
 };
 
 function Tile({
-  item: { person, feed },
+  item: { person, feed, ringing = false },
   isMe,
   talking,
   turn,
@@ -89,7 +102,7 @@ function Tile({
       ref={box}
       className={`group relative flex items-center justify-center overflow-hidden rounded-2xl bg-[var(--pc-side)] ${
         large ? "min-h-0 w-full flex-1" : "aspect-video w-full"
-      } ${talking && feed && !screen ? "ring-2 ring-[var(--pc-teal)]" : ""}`}
+      } ${talking && feed && !screen ? "ring-2 ring-[var(--pc-teal)]" : ""} ${ringing ? "opacity-60" : ""}`}
       style={{
         background: `radial-gradient(80% 90% at 50% 30%, color-mix(in oklab, ${person.avatarColor ?? "#7a7290"} 24%, #211c2e), #1d1829)`,
       }}
@@ -97,13 +110,15 @@ function Tile({
       {feed ? (
         <Picture feed={feed} mirrored={mirrored} />
       ) : (
-        <Avatar
-          userId={person.userId}
-          name={person.userName}
-          color={person.avatarColor}
-          size={large ? 112 : 64}
-          speaking={talking}
-        />
+        <span className={ringing ? "pc-ringing rounded-full" : undefined}>
+          <Avatar
+            userId={person.userId}
+            name={person.userName}
+            color={person.avatarColor}
+            size={large ? 112 : 64}
+            speaking={talking}
+          />
+        </span>
       )}
       <button
         type="button"
@@ -135,6 +150,7 @@ function Tile({
           {screen ? `${person.userName}'s screen` : person.userName}
         </span>
         {isMe && <span className="text-[var(--pc-text-3)]">(you)</span>}
+        {ringing && <span className="text-[var(--pc-text-2)]">ringing…</span>}
       </span>
       {feed && large && "requestFullscreen" in document.documentElement && (
         <button
@@ -207,6 +223,7 @@ export function VoiceStage({
   onToggleMute,
   onOpenNav,
   onError,
+  inTalk,
 }: {
   channel: Channel;
   me: Me;
@@ -232,9 +249,11 @@ export function VoiceStage({
   /** Opens the channel list, which is a drawer on a phone. */
   onOpenNav?: () => void;
   onError: (message: string) => void;
+  /** Set for a call in a conversation, which has its own header. */
+  inTalk?: InTalk;
 }) {
   const { api, serverId } = useChat();
-  const { recordings, refresh } = useRecordings(channel.id);
+  const { recordings, refresh } = useRecordings(inTalk ? null : channel.id);
   const [listed, setListed] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -292,7 +311,7 @@ export function VoiceStage({
     standBy.current(recordsMe);
   }, [recordsMe]);
   const feeds = joined ? (call?.videos ?? []) : [];
-  const tiles: TileItem[] = people.flatMap((person) => {
+  const tiles: TileItem[] = people.flatMap((person): TileItem[] => {
     const theirs = feeds.filter((f) => f.userId === person.userId);
     return [
       ...theirs
@@ -305,6 +324,9 @@ export function VoiceStage({
       },
     ];
   });
+  for (const person of inTalk?.ringing ?? []) {
+    tiles.push({ id: person.userId, person, feed: undefined, ringing: true });
+  }
   // Someone else's screen comes to the front by itself, until one picks.
   const front =
     picked === "all"
@@ -340,57 +362,88 @@ export function VoiceStage({
               ? (call?.micProblem ?? call?.videoProblem)
               : joined && muted
                 ? "Your mic is off."
-                : joined && voiceOptions.phone
-                  ? "Others hear an echo? Use headphones."
-                  : phase === "idle" && available
-                    ? "You join with your mic off."
-                    : null;
+                : inTalk
+                  ? null
+                  : joined && voiceOptions.phone
+                    ? "Others hear an echo? Use headphones."
+                    : phase === "idle" && available
+                      ? "You join with your mic off."
+                      : null;
 
   return (
     <section
-      className="flex min-w-0 flex-1 flex-col bg-[#15121e]"
-      aria-label={`Voice room ${channel.name}`}
+      className={`flex min-w-0 flex-col bg-[#15121e] ${
+        !inTalk
+          ? "flex-1"
+          : inTalk.large
+            ? "absolute inset-x-0 bottom-0 top-14 z-30"
+            : "relative h-[clamp(280px,46%,520px)] shrink-0 border-b border-black/30"
+      }`}
+      aria-label={
+        inTalk ? `Call with ${channel.name}` : `Voice room ${channel.name}`
+      }
     >
-      <header className="flex h-14 shrink-0 items-center gap-3 max-md:gap-2! border-b border-black/30 px-4 max-md:px-2!">
-        {onOpenNav && (
-          <button
-            type="button"
-            aria-label="Channels"
-            title="Channels"
-            onClick={onOpenNav}
-            className="rounded-md p-1.5 text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)] md:hidden!"
-          >
-            <MenuIcon size={22} />
-          </button>
-        )}
-        <SpeakerIcon
-          size={22}
-          className={`shrink-0 text-[var(--pc-text-3)] ${running ? "max-md:hidden!" : ""}`}
-        />
-        <h1 className="min-w-0 truncate text-[16px] font-semibold">
-          {channel.name}
-        </h1>
-        <span
-          className={`shrink-0 text-[13px] text-[var(--pc-text-3)] ${running ? "max-md:hidden!" : ""}`}
+      {inTalk && (
+        <button
+          type="button"
+          aria-label={inTalk.large ? "Show the messages" : "Enlarge the call"}
+          title={inTalk.large ? "Show the messages" : "Enlarge the call"}
+          onClick={inTalk.onResize}
+          className="absolute right-3 top-3 z-20 rounded-full bg-black/45 p-2 text-white hover:bg-black/65"
         >
-          {people.length === 0
-            ? "Nobody here yet"
-            : `${people.length} here now`}
-        </span>
-        <span className="flex-1" />
-        {running && <RecordingSign recording={running} />}
-        {recordings.items.length > 0 && (
-          <GhostButton
-            className="shrink-0 max-md:px-1!"
-            onClick={() => setListed(true)}
+          {inTalk.large ? (
+            <ArrowDownIcon size={18} />
+          ) : (
+            <ExpandIcon size={18} />
+          )}
+        </button>
+      )}
+      {!inTalk && (
+        <header className="flex h-14 shrink-0 items-center gap-3 max-md:gap-2! border-b border-black/30 px-4 max-md:px-2!">
+          {onOpenNav && (
+            <button
+              type="button"
+              aria-label="Channels"
+              title="Channels"
+              onClick={onOpenNav}
+              className="rounded-md p-1.5 text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)] md:hidden!"
+            >
+              <MenuIcon size={22} />
+            </button>
+          )}
+          <SpeakerIcon
+            size={22}
+            className={`shrink-0 text-[var(--pc-text-3)] ${running ? "max-md:hidden!" : ""}`}
+          />
+          <h1 className="min-w-0 truncate text-[16px] font-semibold">
+            {channel.name}
+          </h1>
+          <span
+            className={`shrink-0 text-[13px] text-[var(--pc-text-3)] ${running ? "max-md:hidden!" : ""}`}
           >
-            Recordings
-          </GhostButton>
-        )}
-      </header>
-      <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-5 p-6 max-md:p-3!">
+            {people.length === 0
+              ? "Nobody here yet"
+              : `${people.length} here now`}
+          </span>
+          <span className="flex-1" />
+          {running && <RecordingSign recording={running} />}
+          {recordings.items.length > 0 && (
+            <GhostButton
+              className="shrink-0 max-md:px-1!"
+              onClick={() => setListed(true)}
+            >
+              Recordings
+            </GhostButton>
+          )}
+        </header>
+      )}
+      <div
+        className={`relative flex min-h-0 flex-1 flex-col items-center justify-center max-md:p-3! ${inTalk ? "gap-3 p-4" : "gap-5 p-6"}`}
+      >
         {joined && <FloatingReactions channelId={channel.id} />}
-        {people.length === 0 ? (
+        {inTalk && tiles.length === 0 ? (
+          <div className="min-h-0 flex-1" />
+        ) : tiles.length === 0 ? (
           <div className="text-center">
             <p className="pc-display text-[22px] font-semibold">
               It's quiet in {channel.name}
@@ -408,7 +461,10 @@ export function VoiceStage({
               className={
                 front
                   ? "pc-scroll flex w-full shrink-0 gap-3 overflow-x-auto *:w-44! *:shrink-0"
-                  : "pc-scroll grid max-h-full w-full max-w-5xl auto-rows-max grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-4 overflow-y-auto p-1"
+                  : inTalk && !inTalk.large
+                    ? // As large as the height allows, side by side.
+                      "pc-scroll flex min-h-0 w-full flex-1 items-center justify-center gap-3 overflow-x-auto *:h-full! *:max-h-60! *:w-auto! *:shrink-0"
+                    : "pc-scroll grid max-h-full w-full max-w-5xl auto-rows-max grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-4 overflow-y-auto p-1"
               }
             >
               {tiles
@@ -497,14 +553,16 @@ export function VoiceStage({
                   <SmileIcon size={22} />
                 </RoundButton>
               </div>
-              <RoundButton
-                label={call?.hand ? "Lower your hand" : "Raise your hand"}
-                tone={call?.hand ? "hand" : "plain"}
-                pressed={call?.hand ?? false}
-                onClick={() => onHand(!call?.hand)}
-              >
-                <HandIcon size={22} />
-              </RoundButton>
+              {!inTalk && (
+                <RoundButton
+                  label={call?.hand ? "Lower your hand" : "Raise your hand"}
+                  tone={call?.hand ? "hand" : "plain"}
+                  pressed={call?.hand ?? false}
+                  onClick={() => onHand(!call?.hand)}
+                >
+                  <HandIcon size={22} />
+                </RoundButton>
+              )}
               {(running ? running.mine : recordings.canRecord) && (
                 <RoundButton
                   label={running ? "Stop recording" : "Record this meeting"}
@@ -536,7 +594,7 @@ export function VoiceStage({
                 onClick={onLeave}
                 className="flex h-12 items-center gap-2 rounded-full bg-[var(--pc-danger)] px-5 font-semibold text-[#2a0a10]"
               >
-                <PhoneOffIcon size={20} /> Leave
+                <PhoneOffIcon size={20} /> {inTalk ? "Hang up" : "Leave"}
               </button>
             </>
           ) : phase === "connecting" ? (
@@ -548,13 +606,24 @@ export function VoiceStage({
               Connecting… Cancel
             </button>
           ) : available ? (
-            <button
-              type="button"
-              onClick={onJoin}
-              className="h-12 rounded-full bg-[var(--pc-teal)] px-6 font-semibold text-[#06231f] hover:brightness-110"
-            >
-              {phase === "failed" ? "Join again" : `Join ${channel.name}`}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onJoin}
+                className="h-12 rounded-full bg-[var(--pc-teal)] px-6 font-semibold text-[#06231f] hover:brightness-110"
+              >
+                {inTalk
+                  ? "Try again"
+                  : phase === "failed"
+                    ? "Join again"
+                    : `Join ${channel.name}`}
+              </button>
+              {inTalk && (
+                <RoundButton label="Close" tone="plain" onClick={onLeave}>
+                  <CloseIcon size={22} />
+                </RoundButton>
+              )}
+            </>
           ) : null}
         </div>
         <p

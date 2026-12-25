@@ -6,7 +6,14 @@ import type {
   ReactNode,
 } from "react";
 import { useQuickReactions } from "./EmojiPicker.js";
-import { EditIcon, ReplyIcon, SmileIcon, TrashIcon } from "./icons.js";
+import {
+  CopyIcon,
+  EditIcon,
+  ReplyIcon,
+  SmileIcon,
+  TrashIcon,
+  UsersIcon,
+} from "./icons.js";
 
 type MenuAction = {
   label: string;
@@ -22,6 +29,7 @@ export function MessageMenu({
   at,
   onReact,
   onAddReaction,
+  onSeeReactions,
   onReply,
   onCopy,
   onCopyLink,
@@ -32,6 +40,8 @@ export function MessageMenu({
   at: { x: number; y: number };
   onReact: (emoji: string) => void;
   onAddReaction: () => void;
+  /** Absent for a message without any. */
+  onSeeReactions?: () => void;
   onReply: () => void;
   /** Absent for a message without text. */
   onCopy?: () => void;
@@ -103,9 +113,18 @@ export function MessageMenu({
       icon: <SmileIcon size={17} />,
       onSelect: onAddReaction,
     },
+    ...(onSeeReactions
+      ? [
+          {
+            label: "View reactions",
+            icon: <UsersIcon size={17} />,
+            onSelect: onSeeReactions,
+          },
+        ]
+      : []),
     { label: "Reply", icon: <ReplyIcon size={17} />, onSelect: onReply },
     ...(onCopy
-      ? [{ label: "Copy text", icon: <CopyGlyph />, onSelect: onCopy }]
+      ? [{ label: "Copy text", icon: <CopyIcon size={17} />, onSelect: onCopy }]
       : []),
     { label: "Copy link", icon: <LinkGlyph />, onSelect: onCopyLink },
     ...(onEdit
@@ -219,25 +238,6 @@ function LinkGlyph() {
     >
       <path d="M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7l-1.3 1.3" />
       <path d="M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7l1.3-1.3" />
-    </svg>
-  );
-}
-
-function CopyGlyph() {
-  return (
-    <svg
-      width={17}
-      height={17}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <rect x="9" y="9" width="11" height="11" rx="2" />
-      <path d="M5 15V6a2 2 0 0 1 2-2h9" />
     </svg>
   );
 }

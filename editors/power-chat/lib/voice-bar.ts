@@ -5,6 +5,7 @@
  */
 import { setSelectedDrive } from "@powerhousedao/reactor-browser";
 import { audioSettings } from "./audio-settings.js";
+import { calls, isIn } from "./calls.js";
 import { playRoomSound } from "./use-sound.js";
 import { voice } from "./voice.js";
 
@@ -39,7 +40,10 @@ function render(): void {
   const name = button(
     `${phase === "reconnecting" ? "Reconnecting…" : target.channelName} · ${target.serverName}`,
     "background:transparent;color:#3dd6c4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0",
-    () => target.driveId && setSelectedDrive(target.driveId),
+    () => {
+      if (isIn(voice.get(), target.serverId)) calls.want(target.serverId);
+      if (target.driveId) setSelectedDrive(target.driveId);
+    },
   );
   name.title = "Back to the chat";
   bar.append(name);

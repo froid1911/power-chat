@@ -112,6 +112,13 @@ describe("who is active", () => {
     expect(windows.isActive("bob", 1000)).toBe(false);
     expect(windows.isActive("ann", 1000)).toBe(true);
   });
+  it("isn't kept of windows that nobody asks about", () => {
+    const windows = new ActiveWindows();
+    for (let i = 0; i < 1000; i++) windows.note(`guest-${i}`, `w${i}`, true, i);
+    windows.note("bob", "desk", true, 60_000);
+    expect(windows).toHaveProperty("users.size", 1);
+    expect(windows.isActive("bob", 60_000)).toBe(true);
+  });
   it("can last longer, for reports from a tab in the background", () => {
     const windows = new ActiveWindows(75_000);
     windows.note("bob", "desk", true, 0);

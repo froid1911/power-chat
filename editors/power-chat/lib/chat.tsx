@@ -33,6 +33,7 @@ import {
   type PresenceUser,
 } from "./api.js";
 import type { Me } from "./identity.js";
+import { type Previews, previewsFor } from "./previews.js";
 
 type Listener = (event: ChatEvent) => void;
 
@@ -57,6 +58,8 @@ type ChatContextValue = {
   features: ChatFeatures | null;
   /** Whose messages in the outbox are theirs, here. */
   writer: string;
+  /** What the links in messages lead to. */
+  previews: Previews;
 };
 
 /** One outbox for the page: messages go out whichever channel is open. */
@@ -186,16 +189,35 @@ export function ChatProvider({
   useEffect(() => {
     if (connected) outbox.wake();
   }, [connected]);
+  const previews = useMemo(
+    () =>
+      previewsFor(`${viewerApi.graphqlBase}|${me.id}`, (messageIds) =>
+        viewerApi.previews(messageIds),
+      ),
+    [viewerApi, me.id],
+  );
   useEffect(
     () =>
       hub.on((event) => {
         if (event.channelId) pages.hear(`${writer}|${event.channelId}`, event);
+        if (event.message && event.kind !== "MESSAGE_CREATED") {
+          previews.changed(event.message);
+        }
       }),
-    [hub, writer],
+    [hub, writer, previews],
   );
   const value = useMemo(
-    () => ({ api: viewerApi, me, serverId, hub, connected, features, writer }),
-    [viewerApi, me, serverId, hub, connected, features, writer],
+    () => ({
+      api: viewerApi,
+      me,
+      serverId,
+      hub,
+      connected,
+      features,
+      writer,
+      previews,
+    }),
+    [viewerApi, me, serverId, hub, connected, features, writer, previews],
   );
   const onServerChange = useCallback(
     (listener: () => void) =>
@@ -742,9 +764,9 @@ export function usePresence(): PresenceUser[] {
   useEffect(() => {
     let alive = true;
     const beat = async () => {
-      const chimes = canChime
-        ? await pushDevice.endpoint(api, serverId).catch(() => null)
-        : null;
+      const endpoint =
+        canChime &&
+        (await pushDevice.endpoint(api, serverId).catch(() => null));
       if (!alive) return;
       const asked = Date.now();
       await api
@@ -755,7 +777,8 @@ export function usePresence(): PresenceUser[] {
           avatarColor: me.color,
           windowId: WINDOW_ID,
           active,
-          chimes,
+          // Without notifications here, it still sounds here.
+          chimes: canChime ? endpoint || "here" : null,
         })
         .then((list) => {
           if (!alive) return;

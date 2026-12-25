@@ -18,12 +18,14 @@ export function SignedOut({
     >
       <PowerChatMark size={56} />
       <h1 className="pc-display text-lg font-semibold">
-        {problem === "ended" ? "You're signed out" : "Your login has expired"}
+        {problem === "ended"
+          ? "You're signed out"
+          : "Your login isn't accepted right now"}
       </h1>
       <p className="max-w-md text-[15px] leading-6 text-[var(--pc-text-2)]">
         {problem === "ended"
           ? "Your messages are safe. Sign in again to see them and to write."
-          : "The Switchboard no longer accepts it. Your messages are safe; sign in again to go on."}
+          : "This often passes by itself, and then the chat comes back here. If it doesn't, sign in again. Your messages are safe."}
       </p>
       <div className="flex flex-wrap justify-center gap-2">
         <PrimaryButton onClick={onSignIn}>Sign in</PrimaryButton>

@@ -14,6 +14,18 @@ export function useTalks(source: TalkSource | null) {
   );
 }
 
+/** The calls in them that ring or run; null where there can be none. */
+export function useTalkCalls(source: TalkSource | null) {
+  const subscribe = useCallback(
+    (listener: () => void) =>
+      source ? talkStore.watch(source, listener) : () => {},
+    [source],
+  );
+  return useSyncExternalStore(subscribe, () =>
+    source ? talkStore.calls(source) : null,
+  );
+}
+
 /** Whether the server has conversations or messages it can't list yet. */
 export function useTalksCatchingUp(source: TalkSource | null): boolean {
   const subscribe = useCallback(

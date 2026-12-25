@@ -9,8 +9,13 @@ import {
 
 const START = Date.parse("2026-12-22T10:00:00.000Z");
 const iso = (ms: number) => new Date(START + ms).toISOString();
+const nameOf = ({ endpoint }: { endpoint: string }) =>
+  endpoint.slice("https://push.example/".length);
 
-/** A server with Ann (the author), Bob and Cleo, and a clock that is moved by hand. */
+/**
+ * A server with Ann (the author), Bob and Cleo, and a clock that is moved by
+ * hand. Each has one device with their own name, unless told otherwise.
+ */
 function world() {
   let time = 0;
   let sleepers: { at: number; wake: () => void }[] = [];
@@ -25,7 +30,11 @@ function world() {
   const w = {
     levels: { bob: "MENTIONS", cleo: "MENTIONS" } as Record<string, Level>,
     active: new Set<string>(),
+    devices: {} as Record<string, string[]>,
+    /** Devices with an open chat that plays its sound. */
     chiming: new Set<string>(),
+    /** People who hear it on a device that gets no notifications. */
+    hearing: new Set<string>(),
     read: {} as Record<string, string>,
     deleted: new Set<string>(),
     blind: new Set<string>(),
@@ -54,25 +63,30 @@ function world() {
     wait: (ms) => new Promise((wake) => sleepers.push({ at: time + ms, wake })),
     subscriptions: () =>
       Promise.resolve(
-        ["ann", "bob", "cleo"].map((userId): Subscription => ({
-          endpoint: `https://push.example/${userId}`,
-          userId,
-          serverId: "s1",
-          p256dh: "p",
-          auth: "a",
-          drivePath: "/d/chat",
-          hideText: w.hideText,
-        })),
+        ["ann", "bob", "cleo"].flatMap((userId) =>
+          (w.devices[userId] ?? [userId]).map((device): Subscription => ({
+            endpoint: `https://push.example/${device}`,
+            userId,
+            serverId: "s1",
+            p256dh: "p",
+            auth: "a",
+            drivePath: "/d/chat",
+            hideText: w.hideText,
+          })),
+        ),
       ),
     levels: (_server, _channel, ids) =>
       Promise.resolve(new Map(ids.map((id) => [id, w.levels[id] ?? "ALL"]))),
     isActive: (id) => w.active.has(id),
-    isChiming: (device) => w.chiming.has(device.userId),
+    isChiming: (device) => w.chiming.has(nameOf(device)),
+    isHeard: ({ userId: id }) =>
+      w.hearing.has(id) ||
+      (w.devices[id] ?? [id]).some((device) => w.chiming.has(device)),
     lastRead: (id) => Promise.resolve(w.read[id] ?? null),
     isDeleted: (id) => Promise.resolve(w.deleted.has(id)),
     canSee: (id) => Promise.resolve(!w.blind.has(id)),
     send: (subscription, payload) => {
-      sent.push({ at: time, to: subscription.userId, payload });
+      sent.push({ at: time, to: nameOf(subscription), payload });
       const answer = w.answers.shift() ?? 201;
       return answer instanceof Error
         ? Promise.reject(answer)
@@ -158,6 +172,126 @@ describe("who hears of a message", () => {
     w.deleted.add("m1");
     await w.pass(5000);
     expect(to()).toEqual([]);
+  });
+});
+
+describe("someone with several devices", () => {
+  const withTwo = () => {
+    const world_ = world();
+    world_.w.levels = { bob: "ALL", cleo: "NOTHING" };
+    world_.w.devices.bob = ["desk", "phone"];
+    return world_;
+  };
+
+  it("hears of it on all of them while the chat is open nowhere", async () => {
+    const { w, post, to } = withTwo();
+    void post("lunch?");
+    await w.pass(5000);
+    expect(to().sort()).toEqual(["desk", "phone"]);
+  });
+
+  it("isn't told by the others what they looked at where it is open", async () => {
+    const { w, post, to } = withTwo();
+    w.chiming.add("desk");
+    void post("lunch?");
+    await w.pass(5000);
+    expect(to()).toEqual(["desk"]);
+    await w.pass(10_000);
+    w.read.bob = iso(0);
+    await w.pass(60_000);
+    expect(to()).toEqual(["desk"]);
+  });
+
+  it("hears of it on the others when they don't look", async () => {
+    const { w, post } = withTwo();
+    w.chiming.add("desk");
+    void post("@Bob lunch?");
+    await w.pass(29_000);
+    expect(w.sent.map((s) => s.to)).toEqual(["desk"]);
+    await w.pass(1000);
+    expect(w.sent[1]).toMatchObject({ to: "phone", at: 30_000 });
+    // The desk had made the sound; the phone hasn't.
+    expect(w.sent.map((s) => s.payload.silent)).toEqual([true, false]);
+  });
+
+  it("has time to look where the chat is open without notifications", async () => {
+    const { w, post, to } = withTwo();
+    w.devices.bob = ["phone"];
+    w.hearing.add("bob");
+    void post("lunch?");
+    await w.pass(20_000);
+    expect(to()).toEqual([]);
+    w.active.add("bob");
+    await w.pass(20_000);
+    expect(to()).toEqual([]);
+    w.active.clear();
+    void post("still there?");
+    await w.pass(30_000);
+    expect(to()).toEqual(["phone"]);
+  });
+
+  it("isn't told of a message that was deleted meanwhile", async () => {
+    const { w, post, to } = withTwo();
+    w.chiming.add("desk");
+    void post("oops");
+    await w.pass(10_000);
+    w.deleted.add("m1");
+    await w.pass(60_000);
+    expect(to()).toEqual(["desk"]);
+  });
+
+  it("isn't shown an older message after a newer one", async () => {
+    const { w, post } = withTwo();
+    w.devices.bob = ["phone"];
+    w.hearing.add("bob");
+    void post("first");
+    await w.pass(10_000);
+    // The window that was open is closed: the next one needs no more time.
+    w.hearing.clear();
+    void post("second");
+    await w.pass(60_000);
+    void post("third");
+    await w.pass(60_000);
+    expect(w.sent.map(({ at, payload }) => [at, payload.title])).toEqual([
+      [15_000, "Ann in #general"],
+      [75_000, "#general: 3 new messages"],
+    ]);
+    expect(w.sent[0].payload.body).toBe("second");
+    // But of an older one that mentions them.
+    w.hearing.add("bob");
+    void post("@Bob you too?");
+    await w.pass(10_000);
+    w.hearing.clear();
+    void post("fourth");
+    await w.pass(60_000);
+    expect(w.sent.slice(2).map(({ payload }) => payload.body)).toEqual([
+      "Ann: fourth",
+      "@Bob you too?",
+    ]);
+  });
+
+  it("gets every device's own count and pace", async () => {
+    const { w, post } = withTwo();
+    w.chiming.add("desk");
+    for (let i = 0; i < 4; i++) {
+      void post(`message ${i}`);
+      await w.pass(3000);
+    }
+    await w.pass(60_000);
+    const last = (name: string) => w.sent.filter((s) => s.to === name).at(-1);
+    for (const name of ["desk", "phone"]) {
+      expect(last(name)?.payload).toMatchObject({
+        title: "#general: 4 new messages",
+        body: "Ann: message 3",
+      });
+    }
+    // One notification and one update of it, on each.
+    expect(w.sent.map((s) => s.to).sort()).toEqual([
+      "desk",
+      "desk",
+      "phone",
+      "phone",
+    ]);
   });
 });
 

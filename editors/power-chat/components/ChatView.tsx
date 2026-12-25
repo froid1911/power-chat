@@ -45,6 +45,7 @@ import {
   UsersIcon,
 } from "./icons.js";
 import { MessageItem, type MessageActions } from "./MessageItem.js";
+import { KnownPeople } from "./Reactions.js";
 import { Avatar, DangerButton, GhostButton, IconButton, Modal } from "./ui.js";
 import { Shield } from "./Shield.js";
 
@@ -93,6 +94,8 @@ export function ChatView({
     note: string;
     /** Buttons for its header. */
     actions: ReactNode;
+    /** A call that rings or runs, under the header. */
+    call: ReactNode;
     welcome: string;
     /** Why nobody can write now. */
     closed: string | null;
@@ -122,6 +125,7 @@ export function ChatView({
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const anchor = useRef<{ id: string; offset: number } | null>(null);
   const [atBottom, setAtBottom] = useState(true);
@@ -150,11 +154,15 @@ export function ChatView({
     if (jumpRequest) void jump(jumpRequest).then(() => jumpDone.current());
   }, [jumpRequest, jump]);
 
+  const { highlightId } = view;
   const captureAnchor = useCallback(() => {
     const container = scrollRef.current;
     if (!container) return;
     const top = container.getBoundingClientRect().top;
-    const items = container.querySelectorAll<HTMLElement>("[id^='msg-']");
+    // The one that was just jumped to, or whichever is the first to be seen.
+    const items = container.querySelectorAll<HTMLElement>(
+      highlightId ? `[id="msg-${CSS.escape(highlightId)}"]` : "[id^='msg-']",
+    );
     for (const el of items) {
       const rect = el.getBoundingClientRect();
       if (rect.bottom > top + 8) {
@@ -162,7 +170,7 @@ export function ChatView({
         return;
       }
     }
-  }, []);
+  }, [highlightId]);
 
   const onScroll = useCallback(() => {
     const el = scrollRef.current;
@@ -185,11 +193,25 @@ export function ChatView({
     loadNewer,
   ]);
 
-  useLayoutEffect(() => {
+  /** The newest message stays in sight, or else what one was looking at. */
+  const keepPlace = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
-    if (view.highlightId) {
-      const target = document.getElementById(`msg-${view.highlightId}`);
+    if (stick.current && !view.hasNewer) {
+      el.scrollTop = el.scrollHeight;
+      return;
+    }
+    const a = anchor.current;
+    const target = a && document.getElementById(a.id);
+    if (!target) return;
+    const offset =
+      target.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    el.scrollTop += offset - a.offset;
+  }, [view.hasNewer]);
+
+  useLayoutEffect(() => {
+    if (highlightId) {
+      const target = document.getElementById(`msg-${highlightId}`);
       if (target) {
         target.scrollIntoView({ block: "center" });
         captureAnchor();
@@ -197,26 +219,16 @@ export function ChatView({
         return () => clearTimeout(timer);
       }
     }
-    if (stick.current && !view.hasNewer) {
-      el.scrollTop = el.scrollHeight;
-      return;
-    }
-    const a = anchor.current;
-    if (a) {
-      const target = document.getElementById(a.id);
-      if (target) {
-        const offset =
-          target.getBoundingClientRect().top - el.getBoundingClientRect().top;
-        el.scrollTop += offset - a.offset;
-      }
-    }
-  }, [
-    view.messages,
-    view.highlightId,
-    view.hasNewer,
-    captureAnchor,
-    clearHighlight,
-  ]);
+    keepPlace();
+  }, [view.messages, highlightId, keepPlace, captureAnchor, clearHighlight]);
+
+  // What links lead to comes after the messages, and makes them higher.
+  useEffect(() => {
+    if (!contentRef.current) return;
+    const observer = new ResizeObserver(keepPlace);
+    observer.observe(contentRef.current);
+    return () => observer.disconnect();
+  }, [keepPlace]);
 
   const level = channelLevel(state, me.id, channel);
   // Who an @mention can name: whoever can see this channel, except you.
@@ -257,6 +269,18 @@ export function ChatView({
     ],
     [view.messages],
   );
+  // Looked up when someone asks, so that news redraws no message.
+  const around = useRef({ members: state.members, messages: view.messages });
+  useLayoutEffect(() => {
+    around.current = { members: state.members, messages: view.messages };
+  });
+  const knownPerson = useCallback((id: string) => {
+    const { members, messages } = around.current;
+    const member = members.find((m) => m.id === id);
+    if (member) return { id, name: member.name, color: member.avatarColor };
+    const wrote = messages.find((m) => m.authorId === id);
+    return wrote && { id, name: wrote.authorName, color: wrote.authorColor };
+  }, []);
   const canPost = canPostIn(state, me.id, channel);
   const canModerate = can(state, me.id, "MANAGE_MESSAGES") || level === "ADMIN";
   const isMember = state.members.some((m) => m.id === me.id);
@@ -622,6 +646,7 @@ export function ChatView({
         )}
       </header>
 
+      {talk?.call}
       {!talk && level === "ADMIN" && (
         <button
           type="button"
@@ -681,88 +706,93 @@ export function ChatView({
           }}
           className="pc-scroll absolute inset-0 overflow-x-hidden overflow-y-auto pb-4 outline-none focus-visible:shadow-[inset_0_0_0_2px_rgba(255,181,71,0.35)]"
         >
-          {!view.hasMore && !view.loading && (
-            <div className="px-4 pb-2 pt-10">
-              <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-[var(--pc-raised)] text-[var(--pc-text)]">
-                {talk ? (
-                  <UsersIcon size={34} />
-                ) : (
-                  <ChannelIcon channel={channel} size={34} />
-                )}
+          <div ref={contentRef}>
+            {!view.hasMore && !view.loading && (
+              <div className="px-4 pb-2 pt-10">
+                <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-[var(--pc-raised)] text-[var(--pc-text)]">
+                  {talk ? (
+                    <UsersIcon size={34} />
+                  ) : (
+                    <ChannelIcon channel={channel} size={34} />
+                  )}
+                </div>
+                <h2 className="pc-display text-[26px] font-semibold">
+                  {talk ? channel.name : `Welcome to ${label}`}
+                </h2>
+                <p className="mt-1 text-[15px] text-[var(--pc-text-2)]">
+                  {talk ? talk.welcome : `This is the start of ${label}.`}
+                </p>
               </div>
-              <h2 className="pc-display text-[26px] font-semibold">
-                {talk ? channel.name : `Welcome to ${label}`}
-              </h2>
-              <p className="mt-1 text-[15px] text-[var(--pc-text-2)]">
-                {talk ? talk.welcome : `This is the start of ${label}.`}
+            )}
+            {view.loadingOlder && <SkeletonRows />}
+            {view.loading && view.messages.length === 0 && (
+              <SkeletonRows count={8} />
+            )}
+            {view.loading && view.retrying && (
+              <p
+                role="status"
+                className="m-4 rounded-lg border border-[var(--pc-line)] p-3 text-sm text-[var(--pc-text-2)]"
+              >
+                Can't reach the Switchboard. Trying again…
               </p>
-            </div>
-          )}
-          {view.loadingOlder && <SkeletonRows />}
-          {view.loading && view.messages.length === 0 && (
-            <SkeletonRows count={8} />
-          )}
-          {view.loading && view.retrying && (
-            <p
-              role="status"
-              className="m-4 rounded-lg border border-[var(--pc-line)] p-3 text-sm text-[var(--pc-text-2)]"
-            >
-              Can't reach the Switchboard. Trying again…
-            </p>
-          )}
-          {view.error && (
-            <p className="m-4 rounded-lg border border-[var(--pc-danger)]/40 p-3 text-sm text-[var(--pc-danger)]">
-              History didn't load: {view.error}
-            </p>
-          )}
-          {view.messages.map((message, index) => {
-            const previous = view.messages[index - 1];
-            const newDay =
-              !previous ||
-              dayKey(previous.createdAt) !== dayKey(message.createdAt);
-            const grouped =
-              !!previous &&
-              !newDay &&
-              previous.authorId === message.authorId &&
-              !message.replyToId &&
-              Date.parse(message.createdAt) - Date.parse(previous.createdAt) <
-                GROUP_MS;
-            return (
-              <Fragment key={message.id}>
-                {newDay && (
-                  <div
-                    className="mx-4 mb-1 mt-6 flex items-center gap-2 text-[12px] font-semibold text-[var(--pc-text-3)]"
-                    role="separator"
-                  >
-                    <span className="h-px flex-1 bg-[var(--pc-line)]" />
-                    {dayLabel(message.createdAt)}
-                    <span className="h-px flex-1 bg-[var(--pc-line)]" />
-                  </div>
-                )}
-                <Shield
-                  instead={
-                    <p className="px-4 py-1 text-[14px] text-[var(--pc-text-3)]">
-                      This message can't be shown.
-                    </p>
-                  }
-                >
-                  <MessageItem
-                    message={message}
-                    grouped={grouped}
-                    meId={me.id}
-                    who={who}
-                    roleColor={nameColor(state, message.authorId)}
-                    canModerate={canModerate}
-                    highlighted={view.highlightId === message.id}
-                    active={listFocused && activeId === message.id}
-                    is24h={is24h}
-                    actions={actions}
-                  />
-                </Shield>
-              </Fragment>
-            );
-          })}
-          {view.loadingNewer && <SkeletonRows />}
+            )}
+            {view.error && (
+              <p className="m-4 rounded-lg border border-[var(--pc-danger)]/40 p-3 text-sm text-[var(--pc-danger)]">
+                History didn't load: {view.error}
+              </p>
+            )}
+            <KnownPeople.Provider value={knownPerson}>
+              {view.messages.map((message, index) => {
+                const previous = view.messages[index - 1];
+                const newDay =
+                  !previous ||
+                  dayKey(previous.createdAt) !== dayKey(message.createdAt);
+                const grouped =
+                  !!previous &&
+                  !newDay &&
+                  previous.authorId === message.authorId &&
+                  !message.replyToId &&
+                  Date.parse(message.createdAt) -
+                    Date.parse(previous.createdAt) <
+                    GROUP_MS;
+                return (
+                  <Fragment key={message.id}>
+                    {newDay && (
+                      <div
+                        className="mx-4 mb-1 mt-6 flex items-center gap-2 text-[12px] font-semibold text-[var(--pc-text-3)]"
+                        role="separator"
+                      >
+                        <span className="h-px flex-1 bg-[var(--pc-line)]" />
+                        {dayLabel(message.createdAt)}
+                        <span className="h-px flex-1 bg-[var(--pc-line)]" />
+                      </div>
+                    )}
+                    <Shield
+                      instead={
+                        <p className="px-4 py-1 text-[14px] text-[var(--pc-text-3)]">
+                          This message can't be shown.
+                        </p>
+                      }
+                    >
+                      <MessageItem
+                        message={message}
+                        grouped={grouped}
+                        meId={me.id}
+                        who={who}
+                        roleColor={nameColor(state, message.authorId)}
+                        canModerate={canModerate}
+                        highlighted={highlightId === message.id}
+                        active={listFocused && activeId === message.id}
+                        is24h={is24h}
+                        actions={actions}
+                      />
+                    </Shield>
+                  </Fragment>
+                );
+              })}
+            </KnownPeople.Provider>
+            {view.loadingNewer && <SkeletonRows />}
+          </div>
         </div>
         {showJump && (
           <div className="pointer-events-none absolute inset-x-4 bottom-2 flex justify-center">

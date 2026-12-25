@@ -3,9 +3,12 @@
  * the unread counts: the list in the app and the badge in Connect share it,
  * and it stays when another chat drive opens.
  */
-import type { ChatApi, ChatEvent, Talk } from "./api.js";
+import type { ChatApi, ChatEvent, Talk, TalkCall } from "./api.js";
+import { callTag } from "./call-note.js";
 import type { Channel, ServerState } from "./server.js";
+import { createOwnReads, noNotices, type Notices, notices } from "./notices.js";
 import { pollWhileSeen } from "./poll.js";
+import { channelTag } from "./push.js";
 
 export type TalkSource = Pick<
   ChatApi,
@@ -13,6 +16,7 @@ export type TalkSource = Pick<
   | "viewerId"
   | "talks"
   | "talksCatchingUp"
+  | "calls"
   | "myEvents"
   | "markRead"
 >;
@@ -20,10 +24,18 @@ type EventListener = (event: ChatEvent) => void;
 
 /** How often to ask again while the server catches up. */
 export const CATCH_UP_MS = 10_000;
+/** The same while there is a call, should news of it get lost. */
+const CALL_POLL_MS = 5_000;
 
 type Entry = {
   source: TalkSource;
   talks: Talk[] | null;
+  /** Null until known, and where the server has no calls yet. */
+  calls: TalkCall[] | null;
+  /** While asking for them, until the answer to the latest question. */
+  callsAsked: Promise<void> | null;
+  callsStale: boolean;
+  callsAgain: ReturnType<typeof setTimeout> | null;
   /** The server has more than it can list; asked again soon. */
   catchingUp: boolean;
   again: ReturnType<typeof setTimeout> | null;
@@ -43,16 +55,37 @@ export function createTalkStore(
   pollMs: number,
   settleMs: number,
   catchUpMs = CATCH_UP_MS,
+  notices: Notices = noNotices,
 ) {
+  const ownReads = createOwnReads();
   const entries = new Map<string, Entry>();
   const told = (entry: Entry) => {
     for (const listener of entry.listeners) listener();
   };
 
+  /** The notifications of a conversation: of messages, and a missed call. */
+  const tagsOf = (entry: Entry, id: string): string[] => {
+    const calling = entry.calls?.some((c) => c.conversationId === id);
+    return [channelTag(id, id), ...(calling ? [] : [callTag(id)])];
+  };
+
   const load = async (entry: Entry): Promise<void> => {
     const version = ++entry.version;
     const [talks, catchingUp] = await Promise.all([
-      entry.source.talks().catch(() => null),
+      notices
+        .askTidily(
+          async () => {
+            const talks = await entry.source.talks();
+            // Whether one of them rings, if that is being asked too.
+            await entry.callsAsked;
+            return talks;
+          },
+          (talks, tag) =>
+            talks.some(
+              (t) => t.unread === 0 && tagsOf(entry, t.id).includes(tag),
+            ),
+        )
+        .catch(() => null),
       // Better no word of it than one that stays.
       entry.source.talksCatchingUp().catch(() => false),
     ]);
@@ -68,6 +101,33 @@ export function createTalkStore(
     if (!talks || version !== entry.version) return;
     entry.talks = talks;
     told(entry);
+  };
+  /**
+   * At once with each event: in a tab that nobody sees, a timer may take a
+   * minute, and a call has stopped ringing by then.
+   */
+  const loadCalls = (entry: Entry): Promise<void> => {
+    entry.callsStale = true;
+    entry.callsAsked ??= askForCalls(entry).finally(() => {
+      entry.callsAsked = null;
+    });
+    return entry.callsAsked;
+  };
+  const askForCalls = async (entry: Entry): Promise<void> => {
+    do {
+      entry.callsStale = false;
+      const calls = await entry.source.calls().catch(() => entry.calls);
+      if (JSON.stringify(calls) !== JSON.stringify(entry.calls)) {
+        entry.calls = calls;
+        told(entry);
+      }
+      // Another event may have come while asking.
+    } while (entry.callsStale);
+    if (entry.callsAgain) clearTimeout(entry.callsAgain);
+    entry.callsAgain =
+      entry.calls?.length && entry.listeners.size > 0
+        ? setTimeout(() => void loadCalls(entry), CALL_POLL_MS)
+        : null;
   };
   /** Several events in a row need one new list. */
   const loadSoon = (entry: Entry) => {
@@ -85,6 +145,12 @@ export function createTalkStore(
 
   const count = (entry: Entry, event: ChatEvent) => {
     if (event.kind === "CONVERSATION_UPDATED") loadSoon(entry);
+    if (event.kind === "CALL") void loadCalls(entry);
+    if (event.kind === "READ" && !ownReads.has(event.serverId)) {
+      // On another device: the list says how it is now.
+      const isTalk = entry.talks?.some((t) => t.id === event.serverId);
+      if (isTalk) loadSoon(entry);
+    }
     if (event.kind !== "MESSAGE_CREATED" || !event.message) return;
     const known = entry.talks?.find((t) => t.id === event.serverId);
     // New, or closed until now.
@@ -113,6 +179,10 @@ export function createTalkStore(
     const entry: Entry = {
       source,
       talks: null,
+      calls: null,
+      callsAsked: null,
+      callsStale: false,
+      callsAgain: null,
       catchingUp: false,
       again: null,
       connected: false,
@@ -129,6 +199,12 @@ export function createTalkStore(
   return {
     get: (source: TalkSource): Talk[] | null =>
       entries.get(keyOf(source))?.talks ?? null,
+    /** The calls that ring or run; null where there can be none. */
+    calls: (source: TalkSource): TalkCall[] | null =>
+      entries.get(keyOf(source))?.calls ?? null,
+    /** Resolves once they are known as they are now, not a moment ago. */
+    refreshCalls: (source: TalkSource): Promise<void> =>
+      loadCalls(entryFor(source)),
     catchingUp: (source: TalkSource): boolean =>
       entries.get(keyOf(source))?.catchingUp ?? false,
     connected: (source: TalkSource): boolean =>
@@ -139,13 +215,20 @@ export function createTalkStore(
       const entry = entryFor(source);
       entry.listeners.add(listener);
       if (entry.listeners.size === 1) {
-        void load(entry);
-        const timer = pollWhileSeen(() => void load(entry), pollMs);
+        const ask = () => {
+          void load(entry);
+          void loadCalls(entry);
+        };
+        ask();
+        const timer = pollWhileSeen(ask, pollMs);
         const stopEvents = source.myEvents(
           (event) => onEvent(entry, event),
           (connected) => {
             // What came while the stream was down shows in the list.
-            if (connected && !entry.connected) loadSoon(entry);
+            if (connected && !entry.connected) {
+              loadSoon(entry);
+              void loadCalls(entry);
+            }
             entry.connected = connected;
             told(entry);
           },
@@ -156,6 +239,8 @@ export function createTalkStore(
           entry.soon = null;
           if (entry.again) clearTimeout(entry.again);
           entry.again = null;
+          if (entry.callsAgain) clearTimeout(entry.callsAgain);
+          entry.callsAgain = null;
           stopEvents();
           entry.connected = false;
         };
@@ -187,12 +272,14 @@ export function createTalkStore(
         );
         told(entry);
       }
+      ownReads.note(id);
+      for (const tag of tagsOf(entry, id)) void notices.takeDown(tag);
       void source.markRead(id, id, at).catch(() => undefined);
     },
   };
 }
 
-export const talkStore = createTalkStore(60_000, 250);
+export const talkStore = createTalkStore(60_000, 250, CATCH_UP_MS, notices);
 
 /** What a conversation is called for the person looking. */
 export function talkTitle(talk: Talk, me: string): string {
@@ -255,7 +342,14 @@ export function talkAsServer(
 // Conversations count on one chat drive only, or the app icon would count
 // each of them once per drive.
 const BADGE_DRIVE = "power-chat:talks-drive";
+const badgeListeners = new Set<() => void>();
 export const badgeDrive = {
+  subscribe: (listener: () => void): (() => void) => {
+    badgeListeners.add(listener);
+    return () => {
+      badgeListeners.delete(listener);
+    };
+  },
   get: () => {
     try {
       return localStorage.getItem(BADGE_DRIVE);
@@ -269,5 +363,6 @@ export const badgeDrive = {
     } catch {
       // Without storage they just don't count.
     }
+    for (const listener of badgeListeners) listener();
   },
 };

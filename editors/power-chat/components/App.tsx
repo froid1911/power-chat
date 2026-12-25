@@ -25,15 +25,24 @@ import {
   useStats,
 } from "../lib/chat.js";
 import { audioSettings, useAudioSettings } from "../lib/audio-settings.js";
+import { isCallNote } from "../lib/call-note.js";
+import { type CallPlace, calls, isIn, useCalls } from "../lib/calls.js";
+import { useIncomingCalls } from "../lib/call-card.js";
 import { useVoice, voice } from "../lib/voice.js";
 import { chatShown } from "../lib/voice-bar.js";
 import { handsIn } from "../lib/hands.js";
-import { badgeDrive, talkStore, talkTitle } from "../lib/talks.js";
-import { useTalks, useTalksCatchingUp } from "../lib/use-talks.js";
+import { badgeDrive, otherIn, talkStore, talkTitle } from "../lib/talks.js";
+import {
+  useTalkCalls,
+  useTalks,
+  useTalksCatchingUp,
+} from "../lib/use-talks.js";
 import { mentions } from "../lib/mentions.js";
 import { nameProblem } from "../lib/names.js";
 import { useNarrow } from "../lib/narrow.js";
+import { usePageColor } from "../lib/page-color.js";
 import { useSwipe } from "../lib/swipe.js";
+import { useActive } from "../lib/active.js";
 import { useSession } from "../lib/use-session.js";
 import {
   ChatLinks,
@@ -57,6 +66,7 @@ import {
 import {
   useFormerNames,
   useOwnProfile,
+  usePictures,
   useProfile,
   useRenownEditUrl,
 } from "../lib/profiles.js";
@@ -64,7 +74,6 @@ import {
   channelLevel,
   visibleChannels,
   type Channel,
-  type Member,
   type ServerDoc,
   type ServerState,
 } from "../lib/server.js";
@@ -85,7 +94,8 @@ import { PrimaryButton } from "./ui.js";
 import { SignedOut } from "./SignedOut.js";
 import { VoiceStage } from "./VoiceStage.js";
 import { KeptOut, type Refused } from "./KeptOut.js";
-import { MemberCard, StartTalkDialog, TalkList, TalkView } from "./Talks.js";
+import { ProfileCard, ShowProfile, type ShownProfile } from "./ProfileCard.js";
+import { StartTalkDialog, TalkList, TalkView } from "./Talks.js";
 import { ServerSettings } from "./ServerSettings.js";
 
 function useStored<T>(key: string, initial: T): [T, (value: T) => void] {
@@ -165,7 +175,7 @@ export function PowerChatApp() {
   const base = useGraphqlBase();
   const api = useMemo(() => new ChatApi(base), [base]);
   const { me: stored, save } = useMe();
-  const session = useSession();
+  const session = useSession(api);
   const signedInId = session.address;
   usePushSignOut();
   const [drive, dispatchDrive] = useSelectedDriveSafe();
@@ -353,6 +363,7 @@ function useFonts(): void {
 
 function Shell({ children }: { children: ReactNode }) {
   useFonts();
+  usePageColor(useNarrow());
   return (
     <div className="pc-root relative flex h-full w-full overflow-hidden">
       {children}
@@ -466,30 +477,28 @@ function ServerScreen({
   const talksCatchingUp = useTalksCatchingUp(canTalk ? api : null);
   const talk = talks?.find((t) => t.id === talkId);
 
-  // The open channel is read while the page shows it: when it opens, and
-  // when the page shows again with something new in it.
+  const router = useRouter();
+  const { searchStr } = useLocation();
+  /** Where a link in the address leads, until it was followed. */
+  const asked = useMemo(() => placeIn(searchStr), [searchStr]);
+
+  // The open channel is read while someone uses the window: when it opens,
+  // and when they are back with something new in it. One that merely shows
+  // may stand on a desk where nobody is, and their phone would stay silent.
+  // Nor is one read that shows for a moment, on the way to somewhere else.
+  const active = useActive();
   const openChannelId =
-    channel && channel.kind !== "VOICE" && !talk ? channel.id : null;
+    channel && channel.kind !== "VOICE" && !talk && !asked ? channel.id : null;
   // Counted for a muted channel too: it is read all the same.
   const openHasNews = !!counts?.channels.some(
     (c) => c.channelId === openChannelId && c.unread > 0,
   );
   useEffect(() => {
-    if (openChannelId && !document.hidden) markRead(openChannelId);
-  }, [openChannelId, markRead]);
+    if (openChannelId && active) markRead(openChannelId);
+  }, [openChannelId, active, markRead]);
   useEffect(() => {
-    if (!openChannelId || !openHasNews) return;
-    const read = () => {
-      if (!document.hidden) markRead(openChannelId);
-    };
-    read();
-    document.addEventListener("visibilitychange", read);
-    window.addEventListener("focus", read);
-    return () => {
-      document.removeEventListener("visibilitychange", read);
-      window.removeEventListener("focus", read);
-    };
-  }, [openChannelId, openHasNews, markRead]);
+    if (openChannelId && openHasNews && active) markRead(openChannelId);
+  }, [openChannelId, openHasNews, active, markRead]);
 
   // Messages arriving in the open channel are read as they show, a moment
   // later, in one request for a burst.
@@ -527,7 +536,13 @@ function ServerScreen({
   );
 
   const [startingTalk, setStartingTalk] = useState(false);
-  const [card, setCard] = useState<Member | null>(null);
+  const [card, setCard] = useState<ShownProfile | null>(null);
+  const showProfile = useCallback(
+    (next: ShownProfile) =>
+      setCard((open) => (open?.anchor === next.anchor ? null : next)),
+    [],
+  );
+  const closeCard = useCallback(() => setCard(null), []);
   useEffect(() => {
     if (canTalk && driveId) badgeDrive.set(driveId);
   }, [canTalk, driveId]);
@@ -540,39 +555,98 @@ function ServerScreen({
     const id = await api.startTalk(serverId, userIds, name);
     await talkStore.refresh(api);
     openTalk(id);
+    return id;
   };
+  /** Opens the direct conversation with whom the card is about. */
+  const cardId = card?.person.id;
+  const cardTalk = talks?.find(
+    (t) => t.kind === "DIRECT" && otherIn(t, me.id)?.userId === cardId,
+  );
+  const openDirect = cardTalk
+    ? async () => {
+        openTalk(cardTalk.id);
+        return cardTalk.id;
+      }
+    : cardId && state.members.some((m) => m.id === cardId)
+      ? () => startTalk([cardId], null)
+      : // They left.
+        null;
+
+  // Calls in them, which also ring while Connect shows another app.
+  const pictures = usePictures();
+  const voiceHere = canTalk && hasVoice;
+  const place = useMemo(
+    (): CallPlace | null =>
+      voiceHere ? { api, me, driveId, open: true, pictures } : null,
+    [voiceHere, api, me, driveId, pictures],
+  );
+  useIncomingCalls(place);
+  const talkCalls = useTalkCalls(place && api);
+  // An older Switchboard has none.
+  const callPlace = talkCalls ? place : null;
+  const calling = useMemo(
+    () => new Set((talkCalls ?? []).map((c) => c.conversationId)),
+    [talkCalls],
+  );
+  const { wanted: wantedTalk } = useCalls();
+  const wantedIsHere = !!talks?.some((t) => t.id === wantedTalk);
+  useEffect(() => {
+    if (!wantedTalk || !canTalk) return;
+    if (!wantedIsHere) {
+      // Closed until now, or new: the call brings it back.
+      void talkStore.refresh(api);
+      return;
+    }
+    openTalk(wantedTalk);
+    calls.opened();
+  }, [wantedTalk, wantedIsHere, canTalk, api, openTalk]);
+  useEffect(() => {
+    if (active) chimer.usedHere();
+  }, [active]);
   // A message in one that isn't open makes its sound, as a mention does.
   useEffect(() => {
     if (!canTalk) return;
     return talkStore.onEvent(api, (event) => {
+      if (event.kind === "IN_USE" && !active) {
+        chimer.usedElsewhere(event.serverId);
+      }
       hearInTalk(api, me.id, event);
       if (event.kind !== "MESSAGE_CREATED" || !event.message) return;
       if (event.message.authorId === me.id) return;
+      // It rings instead.
+      if (isCallNote(event.message.id)) return;
       const open = event.serverId === talkId && !document.hidden;
-      if (open && document.hasFocus()) {
+      if (open && (active || document.hasFocus())) {
         chimer.hush();
         return;
       }
       const muted = talkStore
         .get(api)
         ?.find((t) => t.id === event.serverId)?.muted;
-      if (soundSettings.get().on && !muted) chimer.chime();
+      if (soundSettings.get().on && !muted) chimer.chime(null);
     });
-  }, [api, canTalk, me.id, talkId]);
+  }, [api, canTalk, me.id, talkId, active]);
 
   const [accessChannelId, setAccessChannelId] = useState<string | null>(null);
   const accessChannel = state.channels.find((c) => c.id === accessChannelId);
 
   const presence = usePresence();
-  // The page's call, if it is in this server.
+  // The page's call, if it is in this server or in a conversation.
   const pageCall = useVoice();
-  const call = pageCall.target?.serverId === serverId ? pageCall : null;
+  const talkInCall = talks?.find((t) => isIn(pageCall, t.id));
+  const call =
+    talkInCall || pageCall.target?.serverId === serverId ? pageCall : null;
+  const callServerId = talkInCall?.id ?? serverId;
   // On a phone the call's buttons are in the drawer, or in its own channel.
   const callButtonsShown =
-    !narrow || navOpen || call?.target?.channelId === channel?.id;
+    !narrow ||
+    navOpen ||
+    (talkInCall
+      ? talkInCall.id === talk?.id
+      : !talk && call?.target?.channelId === channel?.id);
   useEffect(
-    () => (callButtonsShown ? chatShown(serverId) : undefined),
-    [callButtonsShown, serverId],
+    () => (callButtonsShown ? chatShown(callServerId) : undefined),
+    [callButtonsShown, callServerId],
   );
   // Signed in as someone else now: they don't talk under the old name.
   const callerId = call?.target?.me.id;
@@ -729,8 +803,9 @@ function ServerScreen({
         others: state.members.filter((m) => m.id !== me.id).map((m) => m.name),
       }) || event.message.reply?.authorId === me.id;
     const shown = channelId === openChannelId && !document.hidden;
-    if (shown && document.hasFocus()) chimer.hush();
-    else if (
+    if (shown && (active || document.hasFocus())) {
+      chimer.hush();
+    } else if (
       soundSettings.get().on &&
       wantsSound({
         level: counts?.level ?? "MENTIONS",
@@ -741,13 +816,10 @@ function ServerScreen({
         reading: false,
       })
     ) {
-      chimer.chime();
+      chimer.chime(serverId);
     }
-    if (shown) {
-      readSoon(channelId, event.message.createdAt);
-      return;
-    }
-    bump(channelId, mention);
+    if (shown && active) readSoon(channelId, event.message.createdAt);
+    else bump(channelId, mention);
   });
 
   const selectChannel = (next: Channel) => {
@@ -766,9 +838,6 @@ function ServerScreen({
   // A link to a message, or a clicked notification, names in the address where
   // to go. It is followed once, so that choosing another channel or reloading
   // isn't undone. Until then it stays, also through signing in.
-  const router = useRouter();
-  const { searchStr } = useLocation();
-  const asked = useMemo(() => placeIn(searchStr), [searchStr]);
   const askedFor =
     asked && !refused
       ? (asked.kind === "dm" ? talks : shown)?.some((p) => p.id === asked.id)
@@ -850,12 +919,7 @@ function ServerScreen({
       onClose={() => setScaleOpen(false)}
     />
   ) : membersShown && channel?.kind !== "VOICE" ? (
-    <MemberList
-      state={state}
-      presence={presence}
-      channel={channel}
-      onPick={setCard}
-    />
+    <MemberList state={state} presence={presence} channel={channel} />
   ) : null;
   const drawerOpen = narrow && (navOpen || right !== null);
   // A swipe pulls in the panel of the side it comes from, or pushes the open
@@ -918,12 +982,21 @@ function ServerScreen({
                 catchingUp={talksCatchingUp}
                 me={me}
                 openId={talkId}
+                calling={calling}
                 onOpen={openTalk}
                 onStart={() => setStartingTalk(true)}
               />
             )
           }
           call={call}
+          talkInCall={
+            talkInCall
+              ? {
+                  name: talkTitle(talkInCall, me.id),
+                  onOpen: () => openTalk(talkInCall.id),
+                }
+              : null
+          }
           unread={unread}
           mentionCounts={mentionCounts}
           muted={muted || deafened}
@@ -951,6 +1024,9 @@ function ServerScreen({
           notify={toast}
           jumpRequest={jumpRequest}
           onJump={setJumpRequest}
+          callPlace={callPlace}
+          muted={muted || deafened}
+          onToggleMute={toggleMute}
         />
       ) : channel ? (
         channel.kind === "VOICE" ? (
@@ -1047,17 +1123,37 @@ function ServerScreen({
         />
       )}
       {card && (
-        <MemberCard
-          member={card}
+        <ProfileCard
+          key={card.person.id}
+          profile={card}
           state={state}
+          presence={presence}
           me={me}
+          checksIdentity={checksIdentity}
           canWrite={canTalk}
-          onClose={() => setCard(null)}
-          onMessage={() => {
-            const { id } = card;
-            setCard(null);
-            void startTalk([id], null).catch((e: Error) => toast(e.message));
+          onClose={closeCard}
+          onEdit={() => {
+            closeCard();
+            setProfileOpen(true);
           }}
+          onMessage={
+            openDirect &&
+            (() => {
+              closeCard();
+              void openDirect().catch((e: Error) => toast(e.message));
+            })
+          }
+          onCall={
+            openDirect &&
+            callPlace &&
+            ((video) => {
+              const title = card.person.name;
+              closeCard();
+              void openDirect()
+                .then((id) => calls.call(callPlace, { id, title }, video))
+                .catch((e: Error) => toast(e.message));
+            })
+          }
         />
       )}
       {addingChannel !== undefined && (
@@ -1201,7 +1297,11 @@ function ServerScreen({
       </div>
     </div>
   );
-  return <ChatLinks.Provider value={links}>{screen}</ChatLinks.Provider>;
+  return (
+    <ShowProfile.Provider value={showProfile}>
+      <ChatLinks.Provider value={links}>{screen}</ChatLinks.Provider>
+    </ShowProfile.Provider>
+  );
 }
 
 /** Polls the whole server's stats only while the Scale Lab is open. */
