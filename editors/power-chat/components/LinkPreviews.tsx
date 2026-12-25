@@ -3,24 +3,33 @@
  * video that plays here, a post on X, or another message in the chat.
  */
 import {
+  type FocusEvent,
   type ReactNode,
   useContext,
   useEffect,
+  useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import type { ChatMessage, LinkPreview } from "../lib/api.js";
-import { isCallNote } from "../lib/call-note.js";
 import { useChat } from "../lib/chat.js";
 import { fileUrl, filesLabel, fitBox, gifOf, isImage } from "../lib/files.js";
 import { renderMessage, stamp } from "../lib/format.js";
-import { ChatLinks, readLink } from "../lib/links.js";
-import { linksIn } from "../lib/links-in.js";
-import { playerUrl, X_ORIGIN, xPostHeight, xPostUrl } from "../lib/previews.js";
+import { type ChatLink, ChatLinks, readLink } from "../lib/links.js";
+import {
+  type ClosedNote,
+  playerUrl,
+  previewName,
+  showsLinks,
+  X_ORIGIN,
+  xPostHeight,
+  xPostUrl,
+} from "../lib/previews.js";
 import { useNames } from "../lib/profiles.js";
-import { PlayIcon } from "./icons.js";
+import { CloseIcon, PlayIcon } from "./icons.js";
 import { GifEmbed, PlayCard, useFile, useSeen } from "./MessageFiles.js";
 import { Avatar } from "./ui.js";
 
@@ -29,26 +38,49 @@ const BOX =
 const TITLE = "font-semibold text-[#8fb8ff] hover:underline";
 /** The room for a picture inside a box, in pixels. */
 const INNER = 406;
+/**
+ * The × is its circle, 24 px, at the corner of its preview. Under a finger
+ * it is 44 px, grown into the preview only: 36 px to the left of the
+ * preview's edge and below its top, so that it covers nothing but its own
+ * preview, which is at least that large there.
+ */
+const X_BUTTON =
+  "absolute -right-2 -top-2 z-10 flex h-6 w-6 items-center justify-center rounded-full border border-[var(--pc-line)] bg-[var(--pc-side)] text-[var(--pc-text-2)] shadow hover:text-[var(--pc-text)] pointer-coarse:before:absolute pointer-coarse:before:left-[-21px] pointer-coarse:before:top-[7px] pointer-coarse:before:h-9 pointer-coarse:before:w-9";
+const X_ROOM = "pointer-coarse:min-h-9 pointer-coarse:min-w-9";
+/** Under a finger Undo is 44 px high, and the line it stands in with it. */
+const UNDO =
+  "font-medium text-[#8fb8ff] hover:underline pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center pointer-coarse:px-3";
 
 function useLinkPreviews(message: ChatMessage): readonly LinkPreview[] {
   const { previews } = useChat();
   const { id, content, deleted, pending, failed } = message;
   const has = useMemo(
-    () =>
-      !deleted &&
-      !pending &&
-      !failed &&
-      !isCallNote(id) &&
-      !gifOf(content) &&
-      linksIn(content).length > 0,
+    () => showsLinks({ id, content, deleted, pending, failed }),
     [id, content, deleted, pending, failed],
   );
-  useEffect(() => {
-    if (has) previews.want(id, content);
-  }, [has, previews, id, content]);
+  useEffect(
+    () => (has ? previews.show(id, content) : undefined),
+    [has, previews, id, content],
+  );
   return useSyncExternalStore(previews.subscribe, () =>
     previews.of(has ? id : ""),
   );
+}
+
+/** What the note under the previews says. */
+function saidBy(note: ClosedNote, own: boolean): string {
+  switch (note.state) {
+    case "closed":
+      return own
+        ? "Preview removed for everyone."
+        : "Preview closed. Others still see it.";
+    case "refused":
+      return note.said ?? "That didn't work.";
+    case "unable":
+      return "This Switchboard can't close previews yet.";
+    default:
+      return "That didn't work.";
+  }
 }
 
 export function LinkPreviews({
@@ -58,15 +90,157 @@ export function LinkPreviews({
   message: ChatMessage;
   is24h: boolean;
 }) {
-  const previews = useLinkPreviews(message);
-  if (previews.length === 0) return null;
+  const { previews: all, me } = useChat();
+  const previews = useLinkPreviews(message).filter(
+    (preview) => !preview.message || placeOf(preview.link, preview.message),
+  );
+  const note = useSyncExternalStore(all.subscribe, () => all.noteOf(message));
+  const nameOf = useNames();
+  const closable = useSyncExternalStore(all.subscribe, all.closable);
+  const own = message.authorId === me.id;
+  const noteId = useId();
+  const { box, said, undo, xOf, acted, acting, noteHandlers } = useNoteFocus(
+    message.id,
+    note,
+  );
+  if (previews.length === 0 && !note) return null;
   return (
-    <div className="mt-1.5 flex flex-col items-start gap-1.5">
-      {previews.map((preview) => (
-        <Preview key={preview.link} preview={preview} is24h={is24h} />
-      ))}
+    <div ref={box} className="mt-1.5" {...acting}>
+      <div className="flex flex-col items-start gap-1.5">
+        {previews.map((preview) => (
+          <div
+            key={preview.link}
+            className={`relative max-w-[min(432px,100%)] ${X_ROOM}`}
+          >
+            <Preview preview={preview} is24h={is24h} />
+            {closable && (
+              <button
+                type="button"
+                ref={xOf(preview.link)}
+                onClick={() => {
+                  acted(preview.link);
+                  all.close(message.id, preview.link);
+                }}
+                aria-label={`${own ? "Remove" : "Close"} the preview of ${previewName(preview, nameOf)}`}
+                title={own ? "Remove for everyone" : "Close the preview"}
+                className={X_BUTTON}
+              >
+                <CloseIcon size={13} />
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      <div
+        className={
+          note
+            ? // The gap leaves room for the ring around Undo when it has the focus.
+              `flex items-center gap-2 text-[13px] text-[var(--pc-text-2)] ${previews.length > 0 ? "mt-1.5" : ""}`
+            : undefined
+        }
+        {...noteHandlers}
+      >
+        {/* There before it says anything, so that what it says is read out. */}
+        <span ref={said} id={noteId} role="status" tabIndex={-1}>
+          {note ? saidBy(note, own) : ""}
+        </span>
+        {note?.offers && (
+          <button
+            type="button"
+            ref={undo}
+            onClick={() => {
+              acted(note.link);
+              all.follow(message.id);
+            }}
+            aria-describedby={noteId}
+            className={UNDO}
+          >
+            {note.offers === "undo" ? "Undo" : "Try again"}
+          </button>
+        )}
+      </div>
     </div>
   );
+}
+
+/**
+ * Keeps the note while someone points at it or has the focus in it, and
+ * keeps the focus when what had it goes: from a × that was pressed on the
+ * keyboard to Undo, and from Undo to the × that is back.
+ */
+function useNoteFocus(messageId: string, note: ClosedNote | null) {
+  const { previews } = useChat();
+  const box = useRef<HTMLDivElement>(null);
+  const said = useRef<HTMLSpanElement>(null);
+  const undo = useRef<HTMLButtonElement>(null);
+  const xs = useRef(new Map<string, HTMLButtonElement>());
+  /** What had the focus in here, and the link last closed or put back. */
+  const had = useRef<Element | null>(null);
+  const link = useRef<string | null>(null);
+  /** A × clicked with the mouse: the focus is left where it falls. */
+  const byMouse = useRef(false);
+  const at = useRef({ over: false, within: false });
+  useLayoutEffect(() => {
+    const lost = had.current;
+    if (!lost || lost.isConnected) return;
+    had.current = null;
+    const dropped =
+      !document.activeElement || document.activeElement === document.body;
+    if (!dropped || byMouse.current) return;
+    const back = link.current ? xs.current.get(link.current) : undefined;
+    (undo.current ?? back ?? (note ? said.current : null))?.focus();
+  });
+  useEffect(() => {
+    // The note that was pointed at is gone, and the next one is another.
+    if (!note) at.current = { over: false, within: false };
+  }, [note]);
+  useEffect(() => () => previews.hold(messageId, false), [previews, messageId]);
+  const hold = (now: Partial<typeof at.current>) => {
+    at.current = { ...at.current, ...now };
+    previews.hold(messageId, at.current.over || at.current.within);
+  };
+  return {
+    box,
+    said,
+    undo,
+    xOf: (of: string) => (button: HTMLButtonElement | null) => {
+      if (button) xs.current.set(of, button);
+      else xs.current.delete(of);
+    },
+    acted: (on: string) => {
+      link.current = on;
+    },
+    acting: {
+      onFocus: (event: FocusEvent) => {
+        had.current = event.target;
+      },
+      onBlur: (event: FocusEvent) => {
+        // Taken out of the page, it didn't lose the focus to anything.
+        if (event.target.isConnected) had.current = null;
+      },
+      onKeyDown: () => {
+        byMouse.current = false;
+      },
+      onPointerDown: (event: { target: EventTarget }) => {
+        const on = event.target instanceof Element ? event.target : null;
+        byMouse.current = [...xs.current.values()].some((x) => x.contains(on));
+      },
+    },
+    noteHandlers: {
+      onPointerEnter: () => hold({ over: true }),
+      onPointerLeave: () => hold({ over: false }),
+      onFocus: () => hold({ within: true }),
+      onBlur: () => hold({ within: false }),
+    },
+  };
+}
+
+/** Where a link to a message leads, if it leads into this Connect. */
+function placeOf(to: string, message: ChatMessage): ChatLink | null {
+  const link = readLink(to, window.location.origin);
+  // Another Connect has links of the same form; they don't lead here.
+  const place = link?.kind === "dm" ? message.serverId : message.channelId;
+  return link?.id === place ? link : null;
 }
 
 type Shown = { preview: LinkPreview; is24h: boolean };
@@ -109,9 +283,7 @@ function Page({ preview, is24h }: Shown) {
   const { link, site, author, title, text, at, picture, player } = preview;
   const large = player !== null || picture?.large;
   return (
-    <div
-      className={`${BOX} p-3 ${large ? "w-[432px]" : "w-fit max-w-[min(432px,100%)]!"}`}
-    >
+    <div className={`${BOX} p-3 ${large ? "w-[432px]" : "w-fit"}`}>
       <div className="flex gap-4">
         <div className="min-w-0 flex-1">
           {site && !at && (
@@ -341,17 +513,15 @@ function LinkedMessage(props: {
   const { message, is24h } = props;
   const links = useContext(ChatLinks);
   const nameOf = useNames();
-  const link = readLink(props.link, window.location.origin);
-  // Another Connect has links of the same form; they don't lead here.
-  const place = link?.kind === "dm" ? message.serverId : message.channelId;
-  if (!links || link?.id !== place) return null;
+  const link = placeOf(props.link, message);
+  if (!links || !link) return null;
   const name = nameOf(message.authorId, message.authorName);
   const gif = gifOf(message.content);
   const picture = message.attachments.find((file) => isImage(file.mimeType));
   const others = message.attachments.filter((file) => file !== picture);
   return (
     <div
-      className={`${BOX} relative w-fit min-w-[220px] max-w-[min(432px,100%)]! px-3 py-2.5 transition hover:border-[var(--pc-text-3)]`}
+      className={`${BOX} relative w-fit min-w-[220px] px-3 py-2.5 transition hover:border-[var(--pc-text-3)]`}
     >
       <div className="flex items-center gap-2">
         <Avatar
@@ -396,8 +566,8 @@ function LinkedMessage(props: {
   );
 }
 
-/** A picture in a message that is linked to. */
-function Shot({
+/** A picture in a message that is linked to, or pinned. */
+export function Shot({
   message,
   file,
 }: {

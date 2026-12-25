@@ -4,12 +4,16 @@ import { up } from "../../processors/message-index/migrations.js";
 import { MessageIndex } from "../../processors/message-index/processor.js";
 import type { DB } from "../../processors/message-index/schema.js";
 import {
+  firstSeen,
   markRead,
+  noteWriters,
+  placesOf,
   READS_NAMESPACE,
   type ReadsDB,
   setUpReads,
   unreadFor,
   unreadInEach,
+  visitsWith,
 } from "./reads.js";
 
 const ME = "0xme";
@@ -74,6 +78,36 @@ async function setUp() {
     markRead(reads, { serverId: "s1", channelId, userId, at: at(minute) });
   return { index, reads, post, unread, read };
 }
+
+it("knows who has opened a server themselves", async () => {
+  const { reads, unread } = await setUp();
+  expect(await visitsWith(reads, ["s1"], [ME])).toEqual([]);
+  await unread(10);
+  await firstSeen(reads, "0xyou", "s1", at(11));
+  await firstSeen(reads, "0xyou", "s2", at(12));
+  await firstSeen(reads, "0xyou", "s3", at(13));
+  const mine = { serverId: "s1", userId: ME, since: at(10) };
+  const you = { serverId: "s1", userId: "0xyou", since: at(11) };
+  const elsewhere = { serverId: "s2", userId: "0xyou", since: at(12) };
+  // Where one of them has been, everyone counts who has.
+  expect(await visitsWith(reads, ["none"], [ME])).toEqual([mine, you]);
+  expect(await visitsWith(reads, ["s2"], [ME])).toEqual([mine, you, elsewhere]);
+  expect(await visitsWith(reads, [], [])).toEqual([]);
+  expect(await placesOf(reads, ME)).toEqual(new Set(["s1"]));
+});
+
+it("knows it of who wrote there as well, from their last message on", async () => {
+  const { index, reads, post, unread } = await setUp();
+  await unread(1);
+  await post("general", 2, "one", { author: "0xbot" });
+  await post("general", 4, "two", { author: "0xbot" });
+  await post("general", 5, "mine", { author: ME });
+  await noteWriters(index, reads, "s1");
+  const since = Object.fromEntries(
+    (await visitsWith(reads, ["s1"], [ME])).map((v) => [v.userId, v.since]),
+  );
+  expect(since).toEqual({ [ME]: at(1), "0xbot": at(4) });
+});
 
 describe("unread messages and mentions", () => {
   it("counts nothing from before the person was first seen in the server", async () => {

@@ -62,21 +62,25 @@ type TileItem = {
   id: string;
   person: PresenceUser;
   feed: VideoFeed | undefined;
-  /** It still rings for them. */
-  ringing?: boolean;
+  /** They haven't answered yet. */
+  waiting?: boolean;
+  /** It rings in a window of theirs. */
+  rings?: boolean;
 };
 
 /** A call in a conversation shows above its messages, or over them. */
 export type InTalk = {
-  /** For whom it rings. */
-  ringing: PresenceUser[];
+  /** Who hasn't answered yet, and whether it rings where they see it. */
+  waiting: Array<{ person: PresenceUser; rings: boolean }>;
   /** Over the messages. */
   large: boolean;
   onResize: () => void;
+  /** Something to tell whoever is in it, above the buttons. */
+  note?: ReactNode;
 };
 
 function Tile({
-  item: { person, feed, ringing = false },
+  item: { person, feed, waiting = false, rings = false },
   isMe,
   talking,
   turn,
@@ -102,7 +106,7 @@ function Tile({
       ref={box}
       className={`group relative flex items-center justify-center overflow-hidden rounded-2xl bg-[var(--pc-side)] ${
         large ? "min-h-0 w-full flex-1" : "aspect-video w-full"
-      } ${talking && feed && !screen ? "ring-2 ring-[var(--pc-teal)]" : ""} ${ringing ? "opacity-60" : ""}`}
+      } ${talking && feed && !screen ? "ring-2 ring-[var(--pc-teal)]" : ""} ${waiting ? "opacity-60" : ""}`}
       style={{
         background: `radial-gradient(80% 90% at 50% 30%, color-mix(in oklab, ${person.avatarColor ?? "#7a7290"} 24%, #211c2e), #1d1829)`,
       }}
@@ -110,7 +114,7 @@ function Tile({
       {feed ? (
         <Picture feed={feed} mirrored={mirrored} />
       ) : (
-        <span className={ringing ? "pc-ringing rounded-full" : undefined}>
+        <span className={rings ? "pc-ringing rounded-full" : undefined}>
           <Avatar
             userId={person.userId}
             name={person.userName}
@@ -150,7 +154,7 @@ function Tile({
           {screen ? `${person.userName}'s screen` : person.userName}
         </span>
         {isMe && <span className="text-[var(--pc-text-3)]">(you)</span>}
-        {ringing && <span className="text-[var(--pc-text-2)]">ringing…</span>}
+        {rings && <span className="text-[var(--pc-text-2)]">ringing…</span>}
       </span>
       {feed && large && "requestFullscreen" in document.documentElement && (
         <button
@@ -324,8 +328,9 @@ export function VoiceStage({
       },
     ];
   });
-  for (const person of inTalk?.ringing ?? []) {
-    tiles.push({ id: person.userId, person, feed: undefined, ringing: true });
+  for (const { person, rings } of inTalk?.waiting ?? []) {
+    const { userId: id } = person;
+    tiles.push({ id, person, feed: undefined, waiting: true, rings });
   }
   // Someone else's screen comes to the front by itself, until one picks.
   const front =
@@ -479,6 +484,7 @@ export function VoiceStage({
             onAnswer={(agreed) => answerTo(running.id, agreed)}
           />
         )}
+        {inTalk?.note}
         <div className="relative flex shrink-0 flex-wrap items-center justify-center gap-3 max-md:gap-2!">
           {joined && reacting && (
             <ReactionBar

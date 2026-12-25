@@ -8,26 +8,47 @@ import {
   useLoginStatus,
   useUser,
 } from "@powerhousedao/reactor-browser";
-import { useEffect } from "react";
-import { createPushDevice, drivePathOf, type PushApi } from "./push.js";
+import { useEffect, useSyncExternalStore } from "react";
+import type { ChatApi } from "./api.js";
+import { isShown, takeDown } from "./notices.js";
+import {
+  createPushDevice,
+  drivePathOf,
+  type PushApi,
+  TEST_TAG,
+} from "./push.js";
+import { createPushAsk } from "./push-ask.js";
+import { createPushKeeper } from "./push-keeper.js";
+import { pushAttempts } from "./push-problem.js";
+import { testHere } from "./push-test.js";
+
+const storage = {
+  getItem: (key: string) => localStorage.getItem(key),
+  setItem: (key: string, value: string) => localStorage.setItem(key, value),
+};
 
 export const pushDevice = createPushDevice({
   browser: {
     support: pushSupport,
-    subscribe: subscribeToPush,
+    allows: () =>
+      typeof Notification !== "undefined" &&
+      Notification.permission === "granted",
+    subscribe: pushAttempts.watch(subscribeToPush),
     current: currentPushSubscription,
     unsubscribe: unsubscribeFromPush,
   },
-  storage: {
-    getItem: (key) => localStorage.getItem(key),
-    setItem: (key, value) => localStorage.setItem(key, value),
-  },
+  storage,
 });
+export const pushKeeper = createPushKeeper(pushDevice);
+export const pushAsk = createPushAsk(storage);
 
 /** While Connect starts, nobody is signed in yet: wait before believing it. */
 const SIGNED_OUT_AFTER_MS = 5_000;
 
-/** Ends a wallet's notifications here once it signs out, or another signs in. */
+/**
+ * Pauses a wallet's notifications here once it is signed out, and ends them
+ * when another signs in.
+ */
 export function usePushSignOut(): void {
   const user = useUser() as { address?: string } | undefined;
   const address = user?.address?.toLowerCase() ?? null;
@@ -39,29 +60,82 @@ export function usePushSignOut(): void {
     }
     if (status !== "initial" && status !== "not-authorized") return;
     const timer = setTimeout(() => {
-      void pushDevice.keepOnly(null).catch(() => {});
+      void pushDevice.signedOut().catch(() => {});
     }, SIGNED_OUT_AFTER_MS);
     return () => clearTimeout(timer);
   }, [address, status]);
 }
 
-/** Keeps this device's subscription and icon fresh when the chat opens. */
+const subscribe = (listener: () => void) => {
+  const stop = pushKeeper.subscribe(listener);
+  // Back from the browser's settings, or changed in another tab.
+  const events = ["focus", "storage"];
+  for (const type of events) window.addEventListener(type, listener);
+  document.addEventListener("visibilitychange", listener);
+  return () => {
+    stop();
+    for (const type of events) window.removeEventListener(type, listener);
+    document.removeEventListener("visibilitychange", listener);
+  };
+};
+
+/** Whether a server's notifications come here, and what is in the way. */
+export function usePushHere(
+  api: PushApi | null,
+  serverId: string | null,
+  address: string | null,
+) {
+  const target = api && serverId && address ? { serverId, address } : null;
+  const here = useSyncExternalStore(subscribe, () =>
+    api && target ? pushDevice.here(api, target.serverId) : "off",
+  );
+  const problem = useSyncExternalStore(subscribe, () =>
+    api && target ? pushKeeper.problem(api, target) : null,
+  );
+  return { here, problem };
+}
+
+/** Keeps a server's notifications working here, and their icon fresh. */
 export function usePushRenewal(
-  api: PushApi,
-  serverId: string,
+  api: PushApi | null,
+  serverId: string | null,
   address: string | null,
   drive: { id: string; icon: string | null } | null,
+  /** The drive's page, where it is open. */
+  drivePath: string | null,
 ): void {
+  useEffect(() => {
+    if (!api || !serverId || !address) return;
+    return pushKeeper.watch(api, { serverId, address, drivePath });
+  }, [api, serverId, address, drivePath]);
+  const { here } = usePushHere(api, serverId, address);
   const driveId = drive?.id;
   const icon = drive?.icon;
   useEffect(() => {
-    const drivePath = drivePathOf(window.location.pathname);
-    if (!address || !drivePath || !pushDevice.get(api, serverId)) return;
-    pushDevice.renew(api, { serverId, drivePath, address }).catch(() => {
-      // Offline or refused: the next time the chat opens tries again.
-    });
-    if (driveId && icon) void keepPushIcon(driveId, icon);
-  }, [api, serverId, address, driveId, icon]);
+    if (here === "on" && driveId && icon) void keepPushIcon(driveId, icon);
+  }, [here, driveId, icon]);
 }
 
-export { keepPushIcon, pushSupport };
+/** Sends this device a notification, and looks whether it arrives. */
+export const testPushHere = (
+  api: ChatApi,
+  target: { serverId: string; address: string },
+  sent: (service: string) => void,
+) =>
+  testHere({
+    sent,
+    clear: () => takeDown(TEST_TAG),
+    renew: () => {
+      const drivePath = drivePathOf(window.location.pathname);
+      return pushDevice.renew(api, { ...target, drivePath });
+    },
+    send: async () => {
+      const endpoint = await pushDevice.endpoint(api, target.serverId);
+      if (!endpoint) return { result: "UNKNOWN", service: "" };
+      return api.pushTest(target.serverId, endpoint);
+    },
+    isShown: () => isShown(TEST_TAG),
+    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  });
+
+export { pushSupport };

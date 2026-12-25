@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { extensionOf, fitBox, formatBytes, gifOf, isRisky } from "./files.js";
+import {
+  extensionOf,
+  fileUrl,
+  fitBox,
+  formatBytes,
+  nameParts,
+  gifOf,
+  holdFile,
+  isRisky,
+  plainName,
+} from "./files.js";
 
 describe("files in the app", () => {
   it("writes sizes the way people read them", () => {
@@ -31,4 +41,47 @@ describe("files in the app", () => {
     }
     expect(extensionOf("a.b.ZIP")).toBe("zip");
   });
+
+  it("makes room for new files, but not with one someone looks at", async () => {
+    const load = (name: string) =>
+      fileUrl(name, () => Promise.resolve(new Blob([name])));
+    const good = (url: string) =>
+      fetch(url).then(
+        (r) => r.text(),
+        () => "gone",
+      );
+    const letGo = holdFile("shown");
+    const [shown, other] = [await load("shown"), await load("other")];
+    for (let i = 0; i < 125; i++) await load(`more ${i}`);
+    expect(await good(shown)).toBe("shown");
+    expect(await good(other)).toBe("gone");
+    letGo();
+    await load("one more");
+    expect(await good(shown)).toBe("gone");
+  });
+});
+
+describe("a file name in two parts", () => {
+  it("keeps the ending of a long one apart, which a short line then shows", () => {
+    expect(nameParts("holiday-in-the-mountains-2026-final.png")).toEqual([
+      "holiday-in-the-mountains-2026",
+      "-final.png",
+    ]);
+    expect(nameParts("a-long-name-with-🙂🙂.jpeg", 6)).toEqual([
+      "a-long-name-with-🙂",
+      "🙂.jpeg",
+    ]);
+  });
+  it("leaves a short one whole", () => {
+    expect(nameParts("photo.jpg")).toEqual(["photo.jpg", ""]);
+  });
+});
+
+it("sees a program behind dots, spaces and letters that turn names around", () => {
+  for (const name of [
+    ...["setup.exe.", "setup.exe . .", "setup.exe\u202e", "in\u202efdp.exe"],
+  ])
+    expect(isRisky(name), name).toBe(true);
+  expect(extensionOf("notes.")).toBe("");
+  expect(plainName("invoice\u202efdp.exe")).toBe("invoicefdp.exe");
 });

@@ -119,6 +119,87 @@ export async function firstSeen(
   return now;
 }
 
+export type Visit = { serverId: string; userId: string; since: string };
+
+/**
+ * Everyone who has been in these servers, or where any of these people have
+ * been, and since when.
+ * A row here is made by the person's own calls alone, so it tells what a
+ * server's members don't: whoever stores a server may put anyone on it.
+ */
+export async function visitsWith(
+  reads: IRelationalDb<ReadsDB>,
+  serverIds: string[],
+  people: string[],
+): Promise<Visit[]> {
+  if (serverIds.length === 0 || people.length === 0) return [];
+  const rows = await reads
+    .selectFrom("server_reads")
+    .selectAll()
+    .where((eb) =>
+      eb.or([
+        eb("server_id", "in", serverIds),
+        eb(
+          "server_id",
+          "in",
+          eb
+            .selectFrom("server_reads")
+            .select("server_id")
+            .where("user_id", "in", people),
+        ),
+      ]),
+    )
+    .execute();
+  return rows.map((row) => ({
+    serverId: row.server_id,
+    userId: row.user_id,
+    since: row.since,
+  }));
+}
+
+/** Every server and conversation where someone has been. */
+export async function placesOf(
+  reads: IRelationalDb<ReadsDB>,
+  userId: string,
+): Promise<Set<string>> {
+  const rows = await reads
+    .selectFrom("server_reads")
+    .select("server_id")
+    .where("user_id", "=", userId)
+    .execute();
+  return new Set(rows.map((row) => row.server_id));
+}
+
+/**
+ * Whoever wrote in a server has been there, also when their app never asked
+ * for unread counts, which is what makes the row. From their last message on,
+ * so that nothing older turns up as unread.
+ */
+export async function noteWriters(
+  index: IRelationalQueryBuilder<DB>,
+  reads: IRelationalDb<ReadsDB>,
+  serverId: string,
+): Promise<void> {
+  const [writers, seen] = await Promise.all([
+    index
+      .selectFrom("messages")
+      .select(["author_id", (eb) => eb.fn.max("created_at").as("last")])
+      .where("server_id", "=", serverId)
+      .groupBy("author_id")
+      .execute(),
+    reads
+      .selectFrom("server_reads")
+      .select("user_id")
+      .where("server_id", "=", serverId)
+      .execute(),
+  ]);
+  const known = new Set(seen.map((row) => row.user_id));
+  for (const { author_id, last } of writers) {
+    if (!known.has(author_id))
+      await firstSeen(reads, author_id, serverId, last);
+  }
+}
+
 /**
  * What waits for one person in a server's channels, in the order the
  * channels are given. Pass only the channels they may read: private ones

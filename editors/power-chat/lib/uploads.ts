@@ -7,6 +7,7 @@ import { useAttachments } from "@powerhousedao/reactor-browser";
 import { generateId } from "document-model";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Attachment, ChatFeatures } from "./api.js";
+import { useUnsaved } from "./unsaved.js";
 import {
   extensionOf,
   formatBytes,
@@ -55,6 +56,8 @@ export function useUploads(
   useEffect(() => {
     count.current = items.length;
   }, [items]);
+  // Only this page has them, also those that are up and wait to be sent.
+  useUnsaved(items.length > 0);
 
   const update = useCallback((key: string, change: Partial<PendingUpload>) => {
     setItems((list) =>

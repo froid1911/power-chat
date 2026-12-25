@@ -4,6 +4,17 @@
  */
 import type { Attachment } from "./api.js";
 
+/**
+ * A file name in two parts, for a line that may be too short for it: the
+ * first is cut where the room ends, the second stays whole, so that the
+ * name's ending shows.
+ */
+export function nameParts(name: string, kept = 10): [string, string] {
+  const letters = [...name];
+  if (letters.length <= 2 * kept) return [name, ""];
+  return [letters.slice(0, -kept).join(""), letters.slice(-kept).join("")];
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const units = ["KB", "MB", "GB"];
@@ -37,10 +48,18 @@ export function isGiphyMedia(url: string): boolean {
   }
 }
 
+/** Letters that nobody sees and that turn others around: `exe.fdp` reads as `pdf.exe`. */
+const TURNING = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/** A name as it is written, whatever is in it to make it look like another one. */
+export const plainName = (name: string): string => name.replace(TURNING, "");
+
 /** A file name's extension, lower case, without the dot. */
 export function extensionOf(fileName: string): string {
-  const dot = fileName.lastIndexOf(".");
-  return dot > 0 ? fileName.slice(dot + 1).toLowerCase() : "";
+  // Windows drops dots and spaces at the end: `setup.exe.` is a program there.
+  const name = plainName(fileName).replace(/[.\s]+$/, "");
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
 
 // Files that run code when opened: programs, installers, scripts, shortcuts,
@@ -89,19 +108,29 @@ export function filesLabel(files: Pick<Attachment, "fileName">[]): string {
 
 const MAX_URLS = 120;
 const urls = new Map<string, Promise<string>>();
+/** Files someone looks at right now, and in how many places. */
+const held = new Map<string, number>();
 
 function keep(ref: string, url: Promise<string>): Promise<string> {
   urls.delete(ref);
   urls.set(ref, url);
-  while (urls.size > MAX_URLS) {
-    const [oldest, promise] = urls.entries().next().value as [
-      string,
-      Promise<string>,
-    ];
+  for (const [oldest, promise] of urls) {
+    if (urls.size <= MAX_URLS) break;
+    if (held.has(oldest)) continue;
     urls.delete(oldest);
     void promise.then((u) => URL.revokeObjectURL(u)).catch(() => undefined);
   }
   return url;
+}
+
+/** Keeps a file's URL good until the returned call, whatever else loads. */
+export function holdFile(ref: string): () => void {
+  held.set(ref, (held.get(ref) ?? 0) + 1);
+  return () => {
+    const others = (held.get(ref) ?? 1) - 1;
+    if (others) held.set(ref, others);
+    else held.delete(ref);
+  };
 }
 
 /** Uses a local copy for a file just sent, so it shows before any download. */

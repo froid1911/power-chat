@@ -143,6 +143,8 @@ const TAKE_CONVERSATIONS = [
   "powerChatMarkRead",
   "powerChatMessages",
   "powerChatMute",
+  "powerChatPin",
+  "powerChatPins",
   "powerChatPost",
   "powerChatPresence",
   "powerChatProfiles",

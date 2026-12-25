@@ -2,6 +2,12 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ChatApi, PresenceUser, Talk, TalkCall } from "../lib/api.js";
 import { callChannelOf, wentUnanswered } from "../lib/call-note.js";
+import {
+  reachAfter,
+  reachLines,
+  ringsAt,
+  usePastReach,
+} from "../lib/call-reach.js";
 import { useChat, useChatEvents, withPresence } from "../lib/chat.js";
 import type { Me } from "../lib/identity.js";
 import { useNarrow } from "../lib/narrow.js";
@@ -107,6 +113,23 @@ export function CallPanel({
   // A phone has no room for both.
   const [large, setLarge] = useState(narrow);
   const { people, ringing } = useCallPeople(talk, call, api, me.id);
+  const nameOf = useNames();
+  // Whoever is called into nothing learns why, while there is time to write.
+  const unreached = reachLines(call?.reach, (userId) => {
+    const person = talk.participants.find((p) => p.userId === userId);
+    return person ? nameOf(userId, person.userName) : null;
+  });
+  const reached = unreached.length > 0 && (
+    <div
+      role="status"
+      data-call-reach
+      className="w-full max-w-[560px] shrink-0 rounded-xl border border-[#f5c451]/30 bg-[#f5c451]/10 px-3.5 py-2.5 text-[14px] leading-5 text-[var(--pc-text)]"
+    >
+      {unreached.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </div>
+  );
   const channel: Channel = {
     id: callChannelOf(talk.id),
     name: title,
@@ -118,20 +141,27 @@ export function CallPanel({
   };
   if (narrow && !large) {
     return (
-      <div className="flex shrink-0 items-center gap-2 border-b border-black/30 bg-[#1d1829] px-3 py-2">
-        <button
-          type="button"
-          onClick={() => setLarge(true)}
-          className="flex min-h-10 min-w-0 flex-1 items-center gap-2 text-left text-[14px] font-semibold text-[var(--pc-teal)]"
-        >
-          <PhoneIcon size={18} className="shrink-0" />
-          <span className="truncate">
-            {here.phase === "connected" ? "In the call" : "Connecting…"}
-            <Since at={call?.answeredAt} />
-          </span>
-        </button>
-        <HangUp />
-      </div>
+      <>
+        <div className="flex shrink-0 items-center gap-2 border-b border-black/30 bg-[#1d1829] px-3 py-2">
+          <button
+            type="button"
+            onClick={() => setLarge(true)}
+            className="flex min-h-10 min-w-0 flex-1 items-center gap-2 text-left text-[14px] font-semibold text-[var(--pc-teal)]"
+          >
+            <PhoneIcon size={18} className="shrink-0" />
+            <span className="truncate">
+              {here.phase === "connected" ? "In the call" : "Connecting…"}
+              <Since at={call?.answeredAt} />
+            </span>
+          </button>
+          <HangUp />
+        </div>
+        {reached && (
+          <div className="flex shrink-0 justify-center border-b border-black/30 bg-[#15121e] px-3 py-2">
+            {reached}
+          </div>
+        )}
+      </>
     );
   }
   return (
@@ -158,7 +188,15 @@ export function CallPanel({
       onAgree={() => undefined}
       onToggleMute={onToggleMute}
       onError={notify}
-      inTalk={{ ringing, large, onResize: () => setLarge(!large) }}
+      inTalk={{
+        waiting: ringing.map((person) => ({
+          person,
+          rings: !!call && ringsAt(call, person.userId),
+        })),
+        large,
+        onResize: () => setLarge(!large),
+        note: reached,
+      }}
     />
   );
 }
@@ -243,31 +281,56 @@ export function CallStrip({
 export const CallAgain = createContext<(() => void) | null>(null);
 
 /** What a call left in the conversation. */
-export function CallNote({ content, own }: { content: string; own: boolean }) {
+export function CallNote({
+  id,
+  content,
+  own,
+}: {
+  /** The call's id, which is its message's. */
+  id: string;
+  content: string;
+  own: boolean;
+}) {
   const again = useContext(CallAgain);
   const unanswered = wentUnanswered(content);
+  // Between two people: why nobody answered, as far as this window saw.
+  const past = usePastReach(id);
+  const why =
+    own && content === "Missed call" && past?.length === 1
+      ? reachAfter(past[0])
+      : null;
   return (
-    <div className="mt-1 flex w-fit max-w-full items-center gap-3 rounded-xl border border-[var(--pc-line)] bg-[var(--pc-side)] py-2 pl-3 pr-2">
-      <span
-        className={
-          unanswered ? "text-[var(--pc-danger)]" : "text-[var(--pc-teal)]"
-        }
-      >
-        {unanswered ? <PhoneOffIcon size={18} /> : <PhoneIcon size={18} />}
-      </span>
-      <span className="min-w-0 truncate pr-1 text-[14.5px] font-medium">
-        {/* For whoever called, nobody missed anything. */}
-        {own && content === "Missed call" ? "No answer" : content}
-      </span>
-      {unanswered && again && (
-        <button
-          type="button"
-          onClick={again}
-          className="h-8 shrink-0 rounded-full bg-[var(--pc-raised)] px-3 text-[13px] font-semibold hover:brightness-125"
+    <>
+      <div className="mt-1 flex w-fit max-w-full items-center gap-3 rounded-xl border border-[var(--pc-line)] bg-[var(--pc-side)] py-2 pl-3 pr-2">
+        <span
+          className={
+            unanswered ? "text-[var(--pc-danger)]" : "text-[var(--pc-teal)]"
+          }
         >
-          {own ? "Call again" : "Call back"}
-        </button>
+          {unanswered ? <PhoneOffIcon size={18} /> : <PhoneIcon size={18} />}
+        </span>
+        <span className="min-w-0 truncate pr-1 text-[14.5px] font-medium">
+          {/* For whoever called, nobody missed anything. */}
+          {own && content === "Missed call" ? "No answer" : content}
+        </span>
+        {unanswered && again && (
+          <button
+            type="button"
+            onClick={again}
+            className="h-8 shrink-0 rounded-full bg-[var(--pc-raised)] px-3 text-[13px] font-semibold hover:brightness-125"
+          >
+            {own ? "Call again" : "Call back"}
+          </button>
+        )}
+      </div>
+      {why && (
+        <p
+          data-call-why
+          className="mt-1 max-w-[46ch] text-[13px] leading-5 text-[var(--pc-text-2)]"
+        >
+          {why}
+        </p>
       )}
-    </div>
+    </>
   );
 }

@@ -13,6 +13,7 @@ import {
   shutOut,
 } from "../lib/people.js";
 import { can, type Member, outranks, shortId } from "../lib/server.js";
+import { BanConfirm, BanLeftOpen, type JustBanned } from "./BanDialog.js";
 import {
   Confirm,
   countOf,
@@ -89,6 +90,19 @@ export function People(props: PageProps & { checksIdentity: boolean }) {
       await work(driveId as string);
       await load();
     });
+  const [banned, setBanned] = useState<
+    (JustBanned & { userId: string }) | null
+  >(null);
+  /** What a ban left open is said here, not only in the list under Security. */
+  const lookAfter = async (userId: string, name: string) => {
+    const ban = await api.moderation(props.serverId, me.id).then(
+      ({ bans }) => bans.find((b) => b.userId === userId) ?? null,
+      () => null,
+    );
+    setBanned({ userId, name, ban });
+    // Their row shows the access they had.
+    await load();
+  };
   const give = (address: string, level: AccessLevel) =>
     change((drive) => api.grantDrive(drive, address, level));
 
@@ -189,11 +203,28 @@ export function People(props: PageProps & { checksIdentity: boolean }) {
           )}
         </section>
       )}
+      {banned && (
+        <BanLeftOpen
+          banned={banned}
+          busy={busy}
+          onTakeAway={() =>
+            void run(async () => {
+              await api.closeDrive(props.serverId, me.id, banned.userId);
+              await lookAfter(banned.userId, banned.name);
+            })
+          }
+          onLookAgain={() =>
+            void run(() => lookAfter(banned.userId, banned.name))
+          }
+          onClose={() => setBanned(null)}
+        />
+      )}
       <ul className="space-y-1">
         {found.slice(0, SHOWN).map((person) => (
           <PersonRow
             key={person.id}
             {...props}
+            onBanned={lookAfter}
             person={person}
             access={access}
             onLevel={(level) => void give(person.id, level)}
@@ -224,6 +255,7 @@ function PersonRow({
   access: DriveAccess | null;
   onLevel: (level: AccessLevel) => void;
   onRemove: () => void;
+  onBanned: (userId: string, name: string) => Promise<void>;
 }) {
   const { state, busy } = props;
   const [more, setMore] = useState(false);
@@ -431,8 +463,11 @@ function MemberActions({
   manage,
   busy,
   member,
-}: PageProps & { member: Member }) {
-  const [reason, setReason] = useState("");
+  onBanned,
+}: PageProps & {
+  member: Member;
+  onBanned: (userId: string, name: string) => Promise<void>;
+}) {
   const self = member.id === me.id;
   const above = !self && !outranks(state, me.id, member.id);
   const givesRoles = can(state, me.id, "MANAGE_ROLES") && !above;
@@ -488,29 +523,23 @@ function MemberActions({
               )
             }
           />
-          <Confirm
-            label="Ban from the chat"
-            confirm="Ban"
+          <BanConfirm
+            api={api}
+            serverId={serverId}
+            meId={me.id}
+            member={member}
             busy={busy}
-            question={
-              <>
-                <p className="mb-2">
-                  {shortId(member.id) === "guest"
-                    ? `${member.name} is a guest. They can come back with a new browser unless you keep guests out, under Security.`
-                    : `${member.name} can't read or write here any more, also not in private channels. Their messages stay. Their access to the drive stays.`}
-                </p>
-                <input
-                  className={inputClass}
-                  value={reason}
-                  maxLength={500}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Reason, for other moderators (optional)"
-                  aria-label="Reason for the ban"
-                />
-              </>
-            }
-            onConfirm={() =>
-              void run(() => api.ban(serverId, me.id, member.id, reason))
+            onBan={(reason, keepGuestsOut) =>
+              void run(async () => {
+                await api.ban(
+                  serverId,
+                  me.id,
+                  member.id,
+                  reason,
+                  keepGuestsOut,
+                );
+                await onBanned(member.id, member.name);
+              })
             }
           />
         </div>

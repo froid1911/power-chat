@@ -103,6 +103,19 @@ describe("files a client sends", () => {
     expect(extensionOf(".bashrc")).toBe("");
   });
 
+  it("sees through names that hide what a file is", () => {
+    const named = (fileName: string, blocked: string[] = []) =>
+      parseAttachments(JSON.stringify([file({ fileName })]), 1e9, blocked)[0]
+        .fileName;
+    expect(named("invoice\u202efdp.exe")).toBe("invoicefdp.exe");
+    for (const name of ["setup.exe.", "setup.exe .", "\u202esetup.exe\u200f"])
+      expect(() => named(name, ["exe"]), name).toThrow(/can't be sent/);
+    expect(() => named("\u202e")).toThrow(/name of 1 to 255/);
+    // One that was sent before, or put into the document past this API.
+    const kept = JSON.stringify([{ id: "f1", fileName: "a\u202efdp.exe" }]);
+    expect(attachmentsOf(kept)[0].fileName).toBe("afdp.exe");
+  });
+
   it("reads what the index keeps, and nothing from bad data", () => {
     expect(attachmentsOf(null)).toEqual([]);
     expect(attachmentsOf("not json")).toEqual([]);

@@ -3,13 +3,27 @@ import { useEffect, useState } from "react";
 import type { ChatApi, PushLevel, PushSettings } from "../lib/api.js";
 import { useClock24h } from "../lib/clock.js";
 import { drivePathOf, muteLabel } from "../lib/push.js";
-import { keepPushIcon, pushDevice, pushSupport } from "../lib/push-browser.js";
+import {
+  pushAsk,
+  pushDevice,
+  pushKeeper,
+  pushSupport,
+  usePushHere,
+} from "../lib/push-browser.js";
 import { SOUNDS, type SoundName } from "../lib/sound.js";
 import {
   previewSound,
   soundSettings,
   useSoundSettings,
 } from "../lib/use-sound.js";
+import { arrivesWhen } from "../lib/push-problem.js";
+import {
+  explainsPushError,
+  PushBlocked,
+  pushEnvNow,
+  PushProblem,
+} from "./PushProblem.js";
+import { TestNotification } from "./TestNotification.js";
 import { GhostButton, Modal, PrimaryButton, Switch } from "./ui.js";
 
 const LEVELS: Array<{ level: PushLevel; label: string; hint: string }> = [
@@ -27,20 +41,14 @@ const MUTES = [
   { label: "Until I turn it back on", minutes: -1 },
 ];
 
-const WHY_NOT = {
-  "install-first":
-    "On iPhone and iPad, add Connect to your Home Screen first: tap Share, then Add to Home Screen, and open it from there.",
-  denied:
-    "Your browser blocks notifications for this site. Allow them in the browser's site settings, then come back.",
-  unsupported: "This browser can't show notifications from Connect.",
-} as const;
+const INSTALL_FIRST =
+  "On iPhone and iPad, add Connect to your Home Screen first: tap Share, then Add to Home Screen, and open it from there.";
 
 export function NotificationSettings({
   api,
   serverId,
   address,
   channel,
-  drive,
   settings,
   hasVoice,
   onChange,
@@ -51,15 +59,17 @@ export function NotificationSettings({
   /** The signed-in wallet; guests get no notifications. */
   address: string | null;
   channel: { id: string; name: string } | null;
-  drive: { id: string; icon: string | null } | null;
   settings: PushSettings | null;
   /** Whether this Switchboard has a voice server. */
   hasVoice: boolean;
   onChange: (settings: PushSettings) => void;
   onClose: () => void;
 }) {
-  const [entry, setEntry] = useState(() => pushDevice.get(api, serverId));
-  const [hideText, setHideText] = useState(entry?.hideText ?? false);
+  const { here, problem } = usePushHere(api, serverId, address);
+  const isOn = here === "on";
+  const [hideText, setHideText] = useState(
+    () => pushDevice.get(api, serverId)?.hideText ?? false,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,7 +93,7 @@ export function NotificationSettings({
     job()
       .catch((e: Error) => setError(e.message))
       .finally(() => {
-        setEntry(pushDevice.get(api, serverId));
+        pushKeeper.changed();
         setBusy(false);
       });
   };
@@ -91,16 +101,8 @@ export function NotificationSettings({
     const drivePath = drivePathOf(window.location.pathname);
     if (!settings || !address || !drivePath) return;
     const { publicKey } = settings;
-    run(async () => {
-      await pushDevice.turnOn(api, {
-        serverId,
-        drivePath,
-        address,
-        publicKey,
-        hideText: hide,
-      });
-      if (drive?.icon) await keepPushIcon(drive.id, drive.icon);
-    });
+    const target = { serverId, drivePath, address, publicKey };
+    run(() => pushDevice.turnOn(api, { ...target, hideText: hide }));
   };
 
   if (!address) {
@@ -116,6 +118,8 @@ export function NotificationSettings({
   }
 
   const support = pushSupport();
+  // What went wrong just now, or keeps them from arriving though they are on.
+  const wrong = error ?? (isOn ? problem : null);
   const channelMute = channel
     ? (settings?.mutedChannels.find((c) => c.channelId === channel.id)?.until ??
       null)
@@ -128,20 +132,41 @@ export function NotificationSettings({
           <span className="text-[15px] font-medium">On this device</span>
           <Switch
             label="Notifications on this device"
-            checked={!!entry}
-            disabled={busy || !settings || (!entry && support !== "ready")}
-            onChange={(on) =>
-              on
-                ? turnOn(hideText)
-                : run(() => pushDevice.turnOff(api, serverId))
-            }
+            checked={isOn}
+            disabled={busy || !settings || (!isOn && support !== "ready")}
+            onChange={(on) => {
+              // Whoever decides here isn't asked in the chat.
+              pushAsk.answered(address, serverId, "turn-on");
+              if (on) turnOn(hideText);
+              else run(() => pushDevice.turnOff(api, serverId));
+            }}
           />
         </div>
-        <p className="mt-1 text-[13.5px] leading-5 text-[var(--pc-text-2)]">
-          {support === "ready"
-            ? "They arrive when you aren't using Power Chat, also with Connect closed."
-            : WHY_NOT[support]}
-        </p>
+        {support === "ready" || support === "install-first" ? (
+          <p className="mt-1 text-[13.5px] leading-5 text-[var(--pc-text-2)]">
+            {support !== "ready"
+              ? INSTALL_FIRST
+              : here === "not-allowed"
+                ? "They were on, but your browser no longer allows them. Turn them on again to be asked."
+                : arrivesWhen(pushEnvNow())}
+          </p>
+        ) : (
+          !explainsPushError(wrong) && <PushBlocked support={support} />
+        )}
+        <PushProblem error={wrong} onRetry={() => turnOn(hideText)} />
+        {isOn && problem && !explainsPushError(wrong) && (
+          <p
+            role="alert"
+            className="mt-1 text-[13.5px] leading-5 text-[var(--pc-danger)]"
+          >
+            Nothing arrives here right now. {problem}
+          </p>
+        )}
+        {isOn && address && (
+          <div className="mt-2">
+            <TestNotification api={api} serverId={serverId} address={address} />
+          </div>
+        )}
         <div className="mt-3 flex items-center justify-between gap-4">
           <span className="text-[14px] text-[var(--pc-text-2)]">
             Hide who wrote and what
@@ -152,7 +177,7 @@ export function NotificationSettings({
             disabled={busy}
             onChange={(hide) => {
               setHideText(hide);
-              if (entry) turnOn(hide);
+              if (isOn) turnOn(hide);
             }}
           />
         </div>
@@ -217,7 +242,7 @@ export function NotificationSettings({
           )}
         </>
       )}
-      {error && (
+      {error && !explainsPushError(error) && (
         <p role="alert" className="mt-3 text-[14px] text-[var(--pc-danger)]">
           {error}
         </p>

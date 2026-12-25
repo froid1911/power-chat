@@ -55,6 +55,20 @@ it("knows a report that a later one of the same window overtook", () => {
   expect(phone()).toBe(true);
 });
 
+it("doesn't believe a window that said it is open just after it closed", () => {
+  const book = new PresenceBook();
+  const before = book.arrived("desk", 1000);
+  book.end("desk", 1000);
+  const after = book.arrived("desk", 1004);
+  expect(before()).toBe(false);
+  expect(after()).toBe(false);
+  expect(book.arrived("phone", 1004)()).toBe(true);
+  // The browser's Back shows the same page again.
+  expect(book.arrived("desk", 4000)()).toBe(true);
+  for (let i = 0; i < 100; i++) book.end(`w${i}`, 10_000 + i * 1000);
+  expect(book).toHaveProperty("closed.size", 3);
+});
+
 describe("a raised hand", () => {
   const up = (more: Partial<Beat> = {}) =>
     beat("call", { voiceChannelId: "v1", hand: true, ...more });

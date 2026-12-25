@@ -5,7 +5,11 @@
 import type { EditorModule } from "document-model";
 
 import { lazy } from "react";
+import { watchForBan } from "./lib/banned-note.js";
 import { useChatDriveBadge } from "./lib/unread.js";
+
+// Outside every component: Connect shows none of ours for a closed drive.
+watchForBan();
 
 /** Document editor module for the "powerhouse/document-drive" document type */
 export const PowerChat: EditorModule = {

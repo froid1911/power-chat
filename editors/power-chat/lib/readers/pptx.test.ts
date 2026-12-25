@@ -1,0 +1,393 @@
+import { describe, expect, it } from "vitest";
+import { readPptx, type Slides, type SlideShape } from "./pptx.js";
+import { makePptx } from "./samples.js";
+import { openZip } from "./zip.js";
+
+const read = async (options: Parameters<typeof makePptx>[0]) =>
+  readPptx(openZip(makePptx(options)));
+/** The shapes of a file with one slide. */
+const shapesOf = async (
+  slide: string,
+  options: Partial<Parameters<typeof makePptx>[0]> = {},
+) => (await read({ ...options, slides: [slide] })).slides[0].shapes;
+
+const box = (x: number, y: number, cx: number, cy: number, attributes = "") =>
+  `<a:xfrm ${attributes}><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>`;
+const runs = (...texts: string[]) =>
+  texts
+    .map((text) => `<a:p><a:r><a:rPr/><a:t>${text}</a:t></a:r></a:p>`)
+    .join("");
+const shape = ({
+  place = "",
+  look = "",
+  style = "",
+  text = "",
+  body = "",
+}: Partial<Record<"place" | "look" | "style" | "text" | "body", string>>) =>
+  `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Box"/><p:cNvSpPr/><p:nvPr>${place}</p:nvPr></p:nvSpPr><p:spPr>${look}</p:spPr>${style}${text ? `<p:txBody><a:bodyPr/>${body}${text}</p:txBody>` : ""}</p:sp>`;
+const wordsIn = (shapes: SlideShape[]): string[] =>
+  shapes.flatMap((each) => [
+    ...(each.text?.paragraphs.map(({ runs }) =>
+      runs.map(({ text }) => text).join(""),
+    ) ?? []),
+    ...wordsIn(each.inside),
+  ]);
+const only = (shapes: SlideShape[]): SlideShape => {
+  expect(shapes).toHaveLength(1);
+  return shapes[0];
+};
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
+const HERE = box(1_000_000, 2_000_000, 5_000_000, 1_000_000);
+
+describe("slides", () => {
+  it("come in their order, without the hidden ones", async () => {
+    const said = (text: string) => shape({ look: HERE, text: runs(text) });
+    const { slides, height } = await read({
+      slides: [said("One"), said("Secret"), said("Three")],
+      hidden: [1],
+    });
+    expect(height).toBe(75);
+    expect(slides.map(({ shapes }) => wordsIn(shapes))).toEqual([
+      ["One"],
+      ["Three"],
+    ]);
+  });
+
+  it("measure in hundredths of their width", async () => {
+    const { x, y, w, h, turn, flipX } = only(
+      await shapesOf(
+        shape({
+          look: box(
+            1_000_000,
+            2_000_000,
+            5_000_000,
+            1_000_000,
+            'rot="5400000" flipH="1"',
+          ),
+          text: runs("Here"),
+        }),
+      ),
+    );
+    expect([x, y, w, h, turn, flipX]).toEqual([10, 20, 50, 10, 90, true]);
+  });
+
+  it("take place and look of a text from the layout and the master", async () => {
+    const title = '<p:ph type="title"/>';
+    const { text, x, w } = only(
+      await shapesOf(shape({ place: title, text: runs("My title") }), {
+        layout: shape({
+          place: title,
+          look: HERE,
+          text: runs("Click to add title"),
+        }),
+        styles:
+          '<p:titleStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="4000" b="1"><a:solidFill><a:schemeClr val="tx2"/></a:solidFill><a:latin typeface="+mj-lt"/></a:defRPr></a:lvl1pPr></p:titleStyle>',
+      }),
+    );
+    expect([x, w]).toEqual([10, 50]);
+    expect(text?.paragraphs[0]).toMatchObject({
+      align: "center",
+      runs: [
+        {
+          text: "My title",
+          bold: true,
+          colour: "#1f497d",
+          font: "Georgia",
+          size: 5.08,
+        },
+      ],
+    });
+  });
+
+  it("have the drawings of their master behind them, but not its prompts", async () => {
+    const shapes = await shapesOf(shape({ look: HERE, text: runs("Mine") }), {
+      master:
+        shape({ look: HERE, text: runs("The company") }) +
+        shape({
+          place: '<p:ph type="body"/>',
+          look: HERE,
+          text: runs("Click to edit"),
+        }),
+    });
+    expect(wordsIn(shapes)).toEqual(["The company", "Mine"]);
+  });
+
+  it("number their lists, and start again after a break", async () => {
+    const item = (text: string, bullet: string, level = 0) =>
+      `<a:p><a:pPr lvl="${level}" marL="400000" indent="-400000">${bullet}</a:pPr><a:r><a:t>${text}</a:t></a:r></a:p>`;
+    const counted = '<a:buAutoNum type="alphaLcParenR"/>';
+    const { text } = only(
+      await shapesOf(
+        shape({
+          look: HERE,
+          text: [
+            item("a", counted),
+            item("b", counted),
+            item("below", '<a:buAutoNum type="romanUcPeriod" startAt="4"/>', 1),
+            item("c", counted),
+            item("none", "<a:buNone/>"),
+            item("a again", counted),
+            item(
+              "sign",
+              '<a:buFont typeface="Wingdings"/><a:buChar char="§"/>',
+            ),
+            item(
+              "arrow",
+              '<a:buFont typeface="Wingdings 3"/><a:buChar char="u"/>',
+            ),
+          ].join(""),
+        }),
+      ),
+    );
+    expect(text?.paragraphs.map(({ bullet }) => bullet?.text ?? null)).toEqual([
+      ...["a)", "b)", "IV.", "c)", null, "a)", "▪", "▶"],
+    ]);
+    expect(text?.paragraphs[0]).toMatchObject({ left: 4, first: -4 });
+  });
+
+  it("mix colours as PowerPoint does", async () => {
+    const filled = async (colour: string) =>
+      only(
+        await shapesOf(
+          shape({ look: `${HERE}<a:solidFill>${colour}</a:solidFill>` }),
+        ),
+      ).fill;
+    const accent = (change: string) =>
+      filled(`<a:schemeClr val="accent1">${change}</a:schemeClr>`);
+    // Its own "darker 25 %" and "50 %" of the blue of 2007, and its grey for subtitles.
+    expect(await accent('<a:lumMod val="75000"/>')).toEqual({
+      is: "colour",
+      colour: "#376092",
+    });
+    expect(await accent('<a:shade val="50000"/>')).toEqual({
+      is: "colour",
+      colour: "#385d8a",
+    });
+    expect(
+      await filled(
+        '<a:schemeClr val="tx1"><a:tint val="75000"/></a:schemeClr>',
+      ),
+    ).toEqual({ is: "colour", colour: "#898989" });
+    expect(await accent('<a:alpha val="40000"/>')).toEqual({
+      ...{ is: "colour", colour: "rgb(79 129 189 / 0.4)" },
+    });
+  });
+
+  it("fill a shape as it says itself, else as its style, else as its layout", async () => {
+    const place = '<p:ph type="body" idx="1"/>';
+    const style =
+      '<p:style><a:lnRef idx="1"><a:schemeClr val="accent1"/></a:lnRef><a:fillRef idx="1"><a:schemeClr val="accent2"/></a:fillRef></p:style>';
+    const layout = shape({ place, look: `${HERE}<a:noFill/>` });
+    const fillOf = async (slide: string) =>
+      (await shapesOf(slide, { layout }))[0]?.fill;
+    const text = runs("x");
+    expect(await fillOf(shape({ place, text }))).toBeNull();
+    expect(await fillOf(shape({ place, text, style }))).toEqual({
+      ...{ is: "colour", colour: "#c0504d" },
+    });
+    expect(
+      await fillOf(shape({ place, text, style, look: "<a:noFill/>" })),
+    ).toBeNull();
+    const [{ line }] = await shapesOf(shape({ place, text, style }), {
+      layout,
+    });
+    expect(line).toMatchObject({ colour: "#385d8a", width: 0.2 });
+  });
+
+  it("put groups where they are, however they count inside", async () => {
+    const group = only(
+      await shapesOf(
+        `<p:grpSp><p:nvGrpSpPr/><p:grpSpPr><a:xfrm><a:off x="2000000" y="1000000"/><a:ext cx="4000000" cy="2000000"/><a:chOff x="100" y="100"/><a:chExt cx="400" cy="200"/></a:xfrm></p:grpSpPr>${shape({ look: box(200, 150, 100, 50), text: runs("In") })}</p:grpSp>`,
+      ),
+    );
+    expect(group).toMatchObject({ x: 20, y: 10, w: 40, h: 20 });
+    expect(only(group.inside)).toMatchObject({ x: 10, y: 5, w: 10, h: 5 });
+  });
+
+  it("show pictures, cut as they are there", async () => {
+    const picture = (id: string, more = "") =>
+      `<p:pic><p:nvPicPr><p:cNvPr id="4" name="Picture 3" descr="Our office"/></p:nvPicPr><p:blipFill><a:blip r:embed="${id}"/>${more}</p:blipFill><p:spPr>${HERE}</p:spPr></p:pic>`;
+    const { slides, pictures } = await read({
+      slides: [
+        picture("in", '<a:srcRect l="25000" b="10000"/>') +
+          picture("out") +
+          picture("odd"),
+      ],
+      links: [
+        ["in", "image", "../media/image1.png"],
+        ["out", "image", "https://example.com/spy.png", true],
+        ["odd", "image", "../media/image2.emf"],
+      ],
+      parts: { "ppt/media/image1.png": PNG, "ppt/media/image2.emf": "old" },
+    });
+    const [shown, outside, old] = slides[0].shapes;
+    expect(shown).toMatchObject({
+      label: "Our office",
+      fill: {
+        is: "picture",
+        name: "ppt/media/image1.png",
+        crop: [0, 0, 0.1, 0.25],
+      },
+    });
+    // Nothing is loaded from elsewhere, and old drawings say what they are.
+    for (const each of [outside, old])
+      expect(each).toMatchObject({ fill: null, missing: "Our office" });
+    expect(Object.keys(pictures)).toEqual(["ppt/media/image1.png"]);
+    expect(pictures["ppt/media/image1.png"].type).toBe("image/png");
+  });
+
+  it("give tables the usual style where a file only names it", async () => {
+    const cell = (text: string, attributes = "") =>
+      `<a:tc ${attributes}><a:txBody><a:bodyPr/>${runs(text)}</a:txBody><a:tcPr/></a:tc>`;
+    const { table } = only(
+      await shapesOf(
+        `<p:graphicFrame><p:nvGraphicFramePr/><p:xfrm><a:off x="0" y="0"/><a:ext cx="6000000" cy="2000000"/></p:xfrm><a:graphic><a:graphicData uri="table"><a:tbl><a:tblPr firstRow="1" bandRow="1"><a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId></a:tblPr><a:tblGrid><a:gridCol w="1000000"/><a:gridCol w="3000000"/></a:tblGrid><a:tr h="500000">${cell("Head", 'gridSpan="2"')}${cell("", 'hMerge="1"')}</a:tr><a:tr h="500000">${cell("a")}${cell("b")}</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`,
+      ),
+    );
+    expect(table?.columns).toEqual([25, 75]);
+    const [[head, merged], [first]] = table!.rows.map(({ cells }) => cells);
+    expect(merged).toBeUndefined();
+    expect(head).toMatchObject({ columns: 2, fill: { colour: "#4f81bd" } });
+    expect(head.text?.paragraphs[0].runs[0]).toMatchObject({
+      bold: true,
+      colour: "#ffffff",
+    });
+    expect(first.text?.paragraphs[0].runs[0]).toMatchObject({
+      bold: false,
+      colour: "#000000",
+    });
+    expect(first.fill).not.toEqual(head.fill);
+  });
+
+  it("say where a chart is, and take the older form of new things", async () => {
+    const frame = (inside: string, uri: string) =>
+      `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="1" name="Chart 1" title="Sales"/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></p:xfrm><a:graphic><a:graphicData uri="http://x/${uri}">${inside}</a:graphicData></a:graphic></p:graphicFrame>`;
+    const shapes = await shapesOf(
+      frame('<c:chart r:id="c"/>', "chart") +
+        `<mc:AlternateContent><mc:Choice>${shape({ look: HERE, text: runs("new") })}</mc:Choice><mc:Fallback>${shape({ look: HERE, text: runs("old") })}</mc:Fallback></mc:AlternateContent>`,
+    );
+    expect(shapes[0].missing).toBe("Chart: Sales");
+    expect(wordsIn(shapes)).toEqual(["old"]);
+  });
+
+  it("draw a diagram from its own part, also one of two", async () => {
+    const frame = (id: string) =>
+      `<p:graphicFrame><p:nvGraphicFramePr/><p:xfrm><a:off x="1000000" y="0"/><a:ext cx="5000000" cy="5000000"/></p:xfrm><a:graphic><a:graphicData uri="x/diagram"><dgm:relIds r:dm="${id}"/></a:graphicData></a:graphic></p:graphicFrame>`;
+    const drawing = (text: string) =>
+      `<dsp:drawing xmlns:dsp="d" xmlns:a="a"><dsp:spTree><dsp:sp><dsp:nvSpPr/><dsp:spPr>${box(1_000_000, 0, 2_000_000, 1_000_000)}</dsp:spPr><dsp:txBody><a:bodyPr/>${runs(text)}</dsp:txBody></dsp:sp></dsp:spTree></dsp:drawing>`;
+    const words = (id: string) =>
+      `<dgm:dataModel xmlns:dgm="dgm" xmlns:dsp="d"><dsp:dataModelExt relId="${id}"/></dgm:dataModel>`;
+    const shapes = await shapesOf(frame("d1") + frame("d2"), {
+      links: [
+        ["d1", "diagramData", "../diagrams/data1.xml"],
+        ["d2", "diagramData", "../diagrams/data2.xml"],
+        ["w1", "diagramDrawing", "../diagrams/drawing1.xml"],
+        ["w2", "diagramDrawing", "../diagrams/drawing2.xml"],
+      ],
+      parts: {
+        "ppt/diagrams/data1.xml": words("w2"),
+        "ppt/diagrams/data2.xml": words("w1"),
+        "ppt/diagrams/drawing1.xml": drawing("one"),
+        "ppt/diagrams/drawing2.xml": drawing("two"),
+      },
+    });
+    expect(shapes.map((each) => wordsIn([each]))).toEqual([["two"], ["one"]]);
+    expect(shapes[0].inside[0]).toMatchObject({ x: 10, y: 0, w: 20, h: 10 });
+  });
+
+  it("only link to where a message could", async () => {
+    const link = (id: string) =>
+      `<a:p><a:r><a:rPr><a:hlinkClick r:id="${id}"/></a:rPr><a:t>${id}</a:t></a:r></a:p>`;
+    const { text } = only(
+      await shapesOf(
+        shape({ look: HERE, text: link("good") + link("bad") + link("slide") }),
+        {
+          links: [
+            ["good", "hyperlink", "https://powerhouse.inc/", true],
+            ["bad", "hyperlink", "javascript:alert(1)", true],
+            ["slide", "slide", "slide2.xml"],
+          ],
+        },
+      ),
+    );
+    expect(text?.paragraphs.map(({ runs }) => runs[0].to)).toEqual([
+      ...["https://powerhouse.inc/", null, null],
+    ]);
+  });
+});
+
+describe("odd and hostile slides", () => {
+  /** Every number that the view gets. */
+  const numbersIn = (value: unknown): number[] =>
+    typeof value === "number"
+      ? [value]
+      : value && typeof value === "object" && !(value instanceof Blob)
+        ? Object.values(value).flatMap(numbersIn)
+        : [];
+
+  it("never give the view a number that is none, nor CSS of their own", async () => {
+    const evil = "red;background:url(https://example.com)";
+    const slides = [
+      shape({
+        look: `${box(1e308, -1e308, 1e308, 1e308, 'rot="x"')}<a:prstGeom prst="${evil}"><a:avLst><a:gd name="adj" fmla="val nonsense"/></a:avLst></a:prstGeom><a:gradFill><a:gsLst><a:gs pos="x"><a:srgbClr val="${evil}"/></a:gs><a:gs pos="1e999"><a:srgbClr val="FF0000"><a:lumMod val="1e999"/></a:srgbClr></a:gs></a:gsLst></a:gradFill><a:ln w="-5"><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:ln>`,
+        text: `<a:p><a:pPr marL="1e999" indent="x" lvl="99"><a:lnSpc><a:spcPct val="-1"/></a:lnSpc></a:pPr><a:r><a:rPr sz="1e999"><a:latin typeface='x"; ${evil}'/></a:rPr><a:t>Text</a:t></a:r></a:p>`,
+      }),
+      shape({
+        look: `${HERE}<a:custGeom><a:gdLst><a:gd name="q" fmla="*/ 1 1 0"/><a:gd name="n" fmla="tan 1e999 1e999"/></a:gdLst><a:pathLst><a:path w="0" h="0"><a:moveTo><a:pt x="q" y="n"/></a:moveTo><a:arcTo wR="n" hR="1" stAng="x" swAng="1e999"/><a:close/></a:path></a:pathLst></a:custGeom><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>`,
+      }),
+      `<p:grpSp><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>${shape({ look: HERE, text: runs("Flat") })}</p:grpSp>`,
+    ];
+    const shown = await read({ slides });
+    expect(shown.slides).toHaveLength(3);
+    expect(
+      numbersIn(shown.slides).filter((value) => !Number.isFinite(value)),
+    ).toEqual([]);
+    const written = JSON.stringify(shown.slides);
+    expect(written).not.toContain("example.com");
+    expect(written).not.toMatch(/NaN|Infinity|e\+\d/);
+  });
+
+  it("end where there would be too much of them", async () => {
+    const one = shape({
+      look: `${HERE}<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>`,
+    });
+    const count = (slides: Slides) =>
+      slides.slides.flatMap(({ shapes }) => shapes).length;
+    const many = await read({
+      slides: Array(5).fill(one.repeat(5000)) as string[],
+    });
+    expect(many.cut).toBe(true);
+    expect(count(many)).toBeLessThanOrEqual(20_000);
+    const long = await read({ slides: Array(302).fill(one) as string[] });
+    expect([long.slides.length, long.cut]).toEqual([300, true]);
+  });
+
+  it("say so when there is nothing to show", async () => {
+    await expect(read({ slides: [] })).rejects.toThrow(
+      "There are no slides in this file.",
+    );
+    await expect(
+      read({ slides: [""], parts: { "ppt/presentation.xml": "<p:pres" } }),
+    ).rejects.toThrow("damaged");
+  });
+});
+
+it("ends where a slide has too many paragraphs or pieces of text", async () => {
+  const box = (inside: string) =>
+    `<p:sp><p:spPr>${HERE}</p:spPr><p:txBody><a:bodyPr/>${inside}</p:txBody></p:sp>`;
+  const word = "<a:r><a:t>a</a:t></a:r>";
+  for (const inside of [
+    `<a:p>${word}</a:p>${"<a:p/>".repeat(100_000)}`,
+    `<a:p>${word.repeat(100_000)}</a:p>`,
+  ]) {
+    const shown = await read({ slides: [box(inside)] });
+    expect(shown.cut).toBe(true);
+    const pieces = shown.slides[0].shapes.flatMap((each) =>
+      "text" in each && each.text
+        ? each.text.paragraphs.flatMap(({ runs }) => [0, ...runs])
+        : [],
+    );
+    expect(pieces.length).toBeGreaterThan(10_000);
+    expect(pieces.length).toBeLessThanOrEqual(40_001);
+  }
+});

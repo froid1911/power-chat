@@ -4,8 +4,10 @@
  * component. It never takes the focus: nobody answers by typing on.
  */
 import { useEffect } from "react";
+import { useCallReady } from "./call-ready.js";
 import { type CallPlace, calls, type Incoming } from "./calls.js";
 import { initials } from "./format.js";
+import { useUpToDate } from "./update.js";
 
 const CARD =
   "display:grid;gap:12px;padding:14px;border-radius:20px;background:#1d1829;color:#f3eefc;border:1px solid rgb(255 255 255 / .08);box-shadow:0 18px 60px rgb(0 0 0 / .55)";
@@ -162,4 +164,8 @@ calls.subscribe(update);
  */
 export function useIncomingCalls(place: CallPlace | null): void {
   useEffect(() => (place ? calls.follow(place) : undefined), [place]);
+  // An app from before the server's last update may not show the call at
+  // all: wherever calls ring, the page also keeps itself up to date.
+  useUpToDate(place?.api ?? null);
+  useCallReady(place?.open ? "chat" : null);
 }

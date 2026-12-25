@@ -5,6 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Gif } from "../lib/api.js";
+import { useBackInHand } from "../lib/back.js";
 import { useChat } from "../lib/chat.js";
 import { placePopover, type PickerAnchor } from "./EmojiPicker.js";
 
@@ -37,6 +38,7 @@ export function GifPicker({
     placePopover(anchor, "right", WIDTH, HEIGHT),
   );
   const ref = useRef<HTMLDivElement>(null);
+  useBackInHand(true, onClose);
 
   useLayoutEffect(() => {
     const update = () => setPos(placePopover(anchor, "right", WIDTH, HEIGHT));

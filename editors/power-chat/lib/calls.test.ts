@@ -63,6 +63,11 @@ describe("calls on this page", () => {
   const tones = { tone: vi.fn(), toneEnds: vi.fn() };
   const openDrive = vi.fn();
   const unnotify = vi.fn();
+  const remember = vi.fn();
+  /** The page is looked at again. */
+  let comeBack: () => void;
+  const unseen = vi.fn();
+  const refreshed = vi.fn();
   const api = {
     graphqlBase: "http://x",
     features: vi.fn(async () => ({ leavePath: "/leave" })),
@@ -103,6 +108,7 @@ describe("calls on this page", () => {
         },
         calls: () => list,
         refreshCalls: async () => {
+          refreshed();
           look();
           await Promise.resolve();
           if (fresh) says(fresh);
@@ -115,6 +121,11 @@ describe("calls on this page", () => {
       endpoint: async () => "push://here",
       unnotify,
       openDrive,
+      remember,
+      seen: (listener) => {
+        comeBack = listener;
+        return unseen;
+      },
     });
   });
   const rings = () => calls.get().incoming.map((i) => i.call.id);
@@ -254,6 +265,28 @@ describe("calls on this page", () => {
     expect(voice.voice.leave).toHaveBeenCalledTimes(1);
   });
 
+  it("have that tone only while it rings where someone hears it", async () => {
+    calls.follow(place());
+    const mine = (state: "FINDING" | "RINGING" | "NOTIFIED" | "NOWHERE") =>
+      call({
+        callerId: "me",
+        ringing: ["ann"],
+        people: ["me"],
+        reach: [{ userId: "ann", state, unheard: false }],
+      });
+    api.ring.mockImplementationOnce(async () => {
+      fresh = [mine("FINDING")];
+    });
+    await calls.call(place(), { id: "c", title: "Ann" }, false);
+    says([mine("NOTIFIED")]);
+    says([mine("NOWHERE")]);
+    expect(tones.tone).not.toHaveBeenCalled();
+    // She opened the app, from the notification.
+    says([mine("RINGING")]);
+    expect(tones.tone).toHaveBeenCalledTimes(1);
+    expect(tones.toneEnds).not.toHaveBeenCalled();
+  });
+
   it("hang up when the other one is gone, not when the server forgot", async () => {
     calls.follow(place());
     await calls.call(place(), { id: "c", title: "Ann" }, false);
@@ -265,6 +298,36 @@ describe("calls on this page", () => {
     says([]);
     voice.set({ others: 0 });
     expect(voice.voice.leave).toHaveBeenCalledTimes(1);
+  });
+
+  it("are asked for at once when the page is looked at again", () => {
+    // Put away, a phone's page hears nothing; opened from the notification
+    // of a call, it has 45 seconds at most.
+    const stop = calls.follow(place());
+    expect(refreshed).not.toHaveBeenCalled();
+    comeBack();
+    expect(refreshed).toHaveBeenCalledTimes(1);
+    stop();
+    expect(unseen).toHaveBeenCalledTimes(1);
+  });
+
+  it("keep whom they reached, for the line they leave", async () => {
+    calls.follow(place());
+    const mine = (reach: TalkCall["reach"]) =>
+      call({ callerId: "me", ringing: ["ann"], people: ["me"], reach });
+    api.ring.mockImplementationOnce(async () => {
+      fresh = [mine([{ userId: "ann", state: "FINDING", unheard: false }])];
+    });
+    await calls.call(place(), { id: "c", title: "Ann" }, false);
+    const nowhere = [
+      { userId: "ann", state: "NOWHERE", unheard: true },
+    ] as const;
+    says([mine([...nowhere])]);
+    expect(remember).toHaveBeenLastCalledWith("call-1", nowhere);
+    // A server from before it knew says nothing, and nothing is made up.
+    remember.mockClear();
+    says([mine(undefined)]);
+    expect(remember).not.toHaveBeenCalled();
   });
 
   it("end where they can't ring", async () => {

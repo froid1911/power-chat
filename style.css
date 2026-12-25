@@ -3,6 +3,8 @@
 @import "tailwindcss";
 /* Connect's tokens, rules and classes, generated in this one build. */
 @import "@powerhousedao/connect/tailwind.css";
+/* How the contents of files look. */
+@import "./editors/power-chat/files.css";
 
 /* The package's own tokens and rules, for its editors and routes: ph build
      ships them in the package's stylesheet. Theme Connect in hosts/connect/style.css. */
@@ -138,6 +140,30 @@
   }
   .pc-pull-back > .pc-pull-gap {
     transition: width 180ms ease-out;
+  }
+  /* The picture viewer takes every touch itself, so the page doesn't zoom. A
+     finger writes where the picture is; let go, it glides on from there, as
+     long as GLIDE_MS in picture-stage.ts. */
+  .pc-viewer {
+    touch-action: none;
+    animation: pc-viewer-in 140ms ease-out;
+  }
+  @keyframes pc-viewer-in {
+    from {
+      opacity: 0;
+    }
+  }
+  .pc-viewer-track {
+    transform: translate(var(--pc-slide, 0px), var(--pc-drop, 0px));
+  }
+  .pc-viewer-fades {
+    opacity: var(--pc-fade, 1);
+  }
+  .pc-viewer[data-glide]
+    :is(.pc-viewer-track, .pc-viewer-picture, .pc-viewer-fades) {
+    transition:
+      transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 260ms ease-out;
   }
   .pc-message-text code {
     font-family: var(--pc-mono);

@@ -13,6 +13,7 @@ import { useUser } from "@powerhousedao/reactor-browser";
 import type { DriveBadge } from "document-model";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { ChatApi, type Unread, useGraphqlBase } from "./api.js";
+import { isBanned } from "./bans.js";
 import { useIncomingCalls } from "./call-card.js";
 import { AVATAR_COLORS, useMe } from "./identity.js";
 import { createOwnReads, noNotices, type Notices, notices } from "./notices.js";
@@ -24,7 +25,7 @@ import { shortId } from "./server.js";
 import { badgeDrive, talkStore } from "./talks.js";
 import { useUnlock } from "./unlock.js";
 import { useTalks } from "./use-talks.js";
-import { usePushSignOut } from "./push-browser.js";
+import { usePushRenewal, usePushSignOut } from "./push-browser.js";
 
 /** What the store needs of the API client. */
 export type UnreadSource = Pick<
@@ -102,8 +103,12 @@ export function createUnreadStore(
         entry.value = value;
         emit(entry);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         // Offline or refused: keep what we have and try at the next poll.
+        // But nothing waits for someone who is banned.
+        if (!isBanned(error) || !entry.value) return;
+        entry.value = null;
+        emit(entry);
       })
       .finally(() => {
         entry.asking = false;
@@ -323,6 +328,16 @@ export function useChatDriveBadge(drive: {
   );
   const { unread } = useUnread(api, serverId);
   const driveId = drive.header?.id;
+  // And notifications work on without the chat being opened, such as after
+  // signing in again on Connect's home page.
+  const icon =
+    (drive.state as { global?: { icon?: string | null } } | undefined)?.global
+      ?.icon ?? null;
+  const pushDrive = useMemo(
+    () => (driveId ? { id: driveId, icon } : null),
+    [driveId, icon],
+  );
+  usePushRenewal(api, serverId, address, pushDrive, null);
   const renown = useRenownBase();
   const pictures = renown ? picturesAt(renown) : null;
   const talksAt = useSyncExternalStore(badgeDrive.subscribe, badgeDrive.get);

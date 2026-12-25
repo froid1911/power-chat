@@ -233,6 +233,27 @@ describe("the list", () => {
     expect(source.calls).toHaveBeenCalledTimes(asked);
   });
 
+  it("shows nothing any more to someone who is banned, but keeps it while offline", async () => {
+    const { store, api, source, ids } = setUp();
+    source.calls.mockResolvedValue([
+      { id: "call-1", conversationId: "a" } as TalkCall,
+    ]);
+    store.watch(api, () => undefined);
+    await settle();
+    const refuse = (code: string) => {
+      const error = Object.assign(new Error(), { code });
+      source.talks.mockRejectedValueOnce(error);
+      source.calls.mockRejectedValueOnce(error);
+      return Promise.all([store.refresh(api), store.refreshCalls(api)]);
+    };
+    await refuse("UNREACHABLE");
+    expect(ids()).toEqual(["a:0", "b:0"]);
+    expect(store.calls(api)).toHaveLength(1);
+    await refuse("BANNED");
+    expect(ids()).toEqual([]);
+    expect(store.calls(api)).toEqual([]);
+  });
+
   it("isn't undone by an answer that was on its way", async () => {
     const { store, api, source, emit, ids } = setUp();
     store.watch(api, () => undefined);
@@ -246,6 +267,53 @@ describe("the list", () => {
     late([talk("a"), talk("b")]);
     await settle();
     expect(ids()).toEqual(["b:1", "a:0"]);
+  });
+
+  it("is there with the first answer, however many questions follow", async () => {
+    const { store, api, source, connect, ids } = setUp();
+    const late = <T>(value: T) =>
+      new Promise<T>((done) => setTimeout(() => done(value), 3000));
+    source.talks.mockImplementation(() => late([talk("a")]));
+    source.calls.mockImplementation(() => late(null));
+    store.watch(api, () => undefined);
+    await settle(1000);
+    // Everything is asked for once more when the live stream is up.
+    connect(true);
+    await settle(1999);
+    expect(ids()).toBeUndefined();
+    await settle(1);
+    expect(ids()).toEqual(["a:0"]);
+  });
+
+  it("isn't undone by the answer to an earlier question", async () => {
+    const { store, api, source, ids } = setUp();
+    store.watch(api, () => undefined);
+    await settle();
+    let late = (_: Talk[]) => undefined as void;
+    source.talks.mockImplementationOnce(
+      () => new Promise<Talk[]>((resolve) => (late = resolve)),
+    );
+    void store.refresh(api);
+    await store.refresh(api);
+    late([talk("gone")]);
+    await settle();
+    expect(ids()).toEqual(["a:0", "b:0"]);
+  });
+
+  it("isn't asked for again when that was just done", async () => {
+    const { store, api, source, answerWith } = setUp();
+    const opened = Date.now();
+    store.watch(api, () => undefined);
+    store.renew(api, opened);
+    expect(source.talks).toHaveBeenCalledTimes(1);
+    expect(store.listedAt(api)).toBe(0);
+    await settle(1000);
+    expect(store.listedAt(api)).toBe(opened);
+    answerWith([talk("a")]);
+    store.renew(api, opened + 1000);
+    await settle(500);
+    expect(source.talks).toHaveBeenCalledTimes(2);
+    expect(store.listedAt(api)).toBe(opened + 1000);
   });
 
   it("catches up after the stream was down, and stops with its last viewer", async () => {

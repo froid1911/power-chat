@@ -3,7 +3,8 @@
  * never waits for it, and nothing here can make posting fail.
  *
  * Each device has one notification per channel that updates in place. What
- * was sent when is kept in memory, like presence: a restart forgets it.
+ * was sent when is kept in memory, like presence: a restart forgets it. What
+ * is still to be told isn't: see push-due.ts.
  */
 import { mentions } from "../../editors/power-chat/lib/mentions.js";
 import { channelTag } from "../../editors/power-chat/lib/push.js";
@@ -16,16 +17,37 @@ const READING_TIME_MS = 5_000;
  * open somewhere: its sound has told them there, and they may be looking.
  */
 const LOOKING_TIME_MS = 25_000;
+/** Notifications within this time come together: one sound is enough. */
+const TOGETHER_MS = 3_000;
 /** At most one update of a channel's notification in this time. */
 const UPDATE_EVERY_MS = 10_000;
 /** Messages that aren't mentions make a sound at most this often. */
 const SOUND_EVERY_MS = 30_000;
-const RETRY_AFTER_MS = 10_000;
+/** How often to look whether someone still uses the chat. */
+const LOOK_AGAIN_MS = 5_000;
+/** The pauses after which a push that wasn't taken is sent again. */
+const RETRY_AFTER_MS = [10_000, 60_000, 5 * 60_000];
+/**
+ * An address has ended once the push service said so this often in a row, which
+ * takes a minute by the pauses above, however many messages come: Google may
+ * say it of a brand-new one for its first seconds.
+ */
+const GONE_AFTER = 3;
+/** The longest pause that a push service may ask for. */
+const MAX_PAUSE_MS = 15 * 60_000;
+/**
+ * How long a push service keeps it for a device that is off: a night for what
+ * is meant for someone in person. Not longer, or a computer that starts in the
+ * morning would show what they have long read on their phone.
+ */
+const TTL_SECONDS = { personal: 12 * 60 * 60, other: 4 * 60 * 60 };
 const MAX_TEXT = 140;
 const MAX_PARALLEL = 20;
 /** A channel's state is forgotten once it is this old. */
 const FORGET_AFTER_MS = 6 * 60 * 60 * 1000;
 const MAX_COUNTED = 100;
+/** So many of the newest may be shown, should a later one be deleted. */
+const MAX_UNSENT = 5;
 
 export type Posted = {
   id: string;
@@ -55,6 +77,16 @@ export type PushPayload = {
   silent: boolean;
 };
 
+/** What a push service said. */
+export type PushAnswer = {
+  /** 0 when it didn't answer. */
+  status: number;
+  /** Its reason for refusing, in its own words. */
+  reason?: string;
+  /** When it wants to be asked again. */
+  retryAfterMs?: number;
+};
+
 export type PushDeps = {
   now(): number;
   wait(ms: number): Promise<void>;
@@ -64,20 +96,35 @@ export type PushDeps = {
     channelId: string,
     userIds: string[],
   ): Promise<Map<string, Level>>;
-  /** Whether someone is using Power Chat right now, on any device. */
-  isActive(userId: string): boolean;
+  /**
+   * Whether someone is using a chat right now, on any device, that shows
+   * them this message.
+   */
+  isActive(userId: string, message: Posted): boolean;
   /** Whether the chat is open on this device and plays a sound itself. */
   isChiming(device: Subscription): boolean;
   /** Whether it is on any device of theirs, also one without notifications. */
   isHeard(device: Subscription): boolean;
   /** Up to when someone has read the channel. */
   lastRead(userId: string, channelId: string): Promise<string | null>;
-  isDeleted(messageId: string): Promise<boolean>;
+  /** A message as it is now, or null once it is deleted. */
+  current(message: Posted): Promise<Posted | null>;
   /** Whether someone may still read the channel. */
   canSee(userId: string, message: Posted): Promise<boolean>;
-  /** Resolves to the push service's HTTP status. */
-  send(subscription: Subscription, payload: PushPayload): Promise<number>;
+  send(
+    subscription: Subscription,
+    payload: PushPayload,
+    ttlSeconds: number,
+  ): Promise<PushAnswer>;
+  /** Forgets a device whose address will never work again. */
   remove(endpoint: string): Promise<void>;
+  /**
+   * Writes down who is still to be told, in case of a restart: people it is
+   * meant for, or others who want to hear of every message.
+   */
+  due(message: Posted, userIds: string[], mentioned: boolean): Promise<void>;
+  /** They were told, or don't need to be. */
+  done(message: Posted, userIds: string[]): Promise<void>;
 };
 
 /** One device's notification of one channel. */
@@ -88,72 +135,154 @@ type Thread = {
   newest: string;
   sentAt: number;
   soundAt: number;
-  /** An update is on its way. */
-  waiting: boolean;
-  /** The newest message, until a notification shows it. */
-  unsent: Posted | null;
+  /** The next update, once the pause since the last one is over. */
+  update: Promise<void> | null;
+  /** Its person uses the chat. They are told of what they left unread. */
+  held: Held | null;
+  /** One is on its way, or was refused and waits to be sent again. */
+  telling: Promise<void> | null;
+  /** What no notification has shown yet, the newest last. */
+  unsent: News[];
+  /** How often in a row it wasn't taken, and how often as an ended address. */
+  failures: number;
+  gone: number;
 };
+type News = {
+  message: Posted;
+  mentioned: boolean;
+  /** How often it was refused. */
+  tries: number;
+};
+/**
+ * What waits for someone to leave the chat: the newest message that mentions
+ * them, and the newest of the others since.
+ */
+type Held = { mention?: Waiting; other?: Waiting };
+type Waiting = { resolve(): void; reject(error: unknown): void };
 
-/** Gone, or made for another key (403): it will never work again. */
-const isGone = (status: number) => [403, 404, 410].includes(status);
+/**
+ * Whether an address will never work again: it ended, or it was made for
+ * another key (403). A 403 may also be about the token that this server signed,
+ * say with a clock that is wrong: "permission denied: invalid JWT" at Google,
+ * "BadJwtToken" at Apple. The device can't help that.
+ */
+export const isGone = ({ status, reason = "" }: PushAnswer): boolean =>
+  status === 404 ||
+  status === 410 ||
+  (status === 403 && !/permission denied|jwt|^bad/i.test(reason));
+
+/**
+ * Whether it may be taken later: too many, broken for now, or no answer. And a
+ * server whose token is refused (401, 403) may get its clock set right.
+ */
+const mayPass = ({ status }: PushAnswer) =>
+  [0, 401, 403, 429].includes(status) || status >= 500;
 
 export class PushSender {
   private readonly threads = new Map<string, Thread>();
+  /** The people who use a chat and have news waiting, until they stop. */
+  private readonly using = new Map<string, Promise<void>>();
+  /** When each device last made a sound, by its address. */
+  private readonly rang = new Map<string, number>();
   private running = 0;
   private readonly queue: Array<() => void> = [];
 
   constructor(private readonly deps: PushDeps) {}
 
-  /** Notifies whoever should hear of a message that was just posted. */
-  async posted(message: Posted): Promise<void> {
+  /**
+   * Notifies whoever should hear of a message that was just posted. After a
+   * restart, only those who are still to be told.
+   */
+  async posted(message: Posted, only?: string[]): Promise<void> {
     const { deps } = this;
-    const listeners = (await deps.subscriptions(message.serverId)).filter(
-      (s) => s.userId !== message.authorId,
+    const hearers = await this.hearersOf(message, only);
+    const everyone = only ?? [...hearers.keys()];
+    if (everyone.length === 0) return;
+    if (!only) await this.writeDown(message, hearers);
+
+    if (hearers.size > 0) await deps.wait(READING_TIME_MS);
+    if (hearers.size === 0 || !(await deps.current(message))) {
+      return deps.done(message, everyone);
+    }
+    this.forgetOld();
+    await Promise.all(
+      [...hearers].map(async ([userId, { mentioned, devices }]) => {
+        await Promise.all(
+          devices.map((device) => this.reach(device, message, mentioned)),
+        );
+        await deps.done(message, [userId]);
+      }),
     );
-    if (listeners.length === 0) return;
-    const people = new Map(message.members.map((m) => [m.id, m]));
+    // Whoever no longer wants to hear of it doesn't wait any more either.
+    if (only) await deps.done(message, only);
+  }
+
+  private async writeDown(
+    message: Posted,
+    hearers: Map<string, { mentioned: boolean }>,
+  ): Promise<void> {
+    for (const meant of [true, false]) {
+      const people = [...hearers].filter(([, h]) => h.mentioned === meant);
+      if (people.length === 0) continue;
+      await this.deps.due(
+        message,
+        people.map(([userId]) => userId),
+        meant,
+      );
+    }
+  }
+
+  /** Who hears of it, on which devices, and whether it mentions them. */
+  private async hearersOf(message: Posted, only?: string[]) {
+    const { deps } = this;
+    const hearers = new Map<
+      string,
+      { mentioned: boolean; devices: Subscription[] }
+    >();
+    const listeners = (await deps.subscriptions(message.serverId)).filter(
+      (s) =>
+        s.userId !== message.authorId && (!only || only.includes(s.userId)),
+    );
+    if (listeners.length === 0) return hearers;
+    const members = new Set(message.members.map((m) => m.id));
     const userIds = [...new Set(listeners.map((s) => s.userId))];
     const levels = await deps.levels(
       message.serverId,
       message.channelId,
       userIds,
     );
-    /** Who hears of it, and whether it mentions them. */
-    const hearers = new Map<string, boolean>();
     for (const userId of userIds) {
-      const person = people.get(userId);
       const level = levels.get(userId) ?? "MENTIONS";
-      if (person === undefined || level === "NOTHING") continue;
-      const mentioned =
-        message.replyToAuthorId === userId ||
-        mentions(message.content, {
-          ...person,
-          others: message.members
-            .filter((m) => m.id !== userId)
-            .map((m) => m.name),
-        });
-      if (mentioned || level === "ALL") hearers.set(userId, mentioned);
+      if (!members.has(userId) || level === "NOTHING") continue;
+      const mentioned = isMeantFor(message, userId);
+      if (!mentioned && level !== "ALL") continue;
+      const devices = listeners.filter((s) => s.userId === userId);
+      hearers.set(userId, { mentioned, devices });
     }
-    if (hearers.size === 0) return;
+    return hearers;
+  }
 
-    await deps.wait(READING_TIME_MS);
-    if (await deps.isDeleted(message.id)) return;
-    this.forgetOld();
-    await Promise.all(
-      listeners.map(async (device) => {
-        const mentioned = hearers.get(device.userId);
-        if (mentioned === undefined) return;
-        if (deps.isHeard(device) && !deps.isChiming(device)) {
-          await deps.wait(LOOKING_TIME_MS);
-          if (await deps.isDeleted(message.id)) return;
-        }
-        await this.notify(device, message, mentioned);
-      }),
-    );
+  /** Tells one device, after one where the chat is open had its time. */
+  private async reach(
+    device: Subscription,
+    message: Posted,
+    mentioned: boolean,
+  ): Promise<void> {
+    const { deps } = this;
+    if (deps.isHeard(device) && !deps.isChiming(device)) {
+      const until = deps.now() + LOOKING_TIME_MS;
+      // Closed there, it needs no more time. Two looks: it may only reload.
+      for (let looks = 0; looks < 2 && deps.now() < until;) {
+        await deps.wait(LOOK_AGAIN_MS);
+        looks = deps.isHeard(device) ? 0 : looks + 1;
+      }
+      if (!(await deps.current(message))) return;
+    }
+    await this.notify(device, message, mentioned);
   }
 
   /** Shows the message on a device now, or with the channel's next update. */
-  private async notify(
+  private notify(
     device: Subscription,
     message: Posted,
     mentioned: boolean,
@@ -167,8 +296,12 @@ export class PushSender {
         newest: "",
         sentAt: -Infinity,
         soundAt: -Infinity,
-        waiting: false,
-        unsent: null,
+        update: null,
+        held: null,
+        telling: null,
+        unsent: [],
+        failures: 0,
+        gone: 0,
       };
       this.threads.set(key, thread);
     }
@@ -176,68 +309,211 @@ export class PushSender {
     thread.times = [...thread.times, createdAt].sort().slice(-MAX_COUNTED);
     // This one waited while the chat was open elsewhere, and a later one came
     // first: that stays on the screen, and this only counts.
-    if (!mentioned && createdAt < thread.newest) return;
-    if (createdAt > thread.newest) thread.newest = createdAt;
-    thread.unsent = message;
-    if (mentioned) return this.show(device, thread, true);
-    if (thread.waiting) return;
-
-    const pause = thread.sentAt + UPDATE_EVERY_MS - deps.now();
-    if (pause > 0) {
-      thread.waiting = true;
-      await deps.wait(pause);
-      thread.waiting = false;
+    if (!mentioned && !thread.held && createdAt < thread.newest) {
+      return Promise.resolve();
     }
-    await this.show(device, thread, false);
+    if (createdAt > thread.newest) thread.newest = createdAt;
+    const news = { message, mentioned, tries: 0 };
+    thread.unsent = newestOf([...thread.unsent, news]);
+    return this.next(device, thread, mentioned);
   }
 
-  /** Sends a channel's notification as it stands, if it is still wanted. */
-  private async show(
-    { userId, endpoint }: Subscription,
+  /** Tells of what is unsent: a mention now, others not too often. */
+  private next(
+    device: Subscription,
     thread: Thread,
     mentioned: boolean,
   ): Promise<void> {
     const { deps } = this;
-    const message = thread.unsent;
-    // A mention may have shown it while an update waited.
-    if (!message) return;
-    thread.unsent = null;
-    if (deps.isActive(userId)) return;
-    const read = (await deps.lastRead(userId, message.channelId)) ?? "";
-    thread.times = thread.times.filter((time) => time > read);
-    if (thread.times.length === 0) return;
-    if (!(await deps.canSee(userId, message))) return;
-    // Asked for again: it may have changed since, such as by signing out.
-    const device = (await deps.subscriptions(message.serverId)).find(
-      (s) => s.userId === userId && s.endpoint === endpoint,
-    );
-    if (!device) return;
-    const now = deps.now();
-    const silent = !mentioned && now - thread.soundAt < SOUND_EVERY_MS;
-    thread.sentAt = now;
-    if (!silent) thread.soundAt = now;
-    const count = mentioned ? 1 : thread.times.length;
-    await this.deliver(
-      device,
-      payloadOf(message, device, count, silent || deps.isChiming(device)),
-    );
+    if (mentioned) return this.show(device, thread, true);
+    if (thread.update) return thread.update;
+    const pause = thread.sentAt + UPDATE_EVERY_MS - deps.now();
+    if (pause <= 0) return this.show(device, thread, false);
+    thread.update = deps.wait(pause).then(() => {
+      thread.update = null;
+      return this.show(device, thread, false);
+    });
+    return thread.update;
   }
 
-  private async deliver(
+  /**
+   * Tells a device what is new in a channel. Whoever uses the chat sees it
+   * there; but they may leave without having read it, so it is kept for then.
+   */
+  private show(
     device: Subscription,
-    payload: PushPayload,
+    thread: Thread,
+    /** Whether someone waits for this to tell of a mention. */
+    mentioned: boolean,
   ): Promise<void> {
-    const attempt = () =>
-      this.limited(() => this.deps.send(device, payload)).catch(() => 0);
-    const first = await attempt();
-    if (first >= 200 && first < 300) return;
-    // Google has answered 410 for a brand-new subscription: ask twice.
-    if (!isGone(first) && first !== 0 && first < 500) return;
-    await this.deps.wait(RETRY_AFTER_MS);
-    const second = await attempt();
-    if (isGone(first) && isGone(second)) {
-      await this.deps.remove(device.endpoint);
+    // It goes along with the one that is sent again, or right after this one.
+    if (thread.telling) return thread.telling;
+    if (!thread.held) {
+      const message = thread.unsent.at(-1)?.message;
+      // A mention may have told of it while an update waited.
+      if (!message) return Promise.resolve();
+      if (!this.deps.isActive(device.userId, message)) {
+        return this.tell(device, thread);
+      }
+      const held: Held = {};
+      thread.held = held;
+      void this.untilAway(device.userId, message)
+        .then(() => {
+          thread.held = null;
+          return this.tell(device, thread);
+        })
+        .then(
+          () => [held.mention, held.other].forEach((it) => it?.resolve()),
+          (error) =>
+            [held.mention, held.other].forEach((it) => it?.reject(error)),
+        );
     }
+    // Some use a chat all day: a message only waits until the next one does,
+    // which stands for all before it. But for a mention only another does.
+    const { held } = thread;
+    held.other?.resolve();
+    held.other = undefined;
+    if (mentioned) held.mention?.resolve();
+    return new Promise((resolve, reject) => {
+      held[mentioned ? "mention" : "other"] = { resolve, reject };
+    });
+  }
+
+  /** Until someone has stopped using the chat, however long that takes. */
+  private untilAway(userId: string, message: Posted): Promise<void> {
+    const key = `${userId}\n${message.conversation ? "" : message.serverId}`;
+    let away = this.using.get(key);
+    if (!away) {
+      away = (async () => {
+        // Away for two looks in a row: a glance at another window isn't it.
+        for (let looks = 0; looks < 2;) {
+          await this.deps.wait(LOOK_AGAIN_MS);
+          looks = this.deps.isActive(userId, message) ? 0 : looks + 1;
+        }
+        this.using.delete(key);
+      })();
+      this.using.set(key, away);
+    }
+    return away;
+  }
+
+  /**
+   * Sends a channel's notification, one at a time: what comes while it is on
+   * its way, or waits to be sent again, is told after it or with it.
+   */
+  private tell(device: Subscription, thread: Thread): Promise<void> {
+    const telling = (async () => {
+      try {
+        const pause = await this.send(device, thread);
+        if (pause > 0) await this.deps.wait(pause);
+      } finally {
+        thread.telling = null;
+      }
+      const { unsent } = thread;
+      if (unsent.length === 0) return;
+      await this.next(device, thread, unsent.some(isMention));
+    })();
+    thread.telling = telling;
+    return telling;
+  }
+
+  /**
+   * Sends a channel's notification as it stands, if it is still wanted. The
+   * answer is how long to wait before it is sent again, or 0.
+   */
+  private async send(
+    { userId, endpoint }: Subscription,
+    thread: Thread,
+  ): Promise<number> {
+    const { deps } = this;
+    const { unsent, soundAt } = thread;
+    if (unsent.length === 0) return 0;
+    thread.unsent = [];
+    const { serverId, channelId } = unsent[0].message;
+    const read = (await deps.lastRead(userId, channelId)) ?? "";
+    thread.times = thread.times.filter((time) => time > read);
+    const unread = await this.wanted(
+      userId,
+      unsent.filter(({ message }) => message.createdAt > read),
+    );
+    // The newest that is meant for them, else the newest.
+    const news = unread.findLast(isMention) ?? unread.at(-1);
+    if (!news) return 0;
+    const { message, mentioned } = news;
+    if (!(await deps.canSee(userId, message))) return 0;
+    // Asked for again: it may have changed since, such as by signing out.
+    const device = (await deps.subscriptions(serverId)).find(
+      (s) => s.userId === userId && s.endpoint === endpoint,
+    );
+    if (!device) return 0;
+    const now = deps.now();
+    const isQuiet =
+      deps.isChiming(device) ||
+      // Such as when they leave the chat with news in many channels.
+      now - (this.rang.get(endpoint) ?? -Infinity) < TOGETHER_MS ||
+      (!mentioned && now - soundAt < SOUND_EVERY_MS);
+    thread.sentAt = now;
+    if (mentioned || now - soundAt >= SOUND_EVERY_MS) thread.soundAt = now;
+    if (!isQuiet) this.rang.set(endpoint, now);
+    const count = mentioned ? 1 : thread.times.length;
+    const personal = mentioned || message.conversation !== undefined;
+    const answer = await this.limited(() =>
+      deps.send(
+        device,
+        payloadOf(message, device, count, isQuiet),
+        personal ? TTL_SECONDS.personal : TTL_SECONDS.other,
+      ),
+    ).catch((): PushAnswer => ({ status: 0 }));
+    if (answer.status >= 200 && answer.status < 300) {
+      thread.failures = 0;
+      thread.gone = 0;
+      return 0;
+    }
+
+    // Nobody heard anything yet.
+    thread.soundAt = soundAt;
+    thread.gone = isGone(answer) ? thread.gone + 1 : 0;
+    if (thread.gone === GONE_AFTER) {
+      thread.unsent = [];
+      await deps.remove(endpoint);
+      return 0;
+    }
+    // Each is given up after its own last try, whatever came before it.
+    const again = unread
+      .map((it) => ({ ...it, tries: it.tries + 1 }))
+      .filter(({ tries }) => tries <= RETRY_AFTER_MS.length);
+    const isOver = thread.gone === 0 && !mayPass(answer);
+    if (!isOver) thread.unsent = newestOf([...again, ...thread.unsent]);
+    if (isOver || thread.unsent.length === 0) {
+      thread.failures = 0;
+      return 0;
+    }
+    const pause = RETRY_AFTER_MS[thread.failures] ?? RETRY_AFTER_MS.at(-1)!;
+    thread.failures++;
+    return Math.min(Math.max(pause, answer.retryAfterMs ?? 0), MAX_PAUSE_MS);
+  }
+
+  /**
+   * What someone still wants to hear of, as it is now: messages are edited and
+   * deleted while they wait, and people change what they want to hear.
+   */
+  private async wanted(userId: string, waiting: News[]): Promise<News[]> {
+    const { deps } = this;
+    if (waiting.length === 0) return [];
+    const { serverId, channelId } = waiting[0].message;
+    const levels = await deps.levels(serverId, channelId, [userId]);
+    const level = levels.get(userId) ?? "MENTIONS";
+    if (level === "NOTHING") return [];
+    const now = await Promise.all(
+      waiting.map(({ message }) => deps.current(message)),
+    );
+    return waiting.flatMap((news, i) => {
+      const message = now[i];
+      if (!message) return [];
+      const mentioned = isMeantFor(message, userId);
+      if (!mentioned && level !== "ALL") return [];
+      return [{ ...news, message, mentioned }];
+    });
   }
 
   private async limited<T>(job: () => Promise<T>): Promise<T> {
@@ -258,11 +534,39 @@ export class PushSender {
 
   private forgetOld(): void {
     const cutoff = this.deps.now() - FORGET_AFTER_MS;
+    for (const [endpoint, at] of this.rang) {
+      if (at < cutoff) this.rang.delete(endpoint);
+    }
     for (const [key, thread] of this.threads) {
       const newest = Date.parse(thread.times.at(-1) ?? "") || 0;
-      if (!thread.waiting && newest < cutoff) this.threads.delete(key);
+      const busy = thread.update ?? thread.held ?? thread.telling;
+      if (!busy && newest < cutoff) this.threads.delete(key);
     }
   }
+}
+
+const isMention = ({ mentioned }: { mentioned: boolean }) => mentioned;
+
+/** Whether a message answers someone, or names them. */
+function isMeantFor(message: Posted, userId: string): boolean {
+  if (message.replyToAuthorId === userId) return true;
+  const person = message.members.find((m) => m.id === userId);
+  if (!person) return false;
+  const others = message.members.filter((m) => m !== person);
+  return mentions(message.content, {
+    ...person,
+    others: others.map((m) => m.name),
+  });
+}
+
+/** Few, in order, and never without the last one that is meant for them. */
+function newestOf(news: News[]): News[] {
+  const sorted = news.toSorted((a, b) =>
+    a.message.createdAt.localeCompare(b.message.createdAt),
+  );
+  const kept = sorted.slice(-MAX_UNSENT);
+  const mention = sorted.findLast(isMention);
+  return !mention || kept.includes(mention) ? kept : [mention, ...kept];
 }
 
 function payloadOf(

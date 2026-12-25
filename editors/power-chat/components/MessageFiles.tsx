@@ -1,7 +1,21 @@
 /** The files of a message: pictures, video, audio and other files. */
-import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { Attachment, ChatMessage } from "../lib/api.js";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { type Attachment, ChatApiError, type ChatMessage } from "../lib/api.js";
 import { useChat } from "../lib/chat.js";
+import { OpenFile, useBytes } from "../lib/file-bytes.js";
+import {
+  canOpen,
+  heightInside,
+  kindOf,
+  showsInside,
+} from "../lib/file-kinds.js";
 import {
   extensionOf,
   fileUrl,
@@ -13,8 +27,14 @@ import {
   isVideo,
   saveBlob,
 } from "../lib/files.js";
-import { CloseIcon, DownloadIcon, FileIcon, PlayIcon } from "./icons.js";
+import type { FileBox } from "./FileBox.js";
+import { DownloadIcon, ExpandIcon, FileIcon, PlayIcon } from "./icons.js";
 import { GhostButton, IconButton, Modal, PrimaryButton } from "./ui.js";
+
+/** Shows a picture over the whole screen; `from` is what one opened it with. */
+export const OpenPicture = createContext<
+  ((message: ChatMessage, file: Attachment, from: HTMLElement) => void) | null
+>(null);
 
 /** Whether an element is near the screen; once true, it stays true. */
 export function useSeen<T extends Element>() {
@@ -36,39 +56,60 @@ export function useSeen<T extends Element>() {
 }
 
 /** The object URL of a file once it should load, with its state. */
-export function useFile(message: ChatMessage, file: Attachment, load: boolean) {
+export function useFile(
+  message: ChatMessage,
+  file: Attachment,
+  load: boolean,
+): { url?: string; error?: string } {
   const { api, features } = useChat();
-  const [state, setState] = useState<{ url?: string; error?: string }>({});
+  const of = `${message.id}/${file.id}`;
+  const [state, setState] = useState<{
+    of: string;
+    url?: string;
+    error?: string;
+  }>({ of });
   useEffect(() => {
     if (!load || !features?.filesPath) return;
     let live = true;
     const path = features.filesPath;
     fileUrl(file.ref, () => api.fetchFile(path, message.id, file.id))
-      .then((url) => live && setState({ url }))
-      .catch((e: Error) => live && setState({ error: e.message }));
+      .then((url) => live && setState({ of, url }))
+      .catch((e: Error) => {
+        // Without a connection, a browser has only its own words for it.
+        const error =
+          e instanceof ChatApiError
+            ? e.message
+            : "The file couldn't be loaded.";
+        if (live) setState({ of, error });
+      });
     return () => {
       live = false;
     };
-  }, [api, features, file, message.id, load]);
-  return state;
+  }, [api, features, file, message.id, of, load]);
+  // Whoever asks for another file now doesn't get the one before, while
+  // theirs loads.
+  return state.of === of ? state : NOTHING_YET;
 }
+const NOTHING_YET = {};
 
-function useDownload(message: ChatMessage, file: Attachment) {
-  const { api, features } = useChat();
+export function useDownload(
+  message: ChatMessage,
+  file: Attachment,
+  /** Of a file that was written into the message. */
+  given?: Blob,
+) {
+  const bytesOf = useBytes();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   return {
     busy,
     error,
     download: async () => {
-      if (!features?.filesPath || busy) return;
+      if (busy) return;
       setBusy(true);
       setError(null);
       try {
-        saveBlob(
-          await api.fetchFile(features.filesPath, message.id, file.id),
-          file.fileName,
-        );
+        saveBlob(given ?? (await bytesOf(message, file)), file.fileName);
       } catch (e) {
         setError((e as Error).message);
       } finally {
@@ -88,20 +129,20 @@ function Picture({
   message,
   file,
   size,
-  onOpen,
 }: {
   message: ChatMessage;
   file: Attachment;
   size: { width: number; height?: number; aspectRatio?: number };
-  onOpen: (url: string) => void;
 }) {
+  const open = useContext(OpenPicture);
   const [ref, seen] = useSeen<HTMLButtonElement>();
   const { url, error } = useFile(message, file, seen);
   return (
     <button
       ref={ref}
       type="button"
-      onClick={() => url && onOpen(url)}
+      onClick={(e) => open?.(message, file, e.currentTarget)}
+      aria-haspopup="dialog"
       aria-label={`Open ${file.fileName}`}
       className="group/pic relative block overflow-hidden rounded-lg bg-[var(--pc-raised)]"
       style={{ ...size, maxWidth: "100%" }}
@@ -179,19 +220,116 @@ export function PlayCard(props: {
   );
 }
 
-function FileCard({
+let boxes: { FileBox: typeof FileBox } | null = null;
+
+/** What shows files in messages, once one is `wanted`: null until it is there. */
+export function useBoxes(wanted: boolean) {
+  const [state, setState] = useState<"loading" | "loaded" | "failed">(
+    "loading",
+  );
+  useEffect(() => {
+    if (!wanted || boxes) return;
+    let gone = false;
+    import("./FileBox.js").then(
+      (loaded) => {
+        boxes = loaded;
+        if (!gone) setState("loaded");
+      },
+      () => !gone && setState("failed"),
+    );
+    return () => {
+      gone = true;
+    };
+  }, [wanted]);
+  return { FileBox: boxes?.FileBox ?? null, failed: state === "failed" };
+}
+
+/** Takes the room of a file's box until that is loaded, so nothing moves then. */
+export const BoxFrame = ({
+  file,
+  loads,
+}: {
+  file: Attachment;
+  loads: boolean;
+}) => (
+  <div
+    className={`${kindOf(file) === "page" ? "w-[720px]" : "w-[600px]"} max-w-full overflow-hidden rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)]`}
+  >
+    <div
+      className={loads ? "pc-shimmer" : ""}
+      style={{ height: heightInside(file.sizeBytes) }}
+    />
+    <div className="flex h-[49px] items-center border-t border-[var(--pc-line)] bg-[var(--pc-chat)] px-3 max-md:h-[57px]!">
+      <p className="truncate text-[14px] font-medium">{file.fileName}</p>
+    </div>
+  </div>
+);
+
+/** A file that isn't a picture, a video or a sound. */
+function OtherFile({
   message,
   file,
 }: {
   message: ChatMessage;
   file: Attachment;
 }) {
-  const { features } = useChat();
   const { busy, error, download } = useDownload(message, file);
   const [asking, setAsking] = useState(false);
+  const [ref, seen] = useSeen<HTMLDivElement>();
+  const boxed = showsInside(file);
+  const { FileBox, failed } = useBoxes(boxed && seen);
   const risky = isRisky(file.fileName);
+  const onDownload = () => (risky ? setAsking(true) : void download());
+  return (
+    <div ref={ref} className="max-w-full">
+      {boxed && !failed && !FileBox ? (
+        <BoxFrame file={file} loads={seen} />
+      ) : boxed && FileBox ? (
+        <FileBox
+          message={message}
+          file={file}
+          seen={seen}
+          note={error ?? (busy ? "Downloading…" : null)}
+          onDownload={onDownload}
+        />
+      ) : (
+        <FileCard
+          message={message}
+          file={file}
+          busy={busy}
+          error={error}
+          onDownload={onDownload}
+        />
+      )}
+      {asking && (
+        <RiskyDownload
+          message={message}
+          file={file}
+          onClose={() => setAsking(false)}
+          onDownload={() => void download()}
+        />
+      )}
+    </div>
+  );
+}
+
+function FileCard({
+  message,
+  file,
+  busy,
+  error,
+  onDownload,
+}: {
+  message: ChatMessage;
+  file: Attachment;
+  busy: boolean;
+  error: string | null;
+  onDownload: () => void;
+}) {
+  const openLarge = useContext(OpenFile);
   const extension = extensionOf(file.fileName).slice(0, 4).toUpperCase();
-  const start = () => (risky ? setAsking(true) : void download());
+  const opens = openLarge && canOpen(file);
+  const size = formatBytes(file.sizeBytes);
   return (
     <div className="flex w-[360px] max-w-full items-center gap-3 rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)] px-3 py-2.5">
       <span className="relative text-[var(--pc-text-2)]">
@@ -205,116 +343,85 @@ function FileCard({
       <span className="min-w-0 flex-1">
         <button
           type="button"
-          onClick={start}
-          className="block max-w-full truncate text-left text-[14.5px] font-medium text-[#8fb8ff] hover:underline"
+          aria-haspopup={opens ? "dialog" : undefined}
+          onClick={(e) =>
+            opens ? openLarge(message, file, e.currentTarget) : onDownload()
+          }
+          className="block max-w-full truncate text-left text-[14.5px] font-medium text-[#8fb8ff] hover:underline max-md:relative! max-md:-my-[13px]! max-md:py-[13px]!"
         >
           {file.fileName}
         </button>
         <span
           className={`block text-[12px] ${error ? "text-[var(--pc-danger)]" : "text-[var(--pc-text-3)]"}`}
         >
-          {error ?? (busy ? "Downloading…" : formatBytes(file.sizeBytes))}
+          {error ??
+            (busy
+              ? "Downloading…"
+              : kindOf(file) === "old"
+                ? `${size}, an old format, only for download`
+                : size)}
         </span>
       </span>
+      {opens && (
+        <IconButton
+          label={`Open ${file.fileName}`}
+          aria-haspopup="dialog"
+          onClick={(e) => openLarge(message, file, e.currentTarget)}
+          className="max-md:h-11! max-md:w-11!"
+        >
+          <ExpandIcon size={18} />
+        </IconButton>
+      )}
       <IconButton
         label={`Download ${file.fileName}`}
-        onClick={start}
+        onClick={onDownload}
         disabled={busy}
+        className="max-md:h-11! max-md:w-11!"
       >
         <DownloadIcon size={19} />
       </IconButton>
-      {asking && (
-        <Modal
-          fixed
-          title={`Download ${file.fileName}?`}
-          onClose={() => setAsking(false)}
-        >
-          <p className="text-[14.5px] leading-relaxed text-[var(--pc-text-2)]">
-            Files like this can run code on your computer. Open it only if you
-            trust {message.authorName} and expected this file.
-            {features &&
-              !features.virusScan &&
-              " Files on this server aren't checked for viruses."}
-          </p>
-          <div className="mt-5 flex justify-end gap-2">
-            <GhostButton onClick={() => setAsking(false)}>Cancel</GhostButton>
-            <PrimaryButton
-              onClick={() => {
-                setAsking(false);
-                void download();
-              }}
-            >
-              Download anyway
-            </PrimaryButton>
-          </div>
-        </Modal>
-      )}
     </div>
   );
 }
 
-function Lightbox({
+/** Asks before a file is downloaded that could run code. */
+export function RiskyDownload({
   message,
   file,
-  url,
   onClose,
+  onDownload,
 }: {
   message: ChatMessage;
   file: Attachment;
-  url: string;
   onClose: () => void;
+  onDownload: () => void;
 }) {
-  const { busy, download } = useDownload(message, file);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  const { features } = useChat();
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={file.fileName}
-      className="pc-panel-in fixed inset-0 z-[60] flex flex-col items-center justify-center bg-[#0d0a14]/90 p-6"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <img
-        src={url}
-        alt={file.fileName}
-        className="max-h-[80vh] max-w-[92vw] rounded-lg object-contain shadow-[0_24px_80px_rgba(0,0,0,0.6)]"
-      />
-      <div className="mt-4 flex items-center gap-3 text-[13.5px] text-[var(--pc-text-2)]">
-        <span className="max-w-[50vw] truncate font-medium text-[var(--pc-text)]">
-          {file.fileName}
-        </span>
-        <span>{formatBytes(file.sizeBytes)}</span>
-        <button
-          type="button"
-          onClick={() => void download()}
-          disabled={busy}
-          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[var(--pc-text)] hover:bg-[var(--pc-hover)]"
+    <Modal fixed title={`Download ${file.fileName}?`} onClose={onClose}>
+      <p className="text-[14.5px] leading-relaxed text-[var(--pc-text-2)]">
+        Files like this can run code on your computer. Open it only if you trust{" "}
+        {message.authorName} and expected this file.
+        {features &&
+          !features.virusScan &&
+          " Files on this server aren't checked for viruses."}
+      </p>
+      <div className="mt-5 flex justify-end gap-2">
+        <GhostButton onClick={onClose}>Cancel</GhostButton>
+        <PrimaryButton
+          onClick={() => {
+            onClose();
+            onDownload();
+          }}
         >
-          <DownloadIcon size={16} /> Download
-        </button>
-        <IconButton label="Close" onClick={onClose}>
-          <CloseIcon size={18} />
-        </IconButton>
+          Download anyway
+        </PrimaryButton>
       </div>
-    </div>
+    </Modal>
   );
 }
 
 export function MessageFiles({ message }: { message: ChatMessage }) {
-  const [open, setOpen] = useState<{ file: Attachment; url: string } | null>(
-    null,
-  );
   if (message.deleted || message.attachments.length === 0) return null;
   const pictures = message.attachments.filter((a) => isImage(a.mimeType));
   const players = message.attachments.filter(
@@ -338,7 +445,6 @@ export function MessageFiles({ message }: { message: ChatMessage }) {
               message={message}
               file={file}
               size={single ? ownShape(file) : { width: 222, height: 180 }}
-              onOpen={(url) => setOpen({ file, url })}
             />
           ))}
         </div>
@@ -347,16 +453,8 @@ export function MessageFiles({ message }: { message: ChatMessage }) {
         <Player key={file.id} message={message} file={file} />
       ))}
       {others.map((file) => (
-        <FileCard key={file.id} message={message} file={file} />
+        <OtherFile key={file.id} message={message} file={file} />
       ))}
-      {open && (
-        <Lightbox
-          message={message}
-          file={open.file}
-          url={open.url}
-          onClose={() => setOpen(null)}
-        />
-      )}
     </div>
   );
 }

@@ -3,12 +3,14 @@
  * devices that asked for them, and what each person wants to hear. It lives
  * in the API's own namespace; none of it is chat content.
  */
+import { createHash } from "node:crypto";
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import * as webpush from "web-push";
+import { type DueDB, setUpDue } from "./push-due.js";
 
 export const PUSH_NAMESPACE = "power-chat-push";
 
-export interface PushDB {
+export interface PushDB extends DueDB {
   /** One row: the VAPID key pair of this Switchboard's Power Chat. */
   push_keys: { id: string; public_key: string; private_key: string };
   /** One browser may watch several servers, with one endpoint. */
@@ -30,6 +32,8 @@ export interface PushDB {
     level: string | null;
     muted_until: string | null;
   };
+  /** Addresses that a push service has ended, as hashes: they are secrets. */
+  push_ended: { endpoint_hash: string; ended_at: string };
 }
 
 export type Level = "ALL" | "MENTIONS" | "NOTHING";
@@ -38,6 +42,8 @@ export const LEVELS: readonly Level[] = ["ALL", "MENTIONS", "NOTHING"];
 export const FOREVER = "forever";
 const DEFAULT_LEVEL: Level = "MENTIONS";
 const MAX_DEVICES = 10;
+/** A browser that wasn't opened for longer has a new address by then. */
+const REMEMBER_ENDED_MS = 90 * 24 * 60 * 60 * 1000;
 const KEY_ID = "vapid";
 
 export type Subscription = {
@@ -95,6 +101,13 @@ export async function setUpPush(db: IRelationalDb<PushDB>): Promise<void> {
       "channel_id",
     ])
     .execute();
+  await db.schema
+    .createTable("push_ended")
+    .ifNotExists()
+    .addColumn("endpoint_hash", "varchar(64)", (col) => col.primaryKey())
+    .addColumn("ended_at", "varchar(32)", (col) => col.notNull())
+    .execute();
+  await setUpDue(db);
 }
 
 /** The key pair, made the first time. Replicas agree on whichever came first. */
@@ -125,13 +138,44 @@ export async function vapidKeys(
   return { publicKey: row.public_key, privateKey: row.private_key };
 }
 
-/** Keeps a device's subscription to a server's messages, or renews it. */
+const hashOf = (endpoint: string) =>
+  createHash("sha256").update(endpoint).digest("hex");
+
+/**
+ * Forgets a device whose address the push service has ended, and remembers
+ * the address: the browser may not know, and would send it again and again.
+ */
+export async function endSubscription(
+  db: IRelationalDb<PushDB>,
+  endpoint: string,
+  now: string,
+): Promise<void> {
+  const old = new Date(Date.parse(now) - REMEMBER_ENDED_MS).toISOString();
+  await db.deleteFrom("push_ended").where("ended_at", "<", old).execute();
+  await db
+    .insertInto("push_ended")
+    .values({ endpoint_hash: hashOf(endpoint), ended_at: now })
+    .onConflict((oc) => oc.column("endpoint_hash").doNothing())
+    .execute();
+  await removeSubscription(db, endpoint);
+}
+
+/**
+ * Keeps a device's subscription to a server's messages, or renews it. False
+ * for an address that has ended: the browser needs a new one.
+ */
 export async function saveSubscription(
   db: IRelationalDb<PushDB>,
   subscription: Subscription,
   now: string,
-): Promise<void> {
+): Promise<boolean> {
   const { endpoint, serverId, userId } = subscription;
+  const ended = await db
+    .selectFrom("push_ended")
+    .select("ended_at")
+    .where("endpoint_hash", "=", hashOf(endpoint))
+    .executeTakeFirst();
+  if (ended) return false;
   // Whoever used this browser before must not hear anything here any more.
   await db
     .deleteFrom("push_subscriptions")
@@ -169,6 +213,7 @@ export async function saveSubscription(
       .where("endpoint", "in", extra)
       .execute();
   }
+  return true;
 }
 
 /** Forgets a device; with `userId`, only if it is theirs. */
@@ -300,6 +345,8 @@ export async function mutesOf(
   now: string,
 ): Promise<{
   level: Level;
+  /** Whether they chose the level; else it is the usual one. */
+  chosen: boolean;
   server: string | null;
   channels: Record<string, string>;
 }> {
@@ -310,18 +357,20 @@ export async function mutesOf(
     .where("server_id", "=", serverId)
     .execute();
   let level: Level = DEFAULT_LEVEL;
+  let chosen = false;
   let server: string | null = null;
   const channels: Record<string, string> = {};
   for (const row of rows) {
     const until = isMuted(row.muted_until, now) ? row.muted_until : null;
     if (row.channel_id === "") {
       level = (row.level as Level | null) ?? DEFAULT_LEVEL;
+      chosen = row.level !== null;
       server = until;
     } else if (until) {
       channels[row.channel_id] = until;
     }
   }
-  return { level, server, channels };
+  return { level, chosen, server, channels };
 }
 
 /** Which of these servers and conversations a person has muted as a whole. */

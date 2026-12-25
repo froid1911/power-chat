@@ -14,6 +14,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ChatApi } from "./api.js";
+import { pushDevice } from "./push-browser.js";
 import { createSessionWatch, loginWatch, tryAgain } from "./session.js";
 
 export function useSession(api: ChatApi) {
@@ -42,7 +43,10 @@ export function useSession(api: ChatApi) {
     if (methods.length > 0) showPHModal({ type: "login" });
     else openRenown();
   }, [methods]);
-  const goOnAsGuest = useCallback(() => watch.current?.goOnAsGuest(), []);
+  const goOnAsGuest = useCallback(() => {
+    watch.current?.goOnAsGuest();
+    void pushDevice.keepOnly(null).catch(() => undefined);
+  }, []);
 
   return {
     address,

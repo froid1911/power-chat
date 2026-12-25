@@ -54,6 +54,7 @@ export const SearchIcon = make(
 );
 export const BoltIcon = make(<path d="M13 2 4 14h7l-1 8 9-12h-7z" />);
 export const PlusIcon = make(<path d="M12 5v14M5 12h14" />);
+export const MinusIcon = make(<path d="M5 12h14" />);
 export const CheckIcon = make(<path d="m5 12.5 4.5 4.5L19 7.5" />);
 export const CopyIcon = make(
   <>
@@ -147,6 +148,19 @@ export const ScreenOffIcon = make(
     <path d="M8 21h8M9.5 8l5 5M14.5 8l-5 5" />
   </>,
 );
+export const EyeIcon = make(
+  <>
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+    <circle cx="12" cy="12" r="2.8" />
+  </>,
+);
+export const CodeIcon = make(<path d="m8 7-5 5 5 5M16 7l5 5-5 5" />);
+export const WrapIcon = make(
+  <path d="M4 6h16M4 12h13a3.5 3.5 0 0 1 0 7h-4M4 18h4M15 16l-3 3 3 3" />,
+);
+export const FolderIcon = make(
+  <path d="M3 7a2 2 0 0 1 2-2h4l2.5 3H19a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
+);
 export const ExpandIcon = make(
   <path d="M8 4H4v4M16 4h4v4M8 20H4v-4M16 20h4v-4" />,
 );
@@ -197,12 +211,30 @@ export const DownloadIcon = make(
     <path d="M5 19h14" />
   </>,
 );
+export const ShareIcon = make(
+  <>
+    <circle cx="17.5" cy="5.5" r="2.5" />
+    <circle cx="6.5" cy="12" r="2.5" />
+    <circle cx="17.5" cy="18.5" r="2.5" />
+    <path d="m8.7 10.7 6.6-3.9M8.7 13.3l6.6 3.9" />
+  </>,
+);
+export const RotateIcon = make(
+  <path d="M20 4v5.5h-5.5M19.7 14a8 8 0 1 1-1.5-7.3L20 9.5" />,
+);
 export const PlayIcon = make(<path d="M8 5v14l11-7z" />);
 export const ImageIcon = make(
   <>
     <rect x="3" y="4" width="18" height="16" rx="2" />
     <circle cx="9" cy="10" r="2" />
     <path d="m21 16-5-5-9 9" />
+  </>,
+);
+
+export const PinIcon = make(
+  <>
+    <path d="M9 3h6M10 3v6.5L6.5 13v2h11v-2L14 9.5V3" />
+    <path d="M12 15v6" />
   </>,
 );
 

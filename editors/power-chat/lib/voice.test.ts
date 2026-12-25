@@ -111,8 +111,9 @@ const DisconnectReason = {
   PARTICIPANT_REMOVED: 4,
   ROOM_DELETED: 5,
 };
-const load = async () =>
-  ({ Room: FakeRoom, RoomEvent, DisconnectReason }) as never;
+const load = vi.fn(
+  async () => ({ Room: FakeRoom, RoomEvent, DisconnectReason }) as never,
+);
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
 /** Stands in for LiveKit's track of the own microphone. */
@@ -164,6 +165,7 @@ const setUp = (phone = false) => {
     leave: vi.fn(),
   };
   const options = createVoiceOptions(phone);
+  const loadStages = vi.fn(async () => undefined);
   const voice = createVoice({
     load,
     settings,
@@ -171,6 +173,7 @@ const setUp = (phone = false) => {
     windowId: "w",
     options,
     pipeline: (onBroken) => new FakePipeline(onBroken) as never,
+    loadStages,
   });
   const target = (channelId = "lounge"): CallTarget => ({
     api,
@@ -183,7 +186,17 @@ const setUp = (phone = false) => {
     leavePath: "/leave",
   });
   const showIn = (value: string | null) => (shownIn = value);
-  return { settings, sound, beats, api, voice, target, showIn, options };
+  return {
+    settings,
+    sound,
+    beats,
+    api,
+    voice,
+    target,
+    showIn,
+    options,
+    loadStages,
+  };
 };
 
 beforeEach(() => {
@@ -199,6 +212,24 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("a call", () => {
+  it("has what it needs loaded before it starts, as far as it can", async () => {
+    const { voice, options, loadStages, target } = setUp();
+    load.mockClear();
+    options.set({ denoise: false });
+    await voice.prepare();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(loadStages).toHaveBeenLastCalledWith(false);
+    options.set({ denoise: true });
+    // It can't be loaded now: the page goes on, and the call tries itself.
+    load.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    loadStages.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await voice.prepare();
+    expect(loadStages).toHaveBeenLastCalledWith(true);
+    expect(voice.get().phase).toBe("idle");
+    await voice.join(target());
+    expect(voice.get().phase).toBe("connected");
+  });
+
   it("starts with the mic off, and shows up only once connected", async () => {
     const { voice, target, beats, sound } = setUp();
     const joining = voice.join(target());

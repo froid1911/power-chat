@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import type { PresenceUser } from "../lib/api.js";
+import { useBackInHand } from "../lib/back.js";
 import type { Details } from "../lib/details.js";
 import { dateOf } from "../lib/format.js";
 import type { Me } from "../lib/identity.js";
@@ -143,6 +144,7 @@ export function ProfileCard({
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
   }, []);
+  useBackInHand(true, onClose);
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;

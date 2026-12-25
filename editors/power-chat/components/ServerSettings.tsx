@@ -16,6 +16,7 @@ import {
   type ServerState,
   shortId,
 } from "../lib/server.js";
+import { BanList } from "./BanList.js";
 import { Swatches } from "./Dialogs.js";
 import {
   HashIcon,
@@ -62,7 +63,11 @@ const PERMISSIONS: Array<[Permission, string, string]> = [
     "Create, change and see every channel",
   ],
   ["MANAGE_ROLES", "Manage roles", "Change roles and who holds them"],
-  ["MANAGE_MESSAGES", "Manage messages", "Delete others' messages, announce"],
+  [
+    "MANAGE_MESSAGES",
+    "Manage messages",
+    "Delete others' messages, pin, announce",
+  ],
   ["SEND_MESSAGES", "Send messages", "Write in public channels"],
   ["ADD_REACTIONS", "Add reactions", "React to messages"],
   ["CONNECT_VOICE", "Join voice rooms", "Talk, camera and screen"],
@@ -762,46 +767,20 @@ function Security(props: PageProps) {
               />
             </div>
           </section>
-          <section>
-            <Heading>Banned</Heading>
-            {rules.bans.length === 0 ? (
-              <Note>Nobody. You can ban someone under People.</Note>
-            ) : (
-              <ul className="space-y-1">
-                {rules.bans.map((ban) => (
-                  <li
-                    key={ban.userId}
-                    className="flex items-center gap-3 rounded-xl border border-[var(--pc-line)] px-3 py-2"
-                  >
-                    <span className="min-w-0 flex-1 text-[14px]">
-                      <span className="font-semibold">
-                        {ban.userName || "Unknown"}
-                      </span>{" "}
-                      <span className="font-mono text-[12px] text-[var(--pc-text-3)]">
-                        {shortId(ban.userId)}
-                      </span>
-                      <span className="block text-[12.5px] text-[var(--pc-text-2)]">
-                        {new Date(ban.bannedAt).toLocaleDateString()} by{" "}
-                        {nameOf(ban.bannedBy)}
-                        {ban.reason && `: ${ban.reason}`}
-                      </span>
-                    </span>
-                    <GhostButton
-                      disabled={busy}
-                      onClick={() =>
-                        void run(async () => {
-                          await api.unban(serverId, me.id, ban.userId);
-                          await load();
-                        })
-                      }
-                    >
-                      Unban
-                    </GhostButton>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+          <BanList
+            api={api}
+            serverId={serverId}
+            meId={me.id}
+            bans={rules.bans}
+            nameOf={nameOf}
+            busy={busy}
+            onChange={(work) =>
+              void run(async () => {
+                await work();
+                await load();
+              })
+            }
+          />
         </>
       )}
     </div>

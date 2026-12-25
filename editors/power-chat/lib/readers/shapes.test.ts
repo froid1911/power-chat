@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { drawnOutline, outlineOf } from "./shapes.js";
+import { elementsOf, parseXml } from "./xml.js";
+
+const drawn = (inside: string, w = 100, h = 50) =>
+  drawnOutline(
+    elementsOf(parseXml(`<a:custGeom xmlns:a="a">${inside}</a:custGeom>`))[0],
+    { w: 1000, h: 500 },
+    w,
+    h,
+  );
+
+describe("outlines", () => {
+  it("draw shapes by their name, and others as a box", () => {
+    expect(outlineOf("rect", 20, 10, {}).path).toBe("M0 0L20 0L20 10L0 10Z");
+    expect(outlineOf("nobodyKnows", 20, 10, {}).path).toBe(
+      "M0 0L20 0L20 10L0 10Z",
+    );
+    expect(outlineOf("triangle", 20, 10, { adj: 0 }).path).toBe(
+      "M0 0L20 10L0 10Z",
+    );
+    expect(outlineOf("line", 20, 0, {})).toMatchObject({
+      path: "M0 0L20 0",
+      open: true,
+    });
+  });
+
+  it("follow the handles of a shape, as far as they make sense", () => {
+    const corner = (adj?: number) =>
+      /^M([\d.]+) /.exec(outlineOf("roundRect", 40, 20, { adj }).path)?.[1];
+    expect([corner(), corner(50_000), corner(9e9), corner(-1)]).toEqual([
+      ...["3.333", "10", "10", "0"],
+    ]);
+  });
+
+  it("let callouts point to their tip, from the side that is nearest", () => {
+    const tail = (adj1: number, adj2: number) =>
+      outlineOf("wedgeRectCallout", 120, 60, { adj1, adj2 }).path;
+    expect(tail(0, 100_000)).toContain("L50 60L60 90L20 60");
+    expect(tail(100_000, 0)).toContain("L120 10L180 30L120 25");
+  });
+
+  it("have room for text within a round shape", () => {
+    expect(outlineOf("ellipse", 100, 50, {}).free.map(Math.round)).toEqual([
+      7, 15, 7, 15,
+    ]);
+    expect(outlineOf("rect", 100, 50, {}).free).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe("drawn shapes", () => {
+  it("fit the box they are shown in, with the numbers they give names to", () => {
+    const shape = drawn(
+      '<a:gdLst><a:gd name="half" fmla="*/ w 1 2"/></a:gdLst><a:rect l="half" t="0" r="r" b="b"/><a:pathLst><a:path w="1000" h="500"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="half" y="b"/></a:lnTo><a:cubicBezTo><a:pt x="1" y="1"/></a:cubicBezTo><a:close/></a:path></a:pathLst>',
+    );
+    // The curve lacks two of its points.
+    expect(shape).toEqual({
+      path: "M0 0L50 50Z",
+      open: false,
+      free: [0, 0, 0, 50],
+    });
+  });
+
+  it("go round in arcs", () => {
+    const circle = drawn(
+      '<a:pathLst><a:path w="100" h="100"><a:moveTo><a:pt x="100" y="50"/></a:moveTo><a:arcTo wR="50" hR="50" stAng="0" swAng="21600000"/></a:path></a:pathLst>',
+      ...[10, 10],
+    );
+    expect(circle?.path).toMatch(/^M10 5A5 5 0 0 1 .+A5 5 0 0 1 10 5$/);
+  });
+
+  it("are left out when they have no beginning, or no end", () => {
+    expect(drawn("")).toBeNull();
+    expect(
+      drawn(
+        '<a:pathLst><a:path><a:lnTo><a:pt x="1" y="1"/></a:lnTo></a:path></a:pathLst>',
+      ),
+    ).toBeNull();
+    const step = '<a:lnTo><a:pt x="1" y="1"/></a:lnTo>';
+    expect(
+      drawn(
+        `<a:pathLst><a:path><a:moveTo><a:pt x="0" y="0"/></a:moveTo>${step.repeat(20_001)}</a:path></a:pathLst>`,
+      ),
+    ).toBeNull();
+  });
+});

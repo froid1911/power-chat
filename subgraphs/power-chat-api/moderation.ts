@@ -3,7 +3,13 @@
  * a server doesn't want any. Kept in the API's own tables, not in the Chat
  * Server document, which everyone in the drive can read.
  */
-import type { IRelationalDb } from "@powerhousedao/shared/processors";
+import {
+  type IRelationalDb,
+  namespaceSchemaOf,
+} from "@powerhousedao/shared/processors";
+import { sql } from "kysely";
+import type { DriveLevel } from "./drive-access.js";
+import { LastKnown } from "./last-known.js";
 import { can, permissionsOf, type ServerState } from "./permissions.js";
 
 export const MODERATION_NAMESPACE = "power-chat-moderation";
@@ -17,6 +23,13 @@ export interface ModerationDB {
     reason: string | null;
     banned_by: string;
     banned_at: string;
+    /** The access to the chat's drive that the ban took, to give it back. */
+    drive_level: string | null;
+    /**
+     * Who they were in the chat, as JSON: see {@link KeptMember}. "null" for
+     * someone who was no member; nothing in a ban from before 1.17.0.
+     */
+    member: string | null;
   };
   /** Only for servers that keep guests out. */
   members_only: { server_id: string };
@@ -36,6 +49,12 @@ export async function setUpModeration(
     .addColumn("banned_at", "varchar(32)", (col) => col.notNull())
     .addPrimaryKeyConstraint("bans_pk", ["server_id", "user_id"])
     .execute();
+  // Since 1.17.0. A raw statement isn't namespaced for us: name the schema.
+  const schema = namespaceSchemaOf(db);
+  const bans = schema ? sql.id(schema, "bans") : sql.id("bans");
+  await sql`alter table ${bans}
+    add column if not exists drive_level varchar(16),
+    add column if not exists member text`.execute(db);
   await db.schema
     .createTable("members_only")
     .ifNotExists()
@@ -43,13 +62,56 @@ export async function setUpModeration(
     .execute();
 }
 
+/** What a member had in the chat, so that lifting a ban gives it back. */
+export type KeptMember = {
+  name: string;
+  avatarColor: string | null;
+  joinedAt: string;
+  roleIds: string[];
+  /** Their place on the lists of private channels. */
+  access: Array<{ channelId: string; level: string }>;
+};
+
 export type Ban = {
   userId: string;
   userName: string;
   reason: string | null;
   bannedBy: string;
   bannedAt: string;
+  /** Null when the ban took none, as every ban before 1.17.0. */
+  driveLevel: DriveLevel | null;
+  member: KeptMember | null;
+  /** From before 1.17.0, when a ban kept nothing of what it took. */
+  old?: boolean;
 };
+
+/** What a ban remembers of a member, read from the server as it is. */
+export function keptOf(state: ServerState, userId: string): KeptMember | null {
+  const member = state.members.find((m) => m.id === userId);
+  if (!member) return null;
+  return {
+    name: member.name,
+    avatarColor: member.avatarColor ?? null,
+    joinedAt: member.joinedAt,
+    roleIds: [...member.roleIds],
+    access: state.channels.flatMap((channel) =>
+      (channel.access ?? [])
+        .filter((entry) => entry.memberId === userId)
+        .map((entry) => ({ channelId: channel.id, level: entry.level })),
+    ),
+  };
+}
+
+function keptFrom(text: string | null): KeptMember | null {
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as KeptMember;
+  } catch {
+    return null;
+  }
+}
+
+const LEVELS: readonly string[] = ["READ", "WRITE", "ADMIN"];
 
 export async function bansOf(
   db: IRelationalDb<ModerationDB>,
@@ -67,7 +129,50 @@ export async function bansOf(
     reason: row.reason,
     bannedBy: row.banned_by,
     bannedAt: row.banned_at,
+    driveLevel: LEVELS.includes(row.drive_level ?? "")
+      ? (row.drive_level as DriveLevel)
+      : null,
+    member: keptFrom(row.member),
+    old: row.member === null,
   }));
+}
+
+/** Every ban on this Switchboard: who, in which chat and since when. */
+export async function everyBan(
+  db: IRelationalDb<ModerationDB>,
+): Promise<
+  Array<{ serverId: string; userId: string; at: string; old: boolean }>
+> {
+  const rows = await db
+    .selectFrom("bans")
+    .select([
+      "server_id",
+      "user_id",
+      "banned_at",
+      (eb) => eb("member", "is", null).as("old"),
+    ])
+    .execute();
+  return rows.map((row) => ({
+    serverId: row.server_id,
+    userId: row.user_id,
+    at: row.banned_at,
+    old: Boolean(row.old),
+  }));
+}
+
+/** Notes which access to the drive a ban took away. */
+export async function noteDriveLevel(
+  db: IRelationalDb<ModerationDB>,
+  serverId: string,
+  userId: string,
+  level: DriveLevel,
+): Promise<void> {
+  await db
+    .updateTable("bans")
+    .set({ drive_level: level })
+    .where("server_id", "=", serverId)
+    .where("user_id", "=", userId)
+    .execute();
 }
 
 export async function addBan(
@@ -80,6 +185,8 @@ export async function addBan(
     reason: ban.reason,
     banned_by: ban.bannedBy,
     banned_at: ban.bannedAt,
+    drive_level: ban.driveLevel,
+    member: ban.old && !ban.member ? null : JSON.stringify(ban.member),
   };
   await db
     .insertInto("bans")
@@ -162,31 +269,23 @@ export function refusalFor(
 
 /** Keeps each server's rules for a moment: every request asks for them. */
 export class Door {
-  private readonly known = new Map<
-    string,
-    { at: number; rules: Promise<DoorRules> }
-  >();
+  private readonly known = new Map<string, LastKnown<DoorRules>>();
   constructor(
     private readonly load: (serverId: string) => Promise<DoorRules>,
     private readonly keepMs = 5000,
   ) {}
 
   rules(serverId: string, now = Date.now()): Promise<DoorRules> {
-    const known = this.known.get(serverId);
-    if (known && now - known.at < this.keepMs) return known.rules;
-    const rules = this.load(serverId);
-    this.known.set(serverId, { at: now, rules });
-    // A failure isn't kept: the next request tries again.
-    rules.catch(() => {
-      if (this.known.get(serverId)?.rules === rules) {
-        this.known.delete(serverId);
-      }
-    });
-    return rules;
+    let known = this.known.get(serverId);
+    if (!known) {
+      known = new LastKnown(() => this.load(serverId), this.keepMs);
+      this.known.set(serverId, known);
+    }
+    return known.get(now);
   }
 
   forget(serverId: string): void {
-    this.known.delete(serverId);
+    this.known.get(serverId)?.forget();
   }
 }
 

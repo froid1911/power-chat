@@ -466,6 +466,14 @@ export interface PreviewsDB {
     found: string;
     checked_at: string;
   };
+  /** Previews that were closed, each on the message it belongs to. */
+  closed_previews: {
+    message_id: string;
+    /** The link's fingerprint. */
+    link: string;
+    /** Who doesn't want to see it, or "" for everyone. */
+    user_id: string;
+  };
 }
 
 export async function setUpPreviews(
@@ -477,6 +485,18 @@ export async function setUpPreviews(
     .addColumn("link", "varchar(64)", (col) => col.primaryKey())
     .addColumn("found", "text", (col) => col.notNull())
     .addColumn("checked_at", "varchar(32)", (col) => col.notNull())
+    .execute();
+  await db.schema
+    .createTable("closed_previews")
+    .ifNotExists()
+    .addColumn("message_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("link", "varchar(64)", (col) => col.notNull())
+    .addColumn("user_id", "varchar(255)", (col) => col.notNull())
+    .addPrimaryKeyConstraint("closed_previews_pk", [
+      "message_id",
+      "link",
+      "user_id",
+    ])
     .execute();
 }
 
@@ -547,6 +567,68 @@ export class Previews {
         return [link, { found: known?.found ?? null, pending }];
       }),
     );
+  }
+
+  /**
+   * Tells which previews of these messages someone doesn't get to see. When
+   * that can't be read it fails: nobody is shown what was taken away.
+   */
+  async closedFor(
+    messageIds: string[],
+    userId: string,
+  ): Promise<(messageId: string, link: string) => boolean> {
+    if (messageIds.length === 0) return () => false;
+    const db = await this.db();
+    const rows = await db
+      .selectFrom("closed_previews")
+      .select(["message_id", "link"])
+      .where("message_id", "in", messageIds)
+      .where("user_id", "in", ["", userId])
+      .execute();
+    const closed = new Set(rows.map((row) => `${row.message_id} ${row.link}`));
+    return (messageId, link) => closed.has(`${messageId} ${fingerprint(link)}`);
+  }
+
+  /**
+   * Closes one for this person, or for everyone with "", or opens it again.
+   * Says whether that changed anything.
+   */
+  async close(
+    messageId: string,
+    link: string,
+    userId: string,
+    closed: boolean,
+  ): Promise<boolean> {
+    const row = {
+      message_id: messageId,
+      link: fingerprint(link),
+      user_id: userId,
+    };
+    const db = await this.db();
+    if (closed) {
+      const { numInsertedOrUpdatedRows } = await db
+        .insertInto("closed_previews")
+        .values(row)
+        .onConflict((oc) => oc.doNothing())
+        .executeTakeFirst();
+      return (numInsertedOrUpdatedRows ?? 0n) > 0n;
+    }
+    const { numDeletedRows } = await db
+      .deleteFrom("closed_previews")
+      .where("message_id", "=", row.message_id)
+      .where("link", "=", row.link)
+      .where("user_id", "=", row.user_id)
+      .executeTakeFirst();
+    return numDeletedRows > 0n;
+  }
+
+  /** A message is gone: what was closed on it is of no use any more. */
+  async forget(messageId: string): Promise<void> {
+    const db = await this.db();
+    await db
+      .deleteFrom("closed_previews")
+      .where("message_id", "=", messageId)
+      .execute();
   }
 
   private look(link: string, author: string): Promise<void> | null {

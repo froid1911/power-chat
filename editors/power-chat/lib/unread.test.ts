@@ -148,6 +148,25 @@ describe("the unread store", () => {
     expect(store.get(api, "s1")).toEqual(counts(1, 1, 1));
   });
 
+  it("shows nothing any more to someone who is banned, but keeps it while offline", async () => {
+    const store = createUnreadStore(30_000);
+    const api = fakeApi();
+    store.watch(api, "s1", vi.fn());
+    await api.answer(counts(2, 1));
+    api.unread.mockRejectedValueOnce(
+      Object.assign(new Error(), { code: "UNREACHABLE" }),
+    );
+    store.refresh(api, "s1");
+    await flush();
+    expect(store.get(api, "s1")).toEqual(counts(2, 1));
+    api.unread.mockRejectedValueOnce(
+      Object.assign(new Error(), { code: "BANNED" }),
+    );
+    store.refresh(api, "s1");
+    await flush();
+    expect(store.get(api, "s1")).toBeNull();
+  });
+
   it("keeps servers and viewers apart", async () => {
     const store = createUnreadStore(30_000);
     const me = fakeApi("0xme");

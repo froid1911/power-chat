@@ -1,0 +1,100 @@
+/**
+ * Keeps this device's notifications working while Connect is open. Browsers
+ * replace addresses, push services end them, a server may lose them, and a
+ * sign-in that ran out pauses them. So what is on here is saved again at every
+ * start, soon again if that fails, and twice a day.
+ */
+import type { PushApi, PushDevice, PushTarget } from "./push.js";
+
+const AGAIN_MS = [15_000, 60_000, 5 * 60_000, 30 * 60_000];
+const RENEW_EVERY_MS = 12 * 60 * 60_000;
+
+type Kept = {
+  api: PushApi;
+  target: PushTarget;
+  watchers: number;
+  failures: number;
+  /** Why this browser has no address, though notifications are on. */
+  problem: string | null;
+  timer?: ReturnType<typeof setTimeout>;
+  /** How often it was saved: only the last time sets the next. */
+  runs: number;
+};
+
+export function createPushKeeper(
+  device: Pick<PushDevice, "endpoint" | "renew">,
+) {
+  const kept = new Map<string, Kept>();
+  const listeners = new Set<() => void>();
+  const keyOf = (
+    api: Pick<PushApi, "graphqlBase">,
+    { serverId, address }: Pick<PushTarget, "serverId" | "address">,
+  ) => `${api.graphqlBase}|${serverId}|${address}`;
+  const changed = () => {
+    for (const listener of listeners) listener();
+  };
+
+  const renew = async (it: Kept): Promise<void> => {
+    clearTimeout(it.timer);
+    const run = ++it.runs;
+    let pause = RENEW_EVERY_MS;
+    try {
+      await device.renew(it.api, it.target);
+      it.failures = 0;
+      it.problem = null;
+    } catch (error) {
+      // The server can't be reached, or the browser gets no address. Only
+      // without one does nothing arrive.
+      const { serverId } = it.target;
+      const address = await device.endpoint(it.api, serverId).catch(() => null);
+      it.problem = address ? null : (error as Error).message;
+      pause = AGAIN_MS[Math.min(it.failures++, AGAIN_MS.length - 1)];
+    }
+    if (run !== it.runs) return;
+    if (it.watchers > 0) it.timer = setTimeout(() => void renew(it), pause);
+    changed();
+  };
+
+  return {
+    /** Keeps a server's notifications here until the returned call. */
+    watch(api: PushApi, target: PushTarget): () => void {
+      const key = keyOf(api, target);
+      let it = kept.get(key);
+      if (!it) {
+        it = { api, target, watchers: 0, failures: 0, problem: null, runs: 0 };
+        kept.set(key, it);
+        void renew(it);
+      }
+      const watched = it;
+      watched.watchers += 1;
+      // The drive's badge doesn't know where the drive is; its open page does.
+      if (target.drivePath) {
+        const isNews = watched.target.drivePath === null;
+        watched.target = target;
+        // Up to 1.16.0 the path wasn't kept: without it nothing was saved.
+        if (isNews) void renew(watched);
+      }
+      return () => {
+        watched.watchers -= 1;
+        if (watched.watchers > 0) return;
+        clearTimeout(watched.timer);
+        kept.delete(key);
+      };
+    },
+
+    problem: (
+      api: Pick<PushApi, "graphqlBase">,
+      target: Pick<PushTarget, "serverId" | "address">,
+    ): string | null => kept.get(keyOf(api, target))?.problem ?? null,
+
+    /** Someone turned them on or off here. */
+    changed,
+
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}

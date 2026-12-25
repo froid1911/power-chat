@@ -23,7 +23,6 @@ import { generateId, ph, type PHDocument } from "document-model";
 import { GraphQLError } from "graphql";
 import { sql } from "kysely";
 import { createHash } from "node:crypto";
-import * as webpush from "web-push";
 import {
   ChatServer,
   chatServerUpgradeManifest,
@@ -79,15 +78,18 @@ import {
   archiveIconToSet,
   driveIconToSet,
 } from "../../editors/power-chat/kit/app-icon.js";
+import { APP_VERSION } from "../../editors/power-chat/lib/app-version.js";
 import {
   CALL_STARTED,
   callEnded,
   callNoteId,
   isCallNote,
 } from "../../editors/power-chat/lib/call-note.js";
+import { TEST_TAG } from "../../editors/power-chat/lib/push.js";
 import {
   AttachmentInputError,
   attachmentsOf,
+  plainName,
   blockedFileTypes,
   CallBudget,
   fileHeaders,
@@ -107,17 +109,36 @@ import {
   allowGuests,
   bansOf,
   Door,
+  everyBan,
   guestsAllowed,
   guestsManage,
+  type KeptMember,
+  keptOf,
   liftBan,
   MODERATION_NAMESPACE,
   type ModerationDB,
+  noteDriveLevel,
   outranks,
   type Refusal,
   refusalFor,
   setUpModeration,
 } from "./moderation.js";
+import {
+  type DriveStanding,
+  driveRefusal,
+  effectOn,
+  type Grants,
+  standingOn,
+} from "./drive-access.js";
+import {
+  banned,
+  behindTheDoor,
+  claimedIn,
+  Lockouts,
+  routesBehindTheDoor,
+} from "./lockout.js";
 import { type Presence, PresenceBook } from "./presence.js";
+import { type PinPlace, Pins, PINS_NAMESPACE, type PinsDB } from "./pins.js";
 import { publish, subscribe, type ChatEvent } from "./bus.js";
 import { type Call, CallBook, CallPush } from "./calls.js";
 import {
@@ -159,9 +180,12 @@ import {
   setUpCatchingUp,
 } from "./catching-up.js";
 import { muteUntil, parseSubscription } from "./push-input.js";
-import { type Posted, type PushPayload, PushSender } from "./push-send.js";
+import { addDue, endDue, leftDue } from "./push-due.js";
+import { isGone, type Posted, PushSender } from "./push-send.js";
+import { PushService, serviceOf } from "./push-service.js";
 import {
   devicesOf,
+  endSubscription,
   type Level,
   levelFor,
   LEVELS,
@@ -205,10 +229,12 @@ import {
   PowerChatLinkPreview,
   PowerChatMessageLinks,
   PowerChatMessagePage,
+  PowerChatBanEffect,
   PowerChatModeration,
   PowerChatMeetingLine,
   PowerChatNameKind,
   PowerChatOwnProfile,
+  PowerChatPin,
   PowerChatPresenceUser,
   PowerChatProfiles,
   PowerChatRecording,
@@ -220,6 +246,7 @@ import {
   PowerChatSeedResult,
   PowerChatStats,
   PowerChatPushSettings,
+  PowerChatPushTest,
   PowerChatUnread,
   PowerChatVoicePass,
 } from "./schema.js";
@@ -230,7 +257,10 @@ import {
   type ReadsDB,
   setUpReads,
   unreadFor,
+  noteWriters,
+  placesOf,
   unreadInEach,
+  visitsWith,
 } from "./reads.js";
 import {
   answer,
@@ -260,6 +290,7 @@ import {
   setUpRecording,
   type VaultRow,
 } from "./recording-store.js";
+import { runPage } from "./run-page.js";
 import { summarizedBy, summarizer, summaryConfig } from "./summary.js";
 import {
   meetingsFor,
@@ -407,10 +438,17 @@ type ChatCache = {
   callReactions?: Pace;
   /** Calls in conversations, by conversation. */
   calls?: Map<string, Call>;
+  /** Whose app has asked for calls: it isn't from before there were any. */
+  callAskers?: Set<string>;
   callStarts?: Pace;
+  pushTests?: Pace;
   /** Which ids are conversations; the rest are chat servers. */
   conversationIds?: Map<string, boolean>;
   conversationStarts?: Pace;
+  /** Previews closed or put back, by who did it. */
+  previewChanges?: Pace;
+  /** Messages pinned or unpinned, by who did it. */
+  pinChanges?: Pace;
   /** Documents found in the archive drive. */
   archived?: Set<string>;
   /** Servers and conversations as the live events of everyone see them. */
@@ -427,11 +465,23 @@ const RECENT_LIMIT = 5000;
 const MAX_PREVIEWED = 100;
 /** How long such a request waits for sites that answer slowly. */
 const PREVIEW_WAIT_MS = 2500;
+/**
+ * How many previews one person closes or puts back in a minute. By hand
+ * nobody gets there: it is one a second for a minute, each on another ×.
+ * A script does, and each change makes everyone who sees the message ask.
+ */
+const PREVIEW_CHANGES_A_MINUTE = 60;
+/** The same for messages that one person pins or unpins. */
+const PIN_CHANGES_A_MINUTE = 60;
 /** How old a server may be that live events go by. */
 const GLANCE_MS = 3000;
-/** Push services want to know whom to contact about a sender. */
-const PUSH_SUBJECT = "https://www.powerhouse.inc";
-const PUSH_TTL_SECONDS = 4 * 60 * 60;
+/** Nobody waits longer for a test notification. */
+const TEST_TTL_SECONDS = 5 * 60;
+/**
+ * When notifications go on after a restart: open windows report every 15
+ * seconds, so by then it is known again who uses the chat.
+ */
+const RESUME_PUSHES_AFTER_MS = 20_000;
 const MAX_SEED_PER_CALL = 25_000;
 
 function cache(): ChatCache {
@@ -445,7 +495,7 @@ function cache(): ChatCache {
   return holder[CACHE_KEY];
 }
 
-/** Who is using the app now; on the cache, so a code reload keeps it. */
+/** Who is using which chat, by {@link placeKey}; kept across a code reload. */
 function activeWindows(): ActiveWindows {
   return (cache().active ??= new ActiveWindows());
 }
@@ -457,6 +507,8 @@ function chimingDevices(): ActiveWindows {
 
 /** Stands for whichever of a person's devices it is. */
 const SOME_DEVICE = "";
+/** Someone in a server's chat, or with "" in any: they see their conversations. */
+const placeKey = (userId: string, serverId: string) => `${userId}\n${serverId}`;
 /** Someone can only speak for a device they are signed in on. */
 const deviceKey = (userId: string, serverId: string, endpoint: string) =>
   [userId, serverId, endpoint].join("\n");
@@ -796,7 +848,11 @@ export class PowerChatApiSubgraph extends Subgraph {
           // Answers before the change is in, so wait for that here.
           const { id: jobId } = await writer.execute(id, branch, actions);
           const job = read.waitForJob(jobId, AbortSignal.timeout(20_000));
-          return { readable: job.then((done) => ({ job: done })) };
+          const readable = job.then((done) => ({ job: done }));
+          // Switchboard stops, for every app, at an error nobody caught. Not
+          // all wait for a change, so one that takes too long is caught here.
+          readable.catch(() => undefined);
+          return { readable };
         },
       },
     };
@@ -911,6 +967,518 @@ export class PowerChatApiSubgraph extends Subgraph {
     );
   }
 
+  // ── what a ban closes ───────────────────────────────────────────────────
+
+  private lockoutBook: Lockouts | undefined;
+
+  /** Who is banned where, and what that closes to them: see lockout.ts. */
+  get lockouts(): Lockouts {
+    this.lockoutBook ??= new Lockouts({
+      bans: async () => everyBan(await this.moderation()),
+      chats: () => this.chats(),
+      isThere: async (id) => {
+        try {
+          await this.clientsOf(undefined).read.get(id);
+          return true;
+        } catch (error) {
+          // Only what the reactor says is gone, and no failure to look: the
+          // ban goes with it.
+          return !/document (not found|\S{20,} (not found|was deleted|has been deleted))/i.test(
+            String(error),
+          );
+        }
+      },
+      people: async (id) =>
+        (await this.glance(id)).state.members.map((member) => member.id),
+      visits: async (chats, people) =>
+        visitsWith(await this.reads(), chats, people),
+      isConversation: (id) =>
+        this.isConversation(this.clientsOf(undefined).read, id),
+    });
+    return this.lockoutBook;
+  }
+
+  /** Every chat server on this Switchboard, as the index lists them. */
+  private async chats(driveId?: string): Promise<string[]> {
+    try {
+      let rows = this.index().selectFrom("servers").select("document_id");
+      if (driveId) rows = rows.where("drive_id", "=", driveId);
+      return (await rows.execute()).map((row) => row.document_id);
+    } catch (error) {
+      // Before the first chat there is no index, and no chat.
+      if (isMissingTable(error)) return [];
+      throw error;
+    }
+  }
+
+  /**
+   * The door in front of every call: refuses a caller whom a ban keeps from
+   * the chat or conversation the call names, or, where it names none, from
+   * Power Chat as a whole. Nearly everyone is banned nowhere, and passes on
+   * a look into a list that is kept in memory.
+   */
+  async letIn(request: Context, args: unknown, call = ""): Promise<void> {
+    const person = this.actor(request, claimedIn(args));
+    if (!(await this.lockouts.bannedIn(person))) return;
+    const given = (args ?? {}) as Record<string, unknown>;
+    const places: Array<string | undefined> = [
+      given.serverId,
+      given.conversationId,
+    ].filter((place): place is string => typeof place === "string" && !!place);
+    if (typeof given.driveId === "string" && given.driveId) {
+      // A drive stands for the chat in it.
+      const read = this.clientsOf(undefined).read;
+      const driveId = await read
+        .resolveIdOrSlug(given.driveId)
+        .catch(() => given.driveId as string);
+      const there = await this.chats(driveId);
+      // Another app's drive, or a name mistyped: no chat there bans anyone.
+      if (there.length === 0 && call === "powerChatBanned") return;
+      places.push(...there);
+    }
+    if (places.length === 0) places.push(undefined);
+    for (const place of places) {
+      if (await this.lockouts.shutOut(person, place)) throw banned();
+    }
+  }
+
+  /** Whom a call rings: the others in the conversation, but for whom a ban shuts out of it. */
+  async toRing(people: string[], caller: string): Promise<string[]> {
+    const out = await this.lockouts.shutOutAmong(people);
+    return people.filter((id) => id !== caller && !out.has(id));
+  }
+
+  /** What a live line says before it ends for someone banned meanwhile. */
+  lastWord(args: unknown): ChatEvent {
+    const { serverId } = (args ?? {}) as { serverId?: string };
+    return {
+      // Their app asks again at this, and is told that they are banned.
+      kind: serverId ? "SERVER_UPDATED" : "CONVERSATION_UPDATED",
+      serverId: serverId ?? "",
+      at: now(),
+    };
+  }
+
+  /**
+   * After a ban was set or lifted: what is open to them changes at once, in
+   * every window and on every device. Their own live lines hear of it and end,
+   * and so does what they were doing where the ban keeps them out, and only
+   * there: in another chat, and with its people, nothing happens.
+   */
+  private async standingChanged(
+    serverId: string,
+    userId: string,
+    isBanned: boolean,
+  ): Promise<void> {
+    this.door.forget(serverId);
+    this.lockouts.forget();
+    // Wherever they have Power Chat open, it asks again. Theirs before all
+    // else: many conversations take a moment.
+    publish({
+      kind: "CONVERSATION_UPDATED",
+      serverId: "",
+      only: userId,
+      at: now(),
+    });
+    serverUpdated(serverId);
+    if (isBanned) {
+      online().gone(userId, serverId);
+      try {
+        for (const { id } of await this.theirs(userId)) {
+          if (!(await this.lockouts.shutOut(userId, id))) continue;
+          // A call they are in is over for them, and nobody is ringing them.
+          online().gone(userId, id);
+          this.calls.gone(userId, id);
+        }
+      } catch (error) {
+        // The ban counts all the same: every call asks at the door.
+        console.warn(
+          `[power-chat] couldn't end a banned person's calls at once: ${(error as Error).message}`,
+        );
+      }
+    }
+    void this.checkVoice();
+  }
+
+  /** The conversations someone is in; none before the first chat. */
+  private theirs(userId: string) {
+    return conversationsOf(this.index(), userId).catch((error: unknown) => {
+      if (isMissingTable(error)) return [];
+      throw error;
+    });
+  }
+
+  /**
+   * Brings the documents of someone's conversations in line with their bans,
+   * and tells the others in them. With many it takes a while: never while
+   * others wait for a lock.
+   */
+  private async mirrorTheirs(userId: string): Promise<void> {
+    const read = this.clientsOf(undefined).read;
+    try {
+      const rest = await this.theirs(userId);
+      const some = async () => {
+        for (let next = rest.pop(); next; next = rest.pop()) {
+          await this.mirrorConversation(read, next.id, "power-chat");
+          changed({
+            kind: "CONVERSATION_UPDATED",
+            serverId: next.id,
+            also: [userId],
+            at: now(),
+          });
+        }
+      };
+      await Promise.all(Array.from({ length: 6 }, some));
+    } catch (error) {
+      // The ban counts all the same: every call asks at the door.
+      console.warn(
+        `[power-chat] couldn't tell everyone of a ban at once: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  /** Someone joined a chat. Banned from another, they have Power Chat again through this one. */
+  async welcomed(userId: string): Promise<void> {
+    if (!(await this.lockouts.bannedIn(userId))) return;
+    this.lockouts.forget();
+    void this.mirrorTheirs(userId);
+  }
+
+  /** Whoever wrote in a chat before {@link cameIn} noted everyone counts as well. */
+  private async noteWritersOf(serverId: string): Promise<void> {
+    try {
+      await noteWriters(this.index(), await this.reads(), serverId);
+    } catch (error) {
+      console.warn(
+        `[power-chat] couldn't look up who wrote in a chat: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  /** Who was noted in which chat, so that it is written once. */
+  private noted: Set<string> | undefined;
+
+  /**
+   * Notes that someone uses a chat, the first time they call the API there. A
+   * ban goes by it (see lockout.ts), so every call to a chat comes by here:
+   * an app that never joins, or never asks for unread counts, counts too.
+   */
+  private async cameIn(userId: string, serverId: string): Promise<void> {
+    const noted = (this.noted ??= new Set());
+    const key = `${serverId} ${userId}`;
+    if (!userId || noted.has(key)) return;
+    try {
+      const at = now();
+      const since = await firstSeen(await this.reads(), userId, serverId, at);
+      if (noted.size > 50_000) noted.clear();
+      noted.add(key);
+      if (since !== at || !(await this.lockouts.bansAnyone(serverId))) return;
+      // Whoever is banned here is now out of their conversations with them.
+      this.lockouts.forget();
+      void this.mirrorTheirs(userId);
+    } catch (error) {
+      console.warn(
+        `[power-chat] couldn't note who uses a chat: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  /**
+   * After a start: whoever was banned before 1.17.0 could still read their
+   * conversations' documents past the API. Those lists are the API's own and
+   * follow within a minute; access to the drive is the administrator's, who
+   * finds it in the list of bans.
+   */
+  async catchUpWithBans(): Promise<void> {
+    try {
+      const again = (cache().mirrorAgain ??= new Map<
+        string,
+        { serverId: string; channelId: string }
+      >());
+      const bans = await everyBan(await this.moderation());
+      if (bans.length === 0) return;
+      for (const id of await this.chats()) await this.noteWritersOf(id);
+      this.lockouts.forget();
+      for (const userId of new Set(bans.map((ban) => ban.userId))) {
+        for (const { id } of await this.theirs(userId)) {
+          again.set(id, { serverId: id, channelId: id });
+        }
+      }
+    } catch (error) {
+      console.warn(
+        `[power-chat] couldn't look after earlier bans: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  /** Where the actor and someone else stand on a chat's drive; null where no lists are kept. */
+  private async onDrive(
+    read: ReadClient,
+    serverId: string,
+    actor: string,
+    userId: string,
+  ): Promise<{
+    id: string;
+    grants: Grants;
+    actor: DriveStanding;
+    target: DriveStanding;
+  } | null> {
+    const grants = this.documentPermissionService as Grants | undefined;
+    if (!grants) return null;
+    const id = await this.serverDriveId(read, serverId);
+    if (!id) return null;
+    const { admins } = this.authorizationService.config;
+    const [mine, theirs] = await Promise.all([
+      standingOn(grants, admins, id, actor),
+      standingOn(grants, admins, id, userId),
+    ]);
+    return { id, grants, actor: mine, target: theirs };
+  }
+
+  /**
+   * What banning someone would do, for the one who is about to: what becomes
+   * of their access to the drive, what stays open, and whether the caller may.
+   */
+  async banEffect(
+    read: ReadClient,
+    serverId: string,
+    actor: string,
+    userId: string,
+    state: ServerState,
+  ) {
+    const drive = await this.onDrive(read, serverId, actor, userId);
+    const name =
+      state.members.find((m) => m.id === userId)?.name ?? "This person";
+    const guests = await guestsAllowed(await this.moderation(), serverId);
+    // Of a chat where the one who asks has never been, nothing is told.
+    const mine = await placesOf(await this.reads(), actor);
+    const elsewhere = await Promise.all(
+      (await this.chats())
+        .filter((id) => id !== serverId && mine.has(id))
+        .map(async (id) => {
+          const chat = await this.glance(id).catch(() => null);
+          return !!chat && isMember(chat.state, userId);
+        }),
+    );
+    return {
+      drive: drive
+        ? effectOn(drive.target)
+        : this.checksIdentity() &&
+            this.authorizationService.config.admins.includes(
+              userId.toLowerCase(),
+            )
+          ? "STAYS_SWITCHBOARD"
+          : "NO_LISTS",
+      level: drive?.target.level ?? null,
+      refused: drive ? driveRefusal(drive.actor, drive.target, name) : null,
+      driveOpen: drive?.target.open ?? false,
+      guest: !RENOWN_ADDRESS.test(userId),
+      guestsAllowed: guests,
+      checksIdentity: this.checksIdentity(),
+      otherChats: elsewhere.filter(Boolean).length,
+    };
+  }
+
+  /** Takes someone's grant on the drive away; false when it couldn't be, also not at the third try. */
+  private async takeGrant(
+    drive: { id: string; grants: Grants },
+    userId: string,
+  ): Promise<boolean> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await drive.grants.revokePermission(drive.id, userId);
+        return true;
+      } catch (error) {
+        if (attempt < 3) {
+          await new Promise((resolve) => setTimeout(resolve, 200 * attempt));
+          continue;
+        }
+        console.warn(
+          `[power-chat] couldn't take a banned person's access to drive ${drive.id}: ${(error as Error).message}`,
+        );
+        return false;
+      }
+    }
+  }
+
+  /**
+   * Whether a banned person can open the chat's document though its drive is
+   * closed to them: whoever may edit the drive can link the document to one
+   * of their own, and Switchboard goes by that as well. Null if it can't say.
+   */
+  async anotherWayIn(
+    serverId: string,
+    userId: string,
+  ): Promise<boolean | null> {
+    if (!RENOWN_ADDRESS.test(userId)) return false;
+    return this.authorizationService
+      .canRead(
+        serverId as Parameters<typeof this.authorizationService.canRead>[0],
+        userId.toLowerCase(),
+      )
+      .catch(() => null);
+  }
+
+  /** Takes away the access to the drive that a banned person still has. */
+  async closeDrive(
+    clients: Clients,
+    serverId: string,
+    actor: string,
+    userId: string,
+  ): Promise<void> {
+    await withLock(`server:${serverId}`, async () => {
+      const db = await this.moderation();
+      const ban = (await bansOf(db, serverId)).find((b) => b.userId === userId);
+      if (!ban) throw new GraphQLError("They aren't banned from this chat.");
+      const drive = await this.onDrive(clients.read, serverId, actor, userId);
+      const level = drive?.target.level;
+      if (!drive || !level || effectOn(drive.target) !== "TAKEN") return;
+      const refusal = driveRefusal(
+        drive.actor,
+        drive.target,
+        ban.userName || "This person",
+      );
+      if (refusal) {
+        throw new GraphQLError(refusal, {
+          extensions: { code: "DRIVE_ABOVE" },
+        });
+      }
+      await noteDriveLevel(db, serverId, userId, level);
+      if (await this.takeGrant(drive, userId)) return;
+      throw new GraphQLError(
+        "Their access to the drive couldn't be taken away. Try again in a moment.",
+        { extensions: { code: "DRIVE_STAYS" } },
+      );
+    });
+    await this.mirrorTheirs(userId);
+  }
+
+  /** Lets a banned person in again, with what the ban took from them. */
+  async unban(
+    clients: Clients,
+    serverId: string,
+    actor: string,
+    userId: string,
+  ): Promise<void> {
+    await withLock(`server:${serverId}`, async () => {
+      const db = await this.moderation();
+      const ban = (await bansOf(db, serverId)).find((b) => b.userId === userId);
+      if (!ban) return;
+      const drive = ban.driveLevel
+        ? await this.onDrive(clients.read, serverId, actor, userId)
+        : null;
+      if (drive && ban.driveLevel) {
+        // Nobody hands back more access than they have themselves.
+        const refusal = driveRefusal(
+          drive.actor,
+          {
+            level: ban.driveLevel,
+            owner: false,
+            runsSwitchboard: false,
+            open: drive.target.open,
+          },
+          ban.userName || "This person",
+          "unban",
+        );
+        if (refusal) {
+          throw new GraphQLError(refusal, {
+            extensions: { code: "DRIVE_ABOVE" },
+          });
+        }
+      }
+      await liftBan(db, serverId, userId);
+      this.door.forget(serverId);
+      this.lockouts.forget();
+      try {
+        // Not over a grant someone gave them since.
+        if (drive && ban.driveLevel && !drive.target.level) {
+          await drive.grants.grantPermission(
+            drive.id,
+            userId,
+            ban.driveLevel,
+            actor,
+          );
+        }
+        if (ban.member) {
+          await this.takeBack(clients, serverId, actor, userId, ban.member);
+        }
+      } catch (error) {
+        console.warn(
+          `[power-chat] couldn't give back all a ban took: ${(error as Error).message}`,
+        );
+      }
+      await this.standingChanged(serverId, userId, false);
+    });
+    await this.mirrorTheirs(userId);
+  }
+
+  /**
+   * Makes someone a member again as they were before a ban: name, roles and
+   * their place in private channels. Whoever lifts the ban gives back only
+   * what they may give anyone; a role or a channel that is gone stays gone.
+   */
+  private async takeBack(
+    clients: Clients,
+    serverId: string,
+    actor: string,
+    userId: string,
+    kept: KeptMember,
+  ): Promise<void> {
+    const { state } = await this.loadServer(clients.read, serverId);
+    if (isMember(state, userId)) return;
+    const handle = await clients.write.execute(serverId, "main", [
+      ChatServer.actions.addMember({
+        id: userId,
+        // Someone may go by their name meanwhile.
+        name: nameRefusal(state, userId, kept.name)
+          ? addressName(state, userId)
+          : kept.name,
+        avatarColor: kept.avatarColor,
+        joinedAt: kept.joinedAt,
+      }),
+    ]);
+    await handle.readable;
+    const again: ManageAction[] = [
+      ...kept.roleIds.map((roleId) => ({
+        type: "ASSIGN_ROLE",
+        input: { memberId: userId, roleId },
+      })),
+      ...kept.access.map(({ channelId, level }) => ({
+        type: "SET_CHANNEL_ACCESS",
+        input: { channelId, memberId: userId, level },
+      })),
+    ];
+    for (const action of again) {
+      await this.applyManageLocked(clients, serverId, actor, [action]).catch(
+        () => undefined,
+      );
+    }
+  }
+
+  /** Whether guests may be kept out by this caller: not by a guest, nor where one is the only administrator. */
+  assertMayCloseToGuests(request: Context, state: ServerState): void {
+    if (guestsManage(state)) {
+      throw new GraphQLError(
+        "Every administrator here is a guest and would be locked out. Make someone who is signed in an administrator first.",
+        { extensions: { code: "ADMIN_IS_GUEST" } },
+      );
+    }
+    // Or they would lock themselves out with everyone else.
+    if (!request.user?.address) {
+      throw new GraphQLError("Sign in with Renown to change this.", {
+        extensions: { code: "SIGN_IN_REQUIRED" },
+      });
+    }
+  }
+
+  /** Lets guests into a chat, or keeps them out. */
+  async setGuests(serverId: string, allowed: boolean): Promise<void> {
+    await allowGuests(await this.moderation(), serverId, allowed);
+    this.door.forget(serverId);
+    serverUpdated(serverId);
+    void this.checkVoice();
+  }
+
   // ── conversations ───────────────────────────────────────────────────────
 
   private personalDb: Promise<IRelationalDb<PersonalDB>> | null = null;
@@ -972,6 +1540,16 @@ export class PowerChatApiSubgraph extends Subgraph {
   ): Promise<void> {
     if (conversation?.kind !== "DIRECT") return;
     const other = conversation.participants.find((p) => p.id !== userId);
+    if (other) {
+      if (await this.lockouts.shutOutWith(other.id, [userId])) {
+        throw new GraphQLError(
+          to === "call"
+            ? `${other.name} is banned and can't be called.`
+            : `${other.name} is banned and doesn't get messages.`,
+          { extensions: { code: "NOT_DELIVERED" } },
+        );
+      }
+    }
     const { byThem, ofThem } = await blocksOf(await this.personal(), userId);
     if (other && (byThem.has(other.id) || ofThem.has(other.id))) {
       // Who is blocked isn't told so, by the code neither.
@@ -995,10 +1573,30 @@ export class PowerChatApiSubgraph extends Subgraph {
     serverId: string,
     actor: string,
     userIds: readonly string[],
+    /** Who is in the conversation already. */
+    present: readonly string[] = [],
   ): Promise<ServerState["members"]> {
     const state = await this.requireMember(read, serverId, actor);
     const { byThem, ofThem } = await blocksOf(await this.personal(), actor);
     const ids = [...new Set(userIds.map((id) => id.toLowerCase()))];
+    // Nobody starts a conversation that a ban closes to them, or adds
+    // someone who would get nothing of it.
+    const out = await this.lockouts.shutOutAmong([
+      ...new Set([actor, ...ids, ...present]),
+    ]);
+    if (out.has(actor)) {
+      // Not as banned: this chat may well have them, and the app would close it.
+      throw new GraphQLError(
+        "You were banned from a chat you shared with them, so you can't write to them.",
+        { extensions: { code: "NOT_DELIVERED" } },
+      );
+    }
+    if (ids.some((id) => out.has(id))) {
+      throw new GraphQLError(
+        "They are banned, so they can't be written to or added.",
+        { extensions: { code: "NOT_DELIVERED" } },
+      );
+    }
     return ids
       .filter((id) => id !== actor)
       .map((id) => {
@@ -1205,7 +1803,14 @@ export class PowerChatApiSubgraph extends Subgraph {
     actor: string,
     userIds: readonly string[],
   ): Promise<void> {
-    const people = await this.reachable(clients.read, serverId, actor, userIds);
+    const { state } = await this.loadServer(clients.read, id);
+    const people = await this.reachable(
+      clients.read,
+      serverId,
+      actor,
+      userIds,
+      state.members.map((member) => member.id),
+    );
     this.assertPace(actor);
     const at = now();
     await this.changeConversation(clients, id, actor, ({ participants }) =>
@@ -1241,8 +1846,23 @@ export class PowerChatApiSubgraph extends Subgraph {
       this.personal().then((db) => openedBy(db, viewer)),
       this.personal().then((db) => blocksOf(db, viewer)),
     ]);
-    const shown = listed.filter((c) =>
-      isListed(c, opened.has(c.id), closed.get(c.id)),
+    // Whom a ban shuts out of each: the viewer doesn't see it, the others
+    // see them marked.
+    const out = new Map(
+      await Promise.all(
+        listed.map(
+          async (c) =>
+            [
+              c.id,
+              await this.lockouts.shutOutAmong(c.participants.map((p) => p.id)),
+            ] as const,
+        ),
+      ),
+    );
+    const shown = listed.filter(
+      (c) =>
+        !out.get(c.id)?.has(viewer) &&
+        isListed(c, opened.has(c.id), closed.get(c.id)),
     );
     const time = Date.now();
     const [unread, muted] = await Promise.all([
@@ -1285,6 +1905,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         avatarColor: p.avatarColor,
         online: online().anywhere(p.id, time),
         blocked: blocks.byThem.has(p.id),
+        banned: out.get(c.id)?.has(p.id) ?? false,
         picture: null,
       })),
     }));
@@ -1357,7 +1978,10 @@ export class PowerChatApiSubgraph extends Subgraph {
         if (!(await this.isConversation(read, event.serverId))) return null;
         const { conversation } = await this.glance(event.serverId);
         const isIn = conversation?.participants.some((p) => p.id === viewer);
-        return isIn || also?.includes(viewer) ? event : null;
+        if (!isIn && !also?.includes(viewer)) return null;
+        // Banned since the line opened: nothing more of this conversation.
+        const out = await this.lockouts.shutOut(viewer, event.serverId);
+        return out ? null : event;
       } catch {
         return null;
       }
@@ -1572,6 +2196,11 @@ export class PowerChatApiSubgraph extends Subgraph {
 
   private readonly callPush = new CallPush({
     now: () => Date.now(),
+    wait: (ms) =>
+      new Promise((resolve) => {
+        setTimeout(resolve, ms).unref();
+      }),
+    sent: (call, userId, devices) => this.calls.notified(call, userId, devices),
     names: async (call, userId) => {
       const { conversation } = await this.glance(call.conversationId);
       const people = conversation?.participants ?? [];
@@ -1585,13 +2214,28 @@ export class PowerChatApiSubgraph extends Subgraph {
       (await this.devicesFor(call.conversationId)).filter(
         (device) => device.userId === userId,
       ),
-    isActive: (userId) => activeWindows().isActive(userId, Date.now()),
+    isActive: (userId) =>
+      activeWindows().isActive(placeKey(userId, ""), Date.now()),
+    showsCalls: (userId) => this.calls.showsCalls(userId),
     isChiming: ({ userId, serverId, endpoint }) =>
       chimingDevices().isActive(
         deviceKey(userId, serverId, endpoint),
         Date.now(),
       ),
-    send: (device, payload, ttl) => this.sendPush(device, payload, ttl),
+    // Its message in the conversation tells them, once they leave the chat.
+    missed: async (call, userId) => {
+      const note = await this.findMessage(call.id);
+      if (!note) return;
+      const read = this.clientsOf(undefined).read;
+      const { state } = await this.loadServer(read, call.conversationId);
+      this.notifyOf({ ...note, content: callEnded("MISSED", 0) }, state, [
+        userId,
+      ]);
+    },
+    send: async (device, payload, ttl) =>
+      (await this.pushService.send(device, payload, ttl)).status,
+    remove: async (endpoint) =>
+      endSubscription(await this.pushes(), endpoint, now()),
   });
 
   readonly calls = new CallBook(
@@ -1602,6 +2246,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           .live(conversationId, Date.now())
           .filter((p) => p.voiceChannelId === callChannelOf(conversationId))
           .map((p) => p.userId),
+      inUse: (userId) =>
+        activeWindows().isActive(placeKey(userId, ""), Date.now()),
       changed: (conversationId) =>
         publish({ kind: "CALL", serverId: conversationId, at: now() }),
       ring: (call, userId) => void this.callPush.ring(call, userId),
@@ -1611,6 +2257,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         void this.noteEnd(call, callEnded(outcome, lastedMs)),
     },
     (cache().calls ??= new Map<string, Call>()),
+    (cache().callAskers ??= new Set<string>()),
   );
 
   /** Rings everyone else in a conversation whose call the caller is in. */
@@ -1650,9 +2297,10 @@ export class PowerChatApiSubgraph extends Subgraph {
         { extensions: { code: "TOO_MANY_CALLS" } },
       );
     }
-    const others = conversation.participants
-      .map((p) => p.id)
-      .filter((id) => id !== actor);
+    const others = await this.toRing(
+      conversation.participants.map((p) => p.id),
+      actor,
+    );
     const [levels, { byThem, ofThem }] = await Promise.all([
       levelFor(
         await this.pushes(),
@@ -1732,7 +2380,9 @@ export class PowerChatApiSubgraph extends Subgraph {
   }
 
   /** The calls in the viewer's conversations, ringing or running. */
-  async callsOf(viewer: string) {
+  async callsOf(viewer: string, windowId?: string | null) {
+    // Only an app that shows calls asks, so one that rings for them shows now.
+    this.calls.shown(viewer, windowId?.slice(0, 64));
     const calls = await Promise.all(
       this.calls.all().map(async (call) => {
         // One that can't be read hides none of the others.
@@ -1740,6 +2390,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         const conversation = seen?.conversation;
         const people = conversation?.participants ?? [];
         if (!conversation || !people.some((p) => p.id === viewer)) return [];
+        if (await this.lockouts.shutOut(viewer, call.conversationId)) return [];
         const caller = people.find((p) => p.id === call.callerId);
         return [
           {
@@ -1761,6 +2412,10 @@ export class PowerChatApiSubgraph extends Subgraph {
               .filter(([id, { quiet }]) => !quiet || id !== viewer)
               .map(([id]) => id),
             people: this.calls.people(call),
+            // For those in it: where the others are is not everyone's to know.
+            reach: this.calls.people(call).includes(viewer)
+              ? this.calls.reach(call)
+              : [],
           },
         ];
       }),
@@ -2554,7 +3209,7 @@ export class PowerChatApiSubgraph extends Subgraph {
 
   async pushSettings(user: string, serverId: string) {
     const db = await this.pushes();
-    const { level, server, channels } = await mutesOf(
+    const { level, chosen, server, channels } = await mutesOf(
       db,
       user,
       serverId,
@@ -2563,6 +3218,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     return {
       publicKey: (await vapidKeys(db)).publicKey,
       level,
+      chosen,
       mutedUntil: server,
       mutedChannels: Object.entries(channels).map(([channelId, until]) => ({
         channelId,
@@ -2571,12 +3227,21 @@ export class PowerChatApiSubgraph extends Subgraph {
     };
   }
 
+  private readonly pushService = new PushService({
+    keys: async () => vapidKeys(await this.pushes()),
+    now: () => Date.now(),
+    log: (text) => console.warn(`[power-chat] ${text}`),
+  });
+
   private readonly pushSender = new PushSender({
     now: () => Date.now(),
     wait: (ms) =>
       new Promise((resolve) => {
-        // A pending notification is no reason to keep a process alive.
-        setTimeout(resolve, ms).unref();
+        // A pending notification is no reason to keep a process alive. After a
+        // code reload the next instance tells what is left; see push-due.ts.
+        setTimeout(() => {
+          if (!this.closed) resolve();
+        }, ms).unref();
       }),
     subscriptions: (serverId) => this.devicesFor(serverId),
     levels: async (serverId, channelId, userIds) =>
@@ -2591,7 +3256,11 @@ export class PowerChatApiSubgraph extends Subgraph {
           ? "ALL"
           : undefined,
       ),
-    isActive: (userId) => activeWindows().isActive(userId, Date.now()),
+    isActive: (userId, { serverId, conversation }) =>
+      activeWindows().isActive(
+        placeKey(userId, conversation ? "" : serverId),
+        Date.now(),
+      ),
     isChiming: ({ userId, serverId, endpoint }) =>
       chimingDevices().isActive(
         deviceKey(userId, serverId, endpoint),
@@ -2613,50 +3282,94 @@ export class PowerChatApiSubgraph extends Subgraph {
         .executeTakeFirst();
       return row?.last_read_at ?? null;
     },
-    isDeleted: async (messageId) =>
-      (await this.findMessage(messageId))?.deleted ?? false,
+    current: async (message) => {
+      const found = await this.findMessage(message.id);
+      if (found?.deleted) return null;
+      // A call's note says how it went for everyone, not for someone alone.
+      if (!found || isCallNote(message.id)) return message;
+      const hasFiles = found.attachments.length > 0;
+      return { ...message, content: found.content, hasFiles };
+    },
     canSee: (userId, message) => this.canStillSee(userId, message),
-    send: (subscription, payload) => this.sendPush(subscription, payload),
+    send: (device, payload, ttl) => this.pushService.send(device, payload, ttl),
     remove: async (endpoint) =>
-      removeSubscription(await this.pushes(), endpoint),
+      endSubscription(await this.pushes(), endpoint, now()),
+    // Without it only a restart in between would lose the notification.
+    due: async (message, userIds, mentioned) =>
+      addDue(await this.pushes(), { ...message, mentioned }, userIds).catch(
+        (error: Error) => console.warn(`[power-chat] ${error.message}`),
+      ),
+    done: async (message, userIds) =>
+      endDue(await this.pushes(), message, userIds),
   });
 
-  /** Resolves to the push service's HTTP status. */
-  private async sendPush(
-    subscription: Pick<Subscription, "endpoint" | "p256dh" | "auth">,
-    payload: PushPayload,
-    ttlSeconds = PUSH_TTL_SECONDS,
-  ): Promise<number> {
-    const keys = await vapidKeys(await this.pushes());
-    try {
-      const { statusCode } = await webpush.sendNotification(
-        {
-          endpoint: subscription.endpoint,
-          keys: { p256dh: subscription.p256dh, auth: subscription.auth },
-        },
-        JSON.stringify(payload),
-        {
-          vapidDetails: { subject: PUSH_SUBJECT, ...keys },
-          TTL: ttlSeconds,
-          urgency: "high",
-          timeout: 10_000,
-          // A phone that was off gets a channel's newest notification only.
-          topic: createHash("sha256")
-            .update(payload.tag)
-            .digest("base64url")
-            .slice(0, 32),
-        },
-      );
-      return statusCode;
-    } catch (error) {
-      const status = (error as { statusCode?: number }).statusCode;
-      // The endpoint is a secret: name only its host.
-      console.warn(
-        `[power-chat] ${new URL(subscription.endpoint).host} refused a push: ${status ?? "no answer"}`,
-      );
-      if (status) return status;
-      throw error;
+  private resumeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Tells what was still to be told when the Switchboard stopped. */
+  private async resumePushes(startedAt: string): Promise<void> {
+    const db = await this.pushes();
+    const read = this.clientsOf(undefined).read;
+    for (const { messageId, userIds } of await leftDue(db, startedAt)) {
+      try {
+        // The index may not have it yet: then the next start tells it.
+        const message = await this.findMessage(messageId);
+        if (!message) continue;
+        const { state } = await this.loadServer(read, message.serverId);
+        this.notifyOf(message, state, userIds);
+      } catch (error) {
+        // Such as a chat that is gone. The others are told all the same.
+        console.warn(
+          `[power-chat] couldn't go on notifying: ${(error as Error).message}`,
+        );
+      }
     }
+  }
+
+  /** Sends one of the caller's devices a notification, to see that it works. */
+  async testPush(userId: string, serverId: string, endpoint: string) {
+    const pace = (cache().pushTests ??= new Pace(30, 10 * 60_000));
+    if (!pace.allows(userId, Date.now())) {
+      throw new GraphQLError(
+        "You sent many tests in a few minutes. Try again a little later.",
+        { extensions: { code: "TOO_MANY_TESTS" } },
+      );
+    }
+    const db = await this.pushes();
+    const device = (await subscriptionsFor(db, serverId)).find(
+      (s) => s.userId === userId && s.endpoint === endpoint,
+    );
+    if (!device) return { result: "UNKNOWN", service: "" };
+    const service = serviceOf(endpoint);
+    const read = this.clientsOf(undefined).read;
+    const driveId = await this.serverDriveId(read, serverId);
+    const send = () =>
+      this.pushService.send(
+        device,
+        {
+          title: "Notifications work",
+          body: "This is how Power Chat tells you of new messages.",
+          tag: TEST_TAG,
+          path: device.drivePath,
+          icon: driveId ?? serverId,
+          silent: false,
+        },
+        TEST_TTL_SECONDS,
+      );
+    let answer = await send();
+    // Google may say so of a brand-new address too, for its first seconds.
+    for (const ms of [3000, 5000]) {
+      if (!isGone(answer)) break;
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      answer = await send();
+    }
+    if (isGone(answer)) {
+      await endSubscription(db, endpoint, now());
+      return { result: "ENDED", service };
+    }
+    const { status } = answer;
+    if (status >= 200 && status < 300) return { result: "SENT", service };
+    const isBusy = status === 0 || status === 429 || status >= 500;
+    return { result: isBusy ? "BUSY" : "REFUSED", service };
   }
 
   /**
@@ -2667,12 +3380,18 @@ export class PowerChatApiSubgraph extends Subgraph {
     const db = await this.pushes();
     const read = this.clientsOf(undefined).read;
     if (!(await this.isConversation(read, serverId))) {
-      return subscriptionsFor(db, serverId);
+      // A banned person's devices stay on the list for when the ban is
+      // lifted, and get nothing until then.
+      const listed = await subscriptionsFor(db, serverId);
+      const bannedHere = (await this.door.rules(serverId)).banned;
+      return listed.filter((device) => !bannedHere.has(device.userId));
     }
     const { state } = await this.loadServer(read, serverId);
+    const people = state.members.map((m) => m.id);
+    const out = await this.lockouts.shutOutAmong(people);
     const devices = await devicesOf(
       db,
-      state.members.map((m) => m.id),
+      people.filter((id) => !out.has(id)),
     );
     return Promise.all(
       devices.map(async (device) => ({
@@ -2697,14 +3416,17 @@ export class PowerChatApiSubgraph extends Subgraph {
     return isMember(state, userId) && visible.has(message.channelId);
   }
 
-  /** Notifies people of a new message, after the post was answered. */
-  notifyOf(message: MessageDto, state: ServerState): void {
+  /**
+   * Notifies people of a new message, after the post was answered; or `only`
+   * these, of one that they weren't told of yet.
+   */
+  notifyOf(message: MessageDto, state: ServerState, only?: string[]): void {
     const channel = state.channels.find((c) => c.id === message.channelId);
     void (async () => {
       const read = this.clientsOf(undefined).read;
       const driveId = await this.serverDriveId(read, message.serverId);
       const { conversation } = await this.loadServer(read, message.serverId);
-      await this.pushSender.posted({
+      const posted: Posted = {
         id: message.id,
         serverId: message.serverId,
         driveId: driveId ?? message.serverId,
@@ -2718,7 +3440,8 @@ export class PowerChatApiSubgraph extends Subgraph {
         hasFiles: message.attachments.length > 0,
         members: await this.withFormerNames(message.serverId, state),
         conversation: conversation?.kind ?? undefined,
-      });
+      };
+      await this.pushSender.posted(posted, only);
     })().catch((error: unknown) => {
       console.warn(
         `[power-chat] couldn't notify of a message: ${(error as Error).message}`,
@@ -2958,7 +3681,8 @@ export class PowerChatApiSubgraph extends Subgraph {
    * Why someone may not use a chat server or a conversation, or null. A
    * server is for whoever can read its drive and isn't kept out; Power Chat's
    * roles decide the rest. A conversation is for the people in it alone, by
-   * their sign-in: a drive, a role or a guest's word opens none.
+   * their sign-in: a drive, a role or a guest's word opens none. Nor is one
+   * open to whom a ban shuts out of it (see lockout.ts).
    */
   async barred(
     serverId: string,
@@ -2971,9 +3695,9 @@ export class PowerChatApiSubgraph extends Subgraph {
     if (await this.isConversation(read, serverId)) {
       const { state } = loaded ?? (await this.loadServer(read, serverId));
       const person = this.checksIdentity() ? address : (address ?? claimed);
-      return person && isMember(state, person.toLowerCase())
-        ? null
-        : "FORBIDDEN";
+      if (!person || !isMember(state, person.toLowerCase())) return "FORBIDDEN";
+      const out = await this.lockouts.shutOut(person.toLowerCase(), serverId);
+      return out ? "BANNED" : null;
     }
     const driveId = (await this.serverDriveId(read, serverId)) ?? serverId;
     const canRead = await this.authorizationService.canRead(
@@ -2997,9 +3721,9 @@ export class PowerChatApiSubgraph extends Subgraph {
     takes: "SERVER" | "ANY" = "SERVER",
   ): Promise<void> {
     if (await this.isConversation(request.clients.read, serverId)) {
-      if (await this.barred(serverId, request.user?.address, claimed)) {
-        throw new ForbiddenError("to use this conversation");
-      }
+      const why = await this.barred(serverId, request.user?.address, claimed);
+      if (why === "BANNED") throw banned();
+      if (why) throw new ForbiddenError("to use this conversation");
       if (takes !== "ANY") throw notAChatServer();
       return;
     }
@@ -3021,6 +3745,8 @@ export class PowerChatApiSubgraph extends Subgraph {
         { extensions: { code: refusal } },
       );
     }
+    if (driveId)
+      await this.cameIn(this.actor(request, claimed ?? ""), serverId);
   }
 
   /**
@@ -3048,6 +3774,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   private filesPath: string | null = null;
   private picturesPath: string | null = null;
   private leavePath: string | null = null;
+  private runPath: string | null = null;
 
   override async onSetup(): Promise<void> {
     await super.onSetup();
@@ -3062,8 +3789,21 @@ export class PowerChatApiSubgraph extends Subgraph {
     this.callTimer = setInterval(() => this.calls.tick(), 1000);
     this.callTimer.unref();
     this.closed = false;
+    clearTimeout(this.resumeTimer);
+    const startedAt = now();
+    this.resumeTimer = setTimeout(() => {
+      void this.resumePushes(startedAt).catch((error: Error) =>
+        console.warn(`[power-chat] couldn't go on notifying: ${error.message}`),
+      );
+    }, RESUME_PUSHES_AFTER_MS);
+    this.resumeTimer.unref();
+    void this.catchUpWithBans();
+    // Every route below asks first whether a ban keeps its caller out.
+    const http = routesBehindTheDoor(this.http, (address, claimed) =>
+      this.lockouts.shutOut(this.actorFor(address, claimed)),
+    );
     try {
-      const route = this.http.get(
+      const route = http.get(
         "recordings/:recordingId/:line",
         { auth: "renown-optional", body: "none" },
         (request, ctx) =>
@@ -3082,7 +3822,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       );
     }
     try {
-      const route = this.http.get(
+      const route = http.get(
         "files/:messageId/:fileId",
         { auth: "renown-optional", body: "none" },
         (request, ctx) =>
@@ -3101,7 +3841,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       );
     }
     try {
-      const route = this.http.get(
+      const route = http.get(
         "previews/:messageId/:picture",
         { auth: "renown-optional", body: "none" },
         (request, ctx) =>
@@ -3122,7 +3862,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     try {
       // Public: a beacon carries no token. All it can do is end the activity
       // of the window whose random id it knows, never start one.
-      const route = this.http.post(
+      const route = http.post(
         "leave/:windowId",
         { auth: "public", body: "none" },
         (_request, ctx) => {
@@ -3140,11 +3880,23 @@ export class PowerChatApiSubgraph extends Subgraph {
         `[power-chat] windows can't say they close: ${(error as Error).message}`,
       );
     }
+    try {
+      // Public: a frame carries no token. It is the same page for everyone,
+      // and nothing of the chat is in it.
+      const route = http.get("run", { auth: "public", body: "none" }, runPage);
+      this.routes.push(route);
+      this.runPath = `${new URL(this.http.baseUrl).pathname.replace(/\/$/, "")}/run`;
+    } catch (error) {
+      console.warn(
+        `[power-chat] web pages can't run: ${(error as Error).message}`,
+      );
+    }
   }
 
   override async onDisconnect(): Promise<void> {
     clearInterval(this.voiceTimer);
     clearInterval(this.callTimer);
+    clearTimeout(this.resumeTimer);
     this.closed = true;
     this.catchingUp.stop();
     for (const { timer } of this.courses.values()) clearTimeout(timer);
@@ -3219,13 +3971,27 @@ export class PowerChatApiSubgraph extends Subgraph {
       );
       return messages.filter((_, i) => may[i]);
     };
-    const messages = (await readable(messageIds.slice(0, MAX_PREVIEWED))).map(
-      ({ id, authorId, content }) => ({
-        id,
-        authorId,
-        links: linksIn(content),
-      }),
-    );
+    const asked = await readable(messageIds.slice(0, MAX_PREVIEWED));
+    const closed = await this.previews
+      .closedFor(
+        asked.map(({ id }) => id),
+        this.actorFor(address, claimed),
+      )
+      .catch(() => null);
+    if (!closed) {
+      // Rather none for now than one that its author took away: the app
+      // asks again for what is pending.
+      return asked.map(({ id, content }) => ({
+        messageId: id,
+        pending: linksIn(content).length > 0,
+        previews: [],
+      }));
+    }
+    const messages = asked.map(({ id, authorId, content }) => ({
+      id,
+      authorId,
+      links: linksIn(content).filter((link) => !closed(id, link)),
+    }));
     // A link into a chat leads to a message here, or to nothing one can see.
     const web = new Map<string, string>();
     const intoChat = new Map<string, string | null>();
@@ -3253,6 +4019,69 @@ export class PowerChatApiSubgraph extends Subgraph {
         return message ? [{ ...NO_PREVIEW, link, picture: null, message }] : [];
       }),
     }));
+  }
+
+  /**
+   * Closes the preview of a link, or puts it back: for everyone on the
+   * caller's own message, and only for the caller on someone else's. Says
+   * whether that changed anything; only then are the others told.
+   */
+  async closePreview(
+    messageId: string,
+    link: string,
+    closed: boolean,
+    address: string | undefined,
+    claimed: string,
+  ): Promise<boolean> {
+    const caller = this.actorFor(address, claimed);
+    const pace = (cache().previewChanges ??= new Pace(
+      PREVIEW_CHANGES_A_MINUTE,
+      60_000,
+    ));
+    if (caller && !pace.allows(caller, Date.now())) {
+      throw new GraphQLError(
+        "That's a lot of previews in a minute. Try again a little later.",
+        { extensions: { code: "TOO_MANY_PREVIEWS" } },
+      );
+    }
+    const message = await this.findMessage(messageId);
+    // A chat that can't be loaded is one that can't be read.
+    const mayRead = (of: MessageDto) =>
+      this.readerOf(address, claimed)(of).catch(() => false);
+    if (
+      !caller ||
+      !message ||
+      !(await mayRead(message)) ||
+      !linksIn(message.content).includes(link)
+    ) {
+      throw new GraphQLError("This preview isn't there any more.", {
+        extensions: { code: "PREVIEW_NOT_FOUND" },
+      });
+    }
+    const own = message.authorId === caller;
+    const changed = await this.previews.close(
+      messageId,
+      link,
+      own ? "" : caller,
+      closed,
+    );
+    if (!changed) return false;
+    const { serverId, channelId } = message;
+    publish({
+      kind: "PREVIEWS",
+      serverId,
+      channelId,
+      messageId,
+      at: now(),
+      ...(own ? {} : { only: caller }),
+    });
+    return true;
+  }
+
+  /** What was closed on a message goes with it. */
+  async forgetPreviewsOf(messageId: string): Promise<void> {
+    // It is only tidying: the message is deleted whether this works or not.
+    await this.previews.forget(messageId).catch(() => undefined);
   }
 
   private shownPreview(
@@ -3306,6 +4135,125 @@ export class PowerChatApiSubgraph extends Subgraph {
     return new Response(bytes, { headers: pictureHeaders(picture) });
   }
 
+  // ── pinned messages ─────────────────────────────────────────────────────
+
+  readonly pins = new Pins<MessageDto>(
+    () => this.relationalDb.createNamespace<PinsDB>(PINS_NAMESPACE),
+    (ids) => this.messagesNow(ids),
+  );
+
+  /**
+   * The messages with these ids as they are now. The index may lag behind
+   * what was changed here a moment ago, and what is remembered here knows
+   * nothing of a change made in the document itself: so both are asked, and
+   * a message that is deleted in one of them is deleted.
+   */
+  async messagesNow(messageIds: string[]): Promise<MessageDto[]> {
+    const rows = await this.index()
+      .selectFrom("messages")
+      .selectAll()
+      .where("message_id", "in", messageIds)
+      .execute();
+    const listed = new Map((await this.toDtos(rows)).map((m) => [m.id, m]));
+    return messageIds.flatMap((id) => {
+      const known = cache().recent.get(id);
+      const row = listed.get(id);
+      if (!known || !row) return known ?? row ?? [];
+      if (known.deleted || row.deleted) return { ...row, deleted: true };
+      return (row.editedAt ?? "") > (known.editedAt ?? "") ? row : known;
+    });
+  }
+
+  /** What is pinned in a channel, for someone who may read it. */
+  async pinsIn(
+    read: Reads,
+    place: PinPlace,
+    withMessages: boolean,
+  ): Promise<
+    Array<{
+      messageId: string;
+      pinnedById: string;
+      pinnedByName: string;
+      pinnedAt: string;
+      message: MessageDto | null;
+    }>
+  > {
+    const pins = await this.pins.of(place);
+    if (pins.length === 0) return [];
+    const { state } = await this.loadServer(read, place.serverId);
+    const names = new Map(state.members.map((m) => [m.id, m.name]));
+    return pins.map(({ pin, message }) => ({
+      messageId: message.id,
+      pinnedById: pin.pinned_by,
+      pinnedByName: names.get(pin.pinned_by) ?? pin.pinned_by_name,
+      pinnedAt: pin.pinned_at,
+      message: withMessages ? message : null,
+    }));
+  }
+
+  /**
+   * Pins a message, or takes its pin away: for whoever may manage messages in
+   * a chat server, and for everyone in a conversation. Says whether that
+   * changed anything; only then are the others told.
+   */
+  async setPin(
+    read: Reads,
+    serverId: string,
+    messageId: string,
+    pinned: boolean,
+    actor: string,
+  ): Promise<boolean> {
+    const state = await this.requireMember(read, serverId, actor);
+    const { conversation } = await this.loadServer(read, serverId);
+    if (conversation) await this.assertNotBlocked(conversation, actor);
+    else if (!can(state, actor, "MANAGE_MESSAGES")) {
+      throw new ForbiddenError("to pin messages here");
+    }
+    const pace = (cache().pinChanges ??= new Pace(
+      PIN_CHANGES_A_MINUTE,
+      60_000,
+    ));
+    if (!pace.allows(actor, Date.now())) {
+      throw new GraphQLError(
+        "That's a lot of pins in a minute. Try again a little later.",
+        { extensions: { code: "TOO_MANY_PINS" } },
+      );
+    }
+    const [message] = await this.messagesNow([messageId]);
+    if (
+      message?.serverId !== serverId ||
+      message.deleted ||
+      !visibleChannelIds(state, actor).has(message.channelId)
+    ) {
+      throw new GraphQLError("This message isn't there any more.", {
+        extensions: { code: "MESSAGE_NOT_FOUND" },
+      });
+    }
+    if (pinned && isCallNote(messageId)) {
+      throw new GraphQLError("What a call left here can't be pinned.", {
+        extensions: { code: "NOT_PINNABLE" },
+      });
+    }
+    const { channelId } = message;
+    const changed = await withLock(`pins:${serverId}:${channelId}`, () =>
+      pinned
+        ? this.pins.add({
+            message_id: messageId,
+            server_id: serverId,
+            channel_id: channelId,
+            pinned_by: actor,
+            pinned_by_name:
+              state.members.find((m) => m.id === actor)?.name ?? "",
+            pinned_at: now(),
+          })
+        : this.pins.remove(messageId),
+    );
+    if (changed) {
+      publish({ kind: "PINS", serverId, channelId, messageId, at: now() });
+    }
+    return changed;
+  }
+
   /** What the app may offer here: files, and GIF search. */
   features() {
     const transcription = transcriptionConfig();
@@ -3314,6 +4262,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       files: this.filesPath !== null && serverAttachments() !== undefined,
       filesPath: this.filesPath,
       leavePath: this.leavePath,
+      runPath: this.runPath,
       maxFileBytes: maxFileBytes(),
       maxFiles: MAX_ATTACHMENTS,
       blockedFileTypes: blockedFileTypes(),
@@ -3999,7 +4948,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         : (m.attachments ?? []).map((a) => ({
             id: a.id,
             ref: a.file,
-            fileName: a.fileName,
+            fileName: plainName(a.fileName),
             mimeType: a.mimeType,
             sizeBytes: a.sizeBytes,
             width: a.width ?? null,
@@ -4080,8 +5029,11 @@ export class PowerChatApiSubgraph extends Subgraph {
     if (failed) throw rejection(failed);
   }
 
-  /** Keeps a person out, and takes them off the members. */
-  ban(
+  /**
+   * Keeps a person out: takes them off the members and takes their access to
+   * the chat's drive away, and remembers both for when the ban is lifted.
+   */
+  async ban(
     clients: Clients,
     serverId: string,
     actor: string,
@@ -4089,7 +5041,9 @@ export class PowerChatApiSubgraph extends Subgraph {
     reason: string,
   ): Promise<void> {
     if (userId === actor) throw new GraphQLError("You can't ban yourself.");
-    return withLock(`server:${serverId}`, async () => {
+    await this.noteWritersOf(serverId);
+    let stillListed = false;
+    await withLock(`server:${serverId}`, async () => {
       // Two may ban each other at once: only one of them still can.
       const state = await this.requireMember(
         clients.read,
@@ -4099,25 +5053,60 @@ export class PowerChatApiSubgraph extends Subgraph {
       );
       const member = state.members.find((m) => m.id === userId);
       assertMayActOn(state, actor, "REMOVE_MEMBER", { id: userId });
-      // Banned first: their open app would join again right away.
       const db = await this.moderation();
+      // Banned once more, what the first ban took still counts.
+      const before = (await bansOf(db, serverId)).find(
+        (b) => b.userId === userId,
+      );
+      const name = member?.name ?? before?.userName ?? "";
+      // Nobody takes away more access to the drive than they have themselves.
+      const drive = await this.onDrive(clients.read, serverId, actor, userId);
+      const refusal =
+        drive && driveRefusal(drive.actor, drive.target, name || "This person");
+      if (refusal) {
+        throw new GraphQLError(refusal, {
+          extensions: { code: "DRIVE_ABOVE" },
+        });
+      }
+      const taken =
+        drive && effectOn(drive.target) === "TAKEN" ? drive.target.level : null;
+      // Banned first: their open app would join again right away.
       await addBan(db, serverId, {
         userId,
-        userName: member?.name ?? "",
+        userName: name,
         reason: reason.trim().slice(0, 500) || null,
         bannedBy: actor,
-        bannedAt: now(),
+        // Where else they were by then counts, so the first ban's time stays.
+        bannedAt: before?.bannedAt ?? now(),
+        driveLevel: taken ?? before?.driveLevel ?? null,
+        member: keptOf(state, userId) ?? before?.member ?? null,
+        old: before?.old,
       });
       this.door.forget(serverId);
-      if (!member) {
-        serverUpdated(serverId);
-        void this.checkVoice();
-        return;
+      this.lockouts.forget();
+      // The ban counts from here on, so each of the rest is done whatever
+      // becomes of the others. Should the access to the drive stay, the list
+      // of bans says so, which the app asks for right after this.
+      if (drive && taken) await this.takeGrant(drive, userId);
+      if (member) {
+        await this.applyManageLocked(clients, serverId, actor, [
+          { type: "REMOVE_MEMBER", input: { id: userId } },
+        ]).catch((error: Error) => {
+          console.warn(
+            `[power-chat] couldn't take a banned person off the members: ${error.message}`,
+          );
+          stillListed = true;
+        });
       }
-      await this.applyManageLocked(clients, serverId, actor, [
-        { type: "REMOVE_MEMBER", input: { id: userId } },
-      ]);
+      await this.standingChanged(serverId, userId, true);
     });
+    await this.mirrorTheirs(userId);
+    if (stillListed) {
+      throw new GraphQLError(
+        `They are banned and can't use the chat any more, but couldn't be taken off its members. Ban them once more to try again.`,
+        { extensions: { code: "STILL_LISTED" } },
+      );
+    }
   }
 
   /** Refuses to manage on the word of someone who only claims to be a guest. */
@@ -4196,8 +5185,10 @@ export class PowerChatApiSubgraph extends Subgraph {
   // ── schema ──────────────────────────────────────────────────────────────
 
   static override getSchema(
-    schema: SchemaBuilder<PowerChatApiSubgraph>,
+    open: SchemaBuilder<PowerChatApiSubgraph>,
   ): readonly SubgraphSchemaEntry<PowerChatApiSubgraph>[] {
+    // Every call below asks first whether a ban keeps its caller out.
+    const schema = behindTheDoor(open);
     return [
       schema.query("powerChatMessages", {
         description:
@@ -4603,11 +5594,105 @@ export class PowerChatApiSubgraph extends Subgraph {
           ),
       }),
 
+      schema.mutation("powerChatClosePreview", {
+        description:
+          "Closes the preview of a link in a message, or puts it back: for everyone on the caller's own message, and only for the caller on someone else's. Says whether that changed anything.",
+        args: {
+          messageId: ph.String({ required: true }),
+          link: ph.String({ required: true }),
+          closed: ph.Boolean({ required: true }),
+          viewerId: ph.String(),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.closePreview(
+            args.messageId,
+            args.link,
+            args.closed,
+            request.user?.address,
+            args.viewerId ?? "",
+          ),
+      }),
+
+      schema.query("powerChatPins", {
+        description:
+          "What is pinned in a channel or a conversation, the newest pin first, for whoever may read it.",
+        args: {
+          serverId: ph.String({ required: true }),
+          channelId: ph.String({ required: true }),
+          messages: ph.Boolean({
+            description:
+              "Whether to bring the messages too, and not only which ones they are.",
+          }),
+          viewerId: ph.String({
+            description:
+              "Who is looking. Ignored when the request carries a signed-in caller.",
+          }),
+        },
+        type: ph.list(ph.ref(PowerChatPin, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const read = once(request.clients.read);
+          const viewer = subgraph.actor(request, args.viewerId ?? "");
+          await subgraph.assertCanUseServer(
+            args.serverId,
+            request,
+            viewer,
+            "ANY",
+          );
+          await subgraph.assertCanReadChannel(
+            read,
+            args.serverId,
+            args.channelId,
+            viewer,
+          );
+          return subgraph.pinsIn(read, args, args.messages ?? false);
+        },
+      }),
+
+      schema.mutation("powerChatPin", {
+        description:
+          "Pins a message in its channel, or takes its pin away: for whoever may manage messages, and for everyone in a conversation. Says whether that changed anything.",
+        args: {
+          serverId: ph.String({ required: true }),
+          messageId: ph.String({ required: true }),
+          pinned: ph.Boolean({ required: true }),
+          actorId: ph.String({ required: true }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const actor = subgraph.actor(request, args.actorId);
+          await subgraph.assertCanUseServer(
+            args.serverId,
+            request,
+            actor,
+            "ANY",
+          );
+          return subgraph.setPin(
+            once(request.clients.read),
+            args.serverId,
+            args.messageId,
+            args.pinned,
+            actor,
+          );
+        },
+      }),
+
       schema.query("powerChatFeatures", {
         description:
           "What this Switchboard offers Power Chat: message files and GIF search.",
         type: ph.ref(PowerChatFeatures, { required: true }),
         resolve: ({ subgraph }) => subgraph.features(),
+      }),
+
+      schema.query("powerChatBanned", {
+        description:
+          "Whether a ban keeps the caller out of the chat in a drive: a refusal with the code BANNED if so, false for everyone else. For the app where Connect can't open the drive.",
+        args: { driveId: ph.String({ required: true }) },
+        type: ph.Boolean({ required: true }),
+        // The door in front of every call has refused whom it concerns.
+        resolve: () => false,
       }),
 
       schema.query("powerChatProfiles", {
@@ -4729,7 +5814,7 @@ export class PowerChatApiSubgraph extends Subgraph {
 
       schema.mutation("powerChatPushSubscribe", {
         description:
-          "Sends the signed-in caller's notifications of a server to this browser. Call it again to renew it.",
+          "Sends the signed-in caller's notifications of a server to this browser. Call it again to renew it. False when the push service has ended this address: the browser needs a new one.",
         args: {
           serverId: ph.String({ required: true }),
           endpoint: ph.String({ required: true }),
@@ -4746,7 +5831,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
           const user = await subgraph.pushMember(request, args.serverId);
-          await saveSubscription(
+          return saveSubscription(
             await subgraph.pushes(),
             {
               ...parseSubscription(args),
@@ -4756,7 +5841,20 @@ export class PowerChatApiSubgraph extends Subgraph {
             },
             now(),
           );
-          return true;
+        },
+      }),
+
+      schema.mutation("powerChatPushTest", {
+        description:
+          "Sends one of the signed-in caller's own devices a notification, to see whether it arrives there.",
+        args: {
+          serverId: ph.String({ required: true }),
+          endpoint: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatPushTest, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const user = await subgraph.pushMember(request, args.serverId);
+          return subgraph.testPush(user, args.serverId, args.endpoint);
         },
       }),
 
@@ -5080,6 +6178,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             const { job } = await handle.readable;
             const outcome = outcomesOf(job)[0];
             if (outcome && outcome.kind !== "applied") throw rejection(outcome);
+            if (!known) await subgraph.welcomed(actor);
             if (known && known.name !== name && subgraph.vouched(request)) {
               await rememberName(
                 await subgraph.profiles(),
@@ -5176,32 +6275,102 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatModeration, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          await subgraph.moderator(request, args.serverId, args.actorId);
+          const { actor } = await subgraph.moderator(
+            request,
+            args.serverId,
+            args.actorId,
+          );
           const db = await subgraph.moderation();
+          const bans = await bansOf(db, args.serverId);
+          const { read } = request.clients;
+          const onDrive = await Promise.all(
+            bans.map((ban) =>
+              subgraph.onDrive(read, args.serverId, actor, ban.userId),
+            ),
+          );
+          const otherWays = await Promise.all(
+            bans.map(async (ban, i) => {
+              const target = onDrive[i]?.target;
+              // Where the drive itself lets them in, that is what is said.
+              return target && !target.open && effectOn(target) === "NONE"
+                ? subgraph.anotherWayIn(args.serverId, ban.userId)
+                : false;
+            }),
+          );
           return {
-            bans: await bansOf(db, args.serverId),
+            bans: bans.map((ban, i) => {
+              const still = onDrive[i] && effectOn(onDrive[i].target);
+              return {
+                ...ban,
+                // What a ban from before 1.17.0 left them, or someone gave
+                // them since.
+                driveAccess:
+                  still === "TAKEN" ? onDrive[i]?.target.level : null,
+                driveStays:
+                  still === "STAYS_OWNER" || still === "STAYS_SWITCHBOARD"
+                    ? still
+                    : null,
+                otherWay: otherWays[i],
+                givesBack: ban.driveLevel,
+              };
+            }),
             guests: await guestsAllowed(db, args.serverId),
             checksIdentity: subgraph.checksIdentity(),
           };
         },
       }),
 
+      schema.query("powerChatBanEffect", {
+        description:
+          "What banning someone would do, before it is done: what becomes of their access to the chat's drive, what stays open to them, and why the caller can't ban them. For who may manage the server.",
+        args: {
+          serverId: ph.String({ required: true }),
+          actorId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatBanEffect, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { actor, state } = await subgraph.moderator(
+            request,
+            args.serverId,
+            args.actorId,
+          );
+          return subgraph.banEffect(
+            request.clients.read,
+            args.serverId,
+            actor,
+            RENOWN_ADDRESS.test(args.userId)
+              ? args.userId.toLowerCase()
+              : args.userId,
+            state,
+          );
+        },
+      }),
+
       schema.mutation("powerChatBan", {
         description:
-          "Keeps a person out of a server, and removes them from its members.",
+          "Keeps a person out of a server for good: removes them from its members, takes their access to its drive away, and closes Power Chat to them as far as this chat was their way in. Refused for whoever administers the drive more than the caller.",
         args: {
           serverId: ph.String({ required: true }),
           actorId: ph.String({ required: true }),
           userId: ph.String({ required: true }),
           reason: ph.String(),
+          keepGuestsOut: ph.Boolean({
+            description:
+              "Whether to keep guests out of the server from now on as well, so that nobody comes back as one.",
+          }),
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const { actor } = await subgraph.moderator(
+          const { actor, state } = await subgraph.moderator(
             request,
             args.serverId,
             args.actorId,
           );
+          // Both or neither: asked before anyone is banned.
+          if (args.keepGuestsOut) {
+            subgraph.assertMayCloseToGuests(request, state);
+          }
           const userId = RENOWN_ADDRESS.test(args.userId)
             ? args.userId.toLowerCase()
             : args.userId.slice(0, 255);
@@ -5212,12 +6381,16 @@ export class PowerChatApiSubgraph extends Subgraph {
             userId,
             args.reason ?? "",
           );
+          if (args.keepGuestsOut) {
+            await subgraph.setGuests(args.serverId, false);
+          }
           return true;
         },
       }),
 
-      schema.mutation("powerChatUnban", {
-        description: "Lets a banned person in again.",
+      schema.mutation("powerChatCloseDrive", {
+        description:
+          "Takes away the access to the chat's drive that a banned person still has, as after a ban from before 1.17.0. Lifting the ban gives it back.",
         args: {
           serverId: ph.String({ required: true }),
           actorId: ph.String({ required: true }),
@@ -5225,15 +6398,43 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          await subgraph.moderator(request, args.serverId, args.actorId);
-          await liftBan(
-            await subgraph.moderation(),
+          const { actor } = await subgraph.moderator(
+            request,
             args.serverId,
+            args.actorId,
+          );
+          await subgraph.closeDrive(
+            request.clients,
+            args.serverId,
+            actor,
             args.userId,
           );
-          subgraph.door.forget(args.serverId);
+          return true;
+        },
+      }),
+
+      schema.mutation("powerChatUnban", {
+        description:
+          "Lets a banned person in again, and gives back what the ban took: their access to the drive, their roles and their place in private channels.",
+        args: {
+          serverId: ph.String({ required: true }),
+          actorId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { actor } = await subgraph.moderator(
+            request,
+            args.serverId,
+            args.actorId,
+          );
           // Their open window tries the door again.
-          serverUpdated(args.serverId);
+          await subgraph.unban(
+            request.clients,
+            args.serverId,
+            actor,
+            args.userId,
+          );
           return true;
         },
       }),
@@ -5253,26 +6454,8 @@ export class PowerChatApiSubgraph extends Subgraph {
             args.serverId,
             args.actorId,
           );
-          if (!args.allowed && guestsManage(state)) {
-            throw new GraphQLError(
-              "Every administrator here is a guest and would be locked out. Make someone who is signed in an administrator first.",
-              { extensions: { code: "ADMIN_IS_GUEST" } },
-            );
-          }
-          // Or they would lock themselves out with everyone else.
-          if (!args.allowed && !request.user?.address) {
-            throw new GraphQLError("Sign in with Renown to change this.", {
-              extensions: { code: "SIGN_IN_REQUIRED" },
-            });
-          }
-          await allowGuests(
-            await subgraph.moderation(),
-            args.serverId,
-            args.allowed,
-          );
-          subgraph.door.forget(args.serverId);
-          serverUpdated(args.serverId);
-          void subgraph.checkVoice();
+          if (!args.allowed) subgraph.assertMayCloseToGuests(request, state);
+          await subgraph.setGuests(args.serverId, args.allowed);
           return true;
         },
       }),
@@ -5483,7 +6666,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           ) {
             throw new ForbiddenError("to delete this message");
           }
-          return subgraph.applyToMessage(
+          const deleted = await subgraph.applyToMessage(
             request.clients,
             message,
             MessageBucket.actions.deleteMessage({
@@ -5492,6 +6675,10 @@ export class PowerChatApiSubgraph extends Subgraph {
             }),
             "MESSAGE_DELETED",
           );
+          await subgraph.forgetPreviewsOf(message.id);
+          // Its pin is left out from now on; the row is only tidied up.
+          await subgraph.pins.remove(message.id).catch(() => undefined);
+          return deleted;
         },
       }),
 
@@ -5664,9 +6851,22 @@ export class PowerChatApiSubgraph extends Subgraph {
           );
           const people = online();
           const userId = subgraph.actor(request, args.userId);
-          if (args.windowId && args.windowId.length <= 64 && userId) {
+          if (
+            latest() &&
+            args.windowId &&
+            args.windowId.length <= 64 &&
+            userId
+          ) {
             const active = !!args.active && !args.leaving;
-            activeWindows().note(userId, args.windowId, active, Date.now());
+            // In this server's chat, and so with their conversations in view.
+            for (const place of [args.serverId, ""]) {
+              activeWindows().note(
+                placeKey(userId, place),
+                args.windowId,
+                active,
+                Date.now(),
+              );
+            }
             if (active) {
               const { serverId } = args;
               publish({ kind: "IN_USE", serverId, at: now(), only: userId });
@@ -6202,13 +7402,29 @@ export class PowerChatApiSubgraph extends Subgraph {
 
       schema.query("powerChatCalls", {
         description:
-          "The calls in the caller's direct conversations and groups that ring or run now. Nothing is stored but a message in the conversation.",
-        args: { viewerId: ph.String({ required: true }) },
+          "The calls in the caller's direct conversations and groups that ring or run now. Nothing is stored but a message in the conversation. Asking counts as showing the ones that ring for the caller: those in the call are told so.",
+        args: {
+          viewerId: ph.String({ required: true }),
+          windowId: ph.String({
+            description:
+              "Tells the caller's open windows apart: each that comes to a call late has time to take it.",
+          }),
+        },
         type: ph.list(ph.ref(PowerChatConversationCall, { required: true }), {
           required: true,
         }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.callsOf(subgraph.correspondent(request, args.viewerId)),
+          subgraph.callsOf(
+            subgraph.correspondent(request, args.viewerId),
+            args.windowId,
+          ),
+      }),
+
+      schema.query("powerChatVersion", {
+        description:
+          "The version of Power Chat on this Switchboard. An app that is older than it was loaded before the last update, and lacks what came with it.",
+        type: ph.String({ required: true }),
+        resolve: () => APP_VERSION,
       }),
 
       schema.mutation("powerChatRing", {
@@ -6563,7 +7779,17 @@ export class PowerChatApiSubgraph extends Subgraph {
   ): Promise<void> {
     const service = this.documentPermissionService;
     if (!service) return;
-    const { state } = await this.loadServer(read, serverId);
+    const loaded = await this.loadServer(read, serverId);
+    let { state } = loaded;
+    if (loaded.conversation) {
+      // Whom a ban shuts out of a conversation doesn't read its documents
+      // past the API either, until the ban is lifted.
+      const out = await this.lockouts.shutOutAmong(
+        state.members.map((m) => m.id),
+      );
+      const members = state.members.filter((m) => !out.has(m.id));
+      state = { ...state, members };
+    }
     const channel = state.channels.find((c) => c.id === channelId);
     let buckets = bucketIds;
     if (!buckets) {

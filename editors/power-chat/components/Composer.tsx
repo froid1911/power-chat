@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Attachment, ChatMessage, Gif } from "../lib/api.js";
+import { isWholePage, pageName } from "../lib/code-block.js";
 import { drafts } from "../lib/drafts.js";
 import { expandShortcodes } from "../lib/format.js";
 import { useNames } from "../lib/profiles.js";
@@ -239,8 +240,15 @@ export function Composer({
           aria-activedescendant={showing ? mentionOptionId(current) : undefined}
           onSelect={(e) => track(e.currentTarget)}
           onPaste={(e) => {
+            if (!uploads?.enabled) return;
             const pasted = [...e.clipboardData.files];
-            if (pasted.length > 0 && uploads?.enabled) {
+            const page = e.clipboardData.getData("text/plain");
+            // Longer than a message may be, a web page goes along as a file.
+            if (pasted.length === 0 && page.length > MAX && isWholePage(page))
+              pasted.push(
+                new File([page], pageName(page), { type: "text/html" }),
+              );
+            if (pasted.length > 0) {
               e.preventDefault();
               uploads.add(pasted);
             }
