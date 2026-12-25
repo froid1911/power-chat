@@ -83,7 +83,14 @@ export function renderMessage(content: string, me?: Mentioned): ReactNode[] {
   });
 }
 
-const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\s)+$/u;
+/**
+ * One emoji: a keycap such as 1️⃣, a flag, or a picture with what belongs to
+ * it. Not Unicode's Emoji_Component: the digits, # and * are among those, and
+ * "1412" isn't an emoji.
+ */
+const EMOJI = String.raw`(?:[0-9#*]\uFE0F?\u20E3|\p{RI}{2}|(?![©®™](?!\uFE0F))\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|[\u{E0020}-\u{E007F}]|\u200D\p{Extended_Pictographic})*)`;
+const EMOJI_ONLY = new RegExp(`^(?:${EMOJI}\\s*)+$`, "u");
+/** Whether a message is nothing but emoji, which are shown big. */
 export function isEmojiOnly(content: string): boolean {
   const trimmed = content.trim();
   return trimmed.length > 0 && trimmed.length <= 16 && EMOJI_ONLY.test(trimmed);
