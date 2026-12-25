@@ -22,3 +22,10 @@ it("marks every style that switches another one as important", () => {
     );
   expect(weak).toEqual([]);
 });
+
+it("joins no letters inside files, which Chromium takes minutes for", () => {
+  const css = readFileSync(new URL("../files.css", COMPONENTS), "utf-8");
+  expect(css).toMatch(
+    /\[data-file-inside\] \{\s*font-variant-ligatures: none;/,
+  );
+});

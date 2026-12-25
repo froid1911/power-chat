@@ -8,7 +8,8 @@ import type {
   Track,
   TrackProcessor,
 } from "livekit-client";
-import type { MicStages } from "./mic-worklet.js";
+import { lastingUrl } from "./app-version.js";
+import type { EchoReport, MicStages } from "./mic-worklet.js";
 import type { VoiceOptions } from "./voice-options.js";
 
 /** Fixed: RNNoise knows no other. */
@@ -26,6 +27,8 @@ export type MicPipeline = TrackProcessor<
   setStages: (stages: VoiceOptions) => Promise<void>;
   /** Whom the guard listens to. */
   hear: (others: Iterable<MediaStreamTrack>) => void;
+  /** What the guard measured so far; null while it doesn't run. */
+  echo: () => EchoReport | null;
 };
 
 const running = async (context: AudioContext): Promise<boolean> => {
@@ -39,6 +42,27 @@ const running = async (context: AudioContext): Promise<boolean> => {
   return (context.state as string) === "running";
 };
 
+const loadWorklet = () => import("./mic-worklet.js");
+const loadDenoiser = () => import("./rnnoise-wasm.js");
+
+/** Loads what a pipeline needs, before one does. */
+export const loadMicStages = (denoise: boolean): Promise<unknown> =>
+  Promise.all([loadWorklet(), denoise && loadDenoiser()]);
+
+/**
+ * Each call's audio context asks for the worklet's file again, though the page
+ * has it: after a release it is gone from where the page got it.
+ */
+const addWorklet = async ({ audioWorklet }: AudioContext, url: string) => {
+  try {
+    await audioWorklet.addModule(url);
+  } catch (error) {
+    const lasting = lastingUrl(url);
+    if (!lasting) throw error;
+    await audioWorklet.addModule(lasting);
+  }
+};
+
 /** `onBroken` is told once it stopped working after it had worked. */
 export function createMicPipeline(onBroken: () => void): MicPipeline {
   let context: AudioContext | null = null;
@@ -48,6 +72,7 @@ export function createMicPipeline(onBroken: () => void): MicPipeline {
   let stages: VoiceOptions = { guard: false, denoise: false };
   let hearing: MediaStreamTrack[] = [];
   let sentWasm = false;
+  let echo: EchoReport | null = null;
   const ears = new Map<MediaStreamTrack, MediaStreamAudioSourceNode>();
 
   const giveUp = () => {
@@ -58,7 +83,7 @@ export function createMicPipeline(onBroken: () => void): MicPipeline {
   const tell = async () => {
     const message: MicStages = { ...stages };
     if (stages.denoise && !sentWasm) {
-      const { RNNOISE_WASM } = await import("./rnnoise-wasm.js");
+      const { RNNOISE_WASM } = await loadDenoiser();
       if (!stages.denoise || sentWasm) return;
       sentWasm = true;
       message.wasm = Uint8Array.from(atob(RNNOISE_WASM), (c) =>
@@ -92,6 +117,7 @@ export function createMicPipeline(onBroken: () => void): MicPipeline {
     out?.stream.getTracks().forEach((track) => track.stop());
     source = node = out = null;
     sentWasm = false;
+    echo = null;
     pipeline.processedTrack = undefined;
     await old?.close().catch(() => undefined);
   };
@@ -108,13 +134,13 @@ export function createMicPipeline(onBroken: () => void): MicPipeline {
     works: () => pipeline.processedTrack !== undefined,
     async init({ track }) {
       try {
-        const { PROCESSOR, workletUrl } = await import("./mic-worklet.js");
+        const { PROCESSOR, workletUrl } = await loadWorklet();
         const mine = new AudioContext({
           sampleRate: RATE,
           latencyHint: "interactive",
         });
         context = mine;
-        await mine.audioWorklet.addModule(workletUrl);
+        await addWorklet(mine, workletUrl);
         if (!(await running(mine))) throw new Error("no audio context");
         if (context !== mine) return;
         node = new AudioWorkletNode(mine, PROCESSOR, {
@@ -125,7 +151,12 @@ export function createMicPipeline(onBroken: () => void): MicPipeline {
           channelCountMode: "explicit",
         });
         node.onprocessorerror = giveUp;
-        node.port.onmessage = giveUp;
+        // Its guard's report; anything else is a stage that failed.
+        node.port.onmessage = ({ data }: MessageEvent<unknown>) => {
+          const report = (data as { echo?: EchoReport } | null)?.echo;
+          if (report) echo = report;
+          else giveUp();
+        };
         out = mine.createMediaStreamDestination();
         node.connect(out);
         plugIn(track);
@@ -157,6 +188,7 @@ export function createMicPipeline(onBroken: () => void): MicPipeline {
       stages = next;
       await tell().catch(giveUp);
     },
+    echo: () => (pipeline.works() && stages.guard ? echo : null),
     hear(others) {
       hearing = [...others];
       try {

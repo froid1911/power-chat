@@ -1,0 +1,579 @@
+/* What is inside files: text, code, tables, Word and PDF. The frames around
+   them are in the components; the colours come from .pc-root in style.css. */
+@layer external-packages {
+  /* Two fingers zoom the file, never the app. */
+  .pc-file-dialog {
+    touch-action: pan-x pan-y;
+    animation: pc-viewer-in 140ms ease-out;
+  }
+
+  /* Fonts for code draw -> and === as one sign. For a line of thousands of
+     them Chromium takes minutes, in which the whole page stands still. */
+  [data-file-inside] {
+    font-variant-ligatures: none;
+  }
+
+  /* ── Code ── */
+
+  .pc-tone-comment,
+  .pc-tone-soft {
+    color: #9a91b0;
+  }
+  .pc-tone-comment {
+    font-style: italic;
+  }
+  .pc-tone-string {
+    color: #a9dc9c;
+  }
+  .pc-tone-number {
+    color: #ffc27d;
+  }
+  .pc-tone-keyword {
+    color: #cfa8ff;
+  }
+  .pc-tone-name {
+    color: #8fc7ff;
+  }
+  .pc-tone-type {
+    color: #7fdccb;
+  }
+  .pc-tone-key {
+    color: #8fd8ff;
+  }
+  .pc-tone-tag {
+    color: #ff9fac;
+  }
+  .pc-tone-link {
+    color: #8fd8ff;
+  }
+  .pc-tone-strong {
+    font-weight: 700;
+  }
+  .pc-tone-part {
+    color: #cfa8ff;
+  }
+  .pc-tone-added {
+    color: #a9dc9c;
+    background: rgb(80 200 120 / 0.13);
+  }
+  .pc-tone-removed {
+    color: #ffa3ad;
+    background: rgb(255 107 122 / 0.13);
+  }
+
+  .pc-code {
+    min-width: 100%;
+    padding: 12px 0;
+    font-family: var(--pc-mono);
+    font-size: 13px;
+    line-height: 20px;
+    tab-size: 4;
+  }
+  .pc-code pre,
+  .pc-code code {
+    margin: 0;
+    font: inherit;
+  }
+  /* Only the lines near the screen are laid out. Such a part cuts off what is
+     wider than itself, so it is as wide as the longest line of all. */
+  .pc-code-part {
+    display: flex;
+    content-visibility: auto;
+  }
+  .pc-code:not([data-wrap]) .pc-code-part {
+    width: max-content;
+    min-width: max(100%, calc(var(--pc-longest) + var(--pc-digits) + 52px));
+  }
+  .pc-code-numbers {
+    position: sticky;
+    left: 0;
+    flex: none;
+    width: calc(var(--pc-digits) + 28px);
+    padding: 0 12px 0 16px;
+    background: var(--pc-side);
+    color: var(--pc-text-3);
+    text-align: right;
+    user-select: none;
+  }
+  .pc-code-lines {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0 16px 0 4px;
+  }
+  .pc-code[data-wrap] .pc-code-lines {
+    padding-left: 16px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* ── Markdown ── */
+
+  .pc-doc {
+    padding: 14px 18px 18px;
+    font-size: 15px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+  .pc-doc > :first-child {
+    margin-top: 0;
+  }
+  .pc-doc :is(p, ul, ol, pre, blockquote, .pc-doc-table, .pc-doc-notes) {
+    margin: 0 0 0.8em;
+  }
+  .pc-doc :is(li, blockquote) > :last-child {
+    margin-bottom: 0;
+  }
+  .pc-doc :is(h1, h2, h3, h4, h5, h6) {
+    margin: 1.3em 0 0.5em;
+    font-weight: 700;
+    line-height: 1.25;
+    text-wrap: pretty;
+  }
+  .pc-doc h1 {
+    font-size: 1.75em;
+  }
+  .pc-doc h2 {
+    font-size: 1.4em;
+  }
+  .pc-doc h3 {
+    font-size: 1.17em;
+  }
+  .pc-doc h4 {
+    font-size: 1.05em;
+  }
+  .pc-doc :is(h5, h6) {
+    font-size: 1em;
+    color: var(--pc-text-2);
+  }
+  .pc-doc a {
+    color: #8fd8ff;
+    text-underline-offset: 2px;
+  }
+  .pc-doc a:hover {
+    text-decoration: underline;
+  }
+  .pc-doc strong {
+    font-weight: 700;
+  }
+  .pc-doc mark {
+    border-radius: 3px;
+    background: rgb(255 181 71 / 0.35);
+    color: inherit;
+  }
+  .pc-doc :is(sub, sup) {
+    font-size: 0.75em;
+    line-height: 0;
+  }
+  .pc-doc ul {
+    padding-left: 1.5em;
+    list-style: disc;
+  }
+  .pc-doc ul ul {
+    list-style: circle;
+  }
+  .pc-doc ol {
+    padding-left: 1.9em;
+    list-style: decimal;
+  }
+  .pc-doc li {
+    margin: 0.25em 0;
+  }
+  .pc-doc li::marker {
+    color: var(--pc-text-2);
+  }
+  .pc-doc li :is(ul, ol) {
+    margin: 0.25em 0;
+  }
+  .pc-doc li[data-task] {
+    list-style: none;
+  }
+  .pc-doc li[data-task] > input {
+    width: 1em;
+    height: 1em;
+    margin: 0 0.5em 0 -1.5em;
+    vertical-align: -0.12em;
+    accent-color: var(--pc-amber);
+    pointer-events: none;
+  }
+  .pc-doc :is(code, kbd) {
+    padding: 0.15em 0.35em;
+    border-radius: 4px;
+    background: #1d1829;
+    font-family: var(--pc-mono);
+    font-size: 0.86em;
+  }
+  .pc-doc kbd {
+    border: 1px solid var(--pc-line);
+    border-bottom-width: 2px;
+  }
+  .pc-doc pre {
+    overflow-x: auto;
+    padding: 12px 14px;
+    border: 1px solid var(--pc-line);
+    border-radius: 8px;
+    background: #1d1829;
+    font-family: var(--pc-mono);
+    font-size: 13px;
+    line-height: 1.55;
+    tab-size: 4;
+  }
+  .pc-doc pre code {
+    padding: 0;
+    background: none;
+    font-size: inherit;
+    overflow-wrap: normal;
+    white-space: pre;
+  }
+  .pc-doc blockquote {
+    padding: 0.1em 0 0.1em 1em;
+    border-left: 3px solid var(--pc-raised);
+    color: var(--pc-text-2);
+  }
+  .pc-doc blockquote[data-tone] {
+    --tone: #8fc7ff;
+    border-color: var(--tone);
+    color: inherit;
+  }
+  .pc-doc blockquote[data-tone="tip"] {
+    --tone: #7fd99a;
+  }
+  .pc-doc blockquote[data-tone="important"] {
+    --tone: #cfa8ff;
+  }
+  .pc-doc blockquote[data-tone="warning"] {
+    --tone: #ffb547;
+  }
+  .pc-doc blockquote[data-tone="caution"] {
+    --tone: #ff8f9b;
+  }
+  .pc-doc .pc-doc-tone {
+    margin-bottom: 0.3em;
+    color: var(--tone);
+    font-weight: 600;
+  }
+  .pc-doc hr {
+    margin: 1.4em 0;
+    border: 0;
+    border-top: 1px solid var(--pc-line);
+  }
+  .pc-doc img {
+    display: inline;
+    max-width: 100%;
+    height: auto;
+    vertical-align: middle;
+  }
+  .pc-doc-picture > *,
+  span.pc-doc-picture:not(:has(a)) {
+    display: inline-flex;
+    max-width: 100%;
+    align-items: center;
+    gap: 0.4em;
+    padding: 0.1em 0.5em;
+    border: 1px solid var(--pc-line);
+    border-radius: 6px;
+    font-size: 0.9em;
+  }
+  .pc-doc-picture svg {
+    flex: none;
+  }
+  .pc-doc-table {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  /* In the large view a wide table may leave the column of the text. */
+  .pc-doc-large {
+    container-type: inline-size;
+  }
+  .pc-doc-large .pc-doc > .pc-doc-table {
+    position: relative;
+    left: 50%;
+    width: max-content;
+    min-width: 100%;
+    max-width: calc(100cqw - 36px);
+    transform: translateX(-50%);
+  }
+  .pc-doc table {
+    width: max-content;
+    max-width: none;
+    border-collapse: collapse;
+    overflow-wrap: normal;
+  }
+  .pc-doc :is(th, td) {
+    max-width: 440px;
+    padding: 6px 12px;
+    border: 1px solid var(--pc-line);
+    text-align: left;
+    vertical-align: top;
+  }
+  .pc-doc th {
+    background: rgb(255 255 255 / 0.04);
+    font-weight: 600;
+  }
+  .pc-doc-notes {
+    padding-top: 1em;
+    border-top: 1px solid var(--pc-line);
+    font-size: 0.9em;
+  }
+  .pc-doc-notes > div {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.6em;
+  }
+
+  /* ── Tables ── */
+
+  .pc-table {
+    min-width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 13px;
+    line-height: 20px;
+    white-space: nowrap;
+  }
+  .pc-table :is(th, td) {
+    overflow: hidden;
+    max-width: 320px;
+    height: 30px;
+    padding: 5px 12px;
+    border-right: 1px solid var(--pc-line);
+    border-bottom: 1px solid var(--pc-line);
+    text-overflow: ellipsis;
+  }
+  .pc-table th {
+    position: sticky;
+    top: 0;
+    background: #2d2740;
+    font-weight: 600;
+  }
+
+  .pc-grid-head {
+    position: sticky;
+    z-index: 3;
+    top: 0;
+    background: #2d2740;
+    color: var(--pc-text-2);
+    white-space: nowrap;
+  }
+  .pc-grid-head > [role="columnheader"] {
+    position: absolute;
+    top: 0;
+    overflow: hidden;
+    border-right: 1px solid var(--pc-line);
+    border-bottom: 1px solid var(--pc-line);
+    text-overflow: ellipsis;
+  }
+  .pc-grid-corner,
+  .pc-grid-number {
+    position: sticky;
+    z-index: 2;
+    left: 0;
+    display: block;
+    border-right: 1px solid var(--pc-line);
+    border-bottom: 1px solid var(--pc-line);
+    background: #2d2740;
+  }
+  .pc-grid-number {
+    color: var(--pc-text-3);
+    font-size: 0.9em;
+    text-align: center;
+    user-select: none;
+  }
+  .pc-grid-row {
+    position: absolute;
+    right: 0;
+    left: 0;
+    border-bottom: 1px solid var(--pc-line);
+  }
+  .pc-grid-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--pc-line);
+  }
+  .pc-grid-cell {
+    position: absolute;
+    top: 0;
+    overflow: hidden;
+    padding: 0 10px;
+    border-right: 1px solid var(--pc-line);
+    border-bottom: 1px solid var(--pc-line);
+    background: var(--pc-side);
+    text-overflow: ellipsis;
+    white-space: pre;
+  }
+  .pc-grid-merged {
+    z-index: 1;
+  }
+  .pc-grid-cell[aria-selected="true"] {
+    z-index: 1;
+    box-shadow: inset 0 0 0 2px var(--pc-amber);
+  }
+
+  /* ── Word ── */
+
+  .pc-word {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 12px;
+  }
+  /* Paper stays white, as the file's colours are chosen for it. */
+  .pc-word-sheet {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    border-radius: 2px;
+    background: #fff;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+    color: #1a1a1a;
+    color-scheme: light;
+    line-height: 1.35;
+    overflow-wrap: break-word;
+  }
+  .pc-word-sheet a {
+    color: #1a5fb4;
+    text-decoration: underline;
+  }
+  /* An empty paragraph is a line in Word. */
+  .pc-word-sheet p:empty {
+    min-height: 1lh;
+  }
+  .pc-word-sheet table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .pc-word-sheet td {
+    padding: 4pt 6pt;
+  }
+  .pc-word-sheet img {
+    display: inline-block;
+    max-width: 100%;
+    height: auto;
+    vertical-align: middle;
+  }
+  .pc-word-sheet sup {
+    font-size: 0.75em;
+    line-height: 0;
+  }
+  .pc-word-header,
+  .pc-word-footer {
+    color: #3f3f3f;
+    font-size: 0.88em;
+  }
+  .pc-word-header {
+    margin-bottom: 0.5em;
+  }
+  .pc-word-footer {
+    margin-top: auto;
+    padding-top: 0.5em;
+  }
+  .pc-word-box {
+    margin: 4pt 0 8pt;
+    padding: 6pt 8pt;
+    border: 1px solid #7a7a7a;
+  }
+  .pc-word-notes {
+    gap: 6pt;
+    padding: 5% 10%;
+  }
+  .pc-word-notes > div {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 6pt;
+  }
+
+  /* ── PDF ── */
+
+  /* The words over the picture of a page, to select them. pdf.js places them,
+     and needs these sizes; see textLayer in its own style sheet. */
+  .pc-pdf-text {
+    --min-font-size: 1;
+    --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+    --min-font-size-inv: calc(1 / var(--min-font-size));
+
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+    line-height: 1;
+    text-align: initial;
+    text-size-adjust: none;
+    transform-origin: 0 0;
+  }
+  .pc-pdf-text :is(span, br) {
+    position: absolute;
+    color: transparent;
+    cursor: text;
+    transform-origin: 0 0;
+    user-select: text;
+    white-space: pre;
+  }
+  .pc-pdf-text > :not(.markedContent),
+  .pc-pdf-text .markedContent span:not(.markedContent) {
+    --font-height: 0;
+    --scale-x: 1;
+    --rotate: 0deg;
+
+    font-size: calc(var(--text-scale-factor) * var(--font-height));
+    transform: rotate(var(--rotate)) scaleX(var(--scale-x))
+      scale(var(--min-font-size-inv));
+  }
+  .pc-pdf-text .markedContent {
+    display: contents;
+  }
+  .pc-pdf-text ::selection {
+    background: rgb(0 90 255 / 0.28);
+  }
+  .pc-pdf-link > * {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .pc-pdf-link > :hover {
+    background: rgb(255 220 0 / 0.25);
+  }
+
+  /* ── Slides ── */
+
+  /* Lengths in them are shares of its width: 1cqw is a hundredth. */
+  .pc-slide {
+    container-type: inline-size;
+    color-scheme: light;
+    line-height: 1.2;
+    overflow-wrap: break-word;
+  }
+  .pc-slide a {
+    color: inherit;
+  }
+  .pc-slide-missing {
+    position: absolute;
+    font-size: 1.6cqw;
+    inset: 0;
+  }
+  /* Something that is there, and can't be drawn. */
+  .pc-slide-missing,
+  .pc-word-missing {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px dashed #9a9a9a;
+    background: rgb(128 128 128 / 0.12);
+    color: #6a6a6a;
+    text-align: center;
+  }
+  .pc-word-missing {
+    display: inline-flex;
+    max-width: 100%;
+    padding: 0.2em 0.6em;
+    overflow: hidden;
+    vertical-align: bottom;
+  }
+
+  /* Behind pictures, which may be black or white on nothing. */
+  .pc-checkers {
+    background: repeating-conic-gradient(#e3e1e9 0 25%, #f6f5f9 0 50%) 0 0 /
+      20px 20px;
+  }
+}

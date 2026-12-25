@@ -5,7 +5,7 @@
  * So it needs no blob or data address, which Connect's security policy
  * forbids, and works under any base path.
  */
-import { guardEcho, startEchoGuard } from "./echo-guard.js";
+import { type EchoFound, guardEcho, startEchoGuard } from "./echo-guard.js";
 import { createDenoiser } from "./rnnoise.js";
 
 export const workletUrl = import.meta.url;
@@ -17,6 +17,18 @@ export type MicStages = {
   denoise: boolean;
   wasm?: ArrayBuffer;
 };
+
+/** To the page, every second while the guard runs: what it measured. */
+export type EchoReport = {
+  /** For how many seconds the others sounded, */
+  heard: number;
+  /** and for how many of them the microphone was turned down. */
+  down: number;
+  /** The others as this microphone picks them up; null if it doesn't. */
+  found: EchoFound | null;
+};
+/** How often, in seconds. */
+const REPORT_S = 1;
 
 type Scope = {
   registerProcessor?: (name: string, processor: unknown) => void;
@@ -43,6 +55,7 @@ if (scope.registerProcessor) {
       private readonly echo = startEchoGuard();
       private denoiser: ReturnType<typeof createDenoiser> | null = null;
       private ended = false;
+      private sinceReport = 0;
 
       constructor() {
         super();
@@ -69,12 +82,19 @@ if (scope.registerProcessor) {
         if (this.stages.denoise) this.denoiser?.(out);
         const before = this.echo.gain;
         if (this.stages.guard) {
-          guardEcho(
-            this.echo,
-            power,
-            meanSquare(others),
-            out.length / scope.sampleRate,
-          );
+          const dt = out.length / scope.sampleRate;
+          guardEcho(this.echo, power, meanSquare(others), dt);
+          this.sinceReport += dt;
+          if (this.sinceReport >= REPORT_S) {
+            this.sinceReport = 0;
+            const { heard, down, found } = this.echo;
+            const echo: EchoReport = {
+              heard,
+              down,
+              found: found && { db: found.db, delay: found.delay },
+            };
+            this.port.postMessage({ echo });
+          }
         } else {
           this.echo.gain = 1;
         }

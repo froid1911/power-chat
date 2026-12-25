@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { generateId } from "document-model";
 import {
   Fragment,
@@ -14,14 +15,19 @@ import type {
   ReactNode,
 } from "react";
 import type { Attachment, ChatMessage, ChatStats } from "../lib/api.js";
+import { useBack } from "../lib/back.js";
 import { useChannel, useChat, useOutbox, useTyping } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
 import { count, dayKey, dayLabel } from "../lib/format.js";
+import { followsEnd, watchSizes } from "../lib/keep-place.js";
 import { linkTo } from "../lib/links.js";
 import { useFormerNames, useNames } from "../lib/profiles.js";
+import { mayPin } from "../lib/pins.js";
 import { drivePathOf } from "../lib/push.js";
 import { withReaction } from "../lib/reactions.js";
+import { useUnsaved } from "../lib/unsaved.js";
 import { useUploads } from "../lib/uploads.js";
+import { usePins } from "../lib/use-pins.js";
 import {
   can,
   canPostIn,
@@ -30,6 +36,8 @@ import {
   type Channel,
   type ServerState,
 } from "../lib/server.js";
+import { useNarrow } from "../lib/narrow.js";
+import { picturesAround, type Viewed } from "../lib/viewed.js";
 import { ChannelIcon } from "./ChannelSidebar.js";
 import { Composer } from "./Composer.js";
 import { rememberEmoji } from "./EmojiPicker.js";
@@ -44,7 +52,10 @@ import {
   ShieldIcon,
   UsersIcon,
 } from "./icons.js";
+import { OpenPicture } from "./MessageFiles.js";
 import { MessageItem, type MessageActions } from "./MessageItem.js";
+import { PictureViewer } from "./PictureViewer.js";
+import { PinnedMessages } from "./Pins.js";
 import { KnownPeople } from "./Reactions.js";
 import { Avatar, DangerButton, GhostButton, IconButton, Modal } from "./ui.js";
 import { Shield } from "./Shield.js";
@@ -68,6 +79,7 @@ export function ChatView({
   onOpenNav,
   silenced,
   onOpenNotifications,
+  notice,
   talk,
 }: {
   state: ServerState;
@@ -89,6 +101,8 @@ export function ChatView({
   /** This channel, or its server, is muted for the person looking. */
   silenced: boolean;
   onOpenNotifications: () => void;
+  /** Something to tell or ask, under the header. */
+  notice?: ReactNode;
   /** Set for a conversation, which has no channel's trimmings. */
   talk?: {
     note: string;
@@ -121,12 +135,17 @@ export function ChatView({
   } = useChannel(channel.id);
   const typing = useTyping(channel.id);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  useUnsaved(replyTo !== null);
   const [confirmDelete, setConfirmDelete] = useState<ChatMessage | null>(null);
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
+  // Only a phone's header has the box that opens.
+  useBack(useNarrow() && searchOpen, () => setSearchOpen(false));
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  /** How far down it was the last time it followed the newest message. */
+  const followedTo = useRef(0);
   const anchor = useRef<{ id: string; offset: number } | null>(null);
   const [atBottom, setAtBottom] = useState(true);
 
@@ -176,8 +195,13 @@ export function ChatView({
     const el = scrollRef.current;
     if (!el) return;
     const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    stick.current = fromBottom < 80 && !view.hasNewer;
-    setAtBottom(fromBottom < 80);
+    const follows = followsEnd(
+      { fromEnd: fromBottom, top: el.scrollTop },
+      { followed: stick.current, top: followedTo.current },
+    );
+    stick.current = follows && !view.hasNewer;
+    if (follows) followedTo.current = el.scrollTop;
+    setAtBottom(follows);
     captureAnchor();
     if (el.scrollTop < 600 && view.hasMore && !view.loadingOlder)
       void loadOlder();
@@ -199,6 +223,7 @@ export function ChatView({
     if (!el) return;
     if (stick.current && !view.hasNewer) {
       el.scrollTop = el.scrollHeight;
+      followedTo.current = el.scrollTop;
       return;
     }
     const a = anchor.current;
@@ -222,13 +247,38 @@ export function ChatView({
     keepPlace();
   }, [view.messages, highlightId, keepPlace, captureAnchor, clearHighlight]);
 
-  // What links lead to comes after the messages, and makes them higher.
   useEffect(() => {
-    if (!contentRef.current) return;
-    const observer = new ResizeObserver(keepPlace);
-    observer.observe(contentRef.current);
-    return () => observer.disconnect();
+    const box = scrollRef.current;
+    const list = contentRef.current;
+    return box && list ? watchSizes({ box, list }, keepPlace) : undefined;
   }, [keepPlace]);
+  // A step back in the history, as when a picture is closed, puts every list
+  // where it was before, though new messages may have come since.
+  const router = useRouter();
+  useEffect(
+    () => router.subscribe("onRendered", keepPlace),
+    [router, keepPlace],
+  );
+
+  /** The picture over the whole screen, and what opened it. */
+  const [viewed, setViewed] = useState<{
+    picture: Viewed;
+    from: HTMLElement;
+  } | null>(null);
+  const openPicture = useCallback(
+    (message: ChatMessage, file: Attachment, from: HTMLElement) =>
+      setViewed({ picture: { message, file }, from }),
+    [],
+  );
+  const closePicture = useCallback(() => setViewed(null), []);
+  const looking = viewed !== null;
+  const gallery = useMemo(
+    () => viewed && picturesAround(view.messages, viewed.picture),
+    [viewed, view.messages],
+  );
+  // Its message was deleted.
+  if (viewed && !gallery) setViewed(null);
+  useBack(looking, closePicture);
 
   const level = channelLevel(state, me.id, channel);
   // Who an @mention can name: whoever can see this channel, except you.
@@ -382,6 +432,10 @@ export function ChatView({
     [notify],
   );
   const isTalk = talk !== undefined;
+  const pins = usePins(channel.id, !view.loading, notify);
+  // Null on an older Switchboard, which has none.
+  const canPin = pins.pins !== null && mayPin(state, me.id, isTalk);
+  const { setPin } = pins;
   const actions: MessageActions = useMemo(
     () => ({
       onReply: (message) => setReplyTo(message),
@@ -431,6 +485,7 @@ export function ChatView({
         });
         copy(window.location.origin + link, "Link copied");
       },
+      onPin: setPin,
     }),
     [
       api,
@@ -443,6 +498,7 @@ export function ChatView({
       outbox,
       isTalk,
       channel.id,
+      setPin,
     ],
   );
 
@@ -491,6 +547,24 @@ export function ChatView({
   );
   const channelStats = stats?.channels.find((c) => c.channelId === channel.id);
   const showJump = view.hasNewer || (!atBottom && view.unseen > 0);
+  const pinned = pins.pins && (
+    <PinnedMessages
+      pins={pins.pins}
+      failed={pins.failed}
+      book={pins.book}
+      who={who}
+      is24h={is24h}
+      canPin={canPin}
+      onUnpin={(message) => setPin(message, false)}
+      onJump={(messageId, byKeyboard) => {
+        void jump(messageId);
+        if (!byKeyboard) return;
+        // On from there with the arrow keys.
+        setActiveId(messageId);
+        scrollRef.current?.focus({ preventScroll: true });
+      }}
+    />
+  );
 
   return (
     <section
@@ -570,6 +644,7 @@ export function ChatView({
           </span>
         )}
         <div className={channel.topic ? "flex-1 md:hidden!" : "flex-1"} />
+        {talk && pinned}
         {talk?.actions}
         {level === "ADMIN" && onOpenAccess && (
           <IconButton
@@ -584,9 +659,11 @@ export function ChatView({
             <IconButton
               label={silenced ? "Notifications (muted)" : "Notifications"}
               onClick={onOpenNotifications}
+              data-notifications-bell
             >
               {silenced ? <BellOffIcon size={20} /> : <BellIcon size={20} />}
             </IconButton>
+            {pinned}
             <IconButton
               label="Scale Lab"
               active={scaleOpen}
@@ -647,6 +724,7 @@ export function ChatView({
       </header>
 
       {talk?.call}
+      {notice}
       {!talk && level === "ADMIN" && (
         <button
           type="button"
@@ -742,54 +820,58 @@ export function ChatView({
               </p>
             )}
             <KnownPeople.Provider value={knownPerson}>
-              {view.messages.map((message, index) => {
-                const previous = view.messages[index - 1];
-                const newDay =
-                  !previous ||
-                  dayKey(previous.createdAt) !== dayKey(message.createdAt);
-                const grouped =
-                  !!previous &&
-                  !newDay &&
-                  previous.authorId === message.authorId &&
-                  !message.replyToId &&
-                  Date.parse(message.createdAt) -
-                    Date.parse(previous.createdAt) <
-                    GROUP_MS;
-                return (
-                  <Fragment key={message.id}>
-                    {newDay && (
-                      <div
-                        className="mx-4 mb-1 mt-6 flex items-center gap-2 text-[12px] font-semibold text-[var(--pc-text-3)]"
-                        role="separator"
+              <OpenPicture.Provider value={openPicture}>
+                {view.messages.map((message, index) => {
+                  const previous = view.messages[index - 1];
+                  const newDay =
+                    !previous ||
+                    dayKey(previous.createdAt) !== dayKey(message.createdAt);
+                  const grouped =
+                    !!previous &&
+                    !newDay &&
+                    previous.authorId === message.authorId &&
+                    !message.replyToId &&
+                    Date.parse(message.createdAt) -
+                      Date.parse(previous.createdAt) <
+                      GROUP_MS;
+                  return (
+                    <Fragment key={message.id}>
+                      {newDay && (
+                        <div
+                          className="mx-4 mb-1 mt-6 flex items-center gap-2 text-[12px] font-semibold text-[var(--pc-text-3)]"
+                          role="separator"
+                        >
+                          <span className="h-px flex-1 bg-[var(--pc-line)]" />
+                          {dayLabel(message.createdAt)}
+                          <span className="h-px flex-1 bg-[var(--pc-line)]" />
+                        </div>
+                      )}
+                      <Shield
+                        instead={
+                          <p className="px-4 py-1 text-[14px] text-[var(--pc-text-3)]">
+                            This message can't be shown.
+                          </p>
+                        }
                       >
-                        <span className="h-px flex-1 bg-[var(--pc-line)]" />
-                        {dayLabel(message.createdAt)}
-                        <span className="h-px flex-1 bg-[var(--pc-line)]" />
-                      </div>
-                    )}
-                    <Shield
-                      instead={
-                        <p className="px-4 py-1 text-[14px] text-[var(--pc-text-3)]">
-                          This message can't be shown.
-                        </p>
-                      }
-                    >
-                      <MessageItem
-                        message={message}
-                        grouped={grouped}
-                        meId={me.id}
-                        who={who}
-                        roleColor={nameColor(state, message.authorId)}
-                        canModerate={canModerate}
-                        highlighted={highlightId === message.id}
-                        active={listFocused && activeId === message.id}
-                        is24h={is24h}
-                        actions={actions}
-                      />
-                    </Shield>
-                  </Fragment>
-                );
-              })}
+                        <MessageItem
+                          message={message}
+                          grouped={grouped}
+                          meId={me.id}
+                          who={who}
+                          roleColor={nameColor(state, message.authorId)}
+                          canModerate={canModerate}
+                          pin={pins.byMessage.get(message.id)}
+                          canPin={canPin}
+                          highlighted={highlightId === message.id}
+                          active={listFocused && activeId === message.id}
+                          is24h={is24h}
+                          actions={actions}
+                        />
+                      </Shield>
+                    </Fragment>
+                  );
+                })}
+              </OpenPicture.Provider>
             </KnownPeople.Provider>
             {view.loadingNewer && <SkeletonRows />}
           </div>
@@ -814,6 +896,26 @@ export function ChatView({
       </div>
 
       {view.catchingUp && <CatchingUpNote />}
+
+      {viewed && gallery && (
+        <PictureViewer
+          pictures={gallery.pictures}
+          at={gallery.at}
+          from={viewed.from}
+          who={who}
+          is24h={is24h}
+          onMove={(to) => setViewed({ ...viewed, picture: to })}
+          onClose={closePicture}
+          onReply={
+            disabledReason
+              ? null
+              : (message) => {
+                  closePicture();
+                  actions.onReply(message);
+                }
+          }
+        />
+      )}
 
       {confirmDelete && (
         <Modal title="Delete message" onClose={() => setConfirmDelete(null)}>
@@ -882,7 +984,8 @@ export function ChatView({
   );
 }
 
-function SkeletonRows({ count = 3 }: { count?: number }) {
+/** Where messages will be, until they are there. */
+export function SkeletonRows({ count = 3 }: { count?: number }) {
   return (
     <div aria-hidden="true" className="space-y-5 px-4 py-4">
       {Array.from({ length: count }, (_, i) => (

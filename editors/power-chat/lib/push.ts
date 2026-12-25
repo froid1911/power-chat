@@ -8,6 +8,8 @@ import { formatTime } from "./clock.js";
 /** Reactor-browser's push functions; see push-browser.ts. */
 export type PushBrowser = {
   support(): "ready" | "install-first" | "denied" | "unsupported";
+  /** Whether it shows notifications already, without asking for it. */
+  allows(): boolean;
   /** Asks for permission if it must: call it straight from a click. */
   subscribe(publicKey: string): Promise<{
     endpoint?: string;
@@ -20,6 +22,7 @@ export type PushBrowser = {
 export type PushApi = {
   readonly graphqlBase: string;
   pushSettings(serverId: string): Promise<{ publicKey: string }>;
+  /** False for an address that no longer works: the browser needs a new one. */
   pushSubscribe(args: {
     serverId: string;
     endpoint: string;
@@ -37,18 +40,32 @@ export type PushEntry = {
   /** The wallet they are for. */
   address: string;
   hideText: boolean;
+  /** Where the drive is in this Connect. */
+  drivePath?: string;
+  /** They signed out, or their sign-in ran out: on again once they are back. */
+  signedOut?: true;
 };
 
-type Target = { serverId: string; drivePath: string; address: string };
+/** Notifications here: on, off, or on but the browser lets none through. */
+export type PushHere = "on" | "off" | "not-allowed";
+
+export type PushTarget = {
+  serverId: string;
+  /** Null where the drive isn't open; the one from before is used then. */
+  drivePath: string | null;
+  address: string;
+};
 
 const STORAGE_KEY = "power-chat:push";
+/** The longest that a renewal waits for the one before it. */
+const TURN_MS = 30_000;
 
 export function createPushDevice(deps: {
   browser: PushBrowser;
   storage: Pick<Storage, "getItem" | "setItem">;
 }) {
   const { browser, storage } = deps;
-  const keyOf = (api: PushApi, serverId: string) =>
+  const keyOf = (api: Pick<PushApi, "graphqlBase">, serverId: string) =>
     `${api.graphqlBase}|${serverId}`;
 
   const read = (): Record<string, PushEntry> => {
@@ -68,42 +85,118 @@ export function createPushDevice(deps: {
     const { [key]: _old, ...entries } = read();
     write(entry ? { ...entries, [key]: entry } : entries);
   };
+  const live = () =>
+    Object.entries(read()).filter(([, entry]) => !entry.signedOut);
   const isUsed = (publicKey: string) =>
-    Object.values(read()).some((entry) => entry.publicKey === publicKey);
+    live().some(([, entry]) => entry.publicKey === publicKey);
+  const get = (
+    api: Pick<PushApi, "graphqlBase">,
+    serverId: string,
+  ): PushEntry | null => {
+    const entry = read()[keyOf(api, serverId)];
+    return entry && !entry.signedOut ? entry : null;
+  };
 
   const turnOn = async (
     api: PushApi,
-    options: Target & { publicKey: string; hideText: boolean },
+    options: {
+      serverId: string;
+      drivePath: string;
+      address: string;
+      publicKey: string;
+      hideText: boolean;
+    },
+    /** Asked at the end: they may have signed out meanwhile. */
+    isWanted = () => true,
   ): Promise<void> => {
     const { serverId, drivePath, address, publicKey, hideText } = options;
-    // Before anything else: the browser may ask only during the click.
-    const subscription = await browser.subscribe(publicKey);
-    try {
-      await api.pushSubscribe({
+    const save = async () => {
+      // Before anything else: the browser may ask only during the click.
+      const subscription = await browser.subscribe(publicKey);
+      const endpoint = subscription.endpoint ?? "";
+      const isTaken = await api.pushSubscribe({
         serverId,
-        endpoint: subscription.endpoint ?? "",
+        endpoint,
         p256dh: subscription.keys?.p256dh ?? "",
         auth: subscription.keys?.auth ?? "",
         drivePath,
         hideText,
       });
+      return isTaken ? null : endpoint;
+    };
+    try {
+      const ended = await save();
+      if (ended !== null) {
+        // The browser doesn't know that its address has ended. Unless another
+        // chat or tab was told so too, and has got it a new one.
+        const current = (await browser.current(publicKey))?.endpoint;
+        if (current === ended) await browser.unsubscribe(publicKey);
+        if ((await save()) !== null)
+          throw new Error(
+            "Your browser's address for notifications no longer works. Try again later.",
+          );
+      }
     } catch (error) {
       if (!isUsed(publicKey)) await browser.unsubscribe(publicKey);
       throw error;
     }
-    change(keyOf(api, serverId), { publicKey, address, hideText });
+    if (!isWanted()) {
+      if (!isUsed(publicKey)) await browser.unsubscribe(publicKey);
+      return;
+    }
+    change(keyOf(api, serverId), { publicKey, address, hideText, drivePath });
+  };
+
+  /** One after another: all chats here share the browser's one address. */
+  let last: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(job: () => Promise<T>): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A browser that can't reach its push service may never answer.
+    const enough = new Promise((resolve) => {
+      timer = setTimeout(resolve, TURN_MS);
+    });
+    const mine = Promise.race([last, enough])
+      .finally(() => clearTimeout(timer))
+      .then(job);
+    last = mine.catch(() => undefined);
+    return mine;
+  };
+
+  const renew = async (api: PushApi, target: PushTarget): Promise<void> => {
+    const key = keyOf(api, target.serverId);
+    const entry = read()[key];
+    const drivePath = target.drivePath ?? entry?.drivePath;
+    if (!entry || entry.address !== target.address || !drivePath) return;
+    if (browser.support() !== "ready" || !browser.allows()) return;
+    const before = JSON.stringify(entry);
+    // A Switchboard whose database was replaced signs with a new key.
+    const { publicKey } = await api.pushSettings(target.serverId);
+    const { address, hideText } = entry;
+    await turnOn(
+      api,
+      { serverId: target.serverId, drivePath, address, publicKey, hideText },
+      () => JSON.stringify(read()[key]) === before,
+    );
+    if (publicKey !== entry.publicKey && !isUsed(entry.publicKey)) {
+      await browser.unsubscribe(entry.publicKey);
+    }
   };
 
   return {
-    get(api: PushApi, serverId: string): PushEntry | null {
-      return read()[keyOf(api, serverId)] ?? null;
+    get,
+
+    here(api: Pick<PushApi, "graphqlBase">, serverId: string): PushHere {
+      if (!get(api, serverId)) return "off";
+      return browser.support() === "ready" && browser.allows()
+        ? "on"
+        : "not-allowed";
     },
 
     turnOn,
 
     /** This browser's address for a server's notifications, if it has one. */
     async endpoint(api: PushApi, serverId: string): Promise<string | null> {
-      const entry = read()[keyOf(api, serverId)];
+      const entry = get(api, serverId);
       if (!entry) return null;
       return (await browser.current(entry.publicKey))?.endpoint ?? null;
     },
@@ -112,7 +205,7 @@ export function createPushDevice(deps: {
     async endpointAt(
       api: Pick<PushApi, "graphqlBase">,
     ): Promise<string | null> {
-      const entry = Object.entries(read()).find(([key]) =>
+      const entry = live().find(([key]) =>
         key.startsWith(`${api.graphqlBase}|`),
       )?.[1];
       if (!entry) return null;
@@ -134,43 +227,58 @@ export function createPushDevice(deps: {
 
     /**
      * Saves the subscription again, where notifications are on: browsers
-     * replace subscriptions, and the server may have dropped one.
+     * replace subscriptions, the server may have dropped one, and after a
+     * sign-out there is none. It never asks for permission, which takes a
+     * click.
      */
-    async renew(api: PushApi, target: Target): Promise<void> {
-      const entry = read()[keyOf(api, target.serverId)];
-      if (!entry || entry.address !== target.address) return;
-      if (browser.support() !== "ready") return;
-      // A Switchboard whose database was replaced signs with a new key.
-      const { publicKey } = await api.pushSettings(target.serverId);
-      await turnOn(api, { ...entry, ...target, publicKey });
-      if (publicKey !== entry.publicKey && !isUsed(entry.publicKey)) {
-        await browser.unsubscribe(entry.publicKey);
-      }
-    },
+    renew: (api: PushApi, target: PushTarget): Promise<void> =>
+      inTurn(() => renew(api, target)),
+
+    /** Whether they are on here for anything, or were until a sign-out. */
+    isUsed: (): boolean => Object.keys(read()).length > 0,
 
     /**
-     * Ends the notifications of everyone but this wallet, or of everyone.
-     * Ending the subscription in the browser is enough, and works without
-     * the token, which is gone after signing out.
+     * Nobody is signed in here any more: nothing may come here until they are
+     * back. Ending the subscription in the browser is enough, and works
+     * without the token, which is gone after signing out.
      */
+    async signedOut(): Promise<void> {
+      const ended = new Set(live().map(([, entry]) => entry.publicKey));
+      if (ended.size === 0) return;
+      write(
+        Object.fromEntries(
+          Object.entries(read()).map(([key, entry]) => [
+            key,
+            { ...entry, signedOut: true as const },
+          ]),
+        ),
+      );
+      for (const publicKey of ended) await browser.unsubscribe(publicKey);
+    },
+
+    /** Ends for good what someone else, or null for anyone, had on here. */
     async keepOnly(address: string | null): Promise<void> {
       const entries = Object.entries(read());
       const kept = entries.filter(([, entry]) => entry.address === address);
       if (kept.length === entries.length) return;
-      write(Object.fromEntries(kept));
       const ended = new Set(
-        entries
+        live()
           .filter(([, entry]) => entry.address !== address)
           .map(([, entry]) => entry.publicKey),
       );
+      write(Object.fromEntries(kept));
       for (const publicKey of ended) await browser.unsubscribe(publicKey);
     },
   };
 }
+export type PushDevice = ReturnType<typeof createPushDevice>;
 
 /** Which notification tells of a channel: there is one for each. */
 export const channelTag = (serverId: string, channelId: string): string =>
   `${serverId}:${channelId}`;
+
+/** What a test notification goes by. */
+export const TEST_TAG = "power-chat:test";
 
 /** The drive's page, from the address of anything open in it. */
 export function drivePathOf(pathname: string): string | null {

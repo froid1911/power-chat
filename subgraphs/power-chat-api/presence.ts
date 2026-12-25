@@ -5,6 +5,8 @@
 
 /** Browsers let a tab in the background report once a minute only. */
 const PRESENCE_TTL_MS = 75_000;
+/** A closing page's last reports may come after it said that it closes. */
+const LAST_WORDS_MS = 3_000;
 
 export type Presence = {
   userId: string;
@@ -30,9 +32,15 @@ export class PresenceBook {
 
   private readonly arrivals = new Map<string, number>();
   private count = 0;
+  /** When windows closed, the last few seconds only. */
+  private readonly closed = new Map<string, number>();
 
-  /** Notes a window's report; the answer tells whether it is still its last. */
-  arrived(windowId: string): () => boolean {
+  /**
+   * Notes a window's report; the answer tells whether it still counts: it is
+   * the window's last, and the window hasn't closed. It would keep someone
+   * online, and their phone quiet, for a minute after they left.
+   */
+  arrived(windowId: string, at = Date.now()): () => boolean {
     if (!windowId) return () => true;
     const mine = ++this.count;
     this.arrivals.delete(windowId);
@@ -43,7 +51,10 @@ export class PresenceBook {
         break;
       }
     }
-    return () => (this.arrivals.get(windowId) ?? mine) === mine;
+    return () =>
+      (this.arrivals.get(windowId) ?? mine) === mine &&
+      // One that comes back, by the browser's Back, reports again.
+      at - (this.closed.get(windowId) ?? -Infinity) >= LAST_WORDS_MS;
   }
 
   beat(serverId: string, beat: Beat, at: number): void {
@@ -74,12 +85,23 @@ export class PresenceBook {
   }
 
   /** A window closed; its random id is all that is known. */
-  end(windowId: string): void {
+  end(windowId: string, at = Date.now()): void {
+    for (const [id, closedAt] of this.closed) {
+      if (at - closedAt < LAST_WORDS_MS) break;
+      this.closed.delete(id);
+    }
+    this.closed.delete(windowId);
+    this.closed.set(windowId, at);
     for (const [serverId, users] of this.servers) {
       for (const userId of [...users.keys()]) {
         this.leave(serverId, userId, windowId);
       }
     }
+  }
+
+  /** Someone is gone from a chat or conversation at once, as when they are banned. */
+  gone(userId: string, serverId: string): void {
+    this.servers.get(serverId)?.delete(userId);
   }
 
   of(serverId: string, userId: string, now: number): Presence | undefined {

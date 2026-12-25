@@ -1,20 +1,46 @@
 /** What this device does with the microphone before anyone hears it. */
+import { useEffect, useState } from "react";
+import { echoLine } from "../lib/echo-report.js";
 import { useVoiceOptions, voiceOptions } from "../lib/voice-options.js";
-import { useVoice, type MicReport } from "../lib/voice.js";
+import { useVoice, voice, type MicReport } from "../lib/voice.js";
 import { Modal, Switch } from "./ui.js";
 
 const said = (value: boolean | string | undefined) =>
   value === undefined ? "unknown" : value === true ? "on" : value || "off";
 
-function Report({ mic, phone }: { mic: MicReport; phone: boolean }) {
+/** How often the guard's measure is read while it is on show. */
+const ECHO_MS = 1000;
+
+function Report({
+  mic,
+  phone,
+  guard,
+}: {
+  mic: MicReport;
+  phone: boolean;
+  /** The echo guard is switched on. */
+  guard: boolean;
+}) {
+  const [echo, setEcho] = useState(() => voice.echo());
+  useEffect(() => {
+    if (!mic.guard) return undefined;
+    const read = () => setEcho(voice.echo());
+    read();
+    const reading = setInterval(read, ECHO_MS);
+    return () => clearInterval(reading);
+  }, [mic.guard]);
   return (
     <>
       Echo cancellation: {said(mic.echoCancellation)}. Browser's noise
       suppression: {said(mic.noiseSuppression)}. Volume control:{" "}
       {said(mic.autoGainControl)}.{" "}
-      {phone
-        ? `Echo guard: ${said(mic.guard)}.`
-        : `Background noise: ${mic.denoise ? "suppressed" : "not suppressed"}.`}
+      {phone ? (
+        <span data-echo-report className="text-[var(--pc-text-2)]">
+          {echoLine(mic.guard ? echo : null, { on: mic.guard, wanted: guard })}
+        </span>
+      ) : (
+        `Background noise: ${mic.denoise ? "suppressed" : "not suppressed"}.`
+      )}
     </>
   );
 }
@@ -60,7 +86,7 @@ export function VoiceSettings({ onClose }: { onClose: () => void }) {
         className="mt-4 border-t border-[var(--pc-line)] pt-3 text-[13px] leading-5 text-[var(--pc-text-3)]"
       >
         {mic ? (
-          <Report mic={mic} phone={phone} />
+          <Report mic={mic} phone={phone} guard={guard} />
         ) : phase === "connected" ? (
           "Unmute to see what your microphone goes through."
         ) : (

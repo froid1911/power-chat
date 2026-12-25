@@ -35,8 +35,10 @@ const MAX_AN_HOUR = 3;
 const HOUR = 60 * 60_000;
 const KEY = "power-chat:unlocked";
 
+export type RefusedSync = Pick<Sync, "list">;
+
 /** Where to ask for a drive whose sync was refused. */
-function refusedAt(sync: Pick<Sync, "list">, driveId: string): string | null {
+export function refusedAt(sync: RefusedSync, driveId: string): string | null {
   for (const { meta, channel } of sync.list()) {
     if (meta.collectionId.driveId !== driveId) continue;
     const { state, requiresAuth } = channel.getConnectionState();

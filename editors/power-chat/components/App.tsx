@@ -25,6 +25,7 @@ import {
   useStats,
 } from "../lib/chat.js";
 import { audioSettings, useAudioSettings } from "../lib/audio-settings.js";
+import { backOf, useBack } from "../lib/back.js";
 import { isCallNote } from "../lib/call-note.js";
 import { type CallPlace, calls, isIn, useCalls } from "../lib/calls.js";
 import { useIncomingCalls } from "../lib/call-card.js";
@@ -43,6 +44,8 @@ import { useNarrow } from "../lib/narrow.js";
 import { usePageColor } from "../lib/page-color.js";
 import { useSwipe } from "../lib/swipe.js";
 import { useActive } from "../lib/active.js";
+import { isBanned } from "../lib/bans.js";
+import { useBanned } from "../lib/use-banned.js";
 import { useSession } from "../lib/use-session.js";
 import {
   ChatLinks,
@@ -56,6 +59,7 @@ import { wantsSound } from "../lib/sound.js";
 import { chimer, playRoomSound, soundSettings } from "../lib/use-sound.js";
 import { usePushRenewal, usePushSignOut } from "../lib/push-browser.js";
 import { unreadStore, useUnread } from "../lib/unread.js";
+import { keep, mayTalk, showing, useReturn, useWhere } from "../lib/where.js";
 import {
   AVATAR_COLORS,
   profileAtRenown,
@@ -85,12 +89,15 @@ import {
   ProfileDialog,
   RenownProfileDialog,
 } from "./Dialogs.js";
+import { FileHost } from "./FileHost.js";
 import { PowerChatMark } from "./icons.js";
 import { MemberList } from "./MemberList.js";
+import { NotificationAsk } from "./NotificationAsk.js";
 import { NotificationSettings } from "./NotificationSettings.js";
 import { ScaleLab } from "./ScaleLab.js";
 import { SearchPanel } from "./SearchPanel.js";
 import { PrimaryButton } from "./ui.js";
+import { Returning } from "./Returning.js";
 import { SignedOut } from "./SignedOut.js";
 import { VoiceStage } from "./VoiceStage.js";
 import { KeptOut, type Refused } from "./KeptOut.js";
@@ -110,7 +117,8 @@ function useStored<T>(key: string, initial: T): [T, (value: T) => void] {
   const set = useCallback(
     (next: T) => {
       setValue(next);
-      localStorage.setItem(key, JSON.stringify(next));
+      // Full, or refused: it lasts as long as the page then.
+      keep(() => localStorage, key, next);
     },
     [key],
   );
@@ -196,6 +204,11 @@ export function PowerChatApp() {
       profileAtRenown(signedInId, own, firstColor),
     [stored, signedInId, state?.members, own, firstColor],
   );
+  const { banned, onRefused, ask } = useBanned(
+    api,
+    id ?? drive?.header.id ?? null,
+    signedInId ?? stored?.id ?? null,
+  );
   const [setupError, setSetupError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const settingUp = useRef(false);
@@ -232,7 +245,7 @@ export function PowerChatApp() {
   // time, and the Power Chat tile when it has no icon. The API returns the
   // existing server when it's there, so a stale list here creates nothing twice.
   useEffect(() => {
-    if (!me || !driveId || !loaded || settingUp.current) return;
+    if (!me || !driveId || !loaded || banned || settingUp.current) return;
     if (ensured.current.has(driveId)) return;
     settingUp.current = true;
     api
@@ -243,6 +256,10 @@ export function PowerChatApp() {
         return refresh(serverId);
       })
       .catch((e: Error) => {
+        if (isBanned(e)) {
+          onRefused();
+          return;
+        }
         // With a server already here (say, for someone who can't change the
         // drive), chat still works; the error matters only when there's none.
         if (!id) {
@@ -256,7 +273,20 @@ export function PowerChatApp() {
       .finally(() => {
         settingUp.current = false;
       });
-  }, [api, me, driveId, loaded, hasDoc, id, refresh, setCreated, attempt]);
+  }, [
+    api,
+    me,
+    driveId,
+    loaded,
+    hasDoc,
+    id,
+    refresh,
+    setCreated,
+    attempt,
+    // Let in again, it is set up as on a first visit.
+    banned,
+    onRefused,
+  ]);
 
   if (session.problem) {
     return (
@@ -266,6 +296,14 @@ export function PowerChatApp() {
           onSignIn={session.signIn}
           onGuest={session.goOnAsGuest}
         />
+      </Shell>
+    );
+  }
+
+  if (banned) {
+    return (
+      <Shell>
+        <KeptOut why="BANNED" onSignIn={session.signIn} onRetry={ask} />
       </Shell>
     );
   }
@@ -395,15 +433,14 @@ function ServerScreen({
 }) {
   const { api, me, serverId, features } = useChat();
   useCourier(api, me.id);
-  const [channelByServer, setChannelByServer] = useStored<
-    Record<string, string>
-  >("power-chat:channels", {});
+  // Where this person was in this chat last time, and is now.
+  const [here, way] = useWhere(serverId, me.id);
   const [membersOpen, setMembersOpen] = useStored("power-chat:members", true);
   const [scaleOpen, setScaleOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
   const [jumpRequest, setJumpRequest] = useState<string | null>(null);
   /** The direct conversation that is open, over the channel. */
-  const [talkId, setTalkId] = useState<string | null>(null);
+  const talkId = here.talkId;
   const { muted, deafened } = useAudioSettings();
   const [addingChannel, setAddingChannel] = useState<string | null | undefined>(
     undefined,
@@ -434,7 +471,8 @@ function ServerScreen({
     () => (driveId ? { id: driveId, icon: driveIcon } : null),
     [driveId, driveIcon],
   );
-  usePushRenewal(api, serverId, address, pushDrive);
+  const drivePath = drivePathOf(window.location.pathname);
+  usePushRenewal(api, serverId, address, pushDrive, drivePath);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [lastPageMs, setLastPageMs] = useState<number | null>(null);
   const joining = useRef(false);
@@ -444,7 +482,7 @@ function ServerScreen({
   // Until the Switchboard has answered, a voice channel left open stays open.
   const shown = visibleChannels(state, me.id, features?.voice ?? true);
   const textChannels = shown.filter((c) => c.kind !== "VOICE");
-  const wanted = channelByServer[serverId];
+  const wanted = here.channelId;
   const channel: Channel | undefined =
     shown.find((c) => c.id === wanted) ??
     textChannels.find((c) => c.name === "general") ??
@@ -472,23 +510,27 @@ function ServerScreen({
 
   // Direct messages, the same in every chat drive of this Switchboard.
   const checksIdentity = features?.checksIdentity ?? true;
-  const canTalk = features !== null && (me.signedIn || !checksIdentity);
+  const talksHere = mayTalk(me.signedIn, features);
+  const canTalk = talksHere === true;
   const talks = useTalks(canTalk ? api : null);
   const talksCatchingUp = useTalksCatchingUp(canTalk ? api : null);
-  const talk = talks?.find((t) => t.id === talkId);
 
   const router = useRouter();
   const { searchStr } = useLocation();
   /** Where a link in the address leads, until it was followed. */
   const asked = useMemo(() => placeIn(searchStr), [searchStr]);
+  // What shows, and the channel that counts as read by that: none that is
+  // there for a moment only, on the way to somewhere else.
+  const {
+    talk,
+    waiting,
+    readId: openChannelId,
+  } = showing(here, talks, channel, !!asked);
 
   // The open channel is read while someone uses the window: when it opens,
   // and when they are back with something new in it. One that merely shows
   // may stand on a desk where nobody is, and their phone would stay silent.
-  // Nor is one read that shows for a moment, on the way to somewhere else.
   const active = useActive();
-  const openChannelId =
-    channel && channel.kind !== "VOICE" && !talk && !asked ? channel.id : null;
   // Counted for a muted channel too: it is read all the same.
   const openHasNews = !!counts?.channels.some(
     (c) => c.channelId === openChannelId && c.unread > 0,
@@ -546,11 +588,14 @@ function ServerScreen({
   useEffect(() => {
     if (canTalk && driveId) badgeDrive.set(driveId);
   }, [canTalk, driveId]);
-  const openTalk = useCallback((id: string | null) => {
-    setTalkId(id);
-    setNavOpen(false);
-    setMobileMembers(false);
-  }, []);
+  const openTalk = useCallback(
+    (id: string | null) => {
+      way.go({ talkId: id });
+      setNavOpen(false);
+      setMobileMembers(false);
+    },
+    [way],
+  );
   const startTalk = async (userIds: string[], name: string | null) => {
     const id = await api.startTalk(serverId, userIds, name);
     await talkStore.refresh(api);
@@ -823,8 +868,7 @@ function ServerScreen({
   });
 
   const selectChannel = (next: Channel) => {
-    setTalkId(null);
-    setChannelByServer({ ...channelByServer, [serverId]: next.id });
+    way.go({ channelId: next.id, talkId: null });
     setNavOpen(false);
   };
 
@@ -834,6 +878,15 @@ function ServerScreen({
     setSearchQuery(null);
     setScaleOpen(false);
   }, []);
+
+  // Last time's conversation opens once its list has it. A link or a call
+  // that asks for another place goes first.
+  useReturn(way, api, {
+    asked: !!asked || !!wantedTalk,
+    canTalk: talksHere,
+    talks,
+    catchingUp: talksCatchingUp,
+  });
 
   // A link to a message, or a clicked notification, names in the address where
   // to go. It is followed once, so that choosing another channel or reloading
@@ -847,9 +900,11 @@ function ServerScreen({
     const followed = () =>
       router.history.replace(withoutPlace(router.history.location.href));
     if (askedFor) {
-      setTalkId(asked.kind === "dm" ? asked.id : null);
-      if (asked.kind === "channel")
-        setChannelByServer({ ...channelByServer, [serverId]: asked.id });
+      way.go(
+        asked.kind === "dm"
+          ? { talkId: asked.id }
+          : { channelId: asked.id, talkId: null },
+      );
       setJumpRequest(asked.messageId);
       closeDrawers();
       followed();
@@ -883,12 +938,12 @@ function ServerScreen({
         );
         return known ? `#${known.name}` : "A channel you can't see";
       },
-      open: (link: ChatLink) => {
-        // The effect above follows it, here or in the other drive's chat.
-        if (link.drivePath === drivePathOf(window.location.pathname))
-          router.history.replace(linkTo(link));
-        else router.history.push(linkTo(link));
-      },
+      open: (link: ChatLink) =>
+        backOf(router.history).clear(() => {
+          if (link.drivePath === drivePathOf(window.location.pathname))
+            router.history.replace(linkTo(link));
+          else router.history.push(linkTo(link));
+        }),
     }),
     [talks, state, me.id, router],
   );
@@ -900,7 +955,9 @@ function ServerScreen({
     onRefresh();
   };
 
-  const right = talk ? null : searchQuery ? (
+  // Nothing beside a conversation, nor before it is known which one opens.
+  const noPanel = !!talk || waiting;
+  const right = noPanel ? null : searchQuery ? (
     <SearchPanel
       key={searchQuery}
       query={searchQuery}
@@ -937,7 +994,9 @@ function ServerScreen({
       setMobileMembers(true);
   });
 
-  // Escape closes a drawer on a phone, as it closes a dialog.
+  // Going back closes a drawer on a phone, and so does Escape, as it closes a
+  // dialog.
+  useBack(drawerOpen, closeDrawers);
   useEffect(() => {
     if (!drawerOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -971,7 +1030,7 @@ function ServerScreen({
         <ChannelSidebar
           serverName={name}
           state={state}
-          channelId={talk ? null : (channel?.id ?? null)}
+          channelId={talk || waiting ? null : (channel?.id ?? null)}
           me={me}
           presence={presence}
           hasVoice={hasVoice}
@@ -1027,6 +1086,12 @@ function ServerScreen({
           callPlace={callPlace}
           muted={muted || deafened}
           onToggleMute={toggleMute}
+        />
+      ) : waiting ? (
+        <Returning
+          onOpenNav={() => setNavOpen(true)}
+          instead={channel ?? null}
+          onInstead={selectChannel}
         />
       ) : channel ? (
         channel.kind === "VOICE" ? (
@@ -1088,6 +1153,19 @@ function ServerScreen({
               false
             }
             onOpenNotifications={() => setNotifyOpen(true)}
+            notice={
+              address && (
+                <NotificationAsk
+                  key={address}
+                  api={api}
+                  serverId={serverId}
+                  address={address}
+                  alone={state.members.length < 2}
+                  settings={pushSettings}
+                  onChange={changePushSettings}
+                />
+              )
+            }
           />
         )
       ) : (
@@ -1190,7 +1268,7 @@ function ServerScreen({
               ...access,
             ]);
             setAddingChannel(undefined);
-            setChannelByServer({ ...channelByServer, [serverId]: id });
+            way.go({ channelId: id });
           }}
         />
       )}
@@ -1231,7 +1309,6 @@ function ServerScreen({
           channel={
             !talk && channel && channel.kind !== "VOICE" ? channel : null
           }
-          drive={pushDrive}
           settings={pushSettings}
           hasVoice={hasVoice}
           onChange={changePushSettings}
@@ -1299,7 +1376,9 @@ function ServerScreen({
   );
   return (
     <ShowProfile.Provider value={showProfile}>
-      <ChatLinks.Provider value={links}>{screen}</ChatLinks.Provider>
+      <ChatLinks.Provider value={links}>
+        <FileHost>{screen}</FileHost>
+      </ChatLinks.Provider>
     </ShowProfile.Provider>
   );
 }

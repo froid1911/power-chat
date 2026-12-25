@@ -1,0 +1,114 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createBannedNote } from "./banned-note.js";
+
+vi.mock("@powerhousedao/reactor-browser", async (real) => ({
+  ...(await real<object>()),
+  ambientRenownTokenProvider: async () => "a-token",
+}));
+
+const setUp = (closed: string | null, answer: boolean | null) => {
+  const world = { closed, answer, time: 0 };
+  const show = vi.fn();
+  const reload = vi.fn();
+  const banned = vi.fn(async () => world.answer);
+  const look = createBannedNote({
+    now: () => world.time,
+    closedDrive: () => world.closed,
+    banned,
+    show,
+    reload,
+  });
+  const later = async () => {
+    world.time += 15_000;
+    await look();
+  };
+  return { world, look, later, show, reload, banned };
+};
+
+describe("the note over what Connect says of a closed drive", () => {
+  it("shows for someone who is banned, and asks no more than now and then", async () => {
+    const { look, show, banned } = setUp("chat", true);
+    await look();
+    await look();
+    expect(banned).toHaveBeenCalledTimes(1);
+    expect(banned).toHaveBeenCalledWith("chat");
+    expect(show.mock.calls).toEqual([[true]]);
+  });
+  it("asks nothing while Connect opens the drive", async () => {
+    const { later, show, banned } = setUp(null, true);
+    await later();
+    expect(banned).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+  });
+  it("says nothing to a stranger, and doesn't reload for them", async () => {
+    const { later, show, reload } = setUp("chat", false);
+    await later();
+    await later();
+    expect(show).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+  it("goes with the drive it is about", async () => {
+    const { world, look, show } = setUp("chat", true);
+    await look();
+    world.closed = null;
+    await look();
+    expect(show.mock.calls).toEqual([[true], [false]]);
+  });
+  it("reloads once they are let in again, but not when nobody answers", async () => {
+    const { world, look, later, reload } = setUp("chat", true);
+    await look();
+    world.answer = null;
+    await later();
+    expect(reload).not.toHaveBeenCalled();
+    world.answer = false;
+    await later();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("in Connect", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("starts with the package, before any drive is open, and shows the note where the drive is closed", async () => {
+    vi.useFakeTimers();
+    const shown: string[] = [];
+    const element = () => ({
+      style: {},
+      setAttribute: () => undefined,
+      append: () => undefined,
+      set textContent(text: string) {
+        shown.push(text);
+      },
+    });
+    vi.stubGlobal("document", {
+      hidden: false,
+      querySelector: () => null,
+      getElementById: () => null,
+      createElement: element,
+      body: { append: () => undefined },
+    });
+    vi.stubGlobal("location", { pathname: "/d/team" });
+    vi.stubGlobal("window", {
+      ph: { drives: [], switchboardUrl: "http://note/graphql" },
+    });
+    vi.stubGlobal("localStorage", undefined);
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+      asked.push(init.body);
+      return Response.json({
+        errors: [{ message: "Banned.", extensions: { code: "BANNED" } }],
+      });
+    });
+    vi.doMock("./unread.js", () => ({ useChatDriveBadge: () => null }));
+    // As Connect loads it.
+    await import("../module.js");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatch(/powerChatBanned.*"driveId":"team"/);
+    expect(shown[0]).toBe("You're banned from this chat");
+  });
+});

@@ -17,6 +17,7 @@ function setUp() {
   let n = 0;
   const browser = {
     support: vi.fn(() => "ready" as const),
+    allows: vi.fn(() => true),
     subscribe: vi.fn((key: string) => {
       const endpoint = subscribed.get(key) ?? `https://push.example/${++n}`;
       subscribed.set(key, endpoint);
@@ -43,7 +44,7 @@ function setUp() {
     setItem: (key: string, value: string) => void stored.set(key, value),
   };
   const open = () => createPushDevice({ browser, storage });
-  return { browser, api, subscribed, open, device: open() };
+  return { browser, api, stored, subscribed, open, device: open() };
 }
 let s: ReturnType<typeof setUp>;
 beforeEach(() => {
@@ -87,6 +88,89 @@ it("knows this browser's address at a Switchboard, for any chat there", async ()
   expect(await s.device.endpointAt(s.api)).toBe("https://push.example/1");
   const other = { graphqlBase: "http://other/graphql" };
   expect(await s.device.endpointAt(other)).toBeNull();
+});
+
+it("gets a new address where the push service has ended the old one", async () => {
+  await s.device.turnOn(s.api, { ...target, publicKey: KEY, hideText: true });
+  // The browser doesn't know, and would hand out the same one for ever.
+  s.api.pushSubscribe.mockResolvedValueOnce(false);
+  await s.device.renew(s.api, target);
+  expect(s.api.pushSubscribe).toHaveBeenLastCalledWith(
+    expect.objectContaining({ endpoint: "https://push.example/2" }),
+  );
+  expect(s.device.here(s.api, "s1")).toBe("on");
+  s.api.pushSubscribe.mockResolvedValue(false);
+  await expect(s.device.renew(s.api, target)).rejects.toThrow("no longer");
+});
+
+describe("two chats on one device whose address has ended", () => {
+  /** What the server has for each chat, which refuses the first address. */
+  const twoChats = async () => {
+    const on = { publicKey: KEY, hideText: false };
+    await s.device.turnOn(s.api, { ...target, ...on });
+    await s.device.turnOn(s.api, { ...target, ...on, serverId: "s2" });
+    const saved: Record<string, string> = {};
+    const answers: Array<() => void> = [];
+    s.api.pushSubscribe.mockImplementation(
+      ((it: { serverId: string; endpoint: string }) =>
+        new Promise<boolean>((resolve) => {
+          answers.push(() => {
+            const isEnded = it.endpoint === "https://push.example/1";
+            if (!isEnded) saved[it.serverId] = it.endpoint;
+            resolve(!isEnded);
+          });
+        })) as never,
+    );
+    return { saved, answers };
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("both get the new one, whichever is answered first", async () => {
+    const { saved, answers } = await twoChats();
+    const renewals = Promise.all([
+      s.device.renew(s.api, target),
+      s.device.renew(s.api, { ...target, serverId: "s2" }),
+    ]);
+    // The last who asked is answered first.
+    for (let i = 0; i < 10; i++) {
+      await settle();
+      answers.pop()?.();
+    }
+    await renewals;
+    expect(saved).toEqual({
+      s1: "https://push.example/2",
+      s2: "https://push.example/2",
+    });
+    expect([...s.subscribed.values()]).toEqual(["https://push.example/2"]);
+  });
+
+  it("keep one that another tab has got meanwhile", async () => {
+    const { saved, answers } = await twoChats();
+    const renewal = s.device.renew(s.api, target);
+    await settle();
+    s.subscribed.set(KEY, "https://push.example/other-tab");
+    answers.pop()?.();
+    await settle();
+    answers.pop()?.();
+    await renewal;
+    expect(s.browser.unsubscribe).not.toHaveBeenCalled();
+    expect(saved).toEqual({ s1: "https://push.example/other-tab" });
+  });
+
+  it("don't wait for ever for one whose browser never answers", async () => {
+    vi.useFakeTimers();
+    const on = { publicKey: KEY, hideText: false };
+    await s.device.turnOn(s.api, { ...target, ...on });
+    await s.device.turnOn(s.api, { ...target, ...on, serverId: "s2" });
+    s.api.pushSubscribe.mockClear();
+    s.browser.subscribe.mockReturnValueOnce(new Promise(() => {}));
+    void s.device.renew(s.api, target);
+    const second = s.device.renew(s.api, { ...target, serverId: "s2" });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await second;
+    expect(s.api.pushSubscribe).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
 });
 
 describe("turning them off", () => {
@@ -160,8 +244,42 @@ describe("opening the app again", () => {
     s.api.pushSubscribe.mockClear();
     s.browser.support.mockReturnValue("denied" as never);
     await s.device.renew(s.api, target);
+    // Reset in the browser: it would ask out of nowhere, without a click.
+    s.browser.support.mockReturnValue("ready");
+    s.browser.allows.mockReturnValue(false);
+    await s.device.renew(s.api, target);
     expect(s.browser.subscribe).toHaveBeenCalledTimes(1);
     expect(s.api.pushSubscribe).not.toHaveBeenCalled();
+    expect(s.device.here(s.api, "s1")).toBe("not-allowed");
+    s.browser.allows.mockReturnValue(true);
+    expect(s.device.here(s.api, "s1")).toBe("on");
+    expect(s.device.here(s.api, "s2")).toBe("off");
+  });
+
+  it("saves what was turned on before the app kept the drive's path", async () => {
+    const entry = { publicKey: KEY, address: ME, hideText: true };
+    s.stored.set(
+      "power-chat:push",
+      JSON.stringify({ "http://sb/graphql|s1": entry }),
+    );
+    await s.device.renew(s.api, { ...target, drivePath: null });
+    expect(s.api.pushSubscribe).not.toHaveBeenCalled();
+    await s.device.renew(s.api, target);
+    expect(s.api.pushSubscribe).toHaveBeenCalledTimes(1);
+    expect(s.device.get(s.api, "s1")).toEqual({
+      ...entry,
+      drivePath: "/d/chat",
+    });
+  });
+
+  it("works where the drive isn't open, as on Connect's home page", async () => {
+    await s.device.renew(s.api, { ...target, drivePath: null });
+    expect(s.api.pushSubscribe).not.toHaveBeenCalled();
+    await s.device.turnOn(s.api, { ...target, publicKey: KEY, hideText: true });
+    await s.open().renew(s.api, { ...target, drivePath: null });
+    expect(s.api.pushSubscribe).toHaveBeenLastCalledWith(
+      expect.objectContaining({ drivePath: "/d/chat" }),
+    );
   });
 });
 
@@ -174,9 +292,65 @@ describe("signing out", () => {
     });
     await s.device.keepOnly(ME);
     expect(s.subscribed.size).toBe(1);
-    await s.device.keepOnly(null);
+    await s.device.signedOut();
     expect(s.subscribed.size).toBe(0);
     expect(s.device.get(s.api, "s1")).toBeNull();
+    expect(s.device.here(s.api, "s1")).toBe("off");
+    expect(await s.device.endpointAt(s.api)).toBeNull();
+  });
+
+  it("is over once they are back, as when the sign-in ran out after a week", async () => {
+    await s.device.turnOn(s.api, { ...target, publicKey: KEY, hideText: true });
+    await s.device.signedOut();
+    await s.device.signedOut();
+    const later = s.open();
+    expect(later.isUsed()).toBe(true);
+    await later.keepOnly(ME);
+    await later.renew(s.api, { ...target, drivePath: null });
+    expect(later.get(s.api, "s1")).toEqual({
+      publicKey: KEY,
+      address: ME,
+      hideText: true,
+      drivePath: "/d/chat",
+    });
+    expect(s.api.pushSubscribe).toHaveBeenLastCalledWith(
+      expect.objectContaining({ endpoint: "https://push.example/2" }),
+    );
+  });
+
+  it("is for good when someone else signs in, or goes on as a guest", async () => {
+    for (const next of ["0xother", null]) {
+      await s.device.turnOn(s.api, {
+        ...target,
+        publicKey: KEY,
+        hideText: false,
+      });
+      await s.device.signedOut();
+      await s.device.keepOnly(next);
+      expect(s.device.isUsed()).toBe(false);
+      await s.device.renew(s.api, target);
+      expect(s.device.get(s.api, "s1")).toBeNull();
+      expect(s.subscribed.size).toBe(0);
+    }
+  });
+
+  it("beats a renewal that was under way", async () => {
+    await s.device.turnOn(s.api, { ...target, publicKey: KEY, hideText: true });
+    let answer = (_ok: boolean) => {};
+    s.api.pushSubscribe.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const renewal = s.device.renew(s.api, target);
+    await vi.waitFor(() =>
+      expect(s.api.pushSubscribe).toHaveBeenCalledTimes(2),
+    );
+    await s.device.signedOut();
+    answer(true);
+    await renewal;
+    expect(s.device.get(s.api, "s1")).toBeNull();
+    expect(s.subscribed.size).toBe(0);
   });
 
   it("ends them when another wallet signs in", async () => {

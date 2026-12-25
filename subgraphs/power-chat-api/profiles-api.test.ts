@@ -300,3 +300,40 @@ describe("how a caller is shown", () => {
     expect(await host.shownAs(as(), "s", "guest-1", claimed)).toEqual(claimed);
   });
 });
+
+describe("a change that the server makes by itself", () => {
+  it("stops nobody's Switchboard when it takes too long and nobody waits", async () => {
+    setServerWriter({
+      execute: () => Promise.resolve({ id: "slow", status: "PENDING" }),
+    } as never);
+    const host = Object.create(PowerChatApiSubgraph.prototype) as object;
+    const waitForJob = () => Promise.reject(new Error("Operation aborted"));
+    Object.defineProperty(host, "clientsOf", {
+      value: () => ({ read: { waitForJob } }),
+    });
+    const { write } = (
+      host as {
+        unasked(): {
+          write: {
+            execute(
+              id: string,
+              branch: string,
+              actions: unknown[],
+            ): Promise<{ readable: Promise<unknown> }>;
+          };
+        };
+      }
+    ).unasked();
+    const uncaught = vi.fn();
+    process.on("unhandledRejection", uncaught);
+    try {
+      const handle = await write.execute("bucket", "main", []);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(uncaught).not.toHaveBeenCalled();
+      // Whoever does wait still learns of it.
+      await expect(handle.readable).rejects.toThrow("Operation aborted");
+    } finally {
+      process.off("unhandledRejection", uncaught);
+    }
+  });
+});

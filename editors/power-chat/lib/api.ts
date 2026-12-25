@@ -8,8 +8,11 @@ import {
   useSwitchboardUrl,
 } from "@powerhousedao/reactor-browser";
 import { useMemo } from "react";
+import { type CallReach, REACH_AGAIN_MS } from "./call-reach.js";
 import { loginWatch } from "./session.js";
+import { type BanEffect, refusals } from "./bans.js";
 import { keepStream } from "./stream.js";
+import type { TestResult } from "./push-test.js";
 
 export type Reaction = { emoji: string; count: number; userIds: string[] };
 export type ReplyPreview = {
@@ -54,6 +57,8 @@ export type PushSettings = {
   /** The key this browser subscribes with. */
   publicKey: string;
   level: PushLevel;
+  /** Whether they chose the level; else it is the usual one. */
+  chosen: boolean;
   /** A time, `forever`, or null when not muted. */
   mutedUntil: string | null;
   mutedChannels: Array<{ channelId: string; until: string }>;
@@ -103,6 +108,8 @@ export type TalkCall = {
   ringing: string[];
   /** Who is in it, or on the way in. */
   people: string[];
+  /** Whom it reached, for those in it; absent from a server before 1.17. */
+  reach?: CallReach[];
 };
 /** A direct conversation or a group; its id is its serverId and channelId. */
 export type Talk = {
@@ -119,6 +126,8 @@ export type Talk = {
     online: boolean;
     /** Blocked by the person looking. */
     blocked: boolean;
+    /** A ban keeps them out: they get nothing. A server from before 1.17.0 doesn't say. */
+    banned?: boolean;
   }>;
   unread: number;
   muted: boolean;
@@ -130,6 +139,15 @@ export type Moderation = {
     reason: string | null;
     bannedBy: string;
     bannedAt: string;
+    // A server from before 1.17.0 says none of these.
+    /** What they may still do with the drive, though banned. */
+    driveAccess?: AccessLevel | null;
+    /** Why they can read stored documents, whatever is done here. */
+    driveStays?: "STAYS_OWNER" | "STAYS_SWITCHBOARD" | null;
+    /** Whether they can open the chat's document though its drive is closed to them; null if that can't be told. */
+    otherWay?: boolean | null;
+    /** The access to the drive that lifting the ban gives back. */
+    givesBack?: AccessLevel | null;
   }>;
   /** Whether people who aren't signed in may use the chat. */
   guests: boolean;
@@ -240,6 +258,15 @@ export type ChatMessage = {
   /** Why the server refused it. */
   reason?: string;
 };
+/** A message that someone pinned in its channel or conversation. */
+export type Pin = {
+  messageId: string;
+  pinnedById: string;
+  pinnedByName: string;
+  pinnedAt: string;
+  /** Null until the messages were asked for. */
+  message: ChatMessage | null;
+};
 /** What a link in a message leads to: a page, or a message in the chat. */
 export type LinkPreview = {
   link: string;
@@ -320,6 +347,10 @@ export type ChatEvent = {
     | "MESSAGE_CREATED"
     | "MESSAGE_UPDATED"
     | "MESSAGE_DELETED"
+    /** A preview on a message was closed, or put back. */
+    | "PREVIEWS"
+    /** A message was pinned, or its pin taken away. */
+    | "PINS"
     | "TYPING"
     | "PRESENCE"
     | "CALL_REACTION"
@@ -357,22 +388,31 @@ const EVENT = `kind serverId channelId messageId emoji at message { ${MESSAGE} }
 export function useGraphqlBase(): string {
   const switchboardUrl = useSwitchboardUrl();
   const drivesUrl = useDefaultDrivesUrl();
-  return useMemo(() => {
-    const override =
-      typeof localStorage !== "undefined"
-        ? localStorage.getItem("power-chat:graphql")
-        : null;
-    if (override) return override.replace(/\/$/, "");
-    for (const candidate of [switchboardUrl, drivesUrl]) {
-      if (!candidate) continue;
-      try {
-        return `${new URL(candidate).origin}/graphql`;
-      } catch {
-        // not a URL, try the next one
-      }
+  return useMemo(
+    () => graphqlBaseOf(switchboardUrl, drivesUrl),
+    [switchboardUrl, drivesUrl],
+  );
+}
+
+/** The same from the settings' values, for what isn't a component. */
+export function graphqlBaseOf(
+  switchboardUrl: string | undefined,
+  drivesUrl: string | undefined,
+): string {
+  const override =
+    typeof localStorage !== "undefined"
+      ? localStorage.getItem("power-chat:graphql")
+      : null;
+  if (override) return override.replace(/\/$/, "");
+  for (const candidate of [switchboardUrl, drivesUrl]) {
+    if (!candidate) continue;
+    try {
+      return `${new URL(candidate).origin}/graphql`;
+    } catch {
+      // not a URL, try the next one
     }
-    return `${window.location.protocol}//${window.location.hostname}:7463/graphql`;
-  }, [switchboardUrl, drivesUrl]);
+  }
+  return `${window.location.protocol}//${window.location.hostname}:7463/graphql`;
 }
 
 /** What Renown says about a signed-in member. */
@@ -430,12 +470,21 @@ const unreachable = (status?: number) =>
 
 const HEARTBEAT = `mutation($serverId:String!,$userId:String!,$userName:String!,$avatarColor:String,$voiceChannelId:String,$muted:Boolean,$hand:Boolean,$leaving:Boolean,$windowId:String,$active:Boolean,$chimes:String){ powerChatHeartbeat(serverId:$serverId,userId:$userId,userName:$userName,avatarColor:$avatarColor,voiceChannelId:$voiceChannelId,muted:$muted,hand:$hand,leaving:$leaving,windowId:$windowId,active:$active,chimes:$chimes){ ${PRESENCE} } }`;
 const PUSH_SETTINGS =
-  "publicKey level mutedUntil mutedChannels { channelId until }";
+  "publicKey level chosen mutedUntil mutedChannels { channelId until }";
+
+/** What an older Switchboard answers when it is asked for something new. */
+const isUnknownThere = (error: unknown) =>
+  /cannot query field/i.test((error as Error).message);
 
 type Answer<T> = {
   data?: T;
   errors?: Array<{ message: string; extensions?: { code?: string } }>;
 };
+
+/** Switchboards from before 1.17.0, without pins; asked again after a reload. */
+const withoutPins = new Set<string>();
+/** Fields that a server turned out not to have; asked for again after a reload. */
+const withoutNewer = new Set<string>();
 
 export class ChatApi {
   readonly endpoint: string;
@@ -481,6 +530,7 @@ export class ChatApi {
     if (json.errors?.length) {
       const first = json.errors[0];
       const code = first.extensions?.code;
+      refusals.tell(code, variables);
       // "Forbidden: insufficient permissions to post in this channel" reads
       // better as "You don't have permission to post in this channel".
       const message =
@@ -494,6 +544,22 @@ export class ChatApi {
     }
     if (!json.data) throw new ChatApiError(`Switchboard answered ${status}.`);
     return json.data;
+  }
+
+  /** Asks with newer fields, and without them where the server has none yet. */
+  private async withNewer<T>(
+    fields: string,
+    ask: (fields: string) => Promise<T>,
+  ): Promise<T> {
+    const key = `${this.graphqlBase} ${fields}`;
+    if (withoutNewer.has(key)) return ask("");
+    try {
+      return await ask(fields);
+    } catch (error) {
+      if (!/cannot query field/i.test((error as Error).message)) throw error;
+      withoutNewer.add(key);
+      return ask("");
+    }
   }
 
   /** Only whether the server takes this login, which the watch then knows. */
@@ -601,33 +667,58 @@ export class ChatApi {
     return data.powerChatUnread;
   }
 
-  async pushSettings(serverId: string): Promise<PushSettings> {
-    const data = await this.call<{ powerChatPushSettings: PushSettings }>(
-      `query($serverId:String!){ powerChatPushSettings(serverId:$serverId){ ${PUSH_SETTINGS} } }`,
-      { serverId },
-    );
-    return data.powerChatPushSettings;
+  /**
+   * Asks for something with push settings. Up to 1.16.0 a server doesn't say
+   * whether they were chosen; taken as chosen, nobody is asked for nothing.
+   */
+  private async withPushSettings<K extends string>(
+    query: string,
+    variables: Record<string, unknown>,
+    name: K,
+  ): Promise<PushSettings> {
+    const ask = async (fields: string) =>
+      (
+        await this.call<Record<K, PushSettings>>(
+          `${query}{ ${fields} } }`,
+          variables,
+        )
+      )[name];
+    try {
+      return await ask(PUSH_SETTINGS);
+    } catch (error) {
+      if (!isUnknownThere(error)) throw error;
+      const fields = PUSH_SETTINGS.replace(" chosen", "");
+      return { ...(await ask(fields)), chosen: true };
+    }
   }
 
-  async pushLevel(serverId: string, level: PushLevel): Promise<PushSettings> {
-    const data = await this.call<{ powerChatPushLevel: PushSettings }>(
-      `mutation($serverId:String!,$level:String!){ powerChatPushLevel(serverId:$serverId,level:$level){ ${PUSH_SETTINGS} } }`,
-      { serverId, level },
+  pushSettings(serverId: string): Promise<PushSettings> {
+    return this.withPushSettings(
+      `query($serverId:String!){ powerChatPushSettings(serverId:$serverId)`,
+      { serverId },
+      "powerChatPushSettings",
     );
-    return data.powerChatPushLevel;
+  }
+
+  pushLevel(serverId: string, level: PushLevel): Promise<PushSettings> {
+    return this.withPushSettings(
+      `mutation($serverId:String!,$level:String!){ powerChatPushLevel(serverId:$serverId,level:$level)`,
+      { serverId, level },
+      "powerChatPushLevel",
+    );
   }
 
   /** Mutes a server, or one channel: -1 minutes has no end, 0 unmutes. */
-  async mute(
+  mute(
     serverId: string,
     channelId: string | null,
     minutes: number,
   ): Promise<PushSettings> {
-    const data = await this.call<{ powerChatMute: PushSettings }>(
-      `mutation($serverId:String!,$channelId:String,$minutes:Int!){ powerChatMute(serverId:$serverId,channelId:$channelId,minutes:$minutes){ ${PUSH_SETTINGS} } }`,
+    return this.withPushSettings(
+      `mutation($serverId:String!,$channelId:String,$minutes:Int!){ powerChatMute(serverId:$serverId,channelId:$channelId,minutes:$minutes)`,
       { serverId, channelId, minutes },
+      "powerChatMute",
     );
-    return data.powerChatMute;
   }
 
   async pushSubscribe(args: {
@@ -643,6 +734,25 @@ export class ChatApi {
       args,
     );
     return data.powerChatPushSubscribe;
+  }
+
+  /** Sends this browser a notification, to see whether it arrives. */
+  async pushTest(
+    serverId: string,
+    endpoint: string,
+  ): Promise<{ result: TestResult; service: string }> {
+    const data = await this.call<{
+      powerChatPushTest: { result: TestResult; service: string };
+    }>(
+      `mutation($serverId:String!,$endpoint:String!){ powerChatPushTest(serverId:$serverId,endpoint:$endpoint){ result service } }`,
+      { serverId, endpoint },
+    ).catch((error: unknown) => {
+      if (!isUnknownThere(error)) throw error;
+      throw new ChatApiError(
+        "This Switchboard can't send a test yet: its Power Chat is older than this one.",
+      );
+    });
+    return data.powerChatPushTest;
   }
 
   async pushUnsubscribe(endpoint: string, serverId: string): Promise<boolean> {
@@ -732,6 +842,25 @@ export class ChatApi {
     }
   }
 
+  /**
+   * Where a web page from a message runs; null on a Switchboard from before
+   * that. Asked on its own, as one that doesn't know it would refuse to tell
+   * the rest of what it offers.
+   */
+  async runUrl(): Promise<string | null> {
+    try {
+      const data = await this.call<{
+        powerChatFeatures: { runPath: string | null };
+      }>(`{ powerChatFeatures { runPath } }`);
+      const { runPath } = data.powerChatFeatures;
+      // Without saying who is looking: the page there knows nobody.
+      return runPath && new URL(runPath, this.graphqlBase).toString();
+    } catch (error) {
+      if (isUnknownThere(error)) return null;
+      throw error;
+    }
+  }
+
   /** The signed-in people here; `fresh` waits a moment for one's own changes. */
   async profiles(
     serverId: string,
@@ -798,9 +927,70 @@ export class ChatApi {
       );
       return data.powerChatPreviews;
     } catch (error) {
+      if (isUnknownThere(error)) return null;
+      throw error;
+    }
+  }
+
+  /**
+   * Closes one of them, or puts it back: for everyone on one's own message,
+   * and only for oneself on someone else's. Says whether that changed
+   * anything, or null on a Switchboard from before previews could be closed.
+   */
+  async closePreview(
+    messageId: string,
+    link: string,
+    closed: boolean,
+  ): Promise<boolean | null> {
+    try {
+      const data = await this.call<{ powerChatClosePreview: boolean }>(
+        `mutation($messageId:String!,$link:String!,$closed:Boolean!,$viewerId:String){ powerChatClosePreview(messageId:$messageId,link:$link,closed:$closed,viewerId:$viewerId) }`,
+        { messageId, link, closed, viewerId: this.viewerId },
+      );
+      return data.powerChatClosePreview;
+    } catch (error) {
       if (/cannot query field/i.test((error as Error).message)) return null;
       throw error;
     }
+  }
+
+  /** What is pinned there, the newest first; null from a server without pins. */
+  async pins(
+    serverId: string,
+    channelId: string,
+    withMessages: boolean,
+  ): Promise<Pin[] | null> {
+    if (withoutPins.has(this.graphqlBase)) return null;
+    try {
+      const data = await this.call<{ powerChatPins: Pin[] }>(
+        `query($serverId:String!,$channelId:String!,$messages:Boolean,$viewerId:String){ powerChatPins(serverId:$serverId,channelId:$channelId,messages:$messages,viewerId:$viewerId){ messageId pinnedById pinnedByName pinnedAt message { ${MESSAGE} } } }`,
+        {
+          serverId,
+          channelId,
+          messages: withMessages,
+          viewerId: this.viewerId,
+        },
+      );
+      return data.powerChatPins;
+    } catch (error) {
+      if (!isUnknownThere(error)) throw error;
+      withoutPins.add(this.graphqlBase);
+      return null;
+    }
+  }
+
+  /** Pins a message, or takes its pin away. Says whether that changed anything. */
+  async pin(
+    serverId: string,
+    messageId: string,
+    pinned: boolean,
+    actorId: string,
+  ): Promise<boolean> {
+    const data = await this.call<{ powerChatPin: boolean }>(
+      `mutation($serverId:String!,$messageId:String!,$pinned:Boolean!,$actorId:String!){ powerChatPin(serverId:$serverId,messageId:$messageId,pinned:$pinned,actorId:$actorId) }`,
+      { serverId, messageId, pinned, actorId },
+    );
+    return data.powerChatPin;
   }
 
   /** The picture of such a preview. */
@@ -928,12 +1118,18 @@ export class ChatApi {
 
   // ── direct conversations and groups ─────────────────────────────────────
 
+  /** None on a Switchboard from before there were any. */
   async talks(): Promise<Talk[]> {
-    const data = await this.call<{ powerChatConversations: Talk[] }>(
-      `query($viewerId:String!){ powerChatConversations(viewerId:$viewerId){ id kind name createdBy createdAt lastMessageAt unread muted participants { userId userName avatarColor online blocked } } }`,
-      { viewerId: this.viewerId },
-    );
-    return data.powerChatConversations;
+    return this.withNewer("banned", async (banned) => {
+      const data = await this.call<{ powerChatConversations: Talk[] }>(
+        `query($viewerId:String!){ powerChatConversations(viewerId:$viewerId){ id kind name createdBy createdAt lastMessageAt unread muted participants { userId userName avatarColor online blocked ${banned} } } }`,
+        { viewerId: this.viewerId },
+      );
+      return data.powerChatConversations;
+    }).catch((error: unknown) => {
+      if (isUnknownThere(error)) return [];
+      throw error;
+    });
   }
 
   /** Whether the list above lacks something the server has stored. */
@@ -945,17 +1141,29 @@ export class ChatApi {
     return data.powerChatConversationsCatchingUp;
   }
 
+  /** When a server said that it doesn't know whom a call reached. */
+  private noReachAt = -Infinity;
+
   /** The calls in one's conversations; null where the server has none yet. */
-  async calls(): Promise<TalkCall[] | null> {
+  async calls(
+    /** Tells one's windows apart: each may come to a call late. */
+    windowId?: string,
+  ): Promise<TalkCall[] | null> {
+    // Asked for again later: the server may have been updated since.
+    const reach = Date.now() - this.noReachAt > REACH_AGAIN_MS;
     try {
       const data = await this.call<{ powerChatCalls: TalkCall[] }>(
-        `query($viewerId:String!){ powerChatCalls(viewerId:$viewerId){ id conversationId kind title callerId callerName callerColor video startedAt answeredAt ringing people } }`,
-        { viewerId: this.viewerId },
+        `query($viewerId:String!${reach ? ",$windowId:String" : ""}){ powerChatCalls(viewerId:$viewerId${reach ? ",windowId:$windowId" : ""}){ id conversationId kind title callerId callerName callerColor video startedAt answeredAt ringing people${reach ? " reach { userId state unheard }" : ""} } }`,
+        { viewerId: this.viewerId, ...(reach && { windowId }) },
       );
       return data.powerChatCalls;
     } catch (error) {
-      if (/cannot query field/i.test((error as Error).message)) return null;
-      throw error;
+      const { message } = error as Error;
+      if (!/cannot query field|unknown argument/i.test(message)) throw error;
+      // A server with calls, from before it knew whom they reach.
+      if (!reach || !/"(reach|windowId)"/.test(message)) return null;
+      this.noReachAt = Date.now();
+      return this.calls(windowId);
     }
   }
 
@@ -1052,11 +1260,32 @@ export class ChatApi {
   // ── keeping people out ──────────────────────────────────────────────────
 
   async moderation(serverId: string, actorId: string): Promise<Moderation> {
-    const data = await this.call<{ powerChatModeration: Moderation }>(
-      `query($serverId:String!,$actorId:String!){ powerChatModeration(serverId:$serverId,actorId:$actorId){ guests checksIdentity bans { userId userName reason bannedBy bannedAt } } }`,
-      { serverId, actorId },
-    );
-    return data.powerChatModeration;
+    const newer = "driveAccess driveStays otherWay givesBack";
+    return this.withNewer(newer, async (more) => {
+      const data = await this.call<{ powerChatModeration: Moderation }>(
+        `query($serverId:String!,$actorId:String!){ powerChatModeration(serverId:$serverId,actorId:$actorId){ guests checksIdentity bans { userId userName reason bannedBy bannedAt ${more} } } }`,
+        { serverId, actorId },
+      );
+      return data.powerChatModeration;
+    });
+  }
+
+  /** What banning someone would do; null from a server from before 1.17.0. */
+  async banEffect(
+    serverId: string,
+    actorId: string,
+    userId: string,
+  ): Promise<BanEffect | null> {
+    try {
+      const data = await this.call<{ powerChatBanEffect: BanEffect }>(
+        `query($serverId:String!,$actorId:String!,$userId:String!){ powerChatBanEffect(serverId:$serverId,actorId:$actorId,userId:$userId){ drive level refused driveOpen guest guestsAllowed checksIdentity otherChats } }`,
+        { serverId, actorId, userId },
+      );
+      return data.powerChatBanEffect;
+    } catch (error) {
+      if (/cannot query field/i.test((error as Error).message)) return null;
+      throw error;
+    }
   }
 
   async ban(
@@ -1064,10 +1293,32 @@ export class ChatApi {
     actorId: string,
     userId: string,
     reason: string,
+    /** Only offered where {@link banEffect} answers. */
+    keepGuestsOut = false,
   ): Promise<void> {
     await this.call(
-      `mutation($serverId:String!,$actorId:String!,$userId:String!,$reason:String){ powerChatBan(serverId:$serverId,actorId:$actorId,userId:$userId,reason:$reason) }`,
+      `mutation($serverId:String!,$actorId:String!,$userId:String!,$reason:String){ powerChatBan(serverId:$serverId,actorId:$actorId,userId:$userId,reason:$reason${keepGuestsOut ? ",keepGuestsOut:true" : ""}) }`,
       { serverId, actorId, userId, reason },
+    );
+  }
+
+  /** Fails with BANNED for whom a ban keeps out of a drive's chat, and passes for everyone else. */
+  async checkDoor(drive: string): Promise<void> {
+    await this.call(
+      `query($driveId:String!){ powerChatBanned(driveId:$driveId) }`,
+      { driveId: drive },
+    );
+  }
+
+  /** Takes the access to the drive away that a banned person still has. */
+  async closeDrive(
+    serverId: string,
+    actorId: string,
+    userId: string,
+  ): Promise<void> {
+    await this.call(
+      `mutation($serverId:String!,$actorId:String!,$userId:String!){ powerChatCloseDrive(serverId:$serverId,actorId:$actorId,userId:$userId) }`,
+      { serverId, actorId, userId },
     );
   }
 
@@ -1393,9 +1644,11 @@ export class ChatApi {
           signal,
         }),
       (data) => {
-        const { data: said } = JSON.parse(data) as {
+        const { data: said, errors } = JSON.parse(data) as {
           data?: Partial<Record<typeof field, ChatEvent>> | null;
+          errors?: Answer<never>["errors"];
         };
+        refusals.tell(errors?.[0]?.extensions?.code, variables);
         const event = said?.[field];
         if (event) onEvent(event);
       },

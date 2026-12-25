@@ -5,10 +5,12 @@ import type {
   MouseEvent as ReactMouseEvent,
   ReactNode,
 } from "react";
+import { useBackInHand } from "../lib/back.js";
 import { useQuickReactions } from "./EmojiPicker.js";
 import {
   CopyIcon,
   EditIcon,
+  PinIcon,
   ReplyIcon,
   SmileIcon,
   TrashIcon,
@@ -33,6 +35,8 @@ export function MessageMenu({
   onReply,
   onCopy,
   onCopyLink,
+  pinned = false,
+  onPin,
   onEdit,
   onDelete,
   onClose,
@@ -46,6 +50,9 @@ export function MessageMenu({
   /** Absent for a message without text. */
   onCopy?: () => void;
   onCopyLink: () => void;
+  pinned?: boolean;
+  /** Pins it, or takes its pin away. Absent for who may not. */
+  onPin?: () => void;
   onEdit?: () => void;
   /** `skipConfirm` is true for a Shift-click, which deletes without asking. */
   onDelete?: (skipConfirm: boolean) => void;
@@ -53,6 +60,7 @@ export function MessageMenu({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ top: at.y, left: at.x });
+  useBackInHand(true, onClose);
 
   // Keep the menu inside the window, flipping it left or up near an edge.
   useLayoutEffect(() => {
@@ -127,6 +135,15 @@ export function MessageMenu({
       ? [{ label: "Copy text", icon: <CopyIcon size={17} />, onSelect: onCopy }]
       : []),
     { label: "Copy link", icon: <LinkGlyph />, onSelect: onCopyLink },
+    ...(onPin
+      ? [
+          {
+            label: pinned ? "Unpin message" : "Pin message",
+            icon: <PinIcon size={17} />,
+            onSelect: onPin,
+          },
+        ]
+      : []),
     ...(onEdit
       ? [
           {

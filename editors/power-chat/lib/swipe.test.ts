@@ -39,6 +39,26 @@ it("ignores a tap that trembles and a finger that was held first", () => {
   expect(swipesOf([100, 300, 0], [102, 300, 480], [220, 300, 560])).toEqual([]);
 });
 
+it("knows a touch that goes sideways from one that scrolls, until it is lifted", () => {
+  const finger = followFinger();
+  finger.start(20, 300, 0);
+  expect(finger.side()).toBeNull();
+  finger.move(26, 302, 10);
+  expect(finger.side()).toBeNull();
+  finger.move(44, 306, 20);
+  expect(finger.side()).toBe("right");
+  expect(finger.move(120, 330, 40)).toBe("right");
+  // It has swiped, and the finger is still down.
+  finger.move(200, 380, 60);
+  expect(finger.side()).toBe("right");
+  finger.stop();
+  expect(finger.side()).toBeNull();
+  finger.start(200, 300, 100);
+  finger.move(204, 340, 120);
+  finger.move(160, 400, 140);
+  expect(finger.side()).toBeNull();
+});
+
 it("ends with the touch", () => {
   const finger = followFinger();
   finger.start(20, 300, 0);

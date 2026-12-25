@@ -2,14 +2,18 @@
  * The voice call of this page. There is one at most, and it belongs to the
  * page, not to a component: opening another drive closes the chat, and the
  * call goes on. This is the only file that knows LiveKit; its library loads
- * with the first call.
+ * once the page is idle, or with the first call; see call-ready.ts.
  */
 import type * as LiveKit from "livekit-client";
 import { useSyncExternalStore } from "react";
 import { audioSettings, type createAudioSettings } from "./audio-settings.js";
 import type { ChatApi, PresenceUser } from "./api.js";
 import type { Me } from "./identity.js";
-import { createMicPipeline, type MicPipeline } from "./mic-pipeline.js";
+import {
+  createMicPipeline,
+  loadMicStages,
+  type MicPipeline,
+} from "./mic-pipeline.js";
 import type { RoomSoundName } from "./sound.js";
 import { playRoomSound } from "./use-sound.js";
 import { voiceOptions, type createVoiceOptions } from "./voice-options.js";
@@ -117,6 +121,8 @@ type Deps = {
   windowId: string;
   options: ReturnType<typeof createVoiceOptions>;
   pipeline: (onBroken: () => void) => MicPipeline;
+  /** Loads what the pipeline will need. */
+  loadStages: (denoise: boolean) => Promise<unknown>;
 };
 
 class Refused extends Error {
@@ -177,6 +183,7 @@ export function createVoice({
   windowId,
   options,
   pipeline,
+  loadStages,
 }: Deps) {
   let state = IDLE;
   const listeners = new Set<() => void>();
@@ -783,6 +790,13 @@ export function createVoice({
   return {
     /** The window this call runs in, as Switchboard knows it. */
     windowId,
+    /**
+     * Loads what a call needs, while it can still be loaded. What fails is
+     * tried again the next time, or by the call itself.
+     */
+    async prepare(): Promise<void> {
+      await Promise.allSettled([load(), loadStages(options.get().denoise)]);
+    },
     get: () => state,
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
@@ -828,6 +842,12 @@ export function createVoice({
       set({ hand });
       beat();
     },
+    /**
+     * What the echo guard measured in this call; null while it doesn't run.
+     * Asked for, not told: it changes every second, and only the voice
+     * settings show it.
+     */
+    echo: () => pipelineOf(micTrack())?.echo() ?? null,
     /** From a click: lets the browser play what it held back. */
     async hear(): Promise<void> {
       await room?.startAudio().catch(() => undefined);
@@ -855,6 +875,7 @@ export const voice = createVoice({
   windowId: crypto.randomUUID(),
   options: voiceOptions,
   pipeline: createMicPipeline,
+  loadStages: loadMicStages,
 });
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", () => voice.close());

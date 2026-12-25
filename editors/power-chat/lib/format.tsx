@@ -3,8 +3,9 @@
  * Supports ``` code blocks ```, `code`, **bold**, *italic*, ~~strike~~,
  * links and @mentions.
  */
-import { type ReactNode, useContext } from "react";
+import { Fragment, type ReactNode, useContext } from "react";
 import { formatTime } from "./clock.js";
+import { blockIn, isWholePage } from "./code-block.js";
 import { ChatLinks, readLink } from "./links.js";
 import { INLINE } from "./links-in.js";
 import { meansThem, type Mentioned } from "./mentions.js";
@@ -68,15 +69,26 @@ function inline(text: string, key: string, me?: Mentioned): ReactNode[] {
   return out;
 }
 
-export function renderMessage(content: string, me?: Mentioned): ReactNode[] {
+export function renderMessage(
+  content: string,
+  me?: Mentioned,
+  /** Draws a block of code, where it is more than its letters. */
+  drawBlock?: (code: string, language: string) => ReactNode,
+): ReactNode[] {
+  // A page pasted as it is. What it links to and mentions is its own affair.
+  if (drawBlock && isWholePage(content)) return [drawBlock(content, "html")];
   const parts = content.split(/```/);
   return parts.map((part, index) => {
     if (index % 2 === 1) {
-      const body = part.replace(/^[\w-]*\n/, "");
+      const { code, language } = blockIn(part);
       return (
-        <pre key={`pre-${index}`}>
-          <code>{body.replace(/\n$/, "")}</code>
-        </pre>
+        <Fragment key={`pre-${index}`}>
+          {drawBlock?.(code, language) ?? (
+            <pre>
+              <code>{code}</code>
+            </pre>
+          )}
+        </Fragment>
       );
     }
     return <span key={`t-${index}`}>{inline(part, `t${index}`, me)}</span>;

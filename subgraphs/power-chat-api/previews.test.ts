@@ -1,4 +1,5 @@
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
+import { sql } from "kysely";
 import { describe, expect, it, vi } from "vitest";
 import {
   looksUpLinks,
@@ -343,6 +344,75 @@ describe("what is known", () => {
     expect(first.get("none")).toEqual({ found: null, pending: false });
     expect(await start().of(links, 1000)).toEqual(first);
     expect(looked).toHaveBeenCalledTimes(2);
+  });
+
+  it("includes who closed which preview, also after a restart", async () => {
+    const { start } = await setUp((link) => Promise.resolve(made(link)));
+    const previews = start();
+    // Each says whether it changed anything.
+    expect(await previews.close("1", "a", "ann", true)).toBe(true);
+    expect(await previews.close("1", "a", "ann", true)).toBe(false);
+    expect(await previews.close("2", "a", "", true)).toBe(true);
+    const closedFor = async (userId: string) => {
+      const closed = await start().closedFor(["1", "2", "3"], userId);
+      return ["1", "2", "3"].flatMap((id) =>
+        ["a", "b"].filter((link) => closed(id, link)).map((l) => `${id}${l}`),
+      );
+    };
+    expect(await closedFor("ann")).toEqual(["1a", "2a"]);
+    expect(await closedFor("bob")).toEqual(["2a"]);
+    expect(await previews.close("2", "a", "ann", false)).toBe(false);
+    expect(await closedFor("ann")).toEqual(["1a", "2a"]);
+    expect(await previews.close("1", "a", "ann", false)).toBe(true);
+    expect(await previews.close("2", "a", "", false)).toBe(true);
+    expect(await previews.close("2", "a", "", false)).toBe(false);
+    expect(await closedFor("ann")).toEqual([]);
+  });
+
+  it("doesn't guess who closed what when that can't be read", async () => {
+    const { db } = await setUp((link) => Promise.resolve(made(link)));
+    let down = false;
+    const previews = new Previews(
+      () => (down ? Promise.reject(new Error("down")) : Promise.resolve(db)),
+      (link) => Promise.resolve(made(link)),
+    );
+    await previews.close("1", "a", "", true);
+    down = true;
+    // Not "nothing is closed", which would show what was taken away.
+    await expect(previews.closedFor(["1"], "bob")).rejects.toThrow("down");
+    await expect(previews.close("1", "b", "", true)).rejects.toThrow("down");
+    down = false;
+    expect((await previews.closedFor(["1"], "bob"))("1", "a")).toBe(true);
+  });
+
+  it("forgets what was closed on a message that is gone", async () => {
+    const { db, start } = await setUp((link) => Promise.resolve(made(link)));
+    const previews = start();
+    for (const user of ["", "ann", "bob"]) {
+      await previews.close("1", "a", user, true);
+      await previews.close("2", "a", user, true);
+    }
+    await previews.forget("1");
+    await previews.forget("missing");
+    const rows = await db.selectFrom("closed_previews").selectAll().execute();
+    expect(rows.map((row) => row.message_id)).toEqual(["2", "2", "2"]);
+  });
+
+  it("is kept next to the previews, in a table that says what it holds", async () => {
+    const { db } = await setUp((link) => Promise.resolve(made(link)));
+    // As a Switchboard from before made it: nothing there is lost.
+    await db
+      .insertInto("previews")
+      .values({ link: "x", found: "null", checked_at: "2026-12-01" })
+      .execute();
+    await setUpPreviews(db);
+    const { rows } = await sql<{ name: string }>`
+      select table_name as name from information_schema.tables
+      where table_name in ('closed', 'closed_previews')`.execute(db);
+    expect(rows.map((row) => row.name)).toEqual(["closed_previews"]);
+    expect(await db.selectFrom("previews").selectAll().execute()).toHaveLength(
+      1,
+    );
   });
 
   it("is looked up again when old, and shown meanwhile", async () => {

@@ -44,6 +44,7 @@ export function Confirm({
   question,
   confirm,
   busy,
+  ready = true,
   onConfirm,
 }: {
   label: string;
@@ -53,6 +54,8 @@ export function Confirm({
   question: ReactNode;
   confirm: string;
   busy: boolean;
+  /** Whether it can be confirmed; what stands in the question says why not. */
+  ready?: boolean;
   onConfirm: () => void;
 }) {
   const [asking, setAsking] = useState(false);
@@ -74,7 +77,7 @@ export function Confirm({
       <div className="mb-2 text-[13.5px]">{question}</div>
       <div className="flex gap-2">
         <DangerButton
-          disabled={busy}
+          disabled={busy || !ready}
           onClick={() => {
             setAsking(false);
             onConfirm();

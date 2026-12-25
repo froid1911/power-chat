@@ -1,0 +1,93 @@
+/**
+ * Whether a chat refuses the person looking because they are banned. Kept in
+ * the browser, so that a reload doesn't show the chat for a moment, and asked
+ * for again now and then: a ban can be lifted.
+ */
+import { useCallback, useEffect, useState } from "react";
+import type { ChatApi } from "./api.js";
+import { isBanned, refusals } from "./bans.js";
+import { pollWhileSeen } from "./poll.js";
+
+const KEY = "power-chat:banned";
+const ASK_MS = 15_000;
+
+/** The chats of this browser that refuse someone, as `chat|person`. */
+function remembered(): string[] {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    return Array.isArray(kept) ? (kept as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function remember(key: string, banned: boolean): void {
+  const others = remembered().filter((k) => k !== key);
+  try {
+    if (banned) localStorage.setItem(KEY, JSON.stringify([...others, key]));
+    else if (others.length) localStorage.setItem(KEY, JSON.stringify(others));
+    else localStorage.removeItem(KEY);
+  } catch {
+    // Without storage the first request says it again.
+  }
+}
+
+export function useBanned(
+  api: Pick<ChatApi, "forViewer">,
+  serverId: string | null,
+  person: string | null,
+): { banned: boolean; onRefused: () => void; ask: () => void } {
+  const key = serverId && person ? `${serverId}|${person}` : null;
+  const [changed, setChanged] = useState<{ key: string; to: boolean } | null>(
+    null,
+  );
+  const banned =
+    key !== null &&
+    (changed?.key === key ? changed.to : remembered().includes(key));
+  const note = useCallback(
+    (to: boolean) => {
+      if (key === null) return;
+      remember(key, to);
+      setChanged({ key, to });
+    },
+    [key],
+  );
+  const onRefused = useCallback(() => note(true), [note]);
+
+  useEffect(
+    () =>
+      refusals.subscribe((refusedBy) => {
+        if (refusedBy === serverId) note(true);
+      }),
+    [serverId, note],
+  );
+
+  /** Any request about the chat will do: a refusal says itself. */
+  const ask = useCallback(() => {
+    if (!serverId || !person) return;
+    void api
+      .forViewer(person)
+      .unread(serverId)
+      .then(
+        () => true,
+        // Someone let in again isn't a member yet, which is no ban.
+        (error: { code?: string }) =>
+          !isBanned(error) &&
+          error.code !== "UNREACHABLE" &&
+          error.code !== "UNAVAILABLE" &&
+          error.code !== "SIGNED_OUT",
+      )
+      .then((free) => {
+        if (free) note(false);
+      });
+  }, [api, serverId, person, note]);
+
+  useEffect(() => {
+    if (!banned) return;
+    ask();
+    const timer = pollWhileSeen(ask, ASK_MS);
+    return () => clearInterval(timer);
+  }, [banned, ask]);
+
+  return { banned, onRefused, ask };
+}

@@ -1,0 +1,386 @@
+/** Notifications as the whole API sends them: who uses a chat, and restarts. */
+import type { Context, SubgraphArgs } from "@powerhousedao/reactor-api";
+import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ChatServer } from "../../document-models/chat-server/index.js";
+import { PowerChatApiSubgraph } from "./index.js";
+import { addDue, leftDue } from "./push-due.js";
+import type { PushAnswer, PushPayload } from "./push-send.js";
+import type { PushService } from "./push-service.js";
+import {
+  endSubscription,
+  saveSubscription,
+  setPreference,
+  subscriptionsFor,
+} from "./push-store.js";
+
+const ANN = `0x${"a".repeat(40)}`;
+const BOB = `0x${"b".repeat(40)}`;
+const PHONE = "https://fcm.googleapis.com/fcm/send/bobs-phone";
+const KEYS = { p256dh: "B".repeat(87), auth: "a".repeat(22) };
+const CACHE = Symbol.for("power-chat.cache");
+const holder = globalThis as unknown as Record<symbol, unknown>;
+
+const { actions, reducer, utils } = ChatServer;
+const joinedAt = "2026-12-25T10:00:00.000Z";
+const stateWith = (channelId: string) =>
+  [
+    actions.addChannel({ id: channelId, name: "general", kind: "TEXT" }),
+    actions.addMember({ id: ANN, name: "Ann", joinedAt }),
+    actions.addMember({ id: BOB, name: "Bob", joinedAt }),
+  ].reduce((doc, action) => reducer(doc, action), utils.createDocument()).state
+    .global;
+
+type Resolver = (
+  parent: unknown,
+  args: object,
+  context: Context,
+) => Promise<unknown>;
+
+/**
+ * An API for the chats "s1" and "s2" and the conversation "talk", all of Ann
+ * and Bob. Each has one channel. `next` is the API after a restart.
+ */
+function setUp() {
+  const relationalDb = createTestRelationalDb();
+  const recent = new Map<string, object>();
+  const sent: Array<PushPayload & { to: string }> = [];
+  const answers: PushAnswer[] = [];
+  const next = () => {
+    holder[CACHE] = { open: new Map(), recent, locks: new Map() };
+    const routes = new Map<
+      string,
+      (request: unknown, ctx: { params: Record<string, string> }) => Response
+    >();
+    const route = (path: string, _options: unknown, handler: never) => {
+      routes.set(path, handler);
+      return { dispose() {} };
+    };
+    const api = new PowerChatApiSubgraph({
+      relationalDb,
+      readClient: { get: () => Promise.reject(new Error("not asked for")) },
+      authorizationService: {
+        config: { policy: "DOCUMENT_PERMISSIONS" },
+        canRead: () => Promise.resolve(true),
+      },
+      http: { get: route, post: route, baseUrl: "https://sb.example/api" },
+    } as unknown as SubgraphArgs);
+    const loadServer = (_read: unknown, id: string) => {
+      if (id === "gone") return Promise.reject(new Error("no such chat"));
+      const isTalk = id === "talk";
+      const participants = [
+        { id: ANN, name: "Ann" },
+        { id: BOB, name: "Bob" },
+      ];
+      return Promise.resolve({
+        id,
+        state: stateWith(`${id}-general`),
+        version: 1,
+        document: null,
+        conversation: isTalk ? { kind: "DIRECT", participants } : null,
+      });
+    };
+    for (const [key, value] of Object.entries({
+      loadServer,
+      isConversation: (_read: unknown, id: string) =>
+        Promise.resolve(id === "talk"),
+      serverDriveId: () => Promise.resolve("drive-1"),
+      barred: () => Promise.resolve(null),
+      assertCanRead: () => Promise.resolve(),
+      retryMirrors: () => Promise.resolve(),
+      tendRecordings: () => {},
+    })) {
+      Object.defineProperty(api, key, { value });
+    }
+    const { pushService } = api as unknown as { pushService: PushService };
+    vi.spyOn(pushService, "send").mockImplementation((device, payload) => {
+      sent.push({ ...payload, to: device.endpoint });
+      return Promise.resolve(answers.shift() ?? { status: 201 });
+    });
+    const as = (address: string) =>
+      ({ user: { address }, clients: { read: {} } }) as unknown as Context;
+    const ask = (name: string, address: string, args: object) =>
+      (api.resolvers.Mutation as Record<string, Resolver>)[name](
+        {},
+        args,
+        as(address),
+      );
+    return {
+      api,
+      ask,
+      /** Bob's window in a chat reports. */
+      beat: (serverId: string, more: object = {}) =>
+        ask("powerChatHeartbeat", BOB, {
+          serverId,
+          userId: BOB,
+          userName: "Bob",
+          windowId: "w1",
+          active: true,
+          ...more,
+        }),
+      close: async (windowId: string) =>
+        routes.get("leave/:windowId")?.({}, { params: { windowId } }),
+    };
+  };
+  let n = 0;
+  /** Ann's message, as the API has it. */
+  const message = (serverId: string, content: string, id = `m${++n}`) => {
+    const it = {
+      id,
+      serverId,
+      channelId: `${serverId}-general`,
+      authorId: ANN,
+      authorName: "Ann",
+      content,
+      createdAt: new Date().toISOString(),
+      deleted: false,
+      reply: null,
+      attachments: [],
+      reactions: [],
+    };
+    recent.set(id, it);
+    return it;
+  };
+  const post = async (
+    { api }: { api: PowerChatApiSubgraph },
+    serverId: string,
+    content: string,
+  ) => {
+    const it = message(serverId, content);
+    const { state } = await api.loadServer({} as never, serverId);
+    api.notifyOf(it as never, state);
+    await settle();
+  };
+  const phone = (serverId: string, more: object = {}) => ({
+    endpoint: PHONE,
+    ...KEYS,
+    userId: BOB,
+    serverId,
+    drivePath: "/d/chat",
+    hideText: false,
+    ...more,
+  });
+  return { next, recent, sent, answers, message, post, phone };
+}
+
+/** The database answers in its own time, which stands still here. */
+const settle = async () => {
+  for (let i = 0; i < 40; i++) await new Promise((go) => setImmediate(go));
+};
+const pass = async (ms: number) => {
+  await settle();
+  for (let left = ms; left > 0; left -= 1000) {
+    await vi.advanceTimersByTimeAsync(1000);
+    await settle();
+  }
+};
+
+let running: PowerChatApiSubgraph[] = [];
+let s: ReturnType<typeof setUp>;
+const start = async (setup = false) => {
+  const instance = s.next();
+  running.push(instance.api);
+  if (setup) await instance.api.onSetup();
+  const db = await instance.api.pushes();
+  return { ...instance, db };
+};
+beforeEach(() => {
+  vi.useFakeTimers({
+    toFake: [
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+      "Date",
+    ],
+  });
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  s = setUp();
+});
+afterEach(async () => {
+  for (const api of running) await api.onDisconnect();
+  running = [];
+  delete holder[CACHE];
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+it("holds back what is new in the chat someone uses, and not in another", async () => {
+  const on = await start();
+  for (const id of ["s1", "s2"]) {
+    await saveSubscription(on.db, s.phone(id), joinedAt);
+  }
+  await on.beat("s1");
+  await s.post(on, "s1", "@Bob in this one");
+  await s.post(on, "s2", "@Bob in another");
+  // Their conversations are in view in each.
+  await s.post(on, "talk", "and to you");
+  await pass(8000);
+  expect(s.sent.map(({ body }) => body)).toEqual(["@Bob in another"]);
+  await pass(30_000);
+  expect(s.sent.map(({ body }) => body).sort()).toEqual([
+    "@Bob in another",
+    "@Bob in this one",
+    "and to you",
+  ]);
+});
+
+it("believes no late report of a window that has closed", async () => {
+  const on = await start(true);
+  await saveSubscription(on.db, s.phone("s1"), joinedAt);
+  await on.beat("s1");
+  expect((await on.close("w1"))?.status).toBe(204);
+  // It was on its way when the page closed.
+  await on.beat("s1", { chimes: "here" });
+  await s.post(on, "s1", "@Bob hello");
+  await pass(6000);
+  expect(s.sent.map(({ body }) => body)).toEqual(["@Bob hello"]);
+  // By the browser's Back it is a new window, which counts at once.
+  await on.close("w1");
+  await on.beat("s1", { windowId: "w2" });
+  await s.post(on, "s1", "@Bob again");
+  await pass(12_000);
+  expect(s.sent).toHaveLength(1);
+});
+
+it("goes on after a restart, also when one chat can't be read", async () => {
+  const before = await start(true);
+  await saveSubscription(before.db, s.phone("s1"), joinedAt);
+  await saveSubscription(before.db, s.phone("s2"), joinedAt);
+  for (const [i, serverId] of ["gone", "s1"].entries()) {
+    const it = s.message(serverId, `@Bob ${serverId}`);
+    const createdAt = new Date(Date.now() - 10_000 + i).toISOString();
+    await addDue(before.db, { ...it, createdAt, mentioned: true }, [BOB]);
+  }
+  await setPreference(before.db, BOB, "s2", "", { level: "ALL" });
+  await s.post(before, "s2", "@Bob just before");
+  await s.post(before, "s2", "and more");
+  await pass(2000);
+  // Nothing goes out any more from where it stopped.
+  await before.api.onDisconnect();
+  const after = await start(true);
+  await pass(15_000);
+  expect(s.sent).toEqual([]);
+  await pass(25_000);
+  expect(s.sent.map(({ body }) => body)).toEqual([
+    "@Bob s1",
+    "@Bob just before",
+    "Ann: and more",
+  ]);
+  const left = await leftDue(after.db, new Date().toISOString());
+  expect(left.map(({ messageId }) => messageId)).toEqual(["m1"]);
+});
+
+it("sends a message as it was edited, or not at all once deleted", async () => {
+  const on = await start();
+  await saveSubscription(on.db, s.phone("s1"), joinedAt);
+  await setPreference(on.db, BOB, "s1", "", { level: "ALL" });
+  s.answers.push({ status: 503 }, { status: 503 }, { status: 503 });
+  await s.post(on, "s1", "@Bob the password is hunter2");
+  await pass(6000);
+  const change = (id: string, change: object) =>
+    s.recent.set(id, { ...s.recent.get(id), ...change });
+  change("m1", { content: "@Bob never mind" });
+  await pass(10_000);
+  expect(s.sent.map(({ body }) => body)).toEqual([
+    "@Bob the password is hunter2",
+    "@Bob never mind",
+  ]);
+  change("m1", { content: "", deleted: true });
+  await pass(70_000);
+  expect(s.sent).toHaveLength(2);
+});
+
+it("sends nothing of a chat that was muted while it waited", async () => {
+  const on = await start();
+  await saveSubscription(on.db, s.phone("s1"), joinedAt);
+  await on.beat("s1");
+  await s.post(on, "s1", "@Bob hello");
+  await pass(10_000);
+  await setPreference(on.db, BOB, "s1", "s1-general", {
+    mutedUntil: "forever",
+  });
+  await pass(60_000);
+  expect(s.sent).toEqual([]);
+});
+
+it("tells of a missed call whoever had it only on their screen", async () => {
+  const on = await start(true);
+  await saveSubscription(on.db, s.phone("s1"), joinedAt);
+  // What the note says by then isn't always how it went for them.
+  s.message("talk", "Call", "call-1");
+  const beat = (active: boolean) =>
+    on.beat("s1", { active, chimes: active ? PHONE : null });
+  await beat(true);
+  on.api.calls.start({
+    id: "call-1",
+    conversationId: "talk",
+    direct: false,
+    callerId: ANN,
+    video: false,
+    others: [{ id: BOB, quiet: false }],
+  });
+  // His window shows it.
+  on.api.calls.shown(BOB, "w1");
+  // Ann waits in the call.
+  await on.ask("powerChatHeartbeat", ANN, {
+    serverId: "talk",
+    userId: ANN,
+    userName: "Ann",
+    windowId: "w2",
+  });
+  const inside = vi.spyOn(on.api.calls, "people").mockReturnValue([ANN]);
+  for (let i = 0; i < 4; i++) {
+    await pass(12_000);
+    await beat(true);
+  }
+  expect(s.sent).toEqual([]);
+  await beat(false);
+  await pass(20_000);
+  expect(s.sent.map(({ body, tag }) => [body, tag])).toEqual([
+    ["Missed call", "talk:talk-general"],
+  ]);
+  inside.mockRestore();
+});
+
+it("tests only a device of whoever asks, and not without end", async () => {
+  const on = await start();
+  await saveSubscription(on.db, s.phone("s1"), joinedAt);
+  const test = (address: string, endpoint = PHONE) =>
+    on.ask("powerChatPushTest", address, { serverId: "s1", endpoint });
+  // Ann knows the address of Bob's phone.
+  expect(await test(ANN)).toEqual({ result: "UNKNOWN", service: "" });
+  expect(s.sent).toEqual([]);
+  expect(await test(BOB)).toEqual({ result: "SENT", service: "Google" });
+  expect(s.sent.map(({ to }) => to)).toEqual([PHONE]);
+  for (let i = 0; i < 29; i++) await test(BOB);
+  await expect(test(BOB)).rejects.toThrow(/many tests/);
+  expect(s.sent).toHaveLength(30);
+  await expect(test(ANN)).resolves.toMatchObject({ result: "UNKNOWN" });
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  await expect(test(BOB)).resolves.toMatchObject({ result: "SENT" });
+});
+
+it("takes no address again that has ended, and says so", async () => {
+  const on = await start();
+  const subscribe = (endpoint: string) =>
+    on.ask("powerChatPushSubscribe", BOB, {
+      serverId: "s1",
+      endpoint,
+      ...KEYS,
+      drivePath: "/d/chat",
+    });
+  expect(await subscribe(PHONE)).toBe(true);
+  s.answers.push({ status: 410 }, { status: 410 }, { status: 410 });
+  await s.post(on, "s1", "@Bob hello");
+  await pass(70_000);
+  expect(await subscriptionsFor(on.db, "s1")).toHaveLength(1);
+  await pass(10_000);
+  expect(await subscriptionsFor(on.db, "s1")).toEqual([]);
+  expect(await subscribe(PHONE)).toBe(false);
+  expect(await subscriptionsFor(on.db, "s1")).toEqual([]);
+  expect(await subscribe(`${PHONE}-2`)).toBe(true);
+  // What another chat's notification found out counts as well.
+  await endSubscription(on.db, `${PHONE}-2`, new Date().toISOString());
+  expect(await subscribe(`${PHONE}-2`)).toBe(false);
+});

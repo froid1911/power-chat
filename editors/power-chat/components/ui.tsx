@@ -1,6 +1,7 @@
 /** Small building blocks shared by the Power Chat components. */
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { useBack } from "../lib/back.js";
 import { initials } from "../lib/format.js";
 import { usePicture } from "../lib/profiles.js";
 import { CloseIcon } from "./icons.js";
@@ -160,6 +161,19 @@ export function Modal({
   fixed?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Going back closes it, where it can be closed at all.
+  useBack(!!onClose, () => onClose?.());
+  // What had the focus gets it back, as the button does that opened this:
+  // else the keys of whoever pressed it go to the page behind.
+  const [opener] = useState(() => document.activeElement);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    return () => {
+      if (!dialog?.contains(document.activeElement)) return;
+      if (opener instanceof HTMLElement && opener.isConnected)
+        opener.focus({ preventScroll: true });
+    };
+  }, [opener]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && onClose) onClose();

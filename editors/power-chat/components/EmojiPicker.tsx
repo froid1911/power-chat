@@ -6,6 +6,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { useBackInHand } from "../lib/back.js";
 import { EMOJI_GROUPS } from "./emoji-data.js";
 
 /** The reactions offered before someone has used any. */
@@ -134,6 +135,7 @@ export function EmojiPicker({
   const ref = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const used = useRecentEmoji();
+  useBackInHand(true, onClose);
 
   useLayoutEffect(() => {
     const update = () => setPos(place(anchor, align));

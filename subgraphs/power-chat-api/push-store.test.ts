@@ -2,6 +2,7 @@ import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing
 import { describe, expect, it } from "vitest";
 import {
   devicesOf,
+  endSubscription,
   levelFor,
   mutedAmong,
   mutesOf,
@@ -45,6 +46,32 @@ describe("the sending keys", () => {
     expect(a).toEqual(b);
     expect(await vapidKeys(db)).toEqual(a);
     expect(a.publicKey).toMatch(/^[\w-]{87}$/);
+  });
+});
+
+describe("an address that a push service has ended", () => {
+  it("isn't taken again, though the browser sends it at each start", async () => {
+    const db = await setUp();
+    expect(await saveSubscription(db, device(1), at(0))).toBe(true);
+    expect(await saveSubscription(db, device(2), at(0))).toBe(true);
+    await endSubscription(db, device(1).endpoint, at(1));
+    await endSubscription(db, device(1).endpoint, at(1));
+    expect(await saveSubscription(db, device(1), at(2))).toBe(false);
+    expect(endpoints(await subscriptionsFor(db, "s1"))).toEqual(
+      endpoints([device(2)]),
+    );
+    // Turned off by its person, it may come back.
+    await removeSubscription(db, device(2).endpoint, ME);
+    expect(await saveSubscription(db, device(2), at(3))).toBe(true);
+  });
+
+  it("is remembered for a while, and not as such", async () => {
+    const db = await setUp();
+    await endSubscription(db, device(1).endpoint, "2026-08-01T00:00:00.000Z");
+    await endSubscription(db, device(2).endpoint, at(0));
+    const rows = await db.selectFrom("push_ended").selectAll().execute();
+    expect(rows).toHaveLength(1);
+    expect(JSON.stringify(rows)).not.toContain("googleapis");
   });
 });
 
@@ -124,10 +151,18 @@ describe("what someone wants to hear", () => {
     expect(await level(db, at(30))).toBe("ALL");
     expect(await mutesOf(db, ME, "s1", at(29))).toEqual({
       level: "ALL",
+      chosen: true,
       server: at(30),
       channels: {},
     });
     expect((await mutesOf(db, ME, "s1", at(30))).server).toBeNull();
+    // Someone who only muted hasn't chosen a level yet.
+    await setPreference(db, ME, "s2", "", { mutedUntil: "forever" });
+    expect(await mutesOf(db, ME, "s2", at(30))).toMatchObject({
+      level: "MENTIONS",
+      chosen: false,
+    });
+    await setPreference(db, ME, "s2", "", { mutedUntil: null });
     const muted = (minute: number) =>
       mutedAmong(db, ME, ["s1", "s2"], at(minute));
     expect([...(await muted(29))]).toEqual(["s1"]);

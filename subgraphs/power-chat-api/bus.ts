@@ -13,6 +13,10 @@ export type ChatEventKind =
   | "MESSAGE_CREATED"
   | "MESSAGE_UPDATED"
   | "MESSAGE_DELETED"
+  /** A preview on a message was closed, or put back. */
+  | "PREVIEWS"
+  /** A message was pinned, or its pin taken away. */
+  | "PINS"
   | "TYPING"
   | "PRESENCE"
   | "CALL_REACTION"

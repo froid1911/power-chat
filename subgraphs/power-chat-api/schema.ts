@@ -70,6 +70,8 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     filesPath: ph.String(),
     /** Where a closing window says so, below the Switchboard's origin. */
     leavePath: ph.String(),
+    /** The page that a web page from a message runs in, below the Switchboard's origin. */
+    runPath: ph.String(),
     maxFileBytes: ph.Int({ required: true }),
     maxFiles: ph.Int({ required: true }),
     /** Extensions nobody may send here (POWER_CHAT_BLOCKED_FILE_TYPES). */
@@ -314,6 +316,19 @@ export const PowerChatMessageLinks = ph.object("PowerChatMessageLinks", {
   },
 });
 
+export const PowerChatPin = ph.object("PowerChatPin", {
+  description: "A message that someone pinned.",
+  fields: {
+    messageId: ph.String({ required: true }),
+    pinnedById: ph.String({ required: true }),
+    /** As they are called now, or were when they pinned it if they left. */
+    pinnedByName: ph.String({ required: true }),
+    pinnedAt: ph.String({ required: true }),
+    /** Null unless the messages were asked for. */
+    message: ph.ref(PowerChatMessage),
+  },
+});
+
 export const PowerChatMessagePage = ph.object("PowerChatMessagePage", {
   fields: {
     messages: ph.list(ph.ref(PowerChatMessage, { required: true }), {
@@ -443,12 +458,32 @@ export const PowerChatPushSettings = ph.object("PowerChatPushSettings", {
       required: true,
       description: "ALL, MENTIONS or NOTHING.",
     }),
+    chosen: ph.Boolean({
+      required: true,
+      description: "Whether they chose the level; else it is the usual one.",
+    }),
     mutedUntil: ph.String({
       description:
         "When the server's mute ends, or `forever`. Null: not muted.",
     }),
     mutedChannels: ph.list(ph.ref(PowerChatMutedChannel, { required: true }), {
       required: true,
+    }),
+  },
+});
+
+export const PowerChatPushTest = ph.object("PowerChatPushTest", {
+  description: "What became of a test notification.",
+  fields: {
+    result: ph.String({
+      required: true,
+      description:
+        "SENT: the push service took it. ENDED: this address no longer works, the browser needs a new one. UNKNOWN: nothing is sent to this device. BUSY: the push service can't take it now. REFUSED: it won't, for the reason in the server's log.",
+    }),
+    service: ph.String({
+      required: true,
+      description:
+        "Whose push service it is: Google, Mozilla, Apple, Microsoft.",
     }),
   },
 });
@@ -479,6 +514,39 @@ export const PowerChatBan = ph.object("PowerChatBan", {
     reason: ph.String(),
     bannedBy: ph.String({ required: true }),
     bannedAt: ph.String({ required: true }),
+    /** READ, WRITE or ADMIN: the access to the drive they still have, though banned. */
+    driveAccess: ph.String(),
+    /** STAYS_OWNER or STAYS_SWITCHBOARD: why they can read stored documents, whatever is done here. */
+    driveStays: ph.String(),
+    /** Whether they can open the chat's document though its drive is closed to them, as when it was linked to another; null if that can't be told. */
+    otherWay: ph.Boolean(),
+    /** The access to the drive that lifting the ban gives back. */
+    givesBack: ph.String(),
+  },
+});
+
+export const PowerChatBanEffect = ph.object("PowerChatBanEffect", {
+  description: "What banning someone would do, before it is done.",
+  fields: {
+    /**
+     * What becomes of their access to the drive: TAKEN (it goes, and comes
+     * back when the ban is lifted), NONE (they have none), STAYS_OWNER,
+     * STAYS_SWITCHBOARD (they run it and read everything), or NO_LISTS (this
+     * Switchboard keeps no access lists).
+     */
+    drive: ph.String({ required: true }),
+    /** READ, WRITE or ADMIN: what they hold now. */
+    level: ph.String(),
+    /** Why the caller can't ban them: they administer the drive more. */
+    refused: ph.String(),
+    /** Whether anyone can open the drive, signed in or not. */
+    driveOpen: ph.Boolean({ required: true }),
+    /** Whether they aren't signed in with Renown. */
+    guest: ph.Boolean({ required: true }),
+    guestsAllowed: ph.Boolean({ required: true }),
+    checksIdentity: ph.Boolean({ required: true }),
+    /** Other chats on this Switchboard that have them as a member, as far as the caller has been there. */
+    otherChats: ph.Int({ required: true }),
   },
 });
 
@@ -552,7 +620,24 @@ export const PowerChatParticipant = ph.object("PowerChatParticipant", {
     online: ph.Boolean({ required: true }),
     /** Whether the caller blocked them. */
     blocked: ph.Boolean({ required: true }),
+    /** Whether a ban keeps them out of this conversation: they get nothing. */
+    banned: ph.Boolean(),
     picture: ph.String({ deprecated: PICTURES_MOVED }),
+  },
+});
+
+export const PowerChatCallReach = ph.object("PowerChatCallReach", {
+  description: "Whether a call reached someone it rings for.",
+  fields: {
+    userId: ph.String({ required: true }),
+    /**
+     * FINDING until it is known. RINGING: one of their windows shows the
+     * call. NOTIFIED: their devices were told, and no window shows it.
+     * NOWHERE: neither.
+     */
+    state: ph.String({ required: true }),
+    /** They use Power Chat right now in an app that doesn't show calls. */
+    unheard: ph.Boolean({ required: true }),
   },
 });
 
@@ -578,6 +663,10 @@ export const PowerChatConversationCall = ph.object(
       ringing: ph.list(ph.String({ required: true }), { required: true }),
       /** Who is in it, or on the way in. */
       people: ph.list(ph.String({ required: true }), { required: true }),
+      /** Whom it reached of those it rings for; empty for whoever isn't in it. */
+      reach: ph.list(ph.ref(PowerChatCallReach, { required: true }), {
+        required: true,
+      }),
     },
   },
 );

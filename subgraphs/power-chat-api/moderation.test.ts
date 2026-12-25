@@ -11,6 +11,7 @@ import {
   type Ban,
   bansOf,
   Door,
+  everyBan,
   guestsAllowed,
   guestsManage,
   liftBan,
@@ -78,6 +79,8 @@ const ban = (userId: string, more: Partial<Ban> = {}): Ban => ({
   reason: null,
   bannedBy: ANN,
   bannedAt: "2026-12-22T10:00:00.000Z",
+  driveLevel: null,
+  member: null,
   ...more,
 });
 
@@ -86,10 +89,22 @@ describe("what is kept", () => {
     const db = await tables();
     await addBan(db, "s1", ban(BOB));
     await addBan(db, "s1", ban(BOB, { reason: "spam" }));
-    expect(await bansOf(db, "s1")).toEqual([ban(BOB, { reason: "spam" })]);
+    expect(await bansOf(db, "s1")).toEqual([
+      ban(BOB, { reason: "spam", old: false }),
+    ]);
     expect(await bansOf(db, "s2")).toEqual([]);
     await liftBan(db, "s1", BOB);
     expect(await bansOf(db, "s1")).toEqual([]);
+  });
+  it("tells a ban from before 1.17.0 apart, which kept nothing", async () => {
+    const db = await tables();
+    await addBan(db, "s1", ban(BOB));
+    await addBan(db, "s1", ban(CLEO, { old: true }));
+    const at = ban(BOB).bannedAt;
+    expect(await everyBan(db)).toEqual([
+      { serverId: "s1", userId: BOB, at, old: false },
+      { serverId: "s1", userId: CLEO, at, old: true },
+    ]);
   });
   it("lets guests in unless a server says otherwise", async () => {
     const db = await tables();
@@ -123,10 +138,11 @@ describe("at the door", () => {
     expect(refusalFor(closed, guest, false)).toBeNull();
   });
   it("rules are remembered for a moment, a failure isn't", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const load = vi.fn(async () => rules);
     load.mockRejectedValueOnce(new Error("database away"));
     const door = new Door(load, 1000);
-    await expect(door.rules("s", 0)).rejects.toThrow("away");
+    await expect(door.rules("s", 0)).rejects.toThrow("Try again");
     expect(await door.rules("s", 1)).toBe(rules);
     await door.rules("s", 900);
     expect(load).toHaveBeenCalledTimes(2);

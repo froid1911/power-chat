@@ -8,6 +8,8 @@ import {
 } from "react";
 import { useActive } from "../lib/active.js";
 import type { ChatApi, Talk } from "../lib/api.js";
+import { useBack } from "../lib/back.js";
+import { useCallReady } from "../lib/call-ready.js";
 import { type CallPlace, calls, isIn } from "../lib/calls.js";
 import { ChatProvider, useChatEvents } from "../lib/chat.js";
 import type { Me } from "../lib/identity.js";
@@ -353,9 +355,12 @@ function OpenTalk({
   const other = otherIn(talk, me.id);
   const [managing, setManaging] = useState(false);
   const [query, setQuery] = useState<string | null>(null);
-  const swipe = useSwipe(useNarrow(), (to) => {
+  const narrow = useNarrow();
+  const swipe = useSwipe(narrow, (to) => {
     if (to === "right") setQuery(null);
   });
+  // On a phone what was found lies over the conversation.
+  useBack(narrow && query !== null, () => setQuery(null));
   const source: TalkSource = api;
 
   // Read while someone uses the window: when it opens, when something new
@@ -373,11 +378,13 @@ function OpenTalk({
   const note = other
     ? shortId(other.userId)
     : `${talk.participants.length} people`;
-  const closed = other?.blocked
-    ? `You blocked ${other.userName}`
-    : talk.participants.length < 2
-      ? "Nobody else is here"
-      : null;
+  const closed = other?.banned
+    ? `${other.userName} is banned and doesn't get messages`
+    : other?.blocked
+      ? `You blocked ${other.userName}`
+      : talk.participants.length < 2
+        ? "Nobody else is here"
+        : null;
 
   const title = talkTitle(talk, me.id);
   const pageCall = useVoice();
@@ -387,6 +394,7 @@ function OpenTalk({
   );
   const start = (work: Promise<void>) =>
     void work.catch((error: Error) => notify(error.message));
+  useCallReady(callPlace ? "conversation" : null);
   const startCall =
     callPlace && !closed && !call && !here
       ? (video: boolean) =>
@@ -635,6 +643,12 @@ function TalkDialog({
                     <span className="font-normal text-[var(--pc-text-3)]">
                       {" "}
                       (you)
+                    </span>
+                  )}
+                  {person.banned && (
+                    <span className="font-normal text-[var(--pc-text-3)]">
+                      {" "}
+                      (banned)
                     </span>
                   )}
                 </span>

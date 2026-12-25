@@ -46,10 +46,18 @@ export function blockedFileTypes(
     .filter(Boolean);
 }
 
+/** Letters that nobody sees and that turn others around: `exe.fdp` reads as `pdf.exe`. */
+const TURNING = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/** A name as it is written, whatever is in it to make it look like another one. */
+export const plainName = (name: string): string => name.replace(TURNING, "");
+
 /** A file name's extension, lower case, without the dot. */
 export function extensionOf(fileName: string): string {
-  const dot = fileName.lastIndexOf(".");
-  return dot > 0 ? fileName.slice(dot + 1).toLowerCase() : "";
+  // Windows drops dots and spaces at the end: `setup.exe.` is a program there.
+  const name = plainName(fileName).replace(/[.\s]+$/, "");
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
 
 const REF = /^attachment:\/\/v1:[0-9a-f]{64}$/;
@@ -106,7 +114,7 @@ export function parseAttachments(
       );
     if (
       typeof fileName !== "string" ||
-      !fileName.trim() ||
+      !plainName(fileName).trim() ||
       fileName.length > 255
     )
       throw new AttachmentInputError(
@@ -133,7 +141,7 @@ export function parseAttachments(
     return {
       id,
       file: ref as AttachmentInput["file"],
-      fileName: fileName.trim(),
+      fileName: plainName(fileName).trim(),
       mimeType: mimeType.toLowerCase(),
       sizeBytes,
       ...(width ? { width } : {}),
@@ -149,7 +157,10 @@ export function attachmentsOf(
   if (!json) return [];
   try {
     const list = JSON.parse(json) as AttachmentDto[];
-    return Array.isArray(list) ? list : [];
+    if (!Array.isArray(list)) return [];
+    return list.map((file) =>
+      file.fileName ? { ...file, fileName: plainName(file.fileName) } : file,
+    );
   } catch {
     return [];
   }

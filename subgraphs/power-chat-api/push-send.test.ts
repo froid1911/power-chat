@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Level, Subscription } from "./push-store.js";
 import {
+  isGone,
   type Posted,
+  type PushAnswer,
   type PushDeps,
   type PushPayload,
   PushSender,
@@ -26,6 +28,7 @@ function world() {
     at: number;
     to: string;
     payload: PushPayload;
+    ttl: number;
   }> = [];
   const w = {
     levels: { bob: "MENTIONS", cleo: "MENTIONS" } as Record<string, Level>,
@@ -37,9 +40,15 @@ function world() {
     hearing: new Set<string>(),
     read: {} as Record<string, string>,
     deleted: new Set<string>(),
+    /** What messages say since they were edited. */
+    edited: {} as Record<string, string>,
     blind: new Set<string>(),
     hideText: false,
-    answers: [] as Array<number | Error>,
+    answers: [] as Array<number | PushAnswer | Error | Promise<PushAnswer>>,
+    /** Who is written down as still to be told, and of which message. */
+    due: [] as string[],
+    /** The same of what is meant for them. */
+    meant: [] as string[],
     removed: [] as string[],
     sent,
     async pass(ms: number) {
@@ -83,14 +92,31 @@ function world() {
       w.hearing.has(id) ||
       (w.devices[id] ?? [id]).some((device) => w.chiming.has(device)),
     lastRead: (id) => Promise.resolve(w.read[id] ?? null),
-    isDeleted: (id) => Promise.resolve(w.deleted.has(id)),
+    current: (message) =>
+      Promise.resolve(
+        w.deleted.has(message.id)
+          ? null
+          : { ...message, content: w.edited[message.id] ?? message.content },
+      ),
     canSee: (id) => Promise.resolve(!w.blind.has(id)),
-    send: (subscription, payload) => {
-      sent.push({ at: time, to: nameOf(subscription), payload });
+    send: (subscription, payload, ttl) => {
+      sent.push({ at: time, to: nameOf(subscription), payload, ttl });
       const answer = w.answers.shift() ?? 201;
-      return answer instanceof Error
-        ? Promise.reject(answer)
-        : Promise.resolve(answer);
+      if (answer instanceof Error) return Promise.reject(answer);
+      return Promise.resolve(
+        typeof answer === "number" ? { status: answer } : answer,
+      );
+    },
+    due: (message, ids, mentioned) => {
+      const waiting = ids.map((id) => `${id} ${message.id}`);
+      w.due.push(...waiting);
+      if (mentioned) w.meant.push(...waiting);
+      return Promise.resolve();
+    },
+    done: (message, ids) => {
+      const told = ids.map((id) => `${id} ${message.id}`);
+      w.due = w.due.filter((entry) => !told.includes(entry));
+      return Promise.resolve();
     },
     remove: (endpoint) => {
       w.removed.push(endpoint);
@@ -99,28 +125,29 @@ function world() {
   };
   const sender = new PushSender(deps);
   let n = 0;
-  const post = (content: string, more: Partial<Posted> = {}) => {
-    const done = sender.posted({
-      id: `m${++n}`,
-      serverId: "s1",
-      driveId: "drive-1",
-      channelId: "c1",
-      channelName: "general",
-      authorId: "ann",
-      authorName: "Ann",
-      content,
-      createdAt: iso(time),
-      replyToAuthorId: null,
-      hasFiles: false,
-      members: [
-        { id: "ann", name: "Ann" },
-        { id: "bob", name: "Bob" },
-        { id: "cleo", name: "Cleo" },
-      ],
-      ...more,
-    });
-    return done;
-  };
+  const post = (content: string, more: Partial<Posted> = {}, only?: string[]) =>
+    sender.posted(
+      {
+        id: `m${++n}`,
+        serverId: "s1",
+        driveId: "drive-1",
+        channelId: "c1",
+        channelName: "general",
+        authorId: "ann",
+        authorName: "Ann",
+        content,
+        createdAt: iso(time),
+        replyToAuthorId: null,
+        hasFiles: false,
+        members: [
+          { id: "ann", name: "Ann" },
+          { id: "bob", name: "Bob" },
+          { id: "cleo", name: "Cleo" },
+        ],
+        ...more,
+      },
+      only,
+    );
   return { ...w, w, post, to: () => sent.map((s) => s.to) };
 }
 
@@ -222,12 +249,35 @@ describe("someone with several devices", () => {
     await w.pass(20_000);
     expect(to()).toEqual([]);
     w.active.add("bob");
+    w.read.bob = iso(0);
     await w.pass(20_000);
     expect(to()).toEqual([]);
     w.active.clear();
     void post("still there?");
     await w.pass(30_000);
     expect(to()).toEqual(["phone"]);
+  });
+
+  it("hears of it soon on the others once the open chat is closed", async () => {
+    const { w, post } = withTwo();
+    w.hearing.add("bob");
+    w.devices.bob = ["phone"];
+    void post("lunch?");
+    await w.pass(7000);
+    w.hearing.clear();
+    await w.pass(10_000);
+    expect(w.sent.map(({ at }) => at)).toEqual([15_000]);
+    // A reload is no reason to ring everywhere.
+    w.hearing.add("bob");
+    void post("@Bob dinner?");
+    await w.pass(7000);
+    w.hearing.clear();
+    await w.pass(4000);
+    w.hearing.add("bob");
+    await w.pass(18_000);
+    expect(w.sent).toHaveLength(1);
+    await w.pass(1000);
+    expect(w.sent).toHaveLength(2);
   });
 
   it("isn't told of a message that was deleted meanwhile", async () => {
@@ -292,6 +342,258 @@ describe("someone with several devices", () => {
       "phone",
       "phone",
     ]);
+  });
+});
+
+describe("someone who uses the chat when a message comes", () => {
+  const inUse = () => {
+    const world_ = world();
+    world_.w.levels = { bob: "ALL", cleo: "NOTHING" };
+    world_.w.active.add("bob");
+    return world_;
+  };
+
+  it("hears of it once they stop without having read it", async () => {
+    const { w, post } = inUse();
+    void post("@Bob lunch?");
+    await w.pass(20 * 60_000);
+    expect(w.sent).toEqual([]);
+    w.active.clear();
+    await w.pass(10_000);
+    expect(w.sent.map(({ to, at }) => [to, at])).toEqual([["bob", 1_210_000]]);
+    expect(w.sent[0].payload.silent).toBe(false);
+  });
+
+  it("doesn't hear of what they read, or what was deleted", async () => {
+    const { w, post } = inUse();
+    void post("@Bob read");
+    await w.pass(1000);
+    void post("@Bob deleted", { channelId: "c2" });
+    await w.pass(60_000);
+    w.read.bob = iso(0);
+    w.deleted.add("m2");
+    w.active.clear();
+    await w.pass(60_000);
+    expect(w.sent).toEqual([]);
+  });
+
+  it("keeps one message waiting in a channel, however many come", async () => {
+    const { w, post } = inUse();
+    const over: string[] = [];
+    for (const text of ["one", "two", "three"]) {
+      void post(text).then(() => over.push(text));
+      await w.pass(60_000);
+    }
+    // Some use a chat all day: what came before mustn't pile up in memory.
+    expect(over).toEqual(["one", "two"]);
+    expect(w.sent).toEqual([]);
+    w.active.clear();
+    await w.pass(10_000);
+    expect(over).toEqual(["one", "two", "three"]);
+    expect(w.sent.map(({ payload }) => payload.title)).toEqual([
+      "#general: 3 new messages",
+    ]);
+  });
+
+  it("isn't told when they only look away for a moment", async () => {
+    const { w, post } = inUse();
+    void post("@Bob lunch?");
+    await w.pass(8000);
+    w.active.clear();
+    await w.pass(5000);
+    w.active.add("bob");
+    await w.pass(60_000);
+    expect(w.sent).toEqual([]);
+  });
+
+  it("gets one notification for each channel, with what was meant for them", async () => {
+    const { w, post } = inUse();
+    void post("one");
+    await w.pass(1000);
+    void post("@Bob two");
+    for (let i = 0; i < 9; i++) {
+      await w.pass(1000);
+      void post(`more ${i}`);
+    }
+    void post("elsewhere", { channelId: "c2", channelName: "random" });
+    void post("and there", { channelId: "c2", channelName: "random" });
+    await w.pass(30_000);
+    w.active.clear();
+    await w.pass(60_000);
+    expect(w.sent.map(({ payload }) => payload.body)).toEqual([
+      "@Bob two",
+      "Ann: and there",
+    ]);
+    expect(w.sent[1].payload.title).toBe("#random: 2 new messages");
+  });
+
+  it("doesn't hear of what they muted since", async () => {
+    const { w, post } = inUse();
+    void post("chatter");
+    void post("@Bob you too", { channelId: "c2" });
+    await w.pass(60_000);
+    w.levels.bob = "NOTHING";
+    w.active.clear();
+    await w.pass(60_000);
+    expect(w.sent).toEqual([]);
+    expect(w.due).toEqual([]);
+  });
+
+  it("is only told of mentions if they chose that meanwhile", async () => {
+    const { w, post } = inUse();
+    void post("chatter");
+    void post("@Bob you too", { channelId: "c2" });
+    await w.pass(60_000);
+    w.levels.bob = "MENTIONS";
+    w.active.clear();
+    await w.pass(60_000);
+    expect(w.sent.map(({ payload }) => payload.body)).toEqual(["@Bob you too"]);
+  });
+
+  it("reads a message as it is by then", async () => {
+    const { w, post } = inUse();
+    void post("@Bob the password is hunter2");
+    void post("@Bob you too", { channelId: "c2" });
+    await w.pass(60_000);
+    w.edited = { m1: "@Bob never mind", m2: "you all" };
+    w.levels.bob = "MENTIONS";
+    w.active.clear();
+    await w.pass(60_000);
+    // The other one no longer names them.
+    expect(w.sent.map(({ payload }) => payload.body)).toEqual([
+      "@Bob never mind",
+    ]);
+  });
+
+  it("hears one sound when there is news in many channels", async () => {
+    const { w, post } = inUse();
+    w.devices.bob = ["desk", "phone"];
+    for (let i = 0; i < 20; i++) {
+      void post(`news ${i}`, { channelId: `c${i}` });
+    }
+    await w.pass(60_000);
+    w.active.clear();
+    await w.pass(20_000);
+    for (const device of ["desk", "phone"]) {
+      const sent = w.sent.filter(({ to }) => to === device);
+      expect(new Set(sent.map(({ payload }) => payload.tag)).size).toBe(20);
+      expect(sent.map(({ payload }) => payload.silent)).toEqual([
+        false,
+        ...Array.from({ length: 19 }, () => true),
+      ]);
+    }
+    // What comes later is heard again.
+    void post("@Bob lunch?");
+    await w.pass(5000);
+    expect(w.sent.slice(40).map(({ payload }) => payload.silent)).toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  it("hears the sound with another when the one that made it was refused", async () => {
+    const { w, post } = inUse();
+    void post("one", { channelId: "c1" });
+    void post("two", { channelId: "c2" });
+    await w.pass(60_000);
+    w.answers = [503];
+    w.active.clear();
+    await w.pass(30_000);
+    expect(w.sent.map(({ payload }) => [payload.tag, payload.silent])).toEqual([
+      ["s1:c1", false],
+      ["s1:c2", true],
+      ["s1:c1", false],
+    ]);
+  });
+
+  it("hears of the rest once they read what was meant for them", async () => {
+    const { w, post } = inUse();
+    void post("@Bob one");
+    await w.pass(1000);
+    void post("two");
+    await w.pass(1000);
+    void post("three");
+    await w.pass(20_000);
+    w.read.bob = iso(0);
+    w.deleted.add("m3");
+    w.active.clear();
+    await w.pass(20_000);
+    expect(w.sent.map(({ payload }) => payload.body)).toEqual(["Ann: two"]);
+  });
+});
+
+describe("what was still to be told", () => {
+  it("is written down until everyone was told, or needs no telling", async () => {
+    const { w, post } = world();
+    void post("@everyone");
+    await w.pass(0);
+    expect(w.due).toEqual(["bob m1", "cleo m1"]);
+    w.active.add("cleo");
+    await w.pass(5000);
+    expect(w.due).toEqual(["cleo m1"]);
+    w.read.cleo = iso(0);
+    w.active.clear();
+    await w.pass(10_000);
+    expect(w.due).toEqual([]);
+    void post("@everyone oops");
+    w.deleted.add("m2");
+    await w.pass(5000);
+    expect(w.due).toEqual([]);
+  });
+
+  it("stays written down while an update waits, or a push is sent again", async () => {
+    const { w, post } = world();
+    w.levels = { bob: "ALL", cleo: "NOTHING" };
+    void post("one");
+    await w.pass(5000);
+    void post("two");
+    await w.pass(6000);
+    expect(w.sent).toHaveLength(1);
+    expect(w.due).toEqual(["bob m2"]);
+    w.answers = [503];
+    await w.pass(5000);
+    expect(w.sent).toHaveLength(2);
+    expect(w.due).toEqual(["bob m2"]);
+    await w.pass(10_000);
+    expect(w.sent).toHaveLength(3);
+    expect(w.due).toEqual([]);
+  });
+
+  it("keeps what mentions someone, whatever comes after it", async () => {
+    const { w, post } = world();
+    w.levels = { bob: "ALL", cleo: "NOTHING" };
+    w.active.add("bob");
+    void post("@Bob lunch?");
+    await w.pass(20_000);
+    for (const text of ["one", "two"]) {
+      void post(text);
+      await w.pass(20_000);
+    }
+    expect(w.due).toEqual(["bob m1", "bob m3"]);
+    expect(w.meant).toEqual(["bob m1"]);
+    void post("@Bob dinner?");
+    await w.pass(20_000);
+    expect(w.due).toEqual(["bob m4"]);
+    w.active.clear();
+    await w.pass(20_000);
+    expect(w.due).toEqual([]);
+    expect(w.sent).toHaveLength(1);
+  });
+
+  it("is told after a restart, to nobody else", async () => {
+    const { w, post, to } = world();
+    w.due = ["bob m1", "cleo m1", "gone m1"];
+    w.levels = { bob: "MENTIONS", cleo: "NOTHING" };
+    void post("@everyone", {}, ["bob", "cleo", "gone"]);
+    await w.pass(5000);
+    expect(to()).toEqual(["bob"]);
+    expect(w.due).toEqual([]);
+    w.levels = { bob: "NOTHING", cleo: "MENTIONS" };
+    w.due = ["bob m2"];
+    void post("@everyone again", {}, ["bob"]);
+    await w.pass(5000);
+    expect(to()).toEqual(["bob"]);
+    expect(w.due).toEqual([]);
   });
 });
 
@@ -399,34 +701,240 @@ describe("a busy channel", () => {
 });
 
 describe("when the push service refuses", () => {
-  it("forgets a subscription that is gone twice, not once", async () => {
+  it("forgets a subscription that is gone for a minute, not for a moment", async () => {
     const { w, post } = world();
-    w.answers = [410, 410];
+    w.answers = [410, 410, 410];
     void post("@Bob a");
-    await w.pass(16_000);
+    await w.pass(70_000);
+    expect(w.removed).toEqual([]);
+    await w.pass(6000);
     expect(w.removed).toEqual(["https://push.example/bob"]);
-    w.answers = [404, 201];
+    // As Google does with one that was made just now.
+    w.answers = [410, 404, 201];
     void post("@Cleo b");
-    await w.pass(16_000);
+    await w.pass(80_000);
     expect(w.removed).toHaveLength(1);
+    expect(w.sent.map(({ to }) => to).slice(3)).toEqual([
+      "cleo",
+      "cleo",
+      "cleo",
+    ]);
   });
 
   it("forgets one made for another key, which will never work", async () => {
     const { w, post } = world();
-    w.answers = [403, 403];
+    w.answers = [403, 403, 403];
     void post("@Bob a");
-    await w.pass(16_000);
+    await w.pass(76_000);
     expect(w.removed).toEqual(["https://push.example/bob"]);
   });
 
-  it("tries a failure once more, keeps the subscription, and never throws", async () => {
+  it("keeps a device when it is this server's token that is refused", async () => {
+    // As Google and Apple say it, asked in December 2026.
+    const byToken = [
+      "permission denied: invalid JWT provided",
+      "permission denied: exp claim MUST NOT be more than 24 hours from the time of the request",
+      "BadJwtToken",
+    ];
+    const byKey = [
+      "the VAPID credentials in the authorization header do not correspond to the credentials used to create the subscriptions.",
+      "VapidPkHashMismatch",
+      "",
+    ];
+    const gone = (reason: string) => isGone({ status: 403, reason });
+    expect(byToken.map(gone)).toEqual([false, false, false]);
+    expect(byKey.map(gone)).toEqual([true, true, true]);
     const { w, post } = world();
-    w.answers = [500, new Error("timeout")];
-    const done = post("@Bob a");
-    await w.pass(16_000);
-    await expect(done).resolves.toBeUndefined();
-    expect(w.sent).toHaveLength(2);
+    // By then the token is another one, or the server's clock is right.
+    w.answers = [401, { status: 403, reason: byToken[0] }];
+    void post("@Bob a");
+    await w.pass(10 * 60_000);
+    expect(w.sent.map(({ at }) => at)).toEqual([5000, 15_000, 75_000]);
     expect(w.removed).toEqual([]);
+  });
+
+  it("tries failures again, keeps the subscription, and never throws", async () => {
+    const { w, post } = world();
+    w.answers = [500, new Error("timeout"), 503, 500];
+    const done = post("@Bob a");
+    await w.pass(60 * 60_000);
+    await expect(done).resolves.toBeUndefined();
+    expect(w.sent.map(({ at }) => at)).toEqual([5000, 15_000, 75_000, 375_000]);
+    expect(w.removed).toEqual([]);
+    // The next message starts from the beginning.
+    w.answers = [500];
+    void post("@Bob b");
+    await w.pass(60_000);
+    expect(w.sent.slice(4).map(({ payload }) => payload.body)).toEqual([
+      "@Bob b",
+      "@Bob b",
+    ]);
+  });
+
+  it("waits as long as it is asked to, and still makes a sound then", async () => {
+    const { w, post } = world();
+    w.levels = { bob: "ALL", cleo: "NOTHING" };
+    w.answers = [{ status: 429, retryAfterMs: 20_000 }];
+    void post("a");
+    await w.pass(24_000);
+    expect(w.sent).toHaveLength(1);
+    await w.pass(1000);
+    expect(w.sent[1]).toMatchObject({ at: 25_000, payload: { silent: false } });
+    w.answers = [{ status: 429, retryAfterMs: 24 * 60 * 60_000 }];
+    void post("b");
+    await w.pass(16 * 60_000);
+    expect(w.sent).toHaveLength(4);
+  });
+
+  it("doesn't repeat one that was read, or that a later one stands for", async () => {
+    const { w, post } = world();
+    w.answers = [503];
+    void post("@Bob read meanwhile");
+    await w.pass(6000);
+    w.read.bob = iso(0);
+    await w.pass(60_000);
+    expect(w.sent).toHaveLength(1);
+    w.answers = [503];
+    void post("@Bob first");
+    await w.pass(6000);
+    void post("@Bob second");
+    await w.pass(60_000);
+    expect(w.sent.slice(1).map(({ payload }) => payload.body)).toEqual([
+      "@Bob first",
+      "@Bob second",
+    ]);
+  });
+
+  it("sends again on time, however many messages come meanwhile", async () => {
+    for (const [content, conversation] of [
+      ["hi", "DIRECT"],
+      ["@Bob hi", undefined],
+    ] as const) {
+      const { w, post } = world();
+      w.levels = { bob: "ALL", cleo: "NOTHING" };
+      w.answers = [503, 503, 503];
+      for (let i = 0; i < 4; i++) {
+        void post(`${content} ${i}`, { conversation });
+        await w.pass(8000);
+      }
+      await w.pass(10 * 60_000);
+      // The same pauses as for one message, and the newest is told.
+      expect(w.sent.map(({ at }) => at)).toEqual([
+        5000, 15_000, 75_000, 375_000,
+      ]);
+      expect(w.sent.at(-1)?.payload.body).toMatch(/hi 3$/);
+      expect(w.sent.at(-1)?.payload.silent).toBe(false);
+      expect(w.due).toEqual([]);
+    }
+  });
+
+  it("asks nothing of a service that wants a pause until it is over", async () => {
+    const { w, post } = world();
+    w.answers = [{ status: 429, retryAfterMs: 60_000 }];
+    for (let i = 0; i < 4; i++) {
+      void post(`@Bob ${i}`);
+      await w.pass(2000);
+    }
+    await w.pass(10 * 60_000);
+    expect(w.sent.map(({ at }) => at)).toEqual([5000, 65_000]);
+  });
+
+  it("tries a message as often as any, also one that came late", async () => {
+    const { w, post } = world();
+    w.answers = [503, 503, 503, 503, 503];
+    void post("@Bob early");
+    await w.pass(369_000);
+    void post("@Bob late");
+    await w.pass(20 * 60_000);
+    // The early one is given up at 375 seconds, the late one isn't.
+    expect(w.sent.map(({ at }) => at / 1000)).toEqual([
+      5, 15, 75, 375, 675, 975,
+    ]);
+    expect(w.sent.at(-1)?.payload.body).toBe("@Bob late");
+  });
+
+  it("tells of what came while one was on its way", async () => {
+    const { w, post } = world();
+    w.levels = { bob: "ALL", cleo: "NOTHING" };
+    let taken = () => {};
+    w.answers = [
+      new Promise<PushAnswer>((resolve) => {
+        taken = () => resolve({ status: 201 });
+      }),
+    ];
+    void post("@Bob one");
+    await w.pass(5000);
+    void post("@Bob two");
+    void post("three", { channelId: "c2" });
+    await w.pass(6000);
+    expect(w.sent.map(({ payload }) => payload.body)).toEqual([
+      "@Bob one",
+      "three",
+    ]);
+    taken();
+    await w.pass(0);
+    expect(w.sent[2]).toMatchObject({ payload: { body: "@Bob two" } });
+    expect(w.sent).toHaveLength(3);
+  });
+
+  it("doesn't send what was deleted, edited or muted meanwhile", async () => {
+    const { w, post } = world();
+    w.levels = { bob: "ALL", cleo: "NOTHING" };
+    const tellOf = async (change: (id: string) => void) => {
+      const before = w.sent.length;
+      w.answers = [503];
+      void post("the password is hunter2", { channelId: `c${before}` });
+      await w.pass(6000);
+      change(`m${w.due.at(-1)?.split(" m")[1]}`);
+      await w.pass(60_000);
+      return w.sent.slice(before + 1).map(({ payload }) => payload.body);
+    };
+    expect(await tellOf((id) => w.deleted.add(id))).toEqual([]);
+    expect(
+      await tellOf((id) => {
+        w.edited[id] = "never mind";
+      }),
+    ).toEqual(["never mind"]);
+    expect(
+      await tellOf(() => {
+        w.levels.bob = "NOTHING";
+      }),
+    ).toEqual([]);
+  });
+
+  it("believes that an address ended only after a minute", async () => {
+    const { w, post } = world();
+    w.answers = [410, 410, 410];
+    for (let i = 0; i < 3; i++) {
+      void post(`@Bob ${i}`);
+      await w.pass(1000);
+    }
+    await w.pass(70_000);
+    expect(w.removed).toEqual([]);
+    await w.pass(3000);
+    expect(w.removed).toEqual(["https://push.example/bob"]);
+    expect(w.sent.map(({ at }) => at)).toEqual([5000, 15_000, 75_000]);
+  });
+
+  it("gives up on one that would be refused again", async () => {
+    const { w, post } = world();
+    w.answers = [413];
+    void post("@Bob a");
+    await w.pass(10 * 60_000);
+    expect(w.sent).toHaveLength(1);
+    expect(w.removed).toEqual([]);
+  });
+});
+
+describe("a device that is off", () => {
+  it("gets what is meant for someone in person for longer", async () => {
+    const { w, post } = world();
+    w.levels = { bob: "ALL", cleo: "NOTHING" };
+    void post("for everyone");
+    void post("@Bob for you", { channelId: "c2" });
+    void post("for you", { channelId: "c3", conversation: "DIRECT" });
+    await w.pass(5000);
+    expect(w.sent.map(({ ttl }) => ttl / 3600)).toEqual([4, 12, 12]);
   });
 });
 

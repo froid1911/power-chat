@@ -12,6 +12,7 @@ import { useSyncExternalStore } from "react";
 import type { ChatApi, TalkCall } from "./api.js";
 import { type AudioSettings, audioSettings } from "./audio-settings.js";
 import { callChannelOf, callTag } from "./call-note.js";
+import { type CallReach, reachMemory, ringsAt } from "./call-reach.js";
 import type { Me } from "./identity.js";
 import { takeDown } from "./notices.js";
 import type { Pictures } from "./pictures.js";
@@ -23,7 +24,13 @@ import { type VoiceState, voice } from "./voice.js";
 type CallApi = TalkSource &
   Pick<
     ChatApi,
-    "features" | "joinVoice" | "heartbeat" | "leave" | "ring" | "answerCall"
+    | "features"
+    | "joinVoice"
+    | "heartbeat"
+    | "leave"
+    | "ring"
+    | "answerCall"
+    | "call"
   >;
 /** Who is looking, and where their chat is. */
 export type CallPlace = {
@@ -64,6 +71,10 @@ type Deps = {
   /** Takes the notification of a call off this device. */
   unnotify: (conversationId: string) => void;
   openDrive: (driveId: string) => void;
+  /** Keeps whom a call of this page reached, for the line it leaves. */
+  remember: (callId: string, reach: readonly CallReach[]) => void;
+  /** Tells when the page is looked at again, until the returned call. */
+  seen: (listener: () => void) => () => void;
 };
 
 /** Whether the page's voice call is the one in this conversation. */
@@ -178,11 +189,14 @@ export function createCalls(deps: Deps) {
     const { place, id } = mine;
     const call = callIn(place, id);
     if (call) mine.known = true;
+    // The server forgets a call with its end; what it left stays.
+    if (call?.reach) deps.remember(call.id, call.reach);
+    // Only while it rings somewhere: the tone says that it does.
     calling(
       now.phase === "connected" &&
         call?.callerId === place.me.id &&
         !call.answeredAt &&
-        call.ringing.length > 0,
+        call.ringing.some((id) => ringsAt(call, id)),
     );
     // The server forgets when it restarts, so whoever still talks stays.
     if (!call && mine.known && store.calls(place.api)) {
@@ -273,10 +287,14 @@ export function createCalls(deps: Deps) {
       places.add(place);
       void askLeavePath(place);
       const stop = store.watch(place.api, look);
+      // A page that was put away hears nothing. Opened again, from the
+      // notification of a call, it asks at once: a call rings 45 seconds.
+      const unseen = deps.seen(() => void store.refreshCalls(place.api));
       look();
       return () => {
         places.delete(place);
         stop();
+        unseen();
         look();
       };
     },
@@ -341,6 +359,19 @@ export const calls = createCalls({
   endpoint: (api) => pushDevice.endpointAt(api).catch(() => null),
   unnotify: (id) => void takeDown(callTag(id)),
   openDrive: setSelectedDrive,
+  remember: (callId, reach) => reachMemory.note(callId, reach),
+  seen: (listener) => {
+    if (typeof document === "undefined") return () => undefined;
+    const look = () => {
+      if (document.visibilityState === "visible") listener();
+    };
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("pageshow", look);
+    return () => {
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("pageshow", look);
+    };
+  },
 });
 
 export function useCalls(): CallsState {

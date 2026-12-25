@@ -1,0 +1,142 @@
+/** Calls as the whole API puts them through: who uses it, and which devices. */
+import type { Context, SubgraphArgs } from "@powerhousedao/reactor-api";
+import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import pkg from "../../package.json" with { type: "json" };
+import { FIND_MS } from "./calls.js";
+import { PowerChatApiSubgraph } from "./index.js";
+
+const ANN = `0x${"a".repeat(40)}`;
+const BOB = `0x${"b".repeat(40)}`;
+const CACHE = Symbol.for("power-chat.cache");
+const holder = globalThis as unknown as Record<symbol, unknown>;
+
+type Resolver = (
+  parent: unknown,
+  args: object,
+  context: Context,
+) => Promise<unknown>;
+type SeenCall = {
+  reach: Array<{ userId: string; state: string; unheard: boolean }>;
+};
+
+/** An API with the conversation "talk" of Ann and Bob, and Bob's devices. */
+function setUp() {
+  holder[CACHE] = { open: new Map(), recent: new Map(), locks: new Map() };
+  const route = () => ({ dispose() {} });
+  const api = new PowerChatApiSubgraph({
+    relationalDb: createTestRelationalDb(),
+    readClient: { get: () => Promise.reject(new Error("not asked for")) },
+    authorizationService: {
+      config: { policy: "DOCUMENT_PERMISSIONS" },
+      canRead: () => Promise.resolve(true),
+    },
+    http: { get: route, post: route, baseUrl: "https://sb.example/api" },
+  } as unknown as SubgraphArgs);
+  const participants = [
+    { id: ANN, name: "Ann" },
+    { id: BOB, name: "Bob" },
+  ];
+  const talk = {
+    id: "talk",
+    state: { members: participants, channels: [] },
+    conversation: { kind: "DIRECT", participants },
+  };
+  const devices: Array<{ userId: string; endpoint: string }> = [];
+  const send = vi.fn(() => Promise.resolve({ status: 201 }));
+  for (const [key, value] of Object.entries({
+    glance: () => Promise.resolve(talk),
+    loadServer: () => Promise.resolve(talk),
+    isConversation: () => Promise.resolve(true),
+    assertCanUseServer: () => Promise.resolve(),
+    shownAs: () => Promise.resolve({ name: "Bob", color: null }),
+    presenceFor: () => Promise.resolve([]),
+    devicesFor: () => Promise.resolve(devices),
+    pushService: { send },
+  })) {
+    Object.defineProperty(api, key, { value });
+  }
+  const ask = (kind: "Query" | "Mutation", name: string, args: object) => {
+    const { userId, viewerId } = args as Record<string, string | undefined>;
+    return (api.resolvers[kind] as Record<string, Resolver>)[name]({}, args, {
+      user: { address: userId ?? viewerId ?? ANN },
+      clients: { read: {} },
+    } as unknown as Context);
+  };
+  return {
+    ask,
+    devices,
+    send,
+    /** Ann calls Bob. */
+    ring: () =>
+      api.calls.start({
+        id: "call-1",
+        conversationId: "talk",
+        direct: true,
+        callerId: ANN,
+        video: false,
+        others: [{ id: BOB, quiet: false }],
+      }),
+    /** What Ann is told of it. */
+    reach: async () => {
+      const calls = await ask("Query", "powerChatCalls", { viewerId: ANN });
+      return (calls as SeenCall[])[0].reach;
+    },
+    /** Bob uses the chat in one of his windows. */
+    use: () =>
+      ask("Mutation", "powerChatHeartbeat", {
+        serverId: "talk",
+        userId: BOB,
+        userName: "Bob",
+        windowId: "w1",
+        active: true,
+      }),
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  delete holder[CACHE];
+});
+/** Lets the server's own waits pass. */
+const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+it("tells the caller how many devices took the notification", async () => {
+  const { devices, ring, reach, send } = setUp();
+  devices.push({ userId: BOB, endpoint: "https://fcm.googleapis.com/bob" });
+  ring();
+  await pass(100);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(await reach()).toEqual([
+    { userId: BOB, state: "NOTIFIED", unheard: false },
+  ]);
+});
+
+it("knows who uses the chat, in an app that shows no calls", async () => {
+  const { ring, reach, use } = setUp();
+  await use();
+  ring();
+  await pass(FIND_MS);
+  expect(await reach()).toEqual([
+    { userId: BOB, state: "NOWHERE", unheard: true },
+  ]);
+});
+
+it("knows whose app shows calls, also when none does now", async () => {
+  const { ask, ring, reach, use } = setUp();
+  await ask("Query", "powerChatCalls", { viewerId: BOB, windowId: "w1" });
+  await use();
+  ring();
+  await pass(FIND_MS);
+  expect(await reach()).toEqual([
+    { userId: BOB, state: "NOWHERE", unheard: false },
+  ]);
+});
+
+it("says which version it is", async () => {
+  const { ask } = setUp();
+  expect(await ask("Query", "powerChatVersion", {})).toBe(pkg.version);
+});

@@ -4,6 +4,7 @@
  */
 import { useActive } from "./active.js";
 import { pushDevice } from "./push-browser.js";
+import { thisWindow } from "./this-window.js";
 import { useCanChime } from "./use-sound.js";
 import { ProfilesProvider } from "./profiles.js";
 import { createOutbox, OUTBOX_KEY, type Unsent } from "./outbox.js";
@@ -101,7 +102,23 @@ export function useCourier(api: ChatApi, userId: string): void {
 /** Channels someone was in lately: by whose chat it is, and the channel. */
 const pages = createPages(12, 60);
 
-/** Keeps what is remembered of a conversation up to date while it is closed. */
+/** What links lead to, as this person sees it, and what they close. */
+function previewsOf(api: ChatApi, userId: string): Previews {
+  return previewsFor(
+    api.graphqlBase,
+    userId,
+    (messageIds) => api.forViewer(userId).previews(messageIds),
+    (messageId, link, closed) =>
+      api.forViewer(userId).closePreview(messageId, link, closed),
+  );
+}
+
+/**
+ * One's own events, whichever chat is open: they keep up to date what is
+ * remembered of a conversation while it is closed, and the previews. That one
+ * was closed or put back comes here for a conversation, and for a channel
+ * when this person did it on another device.
+ */
 export function hearInTalk(
   api: ChatApi,
   userId: string,
@@ -111,6 +128,7 @@ export function hearInTalk(
   if (channelId) {
     pages.hear(`${writerOf(api, serverId, userId)}|${channelId}`, event);
   }
+  previewsOf(api, userId).hear(event);
 }
 
 /** What each Switchboard offered when last asked. */
@@ -189,22 +207,24 @@ export function ChatProvider({
   useEffect(() => {
     if (connected) outbox.wake();
   }, [connected]);
-  const previews = useMemo(
-    () =>
-      previewsFor(`${viewerApi.graphqlBase}|${me.id}`, (messageIds) =>
-        viewerApi.previews(messageIds),
-      ),
-    [viewerApi, me.id],
-  );
+  const previews = useMemo(() => previewsOf(api, me.id), [api, me.id]);
+  const wasUp = useRef(false);
+  useEffect(() => {
+    // The stream is up, for a chat that was opened or after a break: what
+    // was closed meanwhile wasn't heard of, so the previews are asked for.
+    if (!connected) return;
+    previews.catchUp(wasUp.current);
+    wasUp.current = true;
+  }, [connected, previews]);
+  // A conversation's events are heard already: see hearInTalk.
+  const hearsPreviews = !events;
   useEffect(
     () =>
       hub.on((event) => {
         if (event.channelId) pages.hear(`${writer}|${event.channelId}`, event);
-        if (event.message && event.kind !== "MESSAGE_CREATED") {
-          previews.changed(event.message);
-        }
+        if (hearsPreviews) previews.hear(event);
       }),
-    [hub, writer, previews],
+    [hub, writer, previews, hearsPreviews],
   );
   const value = useMemo(
     () => ({
@@ -735,9 +755,6 @@ export function useTyping(channelId: string | null): string[] {
 
 // ── presence ──────────────────────────────────────────────────────────────
 
-/** Tells this window apart from the person's other ones. */
-const WINDOW_ID = crypto.randomUUID();
-
 /** The list after news of one person; without a time they left. */
 export function withPresence(
   people: PresenceUser[],
@@ -760,6 +777,8 @@ export function usePresence(): PresenceUser[] {
   const leavePath = features?.leavePath ?? null;
   // Where this window plays a sound, a notification needn't make another.
   const canChime = useCanChime();
+  /** How often the browser's Back showed this page again. */
+  const [returns, setReturns] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -767,7 +786,9 @@ export function usePresence(): PresenceUser[] {
       const endpoint =
         canChime &&
         (await pushDevice.endpoint(api, serverId).catch(() => null));
-      if (!alive) return;
+      // The browser hides a page that closes, after the page said so. Were
+      // that reported too, their phone would stay quiet for a while.
+      if (!alive || thisWindow.isClosed()) return;
       const asked = Date.now();
       await api
         .heartbeat({
@@ -775,7 +796,7 @@ export function usePresence(): PresenceUser[] {
           userId: me.id,
           userName: me.name,
           avatarColor: me.color,
-          windowId: WINDOW_ID,
+          windowId: thisWindow.id(),
           active,
           // Without notifications here, it still sounds here.
           chimes: canChime ? endpoint || "here" : null,
@@ -796,7 +817,17 @@ export function usePresence(): PresenceUser[] {
       clearInterval(timer);
     };
     // Back after a break, both sides want to know at once.
-  }, [api, serverId, me.id, me.name, me.color, active, canChime, connected]);
+  }, [
+    api,
+    serverId,
+    me.id,
+    me.name,
+    me.color,
+    active,
+    canChime,
+    connected,
+    returns,
+  ]);
 
   // Only on leaving: neither a new name nor what the server offers is that.
   const latest = useRef({ name: me.name, leavePath });
@@ -811,19 +842,26 @@ export function usePresence(): PresenceUser[] {
           userId: me.id,
           userName: latest.current.name,
           leaving: true,
-          windowId: WINDOW_ID,
+          windowId: thisWindow.id(),
         })
         .catch(() => undefined);
     };
     // The page may be gone before the heartbeat is out; the beacon isn't lost.
     const close = () => {
       const { leavePath } = latest.current;
-      if (leavePath) api.leave(leavePath, WINDOW_ID);
+      thisWindow.close();
+      if (leavePath) api.leave(leavePath, thisWindow.id());
       leave();
     };
+    // The browser's Back may show the same page again.
+    const open = () => {
+      if (thisWindow.reopen()) setReturns((n) => n + 1);
+    };
     window.addEventListener("pagehide", close);
+    window.addEventListener("pageshow", open);
     return () => {
       window.removeEventListener("pagehide", close);
+      window.removeEventListener("pageshow", open);
       leave();
     };
   }, [api, serverId, me.id]);

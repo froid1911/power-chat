@@ -4,6 +4,7 @@
  * and it stays when another chat drive opens.
  */
 import type { ChatApi, ChatEvent, Talk, TalkCall } from "./api.js";
+import { isBanned } from "./bans.js";
 import { callTag } from "./call-note.js";
 import type { Channel, ServerState } from "./server.js";
 import { createOwnReads, noNotices, type Notices, notices } from "./notices.js";
@@ -22,6 +23,8 @@ export type TalkSource = Pick<
 >;
 type EventListener = (event: ChatEvent) => void;
 
+/** Tells this page apart from the person's others. */
+const WINDOW_ID = crypto.randomUUID();
 /** How often to ask again while the server catches up. */
 export const CATCH_UP_MS = 10_000;
 /** The same while there is a call, should news of it get lost. */
@@ -45,6 +48,12 @@ type Entry = {
   stop: () => void;
   /** An answer asked for before a change must not undo it. */
   version: number;
+  /** Questions for the list so far, and the latest that was answered. */
+  asked: number;
+  answered: number;
+  /** When it was last asked for, and when the one at hand was. */
+  askedAt: number;
+  listedAt: number;
   soon: ReturnType<typeof setTimeout> | null;
 };
 
@@ -70,13 +79,40 @@ export function createTalkStore(
   };
 
   const load = async (entry: Entry): Promise<void> => {
-    const version = ++entry.version;
-    const [talks, catchingUp] = await Promise.all([
-      notices
+    const nth = ++entry.asked;
+    const { version } = entry;
+    const askedAt = Date.now();
+    entry.askedAt = askedAt;
+    // Better no word of it than one that stays.
+    const behind = entry.source.talksCatchingUp().catch(() => false);
+    const show = async (talks: Talk[] | null): Promise<void> => {
+      const catchingUp = await behind;
+      // A newer question was answered first.
+      if (nth < entry.answered) return;
+      if (entry.catchingUp !== catchingUp) {
+        entry.catchingUp = catchingUp;
+        told(entry);
+      }
+      if (entry.again) clearTimeout(entry.again);
+      entry.again =
+        catchingUp && entry.listeners.size > 0
+          ? setTimeout(() => void load(entry), catchUpMs)
+          : null;
+      if (!talks || version !== entry.version) return;
+      entry.answered = nth;
+      entry.listedAt = askedAt;
+      entry.talks = talks;
+      told(entry);
+    };
+    await new Promise<void>((shown) => {
+      void notices
         .askTidily(
           async () => {
             const talks = await entry.source.talks();
-            // Whether one of them rings, if that is being asked too.
+            await show(talks);
+            // The list is there. Only taking down notifications waits, for
+            // whether one of them rings, if that is being asked too.
+            shown();
             await entry.callsAsked;
             return talks;
           },
@@ -85,22 +121,10 @@ export function createTalkStore(
               (t) => t.unread === 0 && tagsOf(entry, t.id).includes(tag),
             ),
         )
-        .catch(() => null),
-      // Better no word of it than one that stays.
-      entry.source.talksCatchingUp().catch(() => false),
-    ]);
-    if (entry.catchingUp !== catchingUp) {
-      entry.catchingUp = catchingUp;
-      told(entry);
-    }
-    if (entry.again) clearTimeout(entry.again);
-    entry.again =
-      catchingUp && entry.listeners.size > 0
-        ? setTimeout(() => void load(entry), catchUpMs)
-        : null;
-    if (!talks || version !== entry.version) return;
-    entry.talks = talks;
-    told(entry);
+        // Offline: keep what we have. Banned: there is nothing to have.
+        .catch((error: unknown) => show(isBanned(error) ? [] : null))
+        .finally(shown);
+    });
   };
   /**
    * At once with each event: in a tab that nobody sees, a timer may take a
@@ -116,7 +140,9 @@ export function createTalkStore(
   const askForCalls = async (entry: Entry): Promise<void> => {
     do {
       entry.callsStale = false;
-      const calls = await entry.source.calls().catch(() => entry.calls);
+      const calls = await entry.source
+        .calls(WINDOW_ID)
+        .catch((error: unknown) => (isBanned(error) ? [] : entry.calls));
       if (JSON.stringify(calls) !== JSON.stringify(entry.calls)) {
         entry.calls = calls;
         told(entry);
@@ -190,6 +216,10 @@ export function createTalkStore(
       events: new Set(),
       stop: () => undefined,
       version: 0,
+      asked: 0,
+      answered: 0,
+      askedAt: 0,
+      listedAt: 0,
       soon: null,
     };
     entries.set(key, entry);
@@ -261,6 +291,15 @@ export function createTalkStore(
     },
 
     refresh: (source: TalkSource): Promise<void> => load(entryFor(source)),
+
+    /** Asks for the list, unless that was done since then. */
+    renew(source: TalkSource, since: number): void {
+      const entry = entryFor(source);
+      if (entry.askedAt < since) void load(entry);
+    },
+    /** When the list at hand was asked for; 0 without one. */
+    listedAt: (source: TalkSource): number =>
+      entries.get(keyOf(source))?.listedAt ?? 0,
 
     markRead(source: TalkSource, id: string, at?: string): void {
       const entry = entryFor(source);

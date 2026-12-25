@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import type { ChatMessage } from "../lib/api.js";
+import type { ChatMessage, Pin } from "../lib/api.js";
 import { isCallNote } from "../lib/call-note.js";
 import { gifOf } from "../lib/files.js";
 import {
@@ -11,11 +11,15 @@ import {
 } from "../lib/format.js";
 import { useNames } from "../lib/profiles.js";
 import { mentions, type Mentioned } from "../lib/mentions.js";
+import { isPinnable } from "../lib/pins.js";
 import { LONG_PRESS_MS, usePull } from "../lib/swipe.js";
+import { useUnsaved } from "../lib/unsaved.js";
+import { CodeBlock } from "./CodeBlock.js";
 import { EmojiPicker, type PickerAnchor } from "./EmojiPicker.js";
 import { EditIcon, ReplyIcon, SmileIcon } from "./icons.js";
 import { GifEmbed, MessageFiles } from "./MessageFiles.js";
 import { MessageMenu } from "./MessageMenu.js";
+import { PinMark } from "./Pins.js";
 import { PersonButton } from "./ProfileCard.js";
 import { LinkPreviews } from "./LinkPreviews.js";
 import { MessageToolbar } from "./MessageToolbar.js";
@@ -44,6 +48,8 @@ export type MessageActions = {
   onCopy: (message: ChatMessage) => void;
   /** Copies an address that opens this message. */
   onCopyLink: (message: ChatMessage) => void;
+  /** Pins it, or takes its pin away. */
+  onPin: (message: ChatMessage, pinned: boolean) => void;
   /** Sends a refused message once more. */
   onRetry: (messageId: string) => void;
   /** Drops a message that wasn't delivered. */
@@ -69,6 +75,8 @@ export const MessageItem = memo(function MessageItem({
   who,
   roleColor,
   canModerate,
+  pin,
+  canPin = false,
   highlighted,
   active = false,
   is24h,
@@ -81,6 +89,9 @@ export const MessageItem = memo(function MessageItem({
   who: Mentioned;
   roleColor?: string;
   canModerate: boolean;
+  /** Set while it is pinned. */
+  pin?: Pin;
+  canPin?: boolean;
   highlighted: boolean;
   /** Picked with the arrow keys in the message list. */
   active?: boolean;
@@ -101,6 +112,7 @@ export const MessageItem = memo(function MessageItem({
   const [reaction, setReaction] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
+  useUnsaved(editing);
   const [draft, setDraft] = useState(message.content);
   const editRef = useRef<HTMLTextAreaElement>(null);
   const press = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -357,8 +369,10 @@ export const MessageItem = memo(function MessageItem({
             >
               {stamp(message.createdAt, is24h)}
             </time>
+            {pin && !message.deleted && <PinMark pin={pin} />}
           </div>
         )}
+        {grouped && pin && !message.deleted && <PinMark pin={pin} />}
         {editing ? (
           <div className="mt-1">
             <textarea
@@ -385,14 +399,16 @@ export const MessageItem = memo(function MessageItem({
             This message was deleted.
           </p>
         ) : fromCall ? (
-          <CallNote content={message.content} own={own} />
+          <CallNote id={message.id} content={message.content} own={own} />
         ) : gif ? (
           <GifEmbed url={gif} />
         ) : message.content || message.editedAt ? (
           <div
             className={`pc-message-text ${bigEmoji ? "text-[40px] leading-[1.2]" : "text-[var(--pc-text)]/95"}`}
           >
-            {renderMessage(message.content, who)}
+            {renderMessage(message.content, who, (code, language) => (
+              <CodeBlock code={code} language={language} message={message} />
+            ))}
             {message.editedAt && (
               <span
                 className="ml-1 align-baseline text-[11px] text-[var(--pc-text-3)]"
@@ -502,6 +518,12 @@ export const MessageItem = memo(function MessageItem({
           onReply={() => actions.onReply(message)}
           onCopy={message.content ? () => actions.onCopy(message) : undefined}
           onCopyLink={() => actions.onCopyLink(message)}
+          pinned={!!pin}
+          onPin={
+            canPin && isPinnable(message)
+              ? () => actions.onPin(message, !pin)
+              : undefined
+          }
           onEdit={canEdit ? startEdit : undefined}
           onDelete={
             own || canModerate

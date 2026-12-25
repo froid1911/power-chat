@@ -18,6 +18,12 @@ async function shown(): Promise<Notice[]> {
   return lists.flat();
 }
 
+/** Whether a notification with this tag is on the screen. */
+export async function isShown(tag: string): Promise<boolean> {
+  const notices = await shown().catch(() => []);
+  return notices.some((notice) => notice.tag === tag);
+}
+
 /** Takes down the notifications with this tag. */
 export async function takeDown(tag: string): Promise<void> {
   const notices = await shown().catch(() => []);

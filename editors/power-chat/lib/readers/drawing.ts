@@ -1,0 +1,105 @@
+/**
+ * How much an SVG drawing draws. Its parts can be used again and again, also
+ * by one another: a file of 3 KB can stand for a hundred million shapes, and a
+ * tab that draws them dies. So they are counted before a browser gets them.
+ */
+import { parseXml, type XmlElement } from "./xml.js";
+
+/** A detailed map has some ten thousand. */
+export const MOST_SHAPES = 200_000;
+
+/** What counts of a part of a drawing, whoever parsed it. */
+export type Part<T> = {
+  id: string | null;
+  /** The parts it uses, by their ids. */
+  uses: string[];
+  inside: Iterable<T>;
+};
+
+/** How many parts are drawn for `root`, each as often as it is used. */
+export function drawnBy<T>(root: T, read: (part: T) => Part<T>): number {
+  const parts = new Map<T, Part<T>>();
+  const named = new Map<string, T>();
+  const all = [root];
+  for (let each = all.pop(); each !== undefined; each = all.pop()) {
+    const part = read(each);
+    parts.set(each, part);
+    if (part.id !== null && !named.has(part.id)) named.set(part.id, each);
+    all.push(...part.inside);
+  }
+  const counts = new Map<T, number>();
+  const count = (each: T): number => {
+    const before = counts.get(each);
+    if (before !== undefined) return before;
+    // One that uses itself isn't drawn there.
+    counts.set(each, 0);
+    const { uses, inside } = parts.get(each)!;
+    let sum = 1;
+    for (const child of inside) sum += count(child);
+    for (const id of uses) {
+      const used = named.get(id);
+      if (used !== undefined) sum += count(used);
+    }
+    counts.set(each, sum);
+    return sum;
+  };
+  try {
+    return count(root);
+  } catch (error) {
+    // Thousands in one another: browsers have their trouble with them, too.
+    if (error instanceof RangeError) return Number.POSITIVE_INFINITY;
+    throw error;
+  }
+}
+
+/** The parts that an attribute names, as `#shape` or `url(#shape)`. */
+export function usedBy(name: string, value: string): string[] {
+  if (/^(?:xlink:)?href$/i.test(name))
+    return /^\s*#/.test(value) ? [value.trim().slice(1)] : [];
+  return Array.from(
+    value.matchAll(/url\(\s*["']?#([^"')]+)["']?\s*\)/gi),
+    ([, id]) => id,
+  );
+}
+
+const read = ({
+  name,
+  attributes,
+  children,
+}: XmlElement): Part<XmlElement> => ({
+  id: attributes.id ?? null,
+  // A link leads to a part, and doesn't draw it.
+  uses: Object.entries(attributes).flatMap(([key, value]) =>
+    name === "a" && /href$/i.test(key) ? [] : usedBy(key, value ?? ""),
+  ),
+  inside: children.filter((child) => typeof child !== "string"),
+});
+
+/** Names for a piece of the file, which browsers put in where the names are: shapes, too. */
+const HIDES = /<!ENTITY\s+[^>"']*(?:"[^"]*[<&]|'[^']*[<&])/i;
+
+/** Whether an SVG is too much for a tab. One that can't be read isn't drawn anyway. */
+export function isTooMuch(svg: string): boolean {
+  if (HIDES.test(svg)) return true;
+  try {
+    return drawnBy(parseXml(svg), read) > MOST_SHAPES;
+  } catch {
+    return false;
+  }
+}
+
+/** The SVG in a `data:` address, or null for anything else. */
+export function drawingIn(link: string): string | null {
+  const found = /^data:image\/svg\+xml([^,]*),/i.exec(link);
+  if (!found) return null;
+  const rest = link.slice(found[0].length);
+  try {
+    if (!/;\s*base64\s*$/i.test(found[1])) return decodeURIComponent(rest);
+    const bytes = Uint8Array.from(atob(rest.replace(/\s+/g, "")), (letter) =>
+      letter.charCodeAt(0),
+    );
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return null;
+  }
+}

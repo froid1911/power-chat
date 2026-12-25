@@ -4,7 +4,13 @@
  * keep that for their own "back". A message pulled to the left is replied to
  * or edited.
  */
-import { useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { RefObject, TouchEvent } from "react";
 
 export type Swipe = "left" | "right";
@@ -51,13 +57,28 @@ function trackFinger() {
 /** Follows one finger, and says once when it has swiped. */
 export function followFinger() {
   const finger = trackFinger();
+  let side: Swipe | null = null;
   return {
-    ...finger,
+    start(x: number, y: number, at: number) {
+      side = null;
+      finger.start(x, y, at);
+    },
     move(x: number, y: number, at: number): Swipe | null {
       const dx = finger.move(x, y, at);
-      if (dx === null || Math.abs(dx) < DISTANCE) return null;
+      if (dx === null) return null;
+      side ??= dx > 0 ? "right" : "left";
+      if (Math.abs(dx) < DISTANCE) return null;
       finger.stop();
       return dx > 0 ? "right" : "left";
+    },
+    /**
+     * The side it went to, from its first step sideways until it is lifted:
+     * for that long the touch is no scroll.
+     */
+    side: () => side,
+    stop() {
+      side = null;
+      finger.stop();
     },
   };
 }
@@ -97,8 +118,32 @@ function maySwipe(target: Element, area: Element, to: Swipe): boolean {
 export function useSwipe(enabled: boolean, onSwipe: (swipe: Swipe) => void) {
   const [finger] = useState(followFinger);
   const may = useRef({ left: false, right: false });
+  const act = useRef(onSwipe);
+  useLayoutEffect(() => {
+    act.current = onSwipe;
+  });
+  // React listens to touches in a way that can't keep the browser out of
+  // them. It has to stay out of a sideways one: else it takes a quick swipe
+  // for a scroll that still glides when the finger is gone, and the tap that
+  // follows it, on what the swipe brought in, only for a halt.
+  const follow = useCallback(
+    (area: HTMLElement | null) => {
+      if (!area) return;
+      const onMove = (e: globalThis.TouchEvent) => {
+        const [touch] = Array.from(e.touches);
+        const swipe = finger.move(touch.clientX, touch.clientY, e.timeStamp);
+        const side = finger.side();
+        if (side && may.current[side] && e.cancelable) e.preventDefault();
+        if (swipe && may.current[swipe]) act.current(swipe);
+      };
+      area.addEventListener("touchmove", onMove, { passive: false });
+      return () => area.removeEventListener("touchmove", onMove);
+    },
+    [finger],
+  );
   return {
     "data-swipe": "",
+    ref: follow,
     onTouchStart: (e: TouchEvent<HTMLElement>) => {
       finger.stop();
       if (!enabled || e.touches.length !== 1) return;
@@ -111,11 +156,6 @@ export function useSwipe(enabled: boolean, onSwipe: (swipe: Swipe) => void) {
       };
       const [touch] = Array.from(e.touches);
       finger.start(touch.clientX, touch.clientY, e.timeStamp);
-    },
-    onTouchMove: (e: TouchEvent<HTMLElement>) => {
-      const [touch] = Array.from(e.touches);
-      const swipe = finger.move(touch.clientX, touch.clientY, e.timeStamp);
-      if (swipe && may.current[swipe]) onSwipe(swipe);
     },
     onTouchEnd: finger.stop,
     onTouchCancel: finger.stop,

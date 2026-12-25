@@ -1,5 +1,6 @@
 /** Emoji in a voice room: the bar to pick them, and how they float by. */
 import { type RefObject, useEffect, useRef, useState } from "react";
+import { useBackInHand } from "../lib/back.js";
 import { useChatEvents } from "../lib/chat.js";
 import { EmojiPicker } from "./EmojiPicker.js";
 import { PlusIcon } from "./icons.js";
@@ -71,6 +72,8 @@ export function ReactionBar({
 }) {
   const bar = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState<HTMLElement | null>(null);
+  // Going back closes this bar, never the call it belongs to.
+  useBackInHand(true, onClose);
   useEffect(() => {
     if (more) return;
     const onDown = (e: MouseEvent) => {
