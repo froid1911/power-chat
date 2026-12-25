@@ -6,7 +6,9 @@ import {
   formatTime,
   useClockChoice,
 } from "../lib/clock.js";
+import type { OwnName } from "../lib/api.js";
 import { AVATAR_COLORS } from "../lib/identity.js";
+import { usePicture } from "../lib/profiles.js";
 import { type ServerState, shortId } from "../lib/server.js";
 import { MemberChecklist } from "./ChannelAccessDialog.js";
 import { LockIcon, PowerChatMark } from "./icons.js";
@@ -187,13 +189,84 @@ function RenownLink({ url, children }: { url: string; children: ReactNode }) {
   );
 }
 
-/** The profile of someone whose name comes from Renown: shown, not changed. */
+function kindLabel({ kind, name }: OwnName): string {
+  if (kind === "DISPLAY_NAME") return "display name";
+  if (kind === "HANDLE") return "handle";
+  return name.endsWith(".eth") ? "ENS name" : "username";
+}
+
+/** Which of their names at Renown someone goes by. A choice counts at once. */
+function NameField({
+  names,
+  chosen,
+  onChoose,
+}: {
+  names: OwnName[];
+  chosen: string | null;
+  onChoose: (kind: OwnName["kind"]) => Promise<void>;
+}) {
+  const [picked, setPicked] = useState<OwnName["kind"] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const current =
+    names.find(({ kind }) => kind === picked) ??
+    names.find(({ name }) => name === chosen);
+  const pick = async (kind: OwnName["kind"]) => {
+    setPicked(kind);
+    setBusy(true);
+    setError(null);
+    try {
+      await onChoose(kind);
+    } catch (e) {
+      setPicked(picked);
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <fieldset className="mb-5" disabled={busy}>
+      <legend className="mb-1.5 text-[13px] font-medium text-[var(--pc-text-2)]">
+        The name people see
+      </legend>
+      {names.map((option) => (
+        <label
+          key={option.kind}
+          className="flex cursor-pointer items-baseline gap-2.5 rounded-md px-2 py-1.5 hover:bg-[var(--pc-hover)]"
+        >
+          <input
+            type="radio"
+            name="pc-name"
+            checked={option === current}
+            onChange={() => void pick(option.kind)}
+            className="accent-[var(--pc-amber)]"
+          />
+          <span className="min-w-0 break-words text-[15px]">{option.name}</span>
+          <span className="shrink-0 text-[13px] text-[var(--pc-text-3)]">
+            {kindLabel(option)}
+          </span>
+        </label>
+      ))}
+      {error && (
+        <p role="alert" className="mt-1 text-[13px] text-[var(--pc-danger)]">
+          Couldn't change it: {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+/** The piece of an address that tells two people of one name apart. */
+const MARK = / \([0-9a-f]{4,40}\)$/i;
+
+/** The profile of someone whose name comes from Renown. */
 export function RenownProfileDialog({
   userId,
   name,
   color,
-  renownName,
-  hasPicture,
+  names,
+  chosen,
+  onChoose,
   editUrl,
   onClose,
 }: {
@@ -201,13 +274,16 @@ export function RenownProfileDialog({
   /** What they are called here. */
   name: string;
   color: string;
-  /** Their name at Renown, once it is known. */
-  renownName: string | null;
-  hasPicture: boolean;
+  /** Their names at Renown, once they are known. */
+  names: OwnName[];
+  /** The one of them that they go by. */
+  chosen: string | null;
+  onChoose: (kind: OwnName["kind"]) => Promise<void>;
   editUrl: string | null;
   onClose: () => void;
 }) {
   const times = useClockChoice();
+  const picture = usePicture(userId);
   return (
     <Modal title="Your profile" onClose={onClose}>
       <div className="mb-5 flex items-center gap-4">
@@ -219,16 +295,19 @@ export function RenownProfileDialog({
           </p>
         </div>
       </div>
-      {renownName && renownName !== name && (
+      {MARK.test(name) && (
         <p className="mb-3 text-[14px] text-[var(--pc-text-2)]">
-          Someone here is already called “{renownName}”, so a piece of your
-          address follows your name.
+          Someone here is already called “{name.replace(MARK, "")}”, so a piece
+          of your address follows your name.
         </p>
+      )}
+      {names.length > 1 && (
+        <NameField names={names} chosen={chosen} onChoose={onChoose} />
       )}
       <p className="mb-5 text-[14px] text-[var(--pc-text-2)]">
         Your name and picture come from your Renown profile. Changes there show
         here within a few minutes.
-        {!hasPicture && " You have no picture there yet."}
+        {picture === null && " You have no picture there yet."}
       </p>
       <ClockField value={times} onChange={clock.set} />
       <div className="mt-6 flex items-center justify-between gap-2">

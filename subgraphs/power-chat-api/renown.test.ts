@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   chosenName,
   readProfiles,
+  realNames,
   RenownSource,
   renownUrl,
   shownName,
@@ -16,12 +17,33 @@ const members = (...list: Array<[string, string]>) => ({
 });
 
 describe("the name someone has at Renown", () => {
-  const name = (more: object) => chosenName({ ethAddress: FRANK, ...more });
+  const names = (more: object) => realNames({ ethAddress: FRANK, ...more });
+  const name = (more: object, chosen: string | null = null) =>
+    chosenName(names(more), chosen);
   it("is the display name, then the handle, then the username", () => {
     const all = { displayName: " Ada L. ", handle: "ada", username: "ada.eth" };
     expect(name(all)).toBe("Ada L.");
     expect(name({ ...all, displayName: "  " })).toBe("ada");
     expect(name({ username: "ada.eth" })).toBe("ada.eth");
+  });
+  it("is another one of them if they chose so, as long as it is there", () => {
+    const all = { displayName: "Ada L.", handle: "ada", username: "ada.eth" };
+    expect(name(all, "HANDLE")).toBe("ada");
+    expect(name(all, "USERNAME")).toBe("ada.eth");
+    expect(name({ ...all, username: "0x2BbE...3aC6" }, "USERNAME")).toBe(
+      "Ada L.",
+    );
+  });
+  it("is offered once, and never as an address", () => {
+    expect(
+      names({ displayName: "ada", handle: "ada", username: "ada.eth" }),
+    ).toEqual([
+      { kind: "DISPLAY_NAME", name: "ada" },
+      { kind: "USERNAME", name: "ada.eth" },
+    ]);
+    expect(names({ handle: "ada", username: "0x2BbE...3aC6" })).toEqual([
+      { kind: "HANDLE", name: "ada" },
+    ]);
   });
   it.each([
     {},
@@ -139,14 +161,11 @@ describe("reading profiles", () => {
           data: {
             renownUsers: [
               {
-                documentId: "d1",
                 ethAddress: FRANK.toUpperCase().replace("0X", "0x"),
                 displayName: "Frank",
-                avatar: `attachment://v1:${"c".repeat(64)}`,
-                userImage: "https://a.example/x.png",
+                handle: "frank",
               },
               {
-                documentId: "d9",
                 ethAddress: `0x${"9".repeat(40)}`,
                 displayName: "Not asked for",
               },
@@ -160,38 +179,52 @@ describe("reading profiles", () => {
     expect([...got]).toEqual([
       [
         FRANK,
-        {
-          name: "Frank",
-          picture: `${base}/api/@powerhousedao/renown-package/media/d1/avatar?v=cccccccccccc`,
-        },
+        [
+          { kind: "DISPLAY_NAME", name: "Frank" },
+          { kind: "HANDLE", name: "frank" },
+        ],
       ],
-      [OTHER, { name: null, picture: null }],
+      [OTHER, []],
     ]);
   });
 
-  it("falls back to Renown's profile call", async () => {
+  it("doesn't make do with the older call when the newer one fails", async () => {
+    for (const failure of [
+      [503, {}],
+      [200, { data: null, errors: [{ message: "Try again" }] }],
+    ] satisfies [number, unknown][]) {
+      const base: string = await fake((path) => {
+        if (path === "/api/switchboard") {
+          return [200, { endpoint: `${base}/graphql` }];
+        }
+        return path === "/api/profile"
+          ? [200, { profile: { username: "frank.eth", ethAddress: FRANK } }]
+          : failure;
+      });
+      await expect(
+        readProfiles([FRANK], new RenownSource(base)),
+      ).rejects.toThrow();
+      server!.closeAllConnections();
+      server!.close();
+    }
+  });
+
+  it("falls back to the older call at a Renown without the newer one", async () => {
     const base = await fake((path, body) =>
       path === "/api/profile"
         ? [
             200,
             {
               profile: body.includes(FRANK)
-                ? {
-                    username: "frank.eth",
-                    userImage: "https://a.example/x.png",
-                    ethAddress: FRANK,
-                  }
+                ? { username: "frank.eth", ethAddress: FRANK }
                 : null,
             },
           ]
         : [404, {}],
     );
     const got = await readProfiles([FRANK, OTHER], new RenownSource(base));
-    expect(got.get(FRANK)).toEqual({
-      name: "frank.eth",
-      picture: "https://a.example/x.png",
-    });
-    expect(got.get(OTHER)).toEqual({ name: null, picture: null });
+    expect(got.get(FRANK)).toEqual([{ kind: "USERNAME", name: "frank.eth" }]);
+    expect(got.get(OTHER)).toEqual([]);
   });
 
   it("fails, rather than saying nobody has a name, when Renown is down or slow", async () => {

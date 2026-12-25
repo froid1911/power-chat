@@ -5,6 +5,7 @@
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import {
+  chooseKind,
   type KnownProfile,
   type ProfilesDB,
   profilesOf,
@@ -12,6 +13,7 @@ import {
 } from "./profile-store.js";
 import {
   BATCH,
+  type NameKind,
   readProfiles,
   type RenownAnswer,
   type RenownSource,
@@ -100,5 +102,13 @@ export class ProfileBook {
     ]);
     clearTimeout(timer);
     return (await this.known([address])).get(address);
+  }
+
+  /** Has someone go by another of their names. False if they have none such. */
+  async choose(address: string, kind: NameKind): Promise<boolean> {
+    const profile = await this.latest(address);
+    if (!profile?.names.some((name) => name.kind === kind)) return false;
+    await chooseKind(await this.db(), address, kind);
+    return true;
   }
 }

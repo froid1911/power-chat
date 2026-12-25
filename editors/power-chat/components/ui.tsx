@@ -1,5 +1,5 @@
 /** Small building blocks shared by the Power Chat components. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { initials } from "../lib/format.js";
 import { usePicture } from "../lib/profiles.js";
@@ -13,13 +13,10 @@ export function Avatar({
   className = "",
   speaking = false,
   userId,
-  picture,
 }: {
   name: string;
   /** Whose it is, to show their picture. */
   userId?: string;
-  /** Their picture in another place than the chat that is open. */
-  picture?: { place: string; version: string | null };
   color?: string | null;
   size?: number;
   status?: "online" | "offline" | null;
@@ -28,8 +25,7 @@ export function Avatar({
 }) {
   // Anyone may write a color into a document: nothing else gets into the style.
   const bg = /^#[\da-f]{3,8}$/i.test(color ?? "") ? color : "#7a7290";
-  const url = usePicture(userId, picture);
-  const [broken, setBroken] = useState<string | null>(null);
+  const picture = usePicture(userId);
   return (
     <span
       className={`relative inline-flex shrink-0 select-none items-center justify-center rounded-full font-semibold ${speaking ? "pc-speaking" : ""} ${className}`}
@@ -42,13 +38,13 @@ export function Avatar({
       }}
       aria-hidden="true"
     >
-      {url && url !== broken ? (
+      {picture ? (
         <img
-          src={url}
+          src={picture}
           alt=""
           draggable={false}
+          referrerPolicy="no-referrer"
           className="absolute inset-0 h-full! w-full! max-w-none! rounded-full object-cover"
-          onError={() => setBroken(url)}
         />
       ) : (
         initials(name)

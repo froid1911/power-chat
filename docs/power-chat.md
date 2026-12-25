@@ -114,7 +114,7 @@ How it works: the app hashes and uploads the bytes with Connect's attachment cli
 | `POWER_CHAT_MAX_FILE_MB`                          | `8`                     | The largest file a message may carry.                                                                |
 | `POWER_CHAT_BLOCKED_FILE_TYPES`                   | none                    | Extensions nobody may send, such as `exe,msi,bat,scr`.                                               |
 | `CLAMAV_HOST`, `CLAMAV_PORT`, `CLAMAV_TIMEOUT_MS` | off, `3310`, `30000`    | Scan files with a clamd server before anyone downloads them.                                         |
-| `RENOWN_URL`                                      | `https://www.renown.id` | Where sign-ins are checked, and names and pictures come from.                                        |
+| `RENOWN_URL`                                      | `https://www.renown.id` | Where sign-ins are checked, and names come from.                                                     |
 | `GIPHY_API_KEY`                                   | off                     | Turns on GIF search. Keep it out of git: in Vetra, put it in the project's `.env`, which is ignored. |
 | `GIPHY_MAX_CALLS_PER_HOUR`                        | `100`                   | Giphy calls this Switchboard may make an hour. Raise it with a production key.                       |
 | `GIPHY_RATING`                                    | `r`                     | The highest Giphy content rating shown.                                                              |
@@ -131,7 +131,9 @@ The Chat Server model enforces this from version 2, so a member can't take anoth
 
 ## Names and pictures from Renown
 
-On a Switchboard that checks identity, someone signed in with Renown is called what they are called there: their display name, else their handle, else their username. Their profile dialog shows name and picture with a link to edit them at the Renown that Connect uses. Guests, and an open Switchboard, know nothing of Renown and stay as they were.
+On a Switchboard that checks identity, someone signed in with Renown is called what they are called there: their display name, else their handle, else their username, which is their ENS name if they have one. Their profile dialog shows name and picture with a link to edit them at the Renown that Connect uses. Guests, and an open Switchboard, know nothing of Renown and stay as they were.
+
+**Choosing among them.** Whoever has several of these names picks in the profile dialog which one people see, such as `ada.eth` instead of `ada`. The choice counts at once, in every chat of the Switchboard and on all their devices, and @mentions of the other name still find them. The server takes no name that Renown doesn't have for them. If Renown loses the chosen one, the first of the others takes its place until it is back.
 
 **No real name there.** Empty, only an address such as `0x2BbE...3aC6`, or a name reserved for @mentions: then they choose a name and color in the chat, until Renown has one. The dialog tells them.
 
@@ -139,9 +141,11 @@ On a Switchboard that checks identity, someone signed in with Renown is called w
 
 **After a new name.** It shows on older messages too. An @mention of an earlier name, in an old message or a draft, still reaches whoever had it, unless someone else has that name now. And `@Frank` means the one called exactly that, not also "Frank (3aC6)" or "Frank Smith".
 
-**How fresh.** The server asks Renown itself (`RENOWN_URL`, by default `https://www.renown.id`, the same setting Switchboard checks sign-ins with) and trusts nothing the browser says about a signed-in person. Members of a chat that is open are looked up every 90 seconds or so, one's own profile on a reload or on coming back to the tab. While Renown is slow or down, the last known name and picture stay; someone new waits at most 2.5 seconds and goes in with their short address, which the real name replaces later. Roles and access go by the address, never the name.
+**How fresh.** The server asks Renown itself (`RENOWN_URL`, by default `https://www.renown.id`, the same setting Switchboard checks sign-ins with) and trusts nothing the browser says about a signed-in person. Members of a chat that is open are looked up every 90 seconds or so, one's own profile on a reload or on coming back to the tab. While Renown is slow or down, the last known name stays; someone new waits at most 2.5 seconds and goes in with their short address, which the real name replaces later. Roles and access go by the address, never the name.
 
-**Pictures come through this server.** A picture's address is whatever someone typed at Renown, so no browser contacts it. The app asks `pictures/<server or conversation>/<address>`, which answers only for members, and only to those who may use that server. The server fetches the picture over https on port 443, from public addresses only, checked after the DNS lookup and again on each of at most 3 redirects, within 8 seconds and 4 MB. PNG, JPEG, GIF and WebP pass, told by their bytes and up to 8192 pixels a side; SVG doesn't. Pictures stay in memory for 5 minutes, 64 MB in all. Without a picture, or with a broken one, initials on a color show.
+**Pictures don't go through the server.** The browser gets them from Renown itself, as Connect does with one's own. It asks the Renown that Connect uses (`connect.renown.url`) about everyone on the page at once, at most 100 people per question, and shows the picture they uploaded there, as Renown's own pages do. Without one, or while it can't be loaded, it shows the one at the https address in their profile, which is the one Connect shows. It asks again after 5 minutes, and about one's own on coming back to the tab. A new picture replaces the old one once it has loaded. Without a picture, or with a broken one, initials on a color show.
+
+An uploaded picture comes from Renown. An address someone typed may lead anywhere, so whoever runs that place can see that somebody loads the picture and from which IP address, but not from which page.
 
 ## Several devices, and signing out
 

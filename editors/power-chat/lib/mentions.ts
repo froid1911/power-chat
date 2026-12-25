@@ -109,7 +109,8 @@ export function meansThem(handle: string, who: Mentioned): boolean {
  */
 export function mentions(content: string, who: string | Mentioned): boolean {
   const person = typeof who === "string" ? { name: who } : who;
-  for (const match of content.matchAll(/@([\p{L}\p{N}_.-]+)/gu)) {
+  // The full stop in "Thanks @Frank." isn't part of the name.
+  for (const match of content.matchAll(/@([\p{L}\p{N}_.-]*[\p{L}\p{N}_-])/gu)) {
     if (meansThem(match[1], person)) return true;
   }
   return false;

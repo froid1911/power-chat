@@ -41,7 +41,6 @@ import {
   rememberName,
   setUpProfiles,
 } from "./profile-store.js";
-import { type PictureType, PictureCache } from "./pictures.js";
 import {
   addressName,
   freeName,
@@ -178,6 +177,7 @@ import {
   PowerChatMessagePage,
   PowerChatModeration,
   PowerChatMeetingLine,
+  PowerChatNameKind,
   PowerChatOwnProfile,
   PowerChatPresenceUser,
   PowerChatProfiles,
@@ -444,10 +444,6 @@ const now = () => new Date().toISOString();
 const driveName = ({ header }: PHDocument) =>
   (header.name || header.slug || header.id).slice(0, 255);
 
-/** Tells one picture from the next, without telling where it is. */
-const pictureVersion = (url: string | null | undefined): string | null =>
-  url ? createHash("sha256").update(url).digest("hex").slice(0, 12) : null;
-
 /** A member's id as people can check it: a short wallet address, or "a guest". */
 function shortMemberId(id: string): string {
   return /^0x[0-9a-f]{40}$/i.test(id)
@@ -594,13 +590,11 @@ export class PowerChatApiSubgraph extends Subgraph {
     () => this.profiles(),
     new RenownSource(renownUrl()),
   );
-  private readonly pictures = new PictureCache();
-  private picturesPath: string | null = null;
 
   /**
    * Whether the caller is signed in with Renown and this Switchboard knows
-   * it. Only then do their name and picture come from there; an open one,
-   * which believes any id, leaves both to the app.
+   * it. Only then does their name come from there; an open one, which
+   * believes any id, leaves it to the app.
    */
   vouched(request: Context): boolean {
     return this.checksIdentity() && !!request.user?.address;
@@ -714,16 +708,9 @@ export class PowerChatApiSubgraph extends Subgraph {
         const { state, document } = await this.loadServer(read, serverId);
         const addresses = this.atRenown(state);
         if (addresses.length === 0) return;
-        const before = await this.book.known(addresses);
         // Down or slow: what is known already still counts.
         await this.book.refresh(addresses).catch(() => undefined);
-        if (!document) return;
-        const after = await this.book.known(addresses);
-        const renamed = await this.takeRenownNames(serverId);
-        const repainted = addresses.some(
-          (a) => before.get(a)?.picture !== after.get(a)?.picture,
-        );
-        if (repainted && !renamed) serverUpdated(serverId);
+        if (document) await this.takeRenownNames(serverId);
       })()
         .catch((error: Error) => {
           console.warn(
@@ -768,8 +755,10 @@ export class PowerChatApiSubgraph extends Subgraph {
   }
 
   /** Gives members the names Renown last said. Whether any changed. */
-  async takeRenownNames(serverId: string): Promise<boolean> {
-    const clients = this.unasked();
+  async takeRenownNames(
+    serverId: string,
+    clients: Changing | null = this.unasked(),
+  ): Promise<boolean> {
     if (!clients) return false;
     const { state } = await this.loadServer(clients.read, serverId);
     const known = await this.book.known(this.atRenown(state));
@@ -851,57 +840,10 @@ export class PowerChatApiSubgraph extends Subgraph {
           userId: id,
           name,
           fromRenown: !!known.get(id)?.name,
-          picture: pictureVersion(known.get(id)?.picture),
+          picture: null,
         })),
       former: former.get(viewer) ?? [],
     };
-  }
-
-  /**
-   * A member's profile picture, for whoever may use the server or
-   * conversation they are both in. Every refusal looks like a person without
-   * a picture. Fetched by the server, so nobody's browser contacts an
-   * address someone else typed.
-   */
-  async servePicture(
-    serverId: string,
-    userId: string,
-    address: string | undefined,
-    claimed: string,
-    /** The one the app wants, as {@link pictureVersion} names it. */
-    version?: string | null,
-  ): Promise<Response> {
-    const missing = () =>
-      Response.json(
-        { error: "No picture." },
-        { status: 404, headers: { "cache-control": "no-store" } },
-      );
-    const barred = await this.barred(serverId, address, claimed).catch(
-      () => "FORBIDDEN" as const,
-    );
-    if (barred) return missing();
-    const { state } = await this.loadServer(
-      this.clientsOf(undefined).read,
-      serverId,
-    );
-    if (!this.atRenown(state).includes(userId)) return missing();
-    const url = (await this.book.known([userId])).get(userId)?.picture;
-    const picture = url ? await this.pictures.get(url) : null;
-    if (!picture) return missing();
-    const type: PictureType = picture.type;
-    return new Response(new Uint8Array(picture.bytes), {
-      headers: {
-        "content-type": type,
-        "content-length": String(picture.bytes.length),
-        "content-security-policy": "default-src 'none'; sandbox",
-        "x-content-type-options": "nosniff",
-        // Whoever asks was checked, so no shared cache may keep it. A changed
-        // picture has another version, so theirs may keep this one.
-        ...(version && version === pictureVersion(url)
-          ? { "cache-control": "private, max-age=2592000, immutable" }
-          : { "cache-control": "private, max-age=300", vary: "authorization" }),
-      },
-    });
   }
 
   checksIdentity(): boolean {
@@ -1292,7 +1234,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         avatarColor: p.avatarColor,
         online: online().anywhere(p.id, time),
         blocked: blocks.byThem.has(p.id),
-        picture: pictureVersion(profiles.get(p.id)?.picture),
+        picture: null,
       })),
     }));
   }
@@ -2868,28 +2810,6 @@ export class PowerChatApiSubgraph extends Subgraph {
       );
     }
     try {
-      const route = this.http.get(
-        "pictures/:serverId/:userId",
-        { auth: "renown-optional", body: "none" },
-        (request, ctx) => {
-          const asked = new URL(request.url).searchParams;
-          return this.servePicture(
-            ctx.params.serverId,
-            ctx.params.userId,
-            ctx.user?.address,
-            asked.get("viewer") ?? "",
-            asked.get("v"),
-          );
-        },
-      );
-      this.routes.push(route);
-      this.picturesPath = `${new URL(this.http.baseUrl).pathname.replace(/\/$/, "")}/pictures`;
-    } catch (error) {
-      console.warn(
-        `[power-chat] profile pictures are unavailable: ${(error as Error).message}`,
-      );
-    }
-    try {
       // Public: a beacon carries no token. All it can do is end the activity
       // of the window whose random id it knows, never start one.
       const route = this.http.post(
@@ -2938,7 +2858,9 @@ export class PowerChatApiSubgraph extends Subgraph {
       recordingsPath: this.recordingsPath,
       recordingDays: keepDays(),
       transcribedBy: transcription && transcribedBy(transcription),
-      picturesPath: this.checksIdentity() ? this.picturesPath : null,
+      // An app from before 1.15.0 that is still open asks for names only
+      // when this is set. It finds no pictures there.
+      picturesPath: this.checksIdentity() ? "/pictures" : null,
       summarizedBy: summary && summarizedBy(summary),
       checksIdentity: this.checksIdentity(),
     };
@@ -4093,7 +4015,7 @@ export class PowerChatApiSubgraph extends Subgraph {
 
       schema.query("powerChatProfiles", {
         description:
-          "The signed-in members of a server or conversation, with their names and pictures from Renown as last known. Asks Renown again in the background when that is old.",
+          "The signed-in members of a server or conversation, with their names from Renown as last known. Asks Renown again in the background when that is old.",
         args: {
           serverId: ph.String({ required: true }),
           viewerId: ph.String(),
@@ -4138,7 +4060,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           return {
             known: profile !== undefined,
             name: profile?.name ?? null,
-            hasPicture: !!profile?.picture,
+            names: [...(profile?.names ?? [])],
+            hasPicture: false,
           };
         },
       }),
@@ -4574,6 +4497,33 @@ export class PowerChatApiSubgraph extends Subgraph {
             args.serverId,
             actor,
           );
+          return true;
+        },
+      }),
+
+      schema.mutation("powerChatChooseName", {
+        description:
+          "Has the signed-in caller go by another of the names Renown has for them, in every chat of this Switchboard.",
+        args: {
+          serverId: ph.String({ required: true }),
+          kind: ph.ref(PowerChatNameKind, { required: true }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          await subgraph.assertCanUseServer(args.serverId, request);
+          const address = request.user?.address;
+          if (!address || !subgraph.vouched(request)) {
+            throw new GraphQLError("Sign in with Renown to choose a name.", {
+              extensions: { code: "SIGN_IN" },
+            });
+          }
+          if (!(await subgraph.book.choose(address.toLowerCase(), args.kind))) {
+            throw new GraphQLError("Renown has no such name for you now.", {
+              extensions: { code: "NO_SUCH_NAME" },
+            });
+          }
+          // The person's other chats follow the next time someone is there.
+          await subgraph.takeRenownNames(args.serverId, request.clients);
           return true;
         },
       }),

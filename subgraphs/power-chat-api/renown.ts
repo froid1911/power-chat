@@ -1,30 +1,33 @@
 /**
- * Names and pictures from Renown, for people who are signed in with it. The
- * server asks Renown itself: what a browser says about a signed-in person
- * counts for nothing.
+ * Names from Renown, for people who are signed in with it. The server asks
+ * Renown itself: what a browser says about a signed-in person's name counts
+ * for nothing.
  */
 import {
   nameKey,
   RESERVED_NAME_KEYS,
 } from "../../document-models/chat-server/v2/names.js";
 
-/** What Renown says about one address; both are null for someone unknown to it. */
-export type RenownAnswer = {
-  /** Their real name, never an address. */
-  name: string | null;
-  /** Where their picture is: any https address they typed. */
-  picture: string | null;
-};
+/**
+ * The names someone can have at Renown, in the order its own pages use: the
+ * display name they wrote, their handle, and their username, which is their
+ * ENS name if they have one.
+ */
+export const NAME_KINDS = ["DISPLAY_NAME", "HANDLE", "USERNAME"] as const;
+export type NameKind = (typeof NAME_KINDS)[number];
+
+/** A real name, never an address. */
+export type RenownName = { kind: NameKind; name: string };
+
+/** What Renown says about one address: its names, none if it is unknown. */
+export type RenownAnswer = readonly RenownName[];
 
 /** One profile, as Renown's read model or its profile call gives it. */
 type RawProfile = {
-  documentId?: string | null;
   ethAddress?: string | null;
   displayName?: string | null;
   handle?: string | null;
   username?: string | null;
-  avatar?: string | null;
-  userImage?: string | null;
 };
 
 /** As @renown/sdk's DEFAULT_RENOWN_URL, which Switchboard falls back to too. */
@@ -65,11 +68,25 @@ function tidy(raw: string | null | undefined): string | null {
   return RESERVED_NAME_KEYS.has(nameKey(name)) ? null : name;
 }
 
-/** A person's real name at Renown, in the order Renown's own pages use, or null. */
-export function chosenName(profile: RawProfile): string | null {
-  return (
-    tidy(profile.displayName) ?? tidy(profile.handle) ?? tidy(profile.username)
-  );
+/** A person's real names at Renown, each once. */
+export function realNames(profile: RawProfile): RenownName[] {
+  const names: RenownName[] = [];
+  const add = (kind: NameKind, raw: string | null | undefined) => {
+    const name = tidy(raw);
+    if (name && !names.some((n) => n.name === name)) names.push({ kind, name });
+  };
+  add("DISPLAY_NAME", profile.displayName);
+  add("HANDLE", profile.handle);
+  add("USERNAME", profile.username);
+  return names;
+}
+
+/** The name someone goes by: of the kind they chose, or else the first. */
+export function chosenName(
+  names: readonly RenownName[],
+  chosen: string | null,
+): string | null {
+  return (names.find((n) => n.kind === chosen) ?? names.at(0))?.name ?? null;
 }
 
 type Named = { id: string; name: string };
@@ -149,10 +166,11 @@ export function addressName(state: Names, address: string): string {
 // ── asking Renown ──────────────────────────────────────────────────────────
 
 const PROFILES = `query($input: RenownUsersInput!) {
-  renownUsers(input: $input) {
-    documentId ethAddress displayName handle username avatar userImage
-  }
+  renownUsers(input: $input) { ethAddress displayName handle username }
 }`;
+
+/** Renown is there, but it is one that doesn't know this question. */
+class NotKnownThere extends Error {}
 
 /** Where to ask: Renown, and the Switchboard that holds its read model. */
 export class RenownSource {
@@ -172,7 +190,7 @@ export class RenownSource {
       endpoint?: unknown;
     };
     if (typeof said.endpoint !== "string") {
-      throw new Error("Renown names no Switchboard.");
+      throw new NotKnownThere("Renown names no Switchboard.");
     }
     const endpoint = new URL(said.endpoint).href;
     this.found = { at: Date.now(), endpoint };
@@ -182,11 +200,12 @@ export class RenownSource {
 
 async function json(url: string, init: RequestInit): Promise<unknown> {
   const response = await fetch(url, init);
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error(`Renown answered ${response.status}.`);
-  }
-  return response.json();
+  if (response.ok) return response.json();
+  await response.body?.cancel();
+  const message = `Renown answered ${response.status}.`;
+  throw response.status === 400 || response.status === 404
+    ? new NotKnownThere(message)
+    : new Error(message);
 }
 
 const post = (url: string, body: unknown, signal: AbortSignal) =>
@@ -197,20 +216,10 @@ const post = (url: string, body: unknown, signal: AbortSignal) =>
     signal,
   });
 
-/** An uploaded picture is on Renown's media route; else the address they gave. */
-function pictureOf(profile: RawProfile, switchboard?: string): string | null {
-  const upload = /^attachment:\/\/v1:([0-9a-f]{12})/.exec(profile.avatar ?? "");
-  if (upload && profile.documentId && switchboard) {
-    return `${switchboard}/api/@powerhousedao/renown-package/media/${encodeURIComponent(profile.documentId)}/avatar?v=${upload[1]}`;
-  }
-  const url = profile.userImage?.trim() ?? "";
-  return /^https:\/\//i.test(url) && url.length <= 2048 ? url : null;
-}
-
 /**
- * The profiles of these addresses (in lower case). Someone without one is in
- * the answer with nulls. Fails when Renown can't be asked, which says
- * nothing about anyone.
+ * The names of these addresses (in lower case). Someone without any is in the
+ * answer too. Fails when Renown can't be asked, which says nothing about
+ * anyone.
  */
 export async function readProfiles(
   addresses: string[],
@@ -233,16 +242,14 @@ export async function readProfiles(
     if (!Array.isArray(users)) throw new Error("Renown gave no profiles.");
     for (const address of addresses) {
       const user = users.find((u) => u.ethAddress?.toLowerCase() === address);
-      answers.set(address, {
-        name: user ? chosenName(user) : null,
-        picture: user ? pictureOf(user, base) : null,
-      });
+      answers.set(address, user ? realNames(user) : []);
     }
     return answers;
   } catch (error) {
-    if (signal.aborted) throw error;
+    if (!(error instanceof NotKnownThere)) throw error;
   }
-  // A Renown without that read model: its older call, which knows less.
+  // A Renown without that read model: its older call. That knows usernames
+  // only, so it is no help when the other one just fails for a moment.
   await Promise.all(
     addresses.slice(0, MAX_SINGLE).map(async (address) => {
       const { profile } = (await post(
@@ -250,10 +257,7 @@ export async function readProfiles(
         { ethAddress: address },
         signal,
       )) as { profile?: RawProfile | null };
-      answers.set(address, {
-        name: profile ? chosenName(profile) : null,
-        picture: profile ? pictureOf(profile) : null,
-      });
+      answers.set(address, profile ? realNames(profile) : []);
     }),
   );
   return answers;

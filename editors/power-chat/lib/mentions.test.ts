@@ -65,6 +65,15 @@ describe("who an @mention means", () => {
   const frank = { name: "Frank", others: ["Frank (3aC6)", "Bob"] };
   const later = { name: "Frank (3aC6)", others: ["Frank", "Bob"] };
 
+  it("is found before a full stop, also when names have dots themselves", () => {
+    for (const text of ["Thanks @Frank.", "@frank...", "is it @Frank?"]) {
+      expect(mentions(text, "Frank")).toBe(true);
+    }
+    expect(mentions("Thanks @frank.eth.", "frank.eth")).toBe(true);
+    expect(mentions("Ask @AdaL. now", "Ada L.")).toBe(true);
+    expect(mentions("Hello @everyone.", "Frank")).toBe(true);
+    expect(mentions("@frank.eth", "Frank")).toBe(false);
+  });
   it("is the one with exactly that name, not one it begins", () => {
     expect(mentions("hi @Frank", frank)).toBe(true);
     expect(mentions("hi @Frank", later)).toBe(false);

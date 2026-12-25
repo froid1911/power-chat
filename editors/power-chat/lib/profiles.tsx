@@ -1,7 +1,7 @@
 /**
  * Names and pictures of the signed-in people in a chat, from their Renown
- * profiles as the Power Chat API gives them. Pictures come from the API too,
- * never from the address someone typed at Renown.
+ * profiles. The names are the Power Chat API's, which sees to it that nobody
+ * has someone else's; the pictures the browser gets from Renown itself.
  */
 import { useRenown, useRenownUrl } from "@powerhousedao/reactor-browser";
 import {
@@ -10,48 +10,41 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
-  useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { ChatApi, OwnProfile, Profile } from "./api.js";
-import { createPictures } from "./pictures.js";
+import { type Pictures, picturesAt } from "./pictures.js";
 
 /** How often an open window looks for changes made at Renown. */
 const LOOK_EVERY_MS = 60_000;
 
 type Profiles = {
-  /** The place the pictures are asked for in: a server or conversation. */
-  place: string;
   people: ReadonlyMap<string, Profile>;
   /** What the person looking was called here before. */
   former: readonly string[];
-  load:
-    | ((place: string, userId: string, version: string) => Promise<Blob>)
-    | null;
+  /** Null where nobody has a Renown profile. */
+  pictures: Pictures | null;
 };
 
-const NOBODY: Profiles = {
-  place: "",
-  people: new Map(),
-  former: [],
-  load: null,
-};
+const NOBODY: Profiles = { people: new Map(), former: [], pictures: null };
 const ProfilesContext = createContext<Profiles>(NOBODY);
 
 export function ProfilesProvider({
   api,
   serverId,
-  picturesPath,
+  fromRenown,
+  myId,
   signedIn,
   onServerChange,
   children,
 }: {
   api: ChatApi;
   serverId: string;
-  /** Null where nobody has a Renown profile: an open Switchboard. */
-  picturesPath: string | null;
+  /** False on an open Switchboard, where an address may be anyone's. */
+  fromRenown: boolean;
+  myId: string;
   signedIn: boolean;
   /** Calls back when the server's members may have changed. */
   onServerChange: (listener: () => void) => () => void;
@@ -61,8 +54,10 @@ export function ProfilesProvider({
     people: ReadonlyMap<string, Profile>;
     former: string[];
   }>({ people: new Map(), former: [] });
+  const renownUrl = useRenownBase();
+  const pictures = fromRenown && renownUrl ? picturesAt(renownUrl) : null;
   useEffect(() => {
-    if (!picturesPath) return;
+    if (!fromRenown) return;
     let live = true;
     let soon: ReturnType<typeof setTimeout> | undefined;
     const look = (fresh: boolean) =>
@@ -85,11 +80,15 @@ export function ProfilesProvider({
         .catch(() => undefined);
     look(signedIn);
     const timer = setInterval(() => {
-      if (!document.hidden) look(false);
+      if (document.hidden) return;
+      look(false);
+      pictures?.refresh();
     }, LOOK_EVERY_MS);
     // Back from Renown's page in another tab.
     const seen = () => {
-      if (!document.hidden) look(signedIn);
+      if (document.hidden) return;
+      look(signedIn);
+      pictures?.refresh(myId);
     };
     document.addEventListener("visibilitychange", seen);
     const off = onServerChange(() => {
@@ -105,17 +104,10 @@ export function ProfilesProvider({
       document.removeEventListener("visibilitychange", seen);
       off();
     };
-  }, [api, serverId, picturesPath, signedIn, onServerChange]);
+  }, [api, serverId, fromRenown, pictures, myId, signedIn, onServerChange]);
   const value = useMemo(
-    (): Profiles => ({
-      place: serverId,
-      ...found,
-      load: picturesPath
-        ? (place, userId, version) =>
-            api.fetchPicture(picturesPath, place, userId, version)
-        : null,
-    }),
-    [api, serverId, picturesPath, found],
+    (): Profiles => ({ ...found, pictures }),
+    [found, pictures],
   );
   return (
     <ProfilesContext.Provider value={value}>
@@ -149,46 +141,26 @@ export function useNames(): (userId: string, name: string) => string {
   );
 }
 
-const pictures = createPictures((blob) => URL.createObjectURL(blob));
-
 /**
- * The picture of someone here, or, with `elsewhere`, in another conversation.
- * Null without one, until it has loaded, and when it doesn't.
+ * Someone's picture, ready to show. Null without one, undefined until that
+ * is known and when it can't be loaded.
  */
 export function usePicture(
   userId: string | undefined,
-  elsewhere?: { place: string; version: string | null },
-): string | null {
-  const { place, people, load } = useContext(ProfilesContext);
-  const from = elsewhere?.place ?? place;
-  const version = elsewhere
-    ? elsewhere.version
-    : userId === undefined
-      ? null
-      : (people.get(userId)?.picture ?? null);
-  const key = userId && version ? `${userId}|${version}` : null;
-  const [loaded, setLoaded] = useState<{ key: string; url: string } | null>(
-    null,
+): string | null | undefined {
+  const { pictures } = useContext(ProfilesContext);
+  const address =
+    pictures && userId && /^0x[\da-f]{40}$/i.test(userId)
+      ? userId.toLowerCase()
+      : null;
+  const watch = useCallback(
+    (changed: () => void) =>
+      pictures && address ? pictures.watch(address, changed) : () => {},
+    [pictures, address],
   );
-  const loader = useRef(load);
-  useLayoutEffect(() => {
-    loader.current = load;
-  });
-  const ready = load !== null;
-  useEffect(() => {
-    if (!key || !userId || !version || !ready) return;
-    let live = true;
-    void pictures
-      .get(key, () => loader.current!(from, userId, version))
-      .then((url) => {
-        if (live && url) setLoaded({ key, url });
-      });
-    return () => {
-      live = false;
-    };
-  }, [key, from, userId, version, ready]);
-  if (!key) return null;
-  return loaded?.key === key ? loaded.url : pictures.ready(key);
+  return useSyncExternalStore(watch, () =>
+    pictures && address ? pictures.of(address) : null,
+  );
 }
 
 /**
@@ -225,12 +197,18 @@ export function useOwnProfile(
   return found && found.address === address ? found.own : undefined;
 }
 
-/** Where people edit their name and picture, at the Renown Connect uses. */
-export function useRenownEditUrl(): string | null {
+/** The Renown that Connect uses. */
+function useRenownBase(): string | null {
   const renown = useRenown();
   const configured = useRenownUrl();
   const base =
     (renown && typeof renown === "object" ? renown.baseUrl : undefined) ??
     configured;
-  return base ? `${base.replace(/\/+$/, "")}/profile/edit` : null;
+  return base ? base.replace(/\/+$/, "") : null;
+}
+
+/** Where people edit their name and picture. */
+export function useRenownEditUrl(): string | null {
+  const base = useRenownBase();
+  return base && `${base}/profile/edit`;
 }

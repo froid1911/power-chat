@@ -1147,8 +1147,12 @@ function ServerScreen({
           userId={me.id}
           name={me.name}
           color={me.color}
-          renownName={own?.name ?? null}
-          hasPicture={profile.picture !== null}
+          names={own?.names ?? []}
+          chosen={own?.name ?? null}
+          onChoose={async (kind) => {
+            await api.chooseName(serverId, kind);
+            onRefresh();
+          }}
           editUrl={editUrl}
           onClose={() => {
             setProfileOpen(false);
