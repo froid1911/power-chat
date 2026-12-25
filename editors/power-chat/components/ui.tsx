@@ -26,7 +26,8 @@ export function Avatar({
   className?: string;
   speaking?: boolean;
 }) {
-  const bg = color ?? "#7a7290";
+  // Anyone may write a color into a document: nothing else gets into the style.
+  const bg = /^#[\da-f]{3,8}$/i.test(color ?? "") ? color : "#7a7290";
   const url = usePicture(userId, picture);
   const [broken, setBroken] = useState<string | null>(null);
   return (

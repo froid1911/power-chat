@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { SearchResult } from "../lib/api.js";
 import { useChat } from "../lib/chat.js";
+import { useClock24h } from "../lib/clock.js";
 import { number, stamp } from "../lib/format.js";
 import { useNames } from "../lib/profiles.js";
 import type { ServerState } from "../lib/server.js";
@@ -41,6 +42,7 @@ export function SearchPanel({
 }) {
   const { api, serverId } = useChat();
   const nameOf = useNames();
+  const is24h = useClock24h();
   const [result, setResult] = useState<SearchResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const words = query
@@ -118,7 +120,7 @@ export function SearchPanel({
                       {nameOf(message.authorId, message.authorName)}
                     </span>
                     <span className="shrink-0 text-[11.5px] text-[var(--pc-text-3)]">
-                      {stamp(message.createdAt)}
+                      {stamp(message.createdAt, is24h)}
                     </span>
                   </span>
                   <span className="pc-message-text line-clamp-3 block text-[14px] text-[var(--pc-text-2)]">

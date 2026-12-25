@@ -5,6 +5,7 @@ import type {
   MouseEvent as ReactMouseEvent,
   ReactNode,
 } from "react";
+import { useQuickReactions } from "./EmojiPicker.js";
 import { EditIcon, ReplyIcon, SmileIcon, TrashIcon } from "./icons.js";
 
 type MenuAction = {
@@ -19,22 +20,22 @@ const MARGIN = 8;
 
 export function MessageMenu({
   at,
-  quick,
   onReact,
   onAddReaction,
   onReply,
   onCopy,
+  onCopyLink,
   onEdit,
   onDelete,
   onClose,
 }: {
   at: { x: number; y: number };
-  quick: string[];
   onReact: (emoji: string) => void;
   onAddReaction: () => void;
   onReply: () => void;
   /** Absent for a message without text. */
   onCopy?: () => void;
+  onCopyLink: () => void;
   onEdit?: () => void;
   /** `skipConfirm` is true for a Shift-click, which deletes without asking. */
   onDelete?: (skipConfirm: boolean) => void;
@@ -106,6 +107,7 @@ export function MessageMenu({
     ...(onCopy
       ? [{ label: "Copy text", icon: <CopyGlyph />, onSelect: onCopy }]
       : []),
+    { label: "Copy link", icon: <LinkGlyph />, onSelect: onCopyLink },
     ...(onEdit
       ? [
           {
@@ -168,7 +170,7 @@ export function MessageMenu({
       style={{ top: pos.top, left: pos.left }}
     >
       <div className="mb-1 flex items-center justify-between gap-1 border-b border-[var(--pc-line)] px-0.5 pb-1.5">
-        {quick.map((emoji) => (
+        {useQuickReactions(4).map((emoji) => (
           <button
             key={emoji}
             type="button"
@@ -199,6 +201,25 @@ export function MessageMenu({
         </button>
       ))}
     </div>
+  );
+}
+
+function LinkGlyph() {
+  return (
+    <svg
+      width={17}
+      height={17}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7l-1.3 1.3" />
+      <path d="M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7l1.3-1.3" />
+    </svg>
   );
 }
 

@@ -3,11 +3,41 @@
  * Supports ``` code blocks ```, `code`, **bold**, *italic*, ~~strike~~,
  * links and @mentions.
  */
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
+import { formatTime } from "./clock.js";
+import { ChatLinks, readLink } from "./links.js";
 import { meansThem, type Mentioned } from "./mentions.js";
 
 const INLINE =
   /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>]+[^\s<>.,;:!?)])|(@[\p{L}\p{N}_.-]+)/gu;
+
+/** A link in a message. One into the chat says where it leads, and stays here. */
+function Link({ url }: { url: string }) {
+  const links = useContext(ChatLinks);
+  const link = links && readLink(url, window.location.origin);
+  if (!link) {
+    return (
+      <a href={url} target="_blank" rel="noreferrer noopener">
+        {url}
+      </a>
+    );
+  }
+  return (
+    <a
+      href={url}
+      className="pc-chat-link"
+      onClick={(e) => {
+        // A new tab or window, where that is asked for.
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        links.open(link);
+      }}
+    >
+      {links.nameOf(link)}
+      {link.messageId && " › message"}
+    </a>
+  );
+}
 
 function inline(text: string, key: string, me?: Mentioned): ReactNode[] {
   const out: ReactNode[] = [];
@@ -22,12 +52,7 @@ function inline(text: string, key: string, me?: Mentioned): ReactNode[] {
     else if (match[2]) out.push(<strong key={k}>{token.slice(2, -2)}</strong>);
     else if (match[3]) out.push(<s key={k}>{token.slice(2, -2)}</s>);
     else if (match[4]) out.push(<em key={k}>{token.slice(1, -1)}</em>);
-    else if (match[5])
-      out.push(
-        <a key={k} href={token} target="_blank" rel="noreferrer noopener">
-          {token}
-        </a>,
-      );
+    else if (match[5]) out.push(<Link key={k} url={token} />);
     else if (match[6]) {
       const mine = !!me && meansThem(token.slice(1), me);
       out.push(
@@ -66,10 +91,6 @@ export function isEmojiOnly(content: string): boolean {
   return trimmed.length > 0 && trimmed.length <= 16 && EMOJI_ONLY.test(trimmed);
 }
 
-const timeFmt = new Intl.DateTimeFormat(undefined, {
-  hour: "2-digit",
-  minute: "2-digit",
-});
 const dateFmt = new Intl.DateTimeFormat(undefined, {
   day: "numeric",
   month: "short",
@@ -90,17 +111,28 @@ function sameDay(a: Date, b: Date): boolean {
   );
 }
 
-export function shortTime(iso: string): string {
-  return timeFmt.format(new Date(iso));
+export function shortTime(iso: string, is24h: boolean): string {
+  return formatTime(new Date(iso), is24h);
 }
 
-export function stamp(iso: string): string {
+/** The whole date and time, for a tooltip. */
+export function fullTime(iso: string, is24h: boolean): string {
+  return formatTime(new Date(iso), is24h, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+export function stamp(iso: string, is24h: boolean): string {
   const date = new Date(iso);
   const today = new Date();
   const yesterday = new Date(today.getTime() - 86_400_000);
-  if (sameDay(date, today)) return `Today at ${timeFmt.format(date)}`;
-  if (sameDay(date, yesterday)) return `Yesterday at ${timeFmt.format(date)}`;
-  return `${dateFmt.format(date)}, ${timeFmt.format(date)}`;
+  const time = formatTime(date, is24h);
+  if (sameDay(date, today)) return `Today at ${time}`;
+  if (sameDay(date, yesterday)) return `Yesterday at ${time}`;
+  return `${dateFmt.format(date)}, ${time}`;
 }
 
 export function dayLabel(iso: string): string {

@@ -113,3 +113,83 @@ it("forgets messages nobody sent for a week", () => {
   vi.setSystemTime(Date.now() + 8 * 24 * 60 * 60 * 1000);
   expect(createOutbox(storage).list("me")).toEqual([]);
 });
+
+it("sends what was written in any chat, whichever is open", async () => {
+  const outbox = createOutbox(storage);
+  outbox.add("here|talk|me", message("waiting"));
+  const sent: string[] = [];
+  const stop = outbox.connectAll(
+    (writer) => writer.endsWith("|me"),
+    accepted,
+    (writer, m) => sent.push(`${writer} ${m.id}`),
+  );
+  outbox.add("here|server|me", message("new"));
+  outbox.add("here|server|you", message("yours"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sent).toEqual(["here|talk|me waiting", "here|server|me new"]);
+  expect(outbox.list("here|server|you")).toHaveLength(1);
+  stop();
+  outbox.add("here|server|me", message("later"));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(sent).toHaveLength(2);
+});
+
+it("stops trying a message that was discarded while it was being sent", async () => {
+  const outbox = createOutbox(storage);
+  let fail = () => {};
+  const post = vi.fn(
+    () =>
+      new Promise<ChatMessage>((_, reject) => {
+        fail = () => reject(new TypeError("Failed to fetch"));
+      }),
+  );
+  outbox.connect("me", post, () => {});
+  outbox.add("me", message("a"));
+  outbox.discard("me", "a");
+  fail();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it("is shared by two tabs, and neither loses what the other wrote", async () => {
+  const one = createOutbox(storage);
+  const two = createOutbox(storage);
+  const postOne = vi.fn<(m: ChatMessage) => Promise<ChatMessage>>(offline);
+  const postTwo = vi.fn<(m: ChatMessage) => Promise<ChatMessage>>(offline);
+  const line = one.connect("me", postOne, () => {});
+  two.connect("me", postTwo, () => {});
+  one.add("me", message("from one"));
+  two.add("me", message("from two"));
+  one.sync();
+  expect(createOutbox(storage).list("me")).toHaveLength(2);
+  expect(one.list("me").map((m) => m.id)).toEqual(["from one", "from two"]);
+  await vi.advanceTimersByTimeAsync(5_000);
+  // Each sends its own.
+  expect(postTwo.mock.calls.every(([m]) => m.id === "from two")).toBe(true);
+
+  // The first tab closes; the second takes over what it left.
+  line.stop();
+  postTwo.mockImplementation(accepted);
+  two.wake();
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(createOutbox(storage).list("me")).toEqual([]);
+  one.sync();
+  expect(one.list("me")).toEqual([]);
+});
+
+it("works without the browser's storage", async () => {
+  const outbox = createOutbox({
+    getItem: () => null,
+    setItem: () => {
+      throw new Error("full");
+    },
+  });
+  outbox.add("me", message("a"));
+  outbox.add("me", message("b"));
+  expect(outbox.list("me").map((m) => m.id)).toEqual(["a", "b"]);
+  const post = vi.fn(accepted);
+  outbox.connect("me", post, () => {});
+  await vi.advanceTimersByTimeAsync(0);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(outbox.list("me")).toEqual([]);
+});

@@ -314,6 +314,13 @@ describe("the API", () => {
     loseDrive();
     expect(await api.eventFilter("s", CLEO)(event)).toBeNull();
   });
+  it("sends nothing of a channel that isn't there", async () => {
+    const { api } = await setUp();
+    const event = { kind: "TYPING", serverId: "s", at: "" } as const;
+    const filter = api.eventFilter("s", CLEO);
+    expect(await filter(event)).toEqual(event);
+    expect(await filter({ ...event, channelId: "deleted" })).toBeNull();
+  });
   it("sends a banned person's open window nothing more", async () => {
     const { api, db } = await setUp();
     const event = { kind: "TYPING", serverId: "s", at: "" } as const;

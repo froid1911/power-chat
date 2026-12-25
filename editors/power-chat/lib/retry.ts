@@ -10,7 +10,7 @@ const REFUSALS_TAKEN = 3;
 const isRefusal = (error: unknown) =>
   error instanceof ChatApiError &&
   error.code !== undefined &&
-  error.code !== "FILE_FAILED" &&
+  error.code !== "UNREACHABLE" &&
   error.code !== "INTERNAL_SERVER_ERROR";
 
 export type Attempt<T> = {
@@ -44,9 +44,11 @@ export function keepTrying<T>(
       try {
         return await job();
       } catch (error) {
+        // Ended while it was under way: that was the last try.
+        if (stopped) return new Promise<never>(() => {});
         if (isRefusal(error) && ++refusals >= REFUSALS_TAKEN) throw error;
       }
-      if (!stopped) onFailure(failures);
+      onFailure(failures);
       await pause(
         Math.min(FIRST_PAUSE_MS * 2 ** (failures - 1), LONGEST_PAUSE_MS),
       );
@@ -67,10 +69,14 @@ export function keepTrying<T>(
   };
 }
 
+const same = (a: ChatMessage, b: ChatMessage) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
 /**
  * What to show after a break in the live connection: the messages on screen
  * brought up to date with the channel's latest page. With a gap between the
- * two, only the latest page; older ones load on scrolling, as always.
+ * two, only the latest page; older ones load on scrolling, as always. What
+ * didn't change stays the same object, so that it isn't drawn again.
  */
 export function catchUp(
   shown: ChatMessage[],
@@ -84,13 +90,16 @@ export function catchUp(
     latest.length > 0 &&
     !latest.some((m) => known.has(m.id));
   const byId = new Map((gap ? [] : sent).map((m) => [m.id, m]));
-  for (const message of latest) byId.set(message.id, message);
+  for (const message of latest) {
+    const known = byId.get(message.id);
+    if (!known || !same(known, message)) byId.set(message.id, message);
+  }
   const messages = [...byId.values()].sort(
     (a, b) =>
       a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
   );
-  return {
-    messages: [...messages, ...unsent.filter((m) => !byId.has(m.id))],
-    gap,
-  };
+  const next = [...messages, ...unsent.filter((m) => !byId.has(m.id))];
+  const unchanged =
+    next.length === shown.length && next.every((m, i) => m === shown[i]);
+  return { messages: unchanged ? shown : next, gap };
 }

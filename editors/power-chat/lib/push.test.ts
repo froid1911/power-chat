@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  channelFromSearch,
   createPushDevice,
   drivePathOf,
   muteLabel,
@@ -189,16 +188,14 @@ describe("the page a notification opens", () => {
     expect(drivePathOf("/connect/d/chat/some-doc")).toBe("/connect/d/chat");
     expect(drivePathOf("/settings")).toBeNull();
   });
-  it("names the channel", () => {
-    expect(channelFromSearch("?channel=c%2F1&x=2")).toBe("c/1");
-    expect(channelFromSearch("")).toBeNull();
-  });
 });
 
 it("says how long a mute lasts", () => {
   const now = new Date(2026, 11, 22, 10, 0);
-  expect(muteLabel("forever", now)).toBe("Muted until you turn it back on");
-  expect(muteLabel(new Date(2026, 11, 22, 18, 5).toISOString(), now)).toMatch(
-    /^Muted until .*05/,
+  expect(muteLabel("forever", true, now)).toBe(
+    "Muted until you turn it back on",
   );
+  const tonight = new Date(2026, 11, 22, 18, 5).toISOString();
+  expect(muteLabel(tonight, true, now)).toBe("Muted until 18:05");
+  expect(muteLabel(tonight, false, now)).toMatch(/^Muted until 6:05\sPM$/);
 });

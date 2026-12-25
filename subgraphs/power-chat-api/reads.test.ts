@@ -9,6 +9,7 @@ import {
   type ReadsDB,
   setUpReads,
   unreadFor,
+  unreadInEach,
 } from "./reads.js";
 
 const ME = "0xme";
@@ -29,7 +30,12 @@ async function setUp() {
     channelId: string,
     minute: number,
     content = "hello",
-    more: { author?: string; replyTo?: string; deleted?: boolean } = {},
+    more: {
+      author?: string;
+      replyTo?: string;
+      deleted?: boolean;
+      server?: string;
+    } = {},
   ) => {
     const id = `m${++n}`;
     await store
@@ -37,7 +43,7 @@ async function setUp() {
       .values({
         message_id: id,
         document_id: "bucket-1",
-        server_id: "s1",
+        server_id: more.server ?? "s1",
         channel_id: channelId,
         author_id: more.author ?? "0xbob",
         author_name: more.author === ME ? MY_NAME : "Bob",
@@ -66,7 +72,7 @@ async function setUp() {
     });
   const read = (channelId: string, minute: number, userId = ME) =>
     markRead(reads, { serverId: "s1", channelId, userId, at: at(minute) });
-  return { post, unread, read };
+  return { index, reads, post, unread, read };
 }
 
 describe("unread messages and mentions", () => {
@@ -157,4 +163,28 @@ describe("unread messages and mentions", () => {
     expect((await unread(2, ["general"]))[0].unread).toBe(0);
     expect((await unread(2, ["general"], "0xbob"))[0].unread).toBe(1);
   });
+});
+
+it("counts what waits in each conversation, from when they joined it", async () => {
+  const { index, reads, post, read } = await setUp();
+  const say = (talk: string, minute: number, more = {}) =>
+    post(talk, minute, "hi", { server: talk, ...more });
+  await say("talk-1", 1);
+  await say("talk-1", 5);
+  await say("talk-1", 6, { author: ME });
+  await say("talk-1", 7, { deleted: true });
+  await say("talk-2", 5);
+  await say("talk-2", 8);
+  await say("elsewhere", 9);
+  await read("talk-2", 5);
+  const talks = ["talk-1", "talk-2", "quiet"].map((id) => ({
+    id,
+    joinedAt: at(2),
+  }));
+  const count = () => unreadInEach(index, reads, ME, talks);
+  const expected = { "talk-1": 1, "talk-2": 1 };
+  expect(Object.fromEntries(await count())).toEqual(expected);
+  // And the same once it is stored since when they are in it.
+  expect(Object.fromEntries(await count())).toEqual(expected);
+  expect(await unreadInEach(index, reads, ME, [])).toEqual(new Map());
 });

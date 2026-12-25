@@ -85,6 +85,8 @@ export interface PersonalDB {
   opened: { user_id: string; conversation_id: string };
   /** The one direct conversation of each two people. */
   direct_pairs: { pair: string; conversation_id: string };
+  /** What this server remembers of itself. */
+  kept: { name: string; value: string };
 }
 
 export async function setUpPersonal(
@@ -118,6 +120,36 @@ export async function setUpPersonal(
     .ifNotExists()
     .addColumn("pair", "varchar(255)", (col) => col.primaryKey())
     .addColumn("conversation_id", "varchar(255)", (col) => col.notNull())
+    .execute();
+  await db.schema
+    .createTable("kept")
+    .ifNotExists()
+    .addColumn("name", "varchar(64)", (col) => col.primaryKey())
+    .addColumn("value", "varchar(255)", (col) => col.notNull())
+    .execute();
+}
+
+export async function keptValue(
+  db: IRelationalDb<PersonalDB>,
+  name: string,
+): Promise<string | null> {
+  const row = await db
+    .selectFrom("kept")
+    .select("value")
+    .where("name", "=", name)
+    .executeTakeFirst();
+  return row?.value ?? null;
+}
+
+export async function keepValue(
+  db: IRelationalDb<PersonalDB>,
+  name: string,
+  value: string,
+): Promise<void> {
+  await db
+    .insertInto("kept")
+    .values({ name, value })
+    .onConflict((oc) => oc.column("name").doUpdateSet({ value }))
     .execute();
 }
 
@@ -235,11 +267,20 @@ export async function directPair(
   return row?.conversation_id ?? null;
 }
 
+/** Remembers it, unless another one is known. `gone` is one that was deleted. */
 export async function keepDirectPair(
   db: IRelationalDb<PersonalDB>,
   pair: string,
   conversationId: string,
+  gone: string | null = null,
 ): Promise<void> {
+  if (gone !== null) {
+    await db
+      .deleteFrom("direct_pairs")
+      .where("pair", "=", pair)
+      .where("conversation_id", "=", gone)
+      .execute();
+  }
   await db
     .insertInto("direct_pairs")
     .values({ pair, conversation_id: conversationId })
@@ -291,10 +332,20 @@ export async function conversationsOf(
     .execute();
   const ids = mine.map((row) => row.document_id);
   if (ids.length === 0) return [];
-  const [conversations, people, latest] = await Promise.all([
+  const [conversations, people] = await Promise.all([
     index
       .selectFrom("conversations")
       .selectAll()
+      .select((eb) =>
+        eb
+          .selectFrom("messages")
+          .select("messages.created_at")
+          .whereRef("messages.channel_id", "=", "conversations.document_id")
+          .orderBy("messages.created_at", "desc")
+          .orderBy("messages.message_id", "desc")
+          .limit(1)
+          .as("last_message_at"),
+      )
       .where("document_id", "in", ids)
       .execute(),
     index
@@ -303,14 +354,7 @@ export async function conversationsOf(
       .where("document_id", "in", ids)
       .orderBy("joined_at")
       .execute(),
-    index
-      .selectFrom("messages")
-      .select((eb) => ["channel_id", eb.fn.max("created_at").as("at")])
-      .where("channel_id", "in", ids)
-      .groupBy("channel_id")
-      .execute(),
   ]);
-  const last = new Map(latest.map((row) => [row.channel_id, row.at]));
   return conversations
     .map((row) => ({
       id: row.document_id,
@@ -318,7 +362,7 @@ export async function conversationsOf(
       name: row.name,
       createdBy: row.created_by,
       createdAt: row.created_at,
-      lastMessageAt: last.get(row.document_id) ?? null,
+      lastMessageAt: row.last_message_at,
       participants: people
         .filter((p) => p.document_id === row.document_id)
         .map((p) => ({

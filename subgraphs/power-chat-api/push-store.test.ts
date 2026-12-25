@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   devicesOf,
   levelFor,
+  mutedAmong,
   mutesOf,
   PUSH_NAMESPACE,
   type PushDB,
@@ -127,6 +128,10 @@ describe("what someone wants to hear", () => {
       channels: {},
     });
     expect((await mutesOf(db, ME, "s1", at(30))).server).toBeNull();
+    const muted = (minute: number) =>
+      mutedAmong(db, ME, ["s1", "s2"], at(minute));
+    expect([...(await muted(29))]).toEqual(["s1"]);
+    expect([...(await muted(30))]).toEqual([]);
   });
 });
 

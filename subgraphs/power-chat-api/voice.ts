@@ -404,7 +404,7 @@ export async function setCall(
 
 // ── reactions ─────────────────────────────────────────────────────────────
 
-/** One emoji, and nothing else that could be shown to everyone. */
+/** Whether it is one emoji, and nothing else that would show to everyone. */
 export function isEmoji(text: string): boolean {
   return (
     text.length <= 32 &&

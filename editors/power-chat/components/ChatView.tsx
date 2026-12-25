@@ -15,8 +15,11 @@ import type {
 } from "react";
 import type { Attachment, ChatMessage, ChatStats } from "../lib/api.js";
 import { useChannel, useChat, useOutbox, useTyping } from "../lib/chat.js";
+import { useClock24h } from "../lib/clock.js";
 import { count, dayKey, dayLabel } from "../lib/format.js";
+import { linkTo } from "../lib/links.js";
 import { useFormerNames, useNames } from "../lib/profiles.js";
+import { drivePathOf } from "../lib/push.js";
 import { withReaction } from "../lib/reactions.js";
 import { useUploads } from "../lib/uploads.js";
 import {
@@ -43,6 +46,7 @@ import {
 } from "./icons.js";
 import { MessageItem, type MessageActions } from "./MessageItem.js";
 import { Avatar, DangerButton, GhostButton, IconButton, Modal } from "./ui.js";
+import { Shield } from "./Shield.js";
 
 const GROUP_MS = 7 * 60_000;
 
@@ -57,7 +61,7 @@ export function ChatView({
   onToggleMembers,
   onToggleScale,
   onSearch,
-  onError,
+  notify,
   onPageTime,
   onOpenAccess,
   onOpenNav,
@@ -75,7 +79,8 @@ export function ChatView({
   onToggleMembers: () => void;
   onToggleScale: () => void;
   onSearch: (query: string) => void;
-  onError: (message: string) => void;
+  /** Tells the reader what went wrong, or with `good` what went well. */
+  notify: (text: string, good?: boolean) => void;
   onPageTime?: (ms: number) => void;
   onOpenAccess?: (channel: Channel) => void;
   /** Opens the channel list, which is a drawer on a phone. */
@@ -94,9 +99,9 @@ export function ChatView({
   };
 }) {
   const label = talk ? channel.name : `#${channel.name}`;
-  const { api, me, serverId, features } = useChat();
+  const { api, me, serverId, features, writer } = useChat();
   // Files for the next message, from the + button, a paste or a drop.
-  const uploads = useUploads(serverId, features, onError);
+  const uploads = useUploads(serverId, features, notify);
   const [dropping, setDropping] = useState(false);
   const dragDepth = useRef(0);
   const carriesFiles = (e: ReactDragEvent) =>
@@ -125,11 +130,25 @@ export function ChatView({
     if (view.tookMs !== null) onPageTime?.(view.tookMs);
   }, [view.tookMs, onPageTime]);
 
+  const jump = useCallback(
+    async (messageId: string) => {
+      const stuck = stick.current;
+      stick.current = false;
+      const problem = await jumpTo(messageId);
+      if (!problem) return;
+      stick.current = stuck;
+      notify(problem);
+    },
+    [jumpTo, notify],
+  );
+  // Asked for once: the parent's callbacks change with every render of it.
+  const jumpDone = useRef(onJumpHandled);
+  useLayoutEffect(() => {
+    jumpDone.current = onJumpHandled;
+  });
   useEffect(() => {
-    if (!jumpRequest) return;
-    stick.current = false;
-    void jumpTo(jumpRequest).then(onJumpHandled);
-  }, [jumpRequest, jumpTo, onJumpHandled]);
+    if (jumpRequest) void jump(jumpRequest).then(() => jumpDone.current());
+  }, [jumpRequest, jump]);
 
   const captureAnchor = useCallback(() => {
     const container = scrollRef.current;
@@ -218,6 +237,7 @@ export function ChatView({
   );
   const nameOf = useNames();
   const former = useFormerNames();
+  const is24h = useClock24h();
   const who = useMemo(
     () => ({
       name: me.name,
@@ -328,6 +348,16 @@ export function ChatView({
     rowOf(ids[next])?.scrollIntoView({ block: "nearest" });
   };
 
+  const copy = useCallback(
+    (text: string, done: string) => {
+      navigator.clipboard
+        .writeText(text)
+        .then(() => notify(done, true))
+        .catch(() => notify("The browser didn't allow copying"));
+    },
+    [notify],
+  );
+  const isTalk = talk !== undefined;
   const actions: MessageActions = useMemo(
     () => ({
       onReply: (message) => setReplyTo(message),
@@ -342,14 +372,16 @@ export function ChatView({
           .then(replace)
           .catch((e: Error) => {
             replace(message);
-            onError(e.message);
+            notify(e.message);
           });
       },
       onEdit: async (message, content) => {
         try {
           replace(await api.edit(serverId, message.id, content, me.id));
+          return true;
         } catch (e) {
-          onError((e as Error).message);
+          notify((e as Error).message);
+          return false;
         }
       },
       onDelete: (message, skipConfirm) => {
@@ -360,20 +392,34 @@ export function ChatView({
         api
           .remove(serverId, message.id, me.id)
           .then(replace)
-          .catch((e: Error) => onError(e.message));
+          .catch((e: Error) => notify(e.message));
       },
-      onJump: (messageId) => {
-        stick.current = false;
-        void jumpTo(messageId);
-      },
-      onCopy: (message) => {
-        navigator.clipboard
-          .writeText(message.content)
-          .then(() => onError("Copied to the clipboard"))
-          .catch(() => onError("The browser didn't allow copying"));
+      onJump: (messageId) => void jump(messageId),
+      onCopy: (message) => copy(message.content, "Copied to the clipboard"),
+      onCopyLink: (message) => {
+        const drivePath = drivePathOf(window.location.pathname);
+        if (!drivePath) return;
+        const link = linkTo({
+          drivePath,
+          kind: isTalk ? "dm" : "channel",
+          id: channel.id,
+          messageId: message.id,
+        });
+        copy(window.location.origin + link, "Link copied");
       },
     }),
-    [api, serverId, me.id, replace, jumpTo, onError, outbox],
+    [
+      api,
+      serverId,
+      me.id,
+      replace,
+      jump,
+      copy,
+      notify,
+      outbox,
+      isTalk,
+      channel.id,
+    ],
   );
 
   const send = (content: string, attachments: Attachment[] = []) => {
@@ -446,7 +492,7 @@ export function ChatView({
         dragDepth.current = 0;
         setDropping(false);
         if (disabledReason) {
-          onError(disabledReason);
+          notify(disabledReason);
           return;
         }
         uploads.add([...e.dataTransfer.files]);
@@ -693,17 +739,26 @@ export function ChatView({
                     <span className="h-px flex-1 bg-[var(--pc-line)]" />
                   </div>
                 )}
-                <MessageItem
-                  message={message}
-                  grouped={grouped}
-                  meId={me.id}
-                  who={who}
-                  roleColor={nameColor(state, message.authorId)}
-                  canModerate={canModerate}
-                  highlighted={view.highlightId === message.id}
-                  active={listFocused && activeId === message.id}
-                  actions={actions}
-                />
+                <Shield
+                  instead={
+                    <p className="px-4 py-1 text-[14px] text-[var(--pc-text-3)]">
+                      This message can't be shown.
+                    </p>
+                  }
+                >
+                  <MessageItem
+                    message={message}
+                    grouped={grouped}
+                    meId={me.id}
+                    who={who}
+                    roleColor={nameColor(state, message.authorId)}
+                    canModerate={canModerate}
+                    highlighted={view.highlightId === message.id}
+                    active={listFocused && activeId === message.id}
+                    is24h={is24h}
+                    actions={actions}
+                  />
+                </Shield>
               </Fragment>
             );
           })}
@@ -791,6 +846,7 @@ export function ChatView({
         typingNames={typing}
         members={mentionable}
         recentAuthors={recentAuthors}
+        chat={`${writer}|${channel.id}`}
       />
     </section>
   );

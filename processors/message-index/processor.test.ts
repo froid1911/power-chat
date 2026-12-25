@@ -286,6 +286,90 @@ describe("MessageIndex", () => {
     expect(rows).toEqual([]);
   });
 
+  it("leaves out what doesn't fit, and keeps going", async () => {
+    const { processor, store } = await createProcessor();
+    const error = vi.spyOn(console, "error").mockReturnValue(undefined);
+    const react = (emoji: string) =>
+      actions.addReaction({ messageId: "m1", emoji, userId: "bob" });
+    await processor.onOperations(
+      operationsWithContext(
+        bucket(
+          post("m1"),
+          react("👍"),
+          react("x".repeat(100)),
+          react("🔥"),
+          post("m2"),
+          actions.postMessage({
+            id: "m3",
+            authorId: "bob",
+            authorName: "B".repeat(300),
+            authorColor: "c".repeat(60),
+            content: "a long name",
+            createdAt: AT,
+          }),
+        ),
+      ),
+    );
+    const messages = await store
+      .selectFrom("messages")
+      .select(["message_id", "author_name"])
+      .orderBy("message_id")
+      .execute();
+    expect(messages.map((m) => m.message_id)).toEqual(["m1", "m2", "m3"]);
+    expect(messages[2]?.author_name).toHaveLength(255);
+    const reactions = await store
+      .selectFrom("reactions")
+      .select("emoji")
+      .execute();
+    expect(reactions.map((r) => r.emoji).sort()).toEqual(["👍", "🔥"].sort());
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
+  });
+
+  it("lets a bucket change its own messages only", async () => {
+    const { processor, store, archived } = await createProcessor();
+    await processor.onOperations(
+      operationsWithContext(
+        bucket(
+          post("m1", "mine"),
+          actions.addReaction({ messageId: "m1", emoji: "👍", userId: "bob" }),
+        ),
+      ),
+    );
+    // Someone else's document, with a message of the same id.
+    const theirs = bucket(
+      post("m1", "theirs"),
+      actions.addReaction({ messageId: "m1", emoji: "🔥", userId: "eve" }),
+      actions.removeReaction({ messageId: "m1", emoji: "👍", userId: "bob" }),
+      actions.editMessage({ id: "m1", content: "changed", editedAt: LATER }),
+      actions.deleteMessage({ id: "m1", deletedAt: LATER }),
+    );
+    theirs.header.id = "bucket-2";
+    for (const known of [false, true]) {
+      if (known) archived.add("bucket-2");
+      await processor.onOperations(operationsWithContext(theirs));
+    }
+    expect(
+      await store
+        .selectFrom("messages")
+        .select(["document_id", "content", "deleted", "edited_at"])
+        .execute(),
+    ).toEqual([
+      {
+        document_id: "bucket-1",
+        content: "mine",
+        deleted: false,
+        edited_at: null,
+      },
+    ]);
+    expect(
+      await store
+        .selectFrom("reactions")
+        .select(["emoji", "user_id"])
+        .execute(),
+    ).toEqual([{ emoji: "👍", user_id: "bob" }]);
+  });
+
   it("deletes a deleted bucket's rows", async () => {
     const { processor, store } = await createProcessor();
     await processor.onOperations(operationsWithContext(bucket(post("m1"))));

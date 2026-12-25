@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { MeetingLine, Recording } from "../lib/api.js";
 import { useChat } from "../lib/chat.js";
+import { formatTime, useClock24h } from "../lib/clock.js";
 import {
   asText,
   clock,
@@ -102,10 +103,11 @@ const STATES: Record<Recording["state"], string> = {
   INCOMPLETE: "Incomplete",
 };
 
-const when = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
+const when = (iso: string, is24h: boolean) =>
+  formatTime(new Date(iso), is24h, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
   });
 
 /** Where a meeting is besides here, and the way there. */
@@ -335,6 +337,7 @@ export function RecordingsDialog({
   onError: (message: string) => void;
 }) {
   const { api, me, serverId } = useChat();
+  const is24h = useClock24h();
   const [openId, setOpenId] = useState<string | null>(null);
   const [sure, setSure] = useState<"all" | "mine" | null>(null);
   const open = items.find((item) => item.id === openId);
@@ -358,7 +361,9 @@ export function RecordingsDialog({
     );
   return (
     <Modal
-      title={open ? `${open.title}, ${when(open.startedAt)}` : "Recordings"}
+      title={
+        open ? `${open.title}, ${when(open.startedAt, is24h)}` : "Recordings"
+      }
       onClose={onClose}
       width={680}
     >
@@ -463,7 +468,7 @@ export function RecordingsDialog({
               >
                 <span className="min-w-0">
                   <span className="block font-medium">
-                    {when(item.startedAt)}
+                    {when(item.startedAt, is24h)}
                   </span>
                   <span className="block truncate text-[13px] text-[var(--pc-text-3)]">
                     {item.people.map((p) => p.name).join(", ") ||

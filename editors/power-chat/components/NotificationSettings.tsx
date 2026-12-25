@@ -1,6 +1,7 @@
 /** The bell's dialog: notifications on this device, what to hear, and mutes. */
 import { useEffect, useState } from "react";
 import type { ChatApi, PushLevel, PushSettings } from "../lib/api.js";
+import { useClock24h } from "../lib/clock.js";
 import { drivePathOf, muteLabel } from "../lib/push.js";
 import { keepPushIcon, pushDevice, pushSupport } from "../lib/push-browser.js";
 import { SOUNDS, type SoundName } from "../lib/sound.js";
@@ -308,13 +309,14 @@ function MuteRow({
   busy: boolean;
   onMute: (minutes: number) => void;
 }) {
+  const is24h = useClock24h();
   return (
     <section className="border-t border-[var(--pc-line)] py-4 last:pb-0!">
       <h3 className="mb-2 text-[15px] font-medium">Mute {what}</h3>
       {until ? (
         <div className="flex items-center justify-between gap-4">
           <span className="text-[14px] text-[var(--pc-text-2)]">
-            {muteLabel(until)}
+            {muteLabel(until, is24h)}
           </span>
           <PrimaryButton
             aria-label={`Unmute ${what}`}

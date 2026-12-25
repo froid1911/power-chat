@@ -4,7 +4,7 @@
  * color; a signed-in person's come from Renown when they have a name there.
  */
 import { useUser } from "@powerhousedao/reactor-browser";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { OwnProfile } from "./api.js";
 import { shortId } from "./server.js";
 
@@ -101,16 +101,19 @@ export function useMe(): {
     [stored],
   );
 
-  if (!stored) return { me: null, save };
   const address = user?.address;
-  return {
-    me: {
-      // Lower case, as the Power Chat API records a signed-in member.
-      id: address?.toLowerCase() ?? stored.id,
-      name: stored.name || user?.ens?.name || "Someone",
-      color: stored.color,
-      signedIn: !!address,
-    },
-    save,
-  };
+  const ens = user?.ens?.name;
+  // The same object until something changes: a lot starts over with a new one.
+  const me = useMemo<Me | null>(
+    () =>
+      stored && {
+        // Lower case, as the Power Chat API records a signed-in member.
+        id: address?.toLowerCase() ?? stored.id,
+        name: stored.name || ens || "Someone",
+        color: stored.color,
+        signedIn: !!address,
+      },
+    [stored, address, ens],
+  );
+  return { me, save };
 }

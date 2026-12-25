@@ -1,5 +1,11 @@
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import {
+  clock,
+  type ClockChoice,
+  formatTime,
+  useClockChoice,
+} from "../lib/clock.js";
 import { AVATAR_COLORS } from "../lib/identity.js";
 import { type ServerState, shortId } from "../lib/server.js";
 import { MemberChecklist } from "./ChannelAccessDialog.js";
@@ -45,6 +51,31 @@ export function Swatches({
   );
 }
 
+/** How this device writes times, in every chat. */
+function ClockField({
+  value,
+  onChange,
+}: {
+  value: ClockChoice;
+  onChange: (choice: ClockChoice) => void;
+}) {
+  const example = (is24h: boolean) =>
+    formatTime(new Date(2026, 0, 1, 14, 30), is24h);
+  return (
+    <Field label="Times on this device">
+      <select
+        className={inputClass}
+        value={value}
+        onChange={(e) => onChange(e.target.value as ClockChoice)}
+      >
+        <option value="auto">Automatic ({example(clock.usual)})</option>
+        <option value="24h">24-hour ({example(true)})</option>
+        <option value="12h">12-hour ({example(false)})</option>
+      </select>
+    </Field>
+  );
+}
+
 export function ProfileDialog({
   initialName,
   initialColor,
@@ -71,11 +102,14 @@ export function ProfileDialog({
 }) {
   const [name, setName] = useState(initialName);
   const [color, setColor] = useState(initialColor);
+  const [times, setTimes] = useState(clock.get);
   const problem =
     checkName?.(name) ?? (error && name === initialName ? error : null);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (name.trim() && !problem) onSave(name.trim().slice(0, 64), color);
+    if (!name.trim() || problem) return;
+    clock.set(times);
+    onSave(name.trim().slice(0, 64), color);
   };
   return (
     <Modal
@@ -120,6 +154,7 @@ export function ProfileDialog({
         <Field label="Color">
           <Swatches value={color} onChange={setColor} />
         </Field>
+        {!firstRun && <ClockField value={times} onChange={setTimes} />}
         {renownUrl && (
           <p className="mt-5 rounded-lg bg-[var(--pc-side)] px-3 py-2.5 text-[13.5px] leading-5 text-[var(--pc-text-2)]">
             You can set your name and picture at Renown instead. This chat then
@@ -172,6 +207,7 @@ export function RenownProfileDialog({
   editUrl: string | null;
   onClose: () => void;
 }) {
+  const times = useClockChoice();
   return (
     <Modal title="Your profile" onClose={onClose}>
       <div className="mb-5 flex items-center gap-4">
@@ -189,11 +225,12 @@ export function RenownProfileDialog({
           address follows your name.
         </p>
       )}
-      <p className="text-[14px] text-[var(--pc-text-2)]">
+      <p className="mb-5 text-[14px] text-[var(--pc-text-2)]">
         Your name and picture come from your Renown profile. Changes there show
         here within a few minutes.
         {!hasPicture && " You have no picture there yet."}
       </p>
+      <ClockField value={times} onChange={clock.set} />
       <div className="mt-6 flex items-center justify-between gap-2">
         {editUrl ? (
           <RenownLink url={editUrl}>Edit at Renown</RenownLink>

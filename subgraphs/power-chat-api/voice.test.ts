@@ -26,6 +26,7 @@ import {
   voiceRight,
   type VoiceServer,
 } from "./voice.js";
+import { EMOJI_GROUPS } from "../../editors/power-chat/components/emoji-data.js";
 
 const { actions, reducer, utils } = ChatServerV1;
 const member = (id: string) =>
@@ -445,6 +446,12 @@ describe("reactions in a call", () => {
     "may not be %j",
     (text) => expect(isEmoji(text)).toBe(false),
   );
+  it("may be every emoji the app offers", () => {
+    const refused = EMOJI_GROUPS.flatMap((group) => group.emojis)
+      .map(([emoji]) => emoji)
+      .filter((emoji) => !isEmoji(emoji));
+    expect(refused).toEqual([]);
+  });
   it("come at a bearable pace, each person for themselves", () => {
     const pace = new Pace(2, 1000);
     expect(pace.allows("ann", 0)).toBe(true);

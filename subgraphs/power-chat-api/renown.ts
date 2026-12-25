@@ -72,7 +72,30 @@ export function chosenName(profile: RawProfile): string | null {
   );
 }
 
-type Names = { members: ReadonlyArray<{ id: string; name: string }> };
+type Named = { id: string; name: string };
+type Names = { members: ReadonlyArray<Named> };
+
+/** Whose the names of a server are. Those that look alike count as one. */
+export class TakenNames {
+  private readonly owners = new Map<string, Set<string>>();
+
+  constructor(people: Iterable<Named>) {
+    for (const person of people) this.add(person);
+  }
+
+  add({ id, name }: Named): void {
+    const key = nameKey(name);
+    const owners = this.owners.get(key);
+    if (owners) owners.add(id);
+    else this.owners.set(key, new Set([id]));
+  }
+
+  /** Whether it is someone else's than `id`'s. */
+  has(name: string, id: string): boolean {
+    const owners = this.owners.get(nameKey(name));
+    return !!owners && (owners.size > 1 || !owners.has(id));
+  }
+}
 
 /**
  * The name someone gets in a server. Renown's names aren't unique, a
@@ -88,12 +111,20 @@ export function shownName(
   name: string,
   earlier: Names["members"] = [],
 ): string {
-  const taken = new Set(
-    [...state.members, ...earlier]
-      .filter((m) => m.id !== address)
-      .map((m) => nameKey(m.name)),
+  return freeName(
+    new TakenNames([...state.members, ...earlier]),
+    address,
+    name,
   );
-  if (!taken.has(nameKey(name))) return name;
+}
+
+/** {@link shownName}, for many people of one server. */
+export function freeName(
+  taken: TakenNames,
+  address: string,
+  name: string,
+): string {
+  if (!taken.has(name, address)) return name;
   for (let length = 4; length < 40; length += 2) {
     const mark = ` (${address.slice(-length)})`;
     const marked =
@@ -101,7 +132,7 @@ export function shownName(
         .slice(0, MAX_NAME - mark.length)
         .replace(/[\uD800-\uDBFF]$/, "")
         .trimEnd() + mark;
-    if (!taken.has(nameKey(marked))) return marked;
+    if (!taken.has(marked, address)) return marked;
   }
   return address;
 }

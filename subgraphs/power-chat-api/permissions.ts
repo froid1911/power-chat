@@ -89,14 +89,19 @@ export function channelLevel(
   return posts ? "WRITE" : "READ";
 }
 
-/** The private channels a member can't see: their messages stay hidden. */
-export function hiddenChannelIds(
+/**
+ * The channels whose messages a member may see: not the private ones they
+ * aren't on, nor deleted ones, which may have been private.
+ */
+export function visibleChannelIds(
   state: ServerState,
   memberId: string,
-): string[] {
-  return state.channels
-    .filter((c) => c.private && channelLevel(state, memberId, c) === "NONE")
-    .map((c) => c.id);
+): Set<string> {
+  return new Set(
+    state.channels
+      .filter((c) => !c.private || channelLevel(state, memberId, c) !== "NONE")
+      .map((c) => c.id),
+  );
 }
 
 /** One entry of a document's permission list, as the permission service gives it. */

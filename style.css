@@ -182,6 +182,19 @@
     font-weight: 500;
   }
 
+  /* A link into the chat, named after where it leads. */
+  .pc-message-text a.pc-chat-link {
+    background: rgba(255, 181, 71, 0.14);
+    color: #ffd08a;
+    border-radius: 4px;
+    padding: 0 4px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .pc-message-text a.pc-chat-link:hover {
+    background: rgba(255, 181, 71, 0.28);
+  }
+
   /* The bucket strip: the channel's history as documents. */
   .pc-bucket {
     position: relative;

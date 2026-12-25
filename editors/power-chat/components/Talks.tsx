@@ -352,7 +352,10 @@ type ViewProps = {
   checksIdentity: boolean;
   onOpenNav: () => void;
   onOpen: (id: string | null) => void;
-  onError: (message: string) => void;
+  notify: (text: string, good?: boolean) => void;
+  /** A message to show, from a link or the search. */
+  jumpRequest: string | null;
+  onJump: (messageId: string | null) => void;
 };
 
 export function TalkView(props: ViewProps) {
@@ -378,7 +381,9 @@ function OpenTalk({
   checksIdentity,
   onOpenNav,
   onOpen,
-  onError,
+  notify,
+  jumpRequest,
+  onJump,
 }: ViewProps) {
   const { state, channel } = useMemo(
     () => talkAsServer(talk, me.id),
@@ -387,7 +392,6 @@ function OpenTalk({
   const other = otherIn(talk, me.id);
   const [managing, setManaging] = useState(false);
   const [query, setQuery] = useState<string | null>(null);
-  const [jump, setJump] = useState<string | null>(null);
   const swipe = useSwipe(useNarrow(), (to) => {
     if (to === "right") setQuery(null);
   });
@@ -425,12 +429,12 @@ function OpenTalk({
         stats={null}
         membersOpen={false}
         scaleOpen={false}
-        jumpRequest={jump}
-        onJumpHandled={() => setJump(null)}
+        jumpRequest={jumpRequest}
+        onJumpHandled={() => onJump(null)}
         onToggleMembers={() => undefined}
         onToggleScale={() => undefined}
         onSearch={setQuery}
-        onError={onError}
+        notify={notify}
         onOpenNav={onOpenNav}
         silenced={talk.muted}
         onOpenNotifications={() => undefined}
@@ -464,7 +468,7 @@ function OpenTalk({
             query={query}
             state={state}
             onClose={() => setQuery(null)}
-            onJump={(_channelId, messageId) => setJump(messageId)}
+            onJump={(_channelId, messageId) => onJump(messageId)}
           />
         </div>
       )}
@@ -696,7 +700,7 @@ function TalkDialog({
           >
             <span
               className="flex items-center gap-1.5"
-              title={muted ? muteLabel("forever") : undefined}
+              title={muted ? muteLabel("forever", true) : undefined}
             >
               {muted ? <BellIcon size={16} /> : <BellOffIcon size={16} />}
               {muted ? "Unmute" : "Mute"}

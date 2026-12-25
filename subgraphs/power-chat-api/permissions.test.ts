@@ -4,7 +4,7 @@ import * as client from "../../editors/power-chat/lib/server.js";
 import {
   canPostIn,
   channelLevel,
-  hiddenChannelIds,
+  visibleChannelIds,
   planBucketAccess,
   type ServerState,
 } from "./permissions.js";
@@ -82,9 +82,23 @@ describe("channel access", () => {
   });
 
   it("hides the private channels a member isn't on", () => {
-    expect(hiddenChannelIds(state, "zed")).toEqual(["ops", "huddle"]);
-    expect(hiddenChannelIds(state, "vic")).toEqual(["huddle"]);
-    expect(hiddenChannelIds(state, "owner")).toEqual([]);
+    const hidden = (member: string) => {
+      const visible = visibleChannelIds(state, member);
+      return state.channels.map((c) => c.id).filter((id) => !visible.has(id));
+    };
+    expect(hidden("zed")).toEqual(["ops", "huddle"]);
+    expect(hidden("vic")).toEqual(["huddle"]);
+    expect(hidden("owner")).toEqual([]);
+  });
+
+  it("shows nobody a channel that was deleted", () => {
+    const after = {
+      ...state,
+      channels: state.channels.filter((c) => c.id !== "ops"),
+    };
+    for (const member of ["owner", "wes", "zed"]) {
+      expect(visibleChannelIds(after, member).has("ops")).toBe(false);
+    }
   });
 
   it("gives the same answer in the app as in the API", () => {
@@ -97,11 +111,11 @@ describe("channel access", () => {
           canPostIn(state, member, c.id),
         );
       }
-      const hidden = new Set(hiddenChannelIds(state, member));
+      const visible = visibleChannelIds(state, member);
       expect(
         client.visibleChannels(state, member, true).map((c) => c.id),
       ).toEqual(
-        state.channels.filter((c) => !hidden.has(c.id)).map((c) => c.id),
+        state.channels.filter((c) => visible.has(c.id)).map((c) => c.id),
       );
     }
   });

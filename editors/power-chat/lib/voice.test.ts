@@ -724,7 +724,11 @@ describe("a call that is ended", () => {
       token: "t",
       canTalk: true,
     });
-    api.joinVoice.mockRejectedValue(new TypeError("Failed to fetch"));
+    api.joinVoice.mockRejectedValue(
+      Object.assign(new Error("The Switchboard can't be reached."), {
+        code: "UNREACHABLE",
+      }),
+    );
     await voice.join(target());
     FakeRoom.all[0].emit("Disconnected", undefined);
     await vi.advanceTimersByTimeAsync(5000);
@@ -821,6 +825,20 @@ describe("a call that is ended", () => {
       expect(settings.get().muted).toBe(muted);
       voice.leave();
     }
+  });
+
+  it("is off after a sleep the call didn't notice", async () => {
+    const { voice, target, settings } = setUp();
+    await voice.join(target());
+    settings.set({ muted: false });
+    await voice.setCamera(true);
+    vi.setSystemTime(Date.now() + 200_000);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(settings.get().muted).toBe(true);
+    expect(voice.get()).toMatchObject({ phase: "connected", camera: false });
+    vi.setSystemTime(Date.now() + 3 * 3600_000);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(voice.get().phase).toBe("failed");
   });
 
   it("stays ended after hours asleep", async () => {

@@ -5,13 +5,15 @@
  *
  * One store at module level serves both, so they share one request per
  * server and the badge clears the moment the app marks a channel read. A
- * watched server is asked again every 30 seconds and when the window gets
- * focus; the app's live events count new messages in between.
+ * watched server is asked again every 30 seconds, less often in the
+ * background, and when the window gets focus; the app's live events count new
+ * messages in between.
  */
 import type { DriveBadge } from "document-model";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { ChatApi, type Unread, useGraphqlBase } from "./api.js";
 import { useMe } from "./identity.js";
+import { pollWhileSeen } from "./poll.js";
 import { badgeDrive } from "./talks.js";
 import { useTalks } from "./use-talks.js";
 import { usePushSignOut } from "./push-browser.js";
@@ -140,7 +142,7 @@ export function createUnreadStore(pollMs: number) {
       watched.source = source;
       watched.listeners.add(listener);
       if (!watched.timer) {
-        watched.timer = setInterval(() => ask(watched), pollMs);
+        watched.timer = pollWhileSeen(() => ask(watched), pollMs);
         ask(watched);
       }
       watchWindow();

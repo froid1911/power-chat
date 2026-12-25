@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Attachment, ChatMessage, Gif } from "../lib/api.js";
+import { drafts } from "../lib/drafts.js";
 import { expandShortcodes } from "../lib/format.js";
 import { useNames } from "../lib/profiles.js";
 import {
@@ -36,6 +37,7 @@ export function Composer({
   uploads,
   gifs = false,
   onSendGif,
+  chat,
 }: {
   channelName: string;
   disabledReason: string | null;
@@ -53,8 +55,11 @@ export function Composer({
   /** Whether GIF search is on. */
   gifs?: boolean;
   onSendGif?: (gif: Gif) => void;
+  /** Which chat it writes in: what isn't sent waits there. */
+  chat: string;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => drafts.get(chat));
+  useEffect(() => drafts.set(chat, text), [chat, text]);
   const [caret, setCaret] = useState(0);
   const [selected, setSelected] = useState(0);
   // The @word whose suggestions Escape closed, until the caret leaves it.

@@ -1,0 +1,114 @@
+/**
+ * A live event stream that looks after itself: it comes back after a break,
+ * and drops a connection that died without a word, as after sleep or when a
+ * phone changes networks.
+ */
+const CHECK_MS = 5_000;
+/** The server says something every 12 seconds, if only that it is there. */
+const SILENT_MS = 30_000;
+/** Back in view, a page doesn't wait for a connection that missed a turn. */
+const DOUBTFUL_MS = 15_000;
+/** After one that lasted this long, the next try is made at once. */
+const GOOD_MS = 10_000;
+const FIRST_PAUSE_MS = 1_000;
+const LONGEST_PAUSE_MS = 15_000;
+
+type Page = {
+  window: EventTarget;
+  document: EventTarget & { hidden: boolean };
+};
+
+/** Hands over each event's data until the returned call. */
+export function keepStream(
+  open: (signal: AbortSignal) => Promise<Response>,
+  onData: (data: string) => void,
+  onStatus: (connected: boolean) => void,
+  page: Page = globalThis,
+): () => void {
+  let stopped = false;
+  let connection = new AbortController();
+  let heard = Date.now();
+  let resume: (() => void) | undefined;
+
+  const read = async () => {
+    connection = new AbortController();
+    heard = Date.now();
+    const response = await open(connection.signal);
+    if (!response.ok || !response.body) {
+      throw new Error(String(response.status));
+    }
+    if (stopped) return;
+    heard = Date.now();
+    onStatus(true);
+    const reader = response.body
+      .pipeThrough(new TextDecoderStream())
+      .getReader();
+    let rest = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done || stopped) return;
+      heard = Date.now();
+      const blocks = (rest + value).split("\n\n");
+      rest = blocks.pop() ?? "";
+      for (const block of blocks) {
+        const data = block
+          .split("\n")
+          .filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5).trimStart())
+          .join("\n");
+        if (!data) continue;
+        try {
+          onData(data);
+        } catch (error) {
+          // One event that can't be shown is no reason to miss the others.
+          console.error("[power-chat]", error);
+        }
+      }
+    }
+  };
+
+  const run = async () => {
+    let failures = 0;
+    while (!stopped) {
+      const since = Date.now();
+      await read().catch(() => undefined);
+      // The one that asked for it no longer listens.
+      if (stopped) return;
+      onStatus(false);
+      if (Date.now() - since >= GOOD_MS) {
+        failures = 0;
+        continue;
+      }
+      const pause = Math.min(
+        FIRST_PAUSE_MS * 2 ** failures++,
+        LONGEST_PAUSE_MS,
+      );
+      await new Promise<void>((resolve) => {
+        resume = resolve;
+        // Not everyone at the same moment, after a restart of the server.
+        setTimeout(resolve, pause * (0.5 + Math.random() / 2));
+      });
+      resume = undefined;
+    }
+  };
+
+  const look = () => {
+    if (page.document.hidden) return;
+    if (resume) resume();
+    else if (Date.now() - heard > DOUBTFUL_MS) connection.abort();
+  };
+  const timer = setInterval(() => {
+    if (Date.now() - heard > SILENT_MS) connection.abort();
+  }, CHECK_MS);
+  page.window.addEventListener("online", look);
+  page.document.addEventListener("visibilitychange", look);
+  void run();
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    page.window.removeEventListener("online", look);
+    page.document.removeEventListener("visibilitychange", look);
+    connection.abort();
+    resume?.();
+  };
+}

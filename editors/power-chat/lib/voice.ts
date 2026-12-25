@@ -201,8 +201,15 @@ export function createVoice({
   const beat = (): void => {
     const { target } = state;
     if (!target || !inCall()) return;
+    if (state.phase === "connected") {
+      // The device slept, and the call may not have noticed the break yet.
+      if (Date.now() - alive > 10 * LONG_GAP_MS) {
+        fail("The connection to the voice server was lost.");
+        return;
+      }
+      muteAfterGap();
+    }
     const { muted, deafened } = settings.get();
-    if (state.phase === "connected") alive = Date.now();
     // Access or the sign-in is gone: nobody stays in a room unseen. Once may
     // be a login being renewed; twice is not.
     const missing = () => {
@@ -567,9 +574,13 @@ export function createVoice({
     if (was) sound("leave");
   };
 
+  /** Nobody is heard or seen again unawares after a long break. */
   const muteAfterGap = () => {
-    if (Date.now() - alive <= LONG_GAP_MS) return;
+    const gap = Date.now() - alive;
+    alive = Date.now();
+    if (gap <= LONG_GAP_MS) return;
     settings.set({ muted: true });
+    if (state.camera) void setCamera(false);
     wantsCamera = false;
   };
 
@@ -613,13 +624,10 @@ export function createVoice({
             back,
           )
           .catch((error: Error) => {
-            // A refusal says why; a request that got nowhere doesn't.
+            const { code } = error as { code?: string };
             throw new Refused(
-              error instanceof TypeError
-                ? "Switchboard can't be reached. Try again in a moment."
-                : error.message,
-              error instanceof TypeError ||
-                (error as { code?: string }).code === "VOICE_DOWN",
+              error.message,
+              code === "UNREACHABLE" || code === "VOICE_DOWN",
             );
           }),
         load(),
@@ -742,6 +750,7 @@ export function createVoice({
       since = Date.now();
       misses = 0;
       if (back) muteAfterGap();
+      alive = Date.now();
       clearInterval(timer);
       timer = setInterval(beat, BEAT_MS);
       if (!back) sound("join");

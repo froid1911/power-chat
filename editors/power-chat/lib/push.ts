@@ -3,6 +3,8 @@
  * in the browser's storage, and in step with the browser and the server.
  */
 
+import { formatTime } from "./clock.js";
+
 /** Reactor-browser's push functions; see push-browser.ts. */
 export type PushBrowser = {
   support(): "ready" | "install-first" | "denied" | "unsupported";
@@ -160,23 +162,13 @@ export function drivePathOf(pathname: string): string | null {
   return /^(?:\/.*)?\/d\/[^/]+/.exec(pathname)?.[0] ?? null;
 }
 
-/** The channel a notification asks to open. */
-/** The conversation a clicked notification is about. */
-export function talkFromSearch(search: string): string | null {
-  return new URLSearchParams(search).get("dm");
-}
-
-export function channelFromSearch(search: string): string | null {
-  return new URLSearchParams(search).get("channel");
-}
-
-export function muteLabel(until: string, now = new Date()): string {
+export function muteLabel(
+  until: string,
+  is24h: boolean,
+  now = new Date(),
+): string {
   if (until === "forever") return "Muted until you turn it back on";
   const end = new Date(until);
   const sameDay = end.toDateString() === now.toDateString();
-  return `Muted until ${end.toLocaleString(undefined, {
-    ...(sameDay ? {} : { weekday: "short" }),
-    hour: "2-digit",
-    minute: "2-digit",
-  })}`;
+  return `Muted until ${formatTime(end, is24h, sameDay ? {} : { weekday: "short" })}`;
 }

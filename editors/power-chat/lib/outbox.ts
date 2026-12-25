@@ -2,7 +2,7 @@
  * Messages on their way to Switchboard. They are kept in the browser until it
  * has them, so a lost connection, another channel or a reload loses nothing;
  * they go out in the order they were written. One place serves the whole app,
- * whichever channel is open.
+ * whichever channel is open, and every tab of the browser sees the same.
  */
 import type { ChatMessage } from "./api.js";
 import { type Attempt, keepTrying } from "./retry.js";
@@ -15,66 +15,150 @@ export type Unsent = ChatMessage & {
   reason?: string;
 };
 type Entry = { message: ChatMessage; at: number; reason?: string };
+type Boxes = Record<string, Entry[]>;
 type Post = (message: ChatMessage) => Promise<ChatMessage>;
+type Line = {
+  pump: () => void;
+  drop: (id: string) => void;
+  wake: () => void;
+  stop: () => void;
+};
 
-const STORAGE_KEY = "power-chat:outbox";
+export const OUTBOX_KEY = "power-chat:outbox";
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+/** How long a tab has to send what was written in it, before others do. */
+const OTHER_TAB_MS = 20_000;
 const NONE: Unsent[] = [];
 
 export function createOutbox(storage: Pick<Storage, "getItem" | "setItem">) {
-  /** By writer: the Switchboard, chat server and person they are from. */
-  let boxes: Record<string, Entry[]> = {};
-  try {
-    const raw = JSON.parse(storage.getItem(STORAGE_KEY) ?? "{}") as Record<
-      string,
-      Entry[]
-    >;
-    const oldest = Date.now() - KEEP_MS;
-    for (const [writer, entries] of Object.entries(raw)) {
-      const kept = entries.filter((entry) => entry.at > oldest);
-      if (kept.length > 0) boxes[writer] = kept;
+  const read = (): Boxes | null => {
+    try {
+      const raw = JSON.parse(storage.getItem(OUTBOX_KEY) ?? "{}") as Boxes;
+      const oldest = Date.now() - KEEP_MS;
+      return Object.fromEntries(
+        Object.entries(raw)
+          .map(([writer, entries]) => [
+            writer,
+            entries.filter((entry) => entry.at > oldest),
+          ])
+          .filter(([, entries]) => entries.length > 0),
+      ) as Boxes;
+    } catch {
+      return null;
     }
-  } catch {
-    // Unreadable: start empty.
-  }
+  };
+  /** By writer: the Switchboard, chat server and person they are from. */
+  let boxes = read() ?? {};
+  /** Whether the browser keeps them; if not, they last as long as the page. */
+  let kept = true;
+  /** Written here, or waiting when this page opened. */
+  const mine = new Set(
+    Object.values(boxes).flatMap((entries) => entries.map((e) => e.message.id)),
+  );
   const waiting = new Set<string>();
   const listeners = new Set<() => void>();
-  const lines = new Map<
-    string,
-    { pump: () => void; drop: (id: string) => void }
-  >();
+  const lines = new Map<string, Line>();
   let shown = new Map<string, Unsent[]>();
 
-  const changed = () => {
-    try {
-      storage.setItem(STORAGE_KEY, JSON.stringify(boxes));
-    } catch {
-      // Storage is full or off: they still go out while the page is open.
-    }
+  const tell = () => {
     shown = new Map();
-    for (const listener of listeners) listener();
+    for (const listener of [...listeners]) listener();
   };
-  const set = (writer: string, entries: Entry[]) => {
-    const { [writer]: _old, ...others } = boxes;
+  const change = (writer: string, update: (entries: Entry[]) => Entry[]) => {
+    // Another tab may have changed them since.
+    if (kept) boxes = read() ?? boxes;
+    const { [writer]: before = [], ...others } = boxes;
+    const entries = update(before);
     boxes = entries.length > 0 ? { ...others, [writer]: entries } : others;
-    changed();
+    try {
+      storage.setItem(OUTBOX_KEY, JSON.stringify(boxes));
+    } catch {
+      kept = false;
+    }
+    tell();
   };
   const entriesOf = (writer: string) => boxes[writer] ?? [];
   const remove = (writer: string, id: string) => {
     waiting.delete(id);
-    set(
-      writer,
-      entriesOf(writer).filter((entry) => entry.message.id !== id),
-    );
+    change(writer, (entries) => entries.filter((e) => e.message.id !== id));
   };
   const refuse = (writer: string, id: string, reason: string | undefined) => {
     waiting.delete(id);
-    set(
-      writer,
-      entriesOf(writer).map((entry) =>
+    change(writer, (entries) =>
+      entries.map((entry) =>
         entry.message.id === id ? { ...entry, reason } : entry,
       ),
     );
+  };
+
+  /**
+   * Sends a writer's messages, now and as they are added. `onSent` gets
+   * each as the server stored it, just before it leaves the outbox.
+   */
+  const connect = (
+    writer: string,
+    post: Post,
+    onSent: (message: ChatMessage) => void,
+  ): Line => {
+    let stopped = false;
+    let current: { id: string; attempt: Attempt<ChatMessage> } | null = null;
+    let later: ReturnType<typeof setTimeout> | undefined;
+
+    const pump = () => {
+      if (stopped || current) return;
+      clearTimeout(later);
+      const open = entriesOf(writer).filter((e) => e.reason === undefined);
+      const others = (e: Entry) => e.at + OTHER_TAB_MS - Date.now();
+      const next = open.find((e) => mine.has(e.message.id) || others(e) <= 0);
+      if (!next) {
+        if (open.length > 0) later = setTimeout(pump, others(open[0]));
+        return;
+      }
+      const { id } = next.message;
+      const attempt = keepTrying(
+        () => post(next.message),
+        () => {
+          if (stopped || waiting.has(id)) return;
+          waiting.add(id);
+          tell();
+        },
+      );
+      const mineNow = { id, attempt };
+      current = mineNow;
+      attempt.done
+        .then((message) => {
+          if (current !== mineNow) return;
+          onSent(message);
+          remove(writer, id);
+        })
+        .catch((error: Error) => {
+          if (current === mineNow) refuse(writer, id, error.message);
+        })
+        .finally(() => {
+          if (current !== mineNow) return;
+          current = null;
+          pump();
+        });
+    };
+    const line: Line = {
+      pump,
+      drop: (id) => {
+        if (current?.id !== id) return;
+        current.attempt.stop();
+        current = null;
+      },
+      wake: () => current?.attempt.wake(),
+      stop: () => {
+        stopped = true;
+        clearTimeout(later);
+        current?.attempt.stop();
+        current = null;
+        if (lines.get(writer) === line) lines.delete(writer);
+      },
+    };
+    lines.set(writer, line);
+    pump();
+    return line;
   };
 
   return {
@@ -104,12 +188,14 @@ export function createOutbox(storage: Pick<Storage, "getItem" | "setItem">) {
     },
 
     add(writer: string, message: ChatMessage): void {
-      set(writer, [...entriesOf(writer), { message, at: Date.now() }]);
+      mine.add(message.id);
+      change(writer, (entries) => [...entries, { message, at: Date.now() }]);
       lines.get(writer)?.pump();
     },
 
     /** Sends a refused message once more. */
     retry(writer: string, id: string): void {
+      mine.add(id);
       refuse(writer, id, undefined);
       lines.get(writer)?.pump();
     },
@@ -120,66 +206,49 @@ export function createOutbox(storage: Pick<Storage, "getItem" | "setItem">) {
       lines.get(writer)?.pump();
     },
 
-    /**
-     * Sends a writer's messages, now and as they are added. `onSent` gets
-     * each as the server stored it, just before it leaves the outbox.
-     */
-    connect(
-      writer: string,
-      post: Post,
-      onSent: (message: ChatMessage) => void,
-    ): { wake: () => void; stop: () => void } {
-      let stopped = false;
-      let current: { id: string; attempt: Attempt<ChatMessage> } | null = null;
+    /** Another tab sent, wrote or discarded something. */
+    sync(): void {
+      if (!kept) return;
+      const before = boxes;
+      boxes = read() ?? boxes;
+      tell();
+      for (const [writer, line] of lines) {
+        const left = new Set(entriesOf(writer).map((e) => e.message.id));
+        for (const { message } of before[writer] ?? []) {
+          if (!left.has(message.id)) line.drop(message.id);
+        }
+        line.pump();
+      }
+    },
 
-      const pump = () => {
-        if (stopped || current) return;
-        const next = entriesOf(writer).find((e) => e.reason === undefined);
-        if (!next) return;
-        const { id } = next.message;
-        const attempt = keepTrying(
-          () => post(next.message),
-          () => {
-            if (stopped || waiting.has(id)) return;
-            waiting.add(id);
-            changed();
-          },
-        );
-        const mine = { id, attempt };
-        current = mine;
-        attempt.done
-          .then((message) => {
-            if (current !== mine) return;
-            onSent(message);
-            remove(writer, id);
-          })
-          .catch((error: Error) => {
-            if (current === mine) refuse(writer, id, error.message);
-          })
-          .finally(() => {
-            if (current !== mine) return;
-            current = null;
-            pump();
-          });
+    /** Tries again now, such as when the connection is back. */
+    wake(): void {
+      for (const line of lines.values()) line.wake();
+    },
+
+    connect,
+
+    /** Connects every writer that `theirs` names, now and as they write. */
+    connectAll(
+      theirs: (writer: string) => boolean,
+      post: Post,
+      onSent: (writer: string, message: ChatMessage) => void,
+    ): () => void {
+      const opened = new Map<string, Line>();
+      const look = () => {
+        for (const writer of Object.keys(boxes)) {
+          if (!theirs(writer) || opened.has(writer)) continue;
+          opened.set(
+            writer,
+            connect(writer, post, (message) => onSent(writer, message)),
+          );
+        }
       };
-      const line = {
-        pump,
-        drop: (id: string) => {
-          if (current?.id !== id) return;
-          current.attempt.stop();
-          current = null;
-        },
-      };
-      lines.set(writer, line);
-      pump();
-      return {
-        wake: () => current?.attempt.wake(),
-        stop: () => {
-          stopped = true;
-          current?.attempt.stop();
-          current = null;
-          if (lines.get(writer) === line) lines.delete(writer);
-        },
+      listeners.add(look);
+      look();
+      return () => {
+        listeners.delete(look);
+        for (const line of opened.values()) line.stop();
       };
     },
   };

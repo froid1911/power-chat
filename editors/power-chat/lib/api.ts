@@ -9,6 +9,7 @@ import {
 } from "@powerhousedao/reactor-browser";
 import { useMemo } from "react";
 import { loginWatch } from "./session.js";
+import { keepStream } from "./stream.js";
 
 export type Reaction = { emoji: string; count: number; userIds: string[] };
 export type ReplyPreview = {
@@ -356,20 +357,31 @@ export class ChatApiError extends Error {
  * client sends it, so a Switchboard with auth on knows who is chatting.
  * Logged out, requests go anonymously, which open Switchboards serve.
  */
-async function headers(
-  extra: Record<string, string> = {},
-): Promise<Record<string, string>> {
+async function authorization(): Promise<Record<string, string>> {
   const token = await ambientRenownTokenProvider().catch(() => undefined);
-  return {
-    "content-type": "application/json",
-    ...(token ? { authorization: `Bearer ${token}` } : {}),
-    ...extra,
-  };
+  return token ? { authorization: `Bearer ${token}` } : {};
 }
+
+/** Long enough for a busy server on a bad connection; then it's tried again. */
+const ANSWER_MS = 30_000;
+/** Made-up history takes the time it takes. */
+const SEED_MS = 10 * 60_000;
+
+/** No answer from the chat itself: worth trying again. */
+const unreachable = (status?: number) =>
+  new ChatApiError(
+    `The Switchboard can't be reached${status ? ` (${status})` : ""}. Try again in a moment.`,
+    "UNREACHABLE",
+  );
 
 const HEARTBEAT = `mutation($serverId:String!,$userId:String!,$userName:String!,$avatarColor:String,$voiceChannelId:String,$muted:Boolean,$hand:Boolean,$leaving:Boolean,$windowId:String,$active:Boolean,$chimes:String){ powerChatHeartbeat(serverId:$serverId,userId:$userId,userName:$userName,avatarColor:$avatarColor,voiceChannelId:$voiceChannelId,muted:$muted,hand:$hand,leaving:$leaving,windowId:$windowId,active:$active,chimes:$chimes){ ${PRESENCE} } }`;
 const PUSH_SETTINGS =
   "publicKey level mutedUntil mutedChannels { channelId until }";
+
+type Answer<T> = {
+  data?: T;
+  errors?: Array<{ message: string; extensions?: { code?: string } }>;
+};
 
 export class ChatApi {
   readonly endpoint: string;
@@ -394,43 +406,24 @@ export class ChatApi {
   async call<T>(
     query: string,
     variables: Record<string, unknown> = {},
+    withinMs = ANSWER_MS,
   ): Promise<T> {
-    const response = await fetch(this.endpoint, {
-      method: "POST",
-      headers: await headers(),
-      body: JSON.stringify({ query, variables }),
-    });
-    if (response.status === 401) {
+    const { status, json } = await this.ask<T>(
+      this.endpoint,
+      query,
+      variables,
+      withinMs,
+    );
+    if (status === 401) {
       loginWatch.rejected();
       throw new ChatApiError(
         "Your login was rejected. Sign in again.",
         "SIGNED_OUT",
       );
     }
-    const type = response.headers.get("content-type") ?? "";
-    if (!type.includes("json")) {
-      if (response.status === 451) {
-        throw new ChatApiError(
-          "Blocked: this file looks infected.",
-          "FILE_BLOCKED",
-        );
-      }
-      const said = (await response.json().catch(() => null)) as {
-        error?: string;
-      } | null;
-      throw new ChatApiError(
-        response.status === 404
-          ? "This file isn't available."
-          : (said?.error ??
-              `The file couldn't be loaded (${response.status}).`),
-        response.status === 404 ? "FILE_NOT_FOUND" : "FILE_FAILED",
-      );
-    }
+    // Not from the chat: it is starting, or what's in front of it answered.
+    if (!json) throw unreachable(status);
     loginWatch.accepted();
-    const json = (await response.json()) as {
-      data?: T;
-      errors?: Array<{ message: string; extensions?: { code?: string } }>;
-    };
     if (json.errors?.length) {
       const first = json.errors[0];
       const code = first.extensions?.code;
@@ -445,34 +438,56 @@ export class ChatApi {
           : first.message;
       throw new ChatApiError(message, code);
     }
-    if (!json.data)
-      throw new ChatApiError(`Switchboard answered ${response.status}.`);
+    if (!json.data) throw new ChatApiError(`Switchboard answered ${status}.`);
     return json.data;
+  }
+
+  /** Asks Switchboard; without `json` something else than GraphQL answered. */
+  private async ask<T>(
+    endpoint: string,
+    query: string,
+    variables: Record<string, unknown>,
+    withinMs = ANSWER_MS,
+  ): Promise<{ status: number; json: Answer<T> | null }> {
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(await authorization()),
+        },
+        body: JSON.stringify({ query, variables }),
+        signal: AbortSignal.timeout(withinMs),
+      });
+      const type = response.headers.get("content-type") ?? "";
+      return {
+        status: response.status,
+        json: type.includes("json")
+          ? ((await response.json()) as Answer<T>)
+          : null,
+      };
+    } catch {
+      throw unreachable();
+    }
   }
 
   /** A chat server's current state, read straight from Switchboard. */
   async serverState(
     id: string,
   ): Promise<{ revision: number; global: unknown } | null> {
-    const response = await fetch(`${this.graphqlBase}/r`, {
-      method: "POST",
-      headers: await headers(),
-      body: JSON.stringify({
-        query:
-          "query($id:String!){ document(idOrSlug:$id){ document { revisionsList { scope revision } state } } }",
-        variables: { id },
-      }),
-    });
-    const json = (await response.json()) as {
-      data?: {
+    const { status, json } = await this.ask<{
+      document?: {
         document?: {
-          document?: {
-            revisionsList: Array<{ scope: string; revision: number }>;
-            state: { global?: unknown };
-          };
+          revisionsList: Array<{ scope: string; revision: number }>;
+          state: { global?: unknown };
         };
       };
-    };
+    }>(
+      `${this.graphqlBase}/r`,
+      "query($id:String!){ document(idOrSlug:$id){ document { revisionsList { scope revision } state } } }",
+      { id },
+    );
+    if (!json) throw unreachable(status);
     const doc = json.data?.document?.document;
     if (!doc?.state.global) return null;
     const revision =
@@ -516,14 +531,6 @@ export class ChatApi {
       { serverId, channelId, viewerId: this.viewerId },
     );
     return data.powerChatStats;
-  }
-
-  async presence(serverId: string): Promise<PresenceUser[]> {
-    const data = await this.call<{ powerChatPresence: PresenceUser[] }>(
-      `query($serverId:String!,$viewerId:String){ powerChatPresence(serverId:$serverId,viewerId:$viewerId){ ${PRESENCE} } }`,
-      { serverId, viewerId: this.viewerId },
-    );
-    return data.powerChatPresence;
   }
 
   /** What waits for the viewer: unread messages and mentions per channel. */
@@ -645,7 +652,7 @@ export class ChatApi {
       );
       return data.powerChatFeatures;
     } catch (error) {
-      if (error instanceof TypeError) throw error;
+      if ((error as ChatApiError).code === "UNREACHABLE") throw error;
       return {
         files: false,
         filesPath: null,
@@ -694,16 +701,16 @@ export class ChatApi {
     picturesPath: string,
     serverId: string,
     userId: string,
+    /** Part of the address, so that the browser keeps each one. */
+    version: string,
   ): Promise<Blob> {
     const url = new URL(
       `${picturesPath}/${encodeURIComponent(serverId)}/${encodeURIComponent(userId)}`,
       new URL(this.graphqlBase).origin,
     );
+    url.searchParams.set("v", version);
     if (this.viewerId) url.searchParams.set("viewer", this.viewerId);
-    const auth = await headers();
-    delete auth["content-type"];
-    // Not from the browser's cache: a changed picture has the same address.
-    const response = await fetch(url, { headers: auth, cache: "no-cache" });
+    const response = await fetch(url, { headers: await authorization() });
     if (!response.ok) {
       throw new ChatApiError(`No picture (${response.status}).`);
     }
@@ -742,9 +749,10 @@ export class ChatApi {
   ): Promise<Blob> {
     const url = this.fileUrl(filesPath, messageId, fileId);
     for (let attempt = 0; ; attempt++) {
-      const auth = await headers();
-      delete auth["content-type"];
-      const response = await fetch(url, { headers: auth, signal });
+      const response = await fetch(url, {
+        headers: await authorization(),
+        signal,
+      });
       if (response.ok) return response.blob();
       if (response.status === 409 && attempt < 6) {
         await new Promise((resolve) =>
@@ -755,8 +763,9 @@ export class ChatApi {
       throw new ChatApiError(
         response.status === 404
           ? "This file isn't available."
-          : `The file couldn't be loaded (${response.status}).`,
-        response.status === 404 ? "FILE_NOT_FOUND" : "FILE_FAILED",
+          : response.status === 451
+            ? "This file was blocked: it looks infected."
+            : `The file couldn't be loaded (${response.status}).`,
       );
     }
   }
@@ -1112,8 +1121,7 @@ export class ChatApi {
     recordingId: string,
     lineId: string,
   ): Promise<Blob> {
-    const auth = await headers();
-    delete auth["content-type"];
+    const auth = await authorization();
     const response = await fetch(
       // Built the same way: a path, two ids, and who is looking.
       this.fileUrl(recordingsPath, recordingId, lineId),
@@ -1201,6 +1209,7 @@ export class ChatApi {
     }>(
       `mutation($serverId:String!,$count:Int!,$actorId:String!){ powerChatSeed(serverId:$serverId,count:$count,actorId:$actorId){ written buckets tookMs } }`,
       { serverId, count, actorId },
+      SEED_MS,
     );
     return data.powerChatSeed;
   }
@@ -1244,66 +1253,27 @@ export class ChatApi {
     onEvent: (event: ChatEvent) => void,
     onStatus?: (connected: boolean) => void,
   ): () => void {
-    let stopped = false;
-    let controller: AbortController | undefined;
-
-    const connect = async () => {
-      while (!stopped) {
-        controller = new AbortController();
-        try {
-          const response = await fetch(`${this.endpoint}/stream`, {
-            method: "POST",
-            headers: await headers({ accept: "text/event-stream" }),
-            body: JSON.stringify({
-              query,
-              variables,
-            }),
-            signal: controller.signal,
-          });
-          if (!response.ok || !response.body)
-            throw new Error(String(response.status));
-          onStatus?.(true);
-          const reader = response.body
-            .pipeThrough(new TextDecoderStream())
-            .getReader();
-          let buffer = "";
-          for (;;) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            buffer += value;
-            let boundary = buffer.indexOf("\n\n");
-            while (boundary !== -1) {
-              const block = buffer.slice(0, boundary);
-              buffer = buffer.slice(boundary + 2);
-              boundary = buffer.indexOf("\n\n");
-              const data = block
-                .split("\n")
-                .filter((line) => line.startsWith("data:"))
-                .map((line) => line.slice(5).trimStart())
-                .join("\n");
-              if (!data) continue;
-              try {
-                const parsed = JSON.parse(data) as {
-                  data?: Partial<Record<typeof field, ChatEvent>>;
-                };
-                const event = parsed.data?.[field];
-                if (event) onEvent(event);
-              } catch {
-                // a keep-alive or a partial frame
-              }
-            }
-          }
-        } catch {
-          // dropped: wait and reconnect
-        }
-        onStatus?.(false);
-        if (!stopped) await new Promise((resolve) => setTimeout(resolve, 1500));
-      }
-    };
-    void connect();
-    return () => {
-      stopped = true;
-      controller?.abort();
-    };
+    // Asked for by GET: Switchboard doesn't notice when someone leaves a
+    // stream it was asked for by POST, and would keep serving it.
+    const url = `${this.endpoint}/stream?${new URLSearchParams({
+      query,
+      variables: JSON.stringify(variables),
+    }).toString()}`;
+    return keepStream(
+      async (signal) =>
+        fetch(url, {
+          headers: { accept: "text/event-stream", ...(await authorization()) },
+          cache: "no-store",
+          signal,
+        }),
+      (data) => {
+        const { data: said } = JSON.parse(data) as {
+          data?: Partial<Record<typeof field, ChatEvent>> | null;
+        };
+        const event = said?.[field];
+        if (event) onEvent(event);
+      },
+      (connected) => onStatus?.(connected),
+    );
   }
 }

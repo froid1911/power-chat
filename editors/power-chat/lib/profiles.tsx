@@ -27,7 +27,9 @@ type Profiles = {
   people: ReadonlyMap<string, Profile>;
   /** What the person looking was called here before. */
   former: readonly string[];
-  load: ((place: string, userId: string) => Promise<Blob>) | null;
+  load:
+    | ((place: string, userId: string, version: string) => Promise<Blob>)
+    | null;
 };
 
 const NOBODY: Profiles = {
@@ -109,7 +111,8 @@ export function ProfilesProvider({
       place: serverId,
       ...found,
       load: picturesPath
-        ? (place, userId) => api.fetchPicture(picturesPath, place, userId)
+        ? (place, userId, version) =>
+            api.fetchPicture(picturesPath, place, userId, version)
         : null,
     }),
     [api, serverId, picturesPath, found],
@@ -173,17 +176,17 @@ export function usePicture(
   });
   const ready = load !== null;
   useEffect(() => {
-    if (!key || !userId || !ready) return;
+    if (!key || !userId || !version || !ready) return;
     let live = true;
     void pictures
-      .get(key, () => loader.current!(from, userId))
+      .get(key, () => loader.current!(from, userId, version))
       .then((url) => {
         if (live && url) setLoaded({ key, url });
       });
     return () => {
       live = false;
     };
-  }, [key, from, userId, ready]);
+  }, [key, from, userId, version, ready]);
   if (!key) return null;
   return loaded?.key === key ? loaded.url : pictures.ready(key);
 }

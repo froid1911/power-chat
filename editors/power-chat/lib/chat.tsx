@@ -6,7 +6,8 @@ import { useActive } from "./active.js";
 import { pushDevice } from "./push-browser.js";
 import { useCanChime } from "./use-sound.js";
 import { ProfilesProvider } from "./profiles.js";
-import { createOutbox, type Unsent } from "./outbox.js";
+import { createOutbox, OUTBOX_KEY, type Unsent } from "./outbox.js";
+import { createPages } from "./pages.js";
 import { type Attempt, catchUp, keepTrying } from "./retry.js";
 import { CATCH_UP_MS } from "./talks.js";
 import {
@@ -21,14 +22,15 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ReactNode } from "react";
-import type {
-  ChatApi,
-  ChatEvent,
-  ChatFeatures,
-  ChatMessage,
-  ChatStats,
-  MessagePage,
-  PresenceUser,
+import {
+  type ChatApi,
+  ChatApiError,
+  type ChatEvent,
+  type ChatFeatures,
+  type ChatMessage,
+  type ChatStats,
+  type MessagePage,
+  type PresenceUser,
 } from "./api.js";
 import type { Me } from "./identity.js";
 
@@ -62,6 +64,54 @@ const outbox = createOutbox({
   getItem: (key) => localStorage.getItem(key),
   setItem: (key, value) => localStorage.setItem(key, value),
 });
+const writerOf = (api: ChatApi, serverId: string, userId: string) =>
+  `${api.graphqlBase}|${serverId}|${userId}`;
+/** Who hears of a message that went out: its chat, when it is open. */
+const delivered = new Set<(writer: string, message: ChatMessage) => void>();
+
+/** Sends what someone wrote, whichever chat it was in and whichever is open. */
+export function useCourier(api: ChatApi, userId: string): void {
+  useEffect(() => {
+    const viewerApi = api.forViewer(userId);
+    const [first, last] = writerOf(api, "\n", userId).split("\n");
+    const stop = outbox.connectAll(
+      (writer) => writer.startsWith(first) && writer.endsWith(last),
+      (message) => viewerApi.post(message),
+      (writer, message) => {
+        for (const tell of delivered) tell(writer, message);
+      },
+    );
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === OUTBOX_KEY) outbox.sync();
+    };
+    const wake = () => outbox.wake();
+    window.addEventListener("online", wake);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("online", wake);
+      window.removeEventListener("storage", onStorage);
+      stop();
+    };
+  }, [api, userId]);
+}
+
+/** Channels someone was in lately: by whose chat it is, and the channel. */
+const pages = createPages(12, 60);
+
+/** Keeps what is remembered of a conversation up to date while it is closed. */
+export function hearInTalk(
+  api: ChatApi,
+  userId: string,
+  event: ChatEvent,
+): void {
+  const { serverId, channelId } = event;
+  if (channelId) {
+    pages.hear(`${writerOf(api, serverId, userId)}|${channelId}`, event);
+  }
+}
+
+/** What each Switchboard offered when last asked. */
+const offered = new Map<string, ChatFeatures>();
 
 const ChatContext = createContext<ChatContextValue | null>(null);
 
@@ -87,14 +137,18 @@ export function ChatProvider({
   // Every read and the live stream say who is looking, for private channels.
   const viewerApi = useMemo(() => api.forViewer(me.id), [api, me.id]);
   const [connected, setConnected] = useState(false);
-  const [features, setFeatures] = useState<ChatFeatures | null>(null);
-  useEffect(
-    () =>
-      events
-        ? events((event) => hub.emit(event), setConnected)
-        : viewerApi.events(serverId, (event) => hub.emit(event), setConnected),
-    [viewerApi, serverId, hub, events],
+  const [features, setFeatures] = useState<ChatFeatures | null>(
+    () => offered.get(api.graphqlBase) ?? null,
   );
+  useEffect(() => {
+    const stop = events
+      ? events((event) => hub.emit(event), setConnected)
+      : viewerApi.events(serverId, (event) => hub.emit(event), setConnected);
+    return () => {
+      stop();
+      setConnected(false);
+    };
+  }, [viewerApi, serverId, hub, events]);
   useEffect(() => {
     let live = true;
     // Asked again with each new connection: the first try may have failed,
@@ -102,6 +156,7 @@ export function ChatProvider({
     void api
       .features()
       .then((f) => {
+        offered.set(api.graphqlBase, f);
         if (live) setFeatures(f);
       })
       .catch(() => undefined);
@@ -109,34 +164,35 @@ export function ChatProvider({
       live = false;
     };
   }, [api, connected]);
-  const writer = `${viewerApi.graphqlBase}|${serverId}|${me.id}`;
-  const line = useRef<{ wake: () => void } | null>(null);
+  const writer = writerOf(api, serverId, me.id);
   useEffect(() => {
-    const connection = outbox.connect(
-      writer,
-      (message) => viewerApi.post(message),
-      (message) =>
-        // As if it came over the live stream, which may be down.
-        hub.emit({
-          kind: "MESSAGE_CREATED",
-          serverId,
-          channelId: message.channelId,
-          messageId: message.id,
-          message,
-          at: message.createdAt,
-        } as ChatEvent),
-    );
-    line.current = connection;
-    window.addEventListener("online", connection.wake);
-    return () => {
-      window.removeEventListener("online", connection.wake);
-      connection.stop();
-      line.current = null;
+    const tell = (from: string, message: ChatMessage) => {
+      if (from !== writer) return;
+      // As if it came over the live stream, which may be down.
+      hub.emit({
+        kind: "MESSAGE_CREATED",
+        serverId,
+        channelId: message.channelId,
+        messageId: message.id,
+        message,
+        at: message.createdAt,
+      } as ChatEvent);
     };
-  }, [viewerApi, serverId, hub, writer]);
+    delivered.add(tell);
+    return () => {
+      delivered.delete(tell);
+    };
+  }, [serverId, hub, writer]);
   useEffect(() => {
-    if (connected) line.current?.wake();
+    if (connected) outbox.wake();
   }, [connected]);
+  useEffect(
+    () =>
+      hub.on((event) => {
+        if (event.channelId) pages.hear(`${writer}|${event.channelId}`, event);
+      }),
+    [hub, writer],
+  );
   const value = useMemo(
     () => ({ api: viewerApi, me, serverId, hub, connected, features, writer }),
     [viewerApi, me, serverId, hub, connected, features, writer],
@@ -237,6 +293,8 @@ const EMPTY: ChannelState = {
   unseen: 0,
 };
 
+const GONE = "That message isn't here any more.";
+
 const cursorOf = (m: ChatMessage) => `${m.createdAt}|${m.id}`;
 
 /**
@@ -268,9 +326,30 @@ function upsert(list: ChatMessage[], message: ChatMessage): ChatMessage[] {
   return next;
 }
 
+/** What is on screen, brought up to date with the channel's latest page. */
+function upToDate(shown: ChannelState, page: MessagePage): ChannelState {
+  const catchingUp = page.catchingUp ?? false;
+  if (shown.hasNewer) return { ...shown, catchingUp };
+  const { messages, gap } = catchUp(shown.messages, page.messages);
+  const cut = messages.length > WINDOW;
+  return {
+    ...shown,
+    messages: cut ? messages.slice(-WINDOW) : messages,
+    hasMore:
+      gap || shown.messages.length === 0 ? page.hasMore : shown.hasMore || cut,
+    total: page.totalInChannel,
+    error: null,
+    catchingUp,
+  };
+}
+
 export function useChannel(channelId: string | null) {
-  const { api, serverId, connected } = useChat();
-  const [state, setState] = useState<ChannelState>(EMPTY);
+  const { api, serverId, connected, writer } = useChat();
+  const key = `${writer}|${channelId}`;
+  const [state, setState] = useState<ChannelState>(() => {
+    const page = pages.get(key);
+    return page ? { ...EMPTY, ...page, loading: false } : EMPTY;
+  });
   const stateRef = useRef(state);
   useLayoutEffect(() => {
     stateRef.current = state;
@@ -280,7 +359,10 @@ export function useChannel(channelId: string | null) {
 
   const loading = useRef<Attempt<MessagePage> | null>(null);
 
-  /** Loads the latest page, trying until the Switchboard answers. */
+  /**
+   * Loads the latest page, trying until the Switchboard answers. Messages
+   * that show already, remembered from before, are brought up to date.
+   */
   const start = useCallback(() => {
     if (!channelId) return;
     const gen = ++generation.current;
@@ -297,31 +379,31 @@ export function useChannel(channelId: string | null) {
     attempt.done
       .then((page) => {
         if (gen !== generation.current) return;
-        setState({
-          ...EMPTY,
+        const { tookMs } = page;
+        const messages = withLive(page.messages, live.current);
+        setState((shown) => ({
+          ...upToDate(shown.loading ? EMPTY : shown, { ...page, messages }),
           loading: false,
-          messages: withLive(page.messages, live.current),
-          hasMore: page.hasMore,
-          total: page.totalInChannel,
-          tookMs: page.tookMs,
-          catchingUp: page.catchingUp ?? false,
-        });
+          retrying: false,
+          tookMs,
+        }));
       })
       .catch((error: Error) => {
         if (gen !== generation.current) return;
+        pages.drop(key);
         setState({ ...EMPTY, loading: false, error: error.message });
       })
       .finally(() => {
         if (loading.current === attempt) loading.current = null;
       });
-  }, [api, serverId, channelId]);
+  }, [api, serverId, channelId, key]);
 
   const loadLatest = useCallback(() => {
     setState((s) => ({ ...EMPTY, loading: true, total: s.total }));
     start();
   }, [start]);
 
-  // The view mounts once per channel, starting empty and loading.
+  // The view mounts once per channel, with what is remembered of it.
   useEffect(() => {
     start();
     const wake = () => loading.current?.wake();
@@ -330,8 +412,11 @@ export function useChannel(channelId: string | null) {
       window.removeEventListener("online", wake);
       loading.current?.stop();
       loading.current = null;
+      const { messages, hasMore, hasNewer, total, ...last } = stateRef.current;
+      if (last.loading || last.error || hasNewer) return;
+      pages.keep(key, { messages, hasMore, total });
     };
-  }, [start]);
+  }, [start, key]);
 
   /** Brings the channel up to date with what the server lists by now. */
   const refresh = useCallback(async () => {
@@ -339,23 +424,7 @@ export function useChannel(channelId: string | null) {
     const gen = generation.current;
     const page = await api.messages({ serverId, channelId, limit: PAGE });
     if (gen !== generation.current) return;
-    setState((prev) => {
-      const catchingUp = page.catchingUp ?? false;
-      if (prev.hasNewer) return { ...prev, catchingUp };
-      const { messages, gap } = catchUp(prev.messages, page.messages);
-      const cut = messages.length > WINDOW;
-      return {
-        ...prev,
-        messages: cut ? messages.slice(-WINDOW) : messages,
-        hasMore:
-          gap || prev.messages.length === 0
-            ? page.hasMore
-            : prev.hasMore || cut,
-        total: page.totalInChannel,
-        error: null,
-        catchingUp,
-      };
-    });
+    setState((shown) => upToDate(shown, page));
   }, [api, serverId, channelId]);
 
   // The server is catching up: ask again until it has, and stop saying so
@@ -407,6 +476,10 @@ export function useChannel(channelId: string | null) {
       });
       if (gen !== generation.current) return;
       setState((prev) => {
+        // What shows was replaced meanwhile: this page doesn't join on.
+        if (prev.messages.find((m) => !m.pending)?.id !== oldest.id) {
+          return { ...prev, loadingOlder: false };
+        }
         let messages = [...page.messages, ...prev.messages];
         let hasNewer = prev.hasNewer;
         if (messages.length > WINDOW) {
@@ -424,6 +497,7 @@ export function useChannel(channelId: string | null) {
         };
       });
     } catch {
+      if (gen !== generation.current) return;
       setState((prev) => ({ ...prev, loadingOlder: false }));
     }
   }, [api, serverId, channelId]);
@@ -431,7 +505,7 @@ export function useChannel(channelId: string | null) {
   const loadNewer = useCallback(async () => {
     const s = stateRef.current;
     if (!channelId || s.loadingNewer || !s.hasNewer) return;
-    const newest = [...s.messages].reverse().find((m) => !m.pending);
+    const newest = s.messages.findLast((m) => !m.pending);
     if (!newest) return;
     const gen = generation.current;
     setState((prev) => ({ ...prev, loadingNewer: true }));
@@ -444,6 +518,9 @@ export function useChannel(channelId: string | null) {
       });
       if (gen !== generation.current) return;
       setState((prev) => {
+        if (prev.messages.findLast((m) => !m.pending)?.id !== newest.id) {
+          return { ...prev, loadingNewer: false };
+        }
         let messages = [...prev.messages, ...page.messages];
         if (!page.hasNewer) messages = withLive(messages, live.current);
         let hasMore = prev.hasMore;
@@ -462,17 +539,34 @@ export function useChannel(channelId: string | null) {
         };
       });
     } catch {
+      if (gen !== generation.current) return;
       setState((prev) => ({ ...prev, loadingNewer: false }));
     }
   }, [api, serverId, channelId]);
 
+  /**
+   * Shows a message with what was written around it. Resolves to the reason
+   * when it can't be shown; what was on screen then stays.
+   */
   const jumpTo = useCallback(
-    async (messageId: string) => {
+    async (messageId: string): Promise<string | null> => {
       const gen = ++generation.current;
+      loading.current?.stop();
       setState((s) => ({ ...s, loading: true }));
+      const attempt = keepTrying(
+        () => api.around(serverId, messageId),
+        (failures) => {
+          if (failures < 2 || gen !== generation.current) return;
+          setState((s) => ({ ...s, retrying: true }));
+        },
+      );
+      loading.current = attempt;
       try {
-        const page = await api.around(serverId, messageId);
-        if (gen !== generation.current) return;
+        const page = await attempt.done;
+        if (gen !== generation.current) return null;
+        if (!page.messages.some((m) => m.channelId === channelId)) {
+          throw new ChatApiError(GONE, "MESSAGE_NOT_FOUND");
+        }
         setState({
           ...EMPTY,
           loading: false,
@@ -483,15 +577,26 @@ export function useChannel(channelId: string | null) {
           tookMs: page.tookMs,
           highlightId: messageId,
         });
+        return null;
       } catch (error) {
-        setState((s) => ({
-          ...s,
-          loading: false,
-          error: (error as Error).message,
-        }));
+        if (gen !== generation.current) return null;
+        if (stateRef.current.messages.length === 0) start();
+        else {
+          setState((s) => ({
+            ...s,
+            loading: false,
+            retrying: false,
+            loadingOlder: false,
+            loadingNewer: false,
+          }));
+        }
+        const { code, message } = error as ChatApiError;
+        return code === "MESSAGE_NOT_FOUND" ? GONE : message;
+      } finally {
+        if (loading.current === attempt) loading.current = null;
       }
     },
-    [api, serverId],
+    [api, serverId, channelId, start],
   );
 
   useChatEvents((event) => {
@@ -610,10 +715,22 @@ export function useTyping(channelId: string | null): string[] {
 /** Tells this window apart from the person's other ones. */
 const WINDOW_ID = crypto.randomUUID();
 
+/** The list after news of one person; without a time they left. */
+export function withPresence(
+  people: PresenceUser[],
+  person: PresenceUser,
+): PresenceUser[] {
+  const at = people.findIndex((p) => p.userId === person.userId);
+  if (!person.lastSeen) return at < 0 ? people : people.toSpliced(at, 1);
+  return at < 0 ? [...people, person] : people.with(at, person);
+}
+
 /** Who is online. A call reports for itself; see voice.ts. */
 export function usePresence(): PresenceUser[] {
-  const { api, me, serverId, features } = useChat();
+  const { api, me, serverId, features, connected } = useChat();
   const [users, setUsers] = useState<PresenceUser[]>([]);
+  /** What was heard lately, for a list that was made before it. */
+  const news = useRef<Array<{ at: number; person: PresenceUser }>>([]);
   // In use, this window keeps the person's phone quiet. A change is told at
   // once, by the effect below starting over.
   const active = useActive();
@@ -628,6 +745,7 @@ export function usePresence(): PresenceUser[] {
         ? await pushDevice.endpoint(api, serverId).catch(() => null)
         : null;
       if (!alive) return;
+      const asked = Date.now();
       await api
         .heartbeat({
           serverId,
@@ -638,7 +756,13 @@ export function usePresence(): PresenceUser[] {
           active,
           chimes,
         })
-        .then((list) => alive && setUsers(list))
+        .then((list) => {
+          if (!alive) return;
+          news.current = news.current.filter((n) => n.at >= asked);
+          setUsers(
+            news.current.map((n) => n.person).reduce(withPresence, list),
+          );
+        })
         .catch(() => undefined);
     };
     void beat();
@@ -647,15 +771,21 @@ export function usePresence(): PresenceUser[] {
       alive = false;
       clearInterval(timer);
     };
-  }, [api, serverId, me.id, me.name, me.color, active, canChime]);
+    // Back after a break, both sides want to know at once.
+  }, [api, serverId, me.id, me.name, me.color, active, canChime, connected]);
 
+  // Only on leaving: neither a new name nor what the server offers is that.
+  const latest = useRef({ name: me.name, leavePath });
+  useLayoutEffect(() => {
+    latest.current = { name: me.name, leavePath };
+  });
   useEffect(() => {
     const leave = () => {
       void api
         .heartbeat({
           serverId,
           userId: me.id,
-          userName: me.name,
+          userName: latest.current.name,
           leaving: true,
           windowId: WINDOW_ID,
         })
@@ -663,6 +793,7 @@ export function usePresence(): PresenceUser[] {
     };
     // The page may be gone before the heartbeat is out; the beacon isn't lost.
     const close = () => {
+      const { leavePath } = latest.current;
       if (leavePath) api.leave(leavePath, WINDOW_ID);
       leave();
     };
@@ -671,14 +802,13 @@ export function usePresence(): PresenceUser[] {
       window.removeEventListener("pagehide", close);
       leave();
     };
-  }, [api, serverId, me.id, me.name, leavePath]);
+  }, [api, serverId, me.id]);
 
   useChatEvents((event) => {
-    if (event.kind !== "PRESENCE") return;
-    void api
-      .presence(serverId)
-      .then(setUsers)
-      .catch(() => undefined);
+    const person = event.user;
+    if (event.kind !== "PRESENCE" || !person) return;
+    news.current.push({ at: Date.now(), person });
+    setUsers((people) => withPresence(people, person));
   });
 
   return users;
@@ -686,7 +816,15 @@ export function usePresence(): PresenceUser[] {
 
 // ── stats ─────────────────────────────────────────────────────────────────
 
-export function useStats(channelId: string | null, intervalMs: number) {
+/**
+ * Counts of one channel, or of the whole server for null. Not `wanted`, or
+ * while the page is hidden, nobody asks.
+ */
+export function useStats(
+  channelId: string | null,
+  intervalMs: number,
+  wanted = true,
+) {
   const { api, serverId } = useChat();
   const [stats, setStats] = useState<ChatStats | null>(null);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -699,13 +837,17 @@ export function useStats(channelId: string | null, intervalMs: number) {
   }, [api, serverId, channelId]);
 
   useEffect(() => {
+    if (!wanted) return;
     refresh();
-    const timer = setInterval(refresh, intervalMs);
+    const timer = setInterval(() => {
+      if (!document.hidden) refresh();
+    }, intervalMs);
     return () => clearInterval(timer);
-  }, [refresh, intervalMs]);
+  }, [refresh, intervalMs, wanted]);
 
   useChatEvents((event) => {
-    if (event.kind !== "MESSAGE_CREATED") return;
+    if (!wanted || document.hidden || event.kind !== "MESSAGE_CREATED") return;
+    if (channelId !== null && event.channelId !== channelId) return;
     if (pending.current) return;
     pending.current = setTimeout(() => {
       pending.current = null;

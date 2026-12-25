@@ -17,8 +17,10 @@ import {
 } from "../lib/api.js";
 import {
   ChatProvider,
+  hearInTalk,
   useChat,
   useChatEvents,
+  useCourier,
   usePresence,
   useStats,
 } from "../lib/chat.js";
@@ -26,14 +28,21 @@ import { audioSettings, useAudioSettings } from "../lib/audio-settings.js";
 import { useVoice, voice } from "../lib/voice.js";
 import { chatShown } from "../lib/voice-bar.js";
 import { handsIn } from "../lib/hands.js";
-import { badgeDrive, talkStore } from "../lib/talks.js";
+import { badgeDrive, talkStore, talkTitle } from "../lib/talks.js";
 import { useTalks, useTalksCatchingUp } from "../lib/use-talks.js";
 import { mentions } from "../lib/mentions.js";
 import { nameProblem } from "../lib/names.js";
 import { useNarrow } from "../lib/narrow.js";
 import { useSwipe } from "../lib/swipe.js";
 import { useSession } from "../lib/use-session.js";
-import { channelFromSearch, talkFromSearch } from "../lib/push.js";
+import {
+  ChatLinks,
+  type ChatLink,
+  linkTo,
+  placeIn,
+  withoutPlace,
+} from "../lib/links.js";
+import { drivePathOf } from "../lib/push.js";
 import { wantsSound } from "../lib/sound.js";
 import { chimer, playRoomSound, soundSettings } from "../lib/use-sound.js";
 import { usePushRenewal, usePushSignOut } from "../lib/push-browser.js";
@@ -52,6 +61,7 @@ import {
   useRenownEditUrl,
 } from "../lib/profiles.js";
 import {
+  channelLevel,
   visibleChannels,
   type Channel,
   type Member,
@@ -350,7 +360,7 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-type Toast = { id: number; text: string };
+type Toast = { id: number; text: string; good: boolean };
 
 function ServerScreen({
   name,
@@ -373,6 +383,7 @@ function ServerScreen({
   onSignIn: () => void;
 }) {
   const { api, me, serverId, features } = useChat();
+  useCourier(api, me.id);
   const [channelByServer, setChannelByServer] = useStored<
     Record<string, string>
   >("power-chat:channels", {});
@@ -534,6 +545,7 @@ function ServerScreen({
   useEffect(() => {
     if (!canTalk) return;
     return talkStore.onEvent(api, (event) => {
+      hearInTalk(api, me.id, event);
       if (event.kind !== "MESSAGE_CREATED" || !event.message) return;
       if (event.message.authorId === me.id) return;
       const open = event.serverId === talkId && !document.hidden;
@@ -605,7 +617,15 @@ function ServerScreen({
     playRoomSound(deafened ? "unmute" : "mute");
     audioSettings.set({ deafened: !deafened });
   };
-  const { stats } = useStats(channel?.id ?? null, 6000);
+  // For the strip over a channel, which its admins see where there is room.
+  const { stats } = useStats(
+    channel?.id ?? null,
+    60_000,
+    !!channel &&
+      !talk &&
+      !narrow &&
+      channelLevel(state, me.id, channel) === "ADMIN",
+  );
 
   const profile = useProfile(me.id);
   const former = useFormerNames();
@@ -615,9 +635,9 @@ function ServerScreen({
     profileOpen && profile?.fromRenown ? me.id : null,
   );
 
-  const toast = useCallback((text: string) => {
+  const toast = useCallback((text: string, good = false) => {
     const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev.slice(-2), { id, text }]);
+    setToasts((prev) => [...prev.slice(-2), { id, text, good }]);
     setTimeout(
       () => setToasts((prev) => prev.filter((t) => t.id !== id)),
       4500,
@@ -743,36 +763,66 @@ function ServerScreen({
     setScaleOpen(false);
   }, []);
 
-  // A clicked notification names its channel in the address. Take it from
-  // there once, so that choosing another channel or reloading isn't undone.
+  // A link to a message, or a clicked notification, names in the address where
+  // to go. It is followed once, so that choosing another channel or reloading
+  // isn't undone. Until then it stays, also through signing in.
   const router = useRouter();
-  const location = useLocation();
-  const asked = channelFromSearch(location.searchStr);
-  const askedTalk = talkFromSearch(location.searchStr);
+  const { searchStr } = useLocation();
+  const asked = useMemo(() => placeIn(searchStr), [searchStr]);
+  const askedFor =
+    asked && !refused
+      ? (asked.kind === "dm" ? talks : shown)?.some((p) => p.id === asked.id)
+      : undefined;
   useEffect(() => {
-    if (!askedTalk) return;
-    setTalkId(askedTalk);
-    closeDrawers();
-    const url = new URL(router.history.location.href, window.location.origin);
-    url.searchParams.delete("dm");
-    router.history.replace(url.pathname + url.search + url.hash);
-    // Only when an address asks for one.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [askedTalk]);
-  useEffect(() => {
-    if (!asked) return;
-    const target = shown.find((c) => c.id === asked);
-    if (target) {
-      setTalkId(null);
-      setChannelByServer({ ...channelByServer, [serverId]: target.id });
+    if (!asked || refused) return;
+    const followed = () =>
+      router.history.replace(withoutPlace(router.history.location.href));
+    if (askedFor) {
+      setTalkId(asked.kind === "dm" ? asked.id : null);
+      if (asked.kind === "channel")
+        setChannelByServer({ ...channelByServer, [serverId]: asked.id });
+      setJumpRequest(asked.messageId);
       closeDrawers();
+      followed();
+      return;
     }
-    const url = new URL(router.history.location.href, window.location.origin);
-    url.searchParams.delete("channel");
-    router.history.replace(url.pathname + url.search + url.hash);
-    // Only when an address asks for a channel.
+    // Something new may take a moment to be listed here.
+    if (asked.kind === "dm" && canTalk) void talkStore.refresh(api);
+    const timer = setTimeout(() => {
+      toast(
+        asked.kind === "dm"
+          ? "You aren't in the conversation this link leads to."
+          : "The channel this link leads to is gone, or you can't see it.",
+      );
+      followed();
+    }, 6000);
+    return () => clearTimeout(timer);
+    // Only when an address asks for something, or it is there now.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asked]);
+  }, [asked, askedFor, refused, canTalk]);
+  const links = useMemo(
+    () => ({
+      nameOf: ({ drivePath, kind, id }: ChatLink) => {
+        if (kind === "dm") {
+          const known = talks?.find((t) => t.id === id);
+          return known ? talkTitle(known, me.id) : "Direct message";
+        }
+        if (drivePath !== drivePathOf(window.location.pathname))
+          return "Another chat";
+        const known = visibleChannels(state, me.id, true).find(
+          (c) => c.id === id,
+        );
+        return known ? `#${known.name}` : "A channel you can't see";
+      },
+      open: (link: ChatLink) => {
+        // The effect above follows it, here or in the other drive's chat.
+        if (link.drivePath === drivePathOf(window.location.pathname))
+          router.history.replace(linkTo(link));
+        else router.history.push(linkTo(link));
+      },
+    }),
+    [talks, state, me.id, router],
+  );
 
   const manage = async (
     actions: Array<{ type: string; input: Record<string, unknown> }>,
@@ -839,9 +889,9 @@ function ServerScreen({
     );
   }
 
-  return (
-    // On a phone the chat then has the whole screen (see style.css). Without a
-    // channel there is no ☰ to bring Connect's bar of apps back, so it stays.
+  // On a phone the chat then has the whole screen (see style.css). Without a
+  // channel there is no ☰ to bring Connect's bar of apps back, so it stays.
+  const screen = (
     <div
       className="contents"
       data-full-view={!navOpen && (talk || channel) ? "" : undefined}
@@ -898,7 +948,9 @@ function ServerScreen({
           checksIdentity={checksIdentity}
           onOpenNav={() => setNavOpen(true)}
           onOpen={openTalk}
-          onError={toast}
+          notify={toast}
+          jumpRequest={jumpRequest}
+          onJump={setJumpRequest}
         />
       ) : channel ? (
         channel.kind === "VOICE" ? (
@@ -952,7 +1004,7 @@ function ServerScreen({
               setScaleOpen(false);
               setSearchQuery(q);
             }}
-            onError={toast}
+            notify={toast}
             onPageTime={setLastPageMs}
             onOpenAccess={(c) => setAccessChannelId(c.id)}
             silenced={
@@ -1133,7 +1185,11 @@ function ServerScreen({
         {toasts.map((t) => (
           <div
             key={t.id}
-            className="pc-panel-in pointer-events-auto max-w-sm rounded-lg border border-[var(--pc-danger)]/40 bg-[#2b1d2a] px-4 py-2.5 text-[14px] shadow-xl"
+            className={`pc-panel-in pointer-events-auto max-w-sm rounded-lg border px-4 py-2.5 text-[14px] shadow-xl ${
+              t.good
+                ? "border-white/15 bg-[var(--pc-raised)]"
+                : "border-[var(--pc-danger)]/40 bg-[#2b1d2a]"
+            }`}
           >
             {t.text}
           </div>
@@ -1141,6 +1197,7 @@ function ServerScreen({
       </div>
     </div>
   );
+  return <ChatLinks.Provider value={links}>{screen}</ChatLinks.Provider>;
 }
 
 /** Polls the whole server's stats only while the Scale Lab is open. */

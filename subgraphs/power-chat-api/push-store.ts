@@ -323,3 +323,25 @@ export async function mutesOf(
   }
   return { level, server, channels };
 }
+
+/** Which of these servers and conversations a person has muted as a whole. */
+export async function mutedAmong(
+  db: IRelationalDb<PushDB>,
+  userId: string,
+  serverIds: string[],
+  now: string,
+): Promise<Set<string>> {
+  if (serverIds.length === 0) return new Set();
+  const rows = await db
+    .selectFrom("push_preferences")
+    .select(["server_id", "muted_until"])
+    .where("user_id", "=", userId)
+    .where("server_id", "in", serverIds)
+    .where("channel_id", "=", "")
+    .execute();
+  return new Set(
+    rows
+      .filter((row) => isMuted(row.muted_until, now))
+      .map((row) => row.server_id),
+  );
+}

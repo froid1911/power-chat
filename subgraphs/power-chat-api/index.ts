@@ -42,7 +42,14 @@ import {
   setUpProfiles,
 } from "./profile-store.js";
 import { type PictureType, PictureCache } from "./pictures.js";
-import { addressName, RenownSource, renownUrl, shownName } from "./renown.js";
+import {
+  addressName,
+  freeName,
+  RenownSource,
+  renownUrl,
+  shownName,
+  TakenNames,
+} from "./renown.js";
 import { Meeting } from "../../document-models/meeting/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import {
@@ -92,12 +99,22 @@ import {
 import { type Presence, PresenceBook } from "./presence.js";
 import { publish, subscribe, type ChatEvent } from "./bus.js";
 import {
+  ArchiveDeletedError,
+  type ArchiveDeps,
+  type ArchiveReads,
+  isArchiveDeleted,
+  isDeletedError,
+  openArchive,
+} from "./archive.js";
+import {
   asServer,
   blocksOf,
   closeConversation,
   closedBy,
   directPair,
   keepDirectPair,
+  keepValue,
+  keptValue,
   openConversation,
   openedBy,
   CONVERSATION_TYPE,
@@ -124,6 +141,7 @@ import {
   type Level,
   levelFor,
   LEVELS,
+  mutedAmong,
   mutesOf,
   PUSH_NAMESPACE,
   type PushDB,
@@ -145,7 +163,7 @@ import {
   can,
   canPostIn,
   channelLevel,
-  hiddenChannelIds,
+  visibleChannelIds,
   isMember,
   planBucketAccess,
   type Permission,
@@ -182,6 +200,7 @@ import {
   type ReadsDB,
   setUpReads,
   unreadFor,
+  unreadInEach,
 } from "./reads.js";
 import {
   answer,
@@ -261,6 +280,16 @@ import {
 
 type Clients = Context["clients"];
 type ReadClient = Clients["read"];
+/** What it takes to read a server. */
+type Reads = Pick<ReadClient, "get">;
+type LoadedServer = {
+  id: string;
+  state: ServerState;
+  version: number;
+  /** Only a chat server's: a conversation is changed by its own calls. */
+  document: ChatServerDocument | null;
+  conversation: ConversationState | null;
+};
 /** What it takes to change a document, in a request or without one. */
 type Changing = {
   read: ReadClient;
@@ -323,8 +352,8 @@ type OpenBucket = {
   capacity: number;
 };
 type ChatCache = {
-  archiveDrive?: { slug: string; id: string };
-  archiveIconChecked?: boolean;
+  /** The archive this process protected and gave its icon. */
+  archiveTended?: string;
   serverDrives?: Map<string, string>;
   gifs?: Map<string, { at: number; gifs: GifDto[] }>;
   gifBudget?: CallBudget;
@@ -342,8 +371,8 @@ type ChatCache = {
   conversationStarts?: Pace;
   /** Documents found in the archive drive. */
   archived?: Set<string>;
-  /** Who is in a conversation, for a moment. */
-  people?: Map<string, { at: number; ids: Set<string> }>;
+  /** Servers and conversations as the live events of everyone see them. */
+  glances?: Map<string, { at: number; server: Promise<LoadedServer> }>;
   /** Buckets made just now, which the index may not list yet. */
   newBuckets?: Map<string, Set<string>>;
   /** Channels whose grants couldn't all be brought in line. */
@@ -352,6 +381,8 @@ type ChatCache = {
 
 const CACHE_KEY = Symbol.for("power-chat.cache");
 const RECENT_LIMIT = 5000;
+/** How old a server may be that live events go by. */
+const GLANCE_MS = 3000;
 /** Push services want to know whom to contact about a sender. */
 const PUSH_SUBJECT = "https://www.powerhouse.inc";
 const PUSH_TTL_SECONDS = 4 * 60 * 60;
@@ -592,10 +623,11 @@ export class PowerChatApiSubgraph extends Subgraph {
     serverId: string,
     actor: string,
     claimed: { name: string; color?: string | null },
+    read: Reads = request.clients.read,
   ): Promise<{ name: string; color: string | null }> {
     const color = claimed.color ?? null;
     if (!this.vouched(request)) return { name: claimed.name, color };
-    const { state } = await this.loadServer(request.clients.read, serverId);
+    const { state } = await this.loadServer(read, serverId);
     const member = state.members.find((m) => m.id === actor);
     return member
       ? { name: member.name, color: member.avatarColor ?? null }
@@ -704,6 +736,16 @@ export class PowerChatApiSubgraph extends Subgraph {
     return running;
   }
 
+  private readonly profilesTended = new Map<string, number>();
+
+  /** {@link syncProfiles}, once a minute for all the windows that ask. */
+  tendProfiles(serverId: string): void {
+    const last = this.profilesTended.get(serverId) ?? 0;
+    if (Date.now() - last < 60_000) return;
+    this.profilesTended.set(serverId, Date.now());
+    void this.syncProfiles(serverId);
+  }
+
   /**
    * Changes documents when no mutation is running, through the Message
    * Index's host; null until that runs, which it does from the first visit.
@@ -734,16 +776,16 @@ export class PowerChatApiSubgraph extends Subgraph {
     /** Who gets another name, each seeing the names given before. */
     const earlierNames = await this.earlierNames(serverId);
     const renames = (now: ServerState) => {
-      const earlier = earlierNames(now.members);
-      const members = now.members.map(({ id, name }) => ({ id, name }));
-      return members.flatMap((member) => {
-        const real = known.get(member.id)?.name;
-        const name = real && shownName({ members }, member.id, real, earlier);
-        if (!name || name === member.name) return [];
-        const from = member.name;
-        earlier.push({ ...member });
-        member.name = name;
-        return [{ id: member.id, from, name }];
+      const taken = new TakenNames([
+        ...now.members,
+        ...earlierNames(now.members),
+      ]);
+      return now.members.flatMap(({ id, name: from }) => {
+        const real = known.get(id)?.name;
+        const name = real && freeName(taken, id, real);
+        if (!name || name === from) return [];
+        taken.add({ id, name });
+        return [{ id, from, name }];
       });
     };
     if (renames(state).length === 0) return false;
@@ -792,7 +834,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   }
 
   /** The signed-in members of a server or conversation, for the viewer. */
-  async profilesIn(read: ReadClient, serverId: string, viewer: string) {
+  async profilesIn(read: Reads, serverId: string, viewer: string) {
     const { state } = await this.loadServer(read, serverId);
     const addresses = this.atRenown(state);
     const known = await this.book.known(addresses);
@@ -826,6 +868,8 @@ export class PowerChatApiSubgraph extends Subgraph {
     userId: string,
     address: string | undefined,
     claimed: string,
+    /** The one the app wants, as {@link pictureVersion} names it. */
+    version?: string | null,
   ): Promise<Response> {
     const missing = () =>
       Response.json(
@@ -851,9 +895,11 @@ export class PowerChatApiSubgraph extends Subgraph {
         "content-length": String(picture.bytes.length),
         "content-security-policy": "default-src 'none'; sandbox",
         "x-content-type-options": "nosniff",
-        // Whoever asks was checked, so no shared cache may keep it.
-        "cache-control": "private, max-age=300",
-        vary: "authorization",
+        // Whoever asks was checked, so no shared cache may keep it. A changed
+        // picture has another version, so theirs may keep this one.
+        ...(version && version === pictureVersion(url)
+          ? { "cache-control": "private, max-age=2592000, immutable" }
+          : { "cache-control": "private, max-age=300", vary: "authorization" }),
       },
     });
   }
@@ -1034,11 +1080,17 @@ export class PowerChatApiSubgraph extends Subgraph {
     const key = [actor, ...others.map((m) => m.id)].sort().join(" ");
     return withLock(direct ? `direct:${key}` : `group:${actor}`, async () => {
       const personal = await this.personal();
+      /** The one these two had, if it was deleted. */
+      let gone: string | null = null;
       if (direct) {
+        const kept = await directPair(personal, key);
+        if (kept !== null && (await this.documentOrNull(kept)) === null) {
+          gone = kept;
+        }
         const known =
-          (await directPair(personal, key)) ??
-          (await this.findDirect(actor, others[0].id));
+          kept !== gone ? kept : await this.findDirect(actor, others[0].id);
         if (known) {
+          if (gone !== null) await keepDirectPair(personal, key, known, gone);
           await openConversation(personal, actor, known);
           return known;
         }
@@ -1080,7 +1132,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         // The other one hears of it with the first message.
         people: direct ? [actor] : participants.map((p) => p.id),
       });
-      if (direct) await keepDirectPair(personal, key, id);
+      if (direct) await keepDirectPair(personal, key, id, gone);
       await openConversation(personal, actor, id);
       await this.mirrorConversation(clients.read, id, actor);
       await this.cameNow(
@@ -1089,7 +1141,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         at,
       );
       await this.untilListed(id, actor);
-      publish({ kind: "CONVERSATION_UPDATED", serverId: id, at: now() });
+      changed({ kind: "CONVERSATION_UPDATED", serverId: id, at: now() });
       return id;
     });
   }
@@ -1137,9 +1189,9 @@ export class PowerChatApiSubgraph extends Subgraph {
       const handle = await clients.write.execute(id, "main", actions);
       const { job } = await handle.readable;
       const failed = outcomesOf(job).find((o) => o.kind !== "applied");
-      cache().people?.delete(id);
+      cache().glances?.delete(id);
       await this.mirrorConversation(clients.read, id, actor);
-      publish({
+      changed({
         kind: "CONVERSATION_UPDATED",
         serverId: id,
         // Whoever left hears of it once more.
@@ -1200,49 +1252,49 @@ export class PowerChatApiSubgraph extends Subgraph {
       isListed(c, opened.has(c.id), closed.get(c.id)),
     );
     const time = Date.now();
-    const reads = await this.reads();
-    const pushes = await this.pushes();
+    const [unread, muted] = await Promise.all([
+      unreadInEach(
+        this.index(),
+        await this.reads(),
+        viewer,
+        shown
+          .filter((c) => c.lastMessageAt)
+          .map((c) => ({
+            id: c.id,
+            joinedAt:
+              c.participants.find((p) => p.id === viewer)?.joinedAt ?? now(),
+          })),
+      ),
+      mutedAmong(
+        await this.pushes(),
+        viewer,
+        shown.map((c) => c.id),
+        now(),
+      ),
+    ]);
     const people = this.checksIdentity()
       ? [...new Set(shown.flatMap((c) => c.participants.map((p) => p.id)))]
       : [];
     const profiles = await this.book.known(people);
     void this.book.refresh(people).catch(() => undefined);
-    return Promise.all(
-      shown.map(async (c) => {
-        const [counts, mutes] = await Promise.all([
-          c.lastMessageAt
-            ? unreadFor(this.index(), reads, {
-                serverId: c.id,
-                userId: viewer,
-                who: { name: "" },
-                channelIds: [c.id],
-                now:
-                  c.participants.find((p) => p.id === viewer)?.joinedAt ??
-                  now(),
-              })
-            : [],
-          mutesOf(pushes, viewer, c.id, now()),
-        ]);
-        return {
-          id: c.id,
-          kind: c.kind,
-          name: c.name,
-          createdBy: c.createdBy,
-          createdAt: c.createdAt,
-          lastMessageAt: c.lastMessageAt,
-          unread: counts[0]?.unread ?? 0,
-          muted: mutes.server !== null,
-          participants: c.participants.map((p) => ({
-            userId: p.id,
-            userName: p.name,
-            avatarColor: p.avatarColor,
-            online: online().anywhere(p.id, time),
-            blocked: blocks.byThem.has(p.id),
-            picture: pictureVersion(profiles.get(p.id)?.picture),
-          })),
-        };
-      }),
-    );
+    return shown.map((c) => ({
+      id: c.id,
+      kind: c.kind,
+      name: c.name,
+      createdBy: c.createdBy,
+      createdAt: c.createdAt,
+      lastMessageAt: c.lastMessageAt,
+      unread: unread.get(c.id) ?? 0,
+      muted: muted.has(c.id),
+      participants: c.participants.map((p) => ({
+        userId: p.id,
+        userName: p.name,
+        avatarColor: p.avatarColor,
+        online: online().anywhere(p.id, time),
+        blocked: blocks.byThem.has(p.id),
+        picture: pictureVersion(profiles.get(p.id)?.picture),
+      })),
+    }));
   }
 
   /** Shows someone in their conversations by the name they just took. */
@@ -1275,25 +1327,32 @@ export class PowerChatApiSubgraph extends Subgraph {
     }
   }
 
-  /** Who is in a conversation; every open window asks for each event in it. */
-  private async peopleIn(read: ReadClient, id: string): Promise<Set<string>> {
-    const people = (cache().people ??= new Map<
+  /**
+   * A server or conversation for deciding who gets a live event: read once
+   * for all the windows that are open, at most every few seconds, and again
+   * after it changed.
+   */
+  private glance(serverId: string): Promise<LoadedServer> {
+    const glances = (cache().glances ??= new Map<
       string,
-      { at: number; ids: Set<string> }
+      { at: number; server: Promise<LoadedServer> }
     >());
-    const known = people.get(id);
-    if (known && Date.now() - known.at < 3000) return known.ids;
-    const at = Date.now();
-    const { state } = await this.loadServer(read, id);
-    const ids = new Set(state.members.map((m) => m.id));
-    people.set(id, { at, ids });
-    if (people.size > 2000) {
-      for (const oldest of people.keys()) {
-        people.delete(oldest);
-        break;
-      }
+    const known = glances.get(serverId);
+    if (known && Date.now() - known.at < GLANCE_MS) return known.server;
+    const glance = {
+      at: Date.now(),
+      server: this.loadServer(this.clientsOf(undefined).read, serverId),
+    };
+    glances.delete(serverId);
+    glances.set(serverId, glance);
+    glance.server.catch(() => {
+      if (glances.get(serverId) === glance) glances.delete(serverId);
+    });
+    for (const oldest of glances.keys()) {
+      if (glances.size <= 2000) break;
+      glances.delete(oldest);
     }
-    return ids;
+    return glance.server;
   }
 
   /** Lets through what happens in the viewer's conversations, and only that. */
@@ -1302,8 +1361,9 @@ export class PowerChatApiSubgraph extends Subgraph {
     return async ({ also, ...event }) => {
       try {
         if (!(await this.isConversation(read, event.serverId))) return null;
-        const people = await this.peopleIn(read, event.serverId);
-        return people.has(viewer) || also?.includes(viewer) ? event : null;
+        const { conversation } = await this.glance(event.serverId);
+        const isIn = conversation?.participants.some((p) => p.id === viewer);
+        return isIn || also?.includes(viewer) ? event : null;
       } catch {
         return null;
       }
@@ -1432,15 +1492,15 @@ export class PowerChatApiSubgraph extends Subgraph {
 
   /** Who is online, without the private voice channels the viewer can't see. */
   async presenceFor(
-    read: ReadClient,
+    read: Reads,
     serverId: string,
     viewer: string,
   ): Promise<Presence[]> {
     const people = livePresence(serverId);
     if (!people.some((person) => person.voiceChannelId)) return people;
-    const { hidden } = await this.viewOf(read, serverId, viewer);
+    const { visible } = await this.viewOf(read, serverId, viewer);
     return people.map((person) =>
-      person.voiceChannelId && hidden.has(person.voiceChannelId)
+      person.voiceChannelId && !visible.has(person.voiceChannelId)
         ? { ...person, voiceChannelId: null, handSince: null }
         : person,
     );
@@ -1616,9 +1676,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       };
       return about?.isDeleted ? null : document;
     } catch (error) {
-      if (/not found|does not exist|no document/i.test(String(error))) {
-        return null;
-      }
+      if (isNotThere(error)) return null;
       throw error;
     }
   }
@@ -2418,16 +2476,12 @@ export class PowerChatApiSubgraph extends Subgraph {
   /** Asked when a push goes out, with the server and grants as they are then. */
   private async canStillSee(userId: string, message: Posted): Promise<boolean> {
     if (await this.barred(message.serverId, userId)) return false;
-    const { state, hidden } = await this.viewOf(
+    const { state, visible } = await this.viewOf(
       this.clientsOf(undefined).read,
       message.serverId,
       userId,
     );
-    return (
-      isMember(state, userId) &&
-      state.channels.some((channel) => channel.id === message.channelId) &&
-      !hidden.has(message.channelId)
-    );
+    return isMember(state, userId) && visible.has(message.channelId);
   }
 
   /** Notifies people of a new message, after the post was answered. */
@@ -2460,7 +2514,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   }
 
   /** What waits for the viewer in each channel they may read. */
-  async unreadOf(read: ReadClient, serverId: string, viewer: string) {
+  async unreadOf(read: Reads, serverId: string, viewer: string) {
     if (!viewer) {
       return {
         serverId,
@@ -2470,9 +2524,9 @@ export class PowerChatApiSubgraph extends Subgraph {
         level: "MENTIONS",
       };
     }
-    const { state, hidden } = await this.viewOf(read, serverId, viewer);
+    const { state, visible } = await this.viewOf(read, serverId, viewer);
     const channelIds = state.channels
-      .filter((channel) => channel.kind !== "VOICE" && !hidden.has(channel.id))
+      .filter((channel) => channel.kind !== "VOICE" && visible.has(channel.id))
       .map((channel) => channel.id);
     const people = await this.withFormerNames(serverId, state);
     const [counts, mutes] = await Promise.all([
@@ -2657,9 +2711,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     } catch (error) {
       // Not there: the checks that follow say so. Any other failure must not
       // make a conversation pass for a server.
-      if (/not found|does not exist|no document/i.test(String(error))) {
-        return false;
-      }
+      if (isNotThere(error)) return false;
       throw error;
     }
     if (type !== CONVERSATION_TYPE) {
@@ -2683,10 +2735,12 @@ export class PowerChatApiSubgraph extends Subgraph {
     serverId: string,
     address: string | undefined,
     claimed?: string,
+    /** Where it was read already. */
+    loaded?: LoadedServer,
   ): Promise<Refusal | "FORBIDDEN" | null> {
     const read = this.clientsOf(undefined).read;
     if (await this.isConversation(read, serverId)) {
-      const { state } = await this.loadServer(read, serverId);
+      const { state } = loaded ?? (await this.loadServer(read, serverId));
       const person = this.checksIdentity() ? address : (address ?? claimed);
       return person && isMember(state, person.toLowerCase())
         ? null
@@ -2817,13 +2871,16 @@ export class PowerChatApiSubgraph extends Subgraph {
       const route = this.http.get(
         "pictures/:serverId/:userId",
         { auth: "renown-optional", body: "none" },
-        (request, ctx) =>
-          this.servePicture(
+        (request, ctx) => {
+          const asked = new URL(request.url).searchParams;
+          return this.servePicture(
             ctx.params.serverId,
             ctx.params.userId,
             ctx.user?.address,
-            new URL(request.url).searchParams.get("viewer") ?? "",
-          ),
+            asked.get("viewer") ?? "",
+            asked.get("v"),
+          );
+        },
       );
       this.routes.push(route);
       this.picturesPath = `${new URL(this.http.baseUrl).pathname.replace(/\/$/, "")}/pictures`;
@@ -2947,7 +3004,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     if (barred) return missing();
     const { state } = await this.loadServer(read, message.serverId);
     const viewer = this.actorFor(address, claimed);
-    if (hiddenChannelIds(state, viewer).includes(message.channelId)) {
+    if (!visibleChannelIds(state, viewer).has(message.channelId)) {
       return missing();
     }
     const client = serverAttachments();
@@ -3076,25 +3133,27 @@ export class PowerChatApiSubgraph extends Subgraph {
     return gifs;
   }
 
-  /** What a viewer may see of a server: its state and the private channels hidden from them. */
+  /** What a viewer may see of a server: its state, and the channels they see. */
   async viewOf(
-    read: ReadClient,
+    read: Reads,
     serverId: string,
     viewer: string,
-  ): Promise<{ state: ServerState; hidden: Set<string> }> {
+  ): Promise<{ state: ServerState; visible: Set<string> }> {
     const { state } = await this.loadServer(read, serverId);
-    return { state, hidden: new Set(hiddenChannelIds(state, viewer)) };
+    return { state, visible: visibleChannelIds(state, viewer) };
   }
 
-  /** Refuses a private channel the viewer isn't on. */
+  /** Refuses a private channel the viewer isn't on, and a deleted one. */
   async assertCanReadChannel(
-    read: ReadClient,
+    read: Reads,
     serverId: string,
     channelId: string,
     viewer: string,
   ): Promise<void> {
-    const { hidden } = await this.viewOf(read, serverId, viewer);
-    if (hidden.has(channelId)) throw new ForbiddenError("to read this channel");
+    const { visible } = await this.viewOf(read, serverId, viewer);
+    if (!visible.has(channelId)) {
+      throw new ForbiddenError("to read this channel");
+    }
   }
 
   /** A message of this server, or an error: a server's rights never reach another's messages. */
@@ -3113,18 +3172,13 @@ export class PowerChatApiSubgraph extends Subgraph {
 
   // ── documents ───────────────────────────────────────────────────────────
 
-  async loadServer(
-    read: ReadClient,
-    serverId: string,
-  ): Promise<{
-    id: string;
-    state: ServerState;
-    version: number;
-    /** Only a chat server's: a conversation is changed by its own calls. */
-    document: ChatServerDocument | null;
-    conversation: ConversationState | null;
-  }> {
-    const document = await read.get(serverId);
+  async loadServer(read: Reads, serverId: string): Promise<LoadedServer> {
+    const document = await read.get(serverId).catch((error: unknown) => {
+      if (!isNotThere(error)) throw error;
+      throw new GraphQLError("This chat was deleted.", {
+        extensions: { code: "CHAT_DELETED" },
+      });
+    });
     if (Conversation.utils.isDocumentOfType(document)) {
       const conversation = document.state.global;
       return {
@@ -3176,9 +3230,9 @@ export class PowerChatApiSubgraph extends Subgraph {
    */
   async archiveDriveId(clients: Clients): Promise<string> {
     const id = await this.resolveArchive(clients);
-    // Once per process, so an archive made before icons existed gets one too.
-    if (!cache().archiveIconChecked) {
-      cache().archiveIconChecked = true;
+    // Once per process, so an archive someone else made gets both too.
+    if (cache().archiveTended !== id) {
+      cache().archiveTended = id;
       // Raw reads of the archive would bypass private channels: only
       // Switchboard reads it, so it is protected where permissions exist.
       try {
@@ -3201,31 +3255,44 @@ export class PowerChatApiSubgraph extends Subgraph {
     return id;
   }
 
-  /** Finds the archive drive by its slug, creating it when there is none. */
-  private async resolveArchive(clients: Clients): Promise<string> {
-    const cached = cache().archiveDrive;
-    if (cached?.slug === ARCHIVE_DRIVE_SLUG) return cached.id;
-    return withLock("archive-drive", async () => {
-      const known = cache().archiveDrive;
-      if (known?.slug === ARCHIVE_DRIVE_SLUG) return known.id;
-      let id: string;
-      try {
-        id = await clients.read.resolveIdOrSlug(ARCHIVE_DRIVE_SLUG);
-      } catch {
+  archiveReads(read: ReadClient): ArchiveReads {
+    return {
+      find: async () => {
+        let id: string;
+        try {
+          id = await read.resolveIdOrSlug(ARCHIVE_DRIVE_SLUG);
+        } catch (error) {
+          if (isNotThere(error)) return null;
+          throw error;
+        }
+        return (await this.documentOrNull(id)) === null ? null : id;
+      },
+      kept: async () => keptValue(await this.personal(), "archive"),
+    };
+  }
+
+  /** Finds the archive drive, creating it when there never was one. */
+  private resolveArchive(clients: Clients): Promise<string> {
+    const { read, write } = clients;
+    const deps: ArchiveDeps = {
+      ...this.archiveReads(read),
+      create: async () => {
         // The slug goes in the header before the drive is created: the
         // processor host reads a drive's header once, when the drive appears.
-        const drive = await clients.read.newDocument(
-          "powerhouse/document-drive",
-          { name: ARCHIVE_DRIVE_NAME },
-        );
+        const drive = await read.newDocument("powerhouse/document-drive", {
+          name: ARCHIVE_DRIVE_NAME,
+        });
         drive.header.slug = ARCHIVE_DRIVE_SLUG;
-        const created = await clients.write.create(drive);
+        const created = await write.create(drive);
         await created.readable;
-        id = created.documentId;
-      }
-      cache().archiveDrive = { slug: ARCHIVE_DRIVE_SLUG, id };
-      return id;
-    });
+        return created.documentId;
+      },
+      keep: async (id) => keepValue(await this.personal(), "archive", id),
+      wasThere: (id) => write.isDocumentIdTaken(id),
+    };
+    return withLock("archive-drive", () =>
+      openArchive(deps, ARCHIVE_DRIVE_SLUG),
+    );
   }
 
   /**
@@ -3262,6 +3329,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     sequence: number,
   ): Promise<string> {
     const archive = await this.archiveDriveId(clients).catch((error: Error) => {
+      if (error instanceof ArchiveDeletedError) throw error;
       console.warn(
         `[power-chat] couldn't set up the archive drive: ${error.message}`,
       );
@@ -3581,7 +3649,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   }
 
   async requireMember(
-    read: ReadClient,
+    read: Reads,
     serverId: string,
     actor: string,
     permission?: Permission,
@@ -3703,6 +3771,16 @@ export class PowerChatApiSubgraph extends Subgraph {
               .orderBy("message_id", "desc")
               .limit(limit + 1)
               .execute();
+            // Nothing written yet, or everything lost: not the same.
+            if (
+              rows.length === 0 &&
+              !args.before &&
+              (await isArchiveDeleted(
+                subgraph.archiveReads(request.clients.read),
+              ))
+            ) {
+              throw new ArchiveDeletedError(ARCHIVE_DRIVE_SLUG);
+            }
             hasMore = rows.length > limit;
             rows = rows.slice(0, limit).reverse();
           }
@@ -3759,7 +3837,9 @@ export class PowerChatApiSubgraph extends Subgraph {
             .where("message_id", "=", args.messageId)
             .executeTakeFirst();
           if (!target || target.server_id !== args.serverId) {
-            throw new GraphQLError("No message of this server has this id.");
+            throw new GraphQLError("No message of this server has this id.", {
+              extensions: { code: "MESSAGE_NOT_FOUND" },
+            });
           }
           await subgraph.assertCanReadChannel(
             request.clients.read,
@@ -3856,7 +3936,16 @@ export class PowerChatApiSubgraph extends Subgraph {
             const word = token.replace(/[^\p{L}\p{N}_]/gu, "");
             if (word) words.push(word.toLowerCase());
           }
-          if (words.length === 0 && !from) {
+          // Only what they may see is searched.
+          const { visible } = await subgraph.viewOf(
+            request.clients.read,
+            args.serverId,
+            subgraph.actor(request, args.viewerId ?? ""),
+          );
+          const channelIds = args.channelId
+            ? [args.channelId].filter((id) => visible.has(id))
+            : [...visible];
+          if ((words.length === 0 && !from) || channelIds.length === 0) {
             return {
               messages: [],
               total: 0,
@@ -3868,17 +3957,8 @@ export class PowerChatApiSubgraph extends Subgraph {
             .index()
             .selectFrom("messages")
             .where("server_id", "=", args.serverId)
+            .where("channel_id", "in", channelIds)
             .where("deleted", "=", false);
-          if (args.channelId)
-            base = base.where("channel_id", "=", args.channelId);
-          // Private channels the viewer isn't on never show up in results.
-          const { hidden } = await subgraph.viewOf(
-            request.clients.read,
-            args.serverId,
-            subgraph.actor(request, args.viewerId ?? ""),
-          );
-          if (hidden.size > 0)
-            base = base.where("channel_id", "not in", [...hidden]);
           if (from) base = base.where("author_name", "ilike", `${from}%`);
           if (words.length) {
             const tsquery = words.map((w) => `${w}:*`).join(" & ");
@@ -3925,7 +4005,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             subgraph.actor(request, args.viewerId ?? ""),
             "ANY",
           );
-          const { hidden } = await subgraph.viewOf(
+          const { visible } = await subgraph.viewOf(
             request.clients.read,
             args.serverId,
             subgraph.actor(request, args.viewerId ?? ""),
@@ -3975,7 +4055,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             ).execute(),
           ]);
           const channels = perChannel
-            .filter((row) => !hidden.has(row.channel_id))
+            .filter((row) => visible.has(row.channel_id))
             .map((row) => ({
               channelId: row.channel_id,
               buckets: Number(row.buckets),
@@ -3990,7 +4070,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             bucketCapacity: BUCKET_CAPACITY,
             channels,
             recentBuckets: recent
-              .filter((b) => !hidden.has(b.channel_id))
+              .filter((b) => visible.has(b.channel_id))
               .map((b) => ({
                 id: b.document_id,
                 channelId: b.channel_id,
@@ -4041,7 +4121,7 @@ export class PowerChatApiSubgraph extends Subgraph {
                 .catch(() => undefined);
             }
           }
-          void subgraph.syncProfiles(args.serverId);
+          subgraph.tendProfiles(args.serverId);
           return subgraph.profilesIn(read, args.serverId, viewer);
         },
       }),
@@ -4218,15 +4298,12 @@ export class PowerChatApiSubgraph extends Subgraph {
         resolve: async ({ args, request, subgraph }) => {
           const user = await subgraph.pushMember(request, args.serverId, "ANY");
           if (args.channelId) {
-            const { state, hidden } = await subgraph.viewOf(
+            const { visible } = await subgraph.viewOf(
               request.clients.read,
               args.serverId,
               user,
             );
-            if (
-              hidden.has(args.channelId) ||
-              !state.channels.some((c) => c.id === args.channelId)
-            ) {
+            if (!visible.has(args.channelId)) {
               throw new ForbiddenError("to mute this channel");
             }
           }
@@ -4340,6 +4417,7 @@ export class PowerChatApiSubgraph extends Subgraph {
               .catch((error: Error) => {
                 // Without its archive, chat can store nothing: say so now
                 // rather than on the first message.
+                if (error instanceof ArchiveDeletedError) throw error;
                 console.warn(
                   `[power-chat] couldn't set up the archive drive: ${error.message}`,
                 );
@@ -4774,7 +4852,11 @@ export class PowerChatApiSubgraph extends Subgraph {
               outcome = outcomesOf(job)[0];
             } catch (error) {
               slot.count = Math.max(0, slot.count - 1);
-              throw error;
+              if (!isDeletedError(error)) throw error;
+              // Deleted meanwhile: see where messages go now, if anywhere.
+              cache().open.delete(args.channelId);
+              cache().archived?.delete(slot.bucketId);
+              continue;
             }
             if (!outcome || outcome.kind === "applied") {
               const message: MessageDto = {
@@ -4826,6 +4908,15 @@ export class PowerChatApiSubgraph extends Subgraph {
             }
             // The slot was reserved for a post that didn't land: give it back.
             slot.count = Math.max(0, slot.count - 1);
+            // Sent twice at once, say by two tabs: the other one landed.
+            const twin = args.id
+              ? await subgraph.messageFromBucket(
+                  clients.read,
+                  slot.bucketId,
+                  id,
+                )
+              : undefined;
+            if (twin?.authorId === actor) return twin;
             throw rejection(outcome);
           }
           throw new GraphQLError("The channel is too busy, try again.");
@@ -4841,6 +4932,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatMessage, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
+          const read = once(request.clients.read);
           await subgraph.assertCanUseServer(
             args.serverId,
             request,
@@ -4848,13 +4940,9 @@ export class PowerChatApiSubgraph extends Subgraph {
             "ANY",
           );
           const actor = subgraph.actor(request, args.actorId);
-          await subgraph.requireMember(
-            request.clients.read,
-            args.serverId,
-            actor,
-          );
+          await subgraph.requireMember(read, args.serverId, actor);
           const { conversation } = await subgraph.loadServer(
-            request.clients.read,
+            read,
             args.serverId,
           );
           await subgraph.assertNotBlocked(conversation, actor);
@@ -4866,7 +4954,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             throw new ForbiddenError("to edit someone else's message");
           }
           await subgraph.assertCanReadChannel(
-            request.clients.read,
+            read,
             args.serverId,
             message.channelId,
             actor,
@@ -4944,6 +5032,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatMessage, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
+          const read = once(request.clients.read);
           await subgraph.assertCanUseServer(
             args.serverId,
             request,
@@ -4952,13 +5041,13 @@ export class PowerChatApiSubgraph extends Subgraph {
           );
           const actor = subgraph.actor(request, args.userId);
           await subgraph.requireMember(
-            request.clients.read,
+            read,
             args.serverId,
             actor,
             "ADD_REACTIONS",
           );
           const { conversation } = await subgraph.loadServer(
-            request.clients.read,
+            read,
             args.serverId,
           );
           await subgraph.assertNotBlocked(conversation, actor);
@@ -4967,11 +5056,16 @@ export class PowerChatApiSubgraph extends Subgraph {
             args.messageId,
           );
           await subgraph.assertCanReadChannel(
-            request.clients.read,
+            read,
             args.serverId,
             message.channelId,
             actor,
           );
+          if (args.add && !isEmoji(args.emoji)) {
+            throw new GraphQLError("A reaction is one emoji.", {
+              extensions: { code: "NOT_AN_EMOJI" },
+            });
+          }
           const input = {
             messageId: message.id,
             emoji: args.emoji,
@@ -4999,6 +5093,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
+          const read = once(request.clients.read);
           await subgraph.assertCanUseServer(
             args.serverId,
             request,
@@ -5006,7 +5101,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             "ANY",
           );
           const { state, conversation } = await subgraph.loadServer(
-            request.clients.read,
+            read,
             args.serverId,
           );
           if (
@@ -5033,6 +5128,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             args.serverId,
             subgraph.actor(request, args.userId),
             { name: args.userName },
+            read,
           );
           publish({
             kind: "TYPING",
@@ -5082,6 +5178,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: async ({ args, request, subgraph }) => {
+          const read = once(request.clients.read);
           // Checks take their time: a report overtaken by a later one of the
           // same window, such as that it left, no longer counts.
           const windowId = args.windowId?.slice(0, 64) ?? "";
@@ -5127,17 +5224,19 @@ export class PowerChatApiSubgraph extends Subgraph {
               : false;
           const shown = args.leaving
             ? null
-            : await subgraph.shownAs(request, args.serverId, userId, {
-                name: args.userName,
-                color: args.avatarColor,
-              });
+            : await subgraph.shownAs(
+                request,
+                args.serverId,
+                userId,
+                {
+                  name: args.userName,
+                  color: args.avatarColor,
+                },
+                read,
+              );
           const before = people.of(args.serverId, userId, Date.now());
           if (!latest()) {
-            return subgraph.presenceFor(
-              request.clients.read,
-              args.serverId,
-              userId,
-            );
+            return subgraph.presenceFor(read, args.serverId, userId);
           }
           if (args.leaving) {
             people.leave(args.serverId, userId, windowId);
@@ -5154,8 +5253,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             people.beat(args.serverId, beat, Date.now());
           }
           const after = people.of(args.serverId, userId, Date.now());
-          const list = () =>
-            subgraph.presenceFor(request.clients.read, args.serverId, userId);
+          const list = () => subgraph.presenceFor(read, args.serverId, userId);
           if (!before && !after) return list();
           if (
             !before ||
@@ -5825,47 +5923,37 @@ export class PowerChatApiSubgraph extends Subgraph {
 
   /**
    * Decides, per subscriber, which live events they may see: none from a
-   * private channel they aren't on, and no voice seat in one. Reads the
-   * server at most every few seconds, and again after it changes. Fails
-   * closed: when the server can't be read, channel events are dropped.
+   * channel they can't see, and no voice seat in one. Goes by the server as
+   * it was a few seconds ago at most, and after its last change. Fails
+   * closed: when the server can't be read, they get nothing.
    */
   eventFilter(
     serverId: string,
     viewer: string,
   ): (event: ChatEvent) => Promise<ChatEvent | null> {
-    let cached: { at: number; hidden: Set<string> | "ALL" } | undefined;
     const address = RENOWN_ADDRESS.test(viewer) ? viewer : undefined;
-    const hiddenNow = async (): Promise<Set<string> | "ALL" | null> => {
-      if (cached && Date.now() - cached.at < 3000) return cached.hidden;
-      try {
+    let last: { server: LoadedServer; visible: Set<string> | null } | undefined;
+    /** Null when they may see nothing at all. */
+    const visibleNow = async (): Promise<Set<string> | null> => {
+      const server = await this.glance(serverId);
+      if (last?.server !== server) {
         // They may have lost the drive, or left, since they opened the stream.
-        if (await this.barred(serverId, address, viewer)) {
-          cached = { at: Date.now(), hidden: "ALL" };
-          return cached.hidden;
-        }
-        const { state } = await this.loadServer(this.readClient, serverId);
-        cached = {
-          at: Date.now(),
-          hidden: new Set(hiddenChannelIds(state, viewer)),
+        const barred = await this.barred(serverId, address, viewer, server);
+        last = {
+          server,
+          visible: barred ? null : visibleChannelIds(server.state, viewer),
         };
-        return cached.hidden;
-      } catch {
-        return null;
       }
+      return last.visible;
     };
     return async (event) => {
-      if (event.kind === "SERVER_UPDATED") {
-        cached = undefined;
-        return event;
-      }
-      // Whoever just left a conversation gets nothing more of it.
-      if (event.kind === "CONVERSATION_UPDATED") cached = undefined;
-      const hidden = await hiddenNow();
-      // Nor when it can't be told what they may see.
-      if (hidden === "ALL" || !hidden) return null;
-      if (event.channelId && hidden.has(event.channelId)) return null;
+      if (event.kind === "SERVER_UPDATED") return event;
+      // Nothing when it can't be told what they may see.
+      const visible = await visibleNow().catch(() => null);
+      if (!visible) return null;
+      if (event.channelId && !visible.has(event.channelId)) return null;
       const user = event.user as { voiceChannelId?: string | null } | undefined;
-      if (user?.voiceChannelId && hidden.has(user.voiceChannelId)) {
+      if (user?.voiceChannelId && !visible.has(user.voiceChannelId)) {
         return {
           ...event,
           user: { ...user, voiceChannelId: null, handSince: null },
@@ -6269,6 +6357,11 @@ function checkedAction(
 }
 
 /** The index's tables come with the archive drive, on the first message. */
+/** Whether a read failed because there is no such document. */
+function isNotThere(error: unknown): boolean {
+  return /not found|does not exist|no document/i.test(String(error));
+}
+
 function isMissingTable(error: unknown): boolean {
   return /does not exist|no such table/i.test((error as Error).message);
 }
@@ -6293,8 +6386,25 @@ function assertMayActOn(
 }
 
 /** Tells open clients to read the server document again. */
+/** Tells of a change to a server or conversation, which is then read anew. */
+function changed(event: ChatEvent): void {
+  cache().glances?.delete(event.serverId);
+  publish(event);
+}
+
+/** Reads each document once, for the checks of one request. */
+function once(read: Reads): Reads {
+  const seen = new Map<string, ReturnType<Reads["get"]>>();
+  const get = (id: string) => {
+    const document = seen.get(id) ?? read.get(id);
+    seen.set(id, document);
+    return document;
+  };
+  return { get: get as Reads["get"] };
+}
+
 function serverUpdated(serverId: string): void {
-  publish({ kind: "SERVER_UPDATED", serverId, at: now() });
+  changed({ kind: "SERVER_UPDATED", serverId, at: now() });
 }
 
 function replyOf(message: MessageDto): ReplyDto {

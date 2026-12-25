@@ -5,6 +5,7 @@
  */
 import type { ChatApi, ChatEvent, Talk } from "./api.js";
 import type { Channel, ServerState } from "./server.js";
+import { pollWhileSeen } from "./poll.js";
 
 export type TalkSource = Pick<
   ChatApi,
@@ -139,7 +140,7 @@ export function createTalkStore(
       entry.listeners.add(listener);
       if (entry.listeners.size === 1) {
         void load(entry);
-        const timer = setInterval(() => void load(entry), pollMs);
+        const timer = pollWhileSeen(() => void load(entry), pollMs);
         const stopEvents = source.myEvents(
           (event) => onEvent(entry, event),
           (connected) => {

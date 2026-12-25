@@ -11,6 +11,7 @@ import {
   DRIVE_TYPE,
   SERVER_TYPE,
 } from "./config.js";
+import { patiently } from "./patience.js";
 import { MessageIndex } from "./processor.js";
 import { setServerAttachments } from "./server-attachments.js";
 import { setServerWriter } from "./server-writer.js";
@@ -25,8 +26,9 @@ export const messageIndexFactoryBuilder: ProcessorFactoryBuilder =
     if (driveHeader.slug !== ARCHIVE_DRIVE_SLUG) return [];
 
     const namespace = MessageIndex.getNamespace(driveHeader.id);
-    const store =
-      await module.relationalDb.createNamespace<MessageIndex>(namespace);
+    const store = await patiently(() =>
+      module.relationalDb.createNamespace<MessageIndex>(namespace),
+    );
 
     const filter: ProcessorFilter = {
       branch: ["main"],
@@ -59,7 +61,7 @@ export const messageIndexFactoryBuilder: ProcessorFactoryBuilder =
       setServerAttachments(module.attachments);
       setServerWriter(module.dispatch);
     }
-    await processor.initAndUpgrade();
+    await patiently(() => processor.initAndUpgrade());
 
     return [
       {

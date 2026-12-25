@@ -220,3 +220,69 @@ export async function unreadFor(
   }
   return result;
 }
+
+/**
+ * How many messages by others wait for one person in each of their
+ * conversations, since they joined it or last read it. A conversation is a
+ * server of its own, with one channel of the same id.
+ */
+export async function unreadInEach(
+  index: IRelationalQueryBuilder<DB>,
+  reads: IRelationalDb<ReadsDB>,
+  userId: string,
+  conversations: Array<{ id: string; joinedAt: string }>,
+): Promise<Map<string, number>> {
+  if (conversations.length === 0) return new Map();
+  const ids = conversations.map((c) => c.id);
+  const [seen, positions] = await Promise.all([
+    reads
+      .selectFrom("server_reads")
+      .select(["server_id", "since"])
+      .where("user_id", "=", userId)
+      .where("server_id", "in", ids)
+      .execute(),
+    reads
+      .selectFrom("channel_reads")
+      .select(["channel_id", "last_read_at"])
+      .where("user_id", "=", userId)
+      .where("channel_id", "in", ids)
+      .execute(),
+  ]);
+  const since = new Map(seen.map((row) => [row.server_id, row.since]));
+  const unseen = conversations.filter((c) => !since.has(c.id));
+  if (unseen.length > 0) {
+    await reads
+      .insertInto("server_reads")
+      .values(
+        unseen.map((c) => ({
+          user_id: userId,
+          server_id: c.id,
+          since: c.joinedAt,
+        })),
+      )
+      .onConflict((oc) => oc.columns(["user_id", "server_id"]).doNothing())
+      .execute();
+  }
+  const readTo = new Map(positions.map((p) => [p.channel_id, p.last_read_at]));
+  const counts = await index
+    .selectFrom("messages as m")
+    .select(["m.channel_id", (eb) => eb.fn.countAll().as("n")])
+    .whereRef("m.server_id", "=", "m.channel_id")
+    .where("m.deleted", "=", false)
+    .where("m.author_id", "!=", userId)
+    .where((eb) =>
+      eb.or(
+        conversations.map(({ id, joinedAt }) => {
+          const from = since.get(id) ?? joinedAt;
+          const read = readTo.get(id) ?? "";
+          return eb.and([
+            eb("m.channel_id", "=", id),
+            eb("m.created_at", ">", read > from ? read : from),
+          ]);
+        }),
+      ),
+    )
+    .groupBy("m.channel_id")
+    .execute();
+  return new Map(counts.map(({ channel_id, n }) => [channel_id, Number(n)]));
+}

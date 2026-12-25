@@ -55,6 +55,23 @@ it("stops when nobody waits any more", async () => {
   expect(job).toHaveBeenCalledTimes(1);
 });
 
+it("stops as well when a try is under way", async () => {
+  let fail = () => {};
+  const job = vi.fn(
+    () =>
+      new Promise<string>((_, reject) => {
+        fail = () => reject(new TypeError("Failed to fetch"));
+      }),
+  );
+  const onFailure = vi.fn();
+  const attempt = keepTrying(job, onFailure);
+  attempt.stop();
+  fail();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(job).toHaveBeenCalledTimes(1);
+  expect(onFailure).not.toHaveBeenCalled();
+});
+
 const message = (n: number, more: Partial<ChatMessage> = {}) =>
   ({
     id: `m${n}`,
@@ -63,6 +80,13 @@ const message = (n: number, more: Partial<ChatMessage> = {}) =>
     ...more,
   }) as ChatMessage;
 const ids = (list: ChatMessage[]) => list.map((m) => m.id);
+
+it("leaves alone what didn't change", () => {
+  const shown = [message(1), message(2)];
+  expect(catchUp(shown, [message(1), message(2)]).messages).toBe(shown);
+  const { messages } = catchUp(shown, [message(2), message(3)]);
+  expect(messages[1]).toBe(shown[1]);
+});
 
 it("adds what was missed, and takes over edits and deletions", () => {
   const shown = [message(1), message(2), message(3)];

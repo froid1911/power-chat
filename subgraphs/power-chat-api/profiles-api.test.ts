@@ -304,6 +304,17 @@ describe("who gets a picture", () => {
     }
     expect(pictures).toHaveBeenCalledTimes(1);
   });
+  it("may keep the one they asked for, until there is another", async () => {
+    const { host } = await ready();
+    const { people } = await host.profilesIn({} as never, "s", ANN);
+    const keep = async (version?: string) =>
+      (await host.servePicture("s", ANN, ANN, "", version)).headers.get(
+        "cache-control",
+      );
+    expect(await keep(people[0].picture ?? "")).toMatch(/immutable/);
+    expect(await keep("0123456789ab")).not.toMatch(/immutable/);
+    expect(await keep()).not.toMatch(/immutable/);
+  });
   it("is nobody on an open Switchboard", async () => {
     const { host } = await ready("OPEN");
     expect((await host.servePicture("s", ANN, ANN, "")).status).toBe(404);

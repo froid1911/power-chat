@@ -17,6 +17,7 @@ import {
   UNTRUSTED,
 } from "./config.js";
 import { up } from "./migrations.js";
+import { isUnstorable, patiently } from "./patience.js";
 import type {
   DB,
   IndexedAttachment,
@@ -81,6 +82,11 @@ const INSERT_CHUNK = 400;
 
 const shown = (id: string): string =>
   id.startsWith(UNTRUSTED) ? id.slice(UNTRUSTED.length) : id;
+
+/** What fits the index's columns for a person's name and color. */
+const nameOf = (name: string): string => name.slice(0, 255);
+const colorOf = (color: string | null | undefined): string | null =>
+  color?.slice(0, 32) ?? null;
 
 /** As the Conversation model cleans it. */
 const cleanName = (name: string | null | undefined): string | null =>
@@ -213,12 +219,38 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
   private pendingPosts: MessageRow[] = [];
   private pendingReactions: Array<Insertable<ReactionsTable>> = [];
 
+  /**
+   * Indexes operations. One that can't be indexed is left out: it must not
+   * keep everyone's messages after it out as well.
+   */
   async onOperations(operations: OperationWithContext[]): Promise<void> {
+    try {
+      await patiently(() => this.index(operations));
+    } catch (error) {
+      if (!isUnstorable(error)) throw error;
+      if (operations.length === 1) {
+        const [{ operation, context }] = operations;
+        console.error(
+          `[power-chat] left out of the message index: ${operation.action.type} ${operation.index} of ${context.documentId}:`,
+          error,
+        );
+        return;
+      }
+      // It is in one half. Indexing the other one twice changes nothing.
+      const half = Math.ceil(operations.length / 2);
+      await this.onOperations(operations.slice(0, half));
+      await this.onOperations(operations.slice(half));
+    }
+  }
+
+  private async index(operations: OperationWithContext[]): Promise<void> {
+    this.pendingPosts = [];
+    this.pendingReactions = [];
     for (const { operation, context } of operations) {
       const type = operation.action.type;
 
       if (type === "DELETE_DOCUMENT" || type === "PURGE_DOCUMENT") {
-        await this.flushPosts();
+        await this.flush();
         const input = operation.action.input as { documentId?: string };
         const documentId = input.documentId ?? context.documentId;
         if (context.documentType === DRIVE_TYPE) {
@@ -239,7 +271,7 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
         context.documentId === this.archiveId
       ) {
         const { targetId } = operation.action.input as { targetId?: string };
-        await this.flushPosts();
+        await this.flush();
         if (targetId) await this.trust(targetId);
         continue;
       }
@@ -251,7 +283,7 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
         if (type === "ADD_FILE") {
           const file = operation.action.input as AddFileInput;
           if (file.documentType === SERVER_TYPE) {
-            await this.flushPosts();
+            await this.flush();
             await this.relationalDb
               .insertInto("servers")
               .values({ document_id: file.id, drive_id: context.documentId })
@@ -282,7 +314,7 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
           operation.action.input as PostInput,
         );
         if (row) this.pendingPosts.push(row);
-        if (this.pendingPosts.length >= INSERT_CHUNK) await this.flushPosts();
+        if (this.pendingPosts.length >= INSERT_CHUNK) await this.flush();
         continue;
       }
 
@@ -295,19 +327,18 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
           user_id: reaction.userId,
           document_id: context.documentId,
         });
-        if (this.pendingReactions.length >= INSERT_CHUNK)
-          await this.flushPosts();
+        if (this.pendingReactions.length >= INSERT_CHUNK) await this.flush();
         continue;
       }
 
-      await this.flushPosts();
+      await this.flush();
       await this.applyOperation(
         context.documentId,
         type,
         operation.action.input,
       );
     }
-    await this.flushPosts();
+    await this.flush();
   }
 
   /** Keeps who is in a conversation, so that people find their own. */
@@ -322,8 +353,8 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
     const row = (person: ParticipantInput) => ({
       document_id: documentId,
       user_id: `${hiding}${person.id}`,
-      name: person.name,
-      avatar_color: person.avatarColor ?? null,
+      name: nameOf(person.name),
+      avatar_color: colorOf(person.avatarColor),
       joined_at: person.joinedAt,
     });
     switch (type) {
@@ -371,7 +402,10 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
         const person = input as Omit<ParticipantInput, "joinedAt">;
         await db
           .updateTable("participants")
-          .set({ name: person.name, avatar_color: person.avatarColor ?? null })
+          .set({
+            name: nameOf(person.name),
+            avatar_color: colorOf(person.avatarColor),
+          })
           .where("document_id", "=", documentId)
           .where("user_id", "=", `${hiding}${person.id}`)
           .execute();
@@ -389,6 +423,10 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
     }
   }
 
+  /**
+   * Applies an operation on one bucket. A change counts only for a message of
+   * that same bucket: anyone may keep a bucket of their own, with any ids.
+   */
   private async applyOperation(
     documentId: string,
     type: string,
@@ -425,6 +463,7 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
           .updateTable("messages")
           .set({ content: edit.content.trim(), edited_at: edit.editedAt })
           .where("message_id", "=", edit.id)
+          .where("document_id", "=", documentId)
           .where("deleted", "=", false)
           .execute();
         return;
@@ -440,26 +479,12 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
             edited_at: del.deletedAt,
           })
           .where("message_id", "=", del.id)
+          .where("document_id", "=", documentId)
           .execute();
         await db
           .deleteFrom("reactions")
           .where("message_id", "=", del.id)
-          .execute();
-        return;
-      }
-      case "ADD_REACTION": {
-        const reaction = input as ReactionInput;
-        await db
-          .insertInto("reactions")
-          .values({
-            message_id: reaction.messageId,
-            emoji: reaction.emoji,
-            user_id: reaction.userId,
-            document_id: documentId,
-          })
-          .onConflict((oc) =>
-            oc.columns(["message_id", "emoji", "user_id"]).doNothing(),
-          )
+          .where("document_id", "=", documentId)
           .execute();
         return;
       }
@@ -468,6 +493,7 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
         await db
           .deleteFrom("reactions")
           .where("message_id", "=", reaction.messageId)
+          .where("document_id", "=", documentId)
           .where("emoji", "=", reaction.emoji)
           .where("user_id", "=", reaction.userId)
           .execute();
@@ -500,8 +526,8 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
       server_id: key.serverId,
       channel_id: key.channelId,
       author_id: post.authorId,
-      author_name: post.authorName,
-      author_color: post.authorColor ?? null,
+      author_name: nameOf(post.authorName),
+      author_color: colorOf(post.authorColor),
       content: post.content.trim(),
       created_at: post.createdAt,
       edited_at: null,
@@ -537,19 +563,37 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
     return key;
   }
 
-  /** Inserts the buffered reactions and posts, and recounts the posts' buckets. */
+  /** Inserts the buffered posts and reactions. */
+  private async flush(): Promise<void> {
+    await this.flushPosts();
+    if (this.pendingReactions.length === 0) return;
+    const reactions = this.pendingReactions;
+    this.pendingReactions = [];
+    const messages = await this.relationalDb
+      .selectFrom("messages")
+      .select(["message_id", "document_id"])
+      .where("message_id", "in", [
+        ...new Set(reactions.map((reaction) => reaction.message_id)),
+      ])
+      .execute();
+    const bucketOf = new Map(
+      messages.map((m) => [m.message_id, m.document_id]),
+    );
+    const rows = reactions.filter(
+      (reaction) => bucketOf.get(reaction.message_id) === reaction.document_id,
+    );
+    if (rows.length === 0) return;
+    await this.relationalDb
+      .insertInto("reactions")
+      .values(rows)
+      .onConflict((oc) =>
+        oc.columns(["message_id", "emoji", "user_id"]).doNothing(),
+      )
+      .execute();
+  }
+
+  /** Inserts the buffered posts, and recounts their buckets. */
   private async flushPosts(): Promise<void> {
-    if (this.pendingReactions.length > 0) {
-      const reactions = this.pendingReactions;
-      this.pendingReactions = [];
-      await this.relationalDb
-        .insertInto("reactions")
-        .values(reactions)
-        .onConflict((oc) =>
-          oc.columns(["message_id", "emoji", "user_id"]).doNothing(),
-        )
-        .execute();
-    }
     if (this.pendingPosts.length === 0) return;
     const rows = this.pendingPosts;
     this.pendingPosts = [];

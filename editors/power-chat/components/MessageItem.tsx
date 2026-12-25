@@ -1,18 +1,21 @@
 import { memo, useEffect, useRef, useState } from "react";
 import type { ChatMessage } from "../lib/api.js";
 import { gifOf } from "../lib/files.js";
-import { isEmojiOnly, renderMessage, shortTime, stamp } from "../lib/format.js";
+import {
+  fullTime,
+  isEmojiOnly,
+  renderMessage,
+  shortTime,
+  stamp,
+} from "../lib/format.js";
 import { useNames } from "../lib/profiles.js";
 import { mentions, type Mentioned } from "../lib/mentions.js";
 import { LONG_PRESS_MS, usePull } from "../lib/swipe.js";
-import {
-  EmojiPicker,
-  useQuickReactions,
-  type PickerAnchor,
-} from "./EmojiPicker.js";
-import { EditIcon, MoreIcon, ReplyIcon, SmileIcon } from "./icons.js";
+import { EmojiPicker, type PickerAnchor } from "./EmojiPicker.js";
+import { EditIcon, ReplyIcon, SmileIcon } from "./icons.js";
 import { GifEmbed, MessageFiles } from "./MessageFiles.js";
 import { MessageMenu } from "./MessageMenu.js";
+import { MessageToolbar } from "./MessageToolbar.js";
 import { Avatar } from "./ui.js";
 
 /** A quoted message's text, or what it sent when it was only files. */
@@ -28,11 +31,14 @@ function quoteOf(reply: NonNullable<ChatMessage["reply"]>): string {
 export type MessageActions = {
   onReply: (message: ChatMessage) => void;
   onReact: (message: ChatMessage, emoji: string, add: boolean) => void;
-  onEdit: (message: ChatMessage, content: string) => Promise<void>;
+  /** Resolves to whether the server took it. */
+  onEdit: (message: ChatMessage, content: string) => Promise<boolean>;
   /** `skipConfirm` is true for a Shift-click, which deletes without asking. */
   onDelete: (message: ChatMessage, skipConfirm: boolean) => void;
   onJump: (messageId: string) => void;
   onCopy: (message: ChatMessage) => void;
+  /** Copies an address that opens this message. */
+  onCopyLink: (message: ChatMessage) => void;
   /** Sends a refused message once more. */
   onRetry: (messageId: string) => void;
   /** Drops a message that wasn't delivered. */
@@ -60,6 +66,7 @@ export const MessageItem = memo(function MessageItem({
   canModerate,
   highlighted,
   active = false,
+  is24h,
   actions,
 }: {
   message: ChatMessage;
@@ -72,6 +79,7 @@ export const MessageItem = memo(function MessageItem({
   highlighted: boolean;
   /** Picked with the arrow keys in the message list. */
   active?: boolean;
+  is24h: boolean;
   actions: MessageActions;
 }) {
   const [picker, setPicker] = useState<{
@@ -89,7 +97,11 @@ export const MessageItem = memo(function MessageItem({
   const [draft, setDraft] = useState(message.content);
   const editRef = useRef<HTMLTextAreaElement>(null);
   const press = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const quick = useQuickReactions(4);
+  /** Whether the finger on it opened the menu. */
+  const held = useRef(false);
+  /** The mouse or the focus is, or was, on it: only then it has a toolbar. */
+  const [near, setNear] = useState(false);
+  const saving = useRef(false);
   const nameOf = useNames();
   const authorName = nameOf(message.authorId, message.authorName);
   const replyName = message.reply
@@ -149,8 +161,11 @@ export const MessageItem = memo(function MessageItem({
       setEditing(false);
       return;
     }
-    await actions.onEdit(message, content);
-    setEditing(false);
+    if (saving.current) return;
+    saving.current = true;
+    const saved = await actions.onEdit(message, content);
+    saving.current = false;
+    if (saved) setEditing(false);
   };
 
   return (
@@ -165,6 +180,18 @@ export const MessageItem = memo(function MessageItem({
       } ${highlighted ? "pc-flash" : ""} ${message.pending ? "opacity-60" : ""} ${menu || active ? "bg-black/[0.06]" : ""} ${
         active ? "shadow-[inset_2px_0_0_var(--pc-amber)]" : ""
       } ${pull ? "pc-pull" : ""} ${pull?.letGo ? "pc-pull-back" : ""}`}
+      onPointerEnter={(e) => {
+        if (e.pointerType !== "touch") setNear(true);
+      }}
+      onPointerLeave={(e) => {
+        if (!e.currentTarget.contains(document.activeElement)) setNear(false);
+      }}
+      onFocus={() => setNear(true)}
+      onBlur={(e) => {
+        const row = e.currentTarget;
+        if (row.contains(e.relatedTarget) || row.matches(":hover")) return;
+        setNear(false);
+      }}
       onContextMenu={(e) => {
         // Keep the browser's menu for copying a selection or a link, and
         // leave the open menu and picker, which sit inside this row, alone.
@@ -197,7 +224,9 @@ export const MessageItem = memo(function MessageItem({
           return;
         const touch = e.touches[0];
         cancelPress();
+        held.current = false;
         press.current = setTimeout(() => {
+          held.current = true;
           if ("vibrate" in navigator) navigator.vibrate(10);
           setMenu({ x: touch.clientX, y: touch.clientY, keyboard: false });
         }, LONG_PRESS_MS);
@@ -206,8 +235,11 @@ export const MessageItem = memo(function MessageItem({
         cancelPress();
         pulling.onTouchMove(e);
       }}
-      onTouchEnd={() => {
+      onTouchEnd={(e) => {
         cancelPress();
+        // Lifting the finger that opened the menu is no tap beside the menu.
+        if (held.current && e.cancelable) e.preventDefault();
+        held.current = false;
         pulling.onTouchEnd();
       }}
       onTouchCancel={() => {
@@ -237,7 +269,7 @@ export const MessageItem = memo(function MessageItem({
           <span
             className={`block pt-[3px] text-right text-[11px] text-[var(--pc-text-3)] group-hover:visible! ${active ? "visible" : "invisible"}`}
           >
-            {shortTime(message.createdAt)}
+            {shortTime(message.createdAt, is24h)}
           </span>
         ) : (
           <Avatar
@@ -295,10 +327,10 @@ export const MessageItem = memo(function MessageItem({
             </span>
             <time
               dateTime={message.createdAt}
-              title={new Date(message.createdAt).toLocaleString()}
+              title={fullTime(message.createdAt, is24h)}
               className="shrink-0 text-[12px] text-[var(--pc-text-3)]"
             >
-              {stamp(message.createdAt)}
+              {stamp(message.createdAt, is24h)}
             </time>
           </div>
         )}
@@ -337,7 +369,7 @@ export const MessageItem = memo(function MessageItem({
             {message.editedAt && (
               <span
                 className="ml-1 align-baseline text-[11px] text-[var(--pc-text-3)]"
-                title={stamp(message.editedAt)}
+                title={stamp(message.editedAt, is24h)}
               >
                 (edited)
               </span>
@@ -414,78 +446,21 @@ export const MessageItem = memo(function MessageItem({
         )}
       </div>
 
-      {actionable && (
-        // Quick actions on hover, as in Discord: the reactions you use most,
-        // more reactions, reply, edit your own, and the full menu. Also shown
-        // while focus is inside the message or the arrow keys picked it.
-        <div
-          role="toolbar"
-          aria-label="Message actions"
-          className={`absolute -top-4 right-4 z-10 items-center rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)] p-0.5 shadow-lg ${
-            menu
-              ? "hidden"
-              : picker?.from === "toolbar" || active
-                ? "flex"
-                : "hidden group-focus-within:flex! group-hover:flex!"
-          }`}
-        >
-          {quick.slice(0, 3).map((emoji) => (
-            <button
-              key={emoji}
-              type="button"
-              aria-label={`React with ${emoji}`}
-              title={`React with ${emoji}`}
-              onClick={() => toggle(emoji)}
-              className="flex h-8 w-8 items-center justify-center rounded-md text-[17px] transition-transform hover:scale-110 hover:bg-[var(--pc-hover)]"
-            >
-              {emoji}
-            </button>
-          ))}
-          <span className="mx-0.5 h-5 w-px bg-[var(--pc-line)]" />
-          <button
-            type="button"
-            aria-label="Add a reaction"
-            title="Add a reaction"
-            onClick={(e) => openPicker("toolbar", e.currentTarget, "right")}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)]"
-          >
-            <SmileIcon size={18} />
-          </button>
-          <button
-            type="button"
-            aria-label="Reply"
-            title="Reply"
-            onClick={() => actions.onReply(message)}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)]"
-          >
-            <ReplyIcon size={18} />
-          </button>
-          {own && (
-            <button
-              type="button"
-              aria-label="Edit"
-              title="Edit"
-              onClick={startEdit}
-              className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)]"
-            >
-              <EditIcon size={17} />
-            </button>
-          )}
-          <button
-            type="button"
-            aria-label="More"
-            title="More"
-            onClick={(e) => {
-              const rect = e.currentTarget.getBoundingClientRect();
+      {actionable &&
+        !menu &&
+        (near || active || picker?.from === "toolbar") && (
+          <MessageToolbar
+            pinned={active || picker?.from === "toolbar"}
+            onReact={toggle}
+            onAddReaction={(anchor) => openPicker("toolbar", anchor, "right")}
+            onReply={() => actions.onReply(message)}
+            onEdit={own ? startEdit : undefined}
+            onMore={(at) => {
               setPicker(null);
-              setMenu({ x: rect.left, y: rect.bottom + 4, keyboard: false });
+              setMenu({ ...at, keyboard: false });
             }}
-            className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)]"
-          >
-            <MoreIcon size={18} />
-          </button>
-        </div>
-      )}
+          />
+        )}
 
       {picker && actionable && (
         <EmojiPicker
@@ -501,7 +476,6 @@ export const MessageItem = memo(function MessageItem({
       {menu && actionable && (
         <MessageMenu
           at={menu}
-          quick={quick}
           onReact={toggle}
           onAddReaction={() =>
             setPicker({
@@ -512,6 +486,7 @@ export const MessageItem = memo(function MessageItem({
           }
           onReply={() => actions.onReply(message)}
           onCopy={message.content ? () => actions.onCopy(message) : undefined}
+          onCopyLink={() => actions.onCopyLink(message)}
           onEdit={own ? startEdit : undefined}
           onDelete={
             own || canModerate

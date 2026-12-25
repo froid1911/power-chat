@@ -22,7 +22,7 @@ import {
   can,
   canPostIn,
   channelLevel,
-  hiddenChannelIds,
+  visibleChannelIds,
 } from "./permissions.js";
 import { voiceRight } from "./voice.js";
 
@@ -46,7 +46,8 @@ describe("a conversation, read as a server", () => {
     expect(voiceRight(state, "bob", callChannelOf("c1"))).toBe("TALK");
   });
   it("shows nobody else anything", () => {
-    expect(hiddenChannelIds(state, "eve")).toEqual(["c1", "c1:call"]);
+    expect([...visibleChannelIds(state, "eve")]).toEqual([]);
+    expect([...visibleChannelIds(state, "bob")]).toEqual(["c1", "c1:call"]);
     expect(voiceRight(state, "eve", callChannelOf("c1"))).toBe("NONE");
   });
   it("gives nobody a say over the others, its starter included", () => {
@@ -101,6 +102,10 @@ describe("what is personal", () => {
     await keepDirectPair(db, "ann bob", "c1");
     await keepDirectPair(db, "ann bob", "c2");
     expect(await directPair(db, "ann bob")).toBe("c1");
+    // Deleted meanwhile: the next one takes its place, and only its place.
+    await keepDirectPair(db, "ann bob", "c3", "c1");
+    await keepDirectPair(db, "ann bob", "c4", "c1");
+    expect(await directPair(db, "ann bob")).toBe("c3");
   });
 });
 
