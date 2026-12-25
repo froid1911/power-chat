@@ -2,14 +2,20 @@
  * Decides who gets a push notification for a new message, and when. Posting
  * never waits for it, and nothing here can make posting fail.
  *
- * Each person has one notification per channel that updates in place. What
+ * Each device has one notification per channel that updates in place. What
  * was sent when is kept in memory, like presence: a restart forgets it.
  */
 import { mentions } from "../../editors/power-chat/lib/mentions.js";
+import { channelTag } from "../../editors/power-chat/lib/push.js";
 import type { Level, Subscription } from "./push-store.js";
 
 /** Time to read a message, or delete it, before anyone is notified. */
 const READING_TIME_MS = 5_000;
+/**
+ * And this much more, before another device of someone rings whose chat is
+ * open somewhere: its sound has told them there, and they may be looking.
+ */
+const LOOKING_TIME_MS = 25_000;
 /** At most one update of a channel's notification in this time. */
 const UPDATE_EVERY_MS = 10_000;
 /** Messages that aren't mentions make a sound at most this often. */
@@ -62,6 +68,8 @@ export type PushDeps = {
   isActive(userId: string): boolean;
   /** Whether the chat is open on this device and plays a sound itself. */
   isChiming(device: Subscription): boolean;
+  /** Whether it is on any device of theirs, also one without notifications. */
+  isHeard(device: Subscription): boolean;
   /** Up to when someone has read the channel. */
   lastRead(userId: string, channelId: string): Promise<string | null>;
   isDeleted(messageId: string): Promise<boolean>;
@@ -72,10 +80,12 @@ export type PushDeps = {
   remove(endpoint: string): Promise<void>;
 };
 
-/** One person's notification of one channel. */
+/** One device's notification of one channel. */
 type Thread = {
-  /** When the messages it counts were posted. */
+  /** When the messages it counts were posted, in that order. */
   times: string[];
+  /** The same of the newest one it showed, or is about to. */
+  newest: string;
   sentAt: number;
   soundAt: number;
   /** An update is on its way. */
@@ -108,10 +118,12 @@ export class PushSender {
       message.channelId,
       userIds,
     );
-    const hearers = userIds.flatMap((userId) => {
+    /** Who hears of it, and whether it mentions them. */
+    const hearers = new Map<string, boolean>();
+    for (const userId of userIds) {
       const person = people.get(userId);
       const level = levels.get(userId) ?? "MENTIONS";
-      if (person === undefined || level === "NOTHING") return [];
+      if (person === undefined || level === "NOTHING") continue;
       const mentioned =
         message.replyToAuthorId === userId ||
         mentions(message.content, {
@@ -120,32 +132,39 @@ export class PushSender {
             .filter((m) => m.id !== userId)
             .map((m) => m.name),
         });
-      return mentioned || level === "ALL" ? [{ userId, mentioned }] : [];
-    });
-    if (hearers.length === 0) return;
+      if (mentioned || level === "ALL") hearers.set(userId, mentioned);
+    }
+    if (hearers.size === 0) return;
 
     await deps.wait(READING_TIME_MS);
     if (await deps.isDeleted(message.id)) return;
     this.forgetOld();
     await Promise.all(
-      hearers.map(({ userId, mentioned }) =>
-        this.notify(userId, message, mentioned),
-      ),
+      listeners.map(async (device) => {
+        const mentioned = hearers.get(device.userId);
+        if (mentioned === undefined) return;
+        if (deps.isHeard(device) && !deps.isChiming(device)) {
+          await deps.wait(LOOKING_TIME_MS);
+          if (await deps.isDeleted(message.id)) return;
+        }
+        await this.notify(device, message, mentioned);
+      }),
     );
   }
 
-  /** Shows the message to one person now, or with the channel's next update. */
+  /** Shows the message on a device now, or with the channel's next update. */
   private async notify(
-    userId: string,
+    device: Subscription,
     message: Posted,
     mentioned: boolean,
   ): Promise<void> {
     const { deps } = this;
-    const key = `${userId}\n${message.serverId}\n${message.channelId}`;
+    const key = `${device.endpoint}\n${message.serverId}\n${message.channelId}`;
     let thread = this.threads.get(key);
     if (!thread) {
       thread = {
         times: [],
+        newest: "",
         sentAt: -Infinity,
         soundAt: -Infinity,
         waiting: false,
@@ -153,9 +172,14 @@ export class PushSender {
       };
       this.threads.set(key, thread);
     }
-    thread.times = [...thread.times, message.createdAt].slice(-MAX_COUNTED);
+    const { createdAt } = message;
+    thread.times = [...thread.times, createdAt].sort().slice(-MAX_COUNTED);
+    // This one waited while the chat was open elsewhere, and a later one came
+    // first: that stays on the screen, and this only counts.
+    if (!mentioned && createdAt < thread.newest) return;
+    if (createdAt > thread.newest) thread.newest = createdAt;
     thread.unsent = message;
-    if (mentioned) return this.show(userId, thread, true);
+    if (mentioned) return this.show(device, thread, true);
     if (thread.waiting) return;
 
     const pause = thread.sentAt + UPDATE_EVERY_MS - deps.now();
@@ -164,12 +188,12 @@ export class PushSender {
       await deps.wait(pause);
       thread.waiting = false;
     }
-    await this.show(userId, thread, false);
+    await this.show(device, thread, false);
   }
 
   /** Sends a channel's notification as it stands, if it is still wanted. */
   private async show(
-    userId: string,
+    { userId, endpoint }: Subscription,
     thread: Thread,
     mentioned: boolean,
   ): Promise<void> {
@@ -184,21 +208,18 @@ export class PushSender {
     if (thread.times.length === 0) return;
     if (!(await deps.canSee(userId, message))) return;
     // Asked for again: it may have changed since, such as by signing out.
-    const devices = (await deps.subscriptions(message.serverId)).filter(
-      (s) => s.userId === userId,
+    const device = (await deps.subscriptions(message.serverId)).find(
+      (s) => s.userId === userId && s.endpoint === endpoint,
     );
+    if (!device) return;
     const now = deps.now();
     const silent = !mentioned && now - thread.soundAt < SOUND_EVERY_MS;
     thread.sentAt = now;
     if (!silent) thread.soundAt = now;
     const count = mentioned ? 1 : thread.times.length;
-    await Promise.all(
-      devices.map((device) =>
-        this.deliver(
-          device,
-          payloadOf(message, device, count, silent || deps.isChiming(device)),
-        ),
-      ),
+    await this.deliver(
+      device,
+      payloadOf(message, device, count, silent || deps.isChiming(device)),
     );
   }
 
@@ -275,7 +296,7 @@ function payloadOf(
                 : `${message.authorName} in ${channel}`,
             body: shorten(text),
           }),
-    tag: `${message.serverId}:${message.channelId}`,
+    tag: channelTag(message.serverId, message.channelId),
     path: `${device.drivePath}?${query}`,
     icon: device.iconDriveId ?? message.driveId,
     silent,

@@ -15,9 +15,10 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-const watch = () => {
+const watch = (handheld?: boolean) => {
   const seen: boolean[] = [];
-  const stop = watchActivity(page, win, (active) => seen.push(active));
+  const tell = (active: boolean) => void seen.push(active);
+  const stop = watchActivity(page, win, tell, handheld);
   return { seen, stop };
 };
 
@@ -54,4 +55,18 @@ it("isn't active when opened in the background, and stops when told", () => {
   page.focused = true;
   win.dispatchEvent(new Event("focus"));
   expect(seen).toEqual([false]);
+});
+
+it("needs no focus on a phone, whose page is in front when it shows", () => {
+  page.focused = false;
+  const { seen } = watch(true);
+  expect(seen).toEqual([true]);
+  vi.advanceTimersByTime(121_000);
+  expect(seen).toEqual([true, false]);
+  // Read again after a while, without a touch.
+  page.hidden = true;
+  page.dispatchEvent(new Event("visibilitychange"));
+  page.hidden = false;
+  page.dispatchEvent(new Event("visibilitychange"));
+  expect(seen).toEqual([true, false, true]);
 });

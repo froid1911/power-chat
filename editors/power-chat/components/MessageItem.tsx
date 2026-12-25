@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react";
 import type { ChatMessage } from "../lib/api.js";
+import { isCallNote } from "../lib/call-note.js";
 import { gifOf } from "../lib/files.js";
 import {
   fullTime,
@@ -15,7 +16,11 @@ import { EmojiPicker, type PickerAnchor } from "./EmojiPicker.js";
 import { EditIcon, ReplyIcon, SmileIcon } from "./icons.js";
 import { GifEmbed, MessageFiles } from "./MessageFiles.js";
 import { MessageMenu } from "./MessageMenu.js";
+import { PersonButton } from "./ProfileCard.js";
+import { LinkPreviews } from "./LinkPreviews.js";
 import { MessageToolbar } from "./MessageToolbar.js";
+import { Reactions, ReactionsDialog } from "./Reactions.js";
+import { CallNote } from "./TalkCall.js";
 import { Avatar } from "./ui.js";
 
 /** A quoted message's text, or what it sent when it was only files. */
@@ -92,6 +97,8 @@ export const MessageItem = memo(function MessageItem({
     y: number;
     keyboard: boolean;
   } | null>(null);
+  /** The emoji whose people are listed. */
+  const [reaction, setReaction] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(message.content);
@@ -107,7 +114,15 @@ export const MessageItem = memo(function MessageItem({
   const replyName = message.reply
     ? nameOf(message.reply.authorId, message.reply.authorName)
     : "";
+  const author = {
+    id: message.authorId,
+    name: authorName,
+    color: message.authorColor,
+  };
   const own = message.authorId === meId;
+  /** What a call left here: nobody wrote it, so nobody corrects it. */
+  const fromCall = isCallNote(message.id);
+  const canEdit = own && !fromCall;
   // A reply to you counts as a mention, as it does in the channel list.
   const mentioned =
     !own &&
@@ -143,7 +158,7 @@ export const MessageItem = memo(function MessageItem({
   // Pulled to the left by a finger, as in Discord: reply, or further, edit.
   const { pull, ...pulling } = usePull(
     rootRef,
-    { enabled: actionable && !menu && !picker, canEdit: own },
+    { enabled: actionable && !menu && !picker, canEdit },
     (to) => (to === "edit" ? startEdit() : actions.onReply(message)),
   );
 
@@ -193,6 +208,8 @@ export const MessageItem = memo(function MessageItem({
         setNear(false);
       }}
       onContextMenu={(e) => {
+        // The finger that opened it is still there.
+        if (held.current) return e.preventDefault();
         // Keep the browser's menu for copying a selection or a link, and
         // leave the open menu and picker, which sit inside this row, alone.
         const target = e.target as HTMLElement;
@@ -217,18 +234,18 @@ export const MessageItem = memo(function MessageItem({
       }}
       onTouchStart={(e) => {
         pulling.onTouchStart(e);
-        if (
-          !actionable ||
-          (e.target as HTMLElement).closest("[role=menu], [role=dialog]")
-        )
-          return;
+        const target = e.target as HTMLElement;
+        if (!actionable || target.closest("[role=menu], [role=dialog]")) return;
+        const { emoji } =
+          target.closest<HTMLElement>("[data-emoji]")?.dataset ?? {};
         const touch = e.touches[0];
         cancelPress();
         held.current = false;
         press.current = setTimeout(() => {
           held.current = true;
           if ("vibrate" in navigator) navigator.vibrate(10);
-          setMenu({ x: touch.clientX, y: touch.clientY, keyboard: false });
+          if (emoji) setReaction(emoji);
+          else setMenu({ x: touch.clientX, y: touch.clientY, keyboard: false });
         }, LONG_PRESS_MS);
       }}
       onTouchMove={(e) => {
@@ -272,13 +289,20 @@ export const MessageItem = memo(function MessageItem({
             {shortTime(message.createdAt, is24h)}
           </span>
         ) : (
-          <Avatar
-            userId={message.authorId}
-            name={authorName}
-            color={message.authorColor}
-            size={40}
-            className={message.reply ? "mt-[22px]" : "mt-0.5"}
-          />
+          <PersonButton
+            person={author}
+            aria-label={`Profile of ${authorName}`}
+            // Their name next to it is the one that Tab stops at.
+            tabIndex={-1}
+            className={`block h-10 rounded-full transition hover:brightness-110 active:translate-y-px ${message.reply ? "mt-[22px]" : "mt-0.5"}`}
+          >
+            <Avatar
+              userId={message.authorId}
+              name={authorName}
+              color={message.authorColor}
+              size={40}
+            />
+          </PersonButton>
         )}
       </div>
       <div className="min-w-0 flex-1">
@@ -319,12 +343,13 @@ export const MessageItem = memo(function MessageItem({
         )}
         {!grouped && (
           <div className="flex items-baseline gap-2">
-            <span
-              className="truncate font-semibold"
+            <PersonButton
+              person={author}
+              className="truncate font-semibold hover:underline"
               style={{ color: roleColor ?? "var(--pc-text)" }}
             >
               {authorName}
-            </span>
+            </PersonButton>
             <time
               dateTime={message.createdAt}
               title={fullTime(message.createdAt, is24h)}
@@ -359,6 +384,8 @@ export const MessageItem = memo(function MessageItem({
           <p className="text-[14px] italic text-[var(--pc-text-3)]">
             This message was deleted.
           </p>
+        ) : fromCall ? (
+          <CallNote content={message.content} own={own} />
         ) : gif ? (
           <GifEmbed url={gif} />
         ) : message.content || message.editedAt ? (
@@ -396,34 +423,9 @@ export const MessageItem = memo(function MessageItem({
           </p>
         )}
         <MessageFiles message={message} />
+        <LinkPreviews message={message} is24h={is24h} />
         {message.reactions.length > 0 && !message.deleted && (
-          <div className="mt-1 flex flex-wrap gap-1">
-            {message.reactions.map((reaction) => {
-              const mine = reaction.userIds.includes(meId);
-              return (
-                <button
-                  key={reaction.emoji}
-                  type="button"
-                  onClick={() =>
-                    actions.onReact(message, reaction.emoji, !mine)
-                  }
-                  aria-pressed={mine}
-                  title={`${reaction.count} reacted with ${reaction.emoji}`}
-                  className={`flex h-[26px] items-center gap-1.5 rounded-lg border px-2 text-[13px] transition ${
-                    mine
-                      ? "border-[var(--pc-amber)] bg-[var(--pc-amber-glow)] text-[#ffd08a]"
-                      : "border-transparent bg-[var(--pc-raised)] text-[var(--pc-text-2)] hover:border-[var(--pc-line)]"
-                  }`}
-                >
-                  <span className="text-[15px] leading-none">
-                    {reaction.emoji}
-                  </span>
-                  <span className="font-semibold tabular-nums">
-                    {reaction.count}
-                  </span>
-                </button>
-              );
-            })}
+          <Reactions message={message} meId={meId} onToggle={toggle}>
             {actionable && (
               <button
                 type="button"
@@ -442,7 +444,7 @@ export const MessageItem = memo(function MessageItem({
                 </span>
               </button>
             )}
-          </div>
+          </Reactions>
         )}
       </div>
 
@@ -454,7 +456,7 @@ export const MessageItem = memo(function MessageItem({
             onReact={toggle}
             onAddReaction={(anchor) => openPicker("toolbar", anchor, "right")}
             onReply={() => actions.onReply(message)}
-            onEdit={own ? startEdit : undefined}
+            onEdit={canEdit ? startEdit : undefined}
             onMore={(at) => {
               setPicker(null);
               setMenu({ ...at, keyboard: false });
@@ -473,6 +475,14 @@ export const MessageItem = memo(function MessageItem({
           onClose={() => setPicker(null)}
         />
       )}
+      {reaction && !message.deleted && (
+        <ReactionsDialog
+          message={message}
+          meId={meId}
+          first={reaction}
+          onClose={() => setReaction(null)}
+        />
+      )}
       {menu && actionable && (
         <MessageMenu
           at={menu}
@@ -484,10 +494,15 @@ export const MessageItem = memo(function MessageItem({
               from: "menu",
             })
           }
+          onSeeReactions={
+            message.reactions.length > 0
+              ? () => setReaction(message.reactions[0].emoji)
+              : undefined
+          }
           onReply={() => actions.onReply(message)}
           onCopy={message.content ? () => actions.onCopy(message) : undefined}
           onCopyLink={() => actions.onCopyLink(message)}
-          onEdit={own ? startEdit : undefined}
+          onEdit={canEdit ? startEdit : undefined}
           onDelete={
             own || canModerate
               ? (skipConfirm) => actions.onDelete(message, skipConfirm)

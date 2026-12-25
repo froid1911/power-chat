@@ -229,7 +229,7 @@ export function NotificationSettings({
 /** The sound of new messages while the chat is open, on this device. */
 function SoundSection({ hasVoice }: { hasVoice: boolean }) {
   const settings = useSoundSettings();
-  const { on, name, rooms } = settings;
+  const { on, name, rooms, calls } = settings;
   return (
     <section className="mb-5 mt-5 border-t border-[var(--pc-line)] pt-4">
       <div className="flex items-center justify-between gap-4">
@@ -291,6 +291,21 @@ function SoundSection({ hasVoice }: { hasVoice: boolean }) {
               soundSettings.set({ ...settings, rooms: next });
               if (next) previewSound("join");
             }}
+          />
+        </div>
+      )}
+      {hasVoice && (
+        <div className="mt-4 flex items-center justify-between gap-4">
+          <span>
+            <span className="block text-[15px] font-medium">Ringing</span>
+            <span className="text-[13.5px] text-[var(--pc-text-2)]">
+              When someone calls you, for up to 45 seconds
+            </span>
+          </span>
+          <Switch
+            label="Ringing"
+            checked={calls}
+            onChange={(next) => soundSettings.set({ ...settings, calls: next })}
           />
         </div>
       )}

@@ -6,16 +6,13 @@ import {
   useMemo,
   useState,
 } from "react";
+import { useActive } from "../lib/active.js";
 import type { ChatApi, Talk } from "../lib/api.js";
+import { type CallPlace, calls, isIn } from "../lib/calls.js";
 import { ChatProvider, useChatEvents } from "../lib/chat.js";
 import type { Me } from "../lib/identity.js";
 import { useNarrow } from "../lib/narrow.js";
-import {
-  type Member,
-  type ServerState,
-  shortId,
-  topRole,
-} from "../lib/server.js";
+import { type ServerState, shortId } from "../lib/server.js";
 import { muteLabel } from "../lib/push.js";
 import { useSwipe } from "../lib/swipe.js";
 import {
@@ -25,17 +22,22 @@ import {
   talkStore,
   talkTitle,
 } from "../lib/talks.js";
-import { useTalkEvents } from "../lib/use-talks.js";
+import { useTalkCalls, useTalkEvents } from "../lib/use-talks.js";
+import { useVoice } from "../lib/voice.js";
 import { MemberChecklist } from "./ChannelAccessDialog.js";
 import { ChatView } from "./ChatView.js";
 import {
   BellIcon,
   BellOffIcon,
   MoreIcon,
+  PhoneIcon,
   PlusIcon,
   UsersIcon,
+  VideoIcon,
 } from "./icons.js";
+import { PersonButton } from "./ProfileCard.js";
 import { SearchPanel } from "./SearchPanel.js";
+import { CallAgain, CallPanel, CallStrip } from "./TalkCall.js";
 import {
   Avatar,
   DangerButton,
@@ -89,11 +91,14 @@ export function TalkList({
   catchingUp,
   me,
   openId,
+  calling,
   onOpen,
   onStart,
 }: {
   talks: Talk[];
   catchingUp: boolean;
+  /** The conversations with a call now. */
+  calling: ReadonlySet<string>;
   me: Me;
   openId: string | null;
   onOpen: (id: string) => void;
@@ -145,6 +150,15 @@ export function TalkList({
             <span className="min-w-0 flex-1 truncate">
               {talkTitle(talk, me.id)}
             </span>
+            {calling.has(talk.id) && (
+              <PhoneIcon
+                size={14}
+                role="img"
+                aria-hidden={undefined}
+                aria-label="A call is on"
+                className="shrink-0 text-[var(--pc-teal)]"
+              />
+            )}
             {talk.muted && (
               <BellOffIcon size={13} className="shrink-0 opacity-70" />
             )}
@@ -169,66 +183,6 @@ export function TalkList({
         </button>
       )}
     </section>
-  );
-}
-
-// ── a member's card ───────────────────────────────────────────────────────
-
-export function MemberCard({
-  member,
-  state,
-  me,
-  canWrite,
-  onMessage,
-  onClose,
-}: {
-  member: Member;
-  state: ServerState;
-  me: Me;
-  /** Whether the person looking may use direct messages. */
-  canWrite: boolean;
-  onMessage: () => void;
-  onClose: () => void;
-}) {
-  const guest = shortId(member.id) === "guest";
-  const role = topRole(state, member);
-  return (
-    <Modal title={member.name} onClose={onClose} width={360}>
-      <div className="mb-4 flex items-center gap-4">
-        <Avatar
-          userId={member.id}
-          name={member.name}
-          color={member.avatarColor}
-          size={64}
-        />
-        <div className="min-w-0">
-          <p
-            className="break-all font-mono text-[12px] text-[var(--pc-text-2)]"
-            title={member.id}
-          >
-            {guest ? "Guest" : member.id}
-          </p>
-          {role && (
-            <p
-              className="mt-1 text-[13.5px] font-medium"
-              style={{ color: role.color }}
-            >
-              {role.name}
-            </p>
-          )}
-        </div>
-      </div>
-      {member.id !== me.id &&
-        (guest || !canWrite ? (
-          <p className="text-[13px] text-[var(--pc-text-2)]">
-            {guest
-              ? "Guests can't get direct messages: anyone could claim to be them."
-              : "Sign in with Renown to write to them."}
-          </p>
-        ) : (
-          <PrimaryButton onClick={onMessage}>Message</PrimaryButton>
-        ))}
-    </Modal>
   );
 }
 
@@ -355,6 +309,11 @@ type ViewProps = {
   /** A message to show, from a link or the search. */
   jumpRequest: string | null;
   onJump: (messageId: string | null) => void;
+  /** Null where nobody can call: no voice server, or an older Switchboard. */
+  callPlace: CallPlace | null;
+  /** The microphone or the headphones are off. */
+  muted: boolean;
+  onToggleMute: () => void;
 };
 
 export function TalkView(props: ViewProps) {
@@ -383,6 +342,9 @@ function OpenTalk({
   notify,
   jumpRequest,
   onJump,
+  callPlace,
+  muted,
+  onToggleMute,
 }: ViewProps) {
   const { state, channel } = useMemo(
     () => talkAsServer(talk, me.id),
@@ -396,31 +358,42 @@ function OpenTalk({
   });
   const source: TalkSource = api;
 
-  // Read while the page shows it: when it opens, when something new comes,
-  // and when the page shows again.
+  // Read while someone uses the window: when it opens, when something new
+  // comes, and when they are back.
+  const active = useActive();
   useEffect(() => {
-    const read = () => {
-      if (!document.hidden) talkStore.markRead(source, talk.id);
-    };
-    read();
-    document.addEventListener("visibilitychange", read);
-    window.addEventListener("focus", read);
-    return () => {
-      document.removeEventListener("visibilitychange", read);
-      window.removeEventListener("focus", read);
-    };
-  }, [source, talk.id]);
+    if (active) talkStore.markRead(source, talk.id);
+  }, [source, talk.id, active]);
   useChatEvents((event) => {
     if (event.kind !== "MESSAGE_CREATED" || !event.message) return;
-    if (event.message.authorId === me.id || document.hidden) return;
+    if (event.message.authorId === me.id || !active) return;
     talkStore.markRead(source, talk.id, event.message.createdAt);
   });
 
   const note = other
     ? shortId(other.userId)
     : `${talk.participants.length} people`;
+  const closed = other?.blocked
+    ? `You blocked ${other.userName}`
+    : talk.participants.length < 2
+      ? "Nobody else is here"
+      : null;
+
+  const title = talkTitle(talk, me.id);
+  const pageCall = useVoice();
+  const here = isIn(pageCall, talk.id) ? pageCall : null;
+  const call = useTalkCalls(callPlace && api)?.find(
+    (c) => c.conversationId === talk.id,
+  );
+  const start = (work: Promise<void>) =>
+    void work.catch((error: Error) => notify(error.message));
+  const startCall =
+    callPlace && !closed && !call && !here
+      ? (video: boolean) =>
+          start(calls.call(callPlace, { id: talk.id, title }, video))
+      : null;
   return (
-    <>
+    <CallAgain.Provider value={startCall && (() => startCall(false))}>
       <ChatView
         key={talk.id}
         state={state}
@@ -442,19 +415,61 @@ function OpenTalk({
           welcome: other
             ? `This is the start of your conversation with ${other.userName} (${note}). Only the two of you can read it.`
             : "This is the start of the group. Only the people in it can read it.",
-          closed: other?.blocked
-            ? `You blocked ${other.userName}`
-            : talk.participants.length < 2
-              ? "Nobody else is here"
-              : null,
+          closed,
           actions: (
-            <IconButton
-              label="Conversation settings"
-              onClick={() => setManaging(true)}
-            >
-              <MoreIcon size={20} />
-            </IconButton>
+            <>
+              {startCall && (
+                <>
+                  <IconButton label="Call" onClick={() => startCall(false)}>
+                    <PhoneIcon size={20} />
+                  </IconButton>
+                  <IconButton
+                    label="Call with video"
+                    onClick={() => startCall(true)}
+                  >
+                    <VideoIcon size={21} />
+                  </IconButton>
+                </>
+              )}
+              <IconButton
+                label="Conversation settings"
+                onClick={() => setManaging(true)}
+              >
+                <MoreIcon size={20} />
+              </IconButton>
+            </>
           ),
+          call: here ? (
+            <CallPanel
+              talk={talk}
+              title={title}
+              call={call}
+              here={here}
+              me={me}
+              api={api}
+              muted={muted}
+              onToggleMute={onToggleMute}
+              onAgain={() => {
+                if (!callPlace) return;
+                const to = { id: talk.id, title };
+                start(
+                  call
+                    ? calls.join(callPlace, to)
+                    : calls.call(callPlace, to, false),
+                );
+              }}
+              notify={notify}
+            />
+          ) : call && callPlace ? (
+            <CallStrip
+              talk={talk}
+              call={call}
+              me={me}
+              onJoin={() =>
+                start(calls.join(callPlace, { id: talk.id, title }))
+              }
+            />
+          ) : null,
         }}
       />
       {query && (
@@ -483,7 +498,7 @@ function OpenTalk({
           onClose={() => setManaging(false)}
         />
       )}
-    </>
+    </CallAgain.Provider>
   );
 }
 
@@ -598,27 +613,36 @@ function TalkDialog({
       <ul className="mb-4 space-y-1">
         {talk.participants.map((person) => (
           <Row key={person.userId}>
-            <Avatar
-              userId={person.userId}
-              name={person.userName}
-              color={person.avatarColor}
-              size={32}
-              status={person.online ? "online" : null}
-            />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14px] font-semibold">
-                {person.userName}
-                {person.userId === me.id && (
-                  <span className="font-normal text-[var(--pc-text-3)]">
-                    {" "}
-                    (you)
-                  </span>
-                )}
+            <PersonButton
+              person={{
+                id: person.userId,
+                name: person.userName,
+                color: person.avatarColor,
+              }}
+              className="flex min-w-0 flex-1 items-center gap-3 text-left"
+            >
+              <Avatar
+                userId={person.userId}
+                name={person.userName}
+                color={person.avatarColor}
+                size={32}
+                status={person.online ? "online" : null}
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14px] font-semibold">
+                  {person.userName}
+                  {person.userId === me.id && (
+                    <span className="font-normal text-[var(--pc-text-3)]">
+                      {" "}
+                      (you)
+                    </span>
+                  )}
+                </span>
+                <span className="block font-mono text-[12px] text-[var(--pc-text-3)]">
+                  {shortId(person.userId)}
+                </span>
               </span>
-              <span className="block font-mono text-[12px] text-[var(--pc-text-3)]">
-                {shortId(person.userId)}
-              </span>
-            </span>
+            </PersonButton>
             {person.userId !== me.id && (
               <GhostButton
                 disabled={busy}

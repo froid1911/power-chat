@@ -103,6 +103,41 @@ describe("the unread store", () => {
     expect(store.get(api, "s1")).toEqual(counts(0));
   });
 
+  it("takes down the notifications of channels with nothing unread", async () => {
+    const down: string[] = [];
+    const tags = ["s1:general", "s1:random", "s2:general", "call:s1"];
+    const store = createUnreadStore(30_000, {
+      async askTidily(ask, isRead) {
+        const answer = await ask();
+        down.push(...tags.filter((tag) => isRead(answer, tag)));
+        return answer;
+      },
+      takeDown: async (tag) => void down.push(tag),
+    });
+    const api = fakeApi();
+    store.watch(api, "s1", vi.fn());
+    await api.answer(counts(2));
+    expect(down).toEqual(["s1:random"]);
+    store.markRead(api, "s1", "general");
+    expect(down).toEqual(["s1:random", "s1:general"]);
+  });
+
+  it("asks again when another device read something, not when this one did", async () => {
+    const store = createUnreadStore(30_000);
+    const api = fakeApi();
+    store.watch(api, "s1", vi.fn());
+    await api.answer(counts(2, 0, 1));
+    store.heardOfRead(api, "s1", "general");
+    expect(api.unread).toHaveBeenCalledTimes(2);
+    await api.answer(counts(0, 0, 1));
+    expect(store.get(api, "s1")).toEqual(counts(0, 0, 1));
+    store.markRead(api, "s1", "random");
+    await flush();
+    await api.answer(counts(0));
+    store.heardOfRead(api, "s1", "random");
+    expect(api.unread).toHaveBeenCalledTimes(3);
+  });
+
   it("counts a new message at once, and a mention", async () => {
     const store = createUnreadStore(30_000);
     const api = fakeApi();

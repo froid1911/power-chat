@@ -10,6 +10,7 @@ export const BACKGROUND_SILENCE_MS = 75_000;
 
 export class ActiveWindows {
   private readonly users = new Map<string, Map<string, number>>();
+  private sweptAt = -Infinity;
 
   /** `silenceMs`: how long a window counts after its last report. */
   constructor(private readonly silenceMs = SILENCE_MS) {}
@@ -20,6 +21,7 @@ export class ActiveWindows {
     if (active) {
       if (!windows) this.users.set(userId, (windows = new Map()));
       windows.set(windowId, at);
+      this.sweep(at);
     } else if (windows) {
       windows.delete(windowId);
       if (windows.size === 0) this.users.delete(userId);
@@ -33,6 +35,13 @@ export class ActiveWindows {
         this.users.delete(userId);
       }
     }
+  }
+
+  /** Most windows are never asked about again, and would stay for ever. */
+  private sweep(at: number): void {
+    if (at - this.sweptAt < this.silenceMs) return;
+    this.sweptAt = at;
+    for (const userId of this.users.keys()) this.isActive(userId, at);
   }
 
   isActive(userId: string, at: number): boolean {

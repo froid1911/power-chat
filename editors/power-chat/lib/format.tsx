@@ -6,10 +6,8 @@
 import { type ReactNode, useContext } from "react";
 import { formatTime } from "./clock.js";
 import { ChatLinks, readLink } from "./links.js";
+import { INLINE } from "./links-in.js";
 import { meansThem, type Mentioned } from "./mentions.js";
-
-const INLINE =
-  /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>]+[^\s<>.,;:!?)])|(@[\p{L}\p{N}_.-]*[\p{L}\p{N}_-])/gu;
 
 /** A link in a message. One into the chat says where it leads, and stays here. */
 function Link({ url }: { url: string }) {
@@ -51,7 +49,8 @@ function inline(text: string, key: string, me?: Mentioned): ReactNode[] {
     else if (match[2]) out.push(<strong key={k}>{token.slice(2, -2)}</strong>);
     else if (match[3]) out.push(<s key={k}>{token.slice(2, -2)}</s>);
     else if (match[4]) out.push(<em key={k}>{token.slice(1, -1)}</em>);
-    else if (match[5]) out.push(<Link key={k} url={token} />);
+    else if (match[5])
+      out.push(<Link key={k} url={token.replace(/^<|>$/g, "")} />);
     else if (match[6]) {
       const mine = !!me && meansThem(token.slice(1), me);
       out.push(
@@ -95,6 +94,9 @@ const dateFmt = new Intl.DateTimeFormat(undefined, {
   month: "short",
   year: "numeric",
 });
+/** A day with its year, such as "24 Oct 2026". */
+export const dateOf = (iso: string): string => dateFmt.format(new Date(iso));
+
 const dayFmt = new Intl.DateTimeFormat(undefined, {
   weekday: "long",
   day: "numeric",
@@ -148,6 +150,19 @@ export const number = new Intl.NumberFormat();
 /** "1 message", "2 messages". */
 export function count(n: number, word: string): string {
   return `${number.format(n)} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** More people than these are counted, not named. */
+const MAX_NAMED = 10;
+
+/** "Ann, Bob and Cleo reacted with 🎅". */
+export function reactedWith(names: readonly string[], emoji: string): string {
+  const rest = names.length - MAX_NAMED;
+  const said =
+    rest > 1 ? [...names.slice(0, MAX_NAMED), `${rest} more`] : [...names];
+  const last = said.pop() ?? "Nobody";
+  const who = said.length > 0 ? `${said.join(", ")} and ${last}` : last;
+  return `${who} reacted with ${emoji}`;
 }
 
 export function initials(name: string): string {

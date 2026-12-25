@@ -5,6 +5,11 @@ import { initials } from "../lib/format.js";
 import { usePicture } from "../lib/profiles.js";
 import { CloseIcon } from "./icons.js";
 
+/** Anyone may write a color into a document: nothing else gets into a style. */
+export function tintOf(color: string | null | undefined): string {
+  return color && /^#[\da-f]{3,8}$/i.test(color) ? color : "#7a7290";
+}
+
 export function Avatar({
   name,
   color,
@@ -23,8 +28,7 @@ export function Avatar({
   className?: string;
   speaking?: boolean;
 }) {
-  // Anyone may write a color into a document: nothing else gets into the style.
-  const bg = /^#[\da-f]{3,8}$/i.test(color ?? "") ? color : "#7a7290";
+  const bg = tintOf(color);
   const picture = usePicture(userId);
   return (
     <span

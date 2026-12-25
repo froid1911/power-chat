@@ -52,8 +52,12 @@ export type VoiceState = {
   target: CallTarget | null;
   /** Why it failed, for people to read. */
   problem: string | null;
+  /** It failed because the same person went in on another device or tab. */
+  elsewhere: boolean;
   /** Who is speaking, by user id. */
   speaking: ReadonlySet<string>;
+  /** How many others are in the room. */
+  others: number;
   /** False for someone who may only listen. */
   canTalk: boolean;
   /** One's own hand is up, to say something. */
@@ -78,7 +82,9 @@ const IDLE: VoiceState = {
   phase: "idle",
   target: null,
   problem: null,
+  elsewhere: false,
   speaking: new Set(),
+  others: 0,
   canTalk: true,
   hand: false,
   micProblem: null,
@@ -116,10 +122,14 @@ type Deps = {
 class Refused extends Error {
   constructor(
     message: string,
-    /** It may work in a moment: nobody said no. */
-    readonly passing: boolean,
+    readonly code: string | undefined,
   ) {
     super(message);
+  }
+
+  /** It may work in a moment: nobody said no. */
+  get passing(): boolean {
+    return this.code === "UNREACHABLE" || this.code === "VOICE_DOWN";
   }
 }
 
@@ -562,14 +572,14 @@ export function createVoice({
     void old?.disconnect().catch(() => undefined);
   };
 
-  const fail = (problem: string): void => {
+  const fail = (problem: string, elsewhere = false): void => {
     call += 1;
     wantsCamera = false;
     const { target } = state;
     const was = inCall();
     clearInterval(timer);
     drop();
-    set({ ...IDLE, phase: "failed", target, problem });
+    set({ ...IDLE, phase: "failed", target, problem, elsewhere });
     if (target && was) gone(target);
     if (was) sound("leave");
   };
@@ -625,10 +635,7 @@ export function createVoice({
           )
           .catch((error: Error) => {
             const { code } = error as { code?: string };
-            throw new Refused(
-              error.message,
-              code === "UNREACHABLE" || code === "VOICE_DOWN",
-            );
+            throw new Refused(error.message, code);
           }),
         load(),
       ]);
@@ -693,11 +700,14 @@ export function createVoice({
           }
         })
         .on(RoomEvent.ParticipantConnected, () => {
-          if (here()) sound("join");
+          if (!here()) return;
+          set({ others: next.remoteParticipants.size });
+          sound("join");
         })
         .on(RoomEvent.ParticipantDisconnected, () => {
           if (!here()) return;
           lookAround();
+          set({ others: next.remoteParticipants.size });
           if (state.phase === "connected") sound("leave");
         })
         .on(RoomEvent.ParticipantPermissionsChanged, (_before, person) => {
@@ -729,7 +739,7 @@ export function createVoice({
             reason === DisconnectReason.DUPLICATE_IDENTITY ||
             reason === DisconnectReason.PARTICIPANT_REMOVED
           ) {
-            fail("You joined voice from another device or tab.");
+            fail("You joined voice from another device or tab.", true);
           } else {
             // The channel has a new room, because someone lost access, or
             // the voice server went away. Whoever may enter gets a new pass.
@@ -744,6 +754,7 @@ export function createVoice({
       }
       set({
         phase: "connected",
+        others: next.remoteParticipants.size,
         canTalk: pass.canTalk,
         silenced: !next.canPlaybackAudio,
       });
@@ -765,7 +776,7 @@ export function createVoice({
         refused?.message ??
         "The voice server can't be reached. Try again in a moment.";
       if (back && refused?.passing !== false) await again(problem);
-      else fail(problem);
+      else fail(problem, refused?.code === "VOICE_ELSEWHERE");
     }
   };
 

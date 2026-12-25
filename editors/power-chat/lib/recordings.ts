@@ -7,7 +7,8 @@ const NONE: Recordings = { canRecord: false, items: [] };
 /** For what an event didn't tell, as after a lost connection. */
 const AGAIN_MS = 30_000;
 
-export function useRecordings(channelId: string): {
+/** Null for a call in a conversation, which can't be recorded. */
+export function useRecordings(channelId: string | null): {
   recordings: Recordings;
   refresh: () => void;
 } {
@@ -21,7 +22,7 @@ export function useRecordings(channelId: string): {
   // Not only where recording is set up now: one that runs has to show.
   const on = features?.voice ?? false;
   useEffect(() => {
-    if (!on) return;
+    if (!on || !channelId) return;
     let live = true;
     const load = () =>
       api
@@ -39,7 +40,7 @@ export function useRecordings(channelId: string): {
     if (event.kind === "RECORDING" && event.channelId === channelId) refresh();
   });
   return {
-    recordings: on && state.of === channelId ? state.value : NONE,
+    recordings: on && channelId && state.of === channelId ? state.value : NONE,
     refresh,
   };
 }

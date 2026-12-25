@@ -12,7 +12,7 @@ Each drive is one chat server, and Connect's drive list is the server list. To s
 
 ## Show it in five minutes
 
-1. **Chat.** Post in `#general`. Use `**bold**`, `` `code` ``, `:fire:` and `@name` (type `@` to pick someone). Drop a picture or a file on the chat to send it, or press GIF for a GIF. Right-click a message (long-press on a touch screen) to react, reply, copy, edit or delete it. With the keyboard, Tab to the message list, pick a message with the arrow keys and press Enter. React with any of 1,570 emoji from the picker, which keeps your recent ones first; a reply to you is highlighted and counts as a mention.
+1. **Chat.** Post in `#general`. Use `**bold**`, `` `code` ``, `:fire:` and `@name` (type `@` to pick someone). Drop a picture or a file on the chat to send it, or press GIF for a GIF. Right-click a message (long-press on a touch screen) to react, reply, copy, edit or delete it. With the keyboard, Tab to the message list, pick a message with the arrow keys and press Enter. React with any of 1,570 emoji from the picker, which keeps your recent ones first; a reply to you is highlighted and counts as a mention. Rest the mouse on a reaction to see who it is from (hold it on a touch screen).
 2. **History.** Scroll up. Older pages load in a few milliseconds each, however many messages the channel holds. The amber strip under the channel header shows the channel's history as documents, and how long the last page took.
 3. **Search.** Type a word in the search box. It searches every message on the server; `from:ada` narrows it to one person. Select a result to jump to it in its channel.
 4. **Scale Lab.** Select the bolt in the header. It shows how many messages are stored, how many documents hold them, and the newest documents filling up. **Add 10,000 messages** writes synthetic history through the same path as real posts, so you can watch the numbers move.
@@ -113,6 +113,7 @@ How it works: the app hashes and uploads the bytes with Connect's attachment cli
 | ------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------- |
 | `POWER_CHAT_MAX_FILE_MB`                          | `8`                     | The largest file a message may carry.                                                                |
 | `POWER_CHAT_BLOCKED_FILE_TYPES`                   | none                    | Extensions nobody may send, such as `exe,msi,bat,scr`.                                               |
+| `POWER_CHAT_LINK_PREVIEWS`                        | `on`                    | `off` stops this Switchboard from looking up the pages that messages link to.                        |
 | `CLAMAV_HOST`, `CLAMAV_PORT`, `CLAMAV_TIMEOUT_MS` | off, `3310`, `30000`    | Scan files with a clamd server before anyone downloads them.                                         |
 | `RENOWN_URL`                                      | `https://www.renown.id` | Where sign-ins are checked, and names come from.                                                     |
 | `GIPHY_API_KEY`                                   | off                     | Turns on GIF search. Keep it out of git: in Vetra, put it in the project's `.env`, which is ignored. |
@@ -122,6 +123,20 @@ How it works: the app hashes and uploads the bytes with Connect's attachment cli
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`           | off                     | That server's API key and its secret. Keep the secret out of git.                                    |
 
 The package manifest declares these settings under `config`, so a host that reads it can ask for them. Files need Switchboard's `attachments` plugin, which `ph init` and Vetra include. On a deployed Switchboard with filesystem storage, set `PH_ATTACHMENT_URL_SIGNING_SECRET` (32 characters or more), or use S3 storage; see the Powerhouse docs on storing attachments. Switchboard reads `.env` only when it starts, so restart it after changing these settings.
+
+## Links and their previews
+
+A message shows what its links lead to, each in a box: the page's site, title, a few words and its picture. Four links in a message get one. A link in code gets none, nor does one written as `<https://…>`, which is how to send a link without a box.
+
+**Videos play in the chat.** A YouTube, Vimeo or Loom link shows the video's picture, and plays there on a click. So does a link to a video file. A post on X with a photo or a video shows as X's own view of it, with X's player, since X gives those to nobody else; until that is there, or where it is blocked, the box holds the post's text.
+
+**A link to a message** (**Copy link** in its menu) shows that message: who wrote it, its text and first picture, and where it is. Only to those who may read it: for others the server leaves it out, and only the link remains. An edit shows in the box at once, and a deleted message leaves it. A click opens the message in its channel.
+
+**Who learns what.** Switchboard fetches pages and pictures, once for everyone, and hands them out itself, so a site doesn't learn who reads the message. Two things come from elsewhere: X's view of a post, as soon as it is on the screen, and a player or a video file, on a click. Those sites then see the reader's IP address, like with any video in a page.
+
+**What it fetches.** Anyone who can write can make Switchboard ask for an address, so it takes only public ones: names are looked up first, with the name servers themselves, each redirect is checked anew, and addresses inside a network, other ports and logins are refused (`subgraphs/power-chat-api/public-fetch.ts`). It reads at most 1.5 MB of a page and 8 MB of a picture, whose type it tells from the bytes; SVG isn't shown. A page is looked up again after 7 days, one whose picture didn't come after an hour, and a site that fails after 5 minutes. That makes at most 1,000 pages an hour, of which 200 from one person's links. The answers are kept in their own table (`power-chat-previews`) until nobody has looked at them for a month; it may be lost at any time.
+
+`POWER_CHAT_LINK_PREVIEWS=off` turns the looking up off. Links to messages still show the message then.
 
 ## Names are unique in a server
 
@@ -147,11 +162,15 @@ On a Switchboard that checks identity, someone signed in with Renown is called w
 
 An uploaded picture comes from Renown. An address someone typed may lead anywhere, so whoever runs that place can see that somebody loads the picture and from which IP address, but not from which page.
 
+**The card of a person.** A click on someone's picture or name, in a message, the member list, under a voice room or among those who reacted, opens a card with what is known of them: their names and bio at Renown, their roles, their wallet address to copy, when they joined the chat and Renown, their links there, and buttons to write to them or call them. The page at Renown is one click away. What an empty profile lacks is left out.
+
 ## Several devices, and signing out
 
 A member's name and color belong to the server, so they are the same on all their devices, and a new device asks for neither. Only the profile dialog, or a change at Renown, writes them. Each open window reports for itself: someone is online while any of them is, and stays in a voice room that only one of them is in.
 
-Without a session the server shows no messages and takes none. The app then says "You're signed out", or "Your login has expired" when Switchboard rejects the login, and offers to sign in.
+Without a session the server shows no messages and takes none. The app then says "You're signed out", or "Your login has expired" when Switchboard rejects the login, and offers to sign in. When Switchboard only couldn't check a login that is fine, such as while it restarts, the app asks again by itself, and at once when you come back to the tab.
+
+**Connect's own card.** Up to 6.3.9, Connect stops syncing a drive for good after one refused request and shows "You don't have access to this drive" instead of the app, also to people who are signed in: a phone that was asleep sends a request late, and the pass on it was good for 10 seconds. Only a reload helps. So Power Chat asks Switchboard for the drive with a fresh pass, and reloads the page if that is accepted, at most three times an hour and never during a call (`editors/power-chat/lib/unlock.ts`). Someone who truly may not read the drive keeps the card.
 
 ## On a phone
 
@@ -161,15 +180,17 @@ A message follows a finger to the left, as in Discord, and the gap shows what le
 
 Tapping outside a panel, picking a channel or pressing Escape closes it too. The composer uses 16px text, so phones don't zoom into it, and keeps clear of the screen's bottom edge; long-press a message for its menu. An open chat takes the whole screen: Connect's bar of apps, which it shows under the page on a phone, comes with the channel list instead, by swiping to the right or with ☰.
 
+Behind the clock and the battery, a phone shows the page's color, which Connect 6.3.9 sets by its own theme: in light mode a white strip above a dark chat. While the chat is open it gives the page its own color, and Connect's back afterwards (`editors/power-chat/lib/page-color.ts`).
+
 ## Unread messages and the drive badge
 
-Each person's place is kept on Switchboard: for every channel, the time of the newest message they have read. Opening a channel marks it read, and so does a message arriving in the open channel while the page shows it. From those places the API counts, per channel the person may read, the messages by others since then, and how many of them @mention the person, @everyone, or reply to them. Private channels they aren't on are left out.
+Each person's place is kept on Switchboard: for every channel, the time of the newest message they have read. Opening a channel marks it read, and so does a message arriving in the open channel while you use the window: it has the focus, and saw the mouse, keys or a finger in the last two minutes. A window that merely shows may stand on a desk where nobody is, so there it stays unread until you are back. On a phone or tablet the page on the screen is the one in use, focus or not: Safari gives a page the focus only once it was tapped. From those places the API counts, per channel the person may read, the messages by others since then, and how many of them @mention the person, @everyone, or reply to them. Private channels they aren't on are left out.
 
 - **In the app,** unread channels show bold with a dot, and channels with mentions a red count. The counts survive a reload and follow you to another device.
 - **In Connect** (6.3.3 and later), the drive gets a badge on its home page tile and its sidebar icon, as Discord marks a server: a red number for mentions, or, with none, a dot on the tile and a bar at the sidebar's edge for unread messages. It shows on the home page too, while the chat isn't open.
 - A channel you never opened counts from when you were first seen in the server, so old history never shows as unread.
 
-The app and the badge share one request per server, asked again every 30 seconds and when the window gets focus; live events count new messages in between. Read places live in their own tables (`power-chat-reads`), apart from the message index, so rebuilding the index loses nobody's place.
+The app and the badge share one request per server, asked again every 30 seconds and when the window gets focus; live events count new messages in between. What you read on one device is read on the others within a second: they are told live. Read places live in their own tables (`power-chat-reads`), apart from the message index, so rebuilding the index loses nobody's place.
 
 ## Push notifications
 
@@ -181,7 +202,13 @@ The bell in a channel's header, and on a phone also next to your name under the 
 - **On iPhone and iPad** they need iOS 16.4 or later and Connect on the Home Screen. This hasn't been tested on a real device yet.
 - **On Android,** the phone may show the browser's logo as the small icon; the drive's icon is the larger picture.
 
-After a message is posted, the API waits 5 seconds. It then leaves out whoever is using Power Chat, has read the message, or may no longer read the channel, and sends the rest. Each channel has one notification, which updates in place with the number of new messages: mentions always make a sound, other messages at most every 30 seconds. The text travels encrypted through the browser maker's push service (Google, Mozilla, Apple or Microsoft); "Hide who wrote and what" leaves it out altogether.
+**With several devices,** you aren't told twice of what you have seen:
+
+- While you use Power Chat on one, none of them gets notifications, and the others play no sound for the chat you use or for direct messages.
+- While it is open somewhere, but not in use, it plays its sound there first. The other devices are notified 25 seconds later, if the message is still unread.
+- Read on one, a message's notification goes away on the others. That takes Connect being open there, if only in the background: its push worker can show a notification but not take one down, so on a phone with Connect closed it goes when you next open Connect.
+
+After a message is posted, the API waits 5 seconds. It then leaves out whoever is using Power Chat, has read the message, or may no longer read the channel, and sends the rest. On each device a channel has one notification, which updates in place with the number of new messages: mentions always make a sound, other messages at most every 30 seconds. The text travels encrypted through the browser maker's push service (Google, Mozilla, Apple or Microsoft); "Hide who wrote and what" leaves it out altogether.
 
 There is nothing to configure. The API makes its signing keys on first use and keeps them with the subscriptions in its own tables (`power-chat-push`). If those tables are lost, each browser subscribes again the next time its chat opens.
 
@@ -208,6 +235,19 @@ A subgraph isn't told how far a processor is, so the API looks for itself (`subg
 **How it works.** To the rest of the API a conversation is a small chat server without anyone to manage it (`subgraphs/power-chat-api/conversations.ts`), and its id is the `serverId` and `channelId` of its messages. A call takes chat servers only, unless it says `"ANY"` where it checks access; a test lists the ones that do. The app follows all conversations through one stream, `powerChatMyEvents`.
 
 **Only the archive counts.** Anyone signed in may create a document of any type on a Switchboard and write into it what they like. So a message bucket or a conversation counts only if it is in the archive drive, where nobody but the API writes. The message index looks that up; others stay hidden (`untrusted:` before their ids). Until 1.10.0 it didn't, and a planted bucket could show forged messages in a channel and receive its next ones.
+
+## Calls
+
+The phone and the camera in a conversation's header, or on a person's card, call whoever is in it. It needs what voice rooms need: a LiveKit server.
+
+- **It rings** for up to 45 seconds, wherever the other one has Connect open with a chat drive in it, also on Connect's home page, and as a notification on every device that gets them. **Accept**, **With video** and **Decline** are on the card that comes up. Answered on one device, it stops on the others.
+- **In the call** there is what a voice room has: camera, screen, reactions, and on a phone the switch between its cameras. The messages stay beside it. The call goes on while you read something else, with a bar to come back.
+- **When it is over.** Between two people, once one of them hangs up or closes the window. In a group the others go on, and whoever is in the group can join while it runs. A call that moves to another device ends on the first.
+- **It leaves a line** in the conversation: how long it took, or that it was missed or declined, with a button to call back.
+- **Not everyone rings.** Whoever muted the conversation isn't rung, but sees that a call is on. A blocked person's call isn't put through. The caller isn't told of a mute. One person can start 12 calls in 10 minutes.
+- **On iPhones and Macs** a call rings once and then says that it was missed. Apple's push service shows each reminder as one more notification, so the ones other devices get while it rings are left out.
+
+Calls are kept in memory, like presence (`subgraphs/power-chat-api/calls.ts`). After a restart, a running call goes on and is taken up again; its line then says only "Call".
 
 ## Server settings
 
@@ -305,9 +345,9 @@ At OpenRouter only providers that store nothing may take the text (`zdr`, `data_
 
 ## Sounds
 
-While the chat is open in a tab, a message you'd be notified of plays a short sound: not in a muted channel, and not in the one you are reading. With several tabs open only one plays, at most every 3 seconds. In a voice room you hear people come and go, and your own mic switch; only for the call of this page. The bell's dialog has a choice of three message sounds and a switch for each kind, kept on the device.
+While the chat is open in a tab, a message you'd be notified of plays a short sound: not in a muted channel, and not in the one you are reading. With several tabs open only one plays, at most every 3 seconds. In a voice room you hear people come and go, and your own mic switch; only for the call of this page. A call rings, unless **Ringing** is off. The bell's dialog has a choice of three message sounds and a switch for each kind, kept on the device. While you use the chat on another device, this one stays quiet.
 
-The sounds are Power Chat's own, made of a few notes when they play (`editors/power-chat/lib/sound.ts`), so there are no audio files. Browsers allow sound only after the first click or key press on a page. With the chat closed, the system's notification sound plays instead: a website can't choose it. Where an open window plays its own sound, that browser's push notifications are silent, so there is one sound, not two.
+The sounds are Power Chat's own, made of a few notes when they play (`editors/power-chat/lib/sound.ts`), so there are no audio files. Browsers allow sound only after the first click or key press on a page. With the chat closed, the system's notification sound plays instead: a website can't choose it. Where an open window plays its own sound, that browser's push notifications are silent, so there is one sound, not two. On a phone that is put away the page is about to be stopped, so there the notification makes the sound.
 
 ## Known limits and next steps
 

@@ -4,6 +4,8 @@
  * in it.
  */
 
+import { askProfile, askRenown } from "./renown.js";
+
 /** One profile, as Renown's read model or its profile call gives it. */
 type RawProfile = {
   documentId?: string | null;
@@ -16,7 +18,6 @@ type RawProfile = {
 const BATCH = 100;
 /** Renown's profile call answers for one person, so only a few are asked for. */
 const MAX_SINGLE = 20;
-const TIMEOUT_MS = 8_000;
 /** Avatars that appear within this time are asked about together. */
 const GATHER_MS = 30;
 /** Someone may have a new picture after this long. */
@@ -48,19 +49,6 @@ function picturesOf(profile: RawProfile, switchboard?: string): string[] {
   return urls;
 }
 
-async function json(url: string, body?: unknown): Promise<unknown> {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-    ...(body !== undefined && {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-  });
-  if (!response.ok) throw new Error(`Renown answered ${response.status}.`);
-  return response.json();
-}
-
 /**
  * Where these people's pictures are, by address in lower case: best first,
  * none for someone without one. Fails when Renown can't be asked, which says
@@ -71,17 +59,10 @@ export async function readPictures(
   renownUrl: string,
 ): Promise<Map<string, string[]>> {
   try {
-    // As @renown/sdk does it: Renown names its Switchboard, which knows all.
-    const found = (await json(`${renownUrl}/api/switchboard`)) as {
-      endpoint: string;
-    };
-    const endpoint = new URL(found.endpoint).href;
-    const switchboard = endpoint.replace(/\/graphql(?:\/.*)?$/, "");
-    const said = (await json(endpoint, {
-      query: PICTURES,
-      variables: { input: { ethAddresses: addresses } },
-    })) as { data?: { renownUsers?: RawProfile[] } | null };
-    const users = said.data?.renownUsers;
+    const { data, switchboard } = await askRenown<{
+      renownUsers?: RawProfile[];
+    }>(renownUrl, PICTURES, { input: { ethAddresses: addresses } });
+    const users = data.renownUsers;
     if (!Array.isArray(users)) throw new Error("Renown gave no profiles.");
     const byAddress = new Map(
       users.map((user) => [user.ethAddress?.toLowerCase(), user]),
@@ -93,11 +74,9 @@ export async function readPictures(
       }),
     );
   } catch {
-    // Connect's own way, for one person at a time. It knows no uploads.
+    // Connect's own way knows no uploads.
     const ask = async (address: string) => {
-      const { profile } = (await json(`${renownUrl}/api/profile`, {
-        ethAddress: address,
-      })) as { profile?: RawProfile | null };
+      const profile = await askProfile<RawProfile>(renownUrl, address);
       return [address, profile ? picturesOf(profile) : []] as const;
     };
     const [one, ...others] = addresses.slice(0, MAX_SINGLE);

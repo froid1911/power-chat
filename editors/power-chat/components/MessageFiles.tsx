@@ -1,5 +1,5 @@
 /** The files of a message: pictures, video, audio and other files. */
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Attachment, ChatMessage } from "../lib/api.js";
 import { useChat } from "../lib/chat.js";
 import {
@@ -17,7 +17,7 @@ import { CloseIcon, DownloadIcon, FileIcon, PlayIcon } from "./icons.js";
 import { GhostButton, IconButton, Modal, PrimaryButton } from "./ui.js";
 
 /** Whether an element is near the screen; once true, it stays true. */
-function useSeen<T extends Element>() {
+export function useSeen<T extends Element>() {
   const ref = useRef<T>(null);
   const [seen, setSeen] = useState(false);
   useEffect(() => {
@@ -36,7 +36,7 @@ function useSeen<T extends Element>() {
 }
 
 /** The object URL of a file once it should load, with its state. */
-function useFile(message: ChatMessage, file: Attachment, load: boolean) {
+export function useFile(message: ChatMessage, file: Attachment, load: boolean) {
   const { api, features } = useChat();
   const [state, setState] = useState<{ url?: string; error?: string }>({});
   useEffect(() => {
@@ -143,23 +143,36 @@ function Player({ message, file }: { message: ChatMessage; file: Attachment }) {
     );
   }
   return (
+    <PlayCard name={file.fileName} onPlay={() => setPlay(true)}>
+      {error ??
+        (play
+          ? "Loading…"
+          : `${video ? "Video" : "Audio"}, ${formatBytes(file.sizeBytes)}`)}
+    </PlayCard>
+  );
+}
+
+/** Something to play that has no picture of its own. */
+export function PlayCard(props: {
+  name: string;
+  onPlay: () => void;
+  children: ReactNode;
+}) {
+  return (
     <button
       type="button"
-      onClick={() => setPlay(true)}
-      className="flex items-center gap-3 rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)] px-3 py-2.5 text-left hover:border-[var(--pc-text-3)]"
+      onClick={props.onPlay}
+      className="flex max-w-full items-center gap-3 rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)] px-3 py-2.5 text-left hover:border-[var(--pc-text-3)]"
     >
-      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--pc-amber)] text-[var(--pc-amber-ink)]">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--pc-amber)] text-[var(--pc-amber-ink)]">
         <PlayIcon size={16} />
       </span>
       <span className="min-w-0">
         <span className="block truncate text-[14px] font-medium">
-          {file.fileName}
+          {props.name}
         </span>
         <span className="block text-[12px] text-[var(--pc-text-3)]">
-          {error ??
-            (play
-              ? "Loading…"
-              : `${video ? "Video" : "Audio"}, ${formatBytes(file.sizeBytes)}`)}
+          {props.children}
         </span>
       </span>
     </button>

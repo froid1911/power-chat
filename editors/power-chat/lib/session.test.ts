@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatApi } from "./api.js";
-import { createSessionWatch, loginWatch } from "./session.js";
+import { createSessionWatch, loginWatch, tryAgain } from "./session.js";
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => {
@@ -80,4 +80,50 @@ it("tells a rejected login from an unreachable Switchboard", async () => {
   );
   await ask();
   expect(loginWatch.isRejected()).toBe(false);
+});
+
+it("tries a rejected login again, until the Switchboard takes it", async () => {
+  let status = 401;
+  const asked = vi.fn(() =>
+    Promise.resolve(
+      status === 401
+        ? new Response('{"error":"Credentials no longer valid"}', { status })
+        : Response.json({ data: { __typename: "Query" } }),
+    ),
+  );
+  vi.stubGlobal("fetch", asked);
+  const api = new ChatApi("http://sb/graphql", "0xme");
+  const page = { window: new EventTarget(), document: new EventTarget() };
+  for (let i = 0; i < 3; i++) {
+    await api.greet().catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(3_000);
+  }
+  expect(loginWatch.isRejected()).toBe(true);
+  asked.mockClear();
+
+  const stop = tryAgain(() => api.greet(), page);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(asked).toHaveBeenCalledTimes(3);
+  expect(loginWatch.isRejected()).toBe(true);
+  // Renown answers again, and the person comes back to the page.
+  status = 200;
+  page.document.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(loginWatch.isRejected()).toBe(false);
+
+  stop();
+  asked.mockClear();
+  page.window.dispatchEvent(new Event("online"));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(asked).not.toHaveBeenCalled();
+});
+
+it("has one question at a time under way, however slow the answer", async () => {
+  const asked = vi.fn(() => new Promise<void>(() => undefined));
+  const page = { window: new EventTarget(), document: new EventTarget() };
+  const stop = tryAgain(asked, page);
+  page.window.dispatchEvent(new Event("online"));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(asked).toHaveBeenCalledTimes(1);
+  stop();
 });

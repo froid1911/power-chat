@@ -8,20 +8,18 @@ import {
 } from "../lib/server.js";
 import { shortWallet } from "../lib/names.js";
 import { SpeakerIcon } from "./icons.js";
+import { PersonButton } from "./ProfileCard.js";
 import { Avatar } from "./ui.js";
 
 export function MemberList({
   state,
   presence,
   channel,
-  onPick,
 }: {
   state: ServerState;
   presence: PresenceUser[];
   /** A private channel lists only the members who can see it. */
   channel?: Channel;
-  /** Opens a member's card. */
-  onPick: (member: Member) => void;
 }) {
   const online = new Map(presence.map((p) => [p.userId, p]));
   const groups = new Map<
@@ -68,9 +66,8 @@ export function MemberList({
                     : undefined;
                   return (
                     <li key={member.id}>
-                      <button
-                        type="button"
-                        onClick={() => onPick(member)}
+                      <PersonButton
+                        person={{ ...member, color: member.avatarColor }}
                         // Who a name belongs to: their wallet, or a guest.
                         title={`${member.name} · ${shortWallet(member.id) ?? "guest"}`}
                         className={`flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-[var(--pc-hover)] ${live ? "" : "opacity-45"}`}
@@ -98,7 +95,7 @@ export function MemberList({
                             </span>
                           )}
                         </span>
-                      </button>
+                      </PersonButton>
                     </li>
                   );
                 })}

@@ -92,6 +92,12 @@
       "description": "File extensions nobody may send, comma-separated, such as exe,msi,bat,scr."
     },
     {
+      "name": "POWER_CHAT_LINK_PREVIEWS",
+      "type": "var",
+      "description": "Set it to off, and this Switchboard doesn't look up the web pages that messages link to. Links to messages still show the message.",
+      "default": "on"
+    },
+    {
       "name": "CLAMAV_HOST",
       "type": "var",
       "description": "A clamd server to scan files with before anyone downloads them. Unset, files aren't scanned."

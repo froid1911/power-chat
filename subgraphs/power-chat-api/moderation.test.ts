@@ -2,6 +2,7 @@ import type { Context } from "@powerhousedao/reactor-api";
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import { describe, expect, it, vi } from "vitest";
 import { ChatServer } from "../../document-models/chat-server/index.js";
+import { publish, subscribe } from "./bus.js";
 import { PowerChatApiSubgraph } from "./index.js";
 import {
   addBan,
@@ -320,6 +321,32 @@ describe("the API", () => {
     const filter = api.eventFilter("s", CLEO);
     expect(await filter(event)).toEqual(event);
     expect(await filter({ ...event, channelId: "deleted" })).toBeNull();
+  });
+  it("tells of what someone read or uses only that person", async () => {
+    const { api } = await setUp();
+    const event = {
+      kind: "READ",
+      serverId: "s",
+      channelId: "general",
+      at: "now",
+      only: CLEO,
+    } as const;
+    // Nobody else's window even wakes up for it.
+    const bobs = subscribe(null, BOB);
+    const cleos = subscribe(null, CLEO);
+    publish(event);
+    publish({ kind: "TYPING", serverId: "s", at: "later" });
+    expect((await bobs.next()).value).toMatchObject({ kind: "TYPING" });
+    expect((await cleos.next()).value).toEqual(event);
+    await Promise.all([bobs.return?.(), cleos.return?.()]);
+    expect(await api.eventFilter("s", CLEO)(event)).toBeNull();
+    expect(await api.ownEvents(BOB)(event)).toBeNull();
+    expect(await api.ownEvents(CLEO)(event)).toEqual({
+      kind: "READ",
+      serverId: "s",
+      channelId: "general",
+      at: "now",
+    });
   });
   it("sends a banned person's open window nothing more", async () => {
     const { api, db } = await setUp();

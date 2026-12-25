@@ -10,6 +10,7 @@ import type {
 } from "@powerhousedao/shared/processors";
 import type { GlobalStateOf } from "document-model";
 import type { Conversation } from "../../document-models/conversation/index.js";
+import { callChannelOf } from "../../editors/power-chat/lib/call-note.js";
 import type { DB } from "../../processors/message-index/schema.js";
 import type { ServerState } from "./permissions.js";
 
@@ -17,9 +18,8 @@ export type ConversationState = GlobalStateOf<typeof Conversation>;
 export const CONVERSATION_TYPE = "powerchat/conversation";
 export const MAX_IN_CONVERSATION = 10;
 
-/** The voice channel of a conversation; its text channel has its own id. */
-export const callChannelOf = (conversationId: string) =>
-  `${conversationId}:call`;
+// Its text channel has the conversation's own id.
+export { callChannelOf };
 
 /** What a group is called where it has no name: who is in it, but oneself. */
 export function titleOf(

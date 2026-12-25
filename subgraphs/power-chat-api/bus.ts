@@ -20,7 +20,13 @@ export type ChatEventKind =
   | "RECORDING"
   | "SERVER_UPDATED"
   /** Someone came, left, or renamed it; or it is new. */
-  | "CONVERSATION_UPDATED";
+  | "CONVERSATION_UPDATED"
+  /** A call in a conversation started, was answered or declined, or is over. */
+  | "CALL"
+  /** They read a channel up to `at`: for their other devices. */
+  | "READ"
+  /** They are using the chat, in one of their windows. */
+  | "IN_USE";
 
 export type ChatEvent = {
   kind: ChatEventKind;
@@ -32,6 +38,8 @@ export type ChatEvent = {
   emoji?: string;
   /** Who should hear of it though they are no longer in it; never sent out. */
   also?: string[];
+  /** The one person it is for, on whichever devices; never sent out. */
+  only?: string;
   at: string;
 };
 
@@ -57,10 +65,12 @@ export function publish(event: ChatEvent): void {
 
 /**
  * The events of one server, or of all for null, as an async iterable that
- * ends when the client leaves.
+ * ends when the client leaves. What is meant for someone other than the
+ * viewer doesn't even wake them.
  */
 export function subscribe(
   serverId: string | null,
+  viewer: string,
 ): AsyncIterableIterator<ChatEvent> {
   const queue: ChatEvent[] = [];
   let wake: ((result: IteratorResult<ChatEvent>) => void) | undefined;
@@ -68,6 +78,7 @@ export function subscribe(
 
   const listener: Listener = (event) => {
     if (serverId !== null && event.serverId !== serverId) return;
+    if (event.only !== undefined && event.only !== viewer) return;
     if (wake) {
       const resolve = wake;
       wake = undefined;

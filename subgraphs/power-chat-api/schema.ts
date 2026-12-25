@@ -3,6 +3,7 @@
  * `PowerChat` so none collides with another subgraph in the supergraph.
  */
 import { ph } from "document-model";
+import { PLAYER_KINDS } from "./previews.js";
 import { NAME_KINDS } from "./renown.js";
 
 export const PowerChatReaction = ph.object("PowerChatReaction", {
@@ -254,6 +255,65 @@ export const PowerChatMessage = ph.object("PowerChatMessage", {
   },
 });
 
+export const PowerChatLinkPicture = ph.object("PowerChatLinkPicture", {
+  fields: {
+    /** Where to load it, below the Switchboard's origin. */
+    path: ph.String({ required: true }),
+    width: ph.Int({ required: true }),
+    height: ph.Int({ required: true }),
+    /** Worth the room under the text; otherwise a small one beside it. */
+    large: ph.Boolean({ required: true }),
+  },
+});
+
+export const PowerChatPlayerKind = ph.enum("PowerChatPlayerKind", {
+  description: "Whose player plays a video; FILE is a video by itself.",
+  values: PLAYER_KINDS,
+});
+
+export const PowerChatPlayer = ph.object("PowerChatPlayer", {
+  fields: {
+    kind: ph.ref(PowerChatPlayerKind, { required: true }),
+    /** The video's id on its site, or the address of a file. */
+    id: ph.String({ required: true }),
+    /** The second to start at. */
+    start: ph.Int(),
+    /** Whether it was filmed upright. */
+    tall: ph.Boolean({ required: true }),
+  },
+});
+
+export const PowerChatLinkPreview = ph.object("PowerChatLinkPreview", {
+  description:
+    "What a link in a message leads to: a web page, or a message in a chat of this Switchboard.",
+  fields: {
+    /** The link as the message has it. */
+    link: ph.String({ required: true }),
+    site: ph.String(),
+    author: ph.String(),
+    title: ph.String(),
+    text: ph.String(),
+    /** When it was published. */
+    at: ph.String(),
+    picture: ph.ref(PowerChatLinkPicture),
+    player: ph.ref(PowerChatPlayer),
+    /** The message, for a link to one that the caller may read. */
+    message: ph.ref(PowerChatMessage),
+  },
+});
+
+export const PowerChatMessageLinks = ph.object("PowerChatMessageLinks", {
+  fields: {
+    messageId: ph.String({ required: true }),
+    /** In the order of the links. One without anything to show is left out. */
+    previews: ph.list(ph.ref(PowerChatLinkPreview, { required: true }), {
+      required: true,
+    }),
+    /** Whether some are still being looked up: ask again in a moment. */
+    pending: ph.Boolean({ required: true }),
+  },
+});
+
 export const PowerChatMessagePage = ph.object("PowerChatMessagePage", {
   fields: {
     messages: ph.list(ph.ref(PowerChatMessage, { required: true }), {
@@ -495,6 +555,32 @@ export const PowerChatParticipant = ph.object("PowerChatParticipant", {
     picture: ph.String({ deprecated: PICTURES_MOVED }),
   },
 });
+
+export const PowerChatConversationCall = ph.object(
+  "PowerChatConversationCall",
+  {
+    description: "A call in a direct conversation or a group.",
+    fields: {
+      id: ph.String({ required: true }),
+      conversationId: ph.String({ required: true }),
+      /** DIRECT or GROUP. */
+      kind: ph.String({ required: true }),
+      /** What the conversation is called for the person looking. */
+      title: ph.String({ required: true }),
+      callerId: ph.String({ required: true }),
+      callerName: ph.String({ required: true }),
+      callerColor: ph.String(),
+      video: ph.Boolean({ required: true }),
+      startedAt: ph.String({ required: true }),
+      /** Null until someone took it. */
+      answeredAt: ph.String(),
+      /** Whom it still rings for. */
+      ringing: ph.list(ph.String({ required: true }), { required: true }),
+      /** Who is in it, or on the way in. */
+      people: ph.list(ph.String({ required: true }), { required: true }),
+    },
+  },
+);
 
 export const PowerChatConversation = ph.object("PowerChatConversation", {
   description:

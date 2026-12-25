@@ -56,14 +56,14 @@ describe("the chime", () => {
     const hold = turns();
     const play = vi.fn();
     const tabs = [1, 2, 3].map(() => createChimer({ hold, play }));
-    for (const tab of tabs) tab.chime();
+    for (const tab of tabs) tab.chime("s");
     await vi.advanceTimersByTimeAsync(1_000);
     expect(play).toHaveBeenCalledTimes(1);
-    tabs[1].chime();
+    tabs[1].chime("s");
     await vi.advanceTimersByTimeAsync(1_000);
     expect(play).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(3_000);
-    tabs[1].chime();
+    tabs[1].chime("s");
     await vi.advanceTimersByTimeAsync(1_000);
     expect(play).toHaveBeenCalledTimes(2);
   });
@@ -71,10 +71,32 @@ describe("the chime", () => {
   it("stays quiet when another tab shows the message", async () => {
     const hold = turns();
     const play = vi.fn();
-    createChimer({ hold, play }).chime();
+    createChimer({ hold, play }).chime("s");
     createChimer({ hold, play }).hush();
     await vi.advanceTimersByTimeAsync(1_000);
     expect(play).not.toHaveBeenCalled();
+  });
+
+  it("stays quiet while the chat is used on another device", async () => {
+    const play = vi.fn();
+    const chimer = createChimer({ hold: () => Promise.resolve(true), play });
+    const sounds = async (serverId: string | null) => {
+      play.mockClear();
+      chimer.chime(serverId);
+      await vi.advanceTimersByTimeAsync(1_000);
+      return play.mock.calls.length > 0;
+    };
+    chimer.usedElsewhere("s");
+    expect(await sounds("s")).toBe(false);
+    expect(await sounds(null)).toBe(false);
+    // That window doesn't hear of another server's messages.
+    expect(await sounds("other")).toBe(true);
+    // Nothing more was heard from there for a while.
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await sounds("s")).toBe(true);
+    chimer.usedElsewhere("s");
+    chimer.usedHere();
+    expect(await sounds("s")).toBe(true);
   });
 });
 
@@ -82,15 +104,21 @@ describe("the choice of sound", () => {
   it("is on with the first sound until changed, and kept on the device", () => {
     const storage = store();
     const settings = createSoundSettings(storage);
-    expect(settings.get()).toEqual({ on: true, name: "chime", rooms: true });
+    expect(settings.get()).toEqual({
+      on: true,
+      name: "chime",
+      rooms: true,
+      calls: true,
+    });
     const listener = vi.fn();
     settings.subscribe(listener);
-    settings.set({ on: false, name: "drop", rooms: false });
+    settings.set({ on: false, name: "drop", rooms: false, calls: false });
     expect(listener).toHaveBeenCalled();
     expect(createSoundSettings(storage).get()).toEqual({
       on: false,
       name: "drop",
       rooms: false,
+      calls: false,
     });
   });
 
