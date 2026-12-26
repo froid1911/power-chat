@@ -206,7 +206,7 @@ describe("the tools of an app", () => {
     expect(ran).toBe(1);
     drives.vault.readers = new Set(["ann"]);
     clock.now += 60_000;
-    expect(await call("list_maps")).toContain("Not everybody in this channel");
+    expect(await call("list_maps")).toContain("Not everybody here");
     expect(ran).toBe(1);
   });
 

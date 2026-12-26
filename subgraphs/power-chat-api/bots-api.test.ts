@@ -671,6 +671,9 @@ describe("a bot among the members", () => {
   });
 });
 
+const IN_SETTINGS =
+  "An administrator adds a bot to a group in the bot's settings.";
+
 describe("a direct conversation with a bot", () => {
   const start = (
     { ask, team }: World,
@@ -711,7 +714,7 @@ describe("a direct conversation with a bot", () => {
       "Fred doesn't take direct messages from you.",
     );
     expect(await failure(start(world, CLEO, [memberId, ANN]))).toBe(
-      "Bots can't be in groups.",
+      IN_SETTINGS,
     );
     const group = await start(world, CLEO, [ANN, BOB]);
     expect(
@@ -723,7 +726,7 @@ describe("a direct conversation with a bot", () => {
           userIds: [memberId],
         }),
       ),
-    ).toBe("Bots can't be in groups.");
+    ).toBe(IN_SETTINGS);
   });
 
   it("is never a call", async () => {
@@ -735,6 +738,104 @@ describe("a direct conversation with a bot", () => {
       await failure(world.api.ringOthers({ read } as never, id, CLEO, false)),
     ).toBe("Fred is a bot and can't be called.");
     expect(await world.api.toRing([CLEO, ANN, memberId], CLEO)).toEqual([ANN]);
+  });
+});
+
+describe("a bot in a private group", () => {
+  /** Cleo's group with Ann, who runs the bot, and Bob. */
+  const inGroup = async () => {
+    const world = await setUp();
+    const botId = await world.make();
+    const memberId = `bot:${botId}`;
+    const group = await world.ask<string>("powerChatStartConversation", CLEO, {
+      serverId: world.team,
+      actorId: CLEO,
+      userIds: [ANN, BOB],
+    });
+    const place = { ...world.admin, botId, channelId: group };
+    const add = (who = ANN) =>
+      world.ask("powerChatSetBotChannel", who, {
+        ...place,
+        userId: who,
+        listening: "MENTIONED",
+        olderMessages: false,
+      });
+    const people = async () => {
+      const { read } = world.api.clientsOf(undefined);
+      const { conversation } = await world.api.loadServer(read, group);
+      return conversation?.participants.map(({ id }) => id);
+    };
+    const remove = (who: string, userId: string) =>
+      world.ask("powerChatRemoveFromConversation", who, {
+        conversationId: group,
+        actorId: who,
+        userId,
+      });
+    const say = async (who: string, content: string) => {
+      await world.post(who, content, { serverId: group, channelId: group });
+      return world.messagesIn(group).map(({ authorId }) => authorId);
+    };
+    return {
+      ...world,
+      botId,
+      memberId,
+      group,
+      place,
+      add,
+      people,
+      remove,
+      say,
+    };
+  };
+
+  it("joins through its settings, tells them, and answers", async () => {
+    const world = await inGroup();
+    const { memberId, group } = world;
+    expect(await failure(world.add(CLEO))).not.toBeNull();
+    expect(await world.people()).toEqual([CLEO, ANN, BOB]);
+    await world.add();
+    expect(await world.people()).toEqual([CLEO, ANN, BOB, memberId]);
+    const [told, ...others] = world.messagesIn(group);
+    expect(others).toEqual([]);
+    expect(told.authorId).toBe(memberId);
+    expect(told.content).toContain("added me to this group");
+    expect(await world.say(BOB, "anyone?")).toEqual([memberId, BOB]);
+    expect(await world.say(BOB, "@Fred, and you?")).toEqual([
+      memberId,
+      BOB,
+      BOB,
+      memberId,
+    ]);
+  });
+
+  it("can be removed by everybody there, who can't remove each other", async () => {
+    const world = await inGroup();
+    await world.add();
+    expect(await failure(world.remove(BOB, CLEO))).not.toBeNull();
+    await world.remove(BOB, world.memberId);
+    expect(await world.people()).toEqual([CLEO, ANN, BOB]);
+    expect(await world.say(BOB, "@Fred?")).toEqual([world.memberId, BOB]);
+    expect(await failure(world.remove(DAN, world.memberId))).not.toBeNull();
+  });
+
+  it("goes with whoever runs it, and when it is taken off its list", async () => {
+    const world = await inGroup();
+    await world.add();
+    await world.ask("powerChatRemoveBotChannel", ANN, world.place);
+    expect(await world.people()).toEqual([CLEO, ANN, BOB]);
+    await world.add();
+    await world.remove(ANN, ANN);
+    expect(await world.people()).toEqual([CLEO, BOB]);
+  });
+
+  it("doesn't keep the others from calling each other", async () => {
+    const world = await inGroup();
+    await world.add();
+    const { read } = world.api.clientsOf(undefined);
+    const refusal = await failure(
+      world.api.ringOthers({ read } as never, world.group, CLEO, false),
+    );
+    expect(refusal ?? "").not.toContain("is a bot");
   });
 });
 

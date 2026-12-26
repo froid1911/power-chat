@@ -101,6 +101,12 @@ export type BotDeps = Pick<TurnDeps, "find" | "page" | "search"> & {
     serverId: string,
     state: ServerState,
   ): Promise<ReadonlyMap<string, readonly string[]>>;
+  /** Puts a bot into a group, or takes it out, in the name of someone in it. */
+  changeGroup(
+    groupId: string,
+    actor: string,
+    change: Extract<MemberChange, { is: "join" | "leave" }>,
+  ): Promise<void>;
   /** Changes the chat's document. */
   change(serverId: string, changes: readonly MemberChange[]): Promise<void>;
   /** Whether messages can be written without anyone asking. */

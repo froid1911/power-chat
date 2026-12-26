@@ -37,13 +37,20 @@ import {
   type Outcome,
   type Place,
   type Scene,
+  isDirect,
 } from "./job.js";
 import type { Changes } from "./changes.js";
 import type { Jobs } from "./jobs.js";
 import type { LastTime, StandingJob, Task, Work } from "./kinds.js";
 import { LongWork, NOT_OPEN, take } from "./long-work.js";
 import type { ReadMessage } from "./message.js";
-import { answersIn, NOTHING, type Reach, reachOf } from "./reach.js";
+import {
+  answersIn,
+  type AskedIn,
+  NOTHING,
+  type Reach,
+  reachOf,
+} from "./reach.js";
 import {
   AWAY,
   hasOwner,
@@ -51,6 +58,7 @@ import {
   limitReached,
   mayAsk,
   mayWriteTo,
+  whyNotInGroup,
 } from "./standing.js";
 import {
   addRun,
@@ -135,7 +143,7 @@ const jobRunIdOf = (botId: string, { id, plannedAt }: StandingJob) =>
   digest("job", botId, id, new Date(plannedAt).toISOString());
 const answerIdOf = (runId: string) =>
   `${BOT_MESSAGE}${digest("answer", runId)}`;
-const BOT_MESSAGE = "bot-";
+export const BOT_MESSAGE = "bot-";
 
 /** Whether a message id is one that only bots' messages have. */
 export const isBotMessageId = (id: string) => id.startsWith(BOT_MESSAGE);
@@ -411,8 +419,14 @@ export class Engine {
   ): Promise<void> {
     const db = await this.deps.db();
     const place: Place = { conversation, channelId: message.channelId };
+    if (conversation?.kind === "GROUP") {
+      const people = conversation.participants;
+      const ids = people.map(({ id }) => botIdOf(id) ?? "").filter(Boolean);
+      const rows = await Promise.all(ids.map((id) => botById(db, id)));
+      const there = rows.filter((row) => row !== undefined);
+      return this.takeAmong(there, message, place, people, null);
+    }
     if (conversation) {
-      if (conversation.kind !== "DIRECT") return;
       const other = conversation.participants.find(({ id }) => isBotMember(id));
       const row = await botById(db, botIdOf(other?.id ?? "") ?? "");
       if (!row) return;
@@ -425,6 +439,17 @@ export class Engine {
       rows.length > 0 ? await this.deps.chat(message.serverId) : null;
     if (!state) return;
     const people = await this.deps.people(message.serverId, state);
+    await this.takeAmong(rows, message, place, people, state);
+  }
+
+  /** Where several people read along, it is for whom it mentions or answers. */
+  private async takeAmong(
+    rows: readonly BotRow[],
+    message: ReadMessage,
+    place: Place,
+    people: readonly Named[],
+    state: ServerState | null,
+  ): Promise<void> {
     for (const row of rows) {
       const memberId = botMember(row.id);
       const isReply = message.reply?.authorId === memberId;
@@ -698,15 +723,19 @@ export class Engine {
     if (!isIn(askerId) || (await this.deps.isShutOut(serverId, askerId))) {
       return "Whoever asked isn't in the chat any more.";
     }
+    if (conversation?.kind === "GROUP") {
+      const listed = await this.listed(row, channelId);
+      return whyNotInGroup(row, askerId, conversation, listed);
+    }
     if (conversation) {
       if (!(await this.mayWrite(row, askerId, state))) {
         return "They may not write to it directly.";
       }
-      const { participants, kind } = conversation;
+      const { participants } = conversation;
       const both = [askerId, memberId].every((id) =>
         participants.some((p) => p.id === id),
       );
-      if (kind !== "DIRECT" || !both) return "It isn't in this conversation.";
+      if (!both) return "It isn't in this conversation.";
       return (await this.deps.isBlocked(conversation, askerId))
         ? "Nothing gets through between them."
         : null;
@@ -735,11 +764,25 @@ export class Engine {
     return listed.find((channel) => channel.channel_id === channelId);
   }
 
+  /** Null once the group is gone. */
+  private async askedIn(
+    place: Place | null,
+    askerId: string,
+  ): Promise<AskedIn | null> {
+    if (place && !place.conversation) return { channelId: place.channelId };
+    if (!place || isDirect(place)) return { directlyBy: askerId };
+    // As it is now: people come and go.
+    const group = await this.deps.conversation(place.channelId);
+    const people = group?.participants.map(({ id }) => id);
+    return people ? { groupId: place.channelId, people } : null;
+  }
+
   private async reachIn(
     row: BotRow,
     state: ServerState,
-    askedIn: { channelId: string } | { directlyBy: string },
+    askedIn: AskedIn | null,
   ): Promise<Reach> {
+    if (!askedIn) return NOTHING;
     const channels = await channelsOf(await this.deps.db(), [row.id]);
     const memberId = botMember(row.id);
     return reachOf({ state, memberId, owner: row.owner, channels, askedIn });
@@ -1029,7 +1072,7 @@ export class Engine {
     if (!row.key_sealed || !row.model || !row.provider) {
       return { result: "REFUSED", reason: AWAY.NO_AI };
     }
-    const state = conversation ? null : await this.deps.chat(row.server_id);
+    const state = isDirect(place) ? null : await this.deps.chat(row.server_id);
     const alsoDirectly =
       state !== null && (await this.mayWrite(row, run.asker_id, state));
     return { row, place, question, alsoDirectly };
@@ -1177,7 +1220,7 @@ export class Engine {
         asker: run.asker_name,
         place: place && {
           id: place.channelId,
-          isConversation: place.conversation !== null,
+          kind: place.conversation?.kind ?? "CHANNEL",
         },
         question,
         text,
@@ -1331,10 +1374,7 @@ export class Engine {
     const reach = async () => {
       const { state, now } = await standing();
       if (!now) return { state, reach: NOTHING };
-      const askedIn =
-        place && !place.conversation
-          ? { channelId: place.channelId }
-          : { directlyBy: askerId };
+      const askedIn = await this.askedIn(place, askerId);
       return { state, reach: await this.reachIn(now, state, askedIn) };
     };
     const door = new AppDoor({
@@ -1346,7 +1386,7 @@ export class Engine {
         return now ? appsOf(await deps.db(), [now.id]) : [];
       },
       audience: () => audienceAt(deps, row, place, askerId),
-      place: place && !place.conversation ? "CHANNEL" : "DIRECT",
+      place: !place || isDirect(place) ? "DIRECT" : "CHANNEL",
       alsoDirectly: job.scene?.alsoDirectly ?? false,
       doing: (text) => this.tell(job, "WORKING", shortName(text, 80)),
       warn: (text) => deps.warn(text),
@@ -1542,7 +1582,7 @@ export class Engine {
       asker: run.asker_name,
       place: {
         id: place.channelId,
-        isConversation: place.conversation !== null,
+        kind: place.conversation?.kind ?? "CHANNEL",
       },
       question,
       text: "",
@@ -1649,9 +1689,7 @@ export class Engine {
     const reach = await this.reachIn(
       now,
       state,
-      place.conversation
-        ? { directlyBy: run.asker_id }
-        : { channelId: place.channelId },
+      await this.askedIn(place, run.asker_id),
     );
     if (!turn.mayStillRead(reach)) return "CLOSED";
     return (await turn.door.stillOpen()) ? null : "CLOSED";

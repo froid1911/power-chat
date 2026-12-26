@@ -459,8 +459,9 @@ export type Obstacle = {
 /** Why a bot won't answer in a place, for whoever is writing to it there. */
 export function obstacleOf(
   face: BotFace,
-  /** Null in a direct conversation. */
+  /** The channel's or the group's; null in a direct conversation. */
   channelId: string | null,
+  isGroup = false,
 ): Obstacle | null {
   const { name } = face;
   if (!channelId && !face.directMessages)
@@ -471,7 +472,10 @@ export function obstacleOf(
   if (channelId && !face.mayAsk)
     return { why: "NOT_YOU", text: worksOnlyFor(face) };
   if (channelId && !face.channelIds.includes(channelId))
-    return { why: "ELSEWHERE", text: `${name} isn't in this channel.` };
+    return {
+      why: "ELSEWHERE",
+      text: `${name} isn't in this ${isGroup ? "group" : "channel"}.`,
+    };
   if (!face.awake)
     return {
       why: "AWAY",
@@ -480,7 +484,12 @@ export function obstacleOf(
         .join(" "),
     };
   if (channelId && face.quietChannelIds.includes(channelId))
-    return { why: "QUIET", text: `${name} is quiet in this channel.` };
+    return {
+      why: "QUIET",
+      text: isGroup
+        ? `${name} can't answer here: whoever runs it isn't in this group.`
+        : `${name} is quiet in this channel.`,
+    };
   return null;
 }
 

@@ -78,7 +78,7 @@ const LINK = String.raw`https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!
 const NAME = String.raw`(?:\\[^\n]|[^[\]\\\n]|\[[^[\]\n]*\])+`;
 const ID = String.raw`[\w.:~%-]+`;
 const DOCUMENT = String.raw`drive=${ID}&document=${ID}(?:&kind=[\w.:~%/-]+)?`;
-const HERE = String.raw`\?(?:channel=${ID}&message=${ID}|${DOCUMENT}|ask=${ID}&message=${ID}|(?:task|job|change)=${ID})`;
+const HERE = String.raw`\?(?:(?:channel|dm)=${ID}&message=${ID}|${DOCUMENT}|ask=${ID}&message=${ID}|(?:task|job|change)=${ID})`;
 /** What stands at a place in a line. Of two that begin there, the first counts. */
 const INLINE = new RegExp(
   [
@@ -97,8 +97,9 @@ const INLINE = new RegExp(
     // [its name](https://…), and a picture, which is only named. A \] in the
     // name doesn't end it.
     String.raw`!?\[(?<label>(?:\\[^\n]|[^[\]\\\n]|\[[^[\]\n]*\])*)\]\((?:<(?<to1>https?:\/\/[^\s<>]+)>|(?<to2>(?:https?:\/\/|mailto:)(?:[^\s<>()]|\([^\s<>()]*\))+))(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)`,
-    // [Tom, Tuesday](<?channel=…&message=…>): a message of this chat, as the
-    // server writes it for bots, or a document of an app that one has read.
+    // [Tom, Tuesday](<?channel=…&message=…>): a message of this chat, or with
+    // `dm` of a conversation, as the server writes it for bots, or a document
+    // of an app that one has read.
     // No other address without a site is a link.
     String.raw`\[(?<label2>${NAME})\]\(<(?<here>${HERE})>\)`,
     String.raw`<(?<quiet>https?:\/\/[^\s<>]+)>`,

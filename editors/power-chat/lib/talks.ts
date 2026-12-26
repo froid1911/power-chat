@@ -5,6 +5,7 @@
  */
 import type { ChatApi, ChatEvent, Talk, TalkCall } from "./api.js";
 import { isBanned } from "./bans.js";
+import { isBot } from "./bots.js";
 import { callTag } from "./call-note.js";
 import type { Channel, ServerState } from "./server.js";
 import { createOwnReads, noNotices, type Notices, notices } from "./notices.js";
@@ -321,10 +322,27 @@ export function createTalkStore(
 export const talkStore = createTalkStore(60_000, 250, CATCH_UP_MS, notices);
 
 /** What a conversation is called for the person looking. */
+/** A group is called by its people: a bot that joins doesn't rename it. */
 export function talkTitle(talk: Talk, me: string): string {
   if (talk.name) return talk.name;
-  const others = talk.participants.filter((p) => p.userId !== me);
+  const others = talk.participants.filter(
+    ({ userId }) => userId !== me && (talk.kind === "DIRECT" || !isBot(userId)),
+  );
   return others.map((p) => p.userName).join(", ") || "Just you";
+}
+
+/** The bots in a group. */
+export const botsIn = (talk: Talk) =>
+  talk.kind === "GROUP"
+    ? talk.participants.filter(({ userId }) => isBot(userId))
+    : [];
+
+/** How many are in it: "3 people and a bot". */
+export function crowdOf(talk: Talk): string {
+  const bots = botsIn(talk).length;
+  const people = `${talk.participants.length - bots} people`;
+  if (bots === 0) return people;
+  return `${people} and ${bots === 1 ? "a bot" : `${bots} bots`}`;
 }
 
 /** The other one in a direct conversation. */

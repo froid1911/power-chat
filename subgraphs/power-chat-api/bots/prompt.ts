@@ -156,6 +156,7 @@ export function questionFor({
   now,
   asker,
   place,
+  isGroup = false,
   channels,
   before,
   chain,
@@ -165,8 +166,9 @@ export function questionFor({
 }: {
   now: number;
   asker: string;
-  /** Null when it is asked directly. */
+  /** Null when it is asked directly, or in a group. */
   place: string | null;
+  isGroup?: boolean;
   channels: readonly string[];
   before: readonly string[];
   chain: readonly string[];
@@ -176,8 +178,11 @@ export function questionFor({
   /** The standing jobs here, for a question that may be about them. */
   jobs?: string | null;
 }): string {
-  const where =
-    place === null ? "in a direct conversation with you" : `in #${place}`;
+  const where = isGroup
+    ? "in a private group, where the others read your answer too"
+    : place === null
+      ? "in a direct conversation with you"
+      : `in #${place}`;
   return [
     job
       ? `It is ${longTime(now)}. It is time for a standing job of yours ${where}: ${JSON.stringify(job.title)}. ${JSON.stringify(asker)} set it up.`
