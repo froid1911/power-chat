@@ -3,13 +3,17 @@ import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing
 import type { PHDocument } from "document-model";
 import { compileSubgraph, createSubgraphEntryBuilders } from "document-model";
 import type { GraphQLResolveInfo } from "graphql";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { ChatServer } from "../../document-models/chat-server/index.js";
 import { Conversation } from "../../document-models/conversation/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import { up } from "../../processors/message-index/migrations.js";
 import { MessageIndex } from "../../processors/message-index/processor.js";
 import type { DB } from "../../processors/message-index/schema.js";
+import {
+  type ServerAttachments,
+  setServerAttachments,
+} from "../../processors/message-index/server-attachments.js";
 import { setServerWriter } from "../../processors/message-index/server-writer.js";
 import { said, SETTINGS } from "./bots/stand-in.js";
 import type { BotDeps, By } from "./bots/index.js";
@@ -767,7 +771,7 @@ describe("what a bot finds in the index", () => {
 
 describe("longer work", () => {
   /** A bot with a task in #general, or in the private #ops, that asks Cleo or Bob. */
-  const asking = async (place = "general", settings = {}) => {
+  const asking = async (place = "general", settings = {}, withFile = false) => {
     const world = await setUp();
     const posted = vi.fn(() => Promise.resolve());
     Object.defineProperty(world.api, "pushSender", { value: { posted } });
@@ -791,6 +795,8 @@ describe("longer work", () => {
       if (stretch > 1) return said("In euros.");
       await call("start_task", { title: "Prices", steps: ["Read", "Write"] });
       await call("note", { text: "Tom wants **4** euros" });
+      if (withFile)
+        await call("make_file", { fileName: "a.csv", content: "1" });
       const options = ["Euros", "Pounds"];
       await call("ask_person", { question: "Which money?", options });
       return { ...said(""), endedBy: "PAUSE" } as Awaited<
@@ -903,6 +909,29 @@ describe("longer work", () => {
     };
     expect(await w.api.eventFilter(w.team, CLEO)(event)).toBeNull();
     expect(await w.api.eventFilter(w.team, ANN)(event)).toEqual(event);
+  });
+
+  it("gives a file under its card to whoever sees the channel alone", async () => {
+    setServerAttachments({
+      preprocess: (_file: Blob, more: object) =>
+        Promise.resolve({ ...more, ref: "attachment://v1:a", sizeBytes: 1 }),
+      upload: () => Promise.resolve(),
+      download: () => Promise.resolve({ body: "1" }),
+    } as unknown as ServerAttachments);
+    onTestFinished(() => setServerAttachments(undefined));
+    for (const place of ["general", "ops"]) {
+      const w = await asking(place, {}, true);
+      const { entries } = (await w.room(ANN)) as unknown as {
+        entries: { file: { id: string } | null }[];
+      };
+      const file = entries.find((entry) => entry.file)?.file;
+      const card = w.task.messageId;
+      const get = async (who: string, id = file?.id ?? "") =>
+        (await w.api.serveFile(card, id, who, who)).status;
+      expect(await get(ANN)).toBe(200);
+      expect(await get(CLEO)).toBe(place === "ops" ? 404 : 200);
+      expect(await get(ANN, "another")).toBe(404);
+    }
   });
 
   it("goes on with an answer, and tells everyone how it ended", async () => {
