@@ -3,10 +3,14 @@ import type { BotEntry, BotTask } from "./api.js";
 import { isOver } from "./bot-tasks.js";
 import { usd } from "./bots.js";
 
-/** "6 min", "1 h 5 min"; whole minutes, so that nothing flickers. */
+/**
+ * "40 s", "6 min", "1 h 5 min", rounded as the server does in the words that
+ * stay in the chat.
+ */
 export function lasted(seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 1) return "under 1 min";
+  const whole = Math.max(1, Math.round(seconds));
+  if (whole < 60) return `${whole} s`;
+  const minutes = Math.round(whole / 60);
   if (minutes < 60) return `${minutes} min`;
   const rest = minutes % 60;
   return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ""}`;
@@ -33,7 +37,10 @@ export function factsOf(
   seconds: number,
 ): string {
   return [
-    (seconds >= 1 || state === "WORKING") && lasted(seconds),
+    state === "WORKING" && seconds < 60
+      ? // Whole minutes while it works, so that nothing flickers.
+        "under 1 min"
+      : seconds >= 1 && lasted(seconds),
     costUsd > 0 && usd(costUsd),
   ]
     .filter(Boolean)
@@ -74,7 +81,7 @@ export function atNow(
   task: Pick<BotTask, "state" | "steps" | "doing" | "ask" | "askerName">,
   mine: boolean,
 ): string {
-  if (task.state === "WAITING") return "Starts when another task is done";
+  if (task.state === "WAITING") return "Waits for its turn";
   if (task.state === "ASKING") {
     if (mine) return "Waits for your answer";
     return task.ask?.anyone
