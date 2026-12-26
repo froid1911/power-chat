@@ -405,10 +405,3 @@ export const SHORTCODES: Record<string, string> = {
   skull: "💀",
   sunglasses: "😎",
 };
-
-export function expandShortcodes(text: string): string {
-  return text.replace(
-    /:([a-z0-9+_-]+):/g,
-    (whole, code: string) => SHORTCODES[code] ?? whole,
-  );
-}
