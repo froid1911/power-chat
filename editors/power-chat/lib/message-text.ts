@@ -91,8 +91,9 @@ const INLINE = new RegExp(
     // Not in snake_case, nor in a path.
     String.raw`(?<![\p{L}\p{N}_\\/])_(?<i2>[^\s_](?:(?:[^_\n]|(?<=[\p{L}\p{N}])_(?=[\p{L}\p{N}]))*[^\s_])?)_(?![\p{L}\p{N}_/])`,
     String.raw`~~(?<s>[^~\n]+)~~`,
-    // [its name](https://…), and a picture, which is only named.
-    String.raw`!?\[(?<label>(?:[^[\]\n]|\[[^[\]\n]*\])*)\]\((?:<(?<to1>https?:\/\/[^\s<>]+)>|(?<to2>(?:https?:\/\/|mailto:)(?:[^\s<>()]|\([^\s<>()]*\))+))(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)`,
+    // [its name](https://…), and a picture, which is only named. A \] in the
+    // name doesn't end it.
+    String.raw`!?\[(?<label>(?:\\[^\n]|[^[\]\\\n]|\[[^[\]\n]*\])*)\]\((?:<(?<to1>https?:\/\/[^\s<>]+)>|(?<to2>(?:https?:\/\/|mailto:)(?:[^\s<>()]|\([^\s<>()]*\))+))(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)`,
     // [Tom, Tuesday](<?channel=…&message=…>): a message of this chat, as the
     // server writes it for bots, or a document of an app that one has read.
     // No other address without a site is a link.
