@@ -228,6 +228,9 @@ describe("writing to one", () => {
     expect(named("@AdaTwo when?")).toEqual(["bot:2"]);
     expect(named("@Tom when?")).toEqual([]);
     expect(named("@everyone when?")).toEqual([]);
+    const hera = [{ id: "bot:3", name: "Here to help" }];
+    expect(botsMentioned("@here when?", hera)).toEqual([]);
+    expect(botsMentioned("@heret when?", hera)).toEqual(hera);
     expect(named("`@Ada`")).toEqual([]);
   });
   it("tells why it won't answer here", () => {

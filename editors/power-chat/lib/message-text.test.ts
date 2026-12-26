@@ -450,6 +450,9 @@ describe("where a bot's answer comes from", () => {
     expect(
       mentionsIn(`Hi\n\n**From V**\n1. [@everyone in](<${vault}>)`),
     ).toEqual([]);
+    expect(mentionsIn(`Hi\n\n**From V**\n1. [@here in](<${vault}>)`)).toEqual(
+      [],
+    );
   });
 
   it("is copied without the links", () => {

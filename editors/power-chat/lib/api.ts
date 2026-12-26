@@ -130,7 +130,7 @@ export type Webhook = {
   signatureHeader: string | null;
   /** The secret itself is never given out again. */
   hasSecret: boolean;
-  /** Whether @names and @everyone in its messages notify people. */
+  /** Whether @names, @everyone and @here in its messages notify people. */
   mentions: boolean;
   standing: WebhookStanding;
   /** Who answers for it: it stops when they are no administrator any more. */

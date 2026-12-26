@@ -34,7 +34,20 @@ export const EVERYONE: MentionCandidate = {
   avatarColor: null,
 };
 
-/** How many an @word offers, besides everyone. */
+/** Reaches the same people, unlike Discord's, which is for who is online. */
+export const HERE: MentionCandidate = {
+  id: "@here",
+  name: "here",
+  avatarColor: null,
+};
+
+/** Those that are for all, and what each says about itself. */
+const FOR_ALL = new Map([
+  [EVERYONE.id, "Everyone who can see this channel"],
+  [HERE.id, "Same as @everyone, online or not"],
+]);
+
+/** How many an @word offers, besides everyone and here. */
 const MAX_OFFERED = 8;
 /** As many of those are webhooks at most. */
 const MAX_HOOKS = 4;
@@ -52,8 +65,11 @@ export function candidatesFor(
     ? []
     : suggestOutgoing(outgoing, query).slice(0, MAX_HOOKS);
   // Written out, the word means the webhook before a member with a longer name.
-  const isMeant = ({ word }: OutgoingHere) => word === query.toLowerCase();
+  const said = query.toLowerCase();
+  const isMeant = ({ word }: OutgoingHere) => word === said;
+  const forAll = [EVERYONE, HERE].filter(({ name }) => name.startsWith(said));
   return [
+    ...forAll.filter(({ name }) => name === said),
     ...hooks.filter(isMeant).map(webhookCandidate),
     ...suggestMembers(
       members,
@@ -62,7 +78,7 @@ export function candidatesFor(
       MAX_OFFERED - hooks.length,
     ),
     ...hooks.filter((hook) => !isMeant(hook)).map(webhookCandidate),
-    ...("everyone".startsWith(query.toLowerCase()) ? [EVERYONE] : []),
+    ...forAll.filter(({ name }) => name !== said),
   ];
 }
 
@@ -121,7 +137,8 @@ export function MentionSuggestions({
         )}
       </p>
       {items.map((item, index) => {
-        const everyone = item.id === EVERYONE.id;
+        const forAll = FOR_ALL.get(item.id);
+        const first = forAll && !FOR_ALL.has(items[index - 1]?.id);
         const active = index === selected;
         return (
           <div
@@ -135,12 +152,12 @@ export function MentionSuggestions({
             onMouseEnter={() => onHover(index)}
             onClick={() => onChoose(item)}
             className={`flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 pointer-coarse:min-h-11 ${
-              everyone && index > 0
+              first && index > 0
                 ? "mt-1 border-t border-[var(--pc-line)] pt-2"
                 : ""
             } ${active ? "bg-[var(--pc-hover)]" : ""}`}
           >
-            {everyone ? (
+            {forAll ? (
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--pc-amber-glow)] text-[13px] font-bold text-[var(--pc-amber)]">
                 @
               </span>
@@ -156,22 +173,20 @@ export function MentionSuggestions({
             <span
               className="max-w-[62%] shrink-0 truncate text-[14.5px] font-medium text-[var(--pc-text-2)]"
               style={
-                !everyone && item.roleColor
+                !forAll && item.roleColor
                   ? { color: item.roleColor }
                   : undefined
               }
             >
-              {everyone ? (
-                "@everyone"
+              {forAll ? (
+                `@${item.name}`
               ) : (
                 <Matched name={item.name} query={query} />
               )}
             </span>
             <AuthorBadge authorId={item.id} />
             <span className="ml-auto min-w-0 truncate pl-3 text-[12.5px] text-[var(--pc-text-3)]">
-              {everyone
-                ? "Everyone who can see this channel"
-                : `@${handleOf(item)}`}
+              {forAll ?? `@${handleOf(item)}`}
             </span>
           </div>
         );

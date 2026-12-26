@@ -374,11 +374,11 @@ describe("a delivery", () => {
     const { make, send, world } = await setUp();
     const quiet = await make();
     const loud = await make({ name: "Alarms", mentions: true });
-    const text = "@everyone @Bob @annabel and me@here.example";
+    const text = "@everyone @here @Bob @annabel and me@here.example";
     await send(quiet.url, text);
     await send(loud.url, text);
     expect(world.posted.map((m) => m.content)).toEqual([
-      "@\u200beveryone @\u200bBob @\u200bannabel and me@here.example",
+      "@\u200beveryone @\u200bhere @\u200bBob @\u200bannabel and me@here.example",
       text,
     ]);
   });

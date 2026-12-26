@@ -1,6 +1,6 @@
 /** Checks what an administrator sets for a webhook that goes out. */
 import { nameKey } from "../../document-models/chat-server/v2/names.js";
-import { meansThem } from "../../editors/power-chat/lib/mentions.js";
+import { meansAll, meansThem } from "../../editors/power-chat/lib/mentions.js";
 import { refused } from "./bots/input.js";
 import type { Named } from "./bots/text.js";
 import type { Who } from "./outgoing-store.js";
@@ -11,7 +11,6 @@ import {
 } from "./permissions.js";
 import { checkReach, hostAndPort, NotAllowed } from "./public-fetch.js";
 import { channelFor } from "./webhook-input.js";
-import { meansAll } from "./webhook-mentions.js";
 
 export type OutgoingInput = {
   name?: string | null;

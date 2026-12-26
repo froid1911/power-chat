@@ -11,7 +11,7 @@ import type {
   OutgoingWebhook,
   OutgoingWho,
 } from "./api.js";
-import { mentionHandle } from "./mentions.js";
+import { meansAll, mentionHandle } from "./mentions.js";
 import type { ServerState } from "./server.js";
 import { STANDINGS } from "./webhooks.js";
 
@@ -38,8 +38,7 @@ export function wordProblem(
 ): string | null {
   if (word.length < MIN_WORD)
     return `Use at least ${MIN_WORD} letters or digits.`;
-  if (word === "everyone" || word === "here")
-    return `@${word} is for calling people.`;
+  if (meansAll(word)) return `@${word} is for calling people.`;
   const taken =
     [...members, ...roles].find(
       ({ name }) => mentionHandle(name).toLowerCase() === word,
