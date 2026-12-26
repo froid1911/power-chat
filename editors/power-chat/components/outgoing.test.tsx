@@ -269,6 +269,7 @@ describe("its page", () => {
     const html = page(webhook());
     for (const label of ["Change", "Send a test", "Pause", "Delete"])
       expect(html).toContain(`>${label}</button>`);
+    expect(html).toContain("the service may act on it");
     expect(html).toContain("How to connect t3code");
     expect(page(webhook({ standing: "PAUSED" }))).toContain(">Resume<");
   });
@@ -335,6 +336,7 @@ it("explains t3code with what is to be copied there", () => {
     "{{body.answerUrl}}",
     "{{headers.x-powerchat-delivery}}",
     "Require signature",
+    "Under Filters add one: body.event equals message",
     "x-hub-signature-256",
     "New thread each run",
     "One thread",
