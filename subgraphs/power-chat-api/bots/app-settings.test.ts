@@ -281,6 +281,8 @@ function switchboard(change: Partial<AppSource> = {}) {
     isAdmin: () => false,
     hasGrant: (_, address) => Promise.resolve(address === WALLET.toLowerCase()),
     ask: () => Promise.resolve({ data: { a: 1 } }),
+    canWrite: () => Promise.resolve(true),
+    change: () => Promise.resolve({ data: { a: 1 } }),
     ...change,
   });
   return { apps, asked };
@@ -309,6 +311,47 @@ it("asks for people by their wallets, and for guests as for anybody", async () =
   expect(await apps.readsAllIn("sales", "guest-1")).toBe(false);
   const { apps: without } = switchboard({ hasLists: false });
   expect(await without.readsAllIn("sales", "guest-1")).toBe(true);
+});
+
+it("lets nobody write who isn't signed in, however open all is", async () => {
+  const asked: string[] = [];
+  const { apps } = switchboard({
+    canWrite: (id, address) => {
+      asked.push(`${id} ${address}`);
+      return Promise.resolve(true);
+    },
+  });
+  expect(await apps.mayWrite("sales", WALLET)).toBe(true);
+  expect(await apps.mayWrite("sales", "guest-1")).toBe(false);
+  expect(asked).toEqual([`sales ${WALLET.toLowerCase()}`]);
+});
+
+it("changes something as a wallet and as nobody else", async () => {
+  const to: unknown[][] = [];
+  const { apps } = switchboard({
+    change: (...mutation) => {
+      to.push(mutation);
+      return Promise.resolve(
+        to.length < 3
+          ? { data: { a: 1 } }
+          : { data: null, errors: [{ message: "Forbidden: no" }] },
+      );
+    },
+  });
+  expect(await apps.change(WALLET, null, "mutation{a}")).toEqual({ a: 1 });
+  await apps.change(WALLET, "sales-book", "mutation{b}", { b: 2 });
+  const wallet = WALLET.toLowerCase();
+  expect(to).toEqual([
+    ["r", "mutation{a}", {}, wallet],
+    ["sales-book", "mutation{b}", { b: 2 }, wallet],
+  ]);
+  await expect(apps.change("guest-1", null, "mutation{a}")).rejects.toThrow(
+    /signed-in/,
+  );
+  expect(to).toHaveLength(2);
+  await expect(apps.change(WALLET, null, "mutation{c}")).rejects.toThrow(
+    "Forbidden: no",
+  );
 });
 
 it("asks any subgraph as a wallet, and the Switchboard's own by default", async () => {

@@ -50,6 +50,48 @@ export type AssistantTool = {
     ctx: AssistantCtx,
   ): Promise<AssistantAnswer>;
 };
+
+/** Changes something here in the name of the bot's owner; a mutation. */
+export type ChangeHere = (
+  subgraph: string | null,
+  mutation: string,
+  variables?: Record<string, unknown>,
+) => Promise<Record<string, unknown>>;
+
+/** What a change would do, all worked out; it is what the card shows. */
+export type ChangePlan = {
+  title: string;
+  lines: ReadonlyArray<{ label: string; before?: string; after: string }>;
+  /** Every document that it changes, and the drive if it makes one. */
+  touches: readonly string[];
+  /** How those are now. While it is the same, so is the plan. */
+  basis: string;
+  /** All that `run` needs, as JSON. */
+  todo: unknown;
+};
+export type ChangeCtx = AssistantCtx & {
+  change: ChangeHere;
+  /** Names, for the app's own fields. */
+  by: { bot: string; owner: string; asker: string; decided: string };
+  /** The same whenever this change is run, to make ids from. */
+  changeId: string;
+};
+/** A kind of change that an app lets bots propose: see changes.ts. */
+export type AssistantChange = {
+  name: string;
+  /** "Add a source": its switch in the bot's settings. */
+  label: string;
+  /** A sentence under the switch. */
+  about: string;
+  /** For the AI. */
+  description: string;
+  parameters: object;
+  /** Can't be undone, or much depends on it: somebody always has to say yes. */
+  careful: boolean;
+  /** Reads only. What it throws is a sentence for people. */
+  plan(args: Record<string, unknown>, ctx: AssistantCtx): Promise<ChangePlan>;
+  run(todo: unknown, ctx: ChangeCtx): Promise<AssistantAnswer>;
+};
 /** A document as it is stored: its public state and what it is called. */
 export type StoredRecord = {
   id: string;
@@ -68,6 +110,8 @@ export type Assistant = {
   /** What is in it, what things mean there, and how to look. */
   instructions: string;
   tools: readonly AssistantTool[];
+  /** What it lets bots propose to change: see changes.ts. */
+  changes?: readonly AssistantChange[];
   /**
    * What of its documents an AI may read. One that doesn't come back stays
    * out. This comes on top of what Power Chat keeps out by itself.
@@ -82,6 +126,9 @@ export type Assistant = {
 export const ASSISTANTS = Symbol.for("powerhouse.assistants");
 
 const MOST_TOOLS = 40;
+const MOST_CHANGES = 20;
+const MOST_LABEL = 60;
+const MOST_CHANGE_ABOUT = 200;
 const MOST_NAME = 60;
 const MOST_ABOUT = 300;
 const MOST_INSTRUCTIONS = 12_000;
@@ -136,25 +183,78 @@ function plainSchema(given: unknown, depth = 0): Record<string, unknown> {
   return plain;
 }
 
-function toolFrom(given: unknown): AssistantTool | null {
-  if (!isObject(given)) return null;
-  const { name, description, parameters, reads, run } = given;
+/** What the AI is told of a tool or of a change; null if it isn't whole. */
+function calledFrom({
+  name,
+  description,
+  parameters,
+}: Record<string, unknown>) {
   const isWhole =
     typeof name === "string" &&
     /^[a-z][a-z0-9_]{0,47}$/i.test(name) &&
     typeof description === "string" &&
     isObject(parameters) &&
-    parameters.type === "object" &&
-    reads === true &&
-    typeof run === "function";
-  if (!isWhole) return null;
+    parameters.type === "object";
+  return isWhole
+    ? {
+        name,
+        description: description.slice(0, MOST_DESCRIPTION),
+        parameters: plainSchema(parameters),
+      }
+    : null;
+}
+
+function toolFrom(given: unknown): AssistantTool | null {
+  if (!isObject(given)) return null;
+  const { reads, run } = given;
+  const called = calledFrom(given);
+  if (!called || reads !== true || typeof run !== "function") return null;
   return {
-    name,
-    description: description.slice(0, MOST_DESCRIPTION),
-    parameters: plainSchema(parameters),
+    ...called,
     reads,
     run: (args, ctx) => (given as AssistantTool).run(args, ctx),
   };
+}
+
+function changeFrom(given: unknown): AssistantChange | null {
+  if (!isObject(given)) return null;
+  const { label, about, careful, plan, run } = given;
+  const called = calledFrom(given);
+  const isWhole =
+    called !== null &&
+    typeof label === "string" &&
+    line(label, MOST_LABEL) !== "" &&
+    typeof about === "string" &&
+    // Not said is not "no": much may depend on it.
+    typeof careful === "boolean" &&
+    typeof plan === "function" &&
+    typeof run === "function";
+  if (!isWhole) return null;
+  const change = given as AssistantChange;
+  return {
+    ...called,
+    label: line(label, MOST_LABEL),
+    about: line(about, MOST_CHANGE_ABOUT),
+    careful,
+    plan: (args, ctx) => change.plan(args, ctx),
+    run: (todo, ctx) => change.run(todo, ctx),
+  };
+}
+
+/**
+ * All that an app lets bots change, or nothing of it when there is anything
+ * wrong with one. What it lets them read is another matter.
+ */
+function changesFrom(
+  given: unknown,
+  taken: readonly string[],
+): AssistantChange[] {
+  if (!Array.isArray(given) || given.length > MOST_CHANGES) return [];
+  const whole = given.map(changeFrom).filter((change) => change !== null);
+  const names = [...taken, ...whole.map((change) => change.name)];
+  const isWhole =
+    whole.length === given.length && new Set(names).size === names.length;
+  return isWhole ? whole : [];
 }
 
 /** An offer as it may be used; null if there is anything wrong with it. */
@@ -175,7 +275,8 @@ function assistantFrom(given: unknown): Assistant | null {
   // One that writes, or can't be called, speaks against all of them.
   const whole = tools.map(toolFrom).filter((tool) => tool !== null);
   if (whole.length < tools.length) return null;
-  if (new Set(whole.map((tool) => tool.name)).size < whole.length) return null;
+  const names = whole.map((tool) => tool.name);
+  if (new Set(names).size < names.length) return null;
   return {
     version: 1,
     editors,
@@ -184,11 +285,17 @@ function assistantFrom(given: unknown): Assistant | null {
     about: line(about, MOST_ABOUT),
     instructions: instructions.trim().slice(0, MOST_INSTRUCTIONS),
     tools: whole,
+    changes: changesFrom(given.changes, names),
     ...(clean
       ? { clean: (records, ctx) => (given as Assistant).clean!(records, ctx) }
       : {}),
   };
 }
+
+const isLeftOut = (given: unknown, { changes = [] }: Assistant) =>
+  given !== undefined &&
+  changes.length === 0 &&
+  !(Array.isArray(given) && given.length === 0);
 
 /** What was looked at already, so that a broken one is told of once. */
 const known = new WeakMap<object, Assistant | null>();
@@ -208,9 +315,10 @@ export function assistantsHere(warn: (text: string) => void): Assistant[] {
           made = null;
         }
         known.set(given, made);
-        if (!made) {
-          const name = line(String(from), MOST_NAME);
-          warn(`what ${name} offers bots can't be used`);
+        const name = line(String(from), MOST_NAME);
+        if (!made) warn(`what ${name} offers bots can't be used`);
+        else if (isLeftOut(given.changes, made)) {
+          warn(`what ${name} lets bots change can't be used`);
         }
       }
       return made ? [made] : [];

@@ -6,11 +6,14 @@
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import {
   type AppDrive,
+  type AppLine,
   type AppsDeps,
   type AskVault,
   lineOf,
   mapped,
 } from "./apps.js";
+import { assistantFor, assistantsHere } from "./assistants.js";
+import { type ChangeMode, modeOf } from "./change-modes.js";
 import type { BotDeps } from "./deps.js";
 import { readersOf } from "./engine.js";
 import { refused } from "./input.js";
@@ -32,6 +35,7 @@ import {
   type BotRow,
   type BotsDB,
   putApp,
+  setAppChanges,
 } from "./store.js";
 import { topicsOf } from "./vault.js";
 
@@ -184,9 +188,69 @@ export class AppSettings {
               },
             ];
       }),
+      changes:
+        drive && mine
+          ? await this.orNothing(this.changesOf(drive, line), [])
+          : [],
       addedAt: added_at,
       addedByName: added_by_name,
     };
+  }
+
+  /** What the app lets bots change, as it is set for one. */
+  private async changesOf({ id, editor }: AppDrive, line: AppLine) {
+    // A part of a vault is only for reading: see app-offers.ts.
+    if (line.topics !== null) return [];
+    const assistant = await assistantFor(
+      assistantsHere((text) => this.deps.warn(text)),
+      editor,
+      () => this.apps.typesIn(id),
+    );
+    return (assistant?.changes ?? []).map((change) => {
+      const { name, label, about, careful } = change;
+      return { name, label, about, careful, mode: modeOf(line.modes, change) };
+    });
+  }
+
+  /** Sets some; the others stay as they are. */
+  async setChanges(
+    db: IRelationalDb<BotsDB>,
+    row: BotRow,
+    { actor }: By,
+    driveId: string,
+    given: ReadonlyArray<{ name: string; mode: ChangeMode }>,
+  ): Promise<void> {
+    const drive = await this.apps.drive(driveId);
+    if (!drive || !(await this.bothRead(drive, row, actor))) throw noApp();
+    const lines = await appsOf(db, [row.id]);
+    const before = lines.find((line) => line.drive_id === driveId);
+    if (!before) throw noApp();
+    const line = lineOf(before, drive.name);
+    const offered = await this.changesOf(drive, line);
+    const modes = new Map(Object.entries(line.modes));
+    for (const { name, mode } of given) {
+      const change = offered.find((one) => one.name === name);
+      if (!change) {
+        throw refused(
+          `${drive.name} doesn't let bots change this any more.`,
+          "INVALID",
+        );
+      }
+      if (change.careful && mode === "DIRECT") {
+        throw refused(
+          `“${change.label}” always needs somebody's yes.`,
+          "INVALID",
+        );
+      }
+      modes.set(name, mode);
+    }
+    // What the app doesn't offer any more is off, should it come back.
+    const kept = [...modes].filter(([name, mode]) => {
+      const isOffered = offered.some((one) => one.name === name);
+      return isOffered && mode !== "OFF";
+    });
+    const changes = JSON.stringify(Object.fromEntries(kept));
+    if (!(await setAppChanges(db, before, changes))) throw noApp();
   }
 
   /** The members who can't open a drive. */
@@ -289,6 +353,7 @@ export class AppSettings {
       kind: vault ? "VAULT" : "RECORDS",
       topics: topics && JSON.stringify(topics),
       types: JSON.stringify(types),
+      changes: "{}",
       added_at: at,
       added_by_name: state.members.find(({ id }) => id === actor)?.name ?? "",
     });

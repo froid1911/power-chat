@@ -38,6 +38,7 @@ import {
   type Place,
   type Scene,
 } from "./job.js";
+import type { Changes } from "./changes.js";
 import type { Jobs } from "./jobs.js";
 import type { LastTime, StandingJob, Task, Work } from "./kinds.js";
 import { LongWork, NOT_OPEN, take } from "./long-work.js";
@@ -237,6 +238,10 @@ export class Engine {
     private readonly standing: () => Pick<
       Jobs,
       "known" | "mayRepeat" | "propose"
+    >,
+    private readonly changes: () => Pick<
+      Changes,
+      "propose" | "withdraw" | "goAhead" | "stands"
     >,
   ) {
     this.tasks = new Tasks(deps, {
@@ -1340,7 +1345,7 @@ export class Engine {
         const { now } = await standing();
         return now ? appsOf(await deps.db(), [now.id]) : [];
       },
-      audience: () => this.audienceOf(row, place, askerId),
+      audience: () => audienceAt(deps, row, place, askerId),
       place: place && !place.conversation ? "CHANNEL" : "DIRECT",
       alsoDirectly: job.scene?.alsoDirectly ?? false,
       doing: (text) => this.tell(job, "WORKING", shortName(text, 80)),
@@ -1368,6 +1373,12 @@ export class Engine {
           this.standing().known(row.id, job.row.place_id, place.channelId),
         mayRepeat: () => this.standing().mayRepeat(row, askerId),
         idOf: (of) => digest("standing job", job.row.id, of),
+      },
+      changes: {
+        isTrial: place === null,
+        askerId,
+        idOf: (of) => digest("change", job.row.id, of),
+        stands: (ids) => this.changes().stands(row, ids),
       },
       picture:
         row.makes_pictures && row.provider === "OPENROUTER"
@@ -1426,8 +1437,13 @@ export class Engine {
     // Those of a task are stored already.
     const kept = job.isKept ? await this.long.filesOf(job.row.id) : [];
     const { proposals } = turn.jobs;
+    const { changes } = turn;
     const made =
-      turn.files.length + turn.charts.length + proposals.length + kept.length;
+      turn.files.length +
+      turn.charts.length +
+      proposals.length +
+      changes.length +
+      kept.length;
     if (!result.text.trim() && made === 0) {
       if (turn.reactions.length > 0) return { result: "REACTED", reason: null };
       return this.giveUp(job, SORRY_AT_ALL, "The AI gave no answer.");
@@ -1452,7 +1468,22 @@ export class Engine {
         asker: { id: question.authorId, name: question.authorName },
       });
     }
+    const asker = { id: job.row.asker_id, name: job.row.asker_name };
+    if (job.scene) {
+      const { row, place } = job.scene;
+      await this.changes().propose(changes, {
+        bot: row,
+        placeId: job.row.place_id,
+        channelId: place.channelId,
+        messageId: answerIdOf(job.row.id),
+        asker,
+      });
+    }
     const said = await this.say(job, { content: written.content, files }, true);
+    // Only what everybody can see a card of may happen.
+    if (said !== "CLOSED" && said.result === "ANSWERED") {
+      this.changes().goAhead(changes, asker.id);
+    } else await this.changes().withdraw(changes);
     return said === "CLOSED" ? this.shut(job) : said;
   }
 
@@ -1658,7 +1689,7 @@ export class Engine {
       },
       named,
       ends: [
-        taken === "BESIDE" ? "" : turn.jobs.links,
+        taken === "BESIDE" ? "" : turn.links,
         taken !== "BESIDE" &&
         door.keptBack &&
         scene?.question &&
@@ -1678,29 +1709,6 @@ export class Engine {
       content: notifyingFew(content, people.readers, people.all),
       files,
     };
-  }
-
-  /**
-   * The people who will read an answer, as of now: nobody else may learn from
-   * it what they can't open in another app themselves.
-   */
-  private async audienceOf(
-    row: BotRow,
-    place: Place | null,
-    askerId: string,
-  ): Promise<string[]> {
-    const people = new Set([askerId]);
-    if (place?.conversation) {
-      const conversation = await this.deps.conversation(place.channelId);
-      if (!conversation) return [];
-      for (const one of conversation.participants) people.add(one.id);
-    } else if (place) {
-      const state = await this.deps.chat(row.server_id);
-      const channel = state?.channels.find((c) => c.id === place.channelId);
-      if (!state || !channel) return [];
-      for (const { id } of readersOf(state, channel.id)) people.add(id);
-    }
-    return [...people].filter((id) => !isBotMember(id));
   }
 
   /** Who is known here, and who of them reads what is posted. */
@@ -2062,6 +2070,30 @@ export const readersOf = (state: ServerState, channelId: string) =>
       !isWebhookAuthor(id) &&
       visibleChannelIds(state, id).has(channelId),
   );
+
+/**
+ * The people who will read an answer, as of now: nobody else may learn from
+ * it what they can't open in another app themselves.
+ */
+export async function audienceAt(
+  deps: Pick<BotDeps, "chat" | "conversation">,
+  row: BotRow,
+  place: Place | null,
+  askerId: string,
+): Promise<string[]> {
+  const people = new Set([askerId]);
+  if (place?.conversation) {
+    const conversation = await deps.conversation(place.channelId);
+    if (!conversation) return [];
+    for (const one of conversation.participants) people.add(one.id);
+  } else if (place) {
+    const state = await deps.chat(row.server_id);
+    const channel = state?.channels.find((c) => c.id === place.channelId);
+    if (!state || !channel) return [];
+    for (const { id } of readersOf(state, channel.id)) people.add(id);
+  }
+  return [...people].filter((id) => !isBotMember(id));
+}
 
 /** What a standing job is to do; null for a question. */
 function jobIn(

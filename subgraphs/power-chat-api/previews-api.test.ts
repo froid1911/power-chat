@@ -571,6 +571,7 @@ describe("a preview that is closed", () => {
       "botWork",
       // The same of longer work.
       "botTask",
+      "botChange",
       "at",
     ]);
   });

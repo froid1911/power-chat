@@ -23,6 +23,8 @@ import {
 import { AppSettings } from "./app-settings.js";
 import { botIdOf, botMember } from "./author.js";
 import { type BotDeps, type Keys, reasonOf } from "./deps.js";
+import type { ChangeMode } from "./change-modes.js";
+import { Changes } from "./changes.js";
 import { Jobs } from "./jobs.js";
 import { Engine, type TrialResult } from "./engine.js";
 import {
@@ -128,6 +130,8 @@ export class Bots {
   private box: Keys | null = null;
   /** What they do by themselves, at a time that somebody set. */
   readonly jobs: Jobs;
+  /** What they propose to change in other apps, and what came of it. */
+  readonly changes: Changes;
   private readonly engine: Engine;
   private readonly apps: AppSettings;
   private readonly logins = new Map<string, Login>();
@@ -138,7 +142,9 @@ export class Bots {
       deps,
       () => this.box,
       () => this.jobs,
+      () => this.changes,
     );
+    this.changes = new Changes(deps, () => this.box);
     this.jobs = new Jobs(deps, this.engine);
     this.apps = new AppSettings(deps);
   }
@@ -171,6 +177,8 @@ export class Bots {
     // First, so that none is handed to an engine that stands still.
     await this.jobs.stop();
     await this.engine.stop();
+    // What is being done is brought to its end.
+    await this.changes.settled();
   }
 
   /** When nothing goes on any more, for tests. */
@@ -178,6 +186,7 @@ export class Bots {
     await this.jobs.settled();
     await this.engine.settled();
     await this.jobs.settled();
+    await this.changes.settled();
   }
 
   // ── what they hear ──────────────────────────────────────────────────────
@@ -641,6 +650,21 @@ export class Bots {
     return this.appsOf(by, botId);
   }
 
+  /** Says for some kinds of change whether the bot may propose them there. */
+  async setAppChanges(
+    by: By,
+    botId: string,
+    driveId: string,
+    given: ReadonlyArray<{ name: string; mode: ChangeMode }>,
+  ) {
+    this.assertOn();
+    await this.changing(by.serverId, async (db) => {
+      const row = await this.own(db, by.serverId, botId);
+      await this.apps.setChanges(db, row, by, driveId, given);
+    });
+    return this.appsOf(by, botId);
+  }
+
   /** From here on it reads nothing there, and posts nothing that rests on it. */
   async removeApp(by: By, botId: string, driveId: string) {
     this.assertOn();
@@ -1000,6 +1024,7 @@ export class Bots {
       }
       await forgetOldRuns(db, this.deps.now());
       await this.jobs.tidy();
+      await this.changes.tidy();
     } catch (error) {
       this.deps.warn(`tidying up after bots failed: ${reasonOf(error)}`);
     }
