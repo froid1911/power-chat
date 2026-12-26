@@ -18,6 +18,7 @@ import { LONG_PRESS_MS, usePull } from "../lib/swipe.js";
 import { useUnsaved } from "../lib/unsaved.js";
 import { isWebhook } from "../lib/webhooks.js";
 import { CodeBlock } from "./CodeBlock.js";
+import { CopiesCode } from "./CopyCode.js";
 import { EmojiPicker, type PickerAnchor } from "./EmojiPicker.js";
 import { EditIcon, ReplyIcon, SmileIcon } from "./icons.js";
 import { GifEmbed, MessageFiles } from "./MessageFiles.js";
@@ -446,9 +447,11 @@ export const MessageItem = memo(function MessageItem({
           <div
             className={`pc-message-text ${bigEmoji ? "text-[40px] leading-[1.2]" : "text-[var(--pc-text)]/95"}`}
           >
-            {renderMessage(message.content, who, (code, language) => (
-              <CodeBlock code={code} language={language} message={message} />
-            ))}
+            <CopiesCode value={true}>
+              {renderMessage(message.content, who, (code, language) => (
+                <CodeBlock code={code} language={language} message={message} />
+              ))}
+            </CopiesCode>
             {message.editedAt && (
               <span
                 className="ml-1 align-baseline text-[11px] text-[var(--pc-text-3)]"
@@ -509,6 +512,7 @@ export const MessageItem = memo(function MessageItem({
         (near || active || picker?.from === "toolbar") && (
           <MessageToolbar
             pinned={active || picker?.from === "toolbar"}
+            high={grouped && message.content.startsWith("```")}
             time={
               wide && grouped ? shortTime(message.createdAt, is24h) : undefined
             }

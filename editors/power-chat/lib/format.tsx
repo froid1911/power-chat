@@ -8,6 +8,7 @@ import {
   type ReactNode,
   useContext,
 } from "react";
+import { CopiesCode, Snippet } from "../components/CopyCode.js";
 import { formatTime } from "./clock.js";
 import { ChatLinks, readLink } from "./links.js";
 import { meansThem, type Mentioned } from "./mentions.js";
@@ -68,12 +69,12 @@ const drawPieces = (pieces: Piece[], me?: Mentioned): ReactNode[] =>
       case "s":
         return <s key={i}>{drawPieces(piece.in, me)}</s>;
       case "code":
-        return <code key={i}>{piece.text}</code>;
+        return <Snippet key={i}>{piece.text}</Snippet>;
       case "link":
         return (
-          <Link key={i} url={piece.to}>
-            {piece.in && drawPieces(piece.in, me)}
-          </Link>
+          <CopiesCode key={i} value={false}>
+            <Link url={piece.to}>{piece.in && drawPieces(piece.in, me)}</Link>
+          </CopiesCode>
         );
       case "mention": {
         const mine = !!me && meansThem(piece.text.slice(1), me);

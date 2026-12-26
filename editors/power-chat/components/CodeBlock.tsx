@@ -16,6 +16,7 @@ import type { ChatMessage } from "../lib/api.js";
 import { drawsItself, isWebPage, pageFile } from "../lib/code-block.js";
 import { OpenFile } from "../lib/file-bytes.js";
 import { offerPage } from "../lib/page-actions.js";
+import { CopyBlock } from "./CopyCode.js";
 import { CodeIcon, ExpandIcon, EyeIcon } from "./icons.js";
 import { BoxFrame, useBoxes, useSeen } from "./MessageFiles.js";
 import { PageFoot } from "./PageFoot.js";
@@ -57,9 +58,12 @@ function Coloured({
 }) {
   const drawn = useColours(code, language, seen);
   return (
-    <pre>
-      <code>{drawn}</code>
-    </pre>
+    <div className="pc-code-block">
+      <pre>
+        <code>{drawn}</code>
+      </pre>
+      <CopyBlock code={code} />
+    </div>
   );
 }
 
