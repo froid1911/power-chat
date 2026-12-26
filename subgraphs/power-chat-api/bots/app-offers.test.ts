@@ -280,6 +280,30 @@ describe("the tools of an app", () => {
     expect(drives).toEqual(["vault-2", '{"limit":1}']);
   });
 
+  it("keep what they read for one question and one drive", async () => {
+    registry.set(
+      VAULT,
+      offer({
+        tools: [
+          tool("list_maps", (_, { memory }) => {
+            const times = Number(memory.get("times") ?? 0) + 1;
+            memory.set("times", times);
+            return Promise.resolve(answer(`Time ${times}.`));
+          }),
+        ],
+      }),
+    );
+    const both = [{ drive: "vault-1" }, { drive: "vault-2" }];
+    const { call } = await question(both, ["ann"]);
+    await call("list_maps", { app: "Team vault" });
+    expect(await call("list_maps", { app: "Team vault" })).toContain("Time 2.");
+    expect(await call("list_maps", { app: "Board vault" })).toContain(
+      "Time 1.",
+    );
+    const next = await question();
+    expect(await next.call("list_maps")).toContain("Time 1.");
+  });
+
   it("come only when the AI asks, if they are many", async () => {
     registry.set(
       VAULT,
