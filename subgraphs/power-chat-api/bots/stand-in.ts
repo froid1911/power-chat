@@ -6,7 +6,7 @@ import type { ConversationState } from "../conversations.js";
 import type { ServerState } from "../permissions.js";
 import type { BotDeps, BotMessage, MemberChange } from "./deps.js";
 import { type BotInput, Bots, type By } from "./index.js";
-import type { Work } from "./kinds.js";
+import type { JobEnd, Work } from "./kinds.js";
 import type { ReadFile, ReadMessage } from "./message.js";
 import { isBefore, isOnPage } from "./reading.js";
 import { standInApps } from "./stand-in-apps.js";
@@ -97,6 +97,7 @@ export async function standIn() {
   const posts: BotMessage[] = [];
   const reactions: Array<{ id: string; emoji: string; by: string }> = [];
   const works: Work[] = [];
+  const jobEnds: JobEnd[] = [];
   const warnings: string[] = [];
   const stored: MadeFile[] = [];
   const files = new Map<string, Uint8Array>();
@@ -259,8 +260,8 @@ export async function standIn() {
         bucketId: "bucket",
         createdAt: new Date(clock).toISOString(),
         deleted: false,
-        replyToId: message.replyTo.id,
-        reply: { authorId: message.replyTo.authorId },
+        replyToId: message.replyTo?.id ?? null,
+        reply: message.replyTo && { authorId: message.replyTo.authorId },
         attachments: [],
       });
     },
@@ -268,6 +269,7 @@ export async function standIn() {
       reactions.push({ id, emoji, by });
       return Promise.resolve();
     },
+    jobEnded: (ended) => void jobEnds.push(ended),
     tell: (work) => void works.push({ ...work }),
     changed: () => undefined,
     lock: async (key, task) => {
@@ -393,6 +395,7 @@ export async function standIn() {
     posts,
     reactions,
     works,
+    jobEnds,
     warnings,
     stored,
     files,

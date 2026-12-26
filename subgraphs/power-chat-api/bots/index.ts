@@ -31,7 +31,7 @@ import {
   refused,
   trialSoFar,
 } from "./input.js";
-import type { Listening, Work } from "./kinds.js";
+import type { Listening, StandingJob, Work } from "./kinds.js";
 import type { ReadMessage } from "./message.js";
 import { answersIn } from "./reach.js";
 import { AWAY, mayAsk, standingOf } from "./standing.js";
@@ -159,6 +159,14 @@ export class Bots {
     conversation: ConversationState | null,
   ): void {
     this.engine.heard(message, state, conversation);
+  }
+
+  /**
+   * Has a bot do a standing job now, never twice for the same time. What
+   * comes of it is told to `jobEnded`; not when it is refused right here.
+   */
+  startJob(job: StandingJob): Promise<{ runId: string } | { refused: string }> {
+    return this.engine.startJob(job);
   }
 
   works(placeId: string, visible: ReadonlySet<string>): Work[] {
