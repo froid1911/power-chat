@@ -34,7 +34,7 @@ export const refused = (message: string, code: string) =>
   new GraphQLError(message, { extensions: { code } });
 
 /** One line without anything that nobody sees. */
-const line = (text: string) => text.replace(/[\p{C}\s]+/gu, " ").trim();
+export const line = (text: string) => text.replace(/[\p{C}\s]+/gu, " ").trim();
 
 function money(dollars: number, what: string): number {
   if (!Number.isFinite(dollars) || dollars < 0.1 || dollars > 1000) {

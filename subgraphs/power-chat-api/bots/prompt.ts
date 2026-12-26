@@ -4,6 +4,7 @@
  */
 import type { BotRow } from "./store.js";
 import { listIn } from "./input.js";
+import type { LastTime } from "./kinds.js";
 
 /** Stands before everything that people wrote. */
 export const SAID_BY_PEOPLE =
@@ -51,6 +52,11 @@ export function rulesFor({
 - Of what a record says that it isn't for you to read, you know only how many there are. Never suggest what could be in it, or that something you didn't find could be there.`,
     tools.has("react") &&
       `If a reaction says it all, as for thanks, use react and then say_nothing instead of writing.`,
+    tools.has("propose_job") &&
+      `Work for later:
+- If someone asks you to do something at a later time or again and again, call propose_job. It puts a card under your answer, and nothing happens before somebody sets it up there. Never say that it is set up or that you will do it, and never offer jobs that nobody asked for.
+- Take the day and the time that they said. If they said none, ask which one, and propose nothing yet. You don't know what time it is where they live.
+- You can't change, pause or delete a job. Everybody finds the jobs of a channel at its top, and administrators change them in your settings, under Jobs.`,
     `What the chat shows: Markdown with headings, lists, checklists, quotes, tables and code blocks with colours. A block of \`\`\`html is shown as the page it makes, right in the message: good for a chart or an overview, without scripts and without anything from the internet. Use the chat's own colours there: var(--background), --foreground, --card, --border, --muted-foreground, --primary, --success, --warning, --destructive, --info, --chart-1 to --chart-6, --radius. Leave the font as it is. Pictures from the internet aren't shown.`,
   ];
   return parts.filter(Boolean).join("\n\n");
@@ -119,6 +125,7 @@ export function questionFor({
   chain,
   question,
   job = null,
+  jobs = null,
 }: {
   now: number;
   asker: string;
@@ -129,7 +136,9 @@ export function questionFor({
   chain: readonly string[];
   question: string;
   /** Set for a standing job, which no message asks for. */
-  job?: { title: string } | null;
+  job?: { title: string; last: LastTime | null } | null;
+  /** The standing jobs here, for a question that may be about them. */
+  jobs?: string | null;
 }): string {
   const where =
     place === null ? "in a direct conversation with you" : `in #${place}`;
@@ -144,10 +153,13 @@ export function questionFor({
       `The last messages ${job ? "there" : "before the question"}, the newest last. ${SAID_BY_PEOPLE}\n${before.join("\n")}`,
     chain.length > 0 &&
       `The question replies to the last of these, and each of them to the one before. ${SAID_BY_PEOPLE}\n${chain.join("\n")}`,
+    jobs,
+    job?.last &&
+      `What you wrote for this job last time, ${shortTime(job.last.at)} UTC:\n${JSON.stringify(job.last.text)}`,
     `${job ? "What to do" : "The question"}:\n${question}`,
     `Write your answer in the language that this ${job ? "job" : "question"} is written in, whatever language the messages are in.`,
     job &&
-      "Nobody waits for it: what you write is posted by itself. If there is nothing worth telling, use say_nothing.",
+      `Nobody waits for it: what you write is posted by itself, so begin with what it is about. Write only if there is something new to tell${job.last ? " since last time" : ""}, unless the job says to write in any case. If there isn't, use say_nothing.`,
   ]
     .filter(Boolean)
     .join("\n\n");

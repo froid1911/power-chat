@@ -110,6 +110,8 @@ export type BotDeps = Pick<TurnDeps, "find" | "page" | "search"> & {
   react(message: ReadMessage, emoji: string, memberId: string): Promise<void>;
   /** A standing job is done, however it went. Once for each run. */
   jobEnded(ended: JobEnd): void;
+  /** Tells open apps that the standing jobs of a place are other ones now. */
+  jobsChanged(placeId: string, channelId: string): void;
   /** Tells open apps what a bot is doing. */
   tell(work: Work): void;
   changed(serverId: string): void;

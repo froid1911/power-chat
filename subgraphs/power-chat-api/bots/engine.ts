@@ -19,7 +19,14 @@ import { botIdOf, botMember, isBotMember } from "./author.js";
 import { askPrivately, shortName } from "./cites.js";
 import { type BotDeps, type BotMessage, type Keys, reasonOf } from "./deps.js";
 import type { Said } from "./input.js";
-import type { RunResult, StandingJob, Work, WorkState } from "./kinds.js";
+import type { Jobs } from "./jobs.js";
+import type {
+  LastTime,
+  RunResult,
+  StandingJob,
+  Work,
+  WorkState,
+} from "./kinds.js";
 import type { ReadMessage } from "./message.js";
 import { answersIn, NOTHING, type Reach, reachOf } from "./reach.js";
 import {
@@ -130,6 +137,7 @@ const DOING: Record<string, string> = {
   react: "reacts",
   make_file: "writes a file",
   make_picture: "makes a picture",
+  propose_job: "prepares a job",
 };
 
 /** Why work ended before it was done. */
@@ -194,6 +202,10 @@ export class Engine {
   constructor(
     private readonly deps: BotDeps,
     private readonly keys: () => Keys | null,
+    private readonly standing: () => Pick<
+      Jobs,
+      "known" | "mayRepeat" | "propose"
+    >,
   ) {}
 
   start(): void {
@@ -489,7 +501,7 @@ export class Engine {
     if (isInTrouble(row, this.deps.now())) {
       return { refused: "Its key didn't work a short while ago." };
     }
-    const { title, task } = job;
+    const { title, task, last = null } = job;
     const run: BotRunRow = {
       ...this.newRun(row, {
         id: runId,
@@ -501,7 +513,7 @@ export class Engine {
       }),
       job_id: job.id,
       // It has no message to be read from again after a restart.
-      job: JSON.stringify({ title, task }),
+      job: JSON.stringify({ title, task, last }),
     };
     const refused = await this.takeUp(row, run);
     if (refused) return { refused: refused.reason };
@@ -991,6 +1003,12 @@ export class Engine {
           if (why !== null) throw new Error("You can't react here any more");
           await deps.react(message, emoji, botMember(row.id));
         }),
+      jobs: place && {
+        known: () =>
+          this.standing().known(row.id, job.row.place_id, place.channelId),
+        mayRepeat: () => this.standing().mayRepeat(row, askerId),
+        idOf: (of) => digest("standing job", job.row.id, of),
+      },
       picture:
         row.makes_pictures && row.provider === "OPENROUTER" ? picture : null,
     };
@@ -1046,7 +1064,9 @@ export class Engine {
         ? { result: "REACTED", reason: null }
         : { result: "SILENT", reason: "There was nothing to say." };
     }
-    if (!result.text.trim() && turn.files.length === 0) {
+    const { proposals } = turn.jobs;
+    const isEmpty = !result.text.trim() && turn.files.length === 0;
+    if (isEmpty && proposals.length === 0) {
       if (turn.reactions.length > 0) return { result: "REACTED", reason: null };
       const said = await sorry(SORRY_AT_ALL);
       const reason = "The AI gave no answer.";
@@ -1065,6 +1085,16 @@ export class Engine {
       stored.push(await this.deps.store(job.row.place_id, file));
     }
     job.row.files = files.length;
+    if (question) {
+      // Before the message with their cards, which asks for them at once.
+      await this.standing().propose(proposals, {
+        bot: row,
+        placeId: job.row.place_id,
+        channelId: place.channelId,
+        messageId: answerIdOf(job.row.id),
+        asker: { id: question.authorId, name: question.authorName },
+      });
+    }
     const said = await this.say(
       job,
       row,
@@ -1182,10 +1212,14 @@ export class Engine {
         return `?${search.toString()}`;
       },
       named: door.hasApps ? (id) => door.named(id) : null,
-      ends:
+      ends: [
+        turn.jobs.links,
         door.keptBack && question && row.direct_messages
           ? askPrivately(botMember(row.id), question.id)
           : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
     });
     // What it copied from an earlier answer has to be open now, too.
     door.cites(docs);
@@ -1449,13 +1483,14 @@ export const readersOf = (state: ServerState, channelId: string) =>
   );
 
 /** What a standing job is to do; null for a question. */
-function jobIn(run: BotRunRow): { title: string; task: string } | null {
+function jobIn(
+  run: BotRunRow,
+): { title: string; task: string; last: LastTime | null } | null {
   if (run.job_id === null) return null;
-  const { title, task } = JSON.parse(run.job ?? "{}") as Record<
-    string,
-    string | undefined
-  >;
-  return { title: title ?? "", task: task ?? "" };
+  const { title, task, last } = JSON.parse(
+    run.job ?? "{}",
+  ) as Partial<StandingJob>;
+  return { title: title ?? "", task: task ?? "", last: last ?? null };
 }
 
 /** What was read for a question, for the activity. */

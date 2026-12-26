@@ -338,7 +338,7 @@ export function checkedPlan(
   else plan.date = checkedDate(date);
   // Nobody has said where yet: over only once it is over everywhere.
   const first = EVERYWHERE.map((zone) => firstOf(plan, zone, now));
-  const [at] = first.filter((one) => one !== null);
+  const at = first.find((one) => one !== null) ?? undefined;
   if (at === undefined) throw wrong(OVER);
   if (at > now + MOST_AHEAD_DAYS * DAY_MS) throw wrong(TOO_FAR);
   return plan;

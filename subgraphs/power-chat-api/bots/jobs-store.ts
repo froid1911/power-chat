@@ -42,6 +42,8 @@ export type BotJobRow = {
   run_id: string | null;
   last_at: string | null;
   last_result: RunResult | null;
+  /** A plain sentence, where it wrote nothing. */
+  last_why: string | null;
   last_message_id: string | null;
   /** In a row. */
   failures: number;
@@ -75,6 +77,7 @@ export async function setUpJobs(db: Db): Promise<void> {
     .addColumn("run_id", "varchar(64)")
     .addColumn("last_at", "varchar(32)")
     .addColumn("last_result", "varchar(16)")
+    .addColumn("last_why", "text")
     .addColumn("last_message_id", "varchar(64)")
     .addColumn("failures", "integer", (col) => col.notNull())
     .execute();

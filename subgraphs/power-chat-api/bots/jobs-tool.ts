@@ -4,8 +4,7 @@
  * the asker really said, as an AI likes to make one up.
  */
 import type { BotTool } from "../bot-ai/types.js";
-import { harmlessName, shortName } from "./cites.js";
-import type { ReadMessage } from "./message.js";
+import { jobLink, shortName } from "./cites.js";
 import { SAID_BY_PEOPLE } from "./prompt.js";
 import { asked, schema, textIn } from "./tool-input.js";
 import {
@@ -47,7 +46,7 @@ export type JobToolDeps = {
   mayRepeat: () => Promise<boolean>;
   /** An id made of the question and this, so that it stays the same. */
   idOf: (of: string) => string;
-  now: () => number;
+  now: number;
   /** When the asker said it, ISO. */
   saidAt: string;
   /** What the asker said here, of what the bot has read. */
@@ -63,13 +62,7 @@ const plain = (text: string) => wordsOf(text).join(" ");
 export const timeKey = (
   plan: Pick<JobPlan, "kind" | "date" | "days" | "dayOfMonth" | "time">,
 ) =>
-  JSON.stringify([
-    plan.kind,
-    plan.date,
-    plan.days,
-    plan.dayOfMonth,
-    plan.time,
-  ]);
+  JSON.stringify([plan.kind, plan.date, plan.days, plan.dayOfMonth, plan.time]);
 
 /** Whether two tasks are mostly the same words. */
 function alike(one: string, other: string): boolean {
@@ -94,20 +87,21 @@ export class JobTool {
 
   /** The cards, for under the answer: only this writes such links. */
   get links(): string {
-    return this.proposals
-      .map(({ id, title }) => `[${harmlessName(title)}](<?job=${id}>)`)
-      .join("\n");
+    return this.proposals.map(({ id, title }) => jobLink(id, title)).join("\n");
   }
 
   /** What stands here already, for the AI to know; null for nothing. */
   async standing(): Promise<string | null> {
     const known = (await this.deps.known?.()) ?? [];
-    const standing = known.filter(({ stands }) => stands);
-    if (standing.length === 0) return null;
-    const lines = standing.map(({ title, task, stands }) =>
-      JSON.stringify({ title, when: stands?.words, by: stands?.by, task }),
+    if (known.length === 0) return null;
+    const lines = known.map(({ title, task, stands }) =>
+      JSON.stringify(
+        stands
+          ? { title, when: stands.words, setUpBy: stands.by, task }
+          : { title, onlyProposed: true, task },
+      ),
     );
-    return `Your standing jobs here. ${SAID_BY_PEOPLE}\n${lines.join("\n")}`;
+    return `Your standing jobs here, and those that you proposed and nobody has set up. ${SAID_BY_PEOPLE}\n${lines.join("\n")}`;
   }
 
   tool(): BotTool {
@@ -149,8 +143,7 @@ export class JobTool {
                 },
                 date: {
                   type: "string",
-                  description:
-                    "Of ONCE, for a day that was named: 2026-12-31",
+                  description: "Of ONCE, for a day that was named: 2026-12-31",
                 },
                 inMinutes: {
                   type: "integer",
@@ -187,11 +180,11 @@ export class JobTool {
     if (task.length > MAX_JOB_TASK) {
       throw new Error(`Say the task in at most ${MAX_JOB_TASK} characters`);
     }
-    this.checkSaid(asked(args).saidWhen);
+    if (known) this.checkSaid(asked(args).saidWhen);
     // Some put what belongs into "when" beside it.
     const given = { ...asked(args), ...asked(asked(args).when) };
-    const plan = checkedPlan(given, saidAt, now());
-    const words = planInWords(plan, now());
+    const plan = checkedPlan(given, saidAt, now);
+    const words = planInWords(plan, now);
     if (!known) {
       return {
         text: `Here you are only tried out, so nothing comes of it. In the chat, a card for ${JSON.stringify(title)} (${words}) would be under your answer now. Say that, and that jobs can also be added under Jobs in your settings.`,
@@ -221,9 +214,8 @@ export class JobTool {
       .filter((one) => typeof one === "string")
       .map(plain)
       .filter(Boolean);
-    const said = this.deps.said().map((text) => ` ${plain(text)} `);
-    const isSaid = (words: string) =>
-      said.some((text) => text.includes(` ${words} `));
+    const said = this.deps.said().map(plain);
+    const isSaid = (words: string) => said.some((text) => text.includes(words));
     if (list.length === 0 || !list.every(isSaid)) {
       throw new Error(
         "They didn't write these words. Copy how they said when it should be, word by word. If they named no day or no time, ask for it and propose nothing",
