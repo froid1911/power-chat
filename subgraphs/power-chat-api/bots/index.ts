@@ -34,7 +34,7 @@ import {
 import type { Listening, Work } from "./kinds.js";
 import type { ReadMessage } from "./message.js";
 import { answersIn } from "./reach.js";
-import { AWAY, mayAsk, standingOf } from "./standing.js";
+import { AWAY, mayAsk, mayWriteTo, standingOf } from "./standing.js";
 import {
   addBot,
   botById,
@@ -188,11 +188,15 @@ export class Bots {
     isGroup: boolean,
   ): Promise<string | null> {
     if (isGroup) return "Bots can't be in groups.";
+    const db = await this.deps.db();
     const row = this.started
-      ? await botById(await this.deps.db(), botIdOf(memberId) ?? "")
+      ? await botById(db, botIdOf(memberId) ?? "")
       : undefined;
-    if (row?.server_id !== serverId) return "This bot isn't here any more.";
-    return row.direct_messages && mayAsk(row, actor)
+    const state = await this.deps.chat(serverId);
+    if (row?.server_id !== serverId || !state) {
+      return "This bot isn't here any more.";
+    }
+    return mayWriteTo(row, actor, state, await channelsOf(db, [row.id]))
       ? null
       : `${row.name} doesn't take direct messages from you.`;
   }
@@ -263,7 +267,8 @@ export class Bots {
           apps: apps.get(row.id) ?? [],
           askers: row.askers,
           askerIds: listIn(row.asker_ids),
-          directMessages: row.direct_messages,
+          directAskers: row.direct_askers,
+          directAskerIds: listIn(row.direct_asker_ids),
           monthlyLimitUsd: inDollars(row.monthly_limit),
           dailyLimitUsd: inDollars(row.daily_limit),
           questionsPerPerson: row.questions_per_person,
@@ -321,7 +326,7 @@ export class Bots {
           awake: standing === "ON",
           awayWhy: standing === "ON" ? null : AWAY[standing],
           mayAsk: mayAsk(row, actor),
-          directMessages: row.direct_messages,
+          directMessages: mayWriteTo(row, actor, state, channels),
           channelIds: theirs.map((c) => c.channel_id),
           quietChannelIds: theirs
             .filter((c) => !answersIn(state, memberId, c))

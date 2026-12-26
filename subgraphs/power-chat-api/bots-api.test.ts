@@ -665,7 +665,7 @@ describe("a direct conversation with a bot", () => {
 
   it("isn't for groups, nor where the bot takes no messages", async () => {
     const world = await setUp();
-    const memberId = `bot:${await world.make({ directMessages: false })}`;
+    const memberId = `bot:${await world.make({ directAskers: "OWNER" })}`;
     expect(await failure(start(world, CLEO, [memberId]))).toBe(
       "Fred doesn't take direct messages from you.",
     );

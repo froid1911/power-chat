@@ -419,6 +419,7 @@ export type BotProvider =
 /** In one channel: it answers when mentioned, or reads and never writes. */
 export type BotListening = "MENTIONED" | "READS";
 export type BotAskers = "EVERYONE" | "PEOPLE" | "OWNER";
+export type BotDirectAskers = "NOBODY" | BotAskers;
 /** Whether it works, and why not; only one that is ON does. */
 export type BotStanding =
   | "ON"
@@ -482,7 +483,9 @@ export type Bot = {
   channels: BotChannel[];
   askers: BotAskers;
   askerIds: string[];
-  directMessages: boolean;
+  /** Who may write to it directly. */
+  directAskers: BotDirectAskers;
+  directAskerIds: string[];
   monthlyLimitUsd: number;
   dailyLimitUsd: number;
   questionsPerPerson: number;
@@ -506,7 +509,8 @@ export type BotInput = Pick<
   | "makesPictures"
   | "askers"
   | "askerIds"
-  | "directMessages"
+  | "directAskers"
+  | "directAskerIds"
   | "monthlyLimitUsd"
   | "dailyLimitUsd"
   | "questionsPerPerson"
@@ -623,7 +627,9 @@ export type BotFace = {
   awake: boolean;
   awayWhy: string | null;
   /** Whether the person looking may ask it. */
+  /** In its channels. */
   mayAsk: boolean;
+  /** Whether the viewer may write to it directly. */
   directMessages: boolean;
   /** Only those that the person looking can see. */
   channelIds: string[];
@@ -702,7 +708,7 @@ const WEBHOOK =
   "id name color picture channelId url signature signatureHeader hasSecret mentions standing madeBy madeByName createdAt lastAt lastResult";
 const DELIVERY = "id at result reason kind bytes count messageId";
 const BOT =
-  "id memberId name color picture purpose instructions examples owner ownerName standing createdAt lastAt ai { provider keyHint keySetByName keySetAt keyExpiresAt keyLimitUsd keyPage } model modelName strictPrivacy makesPictures channels { channelId listening since quiet } askers askerIds directMessages monthlyLimitUsd dailyLimitUsd questionsPerPerson spentMonthUsd spentTodayUsd questionsToday";
+  "id memberId name color picture purpose instructions examples owner ownerName standing createdAt lastAt ai { provider keyHint keySetByName keySetAt keyExpiresAt keyLimitUsd keyPage } model modelName strictPrivacy makesPictures channels { channelId listening since quiet } askers askerIds directAskers directAskerIds monthlyLimitUsd dailyLimitUsd questionsPerPerson spentMonthUsd spentTodayUsd questionsToday";
 const BOT_APP =
   "driveId name appName kind open topics types { type name count on note } known closedIn { channelId people more } addedAt addedByName";
 const BOT_FACE =
@@ -1923,7 +1929,7 @@ export class ChatApi {
     input: BotInput,
   ): Promise<Bot> {
     const data = await this.call<{ powerChatSaveBot: Bot }>(
-      `mutation($serverId:String!,$userId:String!,$botId:String,$name:String!,$color:String,$picture:String,$purpose:String!,$instructions:String!,$examples:[String!]!,$model:String,$strictPrivacy:Boolean!,$makesPictures:Boolean!,$askers:PowerChatBotAskers!,$askerIds:[String!]!,$directMessages:Boolean!,$monthlyLimitUsd:Float!,$dailyLimitUsd:Float!,$questionsPerPerson:Int!){ powerChatSaveBot(serverId:$serverId,userId:$userId,botId:$botId,name:$name,color:$color,picture:$picture,purpose:$purpose,instructions:$instructions,examples:$examples,model:$model,strictPrivacy:$strictPrivacy,makesPictures:$makesPictures,askers:$askers,askerIds:$askerIds,directMessages:$directMessages,monthlyLimitUsd:$monthlyLimitUsd,dailyLimitUsd:$dailyLimitUsd,questionsPerPerson:$questionsPerPerson){ ${this.botFields} } }`,
+      `mutation($serverId:String!,$userId:String!,$botId:String,$name:String!,$color:String,$picture:String,$purpose:String!,$instructions:String!,$examples:[String!]!,$model:String,$strictPrivacy:Boolean!,$makesPictures:Boolean!,$askers:PowerChatBotAskers!,$askerIds:[String!]!,$directAskers:PowerChatBotDirectAskers!,$directAskerIds:[String!]!,$monthlyLimitUsd:Float!,$dailyLimitUsd:Float!,$questionsPerPerson:Int!){ powerChatSaveBot(serverId:$serverId,userId:$userId,botId:$botId,name:$name,color:$color,picture:$picture,purpose:$purpose,instructions:$instructions,examples:$examples,model:$model,strictPrivacy:$strictPrivacy,makesPictures:$makesPictures,askers:$askers,askerIds:$askerIds,directAskers:$directAskers,directAskerIds:$directAskerIds,monthlyLimitUsd:$monthlyLimitUsd,dailyLimitUsd:$dailyLimitUsd,questionsPerPerson:$questionsPerPerson){ ${this.botFields} } }`,
       { serverId, userId, botId, ...input },
     );
     return data.powerChatSaveBot;

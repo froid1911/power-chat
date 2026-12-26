@@ -214,8 +214,17 @@ describe("its card", () => {
       /Also reads.*Team vault, Sales/,
     );
   });
+  it("knows channels and direct messages apart", () => {
+    const direct = card({ mayAsk: false });
+    expect(direct).toContain("Ada answers you only in direct messages.");
+    expect(direct).toContain(">Message</button>");
+    const there = card({ directMessages: false });
+    expect(there).toContain("It takes no direct messages from you.");
+    expect(there).not.toContain(">Message</button>");
+  });
+
   it("offers nothing to those it doesn't work for", () => {
-    const html = card({ mayAsk: false });
+    const html = card({ mayAsk: false, directMessages: false });
     expect(html).toContain("works only for Tom");
     expect(html).not.toContain("<button");
   });

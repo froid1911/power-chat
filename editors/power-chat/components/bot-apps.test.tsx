@@ -109,7 +109,7 @@ describe("the apps a bot reads", () => {
     const html = list([{ ...vault, closedIn }]);
     expect(html).toContain("general");
     expect(html).toContain("Ann, Ben, Cem and 9 more can&#x27;t open it");
-    expect(html).toContain("may ask the bot directly");
+    expect(html).toContain("can ask the bot directly");
     expect(
       list([
         { ...vault, closedIn: [{ ...closedIn[0], people: ["Ann"], more: 0 }] },

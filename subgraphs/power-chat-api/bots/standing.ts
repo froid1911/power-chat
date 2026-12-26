@@ -1,9 +1,14 @@
 /** Whether a bot works at all, and who may ask it. */
-import { can, isMember, type ServerState } from "../permissions.js";
+import {
+  can,
+  isMember,
+  type ServerState,
+  visibleChannelIds,
+} from "../permissions.js";
 import { botMember } from "./author.js";
 import { listIn } from "./input.js";
 import type { Standing } from "./kinds.js";
-import type { BotRow, Usage } from "./store.js";
+import type { BotChannelRow, BotRow, Usage } from "./store.js";
 
 /** After this long, a key that failed is tried once more: it may be in order again. */
 const TRY_AGAIN_MS = 10 * 60_000;
@@ -58,4 +63,29 @@ export function mayAsk(row: BotRow, userId: string): boolean {
   if (!userId) return false;
   if (row.owner === userId || row.askers === "EVERYONE") return true;
   return row.askers === "PEOPLE" && listIn(row.asker_ids).includes(userId);
+}
+
+/**
+ * Whether someone may write to a bot directly. "Everyone" are those who may
+ * ask it in one of its channels, and nobody who can open none of them.
+ */
+export function mayWriteTo(
+  row: BotRow,
+  userId: string,
+  state: ServerState,
+  channels: readonly BotChannelRow[],
+): boolean {
+  if (!userId || row.direct_askers === "NOBODY") return false;
+  if (row.owner === userId) return true;
+  if (row.direct_askers === "PEOPLE") {
+    return listIn(row.direct_asker_ids).includes(userId);
+  }
+  if (row.direct_askers !== "EVERYONE" || !mayAsk(row, userId)) return false;
+  const [theirs, its] = [userId, botMember(row.id)].map((id) =>
+    visibleChannelIds(state, id),
+  );
+  return channels.some(
+    ({ bot_id, channel_id: id }) =>
+      bot_id === row.id && theirs.has(id) && its.has(id),
+  );
 }

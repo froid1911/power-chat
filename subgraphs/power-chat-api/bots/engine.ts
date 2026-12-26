@@ -28,6 +28,7 @@ import {
   isInTrouble,
   limitReached,
   mayAsk,
+  mayWriteTo,
 } from "./standing.js";
 import {
   addRun,
@@ -151,6 +152,8 @@ type Job = {
 
 /** A place where people ask: a channel, or a conversation with the bot. */
 type Place = { conversation: ConversationState | null; channelId: string };
+
+type Picture = NonNullable<TurnDeps["picture"]>;
 
 type Outcome = {
   result: RunResult;
@@ -441,9 +444,10 @@ export class Engine {
     if (!isIn(askerId) || (await this.deps.isShutOut(serverId, askerId))) {
       return "Whoever asked isn't in the chat any more.";
     }
-    if (!mayAsk(row, askerId)) return "They may not ask this bot.";
     if (conversation) {
-      if (!row.direct_messages) return "It takes no direct messages.";
+      if (!(await this.mayWrite(row, askerId, state))) {
+        return "They may not write to it directly.";
+      }
       const { participants, kind } = conversation;
       const both = [askerId, memberId].every((id) =>
         participants.some((p) => p.id === id),
@@ -453,6 +457,7 @@ export class Engine {
         ? "Nothing gets through between them."
         : null;
     }
+    if (!mayAsk(row, askerId)) return "They may not ask this bot.";
     const reach = await this.reachIn(row, state, { channelId });
     if (!reach.has(channelId)) return "It doesn't read this channel.";
     if (!visibleChannelIds(state, askerId).has(channelId)) {
@@ -463,6 +468,12 @@ export class Engine {
     return answersIn(state, memberId, listed)
       ? null
       : "It only reads this channel and answers nobody there.";
+  }
+
+  /** Whether someone may write to it directly, as of now. */
+  private async mayWrite(row: BotRow, userId: string, state: ServerState) {
+    const channels = await channelsOf(await this.deps.db(), [row.id]);
+    return mayWriteTo(row, userId, state, channels);
   }
 
   private async listed({ id }: BotRow, channelId: string) {
@@ -745,7 +756,9 @@ export class Engine {
         );
       return job.writing;
     };
-    const deps = this.turnDeps(job, row, place, async (prompt, stop) => {
+    const alsoDirectly =
+      state !== null && (await this.mayWrite(row, run.asker_id, state));
+    const picture: Picture = async (prompt, stop) => {
       if (!key || asked.money - ofAi - ofPictures < PICTURE_COST) {
         throw new Error("There is no money left for a picture");
       }
@@ -759,7 +772,8 @@ export class Engine {
       if (made.ok) ofPictures += inMicro(made.costUsd);
       await spent();
       return made;
-    });
+    };
+    const deps = this.turnDeps(job, row, place, picture, alsoDirectly);
     const turn = new Turn(deps, {
       bot: row,
       chatName: state?.name ?? "",
@@ -823,7 +837,9 @@ export class Engine {
     job: Job,
     row: BotRow,
     place: Place | null,
-    picture: NonNullable<TurnDeps["picture"]>,
+    picture: Picture,
+    /** Whether whoever asks may write to it directly. */
+    alsoDirectly: boolean,
   ): TurnDeps {
     const { deps } = this;
     const { asker_id: askerId } = job.row;
@@ -862,7 +878,7 @@ export class Engine {
       },
       audience: () => this.audienceOf(row, place, askerId),
       place: place && !place.conversation ? "CHANNEL" : "DIRECT",
-      alsoDirectly: row.direct_messages,
+      alsoDirectly,
       doing: (text) => this.tell(job, "WORKING", shortName(text, 80)),
       warn: (text) => deps.warn(text),
     });
@@ -1073,7 +1089,7 @@ export class Engine {
       },
       named: door.hasApps ? (id) => door.named(id) : null,
       ends:
-        door.keptBack && question && row.direct_messages
+        door.keptBack && question && door.alsoDirectly
           ? askPrivately(botMember(row.id), question.id)
           : "",
     });
