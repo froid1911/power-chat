@@ -118,6 +118,7 @@ export function questionFor({
   before,
   chain,
   question,
+  job = null,
 }: {
   now: number;
   asker: string;
@@ -127,20 +128,26 @@ export function questionFor({
   before: readonly string[];
   chain: readonly string[];
   question: string;
+  /** Set for a standing job, which no message asks for. */
+  job?: { title: string } | null;
 }): string {
   const where =
     place === null ? "in a direct conversation with you" : `in #${place}`;
   return [
-    `It is ${longTime(now)}. ${JSON.stringify(asker)} asks you ${where}.`,
+    job
+      ? `It is ${longTime(now)}. It is time for a standing job of yours ${where}: ${JSON.stringify(job.title)}. ${JSON.stringify(asker)} set it up.`
+      : `It is ${longTime(now)}. ${JSON.stringify(asker)} asks you ${where}.`,
     channels.length > 0
       ? `You can read these channels for this question: ${channels.map((name) => JSON.stringify(`#${name}`)).join(", ")}`
       : "There are no channels that you can read for this question.",
     before.length > 0 &&
-      `The last messages before the question, the newest last. ${SAID_BY_PEOPLE}\n${before.join("\n")}`,
+      `The last messages ${job ? "there" : "before the question"}, the newest last. ${SAID_BY_PEOPLE}\n${before.join("\n")}`,
     chain.length > 0 &&
       `The question replies to the last of these, and each of them to the one before. ${SAID_BY_PEOPLE}\n${chain.join("\n")}`,
-    `The question:\n${question}`,
-    "Write your answer in the language that this question is written in, whatever language the messages are in.",
+    `${job ? "What to do" : "The question"}:\n${question}`,
+    `Write your answer in the language that this ${job ? "job" : "question"} is written in, whatever language the messages are in.`,
+    job &&
+      "Nobody waits for it: what you write is posted by itself. If there is nothing worth telling, use say_nothing.",
   ]
     .filter(Boolean)
     .join("\n\n");
