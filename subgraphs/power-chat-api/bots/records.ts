@@ -62,7 +62,7 @@ function cleaned(
     if (rule === "OUT") continue;
     const name = wordsIn(field);
     if (rule === "COUNT") {
-      const count = Array.isArray(inner) ? inner.length : 0;
+      const count = howMany(inner);
       if (count > 0) view[name] = `${count}, not for you to read`;
       continue;
     }
@@ -72,6 +72,13 @@ function cleaned(
     if (!isEmpty(clean)) view[name] = clean;
   }
   return view;
+}
+
+/** How many there are: a list, or what its app says of one that it kept. */
+function howMany(value: unknown): number {
+  if (Array.isArray(value)) return value.length;
+  const said = isObject(value) ? value.withheld : null;
+  return typeof said === "number" ? said : 0;
 }
 
 const stringsIn = (value: unknown): string[] => {

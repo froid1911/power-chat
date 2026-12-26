@@ -172,6 +172,19 @@ export function standInApps() {
   const deps: AppsDeps = {
     drives: () => Promise.resolve([...drives.values()]),
     drive: (id) => Promise.resolve(drives.get(id) ?? null),
+    documentsIn: (id) => {
+      const { notes, records } = driveOf(id);
+      return Promise.resolve(
+        new Map([
+          ...notes.map((n) => [n.id, n.type ?? "bai/knowledge-note"] as const),
+          ...records.map((r) => [r.id, r.type] as const),
+        ]),
+      );
+    },
+    ask: (owner, subgraph, query, variables = {}) =>
+      subgraph === "knowledge-graph"
+        ? deps.askVault(owner, query, variables)
+        : Promise.reject(new Error("unknown subgraph")),
     typesIn: (id) => {
       const types = new Map<string, number>();
       const { notes, records } = driveOf(id);

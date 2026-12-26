@@ -1,6 +1,7 @@
 /**
  * What Power Chat knows of other apps: how they call their documents, and
- * what of them they keep from AI. The apps say so only in their own chats, in
+ * what of them they keep from AI. Newer apps say it themselves (`clean` in
+ * assistants.ts), on top of this. Older ones say so only in their own chats, in
  * the browser (`power-bd/…/kit/chat/redact.ts`; `grant-management/…/kit/chat/
  * redact.ts` and `private-data.ts`), so it is written down here once more and
  * has to follow them. What isn't known starts closed.

@@ -80,7 +80,7 @@ export type Memory = {
 export type TurnDeps = {
   /** The way to other apps, and what has to be asked behind it. */
   door: AppDoor;
-  apps: Pick<AppsDeps, "records">;
+  apps: Pick<AppsDeps, "drive" | "typesIn" | "documentsIn" | "records">;
   /** What the bot may read for this question, right now. */
   reach(): Promise<{ state: ServerState; reach: Reach }>;
   find(ids: string[]): Promise<ReadMessage[]>;
@@ -178,12 +178,22 @@ export class Turn {
   readonly jobs: JobTool;
   /** The messages that the question replies to. */
   private readonly chain = new Set<string>();
+  /** What the AI can do. An app can add to it while the answer is made. */
+  private list: BotTool[] | null = null;
 
   constructor(
     private readonly deps: TurnDeps,
     private readonly of: TurnOf,
   ) {
-    this.apps = new AppTools(deps.door, deps.apps, () => of.now);
+    this.apps = new AppTools(
+      deps.door,
+      deps.apps,
+      () => of.now,
+      async () => {
+        const { members } = (await deps.reach()).state;
+        return new Map(members.map(({ id, name }) => [id.toLowerCase(), name]));
+      },
+    );
     this.jobs = new JobTool({
       known: null,
       mayRepeat: () => Promise.resolve(true),
@@ -381,6 +391,7 @@ export class Turn {
   async begin(more = ""): Promise<{ system: string; parts: Part[] }> {
     const { bot, chatName, now, asker, place, question, text, job } = this.of;
     const { state, reach } = await this.deps.reach();
+    await this.apps.offers.begin();
     const older =
       place && (question || job)
         ? await this.deps.page({
@@ -425,12 +436,10 @@ export class Turn {
       job,
       jobs: job ? null : await this.jobs.standing(),
     });
+    const tools = new Set(this.tools().map(({ name }) => name));
+    const { guides } = this.apps.offers;
     return {
-      system: rulesFor({
-        bot,
-        chatName,
-        tools: new Set(this.tools().map(({ name }) => name)),
-      }),
+      system: rulesFor({ bot, chatName, tools, guides }),
       parts: [
         { type: "text", text: more ? `${written}\n\n${more}` : written },
         ...(await this.picturesOf(looks, reach)),
@@ -463,7 +472,16 @@ export class Turn {
 
   // ── the tools ───────────────────────────────────────────────────────────
 
+  /** Always the same list, so that what comes to it later is there. */
   tools(): BotTool[] {
+    if (!this.list) {
+      this.list = this.ownTools();
+      this.apps.offers.addTo(this.list);
+    }
+    return this.list;
+  }
+
+  private ownTools(): BotTool[] {
     const id = (what: string) => ({
       type: "string",
       description: `${what}, such as m12`,
