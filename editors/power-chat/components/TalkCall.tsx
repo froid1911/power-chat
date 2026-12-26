@@ -16,6 +16,7 @@ import { clock } from "../lib/recordings.js";
 import type { Channel } from "../lib/server.js";
 import { voice, type VoiceState } from "../lib/voice.js";
 import { PhoneIcon, PhoneOffIcon } from "./icons.js";
+import { RouteButton } from "./RouteButton.js";
 import { VoiceStage } from "./VoiceStage.js";
 
 /** Should news of someone in the call get lost. */
@@ -154,8 +155,17 @@ export function CallPanel({
               <Since at={call?.answeredAt} />
             </span>
           </button>
+          <RouteButton small />
           <HangUp />
         </div>
+        {here.routeProblem && (
+          <p
+            role="status"
+            className="shrink-0 border-b border-black/30 bg-[#1d1829] px-3 pb-2 text-[13px] text-[var(--pc-text-2)]"
+          >
+            {here.routeProblem}
+          </p>
+        )}
         {reached && (
           <div className="flex shrink-0 justify-center border-b border-black/30 bg-[#15121e] px-3 py-2">
             {reached}

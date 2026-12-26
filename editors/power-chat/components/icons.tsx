@@ -32,6 +32,12 @@ export const SpeakerIcon = make(
     <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
   </>,
 );
+export const EarIcon = make(
+  <>
+    <path d="M6.5 9a5.5 5.5 0 0 1 11 0c0 3.2-2.7 4.2-3.4 6.2-.7 2.1-1.4 4.8-4.1 4.8a3.4 3.4 0 0 1-3.3-2.7" />
+    <path d="M9.5 9.5a2.5 2.5 0 0 1 5 0c0 1.6-1.9 1.8-1.9 3.4" />
+  </>,
+);
 export const MegaphoneIcon = make(
   <>
     <path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z" />

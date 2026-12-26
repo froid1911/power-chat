@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAudioSettings } from "./audio-settings.js";
 import { type CallTarget, createVoice, micMessage } from "./voice.js";
+import type { Route, RouteWay } from "./sound-route.js";
 import { createVoiceOptions } from "./voice-options.js";
 
 /** Stands in for LiveKit's track of a phone's camera. */
@@ -85,6 +86,12 @@ class FakeRoom {
     else trackPublications.delete(source);
   }
   connect = vi.fn(async (_url: string, _token: string) => undefined);
+  /** Like LiveKit's: it opens an open microphone anew, and no other. */
+  static deviceError: Error | null = null;
+  switchActiveDevice = vi.fn(async (_kind: string, id: string) => {
+    if (FakeRoom.deviceError && id !== "default") throw FakeRoom.deviceError;
+    return true;
+  });
   constructor(
     readonly options: {
       audioCaptureDefaults?: object;
@@ -119,6 +126,9 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 /** Stands in for LiveKit's track of the own microphone. */
 class FakeMic {
   isMuted = false;
+  stopOnMute = true;
+  restartTrack = vi.fn(async () => undefined);
+  stop = vi.fn();
   processor: FakePipeline | undefined;
   getProcessor = () => this.processor;
   setProcessor = vi.fn(async (next: FakePipeline) => {
@@ -145,7 +155,46 @@ class FakePipeline {
   hear = (others: Iterable<unknown>) => (this.heard = [...others]);
 }
 
-const setUp = (phone = false) => {
+const listed = (kind: MediaDeviceKind, labels: string[]) =>
+  labels.map((label) => ({ kind, label, deviceId: `id of ${label}` }));
+const ANDROID = ["Speakerphone", "Headset earpiece"];
+const IPHONE = ["Speaker", "Receiver"];
+/** Stands in for a phone's places to play a call. */
+class FakeSpeakers {
+  changed = () => {};
+  relays: FakeRelay[] = [];
+  constructor(
+    readonly way: RouteWay | null,
+    public labels: string[],
+  ) {}
+  list = async () =>
+    listed(
+      this.way === "microphone" ? "audioinput" : "audiooutput",
+      this.labels,
+    );
+  onChange = (listener: () => void) => (this.changed = listener);
+  relay = (onBroken: () => void) => {
+    const next = new FakeRelay(onBroken);
+    this.relays.push(next);
+    return next;
+  };
+}
+class FakeRelay {
+  static error: Error | null = null;
+  heard: unknown[] = [];
+  constructor(readonly onBroken: () => void) {}
+  to = vi.fn(async (_route: Route) => {
+    if (FakeRelay.error) throw FakeRelay.error;
+  });
+  hear = (tracks: Iterable<unknown>) => void (this.heard = [...tracks]);
+  wake = vi.fn(async () => undefined);
+  mute = vi.fn();
+  again = vi.fn();
+  rest = vi.fn();
+  close = vi.fn();
+}
+
+const setUp = (phone = false, speakers = new FakeSpeakers(null, [])) => {
   const settings = createAudioSettings();
   const sound = vi.fn();
   const beats: Array<Record<string, unknown>> = [];
@@ -174,6 +223,7 @@ const setUp = (phone = false) => {
     options,
     pipeline: (onBroken) => new FakePipeline(onBroken) as never,
     loadStages,
+    speakers,
   });
   const target = (channelId = "lounge"): CallTarget => ({
     api,
@@ -204,6 +254,8 @@ beforeEach(() => {
   FakeRoom.all = [];
   FakeRoom.micError = null;
   FakeRoom.cameraError = null;
+  FakeRoom.deviceError = null;
+  FakeRelay.error = null;
   FakeCamera.has = ["user", "environment"];
   FakeCamera.broken = [];
   FakePipeline.all = [];
@@ -503,6 +555,253 @@ describe("the microphone's treatment", () => {
     room.emit("TrackUnsubscribed", track);
     expect(FakePipeline.all[0].heard).toEqual([]);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("where a phone plays the call", () => {
+  const start = async (way: RouteWay | null, labels: string[], on = false) => {
+    const speakers = new FakeSpeakers(way, labels);
+    const all = setUp(true, speakers);
+    await all.voice.join(all.target());
+    if (on) all.settings.set({ muted: false });
+    await settle();
+    const to = (kind: string) =>
+      all.voice.setRoute(all.voice.get().routes.find((r) => r.kind === kind)!);
+    return { ...all, speakers, to, now: () => all.voice.get().route?.kind };
+  };
+  const micOf = (room = FakeRoom.all.at(-1)!) =>
+    (
+      room.localParticipant.trackPublications.get("microphone") as {
+        audioTrack: FakeMic;
+      }
+    ).audioTrack;
+  const someone = () => {
+    const player = { style: {}, remove: vi.fn(), muted: false };
+    const track = {
+      kind: "audio",
+      mediaStreamTrack: {},
+      attachedElements: [] as unknown[],
+      attach: vi.fn(() => {
+        track.attachedElements = [player];
+        return player;
+      }),
+      detach: vi.fn(() => {
+        const had = track.attachedElements;
+        track.attachedElements = [];
+        return had;
+      }),
+    };
+    return track;
+  };
+  beforeEach(() => {
+    vi.stubGlobal("document", { body: { append: vi.fn() } });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("can't be chosen where the browser has no way, or one place only", async () => {
+    const computer = await start(null, ANDROID, true);
+    expect(computer.voice.get()).toMatchObject({ routes: [], route: null });
+    expect(FakeRoom.all[0].switchActiveDevice).not.toHaveBeenCalled();
+    const tablet = await start("microphone", ["Speakerphone"], true);
+    expect(tablet.voice.get().routes).toEqual([]);
+  });
+
+  it("moves with the microphone on Android, which then stays open", async () => {
+    const { voice, settings, to, now } = await start(
+      "microphone",
+      ANDROID,
+      true,
+    );
+    const [room] = FakeRoom.all;
+    expect(now()).toBe("speaker");
+    await to("ear");
+    expect(now()).toBe("ear");
+    expect(room.switchActiveDevice).toHaveBeenLastCalledWith(
+      "audioinput",
+      "id of Headset earpiece",
+    );
+    expect(micOf().stopOnMute).toBe(false);
+    settings.set({ muted: true });
+    await settle();
+    expect(voice.get()).toMatchObject({ micHeld: true, routeProblem: null });
+    // Out loud again while muted: the microphone is let go.
+    await to("speaker");
+    expect(room.switchActiveDevice).toHaveBeenLastCalledWith(
+      "audioinput",
+      "default",
+    );
+    expect(micOf().stopOnMute).toBe(true);
+    expect(micOf().stop).toHaveBeenCalled();
+    expect(voice.get().micHeld).toBe(false);
+  });
+
+  it("opens a muted microphone on Android where none was on yet", async () => {
+    const { to } = await start("microphone", ANDROID);
+    const mic = FakeRoom.all[0].localParticipant;
+    expect(mic.publishTrack).not.toHaveBeenCalled();
+    await to("ear");
+    await settle();
+    expect(mic.publishTrack).toHaveBeenCalledTimes(1);
+    expect(mic.trackPublications.get("microphone")).toEqual({ muted: true });
+    expect(mic.isMicrophoneEnabled).toBe(false);
+  });
+
+  it("goes back to the usual when Android refuses, with the mic still on", async () => {
+    const { voice, settings, to, now } = await start(
+      "microphone",
+      ANDROID,
+      true,
+    );
+    FakeRoom.deviceError = Object.assign(new Error("no"), {
+      name: "NotReadableError",
+    });
+    await to("ear");
+    await settle();
+    expect(now()).toBe("speaker");
+    expect(FakeRoom.all[0].switchActiveDevice).toHaveBeenLastCalledWith(
+      "audioinput",
+      "default",
+    );
+    expect(settings.get().muted).toBe(false);
+    expect(voice.get()).toMatchObject({
+      micProblem: null,
+      micHeld: false,
+      routeProblem: "The sound couldn't be switched. It plays as before.",
+    });
+    expect(await voice.routeReport()).toMatch(
+      /last switch failed: NotReadableError: no/,
+    );
+  });
+
+  it("doesn't get stuck when the muted microphone can't be opened there", async () => {
+    const { voice, to, now } = await start("microphone", ANDROID);
+    FakeRoom.micError = new Error("no");
+    await to("ear");
+    await settle();
+    expect(now()).toBe("speaker");
+    expect(voice.get().routeProblem).toMatch(/plays as before/);
+  });
+
+  it("holds after a break and in the next call", async () => {
+    const { voice, target, to, now } = await start("microphone", ANDROID, true);
+    await to("ear");
+    const asked = {
+      audioCaptureDefaults: { deviceId: { exact: "id of Headset earpiece" } },
+    };
+    FakeRoom.all[0].emit("Disconnected", 5);
+    await settle();
+    expect(FakeRoom.all[1].options).toMatchObject(asked);
+    voice.leave();
+    await voice.join(target());
+    await settle();
+    expect(FakeRoom.all[2].options).toMatchObject(asked);
+    expect(now()).toBe("ear");
+  });
+
+  it("leaves the sound to a headset that is connected, in a call or between two", async () => {
+    const { voice, target, speakers, to, now } = await start(
+      "microphone",
+      ANDROID,
+      true,
+    );
+    await to("ear");
+    speakers.labels = [...ANDROID, "Bluetooth headset"];
+    speakers.changed();
+    await settle();
+    expect(now()).toBe("bluetooth");
+    expect(FakeRoom.all[0].switchActiveDevice).toHaveBeenLastCalledWith(
+      "audioinput",
+      "default",
+    );
+    // Chosen with the headset there, it holds.
+    await to("speaker");
+    speakers.changed();
+    await settle();
+    expect(now()).toBe("speaker");
+    voice.leave();
+    speakers.labels = [...ANDROID, "Bluetooth headset", "Wired headset"];
+    await voice.join(target());
+    await settle();
+    expect(now()).toBe("wired");
+  });
+
+  it("offers nothing to an Android phone that may only listen", async () => {
+    const speakers = new FakeSpeakers("microphone", ANDROID);
+    const { voice, api, target } = setUp(true, speakers);
+    api.joinVoice.mockResolvedValue({ url: "u", token: "t", canTalk: false });
+    await voice.join(target());
+    await settle();
+    expect(voice.get().routes).toEqual([]);
+  });
+
+  it("goes through one element on an iPhone, only while chosen", async () => {
+    const { settings, speakers, to, now } = await start("output", IPHONE, true);
+    const [room] = FakeRoom.all;
+    const ann = someone();
+    room.emit("TrackSubscribed", ann);
+    expect(ann.attach).toHaveBeenCalledTimes(1);
+    expect(speakers.relays).toEqual([]);
+    const switching = to("ear");
+    const [relay] = speakers.relays;
+    // Right in the tap, before anything was waited for.
+    expect(relay.to).toHaveBeenCalledTimes(1);
+    await switching;
+    expect(now()).toBe("ear");
+    expect(ann.attachedElements).toEqual([]);
+    expect(relay.heard).toEqual([ann.mediaStreamTrack]);
+    // Whoever comes later is heard there too, and never twice.
+    const bob = someone();
+    room.emit("TrackSubscribed", bob);
+    expect(bob.attach).not.toHaveBeenCalled();
+    expect(relay.heard).toHaveLength(2);
+    settings.set({ deafened: true });
+    expect(relay.mute).toHaveBeenLastCalledWith(true);
+    settings.set({ deafened: false });
+    room.emit("TrackUnsubscribed", bob);
+    expect(relay.heard).toEqual([ann.mediaStreamTrack]);
+    // The microphone has no part in it.
+    expect(room.switchActiveDevice).not.toHaveBeenCalled();
+    expect(micOf().stopOnMute).toBe(true);
+    await to("speaker");
+    expect(relay.close).toHaveBeenCalled();
+    expect(ann.attachedElements).toHaveLength(1);
+  });
+
+  it("plays as before when the iPhone refuses or stops", async () => {
+    const { voice, speakers, to, now } = await start("output", IPHONE);
+    const ann = someone();
+    FakeRoom.all[0].emit("TrackSubscribed", ann);
+    FakeRelay.error = Object.assign(new Error("tap"), {
+      name: "NotAllowedError",
+    });
+    await to("ear");
+    expect(now()).toBe("speaker");
+    expect(ann.attach).toHaveBeenCalledTimes(1);
+    expect(ann.attachedElements).toHaveLength(1);
+    expect(voice.get().routeProblem).toMatch(/plays as before/);
+    FakeRelay.error = null;
+    await to("ear");
+    expect(voice.get().routeProblem).toBeNull();
+    // A phone call came in between.
+    speakers.relays[1].onBroken();
+    await settle();
+    expect(now()).toBe("speaker");
+    expect(ann.attachedElements).toHaveLength(1);
+  });
+
+  it("wakes the iPhone's element for the next call, without a new tap", async () => {
+    const { voice, target, speakers, to, now } = await start("output", IPHONE);
+    await to("ear");
+    const [relay] = speakers.relays;
+    voice.leave();
+    expect(relay.rest).toHaveBeenCalled();
+    await voice.join(target());
+    await settle();
+    expect(relay.wake).toHaveBeenCalledTimes(1);
+    expect(relay.to).toHaveBeenCalledTimes(1);
+    expect(now()).toBe("ear");
   });
 });
 

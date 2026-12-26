@@ -15,6 +15,16 @@ import {
   type MicPipeline,
 } from "./mic-pipeline.js";
 import type { RoomSoundName } from "./sound.js";
+import {
+  keptRoute,
+  type Relay,
+  type Route,
+  routeLine,
+  routesOf,
+  type Speakers,
+  speakersHere,
+  usualOf,
+} from "./sound-route.js";
 import { playRoomSound } from "./use-sound.js";
 import { voiceOptions, type createVoiceOptions } from "./voice-options.js";
 
@@ -80,6 +90,14 @@ export type VoiceState = {
   backCamera: boolean;
   /** Why the camera or the screen isn't shown. */
   videoProblem: string | null;
+  /** Where this phone can play the call; empty where nothing can be chosen. */
+  routes: readonly Route[];
+  /** Where it plays it now. */
+  route: Route | null;
+  /** The microphone stays open while muted, to keep the sound where it is. */
+  micHeld: boolean;
+  /** Why the sound isn't where it was asked to be. */
+  routeProblem: string | null;
 };
 
 const IDLE: VoiceState = {
@@ -99,6 +117,10 @@ const IDLE: VoiceState = {
   screen: false,
   backCamera: false,
   videoProblem: null,
+  routes: [],
+  route: null,
+  micHeld: false,
+  routeProblem: null,
 };
 
 /** Without a call that works there is nothing to see. */
@@ -123,6 +145,7 @@ type Deps = {
   pipeline: (onBroken: () => void) => MicPipeline;
   /** Loads what the pipeline will need. */
   loadStages: (denoise: boolean) => Promise<unknown>;
+  speakers: Speakers;
 };
 
 class Refused extends Error {
@@ -184,6 +207,7 @@ export function createVoice({
   options,
   pipeline,
   loadStages,
+  speakers,
 }: Deps) {
   let state = IDLE;
   const listeners = new Set<() => void>();
@@ -201,7 +225,7 @@ export function createVoice({
   let misses = 0;
   const players = new Set<HTMLMediaElement>();
   /** The sound of the others, for the echo guard. */
-  const others = new Map<unknown, MediaStreamTrack>();
+  const others = new Map<LiveKit.RemoteTrack, MediaStreamTrack>();
   /** The camera comes back by itself after a short break in the call. */
   let wantsCamera = false;
   /** Which of a phone's cameras it is: the front one, or the one on the back. */
@@ -209,6 +233,14 @@ export function createVoice({
   let flipping = false;
   /** The microphone is there, muted, for a recording to start with. */
   let standsBy = false;
+  /** Where the sound was sent; null leaves it to the phone. For the visit. */
+  let chosen: Route | null = null;
+  /** What there was to choose from when last looked at, in an earlier call too. */
+  let seen: readonly Route[] = [];
+  let relay: Relay | null = null;
+  let switching = false;
+  /** What the browser said of the last switch that failed. */
+  let routeError: string | null = null;
 
   const inCall = () =>
     state.phase === "connected" || state.phase === "reconnecting";
@@ -342,6 +374,12 @@ export function createVoice({
     return treating;
   };
   const listenToOthers = () => pipelineOf(micTrack())?.hear(audible());
+  /** On Android the sound stays at the ear only while the mic is open. */
+  const holdsMic = () => speakers.way === "microphone" && chosen !== null;
+  const keepMic = () => {
+    const track = micTrack();
+    if (track) track.stopOnMute = !holdsMic();
+  };
   options.subscribe(() => void treatMic());
 
   let applying: Promise<void> | null = null;
@@ -356,7 +394,8 @@ export function createVoice({
         const has = live.localParticipant.getTrackPublication(
           "microphone" as LiveKit.Track.Source,
         );
-        if (on || !standsBy || has || !state.canTalk) return;
+        const ready = standsBy || holdsMic();
+        if (on || !ready || has || !state.canTalk) return;
       }
       try {
         if (!on && !live.localParticipant.isMicrophoneEnabled) {
@@ -366,9 +405,9 @@ export function createVoice({
           });
           try {
             // Off, not only silent: the browser's recording sign goes out.
-            (track as LiveKit.LocalAudioTrack).stopOnMute = true;
+            (track as LiveKit.LocalAudioTrack).stopOnMute = !holdsMic();
             await track.mute();
-            if (room !== live || !standsBy) {
+            if (room !== live || !(standsBy || holdsMic())) {
               track.stop();
               continue;
             }
@@ -377,17 +416,30 @@ export function createVoice({
             track.stop();
             throw error;
           }
+          keepMic();
           set({ micProblem: null });
+          void seeRoutes();
           continue;
         }
         await live.localParticipant.setMicrophoneEnabled(on);
         // The call got a new room meanwhile: do the same there.
         if (room !== live) continue;
+        keepMic();
         void treatMic();
+        if (on) {
+          relay?.again();
+          // Now that it may be used, the browser says what there is.
+          void seeRoutes();
+        }
         if (on) set({ micProblem: null });
         if (live.localParticipant.isMicrophoneEnabled !== on) return;
       } catch (error) {
         if (room !== live) continue;
+        if (holdsMic()) {
+          // It may be the place that is gone, not the microphone.
+          await playAsUsual(error);
+          continue;
+        }
         // Off again, so that the button shows what is true.
         set({ micProblem: micMessage(error) });
         if (on) settings.set({ muted: true });
@@ -416,11 +468,119 @@ export function createVoice({
   const applySettings = () => {
     const { deafened } = settings.get();
     for (const player of players) player.muted = deafened;
+    relay?.mute(deafened);
     listenToOthers();
     void applyMic();
     beat();
   };
   settings.subscribe(applySettings);
+
+  // ── where a phone plays the call ────────────────────────────────────────
+
+  const play = (track: LiveKit.RemoteTrack) => {
+    const player = track.attach();
+    player.muted = settings.get().deafened;
+    player.style.display = "none";
+    document.body.append(player);
+    players.add(player);
+  };
+  const stopPlaying = (track: LiveKit.RemoteTrack) => {
+    for (const player of track.detach()) {
+      // A picture's element belongs to the page.
+      if (players.delete(player)) player.remove();
+    }
+  };
+  const showRoute = () => {
+    const route = chosen ?? usualOf(seen) ?? null;
+    set({ route, micHeld: holdsMic() });
+  };
+
+  /** Sends the sound where it was asked to go. Throws if that didn't work. */
+  const routeSound = async (): Promise<void> => {
+    if (speakers.way === "output") {
+      if (chosen) {
+        relay ??= speakers.relay(() => void playAsUsual("it stopped"));
+        // Nothing may wait before this: it is only allowed in a tap.
+        await relay.to(chosen);
+        relay.mute(settings.get().deafened);
+        for (const track of others.keys()) stopPlaying(track);
+        relay.hear(others.values());
+      } else if (relay) {
+        relay.close();
+        relay = null;
+        for (const track of others.keys()) {
+          if (track.attachedElements.length === 0) play(track);
+        }
+      }
+      return;
+    }
+    const live = room;
+    if (!live) return;
+    keepMic();
+    const id = chosen?.id ?? "default";
+    const there = await live.switchActiveDevice("audioinput", id);
+    if (room !== live) return;
+    if (chosen && !there) throw new Error("another device was used");
+    const track = micTrack();
+    // Muted, LiveKit leaves it as it is until it is on again.
+    if (track?.isMuted && chosen) await track.restartTrack();
+    else if (track?.isMuted) track.stop();
+    // Not waited for: it may be what asked for this.
+    void applyMic();
+    void treatMic();
+  };
+
+  /** Whatever went wrong: nobody is left without sound. */
+  const playAsUsual = async (why: unknown): Promise<void> => {
+    chosen = null;
+    const { name, message } = (why ?? {}) as Partial<Error>;
+    routeError = typeof why === "string" ? why : `${name}: ${message}`;
+    set({
+      routeProblem: "The sound couldn't be switched. It plays as before.",
+    });
+    showRoute();
+    try {
+      await routeSound();
+    } catch (error) {
+      // The microphone was let go for the switch, and doesn't come back.
+      set({ micProblem: micMessage(error) });
+      settings.set({ muted: true });
+    }
+  };
+
+  const setRoute = async (route: Route): Promise<void> => {
+    if (!inCall() || switching) return;
+    switching = true;
+    chosen = route.id === usualOf(seen)?.id ? null : route;
+    set({ routeProblem: null });
+    try {
+      await routeSound();
+      routeError = null;
+    } catch (error) {
+      await playAsUsual(error);
+    } finally {
+      switching = false;
+    }
+    showRoute();
+  };
+
+  /** Looks at what there is to choose from, and drops a choice that is over. */
+  const seeRoutes = async (): Promise<void> => {
+    if (!speakers.way || !room) return;
+    const devices = await speakers.list().catch(() => null);
+    if (!devices || !inCall()) return;
+    // Without a microphone, there is nothing to move the sound with.
+    const can = speakers.way === "output" || state.canTalk;
+    const routes = can ? routesOf(speakers.way, devices) : [];
+    const kept = keptRoute(chosen, seen, routes);
+    const over = chosen !== null && kept === null;
+    chosen = kept;
+    seen = routes;
+    set({ routes: routes.length > 1 ? routes : [] });
+    showRoute();
+    if (over) await routeSound().catch(playAsUsual);
+  };
+  speakers.onChange(() => void seeRoutes());
 
   // ── camera and screens ──────────────────────────────────────────────────
 
@@ -576,6 +736,7 @@ export function createVoice({
     for (const player of players) player.remove();
     players.clear();
     others.clear();
+    relay?.hear([]);
     void old?.disconnect().catch(() => undefined);
   };
 
@@ -586,6 +747,7 @@ export function createVoice({
     const was = inCall();
     clearInterval(timer);
     drop();
+    relay?.rest();
     set({ ...IDLE, phase: "failed", target, problem, elsewhere });
     if (target && was) gone(target);
     if (was) sound("leave");
@@ -657,6 +819,7 @@ export function createVoice({
           echoCancellation: (options.phone ? "all" : true) as boolean,
           noiseSuppression: true,
           autoGainControl: true,
+          ...(holdsMic() && chosen && { deviceId: { exact: chosen.id } }),
         },
         // Muted means off: the browser's recording sign goes out too.
         publishDefaults: {
@@ -680,21 +843,17 @@ export function createVoice({
             lookAround();
             return;
           }
-          const player = track.attach();
-          player.muted = settings.get().deafened;
-          player.style.display = "none";
-          document.body.append(player);
-          players.add(player);
           others.set(track, track.mediaStreamTrack);
+          if (relay) relay.hear(others.values());
+          else play(track);
           listenToOthers();
         })
         .on(RoomEvent.TrackUnsubscribed, (track) => {
-          if (others.delete(track)) listenToOthers();
-          for (const player of track.detach()) {
-            // A picture's element belongs to the page.
-            if (!players.delete(player)) continue;
-            player.remove();
+          if (others.delete(track)) {
+            relay?.hear(others.values());
+            listenToOthers();
           }
+          stopPlaying(track);
           if (here()) lookAround();
         })
         .on(RoomEvent.TrackMuted, () => here() && lookAround())
@@ -720,6 +879,7 @@ export function createVoice({
         .on(RoomEvent.ParticipantPermissionsChanged, (_before, person) => {
           if (!here() || person !== next.localParticipant) return;
           set({ canTalk: person.permissions?.canPublish ?? false });
+          void seeRoutes();
           applySettings();
         })
         .on(RoomEvent.AudioPlaybackStatusChanged, () => {
@@ -772,6 +932,8 @@ export function createVoice({
       clearInterval(timer);
       timer = setInterval(beat, BEAT_MS);
       if (!back) sound("join");
+      if (relay && chosen) void relay.wake(chosen).catch(playAsUsual);
+      void seeRoutes();
       applySettings();
       lookAround();
       if (wantsCamera) void setCamera(true, true);
@@ -821,6 +983,7 @@ export function createVoice({
       wantsCamera = false;
       clearInterval(timer);
       drop();
+      relay?.rest();
       set(IDLE);
       if (target && was) gone(target);
       if (was) sound("leave");
@@ -836,6 +999,15 @@ export function createVoice({
     setCamera: (on: boolean) => setCamera(on),
     flipCamera,
     setScreen,
+    /** From a tap: plays the call at the ear, out loud, or in a headset. */
+    setRoute,
+    /** What the phone offers for that, for the voice settings. */
+    routeReport: async (): Promise<string> =>
+      routeLine(
+        speakers.way,
+        await speakers.list().catch(() => []),
+        routeError,
+      ),
     /** Raises one's hand, or lowers it. */
     setHand(hand: boolean): void {
       if (!inCall()) return;
@@ -863,6 +1035,7 @@ export function createVoice({
       call += 1;
       clearInterval(timer);
       drop();
+      relay?.rest();
       set(IDLE);
     },
   };
@@ -876,6 +1049,7 @@ export const voice = createVoice({
   options: voiceOptions,
   pipeline: createMicPipeline,
   loadStages: loadMicStages,
+  speakers: speakersHere(voiceOptions.phone),
 });
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", () => voice.close());

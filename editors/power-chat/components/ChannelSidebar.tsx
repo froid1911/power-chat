@@ -27,6 +27,7 @@ import {
   SpeakerIcon,
 } from "./icons.js";
 import { PersonButton } from "./ProfileCard.js";
+import { RouteButton } from "./RouteButton.js";
 import { Avatar, IconButton } from "./ui.js";
 
 export function ChannelIcon({
@@ -299,7 +300,13 @@ export function ChannelSidebar({
             >
               {callPlace.name}
             </button>
+            {call?.routeProblem && (
+              <p role="status" className="text-[12px] text-[var(--pc-text-2)]">
+                {call.routeProblem}
+              </p>
+            )}
           </div>
+          <RouteButton small />
           {call?.camera && (
             <IconButton
               label="Turn off the camera"

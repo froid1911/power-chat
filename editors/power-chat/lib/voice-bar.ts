@@ -11,6 +11,8 @@ import { voice } from "./voice.js";
 
 const open = new Map<string, number>();
 let bar: HTMLElement | null = null;
+/** The places to play the call are on show. */
+let choosing = false;
 
 function button(label: string, css: string, onClick: () => void) {
   const element = document.createElement("button");
@@ -22,7 +24,7 @@ function button(label: string, css: string, onClick: () => void) {
 }
 
 function render(): void {
-  const { phase, target, canTalk, camera, screen } = voice.get();
+  const { phase, target, canTalk, camera, screen, ...sound } = voice.get();
   const live = phase === "connected" || phase === "reconnecting";
   bar?.remove();
   bar = null;
@@ -64,6 +66,32 @@ function render(): void {
     );
   }
   const plain = "background:#352e47;color:#f3eefc";
+  const { routes, route, routeProblem } = sound;
+  if (route && routes.length > 0) {
+    const other = routes.find((r) => r.id !== route.id);
+    const toggle = button(
+      route.name,
+      `min-height:44px;${route.kind === "speaker" ? "background:#3dd6c4;color:#06231f" : plain}`,
+      () => {
+        if (routes.length === 2 && other) void voice.setRoute(other);
+        else {
+          choosing = !choosing;
+          render();
+        }
+      },
+    );
+    toggle.setAttribute("aria-label", `Sound: ${route.name}`);
+    bar.append(toggle);
+    for (const r of choosing && routes.length > 2 ? routes : []) {
+      if (r.id !== route.id) {
+        const pick = () => {
+          choosing = false;
+          void voice.setRoute(r);
+        };
+        bar.append(button(r.name, `min-height:44px;${plain}`, pick));
+      }
+    }
+  }
   if (camera) {
     bar.append(button("Stop video", plain, () => void voice.setCamera(false)));
   }
@@ -73,13 +101,20 @@ function render(): void {
     );
   }
   bar.append(button("Leave", plain, () => voice.leave()));
+  if (routeProblem) {
+    const line = document.createElement("span");
+    line.setAttribute("role", "status");
+    line.style.cssText = "flex-basis:100%;padding:0 10px 4px";
+    line.textContent = routeProblem;
+    bar.append(line);
+  }
   document.body.append(bar);
 }
 
 let last = "";
 /** Draws again only for what the bar shows, not each time someone speaks. */
 function update(): void {
-  const { phase, target, canTalk, camera, screen } = voice.get();
+  const { phase, target, canTalk, camera, screen, ...sound } = voice.get();
   const { muted, deafened } = audioSettings.get();
   const next = JSON.stringify([
     phase,
@@ -89,6 +124,9 @@ function update(): void {
     camera,
     screen,
     muted || deafened,
+    sound.routes,
+    sound.route,
+    sound.routeProblem,
     !!target && open.has(target.serverId),
   ]);
   if (next === last) return;

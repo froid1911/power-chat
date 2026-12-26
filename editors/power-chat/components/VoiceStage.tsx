@@ -32,6 +32,7 @@ import {
   RecordingsDialog,
   RecordingSign,
 } from "./Recording.js";
+import { RouteButton } from "./RouteButton.js";
 import { Avatar, GhostButton } from "./ui.js";
 import { VoiceSettings } from "./VoiceSettings.js";
 
@@ -363,10 +364,13 @@ export function VoiceStage({
           ? "Reconnecting…"
           : joined && !call?.canTalk
             ? "You can listen and watch here. Talking takes write access to this room."
-            : joined && (call?.micProblem ?? call?.videoProblem)
-              ? (call?.micProblem ?? call?.videoProblem)
+            : joined &&
+                (call?.micProblem ?? call?.videoProblem ?? call?.routeProblem)
+              ? (call.micProblem ?? call.videoProblem ?? call.routeProblem)
               : joined && muted
-                ? "Your mic is off."
+                ? call?.micHeld
+                  ? "You're muted. The phone keeps the mic open for this speaker, but nothing is sent."
+                  : "Your mic is off."
                 : inTalk
                   ? null
                   : joined && voiceOptions.phone
@@ -549,6 +553,7 @@ export function VoiceStage({
                   )}
                 </>
               )}
+              <RouteButton />
               <div ref={reactButton}>
                 <RoundButton
                   label="React"
