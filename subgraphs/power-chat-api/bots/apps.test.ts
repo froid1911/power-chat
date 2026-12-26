@@ -211,6 +211,103 @@ describe("a vault", () => {
     expect(rowsIn(found)).toHaveLength(1);
     expect(found).not.toMatch(/contested|rewrite|four/);
   });
+
+  describe("tells of its sources", () => {
+    const source = (id: string, createdAt: string, more: object = {}) => ({
+      id,
+      type: "bai/source",
+      name: id,
+      // When notes were taken from it, which isn't when it was added.
+      changedAt: "2026-12-24T09:00:00.000Z",
+      state: {
+        ...{ title: `The ${id}`, status: "EXTRACTED", sourceType: "ARTICLE" },
+        ...{ createdAt, content: `All about the ${id}.`, extractedClaims: [] },
+        ...more,
+      },
+    });
+    const withSources = async () => {
+      const chat = await ready();
+      chat.vault.records.push(
+        source("lease", "2026-12-02T09:00:00.000Z", {
+          ...{ createdBy: "Mira Holt", extractedClaims: ["note-lease"] },
+          provenance: { author: "J. Byrd", url: "https://a.example/lease" },
+        }),
+        source("survey", "2026-12-20T09:00:00.000Z", { status: "INBOX" }),
+        source("salaries", "2026-12-22T09:00:00.000Z"),
+      );
+      return chat;
+    };
+    const vault = "Team vault";
+
+    it("the one that was added last first", async () => {
+      const chat = await withSources();
+      const found = await chat.tool("vault_sources", { vault });
+      const rows = rowsIn(found);
+      expect(rows.map(({ title }) => title)).toEqual([
+        "The salaries",
+        "The survey",
+        "The lease",
+      ]);
+      expect(rows[1]).toMatchObject({ status: "inbox", kind: "Source" });
+      expect(rows[2]).toMatchObject({
+        "added by": "Mira Holt",
+        author: "J. Byrd",
+        address: "https://a.example/lease",
+        "notes taken from it": 1,
+      });
+      expect(found).toContain("There are 3 in all.");
+      const words = { vault, words: "about the survey" };
+      const some = await chat.tool("vault_sources", words);
+      expect(rowsIn(some)[0]).toMatchObject({ title: "The survey" });
+      const none = { vault, words: "volcano" };
+      expect(await chat.tool("vault_sources", none)).toMatch(/^No source/);
+    });
+
+    it("reads one, a long one in pieces, and cites it later too", async () => {
+      const chat = await withSources();
+      const content = `${"a".repeat(12_000)}THE END`;
+      const long = source("book", "2026-12-23T09:00:00.000Z", { content });
+      chat.vault.records.push(long);
+      const read: string[] = [];
+      const { text } = await chat.answer(async ({ call }) => {
+        await call("vault_sources", { vault });
+        read.push(await call("read_note", { id: "d1" }));
+        read.push(await call("read_note", { id: "d1", from: 12_000 }));
+        return said("It has an end [[d1]].");
+      });
+      expect(read[0]).toContain("It has 12007 letters. Go on from 12000.");
+      expect(read[0]).not.toContain("THE END");
+      expect(rowsIn(read[1])[0]).toMatchObject({ text: "THE END" });
+      expect(text).toContain(
+        "1. [The book](<?drive=vault-1&document=book&kind=bai%2Fsource>)",
+      );
+      const later = await chat.answer(() =>
+        Promise.resolve(said("Yes [[d1]].")),
+      );
+      expect(later.text).toContain("[The book]");
+    });
+
+    it("but not of a closed one, nor by how many there are", async () => {
+      const chat = await withSources();
+      chat.vault.closed.set("salaries", new Set(["ann"]));
+      chat.vault.readers = "ALL";
+      const found = await chat.tool("vault_sources", { vault });
+      expect(found).not.toContain("salaries");
+      expect(found).toContain("There are 2 in all.");
+    });
+
+    it("but of none where only some topics are ticked", async () => {
+      const chat = await withSources();
+      await chat.connect("vault-1", ["office"]);
+      let names: string[] = [];
+      await chat.answer(({ tools }) => {
+        names = tools.map(({ name }) => name);
+        return Promise.resolve(said("Yes"));
+      });
+      expect(names).toContain("search_vault");
+      expect(names).not.toContain("vault_sources");
+    });
+  });
 });
 
 describe("records", () => {

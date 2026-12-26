@@ -516,9 +516,9 @@ export function WhatItReads({
             onChange={setTopics}
           />
           <Note>
-            It finds only notes with one of these topics. Maps have no topics,
-            so it doesn't read them then. Something that nobody should hear of
-            belongs in a vault of its own.
+            It finds only notes with one of these topics. Maps and sources have
+            no topics, so it doesn't read them then. Something that nobody
+            should hear of belongs in a vault of its own.
           </Note>
         </>
       )}

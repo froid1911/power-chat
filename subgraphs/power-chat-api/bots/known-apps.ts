@@ -43,10 +43,11 @@ const KNOWN: Record<string, KnownType> = {
   "grant-management/source": { name: "Sources", one: "Source" },
 };
 
-/** What the vault's search finds, as people call it. */
+/** What a bot can read of a vault, as people call it. */
 const IN_VAULTS: Record<string, { name: string; one: string }> = {
   "bai/knowledge-note": { name: "Notes", one: "Note" },
   "bai/moc": { name: "Maps", one: "Map" },
+  "bai/source": { name: "Sources", one: "Source" },
   "bai/research-claim": { name: "Claims", one: "Claim" },
   "bai/tension": { name: "Contradictions", one: "Contradiction" },
   "bai/observation": { name: "Observations", one: "Observation" },
@@ -126,7 +127,7 @@ export function knownTypesOf(editor: string | null): string[] {
   return is ? Object.keys(KNOWN).filter((type) => is.test(type)) : [];
 }
 
-/** Whether a vault's search finds documents of a type. */
+/** Whether a bot can read documents of a type in a vault. */
 export const isInVaults = (type: string) => Object.hasOwn(IN_VAULTS, type);
 
 export const isKnownType = (type: string) => Object.hasOwn(KNOWN, type);
