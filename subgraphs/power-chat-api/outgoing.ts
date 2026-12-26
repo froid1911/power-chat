@@ -305,15 +305,19 @@ export class Outgoing {
     return this.show(by, id);
   }
 
-  /** Only the owner changes it. The others can pause it, and no more. */
+  /**
+   * Only the owner changes what it does. The others can pause it, and choose
+   * its picture, which leads nowhere.
+   */
   async update(by: OutgoingBy, webhookId: string, input: OutgoingInput) {
     const { serverId, state, actor } = by;
     const row = await this.own(await this.deps.db(), serverId, webhookId);
-    const { paused, ...rest } = input;
+    const { paused, picture, ...rest } = input;
+    const face = picture !== undefined && { picture: checkedPicture(picture) };
     if (row.made_by !== actor) {
       if (Object.values(rest).some(given) || paused === false) {
         throw refused(
-          "Only whoever made this webhook can change it. You can pause or delete it.",
+          "Only whoever made this webhook can change it. You can give it a picture, pause it or delete it.",
           "NOT_YOURS",
         );
       }
@@ -328,19 +332,24 @@ export class Outgoing {
     await this.changing(serverId, async (db) => {
       const before = await this.own(db, serverId, webhookId);
       if (before.made_by !== actor) {
-        if (paused) await changeOutgoing(db, webhookId, { paused });
+        if (paused || face) {
+          await changeOutgoing(db, webhookId, {
+            ...face,
+            ...(paused && { paused }),
+          });
+        }
         return;
       }
       const others = (await outgoingOf(db, serverId)).filter(
         ({ id }) => id !== webhookId,
       );
-      const { name, word, color, picture, channelIds, people } = input;
+      const { name, word, color, channelIds, people } = input;
       const newSecret = given(secret) ? checkedSecret(secret) : undefined;
       await changeOutgoing(db, webhookId, {
         ...(given(name) && { name: await this.checkedName(name, by) }),
         ...(given(word) && { word: await this.checkedWord(word, by, others) }),
         ...(color !== undefined && { color: checkedColor(color) }),
-        ...(picture !== undefined && { picture: checkedPicture(picture) }),
+        ...face,
         ...(given(channelIds) && {
           channel_ids: JSON.stringify(
             checkedChannels(channelIds, state, actor),

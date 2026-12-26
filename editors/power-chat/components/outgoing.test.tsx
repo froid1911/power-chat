@@ -273,6 +273,18 @@ describe("its page", () => {
     expect(html).toContain("How to connect t3code");
     expect(page(webhook({ standing: "PAUSED" }))).toContain(">Resume<");
   });
+  it("has a picture that every administrator can choose", () => {
+    const theirs = { isMine: false, madeBy: BOB, madeByName: "Bob" };
+    for (const one of [{}, theirs]) {
+      expect(page(webhook(one))).toContain(">Add a picture</button>");
+      const html = page(
+        webhook({ ...one, picture: "data:image/png;base64,x" }),
+      );
+      expect(html).toContain(">Change picture</button>");
+      expect(html).toContain(">Remove</button>");
+    }
+    expect(page(webhook(theirs))).toContain("You can give it a picture");
+  });
   it("lets another administrator only pause and delete it, and says why", () => {
     const theirs = { isMine: false, madeBy: BOB, madeByName: "Bob" };
     const html = page(webhook(theirs));

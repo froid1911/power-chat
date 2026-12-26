@@ -463,7 +463,7 @@ A webhook that goes out sends messages from the chat to a service: a tool that s
 @fleet fix the login test in power-chat
 ```
 
-the service gets "fix the login test in power-chat", who wrote it and where, and an address to answer at. The message gets a 📨 once the service has taken it. Answers come as replies to the message, with the webhook's name and picture. Whoever replies to an answer, or to the first message, goes on with the talk without writing the word again. Administrators make them in the server settings, up to 10 in a chat.
+the service gets "fix the login test in power-chat", who wrote it and where, and an address to answer at. The message gets a 📨 once the service has taken it. Answers come as replies to the message, with the webhook's name and picture. Whoever replies to an answer, or to the first message, goes on with the talk without writing the word again. Administrators make them in the server settings, up to 10 in a chat. Whoever makes one can change it later; every other administrator can give it a picture, pause it or delete it.
 
 **What goes out, and what doesn't.** Only a message that starts with the word, followed by a space or a new line, or a reply inside such a talk. Only new messages that people write, in the channels chosen for the webhook: text and announcement channels, private ones too. Never from voice rooms, groups or direct messages, never an edit, and never what a bot or a webhook writes, so two services can't keep each other busy. Files aren't sent along.
 
