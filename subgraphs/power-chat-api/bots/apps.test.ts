@@ -498,8 +498,8 @@ describe("who may hear of it", () => {
     expect(dan.text).not.toContain("?ask=");
   });
 
-  it("offers no private answer where it takes no direct messages", async () => {
-    const chat = await ready({ directMessages: false });
+  it("offers no private answer to whom it takes no direct messages from", async () => {
+    const chat = await ready({ directAskers: "OWNER" });
     chat.vault.readers = new Set(["ann"]);
     const { text } = await chat.answer(async ({ call }) => {
       const why = await call("search_vault", {

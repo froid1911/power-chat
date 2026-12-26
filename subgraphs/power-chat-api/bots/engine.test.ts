@@ -289,9 +289,50 @@ describe("where and to whom it doesn't answer", () => {
       expect([all.asked, all.posts, all.works]).toEqual([[], [], []]);
     }
     const all = await standIn();
-    const id = await all.make({ directMessages: false });
+    const id = await all.make({ directAskers: "NOBODY" });
     await all.ask(all.talk("cleo", id), "cleo", "hi");
     expect(all.asked).toEqual([]);
+  });
+
+  it("is set apart from who may ask it in a channel", async () => {
+    // Who is answered: in the channel, and directly. Ann runs it.
+    const answers = async (settings: Partial<BotInput>, who: string) => {
+      const all = await standIn();
+      const id = await all.make({ name: "Fred", ...settings });
+      await all.ask("general-id", who, "@Fred hi");
+      const there = all.asked.length;
+      await all.ask(all.talk(who, id), who, "hi");
+      return [there, all.asked.length - there];
+    };
+    const forMe = { directAskers: "OWNER" } as const;
+    expect(await answers(forMe, "ann")).toEqual([1, 1]);
+    expect(await answers(forMe, "cleo")).toEqual([1, 0]);
+    const forSome = {
+      directAskers: "PEOPLE",
+      directAskerIds: ["cleo"],
+    } as const;
+    expect(await answers(forSome, "ann")).toEqual([1, 1]);
+    expect(await answers(forSome, "cleo")).toEqual([1, 1]);
+    expect(await answers(forSome, "dan")).toEqual([1, 0]);
+    expect(await answers({ directAskers: "NOBODY" }, "ann")).toEqual([1, 0]);
+    // The other way round: only directly.
+    const quiet = { askers: "OWNER", ...forSome } as const;
+    expect(await answers(quiet, "cleo")).toEqual([0, 1]);
+    // "Everyone" means those who may ask it in a channel.
+    const all = { askers: "OWNER", directAskers: "EVERYONE" } as const;
+    expect(await answers(all, "cleo")).toEqual([0, 0]);
+  });
+
+  it("is for everyone in its channels, and not for the rest of the chat", async () => {
+    const all = await standIn();
+    const id = await all.make({ directAskers: "EVERYONE" });
+    await all.ask(all.talk("cleo", id), "cleo", "hi");
+    expect(all.asked).toHaveLength(1);
+    // Now it is in a private channel alone, which cleo can't open.
+    await all.bots.setChannel(all.by("ann"), id, "ops-id", "MENTIONED", false);
+    await all.bots.removeChannel(all.by("ann"), id, "general-id");
+    await all.ask(all.talk("cleo", id), "cleo", "and now?");
+    expect(all.asked).toHaveLength(1);
   });
 });
 

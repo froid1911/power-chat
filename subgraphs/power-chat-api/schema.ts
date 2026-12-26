@@ -6,6 +6,7 @@ import { ph } from "document-model";
 import {
   APP_KINDS,
   ASKERS,
+  DIRECT_ASKERS,
   LISTENING,
   PROVIDERS,
   RUN_RESULTS,
@@ -215,6 +216,12 @@ export const PowerChatBotAskers = ph.enum("PowerChatBotAskers", {
   values: ASKERS,
 });
 
+export const PowerChatBotDirectAskers = ph.enum("PowerChatBotDirectAskers", {
+  description:
+    "Who may write to a bot directly: nobody, its owner alone, its owner and some people, or everyone who may ask it in one of its channels.",
+  values: DIRECT_ASKERS,
+});
+
 export const PowerChatBotStanding = ph.enum("PowerChatBotStanding", {
   description:
     "Only one that is ON answers. OWNER_GONE: whoever is responsible for it is no longer an administrator. LIMIT_REACHED: its money for the day or the month is used up.",
@@ -296,7 +303,8 @@ export const PowerChatBot = ph.object("PowerChatBot", {
     apps: ph.list(ph.String({ required: true }), { required: true }),
     askers: ph.ref(PowerChatBotAskers, { required: true }),
     askerIds: ph.list(ph.String({ required: true }), { required: true }),
-    directMessages: ph.Boolean({ required: true }),
+    directAskers: ph.ref(PowerChatBotDirectAskers, { required: true }),
+    directAskerIds: ph.list(ph.String({ required: true }), { required: true }),
     monthlyLimitUsd: ph.Float({ required: true }),
     dailyLimitUsd: ph.Float({ required: true }),
     /** Of each person, a day. */
@@ -487,8 +495,9 @@ export const PowerChatBotFace = ph.object("PowerChatBotFace", {
     awake: ph.Boolean({ required: true }),
     /** Why not, for people. */
     awayWhy: ph.String(),
-    /** Whether the viewer may ask it. */
+    /** Whether the viewer may ask it in its channels. */
     mayAsk: ph.Boolean({ required: true }),
+    /** Whether they may write to it directly. */
     directMessages: ph.Boolean({ required: true }),
     /** The channels it reads, but only those that the viewer sees. */
     channelIds: ph.list(ph.String({ required: true }), { required: true }),

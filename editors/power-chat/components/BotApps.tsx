@@ -1,6 +1,6 @@
 /** The apps next to the chat that a bot reads, such as a knowledge vault. */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { BotApp, BotAppChoice, BotAppType } from "../lib/api.js";
+import type { Bot, BotApp, BotAppChoice, BotAppType } from "../lib/api.js";
 import { goesTo } from "../lib/bots.js";
 import { useChatEvents } from "../lib/chat.js";
 import { useBotFaces } from "../lib/profiles.js";
@@ -25,6 +25,14 @@ const NAMED = 3;
 const MANY_TOPICS = 8;
 /** What someone changes elsewhere comes in one go. */
 const GATHER_MS = 400;
+
+/** Who can ask about an app that isn't for everyone in a channel. */
+const directly = ({ directAskers, ownerName }: Bot): string =>
+  directAskers === "EVERYONE"
+    ? "Whoever can open it may ask the bot directly."
+    : directAskers === "PEOPLE"
+      ? "The people who may message the bot can ask it directly, if they can open it."
+      : `${ownerName} can ask the bot directly.`;
 
 /** Choosing another one, or what it reads in one of them. */
 type Opened = "NEW" | { driveId: string };
@@ -289,9 +297,9 @@ function Line({
                   </li>
                 ))}
               </ul>
-              {bot.directMessages && (
+              {bot.directAskers !== "NOBODY" && (
                 <p className="mt-1.5 text-[12.5px] text-[var(--pc-text-2)]">
-                  Whoever can open it may ask the bot directly.
+                  {directly(bot)}
                 </p>
               )}
             </Notice>

@@ -1,10 +1,16 @@
 /** Where a bot reads and speaks, and who may ask it. */
 import { useId, useState } from "react";
-import type { BotAskers, BotChannel, BotListening } from "../lib/api.js";
+import type { BotChannel, BotDirectAskers, BotListening } from "../lib/api.js";
 import { peopleAmong } from "../lib/bot-faces.js";
-import { ASKERS, goesTo, LISTENING, longDay } from "../lib/bots.js";
+import {
+  ASKERS,
+  DIRECT_ASKERS,
+  goesTo,
+  LISTENING,
+  longDay,
+} from "../lib/bots.js";
 import { useBotFaces } from "../lib/profiles.js";
-import { type Channel, visibleChannels } from "../lib/server.js";
+import { type Channel, type Member, visibleChannels } from "../lib/server.js";
 import { channelChoices } from "../lib/webhooks.js";
 import { type BotPageProps, Notice, Setting } from "./bot-parts.js";
 import { MemberChecklist } from "./ChannelAccessDialog.js";
@@ -297,94 +303,136 @@ function AddPlace({
   );
 }
 
+/** Two questions, because what is said directly nobody else in the chat sees. */
 function Askers({ state, bot, busy, save }: BotPageProps) {
-  const ids = useId();
+  const { ownerName } = bot;
+  const members = peopleAmong(state.members).filter((m) => m.id !== bot.owner);
+  return (
+    <>
+      <WhoMay
+        title="Who may ask it in its channels"
+        choices={ASKERS}
+        chosen={bot.askers}
+        ids={bot.askerIds}
+        onSave={(askers, askerIds) => save({ askers, askerIds })}
+        {...{ members, ownerName, busy }}
+      />
+      <WhoMay
+        title="Who may message it directly"
+        hint="In a direct message, nobody else sees what is asked and answered."
+        choices={DIRECT_ASKERS}
+        chosen={bot.directAskers}
+        ids={bot.directAskerIds}
+        onSave={(directAskers, directAskerIds) =>
+          save({ directAskers, directAskerIds })
+        }
+        {...{ members, ownerName, busy }}
+      />
+    </>
+  );
+}
+
+function WhoMay<Kind extends BotDirectAskers>({
+  title,
+  hint,
+  choices,
+  chosen,
+  ids,
+  members,
+  ownerName,
+  busy,
+  onSave,
+}: {
+  title: string;
+  hint?: string;
+  choices: Readonly<Record<Kind, string>>;
+  chosen: Kind;
+  /** The people chosen, where it is some. */
+  ids: readonly string[];
+  members: Member[];
+  ownerName: string;
+  busy: boolean;
+  onSave: (kind: Kind, ids: string[]) => Promise<boolean>;
+}) {
+  const group = useId();
   /** Chosen here and not saved yet: it needs people first. */
   const [choosing, setChoosing] = useState(false);
   const [picked, setPicked] = useState<Set<string> | null>(null);
-  const askers: BotAskers = choosing ? "PEOPLE" : bot.askers;
-  const people = peopleAmong(state.members).filter((m) => m.id !== bot.owner);
-  const kept = new Set(bot.askerIds);
-  const now = picked ?? kept;
+  const some = (kind: Kind) => kind === "PEOPLE";
+  const kinds = Object.keys(choices) as Kind[];
+  const now = choosing ? kinds.find(some) : chosen;
+  const kept = new Set(ids);
+  const people = picked ?? kept;
   const dirty =
-    askers === "PEOPLE" &&
+    now === "PEOPLE" &&
     (choosing ||
-      now.size !== kept.size ||
-      [...now].some((id) => !kept.has(id)));
+      people.size !== kept.size ||
+      [...people].some((id) => !kept.has(id)));
   useHeld(dirty);
-  const choose = (next: BotAskers) => {
+  const undo = () => {
+    setChoosing(false);
     setPicked(null);
-    setChoosing(next === "PEOPLE" && bot.askers !== "PEOPLE");
-    if (next !== "PEOPLE" && next !== bot.askers) void save({ askers: next });
+  };
+  const choose = (next: Kind) => {
+    setPicked(null);
+    setChoosing(some(next) && !some(chosen));
+    if (!some(next) && next !== chosen) void onSave(next, []);
   };
   return (
     <section>
-      <Heading>Who may ask it</Heading>
+      <Heading>{title}</Heading>
+      {hint && (
+        <p className="mb-1.5 text-[12.5px] text-[var(--pc-text-2)]">{hint}</p>
+      )}
       <fieldset className="mb-2 space-y-1 text-[14px]" disabled={busy}>
-        <legend className="sr-only">Who may ask it</legend>
-        {(Object.keys(ASKERS) as BotAskers[]).map((kind) => (
-          <label key={kind} className="flex items-center gap-2.5 py-1">
+        <legend className="sr-only">{title}</legend>
+        {kinds.map((kind) => (
+          <label
+            key={kind}
+            className="flex items-center gap-2.5 py-1 pointer-coarse:min-h-11"
+          >
             <input
               type="radio"
-              name={`${ids}-askers`}
+              name={group}
               className="accent-[var(--pc-amber)]"
-              checked={askers === kind}
+              checked={now === kind}
               onChange={() => choose(kind)}
             />
-            {ASKERS[kind]}
+            <span className="min-w-0 break-words">
+              {kind === "OWNER"
+                ? `Only ${ownerName}, who runs it`
+                : choices[kind]}
+            </span>
           </label>
         ))}
       </fieldset>
-      {askers === "PEOPLE" && (
+      {now === "PEOPLE" && (
         <div className="mb-3 max-w-md">
           <MemberChecklist
-            members={people}
-            selected={now}
+            members={members}
+            selected={people}
             onChange={setPicked}
           />
           <p className="mt-2 mb-2 text-[12.5px] text-[var(--pc-text-2)]">
-            {bot.ownerName} runs it and may always ask.
+            {`${ownerName} runs it and always may.`}
           </p>
           <div className="flex flex-wrap gap-2">
             <PrimaryButton
               disabled={busy || !dirty}
               onClick={() =>
-                void save({ askers: "PEOPLE", askerIds: [...now] }).then(
-                  (ok) => {
-                    if (!ok) return;
-                    setChoosing(false);
-                    setPicked(null);
-                  },
-                )
+                void onSave(now, [...people]).then((ok) => ok && undo())
               }
             >
               Save people
             </PrimaryButton>
             {dirty && (
-              <GhostButton
-                disabled={busy}
-                onClick={() => {
-                  setChoosing(false);
-                  setPicked(null);
-                }}
-              >
+              <GhostButton disabled={busy} onClick={undo}>
                 Undo
               </GhostButton>
             )}
           </div>
         </div>
       )}
-      <Setting
-        title="Direct messages"
-        hint="Whoever may ask it can also write to it directly."
-      >
-        <Switch
-          label="Direct messages"
-          checked={bot.directMessages}
-          disabled={busy}
-          onChange={(directMessages) => void save({ directMessages })}
-        />
-      </Setting>
     </section>
   );
 }
