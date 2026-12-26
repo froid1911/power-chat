@@ -64,7 +64,10 @@ export class BotRooms {
 
   /** After a break in the stream. */
   refresh(): void {
-    for (const [id, { open }] of this.entries) if (open > 0) void this.load(id);
+    // A list of its own: loading one puts it last, and it would come up again
+    // without end.
+    for (const [id, { open }] of [...this.entries])
+      if (open > 0) void this.load(id);
   }
 
   /** Asks for it, once at a time. Resolves with what is known then. */

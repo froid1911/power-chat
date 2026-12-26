@@ -211,6 +211,17 @@ describe("the room of one", () => {
     expect(ask).toHaveBeenCalledTimes(2);
   });
 
+  it("asks once for each open one after a break", async () => {
+    const ask = vi.fn((_: string) => Promise.resolve(room(1, ["one"])));
+    const rooms = new BotRooms(ask);
+    rooms.open("t1");
+    rooms.open("t2");
+    await vi.advanceTimersByTimeAsync(0);
+    rooms.refresh();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ask.mock.calls).toEqual([["t1"], ["t2"], ["t1"], ["t2"]]);
+  });
+
   it("keeps what it shows when asking fails, and says when it is gone", async () => {
     const ask = vi
       .fn<() => Promise<BotRoom | null>>()
