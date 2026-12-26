@@ -37,7 +37,7 @@ export function BotProfile({
     ["Reads", listOf(channels) || "No channel that you see"],
     ["Also reads", face.apps?.join(", ")],
   ];
-  const talks = face.mayAsk && face.directMessages && canWrite && onMessage;
+  const talks = face.directMessages && canWrite && onMessage;
   return (
     <>
       {face.purpose && (
@@ -49,7 +49,13 @@ export function BotProfile({
         {!face.awake && (
           <p>{`It can't answer now. ${face.awayWhy ?? ""}`.trim()}</p>
         )}
-        {!face.mayAsk && <p>{worksOnlyFor(face)}</p>}
+        {!face.mayAsk && (
+          <p>
+            {face.directMessages
+              ? `${face.name} answers you only in direct messages.`
+              : worksOnlyFor(face)}
+          </p>
+        )}
         <dl className="space-y-1.5">
           {rows.map(
             ([label, value]) =>
@@ -108,7 +114,7 @@ export function BotProfile({
         <p className="mt-3 text-[13px] text-[var(--pc-text-2)]">
           {face.directMessages
             ? "Sign in with Renown to write to it directly."
-            : "It takes no direct messages. Ask it in a channel."}
+            : "It takes no direct messages from you. Ask it in a channel."}
         </p>
       )}
     </>

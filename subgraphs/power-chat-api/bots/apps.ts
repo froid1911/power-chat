@@ -340,6 +340,11 @@ export class AppDoor {
     else this.askedOf.set(line.driveId, [line]);
   }
 
+  /** Whether they may ask the bot where nobody else reads it. */
+  get alsoDirectly(): boolean {
+    return this.deps.alsoDirectly;
+  }
+
   private notForAll(name: string): Error {
     if (this.deps.place === "DIRECT") {
       return told(

@@ -460,6 +460,15 @@ A bot is a member of the chat that an AI writes for. Mention it, reply to it or 
 
 **The AI.** Each bot has a key of its own: by signing in with OpenRouter, or an API key from OpenRouter, OpenAI, Anthropic, Google or xAI. The administrator picks the model. What a bot reads goes to that company, and members see which one it is. With **strict privacy**, only providers that keep nothing of it are used, and a model that nobody offers that way can't be chosen.
 
+**Who may ask it.** Two settings, on the bot's page under **Reads and speaks**, because nobody else in the chat sees a direct message:
+
+|                               | To choose from                                                                                       | A new bot                |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------ |
+| **Asking it in its channels** | everyone in its channels, only people you choose, only whoever runs it                               | everyone in its channels |
+| **Messaging it directly**     | nobody, only whoever runs it, only people you choose, everyone who may ask it in one of its channels | only whoever runs it     |
+
+The server keeps both. Someone who may not message it doesn't find it when they start a direct message, has no button for that on its card, and is refused by the API. A conversation from before stays readable, but the bot no longer answers there. It also offers a private answer only to those who may message it.
+
 **What it reads.** Only the channels on its list, each from the moment it was added, or everything if that is switched on. **Nobody learns something from a bot that they can't open themselves:**
 
 | Asked        | It uses                                             |
