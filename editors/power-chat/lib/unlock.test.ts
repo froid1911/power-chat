@@ -11,7 +11,11 @@ type Sync = Parameters<ReturnType<typeof createUnlock>>[0];
 
 describe("a drive that Connect closed", () => {
   let kept: Map<string, string>;
-  let state: { state: string; requiresAuth: boolean };
+  let state: {
+    state: string;
+    requiresAuth: boolean;
+    authRefusalCount?: number;
+  };
   const mayRead = vi.fn(async () => true);
   const busy = vi.fn(() => false);
   const reload = vi.fn();
@@ -69,6 +73,13 @@ describe("a drive that Connect closed", () => {
     busy.mockReturnValueOnce(true);
     await unlock(sync, "chat");
     expect(mayRead).not.toHaveBeenCalled();
+  });
+
+  it("is left to a Connect that tries again by itself", async () => {
+    state = { state: "error", requiresAuth: true, authRefusalCount: 1 };
+    await unlock(sync, "chat");
+    expect(mayRead).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it("doesn't reload the page over and over", async () => {
