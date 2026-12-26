@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  checkClock,
   checkedPlan,
   checkedWhen,
+  clocksIn,
   dateIn,
   DAYS,
   firstOf,
@@ -416,5 +418,38 @@ describe("in words", () => {
     expect(sameClock("Etc/Unknown", "Europe/Berlin", now)).toBe(false);
     expect(placeOf("America/Argentina/Buenos_Aires")).toBe("Buenos Aires");
     expect(placeOf("UTC")).toBe("UTC");
+  });
+});
+
+describe("a time of day that somebody named", () => {
+  it.each([
+    ["today at 14:19", [["14:19"]]],
+    ["at 4:30, please", [["04:30", "16:30"]]],
+    ["every Friday at 4 pm or 12 a.m.", [["16:00"], ["00:00"]]],
+    ["at 4:30pm", [["16:30"]]],
+    ["jeden Freitag um 16 Uhr", [["16:00"]]],
+    ["um 16.30 Uhr", [["16:30"]]],
+    ["\u00e0 16h30", [["16:30"]]],
+    ["on 31.12. in 2 hours, 120 minutes, at four, 1,400", []],
+    ["version 1.8 on 12 January 2027", []],
+    ["in 2h, in 1:30 h, in about 2h30, within 0:45", []],
+    ["in 2 days at 9:15", [["09:15", "21:15"]]],
+  ])("%s", (said, clocks) => {
+    expect(clocksIn(said)).toEqual(clocks);
+  });
+
+  it("is the one that a job has, and nothing worked out from it", () => {
+    const now = at("2026-12-26T13:18:00Z");
+    const plan = (when: object) =>
+      checkedPlan({ kind: "ONCE", ...when }, "2026-12-26T13:18:00Z", now);
+    const today = ["today at 14:19"];
+    const check = (when: object, said: string[]) => () =>
+      checkClock(plan(when), said);
+    // What an AI did that knew only the time in UTC, an hour behind.
+    expect(check({ inMinutes: 62 }, today)).toThrow("not inMinutes");
+    expect(check({ inDays: 0, time: "15:19" }, today)).toThrow("as they said");
+    expect(check({ inDays: 0, time: "14:19" }, today)).not.toThrow();
+    expect(check({ inMinutes: 120 }, ["in two hours"])).not.toThrow();
+    expect(check({ inDays: 1, time: "16:00" }, ["at four"])).not.toThrow();
   });
 });
