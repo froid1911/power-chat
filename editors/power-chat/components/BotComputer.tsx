@@ -176,8 +176,8 @@ export function ThroughComputer({ bot, busy, ai }: Props) {
               A model on my computer
             </h5>
             <p className="mt-1 mb-3 text-[13px] leading-[1.45] text-[var(--pc-text-2)]">
-              Ollama, LM Studio or llama.cpp. Free, and nothing leaves your
-              computer. The bot answers only you, until you allow more people.
+              Ollama, LM Studio or llama.cpp. Free, and no AI company sees what
+              you ask. The bot answers only you, until you allow more people.
             </p>
             <PrimaryButton
               className={TALL}
@@ -524,7 +524,7 @@ function ChooseOffer({
                     {countOf(offer.models, "model")}.{" "}
                     {offer.kind === "CHATGPT"
                       ? "Answers only you."
-                      : "Nothing leaves your computer."}
+                      : "No AI company sees what you ask."}
                   </span>
                 </Card>
               </li>

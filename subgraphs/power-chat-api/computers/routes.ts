@@ -53,6 +53,8 @@ export function computerRoutes(computers: () => Computers): Route[] {
       try {
         const body = await bodyOf(request);
         const done = await does(body, request.headers.get(HEADER), ctx);
+        // It hung up: the host would log an error for an answer with a body.
+        if (ctx.signal?.aborted) return new Response(null, { status: 204 });
         return Response.json(done ?? {}, { headers: NEVER_KEPT });
       } catch (error) {
         if (!(error instanceof Refusal)) throw error;
