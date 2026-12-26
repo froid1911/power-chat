@@ -43,7 +43,10 @@ const CITED = new RegExp(
   "g",
 );
 /** A link or a mark that was cut in two with the text that it was in. */
-const CUT_MARK = /[ \t]*\[(?:\[[^\]\n]*\]?|[^\]\n]*\]\([^)\n]*)?…?$/;
+const CUT_MARK = /[ \t]*\[(?:\[[^\]\n]*\]?|[^\]\n]*\]\([^)\n]*|[d\d,; ]*)?…?$/;
+/** A mark with one bracket on each side, as the AI sometimes writes it. */
+const HALF_MARK =
+  /`[^`\n]*`|(?<![[\\!])\[(?<ids>\s*d\d+(?:\s*[,;]\s*d\d+)*\s*)\](?![\](:])/g;
 const FENCE = /(```[\s\S]*?(?:```|$))/;
 
 /** What an id stands for; null where there are no apps, and so no ids. */
@@ -101,8 +104,13 @@ export function numbered(
     const number = `[${at + 1}]`;
     return links !== "NONE" && !inCode ? `${number}(<${linkTo(doc)}>)` : number;
   };
+  const whole = (part: string) =>
+    part.replace(HALF_MARK, (found: string, ...of: unknown[]) => {
+      const { ids } = of.at(-1) as { ids?: string };
+      return ids?.match(/d\d+/g)?.every(named) ? `[[${ids}]]` : found;
+    });
   const parts = text.split(FENCE).map((part, at) =>
-    part.replace(CITED, (...match) => {
+    (at % 2 === 1 ? part : whole(part)).replace(CITED, (...match) => {
       const { blank, mark, words, id } = match.at(-1) as Record<
         "blank" | "mark" | "words" | "id",
         string | undefined

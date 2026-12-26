@@ -79,6 +79,17 @@ it("numbers what an answer names, with a list for each app", () => {
   expect(docs).toEqual(["doc-two", "doc-one", "doc-lead"]);
 });
 
+it("takes a mark with one bracket on each side for one, if it was given", () => {
+  const { content, docs } = write("Four [d2]. Both [ d1, d2 ][d3].");
+  expect(content.split("\n")[0]).toBe(
+    `Four [1](${at("vault-1", "two")}). Both [2](${at("vault-1", "one")}) [1](${at("vault-1", "two")})[3](${at("sales-1", "lead")}).`,
+  );
+  expect(docs).toEqual(["doc-two", "doc-one", "doc-lead"]);
+  const others =
+    "Seat [d9], [d1, d9], `[d1]`, [d1](https://a.example), - [d1]: x and [D1]\n```\n[d1]\n```";
+  expect(write(others).content).toBe(others);
+});
+
 it("drops what wasn't given, and links that the AI made up", () => {
   expect(write("So it is [[d9]]. [Look](doc:nothing) [[d9,d8]]").content).toBe(
     "So it is. Look",
