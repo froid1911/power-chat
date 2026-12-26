@@ -1,6 +1,6 @@
 {
   "name": "@froid1911/power-chat",
-  "version": "1.17.1",
+  "version": "1.18.0",
   "description": "A Discord-style chat for Powerhouse: every drive is a server, and history scales to millions of messages.",
   "keywords": [
     "chat",
