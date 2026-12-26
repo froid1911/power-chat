@@ -1,0 +1,349 @@
+/**
+ * A bot would change something in another app: under its answer, with exactly
+ * what would happen. Nothing does before somebody who may do it says yes, and
+ * what came of it stands here, too.
+ */
+import { type ReactNode, useId, useRef, useState } from "react";
+import type { BotChange } from "../lib/api.js";
+import { folded, isTooLate, outcomeOf } from "../lib/bot-changes.js";
+import { momentWritten } from "../lib/bot-jobs.js";
+import { useBotChange, useChat } from "../lib/chat.js";
+import { useClock24h } from "../lib/clock.js";
+import { useKeepsFocus } from "../lib/keep-focus.js";
+import { useNames } from "../lib/profiles.js";
+import { CheckIcon, CloseIcon, EditIcon } from "./icons.js";
+import { SourceIcon, SourceLink } from "./Sources.js";
+import { GhostButton, PrimaryButton } from "./ui.js";
+
+/** Lines at first; an app may send up to 30. */
+const MOST_LINES = 6;
+/** A second click sooner than this belongs to the first. */
+const DOUBLE_CLICK_MS = 700;
+
+const outcomeIn = (card: HTMLElement) =>
+  card.querySelector<HTMLElement>("[data-outcome]");
+
+export function ChangeCard({
+  id,
+  title,
+  words,
+}: {
+  id: string;
+  title: string;
+  /** The line as it is written, for a server that knows nothing of it. */
+  words: ReactNode;
+}) {
+  const change = useBotChange(id);
+  const titleId = useId();
+  const ref = useRef<HTMLElement>(null);
+  // The button that was pressed goes away: the keyboard goes on below.
+  const keeps = useKeepsFocus(ref, outcomeIn);
+  if (change === false) return words;
+  return (
+    <section
+      ref={ref}
+      aria-labelledby={titleId}
+      className="mt-2 max-w-[460px] rounded-xl border border-[var(--pc-line)] bg-[var(--pc-side)] px-3.5 py-3 text-[14px]"
+      {...keeps}
+    >
+      {change !== null && (
+        <p className="flex items-start gap-1.5 text-[12.5px] leading-[1.45] text-[var(--pc-text-2)]">
+          <EditIcon size={13} className="mt-[3px] shrink-0" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            {change ? `${change.appName} · ${change.label}` : "\u00a0"}
+          </span>
+        </p>
+      )}
+      <h4
+        id={titleId}
+        className="mt-0.5 text-[14.5px] leading-5 font-semibold [overflow-wrap:anywhere]"
+      >
+        {change?.title ?? title}
+      </h4>
+      {change ? (
+        <>
+          <Lines lines={change.lines} />
+          <Foot change={change} titleId={titleId} />
+        </>
+      ) : change === null ? (
+        <p className="mt-1 text-[13px] text-[var(--pc-text-2)]">
+          This change can't be shown any more.
+        </p>
+      ) : (
+        <div
+          role="status"
+          aria-label="Loading"
+          className="pc-shimmer mt-2 h-24 rounded bg-[var(--pc-raised)]"
+        />
+      )}
+    </section>
+  );
+}
+
+/** For a finger it is larger than what one sees. */
+const MORE =
+  "relative rounded font-medium text-[var(--pc-amber)] after:absolute after:-inset-x-3 after:-inset-y-1 hover:underline pointer-coarse:after:-inset-y-3!";
+
+function Lines({ lines }: Pick<BotChange, "lines">) {
+  const [all, setAll] = useState(false);
+  if (lines.length === 0) return null;
+  return (
+    <>
+      <dl className="mt-2 space-y-2">
+        {lines
+          .slice(0, all ? undefined : MOST_LINES)
+          .map(({ label, before, after }, i) => (
+            <div key={i}>
+              <dt className="text-[12.5px] leading-[1.45] text-[var(--pc-text-2)] [overflow-wrap:anywhere]">
+                {label}
+              </dt>
+              {before === null ? (
+                <dd>
+                  <Text of={label} text={after} />
+                </dd>
+              ) : (
+                <dd className="mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 border-l-2 border-[var(--pc-line)] pl-2.5">
+                  <Side name="Before" />
+                  <div className="text-[var(--pc-text-2)]">
+                    <Text of={`${label}, before`} text={before} other={after} />
+                  </div>
+                  <Side name="After" />
+                  <Text of={`${label}, after`} text={after} other={before} />
+                </dd>
+              )}
+            </div>
+          ))}
+      </dl>
+      {lines.length > MOST_LINES && (
+        <button
+          type="button"
+          aria-expanded={all}
+          className={`${MORE} mt-2.5 text-[13px]`}
+          onClick={() => setAll(!all)}
+        >
+          {all ? "Show fewer" : `Show ${lines.length - MOST_LINES} more`}
+        </button>
+      )}
+    </>
+  );
+}
+
+const Side = ({ name }: { name: string }) => (
+  <span className="text-[12.5px] leading-[21px] text-[var(--pc-text-2)]">
+    {name}
+  </span>
+);
+
+function Text({
+  of,
+  text,
+  other = null,
+}: {
+  /** What it is, for a button that a screen reader names alone. */
+  of: string;
+  text: string;
+  /** The other version. */
+  other?: string | null;
+}) {
+  const [all, setAll] = useState(false);
+  const part = folded(text, other);
+  if (!text.trim())
+    return (
+      <span className="text-[13.5px] leading-[21px] text-[var(--pc-text-2)] italic">
+        Empty
+      </span>
+    );
+  return (
+    <div className="text-[13.5px] leading-[21px] [overflow-wrap:anywhere] whitespace-pre-wrap">
+      {all || part === null ? text : part}
+      {part !== null && (
+        <>
+          {" "}
+          <button
+            type="button"
+            aria-expanded={all}
+            aria-label={`${all ? "Show less" : "Show all"}: ${of}`}
+            className={`${MORE} whitespace-nowrap`}
+            onClick={() => setAll(!all)}
+          >
+            {all ? "Show less" : "Show all"}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Who asked, and the two buttons, who could press them, or what came of it. */
+function Foot({ change, titleId }: { change: BotChange; titleId: string }) {
+  const { me } = useChat();
+  const nameOf = useNames();
+  const is24h = useClock24h();
+  const { state, askerId, askerName, careful, decidedBy, decidedAt } = change;
+  const isOpen = state === "PROPOSED" && !isTooLate(change);
+  const mine = isOpen && change.mayDecide;
+  const by = (id: string, name: string, you: string) =>
+    id === me.id ? you : nameOf(id, name);
+  const decided =
+    decidedBy &&
+    `${state === "DECLINED" ? "Declined" : "Allowed"} by ${by(decidedBy, change.decidedByName ?? "somebody", "you")}${decidedAt ? ` ${momentWritten(decidedAt, is24h)}` : ""}.`;
+  const small = "text-[12.5px] leading-[1.45] text-[var(--pc-text-2)]";
+  return (
+    <div className="mt-2.5 border-t border-[var(--pc-line)] pt-2.5">
+      {careful && (isOpen || state === "RUNNING" || state === "DONE") && (
+        <p className="text-[13.5px] leading-5 font-medium text-[var(--pc-danger)]">
+          This can't be undone.
+        </p>
+      )}
+      <p className={small}>{by(askerId, askerName, "You")} asked for this.</p>
+      {/* As tall with the buttons as without them, so that nothing moves. */}
+      <div className="my-1.5 flex min-h-8 flex-col justify-center pointer-coarse:min-h-11">
+        {/* There before it says something: else that isn't read out. */}
+        <div
+          role="status"
+          data-outcome
+          tabIndex={-1}
+          className="text-[13.5px] leading-5 [overflow-wrap:anywhere] outline-none!"
+        >
+          {!isOpen ? (
+            <p className="flex items-start gap-1.5">
+              <Sign change={change} />
+              <span className="min-w-0">{outcomeOf(change)}</span>
+            </p>
+          ) : (
+            !mine && (
+              <p>
+                {change.whyNot ??
+                  `Somebody who may change ${change.appName} can decide.`}
+              </p>
+            )
+          )}
+        </div>
+        {mine && <Decide change={change} titleId={titleId} />}
+        {!isOpen && change.documents.length > 0 && (
+          <div className="-mr-2 ml-3.5">
+            {change.documents.map(({ id, title, driveId, kind }) => (
+              <SourceLink
+                key={`${driveId}|${id}`}
+                source={{ driveId, documentId: id, kind }}
+                app={change.appName}
+                className="pc-source-row"
+              >
+                <SourceIcon kind={kind} />
+                <span className="line-clamp-2 min-w-0">{title}</span>
+              </SourceLink>
+            ))}
+          </div>
+        )}
+      </div>
+      <p className={small}>
+        {isOpen
+          ? change.endsAt &&
+            `Open until ${momentWritten(change.endsAt, is24h)}.`
+          : decided}
+      </p>
+    </div>
+  );
+}
+
+function Sign({ change }: { change: BotChange }) {
+  const { state } = change;
+  if (state === "RUNNING")
+    return (
+      <span aria-hidden="true" className="mt-[7px] flex shrink-0 gap-0.5">
+        <span className="pc-typing-dot" />
+        <span className="pc-typing-dot" />
+        <span className="pc-typing-dot" />
+      </span>
+    );
+  if (state === "UNKNOWN")
+    return (
+      <span
+        aria-hidden="true"
+        className="w-4 shrink-0 text-center font-bold text-[var(--pc-amber)]"
+      >
+        ?
+      </span>
+    );
+  const [Icon, color] =
+    state === "DONE"
+      ? [CheckIcon, "text-[var(--pc-teal)]"]
+      : state === "FAILED"
+        ? [CloseIcon, "text-[var(--pc-danger)]"]
+        : [CloseIcon, "text-[var(--pc-text-3)]"];
+  return (
+    <Icon size={16} strokeWidth={2.4} className={`mt-0.5 shrink-0 ${color}`} />
+  );
+}
+
+/** Yes or no. What can't be undone takes a second click in the same place. */
+function Decide({ change, titleId }: { change: BotChange; titleId: string }) {
+  const { api, changes } = useChat();
+  const { id, careful } = change;
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState<"yes" | "no" | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const clicked = useRef(0);
+  const decide = async (yes: boolean) => {
+    setBusy(yes ? "yes" : "no");
+    setProblem(null);
+    try {
+      changes.take([await api.decideBotChange(id, yes)]);
+    } catch (error) {
+      // Someone else may have been faster: then the card says so instead.
+      await changes.look(id);
+      setProblem((error as Error).message);
+    }
+    setSure(false);
+    setBusy(null);
+  };
+  const yes = () => {
+    const since = performance.now() - clicked.current;
+    clicked.current = performance.now();
+    if (!careful) return void decide(true);
+    if (!sure) return setSure(true);
+    // Neither a double click nor a key that is held down is a second yes.
+    if (since > DOUBLE_CLICK_MS) void decide(true);
+  };
+  const waits = busy !== null;
+  const look =
+    "min-w-22 px-3! py-1.5! aria-disabled:cursor-default aria-disabled:opacity-60 pointer-coarse:min-h-11";
+  return (
+    <>
+      <p role="status" className="sr-only">
+        {sure ? "Press once more to do it. It can't be undone." : ""}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {/* The same one all along, and never disabled: the keyboard stays on it. */}
+        <PrimaryButton
+          className={`${look} ${sure ? "bg-[var(--pc-danger)]! text-[#2a0a10]!" : ""}`}
+          aria-disabled={waits}
+          aria-describedby={titleId}
+          onClick={waits ? undefined : yes}
+        >
+          {busy === "yes" ? "Doing it…" : sure ? "Yes, do it" : "Do it"}
+        </PrimaryButton>
+        <GhostButton
+          className={look}
+          aria-disabled={waits}
+          aria-describedby={titleId}
+          onClick={
+            waits
+              ? undefined
+              : () => (sure ? setSure(false) : void decide(false))
+          }
+        >
+          {sure ? "Cancel" : "Not now"}
+        </GhostButton>
+      </div>
+      {problem && (
+        <p
+          role="alert"
+          className="mt-1.5 text-[13px] text-[var(--pc-danger)] [overflow-wrap:anywhere]"
+        >
+          {problem}
+        </p>
+      )}
+    </>
+  );
+}

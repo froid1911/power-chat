@@ -220,3 +220,30 @@ it("tells of what it knows when it doesn't know the newest", async () => {
   expect(asks.map((query) => query.includes("botWork"))).toEqual([true, true]);
   expect(asks[1]).not.toContain("botTask");
 });
+
+it("has bots that change nothing, and is asked nothing about it", async () => {
+  const old = new ChatApi("https://no-changes.example/graphql", "0xme");
+  const known = { webhooks: true, bots: true, botApps: true, botJobs: true };
+  serve("botChanges", { powerChatFeatures: known });
+  expect(await old.features()).toEqual(known);
+  serve(null, { powerChatBotApps: [], powerChatSetBotApp: [] });
+  await old.botApps("s1", "0xme", "1");
+  expect(asked.join()).not.toMatch(/ changes /);
+  // Updated since.
+  serve(null, { powerChatFeatures: { ...known, botChanges: true } });
+  await old.features();
+  serve(null, { powerChatBotApps: [], powerChatSetBotApp: [] });
+  await old.botApps("s1", "0xme", "1");
+  await old.setBotApp("s1", "0xme", "1", "v", { topics: null, types: null });
+  for (const query of asked)
+    expect(query).toMatch(/ changes { name label about careful mode }/);
+});
+
+it("is asked for all changes on the screen in one request", async () => {
+  serve(null, { c0: { id: "a" }, c1: null });
+  expect(await api.botChanges(["a", "b"])).toEqual([{ id: "a" }]);
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toMatch(
+    /^query\(\$viewerId:String!,\$id0:String!,\$id1:String!\){ c0:powerChatBotChange\(id:\$id0,viewerId:\$viewerId\){.+} c1:powerChatBotChange\(id:\$id1/,
+  );
+});

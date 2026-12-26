@@ -43,6 +43,7 @@ const outline = (blocks: Block[], deep = ""): string[] =>
           ),
         ];
       case "job":
+      case "change":
       case "offer":
         return [`${deep}${block.is} ${block.label} ${block.to}`];
       case "line":

@@ -1,9 +1,11 @@
 /** The apps next to the chat that a bot reads, such as a knowledge vault. */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Bot, BotApp, BotAppChoice, BotAppType } from "../lib/api.js";
+import { maySay } from "../lib/bot-changes.js";
 import { goesTo } from "../lib/bots.js";
 import { useChatEvents } from "../lib/chat.js";
 import { useBotFaces } from "../lib/profiles.js";
+import { BotAppChanges } from "./BotAppChanges.js";
 import { type BotPageProps, Card, Notice } from "./bot-parts.js";
 import { BriefcaseIcon, FolderIcon, LayersIcon } from "./icons.js";
 import {
@@ -34,8 +36,8 @@ const directly = ({ directAskers, ownerName }: Bot): string =>
       ? "The people who may message the bot can ask it directly, if they can open it."
       : `${ownerName} can ask the bot directly.`;
 
-/** Choosing another one, or what it reads in one of them. */
-type Opened = "NEW" | { driveId: string };
+/** Choosing another one, or what it reads or may change in one of them. */
+type Opened = "NEW" | { driveId: string; changes?: boolean };
 type Reads = { topics: string[] | null; types: string[] | null };
 
 export function BotApps(props: BotPageProps) {
@@ -85,6 +87,25 @@ export function BotApps(props: BotPageProps) {
     setLast(driveId);
     setOpen(null);
   };
+  const changing =
+    open !== null &&
+    open !== "NEW" &&
+    open.changes &&
+    apps.find(({ driveId }) => driveId === open.driveId);
+  if (changing)
+    return (
+      <BotAppChanges
+        app={changing}
+        bot={bot}
+        busy={busy}
+        onSave={(modes) =>
+          void change(() =>
+            api.setBotAppChanges(serverId, me.id, id, changing.driveId, modes),
+          ).then((ok) => ok && close(changing.driveId))
+        }
+        onCancel={() => close(changing.driveId)}
+      />
+    );
   if (open)
     return (
       <AppChooser
@@ -150,7 +171,10 @@ export function AppList({
       ) : (
         <>
           <Note>
-            It reads these apps for its answers, and changes nothing in them.
+            It reads these apps for its answers, and{" "}
+            {apps.some(({ changes }) => changes?.some((c) => c.mode !== "OFF"))
+              ? "changes in them only what you let it."
+              : "changes nothing in them."}{" "}
             What it reads goes to {goesTo(bot, face)}. It can open what{" "}
             {bot.ownerName} can open.
           </Note>
@@ -162,6 +186,9 @@ export function AppList({
                 app={app}
                 focused={app.driveId === last}
                 onChange={() => onOpen({ driveId: app.driveId })}
+                onChanges={() =>
+                  onOpen({ driveId: app.driveId, changes: true })
+                }
                 onRemove={() => onRemove(app.driveId)}
               />
             ))}
@@ -220,11 +247,13 @@ function Line({
   busy,
   focused,
   onChange,
+  onChanges,
   onRemove,
 }: BotPageProps & {
   app: BotApp;
   focused: boolean;
   onChange: () => void;
+  onChanges: () => void;
   onRemove: () => void;
 }) {
   const notes = app.types.flatMap(({ on, note }) => (on && note ? [note] : []));
@@ -270,6 +299,26 @@ function Line({
           />
         </div>
       </div>
+      {!!app.changes?.length && (
+        <div className="mt-2.5 ml-12 flex flex-wrap items-start gap-x-3 gap-y-1 border-t border-[var(--pc-line)] pt-2.5">
+          <div className="min-w-0 flex-1 basis-40 text-[13px]">
+            <p className="font-medium">What it may change</p>
+            {maySay(app).map((words) => (
+              <p key={words} className="break-words text-[var(--pc-text-2)]">
+                {words}
+              </p>
+            ))}
+          </div>
+          <GhostButton
+            className="px-2.5! py-1.5! max-md:-ml-2.5! pointer-coarse:min-h-11"
+            aria-label={`Choose what it may change in ${app.name}`}
+            disabled={busy || !app.open}
+            onClick={onChanges}
+          >
+            Choose
+          </GhostButton>
+        </div>
+      )}
       {(!app.open || app.closedIn.length > 0) && (
         <div className="mt-2.5 -mb-1">
           {!app.open && (

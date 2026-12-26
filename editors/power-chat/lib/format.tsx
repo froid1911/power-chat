@@ -9,6 +9,7 @@ import {
   useContext,
 } from "react";
 import { CopiesCode, Snippet } from "../components/CopyCode.js";
+import { ChangeCard } from "../components/ChangeCard.js";
 import { JobCard } from "../components/JobCard.js";
 import {
   PrivateOffer,
@@ -18,7 +19,7 @@ import {
 } from "../components/Sources.js";
 import { sourceIn } from "./citations.js";
 import { formatTime } from "./clock.js";
-import { JobCards, jobIn } from "./job-cards.js";
+import { changeIn, JobCards, jobIn } from "./job-cards.js";
 import { ChatLinks, linkTo, readLink } from "./links.js";
 import { meansThem, type Mentioned } from "./mentions.js";
 import {
@@ -92,7 +93,7 @@ const drawPieces = (pieces: Piece[], me?: Mentioned): ReactNode[] =>
       case "link": {
         // Offers have a line of their own.
         if (piece.to.startsWith("?ask=")) return null;
-        if (jobIn(piece.to))
+        if (jobIn(piece.to) || changeIn(piece.to))
           return <Fragment key={i}>{drawPieces(piece.in ?? [], me)}</Fragment>;
         const source = sourceIn(piece.to);
         const [words] = piece.in ?? [];
@@ -225,14 +226,18 @@ function drawBlock(block: Block, me?: Mentioned): ReactNode {
     case "offer":
       return <PrivateOffer to={block.to} label={block.label} />;
     case "job":
+    case "change":
       return <Proposed to={block.to} title={block.label} />;
   }
 }
 /** Only under what a bot wrote in the chat: a person could write it, too. */
 function Proposed({ to, title }: { to: string; title: string }) {
-  const id = jobIn(to);
-  const byBot = useContext(JobCards) !== null;
-  return id && byBot ? <JobCard id={id} title={title} /> : <p>{title}</p>;
+  const job = jobIn(to);
+  const change = changeIn(to);
+  const words = <p>{title}</p>;
+  if (useContext(JobCards) === null) return words;
+  if (change) return <ChangeCard id={change} title={title} words={words} />;
+  return job ? <JobCard id={job} title={title} /> : words;
 }
 const drawBlocks = (blocks: Block[], me?: Mentioned): ReactNode[] =>
   blocks.map((block, i) => <Fragment key={i}>{drawBlock(block, me)}</Fragment>);
