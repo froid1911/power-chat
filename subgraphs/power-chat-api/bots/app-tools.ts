@@ -22,6 +22,13 @@ import {
   openRecords,
   recordsIn,
 } from "./records.js";
+import {
+  hasSources,
+  SOURCE,
+  type Source,
+  sourcesIn,
+  sourcesWith,
+} from "./sources.js";
 import { asked, schema, textIn } from "./tool-input.js";
 import {
   changed,
@@ -45,6 +52,7 @@ const RECORDS = 30;
 /** Of all records in a list together; each gets its share. */
 const TEXT_OF_A_LIST = 16_000;
 const CHANGES = 20;
+const SOURCES = 20;
 const DAY_MS = 24 * 60 * 60_000;
 
 const cutAt = (text: string, most: number) =>
@@ -91,14 +99,23 @@ export class AppTools {
         {
           name: "read_note",
           description:
-            "Reads one note of a vault, with its topics and its links to others.",
-          parameters: schema({ id }, ["id"]),
+            "Reads one note of a vault, with its topics and its links to others, or one source. A long source comes in pieces.",
+          parameters: schema(
+            {
+              id,
+              from: {
+                type: "integer",
+                description: "The letter of a long source to go on from",
+              },
+            },
+            ["id"],
+          ),
           run: (args) => this.readNote(args),
         },
         {
           name: "vault_changes",
           description:
-            'What was added to a vault or changed there, the newest first. For "latest", "new" and "last", which a search can\'t tell.',
+            'Which notes were added to a vault or changed there, the newest first. For "latest", "new" and "last", which a search can\'t tell. Sources aren\'t in it.',
           parameters: schema(
             {
               vault,
@@ -113,6 +130,24 @@ export class AppTools {
           run: (args) => this.vaultChanges(args),
         },
       );
+      if (vaults.some(hasSources)) {
+        tools.push({
+          name: "vault_sources",
+          description:
+            "The sources of a vault: the articles, meetings, papers and files that its notes were taken from. The one that was added last comes first, and it says how many there are. search_vault doesn't find them. Read one with read_note.",
+          parameters: schema(
+            {
+              vault,
+              words: {
+                type: "string",
+                description: "Only those with these words",
+              },
+            },
+            needed,
+          ),
+          run: (args) => this.vaultSources(args),
+        });
+      }
     }
     if (records.length > 0) {
       const kinds = records.map(
@@ -233,6 +268,7 @@ export class AppTools {
       "VAULT",
       textIn(args, "id") ?? "",
     );
+    if (doc.type === SOURCE) return this.readSource(named, doc, args);
     const doing = `reads a note in ${named.name}`;
     return this.door.enter(named, doing, async ({ line, ask, openOf }) => {
       const { documentId } = doc;
@@ -280,6 +316,82 @@ export class AppTools {
             : {}),
         })),
       );
+    });
+  }
+
+  private aboutSource(line: AppLine, source: Source) {
+    const { form, status, addedAt, addedBy, author, url, publishedAt } = source;
+    return {
+      id: this.show(line, source),
+      title: source.title,
+      kind: oneOf(source.type),
+      ...(form ? { form } : {}),
+      ...(status ? { status } : {}),
+      added: shortTime(addedAt),
+      ...(addedBy ? { "added by": addedBy } : {}),
+      ...(author ? { author } : {}),
+      ...(publishedAt ? { published: shortTime(publishedAt) } : {}),
+      ...(url ? { address: url } : {}),
+      "notes taken from it": source.notes,
+    };
+  }
+
+  private async vaultSources(args: unknown) {
+    const named = this.door.lineNamed("VAULT", textIn(args, "vault"));
+    const words = textIn(args, "words");
+    const doing = `looks at the sources of ${named.name}`;
+    return this.door.enter(named, doing, async ({ line, openOf }) => {
+      if (!hasSources(line)) {
+        throw told(
+          "Only some topics of this vault are open to you, and sources have none",
+        );
+      }
+      const all = await sourcesIn(this.apps, line);
+      const may = await openOf(all.map(({ documentId }) => documentId));
+      const open = all.filter(({ documentId }) => may.has(documentId));
+      const sources = words ? sourcesWith(open, words) : open;
+      if (sources.length === 0) {
+        return words
+          ? "No source has these words. Try others, or none to see the newest."
+          : "There are no sources in it.";
+      }
+      const shown = sources.slice(0, SOURCES).map((source) => ({
+        ...this.aboutSource(line, source),
+        ...(source.description
+          ? { description: cutAt(source.description, 300) }
+          : {}),
+      }));
+      return `${answer(shown)}\nThere ${sources.length === 1 ? "is 1" : `are ${sources.length}`} in all${sources.length > SOURCES ? `, and these are the first ${SOURCES}` : ""}.`;
+    });
+  }
+
+  private readSource(
+    named: AppLine,
+    { documentId }: AppDoc,
+    args: unknown,
+  ): Promise<{ text: string }> {
+    const doing = `reads a source in ${named.name}`;
+    return this.door.enter(named, doing, async ({ line, openOf }) => {
+      const source = (await openOf([documentId])).has(documentId)
+        ? (await sourcesIn(this.apps, line)).find(
+            (one) => one.documentId === documentId,
+          )
+        : null;
+      if (!source) throw told("That source isn't there any more");
+      const { description, text } = source;
+      const from = Number(asked(args).from);
+      const start = from > 0 && from < text.length ? Math.floor(from) : 0;
+      const end = start + TEXT_OF_ONE;
+      return answer([
+        {
+          ...this.aboutSource(line, source),
+          ...(description ? { description } : {}),
+          text: text.slice(start, end),
+          ...(end < text.length
+            ? { more: `It has ${text.length} letters. Go on from ${end}.` }
+            : {}),
+        },
+      ]);
     });
   }
 
@@ -358,7 +470,15 @@ export class AppTools {
     ids: readonly string[],
     ask: AskVault,
   ): Promise<Array<Pick<AppDoc, "documentId" | "type" | "title">>> {
-    if (line.kind === "VAULT") return notesOf(ask, line, ids);
+    if (line.kind === "VAULT") {
+      const notes = await notesOf(ask, line, ids);
+      if (notes.length === ids.length) return notes;
+      const sources = await sourcesIn(this.apps, line);
+      return [
+        ...notes,
+        ...sources.filter(({ documentId }) => ids.includes(documentId)),
+      ];
+    }
     const records = await recordsIn(this.apps, line);
     return records.filter(({ documentId }) => ids.includes(documentId));
   }
