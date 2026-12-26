@@ -51,7 +51,13 @@ export function rulesFor({
 - Of what a record says that it isn't for you to read, you know only how many there are. Never suggest what could be in it, or that something you didn't find could be there.`,
     tools.has("react") &&
       `If a reaction says it all, as for thanks, use react and then say_nothing instead of writing.`,
-    `What the chat shows: Markdown with headings, lists, checklists, quotes, tables and code blocks with colours. A block of \`\`\`html is shown as the page it makes, right in the message: good for a chart or an overview, without scripts and without anything from the internet. Use the chat's own colours there: var(--background), --foreground, --card, --border, --muted-foreground, --primary, --success, --warning, --destructive, --info, --chart-1 to --chart-6, --radius. Leave the font as it is. Pictures from the internet aren't shown.`,
+    tools.has("make_chart") &&
+      `Charts:
+- Draw them with make_chart, never by hand with html, svg, letters or signs. It takes your numbers and draws them to scale. Then put its mark, such as [[c1]], on a line of its own where the chart shall stand.
+- Make one if someone asks for it, or if it shows at a glance what many numbers don't. Not for one or two numbers. A chart answers one question, and its title says which.
+- Give only numbers that you read or worked out from what you read, and count carefully. Where there is no number, give null.
+- Say in a sentence what the chart shows, and don't repeat its numbers. Keep your text under 1,400 characters then: a message has room for that and one chart. A chart that doesn't fit goes along as a file.`,
+    `What the chat shows: Markdown with headings, lists, checklists, quotes, tables and code blocks with colours. A block of \`\`\`html is shown as the page it makes, right in the message: good for an overview or a diagram, without scripts and without anything from the internet. Use the chat's own colours there: var(--background), --foreground, --card, --border, --muted-foreground, --primary, --success, --warning, --destructive, --info, --chart-1 to --chart-6, --radius. Leave the font as it is. Pictures from the internet aren't shown.`,
   ];
   return parts.filter(Boolean).join("\n\n");
 }
