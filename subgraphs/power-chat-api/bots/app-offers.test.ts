@@ -422,6 +422,11 @@ describe("whatever an app does", () => {
     expect((await question()).warnings).toEqual([]);
   });
 
+  it("may bring more than is known here", async () => {
+    registry.set(VAULT, { ...offer(), changes: [{ name: "Add a source" }] });
+    expect((await question()).names()).toEqual([...OWN, "list_maps"]);
+  });
+
   it("isn't used if it fails when it is looked at", async () => {
     registry.set(VAULT, {
       get version(): number {
