@@ -16,6 +16,7 @@ import { setServerWriter } from "../../processors/message-index/server-writer.js
 import { KeyBox } from "./bot-ai/index.js";
 import { PowerChatApiSubgraph } from "./index.js";
 import { Door } from "./moderation.js";
+import { OUTGOING_NEEDS_KEY } from "./outgoing.js";
 import { OUTGOING_NAMESPACE, type OutgoingDB } from "./outgoing-store.js";
 import {
   PROFILES_NAMESPACE,
@@ -45,6 +46,7 @@ const chatOf = (general: string) =>
     actions.addMember({ id: BOB, name: "Bob", joinedAt }),
     actions.addMember({ id: CLEO, name: "Cleo", joinedAt }),
     actions.addMember({ id: GUEST, name: "Gus", joinedAt }),
+    actions.addMember({ id: "bot:1", name: "Robo", joinedAt }),
     actions.assignRole({ memberId: ANN, roleId: "admin" }),
     actions.assignRole({ memberId: BOB, roleId: "admin" }),
     actions.addChannel({ id: general, name: "general", kind: "TEXT" }),
@@ -74,6 +76,17 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
+/** What the service reads in a delivery. */
+type Body = {
+  event: string;
+  text: string;
+  author: { id: string; name: string };
+  conversation: string;
+  isFollowUp: boolean;
+  inReplyTo: { text: string; author: string } | null;
+  message: { id: string; url: string | null };
+  answerUrl: string;
+};
 type Got = { url: string; headers: IncomingHttpHeaders; raw: Buffer };
 
 /** A service on this computer that answers as it is told. */
@@ -102,8 +115,7 @@ async function service() {
     server.close();
   });
   const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const bodies = () =>
-    got.map(({ raw }) => JSON.parse(raw.toString()) as Record<string, any>);
+  const bodies = () => got.map(({ raw }) => JSON.parse(raw.toString()) as Body);
   return { got, bodies, answers, host, address: `http://${host}${PATH}` };
 }
 
@@ -251,7 +263,7 @@ async function setUp({
       isDocumentIdTaken: () => Promise.resolve(true),
     },
   };
-  const ask = async <T = any>(
+  const ask = async <T = unknown>(
     name: string,
     address: string | undefined,
     args: Record<string, unknown>,
@@ -281,7 +293,7 @@ async function setUp({
     secret: SECRET,
   };
   const make = (more: Record<string, unknown> = {}, who = ANN) =>
-    ask("powerChatCreateOutgoingWebhook", who, {
+    ask<{ id: string }>("powerChatCreateOutgoingWebhook", who, {
       serverId: "team",
       userId: who,
       input: { ...input, ...more },
@@ -327,7 +339,7 @@ async function setUp({
     );
   const db = () => store.createNamespace<OutgoingDB>(OUTGOING_NAMESPACE);
   const deliveries = (webhookId: string) =>
-    ask<Array<Record<string, any>>>("powerChatOutgoingDeliveries", ANN, {
+    ask<Array<Record<string, unknown>>>("powerChatOutgoingDeliveries", ANN, {
       serverId: "team",
       userId: ANN,
       webhookId,
@@ -390,14 +402,14 @@ describe("what goes out", () => {
       message: {
         id: message.id,
         url: `https://chat.example/d/our-team?channel=${general}&message=${message.id}`,
-        sentAt: expect.any(String),
+        sentAt: expect.any(String) as unknown,
       },
       conversation: message.id,
       isFollowUp: false,
       inReplyTo: null,
       answerUrl: expect.stringMatching(
         /^https:\/\/chat\.example\/power-chat-api\/answers\/\S+$/,
-      ),
+      ) as unknown,
     });
     expect(messages()[0].reactions).toEqual([
       { emoji: "📨", userIds: [`webhook:${id}`] },
@@ -537,15 +549,19 @@ describe("whose messages go out", () => {
     await post("@fleet hi", { as: CLEO, signedIn: false });
     expect(to.got).toHaveLength(1);
     // One from a time when this server did check stays closed, though the
-    // request names its owner and even has their address.
+    // request names its owner or someone picked, and even has their address.
     const db = await current.api.outgoing["deps"].db();
-    await db
-      .updateTable("outgoing_webhooks")
-      .set({ who: "OWNER" })
-      .where("id", "=", id)
-      .execute();
-    await post("@fleet hi", { signedIn: false });
-    await post("@fleet hi");
+    for (const who of ["OWNER", "CHOSEN"] as const) {
+      await db
+        .updateTable("outgoing_webhooks")
+        .set({ who, people: JSON.stringify([CLEO]) })
+        .where("id", "=", id)
+        .execute();
+      for (const as of [ANN, CLEO]) {
+        await post("@fleet hi", { as, signedIn: false });
+        await post("@fleet hi", { as });
+      }
+    }
     expect(to.got).toHaveLength(1);
   });
 });
@@ -597,6 +613,30 @@ describe("whose webhook it is", () => {
     ] as const) {
       expect(await db.selectFrom(table).selectAll().execute()).toEqual([]);
     }
+  });
+
+  it("isn't made by an administrator who only says who they are", async () => {
+    const { make, world, input, ask } = await setUp();
+    // Where only guests manage, they may, but anyone could say their id.
+    let chat = world.chats.get("team")!;
+    for (const action of [
+      actions.assignRole({ memberId: GUEST, roleId: "admin" }),
+      actions.unassignRole({ memberId: ANN, roleId: "admin" }),
+      actions.unassignRole({ memberId: BOB, roleId: "admin" }),
+    ]) {
+      chat = reducer(chat, action);
+    }
+    world.chats.set("team", chat);
+    const call = { serverId: "team", userId: GUEST };
+    expect(
+      await ask("powerChatOutgoingWebhooks", undefined, call),
+    ).toMatchObject({ webhooks: [] });
+    expect(
+      await failure(
+        ask("powerChatCreateOutgoingWebhook", undefined, { ...call, input }),
+      ),
+    ).toBe("SIGN_IN_REQUIRED");
+    expect(await failure(make({}, ANN))).toBe("FORBIDDEN");
   });
 
   it("is for administrators of its chat", async () => {
@@ -683,7 +723,7 @@ type World = Awaited<ReturnType<typeof setUp>>;
 
 describe("what people see of it", () => {
   it("is who listens in a channel that they see", async () => {
-    const { make, change, ask, general } = await setUp();
+    const { make, change, ask, general, to } = await setUp();
     const { id } = await make({
       channelIds: [general, `${general}-ops`],
       who: "CHOSEN",
@@ -698,7 +738,7 @@ describe("what people see of it", () => {
     expect(await here(CLEO)).toEqual([
       {
         ...{ id, name: "The fleet", color: null, picture: null },
-        ...{ word: "fleet", host: expect.stringContaining("127.0.0.1:") },
+        ...{ word: "fleet", host: to.host },
         ...{ who: "CHOSEN", mayUse: true, ownerName: "Ann" },
       },
     ]);
@@ -823,7 +863,7 @@ describe("the settings", () => {
       }),
     ).toMatchObject({
       available: false,
-      whyNot: expect.stringContaining("PH_WORKFLOWS_SECRETS_MASTER_KEY"),
+      whyNot: OUTGOING_NEEDS_KEY,
     });
     expect(await failure(world.make({ word: "two" }))).toBe("OUTGOING_OFF");
     await world.post("@fleet hi");
@@ -1067,7 +1107,7 @@ describe("an answer", () => {
     const one = await post("@fleet one");
     const two = await post("@fleet two");
     const [url, other] = to.bodies().map(({ answerUrl }) => answerUrl);
-    const token = url.split("/answers/")[1] as string;
+    const token = url.split("/answers/")[1];
     const statusOf = async (changed: string) =>
       (await answer(`/answers/${changed}`)).status;
     for (let at = 0; at < token.length; at++) {
@@ -1193,6 +1233,10 @@ describe("posting", () => {
     expect(world.messages()).toMatchObject([{ id, content: "@fleet hi" }]);
     expect(world.to.got).toHaveLength(0);
     expect(warned).toHaveBeenCalledWith(expect.stringContaining("no database"));
+    // Looked for every few seconds, and complained about once.
+    warned.mockClear();
+    for (let i = 0; i < 3; i++) await world.current.api.outgoing.sendDue();
+    expect(warned).toHaveBeenCalledOnce();
   });
 
   it("doesn't wait for a service", async () => {

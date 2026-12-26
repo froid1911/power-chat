@@ -14,12 +14,10 @@ import { afterWord, deliver } from "./outgoing-request.js";
 const { named, left } = namedHosts(
   " localhost:3773, Box.Lan:3773 ,[::1]:80,nowhere,http://a.example:80,",
 );
-const outside = async (): Promise<LookupAddress[]> => [
-  { address: "93.184.215.14", family: 4 },
-];
-const inside = async (): Promise<LookupAddress[]> => [
-  { address: "10.0.0.1", family: 4 },
-];
+const outside = (): Promise<LookupAddress[]> =>
+  Promise.resolve([{ address: "93.184.215.14", family: 4 }]);
+const inside = (): Promise<LookupAddress[]> =>
+  Promise.resolve([{ address: "10.0.0.1", family: 4 }]);
 const code = async (task: Promise<unknown>) =>
   task.then(
     () => null,

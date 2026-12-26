@@ -5022,7 +5022,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       headers: Object.fromEntries(request.headers),
       wait: /^(?:true|1)$/i.test(wait),
     });
-    return new Response(reply.body as string | undefined, {
+    return new Response(reply.body, {
       status: reply.status,
       headers: {
         ...(reply.contentType && { "content-type": reply.contentType }),
