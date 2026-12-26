@@ -30,6 +30,8 @@ export type ChatEventKind =
   | "CALL"
   /** A bot started on a question, went on, or is done with it. */
   | "BOT_WORK"
+  /** The standing jobs of a channel are other ones now: ask for them again. */
+  | "BOT_JOB"
   /** They read a channel up to `at`: for their other devices. */
   | "READ"
   /** They are using the chat, in one of their windows. */

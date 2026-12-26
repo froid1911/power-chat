@@ -26,6 +26,8 @@ import {
 } from "./chart-place.js";
 import { CHART_INPUT, chartFrom } from "./chart.js";
 import { asMarks } from "./cites.js";
+import { JobTool, type JobToolDeps } from "./jobs-tool.js";
+import type { LastTime } from "./kinds.js";
 import type { ReadFile, ReadMessage } from "./message.js";
 import { questionFor, rulesFor, SAID_BY_PEOPLE, shortTime } from "./prompt.js";
 import { isWithin, type Reach } from "./reach.js";
@@ -85,6 +87,8 @@ export type TurnDeps = {
   bytesOf(message: ReadMessage, file: ReadFile): Promise<Uint8Array>;
   /** Puts it on a message, or null where nothing is posted. */
   react: ((message: ReadMessage, emoji: string) => Promise<void>) | null;
+  /** For proposing standing jobs; null where it is only tried out. */
+  jobs: Pick<JobToolDeps, "known" | "mayRepeat" | "idOf"> | null;
   /** Null when it makes no pictures. */
   picture:
     | ((prompt: string, signal: AbortSignal) => Promise<PictureResult>)
@@ -101,6 +105,8 @@ export type TurnOf = {
   question: ReadMessage | null;
   /** What was asked, where there is no message. */
   text: string;
+  /** Set for a standing job. */
+  job: { title: string; last: LastTime | null } | null;
 };
 
 const TEXT_TYPES: Record<string, string> = {
@@ -148,12 +154,24 @@ export class Turn {
   /** All that it read, but the question. */
   private readonly counted = new Set<string>();
   private readonly apps: AppTools;
+  readonly jobs: JobTool;
+  /** The messages that the question replies to. */
+  private readonly chain = new Set<string>();
 
   constructor(
     private readonly deps: TurnDeps,
     private readonly of: TurnOf,
   ) {
     this.apps = new AppTools(deps.door, deps.apps, () => of.now);
+    this.jobs = new JobTool({
+      known: null,
+      mayRepeat: () => Promise.resolve(true),
+      idOf: (name) => name,
+      ...deps.jobs,
+      now: of.now,
+      saidAt: of.question?.createdAt ?? new Date(of.now).toISOString(),
+      said: () => this.saidHere(),
+    });
   }
 
   get door(): AppDoor {
@@ -171,6 +189,20 @@ export class Turn {
   /** The message that an id stands for, of those that it was shown. */
   named(id: string): ReadMessage | undefined {
     return this.seen.get(id) ?? this.seen.get(this.known.get(id) ?? "");
+  }
+
+  /** What the asker said here, or agreed to: the bot's own words as well. */
+  private saidHere(): string[] {
+    const { question, place, bot } = this.of;
+    return this.everythingRead
+      .filter(
+        ({ id, authorId, channelId }) =>
+          channelId === place?.id &&
+          (authorId === question?.authorId ||
+            authorId === `bot:${bot.id}` ||
+            this.chain.has(id)),
+      )
+      .map(({ content }) => content);
   }
 
   /** Whether the bot may read this for the question at hand. */
@@ -271,15 +303,15 @@ export class Turn {
 
   /** All that goes along with the question. */
   async begin(): Promise<{ system: string; parts: Part[] }> {
-    const { bot, chatName, now, asker, place, question, text } = this.of;
+    const { bot, chatName, now, asker, place, question, text, job } = this.of;
     const { state, reach } = await this.deps.reach();
     const older =
-      place && question
+      place && (question || job)
         ? await this.deps.page({
             channelId: place.id,
             since: place.isConversation ? null : (reach.get(place.id) ?? null),
             limit: LAST_MESSAGES,
-            before: question,
+            ...(question ? { before: question } : {}),
           })
         : [];
     const chain: ReadMessage[] = [];
@@ -288,6 +320,7 @@ export class Turn {
       const message = (await this.deps.find([next])).at(0);
       if (!message || !this.mayRead(message, reach)) break;
       chain.unshift(message);
+      this.chain.add(message.id);
       next = message.replyToId;
     }
     this.asking = [
@@ -311,6 +344,8 @@ export class Turn {
       question: question
         ? ((await this.note([question], reach, state)).at(0) ?? "")
         : JSON.stringify({ from: asker, text }),
+      job,
+      jobs: job ? null : await this.jobs.standing(),
     });
     return {
       system: rulesFor({
@@ -434,6 +469,8 @@ export class Turn {
         parameters: CHART_INPUT,
         run: (args) => this.makeChart(args),
       },
+      // One that works by itself doesn't make itself more work.
+      ...(this.of.job ? [] : [this.jobs.tool()]),
       ...this.apps.tools(),
       ...(this.deps.picture
         ? [
@@ -634,7 +671,10 @@ export class Turn {
 
   private sayNothing(args: unknown) {
     const text = this.of.question?.content ?? this.of.text;
-    if (this.reactions.length === 0 && !isMereThanks(text)) {
+    if (this.jobs.proposals.length > 0) {
+      throw new Error("Say in a sentence what the card under it is for");
+    }
+    if (!this.of.job && this.reactions.length === 0 && !isMereThanks(text)) {
       throw new Error(
         "Somebody waits for your answer. Write one, even if it is only that you don't know",
       );

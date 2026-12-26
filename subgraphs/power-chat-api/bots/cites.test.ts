@@ -5,6 +5,7 @@ import {
   askPrivately,
   citesAsText,
   harmlessName,
+  jobLink,
   placesIn,
   withoutAppLinks,
 } from "./cites.js";
@@ -185,4 +186,16 @@ it("is only numbers where links mean nothing", () => {
   });
   expect(citesAsText(content)).toBe("Three [1]. A pilot [2].");
   expect(citesAsText("**From me**\n1. one")).toBe("**From me**\n1. one");
+});
+
+it("keeps cards for jobs to the server, and names them where links mean nothing", () => {
+  const card = jobLink("abc", "Numbers *of* the [week]");
+  expect(card).toBe("[Numbers \\*of\\* the \\[week\\]](<?job=abc>)");
+  // As an AI writes one, whatever it is called.
+  expect(withoutAppLinks(`Done.\n${card}\nSee [this](?job=x).`)).toBe(
+    "Done.\nSee this.",
+  );
+  const message = `Here it is.\n\n${card}`;
+  expect(asMarks(message, () => undefined)).toBe("Here it is.");
+  expect(citesAsText(message)).toBe("Here it is.\n\nNumbers *of* the [week]");
 });

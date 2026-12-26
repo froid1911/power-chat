@@ -37,6 +37,7 @@ import {
 import { type BotFaces, botFacesFor } from "./bot-faces.js";
 import { BotRooms, type Room } from "./bot-rooms.js";
 import { BotTasks, type Tasks } from "./bot-tasks.js";
+import { JobBook, zoneHere } from "./bot-jobs.js";
 import { BotWorks, type Work } from "./bot-work.js";
 import type { Me } from "./identity.js";
 import { type Previews, previewsFor } from "./previews.js";
@@ -72,6 +73,8 @@ type ChatContextValue = {
   /** Their longer work, and what went on in it. */
   tasks: BotTasks;
   rooms: BotRooms;
+  /** What they do by themselves here. */
+  jobs: JobBook;
   /** Asks again how the bots look; not where there are none. */
   bots: BotFaces;
 };
@@ -302,6 +305,27 @@ export function ChatProvider({
       tasks.stop();
     };
   }, [hub, tasks, rooms]);
+  const jobs = useMemo(
+    () =>
+      new JobBook({
+        all: () => viewerApi.botJobs(serverId, zoneHere()),
+        one: (id) => viewerApi.botJob(id, zoneHere()),
+      }),
+    [viewerApi, serverId],
+  );
+  const hasJobs = !!features?.botJobs;
+  useEffect(() => {
+    // As it opens, and after a break, when something may have been missed.
+    if (hasJobs && connected) void jobs.refresh();
+  }, [jobs, hasJobs, connected]);
+  useEffect(() => {
+    if (!hasJobs) return;
+    const stop = hub.on((event) => jobs.hear(event));
+    return () => {
+      stop();
+      jobs.close();
+    };
+  }, [hub, jobs, hasJobs]);
   const broke = useRef(false);
   useEffect(
     () => (connected ? () => void (broke.current = true) : undefined),
@@ -329,6 +353,7 @@ export function ChatProvider({
       works,
       tasks,
       rooms,
+      jobs,
       bots,
     }),
     [
@@ -343,6 +368,7 @@ export function ChatProvider({
       works,
       tasks,
       rooms,
+      jobs,
       bots,
     ],
   );
@@ -902,6 +928,25 @@ export function useTasksIn(channelId: string): Tasks {
 export function useBotRoom(taskId: string): Room {
   const { rooms } = useChat();
   return useSyncExternalStore(rooms.subscribe, () => rooms.of(taskId));
+}
+
+/** What stands in a channel, or is proposed, as it is now. */
+export function useJobs() {
+  const { jobs: book } = useChat();
+  const { jobs } = useSyncExternalStore(book.subscribe, book.now);
+  return { book, jobs };
+}
+
+/** The same for a card, which looks for one job. */
+export function useJob(id: string) {
+  const { book, jobs } = useJobs();
+  const job = book.find(id);
+  // Only once it is known what stands, which is where most of them are.
+  const isMissing = job === undefined && jobs !== null;
+  useEffect(() => {
+    if (isMissing) void book.look(id);
+  }, [book, id, isMissing]);
+  return { book, job };
 }
 
 // ── presence ──────────────────────────────────────────────────────────────
