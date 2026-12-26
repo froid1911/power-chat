@@ -174,6 +174,29 @@ describe("who hears of a message", () => {
     expect(new Set(to())).toEqual(new Set(["bob"]));
   });
 
+  it("is the one person whom a bot's task asks, with the way to its card", async () => {
+    const { w, post, to, sent } = world();
+    const ask = { taskId: "t", cardId: "bot-card-1", title: "Prices compared" };
+    const more = { id: "ask", authorName: "Powpow", replyToAuthorId: "cleo" };
+    void post("Euros or pounds?", { ...more, ask }, ["cleo"]);
+    await w.pass(5000);
+    expect(to()).toEqual(["cleo"]);
+    expect(sent[0].payload).toMatchObject({
+      title: "Powpow needs you: Prices compared",
+      body: "Euros or pounds?",
+      path: "/d/chat?channel=c1&message=bot-card-1",
+    });
+    w.hideText = true;
+    void post("Euros or pounds?", { ...more, ask }, ["cleo"]);
+    await w.pass(5000);
+    expect(JSON.stringify(sent[1].payload)).not.toMatch(/Euros|Prices/);
+    // Answered in time.
+    w.deleted.add("ask");
+    void post("Euros or pounds?", { ...more, ask }, ["cleo"]);
+    await w.pass(5000);
+    expect(sent).toHaveLength(2);
+  });
+
   it("leaves out people who use Power Chat, or read it in time", async () => {
     const { w, post, to } = world();
     void post("@everyone");
