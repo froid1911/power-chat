@@ -65,7 +65,7 @@ import {
 } from "../lib/links.js";
 import { drivePathOf } from "../lib/push.js";
 import {
-  bringDrive,
+  bringSource,
   driveUrlOf,
   openSource,
   SourceDoor,
@@ -1534,11 +1534,11 @@ function useDoor(
         const nth = ++clicks.current;
         const from = way.get();
         const name = app ?? "This app";
-        const refused = await bringDrive(
-          source.driveId,
+        const refused = await bringSource(
+          source,
           driveUrl(source.driveId),
           name,
-          () => toast(`${name} is being added to your Connect…`, true),
+          (text) => toast(text, true),
         );
         if (refused?.problem) toast(refused.problem);
         // They may have gone somewhere else meanwhile.
