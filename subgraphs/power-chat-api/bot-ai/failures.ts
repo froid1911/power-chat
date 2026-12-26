@@ -35,6 +35,9 @@ const TEXTS: Record<FailReason, (service: string) => string> = {
   UNREACHABLE: (it) => `${it} can't be reached right now. Try again later.`,
   TOO_DEAR: () =>
     "This would cost more than one answer may. Ask for something smaller.",
+  COMPUTER_OFF: () => "The computer that it thinks on is off.",
+  SIGNED_OUT: (it) => `The sign-in to ${it} has ended.`,
+  PLAN_USED_UP: (it) => `The ${it} plan is used up for now.`,
   OTHER: (it) => `${it} couldn't answer this. Try again, or another model.`,
 };
 
@@ -56,6 +59,16 @@ export function trouble(
     again: more.again ?? false,
     waitMs: more.waitMs ?? null,
   };
+}
+
+/** Why a request that somebody else takes to the AI came to nothing. */
+export class Failed extends Error {
+  constructor(
+    readonly reason: FailReason,
+    readonly retryAt: string | null = null,
+  ) {
+    super(reason);
+  }
 }
 
 /** The wait a Retry-After header asks for. */
@@ -123,6 +136,38 @@ export function troubleOf(
   body: unknown,
   headers: Headers | null = null,
 ): Trouble {
+  if (provider === "CHATGPT" && /usage_limit/.test(said(body).names)) {
+    return trouble(provider, "PLAN_USED_UP", { retryAt: planResetAt(body) });
+  }
+  const found = refusalOf(provider, status, body, headers);
+  if (SERVICES[provider].ask !== null) return found;
+  // On somebody's own computer there is neither a key nor a bill.
+  const { reason } = found;
+  const isMoney = reason === "NO_CREDIT" || reason === "KEY_LIMIT";
+  if (!isMoney && reason !== "KEY_REFUSED") return found;
+  // A plan that may not be used for this is no sign-in that ended.
+  const isRefused = reason === "KEY_REFUSED" && status === 403;
+  if (provider === "LOCAL" || isRefused) return trouble(provider, "OTHER");
+  return trouble(provider, isMoney ? "PLAN_USED_UP" : "SIGNED_OUT");
+}
+
+/** When a used-up plan goes on, if ChatGPT says so. */
+function planResetAt(body: unknown): string | null {
+  const error = asObject(asObject(body)?.error);
+  const inSeconds = asNumber(error?.resets_in_seconds);
+  const at =
+    inSeconds === null
+      ? (asNumber(error?.resets_at) ?? 0) * 1000
+      : Date.now() + inSeconds * 1000;
+  return at > Date.now() && at < 1e14 ? new Date(at).toISOString() : null;
+}
+
+function refusalOf(
+  provider: BotProvider,
+  status: number,
+  body: unknown,
+  headers: Headers | null,
+): Trouble {
   const { message, more, names, code } = said(body);
   const words = `${names} ${message.toLowerCase()}`;
   const make = (
@@ -179,12 +224,12 @@ export function troubleOf(
     if (/data policy/.test(step) || /data policy|data retention/.test(words)) {
       return make("NOT_PRIVATE");
     }
-    if (/image/.test(step) || /support image input/.test(words)) {
+    if (/image/.test(step) || /support image(s| input)/.test(words)) {
       return make("OTHER", {
         message: "This model can't read pictures. Choose one that does.",
       });
     }
-    if (/tool/.test(step) || /support tool use/.test(words)) {
+    if (/tool/.test(step) || /support tool(s| use)/.test(words)) {
       return make("OTHER", {
         message: "This model can't use a bot's tools. Choose another one.",
       });

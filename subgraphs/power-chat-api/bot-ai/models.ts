@@ -12,7 +12,7 @@ import {
 } from "./catalog.js";
 import { type OwnModel, ownList } from "./own-list.js";
 import { asList, asObject, asText, OPENROUTER, SERVICES } from "./providers.js";
-import type { BotModel, BotProvider } from "./types.js";
+import type { BotModel, KeyProvider } from "./types.js";
 
 type Level = NonNullable<BotModel["suggested"]>;
 type Dated = BotModel & { created: number };
@@ -26,7 +26,7 @@ const LEVELS: Level[] = ["CHEAP", "GOOD", "BEST"];
 const HAIKU = /^claude-haiku-[\d.-]+$/;
 const SONNET = /^claude-sonnet-[\d.-]+$/;
 const OPUS = /^claude-opus-[\d.-]+$/;
-const FAMILIES: Record<BotProvider, Record<Level, RegExp[]>> = {
+const FAMILIES: Record<KeyProvider, Record<Level, RegExp[]>> = {
   OPENROUTER: {
     CHEAP: [HAIKU, /^gpt-[\d.]+-luna$/, /^gemini-[\d.]+-flash-lite$/],
     GOOD: [SONNET, /^gpt-[\d.]+-sol$/],
@@ -51,7 +51,7 @@ const FAMILIES: Record<BotProvider, Record<Level, RegExp[]>> = {
 };
 
 /** For a model OpenRouter's list doesn't have: does its name sound right? */
-const SOUNDS_RIGHT: Record<Exclude<BotProvider, "OPENROUTER">, RegExp> = {
+const SOUNDS_RIGHT: Record<Exclude<KeyProvider, "OPENROUTER">, RegExp> = {
   OPENAI: /^gpt-\d/,
   ANTHROPIC: /^claude-/,
   GOOGLE: /^gemini-/,
@@ -68,7 +68,7 @@ const kept = new WeakMap<typeof fetch, Lists>();
 
 /** Throws an error whose message is for people. */
 export function listModels(
-  provider: BotProvider,
+  provider: KeyProvider,
   key: string | null,
   request: typeof fetch = fetch,
 ): Promise<BotModel[]> {
@@ -94,7 +94,7 @@ export function listModels(
 }
 
 async function load(
-  provider: BotProvider,
+  provider: KeyProvider,
   key: string | null,
   request: typeof fetch,
 ): Promise<BotModel[]> {
@@ -139,6 +139,7 @@ function fromList(listed: Listed): Dated {
     keepsNothing: null,
     readsPictures: listed.reads.has("image"),
     readsPdfs: listed.reads.has("file"),
+    usesTools: true,
     contextTokens: listed.contextTokens,
     inUsd,
     outUsd,
@@ -156,7 +157,7 @@ const perAnswer = (inUsd: number | null, outUsd: number | null) =>
     : Number(((24_000 * inUsd + 1_500 * outUsd) / 1e6).toFixed(6));
 
 function ownModels(
-  provider: Exclude<BotProvider, "OPENROUTER">,
+  provider: Exclude<KeyProvider, "OPENROUTER">,
   own: OwnModel[],
   list: Catalog | null,
 ): Dated[] {
@@ -185,6 +186,7 @@ function ownModels(
       readsPictures: known?.readsPictures ?? provider !== "XAI",
       // The interfaces the other three have for this don't take any.
       readsPdfs: provider === "OPENAI" && (known?.readsPdfs ?? false),
+      usesTools: true,
       contextTokens: model.contextTokens ?? known?.contextTokens ?? null,
       inUsd,
       outUsd,
@@ -218,7 +220,7 @@ async function keepingNothing(
 }
 
 function sorted(
-  provider: BotProvider,
+  provider: KeyProvider,
   models: Dated[],
   nothingKept: ReadonlySet<string> | null,
 ): BotModel[] {

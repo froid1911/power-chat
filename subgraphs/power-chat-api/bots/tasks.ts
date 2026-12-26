@@ -65,7 +65,10 @@ export const mayAnswer = (
   state: ServerState | null,
 ): boolean =>
   userId === task.asker_id ||
-  (state !== null && can(state, userId, "ADMINISTRATOR")) ||
+  (state !== null &&
+    can(state, userId, "ADMINISTRATOR") &&
+    // It goes on thinking with that, on somebody's own computer.
+    (!bot.computer_id || mayAsk(bot, userId))) ||
   (ask.anyone && mayAsk(bot, userId));
 
 export const fileIn = ({ file }: TaskEntryRow): AttachmentDto | null =>

@@ -3,10 +3,10 @@ import { createHash } from "node:crypto";
 import { trouble } from "./failures.js";
 import { getJson, ownList } from "./own-list.js";
 import { asNumber, asObject, asText, OPENROUTER } from "./providers.js";
-import type { BotProvider, KeyCheck, KeyFacts } from "./types.js";
+import type { KeyCheck, KeyFacts, KeyProvider } from "./types.js";
 
 /** Where an owner finds their keys. OpenRouter has a page for each. */
-const KEY_PAGES: Record<Exclude<BotProvider, "OPENROUTER">, string> = {
+const KEY_PAGES: Record<Exclude<KeyProvider, "OPENROUTER">, string> = {
   OPENAI: "https://platform.openai.com/api-keys",
   ANTHROPIC: "https://platform.claude.com/keys/api-keys",
   GOOGLE: "https://aistudio.google.com/apikey",
@@ -14,7 +14,7 @@ const KEY_PAGES: Record<Exclude<BotProvider, "OPENROUTER">, string> = {
 };
 
 export async function checkKey(
-  provider: BotProvider,
+  provider: KeyProvider,
   given: string,
   request: typeof fetch = fetch,
 ): Promise<KeyCheck> {

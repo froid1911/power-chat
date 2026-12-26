@@ -1,4 +1,4 @@
-/** Chat completions: OpenRouter, Anthropic, Google and xAI. */
+/** Chat completions: OpenRouter, Anthropic, Google, xAI and local models. */
 import {
   type Call,
   dataUrl,
@@ -66,7 +66,8 @@ export const chatFormat: Format = {
       body.tool_choice = request.mayUseTools ? "auto" : "none";
     }
     if (request.provider !== "OPENROUTER") {
-      body.max_completion_tokens = mostOut;
+      // How much a local model can write, its own program knows best.
+      if (request.provider !== "LOCAL") body.max_completion_tokens = mostOut;
       body.stream_options = { include_usage: true };
       if (request.provider === "XAI") body.prompt_cache_key = request.session;
       return body;

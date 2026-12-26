@@ -502,6 +502,8 @@ export class Turn {
 
   /** Always the same list, so that what comes to it later is there. */
   tools(): BotTool[] {
+    // Some models on people's own computers can't use any.
+    if (!this.of.bot.uses_tools) return [];
     if (!this.list) {
       this.list = this.ownTools();
       this.apps.offers.addTo(this.list);

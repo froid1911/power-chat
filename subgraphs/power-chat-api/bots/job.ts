@@ -66,6 +66,9 @@ export type Job = {
   money: number;
   /** There is money, but others have it in hand. */
   needsMoney: boolean;
+  /** Its computer went off: it waits until that is back. */
+  needsComputer: boolean;
+  awaySince: number | null;
   /** Its cost on the way into its row, one after another. */
   writing: Promise<void>;
   /** What it did before this talk with the AI began. */
@@ -108,6 +111,8 @@ export const jobOf = (row: BotRunRow, now: number): Job => ({
   noted: row.cost,
   money: 0,
   needsMoney: false,
+  needsComputer: false,
+  awaySince: null,
   writing: Promise.resolve(),
   earlier: { steps: 0, read: 0, documents: 0, apps: [] },
   scene: null,

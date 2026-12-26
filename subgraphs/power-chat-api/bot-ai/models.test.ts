@@ -93,6 +93,7 @@ describe("OpenRouter's models", () => {
       company: "anthropic",
       readsPictures: true,
       readsPdfs: true,
+      usesTools: true,
       contextTokens: 200_000,
       inUsd: 2,
       outUsd: 10,

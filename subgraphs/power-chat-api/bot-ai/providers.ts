@@ -1,4 +1,4 @@
-/** The five services a bot can think with. Their addresses are fixed. */
+/** The services a bot can think with. Their addresses are fixed. */
 import type { BotProvider } from "./types.js";
 
 export const OPENROUTER = "https://openrouter.ai/api/v1";
@@ -6,8 +6,8 @@ export const OPENROUTER = "https://openrouter.ai/api/v1";
 type Service = {
   /** As people know it. */
   name: string;
-  /** Where a question goes. */
-  ask: string;
+  /** Where a question goes. Null: its computer knows. */
+  ask: string | null;
   /**
    * OpenAI's newer models use tools only through its Responses interface; the
    * others have the older chat completions, some of them nothing else.
@@ -48,6 +48,8 @@ export const SERVICES: Record<BotProvider, Service> = {
     format: "CHAT",
     prefix: "x-ai/",
   },
+  CHATGPT: { name: "ChatGPT", ask: null, format: "RESPONSES", prefix: "" },
+  LOCAL: { name: "The model", ask: null, format: "CHAT", prefix: "" },
 };
 
 /** Only providers that keep nothing. If a model has none, the call fails. */

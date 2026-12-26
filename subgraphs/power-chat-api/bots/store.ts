@@ -7,6 +7,7 @@
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import type { BotProvider } from "../bot-ai/types.js";
+import { type BotComputerRow, setUpComputers } from "../computers/store.js";
 import {
   type BotChangeRow,
   endChangesOf,
@@ -44,6 +45,7 @@ export const USUAL_TASK = { limit: 1 * MICRO, minutes: 30 };
 export interface BotsDB extends TasksDB {
   bot_jobs: BotJobRow;
   bot_changes: BotChangeRow;
+  bot_computers: BotComputerRow;
   bots: {
     id: string;
     server_id: string;
@@ -75,12 +77,18 @@ export interface BotsDB extends TasksDB {
     /** What was wrong with the key at the last question. */
     key_trouble: KeyTrouble | null;
     key_trouble_at: string | null;
+    /** Its owner's computer, in place of a key, and what it uses of it. */
+    computer_id: string | null;
+    offer_id: string | null;
+    /** "ChatGPT Plus": to be known while the computer is off, too. */
+    offer_title: string | null;
     model: string | null;
     model_name: string | null;
     /** Whose model it is, such as "Anthropic". */
     model_company: string | null;
     reads_pictures: boolean;
     reads_pdfs: boolean;
+    uses_tools: boolean;
     strict_privacy: boolean;
     makes_pictures: boolean;
     askers: Askers;
@@ -320,6 +328,7 @@ export async function setUpBots(db: Db): Promise<void> {
     )
     .execute();
   await setUpChanges(db);
+  await setUpComputers(db);
 }
 
 // ── bots ──────────────────────────────────────────────────────────────────

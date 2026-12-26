@@ -419,6 +419,16 @@ const OPEN_TO_THE_BANNED: Record<string, string> = {
     "The frame in which a web page from a message runs. A frame carries no sign-in, and this one is the same for everyone: nothing of the chat is in it.",
   "POST answers/:token":
     "A service answers a message here, and has no sign-in: the route knows no caller. Whoever has the address, which only the service gets, can reply to that one message, as the webhook. A ban of the webhook's owner closes it.",
+  "GET computer":
+    "The program for somebody's own computer. It is the same for everyone: nothing of any chat is in it.",
+  "POST computers/claim":
+    "A computer has no sign-in. All it can do here is use up a code that an administrator just made, and a ban of theirs closes that.",
+  ...Object.fromEntries(
+    ["join", "leave", "wait", "answers/:orderId"].map((path) => [
+      `POST computers/${path}`,
+      "A computer proves itself with a secret of its own. While its owner is banned, it gets nothing to do and nothing of it is taken: computers.test.ts shows it.",
+    ]),
+  ),
 };
 
 const compiled = compileSubgraph<

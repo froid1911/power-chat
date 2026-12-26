@@ -10,7 +10,10 @@
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { generateId } from "document-model";
-import type { BotModel, BotProvider } from "../bot-ai/types.js";
+import type { BotModel, BotProvider, KeyProvider } from "../bot-ai/types.js";
+import { Computers, type Lent } from "../computers/index.js";
+import { modelsOf } from "../computers/offers.js";
+import { ownersOnly, widens } from "../computers/rules.js";
 import {
   type ConversationState,
   MAX_IN_CONVERSATION,
@@ -47,7 +50,15 @@ import type {
 } from "./kinds.js";
 import type { ReadMessage } from "./message.js";
 import { answersIn } from "./reach.js";
-import { AWAY, mayAsk, mayWriteTo, standingOf } from "./standing.js";
+import {
+  AWAY,
+  awayWhy,
+  hasAi,
+  isOnPlan,
+  mayAsk,
+  mayWriteTo,
+  standingOf,
+} from "./standing.js";
 import {
   addBot,
   botById,
@@ -90,6 +101,8 @@ const COMPANY: Record<BotProvider, string> = {
   ANTHROPIC: "Anthropic",
   GOOGLE: "Google",
   XAI: "xAI",
+  CHATGPT: "ChatGPT",
+  LOCAL: "The computer",
 };
 
 /** Who changes something about a chat's bots, and the chat as they see it. */
@@ -126,6 +139,9 @@ const NO_KEY = {
   key_page: null,
   key_trouble: null,
   key_trouble_at: null,
+  computer_id: null,
+  offer_id: null,
+  offer_title: null,
 } as const;
 
 export class Bots {
@@ -135,17 +151,26 @@ export class Bots {
   readonly jobs: Jobs;
   /** What they propose to change in other apps, and what came of it. */
   readonly changes: Changes;
+  /** People's own computers, which lend them an AI. */
+  readonly computers: Computers;
   private readonly engine: Engine;
   private readonly apps: AppSettings;
   private readonly logins = new Map<string, Login>();
   private tidyTimer: ReturnType<typeof setInterval> | undefined;
 
   constructor(private readonly deps: BotDeps) {
+    this.computers = new Computers(deps, {
+      left: async (rows) => {
+        const db = await deps.db();
+        for (const { id } of rows) await this.offComputer(db, id);
+      },
+    });
     this.engine = new Engine(
       deps,
       () => this.box,
       () => this.jobs,
       () => this.changes,
+      this.computers,
     );
     this.changes = new Changes(deps, () => this.box);
     this.jobs = new Jobs(deps, this.engine);
@@ -169,6 +194,7 @@ export class Bots {
     clearInterval(this.tidyTimer);
     this.tidyTimer = setInterval(() => void this.tidy(), TIDY_MS);
     this.tidyTimer.unref();
+    this.computers.start();
     this.engine.start();
     this.jobs.start();
   }
@@ -180,6 +206,7 @@ export class Bots {
     // First, so that none is handed to an engine that stands still.
     await this.jobs.stop();
     await this.engine.stop();
+    this.computers.stop();
     // What is being done is brought to its end.
     await this.changes.settled();
   }
@@ -265,30 +292,36 @@ export class Bots {
 
   // ── what is shown ───────────────────────────────────────────────────────
 
-  async list({ serverId, state }: By) {
+  async list({ serverId, state, actor }: By) {
     this.assertOn();
-    return this.shown(await botsOf(await this.deps.db(), serverId), state);
+    const rows = await botsOf(await this.deps.db(), serverId);
+    return this.shown(rows, state, actor);
   }
 
   private async show({ id }: Pick<BotRow, "id">, by: By) {
     const row = await this.own(await this.deps.db(), by.serverId, id);
     const state = (await this.deps.chat(by.serverId)) ?? by.state;
-    return (await this.shown([row], state))[0];
+    return (await this.shown([row], state, by.actor))[0];
   }
 
-  private async shown(rows: BotRow[], state: ServerState) {
+  private async shown(rows: BotRow[], state: ServerState, actor: string) {
     const db = await this.deps.db();
     const ids = rows.map(({ id }) => id);
-    const [channels, usage, apps] = await Promise.all([
+    const [channels, usage, apps, lent] = await Promise.all([
       channelsOf(db, ids),
       usageOf(db, ids, this.deps.now()),
       this.apps.namesOf(rows),
+      this.computers.lentTo(rows),
     ]);
     const there = new Set(state.channels.map(({ id }) => id));
     const groups = await this.groupsOf(channels, state);
     return Promise.all(
       rows.map(async (row) => {
         const used = usage.get(row.id) ?? NOTHING_USED;
+        const computer = lent.get(row.id);
+        const ownerName = nameOf(state, row.owner) || row.owner_name;
+        // Both of them need a company that a computer has nothing to do with.
+        const isLent = row.computer_id !== null;
         return {
           id: row.id,
           memberId: botMember(row.id),
@@ -299,26 +332,29 @@ export class Bots {
           instructions: row.instructions,
           examples: listIn(row.examples),
           owner: row.owner,
-          ownerName: nameOf(state, row.owner) || row.owner_name,
-          standing: await this.standing(row, state, used),
+          ownerName,
+          standing: await this.standing(row, state, used, computer),
           createdAt: row.created_at,
           lastAt: row.last_at,
           ai:
-            row.key_sealed && row.provider
+            (row.key_sealed || row.computer_id) && row.provider
               ? {
                   provider: row.provider,
                   keyHint: row.key_hint ?? "",
-                  keySetByName: row.key_set_by_name ?? "",
-                  keySetAt: row.key_set_at ?? "",
+                  keySetByName: row.key_set_by_name,
+                  keySetAt: row.key_set_at,
                   keyExpiresAt: row.key_expires_at,
                   keyLimitUsd: row.key_limit_usd,
                   keyPage: row.key_page,
+                  computer: computer
+                    ? computerOf(row, computer, ownerName, actor)
+                    : null,
                 }
               : null,
           model: row.model,
           modelName: row.model_name,
-          strictPrivacy: row.strict_privacy,
-          makesPictures: row.makes_pictures,
+          strictPrivacy: row.strict_privacy && !isLent,
+          makesPictures: row.makes_pictures && !isLent,
           channels: channels
             .filter(
               ({ bot_id, channel_id: id }) =>
@@ -332,10 +368,7 @@ export class Bots {
               quiet: c.quiet,
             })),
           apps: apps.get(row.id) ?? [],
-          askers: row.askers,
-          askerIds: listIn(row.asker_ids),
-          directAskers: row.direct_askers,
-          directAskerIds: listIn(row.direct_asker_ids),
+          ...askersOf(isOnPlan(row) ? { ...row, ...ownersOnly(row) } : row),
           monthlyLimitUsd: inDollars(row.monthly_limit),
           dailyLimitUsd: inDollars(row.daily_limit),
           questionsPerPerson: row.questions_per_person,
@@ -349,9 +382,14 @@ export class Bots {
     );
   }
 
-  private async standing(row: BotRow, state: ServerState, usage: Usage) {
+  private async standing(
+    row: BotRow,
+    state: ServerState,
+    usage: Usage,
+    computer: Lent | undefined,
+  ) {
     const isOut = await this.deps.isShutOut(row.server_id, row.owner);
-    return standingOf(row, state, isOut, usage);
+    return standingOf(row, state, isOut, usage, computer, this.deps.now());
   }
 
   /** What every member may know: of bots that are in the chat, no settings. */
@@ -362,10 +400,11 @@ export class Bots {
       isMember(state, botMember(id)),
     );
     const ids = rows.map(({ id }) => id);
-    const [channels, usage, apps] = await Promise.all([
+    const [channels, usage, apps, lent] = await Promise.all([
       channelsOf(db, ids),
       usageOf(db, ids, this.deps.now()),
       this.apps.namesOf(rows),
+      this.computers.lentTo(rows),
     ]);
     const visible = visibleChannelIds(state, actor);
     const groups = await this.groupsOf(channels, state);
@@ -376,7 +415,9 @@ export class Bots {
           row,
           state,
           usage.get(row.id) ?? NOTHING_USED,
+          lent.get(row.id),
         );
+        const ownerName = nameOf(state, row.owner) || row.owner_name;
         const seesItself = visibleChannelIds(state, memberId);
         const theirs = channels.filter(
           (c) =>
@@ -397,9 +438,9 @@ export class Bots {
           purpose: row.purpose,
           examples: listIn(row.examples),
           owner: row.owner,
-          ownerName: nameOf(state, row.owner) || row.owner_name,
+          ownerName,
           awake: standing === "ON",
-          awayWhy: standing === "ON" ? null : AWAY[standing],
+          awayWhy: awayWhy(standing, row, lent.get(row.id), ownerName),
           mayAsk: mayAsk(row, actor),
           directMessages: mayWriteTo(row, actor, state, channels),
           channelIds: [...theirs, ...inGroups].map((c) => c.channel_id),
@@ -411,8 +452,8 @@ export class Bots {
             ),
           ].map((c) => c.channel_id),
           apps: apps.get(row.id) ?? [],
-          textsGoTo: textsGoTo(row),
-          modelName: row.key_sealed ? row.model_name : null,
+          textsGoTo: textsGoTo(row, ownerName),
+          modelName: hasAi(row) ? row.model_name : null,
         };
       }),
     );
@@ -437,7 +478,7 @@ export class Bots {
   }
 
   async models(
-    { serverId }: By,
+    { serverId, actor }: By,
     provider: BotProvider,
     botId: string | null,
   ): Promise<BotModel[]> {
@@ -445,10 +486,17 @@ export class Bots {
     const row = botId
       ? await this.own(await this.deps.db(), serverId, botId)
       : null;
-    return this.modelsOf(provider, row);
+    return this.modelsOf(provider, row, actor);
   }
 
-  private async modelsOf(provider: BotProvider, row: BotRow | null) {
+  private async modelsOf(
+    provider: BotProvider,
+    row: BotRow | null,
+    actor: string,
+  ) {
+    if (provider === "CHATGPT" || provider === "LOCAL") {
+      return this.modelsThere(row?.provider === provider ? row : null, actor);
+    }
     const key = row?.provider === provider ? this.keyOf(row) : null;
     try {
       return await this.deps.ai.listModels(provider, key);
@@ -459,6 +507,32 @@ export class Bots {
         "NO_MODELS",
       );
     }
+  }
+
+  /** Those of the caller's own computer, while it is on. */
+  private async modelsThere(
+    row: BotRow | null,
+    actor: string,
+  ): Promise<BotModel[]> {
+    const lent = row && (await this.computers.lentTo([row])).get(row.id);
+    if (!row || !lent) {
+      throw refused("Link a computer with this bot first.", "NO_MODELS");
+    }
+    if (row.owner !== actor) {
+      throw refused(
+        `Only ${row.owner_name}, whose computer it is, can choose its model.`,
+        "FORBIDDEN",
+      );
+    }
+    if (!lent.offer) {
+      throw refused(
+        lent.isOn
+          ? "The computer doesn't offer this AI any more. Choose another one."
+          : `“${lent.row.name}” is off. Start it to choose a model.`,
+        "NO_MODELS",
+      );
+    }
+    return modelsOf(lent.offer);
   }
 
   private keyOf({ id, key_sealed }: BotRow): string | null {
@@ -490,7 +564,11 @@ export class Bots {
             { is: "rename", id: botMember(botId), name, color },
           ]);
         }
-        await changeBot(db, botId, { ...checked, ...chosen });
+        await changeBot(db, botId, {
+          ...checked,
+          ...this.keptByComputer(before, checked, actor),
+          ...chosen,
+        });
         return botId;
       }
       if ((await botsOf(db, serverId)).length >= MAX_BOTS) {
@@ -519,6 +597,7 @@ export class Bots {
         model_company: null,
         reads_pictures: false,
         reads_pdfs: false,
+        uses_tools: true,
       });
       try {
         await this.deps.change(serverId, [
@@ -533,6 +612,27 @@ export class Bots {
     return this.show({ id }, by);
   }
 
+  /** What stays as it is for a bot on somebody's own computer. */
+  private keptByComputer(
+    row: BotRow,
+    checked: ReturnType<typeof checkedBot>,
+    actor: string,
+  ): Partial<BotRow> {
+    if (!row.computer_id) return {};
+    if (!isOnPlan(row) && row.owner !== actor && widens(row, checked)) {
+      throw refused(
+        `Only ${row.owner_name}, whose computer it is, can let more people ask this bot.`,
+        "FORBIDDEN",
+      );
+    }
+    return {
+      // For when it gets an AI of a company again.
+      strict_privacy: row.strict_privacy,
+      makes_pictures: row.makes_pictures,
+      ...(isOnPlan(row) ? ownersOnly(checked) : {}),
+    };
+  }
+
   /** The model that was picked, with what has to be known of it. */
   private async chosen(
     by: By,
@@ -541,13 +641,14 @@ export class Bots {
   ) {
     const row = await this.own(await this.deps.db(), by.serverId, botId);
     const wanted = model || null;
-    const isStricter = strictPrivacy && !row.strict_privacy;
+    const isLent = row.computer_id !== null;
+    const isStricter = !isLent && strictPrivacy && !row.strict_privacy;
     if (wanted === row.model && !isStricter) return {};
     // Without an AI there is nothing to pick from.
-    if (wanted === null || !row.provider || !row.key_sealed) {
+    if (wanted === null || !row.provider || !(row.key_sealed || isLent)) {
       return wanted === null ? NO_MODEL : {};
     }
-    const models = await this.modelsOf(row.provider, row);
+    const models = await this.modelsOf(row.provider, row, by.actor);
     const found = models.find(({ id }) => id === wanted);
     if (!found) {
       throw refused(
@@ -555,7 +656,7 @@ export class Bots {
         "MODEL_GONE",
       );
     }
-    if (strictPrivacy && found.keepsNothing === false) {
+    if (!isLent && strictPrivacy && found.keepsNothing === false) {
       throw refused(
         `Whoever offers ${found.name} keeps what is sent. Choose another model, or allow that.`,
         "NOT_PRIVATE",
@@ -567,6 +668,7 @@ export class Bots {
       model_company: found.company.slice(0, 255),
       reads_pictures: found.readsPictures,
       reads_pdfs: found.readsPdfs,
+      uses_tools: found.usesTools,
     };
   }
 
@@ -581,6 +683,7 @@ export class Bots {
     const { serverId } = by;
     await this.changing(serverId, async (db) => {
       const row = await this.own(db, serverId, botId);
+      await this.assertMayPlace(db, row, by.actor, channelId, listening);
       const state = (await this.deps.chat(serverId)) ?? by.state;
       const channel = state.channels.find((c) => c.id === channelId);
       if (!channel) return this.setGroup(db, by, row, channelId, olderMessages);
@@ -609,6 +712,26 @@ export class Bots {
       });
     });
     return this.show({ id: botId }, by);
+  }
+
+  /** Where everybody may ask it, another channel brings more people. */
+  private async assertMayPlace(
+    db: IRelationalDb<BotsDB>,
+    row: BotRow,
+    actor: string,
+    channelId: string,
+    listening: Listening,
+  ): Promise<void> {
+    if (!row.computer_id || isOnPlan(row) || row.owner === actor) return;
+    if (row.askers !== "EVERYONE") return;
+    const before = await this.listed(db, row.id, channelId);
+    if (before?.listening === "MENTIONED" || before?.listening === listening) {
+      return;
+    }
+    throw refused(
+      `Everyone in its channels may ask this bot, and it thinks on ${row.owner_name}'s computer. So only ${row.owner_name} can add it to another one.`,
+      "FORBIDDEN",
+    );
   }
 
   async removeChannel(by: By, botId: string, channelId: string) {
@@ -711,7 +834,7 @@ export class Bots {
         ? `${who} lets me read the older messages here now, too.`
         : [
             `${who} added me to this group. Mention me with @ and my name, or reply to me, and I answer.`,
-            `For that I read what is written here ${since === null ? "and everything from before" : "from now on"}. To answer, it goes to ${textsGoTo(row) ?? "the company whose AI I use"}. I use it only here.`,
+            `For that I read what is written here ${since === null ? "and everything from before" : "from now on"}. To answer, it goes to ${textsGoTo(row, nameOf(by.state, row.owner) || row.owner_name) ?? "the company whose AI I use"}. I use it only here.`,
             "Anyone here can remove me: open ⋯ at the top.",
           ].join("\n"),
       files: [],
@@ -833,6 +956,18 @@ export class Bots {
   }
 
   async setKey(by: By, botId: string, provider: BotProvider, given: string) {
+    if (provider === "CHATGPT" || provider === "LOCAL") {
+      throw refused("This AI needs a linked computer, not a key.", "INVALID");
+    }
+    return this.setKeyOf(by, botId, provider, given);
+  }
+
+  private async setKeyOf(
+    by: By,
+    botId: string,
+    provider: KeyProvider,
+    given: string,
+  ) {
     const box = this.assertKeepsKeys();
     const { serverId, state, actor } = by;
     await this.own(await this.deps.db(), serverId, botId);
@@ -865,11 +1000,80 @@ export class Bots {
   async removeKey(by: By, botId: string) {
     this.assertOn();
     await this.changing(by.serverId, async (db) => {
-      const { id } = await this.own(db, by.serverId, botId);
+      const { id, computer_id } = await this.own(db, by.serverId, botId);
+      if (computer_id) return this.offComputer(db, id);
       await changeBot(db, id, NO_KEY);
       await this.engine.stopAll(id, "The bot's key was removed.");
     });
     return this.show({ id: botId }, by);
+  }
+
+  // ── somebody's own computer ─────────────────────────────────────────────
+
+  /** A bot of the caller's: their computer is for no others. */
+  private async ownRun(by: By, botId: string): Promise<BotRow> {
+    const row = await this.own(await this.deps.db(), by.serverId, botId);
+    if (row.owner === by.actor) return row;
+    const owner = nameOf(by.state, row.owner) || row.owner_name;
+    throw refused(
+      `${owner} runs this bot, and your computer works only for bots that you run. To take it over, pause it and have it answer again.`,
+      "FORBIDDEN",
+    );
+  }
+
+  async linkComputer(by: By, botId: string) {
+    this.assertOn();
+    return this.computers.link(by, await this.ownRun(by, botId));
+  }
+
+  /** Has a bot think on the caller's computer from now on. */
+  async setComputer(
+    by: By,
+    botId: string,
+    computerId: string,
+    offerId: string,
+  ) {
+    this.assertOn();
+    await this.changing(by.serverId, async (db) => {
+      const row = await this.ownRun(by, botId);
+      const { id, name } = await this.computers.mine(by, computerId);
+      const offer = this.computers.isOn(id)
+        ? this.computers.offerOf(id, offerId)
+        : null;
+      if (!offer?.ready) {
+        throw refused(
+          offer
+            ? `${offer.title} on “${name}” isn't ready. ${offer.problem ?? ""}`.trim()
+            : this.computers.isOn(id)
+              ? `“${name}” doesn't offer this AI any more.`
+              : `“${name}” is off. Start it first.`,
+          offer ? "NOT_READY" : "COMPUTER_OFF",
+        );
+      }
+      const isAsBefore = row.computer_id === id && row.offer_id === offer.id;
+      if (isAsBefore) {
+        // They have looked after it there.
+        const trouble = { key_trouble: null, key_trouble_at: null };
+        await changeBot(db, row.id, trouble);
+        return;
+      }
+      await changeBot(db, row.id, {
+        ...NO_KEY,
+        ...NO_MODEL,
+        ...ownersOnly(row),
+        provider: offer.kind,
+        computer_id: id,
+        offer_id: offer.id,
+        offer_title: offer.title,
+      });
+    });
+    return this.show({ id: botId }, by);
+  }
+
+  /** Without an AI, until somebody gives it another. */
+  private async offComputer(db: IRelationalDb<BotsDB>, botId: string) {
+    await changeBot(db, botId, OFF_COMPUTER);
+    await this.engine.stopAll(botId, "The bot was taken off the computer.");
   }
 
   /** The address where the caller makes a key for a bot. */
@@ -911,7 +1115,7 @@ export class Bots {
     const { verifier, botId } = login;
     const end = await this.deps.ai.finishLogin({ code, verifier });
     if (!end.ok) throw refused(end.message, "LOGIN_FAILED");
-    return this.setKey(by, botId, "OPENROUTER", end.key);
+    return this.setKeyOf(by, botId, "OPENROUTER", end.key);
   }
 
   async pause(by: By, botId: string, paused: boolean) {
@@ -925,6 +1129,10 @@ export class Bots {
         return;
       }
       await this.backIn(serverId, row);
+      // A computer works for nobody but the one whose it is.
+      if (row.computer_id && row.owner !== by.actor) {
+        await this.offComputer(db, row.id);
+      }
       // Whoever has it answer again answers for it from now on.
       await changeBot(db, row.id, {
         paused,
@@ -1109,7 +1317,14 @@ export class Bots {
     const asked = text.trim().slice(0, MOST_ASKED);
     if (!asked) throw refused("Ask it something.", "INVALID");
     const soFar = trialSoFar(before);
-    const standing = await this.standing(row, state, NOTHING_USED);
+    if (row.computer_id && !mayAsk(row, actor)) {
+      throw refused(
+        `It thinks on ${row.owner_name}'s computer, and only ${row.owner_name} may ask it.`,
+        "FORBIDDEN",
+      );
+    }
+    const lent = (await this.computers.lentTo([row])).get(row.id);
+    const standing = await this.standing(row, state, NOTHING_USED, lent);
     // Trying it is how one finds out whether its key works again.
     if (["PAUSED", "OWNER_GONE", "NO_AI"].includes(standing)) {
       throw refused(AWAY[standing as keyof typeof AWAY], standing);
@@ -1174,6 +1389,7 @@ export class Bots {
           await dropBot(db, id);
         }
       }
+      await this.computers.tidy();
       await forgetOldRuns(db, this.deps.now());
       await this.jobs.tidy();
       await this.changes.tidy();
@@ -1189,7 +1405,43 @@ const NO_MODEL = {
   model_company: null,
   reads_pictures: false,
   reads_pdfs: false,
+  uses_tools: true,
 } as const;
+
+const OFF_COMPUTER = { ...NO_KEY, ...NO_MODEL, provider: null } as const;
+
+const askersOf = (
+  row: Pick<
+    BotRow,
+    "askers" | "asker_ids" | "direct_askers" | "direct_asker_ids"
+  >,
+) => ({
+  askers: row.askers,
+  askerIds: listIn(row.asker_ids),
+  directAskers: row.direct_askers,
+  directAskerIds: listIn(row.direct_asker_ids),
+});
+
+/** Others learn its name and whether it is on, and nothing more. */
+function computerOf(
+  row: BotRow,
+  { row: { id, name }, isOn, offer }: Lent,
+  ownerName: string,
+  actor: string,
+) {
+  const isMine = row.owner === actor;
+  return {
+    id,
+    name,
+    ownerName,
+    isOn,
+    isMine,
+    offerId: isMine ? row.offer_id : null,
+    title: isMine ? (offer?.title ?? row.offer_title) : null,
+    ready: isMine ? (offer?.ready ?? false) : null,
+    problem: isMine ? (offer?.problem ?? null) : null,
+  };
+}
 
 function isWebAddress(address: string): boolean {
   try {
@@ -1211,7 +1463,12 @@ const isAmong = (
   !!group && ids.every((id) => group.participants.some((one) => one.id === id));
 
 /** Whose servers read what a bot reads. */
-function textsGoTo(row: BotRow): string | null {
+function textsGoTo(row: BotRow, owner: string): string | null {
+  if (row.computer_id) {
+    return isOnPlan(row)
+      ? `OpenAI, through ${owner}'s computer and ChatGPT plan`
+      : `a model on ${owner}'s own computer`;
+  }
   if (!row.provider || !row.key_sealed) return null;
   const by = COMPANY[row.provider];
   const { model_company: maker } = row;

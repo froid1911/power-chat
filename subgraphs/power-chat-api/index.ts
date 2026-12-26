@@ -142,6 +142,7 @@ import { type Presence, PresenceBook } from "./presence.js";
 import { type PinPlace, Pins, PINS_NAMESPACE, type PinsDB } from "./pins.js";
 import { publish, subscribe, type ChatEvent } from "./bus.js";
 import * as botAi from "./bot-ai/index.js";
+import { computerRoutes } from "./computers/routes.js";
 import { KeyBox } from "./bot-ai/index.js";
 import type { AppsDeps } from "./bots/apps.js";
 import { appsOn } from "./bots/app-source.js";
@@ -251,6 +252,8 @@ import {
 import {
   PowerChatBot,
   PowerChatBotAskers,
+  PowerChatComputer,
+  PowerChatComputerCode,
   PowerChatBotDirectAskers,
   PowerChatBotFace,
   PowerChatBotListening,
@@ -4075,6 +4078,17 @@ export class PowerChatApiSubgraph extends Subgraph {
     }
     this.outgoing.start(box);
     try {
+      for (const { method, path, options, handler } of computerRoutes(
+        () => this.bots.computers,
+      )) {
+        this.routes.push(http[method](path, options, handler));
+      }
+    } catch (error) {
+      console.warn(
+        `[power-chat] nobody can link a computer: ${(error as Error).message}`,
+      );
+    }
+    try {
       await this.bots.start(box);
     } catch (error) {
       console.warn(
@@ -7341,7 +7355,7 @@ export class PowerChatApiSubgraph extends Subgraph {
 
       schema.mutation("powerChatRemoveBotKey", {
         description:
-          "Forgets a bot's key. Without one it doesn't answer. For the chat's administrators.",
+          "Forgets a bot's key, or takes it off the computer that it thinks on. Without an AI it doesn't answer. For the chat's administrators.",
         args: {
           serverId: ph.String({ required: true }),
           userId: ph.String({ required: true }),
@@ -7351,6 +7365,88 @@ export class PowerChatApiSubgraph extends Subgraph {
         resolve: async ({ args, request, subgraph }) => {
           const by = await subgraph.botKeeper(request, args);
           return subgraph.bots.removeKey(by, args.botId);
+        },
+      }),
+
+      schema.query("powerChatComputers", {
+        description:
+          "The caller's own computers that are linked with a chat, also those that wait for their yes. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+        },
+        type: ph.list(ph.ref(PowerChatComputer, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.computers.list(by);
+        },
+      }),
+
+      schema.mutation("powerChatLinkComputer", {
+        description:
+          "A code that links the caller's computer, for a bot that they run. It is good once and for ten minutes, and ends the one before. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatComputerCode, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.linkComputer(by, args.botId);
+        },
+      }),
+
+      schema.mutation("powerChatAllowComputer", {
+        description:
+          "The caller's yes or no to a computer of theirs that waits for it. Null after a no.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          computerId: ph.String({ required: true }),
+          allowed: ph.Boolean({ required: true }),
+        },
+        type: ph.ref(PowerChatComputer),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          const { computerId, allowed } = args;
+          return subgraph.bots.computers.allow(by, computerId, allowed);
+        },
+      }),
+
+      schema.mutation("powerChatRemoveComputer", {
+        description:
+          "Unlinks a computer of the caller's. The bots that thought on it need another AI.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          computerId: ph.String({ required: true }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          await subgraph.bots.computers.remove(by, args.computerId);
+          return true;
+        },
+      }),
+
+      schema.mutation("powerChatSetBotComputer", {
+        description:
+          "Has a bot that the caller runs think on a computer of theirs. A key that it had is removed, and at first it answers its owner alone. The model is chosen as with a key.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+          computerId: ph.String({ required: true }),
+          offerId: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatBot, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          const { botId, computerId, offerId } = args;
+          return subgraph.bots.setComputer(by, botId, computerId, offerId);
         },
       }),
 

@@ -8,6 +8,8 @@ export const PROVIDERS = [
   "ANTHROPIC",
   "GOOGLE",
   "XAI",
+  "CHATGPT",
+  "LOCAL",
 ] as const satisfies readonly BotProvider[];
 
 /** What it does in a channel: answers who speaks to it, or only reads. */
@@ -33,6 +35,7 @@ export const STANDINGS = [
   "KEY_REFUSED",
   "NO_CREDIT",
   "LIMIT_REACHED",
+  "COMPUTER_OFF",
 ] as const;
 export type Standing = (typeof STANDINGS)[number];
 

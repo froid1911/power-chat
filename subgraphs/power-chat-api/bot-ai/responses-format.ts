@@ -43,8 +43,13 @@ export const responsesFormat: Format = {
     stream: true,
     // Nothing of it stays there for a later request.
     store: false,
-    max_output_tokens: request.mostOut,
-    prompt_cache_key: request.session,
+    // A ChatGPT plan refuses requests with these.
+    ...(request.provider === "CHATGPT"
+      ? {}
+      : {
+          max_output_tokens: request.mostOut,
+          prompt_cache_key: request.session,
+        }),
     ...(request.tools.length > 0
       ? {
           tools: request.tools.map((tool) => ({
@@ -109,7 +114,7 @@ class ResponsesReader implements Reader {
         .filter((item) => item.type === "function_call")
         .map((item) => ({
           id: asText(item.call_id),
-          name: asText(item.name),
+          name: bareName(item),
           args: asText(item.arguments),
         })),
       end,
@@ -126,6 +131,14 @@ class ResponsesReader implements Reader {
       back: items,
     };
   }
+}
+
+/** On a ChatGPT plan, tools come in a group whose name can stand before theirs. */
+function bareName({ name, namespace }: Json): string {
+  const [whole, group] = [asText(name), asText(namespace)];
+  return group && whole.startsWith(group)
+    ? whole.slice(group.length).replace(/^(\.|__|\/)/, "")
+    : whole;
 }
 
 const isItem = (item: Json | null): item is Json => item !== null;

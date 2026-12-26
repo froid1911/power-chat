@@ -6,8 +6,8 @@ import type {
   AskOptions,
   AskResult,
   BotModel,
-  BotProvider,
   KeyCheck,
+  KeyProvider,
   LoginEnd,
   LoginOptions,
   LoginStart,
@@ -25,8 +25,8 @@ import type { MadeFile, TurnDeps } from "./turn.js";
 /** The part that talks to the AI companies: see bot-ai/. */
 export type BotAi = {
   askBot(options: AskOptions): Promise<AskResult>;
-  checkKey(provider: BotProvider, key: string): Promise<KeyCheck>;
-  listModels(provider: BotProvider, key: string | null): Promise<BotModel[]>;
+  checkKey(provider: KeyProvider, key: string): Promise<KeyCheck>;
+  listModels(provider: KeyProvider, key: string | null): Promise<BotModel[]>;
   beginLogin(options: LoginOptions): LoginStart;
   finishLogin(given: { code: string; verifier: string }): Promise<LoginEnd>;
   makePicture(options: PictureOptions): Promise<PictureResult>;

@@ -337,7 +337,8 @@ export const PowerChatOutgoingInput = ph.input("PowerChatOutgoingInput", {
 });
 
 export const PowerChatBotProvider = ph.enum("PowerChatBotProvider", {
-  description: "Whose AI a bot thinks with, at a fixed address.",
+  description:
+    "Whose AI a bot thinks with, at a fixed address. CHATGPT and LOCAL are lent by its owner's own computer: their ChatGPT plan, or a model that runs there.",
   values: PROVIDERS,
 });
 
@@ -361,7 +362,7 @@ export const PowerChatBotDirectAskers = ph.enum("PowerChatBotDirectAskers", {
 
 export const PowerChatBotStanding = ph.enum("PowerChatBotStanding", {
   description:
-    "Only one that is ON answers. OWNER_GONE: whoever is responsible for it is no longer an administrator. LIMIT_REACHED: its money for the day or the month is used up.",
+    "Only one that is ON answers. OWNER_GONE: whoever is responsible for it is no longer an administrator. LIMIT_REACHED: its money for the day or the month is used up. COMPUTER_OFF: the computer that it thinks on is off. On a computer, KEY_REFUSED says that its AI isn't ready there, and NO_CREDIT that the plan is used up.",
   values: STANDINGS,
 });
 
@@ -377,19 +378,82 @@ export const PowerChatBotWorkState = ph.enum("PowerChatBotWorkState", {
   values: WORK_STATES,
 });
 
+export const PowerChatBotComputer = ph.object("PowerChatBotComputer", {
+  description:
+    "The computer that a bot thinks on, for all administrators. What is null for others is for its owner alone.",
+  fields: {
+    id: ph.String({ required: true }),
+    name: ph.String({ required: true }),
+    ownerName: ph.String({ required: true }),
+    isOn: ph.Boolean({ required: true }),
+    isMine: ph.Boolean({ required: true }),
+    offerId: ph.String(),
+    /** Such as "ChatGPT Plus" or "Ollama". */
+    title: ph.String(),
+    ready: ph.Boolean(),
+    /** Why it isn't, for people. */
+    problem: ph.String(),
+  },
+});
+
+export const PowerChatComputerOffer = ph.object("PowerChatComputerOffer", {
+  fields: {
+    id: ph.String({ required: true }),
+    kind: ph.ref(PowerChatBotProvider, { required: true }),
+    title: ph.String({ required: true }),
+    ready: ph.Boolean({ required: true }),
+    problem: ph.String(),
+    /** How many. */
+    models: ph.Int({ required: true }),
+  },
+});
+
+export const PowerChatComputer = ph.object("PowerChatComputer", {
+  description:
+    "A computer of the caller's that is linked with a chat, or waits for their yes. It works for the bots they run there and nobody else's.",
+  fields: {
+    id: ph.String({ required: true }),
+    name: ph.String({ required: true }),
+    system: ph.String({ required: true }),
+    /** Of the program on it. */
+    version: ph.String({ required: true }),
+    linkedAt: ph.String(),
+    lastSeenAt: ph.String(),
+    isOn: ph.Boolean({ required: true }),
+    /** Its person said yes there: powerChatAllowComputer is what is missing. */
+    isWaiting: ph.Boolean({ required: true }),
+    /** Known while it is on. */
+    offers: ph.list(ph.ref(PowerChatComputerOffer, { required: true }), {
+      required: true,
+    }),
+    /** The names of the bots that think on it. */
+    bots: ph.list(ph.String({ required: true }), { required: true }),
+  },
+});
+
+export const PowerChatComputerCode = ph.object("PowerChatComputerCode", {
+  description: "Links one computer, once.",
+  fields: {
+    code: ph.String({ required: true }),
+    until: ph.String({ required: true }),
+  },
+});
+
 export const PowerChatBotAi = ph.object("PowerChatBotAi", {
   description: "What a bot thinks with. The key itself is never given out.",
   fields: {
     provider: ph.ref(PowerChatBotProvider, { required: true }),
-    /** Its beginning and its end. */
+    /** Its beginning and its end; empty with a computer. */
     keyHint: ph.String({ required: true }),
-    keySetByName: ph.String({ required: true }),
-    keySetAt: ph.String({ required: true }),
+    keySetByName: ph.String(),
+    keySetAt: ph.String(),
     keyExpiresAt: ph.String(),
     /** What the key itself may spend, as its company says. */
     keyLimitUsd: ph.Float(),
     /** Where the key can be changed or deleted. */
     keyPage: ph.String(),
+    /** Null with a key. */
+    computer: ph.ref(PowerChatBotComputer),
   },
 });
 
@@ -424,7 +488,7 @@ export const PowerChatBot = ph.object("PowerChatBot", {
     createdAt: ph.String({ required: true }),
     /** When it was last asked. */
     lastAt: ph.String(),
-    /** Null without a key. */
+    /** Null without a key and without a computer. */
     ai: ph.ref(PowerChatBotAi),
     /** Null until one is chosen. */
     model: ph.String(),
@@ -585,6 +649,8 @@ export const PowerChatBotModel = ph.object("PowerChatBotModel", {
     keepsNothing: ph.Boolean(),
     readsPictures: ph.Boolean({ required: true }),
     readsPdfs: ph.Boolean({ required: true }),
+    /** One that doesn't can't look anything up: it only knows what is written around the question. */
+    usesTools: ph.Boolean({ required: true }),
     contextTokens: ph.Int(),
     /** For a million tokens. */
     inUsd: ph.Float(),

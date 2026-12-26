@@ -1,9 +1,9 @@
 /** The models a service itself says a key may use. Asking costs nothing. */
 import { looksLikeKey, trouble, type Trouble, troubleOf } from "./failures.js";
 import { asList, asNumber, asObject, asText, type Json } from "./providers.js";
-import type { BotProvider } from "./types.js";
+import type { BotProvider, KeyProvider } from "./types.js";
 
-type Direct = Exclude<BotProvider, "OPENROUTER">;
+type Direct = Exclude<KeyProvider, "OPENROUTER">;
 
 export type OwnModel = {
   id: string;

@@ -16,6 +16,8 @@ import type {
   ToolAnswer,
 } from "../bot-ai/types.js";
 import type { ConversationState } from "../conversations.js";
+import { isOff, wordsFor } from "../computers/words.js";
+import type { Computers } from "../computers/index.js";
 import { can, type ServerState, visibleChannelIds } from "../permissions.js";
 import { Pace } from "../voice.js";
 import { isWebhookAuthor } from "../webhook-author.js";
@@ -53,6 +55,7 @@ import {
 } from "./reach.js";
 import {
   AWAY,
+  hasAi,
   hasOwner,
   isInTrouble,
   limitReached,
@@ -122,6 +125,8 @@ const SPARE_MS = 2 * 60_000;
 const TEND_MS = 15_000;
 /** An older question that nobody got to isn't answered any more. */
 const TOO_LATE_MS = 60 * 60_000;
+/** A task waits so long for its computer to be on again. */
+const MOST_AWAY_MS = 24 * 60 * 60_000;
 /** A question that ends the server each time isn't tried forever. */
 const MOST_TRIES = 3;
 const TELL_AGAIN_MS = 10_000;
@@ -251,6 +256,10 @@ export class Engine {
       Changes,
       "propose" | "withdraw" | "goAhead" | "stands"
     >,
+    private readonly computers: Pick<
+      Computers,
+      "ask" | "isOn" | "isAway" | "lentTo"
+    >,
   ) {
     this.tasks = new Tasks(deps, {
       doing: (id) => {
@@ -342,7 +351,29 @@ export class Engine {
 
   /** Looks after the tasks: see long-work.ts. */
   async tend(): Promise<void> {
-    if (this.on && this.deps.canPost()) await this.long.tend();
+    if (!this.on || !this.deps.canPost()) return;
+    await this.lookForComputers();
+    await this.long.tend();
+  }
+
+  /** Tasks whose computer is back go on, or have waited long enough. */
+  private async lookForComputers(): Promise<void> {
+    const away = this.waiting.filter((job) => job.needsComputer);
+    if (away.length === 0) return;
+    const db = await this.deps.db();
+    for (const job of away) {
+      const row = await botById(db, job.row.bot_id);
+      // With another AI it doesn't need the computer any more.
+      const id = row?.computer_id;
+      if (!id || this.computers.isOn(id) || this.isTooLongAway(job)) {
+        job.needsComputer = false;
+      }
+    }
+    this.next();
+  }
+
+  private isTooLongAway({ awaySince }: Job): boolean {
+    return awaySince !== null && this.deps.now() - awaySince > MOST_AWAY_MS;
   }
 
   // ── after a restart ─────────────────────────────────────────────────────
@@ -558,8 +589,9 @@ export class Engine {
     };
     const why = await this.whyNot(row, run.asker_id, place);
     if (why) return refuse(why);
-    if (!row.key_sealed || !row.model) return refuse(AWAY.NO_AI);
-    if (isInTrouble(row, now)) {
+    if (!hasAi(row)) return refuse(AWAY.NO_AI);
+    // What a computer has can be in order again at any time.
+    if (!row.computer_id && isInTrouble(row, now)) {
       return refuse("Its key didn't work a short while ago.", "TROUBLE");
     }
     const refused = await this.takeUp(row, run);
@@ -678,8 +710,14 @@ export class Engine {
     const place: Place = { conversation, channelId };
     const why = await this.whyNot(row, job.askerId, place);
     if (why) return { refused: why };
-    if (!row.key_sealed || !row.model) return { refused: AWAY.NO_AI };
-    if (isInTrouble(row, this.deps.now())) {
+    if (!hasAi(row)) return { refused: AWAY.NO_AI };
+    if (row.computer_id) {
+      // No failure of the job: a computer is off at night.
+      const { owner, computer } = await this.whoseComputer(row);
+      if (this.computers.isAway(row.computer_id)) {
+        return { refused: isOff({ owner, computer }) };
+      }
+    } else if (isInTrouble(row, this.deps.now())) {
       return { refused: "Its key didn't work a short while ago." };
     }
     const { title, task, last = null } = job;
@@ -842,7 +880,8 @@ export class Engine {
   }
 
   /** Whether it is its turn. Quick questions and tasks don't wait for each other. */
-  private canStart({ row, task, needsMoney }: Job): boolean {
+  private canStart({ row, task, needsMoney, needsComputer }: Job): boolean {
+    if (needsComputer) return false;
     const quick = [...this.running.values()].filter((job) => !job.task);
     const others = quick.filter((job) => job.row.bot_id === row.bot_id);
     if (needsMoney && others.length > 0) return false;
@@ -895,6 +934,10 @@ export class Engine {
    * last of it twice: null when there is none, 0 when others have it in hand.
    */
   private hold(row: BotRow, job: Job): Promise<number | null> {
+    if (row.computer_id) {
+      job.held = job.row.cost;
+      return Promise.resolve(LEAST_CAP);
+    }
     return this.deps.lock(`bot:${row.id}`, async () => {
       const usage = await this.usage(row);
       const left = Math.min(
@@ -1069,7 +1112,7 @@ export class Engine {
     if (!isStanding && (!question || question.deleted)) {
       return { result: "STOPPED", reason: "The question was deleted." };
     }
-    if (!row.key_sealed || !row.model || !row.provider) {
+    if (!hasAi(row)) {
       return { result: "REFUSED", reason: AWAY.NO_AI };
     }
     const state = isDirect(place) ? null : await this.deps.chat(row.server_id);
@@ -1139,11 +1182,58 @@ export class Engine {
       run.tries > 1 || !question ? undefined : this.showSeen(row, question),
     ]);
     await this.noteTrouble(row, result);
+    if (await this.waitsForComputer(row, job, result)) return "WAIT";
     if (result.ok && result.endedBy === "PAUSE" && !job.end) {
       job.talk = result.state ?? null;
       return job.task?.state === "ASKING" ? "ASLEEP" : "WAIT";
     }
     return this.finish(job, result);
+  }
+
+  /** Whether a task whose computer went off goes on when it is back. */
+  private async waitsForComputer(
+    row: BotRow,
+    job: Job,
+    result: AskResult,
+  ): Promise<boolean> {
+    if (result.ok || result.reason !== "COMPUTER_OFF") {
+      job.awaySince = null;
+      return false;
+    }
+    job.awaySince ??= this.deps.now();
+    if (!job.isKept || job.end || job.shut || this.isTooLongAway(job)) {
+      return false;
+    }
+    job.needsComputer = true;
+    job.talk = result.state ?? null;
+    if (!job.talk) job.turn = null;
+    const { owner } = await this.whoseComputer(row);
+    await this.long.sayWhy(
+      job,
+      String(job.awaySince),
+      `${owner}'s computer is off. I go on when it is on again.`,
+    );
+    return true;
+  }
+
+  /** Whose computer a bot thinks on, and what it is called. */
+  private async whoseComputer(row: BotRow) {
+    const lent = (await this.computers.lentTo([row])).get(row.id);
+    const state = await this.deps.chat(row.server_id);
+    const now = state?.members.find(({ id }) => id === row.owner)?.name;
+    return { owner: now ?? row.owner_name, computer: lent?.row.name ?? "" };
+  }
+
+  /** What went wrong with a computer, with whose it is and what to do. */
+  private async explained(row: BotRow, result: AskResult): Promise<AskResult> {
+    if (result.ok || !row.computer_id || !row.provider) return result;
+    const { reason, retryAt = null } = result;
+    const where = {
+      ...(await this.whoseComputer(row)),
+      provider: row.provider,
+    };
+    const words = wordsFor(reason, where, retryAt, this.deps.now());
+    return words ? { ...result, ...words } : result;
   }
 
   /** A reaction that stays: the bot has read it and is on it. */
@@ -1232,7 +1322,8 @@ export class Engine {
     job.picture = picture;
     const nothing = { costUsd: 0, costIsEstimate: false, steps: 0 };
     const none = { ...nothing, tokensIn: 0, tokensOut: 0 };
-    if (!key || !provider || !model) {
+    const isLent = row.computer_id !== null;
+    if ((!key && !isLent) || !provider || !model) {
       const message = "The key can't be read any more. Enter it again.";
       return { ...none, ok: false, reason: "KEY_REFUSED", message };
     }
@@ -1245,10 +1336,14 @@ export class Engine {
       seen.set(tool, known);
       return known;
     };
-    const result = await this.deps.ai.askBot({
+    const asking = await this.deps.ai.askBot({
       provider,
-      key,
+      key: key ?? "",
       model,
+      ...(isLent && {
+        send: (body: string, stop: AbortSignal) =>
+          this.computers.ask(row, body, stop),
+      }),
       ...beginning,
       ...(resume ? { resume } : {}),
       // An app can bring more tools while the AI is at it.
@@ -1277,6 +1372,7 @@ export class Engine {
         void spent();
       },
     });
+    const result = await this.explained(row, asking);
     job.ofAi = Math.max(job.ofAi, inMicro(result.costUsd));
     run.steps = job.earlier.steps + result.steps;
     // The next talk goes on counting from here.
@@ -1436,8 +1532,9 @@ export class Engine {
   private async noteTrouble(row: BotRow, result: AskResult): Promise<void> {
     let trouble: KeyTrouble | null = row.key_trouble;
     if (result.ok) trouble = null;
-    else if (result.reason === "KEY_REFUSED") trouble = "KEY_REFUSED";
-    else if (result.reason === "NO_CREDIT" || result.reason === "KEY_LIMIT") {
+    else if (/^(KEY_REFUSED|SIGNED_OUT)$/.test(result.reason)) {
+      trouble = "KEY_REFUSED";
+    } else if (/^(NO_CREDIT|KEY_LIMIT|PLAN_USED_UP)$/.test(result.reason)) {
       trouble = "NO_CREDIT";
     } else return;
     if (trouble === null && row.key_trouble === null) return;
@@ -1445,7 +1542,7 @@ export class Engine {
       const db = await this.deps.db();
       const now = await botById(db, row.id);
       // Another key was entered meanwhile: this says nothing of that one.
-      if (now?.key_sealed !== row.key_sealed) return;
+      if (!now || !hasSameAi(now, row)) return;
       const at = trouble && new Date(this.deps.now()).toISOString();
       await changeBot(db, row.id, { key_trouble: trouble, key_trouble_at: at });
     });
@@ -1466,7 +1563,9 @@ export class Engine {
       const why = job.end || result.ok ? "TIMEOUT" : result.reason;
       const reason =
         job.end?.reason ?? (result.ok ? "It took too long." : result.message);
-      const words = why === "TOO_DEAR" && job.isKept ? NO_MONEY : SORRY[why];
+      const told = result.ok || job.end ? undefined : result.told;
+      const words =
+        told ?? (why === "TOO_DEAR" && job.isKept ? NO_MONEY : SORRY[why]);
       return this.giveUp(job, words ?? SORRY_AT_ALL, reason);
     }
     if (turn.silent !== null) {
@@ -2159,12 +2258,17 @@ const endOf = ({ state, ended_why, result_id }: BotTaskRow): Outcome => ({
   ...(result_id ? { messageId: result_id } : {}),
 });
 
+const hasSameAi = (a: BotRow, b: BotRow) =>
+  a.provider === b.provider &&
+  a.key_sealed === b.key_sealed &&
+  a.computer_id === b.computer_id &&
+  a.offer_id === b.offer_id;
+
 /** Whether a talk that began with one can go on with the other. */
 const isSame = (a: BotRow, b: BotRow) =>
-  a.provider === b.provider &&
+  hasSameAi(a, b) &&
   a.model === b.model &&
   a.owner === b.owner &&
-  a.key_sealed === b.key_sealed &&
   a.strict_privacy === b.strict_privacy;
 
 const storedOf = ({ width, height, ...file }: AttachmentDto): StoredFile => ({

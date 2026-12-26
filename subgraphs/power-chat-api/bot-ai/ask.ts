@@ -14,6 +14,7 @@ import { chatFormat } from "./chat-format.js";
 import { eventsOf, Silence, within } from "./events.js";
 import {
   errorIn,
+  Failed,
   looksLikeKey,
   trouble,
   type Trouble,
@@ -46,6 +47,8 @@ const WAITS_MS = [2_000, 10_000];
 const LONGEST_WAIT_MS = 30_000;
 /** Models that think for long say so in between; this is without a sign. */
 const SILENCE_MS = 120_000;
+/** A model on somebody's own computer reads a long question slowly. */
+const SLOW_MS = 240_000;
 /** Enough for a long file and the thoughts before it. */
 const MOST_OUT = 16_000;
 /** With less than this, a model that thinks gets nowhere. */
@@ -145,6 +148,7 @@ class Work {
   private caches = true;
   private readonly fetch: typeof fetch;
   private readonly format: Format;
+  private readonly silenceMs: number;
   private session: string = randomUUID();
   private messages: Json[] = [];
   /** So many of them are whole: no tool was asked for without an answer. */
@@ -160,6 +164,7 @@ class Work {
     private readonly stopped: Promise<never>,
   ) {
     this.fetch = o.fetch ?? fetch;
+    this.silenceMs = o.provider === "LOCAL" ? SLOW_MS : SILENCE_MS;
     this.maxSteps = o.maxSteps;
     this.maxCostUsd = o.maxCostUsd;
     this.format =
@@ -210,10 +215,13 @@ class Work {
 
   async run(): Promise<Ending> {
     const { o, format } = this;
-    if (!looksLikeKey(o.key)) return trouble(o.provider, "KEY_REFUSED");
+    if (!o.send && !looksLikeKey(o.key)) {
+      return trouble(o.provider, "KEY_REFUSED");
+    }
     await this.lookAtLimits();
     if (this.maxCostUsd <= 0) return this.tooDear();
-    const list = await this.orStop(catalog(this.fetch));
+    // It is asked for the prices, and there are none.
+    const list = o.send ? null : await this.orStop(catalog(this.fetch));
     this.listed = findListed(list, o.provider, o.model);
     this.mostOut = Math.min(this.listed?.mostOut ?? MOST_OUT, MOST_OUT);
     const pdfs = this.pdfs(list);
@@ -322,6 +330,7 @@ class Work {
   private pdfs(list: Catalog | null): Pdfs {
     const { provider, strictPrivacy } = this.o;
     // Not in the interfaces the other three have for this.
+    if (provider === "CHATGPT") return "YES";
     if (provider !== "OPENROUTER" && provider !== "OPENAI") return "NO";
     if (list === null || this.listed?.reads.has("file")) return "YES";
     return provider === "OPENAI" || strictPrivacy ? "NO" : "AS_TEXT";
@@ -397,11 +406,28 @@ class Work {
     return Math.min(this.mostOut, most);
   }
 
+  private send(body: string, signal: AbortSignal): Promise<Response> {
+    const { provider, key, send } = this.o;
+    if (send) return send(body, signal);
+    const { ask } = SERVICES[provider];
+    if (ask === null) return Promise.reject(new Failed("COMPUTER_OFF"));
+    return this.fetch(ask, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${key}`,
+        "content-type": "application/json",
+      },
+      body,
+      signal,
+      redirect: "error",
+    });
+  }
+
   private async askOnce(
     messages: Json[],
     request: Request,
   ): Promise<Said | Trouble> {
-    const { provider, key } = this.o;
+    const { provider } = this.o;
     const calling = new AbortController();
     const leave = () => calling.abort();
     this.gone.signal.addEventListener("abort", leave, { once: true });
@@ -412,16 +438,8 @@ class Work {
       if (this.o.signal.aborted) throw new Stopped();
       this.open = { body, reader };
       const response = await this.orStop(
-        this.fetch(SERVICES[provider].ask, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${key}`,
-            "content-type": "application/json",
-          },
-          body,
-          signal: calling.signal,
-          redirect: "error",
-        }),
+        this.send(body, calling.signal),
+        this.silenceMs,
       );
       if (!response.ok) {
         // Refused before the model saw it. That costs nothing.
@@ -440,7 +458,7 @@ class Work {
         );
       }
       let wrong: Json | null = null;
-      const events = eventsOf(response, SILENCE_MS, this.stopped);
+      const events = eventsOf(response, this.silenceMs, this.stopped);
       for await (const event of events) {
         began = true;
         reader.take(event);
@@ -464,6 +482,10 @@ class Work {
     } catch (error) {
       if (error instanceof Stopped) throw error;
       if (error instanceof Silence) return trouble(provider, "TIMEOUT");
+      if (error instanceof Failed) {
+        const { reason, retryAt } = error;
+        return trouble(provider, reason, { retryAt });
+      }
       if (began) return this.brokenOff();
       // It never got there, as far as anybody knows.
       this.open = null;
@@ -476,7 +498,8 @@ class Work {
   }
 
   private brokenOff(): Trouble {
-    return trouble(this.o.provider, "BROKEN_OFF", { again: true });
+    // A plan would be charged for it a second time.
+    return trouble(this.o.provider, "BROKEN_OFF", { again: !this.o.send });
   }
 
   private count({ usage }: Said): void {
@@ -486,7 +509,9 @@ class Work {
     if (this.steps > 1 && usage.kept > 0 && usage.cached === 0) {
       this.caches = false;
     }
-    const costUsd = usage.costUsd ?? costOf(this.listed, usage);
+    const costUsd = this.o.send
+      ? 0
+      : (usage.costUsd ?? costOf(this.listed, usage));
     this.add(usage.in, usage.out, costUsd, costUsd === null);
   }
 
@@ -501,7 +526,9 @@ class Work {
       cached: 0,
       kept: 0,
     };
-    this.add(tokens.in, tokens.out, costOf(this.listed, tokens), true);
+    const { send } = this.o;
+    const costUsd = send ? 0 : costOf(this.listed, tokens);
+    this.add(tokens.in, tokens.out, costUsd, !send);
   }
 
   private add(

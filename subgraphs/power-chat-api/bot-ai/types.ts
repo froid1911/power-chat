@@ -1,12 +1,15 @@
 /** What the bots' engine and the part that talks to the AI agree on. */
 
 /** Fixed addresses only: nobody can type in where a request goes. */
-export type BotProvider =
+export type KeyProvider =
   | "OPENROUTER"
   | "OPENAI"
   | "ANTHROPIC"
   | "GOOGLE"
   | "XAI";
+/** Lent by somebody's own computer: see computers/. */
+export type ComputerProvider = "CHATGPT" | "LOCAL";
+export type BotProvider = KeyProvider | ComputerProvider;
 
 export type Part =
   | { type: "text"; text: string }
@@ -49,6 +52,10 @@ export type FailReason =
   | "UNREACHABLE"
   /** It would cost more than it may. */
   | "TOO_DEAR"
+  /** Of somebody's own computer. */
+  | "COMPUTER_OFF"
+  | "SIGNED_OUT"
+  | "PLAN_USED_UP"
   | "OTHER";
 
 /** Why it didn't work. The message is for people: plain, no key, no code. */
@@ -56,6 +63,8 @@ export type Failure = {
   ok: false;
   reason: FailReason;
   message: string;
+  /** The same for everyone in the chat, where it can be told them. */
+  told?: string;
   /** ISO. */
   retryAt?: string;
 };
@@ -83,6 +92,7 @@ export type Between = "STEP" | "END" | "LAST";
 
 export type AskOptions = {
   provider: BotProvider;
+  /** Empty with `send`. */
   key: string;
   model: string;
   system: string;
@@ -100,6 +110,11 @@ export type AskOptions = {
   limits?(): Promise<AskLimits>;
   /** What was said meanwhile, for the model to read before it goes on. */
   between?(when: Between): Promise<string | null>;
+  /**
+   * Takes a request to the AI in place of `fetch`, as with somebody's own
+   * computer. Nobody is paid for it. It throws `Failed`.
+   */
+  send?: (body: string, signal: AbortSignal) => Promise<Response>;
   fetch?: typeof fetch;
 };
 
@@ -144,6 +159,8 @@ export type BotModel = {
   keepsNothing: boolean | null;
   readsPictures: boolean;
   readsPdfs: boolean;
+  /** Without, it can't look anything up. */
+  usesTools: boolean;
   contextTokens: number | null;
   /** Per million tokens. */
   inUsd: number | null;

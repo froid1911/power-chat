@@ -296,6 +296,20 @@ export class LongWork {
     return { text: `Noted. ${remindOf(stepsIn(taskIn(job)))}`.trim() };
   }
 
+  /** The bot says why nothing goes on, once for each `about`. */
+  async sayWhy(job: Job, about: string, text: string): Promise<void> {
+    const { id } = taskIn(job);
+    try {
+      await this.enter(job, {
+        id: digest("why", id, about),
+        kind: "NOTE",
+        text: notifyingNobody(text),
+      });
+    } catch (error) {
+      this.deps.warn(`a task didn't say why it waits: ${reasonOf(error)}`);
+    }
+  }
+
   private async ask(
     job: Job,
     question: string,

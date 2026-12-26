@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Context } from "@powerhousedao/reactor-api";
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import type { PHDocument } from "document-model";
@@ -259,6 +260,7 @@ async function setUp(policy = "DOCUMENT_PERMISSIONS") {
             keepsNothing: true,
             readsPictures: false,
             readsPdfs: false,
+            usesTools: true,
             contextTokens: null,
             inUsd: null,
             outUsd: null,
@@ -419,6 +421,11 @@ const callsFor = ({ team }: World, botId: string) =>
     ["powerChatBeginBotLogin", { botId, returnTo: "https://chat.example" }],
     ["powerChatFinishBotLogin", { state: "s", code: "c" }],
     ["powerChatTryBot", { botId, text: "hi" }],
+    ["powerChatComputers", {}],
+    ["powerChatLinkComputer", { botId }],
+    ["powerChatAllowComputer", { computerId: "c", allowed: true }],
+    ["powerChatRemoveComputer", { computerId: "c" }],
+    ["powerChatSetBotComputer", { botId, computerId: "c", offerId: "chatgpt" }],
     ["powerChatBotApps", { botId }],
     ["powerChatBotAppChoices", { botId }],
     ["powerChatSetBotApp", { botId, driveId: "vault-1" }],
@@ -1471,5 +1478,70 @@ describe("longer work", () => {
       expect(await failure(save(wrong))).toMatch(/task/i);
     }
     expect(w.api.features().botTasks).toBe(true);
+  });
+});
+
+describe("a computer over the API", () => {
+  it("is linked, allowed, used and unlinked", async () => {
+    const w = await setUp();
+    const botId = await w.make();
+    type Shown = { id: string; isWaiting: boolean; isOn: boolean };
+    const args = { ...w.admin, botId };
+    const { code } = await w.ask<{ code: string }>(
+      "powerChatLinkComputer",
+      ANN,
+      args,
+    );
+    const { computers } = w.api.bots;
+    computers.times.hold = 5;
+    const secret = "s".repeat(43);
+    const { computerId } = await computers.claim({
+      code,
+      secretHash: createHash("sha256").update(secret).digest("hex"),
+      name: "nuc",
+      system: "Linux",
+      version: "1",
+    });
+    const header = `${computerId}.${secret}`;
+    await computers.join(header);
+    const list = () => w.ask<Shown[]>("powerChatComputers", ANN, w.admin);
+    expect(await list()).toMatchObject([{ id: computerId, isWaiting: true }]);
+    const one = { ...w.admin, computerId };
+    await w.ask("powerChatAllowComputer", ANN, { ...one, allowed: true });
+    const offers = [
+      {
+        id: "chatgpt",
+        kind: "CHATGPT",
+        title: "ChatGPT Plus",
+        ready: true,
+        models: [{ id: "gpt-7-sol", tools: true }],
+      },
+    ];
+    await computers.wait(header, { version: "1", offers, working: [] });
+    expect(await list()).toMatchObject([{ isWaiting: false, isOn: true }]);
+    const bot = await w.ask("powerChatSetBotComputer", ANN, {
+      ...one,
+      botId,
+      offerId: "chatgpt",
+    });
+    expect(bot).toMatchObject({
+      askers: "OWNER",
+      ai: {
+        provider: "CHATGPT",
+        keyHint: "",
+        keySetByName: null,
+        computer: { name: "nuc", isMine: true, title: "ChatGPT Plus" },
+      },
+    });
+    const models = await w.ask("powerChatBotModels", ANN, {
+      ...args,
+      provider: "CHATGPT",
+    });
+    expect(models).toMatchObject([{ id: "gpt-7-sol", free: true }]);
+    expect(await w.ask("powerChatRemoveComputer", ANN, one)).toBe(true);
+    expect(await list()).toEqual([]);
+    expect(await w.ask("powerChatBots", ANN, w.admin)).toMatchObject([
+      { ai: null, standing: "NO_AI" },
+    ]);
   });
 });

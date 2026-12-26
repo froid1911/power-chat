@@ -43,7 +43,13 @@ import {
 } from "./jobs-tool.js";
 import type { JobEnd, StandingJob } from "./kinds.js";
 import { answersIn } from "./reach.js";
-import { hasOwner, mayAsk, mayWriteTo, whyNotInGroup } from "./standing.js";
+import {
+  hasAi,
+  hasOwner,
+  mayAsk,
+  mayWriteTo,
+  whyNotInGroup,
+} from "./standing.js";
 import { botById, type BotRow, channelsOf, runById } from "./store.js";
 import {
   checkedWhen,
@@ -454,7 +460,7 @@ export class Jobs {
         "Whoever was responsible for the bot is no longer an administrator. Another administrator has to take it over.",
       );
     }
-    if (!bot.key_sealed || !bot.model) return ofBot("The bot has no AI yet.");
+    if (!hasAi(bot)) return ofBot("The bot has no AI yet.");
     const name = nameIn(state, maker) ?? row.made_by_name;
     if (
       !isMember(state, maker) ||
@@ -816,6 +822,12 @@ export class Jobs {
       if (!stands(row)) throw noJob();
       if (row.run_id || row.handed_at) {
         throw refused("It is at it already.", "RUNNING");
+      }
+      if (bot.computer_id && !mayAsk(bot, by.actor)) {
+        throw refused(
+          `This bot thinks on ${nameIn(chat, bot.owner) ?? bot.owner_name}'s computer, and you may not ask it.`,
+          "FORBIDDEN",
+        );
       }
       const obstacle = await this.obstacleTo(row);
       if (obstacle) throw refused(obstacle.why, "FORBIDDEN");
