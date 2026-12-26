@@ -2,7 +2,7 @@
  * What the AI gives for a chart, checked, and in the order it is drawn in. A
  * refusal says what to do instead, as the AI is the one who reads it.
  */
-import { widthOf } from "./chart-numbers.js";
+import { isShort, widthOf } from "./chart-numbers.js";
 import { asked, schema, textIn } from "./tool-input.js";
 import { cut } from "../webhook-formats.js";
 
@@ -14,6 +14,17 @@ export const CHART_KINDS = [
   "STACKED",
 ] as const;
 export type ChartKind = (typeof CHART_KINDS)[number];
+
+/**
+ * A short unit stands at every number, in HTML and in tables. So it has no
+ * sign that means something there; others are only written above a chart.
+ */
+function unitIn(args: unknown): string {
+  const unit = wordsIn(textIn(args, "unit") ?? "", 30);
+  return isShort(unit)
+    ? unit.replace(/[^\p{L}\p{N}\p{Sc} %‰°/.·]/gu, "")
+    : unit;
+}
 
 export type ChartOf = {
   kind: ChartKind;
@@ -170,7 +181,7 @@ export function chartFrom(args: unknown): {
   }));
   const chart: ChartOf = {
     ...{ kind, title, labels, series },
-    unit: wordsIn(textIn(args, "unit") ?? "", 30),
+    unit: unitIn(args),
     note: wordsIn(textIn(args, "note") ?? "", 200),
     language: textIn(args, "language") ?? "en",
   };
