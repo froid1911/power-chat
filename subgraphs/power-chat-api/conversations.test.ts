@@ -132,6 +132,7 @@ describe("whose list a conversation is on", () => {
 const TAKE_CONVERSATIONS = [
   "powerChatAnswer",
   "powerChatAround",
+  "powerChatBotTasks",
   "powerChatBotWork",
   "powerChatCallReact",
   "powerChatCloseConversation",
