@@ -1458,7 +1458,7 @@ function ServerScreen({
       )}
       {accessChannel && (
         <ChannelAccessDialog
-          key={accessChannel.id}
+          key={`access-${accessChannel.id}`}
           state={state}
           channel={accessChannel}
           meId={me.id}
