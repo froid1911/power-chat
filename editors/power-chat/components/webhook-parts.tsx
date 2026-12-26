@@ -12,7 +12,7 @@ export function WebhookAvatar({
   webhook,
   size,
 }: {
-  webhook: Webhook;
+  webhook: Pick<Webhook, "id" | "name" | "color" | "picture">;
   size: number;
 }) {
   return (

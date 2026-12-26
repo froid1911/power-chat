@@ -49,18 +49,18 @@ import {
 } from "./webhook-store.js";
 
 const MAX_WEBHOOKS = 25;
-const MAX_BYTES = 256 * 1024;
+export const MAX_BYTES = 256 * 1024;
 /**
  * What Switchboard takes in at all. Larger than our own limit, so that a
  * delivery between the two is refused here and shows up in the list.
  */
-const MAX_TAKEN_IN = 1024 * 1024;
+export const MAX_TAKEN_IN = 1024 * 1024;
 /** So many wait to be written, in all chats together. */
 const MAX_WAITING = 20;
 const A_MINUTE = 60;
 const RETRY_AFTER_SECONDS = 10;
 /** Longer than this nobody waits for the documents to take a message. */
-const WRITING_MS = 30_000;
+export const WRITING_MS = 30_000;
 /** How long a webhook's settings are believed, unless they change here. */
 const KNOWN_MS = 2_000;
 /** Refusals alike within this time are one row. */
@@ -176,15 +176,19 @@ type Coming = {
   wait: boolean;
 };
 
-const json = (status: number, body: unknown, headers = {}): WebhookReply => ({
+export const json = (
+  status: number,
+  body: unknown,
+  headers = {},
+): WebhookReply => ({
   status,
   body: JSON.stringify(body),
   contentType: "application/json",
   headers,
 });
-const comeBack = () => ({ "retry-after": String(RETRY_AFTER_SECONDS) });
+export const comeBack = () => ({ "retry-after": String(RETRY_AFTER_SECONDS) });
 /** As Discord says it, which services know. */
-const tooMany = (message: string) =>
+export const tooMany = (message: string) =>
   json(
     429,
     { message, retry_after: RETRY_AFTER_SECONDS, global: false },
@@ -198,7 +202,7 @@ const NOT_ON: Record<Exclude<Standing, "ON">, string> = {
   CHANNEL_GONE:
     "The channel of this webhook doesn't exist any more. Choose another one in its settings.",
 };
-const NOT_STORED =
+export const NOT_STORED =
   "The message couldn't be stored. The service may send it again.";
 
 const notFound = () =>
@@ -849,7 +853,7 @@ export class Webhooks {
 }
 
 /** Only the first line, which is about documents and never about a text. */
-const reasonOf = (error: unknown) =>
+export const reasonOf = (error: unknown) =>
   (error instanceof Error ? error.message : String(error))
     .split("\n")[0]
     .slice(0, 200);
@@ -891,7 +895,7 @@ function reachable(url: string): string {
 const messageIdFor = (webhookId: string, key: string) =>
   `wh-${createHash("sha256").update(`${webhookId}\n${key}`).digest("hex").slice(0, 32)}`;
 
-function taken(
+export function taken(
   answers: Answers,
   wait: boolean,
   webhookId: string,
@@ -913,7 +917,7 @@ function taken(
   });
 }
 
-async function within<T>(time: number, task: Promise<T>): Promise<T> {
+export async function within<T>(time: number, task: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([

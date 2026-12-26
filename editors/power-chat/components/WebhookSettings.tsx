@@ -1,4 +1,7 @@
-/** The webhooks of a chat, over which services write into its channels. */
+/**
+ * The webhooks of a chat: those over which services write into its channels,
+ * and those that send messages to a service.
+ */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Webhook } from "../lib/api.js";
 import { useClock24h } from "../lib/clock.js";
@@ -6,7 +9,8 @@ import { stamp } from "../lib/format.js";
 import { pollWhileSeen } from "../lib/poll.js";
 import type { ServerState } from "../lib/server.js";
 import { MAX_WEBHOOKS, resultText, wentWrong } from "../lib/webhooks.js";
-import { Note, type PageProps } from "./settings-parts.js";
+import { OutgoingSettings, type OutgoingView } from "./OutgoingSettings.js";
+import { Heading, Note, type PageProps } from "./settings-parts.js";
 import { GhostButton, PrimaryButton } from "./ui.js";
 import { WebhookDetails } from "./WebhookDetails.js";
 import { WebhookForm } from "./WebhookForm.js";
@@ -21,16 +25,61 @@ import {
 const AGAIN_MS = 5000;
 
 type View =
-  /** `from` is the webhook that was open, or gone since. */
-  | { at: "list"; from?: string }
+  /**
+   * `from` is the webhook that was open, or gone since; `vanished` when
+   * someone else deleted it meanwhile.
+   */
+  | { at: "list"; from?: string; vanished?: boolean }
   | { at: "new" }
   | { at: "one"; id: string; made?: "ready" | "secret" }
   | { at: "change"; id: string };
 
+const LIST = { at: "list" } as const;
+
+/** Both parts, or the page of one webhook in their place. */
 export function WebhookSettings(props: PageProps) {
+  const [incoming, setIncoming] = useState<View>(LIST);
+  const [outgoing, setOutgoing] = useState<OutgoingView>(LIST);
+  // Opened in one part, the other forgets where the keyboard was.
+  const viewIncoming = useCallback((next: View) => {
+    setIncoming(next);
+    setOutgoing(LIST);
+  }, []);
+  const viewOutgoing = useCallback((next: OutgoingView) => {
+    setOutgoing(next);
+    setIncoming(LIST);
+  }, []);
+  return (
+    <>
+      <Incoming
+        {...props}
+        view={incoming}
+        aside={outgoing.at !== "list"}
+        onView={viewIncoming}
+      />
+      <OutgoingSettings
+        {...props}
+        view={outgoing}
+        aside={incoming.at !== "list"}
+        onView={viewOutgoing}
+      />
+    </>
+  );
+}
+
+function Incoming({
+  view,
+  aside,
+  onView: setView,
+  ...props
+}: PageProps & {
+  view: View;
+  /** The page of an outgoing one is open instead. */
+  aside: boolean;
+  onView: (view: View) => void;
+}) {
   const { state, me, api, serverId, run, busy } = props;
   const [webhooks, setWebhooks] = useState<Webhook[] | null>(null);
-  const [view, setView] = useState<View>({ at: "list" });
   /** Counts what is changed here: a slower answer can't undo it. */
   const changes = useRef(0);
   const load = useCallback(async () => {
@@ -76,6 +125,13 @@ export function WebhookSettings(props: PageProps) {
       setView({ at: "list", from: id });
     });
 
+  const open =
+    "id" in view ? webhooks?.find((webhook) => webhook.id === view.id) : null;
+  const vanished = !!webhooks && "id" in view && !open ? view.id : null;
+  useEffect(() => {
+    if (vanished) setView({ at: "list", from: vanished, vanished: true });
+  }, [vanished, setView]);
+  if (aside) return null;
   if (!webhooks) {
     return busy ? (
       <Note>Loading…</Note>
@@ -83,8 +139,6 @@ export function WebhookSettings(props: PageProps) {
       <GhostButton onClick={loadFirst}>Try again</GhostButton>
     );
   }
-  const open =
-    "id" in view ? webhooks.find((webhook) => webhook.id === view.id) : null;
   if (view.at === "new" || (view.at === "change" && open)) {
     const id = open?.id ?? null;
     return (
@@ -122,17 +176,20 @@ export function WebhookSettings(props: PageProps) {
       />
     );
   }
+  if (view.at !== "list") return null;
   return (
-    <WebhookList
-      state={state}
-      webhooks={webhooks}
-      busy={busy}
-      from={view.at === "list" ? view.from : view.id}
-      // Open here, and deleted by someone else meanwhile.
-      vanished={view.at !== "list"}
-      onOpen={(id) => setView({ at: "one", id })}
-      onNew={() => setView({ at: "new" })}
-    />
+    <section className="mb-8">
+      <Heading>Coming in</Heading>
+      <WebhookList
+        state={state}
+        webhooks={webhooks}
+        busy={busy}
+        from={view.from}
+        vanished={!!view.vanished}
+        onOpen={(id) => setView({ at: "one", id })}
+        onNew={() => setView({ at: "new" })}
+      />
+    </section>
   );
 }
 
@@ -181,14 +238,22 @@ function WebhookList({
           <p className="mb-4 text-[14.5px] text-[var(--pc-text-2)]">
             No service writes here yet.
           </p>
-          <PrimaryButton disabled={busy} onClick={onNew}>
+          <PrimaryButton
+            className="pointer-coarse:min-h-11"
+            disabled={busy}
+            onClick={onNew}
+          >
             Make a webhook
           </PrimaryButton>
         </div>
       ) : (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-3">
-            <PrimaryButton disabled={busy || full} onClick={onNew}>
+            <PrimaryButton
+              className="pointer-coarse:min-h-11"
+              disabled={busy || full}
+              onClick={onNew}
+            >
               Make a webhook
             </PrimaryButton>
             {full && (

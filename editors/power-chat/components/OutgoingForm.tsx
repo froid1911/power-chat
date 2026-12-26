@@ -1,0 +1,404 @@
+/** Making an outgoing webhook, or changing one's own. */
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import type {
+  OutgoingInput,
+  OutgoingSettings,
+  OutgoingWebhook,
+  OutgoingWho,
+} from "../lib/api.js";
+import { peopleAmong } from "../lib/bot-faces.js";
+import { AVATAR_COLORS } from "../lib/identity.js";
+import { nameProblem, shortWallet } from "../lib/names.js";
+import {
+  addressProblem,
+  hostIn,
+  MAX_ADDRESS,
+  MAX_WORD,
+  WHO,
+  wordOf,
+  wordProblem,
+} from "../lib/outgoing.js";
+import { type ServerState, visibleChannels } from "../lib/server.js";
+import { useUnsaved } from "../lib/unsaved.js";
+import { channelChoices, MAX_NAME, secretProblem } from "../lib/webhooks.js";
+import { Notice, Setting } from "./bot-parts.js";
+import { MemberChecklist } from "./ChannelAccessDialog.js";
+import { Swatches } from "./Dialogs.js";
+import { LockIcon } from "./icons.js";
+import { OutgoingGuide } from "./OutgoingGuide.js";
+import { listed } from "./settings-parts.js";
+import { Field, GhostButton, inputClass, PrimaryButton, Switch } from "./ui.js";
+import { Hint, PictureField, Problem, SecretField } from "./WebhookForm.js";
+import { ChannelName, focusIt } from "./webhook-parts.js";
+
+const KINDS = Object.keys(WHO) as OutgoingWho[];
+const LEGEND = "mb-1.5 text-[13px] font-medium text-[var(--pc-text-2)]";
+const CHOICE = "flex items-center gap-2.5 py-1 pointer-coarse:min-h-11";
+
+export function OutgoingForm({
+  state,
+  meId,
+  settings: { webhooks, provesPeople, hasPublicAddress },
+  webhook,
+  busy,
+  onSave,
+  onCancel,
+}: {
+  state: ServerState;
+  meId: string;
+  settings: OutgoingSettings;
+  /** Null for a new one. */
+  webhook: OutgoingWebhook | null;
+  busy: boolean;
+  onSave: (input: OutgoingInput) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(webhook?.name ?? "");
+  const [picture, setPicture] = useState(webhook?.picture ?? null);
+  const [color, setColor] = useState(webhook?.color ?? AVATAR_COLORS[4]);
+  /** Null as long as it follows the name. */
+  const [typed, setTyped] = useState<string | null>(webhook?.word ?? null);
+  const groups = channelChoices({
+    ...state,
+    channels: visibleChannels(state, meId, false),
+  });
+  const channels = groups.flatMap((group) => group.channels);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(
+    new Set(webhook?.channelIds),
+  );
+  const [address, setAddress] = useState("");
+  const [secret, setSecret] = useState("");
+  /** The one that is set is to be taken away. */
+  const [drops, setDrops] = useState(false);
+  // Where nobody is checked, all is the only choice, and still one to make.
+  const [who, setWho] = useState<OutgoingWho | null>(
+    webhook?.who ?? (provesPeople ? "OWNER" : null),
+  );
+  const [people, setPeople] = useState(new Set(webhook?.people));
+  const [answers, setAnswers] = useState(webhook?.answers ?? true);
+  /** How often it was sent with something missing. */
+  const [tried, setTried] = useState(0);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (tried)
+      form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
+  }, [tried]);
+  // Nothing here is kept anywhere else.
+  useUnsaved(true);
+  const ids = useId();
+
+  const word = typed ?? wordOf(name);
+  // One that is gone, or can't be seen any more, falls out.
+  const chosen = channels.filter((channel) => picked.has(channel.id));
+  const closed = chosen.filter((channel) => channel.private);
+  const others = peopleAmong(state.members).filter((m) => m.id !== meId);
+  // Whoever is no more than a guest can't be made sure of.
+  const sure = others.filter((m) => shortWallet(m.id) !== null);
+  const kept = !!webhook?.hasSecret && !drops;
+
+  const badName = name.trim()
+    ? nameProblem(state.members, null, name)
+    : "Give it a name.";
+  const badWord = wordProblem(
+    word,
+    state,
+    webhooks.filter((other) => other.id !== webhook?.id),
+  );
+  const badAddress = webhook && !address ? null : addressProblem(address);
+  const badSecret = secret ? secretProblem(secret) : null;
+  const badWho =
+    who === null
+      ? "Choose who may use it."
+      : who === "CHOSEN" && people.size === 0
+        ? "Choose at least one person."
+        : null;
+  const noChannel = chosen.length === 0;
+  const host = hostIn(address);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    if (
+      badName ||
+      badWord ||
+      noChannel ||
+      badAddress ||
+      badSecret ||
+      badWho ||
+      who === null
+    ) {
+      setTried(tried + 1);
+      return;
+    }
+    onSave({
+      name: name.trim(),
+      word,
+      color,
+      picture,
+      channelIds: chosen.map((channel) => channel.id),
+      ...(address && { address: address.trim() }),
+      ...((secret || drops) && { secret }),
+      who,
+      people: who === "CHOSEN" ? [...people] : [],
+      answers,
+    });
+  };
+  return (
+    <form ref={form} onSubmit={submit} className="max-w-md">
+      <h3
+        ref={focusIt}
+        tabIndex={-1}
+        className="mb-3 text-[15px] font-semibold outline-none!"
+      >
+        {webhook ? "Change the outgoing webhook" : "A new outgoing webhook"}
+      </h3>
+      <Field label="Name">
+        <input
+          className={inputClass}
+          value={name}
+          maxLength={MAX_NAME}
+          placeholder="Fleet"
+          autoComplete="off"
+          aria-invalid={(name || tried) && badName ? true : undefined}
+          aria-describedby={`${ids}-name`}
+          onChange={(e) => setName(e.target.value)}
+        />
+      </Field>
+      {(name || tried > 0) && badName ? (
+        <Problem id={`${ids}-name`}>{badName}</Problem>
+      ) : (
+        <Hint id={`${ids}-name`}>Shown beside the answers.</Hint>
+      )}
+      <PictureField
+        name={name}
+        color={color}
+        picture={picture}
+        onChange={setPicture}
+      />
+      <div className="mb-4">
+        <span className="mb-1.5 block text-[13px] font-medium text-[var(--pc-text-2)]">
+          Color
+        </span>
+        <Swatches value={color} onChange={setColor} />
+      </div>
+      <Field label="Word">
+        <span className="relative block">
+          <span
+            aria-hidden="true"
+            className="absolute top-1/2 left-3 -translate-y-1/2 text-[15px] text-[var(--pc-text-2)]"
+          >
+            @
+          </span>
+          <input
+            className={`${inputClass} pl-7!`}
+            value={word}
+            maxLength={MAX_WORD + 1}
+            placeholder="fleet"
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            aria-invalid={(word || tried) && badWord ? true : undefined}
+            aria-describedby={`${ids}-word`}
+            onChange={(e) => setTyped(wordOf(e.target.value))}
+          />
+        </span>
+      </Field>
+      {(word || tried > 0) && badWord ? (
+        <Problem id={`${ids}-word`}>{badWord}</Problem>
+      ) : (
+        <Hint id={`${ids}-word`}>
+          Messages that start with @{word || "fleet"} are sent, and so are
+          replies to them and to the answers. Letters from a to z, digits and
+          dashes.
+        </Hint>
+      )}
+      <fieldset aria-describedby={`${ids}-channels`}>
+        <legend className={LEGEND}>Channels</legend>
+        <div className="pc-scroll max-h-56 overflow-y-auto rounded-lg border border-[var(--pc-line)] px-3 py-1.5">
+          {groups.map((group) => (
+            <div key={group.id ?? ""}>
+              {group.id && (
+                <p className="pt-1.5 text-[12.5px] text-[var(--pc-text-3)]">
+                  {group.name}
+                </p>
+              )}
+              {group.channels.map((channel) => (
+                <label
+                  key={channel.id}
+                  className={`${CHOICE} cursor-pointer text-[14px]`}
+                >
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 shrink-0 accent-[var(--pc-amber)]"
+                    checked={picked.has(channel.id)}
+                    aria-invalid={tried > 0 && noChannel ? true : undefined}
+                    onChange={() => {
+                      const next = new Set(picked);
+                      if (!next.delete(channel.id)) next.add(channel.id);
+                      setPicked(next);
+                    }}
+                  />
+                  <ChannelName state={state} id={channel.id} />
+                </label>
+              ))}
+            </div>
+          ))}
+        </div>
+        <div id={`${ids}-channels`} className="pt-4">
+          {tried > 0 && noChannel ? (
+            <Problem>Choose at least one channel.</Problem>
+          ) : closed.length > 0 ? (
+            <Hint>
+              <LockIcon size={13} className="mr-1 inline align-[-2px]" />
+              {listed(closed.map((channel) => channel.name))}{" "}
+              {closed.length === 1 ? "is" : "are"} private. What is sent from
+              there leaves this chat. People with access see that it listens.
+            </Hint>
+          ) : (
+            <Hint>It listens only there.</Hint>
+          )}
+        </div>
+      </fieldset>
+      {!webhook && (
+        // Its address is only known once the other end is set up.
+        <div className="mb-4">
+          <OutgoingGuide
+            word={word || "fleet"}
+            hasSecret={!!secret}
+            answers={answers && hasPublicAddress}
+            then="paste it below as the address"
+          />
+        </div>
+      )}
+      <SecretField
+        label="Address"
+        makes={false}
+        longest={MAX_ADDRESS}
+        hint={
+          host ? (
+            <>
+              Goes to <b>{host}</b>. Once saved, only that much of it is shown.
+            </>
+          ) : webhook ? (
+            `It goes to ${webhook.host}, and can't be shown again. Leave this empty to keep it.`
+          ) : (
+            "The one that the service gives you. It is kept like a password: nobody sees it here again."
+          )
+        }
+        value={address}
+        problem={address || tried ? badAddress : null}
+        onChange={setAddress}
+      />
+      <SecretField
+        label="Secret (optional)"
+        what="secret"
+        makes
+        hint={
+          kept
+            ? "One is set, and can't be shown again. Leave this empty to keep it."
+            : drops && !secret
+              ? "The one that is set goes away when you save."
+              : "With one, each message is signed, and the service can tell that it comes from here. Enter the same one there."
+        }
+        value={secret}
+        problem={badSecret}
+        onChange={setSecret}
+      />
+      {webhook?.hasSecret && !secret && (
+        <GhostButton
+          className="-mt-2 mb-4 -ml-3 px-3! py-1.5! pointer-coarse:min-h-11"
+          onClick={() => setDrops(!drops)}
+        >
+          {drops ? "Keep the secret" : "Take the secret away"}
+        </GhostButton>
+      )}
+      <fieldset className="mb-4 text-[14px]" aria-describedby={`${ids}-who`}>
+        <legend className={LEGEND}>Who may use it</legend>
+        <div id={`${ids}-who`}>
+          <Notice warns>
+            Whoever may use it gives orders to what is behind the address.
+          </Notice>
+          {!provesPeople && (
+            <Notice>
+              This Switchboard doesn't check who people are, so anyone could
+              claim to be you or somebody you choose. That leaves only everyone.
+            </Notice>
+          )}
+        </div>
+        {KINDS.map((kind) => (
+          <label key={kind} className={CHOICE}>
+            <input
+              type="radio"
+              name={`${ids}-who`}
+              className="shrink-0 accent-[var(--pc-amber)]"
+              checked={who === kind}
+              disabled={!provesPeople && kind !== "EVERYONE"}
+              aria-invalid={
+                tried > 0 && badWho && (who ?? kind) === kind ? true : undefined
+              }
+              onChange={() => setWho(kind)}
+            />
+            <span
+              className={
+                provesPeople || kind === "EVERYONE"
+                  ? ""
+                  : "text-[var(--pc-text-3)]"
+              }
+            >
+              {WHO[kind]}
+            </span>
+          </label>
+        ))}
+        {who === "CHOSEN" && provesPeople && (
+          <div className="mt-2">
+            <MemberChecklist
+              members={sure}
+              selected={people}
+              onChange={setPeople}
+            />
+            <p className="mt-2 text-[12.5px] text-[var(--pc-text-2)]">
+              You always may.
+              {sure.length < others.length &&
+                " Guests aren't in the list: anyone could claim to be them."}
+            </p>
+          </div>
+        )}
+        {tried > 0 && badWho && (
+          <div className="pt-4">
+            <Problem>{badWho}</Problem>
+          </div>
+        )}
+      </fieldset>
+      <div className="mb-5">
+        <Setting
+          title="Answers"
+          hint="The service gets an address with each message, over which it can reply to that message: up to 30 times within 7 days."
+        >
+          <Switch label="Answers" checked={answers} onChange={setAnswers} />
+        </Setting>
+        {answers && !hasPublicAddress && <NoAnswers />}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <PrimaryButton
+          type="submit"
+          className="pointer-coarse:min-h-11"
+          disabled={busy}
+        >
+          {busy ? "Saving…" : webhook ? "Save changes" : "Make the webhook"}
+        </PrimaryButton>
+        <GhostButton className="pointer-coarse:min-h-11" onClick={onCancel}>
+          Cancel
+        </GhostButton>
+      </div>
+    </form>
+  );
+}
+
+export function NoAnswers() {
+  return (
+    <Notice warns>
+      Answers don't work yet: this Switchboard doesn't know its public address.
+      Whoever runs it has to set PUBLIC_URL.
+    </Notice>
+  );
+}
