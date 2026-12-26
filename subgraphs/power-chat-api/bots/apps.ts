@@ -9,7 +9,8 @@
  * asked anew each time. Every app that was asked counts, also when nothing
  * was found there: "nothing about X" is news too.
  */
-import type { AskHere } from "./assistants.js";
+import type { AskHere, ChangeHere } from "./assistants.js";
+import { type ChangeModes, modesIn } from "./change-modes.js";
 import { listIn } from "./input.js";
 import type { AppKind } from "./kinds.js";
 import type { BotAppRow } from "./store.js";
@@ -54,6 +55,13 @@ export type AppsDeps = {
   askVault(owner: string, ...query: Parameters<AskVault>): ReturnType<AskVault>;
   /** The same for any subgraph here. */
   ask(owner: string, ...query: Parameters<AskHere>): ReturnType<AskHere>;
+  /** Whether a member may write to a document or a drive now. Never a guest. */
+  mayWrite(documentId: string, memberId: string): Promise<boolean>;
+  /** A mutation in the name of someone, who may do no more than themselves. */
+  change(
+    owner: string,
+    ...mutation: Parameters<ChangeHere>
+  ): ReturnType<ChangeHere>;
 };
 
 export type AppLine = {
@@ -64,6 +72,8 @@ export type AppLine = {
   /** Only what has one of these; null for all of the vault. */
   topics: readonly string[] | null;
   types: readonly string[];
+  /** What the bot may change there, by the name of each kind of change. */
+  modes: ChangeModes;
 };
 /** A document that was found, and may be named and cited. */
 export type AppDoc = {
@@ -616,6 +626,7 @@ export const lineOf = (row: BotAppRow, name: string): AppLine => ({
   kind: row.kind,
   topics: row.topics === null ? null : listIn(row.topics),
   types: listIn(row.types),
+  modes: modesIn(row.changes),
 });
 
 /** Whether less of an app is open than was. */

@@ -7,6 +7,11 @@
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import type { BotProvider } from "../bot-ai/types.js";
+import {
+  type BotChangeRow,
+  endChangesOf,
+  setUpChanges,
+} from "./changes-store.js";
 import { type BotJobRow, setUpJobs } from "./jobs-store.js";
 import type {
   AppKind,
@@ -38,6 +43,7 @@ export const USUAL_TASK = { limit: 1 * MICRO, minutes: 30 };
 
 export interface BotsDB extends TasksDB {
   bot_jobs: BotJobRow;
+  bot_changes: BotChangeRow;
   bots: {
     id: string;
     server_id: string;
@@ -145,6 +151,8 @@ export interface BotsDB extends TasksDB {
     topics: string | null;
     /** The document types it reads, a list as JSON. Of a vault, all. */
     types: string;
+    /** What it may change there: a mode for each kind of change, as JSON. */
+    changes: string;
     added_at: string;
     added_by_name: string;
   };
@@ -305,6 +313,13 @@ export async function setUpBots(db: Db): Promise<void> {
     )
     .execute();
   await setUpTasks(db);
+  await db.schema
+    .alterTable("bot_apps")
+    .addColumn("changes", "text", (col) =>
+      col.ifNotExists().notNull().defaultTo("{}"),
+    )
+    .execute();
+  await setUpChanges(db);
 }
 
 // ── bots ──────────────────────────────────────────────────────────────────
@@ -342,6 +357,7 @@ export async function dropBot(db: Db, id: string): Promise<void> {
   await db.deleteFrom("bot_apps").where("bot_id", "=", id).execute();
   await db.deleteFrom("bot_runs").where("bot_id", "=", id).execute();
   await db.deleteFrom("bot_jobs").where("bot_id", "=", id).execute();
+  await endChangesOf(db, id);
   await dropTasksOf(db, id);
 }
 
@@ -436,6 +452,22 @@ export async function putApp(db: Db, row: BotAppRow): Promise<void> {
       oc.columns(["bot_id", "drive_id"]).doUpdateSet({ kind, topics, types }),
     )
     .execute();
+}
+
+/** What a bot may change in an app that it reads; false when it doesn't. */
+export async function setAppChanges(
+  db: Db,
+  { bot_id, drive_id }: Pick<BotAppRow, "bot_id" | "drive_id">,
+  changes: string,
+): Promise<boolean> {
+  const set = await db
+    .updateTable("bot_apps")
+    .set({ changes })
+    .where("bot_id", "=", bot_id)
+    .where("drive_id", "=", drive_id)
+    .returning("drive_id")
+    .execute();
+  return set.length > 0;
 }
 
 export async function dropApp(

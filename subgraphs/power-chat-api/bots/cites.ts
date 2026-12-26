@@ -220,6 +220,10 @@ export function withoutMarks(text: string, named: Named): Numbered {
 export const jobLink = (id: string, title: string) =>
   `[${harmlessName(title)}](<?job=${encoded(id)}>)`;
 
+/** The same for a change that it proposes in another app. */
+export const changeLink = (id: string, title: string) =>
+  `[${harmlessName(title)}](<?change=${encoded(id)}>)`;
+
 /** The line under an answer that leads to a private one. */
 export const askPrivately = (botMember: string, questionId: string) =>
   `[Ask me privately](<?ask=${encoded(botMember)}&message=${encoded(questionId)}>)`;
@@ -242,7 +246,11 @@ const lineTo = (what: string) =>
     "g",
   );
 const PRIVATE_OFFER = lineTo("ask");
-const OFFER = lineTo("(?:ask|job)");
+const OFFER = lineTo("(?:ask|job|change)");
+const CHANGE = new RegExp(
+  String.raw`\[(${NAME})\]\(<\?change=([\w-]+)>\)`,
+  "g",
+);
 
 const unescaped = (name: string) => name.replace(/\\([*_~`[\]<>#|])/g, "$1");
 
@@ -255,7 +263,9 @@ function placeIn(address: string): Place | "OFFER" | null {
   const documentId = search.get("document");
   if (driveId && documentId) return { driveId, documentId };
   const isOffer =
-    search.has("job") || (search.has("ask") && search.has("message"));
+    search.has("job") ||
+    (address.startsWith("?") && search.has("change")) ||
+    (search.has("ask") && search.has("message"));
   return isOffer ? "OFFER" : null;
 }
 
@@ -270,6 +280,22 @@ export const withoutAppLinks = (text: string): string =>
           ? ""
           : words,
     );
+
+/** The changes that a text has cards for. */
+export const changesIn = (text: string): string[] =>
+  [...text.matchAll(CHANGE)].map(([, , id]) => id);
+
+/** An earlier answer with what became of the changes that it proposed. */
+export const withStands = (
+  text: string,
+  standOf: (id: string) => string | undefined,
+): string =>
+  text.replace(CHANGE, (whole, title: string, id: string) => {
+    const stand = standOf(id);
+    return stand === undefined
+      ? whole
+      : `(Card for a change, ${JSON.stringify(unescaped(title))}: ${stand})`;
+  });
 
 /** The documents that a text leads to. */
 export const placesIn = (text: string): Place[] =>
@@ -310,7 +336,7 @@ export function asMarks(
 
 /** A message for where links mean nothing, as in a notification: [1]. */
 export const citesAsText = (text: string): string =>
-  /\]\(<\?(?:drive|ask|job)=/.test(text)
+  /\]\(<\?(?:drive|ask|job|change)=/.test(text)
     ? text
         .replace(LIST, "")
         .replace(PRIVATE_OFFER, "")

@@ -70,8 +70,9 @@ export class AppTools {
     apps: ConstructorParameters<typeof AppOffers>[1],
     private readonly now: () => number,
     people: ConstructorParameters<typeof AppOffers>[3],
+    proposing: ConstructorParameters<typeof AppOffers>[4] = null,
   ) {
-    this.offers = new AppOffers(door, apps, now, people);
+    this.offers = new AppOffers(door, apps, now, people, proposing);
     this.apps = this.offers;
   }
 

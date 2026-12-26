@@ -101,6 +101,7 @@ export async function standIn() {
   const works: Work[] = [];
   const jobEnds: JobEnd[] = [];
   const jobsChanged: string[] = [];
+  const changesTold: string[] = [];
   const warnings: string[] = [];
   const edits: Array<{ id: string; content: string }> = [];
   const toldTasks: Task[] = [];
@@ -292,6 +293,7 @@ export async function standIn() {
       bots.jobEnded(ended);
     },
     jobsChanged: (_, channelId) => void jobsChanged.push(channelId),
+    changeTold: (_, __, ___, id) => void changesTold.push(id),
     tell: (work) => void works.push({ ...work }),
     changed: () => undefined,
     lock: async (key, task) => {
@@ -429,6 +431,7 @@ export async function standIn() {
     works,
     jobEnds,
     jobsChanged,
+    changesTold,
     warnings,
     edits,
     toldTasks,

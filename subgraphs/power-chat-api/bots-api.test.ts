@@ -3,7 +3,15 @@ import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing
 import type { PHDocument } from "document-model";
 import { compileSubgraph, createSubgraphEntryBuilders } from "document-model";
 import type { GraphQLResolveInfo } from "graphql";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { ChatServer } from "../../document-models/chat-server/index.js";
 import { Conversation } from "../../document-models/conversation/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
@@ -15,7 +23,9 @@ import {
   setServerAttachments,
 } from "../../processors/message-index/server-attachments.js";
 import { setServerWriter } from "../../processors/message-index/server-writer.js";
+import { ASSISTANTS, type ChangeCtx } from "./bots/assistants.js";
 import { said, SETTINGS } from "./bots/stand-in.js";
+import { standInApps } from "./bots/stand-in-apps.js";
 import type { BotDeps, By } from "./bots/index.js";
 import type { Task } from "./bots/kinds.js";
 import { pageOf, searchOf } from "./bots/reading.js";
@@ -174,6 +184,7 @@ async function setUp(policy = "DOCUMENT_PERMISSIONS") {
     think: (() => Promise.resolve(said("Hello!"))) as BotDeps["ai"]["askBot"],
   };
   const notified = vi.fn();
+  const apps = standInApps();
   const api = Object.create(
     PowerChatApiSubgraph.prototype,
   ) as PowerChatApiSubgraph;
@@ -212,6 +223,7 @@ async function setUp(policy = "DOCUMENT_PERMISSIONS") {
     upgradeServer: () => Promise.resolve(),
     catchingUp: { stored: () => undefined },
     clientsOf: () => ({ read }),
+    otherApps: apps.deps,
     notifyOf: notified,
     book: { known: () => Promise.resolve(new Map()) },
     syncing: new Map(),
@@ -358,6 +370,7 @@ async function setUp(policy = "DOCUMENT_PERMISSIONS") {
     raw,
     store,
     admin,
+    apps,
   };
 }
 type World = Awaited<ReturnType<typeof setUp>>;
@@ -410,6 +423,10 @@ const callsFor = ({ team }: World, botId: string) =>
     ["powerChatBotAppChoices", { botId }],
     ["powerChatSetBotApp", { botId, driveId: "vault-1" }],
     ["powerChatRemoveBotApp", { botId, driveId: "vault-1" }],
+    [
+      "powerChatSetBotAppChanges",
+      { botId, driveId: "vault-1", changes: [{ name: "add", mode: "ASK" }] },
+    ],
     ["powerChatPauseBot", { botId, paused: false }],
     ["powerChatSaveBotJob", jobIn(team, botId)],
     ["powerChatPauseAllBots", { paused: true }],
@@ -781,6 +798,117 @@ describe("what a bot finds in the index", () => {
     expect(await search(["apple", "green"])).toEqual(["a2", "b2", "a1"]);
     expect(await search(["pear", "plum"])).toEqual(["a4"]);
     expect(await search(["foreign", "early", "gone"])).toEqual([]);
+  });
+});
+
+describe("changes in other apps", () => {
+  type Change = {
+    id: string;
+    state: string;
+    mayDecide: boolean;
+    whyNot: string | null;
+    lines: unknown[];
+    result: string | null;
+  };
+  const registry = new Map<string, unknown>();
+  beforeEach(() => {
+    (globalThis as Record<symbol, unknown>)[ASSISTANTS] = registry;
+  });
+  afterEach(() => {
+    delete (globalThis as Record<symbol, unknown>)[ASSISTANTS];
+  });
+
+  it("are allowed, proposed and decided through the API", async () => {
+    const world = await setUp();
+    const { ask, team, apps } = world;
+    registry.set("@test/vault", {
+      ...{ version: 1, editors: ["knowledge-vault"], types: [] },
+      ...{ name: "Vault", about: "", instructions: "", tools: [] },
+      changes: [
+        {
+          ...{ name: "add", label: "Add a note", about: "Adds one." },
+          ...{ description: "Adds a note.", careful: false },
+          parameters: { type: "object", properties: {} },
+          plan: () =>
+            Promise.resolve({
+              title: "Add the note “Oak”",
+              lines: [{ label: "Text", after: "An oak." }],
+              ...{ touches: ["vault-1"], basis: "r1", todo: {} },
+            }),
+          run: async (_: unknown, ctx: ChangeCtx) => {
+            await ctx.change(null, "mutation { add }");
+            return { text: "It is there.", documents: [] };
+          },
+        },
+      ],
+    });
+    apps.add({
+      ...{ id: "vault-1", name: "Team vault", editor: "knowledge-vault" },
+      readers: new Set([ANN, BOB, CLEO]),
+      writers: new Set([ANN, CLEO]),
+    });
+    const botId = await world.make();
+    const mine = { ...world.admin, botId, driveId: "vault-1" };
+    await ask("powerChatSetBotApp", ANN, mine);
+    const changes = [{ name: "add", mode: "ASK" }];
+    expect(
+      await ask("powerChatSetBotAppChanges", ANN, { ...mine, changes }),
+    ).toMatchObject([
+      { changes: [{ name: "add", label: "Add a note", mode: "ASK" }] },
+    ]);
+    expect(world.api.features()).toMatchObject({ botChanges: true });
+
+    const events: ChatEvent[] = [];
+    const heard = subscribe(team, CLEO);
+    void (async () => {
+      for await (const event of heard) events.push(event);
+    })();
+    world.world.think = async ({ tools, signal }) => {
+      await tools.find(({ name }) => name === "add")?.run({}, signal);
+      return said("Here it is.");
+    };
+    await world.post(BOB, "@Fred add the oak");
+    const { content } = world.messagesIn(`${team}-general`)[1];
+    const id = /<\?change=([\w-]+)>/.exec(content)?.[1] ?? "";
+    const see = (who: string | undefined, viewerId = who) =>
+      ask<Change | null>("powerChatBotChange", who, { id, viewerId });
+    expect(content).toContain("?change=");
+    expect(await see(CLEO)).toMatchObject({
+      ...{ state: "PROPOSED", mayDecide: true, whyNot: null },
+      lines: [{ label: "Text", before: null, after: "An oak." }],
+    });
+    expect(await see(BOB)).toMatchObject({ mayDecide: false });
+    // Whoever only says to be Cleo is nobody, and nobody sees nothing.
+    expect(await see(undefined, CLEO)).toBeNull();
+    expect(
+      await ask("powerChatBotChange", ANN, { id: "x", viewerId: ANN }),
+    ).toBe(null);
+    const decide = (who: string | undefined, userId = who) =>
+      ask<Change>("powerChatDecideBotChange", who, { id, userId, yes: true });
+    expect(await failure(decide(undefined, CLEO))).toMatch(/no such change/);
+    expect(await failure(decide(BOB))).toMatch(/may not change this/);
+    expect(apps.changed).toEqual([]);
+    expect(await decide(CLEO)).toMatchObject({
+      ...{ state: "DONE", result: "It is there.", decidedBy: CLEO },
+    });
+    expect(apps.changed).toMatchObject([{ owner: ANN, subgraph: null }]);
+
+    // Everybody hears of it with their own eyes.
+    await heard.return?.();
+    const told = events.filter(({ kind }) => kind === "BOT_CHANGE");
+    expect(told).toHaveLength(2);
+    expect(JSON.stringify(told)).not.toMatch(/Oak|oak|It is there/);
+    const as = (who: string) => world.api.eventFilter(team, who)(told[1]);
+    expect(await as(CLEO)).toMatchObject({
+      botChange: { id, state: "DONE", result: "It is there." },
+    });
+    const vault = apps.drives.get("vault-1");
+    if (vault) vault.readers = new Set([ANN, CLEO]);
+    expect(await as(BOB)).toMatchObject({
+      botChange: { id, state: "DONE", result: null, lines: [] },
+    });
+    // Who isn't a member is told nothing about it.
+    expect(await as("guest-9")).toMatchObject({ botChange: null });
   });
 });
 

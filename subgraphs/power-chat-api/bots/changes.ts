@@ -1,0 +1,692 @@
+/**
+ * What bots change in other apps. A bot only ever proposes: its answer has a
+ * card that shows what would happen, and somebody who may do it themselves
+ * says yes. What an administrator allowed to go ahead without that is a card,
+ * too, and the yes is that of whoever asked.
+ *
+ * Whatever is done is done in the name of the bot's owner, on this very
+ * Switchboard, which checks each step. No right is kept from one moment for
+ * the next: owner, whoever says yes, app and plan are looked at anew.
+ *
+ * It happens once or not at all. The step from PROPOSED to RUNNING is one
+ * change in the database, which only one of two clicks or servers can make.
+ * From there it isn't tried again by itself, whatever goes wrong.
+ */
+import { createHash } from "node:crypto";
+import {
+  isMember,
+  type ServerState,
+  visibleChannelIds,
+} from "../permissions.js";
+import { AppDoor, allOf, type AppLine } from "./apps.js";
+import { AppOffers, sentenceOf } from "./app-offers.js";
+import type { AssistantChange, ChangePlan } from "./assistants.js";
+import { botMember } from "./author.js";
+import { modeOf } from "./change-modes.js";
+import { type Draft, isSamePlan } from "./changes-tool.js";
+import {
+  addChange,
+  type BotChangeRow,
+  changeById,
+  changesNamed,
+  type ChangeState,
+  dropChangesOf,
+  dropProposal,
+  moveChange,
+  overdue,
+  PLAN_GONE,
+  serversWithChanges,
+  waitingIn,
+} from "./changes-store.js";
+import { type BotDeps, type Keys, reasonOf } from "./deps.js";
+import { audienceAt } from "./engine.js";
+import { refused } from "./input.js";
+import { hasOwner } from "./standing.js";
+import { appsOf, botById, type BotRow } from "./store.js";
+
+const DAY_MS = 24 * 60 * 60_000;
+const KEEP_PROPOSED_MS = 7 * DAY_MS;
+/** What an app has for one change, and until when it is given up for lost. */
+const RUN_MS = 60_000;
+const LOST_MS = 3 * 60_000;
+/** Whoever says yes waits this long to see what comes of it. */
+const WAIT_MS = 8_000;
+const MOST_RESULT = 500;
+const MOST_DOCUMENTS = 50;
+
+/** Who looks at a change or decides it, in the place that it belongs to. */
+export type ChangesBy = {
+  serverId: string;
+  state: ServerState;
+  actor: string;
+};
+
+type Shown = { id: string; title: string; driveId: string; kind: string };
+/** All that it takes to do it, as it was found a moment ago. */
+type Able = {
+  bot: BotRow;
+  chat: ServerState;
+  offers: AppOffers;
+  line: AppLine;
+  change: AssistantChange;
+};
+
+export const noChange = () =>
+  refused("There is no such change any more.", "CHANGE_NOT_FOUND");
+const nameIn = (state: ServerState, id: string) =>
+  state.members.find((m) => m.id === id)?.name;
+const isSignedIn = (id: string) => /^0x[0-9a-f]{40}$/i.test(id);
+const isoOf = (at: number) => new Date(at).toISOString();
+const planOf = (row: BotChangeRow): ChangePlan => ({
+  title: row.title,
+  lines: JSON.parse(row.lines) as ChangePlan["lines"],
+  touches: JSON.parse(row.touches) as string[],
+  basis: row.basis,
+  todo: JSON.parse(row.todo) as unknown,
+});
+
+/** How a change stands, for the AI that proposed it. */
+const STANDS: Record<ChangeState, string> = {
+  PROPOSED: "nobody has said yes yet, so nothing was changed",
+  RUNNING: "it is being done right now",
+  DONE: "done",
+  DECLINED: "somebody said no, so nothing was changed",
+  FAILED: "it didn't work",
+  UNKNOWN: "it was interrupted, and nobody knows whether it was done",
+  EXPIRED: "it is over without a yes, so nothing was changed",
+};
+
+export class Changes {
+  /** What goes on beside the callers, for a clean end. */
+  private readonly tasks = new Set<Promise<void>>();
+
+  constructor(
+    private readonly deps: BotDeps,
+    private readonly keys: () => Keys | null,
+  ) {}
+
+  /** When nothing goes on any more. */
+  async settled(): Promise<void> {
+    while (this.tasks.size > 0) await Promise.allSettled([...this.tasks]);
+  }
+
+  private aside(what: string, task: () => Promise<void>): Promise<void> {
+    const run: Promise<void> = task()
+      .catch((error: unknown) =>
+        this.deps.warn(`${what} failed: ${reasonOf(error)}`),
+      )
+      .finally(() => this.tasks.delete(run));
+    this.tasks.add(run);
+    return run;
+  }
+
+  // ── what a bot proposes ─────────────────────────────────────────────────
+
+  /** Keeps what goes out as cards with a message, until somebody decides. */
+  async propose(
+    drafts: readonly Draft[],
+    of: {
+      bot: BotRow;
+      placeId: string;
+      channelId: string;
+      messageId: string;
+      asker: { id: string; name: string };
+    },
+  ): Promise<void> {
+    if (drafts.length === 0) return;
+    // It is posted already, as after a restart, and its cards are others.
+    if ((await this.deps.find([of.messageId])).length > 0) return;
+    const db = await this.deps.db();
+    const now = this.deps.now();
+    for (const { id, driveId, appName, change, args, plan } of drafts) {
+      const row: BotChangeRow = {
+        id,
+        bot_id: of.bot.id,
+        bot_name: of.bot.name,
+        owner: of.bot.owner,
+        server_id: of.bot.server_id,
+        place_id: of.placeId,
+        channel_id: of.channelId,
+        message_id: of.messageId,
+        asker_id: of.asker.id,
+        asker_name: of.asker.name,
+        drive_id: driveId,
+        app_name: appName,
+        ...change,
+        title: plan.title,
+        lines: JSON.stringify(plan.lines),
+        touches: JSON.stringify(plan.touches),
+        args: JSON.stringify(args),
+        basis: plan.basis,
+        todo: JSON.stringify(plan.todo),
+        seal: "",
+        state: "PROPOSED",
+        at: isoOf(now),
+        ends_at: isoOf(now + KEEP_PROPOSED_MS),
+        decided_by: null,
+        decided_by_name: null,
+        decided_at: null,
+        result: null,
+        documents: "[]",
+      };
+      row.seal = this.sealOf(row);
+      // Said once more, perhaps with something else in it: the newest counts.
+      for (const other of await waitingIn(db, row)) {
+        if (other.id === id || other.drive_id !== driveId) continue;
+        if (other.name !== row.name || other.title !== row.title) continue;
+        const result = "There is a newer proposal.";
+        await this.end(other, "EXPIRED", { result }, ["PROPOSED"]);
+      }
+      await addChange(db, row);
+    }
+  }
+
+  /** Its message never came: nobody can have seen these. */
+  async withdraw(drafts: readonly Draft[]): Promise<void> {
+    const db = await this.deps.db();
+    for (const { id } of drafts) await dropProposal(db, id);
+  }
+
+  /**
+   * What goes ahead without a card's yes, now that the card can be seen. It
+   * is the asker who lets it happen, so all is checked for them; where
+   * anything is in the way, the card stays and waits.
+   */
+  goAhead(drafts: readonly Draft[], askerId: string): void {
+    const ids = drafts.filter(({ atOnce }) => atOnce).map(({ id }) => id);
+    if (ids.length === 0) return;
+    void this.aside("a bot's change", async () => {
+      for (const id of ids) {
+        const row = await changeById(await this.deps.db(), id);
+        if (row?.state !== "PROPOSED") continue;
+        const able = await this.ableFor(row, askerId);
+        if (typeof able === "string") continue;
+        const { line, change } = able;
+        if (modeOf(line.modes, change) !== "DIRECT") continue;
+        await (
+          await this.begin(row, able, askerId)
+        )?.done;
+      }
+    });
+  }
+
+  /** How changes stand, by their ids, for the AI. */
+  async stands(
+    bot: BotRow,
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, string>> {
+    const rows = await changesNamed(await this.deps.db(), bot.server_id, ids);
+    return new Map(
+      rows.map((row) => [row.id, STANDS[this.stateOf(row)]] as const),
+    );
+  }
+
+  /**
+   * Binds a proposal to what it was: whoever can write to the database can't
+   * have another plan carried out with somebody's yes to this one.
+   */
+  private sealOf(row: BotChangeRow): string {
+    const box = this.keys();
+    if (!box) throw new Error("There is no key to seal a change with");
+    return box.seal(digestOf(row), `change:${row.id}`);
+  }
+  private isWhole(row: BotChangeRow): boolean {
+    try {
+      const said = this.keys()?.open(row.seal, `change:${row.id}`);
+      return said === digestOf(row);
+    } catch {
+      return false;
+    }
+  }
+
+  // ── what is shown ───────────────────────────────────────────────────────
+
+  /** The place that a change belongs to, for asking who may go there. */
+  async placeOf(id: string): Promise<string | null> {
+    return (await changeById(await this.deps.db(), id))?.place_id ?? null;
+  }
+
+  /** Null when it is gone, or was proposed where they can't look. */
+  async one(by: ChangesBy, id: string) {
+    const row = await this.seen(by, id);
+    return row && this.shown(row, by.actor);
+  }
+
+  /** One in a place, wherever its card is linked, if they see that place. */
+  private async seen(by: ChangesBy, id: string): Promise<BotChangeRow | null> {
+    const row = await changeById(await this.deps.db(), id);
+    if (
+      row?.place_id !== by.serverId ||
+      !isMember(by.state, by.actor) ||
+      !visibleChannelIds(by.state, by.actor).has(row.channel_id)
+    ) {
+      return null;
+    }
+    return this.upToDate(row);
+  }
+
+  private async shown(row: BotChangeRow, viewer: string) {
+    const chat = await this.deps.chat(row.server_id);
+    const isOpen = await this.deps.apps
+      .mayRead(row.drive_id, viewer)
+      .catch(() => false);
+    const { state } = row;
+    const isProposed = state === "PROPOSED";
+    const able = isProposed ? await this.ableFor(row, viewer) : null;
+    return {
+      id: row.id,
+      botId: botMember(row.bot_id),
+      serverId: row.place_id,
+      channelId: row.channel_id,
+      messageId: row.message_id,
+      askerId: row.asker_id,
+      askerName: (chat && nameIn(chat, row.asker_id)) ?? row.asker_name,
+      driveId: row.drive_id,
+      appName: row.app_name,
+      label: row.label,
+      title: row.title,
+      lines: isOpen
+        ? planOf(row).lines.map(({ label, before, after }) => ({
+            label,
+            before: before ?? null,
+            after,
+          }))
+        : [],
+      careful: row.careful,
+      state,
+      at: row.at,
+      endsAt: isProposed ? row.ends_at : null,
+      mayDecide: able !== null && typeof able !== "string",
+      whyNot: typeof able === "string" ? able : null,
+      decidedBy: row.decided_by,
+      decidedByName:
+        row.decided_by &&
+        ((chat && nameIn(chat, row.decided_by)) ?? row.decided_by_name),
+      decidedAt: row.decided_at,
+      result: isOpen ? row.result : null,
+      documents: isOpen ? (JSON.parse(row.documents) as Shown[]) : [],
+    };
+  }
+
+  // ── whose time is over ──────────────────────────────────────────────────
+
+  /** How it stands now, also where nobody has noted it yet. */
+  private stateOf({ state, ends_at, decided_at }: BotChangeRow): ChangeState {
+    const now = this.deps.now();
+    if (state === "PROPOSED" && Date.parse(ends_at) <= now) return "EXPIRED";
+    const isLost =
+      state === "RUNNING" && Date.parse(decided_at ?? "") < now - LOST_MS;
+    return isLost ? "UNKNOWN" : state;
+  }
+
+  private async upToDate(row: BotChangeRow): Promise<BotChangeRow> {
+    const state = this.stateOf(row);
+    if (state === row.state) return row;
+    const result = state === "UNKNOWN" ? nobodyKnows(row) : null;
+    await this.end(row, state, { result }, [row.state]);
+    return (await changeById(await this.deps.db(), row.id)) ?? row;
+  }
+
+  async tidy(): Promise<void> {
+    const db = await this.deps.db();
+    const now = this.deps.now();
+    const since = isoOf(now - LOST_MS);
+    for (const row of await overdue(db, { now: isoOf(now), since })) {
+      await this.upToDate(row);
+    }
+    for (const serverId of await serversWithChanges(db)) {
+      if (await this.deps.isGone(serverId)) await dropChangesOf(db, serverId);
+    }
+  }
+
+  // ── whether it may ──────────────────────────────────────────────────────
+
+  /**
+   * What it takes for somebody to have it done now, or a sentence that says
+   * why they can't. About an app that they can't open it says nothing more.
+   */
+  private async ableFor(
+    row: BotChangeRow,
+    actor: string,
+  ): Promise<Able | string> {
+    try {
+      return await this.lookedAt(row, actor);
+    } catch (error) {
+      // Who can't be asked hasn't said yes.
+      this.deps.warn(`a change couldn't be looked at: ${reasonOf(error)}`);
+      return `${row.app_name} can't be reached right now.`;
+    }
+  }
+  private async lookedAt(
+    row: BotChangeRow,
+    actor: string,
+  ): Promise<Able | string> {
+    const { apps } = this.deps;
+    const { app_name: app, bot_name: botName, server_id: serverId } = row;
+    if (!(await apps.mayRead(row.drive_id, actor))) {
+      return `You can't open ${app}, so you can't decide this.`;
+    }
+    const touches = JSON.parse(row.touches) as string[];
+    const mayAll = (id: string) =>
+      allOf(touches, (at) => apps.mayWrite(at, id));
+    if (!(await mayAll(actor))) {
+      return isSignedIn(actor)
+        ? `You may not change this in ${app} yourself, so you can't decide it.`
+        : `Only somebody who is signed in and may change this in ${app} can decide it.`;
+    }
+    const db = await this.deps.db();
+    const bot = await botById(db, row.bot_id);
+    if (!bot) return `${botName} was deleted.`;
+    const chat = await this.deps.chat(serverId);
+    if (!chat) return "The chat was deleted.";
+    if ((await this.deps.find([row.message_id])).at(0)?.deleted) {
+      return "The message with this card was deleted.";
+    }
+    const isIn = await this.isThere(row, chat, actor);
+    if (!isIn) return "You can't open the place where this was proposed.";
+    if (bot.paused || !isMember(chat, botMember(bot.id))) {
+      return `${botName} is paused.`;
+    }
+    const isOut = await this.deps.isShutOut(serverId, bot.owner);
+    if (bot.owner !== row.owner || !hasOwner(chat, bot, isOut)) {
+      return `Whoever answered for ${botName} doesn't any more. Ask it again once somebody does.`;
+    }
+    const offers = await this.offersFor(row, bot, actor);
+    const found = offers.changeIn(row.drive_id, row.name);
+    if (!found) {
+      return `${botName} may not change this in ${app} from here any more.`;
+    }
+    if (!(await mayAll(bot.owner))) {
+      return `${nameIn(chat, bot.owner) ?? bot.owner_name}, who answers for ${botName}, may not change this in ${app} any more.`;
+    }
+    return { bot, chat, offers, ...found };
+  }
+
+  private async isThere(
+    { place_id, server_id, channel_id }: BotChangeRow,
+    chat: ServerState,
+    actor: string,
+  ): Promise<boolean> {
+    if (await this.deps.isShutOut(place_id, actor)) return false;
+    if (place_id === server_id) {
+      return (
+        isMember(chat, actor) && visibleChannelIds(chat, actor).has(channel_id)
+      );
+    }
+    const conversation = await this.deps.conversation(place_id);
+    return !!conversation?.participants.some(({ id }) => id === actor);
+  }
+
+  /** What the app offers there now, through the same door as for a question. */
+  private async offersFor(
+    row: BotChangeRow,
+    bot: BotRow,
+    actor: string,
+  ): Promise<AppOffers> {
+    const { deps } = this;
+    const conversation =
+      row.place_id === row.server_id
+        ? null
+        : await deps.conversation(row.place_id);
+    const place = { conversation, channelId: row.channel_id };
+    const door = new AppDoor({
+      apps: deps.apps,
+      now: () => deps.now(),
+      owner: bot.owner,
+      lines: async () =>
+        (await appsOf(await deps.db(), [bot.id])).filter(
+          ({ drive_id }) => drive_id === row.drive_id,
+        ),
+      audience: () => audienceAt(deps, bot, place, actor),
+      place: conversation ? "DIRECT" : "CHANNEL",
+      alsoDirectly: false,
+      doing: () => undefined,
+      warn: (text) => deps.warn(text),
+    });
+    await door.begin();
+    const people = async () => {
+      const members = (await deps.chat(bot.server_id))?.members ?? [];
+      return new Map(members.map(({ id, name }) => [id.toLowerCase(), name]));
+    };
+    const now = () => deps.now();
+    const offers = new AppOffers(door, deps.apps, now, people);
+    await offers.begin();
+    return offers;
+  }
+
+  // ── yes or no ───────────────────────────────────────────────────────────
+
+  /** Whoever comes second gets to see what came of the first. */
+  async decide(by: ChangesBy, id: string, yes: boolean) {
+    const { actor } = by;
+    const row = await this.seen(by, id);
+    if (!row) throw noChange();
+    if (row.state === "PROPOSED") {
+      const able = await this.ableFor(row, actor);
+      if (typeof able === "string") throw refused(able, "FORBIDDEN");
+      if (yes) {
+        const begun = await this.begin(row, able, actor);
+        if (begun) await soon(begun.done);
+      } else {
+        const decided = this.decidedBy(actor, able.chat);
+        await this.end(row, "DECLINED", decided, ["PROPOSED"]);
+      }
+    }
+    const now = await this.seen(by, id);
+    if (!now) throw noChange();
+    return this.shown(now, actor);
+  }
+
+  private decidedBy(actor: string, chat: ServerState) {
+    return {
+      decided_by: actor,
+      decided_by_name: nameIn(chat, actor) ?? actor,
+      decided_at: isoOf(this.deps.now()),
+    };
+  }
+
+  /** Takes it on, unless somebody was faster; `done` never fails. */
+  private async begin(
+    row: BotChangeRow,
+    able: Able,
+    actor: string,
+  ): Promise<{ done: Promise<void> } | null> {
+    const { chat } = able;
+    const decided = this.decidedBy(actor, chat);
+    const isMine = await moveChange(
+      await this.deps.db(),
+      row.id,
+      { state: "RUNNING", ...decided },
+      ["PROPOSED"],
+    );
+    if (!isMine) return null;
+    this.tell(row);
+    const names = {
+      bot: able.bot.name,
+      owner: nameIn(chat, row.owner) ?? able.bot.owner_name,
+      asker: nameIn(chat, row.asker_id) ?? row.asker_name,
+      decided: decided.decided_by_name,
+    };
+    // Not awaited here: whoever said yes may be gone before it is done.
+    return {
+      done: this.aside("a bot's change", () =>
+        this.run(row, able, actor, names),
+      ),
+    };
+  }
+
+  private async run(
+    row: BotChangeRow,
+    { offers, line, change }: Able,
+    actor: string,
+    by: { bot: string; owner: string; asker: string; decided: string },
+  ): Promise<void> {
+    const { apps } = this.deps;
+    const { app_name: app } = row;
+    const failed = (why: string) =>
+      this.end(row, "FAILED", { result: why }, ["RUNNING"]);
+    if (!this.isWhole(row)) {
+      return failed(
+        "Nothing was changed: this isn't what was proposed any more. Ask again.",
+      );
+    }
+    const planned = planOf(row);
+    try {
+      const args = JSON.parse(row.args) as Record<string, unknown>;
+      const { signal } = new AbortController();
+      const plan = await offers.planOf(line, change, args, signal);
+      if (!isSamePlan(plan, planned)) {
+        return await failed(
+          `Nothing was changed: something in ${app} is different now from when this was proposed. Ask again.`,
+        );
+      }
+      // Reading takes a while, and a right can end meanwhile.
+      const mayStill = await allOf([row.owner, actor], (id) =>
+        allOf(planned.touches, (at) => apps.mayWrite(at, id)),
+      );
+      if (!mayStill) {
+        return await failed(
+          `Nothing was changed: not everybody it takes may change this in ${app} any more.`,
+        );
+      }
+    } catch (error) {
+      const why = sentenceOf(error) ?? `${app} can't be reached right now.`;
+      return failed(`Nothing was changed. ${why}`);
+    }
+    let [sent, taken, isRefused, isTooLong] = [0, 0, false, false];
+    const mutate: Parameters<AppOffers["carryOut"]>[3]["change"] = async (
+      ...mutation
+    ) => {
+      sent += 1;
+      try {
+        const data = await apps.change(row.owner, ...mutation);
+        taken += 1;
+        return data;
+      } catch (error) {
+        isRefused ||= /forbidden|permission/i.test(reasonOf(error));
+        throw error;
+      }
+    };
+    try {
+      const got = await offers.carryOut(
+        line,
+        change,
+        planned.todo,
+        { change: mutate, by, changeId: row.id },
+        RUN_MS,
+        () => {
+          isTooLong = true;
+        },
+      );
+      const { text, documents } = await this.cameOf(row, got);
+      await this.end(row, "DONE", { result: text, documents }, ["RUNNING"]);
+    } catch (error) {
+      this.deps.warn(`a bot's change didn't work: ${reasonOf(error)}`);
+      if (isTooLong) {
+        const result = nobodyKnows(row);
+        return this.end(row, "UNKNOWN", { result }, ["RUNNING"]);
+      }
+      const said = sentenceOf(error);
+      if (said !== null) return failed(said);
+      if (sent === 0) return failed(`Nothing was changed. It didn't work.`);
+      return failed(
+        isRefused && taken === 0
+          ? `Nothing was changed. ${by.owner}, who answers for ${by.bot}, may not do this in ${app}.`
+          : `It didn't work, and part of it may have been done. Look into ${app} before you ask again.`,
+      );
+    }
+  }
+
+  /** What an app says that it has done, of what is really there. */
+  private async cameOf(
+    row: BotChangeRow,
+    got: unknown,
+  ): Promise<{ text: string; documents: string }> {
+    const { text, documents } = (got ?? {}) as Record<string, unknown>;
+    const said =
+      typeof text === "string"
+        ? text
+            .replace(/[\p{C}\s]+/gu, " ")
+            .trim()
+            .slice(0, MOST_RESULT)
+        : "";
+    const types = await this.deps.apps
+      .documentsIn(row.drive_id)
+      .catch(() => new Map<string, string>());
+    const list = Array.isArray(documents) ? (documents as unknown[]) : [];
+    const shown = list.slice(0, MOST_DOCUMENTS).flatMap((one): Shown[] => {
+      const { id, title } = (one ?? {}) as Record<string, unknown>;
+      const kind = typeof id === "string" ? types.get(id) : undefined;
+      return kind !== undefined && typeof title === "string"
+        ? [
+            {
+              id: id as string,
+              title: title.slice(0, 255),
+              driveId: row.drive_id,
+              kind,
+            },
+          ]
+        : [];
+    });
+    return { text: said || "Done.", documents: JSON.stringify(shown) };
+  }
+
+  /** It is over, unless it isn't in one of these states any more. */
+  private async end(
+    row: BotChangeRow,
+    state: ChangeState,
+    more: Partial<BotChangeRow>,
+    from: readonly ChangeState[],
+  ): Promise<void> {
+    const db = await this.deps.db();
+    const change = { ...more, ...PLAN_GONE, state };
+    if (await moveChange(db, row.id, change, from)) this.tell(row);
+  }
+
+  private tell({ place_id, channel_id, message_id, id }: BotChangeRow): void {
+    this.deps.changeTold(place_id, channel_id, message_id, id);
+  }
+}
+
+const nobodyKnows = ({ app_name }: BotChangeRow) =>
+  `It was interrupted, and nobody knows whether it was done. Look into ${app_name} before you ask for it again.`;
+
+/** Until it is done, or until people would wonder. */
+async function soon(done: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const enough = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, WAIT_MS);
+  });
+  await Promise.race([done, enough]);
+  clearTimeout(timer);
+}
+
+/** All of a proposal that somebody says yes to. */
+const digestOf = (row: BotChangeRow): string =>
+  createHash("sha256")
+    .update(
+      JSON.stringify([
+        row.id,
+        row.bot_id,
+        row.owner,
+        row.server_id,
+        row.place_id,
+        row.channel_id,
+        row.message_id,
+        row.asker_id,
+        row.asker_name,
+        row.drive_id,
+        row.app_name,
+        row.name,
+        row.label,
+        row.careful,
+        row.title,
+        row.lines,
+        row.touches,
+        row.args,
+        row.basis,
+        row.todo,
+        row.ends_at,
+      ]),
+    )
+    .digest("hex");

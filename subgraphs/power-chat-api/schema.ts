@@ -16,6 +16,8 @@ import {
   TASK_STATES,
   WORK_STATES,
 } from "./bots/kinds.js";
+import { CHANGE_MODES } from "./bots/change-modes.js";
+import { CHANGE_STATES } from "./bots/changes-store.js";
 import { JOB_STATES } from "./bots/jobs-store.js";
 import { DAYS, WHEN_KINDS } from "./bots/when.js";
 import { PLAYER_KINDS } from "./previews.js";
@@ -125,6 +127,8 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     botApps: ph.Boolean({ required: true }),
     /** Whether bots can have standing jobs. */
     botJobs: ph.Boolean({ required: true }),
+    /** Whether bots can propose changes in other apps. */
+    botChanges: ph.Boolean({ required: true }),
   },
 });
 
@@ -359,6 +363,36 @@ export const PowerChatBotAppClosed = ph.object("PowerChatBotAppClosed", {
   },
 });
 
+export const PowerChatBotChangeMode = ph.enum("PowerChatBotChangeMode", {
+  description:
+    "OFF: never. ASK: once somebody who may do it themselves says yes on the card. DIRECT: at once, if whoever asks may do it themselves and wrote all of it in the question; else as ASK.",
+  values: CHANGE_MODES,
+});
+
+const appChange = () => ({
+  /** What the app calls it. */
+  name: ph.String({ required: true }),
+  mode: ph.ref(PowerChatBotChangeMode, { required: true }),
+});
+export const PowerChatBotAppChange = ph.object("PowerChatBotAppChange", {
+  description: "A kind of change that an app lets bots propose.",
+  fields: {
+    ...appChange(),
+    /** Such as "Add a source". */
+    label: ph.String({ required: true }),
+    about: ph.String({ required: true }),
+    /** Much depends on it, or it can't be undone: never DIRECT. */
+    careful: ph.Boolean({ required: true }),
+  },
+});
+export const PowerChatBotAppChangeInput = ph.input(
+  "PowerChatBotAppChangeInput",
+  {
+    description: "Whether a bot may propose a kind of change.",
+    fields: appChange(),
+  },
+);
+
 export const PowerChatBotApp = ph.object("PowerChatBotApp", {
   description: "Another app on this Switchboard that a bot reads.",
   fields: {
@@ -378,6 +412,10 @@ export const PowerChatBotApp = ph.object("PowerChatBotApp", {
     /** Whether Power Chat knows which of its fields are private. */
     known: ph.Boolean({ required: true }),
     closedIn: ph.list(ph.ref(PowerChatBotAppClosed, { required: true }), {
+      required: true,
+    }),
+    /** What the app lets bots change. Empty where only some topics are read, and where the caller can't open it. */
+    changes: ph.list(ph.ref(PowerChatBotAppChange, { required: true }), {
       required: true,
     }),
     addedAt: ph.String({ required: true }),
@@ -617,6 +655,76 @@ export const PowerChatBotJob = ph.object("PowerChatBotJob", {
     madeAt: ph.String({ required: true }),
     /** Whether the viewer can set it up, pause it and delete it. */
     mayChange: ph.Boolean({ required: true }),
+  },
+});
+
+export const PowerChatBotChangeState = ph.enum("PowerChatBotChangeState", {
+  description:
+    "PROPOSED waits for somebody's yes. RUNNING, DONE and FAILED say how it went after one, and UNKNOWN that it was interrupted. DECLINED and EXPIRED never happened.",
+  values: CHANGE_STATES,
+});
+
+export const PowerChatBotChangeLine = ph.object("PowerChatBotChangeLine", {
+  description: "One thing that a change does.",
+  fields: {
+    label: ph.String({ required: true }),
+    before: ph.String(),
+    after: ph.String({ required: true }),
+  },
+});
+
+export const PowerChatBotDocument = ph.object("PowerChatBotDocument", {
+  description: "A document of another app.",
+  fields: {
+    id: ph.String({ required: true }),
+    title: ph.String({ required: true }),
+    driveId: ph.String({ required: true }),
+    /** Its document type. */
+    kind: ph.String({ required: true }),
+  },
+});
+
+export const PowerChatBotChange = ph.object("PowerChatBotChange", {
+  description:
+    "What a bot would change in another app, or has changed. Everybody sees it who sees its channel; `lines`, `result` and `documents` are empty for whoever can't open the app.",
+  fields: {
+    id: ph.String({ required: true }),
+    /** Its id among the members: `bot:` and more. */
+    botId: ph.String({ required: true }),
+    /** For a direct message, the conversation. */
+    serverId: ph.String({ required: true }),
+    channelId: ph.String({ required: true }),
+    /** The message with its card. */
+    messageId: ph.String({ required: true }),
+    askerId: ph.String({ required: true }),
+    askerName: ph.String({ required: true }),
+    driveId: ph.String({ required: true }),
+    /** The drive's name. */
+    appName: ph.String({ required: true }),
+    /** What kind of change: "Add a source". */
+    label: ph.String({ required: true }),
+    title: ph.String({ required: true }),
+    lines: ph.list(ph.ref(PowerChatBotChangeLine, { required: true }), {
+      required: true,
+    }),
+    careful: ph.Boolean({ required: true }),
+    state: ph.ref(PowerChatBotChangeState, { required: true }),
+    at: ph.String({ required: true }),
+    /** Until when somebody can decide; null once that is over. */
+    endsAt: ph.String(),
+    /** Whether the viewer can say yes or no to it, as the app's rights are now. */
+    mayDecide: ph.Boolean({ required: true }),
+    /** Why they can't, as a sentence. */
+    whyNot: ph.String(),
+    decidedBy: ph.String(),
+    decidedByName: ph.String(),
+    decidedAt: ph.String(),
+    /** What came of it, or why nothing did, as a sentence. */
+    result: ph.String(),
+    /** What it made or changed. */
+    documents: ph.list(ph.ref(PowerChatBotDocument, { required: true }), {
+      required: true,
+    }),
   },
 });
 
@@ -1054,6 +1162,8 @@ export const PowerChatEvent = ph.object("PowerChatEvent", {
     botWork: ph.ref(PowerChatBotWork),
     /** What a BOT_TASK tells. */
     botTask: ph.ref(PowerChatBotTask),
+    /** What a BOT_CHANGE tells, as the viewer may see it. */
+    botChange: ph.ref(PowerChatBotChange),
     at: ph.String({ required: true }),
   },
 });

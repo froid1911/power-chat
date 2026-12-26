@@ -5,10 +5,13 @@ import {
   askPrivately,
   citesAsText,
   harmlessName,
+  changeLink,
+  changesIn,
   jobLink,
   placesIn,
   withMarksAtIds,
   withoutAppLinks,
+  withStands,
 } from "./cites.js";
 import { writtenAs } from "./written.js";
 
@@ -199,6 +202,30 @@ it("keeps cards for jobs to the server, and names them where links mean nothing"
   const message = `Here it is.\n\n${card}`;
   expect(asMarks(message, () => undefined)).toBe("Here it is.");
   expect(citesAsText(message)).toBe("Here it is.\n\nNumbers *of* the [week]");
+});
+
+it("keeps cards for changes to the server, and tells the AI how they stand", () => {
+  const card = changeLink("ab-1", "Add [this]");
+  expect(card).toBe("[Add \\[this\\]](<?change=ab-1>)");
+  expect(withoutAppLinks(`Done.\n${card}\nSee [this](?change=x).`)).toBe(
+    "Done.\nSee this.",
+  );
+  // Another site may have such an address.
+  const other = "[it](https://example.com/?change=5)";
+  expect(withoutAppLinks(other)).toBe(other);
+  const message = `Here it is.\n\n${card}`;
+  expect(citesAsText(message)).toBe("Here it is.\n\nAdd [this]");
+  expect(changesIn(message)).toEqual(["ab-1"]);
+  expect(withStands(message, () => "done")).toBe(
+    'Here it is.\n\n(Card for a change, "Add [this]": done)',
+  );
+  // One that nobody knows is gone, like those of jobs.
+  expect(
+    asMarks(
+      withStands(message, () => undefined),
+      () => undefined,
+    ),
+  ).toBe("Here it is.");
 });
 
 it("marks the ids that a note names without marks, and no others", () => {
