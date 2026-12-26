@@ -96,7 +96,8 @@ export async function withComputers() {
     });
     return {
       status: answer.status,
-      body: (await answer.json()) as Call["body"],
+      // Empty for one that hung up.
+      body: (answer.body ? await answer.json() : {}) as Call["body"],
     };
   };
 
