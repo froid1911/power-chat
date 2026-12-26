@@ -25,6 +25,8 @@ export type AssistantCtx = {
   ask: AskHere;
   /** What the chat calls these people, by their address in small letters. */
   names(addresses: readonly string[]): Promise<ReadonlyMap<string, string>>;
+  /** For the app to keep what it read; of one drive, and gone after the question. */
+  memory: Map<string, unknown>;
 };
 export type AssistantAnswer = {
   text: string;

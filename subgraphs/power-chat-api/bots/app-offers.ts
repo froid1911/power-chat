@@ -110,6 +110,8 @@ export class AppOffers {
   /** What lies in a drive, as it was last looked up for this question. */
   private readonly lying = new Map<string, ReadonlyMap<string, string>>();
 
+  private readonly memories = new Map<string, Map<string, unknown>>();
+
   constructor(
     private readonly door: AppDoor,
     private readonly apps: Pick<
@@ -304,7 +306,10 @@ export class AppOffers {
   }
 
   private ctxFor(line: AppLine, signal: AbortSignal): AssistantCtx {
+    let memory = this.memories.get(line.driveId);
+    if (!memory) this.memories.set(line.driveId, (memory = new Map()));
     return {
+      memory,
       driveId: line.driveId,
       types: line.kind === "VAULT" ? null : line.types,
       now: this.now(),
