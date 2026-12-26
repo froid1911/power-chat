@@ -17,7 +17,8 @@ export type Piece =
       is: "link";
       /**
        * An address, or `?channel=…&message=…` for a message of this chat, and
-       * `?drive=…&document=…` for a document of an app (see citations.ts).
+       * `?drive=…&document=…` for a document of an app (see citations.ts), or
+       * `?task=…` for a bot's longer work, which is a card (see bot-task.ts).
        */
       to: string;
       /** What it is called instead of its address. */
@@ -72,7 +73,7 @@ const LINK = String.raw`https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!
 const NAME = String.raw`(?:\\[^\n]|[^[\]\\\n]|\[[^[\]\n]*\])+`;
 const ID = String.raw`[\w.:~%-]+`;
 const DOCUMENT = String.raw`drive=${ID}&document=${ID}(?:&kind=[\w.:~%/-]+)?`;
-const HERE = String.raw`\?(?:channel=${ID}&message=${ID}|${DOCUMENT}|ask=${ID}&message=${ID})`;
+const HERE = String.raw`\?(?:channel=${ID}&message=${ID}|${DOCUMENT}|ask=${ID}&message=${ID}|task=${ID})`;
 /** What stands at a place in a line. Of two that begin there, the first counts. */
 const INLINE = new RegExp(
   [
@@ -454,6 +455,23 @@ export function partsOf(content: string): Part[] {
   return parts;
 }
 
+/** The card of a bot's longer work, and what is said of its end after it. */
+export type TaskCard = { taskId: string; title: string; ending: string };
+const TASK_CARD = new RegExp(
+  String.raw`^\s*\[(${NAME})\]\(<\?task=(${ID})>\)([^\n]*)$`,
+);
+/** Null for a message that is anything else. */
+export function taskCardIn(content: string): TaskCard | null {
+  if (!content.includes("](<?task=")) return null;
+  const [, title, taskId, after] = TASK_CARD.exec(content.trimEnd()) ?? [];
+  if (!taskId) return null;
+  return {
+    taskId,
+    title: said(title),
+    ending: said(after.replace(/^[\s·]+/, "")).trim(),
+  };
+}
+
 /** What a page calls itself. */
 export function titleOf(html: string): string {
   const title = /<title[^>]*>([^<]{1,300})/i.exec(html)?.[1] ?? "";
@@ -571,7 +589,7 @@ export function plainText(content: string): string {
  * of this chat.
  */
 export function forCopying(content: string): string {
-  if (!/\]\(<\?(?:drive|ask)=/.test(content) || isWholePage(content))
+  if (!/\]\(<\?(?:drive|ask|task)=/.test(content) || isWholePage(content))
     return content;
   return content
     .split("```")
@@ -581,7 +599,7 @@ export function forCopying(content: string): string {
 }
 
 const SOURCE_LINK = new RegExp(
-  String.raw`\[(${NAME})\]\(<\?(?:${DOCUMENT})>\)`,
+  String.raw`\[(${NAME})\]\(<\?(?:${DOCUMENT}|task=${ID})>\)`,
   "g",
 );
 const withoutSourceLinks = (text: string): string =>

@@ -29,11 +29,14 @@ import {
   type ChatEvent,
   type ChatFeatures,
   type ChatMessage,
+  type BotTask,
   type ChatStats,
   type MessagePage,
   type PresenceUser,
 } from "./api.js";
 import { type BotFaces, botFacesFor } from "./bot-faces.js";
+import { BotRooms, type Room } from "./bot-rooms.js";
+import { BotTasks, type Tasks } from "./bot-tasks.js";
 import { BotWorks, type Work } from "./bot-work.js";
 import type { Me } from "./identity.js";
 import { type Previews, previewsFor } from "./previews.js";
@@ -66,6 +69,9 @@ type ChatContextValue = {
   previews: Previews;
   /** What bots are doing here. */
   works: BotWorks;
+  /** Their longer work, and what went on in it. */
+  tasks: BotTasks;
+  rooms: BotRooms;
   /** Asks again how the bots look; not where there are none. */
   bots: BotFaces;
 };
@@ -278,6 +284,24 @@ export function ChatProvider({
       live = false;
     };
   }, [viewerApi, hasBots, connected, serverId, works]);
+  const { tasks, rooms } = useMemo(() => {
+    const tasks = new BotTasks((of) => viewerApi.botTasks(serverId, of));
+    const rooms = new BotRooms(
+      (taskId) => viewerApi.botRoom(taskId),
+      (task) => tasks.take([task]),
+    );
+    return { tasks, rooms };
+  }, [viewerApi, serverId]);
+  useEffect(() => {
+    const off = hub.on((event) => {
+      tasks.hear(event);
+      if (event.kind === "BOT_TASK" && event.botTask) rooms.hear(event.botTask);
+    });
+    return () => {
+      off();
+      tasks.stop();
+    };
+  }, [hub, tasks, rooms]);
   const broke = useRef(false);
   useEffect(
     () => (connected ? () => void (broke.current = true) : undefined),
@@ -289,7 +313,9 @@ export function ChatProvider({
     broke.current = false;
     if (hasWebhooks) faces.lookSoon(serverId);
     if (hasOwnBots) bots.lookSoon(serverId);
-  }, [connected, faces, hasWebhooks, bots, hasOwnBots, serverId]);
+    tasks.refresh();
+    rooms.refresh();
+  }, [connected, faces, hasWebhooks, bots, hasOwnBots, serverId, tasks, rooms]);
   const value = useMemo(
     () => ({
       api: viewerApi,
@@ -301,6 +327,8 @@ export function ChatProvider({
       writer,
       previews,
       works,
+      tasks,
+      rooms,
       bots,
     }),
     [
@@ -313,6 +341,8 @@ export function ChatProvider({
       writer,
       previews,
       works,
+      tasks,
+      rooms,
       bots,
     ],
   );
@@ -847,6 +877,31 @@ export function useBotWork(channelId: string | null): Work {
       channelId ? all.filter((work) => work.channelId === channelId) : all,
     [all, channelId],
   );
+}
+
+/** One's longer work: undefined until it is known, null once it is gone. */
+export function useBotTask(id: string | null): BotTask | null | undefined {
+  const { tasks } = useChat();
+  return useSyncExternalStore(tasks.subscribe, () =>
+    id === null ? null : tasks.of(id),
+  );
+}
+
+/** The longer work that is under way in a channel, the oldest first. */
+export function useTasksIn(channelId: string): Tasks {
+  const { tasks, features, connected } = useChat();
+  const has = !!features?.botTasks;
+  // As it opens, and after a break, when something may have been missed.
+  useEffect(() => {
+    if (has && connected) void tasks.look(channelId);
+  }, [tasks, has, connected, channelId]);
+  return useSyncExternalStore(tasks.subscribe, () => tasks.under(channelId));
+}
+
+/** What went on in one, as far as someone here has opened it. */
+export function useBotRoom(taskId: string): Room {
+  const { rooms } = useChat();
+  return useSyncExternalStore(rooms.subscribe, () => rooms.of(taskId));
 }
 
 // ── presence ──────────────────────────────────────────────────────────────
