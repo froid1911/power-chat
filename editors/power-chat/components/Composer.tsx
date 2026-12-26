@@ -9,7 +9,7 @@ import type { Attachment, ChatMessage, Gif } from "../lib/api.js";
 import { pageName } from "../lib/code-block.js";
 import { drafts } from "../lib/drafts.js";
 import { after, prompts } from "../lib/prompts.js";
-import { expandShortcodes } from "../lib/format.js";
+import { useEmoticons } from "../lib/use-emoticons.js";
 import { isWholePage } from "../lib/message-text.js";
 import { useNames } from "../lib/profiles.js";
 import {
@@ -89,6 +89,7 @@ export function Composer({
   const files = uploads?.items ?? [];
   const ref = useRef<HTMLTextAreaElement>(null);
   const lastTyping = useRef(0);
+  const emoticons = useEmoticons(ref, text, setText);
 
   useEffect(() => {
     if (replyTo) ref.current?.focus();
@@ -169,11 +170,12 @@ export function Composer({
     (text.trim().length > 0 || hasFiles);
 
   const send = () => {
-    const content = expandShortcodes(text).trim();
+    const content = emoticons.finish(text).trim();
     if (!canSend || content.length > MAX) return;
     onSend(content, uploads?.take() ?? []);
     setText("");
     setCaret(0);
+    emoticons.done();
   };
 
   const typingLine =
@@ -286,7 +288,7 @@ export function Composer({
             }
           }}
           onChange={(e) => {
-            setText(e.target.value);
+            emoticons.onChange(e);
             track(e.target);
             setSelected(0);
             const now = Date.now();
@@ -296,6 +298,7 @@ export function Composer({
             }
           }}
           onKeyDown={(e) => {
+            emoticons.onKeyDown(e);
             if (showing) {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();

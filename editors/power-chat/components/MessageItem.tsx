@@ -24,6 +24,7 @@ import { BotsWaiting } from "./BotsWaiting.js";
 import { CodeBlock } from "./CodeBlock.js";
 import { CopiesCode } from "./CopyCode.js";
 import { EmojiPicker, type PickerAnchor } from "./EmojiPicker.js";
+import { MessageEditor } from "./MessageEditor.js";
 import { EditIcon, ReplyIcon, SmileIcon } from "./icons.js";
 import { GifEmbed, MessageFiles } from "./MessageFiles.js";
 import { MessageMenu } from "./MessageMenu.js";
@@ -132,14 +133,11 @@ export const MessageItem = memo(function MessageItem({
   const rootRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
   useUnsaved(editing);
-  const [draft, setDraft] = useState(message.content);
-  const editRef = useRef<HTMLTextAreaElement>(null);
   const press = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Whether the finger on it opened the menu. */
   const held = useRef(false);
   /** The mouse or the focus is, or was, on it: only then it has a toolbar. */
   const [near, setNear] = useState(false);
-  const saving = useRef(false);
   const nameOf = useNames();
   const authorName = nameOf(message.authorId, message.authorName);
   const replyName = message.reply
@@ -188,10 +186,7 @@ export const MessageItem = memo(function MessageItem({
     setPicker((current) =>
       current?.from === from ? null : { anchor, align, from },
     );
-  const startEdit = () => {
-    setDraft(message.content);
-    setEditing(true);
-  };
+  const startEdit = () => setEditing(true);
   const cancelPress = () => {
     if (press.current) clearTimeout(press.current);
     press.current = null;
@@ -202,27 +197,6 @@ export const MessageItem = memo(function MessageItem({
     { enabled: actionable && !menu && !picker, canEdit },
     (to) => (to === "edit" ? startEdit() : actions.onReply(message)),
   );
-
-  useEffect(() => {
-    if (editing) {
-      const el = editRef.current;
-      el?.focus();
-      el?.setSelectionRange(el.value.length, el.value.length);
-    }
-  }, [editing]);
-
-  const saveEdit = async () => {
-    const content = draft.trim();
-    if (!content || content === message.content) {
-      setEditing(false);
-      return;
-    }
-    if (saving.current) return;
-    saving.current = true;
-    const saved = await actions.onEdit(message, content);
-    saving.current = false;
-    if (saved) setEditing(false);
-  };
 
   const face = (
     <PersonButton
@@ -431,26 +405,11 @@ export const MessageItem = memo(function MessageItem({
         )}
         {grouped && pin && !message.deleted && <PinMark pin={pin} />}
         {editing ? (
-          <div className="mt-1">
-            <textarea
-              ref={editRef}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void saveEdit();
-                }
-                if (e.key === "Escape") setEditing(false);
-              }}
-              rows={Math.min(8, draft.split("\n").length)}
-              aria-label="Edit message"
-              className="w-full resize-none rounded-lg bg-[var(--pc-input)] px-3 py-2 text-[15px] outline-none"
-            />
-            <p className="mt-1 text-[12px] text-[var(--pc-text-3)]">
-              Escape to cancel, Enter to save
-            </p>
-          </div>
+          <MessageEditor
+            content={message.content}
+            onSave={(content) => actions.onEdit(message, content)}
+            onClose={() => setEditing(false)}
+          />
         ) : message.deleted ? (
           <p className="text-[14px] italic text-[var(--pc-text-3)]">
             This message was deleted.
