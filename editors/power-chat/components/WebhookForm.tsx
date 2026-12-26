@@ -1,5 +1,12 @@
 /** Making a webhook, or changing one. */
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import type { Webhook, WebhookInput, WebhookSignature } from "../lib/api.js";
 import { AVATAR_COLORS } from "../lib/identity.js";
 import { nameProblem } from "../lib/names.js";
@@ -32,13 +39,7 @@ import {
 const SIGNATURES = Object.keys(SENDERS) as WebhookSignature[];
 
 /** Belongs to the field above it. */
-export function Hint({
-  id,
-  children,
-}: {
-  id?: string;
-  children: React.ReactNode;
-}) {
+export function Hint({ id, children }: { id?: string; children: ReactNode }) {
   return (
     <p
       id={id}
@@ -49,7 +50,7 @@ export function Hint({
   );
 }
 
-export function Problem({ id, children }: { id: string; children: string }) {
+export function Problem({ id, children }: { id?: string; children: string }) {
   return (
     <p
       id={id}
@@ -351,14 +352,14 @@ export function PictureField({
         <span className="flex min-w-0 flex-1 flex-wrap">
           <GhostButton
             ref={button}
-            className="px-3!"
+            className="px-3! pointer-coarse:min-h-11"
             onClick={() => file.current?.click()}
           >
             {picture ? "Another picture" : "Choose a picture"}
           </GhostButton>
           {picture && (
             <GhostButton
-              className="px-3!"
+              className="px-3! pointer-coarse:min-h-11"
               aria-label="Remove the picture"
               onClick={() => {
                 onChange(null);
@@ -379,17 +380,23 @@ export function PictureField({
   );
 }
 
-function SecretField({
+export function SecretField({
   label,
+  what = label.toLowerCase(),
   makes,
   hint,
+  longest = MAX_SECRET,
   value,
   problem,
   onChange,
 }: {
   label: string;
+  /** What its buttons call it. */
+  what?: string;
   makes: boolean;
-  hint: string;
+  hint: ReactNode;
+  /** How many characters it can have. */
+  longest?: number;
   value: string;
   problem: string | null;
   onChange: (secret: string) => void;
@@ -404,7 +411,7 @@ function SecretField({
         <input
           className={`${inputClass} font-[family-name:var(--pc-mono)] ${shown ? "" : "[-webkit-text-security:disc]"}`}
           value={value}
-          maxLength={MAX_SECRET}
+          maxLength={longest}
           autoComplete="off"
           autoCapitalize="off"
           spellCheck={false}
@@ -419,7 +426,7 @@ function SecretField({
       <div className="-mt-3 mb-4 flex flex-wrap items-center gap-1">
         {makes && (
           <GhostButton
-            className="px-3! py-1.5!"
+            className="px-3! py-1.5! pointer-coarse:min-h-11"
             onClick={() => {
               onChange(randomSecret());
               setMade(true);
@@ -431,19 +438,14 @@ function SecretField({
         )}
         {value && (
           <GhostButton
-            className="px-3! py-1.5!"
-            aria-label={`${shown ? "Hide" : "Show"} the ${label.toLowerCase()}`}
+            className="px-3! py-1.5! pointer-coarse:min-h-11"
+            aria-label={`${shown ? "Hide" : "Show"} the ${what}`}
             onClick={() => setShown(!shown)}
           >
             {shown ? "Hide" : "Show"}
           </GhostButton>
         )}
-        {value && (
-          <CopyButton
-            text={value}
-            describe={`Copy the ${label.toLowerCase()}`}
-          />
-        )}
+        {value && <CopyButton text={value} describe={`Copy the ${what}`} />}
       </div>
       {problem ? (
         <Problem id={id}>{problem}</Problem>
