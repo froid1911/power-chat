@@ -141,7 +141,7 @@ it("says how a test went, with the reason or at least the answer", () => {
   ).toBe("The test didn't arrive. It is paused.");
   expect(
     outgoingTestText({ ...delivery, result: "SENT" }, "hooks.example"),
-  ).toBe("It works: hooks.example took the test.");
+  ).toBe("The test arrived at hooks.example.");
 });
 
 it("asks t3code for an answer only where one can come back", () => {

@@ -167,6 +167,11 @@ export function OutgoingDetails({
             </GhostButton>
           )}
         </div>
+        {isMine && (
+          <p className="mt-2 text-[12.5px] text-[var(--pc-text-2)]">
+            A test is a request like any other: the service may act on it.
+          </p>
+        )}
         <p
           role="status"
           className={`mt-2 text-[13.5px] [overflow-wrap:anywhere] empty:hidden ${said?.wrong ? "text-[var(--pc-danger)]" : ""}`}
@@ -270,7 +275,9 @@ function Facts({
       </dl>
       <Note>
         Whoever may use it gives orders to what is behind the address. It stops
-        when {isMine ? "you are" : `${owner} is`} no longer an administrator.
+        when {isMine ? "you are" : `${owner} is`} no longer an administrator. A
+        📨 on a message says that it arrived there, not that somebody works on
+        it.
       </Note>
     </>
   );

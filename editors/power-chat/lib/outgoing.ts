@@ -130,9 +130,10 @@ export const OUTGOING_STANDINGS: typeof STANDINGS = {
   CHANNEL_GONE: { text: "Stopped: it has no channel any more", look: "bad" },
 };
 
+/** The service took it. What it does with it, nobody here knows. */
 export const OUTGOING_RESULTS: Record<OutgoingResult, string> = {
   WAITING: "Waiting",
-  SENT: "Sent",
+  SENT: "Arrived",
   FAILED: "Failed",
 };
 
@@ -149,7 +150,7 @@ export function outgoingTestText(
   host: string,
 ): string {
   return delivery.result === "SENT"
-    ? `It works: ${host} took the test.`
+    ? `The test arrived at ${host}.`
     : `The test didn't arrive. ${reasonOf(delivery) ?? "The server gave no reason."}`;
 }
 
@@ -173,6 +174,9 @@ export function changedIn(
 
 /** Tells a second try of the same message from a new one. */
 export const T3_DUPLICATE_KEY = "{{headers.x-powerchat-delivery}}";
+
+/** Lets a test arrive without starting an agent. */
+export const T3_FILTER = { path: "body.event", value: "message" };
 
 /**
  * For the task in t3code. It marks what comes in as data that isn't to be

@@ -1,6 +1,6 @@
 /** How to have t3code take the messages of an outgoing webhook. */
 import type { ReactNode } from "react";
-import { T3_DUPLICATE_KEY, t3Prompt } from "../lib/outgoing.js";
+import { T3_DUPLICATE_KEY, T3_FILTER, t3Prompt } from "../lib/outgoing.js";
 import { CopyButton } from "./CopyButton.js";
 
 function Copied({ text, describe }: { text: string; describe: string }) {
@@ -80,10 +80,15 @@ export function OutgoingGuide({
           )}
         </li>
         <li>
+          Under <Named>Filters</Named> add one: <Named>{T3_FILTER.path}</Named>{" "}
+          equals <Named>{T3_FILTER.value}</Named>. Without it, a test from here
+          starts an agent, too.
+        </li>
+        <li>
           Save the task. Only then t3code shows its URL: copy it, and {then}.
         </li>
         <li>
-          Send a test from here, which starts a run there. Then write{" "}
+          Send a test from here to see that it arrives. Then write{" "}
           <Named>@{word}</Named> and what you want in one of its channels.
         </li>
       </ol>
