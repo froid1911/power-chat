@@ -283,6 +283,12 @@ export class AppDoor {
     return new Set(unique.filter((_, at) => open[at]));
   }
 
+  /** Whoever will read the answer, and the bot's owner. */
+  async readers(): Promise<string[]> {
+    const people = [this.deps.owner, ...(await this.deps.audience())];
+    return [...new Set(people.map((id) => id.toLowerCase()))];
+  }
+
   /** Whether nothing in a drive is closed to anybody of them. */
   private async allIsOpen(
     { driveId, topics }: AppLine,
