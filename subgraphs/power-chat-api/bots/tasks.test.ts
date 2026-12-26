@@ -260,7 +260,7 @@ describe("a task", () => {
     const [note] = await entriesOf(all.db, run.id);
     expect(note.text).toMatch(/\[Dan, Tuesday\]\(<\?channel=general-id&mes/);
     expect(note.text).not.toContain("m99");
-    expect(ai.told[1]).toBe("Noted.");
+    expect(ai.told[1]).toMatch(/^Noted\. .*step 1 of 3/);
   });
 
   it("stores files at once, serves them, and sends them along", async () => {
@@ -315,6 +315,32 @@ describe("a task", () => {
       "prices.csv",
     ]);
     expect(w.posts[1].content).toMatch(/^Tom\.\n\n```html/);
+  });
+
+  it("hears at which step people see it, when it doesn't say so itself", async () => {
+    const chart = { kind: "BARS", title: "Prices", labels: ["Tom", "Eva"] };
+    const draw: Move = [
+      "make_chart",
+      { ...chart, series: [{ name: "", values: [4, 5] }] },
+    ];
+    const w = await begun([
+      START_TASK,
+      ...[draw, draw, draw, draw],
+      ["note", { text: "x ".repeat(1_500) }],
+      ["next_step", { done: 3 }],
+      ...[draw, draw],
+      "Done",
+    ]);
+    await w.bots.settled();
+    const { told } = w.ai;
+    const at = told.flatMap((text, of) =>
+      /People see this/.test(text) ? of : [],
+    );
+    expect(at).toEqual([3, 5]);
+    expect(told[3]).toContain("step 1 of 3");
+    expect(told[5]).toMatch(/^Only its first 2000 characters/);
+    const [note] = await w.entries("NOTE");
+    expect(note.text).toMatch(/x…?$/);
   });
 
   it("can propose a standing job, also from what was said in its room", async () => {

@@ -174,6 +174,12 @@ export function standOf(steps: readonly Step[]): string {
     : `You are at step ${at + 1} of ${steps.length}: ${steps[at].text}`;
 }
 
+/** The same for an AI that went on without a word of it; empty at the end. */
+export const remindOf = (steps: readonly Step[]): string =>
+  steps.some(({ state }) => state === "NOW")
+    ? `People see this: ${standOf(steps)}. If it is done, go on with next_step.`
+    : "";
+
 // ── what the AI is told ───────────────────────────────────────────────────
 
 /** Stands before what people wrote for a task. It can want something, too. */
