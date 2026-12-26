@@ -17,6 +17,8 @@ import { GhostButton, PrimaryButton } from "./ui.js";
 
 /** Lines at first; an app may send up to 30. */
 const MOST_LINES = 6;
+/** Not worth a click: the text itself often comes last. */
+const FEW_MORE = 3;
 /** A second click sooner than this belongs to the first. */
 const DOUBLE_CLICK_MS = 700;
 
@@ -87,11 +89,12 @@ const MORE =
 function Lines({ lines }: Pick<BotChange, "lines">) {
   const [all, setAll] = useState(false);
   if (lines.length === 0) return null;
+  const isLong = lines.length > MOST_LINES + FEW_MORE;
   return (
     <>
       <dl className="mt-2 space-y-2">
         {lines
-          .slice(0, all ? undefined : MOST_LINES)
+          .slice(0, all || !isLong ? undefined : MOST_LINES)
           .map(({ label, before, after }, i) => (
             <div key={i}>
               <dt className="text-[12.5px] leading-[1.45] text-[var(--pc-text-2)] [overflow-wrap:anywhere]">
@@ -114,7 +117,7 @@ function Lines({ lines }: Pick<BotChange, "lines">) {
             </div>
           ))}
       </dl>
-      {lines.length > MOST_LINES && (
+      {isLong && (
         <button
           type="button"
           aria-expanded={all}
@@ -192,7 +195,7 @@ function Foot({ change, titleId }: { change: BotChange; titleId: string }) {
     <div className="mt-2.5 border-t border-[var(--pc-line)] pt-2.5">
       {careful && (isOpen || state === "RUNNING" || state === "DONE") && (
         <p className="text-[13.5px] leading-5 font-medium text-[var(--pc-danger)]">
-          This can't be undone.
+          Look closely: this can't simply be undone.
         </p>
       )}
       <p className={small}>{by(askerId, askerName, "You")} asked for this.</p>

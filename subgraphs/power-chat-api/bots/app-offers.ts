@@ -13,6 +13,7 @@ import {
   allOf,
   type AppDoor,
   type AppLine,
+  type AppRecord,
   type AppsDeps,
   told,
 } from "./apps.js";
@@ -22,10 +23,12 @@ import {
   type AssistantChange,
   type AssistantCtx,
   type AssistantTool,
-  assistantFor,
+  assistantsFor,
   assistantsHere,
+  cleanersOf,
   type ChangeCtx,
   type ChangePlan,
+  isCleaned,
 } from "./assistants.js";
 import { modeOf } from "./change-modes.js";
 import {
@@ -155,8 +158,8 @@ function answerFrom(given: unknown): AssistantAnswer {
 }
 
 export class AppOffers {
-  /** What there is for the drives that are connected, whole or not. */
-  private readonly byDrive = new Map<string, Assistant>();
+  /** What all apps here bring, whatever they are used for. */
+  private assistants: Assistant[] = [];
   private offered: Offered[] = [];
   /** What lies in a drive, as it was last looked up for this question. */
   private readonly lying = new Map<string, ReadonlyMap<string, string>>();
@@ -183,6 +186,7 @@ export class AppOffers {
   /** Looks what the apps bring for this question. */
   async begin(): Promise<void> {
     const assistants = assistantsHere((text) => this.door.warn(text));
+    this.assistants = assistants;
     const lines = (["VAULT", "RECORDS"] as const).flatMap((kind) =>
       this.door.linesOf(kind),
     );
@@ -190,35 +194,44 @@ export class AppOffers {
       const { driveId } = line;
       try {
         const drive = await this.apps.drive(driveId);
-        const assistant = await assistantFor(
+        const has = assistantsFor(
           assistants,
           drive?.editor ?? null,
-          () => this.apps.typesIn(driveId),
+          line.kind === "VAULT"
+            ? await this.apps.typesIn(driveId)
+            : new Set(line.types),
+        ).filter(
+          (one) => one.tools.length > 0 || changesOn(one, line).length > 0,
         );
-        if (!assistant) continue;
-        this.byDrive.set(driveId, assistant);
-        const has =
-          assistant.tools.length > 0 || changesOn(assistant, line).length > 0;
-        if (!has || !(await this.door.isWhole(line))) continue;
-        const same = this.offered.find((one) => one.assistant === assistant);
-        if (same) same.lines.push(line);
-        else {
-          const taken = new Set(this.offered.map(({ name }) => name));
-          let { name } = assistant;
-          for (let n = 2; taken.has(name); n++) name = `${assistant.name} ${n}`;
-          const names = new Map<string, string>();
-          this.offered.push({
-            name,
-            assistant,
-            lines: [line],
-            names,
-            failures: 0,
-          });
-        }
+        if (has.length === 0 || !(await this.door.isWhole(line))) continue;
+        for (const assistant of has) this.offer(assistant, line);
       } catch (error) {
         this.door.warnOf(error);
       }
     }
+  }
+
+  private offer(assistant: Assistant, line: AppLine): void {
+    const same = this.offered.find((one) => one.assistant === assistant);
+    if (same) {
+      same.lines.push(line);
+      return;
+    }
+    const taken = new Set(this.offered.map(({ name }) => name));
+    let { name } = assistant;
+    for (let n = 2; taken.has(name); n++) name = `${assistant.name} ${n}`;
+    this.offered.push({
+      ...{ name, assistant, lines: [line] },
+      ...{ names: new Map<string, string>(), failures: 0 },
+    });
+  }
+
+  /** Not for any bot, as long as nobody here takes out what is private. */
+  readonly isClosed = (type: string): boolean =>
+    isClosedType(type, isCleaned(this.assistants, type));
+
+  private isOpenType(type: string, { kind, types }: AppLine): boolean {
+    return !this.isClosed(type) && (kind === "VAULT" || types.includes(type));
   }
 
   // ── what the AI is given ────────────────────────────────────────────────
@@ -527,7 +540,8 @@ export class AppOffers {
     const isOpen = (id: string) => {
       const type = types.get(id);
       return (
-        id === line.driveId || (type !== undefined && isOpenType(type, line))
+        id === line.driveId ||
+        (type !== undefined && this.isOpenType(type, line))
       );
     };
     // Somebody's right to it is asked for by where it lies.
@@ -669,7 +683,7 @@ export class AppOffers {
     }
     for (const { id, title } of documents) {
       const type = types.get(id);
-      const isOpen = type !== undefined && isOpenType(type, line);
+      const isOpen = type !== undefined && this.isOpenType(type, line);
       // It read elsewhere. What else is in the text, nobody knows.
       if (!isOpen) throw new Error("it names what isn't open here");
       this.door.show(
@@ -705,9 +719,24 @@ export class AppOffers {
   /** The documents of apps, without what their app keeps from every AI. */
   readonly records: AppsDeps["records"] = async (driveId, type) => {
     const all = await this.apps.records(driveId, type);
-    const clean = this.byDrive.get(driveId)?.clean;
     // Settings are only read for names and for what is kept back.
-    if (!clean || type === BD_SETTINGS || type === GRANT_SETTINGS) return all;
+    if (type === BD_SETTINGS || type === GRANT_SETTINGS) return all;
+    const drive = await this.apps.drive(driveId);
+    const cleaners = cleanersOf(this.assistants, drive?.editor ?? null, type);
+    let left = all;
+    for (const { clean } of cleaners) {
+      if (clean) left = await this.without(clean, driveId, type, left);
+    }
+    return left;
+  };
+
+  /** What is left of them once an app took out what it keeps from AI. */
+  private async without(
+    clean: NonNullable<Assistant["clean"]>,
+    driveId: string,
+    type: string,
+    all: AppRecord[],
+  ): Promise<AppRecord[]> {
     const until = AbortSignal.timeout(PATIENCE_MS);
     const line = {
       ...{ driveId, name: "", topics: null, modes: {} },
@@ -737,7 +766,7 @@ export class AppOffers {
       this.door.warnOf(error);
       throw error;
     }
-  };
+  }
 }
 
 /** What says which drive it is, unless the tool uses that word itself. */
@@ -749,9 +778,6 @@ const whichOf = ({ parameters }: Pick<AssistantTool, "parameters">) =>
 /** The id by which the AI knows a document, if that is what it gave. */
 const shortIdIn = (value: string) =>
   /^\s*(?:\[\[)?\s*(d\d+)\s*(?:\]\])?\s*$/.exec(value)?.[1];
-
-const isOpenType = (type: string, { kind, types }: AppLine) =>
-  !isClosedType(type) && (kind === "VAULT" || types.includes(type));
 
 const isOn = ({ modes }: AppLine, change: AssistantChange) =>
   modeOf(modes, change) !== "OFF";

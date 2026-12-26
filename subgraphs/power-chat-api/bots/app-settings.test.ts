@@ -72,7 +72,7 @@ it("connects, changes and removes", async () => {
   const chat = await ready();
   await chat.set("vault-2");
   await chat.set("sales-1", { types: ["powerbd/lead"] });
-  await chat.set("sales-1", { types: ["powerbd/contact"] }, "olga");
+  await chat.set("sales-1", { types: ["powerbd/contact"] });
   const apps = await chat.set("vault-1", { topics: ["funding", "funding"] });
   expect(apps).toMatchObject([
     { name: "Board vault", topics: null, open: true, addedByName: "Ann" },
@@ -93,6 +93,32 @@ it("connects, changes and removes", async () => {
   await chat.bots.removeApp(chat.by("ann"), chat.id, "vault-2");
   await chat.bots.remove(chat.by("ann"), chat.id);
   expect(await appsOf(chat.db, [chat.id])).toEqual([]);
+});
+
+it("lets only its owner give it more, and any administrator less", async () => {
+  const chat = await ready();
+  const both = ["powerbd/lead", "powerbd/contact"];
+  const no = "only they can let it do more there";
+  await expect(chat.set("sales-1", { types: both }, "olga")).rejects.toThrow(
+    no,
+  );
+  await chat.set("sales-1", { types: both });
+  await chat.set("sales-1", { types: ["powerbd/lead"] }, "olga");
+  await expect(chat.set("sales-1", { types: both }, "olga")).rejects.toThrow(
+    no,
+  );
+  await chat.set("vault-1", { topics: ["funding"] });
+  for (const topics of [undefined, ["funding", "legal"]]) {
+    await expect(chat.set("vault-1", { topics }, "olga")).rejects.toThrow(no);
+  }
+  await chat.set("vault-1");
+  await chat.set("vault-1", { topics: ["legal"] }, "olga");
+  // Once she runs it herself, it has her rights.
+  await chat.bots.pause(chat.by("olga"), chat.id, true);
+  await chat.bots.pause(chat.by("olga"), chat.id, false);
+  await chat.set("sales-1", { types: both }, "olga");
+  await expect(chat.set("vault-1")).rejects.toThrow(no);
+  await chat.bots.removeApp(chat.by("ann"), chat.id, "vault-1");
 });
 
 it("shows an administrator nothing of a vault that they can't open", async () => {

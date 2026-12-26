@@ -878,7 +878,17 @@ describe("the settings", () => {
     await w.bots.removeApp(w.by("ann"), w.botId, "vault-1");
     await w.bots.setApp(w.by("ann"), w.botId, app);
     expect((await modes()).every((one) => one.endsWith("OFF"))).toBe(true);
-    // Olga is an administrator who can't open it.
+    // Olga is an administrator, but the bot has Ann's rights.
+    await w.set({ add_note: "ASK" });
+    for (const mode of ["ASK", "DIRECT"] as const) {
+      const name = mode === "ASK" ? "drop_note" : "add_note";
+      expect(await w.refusal(w.set({ [name]: mode }, "olga"))).toMatch(
+        /only they can let it do more/,
+      );
+    }
+    await w.set({ add_note: "OFF" }, "olga");
+    expect((await modes()).every((one) => one.endsWith("OFF"))).toBe(true);
+    // And here she can't open it.
     w.vault.readers = new Set(["ann", "cleo", "dan"]);
     expect(await w.refusal(w.set({ add_note: "ASK" }, "olga"))).toMatch(
       /no such app/,

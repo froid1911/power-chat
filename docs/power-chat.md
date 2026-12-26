@@ -559,6 +559,8 @@ Money and time of a task can be set for each bot, from $0.10 to $50 and from 5 t
 
 Days and months are those of UTC. A question sets money aside before it starts, so that several at once don't run past the limit together. What an answer cost counts even if nothing came of it.
 
+**Who sets what.** Only administrators see a bot's settings: where it reads and speaks, who may ask it, which apps it opens, what it may change there, its AI, its jobs and its limits. In other apps it has the rights of whoever runs it, so only they can connect one, let it read more there or allow more changes. Every other administrator can take something from it, pause it, or take it over: whoever lets a paused bot go on runs it from then on, and it has their rights.
+
 **What administrators see.** For 90 days, the list of what a bot did: who asked, where, whether it was a task, how it ended, how many messages and documents it read and what it cost, but never what was said. **Try it** in the settings asks the bot without posting anything. It counts for the limits.
 
 **What stays out.** No groups, no calls, no roles, no memory of earlier questions beyond what is written in the chat.
@@ -569,11 +571,11 @@ Days and months are those of UTC. A question sets money aside before it starts, 
 
 **What an app offers** stands in `globalThis[Symbol.for("powerhouse.assistants")]`, a Map by package name. No package imports another: whichever is loaded first makes the Map, and a package puts its offer there when one of its subgraphs is set up (`onSetup`; a line at the top of a file is lost in a build with `"sideEffects": false`). `subgraphs/power-chat-api/bots/assistants.ts` has the types and checks each offer; one that is wrong anywhere isn't used at all, and the server's log says so once.
 
-- `editors` and `types` say which drives it is for, `instructions` how to use it, for an AI that doesn't sit in the app: what things are, what is current, what a search can't tell. At most 12,000 characters.
+- `editors` and `types` say which drives it is for: those of its own app, and drives without an app of their own that hold such documents. With `editors: []` it is for its `types` alone, in any drive whose app offers nothing itself. `instructions` how to use it, for an AI that doesn't sit in the app: what things are, what is current, what a search can't tell. At most 12,000 characters.
 - `tools` only read (`reads: true`). `run(args, ctx)` answers with a text and with every document that the text names, by its real id. Power Chat puts its own short ids in their place, so that answers can cite them, and refuses a document of another drive.
 - `ctx.ask(subgraph, query, variables)` asks this Switchboard, without HTTP and without a token, with the rights of the bot's owner; `null` stands for its own documents. Only queries get through. `ctx.types` are the kinds of documents that are ticked, `ctx.readers` everybody who will read the answer, for an app with roles of its own. `ctx.names` gives the members' names for addresses. `ctx.memory` lasts for one question.
 - `changes`, up to 20, are what bots may propose to change: see below. If one of them is wrong, none is used, and the tools stay.
-- `clean(records, ctx)` gives back what of its records an AI may read. A record that it leaves out isn't there.
+- `clean(records, ctx)` gives back what of its records an AI may read. A record that it leaves out isn't there. For each of the offer's `types` it is asked wherever such a document lies. Invoices and the documents of Atelier hold bank details, salaries and addresses: bots read none of them unless an offer with `clean` names their type. An app whose documents lie elsewhere can be connected with nothing to tick, and then has only its own tools.
 
 Guide and descriptions go to the AI with every step and cost each time. Up to 6,000 characters of all apps together are there from the start. The others come when the AI calls `open_app`: a question that needs none of them pays for one short description.
 

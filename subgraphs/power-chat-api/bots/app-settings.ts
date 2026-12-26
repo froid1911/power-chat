@@ -12,8 +12,13 @@ import {
   lineOf,
   mapped,
 } from "./apps.js";
-import { assistantFor, assistantsHere } from "./assistants.js";
-import { type ChangeMode, modeOf } from "./change-modes.js";
+import {
+  type Assistant,
+  assistantsFor,
+  assistantsHere,
+  isCleaned,
+} from "./assistants.js";
+import { CHANGE_MODES, type ChangeMode, modeOf } from "./change-modes.js";
 import type { BotDeps } from "./deps.js";
 import { readersOf } from "./engine.js";
 import { refused } from "./input.js";
@@ -54,18 +59,19 @@ const noApp = () =>
 function typesFor(
   editor: string | null,
   counts: ReadonlyMap<string, number>,
+  here: readonly Assistant[],
   isOn: (type: string) => boolean,
 ) {
   // An app without any documents yet can be connected all the same.
   const all = new Set([...knownTypesOf(editor), ...counts.keys()]);
   return [...all]
-    .filter((type) => !isClosedType(type))
+    .filter((type) => !isClosedType(type, isCleaned(here, type)))
     .map((type) => ({
       type,
       name: typeName(type),
       count: counts.get(type) ?? 0,
       on: isOn(type),
-      note: typeNote(type),
+      note: typeNote(type, isCleaned(here, type)),
     }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }
@@ -73,9 +79,13 @@ function typesFor(
 const lower = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
 
 /** "38 notes, 5 maps". */
-function aboutOf(counts: ReadonlyMap<string, number>, vault: boolean): string {
+function aboutOf(
+  counts: ReadonlyMap<string, number>,
+  vault: boolean,
+  here: readonly Assistant[],
+): string {
   const parts = [...counts]
-    .filter(([type]) => !isClosedType(type))
+    .filter(([type]) => !isClosedType(type, isCleaned(here, type)))
     // A vault has papers of its own, which nobody asks for.
     .filter(([type]) => !vault || isInVaults(type))
     .sort(([, a], [, b]) => b - a)
@@ -87,11 +97,39 @@ function aboutOf(counts: ReadonlyMap<string, number>, vault: boolean): string {
   return parts.join(", ") || "Nothing in it yet";
 }
 
+/** What the app of a drive brings along, if that is more than its records. */
+const ownOf = (
+  here: readonly Assistant[],
+  { editor }: Pick<AppDrive, "editor">,
+): Assistant | null =>
+  here.find(
+    ({ editors, tools }) =>
+      editor !== null && editors.includes(editor) && tools.length > 0,
+  ) ?? null;
+
+/**
+ * What a bot does in other apps it does with the rights of whoever runs it.
+ * So nobody else gives it more; taking something from it is for every
+ * administrator.
+ */
+function assertRunsIt(row: BotRow, actor: string): void {
+  if (row.owner === actor) return;
+  throw refused(
+    `${row.name} opens other apps with the rights of ${row.owner_name}, so only they can let it do more there. You can let it do less, pause it, or take it over: pause it and let it go on, and it has your rights.`,
+    "NOT_YOURS",
+  );
+}
+
 export class AppSettings {
   constructor(private readonly deps: BotDeps) {}
 
   private get apps(): AppsDeps {
     return this.deps.apps;
+  }
+
+  /** What apps on this Switchboard bring along for bots. */
+  private get here(): Assistant[] {
+    return assistantsHere((text) => this.deps.warn(text));
   }
 
   /** What is said of a drive that can't be asked right now. */
@@ -159,6 +197,7 @@ export class AppSettings {
     // One that is ticked and has nothing in the drive now stays ticked.
     for (const type of line.types) if (!counts.has(type)) counts.set(type, 0);
     const closed = drive && open ? await this.closedTo(driveId, state) : [];
+    const { here } = this;
     return {
       driveId,
       name: line.name,
@@ -170,10 +209,15 @@ export class AppSettings {
       types:
         kind === "VAULT"
           ? []
-          : typesFor(mine ? (drive?.editor ?? null) : null, counts, (type) =>
-              line.types.includes(type),
+          : typesFor(
+              mine ? (drive?.editor ?? null) : null,
+              counts,
+              here,
+              (type) => line.types.includes(type),
             ),
-      known: kind === "VAULT" || line.types.every(isKnownType),
+      known:
+        kind === "VAULT" ||
+        line.types.every((type) => isKnownType(type) || isCleaned(here, type)),
       closedIn: channelIds.flatMap((channelId) => {
         const people = readersOf(state, channelId)
           .filter(({ id }) => closed.includes(id))
@@ -201,15 +245,17 @@ export class AppSettings {
   private async changesOf({ id, editor }: AppDrive, line: AppLine) {
     // A part of a vault is only for reading: see app-offers.ts.
     if (line.topics !== null) return [];
-    const assistant = await assistantFor(
-      assistantsHere((text) => this.deps.warn(text)),
-      editor,
-      () => this.apps.typesIn(id),
-    );
-    return (assistant?.changes ?? []).map((change) => {
-      const { name, label, about, careful } = change;
-      return { name, label, about, careful, mode: modeOf(line.modes, change) };
-    });
+    const types =
+      line.kind === "VAULT"
+        ? await this.apps.typesIn(id)
+        : new Set<string>(line.types);
+    return assistantsFor(this.here, editor, types)
+      .flatMap(({ changes = [] }) => changes)
+      .map((change) => {
+        const { name, label, about, careful } = change;
+        const mode = modeOf(line.modes, change);
+        return { name, label, about, careful, mode };
+      });
   }
 
   /** Sets some; the others stay as they are. */
@@ -242,6 +288,9 @@ export class AppSettings {
           "INVALID",
         );
       }
+      const isMore =
+        CHANGE_MODES.indexOf(mode) > CHANGE_MODES.indexOf(change.mode);
+      if (isMore) assertRunsIt(row, actor);
       modes.set(name, mode);
     }
     // What the app doesn't offer any more is off, should it come back.
@@ -272,6 +321,7 @@ export class AppSettings {
       this.bothRead(drive, row, actor),
     );
     const lines = await appsOf(await this.deps.db(), [row.id]);
+    const { here } = this;
     const choices = await mapped(
       drives.filter((_, at) => open[at]),
       async (drive) => {
@@ -285,9 +335,13 @@ export class AppSettings {
         const line = before && lineOf(before, name);
         const types = vault
           ? []
-          : typesFor(editor, counts, (type) =>
+          : typesFor(editor, counts, here, (type) =>
               line ? line.types.includes(type) : isKnownType(type),
             );
+        const own = vault ? null : ownOf(here, drive);
+        // Where there is nothing to tick, there is nothing to connect, unless
+        // the app has tools of its own for what it keeps elsewhere.
+        if (!vault && types.length === 0 && !own) return null;
         return {
           driveId,
           name,
@@ -297,8 +351,15 @@ export class AppSettings {
             vault ? "VAULT" : "RECORDS",
           ),
           kind: vault ? ("VAULT" as const) : ("RECORDS" as const),
-          known: vault || types.every(({ type }) => isKnownType(type)),
-          about: aboutOf(counts, vault),
+          known:
+            vault ||
+            types.every(
+              ({ type }) => isKnownType(type) || isCleaned(here, type),
+            ),
+          about:
+            own && types.length === 0
+              ? own.about
+              : aboutOf(counts, vault, here),
           topics: vault
             ? await this.orNothing(topicsOf(this.askAs(actor), driveId), [])
             : [],
@@ -306,9 +367,8 @@ export class AppSettings {
         };
       },
     );
-    // Where there is nothing to tick, there is nothing to connect.
     return choices
-      .filter(({ kind, types }) => kind === "VAULT" || types.length > 0)
+      .filter((choice) => choice !== null)
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
@@ -345,8 +405,15 @@ export class AppSettings {
       ? { topics: checkedTopics(given.topics), types: [] }
       : {
           topics: null,
-          types: checkedTypes(given.types, drive, counts, before),
+          types: checkedTypes(given.types, drive, counts, before, this.here),
         };
+    const was = before && lineOf(before, drive.name);
+    const isLess =
+      was !== undefined &&
+      types.every((type) => was.types.includes(type)) &&
+      (was.topics === null ||
+        (topics?.every((topic) => was.topics?.includes(topic)) ?? false));
+    if (!isLess) assertRunsIt(row, actor);
     await putApp(db, {
       bot_id: row.id,
       drive_id: drive.id,
@@ -380,10 +447,12 @@ function checkedTypes(
   { editor }: AppDrive,
   counts: ReadonlyMap<string, number>,
   before: BotAppRow | undefined,
+  here: readonly Assistant[],
 ): string[] {
   const offered = new Set(
-    typesFor(editor, counts, () => false).map(({ type }) => type),
+    typesFor(editor, counts, here, () => false).map(({ type }) => type),
   );
+  if (offered.size === 0 && ownOf(here, { editor })) return [];
   const known = before ? lineOf(before, "").types : [];
   // What isn't known has to be ticked by someone who was told so.
   const wanted = given ?? [...offered].filter(isKnownType);

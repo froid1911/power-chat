@@ -689,6 +689,121 @@ describe("the tools of an app with ticked types", () => {
   });
 });
 
+describe("records that only their app knows how to clean", () => {
+  const INVOICE = "powerhouse/invoice";
+  const papers = (chat: Awaited<ReturnType<typeof standIn>>, editor?: string) =>
+    chat.apps.add({
+      ...{ id: "papers", name: "Papers", editor },
+      readers: new Set(["ann", "cleo", "dan", "olga"]),
+      records: [INVOICE, "acme/note"].map((type, at) => ({
+        id: `paper-${at}-long`,
+        ...{ type, name: `Paper ${at}`, state: { iban: "NL-1", sum: 7 } },
+        changedAt: "2026-12-01T10:00:00.000Z",
+      })),
+    });
+  const invoices = (more: Partial<Assistant> = {}) =>
+    offer({
+      ...{ editors: [], types: [INVOICE], name: "Invoices" },
+      tools: [tool("list_invoices")],
+      clean: (records) =>
+        Promise.resolve(
+          records.map((one) => ({
+            ...one,
+            state: { sum: (one.state as { sum: number }).sum },
+          })),
+        ),
+      ...more,
+    });
+  const find = async (chat: Awaited<ReturnType<typeof standIn>>) => {
+    let found = "";
+    chat.world.think = async ({ call }) => {
+      found = await call("find_records").catch((e: Error) => e.message);
+      return said("Well.");
+    };
+    await chat.ask("general-id", "cleo", "@Fred what is there?");
+    return found;
+  };
+
+  it("are open while that app is here, in whatever drive they lie", async () => {
+    for (const editor of ["GenericDriveExplorer", undefined]) {
+      const chat = await standIn();
+      papers(chat, editor);
+      const id = await chat.make();
+      const types = [INVOICE, "acme/note"];
+      const app = { driveId: "papers", topics: null, types };
+      const connect = () => chat.bots.setApp(chat.by("ann"), id, app);
+      registry.clear();
+      await expect(connect()).rejects.toThrow("can't read all of these kinds");
+      registry.set("@test/invoice", invoices());
+      const choices = await chat.bots.appChoices(chat.by("ann"), id);
+      const [{ types: kinds }] = choices.filter((c) => c.driveId === "papers");
+      expect(kinds.find(({ type }) => type === INVOICE)).toMatchObject({
+        ...{ on: false, note: "Its app takes out what is private." },
+      });
+      await connect();
+      const found = await find(chat);
+      expect(found).toContain("Paper 0");
+      // Its own field is out there, and the other's isn't.
+      expect(found.match(/NL-1/g)).toHaveLength(1);
+      expect(chat.asked.at(-1)?.tools.map(({ name }) => name)).toContain(
+        "list_invoices",
+      );
+      // The app is gone, or can't say right now: so are they.
+      registry.clear();
+      expect(await find(chat)).not.toContain("Paper 0");
+      const broken = () => Promise.reject(new Error("no"));
+      registry.set("@test/invoice", invoices({ clean: broken }));
+      expect(await find(chat)).not.toMatch(/Paper|NL-1/);
+      await chat.bots.stop();
+    }
+  });
+
+  it("stay as closed as the app of their drive has them", async () => {
+    const chat = await standIn();
+    papers(chat, "billing");
+    const id = await chat.make();
+    registry.set("@test/invoice", invoices());
+    const own = { editors: ["billing"], types: [], name: "Billing" };
+    const clean = () => Promise.resolve([]);
+    registry.set("@test/billing", offer({ ...own, clean }));
+    const types = [INVOICE, "acme/note"];
+    const app = { driveId: "papers", topics: null, types };
+    await chat.bots.setApp(chat.by("ann"), id, app);
+    expect(await find(chat)).not.toMatch(/Paper|NL-1/);
+    const names = chat.asked.at(-1)?.tools.map(({ name }) => name);
+    expect(names).toContain("list_maps");
+    expect(names).not.toContain("list_invoices");
+  });
+});
+
+describe("an app that keeps its documents elsewhere", () => {
+  it("is connected without anything to tick, for its own tools", async () => {
+    const chat = await standIn();
+    const readers = new Set(["ann", "cleo", "dan", "olga"]);
+    chat.apps.add({ id: "desk", name: "Desk", editor: "billing", readers });
+    const id = await chat.make();
+    const app = { driveId: "desk", topics: null, types: null };
+    const connect = () => chat.bots.setApp(chat.by("ann"), id, app);
+    const names = async () =>
+      (await chat.bots.appChoices(chat.by("ann"), id)).map(({ name }) => name);
+    expect(await names()).not.toContain("Desk");
+    await expect(connect()).rejects.toThrow("Tick at least one kind");
+    const own = { editors: ["billing"], types: [], name: "Billing" };
+    registry.set("@test/billing", offer({ ...own, about: "Invoices." }));
+    expect(await chat.bots.appChoices(chat.by("ann"), id)).toContainEqual(
+      expect.objectContaining({ name: "Desk", types: [], about: "Invoices." }),
+    );
+    await connect();
+    chat.world.think = async ({ call }) => said(await call("list_maps"));
+    await chat.ask("general-id", "cleo", "@Fred what is there?");
+    const { tools, system } = chat.asked[0];
+    const has = tools.map(({ name }) => name);
+    expect(has).toContain("list_maps");
+    expect(has).not.toContain("find_records");
+    expect(system).toContain("What is in the team's other apps");
+  });
+});
+
 describe("an answer", () => {
   it("cites what a tool of an app found, and is kept back once it is closed", async () => {
     registry.set(

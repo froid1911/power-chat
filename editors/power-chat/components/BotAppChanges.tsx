@@ -9,12 +9,15 @@ import { focusIt } from "./webhook-parts.js";
 export function BotAppChanges({
   app,
   bot,
+  isMine,
   busy,
   onSave,
   onCancel,
 }: {
   app: BotApp;
   bot: Bot;
+  /** Only whoever runs a bot lets it do more: it has their rights. */
+  isMine: boolean;
   busy: boolean;
   onSave: (changes: Array<Pick<BotAppChange, "name" | "mode">>) => void;
   onCancel: () => void;
@@ -41,6 +44,12 @@ export function BotAppChanges({
         nobody gets more through it than they have: only somebody who may make a
         change themselves can let it happen.
       </Note>
+      {!isMine && (
+        <Note>
+          So only {bot.ownerName} can let it do more here. You can let it do
+          less.
+        </Note>
+      )}
       <dl className="mb-3 space-y-1 text-[13px] leading-5 text-[var(--pc-text-2)]">
         <div>
           <dt className="inline font-medium text-[var(--pc-text)]">
@@ -57,8 +66,9 @@ export function BotAppChanges({
               {MODES.DIRECT}:
             </dt>{" "}
             <dd className="inline">
-              it happens as soon as somebody who may do it asks for it. For
-              others, and in jobs at set times, the bot still asks first.
+              it happens as soon as somebody who may do it asks for it, saying
+              exactly what they want. For others, in jobs at set times, and
+              wherever the bot worked something out itself, it still asks first.
             </dd>
           </div>
         )}
@@ -69,6 +79,7 @@ export function BotAppChanges({
             key={change.name}
             change={change}
             mode={modeOf(change)}
+            most={isMine ? "DIRECT" : change.mode}
             busy={busy}
             onChoose={(mode) =>
               setChosen((now) => new Map(now).set(change.name, mode))
@@ -99,21 +110,25 @@ export function BotAppChanges({
   );
 }
 
+/** From nothing to all. */
+const ORDER: BotChangeMode[] = ["OFF", "ASK", "DIRECT"];
+
 function Kind({
   change: { label, about, careful },
   mode,
+  most,
   busy,
   onChoose,
 }: {
   change: BotAppChange;
   mode: BotChangeMode;
+  /** No more than this can be chosen. */
+  most: BotChangeMode;
   busy: boolean;
   onChoose: (mode: BotChangeMode) => void;
 }) {
   const ids = useId();
-  const modes: BotChangeMode[] = careful
-    ? ["OFF", "ASK"]
-    : ["OFF", "ASK", "DIRECT"];
+  const modes = careful ? ORDER.slice(0, 2) : ORDER;
   return (
     <li>
       <fieldset
@@ -134,7 +149,7 @@ function Kind({
           </p>
           {careful && (
             <p className="text-[12.5px] leading-[1.45] text-[var(--pc-amber)]">
-              Never right away, because it can't be undone.
+              Never right away: it can't be undone, or much depends on it.
             </p>
           )}
         </div>
@@ -142,13 +157,14 @@ function Kind({
           {modes.map((one) => (
             <label
               key={one}
-              className="flex cursor-pointer items-center justify-center rounded-md px-3 py-1.5 text-[13px] leading-5 font-medium whitespace-nowrap text-[var(--pc-text-2)] hover:text-[var(--pc-text)] has-checked:bg-[var(--pc-raised)] has-checked:text-[var(--pc-text)] has-focus-visible:outline-2 has-focus-visible:outline-[var(--pc-amber)] max-sm:flex-1! max-sm:px-2! pointer-coarse:min-h-11"
+              className="flex cursor-pointer items-center justify-center rounded-md px-3 py-1.5 text-[13px] leading-5 font-medium whitespace-nowrap text-[var(--pc-text-2)] hover:text-[var(--pc-text)] has-disabled:cursor-default has-disabled:opacity-50 has-checked:bg-[var(--pc-raised)] has-checked:text-[var(--pc-text)] has-focus-visible:outline-2 has-focus-visible:outline-[var(--pc-amber)] max-sm:flex-1! max-sm:px-2! pointer-coarse:min-h-11"
             >
               <input
                 type="radio"
                 name={`${ids}-mode`}
                 className="sr-only"
                 checked={mode === one}
+                disabled={ORDER.indexOf(one) > ORDER.indexOf(most)}
                 onChange={() => onChoose(one)}
               />
               {MODES[one]}

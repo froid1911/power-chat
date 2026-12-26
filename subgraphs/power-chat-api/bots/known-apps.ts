@@ -65,12 +65,19 @@ const CLOSED = [
   // What is private there depends on other records, which only the app sees through.
   /^grant-management\/(?!(?:call|source)$)/,
   /^powerhouse\/(?:document-drive|reactor-drive)$/,
-  // Bank details, wallets, tax numbers, salaries and private addresses, and
-  // who may see them is up to the app.
-  /^powerhouse\/invoice$/,
+  // Everybody's invoices in one, and somebody's own space.
   /^billing\//,
-  /^atelier\//,
+  // Accounts, tokens, folders of somebody's computer, and who is in a group.
+  /^atelier\/(?:bank-account|invoice|folder-sync)$/,
+  /^speckle\//,
+  /^powerhouse\/reactor-group$/,
 ];
+
+/**
+ * Bank details, tax numbers, salaries, private addresses: only open while an
+ * app is here that takes them out.
+ */
+const FULL_OF_SECRETS = [/^powerhouse\/invoice$/, /^atelier\//];
 
 const APPS: Record<string, string> = {
   "knowledge-vault": "Knowledge vault",
@@ -123,8 +130,9 @@ export function appNameOf(
   return known?.[1] ?? "Drive";
 }
 
-export const isClosedType = (type: string) =>
-  CLOSED.some((closed) => closed.test(type));
+export const isClosedType = (type: string, isCleaned: boolean) =>
+  CLOSED.some((closed) => closed.test(type)) ||
+  (!isCleaned && FULL_OF_SECRETS.some((closed) => closed.test(type)));
 
 /** The types of an app that is known, whether there are any or not. */
 export function knownTypesOf(editor: string | null): string[] {
@@ -149,10 +157,12 @@ export const typeName = (type: string) => typeAs(type, "name");
 export const oneOf = (type: string) => typeAs(type, "one");
 
 /** What an administrator should know before ticking it. */
-export const typeNote = (type: string): string | null =>
+export const typeNote = (type: string, isCleaned: boolean): string | null =>
   isKnownType(type)
     ? (KNOWN[type].note ?? null)
-    : "Power Chat doesn't know which of its fields are private, so the bot would read all of them.";
+    : isCleaned
+      ? "Its app takes out what is private."
+      : "Power Chat doesn't know which of its fields are private, so the bot would read all of them.";
 
 /**
  * Fields that a bot never gets, in whatever document they turn up. Both apps

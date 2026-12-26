@@ -97,6 +97,7 @@ export function BotApps(props: BotPageProps) {
       <BotAppChanges
         app={changing}
         bot={bot}
+        isMine={bot.owner === me.id}
         busy={busy}
         onSave={(modes) =>
           void change(() =>
@@ -148,11 +149,20 @@ export function AppList({
   onOpen: (what: Opened) => void;
   onRemove: (driveId: string) => void;
 }) {
-  const { bot, busy } = props;
+  const { bot, busy, me } = props;
   const face = useBotFaces().get(bot.memberId);
+  // It opens them with the rights of whoever runs it.
+  const isMine = bot.owner === me.id;
   return (
     <section>
       <Heading>Connected apps</Heading>
+      {!isMine && (
+        <Note>
+          The bot opens other apps with the rights of {bot.ownerName}, so only
+          they can let it do more there. You can let it do less, pause it, or
+          take it over: pause it and let it go on, and it has your rights.
+        </Note>
+      )}
       {apps.length === 0 ? (
         <div className="mt-2 rounded-xl border border-[var(--pc-line)] px-4 py-8 text-center">
           <p className="mx-auto mb-4 max-w-md text-[14.5px] text-balance text-[var(--pc-text-2)]">
@@ -160,13 +170,15 @@ export function AppList({
             another app, and it finds answers there too, and says where they
             come from.
           </p>
-          <PrimaryButton
-            className="pointer-coarse:min-h-11"
-            disabled={busy}
-            onClick={() => onOpen("NEW")}
-          >
-            Connect an app
-          </PrimaryButton>
+          {isMine && (
+            <PrimaryButton
+              className="pointer-coarse:min-h-11"
+              disabled={busy}
+              onClick={() => onOpen("NEW")}
+            >
+              Connect an app
+            </PrimaryButton>
+          )}
         </div>
       ) : (
         <>
@@ -196,13 +208,15 @@ export function AppList({
           {apps.length >= MAX_APPS ? (
             <Note>It reads {MAX_APPS} apps, and can't read more.</Note>
           ) : (
-            <GhostButton
-              className="bg-[var(--pc-raised)] text-[var(--pc-text)] pointer-coarse:min-h-11"
-              disabled={busy}
-              onClick={() => onOpen("NEW")}
-            >
-              Connect another app
-            </GhostButton>
+            isMine && (
+              <GhostButton
+                className="bg-[var(--pc-raised)] text-[var(--pc-text)] pointer-coarse:min-h-11"
+                disabled={busy}
+                onClick={() => onOpen("NEW")}
+              >
+                Connect another app
+              </GhostButton>
+            )
           )}
         </>
       )}
@@ -226,6 +240,8 @@ export function readsOf({ kind, topics, types }: BotApp): string {
     return topics?.length
       ? `Reads only notes about ${listed(topics)}`
       : "Reads everything";
+  // Only an app with tools of its own can be connected like that.
+  if (types.length === 0) return "Reads what its app shows it";
   const on = types.filter((type) => type.on);
   if (on.length === 0) return "Reads nothing yet";
   return on.length === types.length
@@ -512,7 +528,8 @@ export function WhatItReads({
     ? some !== keptTopics.size > 0 || (some && !same(topics, keptTopics))
     : !same(types, keptTypes);
   useHeld(changed);
-  const enough = vault ? !some || topics.size > 0 : types.size > 0;
+  const itsOwn = !vault && choice.types.length === 0;
+  const enough = vault ? !some || topics.size > 0 : itsOwn || types.size > 0;
   // A topic that is in no note any more can still be taken out.
   const gone = [...keptTopics].filter(
     (name) => !choice.topics.some((topic) => topic.name === name),
@@ -539,6 +556,12 @@ export function WhatItReads({
             </label>
           ))}
         </fieldset>
+      ) : itsOwn ? (
+        <Note>
+          {choice.appName} decides itself what it shows a bot: only what
+          everybody who reads the answer may open there. There is nothing to
+          choose here.
+        </Note>
       ) : (
         <Types
           types={choice.types}
@@ -623,35 +646,31 @@ function Types({
       {warning && <Notice warns>{warning}</Notice>}
       <fieldset className="mb-3 text-[14px]" disabled={busy}>
         <legend className={legendClass(titled)}>What it reads</legend>
-        {types.length === 0 ? (
-          <Note>There is nothing in it that a bot can read.</Note>
-        ) : (
-          <ul className="divide-y divide-[var(--pc-line)] rounded-xl border border-[var(--pc-line)]">
-            {types.map(({ type, name, count, note }) => (
-              <li key={type}>
-                <label className="flex cursor-pointer items-center gap-3 px-3 py-2 pointer-coarse:min-h-11">
-                  <input
-                    type="checkbox"
-                    className={box}
-                    checked={chosen.has(type)}
-                    onChange={() => onChange(toggled(chosen, type))}
-                  />
-                  <span className="min-w-0 flex-1 break-words">
-                    {name}
-                    {note && (
-                      <span className="block text-[12.5px] text-[var(--pc-text-3)]">
-                        {note}
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-[12.5px] text-[var(--pc-text-3)]">
-                    {count}
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-        )}
+        <ul className="divide-y divide-[var(--pc-line)] rounded-xl border border-[var(--pc-line)]">
+          {types.map(({ type, name, count, note }) => (
+            <li key={type}>
+              <label className="flex cursor-pointer items-center gap-3 px-3 py-2 pointer-coarse:min-h-11">
+                <input
+                  type="checkbox"
+                  className={box}
+                  checked={chosen.has(type)}
+                  onChange={() => onChange(toggled(chosen, type))}
+                />
+                <span className="min-w-0 flex-1 break-words">
+                  {name}
+                  {note && (
+                    <span className="block text-[12.5px] text-[var(--pc-text-3)]">
+                      {note}
+                    </span>
+                  )}
+                </span>
+                <span className="text-[12.5px] text-[var(--pc-text-3)]">
+                  {count}
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
       </fieldset>
     </>
   );
