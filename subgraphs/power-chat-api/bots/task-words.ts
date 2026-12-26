@@ -53,6 +53,16 @@ export const workedMs = (
 /** "Tom stopped it.", as a reason and in the room. */
 export const stoppedBy = (name: string) => `${name} stopped it.`;
 
+/** A name on the card, which has no room for another link. */
+const onCard = (name: string) =>
+  harmlessName(
+    name
+      .replace(/\b[a-z][a-z\d+.-]*:\/\//gi, "")
+      .replace(/\[/g, "(")
+      .replace(/\]/g, ")"),
+    MOST_TITLE,
+  );
+
 /** How it ended, in the words that stay under its card. */
 function endOf({ state, worked_ms, ended_why }: BotTaskRow): string {
   const time = inWords(worked_ms);
@@ -64,7 +74,7 @@ function endOf({ state, worked_ms, ended_why }: BotTaskRow): string {
     case "STOPPED": {
       const [, name] = /^(.+) stopped it\.$/.exec(ended_why ?? "") ?? [];
       return name
-        ? ` · stopped by ${harmlessName(name, MOST_TITLE)} after ${time}`
+        ? ` · stopped by ${onCard(name)} after ${time}`
         : ` · stopped after ${time}`;
     }
     default:
@@ -74,9 +84,7 @@ function endOf({ state, worked_ms, ended_why }: BotTaskRow): string {
 
 /** The card's message: a link that the app draws as a card. */
 export const cardOf = (task: BotTaskRow): string =>
-  notifyingNobody(
-    `[${harmlessName(task.title, MOST_TITLE)}](<?task=${task.id}>)${endOf(task)}`,
-  );
+  notifyingNobody(`[${onCard(task.title)}](<?task=${task.id}>)${endOf(task)}`);
 
 /** The last line in its room. */
 export const lastWords = ({ state, worked_ms, ended_why }: BotTaskRow) =>

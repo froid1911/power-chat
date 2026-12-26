@@ -1,11 +1,20 @@
 import { describe, expect, it } from "vitest";
+import {
+  mentionsIn,
+  piecesOf,
+} from "../../../editors/power-chat/lib/message-text.js";
 import type { AskResult } from "../bot-ai/types.js";
 import type { TaskEntry } from "./kinds.js";
 import { nothingSpent, type Asked, said, standIn } from "./stand-in.js";
 import { Bots } from "./index.js";
 import { runById, usageOf } from "./store.js";
-import { changeTask, entriesOf, tasksWhere } from "./task-store.js";
-import { inWords, replanned, ticked } from "./task-words.js";
+import {
+  type BotTaskRow,
+  changeTask,
+  entriesOf,
+  tasksWhere,
+} from "./task-store.js";
+import { cardOf, inWords, plainLine, replanned, ticked } from "./task-words.js";
 
 type World = Awaited<ReturnType<typeof standIn>>;
 /** A tool with its arguments, the last words, or something that happens. */
@@ -371,6 +380,32 @@ describe("what a task may take", () => {
     await expect.poll(() => w.posts.map((p) => p.content)).toContain("Quick");
     wait.open();
     await w.bots.settled();
+  });
+
+  it("ends with what it has when the money is gone in the middle", async () => {
+    const note: Move = ["note", { text: "Tom offers 4 euros" }];
+    const w = await begun([
+      START_TASK,
+      note,
+      () => ({ ...failed("BUSY"), reason: "TOO_DEAR" }),
+    ]);
+    await w.bots.settled();
+    expect(w.posts[1].content).toBe(
+      "The money is used up. What I found so far is in the task.",
+    );
+    // Or while it waited for somebody.
+    const v = await begun([START_TASK, note, (o) => o.onCost?.(0.2), ASK], {
+      settings: { dailyLimitUsd: 0.2 },
+    });
+    await v.bots.settled();
+    await v.ask(v.channel, "cleo", "Euros", { replyTo: v.posts[0].id });
+    expect(v.asked).toHaveLength(1);
+    expect(await v.task()).toMatchObject({
+      state: "FAILED",
+      ended_why: "The money is used up.",
+      result_id: v.posts[1].id,
+    });
+    expect((await v.runs(v.id))[0].seconds).toBeLessThan(60);
   });
 
   it("writes its answer when its time is nearly up", async () => {
@@ -1005,6 +1040,40 @@ describe("rooms", () => {
       [],
     );
   });
+});
+
+it("puts nothing into the chat that a title brings along", () => {
+  const card = (title: string, more = {}) =>
+    cardOf({
+      id: "t",
+      title: plainLine(title, 60),
+      state: "WORKING",
+      worked_ms: 60_000,
+      ended_why: null,
+      ...more,
+    } as BotTaskRow);
+  expect(card("Prices")).toBe("[Prices](<?task=t>)");
+  for (const title of [
+    "a](https://evil.example) [b",
+    "@everyone @Dan look",
+    "one\ntwo\n# three",
+    "[x](https://evil.example)",
+    "![x](https://evil.example/a.png)",
+    "`code` **bold** <b>",
+  ]) {
+    const text = card(title);
+    expect(text).toMatch(/^\[[^\n]+\]\(<\?task=t>\)$/);
+    expect(mentionsIn(text)).toEqual([]);
+    const pieces = piecesOf(text);
+    expect(pieces).toHaveLength(1);
+    expect(JSON.stringify(pieces)).not.toMatch(/"(url|href|to)":"https/);
+  }
+  const ended_why = "[Tom](https://evil.example) stopped it.";
+  const stopped = card("Prices", { state: "STOPPED", ended_why });
+  expect(stopped).toMatch(/ · stopped by .+ after 1 min$/);
+  expect(JSON.stringify(piecesOf(stopped))).not.toMatch(
+    /"(url|href|to)":"https/,
+  );
 });
 
 it("ticks steps, and replaces those that are open", () => {

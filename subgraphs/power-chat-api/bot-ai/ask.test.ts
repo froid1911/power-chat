@@ -325,7 +325,11 @@ describe("limits", () => {
   it("none when the money is gone", async () => {
     const { fetch, sent } = standIn(wants([["read", "{}"]], 0.4));
     const result = await ask({ fetch, tools: [tool("read")], maxCostUsd: 0.1 });
-    expect(result).toMatchObject({ ok: false, reason: "OTHER", costUsd: 0.4 });
+    expect(result).toMatchObject({
+      ok: false,
+      reason: "TOO_DEAR",
+      costUsd: 0.4,
+    });
     expect(sent).toHaveLength(1);
     expect(await ask({ fetch, maxCostUsd: 0 }).then((none) => none.steps)).toBe(
       0,
