@@ -236,6 +236,12 @@ describe("writing to one", () => {
     expect(why({})).toBeNull();
     expect(why({}, "plans")).toBe("ELSEWHERE");
     expect(why({ quietChannelIds: ["general"] })).toBe("QUIET");
+    // In a group, who may write to it directly doesn't count.
+    const group = { ...face, directMessages: false, channelIds: ["g"] };
+    expect(obstacleOf(group, "g", true)).toBeNull();
+    expect(
+      obstacleOf({ ...group, quietChannelIds: ["g"] }, "g", true)?.text,
+    ).toBe("Ada can't answer here: whoever runs it isn't in this group.");
     expect(why({ awake: false })).toBe("AWAY");
     expect(why({ mayAsk: false })).toBe("NOT_YOU");
     // Directly, no channel matters.

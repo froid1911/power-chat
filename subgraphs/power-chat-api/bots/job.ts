@@ -22,6 +22,10 @@ export type Place = {
   channelId: string;
 };
 
+/** Whether nobody but whoever asks reads the answer. */
+export const isDirect = ({ conversation }: Pick<Place, "conversation">) =>
+  conversation?.kind === "DIRECT";
+
 /** Who answers what, and where. */
 export type Scene = {
   row: BotRow;

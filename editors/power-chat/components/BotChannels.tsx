@@ -1,6 +1,11 @@
 /** Where a bot reads and speaks, and who may ask it. */
 import { useId, useState } from "react";
-import type { BotChannel, BotDirectAskers, BotListening } from "../lib/api.js";
+import type {
+  BotChannel,
+  BotDirectAskers,
+  BotListening,
+  Talk,
+} from "../lib/api.js";
 import { peopleAmong } from "../lib/bot-faces.js";
 import {
   ASKERS,
@@ -11,10 +16,12 @@ import {
 } from "../lib/bots.js";
 import { useBotFaces } from "../lib/profiles.js";
 import { type Channel, type Member, visibleChannels } from "../lib/server.js";
+import { talkTitle } from "../lib/talks.js";
+import { useTalks } from "../lib/use-talks.js";
 import { channelChoices } from "../lib/webhooks.js";
 import { type BotPageProps, Notice, Setting } from "./bot-parts.js";
 import { MemberChecklist } from "./ChannelAccessDialog.js";
-import { LockIcon } from "./icons.js";
+import { LockIcon, UsersIcon } from "./icons.js";
 import { Heading, Note, smallSelect, useHeld } from "./settings-parts.js";
 import { ChannelName, focusIt } from "./webhook-parts.js";
 import { Field, GhostButton, inputClass, PrimaryButton, Switch } from "./ui.js";
@@ -28,7 +35,7 @@ export function BotChannels(props: BotPageProps) {
   );
 }
 
-/** Its channels alone, as they are asked for when it is set up. */
+/** Its places alone, as they are asked for when it is set up. */
 export function Places(props: BotPageProps) {
   const { state, me, api, serverId, bot, busy, change } = props;
   const [adding, setAdding] = useState(false);
@@ -36,16 +43,20 @@ export function Places(props: BotPageProps) {
   const on = new Set(bot.channels.map((c) => c.channelId));
   const visible = visibleChannels(state, me.id, false);
   const free = visible.filter((c) => !on.has(c.id));
+  const groups = (useTalks(api) ?? []).filter((talk) => talk.kind === "GROUP");
+  const freeGroups = groups.filter((talk) => !on.has(talk.id));
+  const isChannel = (id: string) => state.channels.some((c) => c.id === id);
   const set = (channelId: string, listening: BotListening, older: boolean) =>
     change(() =>
       api.setBotChannel(serverId, me.id, bot.id, channelId, listening, older),
     );
   return (
     <section>
-      <Heading>Channels</Heading>
+      <Heading>Channels and groups</Heading>
       <Note>
-        It reads only the channels in this list. What it reads for an answer
-        goes to {goesTo(bot, face)}.
+        It reads only what is in this list. What it reads for an answer goes to{" "}
+        {goesTo(bot, face)}. What is written in a private group, it uses only
+        there.
       </Note>
       {bot.channels.length > 0 && (
         <ul className="mb-3 divide-y divide-[var(--pc-line)] rounded-xl border border-[var(--pc-line)]">
@@ -54,9 +65,10 @@ export function Places(props: BotPageProps) {
               key={entry.channelId}
               {...props}
               entry={entry}
+              isGroup={!isChannel(entry.channelId)}
               name={
                 state.channels.find((c) => c.id === entry.channelId)?.name ??
-                "a channel that is gone"
+                nameOfGroup(groups, entry.channelId, me.id)
               }
               onSet={(listening, older) =>
                 void set(entry.channelId, listening, older)
@@ -68,28 +80,36 @@ export function Places(props: BotPageProps) {
       {adding ? (
         <AddPlace
           state={{ ...state, channels: free }}
+          groups={freeGroups.map((talk) => ({
+            id: talk.id,
+            name: talkTitle(talk, me.id),
+          }))}
           company={goesTo(bot, face)}
           busy={busy}
-          onAdd={(channel, listening, older) =>
-            void set(channel.id, listening, older).then(
-              (ok) => ok && setAdding(false),
-            )
+          onAdd={(id, listening, older) =>
+            void set(id, listening, older).then((ok) => ok && setAdding(false))
           }
           onCancel={() => setAdding(false)}
         />
-      ) : free.length === 0 ? (
-        <Note>It is in every channel that you see.</Note>
+      ) : free.length + freeGroups.length === 0 ? (
+        <Note>It is in every channel and group that you see.</Note>
       ) : (
         <GhostButton
           className="bg-[var(--pc-raised)] text-[var(--pc-text)]"
           disabled={busy}
           onClick={() => setAdding(true)}
         >
-          Add a channel
+          Add a channel or group
         </GhostButton>
       )}
     </section>
   );
+}
+
+/** Only who is in a group learns which one it is. */
+function nameOfGroup(groups: readonly Talk[], id: string, me: string): string {
+  const talk = groups.find((one) => one.id === id);
+  return talk ? talkTitle(talk, me) : "a private group that you aren't in";
 }
 
 const sinceOf = ({ since }: BotChannel): string =>
@@ -105,10 +125,12 @@ function Place({
   change,
   entry,
   name,
+  isGroup,
   onSet,
 }: BotPageProps & {
   entry: BotChannel;
   name: string;
+  isGroup: boolean;
   onSet: (listening: BotListening, older: boolean) => void;
 }) {
   const { channelId, listening, since, quiet } = entry;
@@ -116,23 +138,40 @@ function Place({
     <li className="px-3 py-2.5 text-[14px]">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
         <span className="min-w-32 flex-1 font-medium max-md:basis-full!">
-          <ChannelName state={state} id={channelId} />
+          {isGroup ? (
+            <span className="flex max-w-full min-w-0 items-center gap-1">
+              <UsersIcon
+                size={14}
+                className="shrink-0 text-[var(--pc-text-3)]"
+              />
+              <span className="truncate first-letter:uppercase">{name}</span>
+              <span className="sr-only">, a private group</span>
+            </span>
+          ) : (
+            <ChannelName state={state} id={channelId} />
+          )}
         </span>
-        <select
-          className={`${smallSelect} min-w-0 max-md:flex-1!`}
-          aria-label={`What it does in ${name}`}
-          value={listening}
-          disabled={busy}
-          onChange={(e) =>
-            onSet(e.target.value as BotListening, since === null)
-          }
-        >
-          {(Object.keys(LISTENING) as BotListening[]).map((kind) => (
-            <option key={kind} value={kind}>
-              {LISTENING[kind]}
-            </option>
-          ))}
-        </select>
+        {isGroup ? (
+          <span className="text-[13px] text-[var(--pc-text-2)]">
+            {LISTENING.MENTIONED}
+          </span>
+        ) : (
+          <select
+            className={`${smallSelect} min-w-0 max-md:flex-1!`}
+            aria-label={`What it does in ${name}`}
+            value={listening}
+            disabled={busy}
+            onChange={(e) =>
+              onSet(e.target.value as BotListening, since === null)
+            }
+          >
+            {(Object.keys(LISTENING) as BotListening[]).map((kind) => (
+              <option key={kind} value={kind}>
+                {LISTENING[kind]}
+              </option>
+            ))}
+          </select>
+        )}
         <GhostButton
           className="px-1.5! py-1.5!"
           aria-label={`Remove it from ${name}`}
@@ -190,6 +229,7 @@ function Place({
 
 function AddPlace({
   state,
+  groups: talks,
   company,
   busy,
   onAdd,
@@ -197,9 +237,11 @@ function AddPlace({
 }: {
   /** With only the channels it isn't in. */
   state: BotPageProps["state"];
+  /** The caller's private groups that it isn't in. */
+  groups: ReadonlyArray<{ id: string; name: string }>;
   company: string;
   busy: boolean;
-  onAdd: (channel: Channel, listening: BotListening, older: boolean) => void;
+  onAdd: (id: string, listening: BotListening, older: boolean) => void;
   onCancel: () => void;
 }) {
   const ids = useId();
@@ -208,7 +250,10 @@ function AddPlace({
   const [wanted, setWanted] = useState("");
   const [listening, setListening] = useState<BotListening>("MENTIONED");
   const [older, setOlder] = useState(false);
-  const channel = channels.find((c) => c.id === wanted);
+  const channel: Channel | undefined = channels.find((c) => c.id === wanted);
+  const talk = talks.find((one) => one.id === wanted);
+  const place = channel ?? talk;
+  const isPrivate = !!talk || !!channel?.private;
   return (
     <div className="rounded-xl border border-[var(--pc-line)] p-3">
       <h4
@@ -216,15 +261,15 @@ function AddPlace({
         tabIndex={-1}
         className="mb-2 text-[14px] font-semibold outline-none!"
       >
-        Add a channel
+        Add a channel or group
       </h4>
-      <Field label="Channel">
+      <Field label="Channel or group">
         <select
           className={inputClass}
-          value={channel ? wanted : ""}
+          value={place ? wanted : ""}
           onChange={(e) => setWanted(e.target.value)}
         >
-          <option value="">Choose a channel</option>
+          <option value="">Choose one</option>
           {groups.map((group) => {
             const options = group.channels.map((c) => (
               <option key={c.id} value={c.id}>
@@ -239,35 +284,46 @@ function AddPlace({
               options
             );
           })}
+          {talks.length > 0 && (
+            <optgroup label="Your private groups">
+              {talks.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {`🔒 ${name}`}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
       </Field>
-      <fieldset className="mb-3 space-y-1.5 text-[14px]">
-        <legend className="mb-1.5 text-[13px] font-medium text-[var(--pc-text-2)]">
-          What it does there
-        </legend>
-        {(
-          [
-            ["MENTIONED", "People ask it with @ and its name"],
-            ["READS", "For answers elsewhere. It never writes there"],
-          ] as const
-        ).map(([kind, text]) => (
-          <label key={kind} className="flex items-baseline gap-2.5 py-0.5">
-            <input
-              type="radio"
-              name={`${ids}-listening`}
-              className="accent-[var(--pc-amber)]"
-              checked={listening === kind}
-              onChange={() => setListening(kind)}
-            />
-            <span className="min-w-0">
-              {LISTENING[kind]}
-              <span className="block text-[12.5px] text-[var(--pc-text-2)]">
-                {text}
+      {!talk && (
+        <fieldset className="mb-3 space-y-1.5 text-[14px]">
+          <legend className="mb-1.5 text-[13px] font-medium text-[var(--pc-text-2)]">
+            What it does there
+          </legend>
+          {(
+            [
+              ["MENTIONED", "People ask it with @ and its name"],
+              ["READS", "For answers elsewhere. It never writes there"],
+            ] as const
+          ).map(([kind, text]) => (
+            <label key={kind} className="flex items-baseline gap-2.5 py-0.5">
+              <input
+                type="radio"
+                name={`${ids}-listening`}
+                className="accent-[var(--pc-amber)]"
+                checked={listening === kind}
+                onChange={() => setListening(kind)}
+              />
+              <span className="min-w-0">
+                {LISTENING[kind]}
+                <span className="block text-[12.5px] text-[var(--pc-text-2)]">
+                  {text}
+                </span>
               </span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
+            </label>
+          ))}
+        </fieldset>
+      )}
       <Setting
         title="Also older messages"
         hint={
@@ -290,12 +346,22 @@ function AddPlace({
           there.
         </Notice>
       )}
+      {talk && (
+        <Notice warns>
+          <LockIcon size={13} className="mr-1 inline align-[-2px]" />
+          What people write in this group goes to {company} when somebody asks
+          the bot there. It tells everybody in the group that you added it, and
+          each of them can remove it.
+        </Notice>
+      )}
       <div className="flex flex-wrap gap-2">
         <PrimaryButton
-          disabled={busy || !channel}
-          onClick={() => channel && onAdd(channel, listening, older)}
+          disabled={busy || !place}
+          onClick={() =>
+            place && onAdd(place.id, talk ? "MENTIONED" : listening, older)
+          }
         >
-          {channel?.private ? "Add the private channel" : "Add"}
+          {isPrivate ? `Add the private ${talk ? "group" : "channel"}` : "Add"}
         </PrimaryButton>
         <GhostButton onClick={onCancel}>Cancel</GhostButton>
       </div>

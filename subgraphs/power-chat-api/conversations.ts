@@ -12,6 +12,7 @@ import type { GlobalStateOf } from "document-model";
 import type { Conversation } from "../../document-models/conversation/index.js";
 import { callChannelOf } from "../../editors/power-chat/lib/call-note.js";
 import type { DB } from "../../processors/message-index/schema.js";
+import { isBotMember } from "./bots/author.js";
 import type { ServerState } from "./permissions.js";
 
 export type ConversationState = GlobalStateOf<typeof Conversation>;
@@ -21,13 +22,16 @@ export const MAX_IN_CONVERSATION = 10;
 // Its text channel has the conversation's own id.
 export { callChannelOf };
 
-/** What a group is called where it has no name: who is in it, but oneself. */
+/** What a group is called where it has no name: its people, but oneself. */
 export function titleOf(
-  conversation: Pick<ConversationState, "name" | "participants">,
+  conversation: Pick<ConversationState, "kind" | "name" | "participants">,
   viewer?: string,
 ): string {
   if (conversation.name) return conversation.name;
-  const others = conversation.participants.filter((p) => p.id !== viewer);
+  const isGroup = conversation.kind === "GROUP";
+  const others = conversation.participants.filter(
+    ({ id }) => id !== viewer && !(isGroup && isBotMember(id)),
+  );
   return others.map((p) => p.name).join(", ") || "Just you";
 }
 
