@@ -133,6 +133,7 @@ const TAKE_CONVERSATIONS = [
   "powerChatAnswer",
   "powerChatAround",
   "powerChatBotJobs",
+  "powerChatBotTasks",
   "powerChatBotWork",
   "powerChatCallReact",
   "powerChatCloseConversation",
