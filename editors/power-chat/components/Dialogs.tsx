@@ -41,7 +41,7 @@ export function Swatches({
           aria-checked={value === color}
           aria-label={color}
           onClick={() => onChange(color)}
-          className="h-8 w-8 rounded-full transition"
+          className="h-8 w-8 rounded-full transition pointer-coarse:h-11 pointer-coarse:w-11"
           style={{
             background: color,
             boxShadow:
