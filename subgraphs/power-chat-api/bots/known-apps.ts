@@ -65,6 +65,11 @@ const CLOSED = [
   // What is private there depends on other records, which only the app sees through.
   /^grant-management\/(?!(?:call|source)$)/,
   /^powerhouse\/(?:document-drive|reactor-drive)$/,
+  // Bank details, wallets, tax numbers, salaries and private addresses, and
+  // who may see them is up to the app.
+  /^powerhouse\/invoice$/,
+  /^billing\//,
+  /^atelier\//,
 ];
 
 const APPS: Record<string, string> = {
