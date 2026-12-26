@@ -51,7 +51,17 @@ const DOTS = {
 };
 
 export function Standing({ webhook }: { webhook: Webhook }) {
-  const { text, look } = STANDINGS[webhook.standing];
+  return <Doing {...STANDINGS[webhook.standing]} />;
+}
+
+/** In words, with a dot. */
+export function Doing({
+  text,
+  look,
+}: {
+  text: string;
+  look: keyof typeof DOTS;
+}) {
   return (
     <span
       className={`flex items-baseline gap-1.5 ${look === "bad" ? "text-[var(--pc-danger)]" : ""}`}

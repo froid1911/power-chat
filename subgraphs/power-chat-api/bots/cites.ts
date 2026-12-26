@@ -1,0 +1,288 @@
+/**
+ * How an answer says which documents of other apps it rests on. The AI names
+ * them by short ids, like `[[d3]]`; a message has a number for each, and a
+ * list of them at the end for every app. The page draws both from the links,
+ * which nothing but this writes (`editors/power-chat/lib/citations.ts`).
+ */
+import { cut } from "../webhook-formats.js";
+import type { AppDoc } from "./apps.js";
+
+/** So many documents one message names at most: their links take room. */
+const MOST_CITED = 10;
+const MOST_TITLE = 120;
+
+/** A value for an address, without what would end a link in Markdown. */
+const encoded = (value: string) =>
+  encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (sign) => `%${sign.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+
+const linkTo = ({ driveId, documentId }: AppDoc) =>
+  `?drive=${encoded(driveId)}&document=${encoded(documentId)}`;
+
+/** A name on one line, no longer than this. */
+export function shortName(name: string, most = MOST_TITLE): string {
+  const line = name.replace(/[\p{C}\s]+/gu, " ").trim();
+  return line.length <= most ? line : cut(line, most);
+}
+
+/** A name that Markdown takes for words and nothing else. */
+export const harmlessName = (name: string, most?: number) =>
+  shortName(name, most)
+    // One in front of a mark would undo what makes that harmless.
+    .replace(/\\/g, "⧵")
+    .replace(/[*_~`[\]<>#|]/g, "\\$&");
+
+// ── what the AI writes ────────────────────────────────────────────────────
+
+const MARK = String.raw`\[\[\s*d\d+(?:\s*[,;]\s*d\d+)*\s*\]\]`;
+const LINKED = String.raw`\[(?<words>(?:\\.|[^\]\\\n])*)\]\(\s*<?\s*doc:\s*(?<id>[\w-]*)[^)\n]*\)`;
+const CITED = new RegExp(
+  String.raw`(?<blank>[ \t]*)(?:(?<mark>${MARK})|${LINKED})`,
+  "g",
+);
+/** A link or a mark that was cut in two with the text that it was in. */
+const CUT_MARK = /[ \t]*\[(?:\[[^\]\n]*\]?|[^\]\n]*\]\([^)\n]*)?…?$/;
+const FENCE = /(```[\s\S]*?(?:```|$))/;
+
+/** What an id stands for; null where there are no apps, and so no ids. */
+type Named = ((id: string) => AppDoc | undefined) | null;
+
+export type Numbered = {
+  /** The text, with a number wherever it names a document. */
+  text: string;
+  /** What the numbers stand for: 1 is the first. */
+  docs: AppDoc[];
+};
+
+/**
+ * Puts numbers where the AI names documents, in the order in which they come
+ * up. One that it wasn't given disappears. In a message they lead there: ALL
+ * of them, or only the FIRST for each document, or in a file NONE.
+ */
+export function numbered(
+  text: string,
+  named: Named,
+  links: "ALL" | "FIRST" | "NONE",
+): Numbered {
+  const docs: AppDoc[] = [];
+  if (named === null) return { text, docs };
+  const numberOf = (id: string, inCode: boolean): string => {
+    const doc = named(id);
+    if (!doc) return "";
+    let at = docs.indexOf(doc);
+    if (at < 0) {
+      if (links !== "NONE" && docs.length >= MOST_CITED) return "";
+      at = docs.push(doc) - 1;
+    } else if (links === "FIRST") return `[${at + 1}]`;
+    const number = `[${at + 1}]`;
+    return links !== "NONE" && !inCode ? `${number}(<${linkTo(doc)}>)` : number;
+  };
+  const parts = text.split(FENCE).map((part, at) =>
+    part.replace(CITED, (...match) => {
+      const { blank, mark, words, id } = match.at(-1) as Record<
+        "blank" | "mark" | "words" | "id",
+        string | undefined
+      >;
+      const ids = mark ? (mark.match(/d\d+/g) ?? []) : [id ?? ""];
+      const numbers = [...new Set(ids)]
+        .map((one) => numberOf(one, at % 2 === 1))
+        .filter(Boolean);
+      const said = /^d?\d*$/.test(words ?? "") ? [] : [words];
+      const all = [...said, ...numbers].join(" ");
+      return all && `${blank}${all}`;
+    }),
+  );
+  return { text: parts.join(""), docs };
+}
+
+/** The list at the end: a part for each app, in the order of their numbers. */
+export function sourcesOf(
+  docs: readonly AppDoc[],
+  how: "LINKS" | "MARKDOWN" | "PLAIN",
+  mostTitle?: number,
+): string {
+  const apps = new Map<string, string[]>();
+  const nameOf = how === "PLAIN" ? shortName : harmlessName;
+  for (const [at, doc] of docs.entries()) {
+    const title = nameOf(doc.title, mostTitle);
+    const link = `[${title}](<${linkTo(doc)}&kind=${encoded(doc.type)}>)`;
+    const lines = apps.get(doc.driveId) ?? [
+      how === "PLAIN"
+        ? `From ${nameOf(doc.appName)}`
+        : `**From ${nameOf(doc.appName)}**`,
+    ];
+    lines.push(`${at + 1}. ${how === "LINKS" ? link : title}`);
+    apps.set(doc.driveId, lines);
+  }
+  return [...apps.values()].map((lines) => lines.join("\n")).join("\n\n");
+}
+
+/** A whole text with its list, as for a file: titles, and no links. */
+export function withTitles(
+  text: string,
+  named: Named,
+  how: "MARKDOWN" | "PLAIN",
+): Numbered {
+  const made = numbered(text, named, "NONE");
+  if (made.docs.length === 0) return made;
+  const list = sourcesOf(made.docs, how);
+  return { ...made, text: `${made.text.trimEnd()}\n\n${list}\n` };
+}
+
+/**
+ * An answer with its list in one message of at most `most` characters. The
+ * text gives way first, by `shorter`, and `note` says so; then the titles,
+ * and the links of what is named once more.
+ */
+export function fitting({
+  text,
+  named,
+  most,
+  mostText,
+  shorter,
+  note,
+  ends,
+}: {
+  text: string;
+  named: Named;
+  most: number;
+  /** Of the text alone. */
+  mostText: number;
+  shorter: (text: string, most?: number) => string;
+  note: string;
+  /** What goes under it, whatever happens to the rest. */
+  ends: string;
+}): Numbered & { isCut: boolean } {
+  let isCut = false;
+  const wholeOf = (body: string, title?: number): Numbered => {
+    const links = title === undefined ? "ALL" : "FIRST";
+    const { text: said, docs } = numbered(body, named, links);
+    const list = sourcesOf(docs, "LINKS", title);
+    const parts = [said.trim(), isCut && note, list, ends];
+    return { text: parts.filter(Boolean).join("\n\n"), docs };
+  };
+  let body = text;
+  let whole = wholeOf(body);
+  const isTooLong = () => whole.text.length > most;
+  if (text.length > mostText || isTooLong()) {
+    for (const size of [undefined, 900, 400]) {
+      if (isCut && !isTooLong()) break;
+      body = shorter(text, size).replace(CUT_MARK, "");
+      isCut = true;
+      whole = wholeOf(body);
+    }
+  }
+  for (const title of [60, 30]) if (isTooLong()) whole = wholeOf(body, title);
+  return { ...whole, isCut };
+}
+
+/** Without the marks, for a file where they would only be in the way. */
+export function withoutMarks(text: string, named: Named): Numbered {
+  const docs = new Set<AppDoc>();
+  const { text: rest } = numbered(
+    text,
+    named &&
+      ((id) => {
+        const doc = named(id);
+        if (doc) docs.add(doc);
+        return undefined;
+      }),
+    "NONE",
+  );
+  return { text: rest, docs: [...docs] };
+}
+
+/** The line under an answer that leads to a private one. */
+export const askPrivately = (botMember: string, questionId: string) =>
+  `[Ask me privately](<?ask=${encoded(botMember)}&message=${encoded(questionId)}>)`;
+
+// ── what is in messages ───────────────────────────────────────────────────
+
+const NAME = String.raw`(?:\\[^\n]|[^\]\\\n])*`;
+const ANY_LINK = new RegExp(
+  String.raw`!?\[(${NAME})\]\(\s*<?\s*([^)>\s]*\?[^)>\s]*)\s*>?[^)\n]*\)`,
+  "g",
+);
+const ROW = String.raw`[ \t]*\d+\. \[${NAME}\]\(<\?drive=[^>\s]+>\)[ \t]*`;
+const LIST = new RegExp(
+  String.raw`(?:^|\n)\*\*From (${NAME})\*\*((?:\n${ROW})+)(?=\n|$)`,
+  "g",
+);
+const OFFER = /(?:^|\n)\[[^\]\n]*\]\(<\?ask=[^>\s]+>\)[ \t]*(?=\n|$)/g;
+
+const unescaped = (name: string) => name.replace(/\\([*_~`[\]<>#|])/g, "$1");
+
+type Place = { driveId: string; documentId: string };
+
+/** The document that an address of ours leads to. */
+function placeIn(address: string): Place | "OFFER" | null {
+  const search = new URLSearchParams(address.slice(address.indexOf("?") + 1));
+  const driveId = search.get("drive");
+  const documentId = search.get("document");
+  if (driveId && documentId) return { driveId, documentId };
+  return search.has("ask") && search.has("message") ? "OFFER" : null;
+}
+
+/** Without links of this kind: only this writes them, whatever the AI says. */
+export const withoutAppLinks = (text: string): string =>
+  text
+    .replace(OFFER, "")
+    .replace(ANY_LINK, (whole, words: string, address: string) =>
+      placeIn(address) === null
+        ? whole
+        : /^\s*\d*\s*$/.test(words)
+          ? ""
+          : words,
+    );
+
+/** The documents that a text leads to. */
+export const placesIn = (text: string): Place[] =>
+  [...text.matchAll(ANY_LINK)]
+    .map(([, , address]) => placeIn(address))
+    .filter((place) => place !== null && place !== "OFFER");
+
+/**
+ * An earlier answer as the AI reads it: its numbers as the ids that they have
+ * now, or the name of the app for a document that it can't have now. Without
+ * the list, which it would copy.
+ */
+export function asMarks(
+  text: string,
+  idAt: (driveId: string, documentId: string) => string | undefined,
+): string {
+  const names = new Map<string, string>();
+  const said = text
+    .replace(LIST, (_, name: string, rows: string) => {
+      const [place] = placesIn(rows);
+      names.set(place.driveId, unescaped(name));
+      return "";
+    })
+    .replace(OFFER, "");
+  return said
+    .replace(ANY_LINK, (whole, words: string, address: string) => {
+      const place = placeIn(address);
+      if (place === null) return whole;
+      const own = /^\s*\d*\s*$/.test(words) ? "" : words;
+      if (place === "OFFER") return own;
+      const id = idAt(place.driveId, place.documentId);
+      const name = names.get(place.driveId);
+      const mark = id ? `[[${id}]]` : name ? `(from ${name})` : "";
+      return [own, mark].filter(Boolean).join(" ");
+    })
+    .trimEnd();
+}
+
+/** A message for where links mean nothing, as in a notification: [1]. */
+export const citesAsText = (text: string): string =>
+  /\]\(<\?(?:drive|ask)=/.test(text)
+    ? text
+        .replace(LIST, "")
+        .replace(OFFER, "")
+        .replace(ANY_LINK, (whole, words: string, address: string) => {
+          if (placeIn(address) === null) return whole;
+          return /^\d+$/.test(words) ? `[${words}]` : words;
+        })
+        .trim()
+    : text;

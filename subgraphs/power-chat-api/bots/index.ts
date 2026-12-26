@@ -1,0 +1,915 @@
+/**
+ * Bots: members of a chat that are an AI. Administrators make them, give them
+ * a key and a model, and say where they read and who may ask them; engine.ts
+ * has them answer.
+ *
+ * A bot works for its owner, an administrator, and only as long as they are
+ * one. Its settings are for the chat's administrators, what every member may
+ * know is its face, and its key is for nobody: it goes in, and is only ever
+ * opened to ask the AI.
+ */
+import type { IRelationalDb } from "@powerhousedao/shared/processors";
+import { generateId } from "document-model";
+import type { BotModel, BotProvider } from "../bot-ai/types.js";
+import type { ConversationState } from "../conversations.js";
+import {
+  atLeast,
+  can,
+  channelLevel,
+  isMember,
+  type ServerState,
+  visibleChannelIds,
+} from "../permissions.js";
+import { AppSettings } from "./app-settings.js";
+import { botIdOf, botMember } from "./author.js";
+import { type BotDeps, type Keys, reasonOf } from "./deps.js";
+import { Engine, type TrialResult } from "./engine.js";
+import {
+  type BotInput,
+  checkedBot,
+  listIn,
+  refused,
+  trialSoFar,
+} from "./input.js";
+import type { Listening, Work } from "./kinds.js";
+import type { ReadMessage } from "./message.js";
+import { answersIn } from "./reach.js";
+import { AWAY, mayAsk, standingOf } from "./standing.js";
+import {
+  addBot,
+  botById,
+  type BotChannelRow,
+  type BotRow,
+  type BotRunRow,
+  type BotsDB,
+  botsOf,
+  changeBot,
+  channelsOf,
+  dropApp,
+  dropBot,
+  dropChannel,
+  forgetOldRuns,
+  inDollars,
+  putChannel,
+  runsOf,
+  serversWithBots,
+  setQuiet,
+  type Usage,
+  usageOf,
+} from "./store.js";
+
+export { isBotMember } from "./author.js";
+export type { BotDeps, MemberChange } from "./deps.js";
+export { isBotMessageId } from "./engine.js";
+export type { BotInput } from "./input.js";
+
+const MAX_BOTS = 20;
+const MOST_ASKED = 4000;
+const LOGIN_MS = 10 * 60_000;
+const TIDY_MS = 60 * 60_000;
+
+const COMPANY: Record<BotProvider, string> = {
+  OPENROUTER: "OpenRouter",
+  OPENAI: "OpenAI",
+  ANTHROPIC: "Anthropic",
+  GOOGLE: "Google",
+  XAI: "xAI",
+};
+
+/** Who changes something about a chat's bots, and the chat as they see it. */
+export type By = { serverId: string; state: ServerState; actor: string };
+
+type Login = {
+  botId: string;
+  serverId: string;
+  actor: string;
+  verifier: string;
+  until: number;
+};
+
+const notFound = () =>
+  refused("This chat has no such bot any more.", "BOT_NOT_FOUND");
+const nameOf = (state: ServerState, id: string) =>
+  state.members.find((m) => m.id === id)?.name ?? "";
+const NOTHING_USED: Usage = { month: 0, day: 0, questions: 0 };
+
+const NO_KEY = {
+  key_sealed: null,
+  key_hint: null,
+  key_set_by_name: null,
+  key_set_at: null,
+  key_expires_at: null,
+  key_limit_usd: null,
+  key_page: null,
+  key_trouble: null,
+  key_trouble_at: null,
+} as const;
+
+export class Bots {
+  private started = false;
+  private box: Keys | null = null;
+  private readonly engine: Engine;
+  private readonly apps: AppSettings;
+  private readonly logins = new Map<string, Login>();
+  private tidyTimer: ReturnType<typeof setInterval> | undefined;
+
+  constructor(private readonly deps: BotDeps) {
+    this.engine = new Engine(deps, () => this.box);
+    this.apps = new AppSettings(deps);
+  }
+
+  /** Whether this Switchboard has bots at all. */
+  get isOn(): boolean {
+    return this.started;
+  }
+  /** Whether it can keep their keys. */
+  get keepsKeys(): boolean {
+    return this.started && this.box !== null;
+  }
+
+  /** `box` is null where the server has nothing to seal keys with. */
+  async start(box: Keys | null): Promise<void> {
+    await this.deps.db();
+    this.box = box;
+    this.started = true;
+    clearInterval(this.tidyTimer);
+    this.tidyTimer = setInterval(() => void this.tidy(), TIDY_MS);
+    this.tidyTimer.unref();
+    this.engine.start();
+  }
+
+  /** What is under way is taken up again at the next start. */
+  stop(): Promise<void> {
+    clearInterval(this.tidyTimer);
+    this.started = false;
+    return this.engine.stop();
+  }
+
+  /** When nothing goes on any more, for tests. */
+  settled(): Promise<void> {
+    return this.engine.settled();
+  }
+
+  // ── what they hear ──────────────────────────────────────────────────────
+
+  /** A person posted a message. Returns at once. */
+  heard(
+    message: ReadMessage,
+    state: ServerState,
+    conversation: ConversationState | null,
+  ): void {
+    this.engine.heard(message, state, conversation);
+  }
+
+  works(placeId: string, visible: ReadonlySet<string>): Work[] {
+    return this.engine.works(placeId, visible);
+  }
+
+  /** Somebody was taken off a chat's members: if it was a bot, it pauses. */
+  async memberGone(serverId: string, memberId: string): Promise<void> {
+    const id = botIdOf(memberId);
+    if (!id || !this.started) return;
+    const db = await this.deps.db();
+    const row = await botById(db, id);
+    if (row?.server_id !== serverId) return;
+    await changeBot(db, id, { paused: true, paused_with_all: false });
+    await this.engine.stopAll(id, "The bot was taken out of the chat.");
+    this.deps.changed(serverId);
+  }
+
+  /**
+   * Why someone can't write to a bot directly, or null. A bot is in no group,
+   * and in a direct conversation only with whom it answers.
+   */
+  async whyNotTalk(
+    serverId: string,
+    memberId: string,
+    actor: string,
+    isGroup: boolean,
+  ): Promise<string | null> {
+    if (isGroup) return "Bots can't be in groups.";
+    const row = this.started
+      ? await botById(await this.deps.db(), botIdOf(memberId) ?? "")
+      : undefined;
+    if (row?.server_id !== serverId) return "This bot isn't here any more.";
+    return row.direct_messages && mayAsk(row, actor)
+      ? null
+      : `${row.name} doesn't take direct messages from you.`;
+  }
+
+  // ── what is shown ───────────────────────────────────────────────────────
+
+  async list({ serverId, state }: By) {
+    this.assertOn();
+    return this.shown(await botsOf(await this.deps.db(), serverId), state);
+  }
+
+  private async show({ id }: Pick<BotRow, "id">, by: By) {
+    const row = await this.own(await this.deps.db(), by.serverId, id);
+    const state = (await this.deps.chat(by.serverId)) ?? by.state;
+    return (await this.shown([row], state))[0];
+  }
+
+  private async shown(rows: BotRow[], state: ServerState) {
+    const db = await this.deps.db();
+    const ids = rows.map(({ id }) => id);
+    const [channels, usage, apps] = await Promise.all([
+      channelsOf(db, ids),
+      usageOf(db, ids, this.deps.now()),
+      this.apps.namesOf(rows),
+    ]);
+    const there = new Set(state.channels.map(({ id }) => id));
+    return Promise.all(
+      rows.map(async (row) => {
+        const used = usage.get(row.id) ?? NOTHING_USED;
+        return {
+          id: row.id,
+          memberId: botMember(row.id),
+          name: row.name,
+          color: row.color,
+          picture: row.picture,
+          purpose: row.purpose,
+          instructions: row.instructions,
+          examples: listIn(row.examples),
+          owner: row.owner,
+          ownerName: nameOf(state, row.owner) || row.owner_name,
+          standing: await this.standing(row, state, used),
+          createdAt: row.created_at,
+          lastAt: row.last_at,
+          ai:
+            row.key_sealed && row.provider
+              ? {
+                  provider: row.provider,
+                  keyHint: row.key_hint ?? "",
+                  keySetByName: row.key_set_by_name ?? "",
+                  keySetAt: row.key_set_at ?? "",
+                  keyExpiresAt: row.key_expires_at,
+                  keyLimitUsd: row.key_limit_usd,
+                  keyPage: row.key_page,
+                }
+              : null,
+          model: row.model,
+          modelName: row.model_name,
+          strictPrivacy: row.strict_privacy,
+          makesPictures: row.makes_pictures,
+          channels: channels
+            .filter((c) => c.bot_id === row.id && there.has(c.channel_id))
+            .map((c) => ({
+              channelId: c.channel_id,
+              listening: c.listening,
+              since: c.since,
+              quiet: c.quiet,
+            })),
+          apps: apps.get(row.id) ?? [],
+          askers: row.askers,
+          askerIds: listIn(row.asker_ids),
+          directMessages: row.direct_messages,
+          monthlyLimitUsd: inDollars(row.monthly_limit),
+          dailyLimitUsd: inDollars(row.daily_limit),
+          questionsPerPerson: row.questions_per_person,
+          spentMonthUsd: inDollars(used.month),
+          spentTodayUsd: inDollars(used.day),
+          questionsToday: used.questions,
+        };
+      }),
+    );
+  }
+
+  private async standing(row: BotRow, state: ServerState, usage: Usage) {
+    const isOut = await this.deps.isShutOut(row.server_id, row.owner);
+    return standingOf(row, state, isOut, usage);
+  }
+
+  /** What every member may know: of bots that are in the chat, no settings. */
+  async faces({ serverId, state, actor }: By) {
+    if (!this.started) return [];
+    const db = await this.deps.db();
+    const rows = (await botsOf(db, serverId)).filter(({ id }) =>
+      isMember(state, botMember(id)),
+    );
+    const ids = rows.map(({ id }) => id);
+    const [channels, usage, apps] = await Promise.all([
+      channelsOf(db, ids),
+      usageOf(db, ids, this.deps.now()),
+      this.apps.namesOf(rows),
+    ]);
+    const visible = visibleChannelIds(state, actor);
+    return Promise.all(
+      rows.map(async (row) => {
+        const memberId = botMember(row.id);
+        const standing = await this.standing(
+          row,
+          state,
+          usage.get(row.id) ?? NOTHING_USED,
+        );
+        const seesItself = visibleChannelIds(state, memberId);
+        const theirs = channels.filter(
+          (c) =>
+            c.bot_id === row.id &&
+            visible.has(c.channel_id) &&
+            seesItself.has(c.channel_id),
+        );
+        return {
+          id: memberId,
+          name: row.name,
+          color: row.color,
+          picture: row.picture,
+          purpose: row.purpose,
+          examples: listIn(row.examples),
+          owner: row.owner,
+          ownerName: nameOf(state, row.owner) || row.owner_name,
+          awake: standing === "ON",
+          awayWhy: standing === "ON" ? null : AWAY[standing],
+          mayAsk: mayAsk(row, actor),
+          directMessages: row.direct_messages,
+          channelIds: theirs.map((c) => c.channel_id),
+          quietChannelIds: theirs
+            .filter((c) => !answersIn(state, memberId, c))
+            .map((c) => c.channel_id),
+          apps: apps.get(row.id) ?? [],
+          textsGoTo: textsGoTo(row),
+          modelName: row.key_sealed ? row.model_name : null,
+        };
+      }),
+    );
+  }
+
+  async runs({ serverId }: By, botId: string, before: string | null) {
+    this.assertOn();
+    const db = await this.deps.db();
+    const { id } = await this.own(db, serverId, botId);
+    return (await runsOf(db, id, before)).map(shownRun);
+  }
+
+  async models(
+    { serverId }: By,
+    provider: BotProvider,
+    botId: string | null,
+  ): Promise<BotModel[]> {
+    this.assertOn();
+    const row = botId
+      ? await this.own(await this.deps.db(), serverId, botId)
+      : null;
+    return this.modelsOf(provider, row);
+  }
+
+  private async modelsOf(provider: BotProvider, row: BotRow | null) {
+    const key = row?.provider === provider ? this.keyOf(row) : null;
+    try {
+      return await this.deps.ai.listModels(provider, key);
+    } catch (error) {
+      this.deps.warn(`no list of models came: ${reasonOf(error)}`);
+      throw refused(
+        `${COMPANY[provider]} didn't say which models it has. Try again in a moment.`,
+        "NO_MODELS",
+      );
+    }
+  }
+
+  private keyOf({ id, key_sealed }: BotRow): string | null {
+    if (!key_sealed || !this.box) return null;
+    try {
+      return this.box.open(key_sealed, id);
+    } catch {
+      return null;
+    }
+  }
+
+  // ── the settings ────────────────────────────────────────────────────────
+
+  async save(by: By, botId: string | null, input: BotInput) {
+    this.assertOn();
+    const { serverId, actor } = by;
+    const former = await this.deps.formerNames(serverId, by.state);
+    const memberId = botId === null ? null : botMember(botId);
+    const checked = checkedBot(input, by.state, former, memberId);
+    const chosen = botId === null ? {} : await this.chosen(by, botId, input);
+    const id = await this.changing(serverId, async (db) => {
+      const { name, color } = checked;
+      if (botId !== null) {
+        const before = await this.own(db, serverId, botId);
+        // Its name first: another member may have taken it meanwhile.
+        const isIn = isMember(by.state, botMember(botId));
+        if (isIn && (before.name !== name || before.color !== color)) {
+          await this.deps.change(serverId, [
+            { is: "rename", id: botMember(botId), name, color },
+          ]);
+        }
+        await changeBot(db, botId, { ...checked, ...chosen });
+        return botId;
+      }
+      if ((await botsOf(db, serverId)).length >= MAX_BOTS) {
+        throw refused(
+          `A chat has at most ${MAX_BOTS} bots. Delete one first.`,
+          "TOO_MANY_BOTS",
+        );
+      }
+      const id = generateId();
+      await addBot(db, {
+        id,
+        server_id: serverId,
+        ...checked,
+        owner: actor,
+        owner_name: nameOf(by.state, actor),
+        created_at: this.at(),
+        last_at: null,
+        paused: false,
+        paused_with_all: false,
+        provider: null,
+        ...NO_KEY,
+        model: null,
+        model_name: null,
+        model_company: null,
+        reads_pictures: false,
+        reads_pdfs: false,
+      });
+      try {
+        await this.deps.change(serverId, [
+          { is: "join", id: botMember(id), name, color },
+        ]);
+      } catch (error) {
+        await dropBot(db, id);
+        throw error;
+      }
+      return id;
+    });
+    return this.show({ id }, by);
+  }
+
+  /** The model that was picked, with what has to be known of it. */
+  private async chosen(
+    by: By,
+    botId: string,
+    { model, strictPrivacy }: BotInput,
+  ) {
+    const row = await this.own(await this.deps.db(), by.serverId, botId);
+    const wanted = model || null;
+    const isStricter = strictPrivacy && !row.strict_privacy;
+    if (wanted === row.model && !isStricter) return {};
+    // Without an AI there is nothing to pick from.
+    if (wanted === null || !row.provider || !row.key_sealed) {
+      return wanted === null ? NO_MODEL : {};
+    }
+    const models = await this.modelsOf(row.provider, row);
+    const found = models.find(({ id }) => id === wanted);
+    if (!found) {
+      throw refused(
+        `${COMPANY[row.provider]} doesn't have this model any more. Choose another one.`,
+        "MODEL_GONE",
+      );
+    }
+    if (strictPrivacy && found.keepsNothing === false) {
+      throw refused(
+        `Whoever offers ${found.name} keeps what is sent. Choose another model, or allow that.`,
+        "NOT_PRIVATE",
+      );
+    }
+    return {
+      model: found.id,
+      model_name: found.name.slice(0, 255),
+      model_company: found.company.slice(0, 255),
+      reads_pictures: found.readsPictures,
+      reads_pdfs: found.readsPdfs,
+    };
+  }
+
+  async setChannel(
+    by: By,
+    botId: string,
+    channelId: string,
+    listening: Listening,
+    olderMessages: boolean,
+  ) {
+    this.assertOn();
+    const { serverId } = by;
+    await this.changing(serverId, async (db) => {
+      const row = await this.own(db, serverId, botId);
+      const state = (await this.deps.chat(serverId)) ?? by.state;
+      const channel = state.channels.find((c) => c.id === channelId);
+      if (!channel || !visibleChannelIds(state, by.actor).has(channelId)) {
+        throw refused("There is no such channel any more.", "NO_CHANNEL");
+      }
+      if (channel.kind === "VOICE") {
+        throw refused("A bot can't be in a voice room.", "NO_CHANNEL");
+      }
+      if (channel.private) {
+        const level = listening === "MENTIONED" ? "WRITE" : "READ";
+        await this.deps.change(serverId, [
+          { is: "access", id: botMember(row.id), channelId, level },
+        ]);
+      }
+      const before = await this.listed(db, row.id, channelId);
+      // Once it may read from some day on, that day stays.
+      const since = olderMessages ? null : (before?.since ?? this.at());
+      const quiet = before?.quiet ?? false;
+      await putChannel(db, {
+        bot_id: row.id,
+        channel_id: channelId,
+        listening,
+        since,
+        quiet,
+      });
+    });
+    return this.show({ id: botId }, by);
+  }
+
+  async removeChannel(by: By, botId: string, channelId: string) {
+    this.assertOn();
+    const { serverId } = by;
+    await this.changing(serverId, async (db) => {
+      const { id } = await this.own(db, serverId, botId);
+      // The list first: from here on it reads nothing there.
+      await dropChannel(db, id, channelId);
+      await this.engine.stopAll(
+        id,
+        "The bot was taken out of the channel.",
+        channelId,
+      );
+      const state = (await this.deps.chat(serverId)) ?? by.state;
+      const channel = state.channels.find((c) => c.id === channelId);
+      if (channel?.access?.some((a) => a.memberId === botMember(id))) {
+        await this.deps.change(serverId, [
+          { is: "access", id: botMember(id), channelId, level: null },
+        ]);
+      }
+    });
+    return this.show({ id: botId }, by);
+  }
+
+  // ── other apps ──────────────────────────────────────────────────────────
+
+  /** What a bot reads next to the chat. */
+  async appsOf(by: By, botId: string) {
+    this.assertOn();
+    const db = await this.deps.db();
+    const row = await this.own(db, by.serverId, botId);
+    const state = (await this.deps.chat(by.serverId)) ?? by.state;
+    const channels = (await channelsOf(db, [row.id]))
+      .filter((c) => answersIn(state, botMember(row.id), c))
+      .map((c) => c.channel_id);
+    return this.apps.list(row, { ...by, state }, channels);
+  }
+
+  /** What it could read, of what the caller can open, too. */
+  async appChoices(by: By, botId: string) {
+    this.assertOn();
+    const row = await this.own(await this.deps.db(), by.serverId, botId);
+    return this.apps.choices(row, by);
+  }
+
+  async setApp(
+    by: By,
+    botId: string,
+    app: {
+      driveId: string;
+      topics: readonly string[] | null;
+      types: readonly string[] | null;
+    },
+  ) {
+    this.assertOn();
+    await this.changing(by.serverId, async (db) => {
+      const row = await this.own(db, by.serverId, botId);
+      await this.apps.set(db, row, by, app, this.at());
+    });
+    return this.appsOf(by, botId);
+  }
+
+  /** From here on it reads nothing there, and posts nothing that rests on it. */
+  async removeApp(by: By, botId: string, driveId: string) {
+    this.assertOn();
+    await this.changing(by.serverId, async (db) => {
+      const { id } = await this.own(db, by.serverId, botId);
+      await dropApp(db, id, driveId);
+    });
+    return this.appsOf(by, botId);
+  }
+
+  private async listed(
+    db: IRelationalDb<BotsDB>,
+    botId: string,
+    channelId: string,
+  ): Promise<BotChannelRow | undefined> {
+    const listed = await channelsOf(db, [botId]);
+    return listed.find((c) => c.channel_id === channelId);
+  }
+
+  async setKey(by: By, botId: string, provider: BotProvider, given: string) {
+    const box = this.assertKeepsKeys();
+    const { serverId, state, actor } = by;
+    await this.own(await this.deps.db(), serverId, botId);
+    const key = given.trim();
+    if (!key || key.length > 512) {
+      throw refused("Paste the whole key.", "KEY_REFUSED");
+    }
+    const check = await this.deps.ai.checkKey(provider, key);
+    if (!check.ok) throw refused(check.message, check.reason);
+    const { facts } = check;
+    await this.changing(serverId, async (db) => {
+      const row = await this.own(db, serverId, botId);
+      await changeBot(db, row.id, {
+        ...NO_KEY,
+        provider,
+        key_sealed: box.seal(key, row.id),
+        key_hint: facts.hint.slice(0, 64),
+        key_set_by_name: nameOf(state, actor),
+        key_set_at: this.at(),
+        key_expires_at: facts.expiresAt,
+        key_limit_usd: facts.limitUsd,
+        key_page: facts.keyPage,
+        // Another company knows another model by the same name, or none.
+        ...(row.provider === provider ? {} : NO_MODEL),
+      });
+    });
+    return this.show({ id: botId }, by);
+  }
+
+  async removeKey(by: By, botId: string) {
+    this.assertOn();
+    await this.changing(by.serverId, async (db) => {
+      const { id } = await this.own(db, by.serverId, botId);
+      await changeBot(db, id, NO_KEY);
+      await this.engine.stopAll(id, "The bot's key was removed.");
+    });
+    return this.show({ id: botId }, by);
+  }
+
+  /** The address where the caller makes a key for a bot. */
+  async beginLogin(by: By, botId: string, returnTo: string): Promise<string> {
+    this.assertKeepsKeys();
+    const { serverId, actor } = by;
+    const row = await this.own(await this.deps.db(), serverId, botId);
+    if (!isWebAddress(returnTo)) {
+      throw refused("This isn't an address to come back to.", "INVALID");
+    }
+    const { url, state, verifier } = this.deps.ai.beginLogin({
+      returnTo,
+      label: `Power Chat: ${row.name}`,
+    });
+    const now = this.deps.now();
+    for (const [id, login] of this.logins) {
+      if (login.until < now) this.logins.delete(id);
+    }
+    const until = now + LOGIN_MS;
+    this.logins.set(state, { botId, serverId, actor, verifier, until });
+    return url;
+  }
+
+  async finishLogin(by: By, state: string, code: string) {
+    this.assertKeepsKeys();
+    const login = this.logins.get(state);
+    if (
+      login?.serverId !== by.serverId ||
+      login.actor !== by.actor ||
+      login.until < this.deps.now()
+    ) {
+      throw refused(
+        "This took too long, or was done already. Connect once more.",
+        "LOGIN_OVER",
+      );
+    }
+    // It counts once, whatever becomes of it.
+    this.logins.delete(state);
+    const { verifier, botId } = login;
+    const end = await this.deps.ai.finishLogin({ code, verifier });
+    if (!end.ok) throw refused(end.message, "LOGIN_FAILED");
+    return this.setKey(by, botId, "OPENROUTER", end.key);
+  }
+
+  async pause(by: By, botId: string, paused: boolean) {
+    this.assertOn();
+    const { serverId } = by;
+    await this.changing(serverId, async (db) => {
+      const row = await this.own(db, serverId, botId);
+      if (paused) {
+        await changeBot(db, row.id, { paused, paused_with_all: false });
+        await this.engine.stopAll(row.id, "The bot was paused.");
+        return;
+      }
+      await this.backIn(serverId, row);
+      // Whoever has it answer again answers for it from now on.
+      await changeBot(db, row.id, {
+        paused,
+        paused_with_all: false,
+        owner: by.actor,
+        owner_name: nameOf(by.state, by.actor),
+      });
+    });
+    return this.show({ id: botId }, by);
+  }
+
+  /** Back among the members, if someone took it off them. */
+  private async backIn(serverId: string, row: BotRow): Promise<void> {
+    const state = await this.deps.chat(serverId);
+    const id = botMember(row.id);
+    if (!state || isMember(state, id)) return;
+    if (await this.deps.isBanned(serverId, id)) {
+      throw refused(
+        `${row.name} is banned. Lift the ban in the settings first.`,
+        "BOT_BANNED",
+      );
+    }
+    const { name, color } = row;
+    await this.deps.change(serverId, [{ is: "join", id, name, color }]);
+  }
+
+  async pauseAll(by: By, paused: boolean) {
+    this.assertOn();
+    const { serverId } = by;
+    await this.changing(serverId, async (db) => {
+      for (const { id, ...row } of await botsOf(db, serverId)) {
+        if (paused === row.paused) continue;
+        if (!paused && !row.paused_with_all) continue;
+        await changeBot(db, id, { paused, paused_with_all: paused });
+        if (paused) await this.engine.stopAll(id, "All bots were paused.");
+      }
+    });
+    return this.list(by);
+  }
+
+  async remove(by: By, botId: string): Promise<void> {
+    this.assertOn();
+    const { serverId } = by;
+    await this.changing(serverId, async (db) => {
+      const { id } = await this.own(db, serverId, botId);
+      // The key first: whatever fails after that, it does nothing any more.
+      await changeBot(db, id, { ...NO_KEY, paused: true });
+      await this.engine.stopAll(id, "The bot was deleted.");
+      const state = await this.deps.chat(serverId);
+      if (state && isMember(state, botMember(id))) {
+        await this.deps.change(serverId, [{ is: "leave", id: botMember(id) }]);
+      }
+      await dropBot(db, id);
+    });
+  }
+
+  // ── what members do ─────────────────────────────────────────────────────
+
+  async stopRun({ serverId, state, actor }: By, runId: string) {
+    if (!this.started) return false;
+    const stopped = await this.engine.stopRun(serverId, state, actor, runId);
+    if (stopped === null) {
+      throw refused("Only whoever asked can stop this.", "FORBIDDEN");
+    }
+    return stopped;
+  }
+
+  async quiet(by: By, botId: string, channelId: string, quiet: boolean) {
+    this.assertOn();
+    const { serverId, state, actor } = by;
+    const channel = state.channels.find((c) => c.id === channelId);
+    const may = quiet
+      ? atLeast(channelLevel(state, actor, channel), "WRITE")
+      : can(state, actor, "ADMINISTRATOR");
+    if (!may) {
+      throw refused(
+        quiet
+          ? "Only people who can write in this channel can do that."
+          : "Only the chat's administrators can have it answer here again.",
+        "FORBIDDEN",
+      );
+    }
+    await this.changing(serverId, async (db) => {
+      const { id } = await this.own(db, serverId, botId);
+      await setQuiet(db, id, channelId, quiet);
+      if (quiet) {
+        const who = nameOf(state, actor) || "Someone";
+        await this.engine.stopAll(id, `${who} told it to be quiet.`, channelId);
+      }
+    });
+    return true;
+  }
+
+  async tryOut(
+    { serverId, state, actor }: By,
+    botId: string,
+    text: string,
+    before: string | null,
+  ): Promise<TrialResult> {
+    this.assertOn();
+    const row = await this.own(await this.deps.db(), serverId, botId);
+    const asked = text.trim().slice(0, MOST_ASKED);
+    if (!asked) throw refused("Ask it something.", "INVALID");
+    const soFar = trialSoFar(before);
+    const standing = await this.standing(row, state, NOTHING_USED);
+    // Trying it is how one finds out whether its key works again.
+    if (["PAUSED", "OWNER_GONE", "NO_AI"].includes(standing)) {
+      throw refused(AWAY[standing as keyof typeof AWAY], standing);
+    }
+    const asker = { id: actor, name: nameOf(state, actor) };
+    return this.engine.tryOut(row, asker, asked, soFar);
+  }
+
+  // ── common to all ───────────────────────────────────────────────────────
+
+  private assertOn(): void {
+    if (this.started) return;
+    throw refused("This Switchboard has no bots.", "BOTS_OFF");
+  }
+
+  private assertKeepsKeys(): Keys {
+    this.assertOn();
+    if (this.box) return this.box;
+    throw refused(
+      "This server can't keep keys safely yet. Whoever runs it has to set PH_WORKFLOWS_SECRETS_MASTER_KEY.",
+      "KEYS_OFF",
+    );
+  }
+
+  /** One change at a time in each chat, and open apps ask for the faces again. */
+  private async changing<T>(
+    serverId: string,
+    change: (db: IRelationalDb<BotsDB>) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await this.deps.lock(`bots:${serverId}`, async () =>
+        change(await this.deps.db()),
+      );
+    } finally {
+      this.deps.changed(serverId);
+    }
+  }
+
+  /** A bot of this chat. Another chat's is as unknown as a made-up one. */
+  private async own(
+    db: IRelationalDb<BotsDB>,
+    serverId: string,
+    botId: string,
+  ): Promise<BotRow> {
+    const row = await botById(db, botId);
+    if (row?.server_id !== serverId) throw notFound();
+    return row;
+  }
+
+  private at(): string {
+    return new Date(this.deps.now()).toISOString();
+  }
+
+  /** Forgets old questions, and the bots of chats that are gone. */
+  async tidy(): Promise<void> {
+    try {
+      const db = await this.deps.db();
+      for (const serverId of await serversWithBots(db)) {
+        if (!(await this.deps.isGone(serverId))) continue;
+        for (const { id } of await botsOf(db, serverId)) {
+          await this.engine.stopAll(id, "The chat was deleted.");
+          await dropBot(db, id);
+        }
+      }
+      await forgetOldRuns(db, this.deps.now());
+    } catch (error) {
+      this.deps.warn(`tidying up after bots failed: ${reasonOf(error)}`);
+    }
+  }
+}
+
+const NO_MODEL = {
+  model: null,
+  model_name: null,
+  model_company: null,
+  reads_pictures: false,
+  reads_pdfs: false,
+} as const;
+
+function isWebAddress(address: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(address);
+    return (
+      protocol === "https:" ||
+      (protocol === "http:" && /^(localhost|127\.0\.0\.1)$/.test(hostname))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Whose servers read what a bot reads. */
+function textsGoTo(row: BotRow): string | null {
+  if (!row.provider || !row.key_sealed) return null;
+  const by = COMPANY[row.provider];
+  const { model_company: maker } = row;
+  return maker && maker !== by ? `${maker}, through ${by}` : by;
+}
+
+const shownRun = (run: BotRunRow) => ({
+  id: run.id,
+  at: run.at,
+  askerId: run.asker_id,
+  askerName: run.asker_name,
+  channelId: run.place_id === run.server_id ? run.channel_id : null,
+  result: run.result,
+  reason: run.reason,
+  steps: run.steps,
+  read: run.messages_read,
+  documents: run.documents,
+  apps: listIn(run.apps),
+  files: run.files,
+  costUsd: inDollars(run.cost),
+  seconds: run.ended_at
+    ? Math.max(
+        0,
+        Math.round((Date.parse(run.ended_at) - Date.parse(run.at)) / 1000),
+      )
+    : 0,
+  model: run.model,
+  messageId: run.message_id,
+});

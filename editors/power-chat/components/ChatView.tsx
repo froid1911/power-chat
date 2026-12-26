@@ -16,15 +16,22 @@ import type {
 } from "react";
 import type { Attachment, ChatMessage, ChatStats } from "../lib/api.js";
 import { useBack } from "../lib/back.js";
-import { useChannel, useChat, useOutbox, useTyping } from "../lib/chat.js";
+import {
+  useBotWork,
+  useChannel,
+  useChat,
+  useOutbox,
+  useTyping,
+} from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
 import { count, dayKey, dayLabel } from "../lib/format.js";
 import { followsEnd, watchSizes } from "../lib/keep-place.js";
 import { linkTo } from "../lib/links.js";
-import { plainText } from "../lib/message-text.js";
-import { useFormerNames, useNames } from "../lib/profiles.js";
+import { forCopying, plainText } from "../lib/message-text.js";
+import { useBotFaces, useFormerNames, useNames } from "../lib/profiles.js";
 import { mayPin } from "../lib/pins.js";
 import { drivePathOf } from "../lib/push.js";
+import { forgetPlace, placeLeft, placeWatch } from "../lib/return-place.js";
 import { withReaction } from "../lib/reactions.js";
 import { useUnsaved } from "../lib/unsaved.js";
 import { useUploads } from "../lib/uploads.js";
@@ -41,6 +48,9 @@ import { useNarrow } from "../lib/narrow.js";
 import { picturesAround, type Viewed } from "../lib/viewed.js";
 import { isWebhook } from "../lib/webhooks.js";
 import { useWide } from "../lib/wide.js";
+import { BotHint } from "./BotHint.js";
+import { waitingAt } from "./BotsWaiting.js";
+import { BotWorkLine } from "./BotWorkLine.js";
 import { ChannelIcon } from "./ChannelSidebar.js";
 import { Composer } from "./Composer.js";
 import { rememberEmoji } from "./EmojiPicker.js";
@@ -66,7 +76,7 @@ import {
   GhostButton,
   IconButton,
   Modal,
-  WebhookBadge,
+  AuthorBadge,
 } from "./ui.js";
 import { Shield } from "./Shield.js";
 
@@ -123,10 +133,12 @@ export function ChatView({
     welcome: string;
     /** Why nobody can write now. */
     closed: string | null;
+    /** The other one, where there are two. */
+    withId: string | null;
   };
 }) {
   const label = talk ? channel.name : `#${channel.name}`;
-  const { api, me, serverId, features, writer } = useChat();
+  const { api, me, serverId, features, writer, works } = useChat();
   // Files for the next message, from the + button, a paste or a drop.
   const uploads = useUploads(serverId, features, notify);
   const [dropping, setDropping] = useState(false);
@@ -157,6 +169,30 @@ export function ChatView({
   /** How far down it was the last time it followed the newest message. */
   const followedTo = useRef(0);
   const anchor = useRef<{ id: string; offset: number } | null>(null);
+  const router = useRouter();
+  /** Back from a source in another app: where they had been in this chat. */
+  const [left] = useState(() => {
+    const place = placeLeft(router.history);
+    return place?.chat === channel.id ? place : null;
+  });
+  const returnTo = useRef(left);
+  useLayoutEffect(() => {
+    if (!left) return;
+    stick.current = false;
+    anchor.current = { id: `msg-${left.messageId}`, offset: left.offset };
+  }, [left]);
+  useEffect(() => {
+    const wanted = returnTo.current;
+    // Further up than what is loaded first, or nothing is loaded yet.
+    if (wanted)
+      void jumpTo(wanted.messageId, false).then((problem) => {
+        if (!problem) return;
+        returnTo.current = null;
+        stick.current = true;
+      });
+    // Once: whoever goes to another channel and back is not sent there again.
+    forgetPlace(router.history);
+  }, [jumpTo, router]);
   const [atBottom, setAtBottom] = useState(true);
 
   useEffect(() => {
@@ -186,7 +222,7 @@ export function ChatView({
   const { highlightId } = view;
   const captureAnchor = useCallback(() => {
     const container = scrollRef.current;
-    if (!container) return;
+    if (!container || returnTo.current) return;
     const top = container.getBoundingClientRect().top;
     // The one that was just jumped to, or whichever is the first to be seen.
     const items = container.querySelectorAll<HTMLElement>(
@@ -200,6 +236,21 @@ export function ChatView({
       }
     }
   }, [highlightId]);
+  useEffect(
+    () =>
+      placeWatch.listen(() => {
+        captureAnchor();
+        const { current } = anchor;
+        return (
+          current && {
+            chat: channel.id,
+            messageId: current.id.replace(/^msg-/, ""),
+            offset: current.offset,
+          }
+        );
+      }),
+    [captureAnchor, channel.id],
+  );
 
   const onScroll = useCallback(() => {
     const el = scrollRef.current;
@@ -255,7 +306,19 @@ export function ChatView({
       }
     }
     keepPlace();
-  }, [view.messages, highlightId, keepPlace, captureAnchor, clearHighlight]);
+    const wanted = returnTo.current;
+    if (!view.messages.some((m) => m.id === wanted?.messageId)) return;
+    // Back where they were. At the end, it follows what is new again.
+    returnTo.current = null;
+    onScroll();
+  }, [
+    view.messages,
+    highlightId,
+    keepPlace,
+    captureAnchor,
+    clearHighlight,
+    onScroll,
+  ]);
 
   useEffect(() => {
     const box = scrollRef.current;
@@ -264,7 +327,6 @@ export function ChatView({
   }, [keepPlace]);
   // A step back in the history, as when a picture is closed, puts every list
   // where it was before, though new messages may have come since.
-  const router = useRouter();
   useEffect(
     () => router.subscribe("onRendered", keepPlace),
     [router, keepPlace],
@@ -308,6 +370,13 @@ export function ChatView({
     [state, channel, me.id],
   );
   const nameOf = useNames();
+  const working = useBotWork(channel.id);
+  const waiting = useMemo(() => waitingAt(working), [working]);
+  const faces = useBotFaces();
+  const botName = (id: string) =>
+    faces.get(id)?.name ??
+    state.members.find((m) => m.id === id)?.name ??
+    "The bot";
   const former = useFormerNames();
   const is24h = useClock24h();
   const [wide] = useWide();
@@ -489,7 +558,8 @@ export function ChatView({
           .catch((e: Error) => notify(e.message));
       },
       onJump: (messageId) => void jump(messageId),
-      onCopy: (message) => copy(message.content, "Copied to the clipboard"),
+      onCopy: (message) =>
+        copy(forCopying(message.content), "Copied to the clipboard"),
       onCopyHtml: (html) => copy(html, "HTML copied to the clipboard"),
       onCopyLink: (message) => {
         const drivePath = drivePathOf(window.location.pathname);
@@ -624,120 +694,123 @@ export function ChatView({
           </p>
         </div>
       )}
-      <header className="relative flex h-14 shrink-0 items-center gap-3 border-b border-black/25 px-4 max-md:gap-1.5! max-md:px-2!">
-        {onOpenNav && (
-          <IconButton
-            label="Channels"
-            onClick={onOpenNav}
-            className="md:hidden!"
-          >
-            <MenuIcon size={22} />
-          </IconButton>
-        )}
-        <span className="text-[var(--pc-text-3)]">
-          {talk ? (
-            <UsersIcon size={22} />
-          ) : (
-            <ChannelIcon channel={channel} size={22} />
+      <header className="@container relative h-14 shrink-0 border-b border-black/25">
+        <div className="flex h-full items-center gap-3 px-4 @max-[640px]:gap-1.5! @max-[640px]:px-2!">
+          {onOpenNav && (
+            <IconButton
+              label="Channels"
+              onClick={onOpenNav}
+              className="md:hidden!"
+            >
+              <MenuIcon size={22} />
+            </IconButton>
           )}
-        </span>
-        <h1 className="min-w-0 shrink truncate text-[16px] font-semibold md:shrink-0!">
-          {channel.name}
-        </h1>
-        {channel.topic && (
-          <>
-            <span className="h-6 w-px shrink-0 bg-[var(--pc-line)] max-md:hidden!" />
-            <p
-              className="min-w-0 flex-1 truncate text-[14px] text-[var(--pc-text-2)] max-md:hidden!"
-              title={channel.topic}
-            >
-              {channel.topic}
-            </p>
-          </>
-        )}
-        {talk && (
-          <span className="min-w-0 truncate font-mono text-[12px] text-[var(--pc-text-3)] max-md:hidden!">
-            {talk.note}
+          <span className="text-[var(--pc-text-3)]">
+            {talk ? (
+              <UsersIcon size={22} />
+            ) : (
+              <ChannelIcon channel={channel} size={22} />
+            )}
           </span>
-        )}
-        <div className={channel.topic ? "flex-1 md:hidden!" : "flex-1"} />
-        {talk && pinned}
-        {talk?.actions}
-        {level === "ADMIN" && onOpenAccess && (
+          <h1 className="min-w-0 shrink truncate text-[16px] font-semibold @min-[640px]:shrink-0!">
+            {channel.name}
+          </h1>
+          {talk?.withId && <AuthorBadge authorId={talk.withId} />}
+          {channel.topic && (
+            <>
+              <span className="h-6 w-px shrink-0 bg-[var(--pc-line)] max-md:hidden!" />
+              <p
+                className="min-w-0 flex-1 truncate text-[14px] text-[var(--pc-text-2)] max-md:hidden!"
+                title={channel.topic}
+              >
+                {channel.topic}
+              </p>
+            </>
+          )}
+          {talk && (
+            <span className="min-w-0 truncate font-mono text-[12px] text-[var(--pc-text-3)] max-md:hidden!">
+              {talk.note}
+            </span>
+          )}
+          <div className={channel.topic ? "flex-1 md:hidden!" : "flex-1"} />
+          {talk && pinned}
+          {talk?.actions}
+          {level === "ADMIN" && onOpenAccess && (
+            <IconButton
+              label="Channel access"
+              onClick={() => onOpenAccess(channel)}
+            >
+              <ShieldIcon size={20} />
+            </IconButton>
+          )}
+          {!talk && (
+            <>
+              <IconButton
+                label={silenced ? "Notifications (muted)" : "Notifications"}
+                onClick={onOpenNotifications}
+                data-notifications-bell
+              >
+                {silenced ? <BellOffIcon size={20} /> : <BellIcon size={20} />}
+              </IconButton>
+              {pinned}
+              <IconButton
+                label="Scale Lab"
+                active={scaleOpen}
+                onClick={onToggleScale}
+                className="@max-[640px]:hidden!"
+              >
+                <BoltIcon
+                  size={20}
+                  className={scaleOpen ? "text-[var(--pc-amber)]" : ""}
+                />
+              </IconButton>
+              <IconButton
+                label={membersOpen ? "Hide members" : "Show members"}
+                active={membersOpen}
+                onClick={onToggleMembers}
+              >
+                <UsersIcon size={20} />
+              </IconButton>
+            </>
+          )}
           <IconButton
-            label="Channel access"
-            onClick={() => onOpenAccess(channel)}
+            label="Search messages"
+            onClick={() => setSearchOpen(true)}
+            className="@min-[640px]:hidden!"
           >
-            <ShieldIcon size={20} />
+            <SearchIcon size={20} />
           </IconButton>
-        )}
-        {!talk && (
-          <>
-            <IconButton
-              label={silenced ? "Notifications (muted)" : "Notifications"}
-              onClick={onOpenNotifications}
-              data-notifications-bell
-            >
-              {silenced ? <BellOffIcon size={20} /> : <BellIcon size={20} />}
-            </IconButton>
-            {pinned}
-            <IconButton
-              label="Scale Lab"
-              active={scaleOpen}
-              onClick={onToggleScale}
-              className="max-md:hidden!"
-            >
-              <BoltIcon
-                size={20}
-                className={scaleOpen ? "text-[var(--pc-amber)]" : ""}
+          <SearchBox
+            value={search}
+            onChange={setSearch}
+            onSearch={onSearch}
+            className="@max-[640px]:hidden!"
+            inputClassName="w-[168px] transition-[width] focus:w-[260px]"
+          />
+          {searchOpen && (
+            // A narrow header has no room for the box: it takes the header's place
+            <div className="absolute inset-0 z-10 flex items-center gap-1.5 bg-[var(--pc-chat)] px-2 @min-[640px]:hidden!">
+              <SearchBox
+                value={search}
+                onChange={setSearch}
+                onSearch={(query) => {
+                  setSearchOpen(false);
+                  onSearch(query);
+                }}
+                onEscape={() => setSearchOpen(false)}
+                autoFocus
+                className="min-w-0 flex-1"
+                inputClassName="h-10! w-full text-base!"
               />
-            </IconButton>
-            <IconButton
-              label={membersOpen ? "Hide members" : "Show members"}
-              active={membersOpen}
-              onClick={onToggleMembers}
-            >
-              <UsersIcon size={20} />
-            </IconButton>
-          </>
-        )}
-        <IconButton
-          label="Search messages"
-          onClick={() => setSearchOpen(true)}
-          className="md:hidden!"
-        >
-          <SearchIcon size={20} />
-        </IconButton>
-        <SearchBox
-          value={search}
-          onChange={setSearch}
-          onSearch={onSearch}
-          className="max-md:hidden!"
-          inputClassName="w-[168px] transition-[width] focus:w-[260px]"
-        />
-        {searchOpen && (
-          // A phone's header has no room for the box: it takes the header's place
-          <div className="absolute inset-0 z-10 flex items-center gap-1.5 bg-[var(--pc-chat)] px-2 md:hidden!">
-            <SearchBox
-              value={search}
-              onChange={setSearch}
-              onSearch={(query) => {
-                setSearchOpen(false);
-                onSearch(query);
-              }}
-              onEscape={() => setSearchOpen(false)}
-              autoFocus
-              className="min-w-0 flex-1"
-              inputClassName="h-10! w-full text-base!"
-            />
-            <IconButton
-              label="Close search"
-              onClick={() => setSearchOpen(false)}
-            >
-              <CloseIcon size={20} />
-            </IconButton>
-          </div>
-        )}
+              <IconButton
+                label="Close search"
+                onClick={() => setSearchOpen(false)}
+              >
+                <CloseIcon size={20} />
+              </IconButton>
+            </div>
+          )}
+        </div>
       </header>
 
       {talk?.call}
@@ -886,6 +959,7 @@ export function ChatView({
                           active={listFocused && activeId === message.id}
                           is24h={is24h}
                           wide={wide}
+                          waiting={waiting.get(message.id)}
                           actions={actions}
                         />
                       </Shield>
@@ -955,7 +1029,7 @@ export function ChatView({
                 <span className="min-w-0 break-words">
                   {nameOf(confirmDelete.authorId, confirmDelete.authorName)}
                 </span>
-                <WebhookBadge authorId={confirmDelete.authorId} />
+                <AuthorBadge authorId={confirmDelete.authorId} />
               </div>
               <div className="pc-message-text line-clamp-4 text-[14px] text-[var(--pc-text-2)]">
                 {plainText(confirmDelete.content)}
@@ -1003,6 +1077,35 @@ export function ChatView({
         members={mentionable}
         recentAuthors={recentAuthors}
         chat={`${writer}|${channel.id}`}
+        above={(text) => (
+          <BotHint
+            text={text}
+            replyToId={replyTo?.authorId ?? null}
+            state={state}
+            channel={talk ? null : channel}
+            talkWith={talk?.withId ?? null}
+            notify={notify}
+          />
+        )}
+        works={
+          working.length > 0 && (
+            <BotWorkLine
+              works={working}
+              nameOf={botName}
+              mayStop={(work) =>
+                work.askerId === me.id ||
+                faces.get(work.botId)?.owner === me.id ||
+                (!talk && canModerate)
+              }
+              onStop={(work) =>
+                api
+                  .stopBot(work.serverId, work.runId)
+                  .then(() => works.end(work.runId))
+                  .catch((e: Error) => notify(e.message))
+              }
+            />
+          )
+        }
       />
     </section>
   );

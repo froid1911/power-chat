@@ -8,6 +8,7 @@ import {
   namespaceSchemaOf,
 } from "@powerhousedao/shared/processors";
 import { sql } from "kysely";
+import { isBotMember } from "./bots/author.js";
 import type { DriveLevel } from "./drive-access.js";
 import { LastKnown } from "./last-known.js";
 import { can, permissionsOf, type ServerState } from "./permissions.js";
@@ -302,10 +303,13 @@ export function outranks(
   );
 }
 
-/** The members who may do everything. */
+/** The people who may do everything. A bot can't manage, whatever @everyone may do. */
 export function administrators(state: ServerState): string[] {
   return state.members
-    .filter((member) => permissionsOf(state, member.id).has("ADMINISTRATOR"))
+    .filter(
+      ({ id }) =>
+        !isBotMember(id) && permissionsOf(state, id).has("ADMINISTRATOR"),
+    )
     .map((member) => member.id);
 }
 

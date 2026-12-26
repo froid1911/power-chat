@@ -15,6 +15,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ChatApi, OwnProfile, Profile } from "./api.js";
+import type { BotFaces, Faces } from "./bot-faces.js";
+import { isBot } from "./bots.js";
 import { type Details, freshDetails, knownDetails } from "./details.js";
 import { type Pictures, picturesAt } from "./pictures.js";
 import type { WebhookFaces } from "./webhook-faces.js";
@@ -31,6 +33,8 @@ type Profiles = {
   pictures: Pictures | null;
   /** The pictures of webhooks, which aren't people. */
   faces: WebhookFaces | null;
+  /** The bots; null outside a chat. */
+  bots: BotFaces | null;
 };
 
 const NOBODY: Profiles = {
@@ -38,6 +42,7 @@ const NOBODY: Profiles = {
   former: [],
   pictures: null,
   faces: null,
+  bots: null,
 };
 const ProfilesContext = createContext<Profiles>(NOBODY);
 
@@ -49,6 +54,7 @@ export function ProfilesProvider({
   signedIn,
   onServerChange,
   faces,
+  bots,
   children,
 }: {
   api: ChatApi;
@@ -60,6 +66,7 @@ export function ProfilesProvider({
   /** Calls back when the server's members may have changed. */
   onServerChange: (listener: () => void) => () => void;
   faces: WebhookFaces;
+  bots: BotFaces;
   children: ReactNode;
 }) {
   const [found, setFound] = useState<{
@@ -118,8 +125,8 @@ export function ProfilesProvider({
     };
   }, [api, serverId, fromRenown, pictures, myId, signedIn, onServerChange]);
   const value = useMemo(
-    (): Profiles => ({ ...found, pictures, faces }),
-    [found, pictures, faces],
+    (): Profiles => ({ ...found, pictures, faces, bots }),
+    [found, pictures, faces, bots],
   );
   return (
     <ProfilesContext.Provider value={value}>
@@ -159,22 +166,44 @@ export function useNames(): (userId: string, name: string) => string {
 }
 
 /**
- * Someone's picture, or a webhook's, ready to show. Null without one,
+ * Someone's picture, or a webhook's or bot's, ready to show. Null without one,
  * undefined until that is known and when it can't be loaded.
  */
 export function usePicture(
   userId: string | undefined,
 ): string | null | undefined {
-  const { pictures, faces } = useContext(ProfilesContext);
+  const { pictures, faces, bots } = useContext(ProfilesContext);
   const address =
     userId && /^0x[\da-f]{40}$/i.test(userId) ? userId.toLowerCase() : null;
   const webhook = userId && isWebhook(userId) ? userId : null;
+  const bot = userId && isBot(userId) ? userId : null;
   const [from, id] = webhook ? [faces, webhook] : [pictures, address];
   const watch = useCallback(
-    (changed: () => void) => (from && id ? from.watch(id, changed) : () => {}),
-    [from, id],
+    (changed: () => void) =>
+      bot
+        ? (bots?.subscribe(changed) ?? (() => {}))
+        : from && id
+          ? from.watch(id, changed)
+          : () => {},
+    [from, id, bots, bot],
   );
-  return useSyncExternalStore(watch, () => (from && id ? from.of(id) : null));
+  return useSyncExternalStore(watch, () =>
+    bot ? bots?.pictureOf(bot) : from && id ? from.of(id) : null,
+  );
+}
+
+const NO_BOTS: Faces = new Map();
+const nobody = () => NO_BOTS;
+const never = () => () => {};
+
+/** The bots that are known, by member id. */
+export function useBotFaces(): Faces {
+  const { bots } = useContext(ProfilesContext);
+  return useSyncExternalStore(
+    bots?.subscribe ?? never,
+    bots?.known ?? nobody,
+    nobody,
+  );
 }
 
 /**

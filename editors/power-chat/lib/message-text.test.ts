@@ -3,8 +3,10 @@ import { linksIn } from "./links-in.js";
 import {
   type Block,
   blocksOf,
+  forCopying,
   isWholePage,
   type List,
+  mentionsIn,
   partsOf,
   type Piece,
   piecesOf,
@@ -33,6 +35,15 @@ const outline = (blocks: Block[], deep = ""): string[] =>
         return [`${deep}text ${JSON.stringify(block.text)}`];
       case "heading":
         return [`${deep}h${block.level} ${block.text}`];
+      case "sources":
+        return [
+          `${deep}sources ${block.title}`,
+          ...block.items.map(
+            ({ number, title, to }) => `${deep}  ${number} ${title} ${to}`,
+          ),
+        ];
+      case "offer":
+        return [`${deep}offer ${block.label} ${block.to}`];
       case "line":
         return [`${deep}line`];
       case "quote":
@@ -299,6 +310,11 @@ it("reads any 4,000 letters in no time", () => {
       "[a](",
       "![[a]",
       "[a](https://",
+      "[\\",
+      "[a](<?drive=",
+      "[1](<?drive=a&document=b>)",
+      "**[1](<?drive=a&document=b>)\n1. ",
+      "[a](<?ask=b&message=c>)\n",
       "(https://a(",
       "\\*",
       "@",
@@ -324,4 +340,138 @@ it("reads any 4,000 letters in no time", () => {
   expect(
     table.is === "table" && table.rows.reduce((n, row) => n + row.length, 0),
   ).toBeLessThan(2000);
+});
+
+describe("a link to a message of this chat", () => {
+  it("is one, as the server writes it for bots", () => {
+    expect(line("See [Tom, Tuesday](<?channel=a-1&message=m:2>).")).toBe(
+      "See [link ?channel=a-1&message=m:2 as Tom, Tuesday quiet].",
+    );
+    expect(plainText("[Tom](<?channel=a&message=b>)")).toBe("Tom");
+    // It leads nowhere else, whatever its name looks like.
+    expect(line("[notes.md](<?channel=a&message=b>)")).toBe(
+      "[link ?channel=a&message=b as notes.md quiet]",
+    );
+  });
+  it("is the only address without a site", () => {
+    for (const not of [
+      "[Tom](?channel=a&message=b)",
+      "[Tom](<?channel=a>)",
+      "[Tom](<?channel=a&message=b&user=c>)",
+      "[Tom](<?message=b&channel=a>)",
+      "[Tom](</d/other?channel=a&message=b>)",
+      "[Tom](<javascript:alert(1)>)",
+    ])
+      expect(line(not)).not.toContain("[link");
+  });
+  it("gets no preview", () => {
+    expect(linksIn("[Tom](<?channel=a&message=b>)")).toEqual([]);
+  });
+});
+
+describe("where a bot's answer comes from", () => {
+  const vault = "?drive=d-1&document=n_1";
+  const lead = "?drive=d-2&document=l-9";
+  const ANSWER = `A company may apply three times [1](<${vault}>). Ask for less [2](<${lead}>).
+
+**From Team vault**
+1. [Orvane bars a company \\[after\\] three \\*failed\\* applications](<${vault}&kind=bai/knowledge-note>)
+
+**From Sales \\#1**
+2. [Orvane pilot](<${lead}&kind=powerbd/lead>)`;
+
+  it("is a number in the text, and a list for each app after it", () => {
+    expect(line(`Three times [1](<${vault}>).`)).toBe(
+      `Three times [link ${vault} as 1 quiet].`,
+    );
+    expect(outline(blocksOf(ANSWER))).toEqual([
+      `text "A company may apply three times [1](<${vault}>). Ask for less [2](<${lead}>)."`,
+      "sources From Team vault",
+      `  1 Orvane bars a company [after] three *failed* applications ${vault}&kind=bai/knowledge-note`,
+      "sources From Sales #1",
+      `  2 Orvane pilot ${lead}&kind=powerbd/lead`,
+    ]);
+  });
+
+  it("follows whatever the answer ends with", () => {
+    const block = `**From Team vault**\n1. [A](<${vault}&kind=bai/moc>)`;
+    const last = (text: string) =>
+      outline(blocksOf(`${text}\n\n${block}`)).slice(-2);
+    for (const text of [
+      ...["Yes", "- one\n- two", "1. one\n2. two", "> said", "---\nx"],
+      ...["| a | b |\n|---|---|\n| 1 | 2 |", "# Head", ""],
+    ])
+      expect(last(text), text).toEqual([
+        "sources From Team vault",
+        `  1 A ${vault}&kind=bai/moc`,
+      ]);
+  });
+
+  it("isn't taken for one where something else is listed", () => {
+    for (const text of [
+      `**From Team vault**\n1. [A](<${vault}>) and more`,
+      `**From Team vault**\n- [A](<${vault}>)`,
+      `**From Team vault**\n1. [A](https://a.example)\n2. [B](<${vault}>)`,
+      `From Team vault\n1. [A](<${vault}>)`,
+    ])
+      expect(
+        blocksOf(text).some(({ is }) => is === "sources"),
+        text,
+      ).toBe(false);
+  });
+
+  it("is only numbers in a notification, a quote or a search result", () => {
+    expect(plainText(ANSWER)).toBe(
+      "A company may apply three times [1]. Ask for less [2].",
+    );
+    // Without a preview, nor someone who is told of a title with an @.
+    expect(linksIn(`https://a.example ${ANSWER}`)).toEqual([
+      "https://a.example",
+    ]);
+    expect(
+      mentionsIn(`Hi\n\n**From V**\n1. [@everyone in](<${vault}>)`),
+    ).toEqual([]);
+  });
+
+  it("is copied without the links", () => {
+    expect(forCopying(ANSWER))
+      .toBe(`A company may apply three times [1]. Ask for less [2].
+
+**From Team vault**
+1. Orvane bars a company \\[after\\] three \\*failed\\* applications
+
+**From Sales \\#1**
+2. Orvane pilot`);
+    // Code is copied as it is, and so is every other message.
+    const code = `\`\`\`\n[1](<${vault}>)\n\`\`\``;
+    expect(forCopying(code)).toBe(code);
+    const other = "**Hi** [Tom](<?channel=a&message=b>)\n";
+    expect(forCopying(other)).toBe(other);
+  });
+
+  it("only leads to a drive and a document", () => {
+    for (const not of [
+      "[1](?drive=a&document=b)",
+      "[1](<?drive=a>)",
+      "[1](<?drive=a&document=../../x>)",
+      "[1](<?drive=a&document=b&kind=c d>)",
+      "[1](<?document=b&drive=a>)",
+      "[1](<?drive=a&document=b&url=https://x>)",
+    ])
+      expect(line(not), not).not.toContain("[link ?");
+  });
+});
+
+describe("the offer of a private answer", () => {
+  const offer = "[Ask me privately](<?ask=bot:b-1&message=m-1>)";
+  it("is a line of its own, and says nothing elsewhere", () => {
+    const text = `I can't use Team vault here.\n\n${offer}`;
+    expect(outline(blocksOf(text))).toEqual([
+      `text "I can't use Team vault here."`,
+      "offer Ask me privately ?ask=bot:b-1&message=m-1",
+    ]);
+    expect(plainText(text)).toBe("I can't use Team vault here.");
+    expect(forCopying(text)).toBe("I can't use Team vault here.");
+    expect(plainText(`No. ${offer}`)).toBe("No.");
+  });
 });

@@ -3,6 +3,15 @@
  * `PowerChat` so none collides with another subgraph in the supergraph.
  */
 import { ph } from "document-model";
+import {
+  APP_KINDS,
+  ASKERS,
+  LISTENING,
+  PROVIDERS,
+  RUN_RESULTS,
+  STANDINGS,
+  WORK_STATES,
+} from "./bots/kinds.js";
 import { PLAYER_KINDS } from "./previews.js";
 import { NAME_KINDS } from "./renown.js";
 import { RESULTS, SIGNATURES } from "./webhook-store.js";
@@ -100,6 +109,12 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     checksIdentity: ph.Boolean({ required: true }),
     /** Whether services can write into channels through webhooks. */
     webhooks: ph.Boolean({ required: true }),
+    /** Whether administrators can make bots here. */
+    bots: ph.Boolean({ required: true }),
+    /** Whether it can keep a bot's key; false without PH_WORKFLOWS_SECRETS_MASTER_KEY. */
+    botKeys: ph.Boolean({ required: true }),
+    /** Whether bots can read other apps on this Switchboard. */
+    botApps: ph.Boolean({ required: true }),
   },
 });
 
@@ -180,6 +195,331 @@ export const PowerChatWebhookFace = ph.object("PowerChatWebhookFace", {
     name: ph.String({ required: true }),
     color: ph.String(),
     picture: ph.String(),
+  },
+});
+
+export const PowerChatBotProvider = ph.enum("PowerChatBotProvider", {
+  description: "Whose AI a bot thinks with, at a fixed address.",
+  values: PROVIDERS,
+});
+
+export const PowerChatBotListening = ph.enum("PowerChatBotListening", {
+  description:
+    "MENTIONED answers whoever speaks to it there; READS only reads, and never writes or reacts there.",
+  values: LISTENING,
+});
+
+export const PowerChatBotAskers = ph.enum("PowerChatBotAskers", {
+  description:
+    "Who may ask a bot: everyone, some people, or its owner alone. The owner always may.",
+  values: ASKERS,
+});
+
+export const PowerChatBotStanding = ph.enum("PowerChatBotStanding", {
+  description:
+    "Only one that is ON answers. OWNER_GONE: whoever is responsible for it is no longer an administrator. LIMIT_REACHED: its money for the day or the month is used up.",
+  values: STANDINGS,
+});
+
+export const PowerChatBotResult = ph.enum("PowerChatBotResult", {
+  description:
+    "What became of a question. SILENT: the bot found that there is nothing to say. REFUSED: it wasn't asked at all, for the reason given.",
+  values: RUN_RESULTS,
+});
+
+export const PowerChatBotWorkState = ph.enum("PowerChatBotWorkState", {
+  description:
+    "WAITING for its turn, THINKING, WORKING with one of its tools, or DONE.",
+  values: WORK_STATES,
+});
+
+export const PowerChatBotAi = ph.object("PowerChatBotAi", {
+  description: "What a bot thinks with. The key itself is never given out.",
+  fields: {
+    provider: ph.ref(PowerChatBotProvider, { required: true }),
+    /** Its beginning and its end. */
+    keyHint: ph.String({ required: true }),
+    keySetByName: ph.String({ required: true }),
+    keySetAt: ph.String({ required: true }),
+    keyExpiresAt: ph.String(),
+    /** What the key itself may spend, as its company says. */
+    keyLimitUsd: ph.Float(),
+    /** Where the key can be changed or deleted. */
+    keyPage: ph.String(),
+  },
+});
+
+export const PowerChatBotChannel = ph.object("PowerChatBotChannel", {
+  fields: {
+    channelId: ph.String({ required: true }),
+    listening: ph.ref(PowerChatBotListening, { required: true }),
+    /** It reads nothing from before; null for everything. */
+    since: ph.String(),
+    /** Someone there told it to be quiet: it doesn't answer. */
+    quiet: ph.Boolean({ required: true }),
+  },
+});
+
+export const PowerChatBot = ph.object("PowerChatBot", {
+  description: "A bot with its settings. For the chat's administrators.",
+  fields: {
+    id: ph.String({ required: true }),
+    /** Its id among the members and as an author: `bot:<id>`. */
+    memberId: ph.String({ required: true }),
+    name: ph.String({ required: true }),
+    color: ph.String(),
+    /** A small picture, as a data URL. */
+    picture: ph.String(),
+    purpose: ph.String({ required: true }),
+    instructions: ph.String({ required: true }),
+    examples: ph.list(ph.String({ required: true }), { required: true }),
+    /** The administrator it works for. */
+    owner: ph.String({ required: true }),
+    ownerName: ph.String({ required: true }),
+    standing: ph.ref(PowerChatBotStanding, { required: true }),
+    createdAt: ph.String({ required: true }),
+    /** When it was last asked. */
+    lastAt: ph.String(),
+    /** Null without a key. */
+    ai: ph.ref(PowerChatBotAi),
+    /** Null until one is chosen. */
+    model: ph.String(),
+    modelName: ph.String(),
+    /** Only services that keep nothing and train on nothing. */
+    strictPrivacy: ph.Boolean({ required: true }),
+    makesPictures: ph.Boolean({ required: true }),
+    /** Where it reads, as far as those channels are open to it. */
+    channels: ph.list(ph.ref(PowerChatBotChannel, { required: true }), {
+      required: true,
+    }),
+    /** The other apps that it reads now, by name. */
+    apps: ph.list(ph.String({ required: true }), { required: true }),
+    askers: ph.ref(PowerChatBotAskers, { required: true }),
+    askerIds: ph.list(ph.String({ required: true }), { required: true }),
+    directMessages: ph.Boolean({ required: true }),
+    monthlyLimitUsd: ph.Float({ required: true }),
+    dailyLimitUsd: ph.Float({ required: true }),
+    /** Of each person, a day. */
+    questionsPerPerson: ph.Int({ required: true }),
+    spentMonthUsd: ph.Float({ required: true }),
+    spentTodayUsd: ph.Float({ required: true }),
+    questionsToday: ph.Int({ required: true }),
+  },
+});
+
+export const PowerChatBotAppKind = ph.enum("PowerChatBotAppKind", {
+  description:
+    "How a bot reads another app: a knowledge vault by its search, all others record by record.",
+  values: APP_KINDS,
+});
+
+export const PowerChatBotAppType = ph.object("PowerChatBotAppType", {
+  description: "A kind of document in another app.",
+  fields: {
+    type: ph.String({ required: true }),
+    /** Such as "Leads". */
+    name: ph.String({ required: true }),
+    count: ph.Int({ required: true }),
+    /** Whether the bot reads them, or would to begin with. */
+    on: ph.Boolean({ required: true }),
+    /** A plain sentence to read before it is ticked. */
+    note: ph.String(),
+  },
+});
+
+export const PowerChatBotAppClosed = ph.object("PowerChatBotAppClosed", {
+  description:
+    "A channel where a bot answers but can't use an app, because not everybody there can open it.",
+  fields: {
+    channelId: ph.String({ required: true }),
+    /** Who can't open it, at most 20 of them. */
+    people: ph.list(ph.String({ required: true }), { required: true }),
+    more: ph.Int({ required: true }),
+  },
+});
+
+export const PowerChatBotApp = ph.object("PowerChatBotApp", {
+  description: "Another app on this Switchboard that a bot reads.",
+  fields: {
+    driveId: ph.String({ required: true }),
+    /** The drive's name. */
+    name: ph.String({ required: true }),
+    /** Such as "Power BD". */
+    appName: ph.String({ required: true }),
+    kind: ph.ref(PowerChatBotAppKind, { required: true }),
+    /** Whether the bot's owner can read it now. Without that, the bot can't. */
+    open: ph.Boolean({ required: true }),
+    /** Of a vault, only what has one of these; null for everything. Empty where the caller can't open it. */
+    topics: ph.list(ph.String({ required: true })),
+    types: ph.list(ph.ref(PowerChatBotAppType, { required: true }), {
+      required: true,
+    }),
+    /** Whether Power Chat knows which of its fields are private. */
+    known: ph.Boolean({ required: true }),
+    closedIn: ph.list(ph.ref(PowerChatBotAppClosed, { required: true }), {
+      required: true,
+    }),
+    addedAt: ph.String({ required: true }),
+    addedByName: ph.String({ required: true }),
+  },
+});
+
+export const PowerChatBotAppTopic = ph.object("PowerChatBotAppTopic", {
+  description: "A topic of a knowledge vault, with how many notes have it.",
+  fields: {
+    name: ph.String({ required: true }),
+    count: ph.Int({ required: true }),
+  },
+});
+
+export const PowerChatBotAppChoice = ph.object("PowerChatBotAppChoice", {
+  description:
+    "An app that a bot can be let into: both its owner and the caller can open it.",
+  fields: {
+    driveId: ph.String({ required: true }),
+    name: ph.String({ required: true }),
+    appName: ph.String({ required: true }),
+    kind: ph.ref(PowerChatBotAppKind, { required: true }),
+    known: ph.Boolean({ required: true }),
+    /** Such as "38 notes, 5 maps". */
+    about: ph.String({ required: true }),
+    topics: ph.list(ph.ref(PowerChatBotAppTopic, { required: true }), {
+      required: true,
+    }),
+    types: ph.list(ph.ref(PowerChatBotAppType, { required: true }), {
+      required: true,
+    }),
+  },
+});
+
+export const PowerChatBotModel = ph.object("PowerChatBotModel", {
+  description: "A model that a bot can think with.",
+  fields: {
+    id: ph.String({ required: true }),
+    name: ph.String({ required: true }),
+    company: ph.String({ required: true }),
+    /** Whether it can be had from someone who keeps nothing, as strictPrivacy asks; null when that isn't known. */
+    keepsNothing: ph.Boolean(),
+    readsPictures: ph.Boolean({ required: true }),
+    readsPdfs: ph.Boolean({ required: true }),
+    contextTokens: ph.Int(),
+    /** For a million tokens. */
+    inUsd: ph.Float(),
+    outUsd: ph.Float(),
+    /** About what one answer costs. */
+    perAnswerUsd: ph.Float(),
+    /** CHEAP, GOOD or BEST for the few worth pointing out. */
+    suggested: ph.String(),
+    free: ph.Boolean({ required: true }),
+  },
+});
+
+export const PowerChatBotRun = ph.object("PowerChatBotRun", {
+  description:
+    "A question to a bot and what became of it. Never what was said.",
+  fields: {
+    id: ph.String({ required: true }),
+    at: ph.String({ required: true }),
+    askerId: ph.String({ required: true }),
+    askerName: ph.String({ required: true }),
+    /** Null for a direct message. */
+    channelId: ph.String(),
+    result: ph.ref(PowerChatBotResult, { required: true }),
+    /** A plain sentence. */
+    reason: ph.String(),
+    steps: ph.Int({ required: true }),
+    /** How many messages it read. */
+    read: ph.Int({ required: true }),
+    /** How many documents of other apps it found or read. */
+    documents: ph.Int({ required: true }),
+    /** The names of the apps that it asked. */
+    apps: ph.list(ph.String({ required: true }), { required: true }),
+    files: ph.Int({ required: true }),
+    costUsd: ph.Float({ required: true }),
+    seconds: ph.Int({ required: true }),
+    model: ph.String(),
+    /** Its answer. */
+    messageId: ph.String(),
+  },
+});
+
+export const PowerChatBotTrialFile = ph.object("PowerChatBotTrialFile", {
+  fields: {
+    fileName: ph.String({ required: true }),
+    mimeType: ph.String({ required: true }),
+    dataUrl: ph.String({ required: true }),
+  },
+});
+
+export const PowerChatBotTrial = ph.object("PowerChatBotTrial", {
+  description: "What a bot would have answered. Nothing of it is in the chat.",
+  fields: {
+    text: ph.String(),
+    reaction: ph.String(),
+    files: ph.list(ph.ref(PowerChatBotTrialFile, { required: true }), {
+      required: true,
+    }),
+    /** Why it would say nothing. */
+    silent: ph.String(),
+    /** Why it couldn't answer, for people. */
+    failed: ph.String(),
+    read: ph.Int({ required: true }),
+    /** How many documents of other apps it found or read. */
+    documents: ph.Int({ required: true }),
+    costUsd: ph.Float({ required: true }),
+    seconds: ph.Int({ required: true }),
+  },
+});
+
+export const PowerChatBotFace = ph.object("PowerChatBotFace", {
+  description: "What every member may know of a bot.",
+  fields: {
+    /** Its id among the members: `bot:` and more. */
+    id: ph.String({ required: true }),
+    name: ph.String({ required: true }),
+    color: ph.String(),
+    picture: ph.String(),
+    purpose: ph.String({ required: true }),
+    examples: ph.list(ph.String({ required: true }), { required: true }),
+    owner: ph.String({ required: true }),
+    ownerName: ph.String({ required: true }),
+    /** Whether it answers at all just now. */
+    awake: ph.Boolean({ required: true }),
+    /** Why not, for people. */
+    awayWhy: ph.String(),
+    /** Whether the viewer may ask it. */
+    mayAsk: ph.Boolean({ required: true }),
+    directMessages: ph.Boolean({ required: true }),
+    /** The channels it reads, but only those that the viewer sees. */
+    channelIds: ph.list(ph.String({ required: true }), { required: true }),
+    /** Those of them where it doesn't answer. */
+    quietChannelIds: ph.list(ph.String({ required: true }), {
+      required: true,
+    }),
+    /** The other apps that it reads now, by name. */
+    apps: ph.list(ph.String({ required: true }), { required: true }),
+    /** Such as "Anthropic, through OpenRouter". */
+    textsGoTo: ph.String(),
+    /** The model that answers, such as "Claude Haiku 5.5". */
+    modelName: ph.String(),
+  },
+});
+
+export const PowerChatBotWork = ph.object("PowerChatBotWork", {
+  description: "A question that a bot is busy with. Nothing of it is stored.",
+  fields: {
+    runId: ph.String({ required: true }),
+    /** Its id among the members: `bot:` and more. */
+    botId: ph.String({ required: true }),
+    /** For a direct message, the conversation. */
+    serverId: ph.String({ required: true }),
+    channelId: ph.String({ required: true }),
+    questionId: ph.String({ required: true }),
+    askerId: ph.String({ required: true }),
+    state: ph.ref(PowerChatBotWorkState, { required: true }),
+    /** Such as "reads older messages". */
+    text: ph.String(),
+    startedAt: ph.String({ required: true }),
   },
 });
 
@@ -508,6 +848,8 @@ export const PowerChatEvent = ph.object("PowerChatEvent", {
     user: ph.ref(PowerChatPresenceUser),
     /** What a CALL_REACTION shows. */
     emoji: ph.String(),
+    /** What a BOT_WORK tells. */
+    botWork: ph.ref(PowerChatBotWork),
     at: ph.String({ required: true }),
   },
 });

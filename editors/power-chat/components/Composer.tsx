@@ -1,7 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Attachment, ChatMessage, Gif } from "../lib/api.js";
 import { pageName } from "../lib/code-block.js";
 import { drafts } from "../lib/drafts.js";
+import { after, prompts } from "../lib/prompts.js";
 import { expandShortcodes } from "../lib/format.js";
 import { isWholePage } from "../lib/message-text.js";
 import { useNames } from "../lib/profiles.js";
@@ -13,7 +20,7 @@ import {
 } from "../lib/mentions.js";
 import type { Uploads } from "../lib/uploads.js";
 import { CloseIcon, PlusCircleIcon, SendIcon, SmileIcon } from "./icons.js";
-import { WebhookBadge } from "./ui.js";
+import { AuthorBadge } from "./ui.js";
 import { EmojiPicker } from "./EmojiPicker.js";
 import { GifPicker } from "./GifPicker.js";
 import { UploadTray } from "./UploadTray.js";
@@ -41,6 +48,8 @@ export function Composer({
   gifs = false,
   onSendGif,
   chat,
+  above,
+  works,
 }: {
   channelName: string;
   disabledReason: string | null;
@@ -60,6 +69,10 @@ export function Composer({
   onSendGif?: (gif: Gif) => void;
   /** Which chat it writes in: what isn't sent waits there. */
   chat: string;
+  /** What to tell whoever writes this, over the box. */
+  above?: (text: string) => ReactNode;
+  /** What bots are doing, beside who is typing. */
+  works?: ReactNode;
 }) {
   const [text, setText] = useState(() => drafts.get(chat));
   useEffect(() => drafts.set(chat, text), [chat, text]);
@@ -132,6 +145,21 @@ export function Composer({
     el.setSelectionRange(at, at);
   }, [text]);
 
+  // A question from a bot's card lands here, and waits to be sent.
+  useEffect(() => {
+    if (disabledReason) return;
+    return prompts.listen((words) => {
+      const el = ref.current;
+      if (!el) return;
+      const next = after(el.value, words);
+      pendingCaret.current = next.length;
+      setText(next);
+      setCaret(next.length);
+      // The same words again change nothing, but the box takes the keyboard.
+      el.focus();
+    }, chat);
+  }, [disabledReason, chat]);
+
   const hasFiles = uploads?.ready ?? false;
   const waiting = uploads?.uploading ?? false;
   const canSend =
@@ -168,6 +196,7 @@ export function Composer({
           onChoose={choose}
         />
       )}
+      {above?.(text)}
       {replyTo && (
         <div className="flex items-center justify-between rounded-t-xl bg-[#231e33] px-4 py-2 text-[13.5px] text-[var(--pc-text-2)]">
           <span className="truncate">
@@ -175,7 +204,7 @@ export function Composer({
             <span className="font-semibold text-[var(--pc-text)]">
               {nameOf(replyTo.authorId, replyTo.authorName)}
             </span>{" "}
-            <WebhookBadge authorId={replyTo.authorId} />
+            <AuthorBadge authorId={replyTo.authorId} />
           </span>
           <button
             type="button"
@@ -381,24 +410,21 @@ export function Composer({
           <SendIcon size={18} />
         </button>
       </div>
-      <div
-        className="flex h-6 items-center gap-1.5 px-1 text-[12.5px] text-[var(--pc-text-2)]"
-        aria-live="polite"
-      >
-        {typingLine && (
-          <>
-            <span className="flex items-center gap-[3px]">
-              <span className="pc-typing-dot" />
-              <span className="pc-typing-dot" />
-              <span className="pc-typing-dot" />
-            </span>
-            <span>
-              <span className="font-semibold text-[var(--pc-text)]">
-                {typingLine}
-              </span>
-            </span>
-          </>
+      <div className="relative flex min-h-6 items-center gap-1.5 px-1 text-[12.5px] text-[var(--pc-text-2)]">
+        {(typingLine || works) && (
+          <span aria-hidden="true" className="flex items-center gap-[3px]">
+            <span className="pc-typing-dot" />
+            <span className="pc-typing-dot" />
+            <span className="pc-typing-dot" />
+          </span>
         )}
+        <span
+          aria-live="polite"
+          className="min-w-0 truncate font-semibold text-[var(--pc-text)] empty:hidden"
+        >
+          {typingLine}
+        </span>
+        {works}
       </div>
     </div>
   );

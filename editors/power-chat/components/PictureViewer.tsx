@@ -35,7 +35,7 @@ import { deepest, fitWhole, type Size, turned } from "../lib/zoom.js";
 import { ChevronIcon, CloseIcon, MinusIcon, PlusIcon } from "./icons.js";
 import { RiskyDownload, useFile } from "./MessageFiles.js";
 import { PictureTools, Tool, useOwnFile, ZoomTools } from "./PictureTools.js";
-import { Avatar, WebhookBadge } from "./ui.js";
+import { Avatar, AuthorBadge } from "./ui.js";
 
 /** What stays free around a picture on a computer, for the buttons. */
 const FRAME = 64;
@@ -275,7 +275,7 @@ export function PictureViewer({
           <div className="min-w-0 flex-1 px-1">
             <p className="flex items-baseline gap-2 text-[15px] leading-tight font-semibold">
               <span className="truncate">{author}</span>
-              <WebhookBadge authorId={message.authorId} />
+              <AuthorBadge authorId={message.authorId} />
             </p>
             <p className="flex text-[12.5px] whitespace-pre text-white/70">
               <time

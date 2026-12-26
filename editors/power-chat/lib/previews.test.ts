@@ -196,6 +196,8 @@ describe("previews", () => {
     expect(showsLinks({ ...message, pending: true })).toBe(false);
     expect(showsLinks({ ...message, failed: true })).toBe(false);
     expect(showsLinks({ ...message, content: "See it" })).toBe(false);
+    // What a bot links to may be made up.
+    expect(showsLinks({ ...message, authorId: "bot:1" })).toBe(false);
   });
 
   it("have a name that can be read out", () => {

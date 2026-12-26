@@ -94,6 +94,12 @@ export type ChatFeatures = {
    * Switchboard, which has none, doesn't say.
    */
   webhooks?: boolean;
+  /** Whether bots can take part; an older Switchboard doesn't say. */
+  bots?: boolean;
+  /** Whether it can keep the keys of their AIs. */
+  botKeys?: boolean;
+  /** Whether they can read other apps; one from before that doesn't say. */
+  botApps?: boolean;
 };
 /** How a webhook makes sure that a message comes from its service. */
 export type WebhookSignature = "NONE" | "GITHUB" | "STRIPE" | "TOKEN" | "HMAC";
@@ -402,6 +408,248 @@ export type ChatStats = {
   recentBuckets: BucketInfo[];
   tookMs: number;
 };
+// ── bots ──────────────────────────────────────────────────────────────────
+
+export type BotProvider =
+  | "OPENROUTER"
+  | "OPENAI"
+  | "ANTHROPIC"
+  | "GOOGLE"
+  | "XAI";
+/** In one channel: it answers when mentioned, or reads and never writes. */
+export type BotListening = "MENTIONED" | "READS";
+export type BotAskers = "EVERYONE" | "PEOPLE" | "OWNER";
+/** Whether it works, and why not; only one that is ON does. */
+export type BotStanding =
+  | "ON"
+  | "NO_AI"
+  | "PAUSED"
+  | "OWNER_GONE"
+  | "KEY_REFUSED"
+  | "NO_CREDIT"
+  | "LIMIT_REACHED";
+export type BotResult =
+  | "WAITING"
+  | "RUNNING"
+  | "ANSWERED"
+  | "REACTED"
+  | "SILENT"
+  | "STOPPED"
+  | "FAILED"
+  | "REFUSED";
+/** What is known of a bot's key. The key itself never comes back. */
+export type BotAi = {
+  provider: BotProvider;
+  /** Its beginning and end, such as sk-or-v1-…abcd. */
+  keyHint: string;
+  keySetByName: string;
+  keySetAt: string;
+  keyExpiresAt: string | null;
+  /** What it may spend at its provider; null without a limit, or unknown. */
+  keyLimitUsd: number | null;
+  /** The provider's page about this key. */
+  keyPage: string | null;
+};
+export type BotChannel = {
+  channelId: string;
+  listening: BotListening;
+  /** It reads from then on; null for everything, also older messages. */
+  since: string | null;
+  quiet: boolean;
+};
+/** A bot as administrators see it. */
+export type Bot = {
+  /** Without the `bot:` that its member id begins with. */
+  id: string;
+  memberId: string;
+  name: string;
+  color: string | null;
+  /** A data URL. */
+  picture: string | null;
+  purpose: string;
+  instructions: string;
+  examples: string[];
+  owner: string;
+  ownerName: string;
+  standing: BotStanding;
+  createdAt: string;
+  lastAt: string | null;
+  ai: BotAi | null;
+  model: string | null;
+  modelName: string | null;
+  strictPrivacy: boolean;
+  makesPictures: boolean;
+  channels: BotChannel[];
+  askers: BotAskers;
+  askerIds: string[];
+  directMessages: boolean;
+  monthlyLimitUsd: number;
+  dailyLimitUsd: number;
+  questionsPerPerson: number;
+  spentMonthUsd: number;
+  spentTodayUsd: number;
+  questionsToday: number;
+  /** The names of the apps it reads, where there is such a thing. */
+  apps?: string[];
+};
+/** What someone sets; the rest is the server's, or set on its own. */
+export type BotInput = Pick<
+  Bot,
+  | "name"
+  | "color"
+  | "picture"
+  | "purpose"
+  | "instructions"
+  | "examples"
+  | "model"
+  | "strictPrivacy"
+  | "makesPictures"
+  | "askers"
+  | "askerIds"
+  | "directMessages"
+  | "monthlyLimitUsd"
+  | "dailyLimitUsd"
+  | "questionsPerPerson"
+>;
+export type BotModel = {
+  id: string;
+  name: string;
+  company: string;
+  /** Whether it is offered without anyone keeping what is sent. */
+  keepsNothing: boolean | null;
+  readsPictures: boolean;
+  readsPdfs: boolean;
+  contextTokens: number | null;
+  /** Dollars for a million tokens. */
+  inUsd: number | null;
+  outUsd: number | null;
+  /** What a usual answer costs, in dollars. */
+  perAnswerUsd: number | null;
+  suggested: "CHEAP" | "GOOD" | "BEST" | null;
+  free: boolean;
+};
+/** One question to a bot and what came of it, without anybody's words. */
+export type BotRun = {
+  id: string;
+  at: string;
+  askerId: string;
+  askerName: string;
+  /** Null for a direct message. */
+  channelId: string | null;
+  result: BotResult;
+  /** A sentence for people. */
+  reason: string | null;
+  steps: number;
+  /** Messages it read for it. */
+  read: number;
+  files: number;
+  costUsd: number;
+  seconds: number;
+  model: string | null;
+  messageId: string | null;
+  /** Documents of other apps it read, and the names of those apps. */
+  documents?: number;
+  apps?: string[];
+};
+/** An answer that only the person trying it out sees. */
+export type BotTrial = {
+  text: string | null;
+  reaction: string | null;
+  files: Array<{ fileName: string; mimeType: string; dataUrl: string }>;
+  /** Why it said nothing. */
+  silent: string | null;
+  failed: string | null;
+  read: number;
+  /** Documents of other apps. */
+  documents?: number;
+  costUsd: number;
+  seconds: number;
+};
+/** A knowledge vault, which is searched, or an app full of records. */
+export type BotAppKind = "VAULT" | "RECORDS";
+/** One kind of record in an app. */
+export type BotAppType = {
+  /** Its document type. */
+  type: string;
+  /** In words: "Leads". */
+  name: string;
+  count: number;
+  /** Whether the bot reads these. */
+  on: boolean;
+  /** Something to know about them, such as what stays out. */
+  note: string | null;
+};
+/** An app that a bot reads. */
+export type BotApp = {
+  driveId: string;
+  /** What the drive is called: "Team vault". */
+  name: string;
+  /** What kind of app it is: "Knowledge vault". */
+  appName: string;
+  kind: BotAppKind;
+  /** Whether the bot's owner may open it now; else the bot can't read it. */
+  open: boolean;
+  /** Of a vault: only notes with one of these; null for everything. */
+  topics: string[] | null;
+  types: BotAppType[];
+  /** Whether Power Chat knows which of its fields are private. */
+  known: boolean;
+  /** Channels it answers in where not everybody can open the app. */
+  closedIn: Array<{ channelId: string; people: string[]; more: number }>;
+  addedAt: string;
+  addedByName: string;
+};
+/** An app that a bot could read, or reads already. */
+export type BotAppChoice = Pick<
+  BotApp,
+  "driveId" | "name" | "appName" | "kind" | "known" | "types"
+> & {
+  /** What is in it: "38 notes, 5 maps". */
+  about: string;
+  topics: Array<{ name: string; count: number }>;
+};
+/** A bot as every member sees it. */
+export type BotFace = {
+  /** As messages name their author: `bot:` and its id. */
+  id: string;
+  name: string;
+  color: string | null;
+  picture: string | null;
+  purpose: string;
+  examples: string[];
+  owner: string;
+  ownerName: string;
+  /** Whether it answers now, and if not, why. */
+  awake: boolean;
+  awayWhy: string | null;
+  /** Whether the person looking may ask it. */
+  mayAsk: boolean;
+  directMessages: boolean;
+  /** Only those that the person looking can see. */
+  channelIds: string[];
+  quietChannelIds: string[];
+  /** Who gets to read what it reads: "Anthropic, through OpenRouter". */
+  textsGoTo: string | null;
+  /** Left out by a Switchboard that doesn't tell members. */
+  modelName?: string | null;
+  /** The names of the apps it reads besides the chat. */
+  apps?: string[];
+};
+/** What a bot does at the moment, for one question. */
+export type BotWork = {
+  runId: string;
+  /** With its `bot:`. */
+  botId: string;
+  serverId: string;
+  channelId: string;
+  questionId: string;
+  askerId: string;
+  state: "WAITING" | "THINKING" | "WORKING" | "DONE";
+  /** What comes after its name: "reads older messages". */
+  text: string | null;
+  startedAt: string;
+};
+
 export type PresenceUser = {
   userId: string;
   userName: string;
@@ -431,7 +679,9 @@ export type ChatEvent = {
     /** Read by the viewer, on this device or another. */
     | "READ"
     /** The viewer is using the chat, in this window or another. */
-    | "IN_USE";
+    | "IN_USE"
+    /** A bot works on an answer; told again until it is done. */
+    | "BOT_WORK";
   serverId: string;
   channelId: string | null;
   messageId: string | null;
@@ -439,6 +689,8 @@ export type ChatEvent = {
   user: PresenceUser | null;
   /** What a CALL_REACTION shows. */
   emoji: string | null;
+  /** What BOT_WORK is about; only asked for where there are bots. */
+  botWork?: BotWork | null;
   at: string;
 };
 
@@ -449,6 +701,14 @@ const MEETING_VAULT =
 const WEBHOOK =
   "id name color picture channelId url signature signatureHeader hasSecret mentions standing madeBy madeByName createdAt lastAt lastResult";
 const DELIVERY = "id at result reason kind bytes count messageId";
+const BOT =
+  "id memberId name color picture purpose instructions examples owner ownerName standing createdAt lastAt ai { provider keyHint keySetByName keySetAt keyExpiresAt keyLimitUsd keyPage } model modelName strictPrivacy makesPictures channels { channelId listening since quiet } askers askerIds directMessages monthlyLimitUsd dailyLimitUsd questionsPerPerson spentMonthUsd spentTodayUsd questionsToday";
+const BOT_APP =
+  "driveId name appName kind open topics types { type name count on note } known closedIn { channelId people more } addedAt addedByName";
+const BOT_FACE =
+  "id name color picture purpose examples owner ownerName awake awayWhy mayAsk directMessages channelIds quietChannelIds textsGoTo";
+const BOT_WORK =
+  "runId botId serverId channelId questionId askerId state text startedAt";
 const REPLY =
   "id authorId authorName authorColor content deleted attachmentCount";
 export const MESSAGE = `id serverId channelId bucketId authorId authorName authorColor content createdAt editedAt deleted replyToId reply { ${REPLY} } reactions { emoji count userIds } attachments { id ref fileName mimeType sizeBytes width height }`;
@@ -533,6 +793,8 @@ async function authorization(): Promise<Record<string, string>> {
 const ANSWER_MS = 30_000;
 /** Made-up history takes the time it takes. */
 const SEED_MS = 10 * 60_000;
+/** A bot may take five minutes for an answer. */
+const BOT_MS = 6 * 60_000;
 
 /** No answer from the chat itself: worth trying again. */
 const unreachable = (status?: number) =>
@@ -548,6 +810,9 @@ const PUSH_SETTINGS =
 /** What an older Switchboard answers when it is asked for something new. */
 const isUnknownThere = (error: unknown) =>
   /cannot query field/i.test((error as Error).message);
+/** The field it doesn't know. */
+const unknownIn = (error: unknown): string =>
+  /cannot query field "(\w+)"/i.exec((error as Error).message)?.[1] ?? "";
 
 type Answer<T> = {
   data?: T;
@@ -556,8 +821,52 @@ type Answer<T> = {
 
 /** Switchboards from before 1.17.0, without pins; asked again after a reload. */
 const withoutPins = new Set<string>();
+/** Those whose bots can read other apps; only they are asked about it. */
+const withBotApps = new Set<string>();
+/** What a server offers, in the order in which it learned to. */
+const NEWER_FEATURES = ["webhooks", "bots", "botKeys", "botApps"];
 /** Fields that a server turned out not to have; asked for again after a reload. */
 const withoutNewer = new Set<string>();
+
+/**
+ * Which Switchboards have bots: only there may a stream ask what they do, as
+ * any other would refuse it whole. Kept, so that the next visit's first
+ * stream asks for the right thing already.
+ */
+const botsAt = createBotsAt();
+function createBotsAt() {
+  const KEY = "power-chat:bots-at";
+  const listeners = new Set<() => void>();
+  let known: string[] | null = null;
+  const read = (): string[] => {
+    try {
+      const kept: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+      if (Array.isArray(kept))
+        return kept.filter((at): at is string => typeof at === "string");
+    } catch {
+      // Unreadable, or no storage: it is found out again.
+    }
+    return [];
+  };
+  return {
+    has: (base: string): boolean => (known ??= read()).includes(base),
+    set(base: string, has: boolean): void {
+      known ??= read();
+      if (known.includes(base) === has) return;
+      known = has ? [...known, base] : known.filter((at) => at !== base);
+      try {
+        localStorage.setItem(KEY, JSON.stringify(known));
+      } catch {
+        // It lasts as long as the page then.
+      }
+      for (const listener of [...listeners]) listener();
+    },
+    watch(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+}
 
 export class ChatApi {
   readonly endpoint: string;
@@ -629,7 +938,8 @@ export class ChatApi {
     try {
       return await ask(fields);
     } catch (error) {
-      if (!/cannot query field/i.test((error as Error).message)) throw error;
+      // Another field may be the new one: whoever asked for that knows.
+      if (!fields.split(/\W+/).includes(unknownIn(error))) throw error;
       withoutNewer.add(key);
       return ask("");
     }
@@ -888,19 +1198,25 @@ export class ChatApi {
    * nothing. Fails when it can't be reached: that says nothing about it.
    */
   async features(): Promise<ChatFeatures> {
-    const ask = async (newer: string) => {
+    const ask = async (newer: string[]) => {
       const data = await this.call<{ powerChatFeatures: ChatFeatures }>(
-        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice recording recordingsPath recordingDays transcribedBy summarizedBy checksIdentity${newer} } }`,
+        `{ powerChatFeatures { ${["files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice recording recordingsPath recordingDays transcribedBy summarizedBy checksIdentity", ...newer].join(" ")} } }`,
       );
       return data.powerChatFeatures;
     };
     try {
       // One that doesn't know the newest refuses to tell the rest, too. It is
       // asked for it again next time: it may have been updated since.
-      return await ask(" webhooks").catch((error: unknown) => {
+      const features = await ask(NEWER_FEATURES).catch((error: unknown) => {
         if (!isUnknownThere(error)) throw error;
-        return ask("");
+        // It has all that came before what it doesn't know.
+        const at = NEWER_FEATURES.indexOf(unknownIn(error));
+        return ask(NEWER_FEATURES.slice(0, Math.max(0, at)));
       });
+      botsAt.set(this.graphqlBase, features.bots !== undefined);
+      if (features.botApps) withBotApps.add(this.graphqlBase);
+      else withBotApps.delete(this.graphqlBase);
+      return features;
     } catch (error) {
       if ((error as ChatApiError).code === "UNREACHABLE") throw error;
       return {
@@ -1530,6 +1846,302 @@ export class ChatApi {
     return new URL(url, new URL(this.graphqlBase).origin).toString();
   }
 
+  // ── bots ────────────────────────────────────────────────────────────────
+
+  /** Only where they are known: these are asked for once it told so. */
+  private get readsApps(): boolean {
+    return withBotApps.has(this.graphqlBase);
+  }
+  private get botFields(): string {
+    return this.readsApps ? `${BOT} apps` : BOT;
+  }
+
+  /** All bots of a chat, for its administrators. */
+  async bots(serverId: string, userId: string): Promise<Bot[]> {
+    const data = await this.call<{ powerChatBots: Bot[] }>(
+      `query($serverId:String!,$userId:String!){ powerChatBots(serverId:$serverId,userId:$userId){ ${this.botFields} } }`,
+      { serverId, userId },
+    );
+    return data.powerChatBots;
+  }
+
+  /** What was asked of one lately, the newest first, 50 at a time. */
+  async botRuns(
+    serverId: string,
+    userId: string,
+    botId: string,
+    before: string | null = null,
+  ): Promise<BotRun[]> {
+    const data = await this.call<{ powerChatBotRuns: BotRun[] }>(
+      `query($serverId:String!,$userId:String!,$botId:String!,$before:String){ powerChatBotRuns(serverId:$serverId,userId:$userId,botId:$botId,before:$before){ id at askerId askerName channelId result reason steps read files costUsd seconds model messageId${this.readsApps ? " documents apps" : ""} } }`,
+      { serverId, userId, botId, before },
+    );
+    return data.powerChatBotRuns;
+  }
+
+  /** The models a provider offers; some only list them for a key. */
+  async botModels(
+    serverId: string,
+    userId: string,
+    provider: BotProvider,
+    botId: string,
+  ): Promise<BotModel[]> {
+    const data = await this.call<{ powerChatBotModels: BotModel[] }>(
+      `query($serverId:String!,$userId:String!,$provider:PowerChatBotProvider!,$botId:String){ powerChatBotModels(serverId:$serverId,userId:$userId,provider:$provider,botId:$botId){ id name company keepsNothing readsPictures readsPdfs contextTokens inUsd outUsd perAnswerUsd suggested free } }`,
+      { serverId, userId, provider, botId },
+    );
+    return data.powerChatBotModels;
+  }
+
+  /** The bots of a chat, as everyone in it may see them. */
+  async botFaces(serverId: string): Promise<BotFace[]> {
+    const { powerChatBotFaces } = await this.withNewer(" apps", (apps) =>
+      this.withNewer(" modelName", (newer) =>
+        this.call<{ powerChatBotFaces: BotFace[] }>(
+          `query($serverId:String!,$viewerId:String!){ powerChatBotFaces(serverId:$serverId,viewerId:$viewerId){ ${BOT_FACE}${newer}${apps} } }`,
+          { serverId, viewerId: this.viewerId },
+        ),
+      ),
+    );
+    return powerChatBotFaces;
+  }
+
+  /** What bots are doing now, for an app that didn't hear them begin. */
+  async botWork(serverId: string): Promise<BotWork[]> {
+    const data = await this.call<{ powerChatBotWork: BotWork[] }>(
+      `query($serverId:String!,$viewerId:String!){ powerChatBotWork(serverId:$serverId,viewerId:$viewerId){ ${BOT_WORK} } }`,
+      { serverId, viewerId: this.viewerId },
+    );
+    return data.powerChatBotWork;
+  }
+
+  /** Makes a bot, or changes the one with that id. */
+  async saveBot(
+    serverId: string,
+    userId: string,
+    botId: string | null,
+    input: BotInput,
+  ): Promise<Bot> {
+    const data = await this.call<{ powerChatSaveBot: Bot }>(
+      `mutation($serverId:String!,$userId:String!,$botId:String,$name:String!,$color:String,$picture:String,$purpose:String!,$instructions:String!,$examples:[String!]!,$model:String,$strictPrivacy:Boolean!,$makesPictures:Boolean!,$askers:PowerChatBotAskers!,$askerIds:[String!]!,$directMessages:Boolean!,$monthlyLimitUsd:Float!,$dailyLimitUsd:Float!,$questionsPerPerson:Int!){ powerChatSaveBot(serverId:$serverId,userId:$userId,botId:$botId,name:$name,color:$color,picture:$picture,purpose:$purpose,instructions:$instructions,examples:$examples,model:$model,strictPrivacy:$strictPrivacy,makesPictures:$makesPictures,askers:$askers,askerIds:$askerIds,directMessages:$directMessages,monthlyLimitUsd:$monthlyLimitUsd,dailyLimitUsd:$dailyLimitUsd,questionsPerPerson:$questionsPerPerson){ ${this.botFields} } }`,
+      { serverId, userId, botId, ...input },
+    );
+    return data.powerChatSaveBot;
+  }
+
+  /** Lets it into a channel, or changes what it does there. */
+  async setBotChannel(
+    serverId: string,
+    userId: string,
+    botId: string,
+    channelId: string,
+    listening: BotListening,
+    olderMessages: boolean,
+  ): Promise<Bot> {
+    const data = await this.call<{ powerChatSetBotChannel: Bot }>(
+      `mutation($serverId:String!,$userId:String!,$botId:String!,$channelId:String!,$listening:PowerChatBotListening!,$olderMessages:Boolean!){ powerChatSetBotChannel(serverId:$serverId,userId:$userId,botId:$botId,channelId:$channelId,listening:$listening,olderMessages:$olderMessages){ ${this.botFields} } }`,
+      { serverId, userId, botId, channelId, listening, olderMessages },
+    );
+    return data.powerChatSetBotChannel;
+  }
+
+  async removeBotChannel(
+    serverId: string,
+    userId: string,
+    botId: string,
+    channelId: string,
+  ): Promise<Bot> {
+    const data = await this.call<{ powerChatRemoveBotChannel: Bot }>(
+      `mutation($serverId:String!,$userId:String!,$botId:String!,$channelId:String!){ powerChatRemoveBotChannel(serverId:$serverId,userId:$userId,botId:$botId,channelId:$channelId){ ${this.botFields} } }`,
+      { serverId, userId, botId, channelId },
+    );
+    return data.powerChatRemoveBotChannel;
+  }
+
+  /** Hands over a key. The provider is asked first; a refused one isn't kept. */
+  async setBotKey(
+    serverId: string,
+    userId: string,
+    botId: string,
+    provider: BotProvider,
+    key: string,
+  ): Promise<Bot> {
+    const data = await this.call<{ powerChatSetBotKey: Bot }>(
+      `mutation($serverId:String!,$userId:String!,$botId:String!,$provider:PowerChatBotProvider!,$key:String!){ powerChatSetBotKey(serverId:$serverId,userId:$userId,botId:$botId,provider:$provider,key:$key){ ${this.botFields} } }`,
+      { serverId, userId, botId, provider, key },
+    );
+    return data.powerChatSetBotKey;
+  }
+
+  async removeBotKey(
+    serverId: string,
+    userId: string,
+    botId: string,
+  ): Promise<Bot> {
+    const data = await this.call<{ powerChatRemoveBotKey: Bot }>(
+      `mutation($serverId:String!,$userId:String!,$botId:String!){ powerChatRemoveBotKey(serverId:$serverId,userId:$userId,botId:$botId){ ${this.botFields} } }`,
+      { serverId, userId, botId },
+    );
+    return data.powerChatRemoveBotKey;
+  }
+
+  /** Where to sign in with OpenRouter, which then leads back to `returnTo`. */
+  async beginBotLogin(
+    serverId: string,
+    userId: string,
+    botId: string,
+    returnTo: string,
+  ): Promise<string> {
+    const data = await this.call<{ powerChatBeginBotLogin: string }>(
+      `mutation($serverId:String!,$userId:String!,$botId:String!,$returnTo:String!){ powerChatBeginBotLogin(serverId:$serverId,userId:$userId,botId:$botId,returnTo:$returnTo) }`,
+      { serverId, userId, botId, returnTo },
+    );
+    return data.powerChatBeginBotLogin;
+  }
+
+  /** Turns what OpenRouter sent along into the bot's key, on the server. */
+  async finishBotLogin(
+    serverId: string,
+    userId: string,
+    state: string,
+    code: string,
+  ): Promise<Bot> {
+    const data = await this.call<{ powerChatFinishBotLogin: Bot }>(
+      `mutation($serverId:String!,$userId:String!,$state:String!,$code:String!){ powerChatFinishBotLogin(serverId:$serverId,userId:$userId,state:$state,code:$code){ ${this.botFields} } }`,
+      { serverId, userId, state, code },
+    );
+    return data.powerChatFinishBotLogin;
+  }
+
+  /** Asks it something that nobody else sees. */
+  async tryBot(
+    serverId: string,
+    userId: string,
+    botId: string,
+    text: string,
+    before: ReadonlyArray<{ mine: boolean; text: string }>,
+  ): Promise<BotTrial> {
+    const data = await this.call<{ powerChatTryBot: BotTrial }>(
+      `mutation($serverId:String!,$userId:String!,$botId:String!,$text:String!,$before:String){ powerChatTryBot(serverId:$serverId,userId:$userId,botId:$botId,text:$text,before:$before){ text reaction files { fileName mimeType dataUrl } silent failed read${this.readsApps ? " documents" : ""} costUsd seconds } }`,
+      { serverId, userId, botId, text, before: JSON.stringify(before) },
+      BOT_MS,
+    );
+    return data.powerChatTryBot;
+  }
+
+  /** The apps a bot reads. */
+  async botApps(
+    serverId: string,
+    userId: string,
+    botId: string,
+  ): Promise<BotApp[]> {
+    const data = await this.call<{ powerChatBotApps: BotApp[] }>(
+      `query($serverId:String!,$userId:String!,$botId:String!){ powerChatBotApps(serverId:$serverId,userId:$userId,botId:$botId){ ${BOT_APP} } }`,
+      { serverId, userId, botId },
+    );
+    return data.powerChatBotApps;
+  }
+
+  /** What its owner may open here, also what it reads already. */
+  async botAppChoices(
+    serverId: string,
+    userId: string,
+    botId: string,
+  ): Promise<BotAppChoice[]> {
+    const data = await this.call<{ powerChatBotAppChoices: BotAppChoice[] }>(
+      `query($serverId:String!,$userId:String!,$botId:String!){ powerChatBotAppChoices(serverId:$serverId,userId:$userId,botId:$botId){ driveId name appName kind known about topics { name count } types { type name count on note } } }`,
+      { serverId, userId, botId },
+    );
+    return data.powerChatBotAppChoices;
+  }
+
+  /** Lets it read an app, or other things in one it reads. */
+  async setBotApp(
+    serverId: string,
+    userId: string,
+    botId: string,
+    driveId: string,
+    reads: { topics: string[] | null; types: string[] | null },
+  ): Promise<BotApp[]> {
+    const data = await this.call<{ powerChatSetBotApp: BotApp[] }>(
+      `mutation($serverId:String!,$userId:String!,$botId:String!,$driveId:String!,$topics:[String!],$types:[String!]){ powerChatSetBotApp(serverId:$serverId,userId:$userId,botId:$botId,driveId:$driveId,topics:$topics,types:$types){ ${BOT_APP} } }`,
+      { serverId, userId, botId, driveId, ...reads },
+    );
+    return data.powerChatSetBotApp;
+  }
+
+  async removeBotApp(
+    serverId: string,
+    userId: string,
+    botId: string,
+    driveId: string,
+  ): Promise<BotApp[]> {
+    const data = await this.call<{ powerChatRemoveBotApp: BotApp[] }>(
+      `mutation($serverId:String!,$userId:String!,$botId:String!,$driveId:String!){ powerChatRemoveBotApp(serverId:$serverId,userId:$userId,botId:$botId,driveId:$driveId){ ${BOT_APP} } }`,
+      { serverId, userId, botId, driveId },
+    );
+    return data.powerChatRemoveBotApp;
+  }
+
+  /** Not paused any more, it is the caller who answers for it. */
+  async pauseBot(
+    serverId: string,
+    userId: string,
+    botId: string,
+    paused: boolean,
+  ): Promise<Bot> {
+    const data = await this.call<{ powerChatPauseBot: Bot }>(
+      `mutation($serverId:String!,$userId:String!,$botId:String!,$paused:Boolean!){ powerChatPauseBot(serverId:$serverId,userId:$userId,botId:$botId,paused:$paused){ ${this.botFields} } }`,
+      { serverId, userId, botId, paused },
+    );
+    return data.powerChatPauseBot;
+  }
+
+  /** Ending it brings back only those that were paused this way. */
+  async pauseAllBots(
+    serverId: string,
+    userId: string,
+    paused: boolean,
+  ): Promise<Bot[]> {
+    const data = await this.call<{ powerChatPauseAllBots: Bot[] }>(
+      `mutation($serverId:String!,$userId:String!,$paused:Boolean!){ powerChatPauseAllBots(serverId:$serverId,userId:$userId,paused:$paused){ ${this.botFields} } }`,
+      { serverId, userId, paused },
+    );
+    return data.powerChatPauseAllBots;
+  }
+
+  async deleteBot(
+    serverId: string,
+    userId: string,
+    botId: string,
+  ): Promise<void> {
+    await this.call(
+      `mutation($serverId:String!,$userId:String!,$botId:String!){ powerChatDeleteBot(serverId:$serverId,userId:$userId,botId:$botId) }`,
+      { serverId, userId, botId },
+    );
+  }
+
+  /** Ends what a bot is working on, for good. */
+  async stopBot(serverId: string, runId: string): Promise<void> {
+    await this.call(
+      `mutation($serverId:String!,$userId:String!,$runId:String!){ powerChatStopBot(serverId:$serverId,userId:$userId,runId:$runId) }`,
+      { serverId, userId: this.viewerId, runId },
+    );
+  }
+
+  /** Silences it in one channel, or lets it answer there again. */
+  async quietBot(
+    serverId: string,
+    botId: string,
+    channelId: string,
+    quiet: boolean,
+  ): Promise<void> {
+    await this.call(
+      `mutation($serverId:String!,$userId:String!,$botId:String!,$channelId:String!,$quiet:Boolean!){ powerChatQuietBot(serverId:$serverId,userId:$userId,botId:$botId,channelId:$channelId,quiet:$quiet) }`,
+      { serverId, userId: this.viewerId, botId, channelId, quiet },
+    );
+  }
+
   // ── access to the drive ─────────────────────────────────────────────────
   // Asked of Switchboard itself, which checks the signed-in caller by its own
   // rules. Power Chat has no say in it.
@@ -1788,7 +2400,8 @@ export class ChatApi {
   ): () => void {
     return this.stream(
       "powerChatEvents",
-      `subscription($serverId:String!,$viewerId:String){ powerChatEvents(serverId:$serverId,viewerId:$viewerId){ ${EVENT} } }`,
+      (more) =>
+        `subscription($serverId:String!,$viewerId:String){ powerChatEvents(serverId:$serverId,viewerId:$viewerId){ ${EVENT}${more} } }`,
       { serverId, viewerId: this.viewerId },
       onEvent,
       onStatus,
@@ -1802,7 +2415,8 @@ export class ChatApi {
   ): () => void {
     return this.stream(
       "powerChatMyEvents",
-      `subscription($viewerId:String!){ powerChatMyEvents(viewerId:$viewerId){ ${EVENT} } }`,
+      (more) =>
+        `subscription($viewerId:String!){ powerChatMyEvents(viewerId:$viewerId){ ${EVENT}${more} } }`,
       { viewerId: this.viewerId },
       onEvent,
       onStatus,
@@ -1811,30 +2425,65 @@ export class ChatApi {
 
   private stream(
     field: "powerChatEvents" | "powerChatMyEvents",
-    query: string,
+    query: (more: string) => string,
     variables: Record<string, unknown>,
     onEvent: (event: ChatEvent) => void,
     onStatus?: (connected: boolean) => void,
   ): () => void {
+    const open = () =>
+      this.streamOnce(field, query, variables, onEvent, onStatus);
+    let hadBots = botsAt.has(this.graphqlBase);
+    let stop = open();
+    // It turned out to have bots, or none any more: it is asked anew.
+    const stopWatching = botsAt.watch(() => {
+      const hasBots = botsAt.has(this.graphqlBase);
+      if (hasBots === hadBots) return;
+      hadBots = hasBots;
+      stop();
+      onStatus?.(false);
+      stop = open();
+    });
+    return () => {
+      stopWatching();
+      stop();
+    };
+  }
+
+  private streamOnce(
+    field: "powerChatEvents" | "powerChatMyEvents",
+    query: (more: string) => string,
+    variables: Record<string, unknown>,
+    onEvent: (event: ChatEvent) => void,
+    onStatus?: (connected: boolean) => void,
+  ): () => void {
+    const more = botsAt.has(this.graphqlBase) ? ` botWork { ${BOT_WORK} }` : "";
+    /** An older one refused to tell of bots: it is asked without. */
+    const without = () => {
+      if (more) botsAt.set(this.graphqlBase, false);
+    };
     // Asked for by GET: Switchboard doesn't notice when someone leaves a
     // stream it was asked for by POST, and would keep serving it.
     const url = `${this.endpoint}/stream?${new URLSearchParams({
-      query,
+      query: query(more),
       variables: JSON.stringify(variables),
     }).toString()}`;
     return keepStream(
-      async (signal) =>
-        fetch(url, {
+      async (signal) => {
+        const response = await fetch(url, {
           headers: { accept: "text/event-stream", ...(await authorization()) },
           cache: "no-store",
           signal,
-        }),
+        });
+        if (response.status === 400) without();
+        return response;
+      },
       (data) => {
         const { data: said, errors } = JSON.parse(data) as {
           data?: Partial<Record<typeof field, ChatEvent>> | null;
           errors?: Answer<never>["errors"];
         };
         refusals.tell(errors?.[0]?.extensions?.code, variables);
+        if (errors?.some(isUnknownThere)) without();
         const event = said?.[field];
         if (event) onEvent(event);
       },

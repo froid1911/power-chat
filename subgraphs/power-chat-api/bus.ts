@@ -8,6 +8,7 @@
  * Switchboard process holds one bus; several replicas would need a shared
  * pub/sub such as Redis behind the same interface.
  */
+import type { Work } from "./bots/kinds.js";
 
 export type ChatEventKind =
   | "MESSAGE_CREATED"
@@ -27,6 +28,8 @@ export type ChatEventKind =
   | "CONVERSATION_UPDATED"
   /** A call in a conversation started, was answered or declined, or is over. */
   | "CALL"
+  /** A bot started on a question, went on, or is done with it. */
+  | "BOT_WORK"
   /** They read a channel up to `at`: for their other devices. */
   | "READ"
   /** They are using the chat, in one of their windows. */
@@ -40,6 +43,7 @@ export type ChatEvent = {
   message?: unknown;
   user?: unknown;
   emoji?: string;
+  botWork?: Work;
   /** Who should hear of it though they are no longer in it; never sent out. */
   also?: string[];
   /** The one person it is for, on whichever devices; never sent out. */

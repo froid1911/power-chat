@@ -44,8 +44,21 @@ export function linkTo({ drivePath, kind, id, messageId }: ChatLink): string {
   return `${drivePath}?${search.toString()}`;
 }
 
-/** What a link in a message leads to, if that is a chat in this Connect. */
-export function readLink(url: string, origin: string): ChatLink | null {
+/**
+ * What a link in a message leads to, if that is a chat in this Connect. One
+ * that has only `?channel=…&message=…` stays in the chat that is open, whose
+ * page is `here`.
+ */
+export function readLink(
+  url: string,
+  origin: string,
+  here = "",
+): ChatLink | null {
+  if (url.startsWith("?")) {
+    const drivePath = drivePathOf(here);
+    const place = placeIn(url);
+    return drivePath && place ? { drivePath, ...place } : null;
+  }
   if (!url.startsWith(`${origin}/`)) return null;
   const { pathname, search } = new URL(url);
   const drivePath = drivePathOf(pathname);

@@ -13,6 +13,7 @@ import type {
   LinkPreview,
   MessageLinks,
 } from "./api.js";
+import { isBot } from "./bots.js";
 import { isCallNote } from "./call-note.js";
 import { gifOf } from "./files.js";
 import { linksIn } from "./links-in.js";
@@ -49,10 +50,12 @@ type Heard = Pick<ChatEvent, "kind" | "messageId" | "message">;
 type Linking = Pick<
   ChatMessage,
   "id" | "content" | "deleted" | "pending" | "failed"
->;
+> & { authorId?: string };
 
 /** Whether a message shows what it links to, as it stands now. */
 export const showsLinks = (message: Linking): boolean =>
+  // What a bot writes may be made up, and so may an address in it.
+  !isBot(message.authorId ?? "") &&
   !message.deleted &&
   !message.pending &&
   !message.failed &&

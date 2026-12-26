@@ -1,0 +1,106 @@
+import { describe, expect, it } from "vitest";
+import {
+  beginningOf,
+  isMereThanks,
+  isStop,
+  notifyingFew,
+  speaksTo,
+  asReferences,
+  linkedIn,
+  withReferences,
+} from "./text.js";
+
+const people = [
+  { id: "bot:1", name: "Release Bot" },
+  { id: "bot:2", name: "Rel" },
+  { id: "ann", name: "Ann", former: ["Annie"] },
+  { id: "anna", name: "Anna" },
+];
+const [release, rel] = people;
+
+describe("who is spoken to", () => {
+  it.each([
+    ["@ReleaseBot hi", true, false],
+    ["@releasebot, hi", true, false],
+    ["hi @Release", true, false],
+    ["@Rel hi", false, true],
+    ["@Re hi", false, false],
+    ["@everyone", false, false],
+    ["ReleaseBot", false, false],
+    ["`@ReleaseBot`", false, false],
+  ])("%s", (text, first, second) => {
+    expect(speaksTo(text, release, people)).toBe(first);
+    expect(speaksTo(text, rel, people)).toBe(second);
+  });
+
+  it("knows a stop and mere thanks", () => {
+    for (const text of ["stop", "Stop!", "@Fred stop", "STOP."]) {
+      expect(isStop(text)).toBe(true);
+    }
+    for (const text of ["stop the server", "don't stop", "", "nonstop"]) {
+      expect(isStop(text)).toBe(false);
+    }
+    for (const text of ["thanks", "Thank you so much!", "👍", "ok danke"]) {
+      expect(isMereThanks(text)).toBe(true);
+    }
+    for (const text of ["thanks, but why?", "ok and now?", "hello"]) {
+      expect(isMereThanks(text)).toBe(false);
+    }
+  });
+});
+
+describe("mentions", () => {
+  it("counts only a name that is one person's, who can read it", () => {
+    const readers = people.filter(({ id }) => id !== "anna");
+    const made = (text: string) => notifyingFew(text, readers, people);
+    expect(made("@Ann hi")).toBe("@Ann hi");
+    expect(made("@Anna hi")).toBe("@\u200bAnna hi");
+    expect(made("mail ann@example.com")).toBe("mail ann@example.com");
+    expect(made("@Nobody hi")).toBe("@Nobody hi");
+  });
+});
+
+describe("references", () => {
+  const cited = (id: string) => (id === "m1" ? "?channel=c&message=x" : null);
+  it.each([
+    ["[Tom, Mon](message:m1)", "[Tom, Mon](<?channel=c&message=x>)"],
+    ["[Tom](<message:m1>)", "[Tom](<?channel=c&message=x>)"],
+    // It knows only UTC, and nobody reads that as their own time.
+    [
+      "[Tom, Mon 26 Dec, 03:53](message:m1)",
+      "[Tom, Mon 26 Dec](<?channel=c&message=x>)",
+    ],
+    ["[Tom](message:m2) said", "Tom said"],
+    ["[Tom](message:)", "Tom"],
+    ["He said so (message:m1, message:m2).", "He said so."],
+    ["[Tom](?dm=x&message=y)", "Tom"],
+    // One that it copied from an answer of its own, to a message that it read.
+    [
+      "[Tom, Mon, 03:53](<?channel=c&message=m1>)",
+      "[Tom, Mon](<?channel=c&message=x>)",
+    ],
+    [
+      "[a page](https://example.com/?q=1)",
+      "[a page](https://example.com/?q=1)",
+    ],
+  ])("%s", (text, made) => {
+    expect(withReferences(text, cited)).toBe(made);
+  });
+
+  it("reads links as it writes them", () => {
+    const known = (id: string) => (id === "x" ? "m7" : undefined);
+    const text =
+      "[Tom](<?channel=c&message=x>), see https://chat.example/d/chat?channel=c&message=x and [Ann](<?channel=c&message=z>), https://example.com/?message=q";
+    expect(linkedIn(text)).toEqual(["x", "z", "x", "q"]);
+    expect(asReferences(text, known)).toBe(
+      "[Tom](message:m7), see message:m7 and [Ann](<?channel=c&message=z>), https://example.com/?message=q",
+    );
+  });
+});
+
+it("cuts a long text at a paragraph, and closes its code", () => {
+  const text = `${"a".repeat(1200)}\n\n${"b".repeat(5000)}`;
+  expect(beginningOf(text)).toBe("a".repeat(1200));
+  const code = `Look:\n\`\`\`\n${"x\n".repeat(3000)}`;
+  expect(beginningOf(code).split("```").length % 2).toBe(1);
+});

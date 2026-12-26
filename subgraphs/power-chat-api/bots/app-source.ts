@@ -1,0 +1,170 @@
+/**
+ * Other apps as this Switchboard has them: their drives, who may read those,
+ * and their documents. It hands out what is there; the door in apps.ts says
+ * what of it a bot gets.
+ */
+import type { PHDocument } from "document-model";
+import type { AppDrive, AppsDeps } from "./apps.js";
+
+type Page = { results: PHDocument[]; next?: () => Promise<Page> };
+type Node = { kind: string; documentType?: string };
+
+export type AppSource = {
+  read: {
+    get(id: string): Promise<PHDocument>;
+    find(search: {
+      type?: string;
+      parentId?: string;
+      ids?: string[];
+    }): Promise<Page>;
+    drives: {
+      listNodes(
+        driveId: string,
+        parentFolder: undefined,
+        paging: { cursor: string; limit: number },
+      ): Promise<{ results: Node[]; nextCursor?: string }>;
+    };
+  };
+  /** The archive of all chats, once there is one. */
+  archiveId(): Promise<string | undefined>;
+  canRead(documentId: string, address: string | undefined): Promise<boolean>;
+  /** Whether single documents can be closed here at all. */
+  hasLists: boolean;
+  isAdmin(address: string): boolean;
+  /** Whether somebody has a grant on a drive, which counts for all in it. */
+  hasGrant(driveId: string, address: string): Promise<boolean>;
+  /** Asks a subgraph here, as someone. */
+  ask(
+    subgraph: string,
+    query: string,
+    variables: Record<string, unknown>,
+    address: string | undefined,
+  ): Promise<{
+    data?: Record<string, unknown> | null;
+    errors?: ReadonlyArray<{ message: string }>;
+  }>;
+};
+
+const DRIVES = ["powerhouse/document-drive", "powerhouse/reactor-drive"];
+const VAULT_SUBGRAPH = "knowledge-graph";
+const NODES_A_PAGE = 100;
+/** A vault that doesn't answer keeps nobody waiting for longer. */
+const PATIENCE_MS = 20_000;
+
+/** Grants go to wallets. A guest can read what anybody can. */
+const walletOf = (memberId: string | null): string | undefined =>
+  memberId !== null && /^0x[0-9a-f]{40}$/i.test(memberId)
+    ? memberId.toLowerCase()
+    : undefined;
+
+const isDeleted = ({ state }: PHDocument) =>
+  (state as { document?: { isDeleted?: boolean } }).document?.isDeleted ===
+  true;
+
+async function all(first: Page): Promise<PHDocument[]> {
+  const found = [...first.results];
+  let page = first;
+  while (page.next) {
+    page = await page.next();
+    found.push(...page.results);
+  }
+  return found.filter((document) => !isDeleted(document));
+}
+
+const asDrive = ({ header }: PHDocument): AppDrive => ({
+  id: header.id,
+  name: (header.name || header.slug || "A drive").slice(0, 255),
+  editor: header.meta?.preferredEditor ?? null,
+});
+
+export function appsOn(source: AppSource): AppsDeps {
+  const { read } = source;
+  /** The chats' own drives: a bot reads those by its list of channels. */
+  const isChats = async ({ header: { id, meta } }: PHDocument) =>
+    // One that nobody has opened yet has no chat in it.
+    meta?.preferredEditor === "power-chat" ||
+    id === (await source.archiveId()) ||
+    (await read.find({ type: "powerchat/chat-server", parentId: id })).results
+      .length > 0;
+  return {
+    async drives() {
+      const found = await Promise.all(
+        DRIVES.map(async (type) => all(await read.find({ type }))),
+      );
+      const drives: AppDrive[] = [];
+      for (const document of found.flat()) {
+        if (!(await isChats(document))) drives.push(asDrive(document));
+      }
+      return drives;
+    },
+    async drive(id) {
+      // Not `get`: that fails alike for what is gone and what can't be read.
+      const found = await Promise.all(
+        DRIVES.map((type) => read.find({ type, ids: [id] })),
+      );
+      const document = found
+        .flatMap(({ results }) => results)
+        .find(({ header }) => header.id === id);
+      if (!document || isDeleted(document) || (await isChats(document)))
+        return null;
+      return asDrive(document);
+    },
+    async typesIn(driveId) {
+      const types = new Map<string, number>();
+      let cursor: string | undefined = "";
+      while (cursor !== undefined) {
+        const page: { results: Node[]; nextCursor?: string } =
+          await read.drives.listNodes(driveId, undefined, {
+            cursor,
+            limit: NODES_A_PAGE,
+          });
+        for (const { documentType } of page.results) {
+          if (!documentType) continue;
+          types.set(documentType, (types.get(documentType) ?? 0) + 1);
+        }
+        cursor = page.nextCursor;
+      }
+      return types;
+    },
+    mayRead: (documentId, memberId) =>
+      source.canRead(documentId, walletOf(memberId)),
+    async readsAllIn(driveId, memberId) {
+      if (!source.hasLists) return true;
+      const address = walletOf(memberId);
+      if (!address) return false;
+      return source.isAdmin(address) || source.hasGrant(driveId, address);
+    },
+    async records(driveId, type) {
+      const found = await all(await read.find({ type, parentId: driveId }));
+      return found.map(({ header, state }) => ({
+        id: header.id,
+        type: header.documentType,
+        name: header.name,
+        changedAt: header.lastModifiedAtUtcIso,
+        // Only what everybody shares, not somebody's own part.
+        state: (state as { global?: unknown }).global ?? {},
+      }));
+    },
+    async askVault(owner, query, variables) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const tooLong = new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error("no answer in time")),
+          PATIENCE_MS,
+        );
+      });
+      try {
+        const { data, errors } = await Promise.race([
+          source.ask(VAULT_SUBGRAPH, query, variables, walletOf(owner)),
+          tooLong,
+        ]);
+        if (errors?.length || !data) {
+          throw new Error(errors?.at(0)?.message ?? "no answer");
+        }
+        return data;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}

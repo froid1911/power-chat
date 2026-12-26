@@ -1,6 +1,6 @@
 /** The members an @word could mean, shown above the composer while typing it. */
 import { mentionHandle } from "../lib/mentions.js";
-import { Avatar } from "./ui.js";
+import { Avatar, AuthorBadge } from "./ui.js";
 
 export type MentionCandidate = {
   id: string;
@@ -96,7 +96,7 @@ export function MentionSuggestions({
               />
             )}
             <span
-              className="min-w-0 truncate text-[14.5px] font-medium text-[var(--pc-text-2)]"
+              className="max-w-[62%] shrink-0 truncate text-[14.5px] font-medium text-[var(--pc-text-2)]"
               style={
                 !everyone && item.roleColor
                   ? { color: item.roleColor }
@@ -109,7 +109,8 @@ export function MentionSuggestions({
                 <Matched name={item.name} query={query} />
               )}
             </span>
-            <span className="ml-auto shrink-0 truncate pl-3 text-[12.5px] text-[var(--pc-text-3)]">
+            <AuthorBadge authorId={item.id} />
+            <span className="ml-auto min-w-0 truncate pl-3 text-[12.5px] text-[var(--pc-text-3)]">
               {everyone
                 ? "Everyone who can see this channel"
                 : `@${mentionHandle(item.name)}`}

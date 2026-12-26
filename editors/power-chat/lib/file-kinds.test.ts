@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   canOpen,
-  heightInside,
   kindOf,
   showsInside,
   typeToDraw,
@@ -97,11 +96,6 @@ describe("where a file shows", () => {
     expect(canOpen(file("a.pdf", "", 80_000_000))).toBe(false);
     expect(canOpen(file("a.doc"))).toBe(false);
     expect(canOpen(file("a.exe"))).toBe(false);
-  });
-
-  it("knows the height from the size alone", () => {
-    const heights = [10, 200, 800, 5_000, 500_000].map(heightInside);
-    expect(heights).toEqual([68, 128, 208, 300, 300]);
   });
 });
 

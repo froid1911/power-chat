@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { isBot } from "../lib/bots.js";
 import type { PresenceUser } from "../lib/api.js";
 import { useBackInHand } from "../lib/back.js";
 import type { Details } from "../lib/details.js";
@@ -18,9 +19,15 @@ import type { Me } from "../lib/identity.js";
 import { shortWallet } from "../lib/names.js";
 import { useNarrow } from "../lib/narrow.js";
 import { placeCard, type Side } from "../lib/place.js";
-import { useDetails, useNames, useRenownPage } from "../lib/profiles.js";
+import {
+  useBotFaces,
+  useDetails,
+  useNames,
+  useRenownPage,
+} from "../lib/profiles.js";
 import { type ServerState, visibleChannels } from "../lib/server.js";
 import { isWebhook } from "../lib/webhooks.js";
+import { BotProfile } from "./BotProfile.js";
 import {
   CheckIcon,
   CloseIcon,
@@ -31,7 +38,7 @@ import {
   VideoIcon,
 } from "./icons.js";
 import { RoleChip } from "./settings-parts.js";
-import { Avatar, PrimaryButton, tintOf } from "./ui.js";
+import { AuthorBadge, Avatar, PrimaryButton, tintOf } from "./ui.js";
 
 /** Someone as the place that shows them knows them, member or not. */
 export type Person = { id: string; name: string; color?: string | null };
@@ -86,6 +93,8 @@ export function ProfileCard({
   canWrite,
   onMessage,
   onCall,
+  onAsk,
+  quiet,
   onEdit,
   onClose,
 }: {
@@ -101,6 +110,10 @@ export function ProfileCard({
   onMessage: (() => void) | null;
   /** Null where nobody can call. */
   onCall: ((video: boolean) => void) | null;
+  /** For a bot: puts a question to it into the box. Null without a box. */
+  onAsk: ((question: string) => void) | null;
+  /** For a bot, in the channel that is open; null where that can't change. */
+  quiet: { on: boolean; change: (quiet: boolean) => void } | null;
   onEdit: () => void;
   onClose: () => void;
 }) {
@@ -112,6 +125,8 @@ export function ProfileCard({
   const name = nameOf(person.id, member?.name ?? person.name);
   const color = member?.avatarColor ?? person.color;
   const own = person.id === me.id;
+  const bot = isBot(person.id);
+  const face = useBotFaces().get(person.id);
   const guest = shortWallet(person.id) === null;
   // Where nobody is checked, guests write to each other like everyone.
   const unsure = guest && checksIdentity;
@@ -216,7 +231,7 @@ export function ProfileCard({
             name={name}
             color={color}
             size={88}
-            status={live || own ? "online" : "offline"}
+            status={live || own || face?.awake ? "online" : "offline"}
           />
         </div>
         <h2
@@ -224,102 +239,121 @@ export function ProfileCard({
           className="mt-1.5 break-words text-[20px] font-bold leading-tight"
         >
           {name}
+          {bot && (
+            <span className="ml-2 inline-flex align-[2px]">
+              <AuthorBadge authorId={person.id} />
+            </span>
+          )}
         </h2>
-        <Names name={name} details={details} guest={guest} />
+        {bot && (
+          <BotProfile
+            face={face}
+            state={state}
+            canWrite={canWrite}
+            onMessage={onMessage}
+            onAsk={onAsk}
+            quiet={quiet}
+          />
+        )}
+        {!bot && <Names name={name} details={details} guest={guest} />}
         {room && (
           <p className="mt-1 flex items-center gap-1.5 text-[13px] text-[var(--pc-teal)]">
             <SpeakerIcon size={14} /> In {room.name}
           </p>
         )}
-        {roles.length > 0 && (
+        {!bot && roles.length > 0 && (
           <div className="mt-2.5 flex flex-wrap gap-1.5">
             {roles.map((role) => (
               <RoleChip key={role.id} role={role} />
             ))}
           </div>
         )}
-        <div className="mt-3 space-y-3 rounded-xl bg-[var(--pc-chat)] p-3 text-[13.5px]">
-          {details?.bio && (
-            <p className="line-clamp-6 whitespace-pre-line break-words">
-              {details.bio}
-            </p>
-          )}
-          {!guest && <Address address={person.id} />}
-          <dl className="space-y-1.5">
-            <Row label="Joined this chat">
-              {member ? dateOf(member.joinedAt) : "Not in it any more"}
-            </Row>
-            {details?.since && (
-              <Row label="Joined Renown">{dateOf(details.since)}</Row>
+        {!bot && (
+          <>
+            <div className="mt-3 space-y-3 rounded-xl bg-[var(--pc-chat)] p-3 text-[13.5px]">
+              {details?.bio && (
+                <p className="line-clamp-6 whitespace-pre-line break-words">
+                  {details.bio}
+                </p>
+              )}
+              {!guest && <Address address={person.id} />}
+              <dl className="space-y-1.5">
+                <Row label="Joined this chat">
+                  {member ? dateOf(member.joinedAt) : "Not in it any more"}
+                </Row>
+                {details?.since && (
+                  <Row label="Joined Renown">{dateOf(details.since)}</Row>
+                )}
+                {!!details?.organizations.length && (
+                  <Row label="Organizations">
+                    {details.organizations
+                      .map((org) =>
+                        org.role && org.role !== "MEMBER"
+                          ? `${org.name} (${org.role.toLowerCase()})`
+                          : org.name,
+                      )
+                      .join(", ")}
+                  </Row>
+                )}
+                {details?.links.map((link) => (
+                  <Row key={link.url} label={link.label}>
+                    <a
+                      href={link.url}
+                      title={link.url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                      className="text-[#ffd08a] hover:underline"
+                    >
+                      {link.shown}
+                    </a>
+                  </Row>
+                ))}
+              </dl>
+              {details === undefined && !away && (
+                <div aria-hidden="true" className="pc-shimmer h-9 rounded-lg" />
+              )}
+              {away && (
+                <p className="text-[12.5px] text-[var(--pc-text-3)]">
+                  Renown doesn't answer right now, so there may be more to it.
+                </p>
+              )}
+            </div>
+            {own ? (
+              <PrimaryButton
+                className="mt-3 flex w-full items-center justify-center gap-2"
+                onClick={onEdit}
+              >
+                <EditIcon size={17} /> Edit profile
+              </PrimaryButton>
+            ) : unsure || !canWrite || !onMessage ? (
+              <p className="mt-3 text-[13px] text-[var(--pc-text-2)]">
+                {unsure
+                  ? "Guests can't get direct messages: anyone could claim to be them."
+                  : canWrite
+                    ? "Only people in this chat can get direct messages."
+                    : "Sign in with Renown to write to them."}
+              </p>
+            ) : (
+              <div className="mt-3 flex items-center gap-2">
+                <PrimaryButton className="flex-1" onClick={onMessage}>
+                  Message
+                </PrimaryButton>
+                {onCall && (
+                  <>
+                    <CallButton label="Call" onClick={() => onCall(false)}>
+                      <PhoneIcon size={18} />
+                    </CallButton>
+                    <CallButton
+                      label="Call with video"
+                      onClick={() => onCall(true)}
+                    >
+                      <VideoIcon size={19} />
+                    </CallButton>
+                  </>
+                )}
+              </div>
             )}
-            {!!details?.organizations.length && (
-              <Row label="Organizations">
-                {details.organizations
-                  .map((org) =>
-                    org.role && org.role !== "MEMBER"
-                      ? `${org.name} (${org.role.toLowerCase()})`
-                      : org.name,
-                  )
-                  .join(", ")}
-              </Row>
-            )}
-            {details?.links.map((link) => (
-              <Row key={link.url} label={link.label}>
-                <a
-                  href={link.url}
-                  title={link.url}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className="text-[#ffd08a] hover:underline"
-                >
-                  {link.shown}
-                </a>
-              </Row>
-            ))}
-          </dl>
-          {details === undefined && !away && (
-            <div aria-hidden="true" className="pc-shimmer h-9 rounded-lg" />
-          )}
-          {away && (
-            <p className="text-[12.5px] text-[var(--pc-text-3)]">
-              Renown doesn't answer right now, so there may be more to it.
-            </p>
-          )}
-        </div>
-        {own ? (
-          <PrimaryButton
-            className="mt-3 flex w-full items-center justify-center gap-2"
-            onClick={onEdit}
-          >
-            <EditIcon size={17} /> Edit profile
-          </PrimaryButton>
-        ) : unsure || !canWrite || !onMessage ? (
-          <p className="mt-3 text-[13px] text-[var(--pc-text-2)]">
-            {unsure
-              ? "Guests can't get direct messages: anyone could claim to be them."
-              : canWrite
-                ? "Only people in this chat can get direct messages."
-                : "Sign in with Renown to write to them."}
-          </p>
-        ) : (
-          <div className="mt-3 flex items-center gap-2">
-            <PrimaryButton className="flex-1" onClick={onMessage}>
-              Message
-            </PrimaryButton>
-            {onCall && (
-              <>
-                <CallButton label="Call" onClick={() => onCall(false)}>
-                  <PhoneIcon size={18} />
-                </CallButton>
-                <CallButton
-                  label="Call with video"
-                  onClick={() => onCall(true)}
-                >
-                  <VideoIcon size={19} />
-                </CallButton>
-              </>
-            )}
-          </div>
+          </>
         )}
       </div>
     </div>

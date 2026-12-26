@@ -45,3 +45,19 @@ describe("links into the chat", () => {
     expect(withoutPlace("/d/power-chat?dm=t")).toBe("/d/power-chat");
   });
 });
+
+describe("a link without a site", () => {
+  const url = "?channel=general&message=m1";
+  it("leads to a message of the chat that is open", () => {
+    expect(readLink(url, "https://c.example", "/d/team")).toEqual({
+      drivePath: "/d/team",
+      kind: "channel",
+      id: "general",
+      messageId: "m1",
+    });
+  });
+  it("leads nowhere without one", () => {
+    expect(readLink(url, "https://c.example", "/")).toBeNull();
+    expect(readLink(url, "https://c.example")).toBeNull();
+  });
+});

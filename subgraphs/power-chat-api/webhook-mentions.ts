@@ -21,16 +21,27 @@ const AT = /(?<![\p{L}\p{N}])@(?=[\p{L}\p{N}_.-])/gu;
  * behind each @ that would have, by the app's own rules, and nowhere else.
  */
 export function harmless(text: string, people: readonly Person[]): string {
+  return harmlessWhere(
+    text,
+    (handle) =>
+      meansAll(handle) ||
+      // Which of several people it means makes no difference here.
+      people.some(({ name, former }) => meansThem(handle, { name, former })),
+  );
+}
+
+/** Whether a mention is for everyone. */
+export const meansAll = (handle: string) => /^(?:everyone|here)$/i.test(handle);
+
+/** The same for the mentions that `isMeant` picks, and leaves the others. */
+export function harmlessWhere(
+  text: string,
+  isMeant: (handle: string) => boolean,
+): string {
   const known = new Map<string, boolean>();
   const means = (handle: string) => {
     let is = known.get(handle);
-    if (is === undefined) {
-      // Which of several people it means makes no difference here.
-      is =
-        /^(?:everyone|here)$/i.test(handle) ||
-        people.some(({ name, former }) => meansThem(handle, { name, former }));
-      known.set(handle, is);
-    }
+    if (is === undefined) known.set(handle, (is = isMeant(handle)));
     return is;
   };
   const isHarmless = (content: string) => !mentionsIn(content).some(means);

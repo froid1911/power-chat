@@ -15,6 +15,10 @@ export type Piece =
   | { is: "code"; text: string }
   | {
       is: "link";
+      /**
+       * An address, or `?channel=…&message=…` for a message of this chat, and
+       * `?drive=…&document=…` for a document of an app (see citations.ts).
+       */
       to: string;
       /** What it is called instead of its address. */
       in?: Piece[];
@@ -45,7 +49,17 @@ export type Block =
   | List
   | { is: "quote"; in: Block[] }
   | { is: "table"; align: Align[]; head: string[]; rows: string[][] }
-  | { is: "line" };
+  | { is: "line" }
+  | Sources
+  /** A bot offers a private answer; `to` says which, and to what question. */
+  | { is: "offer"; to: string; label: string };
+/** Where a bot's answer comes from: the documents of one app. */
+export type Sources = {
+  is: "sources";
+  /** As it is written: "From Team vault". */
+  title: string;
+  items: Array<{ number: number; to: string; title: string }>;
+};
 /** A message is text and blocks of code in turn. */
 export type Part = { text: string } | { language: string; code: string };
 
@@ -54,6 +68,11 @@ const DEEPEST = 5;
 
 const WORD = String.raw`[\p{L}\p{N}_]`;
 const LINK = String.raw`https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!?"'”’»]|\([^\s<>()]*\))`;
+/** What the server names a link of its own; a \] in it doesn't end it. */
+const NAME = String.raw`(?:\\[^\n]|[^[\]\\\n]|\[[^[\]\n]*\])+`;
+const ID = String.raw`[\w.:~%-]+`;
+const DOCUMENT = String.raw`drive=${ID}&document=${ID}(?:&kind=[\w.:~%/-]+)?`;
+const HERE = String.raw`\?(?:channel=${ID}&message=${ID}|${DOCUMENT}|ask=${ID}&message=${ID})`;
 /** What stands at a place in a line. Of two that begin there, the first counts. */
 const INLINE = new RegExp(
   [
@@ -71,6 +90,10 @@ const INLINE = new RegExp(
     String.raw`~~(?<s>[^~\n]+)~~`,
     // [its name](https://…), and a picture, which is only named.
     String.raw`!?\[(?<label>(?:[^[\]\n]|\[[^[\]\n]*\])*)\]\((?:<(?<to1>https?:\/\/[^\s<>]+)>|(?<to2>(?:https?:\/\/|mailto:)(?:[^\s<>()]|\([^\s<>()]*\))+))(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)`,
+    // [Tom, Tuesday](<?channel=…&message=…>): a message of this chat, as the
+    // server writes it for bots, or a document of an app that one has read.
+    // No other address without a site is a link.
+    String.raw`\[(?<label2>${NAME})\]\(<(?<here>${HERE})>\)`,
     String.raw`<(?<quiet>https?:\/\/[^\s<>]+)>`,
     `(?<link>${LINK})`,
     // Not in ann@example.com.
@@ -114,7 +137,8 @@ export function piecesOf(text: string, depth = 0): Piece[] {
     const [whole] = match;
     last = match.index + whole.length;
     const at = match.groups ?? {};
-    const to = at.to1 ?? at.to2;
+    const to = at.to1 ?? at.to2 ?? at.here;
+    const label = at.label ?? at.label2;
     const bold = at.b ?? at.b2;
     const italic = at.i ?? at.i2;
     if (at.code !== undefined)
@@ -129,18 +153,18 @@ export function piecesOf(text: string, depth = 0): Piece[] {
     else if (bold) add({ is: "b", in: inside(bold) });
     else if (italic) add({ is: "i", in: inside(italic) });
     else if (at.s) add({ is: "s", in: inside(at.s) });
-    else if (to && claimsAnother(at.label, to)) {
+    else if (to && !at.here && claimsAnother(label, to)) {
       // As it is written, so that everyone sees where it leads.
       const start = whole.indexOf("](") + 2;
       add(whole.slice(0, start));
-      add({ is: "link", to, ...(at.to1 && { quiet: true }) });
+      add({ is: "link", to, ...(!at.to2 && { quiet: true }) });
       add(whole.slice(start).replace(to, ""));
     } else if (to)
       add({
         is: "link",
         to,
-        ...(at.label.trim() && { in: withoutLinks(inside(at.label)) }),
-        ...(at.to1 && { quiet: true }),
+        ...(label.trim() && { in: withoutLinks(inside(label)) }),
+        ...(!at.to2 && { quiet: true }),
       });
     else if (at.quiet) add({ is: "link", to: at.quiet, quiet: true });
     else if (at.link) add({ is: "link", to: at.link });
@@ -275,8 +299,65 @@ function listAt(lines: string[], from: number) {
   return { blocks: nested(-2, 0), next: end };
 }
 
+/** The server's own lines: these have links that nothing else has. */
+const OFFER = new RegExp(
+  String.raw`^[ \t]*\[(${NAME})\]\(<(\?ask=${ID}&message=${ID})>\)[ \t]*$`,
+);
+const SOURCE = new RegExp(String.raw`^\[(${NAME})\]\(<(\?${DOCUMENT})>\)$`);
+const SOURCES_TITLE = /^[ \t]*\*\*(\S.*)\*\*[ \t]*$/;
+
+/** The documents of a list in which everything is one; null for any other. */
+function sourcesOf(block: Block | undefined): Sources["items"] | null {
+  if (block?.is !== "list" || !block.ordered) return null;
+  const items = block.items.map(({ number, text, in: inside }) => {
+    const [, title, to] = SOURCE.exec(text.trim()) ?? [];
+    return to && number !== null && inside.length === 0
+      ? { number, to, title: said(title) }
+      : null;
+  });
+  return items.every((item) => item !== null) ? items : null;
+}
+
+/** Finds where an answer comes from, and what else the server put under it. */
+function withSources(blocks: Block[]): Block[] {
+  const found: Block[] = [];
+  const words = (lines: string[]) => {
+    const text = lines.join("\n").replace(/^(?:[ \t]*\n)+|\s+$/g, "");
+    if (text) found.push({ is: "text", text });
+  };
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
+    if (block.is !== "text") {
+      found.push(block);
+      continue;
+    }
+    const lines = block.text.split("\n");
+    const items = sourcesOf(blocks[i + 1]);
+    const title = items && SOURCES_TITLE.exec(lines.at(-1) ?? "")?.[1];
+    if (title) lines.pop();
+    let from = 0;
+    for (const [at, line] of lines.entries()) {
+      const [, label, to] = OFFER.exec(line) ?? [];
+      if (!to) continue;
+      words(lines.slice(from, at));
+      found.push({ is: "offer", to, label: said(label) });
+      from = at + 1;
+    }
+    words(lines.slice(from));
+    if (!title) continue;
+    found.push({ is: "sources", title: said(title), items });
+    i++;
+  }
+  return found;
+}
+
 /** What a text is made of. One without any Markdown is itself, untouched. */
-export function blocksOf(text: string, depth = 0): Block[] {
+export function blocksOf(text: string): Block[] {
+  const blocks = blocksIn(text, 0);
+  return /\]\(<\?(?:drive|ask)=/.test(text) ? withSources(blocks) : blocks;
+}
+
+function blocksIn(text: string, depth: number): Block[] {
   const same: Block[] = [{ is: "text", text }];
   if (depth > DEEPEST || !MAY_BEGIN.test(text)) return same;
   const lines = text.split(/\r?\n/);
@@ -320,7 +401,7 @@ export function blocksOf(text: string, depth = 0): Block[] {
         if (!quote) break;
         inside.push(quote[1] ?? quote[2] ?? "");
       }
-      blocks.push({ is: "quote", in: blocksOf(inside.join("\n"), depth + 1) });
+      blocks.push({ is: "quote", in: blocksIn(inside.join("\n"), depth + 1) });
     } else {
       plain.push(unmarked(line));
       i++;
@@ -397,6 +478,9 @@ export const textsOf = (blocks: Block[]): string[] =>
       case "table":
         return [...block.head, ...block.rows.flat()];
       case "line":
+      // Names of documents, which lead nowhere but to them.
+      case "sources":
+      case "offer":
         return [];
     }
   });
@@ -416,12 +500,21 @@ export function mentionsIn(content: string): string[] {
   );
 }
 
+/** What a link says. A number that names a source stays one: [1]. */
+function linkWords(link: Extract<Piece, { is: "link" }>): string {
+  if (link.to.startsWith("?ask=")) return "";
+  const words = link.in ? wordsOf(link.in) : link.to;
+  return link.to.startsWith("?drive=") && /^\d+$/.test(words)
+    ? `[${words}]`
+    : words;
+}
+
 const wordsOf = (pieces: Piece[]): string =>
   pieces
     .map((piece) => {
       if (typeof piece === "string") return piece;
       if (piece.is === "code" || piece.is === "mention") return piece.text;
-      if (piece.is === "link") return piece.in ? wordsOf(piece.in) : piece.to;
+      if (piece.is === "link") return linkWords(piece);
       return wordsOf(piece.in);
     })
     .join("");
@@ -445,6 +538,9 @@ function linesOf(blocks: Block[]): string[] {
           row.map(said).filter(Boolean).join(" · "),
         );
       case "line":
+      // The numbers in the text are enough where there is only a line of it.
+      case "sources":
+      case "offer":
         return [];
     }
   });
@@ -468,3 +564,29 @@ export function plainText(content: string): string {
     .join("\n")
     .trim();
 }
+
+/**
+ * A message as it is copied: its Markdown, but where the documents of an app
+ * are named, only their numbers and names. The links to them are none outside
+ * of this chat.
+ */
+export function forCopying(content: string): string {
+  if (!/\]\(<\?(?:drive|ask)=/.test(content) || isWholePage(content))
+    return content;
+  return content
+    .split("```")
+    .map((part, i) => (i % 2 === 1 ? part : withoutSourceLinks(part)))
+    .join("```")
+    .trimEnd();
+}
+
+const SOURCE_LINK = new RegExp(
+  String.raw`\[(${NAME})\]\(<\?(?:${DOCUMENT})>\)`,
+  "g",
+);
+const withoutSourceLinks = (text: string): string =>
+  text
+    .replace(new RegExp(OFFER.source + String.raw`\n?`, "gm"), "")
+    .replace(SOURCE_LINK, (_, name: string) =>
+      /^\d+$/.test(name) ? `[${name}]` : name,
+    );

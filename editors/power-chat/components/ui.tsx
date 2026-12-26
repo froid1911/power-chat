@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { useBack } from "../lib/back.js";
+import { isBot } from "../lib/bots.js";
 import { initials } from "../lib/format.js";
 import { usePicture } from "../lib/profiles.js";
 import { isPicture, isWebhook } from "../lib/webhooks.js";
@@ -30,7 +31,7 @@ export function Avatar({
   status?: "online" | "offline" | null;
   className?: string;
   speaking?: boolean;
-  /** A webhook's picture where it is at hand, as in its settings. */
+  /** A webhook's or bot's picture where it is at hand, as in its settings. */
   picture?: string | null;
 }) {
   const bg = tintOf(color);
@@ -76,12 +77,12 @@ export function Avatar({
   );
 }
 
-/** Beside the name of a webhook: no person wrote this. */
-export function WebhookBadge({ authorId }: { authorId: string }) {
-  if (!isWebhook(authorId)) return null;
+/** Beside the name of a webhook or a bot: no person wrote this. */
+export function AuthorBadge({ authorId }: { authorId: string }) {
+  if (!isWebhook(authorId) && !isBot(authorId)) return null;
   return (
     <span className="inline-block shrink-0 self-center rounded bg-[var(--pc-raised)] px-1.5 text-[10.5px] leading-[16px] font-semibold text-[var(--pc-text-2)]">
-      Webhook
+      {isBot(authorId) ? "Bot" : "Webhook"}
     </span>
   );
 }
@@ -219,7 +220,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="pc-panel-in max-h-full w-full overflow-y-auto rounded-2xl border border-[var(--pc-line)] bg-[var(--pc-chat)] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.5)]"
+        className="pc-panel-in pc-scroll max-h-full w-full overflow-y-auto rounded-2xl border border-[var(--pc-line)] bg-[var(--pc-chat)] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.5)]"
         style={{ maxWidth: width }}
       >
         <div className="mb-4 flex items-start justify-between gap-4">

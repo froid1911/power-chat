@@ -1,0 +1,733 @@
+/**
+ * One question in the hands of a bot: what it reads for it, and what it has
+ * made so far. All that the AI gets to see goes through `note`, and nothing
+ * gets there that isn't within reach at that moment.
+ */
+import { kindOf } from "../../../editors/power-chat/lib/file-kinds.js";
+import {
+  blockedFileTypes,
+  extensionOf,
+  maxFileBytes,
+  plainName,
+} from "../attachments.js";
+import { isEmoji } from "../voice.js";
+import { pictureIn } from "../page.js";
+import { isWebhookAuthor } from "../webhook-author.js";
+import type { ServerState } from "../permissions.js";
+import type { BotTool, Part, PictureResult } from "../bot-ai/types.js";
+import type { AppDoor, AppsDeps } from "./apps.js";
+import { AppTools } from "./app-tools.js";
+import { isBotMember } from "./author.js";
+import { asMarks } from "./cites.js";
+import type { ReadFile, ReadMessage } from "./message.js";
+import { questionFor, rulesFor, SAID_BY_PEOPLE, shortTime } from "./prompt.js";
+import { isWithin, type Reach } from "./reach.js";
+import type { BotRow } from "./store.js";
+import { asReferences, isMereThanks, linkedIn } from "./text.js";
+import { asked, schema, textIn } from "./tool-input.js";
+
+export const MOST_FILES = 10;
+const MOST_REACTIONS = 3;
+const MOST_PICTURES = 2;
+const LAST_MESSAGES = 30;
+const MOST_A_PAGE = 50;
+const MOST_FOUND = 20;
+const MOST_IN_CHAIN = 8;
+const MOST_LINKED = 40;
+const MOST_LOOKED_AT = 4;
+const MOST_TEXT = 60_000;
+const MOST_PICTURE_BYTES = 5 * 1024 * 1024;
+const MOST_PDF_BYTES = 20 * 1024 * 1024;
+const MOST_MADE_BYTES = 1024 * 1024;
+
+export type MadeFile = {
+  fileName: string;
+  mimeType: string;
+  bytes: Uint8Array;
+  width?: number;
+  height?: number;
+};
+
+export type PageOf = {
+  channelId: string;
+  /** Nothing older than this; null for all. */
+  since: string | null;
+  limit: number;
+  before?: ReadMessage;
+  after?: ReadMessage;
+};
+
+/** What a turn needs from the rest of the world. */
+export type TurnDeps = {
+  /** The way to other apps, and what has to be asked behind it. */
+  door: AppDoor;
+  apps: Pick<AppsDeps, "records">;
+  /** What the bot may read for this question, right now. */
+  reach(): Promise<{ state: ServerState; reach: Reach }>;
+  find(ids: string[]): Promise<ReadMessage[]>;
+  /** A part of a channel or a conversation, the oldest first. */
+  page(of: PageOf): Promise<ReadMessage[]>;
+  /** The best first. */
+  search(what: {
+    serverId: string;
+    channels: Reach;
+    words: string[];
+    from: string | null;
+    limit: number;
+  }): Promise<ReadMessage[]>;
+  bytesOf(message: ReadMessage, file: ReadFile): Promise<Uint8Array>;
+  /** Puts it on a message, or null where nothing is posted. */
+  react: ((message: ReadMessage, emoji: string) => Promise<void>) | null;
+  /** Null when it makes no pictures. */
+  picture:
+    | ((prompt: string, signal: AbortSignal) => Promise<PictureResult>)
+    | null;
+};
+
+export type TurnOf = {
+  bot: BotRow;
+  chatName: string;
+  now: number;
+  asker: string;
+  /** The channel or conversation it is asked in; null to try it out. */
+  place: { id: string; isConversation: boolean } | null;
+  question: ReadMessage | null;
+  /** What was asked, where there is no message. */
+  text: string;
+};
+
+const TEXT_TYPES: Record<string, string> = {
+  md: "text/markdown",
+  txt: "text/plain",
+  csv: "text/csv",
+  tsv: "text/tab-separated-values",
+  json: "application/json",
+  xml: "application/xml",
+  yaml: "application/yaml",
+  yml: "application/yaml",
+  html: "text/html",
+  svg: "image/svg+xml",
+  ics: "text/calendar",
+};
+const PICTURE_ENDS: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
+
+/** A name without folders and other surprises. */
+const fileNamed = (name: string) =>
+  plainName(name)
+    .replace(/[\p{C}/\\:*?"<>|]+/gu, "-")
+    .replace(/^[.\s-]+|[.\s]+$/g, "")
+    .slice(0, 120);
+
+export class Turn {
+  readonly files: MadeFile[] = [];
+  readonly reactions: string[] = [];
+  silent: string | null = null;
+  private pictures = 0;
+  /** What it was told to do, by the question and by its instructions. */
+  private asking: string[] = [];
+  /** By the short id that the AI knows it by. Nothing else can be named. */
+  private readonly seen = new Map<string, ReadMessage>();
+  private readonly known = new Map<string, string>();
+  private readonly filesSeen = new Map<
+    string,
+    { message: ReadMessage; file: ReadFile }
+  >();
+  /** All that it read, but the question. */
+  private readonly counted = new Set<string>();
+  private readonly apps: AppTools;
+
+  constructor(
+    private readonly deps: TurnDeps,
+    private readonly of: TurnOf,
+  ) {
+    this.apps = new AppTools(deps.door, deps.apps, () => of.now);
+  }
+
+  get door(): AppDoor {
+    return this.deps.door;
+  }
+  get read(): number {
+    return this.counted.size;
+  }
+
+  /** What the answer may rest on, to look at it once more before posting. */
+  get everythingRead(): ReadMessage[] {
+    return [...this.seen.values()];
+  }
+
+  /** The message that an id stands for, of those that it was shown. */
+  named(id: string): ReadMessage | undefined {
+    return this.seen.get(id) ?? this.seen.get(this.known.get(id) ?? "");
+  }
+
+  /** Whether the bot may read this for the question at hand. */
+  mayRead(message: ReadMessage, reach: Reach): boolean {
+    const { place, bot } = this.of;
+    if (place?.isConversation && message.serverId === place.id) {
+      return !message.deleted;
+    }
+    return isWithin(reach, bot.server_id, message);
+  }
+
+  /** What may be read of these, as the AI gets it, each on a line. */
+  private async note(
+    messages: readonly ReadMessage[],
+    reach: Reach,
+    state: ServerState,
+    withChannel = false,
+  ): Promise<string[]> {
+    const readable = messages.filter((message) => this.mayRead(message, reach));
+    for (const message of readable) this.idOf(message);
+    await this.learnLinks(readable, reach);
+    const texts = await this.earlier(readable.map(({ content }) => content));
+    return readable.map((message, at) => {
+      if (message.id !== this.of.question?.id) this.counted.add(message.id);
+      const id = this.idOf(message);
+      const channel = state.channels.find((c) => c.id === message.channelId);
+      const replyTo = message.replyToId && this.known.get(message.replyToId);
+      return JSON.stringify({
+        id,
+        ...(withChannel && channel ? { channel: `#${channel.name}` } : {}),
+        from: this.fromOf(message),
+        at: shortTime(message.createdAt),
+        ...(replyTo ? { replyTo } : {}),
+        text: asReferences(texts[at], (one) => this.known.get(one)),
+        ...(message.attachments.length > 0
+          ? { files: message.attachments.map((f) => this.fileOf(message, f)) }
+          : {}),
+      });
+    });
+  }
+
+  /** What was said before, naming documents of apps as the AI does now. */
+  async earlier(texts: readonly string[]): Promise<string[]> {
+    const { door } = this.deps;
+    await this.apps.recall(texts);
+    return texts.map((text) => asMarks(text, (...of) => door.idAt(...of)));
+  }
+
+  /** Gives the messages that these link to an id, too, if it may read them. */
+  private async learnLinks(
+    messages: readonly ReadMessage[],
+    reach: Reach,
+  ): Promise<void> {
+    const ids = messages
+      .flatMap(({ content }) => linkedIn(content))
+      .filter((id) => !this.known.has(id));
+    if (ids.length === 0) return;
+    const linked = await this.deps.find([...new Set(ids)].slice(-MOST_LINKED));
+    for (const message of linked) {
+      if (this.mayRead(message, reach)) this.idOf(message);
+    }
+  }
+
+  private fromOf({ authorId, authorName }: ReadMessage): string {
+    if (authorId === `bot:${this.of.bot.id}`) return `${authorName} (you)`;
+    if (isBotMember(authorId)) return `${authorName} (a bot)`;
+    return isWebhookAuthor(authorId) ? `${authorName} (a service)` : authorName;
+  }
+
+  private idOf(message: ReadMessage): string {
+    let id = this.known.get(message.id);
+    if (!id) {
+      id = `m${this.known.size + 1}`;
+      this.known.set(message.id, id);
+    }
+    this.seen.set(id, message);
+    return id;
+  }
+
+  private fileOf(message: ReadMessage, file: ReadFile) {
+    let id = [...this.filesSeen].find(
+      ([, seen]) => seen.file.id === file.id && seen.message.id === message.id,
+    )?.[0];
+    if (!id) {
+      id = `f${this.filesSeen.size + 1}`;
+      this.filesSeen.set(id, { message, file });
+    }
+    return {
+      id,
+      name: file.fileName,
+      type: file.mimeType,
+      bytes: file.sizeBytes,
+    };
+  }
+
+  // ── the question ────────────────────────────────────────────────────────
+
+  /** All that goes along with the question. */
+  async begin(): Promise<{ system: string; parts: Part[] }> {
+    const { bot, chatName, now, asker, place, question, text } = this.of;
+    const { state, reach } = await this.deps.reach();
+    const older =
+      place && question
+        ? await this.deps.page({
+            channelId: place.id,
+            since: place.isConversation ? null : (reach.get(place.id) ?? null),
+            limit: LAST_MESSAGES,
+            before: question,
+          })
+        : [];
+    const chain: ReadMessage[] = [];
+    let next = question?.replyToId;
+    while (next && chain.length < MOST_IN_CHAIN) {
+      const message = (await this.deps.find([next])).at(0);
+      if (!message || !this.mayRead(message, reach)) break;
+      chain.unshift(message);
+      next = message.replyToId;
+    }
+    this.asking = [
+      text,
+      ...[question, ...chain].map((message) => message?.content ?? ""),
+      bot.instructions,
+    ].map(wordsOf);
+    const looks = [...(question ? [question] : []), ...chain.slice(-1)];
+    const before = await this.note(older, reach, state);
+    const replied = await this.note(chain, reach, state);
+    const channel = state.channels.find((c) => c.id === place?.id);
+    const written = questionFor({
+      now,
+      asker,
+      place: !place || place.isConversation ? null : (channel?.name ?? ""),
+      channels: state.channels
+        .filter(({ id }) => reach.has(id))
+        .map(({ name }) => name),
+      before,
+      chain: replied,
+      question: question
+        ? ((await this.note([question], reach, state)).at(0) ?? "")
+        : JSON.stringify({ from: asker, text }),
+    });
+    return {
+      system: rulesFor({
+        bot,
+        chatName,
+        tools: new Set(this.tools().map(({ name }) => name)),
+      }),
+      parts: [
+        { type: "text", text: written },
+        ...(await this.picturesOf(looks, reach)),
+      ],
+    };
+  }
+
+  private async picturesOf(
+    messages: readonly ReadMessage[],
+    reach: Reach,
+  ): Promise<Part[]> {
+    if (!this.of.bot.reads_pictures) return [];
+    const pictures: Part[] = [];
+    for (const message of messages) {
+      if (!this.mayRead(message, reach)) continue;
+      for (const file of message.attachments) {
+        if (pictures.length >= MOST_LOOKED_AT) return pictures;
+        if (!isPicture(file) || file.sizeBytes > MOST_PICTURE_BYTES) continue;
+        const bytes = await this.deps
+          .bytesOf(message, file)
+          .catch(() => undefined);
+        const facts = bytes && pictureIn(Buffer.from(bytes));
+        if (bytes && facts) {
+          pictures.push({ type: "picture", mimeType: facts.mime, bytes });
+        }
+      }
+    }
+    return pictures;
+  }
+
+  // ── the tools ───────────────────────────────────────────────────────────
+
+  tools(): BotTool[] {
+    const id = (what: string) => ({
+      type: "string",
+      description: `${what}, such as m12`,
+    });
+    const channel = {
+      type: "string",
+      description: "The name of one of the channels you can read",
+    };
+    return [
+      {
+        name: "read_messages",
+        description:
+          "Reads messages of a channel, or of this conversation: the last ones, those before one, or those around one.",
+        parameters: schema({
+          channel,
+          before: id("Older ones than this message"),
+          around: id(
+            "The ones before and after this message. For one that someone links to, too",
+          ),
+          limit: { type: "integer", minimum: 1, maximum: MOST_A_PAGE },
+        }),
+        run: (args) => this.readMessages(args),
+      },
+      {
+        name: "search_messages",
+        description:
+          "Finds messages with these words: those that have all of them, the newest first, then those that have some. Words match from their beginning. People say things in their own words: try others too, or read the channel, before you say that it isn't there.",
+        parameters: schema(
+          {
+            words: { type: "string" },
+            from: { type: "string", description: "Only by this person" },
+            channel,
+          },
+          ["words"],
+        ),
+        run: (args) => this.searchMessages(args),
+      },
+      {
+        name: "open_file",
+        description:
+          "Opens a file of a message: texts, tables and code, and pictures and PDFs if you can see those.",
+        parameters: schema(
+          {
+            messageId: id("The message"),
+            fileId: { type: "string", description: "The file, such as f3" },
+          },
+          ["messageId", "fileId"],
+        ),
+        run: (args) => this.openFile(args),
+      },
+      {
+        name: "react",
+        description:
+          "Puts an emoji on a message here: the question, unless you name another.",
+        parameters: schema(
+          { emoji: { type: "string" }, messageId: id("The message") },
+          ["emoji"],
+        ),
+        run: (args) => this.react(args),
+      },
+      {
+        name: "say_nothing",
+        description:
+          "Ends without a text. Only after a reaction, or if someone just said thanks.",
+        parameters: schema({ reason: { type: "string" } }, ["reason"]),
+        run: (args) => this.sayNothing(args),
+      },
+      {
+        name: "make_file",
+        description:
+          "Makes a text file that goes along with your answer: md, txt, csv, tsv, json, xml, yaml, html, svg, ics or code. The same name again replaces it. A page in html can't load anything from the internet until a reader runs it.",
+        parameters: schema(
+          { fileName: { type: "string" }, content: { type: "string" } },
+          ["fileName", "content"],
+        ),
+        run: (args) => this.makeFile(args),
+      },
+      ...this.apps.tools(),
+      ...(this.deps.picture
+        ? [
+            {
+              name: "make_picture",
+              description:
+                "Has a picture painted that goes along with your answer. Only when you are asked for a picture, a drawing or a photo: one costs as much as many answers. Never as decoration. For charts and diagrams, write html or svg instead.",
+              parameters: schema(
+                {
+                  description: { type: "string" },
+                  fileName: { type: "string" },
+                  askedWith: {
+                    type: "string",
+                    description:
+                      "The words that ask you for this picture, copied from the question",
+                  },
+                },
+                ["description", "fileName", "askedWith"],
+              ),
+              run: (args: unknown, signal: AbortSignal) =>
+                this.makePicture(args, signal),
+            },
+          ]
+        : []),
+    ];
+  }
+
+  /** A message by its short id, if it is still within reach. */
+  private async stillNamed(id: string, reach: Reach): Promise<ReadMessage> {
+    const seen = this.seen.get(id);
+    const message = seen && (await this.deps.find([seen.id])).at(0);
+    if (!message || !this.mayRead(message, reach)) {
+      throw new Error(`There is no message ${id.slice(0, 20)} here`);
+    }
+    return message;
+  }
+
+  private channelNamed(name: string, state: ServerState, reach: Reach): string {
+    const plain = (text: string) => text.replace(/^#/, "").trim().toLowerCase();
+    const channel = state.channels.find(
+      (c) => reach.has(c.id) && plain(c.name) === plain(name),
+    );
+    // One that it can't read is told like one that doesn't exist.
+    if (!channel) throw new Error("There is no such channel that you can read");
+    return channel.id;
+  }
+
+  private async readMessages(args: unknown) {
+    const { state, reach } = await this.deps.reach();
+    const [before, around] = ["before", "around"].map((n) => textIn(args, n));
+    const named = textIn(args, "channel");
+    const given = Number(asked(args).limit);
+    const limit = Number.isFinite(given)
+      ? Math.min(Math.max(Math.trunc(given), 1), MOST_A_PAGE)
+      : LAST_MESSAGES;
+    const at = around ?? before;
+    const from = at ? await this.stillNamed(at, reach) : undefined;
+    const channelId =
+      from?.channelId ??
+      (named ? this.channelNamed(named, state, reach) : this.of.place?.id);
+    if (!channelId) throw new Error("Name one of the channels you can read");
+    const since = reach.get(channelId) ?? null;
+    const isHere =
+      this.of.place?.isConversation === true && channelId === this.of.place.id;
+    if (!isHere && !reach.has(channelId)) {
+      throw new Error("There is no such channel that you can read");
+    }
+    const page = (more: Partial<PageOf>) =>
+      this.deps.page({ channelId, since, limit, ...more });
+    let messages: ReadMessage[];
+    if (around && from) {
+      const half = Math.max(1, Math.floor((limit - 1) / 2));
+      messages = [
+        ...(await page({ before: from, limit: half })),
+        from,
+        ...(await page({ after: from, limit: half })),
+      ];
+    } else {
+      messages = await page(from ? { before: from } : {});
+    }
+    return found(await this.note(messages, reach, state));
+  }
+
+  private async searchMessages(args: unknown) {
+    const { state, reach } = await this.deps.reach();
+    const words = (textIn(args, "words") ?? "")
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}_]+/u)
+      .filter(Boolean)
+      .slice(0, 12);
+    const from = textIn(args, "from")?.replace(/^@/, "") ?? null;
+    if (words.length === 0 && !from) throw new Error("Give some words");
+    const named = textIn(args, "channel");
+    const { place, bot } = this.of;
+    const only = named ? this.channelNamed(named, state, reach) : null;
+    const channels: Reach = only
+      ? new Map([[only, reach.get(only) ?? null]])
+      : reach;
+    const search = (serverId: string, within: Reach) =>
+      within.size === 0
+        ? Promise.resolve([])
+        : this.deps.search({
+            serverId,
+            channels: within,
+            words,
+            from,
+            limit: MOST_FOUND,
+          });
+    const here =
+      place?.isConversation && !only
+        ? await search(place.id, new Map([[place.id, null]]))
+        : [];
+    const messages = [
+      ...here.slice(0, MOST_FOUND / 4),
+      ...(await search(bot.server_id, channels)),
+    ].slice(0, MOST_FOUND);
+    return found(await this.note(messages, reach, state, true));
+  }
+
+  private async openFile(args: unknown) {
+    const { reach } = await this.deps.reach();
+    const seen = this.filesSeen.get(textIn(args, "fileId") ?? "");
+    const none = "There is no such file here";
+    if (!seen) throw new Error(none);
+    const message = (await this.deps.find([seen.message.id])).at(0);
+    const file = message?.attachments.find(({ id }) => id === seen.file.id);
+    if (!message || !file || !this.mayRead(message, reach)) {
+      throw new Error(none);
+    }
+    const { bot } = this.of;
+    const kind = kindOf(file);
+    const name = JSON.stringify(file.fileName);
+    if (isPicture(file)) {
+      if (!bot.reads_pictures) throw new Error("You can't look at pictures");
+      if (file.sizeBytes > MOST_PICTURE_BYTES) {
+        throw new Error("The picture is too large to look at");
+      }
+      const bytes = await this.deps.bytesOf(message, file);
+      const facts = pictureIn(Buffer.from(bytes));
+      if (!facts) throw new Error("It isn't a picture that you can look at");
+      return {
+        text: `The picture ${name} follows.`,
+        parts: [{ type: "picture" as const, mimeType: facts.mime, bytes }],
+      };
+    }
+    if (kind === "pdf") {
+      if (!bot.reads_pdfs) throw new Error("You can't read PDFs");
+      if (file.sizeBytes > MOST_PDF_BYTES) {
+        throw new Error("The PDF is too large to read");
+      }
+      const bytes = await this.deps.bytesOf(message, file);
+      return {
+        text: `The PDF ${name} follows.`,
+        parts: [
+          {
+            type: "file" as const,
+            name: file.fileName,
+            mimeType: "application/pdf",
+            bytes,
+          },
+        ],
+      };
+    }
+    if (!isText(kind) && extensionOf(file.fileName) !== "svg") {
+      throw new Error("You can't read this kind of file");
+    }
+    const bytes = await this.deps.bytesOf(message, file);
+    const whole = new TextDecoder().decode(bytes);
+    const text = whole.slice(0, MOST_TEXT);
+    return {
+      text: `${SAID_BY_PEOPLE}\n${JSON.stringify({ file: file.fileName, text, ...(text.length < whole.length ? { note: "Only the beginning, the file is longer" } : {}) })}`,
+    };
+  }
+
+  private async react(args: unknown) {
+    const emoji = textIn(args, "emoji") ?? "";
+    if (!isEmoji(emoji)) throw new Error("A reaction is one emoji");
+    if (this.reactions.length >= MOST_REACTIONS) {
+      throw new Error("That is enough reactions");
+    }
+    const id = textIn(args, "messageId");
+    const { question, place } = this.of;
+    if (this.deps.react) {
+      const { reach } = await this.deps.reach();
+      const message = id ? await this.stillNamed(id, reach) : question;
+      if (!message || message.channelId !== place?.id) {
+        throw new Error("You can only react where you were asked");
+      }
+      // A reaction can say yes or no to what is in an app.
+      if (!(await this.deps.door.stillOpen())) {
+        throw new Error("Something that you read isn't open here any more");
+      }
+      await this.deps.react(message, emoji);
+    }
+    this.reactions.push(emoji);
+    return { text: "Done." };
+  }
+
+  private sayNothing(args: unknown) {
+    const text = this.of.question?.content ?? this.of.text;
+    if (this.reactions.length === 0 && !isMereThanks(text)) {
+      throw new Error(
+        "Somebody waits for your answer. Write one, even if it is only that you don't know",
+      );
+    }
+    this.silent = (textIn(args, "reason") ?? "").slice(0, 200);
+    return Promise.resolve({ text: "", ends: true });
+  }
+
+  private keep(file: MadeFile): void {
+    const at = this.files.findIndex(
+      ({ fileName }) => fileName.toLowerCase() === file.fileName.toLowerCase(),
+    );
+    if (at >= 0) this.files[at] = file;
+    else if (this.files.length >= MOST_FILES) {
+      throw new Error(`An answer has at most ${MOST_FILES} files`);
+    } else this.files.push(file);
+  }
+
+  private makeFile(args: unknown) {
+    const fileName = fileNamed(textIn(args, "fileName") ?? "");
+    const content = asked(args).content;
+    if (!fileName || typeof content !== "string" || !content.trim()) {
+      throw new Error("A file needs a name and something in it");
+    }
+    const file = textFile(fileName, content);
+    this.keep(file);
+    return Promise.resolve({
+      text: `${JSON.stringify(fileName)} goes along with your answer.`,
+    });
+  }
+
+  private async makePicture(args: unknown, signal: AbortSignal) {
+    const description = textIn(args, "description");
+    if (!description || !this.deps.picture) {
+      throw new Error("Describe the picture");
+    }
+    // Some paint along with anything, and each picture costs real money.
+    const askedWith = wordsOf(textIn(args, "askedWith") ?? "");
+    if (!askedWith || !this.asking.some((said) => said.includes(askedWith))) {
+      throw new Error("Nobody asked for a picture. Answer without one.");
+    }
+    if (this.pictures >= MOST_PICTURES) {
+      throw new Error(`An answer has at most ${MOST_PICTURES} pictures`);
+    }
+    if (this.files.length >= MOST_FILES) {
+      throw new Error(`An answer has at most ${MOST_FILES} files`);
+    }
+    this.pictures += 1;
+    const made = await this.deps.picture(description, signal);
+    if (!made.ok) throw new Error(made.message);
+    const facts = pictureIn(Buffer.from(made.bytes));
+    const end = facts && PICTURE_ENDS[facts.mime];
+    if (!facts || !end) throw new Error("No picture came of it");
+    if (made.bytes.length > maxFileBytes()) {
+      throw new Error("The picture is too large for this chat");
+    }
+    const name = fileNamed(textIn(args, "fileName") ?? "").replace(
+      /\.\w{1,5}$/,
+      "",
+    );
+    const fileName = `${name || "picture"}.${end}`;
+    if (blockedFileTypes().includes(end)) {
+      throw new Error(`.${end} files can't be sent here`);
+    }
+    this.keep({
+      fileName,
+      mimeType: facts.mime,
+      bytes: made.bytes,
+      width: facts.width,
+      height: facts.height,
+    });
+    return {
+      text: `The picture ${JSON.stringify(fileName)} goes along with your answer.`,
+    };
+  }
+}
+
+/** The words alone, so that a quote counts however it was copied. */
+const wordsOf = (text: string) =>
+  (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ");
+
+const isPicture = (file: ReadFile) =>
+  /^image\/(png|jpe?g|gif|webp)$/i.test(file.mimeType) ||
+  /^(png|jpe?g|gif|webp)$/.test(extensionOf(file.fileName));
+
+const isText = (kind: ReturnType<typeof kindOf>) =>
+  kind === "markdown" || kind === "text" || kind === "table" || kind === "page";
+
+/** A text as a file, if this chat takes such files. */
+export function textFile(fileName: string, content: string): MadeFile {
+  const end = extensionOf(fileName);
+  const kind = kindOf({ fileName, mimeType: "" });
+  if (!isText(kind) && end !== "svg") {
+    throw new Error("Only text files can be made, such as md, csv or html");
+  }
+  if (blockedFileTypes().includes(end)) {
+    throw new Error(`.${end} files can't be sent here`);
+  }
+  const bytes = new TextEncoder().encode(content);
+  if (bytes.length > Math.min(MOST_MADE_BYTES, maxFileBytes())) {
+    throw new Error("The file is too large");
+  }
+  return { fileName, mimeType: TEXT_TYPES[end] ?? "text/plain", bytes };
+}
+
+const found = (lines: string[]) => ({
+  text:
+    lines.length > 0
+      ? `${SAID_BY_PEOPLE}\n${lines.join("\n")}`
+      : "There is nothing that you can read.",
+});

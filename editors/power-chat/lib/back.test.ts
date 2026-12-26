@@ -1,6 +1,7 @@
 import { createBrowserHistory } from "@tanstack/react-router";
 import { describe, expect, it } from "vitest";
 import { createBack } from "./back.js";
+import { forgetPlace, placeLeft, rememberPlace } from "./return-place.js";
 
 /** A browser's history: a step in it takes a moment, a new entry doesn't. */
 function browser(states: unknown[] = [null]) {
@@ -268,5 +269,39 @@ describe("back", () => {
     expect(closed).toEqual(["second"]);
     win.history.back();
     expect(await place()).toBe("left");
+  });
+});
+
+describe("the place in a chat that someone leaves for a source", () => {
+  const here = { chat: "general", messageId: "m1", offset: -12.5 };
+
+  it("is there when they come back, and only for once", async () => {
+    const { win, history, back, open, place, href } = setup();
+    open("settings");
+    await place();
+    back.clear(() => {
+      rememberPlace(history, here);
+      history.push("/d/vault/n1");
+    });
+    // Nothing of what was open stays in the way back.
+    expect(await place()).toBe("2 of 2");
+    expect(href()).toBe("/d/vault/n1");
+    expect(placeLeft(history)).toBeNull();
+    win.history.back();
+    await place();
+    expect(href()).toBe("/d/chat?a=1");
+    expect(placeLeft(history)).toEqual(here);
+    forgetPlace(history);
+    expect(placeLeft(history)).toBeNull();
+    // The way forward is still there.
+    expect(await place()).toBe("1 of 2");
+  });
+
+  it("is nothing where there is no list, or something else in its place", () => {
+    const { history } = setup();
+    rememberPlace(history, null);
+    expect(placeLeft(history)).toBeNull();
+    history.replace("/d/chat", { powerChatPlace: { chat: 1 } });
+    expect(placeLeft(history)).toBeNull();
   });
 });

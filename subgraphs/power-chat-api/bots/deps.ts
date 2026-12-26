@@ -1,0 +1,121 @@
+/** What the bots need from the rest of the API, so that tests can stand in for it. */
+import type { IRelationalDb } from "@powerhousedao/shared/processors";
+import type { ConversationState } from "../conversations.js";
+import type { ServerState } from "../permissions.js";
+import type {
+  AskOptions,
+  AskResult,
+  BotModel,
+  BotProvider,
+  KeyCheck,
+  LoginEnd,
+  LoginOptions,
+  LoginStart,
+  PictureOptions,
+  PictureResult,
+} from "../bot-ai/types.js";
+import type { AppsDeps } from "./apps.js";
+import type { Work } from "./kinds.js";
+import type { ReadFile, ReadMessage } from "./message.js";
+import type { BotsDB } from "./store.js";
+import type { Named } from "./text.js";
+import type { MadeFile, TurnDeps } from "./turn.js";
+
+/** The part that talks to the AI companies: see bot-ai/. */
+export type BotAi = {
+  askBot(options: AskOptions): Promise<AskResult>;
+  checkKey(provider: BotProvider, key: string): Promise<KeyCheck>;
+  listModels(provider: BotProvider, key: string | null): Promise<BotModel[]>;
+  beginLogin(options: LoginOptions): LoginStart;
+  finishLogin(given: { code: string; verifier: string }): Promise<LoginEnd>;
+  makePicture(options: PictureOptions): Promise<PictureResult>;
+};
+
+export type Keys = {
+  seal(value: string, boundTo: string): string;
+  open(sealed: string, boundTo: string): string;
+};
+
+export type BotMessage = {
+  id: string;
+  serverId: string;
+  channelId: string;
+  channelName: string;
+  authorId: string;
+  authorName: string;
+  authorColor: string | null;
+  content: string;
+  replyTo: ReadMessage;
+  files: readonly StoredFile[];
+};
+/** A file whose bytes are stored already. */
+export type StoredFile = {
+  id: string;
+  ref: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+};
+
+/** What is changed about a bot in the chat's own document. */
+export type MemberChange =
+  | { is: "join"; id: string; name: string; color: string | null }
+  | { is: "rename"; id: string; name: string; color: string | null }
+  | { is: "leave"; id: string }
+  | {
+      is: "access";
+      id: string;
+      channelId: string;
+      /** Null takes it off the channel's list. */
+      level: "READ" | "WRITE" | null;
+    };
+
+export type BotDeps = Pick<TurnDeps, "find" | "page" | "search"> & {
+  /** Everything else on this Switchboard that bots can be let into. */
+  apps: AppsDeps;
+  db(): Promise<IRelationalDb<BotsDB>>;
+  now(): number;
+  ai: BotAi;
+  /** A chat as it is right now; null once it is deleted. */
+  chat(serverId: string): Promise<ServerState | null>;
+  /** The same for a conversation. */
+  conversation(id: string): Promise<ConversationState | null>;
+  /** Whether a chat is certainly gone, and not only out of reach. */
+  isGone(serverId: string): Promise<boolean>;
+  /** Whether someone can't use a chat or a conversation, whatever its members say. */
+  isShutOut(placeId: string, userId: string): Promise<boolean>;
+  /** Whether a chat bans someone. */
+  isBanned(serverId: string, userId: string): Promise<boolean>;
+  /** Whether nothing gets from one to the other in a direct conversation. */
+  isBlocked(conversation: ConversationState, userId: string): Promise<boolean>;
+  /** The members, with the names they had before. */
+  people(serverId: string, state: ServerState): Promise<Named[]>;
+  /** Names that members had before and nobody has now, by whose they were. */
+  formerNames(
+    serverId: string,
+    state: ServerState,
+  ): Promise<ReadonlyMap<string, readonly string[]>>;
+  /** Changes the chat's document. */
+  change(serverId: string, changes: readonly MemberChange[]): Promise<void>;
+  /** Whether messages can be written without anyone asking. */
+  canPost(): boolean;
+  bytesOf(message: ReadMessage, file: ReadFile): Promise<Uint8Array>;
+  /** Stores the bytes of a file for a message to come. */
+  store(serverId: string, file: MadeFile): Promise<StoredFile>;
+  /** Stores a message and tells everyone, unless its id is there already. */
+  post(message: BotMessage): Promise<void>;
+  react(message: ReadMessage, emoji: string, memberId: string): Promise<void>;
+  /** Tells open apps what a bot is doing. */
+  tell(work: Work): void;
+  changed(serverId: string): void;
+  lock<T>(key: string, task: () => Promise<T>): Promise<T>;
+  warn(text: string): void;
+};
+
+/** The first line of what went wrong, for the log. */
+export const reasonOf = (error: unknown) =>
+  (error instanceof Error ? error.message : String(error))
+    .split("\n")[0]
+    .slice(0, 200);

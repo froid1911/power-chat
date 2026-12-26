@@ -8,13 +8,14 @@ import {
   useRef,
   useState,
 } from "react";
+import { isBot } from "../lib/bots.js";
 import type { ChatMessage } from "../lib/api.js";
 import { reactedWith } from "../lib/format.js";
 import { placeTip } from "../lib/place.js";
 import { useNames } from "../lib/profiles.js";
 import { shortWallet } from "../lib/names.js";
 import { type Person, PersonButton } from "./ProfileCard.js";
-import { Avatar, Modal } from "./ui.js";
+import { AuthorBadge, Avatar, Modal } from "./ui.js";
 
 type Reaction = ChatMessage["reactions"][number];
 
@@ -32,7 +33,10 @@ function usePeople(meId: string): (reaction: Reaction) => Person[] {
     const others = userIds.filter((id) => id !== meId);
     return [...(mine ? [meId] : []), ...others].map((id) => {
       const person = known(id);
-      const name = person?.name ?? shortWallet(id) ?? "a guest";
+      const name =
+        person?.name ??
+        shortWallet(id) ??
+        (isBot(id) ? "a bot that left" : "a guest");
       return { id, name: nameOf(id, name), color: person?.color };
     });
   };
@@ -234,6 +238,7 @@ export function ReactionsDialog({
               <span className="min-w-0 truncate text-[15px] font-medium">
                 {person.name}
               </span>
+              <AuthorBadge authorId={person.id} />
               {person.id === meId && (
                 <span className="text-[13px] text-[var(--pc-text-3)]">you</span>
               )}

@@ -141,6 +141,21 @@ import {
 import { type Presence, PresenceBook } from "./presence.js";
 import { type PinPlace, Pins, PINS_NAMESPACE, type PinsDB } from "./pins.js";
 import { publish, subscribe, type ChatEvent } from "./bus.js";
+import * as botAi from "./bot-ai/index.js";
+import { KeyBox } from "./bot-ai/index.js";
+import type { AppsDeps } from "./bots/apps.js";
+import { appsOn } from "./bots/app-source.js";
+import { citesAsText } from "./bots/cites.js";
+import {
+  type BotDeps,
+  Bots,
+  type By,
+  isBotMember,
+  isBotMessageId,
+  type MemberChange,
+} from "./bots/index.js";
+import { isBefore, isOnPage, pageOf, searchOf } from "./bots/reading.js";
+import { BOTS_NAMESPACE, type BotsDB, setUpBots } from "./bots/store.js";
 import { type Call, CallBook, CallPush } from "./calls.js";
 import {
   ArchiveDeletedError,
@@ -220,6 +235,17 @@ import {
   type ServerState,
 } from "./permissions.js";
 import {
+  PowerChatBot,
+  PowerChatBotAskers,
+  PowerChatBotFace,
+  PowerChatBotListening,
+  PowerChatBotApp,
+  PowerChatBotAppChoice,
+  PowerChatBotModel,
+  PowerChatBotProvider,
+  PowerChatBotRun,
+  PowerChatBotTrial,
+  PowerChatBotWork,
   PowerChatConversation,
   PowerChatConversationCall,
   PowerChatEvent,
@@ -1097,7 +1123,9 @@ export class PowerChatApiSubgraph extends Subgraph {
   /** Whom a call rings: the others in the conversation, but for whom a ban shuts out of it. */
   async toRing(people: string[], caller: string): Promise<string[]> {
     const out = await this.lockouts.shutOutAmong(people);
-    return people.filter((id) => id !== caller && !out.has(id));
+    return people.filter(
+      (id) => id !== caller && !out.has(id) && !isBotMember(id),
+    );
   }
 
   /** What a live line says before it ends for someone banned meanwhile. */
@@ -1324,7 +1352,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       level: drive?.target.level ?? null,
       refused: drive ? driveRefusal(drive.actor, drive.target, name) : null,
       driveOpen: drive?.target.open ?? false,
-      guest: !RENOWN_ADDRESS.test(userId),
+      guest: !RENOWN_ADDRESS.test(userId) && !isBotMember(userId),
       guestsAllowed: guests,
       checksIdentity: this.checksIdentity(),
       otherChats: elsewhere.filter(Boolean).length,
@@ -1629,6 +1657,16 @@ export class PowerChatApiSubgraph extends Subgraph {
     present: readonly string[] = [],
   ): Promise<ServerState["members"]> {
     const state = await this.requireMember(read, serverId, actor);
+    const isGroup = userIds.length > 1 || present.length > 0;
+    for (const id of new Set(userIds.map((userId) => userId.toLowerCase()))) {
+      if (!isBotMember(id) || !isMember(state, id)) continue;
+      const why = await this.bots.whyNotTalk(serverId, id, actor, isGroup);
+      if (why) {
+        throw new GraphQLError(why, {
+          extensions: { code: "NOT_DELIVERED" },
+        });
+      }
+    }
     const { byThem, ofThem } = await blocksOf(await this.personal(), actor);
     const ids = [...new Set(userIds.map((id) => id.toLowerCase()))];
     // Nobody starts a conversation that a ban closes to them, or adds
@@ -1654,7 +1692,11 @@ export class PowerChatApiSubgraph extends Subgraph {
       .map((id) => {
         const member = state.members.find((m) => m.id.toLowerCase() === id);
         if (!member) throw new GraphQLError("They aren't in this chat.");
-        if (this.checksIdentity() && !RENOWN_ADDRESS.test(member.id)) {
+        if (
+          this.checksIdentity() &&
+          !RENOWN_ADDRESS.test(member.id) &&
+          !isBotMember(member.id)
+        ) {
           throw new GraphQLError(
             `${member.name} is a guest. Only signed-in people can get direct messages.`,
           );
@@ -1689,6 +1731,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   private async cameNow(id: string, userIds: string[], at: string) {
     const reads = await this.reads();
     for (const userId of userIds) {
+      if (isBotMember(userId)) continue;
       await firstSeen(reads, userId, id, at);
       // Also for someone who comes back: what was written meanwhile isn't new.
       await markRead(reads, { serverId: id, channelId: id, userId, at });
@@ -2099,6 +2142,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       });
     }
     const { state, conversation } = await this.loadServer(read, serverId);
+    assertNoBotIn(conversation);
     await this.assertNotBlocked(conversation, person.id, "call");
     const right = voiceRight(state, person.id, channelId);
     if (right === "NONE") throw new ForbiddenError("to join this voice room");
@@ -2330,6 +2374,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         { extensions: { code: "NOT_A_CONVERSATION" } },
       );
     }
+    assertNoBotIn(conversation);
     await this.assertNotBlocked(conversation, actor, "call");
     const db = await this.voices();
     const room = await roomOf(
@@ -3811,8 +3856,8 @@ export class PowerChatApiSubgraph extends Subgraph {
   /** {@link actor}, from a signed-in address (or none) and the claimed id. */
   actorFor(address: string | undefined, claimed: string): string {
     if (address) return address.toLowerCase();
-    // Only a webhook has such an id, and no webhook ever calls.
-    if (isWebhookAuthor(claimed)) return "";
+    // Only webhooks and bots have such ids, and neither ever calls.
+    if (isWebhookAuthor(claimed) || isBotMember(claimed)) return "";
     const checksIdentity = this.authorizationService.config.policy !== "OPEN";
     if (!RENOWN_ADDRESS.test(claimed)) return claimed;
     return checksIdentity ? "" : claimed.toLowerCase();
@@ -3948,6 +3993,21 @@ export class PowerChatApiSubgraph extends Subgraph {
         `[power-chat] services can't write through webhooks: ${(error as Error).message}`,
       );
     }
+    try {
+      let box: KeyBox | null = null;
+      try {
+        box = KeyBox.from(process.env);
+      } catch (error) {
+        console.warn(
+          `[power-chat] bots' keys can't be kept: ${(error as Error).message}`,
+        );
+      }
+      await this.bots.start(box);
+    } catch (error) {
+      console.warn(
+        `[power-chat] there are no bots: ${(error as Error).message}`,
+      );
+    }
   }
 
   override async onDisconnect(): Promise<void> {
@@ -3959,6 +4019,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     for (const { timer } of this.courses.values()) clearTimeout(timer);
     for (const route of this.routes.splice(0)) route.dispose();
     await this.webhooks.stop();
+    await this.bots.stop();
     await super.onDisconnect();
   }
 
@@ -4048,7 +4109,13 @@ export class PowerChatApiSubgraph extends Subgraph {
     const messages = asked.map(({ id, authorId, content }) => ({
       id,
       authorId,
-      links: linksIn(content).filter((link) => !closed(id, link)),
+      links: linksIn(content).filter(
+        (link) =>
+          !closed(id, link) &&
+          // A bot may have made it up, or been talked into it: looking there
+          // would tell whoever runs that site what is in the address.
+          (!isBotMember(authorId) || chatLinkIn(link) !== null),
+      ),
     }));
     // A link into a chat leads to a message here, or to nothing one can see.
     const web = new Map<string, string>();
@@ -4207,6 +4274,7 @@ export class PowerChatApiSubgraph extends Subgraph {
    * a message that is deleted in one of them is deleted.
    */
   async messagesNow(messageIds: string[]): Promise<MessageDto[]> {
+    if (messageIds.length === 0) return [];
     const rows = await this.index()
       .selectFrom("messages")
       .selectAll()
@@ -4337,7 +4405,314 @@ export class PowerChatApiSubgraph extends Subgraph {
       summarizedBy: summary && summarizedBy(summary),
       checksIdentity: this.checksIdentity(),
       webhooks: this.webhooks.isOn,
+      bots: this.bots.isOn,
+      botKeys: this.bots.keepsKeys,
+      botApps: this.bots.isOn,
     };
+  }
+
+  // ── bots ────────────────────────────────────────────────────────────────
+
+  private botBook: Bots | undefined;
+
+  /** The chat's bots, their settings and their work: see bots/. */
+  get bots(): Bots {
+    if (this.botBook) return this.botBook;
+    let store: Promise<IRelationalDb<BotsDB>> | null = null;
+    const read = () => this.clientsOf(undefined).read;
+    this.botBook = new Bots({
+      apps: this.otherApps,
+      db: () => {
+        store ??= (async () => {
+          const db =
+            await this.relationalDb.createNamespace<BotsDB>(BOTS_NAMESPACE);
+          await setUpBots(db);
+          return db;
+        })().catch((error: unknown) => {
+          store = null;
+          throw error;
+        });
+        return store;
+      },
+      now: () => Date.now(),
+      ai: this.botAi,
+      chat: async (serverId) => {
+        try {
+          const { state, document } = await this.loadServer(read(), serverId);
+          return isMarkedDeleted(document) ? null : state;
+        } catch (error) {
+          if (await this.isThere(serverId)) throw error;
+          return null;
+        }
+      },
+      conversation: async (id) => {
+        try {
+          return (await this.loadServer(read(), id)).conversation;
+        } catch (error) {
+          if (await this.isThere(id)) throw error;
+          return null;
+        }
+      },
+      isGone: async (serverId) =>
+        !(await this.isThere(serverId)) ||
+        isMarkedDeleted(await read().get(serverId)),
+      isShutOut: async (placeId, userId) =>
+        (await this.barred(
+          placeId,
+          RENOWN_ADDRESS.test(userId) ? userId : undefined,
+          userId,
+        )) !== null,
+      isBanned: async (serverId, userId) =>
+        (await this.door.rules(serverId)).banned.has(userId),
+      isBlocked: async (conversation, userId) => {
+        try {
+          await this.assertNotBlocked(conversation, userId);
+          return false;
+        } catch (error) {
+          const { extensions } = error as { extensions?: { code?: unknown } };
+          if (extensions?.code === "NOT_DELIVERED") return true;
+          throw error;
+        }
+      },
+      people: (serverId, state) => this.withFormerNames(serverId, state),
+      formerNames: async (serverId, { members }) =>
+        formerNames(await this.profiles(), serverId, members),
+      change: (serverId, changes) => this.changeForBots(serverId, changes),
+      canPost: () => serverWriter() !== undefined,
+      find: (ids) => this.messagesNow(ids),
+      page: async (of) => {
+        const listed = await pageOf(this.index(), of).catch(
+          (error: unknown) => {
+            // Before the first message there is no index.
+            if (isMissingTable(error)) return [];
+            throw error;
+          },
+        );
+        // The last ones may not be in the index yet.
+        const recent = [...cache().recent.values()].filter(
+          (m) => m.channelId === of.channelId && isOnPage(of, m),
+        );
+        const ids = new Set([...listed, ...recent.map((m) => m.id)]);
+        const messages = (await this.messagesNow([...ids]))
+          .filter((m) => !m.deleted)
+          .sort((a, b) => (isBefore(a, b) ? -1 : 1));
+        return of.after
+          ? messages.slice(0, of.limit)
+          : messages.slice(-of.limit);
+      },
+      search: async (what) =>
+        this.messagesNow(await searchOf(this.index(), what)),
+      bytesOf: async (message, file) => {
+        const client = serverAttachments();
+        const whole = (await this.findMessage(message.id))?.attachments.find(
+          ({ id }) => id === file.id,
+        );
+        if (!client || !whole) throw new Error("The file isn't there");
+        const scanner = clamavConfig();
+        if (scanner) {
+          const { bucketId } = message;
+          const verdict = await this.verdictFor(
+            client,
+            bucketId,
+            whole,
+            scanner,
+          );
+          if (!verdict.clean) throw new Error("The file looks infected");
+        }
+        const { blob } = await client.downloadBlob({
+          documentId: message.bucketId,
+          ref: whole.ref as `attachment://v${number}:${string}`,
+        });
+        return new Uint8Array(await blob.arrayBuffer());
+      },
+      store: async (serverId, { fileName, mimeType, bytes, width, height }) => {
+        const client = serverAttachments();
+        if (!client) throw new Error("This Switchboard doesn't take files");
+        const file = new Blob([new Uint8Array(bytes)], { type: mimeType });
+        const preprocessed = await client.preprocess(file, {
+          fileName,
+          mimeType,
+          documentId: serverId,
+        });
+        await client.upload({ preprocessed });
+        const { ref, sizeBytes } = preprocessed;
+        const id = generateId();
+        return { id, ref, fileName, mimeType, sizeBytes, width, height };
+      },
+      post: async ({ replyTo, files, ...message }) => {
+        const clients = this.unasked();
+        if (!clients) throw new Error("the archive drive isn't ready");
+        // Before a restart it had arrived already.
+        if (await this.findMessage(message.id)) return;
+        const { state, conversation } = await this.loadServer(
+          clients.read,
+          message.serverId,
+        );
+        const { message: stored, posted } = await this.storeMessage(
+          clients,
+          {
+            ...message,
+            createdAt: now(),
+            reply: await this.findMessage(replyTo.id),
+            files: files.map(({ ref, ...file }) => ({
+              ...file,
+              file: ref as `attachment://v${number}:${string}`,
+            })),
+            mayBeThere: true,
+          },
+          conversation,
+        );
+        if (posted) this.notifyOf(stored, state);
+      },
+      react: async ({ id }, emoji, userId) => {
+        const clients = this.unasked();
+        const message = await this.findMessage(id);
+        if (!clients || !message) throw new Error("The message is gone");
+        await this.applyToMessage(
+          clients,
+          message,
+          MessageBucket.actions.addReaction({ messageId: id, emoji, userId }),
+          "MESSAGE_UPDATED",
+        );
+      },
+      tell: (botWork) => {
+        const { serverId, channelId } = botWork;
+        publish({ kind: "BOT_WORK", serverId, channelId, botWork, at: now() });
+      },
+      changed: serverUpdated,
+      lock: withLock,
+      warn: (text) => console.warn(`[power-chat] ${text}`),
+    });
+    return this.botBook;
+  }
+
+  /** The other apps on this Switchboard, for bots that are let into them. */
+  private get otherApps(): AppsDeps {
+    const { authorizationService: authorization } = this;
+    const read = this.clientsOf(undefined).read;
+    return appsOn({
+      read,
+      archiveId: () =>
+        read.resolveIdOrSlug(ARCHIVE_DRIVE_SLUG).catch(() => undefined),
+      canRead: (id, address) =>
+        authorization.canRead(
+          id as Parameters<typeof authorization.canRead>[0],
+          address,
+        ),
+      hasLists: authorization.config.policy === "DOCUMENT_PERMISSIONS",
+      isAdmin: (address) => authorization.isSupremeAdmin(address),
+      hasGrant: async (driveId, address) =>
+        !!(await this.documentPermissionService?.getUserPermission(
+          driveId,
+          address,
+        )),
+      ask: (subgraph, query, variables, address) =>
+        this.graphqlManager.executeSubgraph(subgraph, {
+          query,
+          variables,
+          ...(address && {
+            user: {
+              address,
+              chainId: 1,
+              networkId: "eip155",
+              appKey: "power-chat",
+            },
+          }),
+        }),
+    });
+  }
+
+  /** What bots think with; tests put another in its place. */
+  botAi: BotDeps["ai"] = botAi;
+
+  /** Has a bot join, leave or be renamed, as nobody but the server may. */
+  private changeForBots(
+    serverId: string,
+    changes: readonly MemberChange[],
+  ): Promise<void> {
+    return withLock(`server:${serverId}`, async () => {
+      const clients = this.unasked();
+      if (!clients) {
+        throw new GraphQLError(
+          "The chat isn't ready yet. Try again in a moment.",
+          { extensions: { code: "NOT_READY" } },
+        );
+      }
+      const { state } = await this.loadServer(clients.read, serverId);
+      const former: Array<{ id: string; name: string }> = [];
+      type Built = Parameters<typeof clients.write.execute>[2];
+      const built = changes.flatMap((change): Built => {
+        const { actions } = ChatServer;
+        const { id } = change;
+        const known = state.members.find((m) => m.id === id);
+        switch (change.is) {
+          case "join":
+          case "rename": {
+            const { name, color } = change;
+            const refusal = nameRefusal(state, id, name);
+            if (refusal) {
+              throw new GraphQLError(refusal, {
+                extensions: { code: "NAME_TAKEN" },
+              });
+            }
+            if (known && known.name !== name) former.push(known);
+            if (known) {
+              const avatarColor = color ?? undefined;
+              return [actions.updateMember({ id, name, avatarColor })];
+            }
+            return change.is === "join"
+              ? [
+                  actions.addMember({
+                    id,
+                    name,
+                    avatarColor: color,
+                    joinedAt: now(),
+                  }),
+                ]
+              : [];
+          }
+          case "leave":
+            return known ? [actions.removeMember({ id })] : [];
+          case "access": {
+            const { channelId, level } = change;
+            return [
+              level === null
+                ? actions.removeChannelAccess({ channelId, memberId: id })
+                : actions.setChannelAccess({ channelId, memberId: id, level }),
+            ];
+          }
+        }
+      });
+      if (built.length === 0) return;
+      const handle = await clients.write.execute(serverId, "main", built);
+      const { job } = await handle.readable;
+      const failed = outcomesOf(job).find((o) => o.kind !== "applied");
+      serverUpdated(serverId);
+      if (failed) throw rejection(failed);
+      for (const { id, name } of former) {
+        await rememberName(
+          await this.profiles(),
+          serverId,
+          id,
+          name,
+          Date.now(),
+        );
+      }
+    });
+  }
+
+  /** The caller of a call that only a chat's administrators may make. */
+  async botKeeper(
+    request: Context,
+    { serverId, userId }: { serverId: string; userId: string },
+  ): Promise<By> {
+    const { state, actor } = await this.moderator(
+      request,
+      serverId,
+      userId,
+      "ADMINISTRATOR",
+    );
+    return { serverId, state, actor };
   }
 
   // ── webhooks ────────────────────────────────────────────────────────────
@@ -5154,6 +5529,14 @@ export class PowerChatApiSubgraph extends Subgraph {
       await this.mirrorChannel(read, serverId, channelId, actor);
     }
     serverUpdated(serverId);
+    for (const { type, input } of parsed) {
+      if (type !== "REMOVE_MEMBER" || !isBotMember(String(input.id))) continue;
+      await this.bots
+        .memberGone(serverId, String(input.id))
+        .catch((error: Error) =>
+          console.warn(`[power-chat] couldn't pause a bot: ${error.message}`),
+        );
+    }
     // Someone in a call may have lost their place there.
     void this.checkVoice();
     if (failed) throw rejection(failed);
@@ -5998,6 +6381,446 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
       }),
 
+      schema.query("powerChatBots", {
+        description:
+          "A chat's bots with their settings. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+        },
+        type: ph.list(ph.ref(PowerChatBot, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.list(by);
+        },
+      }),
+
+      schema.query("powerChatBotRuns", {
+        description:
+          "The questions to a bot and what became of them, the newest first, 50 at a time: `before` is the `at` of the last one. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+          before: ph.String(),
+        },
+        type: ph.list(ph.ref(PowerChatBotRun, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.runs(by, args.botId, args.before ?? null);
+        },
+      }),
+
+      schema.query("powerChatBotModels", {
+        description:
+          "The models a bot can think with. `botId` names the bot whose key is used where a company only lists them for one. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          provider: ph.ref(PowerChatBotProvider, { required: true }),
+          botId: ph.String(),
+        },
+        type: ph.list(ph.ref(PowerChatBotModel, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.models(by, args.provider, args.botId ?? null);
+        },
+      }),
+
+      schema.query("powerChatBotApps", {
+        description:
+          "The other apps on this Switchboard that a bot reads. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+        },
+        type: ph.list(ph.ref(PowerChatBotApp, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.appsOf(by, args.botId);
+        },
+      }),
+
+      schema.query("powerChatBotAppChoices", {
+        description:
+          "The apps that a bot can be let into: drives here that both its owner and the caller can open, connected ones too. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+        },
+        type: ph.list(ph.ref(PowerChatBotAppChoice, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.appChoices(by, args.botId);
+        },
+      }),
+
+      schema.query("powerChatBotFaces", {
+        description:
+          "What every member may know of a chat's bots: names, pictures, what they are for, and where they read, as far as the viewer sees those channels.",
+        args: {
+          serverId: ph.String({ required: true }),
+          viewerId: ph.String({ required: true }),
+        },
+        type: ph.list(ph.ref(PowerChatBotFace, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { serverId } = args;
+          const actor = subgraph.actor(request, args.viewerId);
+          await subgraph.assertCanUseServer(serverId, request, actor);
+          const state = await subgraph.requireMember(
+            request.clients.read,
+            serverId,
+            actor,
+          );
+          return subgraph.bots.faces({ serverId, state, actor });
+        },
+      }),
+
+      schema.query("powerChatBotWork", {
+        description:
+          "What bots are busy with in the channels the viewer sees, or in a conversation, for an app that just opened. BOT_WORK events tell the rest.",
+        args: {
+          serverId: ph.String({ required: true }),
+          viewerId: ph.String({ required: true }),
+        },
+        type: ph.list(ph.ref(PowerChatBotWork, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { serverId } = args;
+          const viewer = subgraph.actor(request, args.viewerId);
+          await subgraph.assertCanUseServer(serverId, request, viewer, "ANY");
+          const { state, visible } = await subgraph.viewOf(
+            request.clients.read,
+            serverId,
+            viewer,
+          );
+          return isMember(state, viewer)
+            ? subgraph.bots.works(serverId, visible)
+            : [];
+        },
+      }),
+
+      schema.mutation("powerChatSaveBot", {
+        description:
+          "Makes a bot, or changes the one that `botId` names. A new one has no AI yet and reads nothing. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String(),
+          name: ph.String({ required: true }),
+          color: ph.String(),
+          picture: ph.String({
+            description: "A PNG, JPEG or WebP of at most 48 KB, as a data URL.",
+          }),
+          purpose: ph.String({ required: true }),
+          instructions: ph.String({ required: true }),
+          examples: ph.list(ph.String({ required: true }), { required: true }),
+          model: ph.String(),
+          strictPrivacy: ph.Boolean({ required: true }),
+          makesPictures: ph.Boolean({ required: true }),
+          askers: ph.ref(PowerChatBotAskers, { required: true }),
+          askerIds: ph.list(ph.String({ required: true }), { required: true }),
+          directMessages: ph.Boolean({ required: true }),
+          monthlyLimitUsd: ph.Float({ required: true }),
+          dailyLimitUsd: ph.Float({ required: true }),
+          questionsPerPerson: ph.Int({ required: true }),
+        },
+        type: ph.ref(PowerChatBot, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          const { serverId: _, userId: __, botId, ...input } = args;
+          return subgraph.bots.save(by, botId ?? null, input);
+        },
+      }),
+
+      schema.mutation("powerChatSetBotChannel", {
+        description:
+          "Lets a bot read a channel that the caller sees, from now on or with `olderMessages` everything in it, and says whether it answers there. In a private channel it goes on the access list, where people see it. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+          channelId: ph.String({ required: true }),
+          listening: ph.ref(PowerChatBotListening, { required: true }),
+          olderMessages: ph.Boolean({ required: true }),
+        },
+        type: ph.ref(PowerChatBot, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.setChannel(
+            by,
+            args.botId,
+            args.channelId,
+            args.listening,
+            args.olderMessages,
+          );
+        },
+      }),
+
+      schema.mutation("powerChatRemoveBotChannel", {
+        description:
+          "Has a bot read a channel no more, at once. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+          channelId: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatBot, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.removeChannel(by, args.botId, args.channelId);
+        },
+      }),
+
+      schema.mutation("powerChatSetBotApp", {
+        description:
+          "Lets a bot read another app that both its owner and the caller can open, or changes what it reads there: a vault's `topics` (without them everything), or the document `types` of any other app (without them those whose private fields are known). In a channel it uses an app only while everybody there can open it. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+          driveId: ph.String({ required: true }),
+          topics: ph.list(ph.String({ required: true })),
+          types: ph.list(ph.String({ required: true })),
+        },
+        type: ph.list(ph.ref(PowerChatBotApp, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          const { driveId, topics, types } = args;
+          return subgraph.bots.setApp(by, args.botId, {
+            driveId,
+            topics: topics ?? null,
+            types: types ?? null,
+          });
+        },
+      }),
+
+      schema.mutation("powerChatRemoveBotApp", {
+        description:
+          "Has a bot read another app no more, at once. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+          driveId: ph.String({ required: true }),
+        },
+        type: ph.list(ph.ref(PowerChatBotApp, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.removeApp(by, args.botId, args.driveId);
+        },
+      }),
+
+      schema.mutation("powerChatSetBotKey", {
+        description:
+          "Gives a bot the key it thinks with. Its company is asked first, and a key that it refuses isn't kept. The key is never given out again. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+          provider: ph.ref(PowerChatBotProvider, { required: true }),
+          key: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatBot, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.setKey(by, args.botId, args.provider, args.key);
+        },
+      }),
+
+      schema.mutation("powerChatRemoveBotKey", {
+        description:
+          "Forgets a bot's key. Without one it doesn't answer. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatBot, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.removeKey(by, args.botId);
+        },
+      }),
+
+      schema.mutation("powerChatBeginBotLogin", {
+        description:
+          "The address at OpenRouter where the caller makes a key for a bot. It sends them back to `returnTo` with a code for powerChatFinishBotLogin. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+          returnTo: ph.String({ required: true }),
+        },
+        type: ph.String({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.beginLogin(by, args.botId, args.returnTo);
+        },
+      }),
+
+      schema.mutation("powerChatFinishBotLogin", {
+        description:
+          "Fetches the key that the caller made at OpenRouter, for the bot they began with. Once, and within ten minutes.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          state: ph.String({ required: true }),
+          code: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatBot, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.finishLogin(by, args.state, args.code);
+        },
+      }),
+
+      schema.mutation("powerChatTryBot", {
+        description:
+          "Asks a bot something to try it out. Nothing of it is posted or kept but what it cost. `before` is the trial so far, as JSON: [{ mine, text }]. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+          text: ph.String({ required: true }),
+          before: ph.String(),
+        },
+        type: ph.ref(PowerChatBotTrial, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.tryOut(
+            by,
+            args.botId,
+            args.text,
+            args.before ?? null,
+          );
+        },
+      }),
+
+      schema.mutation("powerChatPauseBot", {
+        description:
+          "Has a bot answer no more, or again. Whoever has it answer again is its owner from then on. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+          paused: ph.Boolean({ required: true }),
+        },
+        type: ph.ref(PowerChatBot, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.pause(by, args.botId, args.paused);
+        },
+      }),
+
+      schema.mutation("powerChatPauseAllBots", {
+        description:
+          "Pauses all bots of a chat, or brings back those that were paused this way. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          paused: ph.Boolean({ required: true }),
+        },
+        type: ph.list(ph.ref(PowerChatBot, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          return subgraph.bots.pauseAll(by, args.paused);
+        },
+      }),
+
+      schema.mutation("powerChatDeleteBot", {
+        description:
+          "Deletes a bot, its key and what is known of its work. Its messages stay. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          await subgraph.bots.remove(by, args.botId);
+          return true;
+        },
+      }),
+
+      schema.mutation("powerChatStopBot", {
+        description:
+          "Ends what a bot is doing: for whoever asked, the bot's owner, and whoever may delete other people's messages there. False when it was over already.",
+        args: {
+          serverId: ph.String({
+            required: true,
+            description: "The chat, or the conversation it was asked in.",
+          }),
+          userId: ph.String({ required: true }),
+          runId: ph.String({ required: true }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { serverId, runId } = args;
+          const actor = subgraph.actor(request, args.userId);
+          await subgraph.assertCanUseServer(serverId, request, actor, "ANY");
+          const state = await subgraph.requireMember(
+            request.clients.read,
+            serverId,
+            actor,
+          );
+          return subgraph.bots.stopRun({ serverId, state, actor }, runId);
+        },
+      }),
+
+      schema.mutation("powerChatQuietBot", {
+        description:
+          "Has a bot answer nobody in a channel, for whoever may write there, or answer again, for the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+          channelId: ph.String({ required: true }),
+          quiet: ph.Boolean({ required: true }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { serverId, botId, channelId, quiet } = args;
+          const actor = subgraph.actor(request, args.userId);
+          await subgraph.assertCanUseServer(serverId, request, actor);
+          const state = await subgraph.requireMember(
+            request.clients.read,
+            serverId,
+            actor,
+          );
+          if (!quiet) subgraph.assertVouchedFor(request, state);
+          return subgraph.bots.quiet(
+            { serverId, state, actor },
+            botId,
+            channelId,
+            quiet,
+          );
+        },
+      }),
+
       schema.query("powerChatBanned", {
         description:
           "Whether a ban keeps the caller out of the chat in a drive: a refusal with the code BANNED if so, false for everyone else. For the app where Connect can't open the drive.",
@@ -6823,6 +7646,9 @@ export class PowerChatApiSubgraph extends Subgraph {
             if (isCallNote(args.id)) {
               throw new GraphQLError("Only a call can have such an id.");
             }
+            if (isBotMessageId(args.id)) {
+              throw new GraphQLError("Only a bot can write with such an id.");
+            }
             const known = await subgraph.findMessage(args.id);
             // Sent again because the answer got lost: it arrived before.
             if (
@@ -6885,7 +7711,10 @@ export class PowerChatApiSubgraph extends Subgraph {
             },
             conversation,
           );
-          if (posted) subgraph.notifyOf(message, state);
+          if (posted) {
+            subgraph.notifyOf(message, state);
+            subgraph.bots.heard(message, state, conversation);
+          }
           return message;
         },
       }),
@@ -8453,6 +9282,7 @@ function checkedAction(
   }
   assertNoEscalation(state, actor, type, input);
   assertMayActOn(state, actor, type, input);
+  assertNotOfABot(type, input);
   const creatorName = type
     .toLowerCase()
     .replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
@@ -8463,6 +9293,35 @@ function checkedAction(
     >
   )[creatorName];
   return creator(input);
+}
+
+/** What nobody does to a bot by hand: its settings do it, or nothing does. */
+function assertNotOfABot(type: string, input: Record<string, unknown>): void {
+  const target =
+    type === "ASSIGN_ROLE" || type === "UNASSIGN_ROLE"
+      ? input.memberId
+      : input.id;
+  if (typeof target !== "string" || !isBotMember(target)) return;
+  if (type === "UPDATE_MEMBER") {
+    throw new GraphQLError("A bot's name and color are in its settings.", {
+      extensions: { code: "BOT" },
+    });
+  }
+  if (type === "ASSIGN_ROLE") {
+    throw new GraphQLError(
+      "Bots have no roles. What one may do is in its settings.",
+      { extensions: { code: "BOT" } },
+    );
+  }
+}
+
+/** Nobody calls a bot, and none would hear it ring. */
+function assertNoBotIn(conversation: ConversationState | null): void {
+  const bot = conversation?.participants.find(({ id }) => isBotMember(id));
+  if (!bot) return;
+  throw new GraphQLError(`${bot.name} is a bot and can't be called.`, {
+    extensions: { code: "BOT" },
+  });
 }
 
 /** Some Switchboards still give out a document that was deleted. */
@@ -8525,7 +9384,8 @@ function serverUpdated(serverId: string): void {
 }
 
 /** What a reply shows of the message it answers: words, cut short. */
-const quoted = (content: string): string => plainText(content).slice(0, 200);
+const quoted = (content: string): string =>
+  plainText(citesAsText(content)).slice(0, 200);
 
 function replyOf(message: MessageDto): ReplyDto {
   return {

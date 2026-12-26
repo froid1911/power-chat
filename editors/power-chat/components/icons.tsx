@@ -205,6 +205,38 @@ export const FileIcon = make(
     <path d="M14 3v5h5" />
   </>,
 );
+/** A page with lines on it: a note. */
+export const NoteIcon = make(
+  <>
+    <rect x="4.5" y="3.5" width="15" height="17" rx="2" />
+    <path d="M8 8.5h8M8 12h8M8 15.5h5" />
+  </>,
+);
+/** Things that belong together: a map of notes. */
+export const MapIcon = make(
+  <>
+    <circle cx="12" cy="5.5" r="2.5" />
+    <circle cx="5.5" cy="18" r="2.5" />
+    <circle cx="18.5" cy="18" r="2.5" />
+    <path d="M10.8 7.7 6.7 15.8M13.2 7.7l4.1 8.1M8 18h8" />
+  </>,
+);
+/** Two that point at each other: a contradiction. */
+export const OpposedIcon = make(
+  <path d="M3 12h7M7 8.5l3.5 3.5L7 15.5M21 12h-7M17 8.5 13.5 12l3.5 3.5" />,
+);
+export const BriefcaseIcon = make(
+  <>
+    <rect x="3" y="7.5" width="18" height="12.5" rx="2" />
+    <path d="M8.5 7.5V6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v1.5M3 12.5h18" />
+  </>,
+);
+export const PersonIcon = make(
+  <>
+    <circle cx="12" cy="8" r="3.8" />
+    <path d="M4.5 20.5a7.5 7.5 0 0 1 15 0" />
+  </>,
+);
 export const DownloadIcon = make(
   <>
     <path d="M12 4v11M7 10l5 5 5-5" />

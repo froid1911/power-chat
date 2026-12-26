@@ -7,7 +7,13 @@ import { pollWhileSeen } from "../lib/poll.js";
 import { resultText, testText, wentWrong } from "../lib/webhooks.js";
 import { CopyButton } from "./CopyButton.js";
 import { ChevronIcon } from "./icons.js";
-import { Confirm, Heading, Note, type PageProps } from "./settings-parts.js";
+import {
+  Confirm,
+  Heading,
+  Note,
+  type PageProps,
+  Stopped,
+} from "./settings-parts.js";
 import { GhostButton, PrimaryButton } from "./ui.js";
 import { WebhookGuide } from "./WebhookGuide.js";
 import { ChannelName, Standing, WebhookAvatar } from "./webhook-parts.js";
@@ -257,28 +263,6 @@ export function WebhookDetails({
           onConfirm={onDelete}
         />
       </section>
-    </div>
-  );
-}
-
-/** Why it writes nothing, and what helps. */
-function Stopped({
-  text,
-  action,
-  busy,
-  onAct,
-}: {
-  text: string;
-  action: string;
-  busy: boolean;
-  onAct: () => void;
-}) {
-  return (
-    <div className="mt-3 rounded-xl border border-[var(--pc-danger)]/50 p-3">
-      <p className="mb-2 text-[13.5px]">{text}</p>
-      <PrimaryButton disabled={busy} onClick={onAct}>
-        {action}
-      </PrimaryButton>
     </div>
   );
 }

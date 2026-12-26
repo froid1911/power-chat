@@ -41,15 +41,17 @@ export function channelFor(state: ServerState, channelId: string) {
   return channel && channel.kind !== "VOICE" ? channel : undefined;
 }
 
-function checkedName(
+/** A name for a webhook or a bot that no member has or had. */
+export function checkedName(
   given: string,
-  state: ServerState,
+  members: ServerState["members"],
   formerNames: readonly string[],
+  whose = "webhook",
 ): string {
   const name = given.replace(/[\p{C}\s]+/gu, " ").trim();
   if (!name || Array.from(name).length > MAX_NAME) {
     throw refused(
-      `Give the webhook a name of 1 to ${MAX_NAME} characters.`,
+      `Give the ${whose} a name of 1 to ${MAX_NAME} characters.`,
       "INVALID_NAME",
     );
   }
@@ -60,7 +62,7 @@ function checkedName(
       "NAME_TAKEN",
     );
   }
-  if (state.members.some((member) => nameKey(member.name) === key)) {
+  if (members.some((member) => nameKey(member.name) === key)) {
     throw refused(
       `A member of this chat is called “${name}”. Pick another name.`,
       "NAME_TAKEN",
@@ -75,6 +77,14 @@ function checkedName(
   return name;
 }
 
+export function checkedColor(given: string | null | undefined): string | null {
+  const color = given || null;
+  if (color !== null && !/^#[0-9a-f]{6}$/i.test(color)) {
+    throw refused("The color has to be like #60a5fa.", "INVALID_COLOR");
+  }
+  return color;
+}
+
 /** What each kind of picture begins with. */
 const BEGINNINGS: Record<string, (bytes: Buffer) => boolean> = {
   png: (b) => b.subarray(0, 8).toString("hex") === "89504e470d0a1a0a",
@@ -84,7 +94,9 @@ const BEGINNINGS: Record<string, (bytes: Buffer) => boolean> = {
     b.toString("latin1", 8, 12) === "WEBP",
 };
 
-function checkedPicture(given: string | null | undefined): string | null {
+export function checkedPicture(
+  given: string | null | undefined,
+): string | null {
   if (!given) return null;
   const [, type = "", data = ""] =
     /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
@@ -144,11 +156,8 @@ export function checkedInput(
   formerNames: readonly string[],
   before?: WebhookRow,
 ): CheckedInput {
-  const name = checkedName(input.name, state, formerNames);
-  const color = input.color || null;
-  if (color !== null && !/^#[0-9a-f]{6}$/i.test(color)) {
-    throw refused("The color has to be like #60a5fa.", "INVALID_COLOR");
-  }
+  const name = checkedName(input.name, state.members, formerNames);
+  const color = checkedColor(input.color);
   if (!channelFor(state, input.channelId)) {
     throw refused(
       "Choose a text or announcement channel of this chat.",

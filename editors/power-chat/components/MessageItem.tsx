@@ -1,5 +1,7 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatMessage, Pin } from "../lib/api.js";
+import type { Work } from "../lib/bot-work.js";
+import { isBot } from "../lib/bots.js";
 import { isCallNote } from "../lib/call-note.js";
 import { gifOf } from "../lib/files.js";
 import {
@@ -11,12 +13,14 @@ import {
 } from "../lib/format.js";
 import { useNames } from "../lib/profiles.js";
 import { mentions, type Mentioned } from "../lib/mentions.js";
+import { MyQuestion } from "../lib/private-question.js";
 import { isWholePage, plainText } from "../lib/message-text.js";
 import { type PageActions, pageAt } from "../lib/page-actions.js";
 import { isPinnable } from "../lib/pins.js";
 import { LONG_PRESS_MS, usePull } from "../lib/swipe.js";
 import { useUnsaved } from "../lib/unsaved.js";
 import { isWebhook } from "../lib/webhooks.js";
+import { BotsWaiting } from "./BotsWaiting.js";
 import { CodeBlock } from "./CodeBlock.js";
 import { CopiesCode } from "./CopyCode.js";
 import { EmojiPicker, type PickerAnchor } from "./EmojiPicker.js";
@@ -29,7 +33,7 @@ import { LinkPreviews } from "./LinkPreviews.js";
 import { MessageToolbar } from "./MessageToolbar.js";
 import { Reactions, ReactionsDialog } from "./Reactions.js";
 import { CallNote } from "./TalkCall.js";
-import { Avatar, WebhookBadge } from "./ui.js";
+import { Avatar, AuthorBadge } from "./ui.js";
 
 /** A quoted message's text, or what it sent when it was only files. */
 function quoteOf(reply: NonNullable<ChatMessage["reply"]>): string {
@@ -88,6 +92,7 @@ export const MessageItem = memo(function MessageItem({
   active = false,
   is24h,
   wide,
+  waiting,
   actions,
 }: {
   message: ChatMessage;
@@ -106,6 +111,8 @@ export const MessageItem = memo(function MessageItem({
   is24h: boolean;
   /** Below its author's picture and name, rather than beside a column of them. */
   wide: boolean;
+  /** Bots that have seen it and answer something else first. */
+  waiting?: Work;
   actions: MessageActions;
 }) {
   const [picker, setPicker] = useState<{
@@ -152,6 +159,15 @@ export const MessageItem = memo(function MessageItem({
   const mentioned =
     !own &&
     (mentions(message.content, who) || message.reply?.authorId === meId);
+  // What a bot answers to one's own question may offer more, only to them.
+  const { reply, authorId } = message;
+  const mine = useMemo(
+    () =>
+      reply?.authorId === meId && isBot(authorId)
+        ? { id: reply.id, botId: authorId, words: reply.content }
+        : null,
+    [reply, authorId, meId],
+  );
   const bigEmoji = isEmojiOnly(message.content);
   const gif = gifOf(message.content);
   const actionable =
@@ -374,7 +390,7 @@ export const MessageItem = memo(function MessageItem({
             >
               {replyName}
             </span>
-            <WebhookBadge authorId={message.reply.authorId} />
+            <AuthorBadge authorId={message.reply.authorId} />
             <span className="truncate">
               {message.reply.deleted
                 ? "Original message was deleted"
@@ -402,7 +418,7 @@ export const MessageItem = memo(function MessageItem({
             >
               {authorName}
             </PersonButton>
-            <WebhookBadge authorId={message.authorId} />
+            <AuthorBadge authorId={message.authorId} />
             <time
               dateTime={message.createdAt}
               title={fullTime(message.createdAt, is24h)}
@@ -447,11 +463,17 @@ export const MessageItem = memo(function MessageItem({
           <div
             className={`pc-message-text ${bigEmoji ? "text-[40px] leading-[1.2]" : "text-[var(--pc-text)]/95"}`}
           >
-            <CopiesCode value={true}>
-              {renderMessage(message.content, who, (code, language) => (
-                <CodeBlock code={code} language={language} message={message} />
-              ))}
-            </CopiesCode>
+            <MyQuestion value={mine}>
+              <CopiesCode value={true}>
+                {renderMessage(message.content, who, (code, language) => (
+                  <CodeBlock
+                    code={code}
+                    language={language}
+                    message={message}
+                  />
+                ))}
+              </CopiesCode>
+            </MyQuestion>
             {message.editedAt && (
               <span
                 className="ml-1 align-baseline text-[11px] text-[var(--pc-text-3)]"
@@ -485,6 +507,7 @@ export const MessageItem = memo(function MessageItem({
         <LinkPreviews message={message} is24h={is24h} />
         {message.reactions.length > 0 && !message.deleted && (
           <Reactions message={message} meId={meId} onToggle={toggle}>
+            {waiting && <BotsWaiting works={waiting} />}
             {actionable && (
               <button
                 type="button"
@@ -504,6 +527,11 @@ export const MessageItem = memo(function MessageItem({
               </button>
             )}
           </Reactions>
+        )}
+        {waiting && message.reactions.length === 0 && (
+          <div className="mt-1 flex flex-wrap gap-1">
+            <BotsWaiting works={waiting} />
+          </div>
         )}
       </div>
 
