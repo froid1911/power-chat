@@ -18,6 +18,7 @@ import {
   readsInWords,
   SUGGESTED,
   isRuledOut,
+  looksNothingUp,
   suggestionsAmong,
 } from "../lib/bots.js";
 import { type BotPageProps, Card, Notice } from "./bot-parts.js";
@@ -41,8 +42,12 @@ export function BotModels({
   save,
 }: BotPageProps) {
   const provider = bot.ai?.provider;
-  /** A new key may see other models. */
-  const keySetAt = bot.ai?.keySetAt;
+  const computer = bot.ai?.computer ?? null;
+  /** A new key may see other models, and so may another computer. */
+  const keySetAt = bot.ai?.keySetAt ?? `${computer?.id} ${computer?.offerId}`;
+  /** A computer tells its models only while it is on, and only to its owner. */
+  const tells =
+    !computer || (computer.isMine && computer.isOn && computer.ready !== false);
   const [round, setRound] = useState(0);
   const asked = `${provider} ${keySetAt} ${round}`;
   const [answer, setAnswer] = useState<{
@@ -53,7 +58,7 @@ export function BotModels({
   // What came for another key isn't shown for this one.
   const { models, error } = answer?.asked === asked ? answer : {};
   useEffect(() => {
-    if (!provider) return;
+    if (!provider || !tells) return;
     let live = true;
     api
       .botModels(serverId, me.id, provider, bot.id)
@@ -62,10 +67,16 @@ export function BotModels({
     return () => {
       live = false;
     };
-  }, [api, serverId, me.id, provider, bot.id, asked]);
+  }, [api, serverId, me.id, provider, tells, bot.id, asked]);
   if (!provider) return null;
   const chosen = models?.find((model) => model.id === bot.model);
-  const suggestions = suggestionsAmong(models ?? []);
+  // A handful needs no search.
+  const isFew = !!computer && !!models && models.length <= 6;
+  const suggestions = isFew
+    ? models
+    : computer
+      ? []
+      : suggestionsAmong(models ?? []);
   const choose = (model: BotModel) => {
     if (!busy && model.id !== bot.model) void save({ model: model.id });
   };
@@ -73,8 +84,9 @@ export function BotModels({
     <section>
       <Heading>Model</Heading>
       <Note>
-        The AI that answers. You can change it at any time, and the next answer
-        comes from the new one.
+        The AI that answers.
+        {tells &&
+          " You can change it at any time, and the next answer comes from the new one."}
       </Note>
       <p className="mb-3 text-[14px]" role="status">
         {bot.model ? (
@@ -83,18 +95,28 @@ export function BotModels({
             <strong className="break-words">
               {chosen?.name ?? bot.modelName ?? bot.model}
             </strong>
-            {chosen && `, ${priceInWords(chosen)}`}.
+            {chosen && !computer && `, ${priceInWords(chosen)}`}.
           </>
-        ) : (
+        ) : tells ? (
           "Choose one: it can't answer without."
+        ) : (
+          "It has none yet, and can't answer without."
         )}
       </p>
       {models && bot.model && !chosen && (
         <Notice warns>
-          This model is no longer offered with this key. Choose another one.
+          {computer
+            ? "This model isn't there any more. Choose another one."
+            : "This model is no longer offered with this key. Choose another one."}
         </Notice>
       )}
-      {error ? (
+      {!tells ? (
+        <Note>
+          {computer?.isMine
+            ? "You can change it once your computer answers again."
+            : `Only ${computer?.ownerName} can change it.`}
+        </Note>
+      ) : error ? (
         <>
           <Notice warns>{error}</Notice>
           <GhostButton onClick={() => setRound(round + 1)}>
@@ -104,7 +126,18 @@ export function BotModels({
       ) : !models ? (
         <Note>Loading the models…</Note>
       ) : models.length === 0 ? (
-        <Note>There is no model that this key may use.</Note>
+        <>
+          <Note>
+            {computer
+              ? "There is no model yet. Load one on your computer."
+              : "There is no model that this key may use."}
+          </Note>
+          {computer && (
+            <GhostButton onClick={() => setRound(round + 1)}>
+              Look again
+            </GhostButton>
+          )}
+        </>
       ) : (
         <>
           {suggestions.length > 0 && (
@@ -116,32 +149,44 @@ export function BotModels({
                   disabled={busy}
                   onChoose={() => choose(model)}
                 >
-                  <span className="flex items-center justify-between text-[12px] font-semibold text-[var(--pc-amber)]">
-                    {model.suggested && SUGGESTED[model.suggested]}
-                    {model.id === bot.model && <CheckIcon size={15} />}
-                  </span>
+                  {!computer && (
+                    <span className="flex items-center justify-between text-[12px] font-semibold text-[var(--pc-amber)]">
+                      {model.suggested && SUGGESTED[model.suggested]}
+                      {model.id === bot.model && <CheckIcon size={15} />}
+                    </span>
+                  )}
                   <span className="block text-[14.5px] font-semibold break-words">
                     {model.name}
                   </span>
                   <span className="block text-[12.5px] text-[var(--pc-text-2)]">
                     {model.company}
                   </span>
-                  <span className="mt-1.5 block text-[12.5px] first-letter:uppercase">
-                    {priceInWords(model)}
-                  </span>
+                  {!computer && (
+                    <span className="mt-1.5 block text-[12.5px] first-letter:uppercase">
+                      {priceInWords(model)}
+                    </span>
+                  )}
                   <span className="block text-[12.5px] text-[var(--pc-text-2)]">
                     {readsInWords(model)}
                   </span>
+                  {looksNothingUp(model) && (
+                    <span className="block text-[12.5px] text-[var(--pc-text-2)]">
+                      {looksNothingUp(model)}
+                    </span>
+                  )}
                 </Card>
               ))}
             </div>
           )}
-          <AllModels
-            models={models}
-            chosenId={bot.model}
-            isStrict={bot.strictPrivacy}
-            onChoose={choose}
-          />
+          {!isFew && (
+            <AllModels
+              models={models}
+              chosenId={bot.model}
+              isStrict={bot.strictPrivacy && !computer}
+              hasPrices={!computer}
+              onChoose={choose}
+            />
+          )}
         </>
       )}
     </section>
@@ -152,12 +197,15 @@ function AllModels({
   models,
   chosenId,
   isStrict,
+  hasPrices,
   onChoose,
 }: {
   models: BotModel[];
   chosenId: string | null;
   /** Whether only those will do that are offered by who keeps nothing. */
   isStrict: boolean;
+  /** Whether they cost money by the answer. */
+  hasPrices: boolean;
   onChoose: (model: BotModel) => void;
 }) {
   const ids = useId();
@@ -243,7 +291,7 @@ function AllModels({
       />
       <div className="mb-2 flex flex-wrap items-center gap-2">
         {chip("pictures", "Reads pictures")}
-        {chip("free", "Free")}
+        {hasPrices && chip("free", "Free")}
         {companies.length > 1 && (
           <select
             className={`${smallSelect} max-w-44 pointer-coarse:min-h-11!`}
@@ -287,6 +335,7 @@ function AllModels({
               chosen={model.id === chosenId}
               marked={model.id === marked}
               ruledOut={isRuledOut(model, isStrict)}
+              hasPrice={hasPrices}
               onChoose={choose}
             />
           ))}
@@ -303,6 +352,7 @@ const Row = memo(function Row({
   chosen,
   marked,
   ruledOut,
+  hasPrice,
   onChoose,
 }: {
   id: string;
@@ -310,6 +360,7 @@ const Row = memo(function Row({
   chosen: boolean;
   marked: boolean;
   ruledOut: boolean;
+  hasPrice: boolean;
   onChoose: (model: BotModel) => void;
 }) {
   return (
@@ -334,15 +385,19 @@ const Row = memo(function Row({
           {model.name}
         </span>
         <span className="block truncate text-[12.5px] text-[var(--pc-text-2)] max-md:whitespace-normal!">
-          {model.company}.{" "}
+          {model.company && `${model.company}. `}
           {ruledOut
             ? "Its companies keep what is sent, which you don't allow below"
-            : readsInWords(model)}
+            : [readsInWords(model), looksNothingUp(model)]
+                .filter(Boolean)
+                .join(". ")}
         </span>
       </span>
-      <span className="max-w-[40%] shrink-0 text-right text-[12.5px] text-[var(--pc-text-2)] first-letter:uppercase">
-        {priceInWords(model)}
-      </span>
+      {hasPrice && (
+        <span className="max-w-[40%] shrink-0 text-right text-[12.5px] text-[var(--pc-text-2)] first-letter:uppercase">
+          {priceInWords(model)}
+        </span>
+      )}
       {chosen && (
         <CheckIcon size={16} className="shrink-0 text-[var(--pc-amber)]" />
       )}

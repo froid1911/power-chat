@@ -95,7 +95,7 @@ export function Places(props: BotPageProps) {
         <Note>It is in every channel and group that you see.</Note>
       ) : (
         <GhostButton
-          className="bg-[var(--pc-raised)] text-[var(--pc-text)]"
+          className="bg-[var(--pc-raised)] text-[var(--pc-text)] pointer-coarse:min-h-11"
           disabled={busy}
           onClick={() => setAdding(true)}
         >
@@ -157,7 +157,7 @@ function Place({
           </span>
         ) : (
           <select
-            className={`${smallSelect} min-w-0 max-md:flex-1!`}
+            className={`${smallSelect} min-w-0 max-md:flex-1! pointer-coarse:min-h-11`}
             aria-label={`What it does in ${name}`}
             value={listening}
             disabled={busy}
@@ -173,7 +173,7 @@ function Place({
           </select>
         )}
         <GhostButton
-          className="px-1.5! py-1.5!"
+          className="px-1.5! py-1.5! pointer-coarse:min-h-11"
           aria-label={`Remove it from ${name}`}
           disabled={busy}
           onClick={() =>
@@ -356,6 +356,7 @@ function AddPlace({
       )}
       <div className="flex flex-wrap gap-2">
         <PrimaryButton
+          className="pointer-coarse:min-h-11"
           disabled={busy || !place}
           onClick={() =>
             place && onAdd(place.id, talk ? "MENTIONED" : listening, older)
@@ -363,18 +364,45 @@ function AddPlace({
         >
           {isPrivate ? `Add the private ${talk ? "group" : "channel"}` : "Add"}
         </PrimaryButton>
-        <GhostButton onClick={onCancel}>Cancel</GhostButton>
+        <GhostButton className="pointer-coarse:min-h-11" onClick={onCancel}>
+          Cancel
+        </GhostButton>
       </div>
     </div>
   );
 }
 
 /** Two questions, because what is said directly nobody else in the chat sees. */
-function Askers({ state, bot, busy, save }: BotPageProps) {
+function Askers({ state, me, bot, busy: isBusy, save }: BotPageProps) {
   const { ownerName } = bot;
   const members = peopleAmong(state.members).filter((m) => m.id !== bot.owner);
+  if (bot.ai?.provider === "CHATGPT")
+    return (
+      <section>
+        <Heading>Who may ask it</Heading>
+        <p className="mb-1 text-[14px]">
+          {bot.owner === me.id
+            ? "Answers only you"
+            : `Answers only ${ownerName}`}
+        </p>
+        <Note>
+          It thinks with a ChatGPT plan, and OpenAI lets nobody share one. For
+          other people, give it another AI.
+        </Note>
+      </section>
+    );
+  /** What somebody's own computer is used for is theirs to say. */
+  const computer = bot.ai?.computer;
+  const isTheirs = computer?.isMine === false;
+  const busy = isBusy || isTheirs;
   return (
     <>
+      {isTheirs && (
+        <Notice>
+          It thinks on the computer of {computer.ownerName}, so only they choose
+          who may ask it.
+        </Notice>
+      )}
       <WhoMay
         title="Who may ask it in its channels"
         choices={ASKERS}
@@ -484,6 +512,7 @@ function WhoMay<Kind extends BotDirectAskers>({
           </p>
           <div className="flex flex-wrap gap-2">
             <PrimaryButton
+              className="pointer-coarse:min-h-11"
               disabled={busy || !dirty}
               onClick={() =>
                 void onSave(now, [...people]).then((ok) => ok && undo())
@@ -492,7 +521,11 @@ function WhoMay<Kind extends BotDirectAskers>({
               Save people
             </PrimaryButton>
             {dirty && (
-              <GhostButton disabled={busy} onClick={undo}>
+              <GhostButton
+                className="pointer-coarse:min-h-11"
+                disabled={busy}
+                onClick={undo}
+              >
                 Undo
               </GhostButton>
             )}

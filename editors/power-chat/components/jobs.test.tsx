@@ -163,6 +163,8 @@ describe("in the settings", () => {
         bot={bot}
         tab="limits"
         keepsKeys
+        linksComputers={false}
+        reload={() => undefined}
         readsApps={false}
         hasJobs={hasJobs}
         onTab={nothing}

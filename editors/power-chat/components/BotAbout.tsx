@@ -197,11 +197,19 @@ export function BotAbout({
           }}
         />
         <div className="flex flex-wrap items-center gap-2">
-          <PrimaryButton type="submit" disabled={busy || !dirty}>
+          <PrimaryButton
+            className="pointer-coarse:min-h-11"
+            type="submit"
+            disabled={busy || !dirty}
+          >
             Save changes
           </PrimaryButton>
           {dirty && (
-            <GhostButton disabled={busy} onClick={() => setChanges({})}>
+            <GhostButton
+              className="pointer-coarse:min-h-11"
+              disabled={busy}
+              onClick={() => setChanges({})}
+            >
               Undo them
             </GhostButton>
           )}
@@ -220,11 +228,15 @@ export function BotAbout({
         </Note>
         <Confirm
           label="Delete"
-          className="-ml-2"
+          className="-ml-2 pointer-coarse:min-h-11"
           describe={`Delete ${bot.name}`}
           confirm="Delete the bot"
           busy={busy}
-          question="It leaves the chat and its key is deleted, which can't be undone. The messages it wrote stay."
+          question={
+            bot.ai?.computer
+              ? "It leaves the chat, which can't be undone. The computer stays linked, and the messages it wrote stay."
+              : "It leaves the chat and its key is deleted, which can't be undone. The messages it wrote stay."
+          }
           onConfirm={onDelete}
         />
       </section>

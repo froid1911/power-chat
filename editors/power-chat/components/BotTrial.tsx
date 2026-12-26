@@ -51,7 +51,12 @@ export function BotTrial({
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [turns, waiting, error]);
-  const ready = bot.ai !== null && bot.model !== null;
+  // Somebody's own computer answers nobody else here, either.
+  const isClosed =
+    !!bot.ai?.computer &&
+    bot.owner !== me.id &&
+    (bot.ai.provider === "CHATGPT" || bot.askers === "OWNER");
+  const ready = bot.ai !== null && bot.model !== null && !isClosed;
   // A source leads out of the settings, where something may not be saved yet.
   const leave = useLeave();
   const door = useContext(SourceDoor);
@@ -129,9 +134,11 @@ export function BotTrial({
         {turns.length === 0 && (
           <div className="text-[13.5px] text-[var(--pc-text-2)]">
             <p className="mb-3">
-              {ready
-                ? "It reads what you may read and answers here, not in the chat. It costs what an answer costs."
-                : "It has no AI yet. Choose one, and you can try it here."}
+              {isClosed
+                ? `It answers only ${bot.ownerName}.`
+                : !ready
+                  ? "It has no AI yet. Choose one, and you can try it here."
+                  : `It reads what you may read and answers here, not in the chat.${bot.ai?.computer ? "" : " It costs what an answer costs."}`}
             </p>
             {ready &&
               bot.examples.map((example) => (
@@ -159,7 +166,11 @@ export function BotTrial({
             <div key={i} className="flex gap-2">
               <BotAvatar bot={bot} size={26} />
               <SourceDoor value={careful}>
-                <Said answer={turn.answer} name={bot.name} />
+                <Said
+                  answer={turn.answer}
+                  name={bot.name}
+                  isPaid={!bot.ai?.computer}
+                />
               </SourceDoor>
             </div>
           ),
@@ -234,7 +245,16 @@ const asMessage = (authorName: string, content: string): ChatMessage => ({
   attachments: [],
 });
 
-function Said({ answer, name }: { answer: Answer; name: string }) {
+function Said({
+  answer,
+  name,
+  isPaid,
+}: {
+  answer: Answer;
+  name: string;
+  /** Whether its answers cost money. */
+  isPaid: boolean;
+}) {
   const { text, reaction, silent, failed, read, documents, costUsd, seconds } =
     answer;
   const files = answer.files.filter((file) => file.dataUrl.startsWith("data:"));
@@ -283,7 +303,8 @@ function Said({ answer, name }: { answer: Answer; name: string }) {
       <p className="mt-1 text-[12px] text-[var(--pc-text-3)]">
         Read {countOf(read, "message")}
         {documents ? ` and ${countOf(documents, "document")}` : ""},{" "}
-        {usd(costUsd)}, {Math.max(1, Math.round(seconds))}&nbsp;s
+        {isPaid && `${usd(costUsd)}, `}
+        {Math.max(1, Math.round(seconds))}&nbsp;s
       </p>
     </div>
   );

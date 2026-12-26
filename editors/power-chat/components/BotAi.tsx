@@ -1,6 +1,6 @@
 /** The AI behind a bot: its key, and which model it uses. */
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import type { BotAi as Ai, BotProvider } from "../lib/api.js";
+import type { Bot, BotAi as Ai, BotKeyProvider, Computer } from "../lib/api.js";
 import {
   checkedAddress,
   leavings,
@@ -16,7 +16,16 @@ import {
   PROVIDERS,
   usd,
 } from "../lib/bots.js";
-import { type BotPageProps, Notice, Setting } from "./bot-parts.js";
+import { type BotPageProps, Line, Notice, Setting } from "./bot-parts.js";
+import {
+  box,
+  ComputerCard,
+  ComputerWay,
+  Group,
+  ThroughComputer,
+  useComputerAi,
+  WantsToJoin,
+} from "./BotComputer.js";
 import { BotModels } from "./BotModels.js";
 import { Confirm, Heading, Note } from "./settings-parts.js";
 import { Field, GhostButton, inputClass, PrimaryButton, Switch } from "./ui.js";
@@ -24,60 +33,127 @@ import { Field, GhostButton, inputClass, PrimaryButton, Switch } from "./ui.js";
 export type AiProps = BotPageProps & {
   /** Whether this Switchboard can keep a key at all. */
   keepsKeys: boolean;
+  /** Whether it can work with somebody's own computer. */
+  linksComputers: boolean;
+  /** Asks for all bots again. */
+  reload: () => void;
   /** It is being set up: a sign-in comes back to that. */
   settingUp: boolean;
 };
 
 export function BotAi(props: AiProps) {
-  const { me, api, serverId, bot, busy, save, change, keepsKeys } = props;
+  const { me, api, serverId, busy, save, change, keepsKeys } = props;
+  const { linksComputers, reload } = props;
+  const mine = useComputerAi(props);
+  const bot = upToDate(props.bot, mine.linked);
   const { ai } = bot;
-  /** The one that is to be replaced, by when it was set. */
+  const computer = ai?.computer ?? null;
+  const behind = JSON.stringify(props.bot.ai) !== JSON.stringify(ai);
+  // The rest of the page says it, too.
+  useEffect(() => {
+    if (behind) reload();
+  }, [behind, reload]);
+  /** Which one it is: another one was chosen when this changes. */
+  const which = ai && (ai.keySetAt ?? `${computer?.id} ${computer?.offerId}`);
+  /** The one that is to be replaced. */
   const [old, setOld] = useState<string | null>(null);
-  const replacing = !!ai && old === ai.keySetAt;
+  const replacing = !!ai && old === which;
+  const [first] = useState(which);
+  const { way, waiting } = mine;
+  const replace = (keep: string, other: string) => (
+    <GhostButton
+      className="bg-[var(--pc-raised)] text-[var(--pc-text)] pointer-coarse:min-h-11"
+      aria-expanded={replacing}
+      disabled={busy}
+      onClick={() => {
+        mine.close();
+        setOld(replacing ? null : which);
+      }}
+    >
+      {replacing ? keep : other}
+    </GhostButton>
+  );
   return (
     <div className="space-y-6">
       {!keepsKeys && (
         <Notice warns>
-          This server can't keep keys yet, so its bots have no AI. Whoever runs
-          it has to set{" "}
+          {linksComputers
+            ? "This server can't keep keys yet, so only an AI on your own computer works here. "
+            : "This server can't keep keys yet, so its bots have no AI. "}
+          {linksComputers
+            ? "For the others, whoever runs it has to set"
+            : "Whoever runs it has to set"}{" "}
           <code className="font-[family-name:var(--pc-mono)] text-[12.5px] [overflow-wrap:anywhere]">
             PH_WORKFLOWS_SECRETS_MASTER_KEY
           </code>{" "}
           and start it again.
         </Notice>
       )}
-      {ai && (
-        <section>
-          <Heading>Key</Heading>
-          <KeyCard ai={ai} />
-          <div className="flex flex-wrap items-center gap-2">
-            {keepsKeys && (
-              <GhostButton
-                className="bg-[var(--pc-raised)] text-[var(--pc-text)]"
-                aria-expanded={replacing}
-                disabled={busy}
-                onClick={() => setOld(replacing ? null : ai.keySetAt)}
-              >
-                {replacing ? "Keep this one" : "Replace"}
-              </GhostButton>
-            )}
-            <Confirm
-              label="Remove"
-              describe="Remove the key"
-              confirm="Remove the key"
-              busy={busy}
-              question="The bot stops answering until it has another key. The key itself stays valid at its provider: end it there, too, if you don't need it any more."
-              onConfirm={() =>
-                void change(() => api.removeBotKey(serverId, me.id, bot.id))
-              }
-            />
-          </div>
-        </section>
+      <WantsToJoin busy={busy} ai={mine} />
+      {computer ? (
+        <ComputerCard
+          key={which}
+          bot={bot}
+          busy={busy}
+          ai={mine}
+          fresh={which !== first}
+        >
+          {replace("Keep this one", "Use another AI")}
+        </ComputerCard>
+      ) : (
+        ai && (
+          <section>
+            <Heading>Key</Heading>
+            <KeyCard ai={ai} />
+            <div className="flex flex-wrap items-center gap-2">
+              {(keepsKeys || linksComputers) &&
+                replace("Keep this one", "Replace")}
+              <Confirm
+                label="Remove"
+                describe="Remove the key"
+                confirm="Remove the key"
+                busy={busy}
+                question="The bot stops answering until it has another key. The key itself stays valid at its provider: end it there, too, if you don't need it any more."
+                onConfirm={() =>
+                  void change(() => api.removeBotKey(serverId, me.id, bot.id))
+                }
+              />
+            </div>
+          </section>
+        )
       )}
-      {keepsKeys && (!ai || replacing) && <Connect {...props} />}
+      {way
+        ? !waiting && <ComputerWay bot={bot} busy={busy} ai={mine} />
+        : (keepsKeys || linksComputers) &&
+          (!ai || replacing) && (
+            <section>
+              <Heading>
+                {!ai
+                  ? "Connect an AI"
+                  : linksComputers
+                    ? "Another AI"
+                    : "Another key"}
+              </Heading>
+              {!linksComputers ? (
+                <Keys {...props} />
+              ) : (
+                <>
+                  {keepsKeys && (
+                    <Group
+                      title="Always there"
+                      hint="It runs on this server, and everyone you allow may ask."
+                    >
+                      <Keys {...props} />
+                    </Group>
+                  )}
+                  <ThroughComputer bot={bot} busy={busy} ai={mine} />
+                </>
+              )}
+            </section>
+          )}
       {ai && (
         <>
-          <BotModels {...props} />
+          <BotModels {...props} bot={bot} />
           {ai.provider === "OPENROUTER" && (
             <section>
               <Heading>How it uses it</Heading>
@@ -111,8 +187,27 @@ export function BotAi(props: AiProps) {
   );
 }
 
+/** With what its computer has told since the bots were asked for. */
+function upToDate(bot: Bot, computers: readonly Computer[]): Bot {
+  const known = bot.ai?.computer;
+  const now = known && computers.find((one) => one.id === known.id);
+  if (!bot.ai || !now) return bot;
+  const offer = now.offers.find((one) => one.id === known.offerId);
+  return {
+    ...bot,
+    ai: {
+      ...bot.ai,
+      computer: {
+        ...known,
+        isOn: now.isOn,
+        ...(offer && { ready: offer.ready, problem: offer.problem }),
+      },
+    },
+  };
+}
+
 function KeyCard({ ai }: { ai: Ai }) {
-  const { name, keys } = PROVIDERS[ai.provider];
+  const { name, keys } = PROVIDERS[ai.provider as BotKeyProvider];
   const end = keyEnd(ai.keyExpiresAt);
   const page = ai.keyPage ?? keys;
   return (
@@ -125,7 +220,7 @@ function KeyCard({ ai }: { ai: Ai }) {
           </code>
         </Line>
         <Line label="Set by">
-          {ai.keySetByName}, {longDay(ai.keySetAt)}
+          {ai.keySetByName}, {ai.keySetAt && longDay(ai.keySetAt)}
         </Line>
         <Line label="Limit there">
           {ai.keyLimitUsd === null ? "None known" : usd(ai.keyLimitUsd)}
@@ -154,26 +249,10 @@ function KeyCard({ ai }: { ai: Ai }) {
   );
 }
 
-function Line({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
+/** The two ways to a key, next to each other. */
+function Keys(props: AiProps) {
   return (
     <>
-      <dt className="text-[var(--pc-text-3)]">{label}</dt>
-      <dd className="min-w-0 break-words">{children}</dd>
-    </>
-  );
-}
-
-/** The two ways to a key, next to each other. */
-function Connect(props: AiProps) {
-  return (
-    <section>
-      <Heading>{props.bot.ai ? "Another key" : "Connect an AI"}</Heading>
       <Note>
         The people who run this server could technically read this key. Use one
         made for this bot, with a limit.
@@ -182,11 +261,9 @@ function Connect(props: AiProps) {
         <SignIn {...props} />
         <PasteKey {...props} />
       </div>
-    </section>
+    </>
   );
 }
-
-const box = "min-w-0 rounded-xl border border-[var(--pc-line)] p-3.5";
 
 function SignIn({
   me,
@@ -255,7 +332,11 @@ function SignIn({
         One account for the models of nearly all companies. You leave for
         openrouter.ai, set a limit there, and come back here.
       </p>
-      <PrimaryButton disabled={busy || leaving} onClick={go}>
+      <PrimaryButton
+        className="pointer-coarse:min-h-11"
+        disabled={busy || leaving}
+        onClick={go}
+      >
         {leaving ? "Opening OpenRouter…" : "Sign in with OpenRouter"}
       </PrimaryButton>
       {byHand ? (
@@ -297,13 +378,17 @@ function SignIn({
               {problem}
             </p>
           )}
-          <PrimaryButton type="submit" disabled={busy}>
+          <PrimaryButton
+            className="pointer-coarse:min-h-11"
+            type="submit"
+            disabled={busy}
+          >
             Finish
           </PrimaryButton>
         </form>
       ) : (
         <GhostButton
-          className="mt-1 -ml-2 block px-2!"
+          className="mt-1 -ml-2 block px-2! pointer-coarse:min-h-11"
           disabled={busy || leaving}
           onClick={() => void begin(setByHand)}
         >
@@ -315,8 +400,8 @@ function SignIn({
 }
 
 function PasteKey({ me, api, serverId, bot, busy, change }: AiProps) {
-  const [provider, setProvider] = useState<BotProvider>(
-    bot.ai?.provider ?? "OPENROUTER",
+  const [provider, setProvider] = useState<BotKeyProvider>(
+    PROVIDER_ORDER.find((one) => one === bot.ai?.provider) ?? "OPENROUTER",
   );
   const [problem, setProblem] = useState<string | null>(null);
   // The key stays in the field alone, and is out of it before it is sent.
@@ -343,7 +428,7 @@ function PasteKey({ me, api, serverId, bot, busy, change }: AiProps) {
         <select
           className={inputClass}
           value={provider}
-          onChange={(e) => setProvider(e.target.value as BotProvider)}
+          onChange={(e) => setProvider(e.target.value as BotKeyProvider)}
         >
           {PROVIDER_ORDER.map((id) => (
             <option key={id} value={id}>
@@ -392,7 +477,11 @@ function PasteKey({ me, api, serverId, bot, busy, change }: AiProps) {
           </>
         )}
       </p>
-      <PrimaryButton type="submit" disabled={busy}>
+      <PrimaryButton
+        className="pointer-coarse:min-h-11"
+        type="submit"
+        disabled={busy}
+      >
         {busy ? "Checking…" : "Save the key"}
       </PrimaryButton>
     </form>

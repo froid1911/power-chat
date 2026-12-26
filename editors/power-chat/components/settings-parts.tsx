@@ -2,6 +2,7 @@
 import {
   createContext,
   type ReactNode,
+  type Ref,
   useContext,
   useEffect,
   useMemo,
@@ -44,8 +45,23 @@ export function Note({ children }: { children: ReactNode }) {
   );
 }
 
-export function Heading({ children }: { children: ReactNode }) {
-  return <h3 className="mb-1 text-[15px] font-semibold">{children}</h3>;
+export function Heading({
+  children,
+  ref,
+}: {
+  children: ReactNode;
+  /** Takes the keyboard. */
+  ref?: Ref<HTMLHeadingElement>;
+}) {
+  return (
+    <h3
+      ref={ref}
+      tabIndex={ref ? -1 : undefined}
+      className="mb-1 text-[15px] font-semibold outline-none!"
+    >
+      {children}
+    </h3>
+  );
 }
 
 export const smallSelect =
@@ -159,7 +175,11 @@ export function Stopped({
       className={`mt-3 rounded-xl border p-3 ${quiet ? "border-[var(--pc-line)]" : "border-[var(--pc-danger)]/50"}`}
     >
       <p className="mb-2 text-[13.5px]">{text}</p>
-      <PrimaryButton disabled={busy} onClick={onAct}>
+      <PrimaryButton
+        className="pointer-coarse:min-h-11"
+        disabled={busy}
+        onClick={onAct}
+      >
         {action}
       </PrimaryButton>
     </div>

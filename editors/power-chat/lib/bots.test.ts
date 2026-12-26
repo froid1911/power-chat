@@ -168,7 +168,7 @@ it("says who gets to read what it reads", () => {
   expect(goesTo(bot, face)).toBe("Anthropic, through OpenRouter");
   expect(goesTo(bot, undefined)).toBe("the company whose AI it uses");
   const ai = { provider: "GOOGLE" } as Bot["ai"];
-  expect(goesTo({ ai }, undefined)).toBe("Google Gemini");
+  expect(goesTo({ ai, ownerName: "Tom" }, undefined)).toBe("Google Gemini");
 });
 
 it("goes on with the step that is missing", () => {

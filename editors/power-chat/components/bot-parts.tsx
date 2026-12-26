@@ -1,7 +1,7 @@
 /** What the pages about bots share. */
 import type { ReactNode } from "react";
 import type { Bot, BotInput } from "../lib/api.js";
-import { STANDINGS, usd } from "../lib/bots.js";
+import { doingOf, usd } from "../lib/bots.js";
 import type { PageProps } from "./settings-parts.js";
 import { Avatar } from "./ui.js";
 import { Doing } from "./webhook-parts.js";
@@ -27,11 +27,14 @@ export function BotAvatar({ bot, size }: { bot: Bot; size: number }) {
 }
 
 export const BotStandingLine = ({ bot }: { bot: Bot }) => (
-  <Doing {...STANDINGS[bot.standing]} />
+  <Doing {...doingOf(bot)} />
 );
 
-export const spentOf = (bot: Bot): string =>
-  `${usd(bot.spentMonthUsd)} of ${usd(bot.monthlyLimitUsd)} this month`;
+/** Null where it costs no money: a plan or a model on somebody's computer. */
+export const spentOf = (bot: Bot): string | null =>
+  bot.ai?.computer
+    ? null
+    : `${usd(bot.spentMonthUsd)} of ${usd(bot.monthlyLimitUsd)} this month`;
 
 /** Said in passing, or as a warning that should be noticed. */
 export function Notice({
@@ -99,5 +102,21 @@ export function Setting({
       </div>
       {children}
     </div>
+  );
+}
+
+/** A fact about it, in a list of them. */
+export function Line({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <>
+      <dt className="text-[var(--pc-text-3)]">{label}</dt>
+      <dd className="min-w-0 break-words">{children}</dd>
+    </>
   );
 }

@@ -8,6 +8,7 @@ import {
   taskMoneyProblem,
   usd,
 } from "../lib/bots.js";
+import { PLAN_PAGE } from "../lib/computers.js";
 import type { BotPageProps } from "./bot-parts.js";
 import { Note, useHeld } from "./settings-parts.js";
 import { Field, GhostButton, inputClass, PrimaryButton } from "./ui.js";
@@ -31,6 +32,8 @@ export function BotLimits({ bot, busy, save }: BotPageProps) {
     minutes: String(bot.taskMinutes),
   };
   // An older Switchboard has no longer work, and says nothing of its limits.
+  /** A plan or a model on somebody's computer costs nothing by the answer. */
+  const hasMoney = !bot.ai?.computer;
   const hasTasks = typeof bot.taskMinutes === "number";
   const [typed, setTyped] = useState<Partial<Typed>>({});
   const [saved, setSaved] = useState(false);
@@ -102,17 +105,34 @@ export function BotLimits({ bot, busy, save }: BotPageProps) {
         When a limit is reached, the bot says so and waits. Trying it out here
         counts, too.
       </Note>
-      {field(
-        "month",
-        "Dollars in a month",
-        month,
-        `${usd(bot.spentMonthUsd)} spent this month.`,
+      {bot.ai?.provider === "CHATGPT" && bot.ai.computer?.isMine && (
+        <Note>
+          The limits of your ChatGPT plan hold, too.{" "}
+          <a
+            href={PLAN_PAGE}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="text-[var(--pc-amber)] hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+          >
+            See what is left of it
+          </a>
+        </Note>
       )}
-      {field(
-        "day",
-        "Dollars in a day",
-        day,
-        `${usd(bot.spentTodayUsd)} spent today.`,
+      {hasMoney && (
+        <>
+          {field(
+            "month",
+            "Dollars in a month",
+            month,
+            `${usd(bot.spentMonthUsd)} spent this month.`,
+          )}
+          {field(
+            "day",
+            "Dollars in a day",
+            day,
+            `${usd(bot.spentTodayUsd)} spent today.`,
+          )}
+        </>
       )}
       {field(
         "questions",
@@ -129,12 +149,13 @@ export function BotLimits({ bot, busy, save }: BotPageProps) {
             Work that takes a while gets a card in the chat. It counts for the
             limits above, too.
           </Note>
-          {field(
-            "task",
-            "A task may cost at most, in dollars",
-            task,
-            "Then it ends with what it has.",
-          )}
+          {hasMoney &&
+            field(
+              "task",
+              "A task may cost at most, in dollars",
+              task,
+              "Then it ends with what it has.",
+            )}
           {field(
             "minutes",
             "A task may work at most, in minutes",
@@ -145,13 +166,18 @@ export function BotLimits({ bot, busy, save }: BotPageProps) {
       )}
       <div className="flex flex-wrap items-center gap-2">
         <PrimaryButton
+          className="pointer-coarse:min-h-11"
           type="submit"
           disabled={busy || !dirty || Object.values(problems).some(Boolean)}
         >
           Save limits
         </PrimaryButton>
         {dirty && (
-          <GhostButton disabled={busy} onClick={() => setTyped({})}>
+          <GhostButton
+            className="pointer-coarse:min-h-11"
+            disabled={busy}
+            onClick={() => setTyped({})}
+          >
             Undo
           </GhostButton>
         )}
