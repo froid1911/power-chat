@@ -3,7 +3,7 @@ import { GraphQLError } from "graphql";
 import { checkedColor, checkedName, checkedPicture } from "../webhook-input.js";
 import type { ServerState } from "../permissions.js";
 import { isBotMember } from "./author.js";
-import type { Askers } from "./kinds.js";
+import type { Askers, DirectAskers } from "./kinds.js";
 import { type BotRow, inMicro } from "./store.js";
 
 export type BotInput = {
@@ -18,7 +18,8 @@ export type BotInput = {
   makesPictures: boolean;
   askers: Askers;
   askerIds: readonly string[];
-  directMessages: boolean;
+  directAskers: DirectAskers;
+  directAskerIds: readonly string[];
   monthlyLimitUsd: number;
   dailyLimitUsd: number;
   questionsPerPerson: number;
@@ -95,12 +96,15 @@ export function checkedBot(
     );
   }
   // Who left meanwhile doesn't keep the rest from being saved.
-  const askerIds = [...new Set(input.askerIds)].filter(
-    (id) => !isBotMember(id) && members.some((member) => member.id === id),
-  );
-  if (askerIds.length > MAX_ASKERS) {
-    throw refused(`Choose at most ${MAX_ASKERS} people.`, "TOO_MANY_PEOPLE");
-  }
+  const people = (ids: readonly string[]) => {
+    const there = [...new Set(ids)].filter(
+      (id) => !isBotMember(id) && members.some((member) => member.id === id),
+    );
+    if (there.length > MAX_ASKERS) {
+      throw refused(`Choose at most ${MAX_ASKERS} people.`, "TOO_MANY_PEOPLE");
+    }
+    return JSON.stringify(there);
+  };
   return {
     name,
     color: checkedColor(input.color),
@@ -111,8 +115,11 @@ export function checkedBot(
     strict_privacy: input.strictPrivacy,
     makes_pictures: input.makesPictures,
     askers: input.askers,
-    asker_ids: JSON.stringify(input.askers === "PEOPLE" ? askerIds : []),
-    direct_messages: input.directMessages,
+    asker_ids: people(input.askers === "PEOPLE" ? input.askerIds : []),
+    direct_askers: input.directAskers,
+    direct_asker_ids: people(
+      input.directAskers === "PEOPLE" ? input.directAskerIds : [],
+    ),
     monthly_limit: money(input.monthlyLimitUsd, "month"),
     daily_limit: money(input.dailyLimitUsd, "day"),
     questions_per_person: questionsPerPerson,

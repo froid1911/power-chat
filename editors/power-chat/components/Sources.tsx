@@ -189,7 +189,7 @@ export function PrivateOffer({ to, label }: { to: string; label: string }) {
   const offer = useMemo(() => offerIn(to), [to]);
   const face = useBotFaces().get(mine?.botId ?? "");
   if (!ask || !mine || !offer) return null;
-  // Its owner has turned that off since.
+  // They may not write to it directly, or not any more.
   if (face && !face.directMessages) return null;
   if (offer.questionId !== mine.id || offer.botId !== mine.botId) return null;
   return (

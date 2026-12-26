@@ -237,6 +237,7 @@ import {
 import {
   PowerChatBot,
   PowerChatBotAskers,
+  PowerChatBotDirectAskers,
   PowerChatBotFace,
   PowerChatBotListening,
   PowerChatBotApp,
@@ -6535,7 +6536,10 @@ export class PowerChatApiSubgraph extends Subgraph {
           makesPictures: ph.Boolean({ required: true }),
           askers: ph.ref(PowerChatBotAskers, { required: true }),
           askerIds: ph.list(ph.String({ required: true }), { required: true }),
-          directMessages: ph.Boolean({ required: true }),
+          directAskers: ph.ref(PowerChatBotDirectAskers, { required: true }),
+          directAskerIds: ph.list(ph.String({ required: true }), {
+            required: true,
+          }),
           monthlyLimitUsd: ph.Float({ required: true }),
           dailyLimitUsd: ph.Float({ required: true }),
           questionsPerPerson: ph.Int({ required: true }),

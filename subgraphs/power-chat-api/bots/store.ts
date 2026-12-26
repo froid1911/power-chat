@@ -7,7 +7,13 @@
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import type { BotProvider } from "../bot-ai/types.js";
-import type { AppKind, Askers, Listening, RunResult } from "./kinds.js";
+import type {
+  AppKind,
+  Askers,
+  DirectAskers,
+  Listening,
+  RunResult,
+} from "./kinds.js";
 
 export const BOTS_NAMESPACE = "power-chat-bots";
 
@@ -63,7 +69,9 @@ export interface BotsDB {
     askers: Askers;
     /** A list, as JSON. */
     asker_ids: string;
-    direct_messages: boolean;
+    direct_askers: DirectAskers;
+    /** A list, as JSON. */
+    direct_asker_ids: string;
     monthly_limit: number;
     daily_limit: number;
     questions_per_person: number;
@@ -171,7 +179,8 @@ export async function setUpBots(db: Db): Promise<void> {
     .addColumn("makes_pictures", "boolean", (col) => col.notNull())
     .addColumn("askers", "varchar(16)", (col) => col.notNull())
     .addColumn("asker_ids", "text", (col) => col.notNull())
-    .addColumn("direct_messages", "boolean", (col) => col.notNull())
+    .addColumn("direct_askers", "varchar(16)", (col) => col.notNull())
+    .addColumn("direct_asker_ids", "text", (col) => col.notNull())
     .addColumn("monthly_limit", "integer", (col) => col.notNull())
     .addColumn("daily_limit", "integer", (col) => col.notNull())
     .addColumn("questions_per_person", "integer", (col) => col.notNull())

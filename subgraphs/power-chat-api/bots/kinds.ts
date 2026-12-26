@@ -16,6 +16,10 @@ export type Listening = (typeof LISTENING)[number];
 export const ASKERS = ["EVERYONE", "PEOPLE", "OWNER"] as const;
 export type Askers = (typeof ASKERS)[number];
 
+/** Who may write to it directly, which is set apart from who may ask it in a channel. */
+export const DIRECT_ASKERS = ["NOBODY", "OWNER", "PEOPLE", "EVERYONE"] as const;
+export type DirectAskers = (typeof DIRECT_ASKERS)[number];
+
 /** How another app is read: by the vault's search, or record by record. */
 export const APP_KINDS = ["VAULT", "RECORDS"] as const;
 export type AppKind = (typeof APP_KINDS)[number];

@@ -5,6 +5,7 @@
 import type {
   Bot,
   BotAskers,
+  BotDirectAskers,
   BotFace,
   BotInput,
   BotListening,
@@ -281,6 +282,13 @@ export const ASKERS: Record<BotAskers, string> = {
   PEOPLE: "Only people I choose",
   OWNER: "Only whoever runs it",
 };
+/** Who may write to it directly: asked apart, because nobody else sees that. */
+export const DIRECT_ASKERS: Record<BotDirectAskers, string> = {
+  NOBODY: "Nobody",
+  OWNER: ASKERS.OWNER,
+  PEOPLE: ASKERS.PEOPLE,
+  EVERYONE: ASKERS.EVERYONE,
+};
 
 // ── making one ────────────────────────────────────────────────────────────
 
@@ -297,7 +305,8 @@ export const NEW_BOT: BotInput = {
   makesPictures: true,
   askers: "EVERYONE",
   askerIds: [],
-  directMessages: true,
+  directAskers: "OWNER",
+  directAskerIds: [],
   monthlyLimitUsd: 20,
   dailyLimitUsd: 5,
   questionsPerPerson: 20,
@@ -440,11 +449,15 @@ export function obstacleOf(
   channelId: string | null,
 ): Obstacle | null {
   const { name } = face;
-  if (!face.mayAsk) return { why: "NOT_YOU", text: worksOnlyFor(face) };
+  if (!channelId && !face.directMessages)
+    return {
+      why: "NOT_YOU",
+      text: `${name} takes no direct messages from you.`,
+    };
+  if (channelId && !face.mayAsk)
+    return { why: "NOT_YOU", text: worksOnlyFor(face) };
   if (channelId && !face.channelIds.includes(channelId))
     return { why: "ELSEWHERE", text: `${name} isn't in this channel.` };
-  if (!channelId && !face.directMessages)
-    return { why: "NOT_YOU", text: `${name} takes no direct messages.` };
   if (!face.awake)
     return {
       why: "AWAY",

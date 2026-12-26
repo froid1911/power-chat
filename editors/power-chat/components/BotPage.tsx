@@ -106,9 +106,7 @@ export function BotPage({
                 }
               : step === 3 && tab !== "channels"
                 ? {
-                    text: bot.directMessages
-                      ? "It is in no channel yet. People can only write to it directly."
-                      : "It is in no channel yet, so nobody can ask it.",
+                    text: "It is in no channel yet, so nobody can ask it there.",
                     action: "Add a channel",
                     act: () => goTo("channels"),
                   }

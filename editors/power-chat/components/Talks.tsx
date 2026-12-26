@@ -237,7 +237,7 @@ export function StartTalkDialog({
     // A bot talks with one person at a time.
     if (isBot(m.id)) {
       const face = faces.get(m.id);
-      return picked.length === 0 && !!face?.directMessages && face.mayAsk;
+      return picked.length === 0 && !!face?.directMessages;
     }
     return !checksIdentity || shortId(m.id) !== "guest";
   });

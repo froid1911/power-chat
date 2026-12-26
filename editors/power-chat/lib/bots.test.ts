@@ -241,6 +241,9 @@ describe("writing to one", () => {
     // Directly, no channel matters.
     expect(why({ channelIds: [] }, null)).toBeNull();
     expect(why({ directMessages: false }, null)).toBe("NOT_YOU");
+    // The two are set apart.
+    expect(why({ directMessages: false })).toBeNull();
+    expect(why({ mayAsk: false }, null)).toBeNull();
   });
   it("says the server's reason for being away", () => {
     const away = { ...face, awake: false, awayWhy: "Someone paused it." };
