@@ -256,9 +256,23 @@ export class AppOffers {
     return this.offered.filter((one) => now.includes(one)).map(guideOf);
   }
 
-  /** Whether there is anything that it can propose to change. */
-  get mayChange(): boolean {
-    return this.offered.some((one) => this.changesOf(one).length > 0);
+  /**
+   * What it may propose to change here, drive by drive. It is told this with
+   * every question: what it said about it earlier may be out of date.
+   */
+  get mayChange(): string[] {
+    const now = this.atOnce;
+    return this.offered.flatMap((one) =>
+      one.lines.flatMap((line) => {
+        const on = this.changesOf(one).filter((change) => isOn(line, change));
+        if (on.length === 0) return [];
+        const kinds = on.map(({ label }) => label).join(", ");
+        const how = now.includes(one)
+          ? ""
+          : ` (first call ${OPEN_APP} with ${JSON.stringify(one.name)}, which gives you the tools for it)`;
+        return [`In ${JSON.stringify(line.name)}: ${kinds}${how}`];
+      }),
+    );
   }
 
   private get atOnce(): Offered[] {
@@ -274,12 +288,14 @@ export class AppOffers {
 
   private opening(later: readonly Offered[], list: BotTool[]): BotTool {
     const names = later.map(({ name }) => name);
-    const about = later.map(
-      ({ name, assistant }) => `${name}: ${assistant.about}`,
-    );
+    const about = later.map((one) => {
+      const kinds = this.changesOf(one).map(({ label }) => label);
+      const more = kinds.length > 0 ? ` To change: ${kinds.join(", ")}.` : "";
+      return `${one.name}: ${one.assistant.about}${more}`;
+    });
     return {
       name: OPEN_APP,
-      description: `Gives you more tools for an app, made by the app itself, and tells how it is organised. Call it first, and only once, when a question needs what your other tools for the app can't tell. ${about.join(" ")}`,
+      description: `Gives you more tools for an app, made by the app itself, and tells how it is organised. Call it first, and only once, when a question needs what your other tools for the app can't tell, or when somebody wants something changed there. ${about.join(" ")}`,
       parameters: schema({ app: { type: "string", enum: names } }, ["app"]),
       run: (args) => {
         const name =

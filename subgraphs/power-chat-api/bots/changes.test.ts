@@ -227,6 +227,7 @@ describe("a change that a bot proposes", () => {
     expect(w.apps.changed).toEqual([]);
     expect(w.told[0]).toMatch(/Nothing is changed before somebody says yes/);
     expect(w.asked[0].system).toMatch(/Never say that something was changed/);
+    expect(w.asked[0].system).toContain('  - In "Team vault": Do add_note\n');
   });
 
   it("happens in the owner's name once somebody who may says yes", async () => {
@@ -270,12 +271,31 @@ describe("a change that a bot proposes", () => {
     expect(w.posts).toHaveLength(1);
   });
 
+  it("is known to the AI before it has the app's tools", async () => {
+    const w = await setUp();
+    const long = { ...w.offer(), instructions: "Read this. ".repeat(600) };
+    registry.set("@test/vault", long);
+    w.world.think = async ({ system, call }) => {
+      expect(system).toContain(
+        'In "Team vault": Do add_note (first call open_app with "Knowledge vault"',
+      );
+      await expect(call("add_note")).rejects.toThrow();
+      await call("open_app", { app: "Knowledge vault" });
+      return said(await call("add_note", { title: "Oak", text: "An oak." }));
+    };
+    await w.ask("general-id", "cleo", "@Fred write that down");
+    expect(w.idsIn()).toHaveLength(1);
+  });
+
   it("is off until an administrator allows it", async () => {
     const w = await setUp({});
     w.calls(["add_note", { title: "Oak", text: "An oak." }]);
     await w.ask("general-id", "cleo", "@Fred write that down");
     expect(w.told).toEqual(["no tool add_note"]);
     expect(w.asked[0].system).not.toMatch(/Changes in the team's other apps/);
+    expect(w.asked[0].system).toMatch(
+      /Here you can only read the team's other/,
+    );
     const [app] = await w.bots.appsOf(w.by("ann"), w.botId);
     expect(app.changes).toEqual(
       ["add_note", "set_status", "drop_note"].map((name) => ({
