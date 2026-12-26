@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BotRoom, BotTask } from "./api.js";
 import { BotRooms } from "./bot-rooms.js";
-import { BotTasks, SECOND_LOOK_MS } from "./bot-tasks.js";
+import { BotTasks } from "./bot-tasks.js";
+import { SECOND_LOOK_MS } from "./live-cards.js";
 
 const task = (more: Partial<BotTask> = {}): BotTask => ({
   id: "t1",
