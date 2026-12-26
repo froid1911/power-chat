@@ -546,28 +546,16 @@ describe("the tools of an app with ticked types", () => {
     expect(found).not.toMatch(/QUALIFIED|Bexley|quicksilver/);
   });
 
-  it("leave what is known where that fails, and close all else", async () => {
+  it("close the records where that fails, and cost no answer", async () => {
     registry.set(
       SALES,
       salesOffer({ tools: [], clean: () => Promise.reject(new Error("no")) }),
     );
-    const { call, drives } = await question([
-      { drive: "sales-1", types: ["powerbd/lead"] },
-    ]);
-    expect(await call("find_records")).not.toContain("quicksilver");
-    expect(await call("find_records")).toContain("Bexley");
-    drives.sales.records.push({
-      id: "plan-1",
-      type: "acme/plan",
-      name: "Plan",
-      changedAt: "2026-12-01T10:00:00.000Z",
-      state: { secret: "quicksilver" },
-    });
-    const other = await question([{ drive: "sales-1", types: ["acme/plan"] }]);
-    other.drives.sales.records.push(...drives.sales.records.slice(-1));
-    expect(await other.call("find_records")).toBe(
+    const { call } = await question([...LEADS, { drive: "vault-1" }]);
+    expect(await call("find_records")).toBe(
       "The app can't be reached right now.",
     );
+    expect(await call("search_vault", { query: "Orvane" })).toContain("d1");
   });
 });
 
