@@ -1,0 +1,61 @@
+import { useEffect, useRef, useState } from "react";
+import { useEmoticons } from "../lib/use-emoticons.js";
+
+/** A message's text while its author changes it. */
+export function MessageEditor({
+  content,
+  onSave,
+  onClose,
+}: {
+  content: string;
+  /** Resolves to whether it was saved. */
+  onSave: (content: string) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState(content);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const saving = useRef(false);
+  const emoticons = useEmoticons(ref, draft, setDraft);
+
+  useEffect(() => {
+    const el = ref.current;
+    el?.focus();
+    el?.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+
+  const save = async () => {
+    // What it has already stays as it was sent.
+    emoticons.keep(content);
+    const next = emoticons.finish(draft).trim();
+    if (!next || next === content) return onClose();
+    if (saving.current) return;
+    saving.current = true;
+    const saved = await onSave(next);
+    saving.current = false;
+    if (saved) onClose();
+  };
+
+  return (
+    <div className="mt-1">
+      <textarea
+        ref={ref}
+        value={draft}
+        onChange={emoticons.onChange}
+        onKeyDown={(e) => {
+          emoticons.onKeyDown(e);
+          if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            void save();
+          }
+          if (e.key === "Escape") onClose();
+        }}
+        rows={Math.min(8, draft.split("\n").length)}
+        aria-label="Edit message"
+        className="w-full resize-none rounded-lg bg-[var(--pc-input)] px-3 py-2 text-[15px] outline-none"
+      />
+      <p className="mt-1 text-[12px] text-[var(--pc-text-3)]">
+        Escape to cancel, Enter to save
+      </p>
+    </div>
+  );
+}
