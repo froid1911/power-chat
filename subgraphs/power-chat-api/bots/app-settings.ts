@@ -72,7 +72,7 @@ const lower = (name: string) => name.charAt(0).toLowerCase() + name.slice(1);
 function aboutOf(counts: ReadonlyMap<string, number>, vault: boolean): string {
   const parts = [...counts]
     .filter(([type]) => !isClosedType(type))
-    // A vault has papers of its own, which its search doesn't find.
+    // A vault has papers of its own, which nobody asks for.
     .filter(([type]) => !vault || isInVaults(type))
     .sort(([, a], [, b]) => b - a)
     .slice(0, 4)
