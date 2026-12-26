@@ -259,12 +259,16 @@ function switchboard(change: Partial<AppSource> = {}) {
             cursor === ""
               ? {
                   results: [
-                    { kind: "folder" },
-                    { kind: "file", documentType: "powerbd/lead" },
+                    { id: "f1", kind: "folder" },
+                    { id: "l1", kind: "file", documentType: "powerbd/lead" },
                   ],
                   nextCursor: "2",
                 }
-              : { results: [{ kind: "file", documentType: "powerbd/lead" }] },
+              : {
+                  results: [
+                    { id: "l2", kind: "file", documentType: "powerbd/lead" },
+                  ],
+                },
           ),
       },
     },
@@ -291,6 +295,7 @@ it("finds all drives but those of the chats", async () => {
     expect(await apps.drive(id), id).toBeNull();
   }
   expect([...(await apps.typesIn("sales"))]).toEqual([["powerbd/lead", 2]]);
+  expect([...(await apps.documentsIn("sales")).keys()]).toEqual(["l1", "l2"]);
   const [lead] = await apps.records("sales", "powerbd/lead");
   expect(lead).toMatchObject({ id: "lead", state: { a: 1 } });
   expect(JSON.stringify(lead)).not.toContain("PRIVATE");
@@ -304,6 +309,25 @@ it("asks for people by their wallets, and for guests as for anybody", async () =
   expect(await apps.readsAllIn("sales", "guest-1")).toBe(false);
   const { apps: without } = switchboard({ hasLists: false });
   expect(await without.readsAllIn("sales", "guest-1")).toBe(true);
+});
+
+it("asks any subgraph as a wallet, and the Switchboard's own by default", async () => {
+  const to: unknown[][] = [];
+  const { apps } = switchboard({
+    ask: (...query) => {
+      to.push(query);
+      return Promise.resolve({ data: { a: 1 } });
+    },
+  });
+  expect(await apps.ask(WALLET, null, "query{a}")).toEqual({ a: 1 });
+  await apps.ask(WALLET, "sales-book", "query{b}", { b: 2 });
+  await apps.askVault("guest-1", "query{c}", {});
+  const wallet = WALLET.toLowerCase();
+  expect(to).toEqual([
+    ["r", "query{a}", {}, wallet],
+    ["sales-book", "query{b}", { b: 2 }, wallet],
+    ["knowledge-graph", "query{c}", {}, undefined],
+  ]);
 });
 
 it("takes a vault's errors for no answer", async () => {

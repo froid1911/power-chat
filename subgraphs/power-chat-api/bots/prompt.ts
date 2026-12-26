@@ -13,10 +13,13 @@ export function rulesFor({
   bot,
   chatName,
   tools,
+  guides = [],
 }: {
   bot: Pick<BotRow, "name" | "purpose" | "instructions" | "examples">;
   chatName: string;
   tools: ReadonlySet<string>;
+  /** How other apps work, in the words of those who made them. */
+  guides?: readonly string[];
 }): string {
   const examples = listIn(bot.examples);
   const parts = [
@@ -49,6 +52,7 @@ export function rulesFor({
 - If two documents contradict each other, say so and cite both.
 - If a tool says that an app can't be used here, say that in a sentence and don't guess what is in it.
 - Of what a record says that it isn't for you to read, you know only how many there are. Never suggest what could be in it, or that something you didn't find could be there.`,
+    ...guides,
     tools.has("react") &&
       `If a reaction says it all, as for thanks, use react and then say_nothing instead of writing.`,
     tools.has("make_chart") &&
