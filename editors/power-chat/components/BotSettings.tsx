@@ -28,11 +28,13 @@ export function BotSettings({
   back,
   keepsKeys,
   readsApps,
+  hasJobs,
   ...props
 }: PageProps & {
   back: BotReturn | null;
   keepsKeys: boolean;
   readsApps: boolean;
+  hasJobs: boolean;
 }) {
   const { state, me, api, serverId, run, busy } = props;
   const { connected } = useChat();
@@ -237,6 +239,7 @@ export function BotSettings({
           tab={view.tab}
           keepsKeys={keepsKeys}
           readsApps={readsApps}
+          hasJobs={hasJobs}
           change={change}
           save={save}
           onTab={(tab) => setView({ at: "one", id: open.id, tab })}

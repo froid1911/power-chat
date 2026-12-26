@@ -13,6 +13,7 @@ import {
 } from "../lib/format.js";
 import { useNames } from "../lib/profiles.js";
 import { mentions, type Mentioned } from "../lib/mentions.js";
+import { JobCards } from "../lib/job-cards.js";
 import { MyQuestion } from "../lib/private-question.js";
 import { isWholePage, plainText } from "../lib/message-text.js";
 import { type PageActions, pageAt } from "../lib/page-actions.js";
@@ -463,17 +464,19 @@ export const MessageItem = memo(function MessageItem({
           <div
             className={`pc-message-text ${bigEmoji ? "text-[40px] leading-[1.2]" : "text-[var(--pc-text)]/95"}`}
           >
-            <MyQuestion value={mine}>
-              <CopiesCode value={true}>
-                {renderMessage(message.content, who, (code, language) => (
-                  <CodeBlock
-                    code={code}
-                    language={language}
-                    message={message}
-                  />
-                ))}
-              </CopiesCode>
-            </MyQuestion>
+            <JobCards value={isBot(message.authorId) ? message.authorId : null}>
+              <MyQuestion value={mine}>
+                <CopiesCode value={true}>
+                  {renderMessage(message.content, who, (code, language) => (
+                    <CodeBlock
+                      code={code}
+                      language={language}
+                      message={message}
+                    />
+                  ))}
+                </CopiesCode>
+              </MyQuestion>
+            </JobCards>
             {message.editedAt && (
               <span
                 className="ml-1 align-baseline text-[11px] text-[var(--pc-text-3)]"
