@@ -26,7 +26,6 @@ import { useClock24h } from "../lib/clock.js";
 import type { Channel } from "../lib/server.js";
 import { useHeld } from "./settings-parts.js";
 import { Field, GhostButton, inputClass, PrimaryButton } from "./ui.js";
-import { focusIt } from "./webhook-parts.js";
 
 export const MAX_TITLE = 60;
 export const MAX_TASK = 1000;
@@ -56,6 +55,12 @@ export function firstTime(
     return { problem: (error as Error).message };
   }
 }
+
+/** Starts at its top: it opens below the others, often out of sight. */
+const begin = (heading: HTMLElement | null) => {
+  heading?.focus({ preventScroll: true });
+  heading?.scrollIntoView({ block: "start" });
+};
 
 export function JobForm({
   botId,
@@ -118,12 +123,12 @@ export function JobForm({
   return (
     <form
       onSubmit={submit}
-      className="max-w-lg rounded-xl border border-[var(--pc-line)] p-3"
+      className={job ? "" : "rounded-xl border border-[var(--pc-line)] p-3"}
     >
       <h4
-        ref={focusIt}
+        ref={begin}
         tabIndex={-1}
-        className="mb-2 text-[14px] font-semibold outline-none!"
+        className="mb-2 scroll-mt-4 text-[14px] font-semibold outline-none!"
       >
         {job ? "Change this job" : "Add a job"}
       </h4>
@@ -189,7 +194,7 @@ export function JobForm({
           {when.kind === "ONCE" && (
             <input
               type="date"
-              className={`${inputClass} w-auto!`}
+              className={`${inputClass} w-auto! [color-scheme:dark]`}
               aria-label="Day"
               value={when.date ?? ""}
               min={dateHere()}
@@ -200,7 +205,7 @@ export function JobForm({
             at
             <input
               type="time"
-              className={`${inputClass} w-auto!`}
+              className={`${inputClass} w-auto! [color-scheme:dark]`}
               aria-label="Time"
               value={when.time}
               onChange={(e) => putWhen({ time: e.target.value })}
@@ -279,7 +284,7 @@ function Days({
     <div
       role="group"
       aria-label="Days"
-      className="mb-2 grid max-w-sm grid-cols-7 gap-1"
+      className="mb-2 grid max-w-sm grid-cols-7 gap-1 max-[400px]:grid-cols-4!"
     >
       {DAYS.map((day) => (
         <button

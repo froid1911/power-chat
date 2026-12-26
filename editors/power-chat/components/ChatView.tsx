@@ -704,7 +704,7 @@ export function ChatView({
         </div>
       )}
       <header className="@container relative h-14 shrink-0 border-b border-black/25">
-        <div className="flex h-full items-center gap-3 px-4 @max-[640px]:gap-1.5! @max-[640px]:px-2!">
+        <div className="flex h-full items-center gap-3 px-4 @max-[640px]:gap-1.5! @max-[640px]:px-2! @max-[360px]:gap-0.5!">
           {onOpenNav && (
             <IconButton
               label="Channels"
@@ -714,7 +714,10 @@ export function ChatView({
               <MenuIcon size={22} />
             </IconButton>
           )}
-          <span className="text-[var(--pc-text-3)]">
+          {/* On the smallest phones its name needs the room more. */}
+          <span
+            className={`text-[var(--pc-text-3)] ${channel.private ? "" : "@max-[360px]:hidden!"}`}
+          >
             {talk ? (
               <UsersIcon size={22} />
             ) : (

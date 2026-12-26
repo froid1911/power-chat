@@ -118,6 +118,8 @@ const whenIn = ({ due }: BotJobRow) => JSON.parse(due) as JobWhen;
 const planOf = ({ due }: BotJobRow) => JSON.parse(due) as JobPlan;
 const nameIn = (state: ServerState, id: string) =>
   state.members.find((m) => m.id === id)?.name;
+/** Nobody has said yes to it, so its time isn't one of a place yet. */
+const isUnset = (row: BotJobRow) => !("zone" in planOf(row));
 const stands = ({ state }: BotJobRow) => state === "ON" || state === "PAUSED";
 /** An id that only the server's own messages of bots have. */
 const messageIdOf = (...parts: string[]) =>
@@ -546,7 +548,7 @@ export class Jobs {
     const chat = await this.deps.chat(row.server_id);
     const isProposed = row.state === "PROPOSED";
     const here = zone && isZone(zone) ? zone : "UTC";
-    const when = isProposed ? planIn(planOf(row), here) : whenIn(row);
+    const when = isUnset(row) ? planIn(planOf(row), here) : whenIn(row);
     // It is on, and yet nothing would come of it.
     const obstacle = row.state === "ON" ? await this.obstacleTo(row) : null;
     return {

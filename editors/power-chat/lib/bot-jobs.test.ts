@@ -91,6 +91,19 @@ describe("what stands", () => {
     expect(jobs.find("j1")?.state).toBe("DONE");
   });
 
+  it("asks again about one when it couldn't", async () => {
+    const one = vi
+      .fn<() => Promise<BotJob | null>>()
+      .mockRejectedValueOnce(new Error("away"))
+      .mockResolvedValueOnce(job({ state: "DONE" }));
+    const jobs = book(() => Promise.resolve([]), one);
+    await jobs.look("j1");
+    expect(jobs.find("j1")).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(jobs.find("j1")?.state).toBe("DONE");
+    expect(one).toHaveBeenCalledTimes(2);
+  });
+
   it("asks what became of one that went from the list", async () => {
     const answers = [[job()], []];
     const jobs = book(

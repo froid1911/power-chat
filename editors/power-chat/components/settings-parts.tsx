@@ -207,7 +207,7 @@ export function Tabs<T extends string>({
           aria-selected={tab === value}
           tabIndex={tab === value ? 0 : -1}
           onClick={() => onChange(tab)}
-          className={`-mb-px border-b-2 px-3 py-2 text-[14px] whitespace-nowrap max-md:px-1.5! max-md:text-[13px]! pointer-coarse:min-h-11! ${
+          className={`-mb-px border-b-2 px-2.5 py-2 text-[14px] whitespace-nowrap max-md:px-1.5! max-md:text-[13px]! pointer-coarse:min-h-11! ${
             tab === value
               ? "border-[var(--pc-amber)] text-[var(--pc-text)]"
               : "border-transparent text-[var(--pc-text-2)] hover:text-[var(--pc-text)]"

@@ -660,6 +660,11 @@ describe("a job that a bot proposes", () => {
     expect(
       await all.jobs.decide(all.by("olga"), id, false, "nowhere"),
     ).toMatchObject({ state: "DONE", pausedWhy: "Olga didn't want it." });
+    // Its card is still there, and says when it would have been.
+    expect(await all.jobs.one(all.by("olga"), id, BERLIN)).toMatchObject({
+      state: "DONE",
+      when: { zone: BERLIN },
+    });
     expect(await all.list()).toEqual([]);
     expect((await all.jobs.decide(all.by("ann"), id, true, BERLIN)).state).toBe(
       "DONE",
