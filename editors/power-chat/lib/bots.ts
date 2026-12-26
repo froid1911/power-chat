@@ -301,6 +301,8 @@ export const NEW_BOT: BotInput = {
   monthlyLimitUsd: 20,
   dailyLimitUsd: 5,
   questionsPerPerson: 20,
+  taskLimitUsd: 1,
+  taskMinutes: 30,
 };
 
 /** What is set for a bot now, with some of it changed. */
@@ -403,6 +405,18 @@ export function moneyProblem(typed: string): string | null {
 export function questionsProblem(typed: string): string | null {
   const count = /^\s*\d+\s*$/.test(typed) ? Number(typed) : 0;
   return count >= 1 && count <= 500 ? null : "A number from 1 to 500.";
+}
+
+/** What one longer task may cost and take, as the server has it. */
+export function taskMoneyProblem(typed: string): string | null {
+  const sum = sumIn(typed);
+  return sum !== null && sum >= 0.1 && sum <= 50
+    ? null
+    : "A sum from $0.10 to $50.";
+}
+export function taskMinutesProblem(typed: string): string | null {
+  const minutes = /^\s*\d+\s*$/.test(typed) ? Number(typed) : 0;
+  return minutes >= 5 && minutes <= 120 ? null : "A number from 5 to 120.";
 }
 
 // ── asking it ─────────────────────────────────────────────────────────────
