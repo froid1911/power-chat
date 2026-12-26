@@ -4553,7 +4553,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           {
             ...message,
             createdAt: now(),
-            reply: await this.findMessage(replyTo.id),
+            reply: replyTo ? await this.findMessage(replyTo.id) : undefined,
             files: files.map(({ ref, ...file }) => ({
               ...file,
               file: ref as `attachment://v${number}:${string}`,
@@ -4575,6 +4575,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           "MESSAGE_UPDATED",
         );
       },
+      // Nobody starts any yet.
+      jobEnded: () => undefined,
       tell: (botWork) => {
         const { serverId, channelId } = botWork;
         publish({ kind: "BOT_WORK", serverId, channelId, botWork, at: now() });

@@ -85,6 +85,7 @@ export interface BotsDB {
     /** Where it was asked: that chat, or a conversation. */
     place_id: string;
     channel_id: string;
+    /** Empty where no message asked for it. */
     question_id: string;
     asker_id: string;
     asker_name: string;
@@ -106,6 +107,10 @@ export interface BotsDB {
     documents: number;
     /** The names of the apps that it asked, as JSON. */
     apps: string;
+    /** The standing job that it is for, and no question then. */
+    job_id: string | null;
+    /** What that job is, as JSON, for as long as it is under way. */
+    job: string | null;
   };
   /** The other apps that a bot reads. */
   bot_apps: {
@@ -246,6 +251,14 @@ export async function setUpBots(db: Db): Promise<void> {
     .addColumn("apps", "text", (col) =>
       col.ifNotExists().notNull().defaultTo("[]"),
     )
+    .execute();
+  await db.schema
+    .alterTable("bot_runs")
+    .addColumn("job_id", "varchar(255)", (col) => col.ifNotExists())
+    .execute();
+  await db.schema
+    .alterTable("bot_runs")
+    .addColumn("job", "text", (col) => col.ifNotExists())
     .execute();
 }
 
@@ -411,6 +424,22 @@ export async function changeRun(
   await db.updateTable("bot_runs").set(change).where("id", "=", id).execute();
 }
 
+/** Notes how a question ended; false when something else had ended it. */
+export async function endRun(
+  db: Db,
+  id: string,
+  change: BotRunChange & { ended_at: string },
+): Promise<boolean> {
+  const ended = await db
+    .updateTable("bot_runs")
+    .set(change)
+    .where("id", "=", id)
+    .where("result", "in", ["WAITING", "RUNNING"])
+    .returning("id")
+    .execute();
+  return ended.length > 0;
+}
+
 export const runById = (db: Db, id: string): Promise<BotRunRow | undefined> =>
   db.selectFrom("bot_runs").selectAll().where("id", "=", id).executeTakeFirst();
 
@@ -474,6 +503,7 @@ export async function usageOf(
         eb.fn
           .countAll<string>()
           .filterWhere("trial", "=", false)
+          .filterWhere("job_id", "is", null)
           .filterWhere("result", "!=", "REFUSED")
           .as("questions"),
       ])
@@ -507,6 +537,7 @@ export async function askedBy(
     .where("bot_id", "=", botId)
     .where("asker_id", "=", askerId)
     .where("trial", "=", false)
+    .where("job_id", "is", null)
     .where((eb) =>
       eb.or([eb("at", ">=", periodOf(now).day), eb("result", "=", "WAITING")]),
     )
