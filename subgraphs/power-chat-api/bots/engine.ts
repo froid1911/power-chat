@@ -1191,13 +1191,22 @@ export class Engine {
     const beginning = resume
       ? { system: "", turns: [] }
       : await this.beginningOf(job, turn, before);
+    const seen = new Map<BotTool, BotTool>();
+    const watched = (tool: BotTool): BotTool => {
+      const known = seen.get(tool) ?? this.watched(job, tool);
+      seen.set(tool, known);
+      return known;
+    };
     const result = await this.deps.ai.askBot({
       provider,
       key,
       model,
       ...beginning,
       ...(resume ? { resume } : {}),
-      tools: turn.tools().map((tool) => this.watched(job, tool)),
+      // An app can bring more tools while the AI is at it.
+      get tools() {
+        return turn.tools().map(watched);
+      },
       strictPrivacy: row.strict_privacy,
       maxSteps: MOST_STEPS,
       maxCostUsd: inDollars(job.money) / OVER,

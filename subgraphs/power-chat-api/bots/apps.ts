@@ -9,6 +9,7 @@
  * asked anew each time. Every app that was asked counts, also when nothing
  * was found there: "nothing about X" is news too.
  */
+import type { AskHere } from "./assistants.js";
 import { listIn } from "./input.js";
 import type { AppKind } from "./kinds.js";
 import type { BotAppRow } from "./store.js";
@@ -41,6 +42,8 @@ export type AppsDeps = {
   drive(id: string): Promise<AppDrive | null>;
   /** How many documents of each type it holds. */
   typesIn(driveId: string): Promise<ReadonlyMap<string, number>>;
+  /** The documents in it with their types, by their ids. */
+  documentsIn(driveId: string): Promise<ReadonlyMap<string, string>>;
   /** Whether a member may read a document or a drive right now; null: anybody. */
   mayRead(documentId: string, memberId: string | null): Promise<boolean>;
   /** Whether they surely may read all that lies in a drive they may read. */
@@ -49,6 +52,8 @@ export type AppsDeps = {
   records(driveId: string, type: string): Promise<AppRecord[]>;
   /** Throws when the vault can't be asked. */
   askVault(owner: string, ...query: Parameters<AskVault>): ReturnType<AskVault>;
+  /** The same for any subgraph here. */
+  ask(owner: string, ...query: Parameters<AskHere>): ReturnType<AskHere>;
 };
 
 export type AppLine = {
@@ -97,6 +102,8 @@ const REMEMBER_MS = 3_000;
 const NO_APP = "There is no such app here.";
 const ENOUGH = "Enough was read. Answer from it, or say what is missing.";
 const DOWN = "The app can't be reached right now.";
+const NOT_WHOLE =
+  "Not everybody who reads this may read all of that app any more. Use your other tools for it.";
 
 /** Whether it is so for each of them: side by side, and no further than a no. */
 export async function allOf<T>(
@@ -131,7 +138,12 @@ export async function mapped<T, R>(
 /** What was asked of each app, by its drive, to be looked at once more later. */
 export type DoorMemory = Record<
   string,
-  { lines: AppLine[]; documents: string[] }
+  {
+    lines: AppLine[];
+    documents: string[];
+    /** Read as a whole, by the app's own tools. */
+    whole?: boolean;
+  }
 >;
 
 /** An answer for the AI that isn't an app's own trouble. */
@@ -144,6 +156,8 @@ export class AppDoor {
   private lines: AppLine[] = [];
   /** What was asked, with what was open of it each time. */
   private readonly askedOf = new Map<string, AppLine[]>();
+  /** The drives that were asked as a whole, by tools of their own app. */
+  private readonly asWhole = new Set<string>();
   private readonly docs = new Map<string, AppDoc>();
   /** All that the AI saw something of, if only its title. */
   private readonly shown = new Set<string>();
@@ -201,12 +215,15 @@ export class AppDoor {
         {
           lines: distinct(this.askedOf.get(driveId) ?? []),
           documents: this.shownOf(driveId),
+          ...(this.asWhole.has(driveId) ? { whole: true } : {}),
         },
       ]),
     );
   }
   remember(memory: DoorMemory): void {
-    for (const [driveId, { lines, documents }] of Object.entries(memory)) {
+    for (const [driveId, known] of Object.entries(memory)) {
+      const { lines, documents, whole } = known;
+      if (whole) this.asWhole.add(driveId);
       if (lines.length > 0) this.askedOf.set(driveId, [...lines]);
       this.before.set(driveId, documents);
     }
@@ -257,8 +274,19 @@ export class AppDoor {
     );
   }
 
+  private readsAll(driveId: string, memberId: string, anew: boolean) {
+    return this.remembered(
+      `all\n${driveId}\n${memberId}`,
+      () => this.deps.apps.readsAllIn(driveId, memberId),
+      anew,
+    );
+  }
+
+  warn(text: string): void {
+    this.deps.warn(text);
+  }
   /** Only that it happened: its words may hold what it is about. */
-  private warnOf(error: unknown): void {
+  warnOf(error: unknown): void {
     this.deps.warn(`an app of a bot couldn't be read (${trouble(error)})`);
   }
 
@@ -291,11 +319,7 @@ export class AppDoor {
   ): Promise<Set<string>> {
     const people = [...new Set([this.deps.owner, ...audience])];
     const readsAll = await mapped(people, (id) =>
-      this.remembered(
-        `all\n${driveId}\n${id}`,
-        () => this.deps.apps.readsAllIn(driveId, id),
-        anew,
-      ),
+      this.readsAll(driveId, id, anew),
     );
     const others = people.filter((_, at) => !readsAll[at]);
     const unique = [...new Set(ids)];
@@ -308,6 +332,40 @@ export class AppDoor {
         allOf(others, (person) => this.mayRead(id, person, anew)),
     );
     return new Set(unique.filter((_, at) => open[at]));
+  }
+
+  /** Whoever will read the answer, and the bot's owner. */
+  async readers(): Promise<string[]> {
+    const people = [this.deps.owner, ...(await this.deps.audience())];
+    return [...new Set(people.map((id) => id.toLowerCase()))];
+  }
+
+  /** Whether nothing in a drive is closed to anybody of them. */
+  private async allIsOpen(
+    { driveId, topics }: AppLine,
+    audience: readonly string[],
+    anew: boolean,
+  ): Promise<boolean> {
+    if (topics !== null) return false;
+    return allOf([...new Set([this.deps.owner, ...audience])], (id) =>
+      this.readsAll(driveId, id, anew),
+    );
+  }
+
+  /**
+   * Whether tools of the app itself may look into it for this question. What
+   * those read can't be checked document by document, so all of it has to be
+   * open to everybody.
+   */
+  async isWhole(named: AppLine): Promise<boolean> {
+    try {
+      const open = await this.isOpen(named, false);
+      if (typeof open === "string") return false;
+      return await this.allIsOpen(open.line, open.people, false);
+    } catch (error) {
+      this.warnOf(error);
+      return false;
+    }
   }
 
   // ── a call to an app ────────────────────────────────────────────────────
@@ -337,7 +395,7 @@ export class AppDoor {
 
   /**
    * One call to an app, if it is open for this question. `task` gets it as
-   * it is right now.
+   * it is right now. With `asWhole`, only if all of it is open to everybody.
    */
   async enter(
     named: AppLine,
@@ -347,6 +405,7 @@ export class AppDoor {
       ask: AskVault;
       openOf: (ids: readonly string[]) => Promise<Set<string>>;
     }) => Promise<string>,
+    asWhole = false,
   ): Promise<{ text: string }> {
     const room = this.most.letters - this.letters;
     if (this.calls >= this.most.calls || room <= 0) throw told(ENOUGH);
@@ -359,8 +418,12 @@ export class AppDoor {
       if (open === "NOT_FOR_ALL") throw this.notForAll(named.name);
       const { line, people } = open;
       const { driveId } = line;
+      if (asWhole && !(await this.allIsOpen(line, people, false))) {
+        throw told(NOT_WHOLE);
+      }
       // From here on it counts, whatever comes of it.
       this.noteAsked(line);
+      if (asWhole) this.asWhole.add(driveId);
       deps.doing(doing);
       text = await task({
         line,
@@ -376,6 +439,10 @@ export class AppDoor {
     this.letters += text.length;
     return { text };
   }
+
+  /** Asks as the bot's owner, for what an app brings along; within `enter`. */
+  readonly askHere: AskHere = (...query) =>
+    this.deps.apps.ask(this.deps.owner, ...query);
 
   private noteAsked(line: AppLine): void {
     const before = this.askedOf.get(line.driveId);
@@ -423,6 +490,20 @@ export class AppDoor {
     const id = this.idOf(doc) ?? `d${this.docs.size + 1}`;
     this.docs.set(id, doc);
     return id;
+  }
+
+  /**
+   * A text of an app with the short ids of its documents, wherever it names
+   * one that is known here. What is in it was shown to the AI.
+   */
+  withIds(driveId: string, text: string): string {
+    let said = text;
+    for (const [id, doc] of this.docs) {
+      if (doc.driveId !== driveId || !said.includes(doc.documentId)) continue;
+      said = said.replaceAll(doc.documentId, id);
+      this.shown.add(id);
+    }
+    return said;
   }
 
   /** What an id stands for, of those that the AI was given. */
@@ -507,6 +588,12 @@ export class AppDoor {
       const open = await this.isOpen(before[0], true);
       if (typeof open === "string") return false;
       if (before.some((line) => isLess(open.line, line))) return false;
+      if (
+        this.asWhole.has(driveId) &&
+        !(await this.allIsOpen(open.line, open.people, true))
+      ) {
+        return false;
+      }
       const ids = this.shownOf(driveId);
       const may = await this.openTo(driveId, ids, open.people, true);
       if (!ids.every((id) => may.has(id))) return false;

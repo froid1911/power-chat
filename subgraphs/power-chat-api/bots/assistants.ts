@@ -1,0 +1,235 @@
+/**
+ * What other apps on this Switchboard bring along for a bot: tools of their
+ * own, and how to use them. An app leaves its offer in a registry that all of
+ * them share, when the Switchboard sets it up. Nobody imports anybody: neither
+ * the order of loading nor a missing app matters.
+ *
+ * An offer is code of somebody else. Here it is only looked at: one that isn't
+ * whole isn't used, and the bot keeps to what Power Chat can do by itself.
+ */
+
+/** Asks this Switchboard in the name of the bot's owner; queries only. */
+export type AskHere = (
+  /** A subgraph by its name; null for the one that reads all documents. */
+  subgraph: string | null,
+  query: string,
+  variables?: Record<string, unknown>,
+) => Promise<Record<string, unknown>>;
+
+export type AssistantCtx = {
+  driveId: string;
+  /** The types of documents that are open; null for all of the drive. */
+  types: readonly string[] | null;
+  /**
+   * Who will read the answer, and whose bot it is: addresses in small letters,
+   * and for whoever has none an id that no app knows. All of them can open the
+   * drive. An app with rules of its own, such as roles, holds each to them.
+   */
+  readers: readonly string[];
+  now: number;
+  signal: AbortSignal;
+  ask: AskHere;
+  /** What the chat calls these people, by their address in small letters. */
+  names(addresses: readonly string[]): Promise<ReadonlyMap<string, string>>;
+  /** For the app to keep what it read; of one drive, and gone after the question. */
+  memory: Map<string, unknown>;
+};
+export type AssistantAnswer = {
+  text: string;
+  /** All documents that the text names, by their real ids. */
+  documents: ReadonlyArray<{ id: string; title: string }>;
+};
+export type AssistantTool = {
+  name: string;
+  description: string;
+  /** A JSON schema. */
+  parameters: object;
+  reads: true;
+  run(
+    args: Record<string, unknown>,
+    ctx: AssistantCtx,
+  ): Promise<AssistantAnswer>;
+};
+/** A document as it is stored: its public state and what it is called. */
+export type StoredRecord = {
+  id: string;
+  type: string;
+  name: string;
+  state: unknown;
+};
+export type Assistant = {
+  version: 1;
+  /** Its drives: by the app that opens them, or by a type that is in them. */
+  editors: readonly string[];
+  types: readonly string[];
+  name: string;
+  /** What its tools are good for, in a sentence. */
+  about: string;
+  /** What is in it, what things mean there, and how to look. */
+  instructions: string;
+  tools: readonly AssistantTool[];
+  /**
+   * What of its documents an AI may read. One that doesn't come back stays
+   * out. This comes on top of what Power Chat keeps out by itself.
+   */
+  clean?: (
+    records: readonly StoredRecord[],
+    ctx: AssistantCtx,
+  ) => Promise<ReadonlyArray<Pick<StoredRecord, "id" | "name" | "state">>>;
+};
+
+/** The registry: offers by the name of the package that makes them. */
+export const ASSISTANTS = Symbol.for("powerhouse.assistants");
+
+const MOST_TOOLS = 40;
+const MOST_NAME = 60;
+const MOST_ABOUT = 300;
+const MOST_INSTRUCTIONS = 12_000;
+const MOST_DESCRIPTION = 4_000;
+const DEEPEST = 4;
+const KINDS = new Set([
+  "string",
+  "integer",
+  "number",
+  "boolean",
+  "array",
+  "object",
+]);
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const isTexts = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((one) => typeof one === "string");
+const line = (text: string, most: number) =>
+  text
+    .replace(/[\p{C}\s]+/gu, " ")
+    .trim()
+    .slice(0, most);
+
+/**
+ * The part of a JSON schema that every AI company takes. Anything else in one
+ * could have a whole question refused.
+ */
+function plainSchema(given: unknown, depth = 0): Record<string, unknown> {
+  if (!isObject(given) || depth > DEEPEST) return {};
+  const { type, description, items, properties, required } = given;
+  const plain: Record<string, unknown> = {};
+  if (typeof type === "string" && KINDS.has(type)) plain.type = type;
+  if (typeof description === "string") {
+    plain.description = description.slice(0, MOST_DESCRIPTION);
+  }
+  if (isTexts(given.enum) && given.enum.length > 0) plain.enum = given.enum;
+  for (const end of ["minimum", "maximum"]) {
+    if (typeof given[end] === "number") plain[end] = given[end];
+  }
+  if (type === "array") plain.items = plainSchema(items, depth + 1);
+  if (type === "object") {
+    const own = Object.entries(isObject(properties) ? properties : {});
+    plain.properties = Object.fromEntries(
+      own.map(([name, inner]) => [name, plainSchema(inner, depth + 1)]),
+    );
+    plain.required = isTexts(required)
+      ? required.filter((name) => own.some(([one]) => one === name))
+      : [];
+    plain.additionalProperties = false;
+  }
+  return plain;
+}
+
+function toolFrom(given: unknown): AssistantTool | null {
+  if (!isObject(given)) return null;
+  const { name, description, parameters, reads, run } = given;
+  const isWhole =
+    typeof name === "string" &&
+    /^[a-z][a-z0-9_]{0,47}$/i.test(name) &&
+    typeof description === "string" &&
+    isObject(parameters) &&
+    parameters.type === "object" &&
+    reads === true &&
+    typeof run === "function";
+  if (!isWhole) return null;
+  return {
+    name,
+    description: description.slice(0, MOST_DESCRIPTION),
+    parameters: plainSchema(parameters),
+    reads,
+    run: (args, ctx) => (given as AssistantTool).run(args, ctx),
+  };
+}
+
+/** An offer as it may be used; null if there is anything wrong with it. */
+function assistantFrom(given: unknown): Assistant | null {
+  if (!isObject(given) || given.version !== 1) return null;
+  const { editors, types, name, about, instructions, tools, clean } = given;
+  const isWhole =
+    isTexts(editors) &&
+    isTexts(types) &&
+    typeof name === "string" &&
+    line(name, MOST_NAME) !== "" &&
+    typeof about === "string" &&
+    typeof instructions === "string" &&
+    Array.isArray(tools) &&
+    tools.length <= MOST_TOOLS &&
+    (clean === undefined || typeof clean === "function");
+  if (!isWhole) return null;
+  // One that writes, or can't be called, speaks against all of them.
+  const whole = tools.map(toolFrom).filter((tool) => tool !== null);
+  if (whole.length < tools.length) return null;
+  if (new Set(whole.map((tool) => tool.name)).size < whole.length) return null;
+  return {
+    version: 1,
+    editors,
+    types,
+    name: line(name, MOST_NAME),
+    about: line(about, MOST_ABOUT),
+    instructions: instructions.trim().slice(0, MOST_INSTRUCTIONS),
+    tools: whole,
+    ...(clean
+      ? { clean: (records, ctx) => (given as Assistant).clean!(records, ctx) }
+      : {}),
+  };
+}
+
+/** What was looked at already, so that a broken one is told of once. */
+const known = new WeakMap<object, Assistant | null>();
+
+/** The offers that there are right now, as they may be used. */
+export function assistantsHere(warn: (text: string) => void): Assistant[] {
+  const registry = (globalThis as Record<symbol, unknown>)[ASSISTANTS];
+  if (!(registry instanceof Map)) return [];
+  return [...(registry as Map<unknown, unknown>).entries()].flatMap(
+    ([from, given]) => {
+      if (!isObject(given)) return [];
+      let made = known.get(given);
+      if (made === undefined) {
+        try {
+          made = assistantFrom(given);
+        } catch {
+          made = null;
+        }
+        known.set(given, made);
+        if (!made) {
+          const name = line(String(from), MOST_NAME);
+          warn(`what ${name} offers bots can't be used`);
+        }
+      }
+      return made ? [made] : [];
+    },
+  );
+}
+
+/** The one for a drive: as its app says, or else by what lies in it. */
+export async function assistantFor(
+  assistants: readonly Assistant[],
+  editor: string | null,
+  typesIn: () => Promise<ReadonlyMap<string, number>>,
+): Promise<Assistant | null> {
+  if (assistants.length === 0) return null;
+  if (editor !== null) {
+    return assistants.find(({ editors }) => editors.includes(editor)) ?? null;
+  }
+  const types = await typesIn();
+  return (
+    assistants.find((one) => one.types.some((type) => types.has(type))) ?? null
+  );
+}
