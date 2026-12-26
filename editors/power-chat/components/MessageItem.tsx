@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import type { ChatMessage, Pin } from "../lib/api.js";
 import type { Work } from "../lib/bot-work.js";
 import { isBot } from "../lib/bots.js";
@@ -350,7 +350,7 @@ export const MessageItem = memo(function MessageItem({
             className={`relative flex max-w-full items-center gap-1.5 text-left text-[13px] text-[var(--pc-text-2)] hover:text-[var(--pc-text)] ${wide ? "mb-1 pl-[38px]" : "-ml-12 mb-0.5 pl-12"}`}
           >
             <span
-              className={`absolute top-[9px] h-[10px] rounded-tl-md border-l-2 border-t-2 border-[var(--pc-line)] ${wide ? "left-[13px] w-[21px]" : "left-[19px] w-[30px]"}`}
+              className={`absolute top-[9px] h-[10px] rounded-tl-md border-l-2 border-t-2 border-[var(--pc-text-3)] ${wide ? "left-[13px] w-[21px]" : "left-[19px] w-[30px]"}`}
             />
             <Avatar
               userId={message.reply.authorId}
