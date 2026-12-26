@@ -84,7 +84,7 @@ export function drawBars(chart: ChartOf, { lean = 0 }: DrawOptions): Drawn {
             ? ([
                 [
                   "dd",
-                  `background:linear-gradient(${QUIET},${QUIET}) ${zero}% 0/1px 100% no-repeat content-box`,
+                  `background:linear-gradient(${QUIET},${QUIET}) ${zero}% 50%/1px 99px no-repeat content-box border-box;align-self:stretch`,
                 ],
               ] satisfies Rule[])
             : []),

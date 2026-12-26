@@ -1,17 +1,20 @@
 /** What all kinds of charts have in common: colours, sizes and rules. */
 import type { ChartOf } from "./chart.js";
 
-/** Neighbours can be told apart by those who see no red or green, too. */
+/**
+ * Any two can be told apart, also by those who see no red or green, and on
+ * white as well. The chat's violet would look like its blue to them.
+ */
 const COLOURS = [
-  "var(--chart-3,#2f66d0)",
-  "var(--chart-1,#b45f00)",
-  "var(--chart-2,#00796b)",
-  "var(--chart-5,#c62845)",
-  "var(--chart-4,#7b3fc4)",
+  "var(--chart-3,#2458c0)",
+  "var(--chart-1,#bd6d00)",
+  "var(--chart-2,#0a8f86)",
+  "var(--chart-5,#a3124a)",
+  "var(--foreground,#222)",
 ];
 export const BEHIND = "var(--background,#fff)";
 export const LINE = "var(--border,#ddd)";
-export const QUIET = "var(--muted-foreground)";
+export const QUIET = "var(--muted-foreground,#666)";
 
 /** The room in a message on a small phone, and on anything wider than that. */
 export const NARROW = 244;
