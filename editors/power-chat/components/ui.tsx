@@ -276,7 +276,7 @@ export function Switch({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative h-6 w-10 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+      className={`relative h-6 w-10 shrink-0 rounded-full pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 pointer-coarse:before:content-[''] transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
         checked ? "bg-[var(--pc-amber)]" : "bg-[var(--pc-line)]"
       }`}
     >

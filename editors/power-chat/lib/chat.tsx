@@ -33,6 +33,7 @@ import {
   type BotTask,
   type ChatStats,
   type MessagePage,
+  type OutgoingHere,
   type PresenceUser,
 } from "./api.js";
 import { type BotFaces, botFacesFor } from "./bot-faces.js";
@@ -42,6 +43,7 @@ import { BotTasks, type Tasks } from "./bot-tasks.js";
 import { JobBook, zoneHere } from "./bot-jobs.js";
 import { BotWorks, type Work } from "./bot-work.js";
 import type { Me } from "./identity.js";
+import { OutgoingBook } from "./outgoing-here.js";
 import { type Previews, previewsFor } from "./previews.js";
 import { facesFor } from "./webhook-faces.js";
 
@@ -81,6 +83,8 @@ type ChatContextValue = {
   jobs: JobBook;
   /** Asks again how the bots look; not where there are none. */
   bots: BotFaces;
+  /** Which outgoing webhooks listen in its channels. */
+  outgoing: OutgoingBook;
 };
 
 /** One outbox for the page: messages go out whichever channel is open. */
@@ -257,11 +261,30 @@ export function ChatProvider({
       if (event.kind === "SERVER_UPDATED") {
         // Not everyone at the same moment.
         faces.lookSoon(serverId, Math.random() * 1500);
-      } else if (event.kind === "MESSAGE_CREATED" && event.message) {
-        faces.heard(serverId, event.message.authorId);
+      } else if (event.message) {
+        const { authorId, reactions } = event.message;
+        for (const id of [authorId, ...reactions.flatMap((r) => r.userIds)])
+          faces.heard(serverId, id);
       }
     });
   }, [faces, hasWebhooks, serverId, hub]);
+  const outgoing = useMemo(
+    () =>
+      new OutgoingBook((channelId) =>
+        viewerApi.outgoingHere(serverId, channelId),
+      ),
+    [viewerApi, serverId],
+  );
+  useEffect(() => {
+    const off = hub.on((event) => {
+      if (event.kind === "SERVER_UPDATED")
+        outgoing.lookSoon(Math.random() * 1500);
+    });
+    return () => {
+      off();
+      outgoing.stop();
+    };
+  }, [hub, outgoing]);
   const bots = useMemo(() => botFacesFor(viewerApi), [viewerApi]);
   const hasBots = !!features?.bots;
   // In a conversation, those of the chat it was opened from are known.
@@ -352,6 +375,7 @@ export function ChatProvider({
     broke.current = false;
     if (hasWebhooks) faces.lookSoon(serverId);
     if (hasOwnBots) bots.lookSoon(serverId);
+    outgoing.lookSoon();
     tasks.refresh();
     changes.refresh();
     rooms.refresh();
@@ -361,6 +385,7 @@ export function ChatProvider({
     hasWebhooks,
     bots,
     hasOwnBots,
+    outgoing,
     serverId,
     tasks,
     changes,
@@ -382,6 +407,7 @@ export function ChatProvider({
       changes,
       jobs,
       bots,
+      outgoing,
     }),
     [
       viewerApi,
@@ -398,6 +424,7 @@ export function ChatProvider({
       changes,
       jobs,
       bots,
+      outgoing,
     ],
   );
   const onServerChange = useCallback(
@@ -918,6 +945,24 @@ export function useTyping(channelId: string | null): string[] {
   }, [typing.size]);
 
   return [...typing.values()].map((v) => v.name);
+}
+
+const NOBODY_LISTENS: readonly OutgoingHere[] = [];
+
+/** The outgoing webhooks that listen in a channel; none without one. */
+export function useOutgoingHere(
+  channelId: string | null,
+): readonly OutgoingHere[] {
+  const { outgoing, features } = useChat();
+  const id = features?.outgoingWebhooks ? channelId : null;
+  const watch = useCallback(
+    (changed: () => void) =>
+      id === null ? () => undefined : outgoing.watch(id, changed),
+    [outgoing, id],
+  );
+  return useSyncExternalStore(watch, () =>
+    id === null ? NOBODY_LISTENS : outgoing.of(id),
+  );
 }
 
 // ── bots ──────────────────────────────────────────────────────────────────

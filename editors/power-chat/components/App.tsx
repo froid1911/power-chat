@@ -25,6 +25,7 @@ import {
   useChat,
   useChatEvents,
   useCourier,
+  useOutgoingHere,
   usePresence,
   useStats,
   writerOf,
@@ -745,6 +746,10 @@ function ServerScreen({
 
   const [accessChannelId, setAccessChannelId] = useState<string | null>(null);
   const accessChannel = state.channels.find((c) => c.id === accessChannelId);
+  const listens = (c: Channel | undefined) =>
+    c && c.kind !== "VOICE" ? c.id : null;
+  const outgoing = useOutgoingHere(talk ? null : listens(channel));
+  const outgoingAsked = useOutgoingHere(listens(accessChannel));
 
   const presence = usePresence();
   // The page's call, if it is in this server or in a conversation.
@@ -1103,7 +1108,12 @@ function ServerScreen({
       onClose={() => setScaleOpen(false)}
     />
   ) : membersShown && channel?.kind !== "VOICE" ? (
-    <MemberList state={state} presence={presence} channel={channel} />
+    <MemberList
+      state={state}
+      presence={presence}
+      channel={channel}
+      outgoing={outgoing}
+    />
   ) : null;
   const drawerOpen = narrow && (navOpen || right !== null);
   // A swipe pulls in the panel of the side it comes from, or pushes the open
@@ -1448,10 +1458,11 @@ function ServerScreen({
       )}
       {accessChannel && (
         <ChannelAccessDialog
-          key={accessChannel.id}
+          key={`access-${accessChannel.id}`}
           state={state}
           channel={accessChannel}
           meId={me.id}
+          outgoing={outgoingAsked}
           onManage={manage}
           onClose={() => setAccessChannelId(null)}
         />

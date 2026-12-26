@@ -16,7 +16,7 @@ export function CopyButton({
   return (
     <span className="flex items-center gap-2">
       <GhostButton
-        className="px-3! py-1.5!"
+        className="px-3! py-1.5! pointer-coarse:min-h-11"
         aria-label={describe}
         onClick={() => void copy()}
       >

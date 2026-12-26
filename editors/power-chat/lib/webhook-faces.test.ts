@@ -68,3 +68,19 @@ it("keeps what it knows without an answer, and tries again later", async () => {
   await vi.runAllTimersAsync();
   expect(read).toHaveBeenCalledTimes(3);
 });
+
+it("knows their names, and tells when one changed", async () => {
+  let name = "Fleet";
+  const faces = new WebhookFaces(async () => [{ ...face("a"), name }]);
+  const changed = vi.fn();
+  faces.subscribe(changed);
+  await faces.look("s1");
+  expect(faces.known().get("webhook:a")?.name).toBe("Fleet");
+  const known = faces.known();
+  await faces.look("s1");
+  expect(faces.known()).toBe(known);
+  name = "Ships";
+  await faces.look("s1");
+  expect(faces.known().get("webhook:a")?.name).toBe("Ships");
+  expect(changed).toHaveBeenCalledTimes(2);
+});

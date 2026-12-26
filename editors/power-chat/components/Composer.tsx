@@ -5,19 +5,14 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Attachment, ChatMessage, Gif } from "../lib/api.js";
+import type { Attachment, ChatMessage, Gif, OutgoingHere } from "../lib/api.js";
 import { pageName } from "../lib/code-block.js";
 import { drafts } from "../lib/drafts.js";
 import { after, prompts } from "../lib/prompts.js";
 import { useEmoticons } from "../lib/use-emoticons.js";
 import { isWholePage } from "../lib/message-text.js";
 import { useNames } from "../lib/profiles.js";
-import {
-  activeMention,
-  insertMention,
-  mentionHandle,
-  suggestMembers,
-} from "../lib/mentions.js";
+import { activeMention, insertMention } from "../lib/mentions.js";
 import type { Uploads } from "../lib/uploads.js";
 import { CloseIcon, PlusCircleIcon, SendIcon, SmileIcon } from "./icons.js";
 import { AuthorBadge } from "./ui.js";
@@ -25,7 +20,8 @@ import { EmojiPicker } from "./EmojiPicker.js";
 import { GifPicker } from "./GifPicker.js";
 import { UploadTray } from "./UploadTray.js";
 import {
-  EVERYONE,
+  candidatesFor,
+  handleOf,
   MENTION_LIST_ID,
   MentionSuggestions,
   mentionOptionId,
@@ -44,6 +40,7 @@ export function Composer({
   typingNames,
   members = [],
   recentAuthors = [],
+  outgoing = [],
   uploads,
   gifs = false,
   onSendGif,
@@ -63,6 +60,8 @@ export function Composer({
   members?: MentionCandidate[];
   /** Who spoke here lately, most recent first, to rank suggestions. */
   recentAuthors?: string[];
+  /** The webhooks that a message here can start with. */
+  outgoing?: readonly OutgoingHere[];
   /** Files waiting to go with the next message, when files are on. */
   uploads?: Uploads;
   /** Whether GIF search is on. */
@@ -108,13 +107,8 @@ export function Composer({
   const nameOf = useNames();
   const mention = activeMention(text, caret);
   const open = mention !== null && mention.start !== dismissed;
-  const suggestions: MentionCandidate[] = open
-    ? [
-        ...suggestMembers(members, mention.query, recentAuthors),
-        ...("everyone".startsWith(mention.query.toLowerCase())
-          ? [EVERYONE]
-          : []),
-      ]
+  const suggestions = open
+    ? candidatesFor(text, mention, members, recentAuthors, outgoing)
     : [];
   const showing = suggestions.length > 0;
   const current = Math.min(selected, suggestions.length - 1);
@@ -127,12 +121,7 @@ export function Composer({
 
   const choose = (item: MentionCandidate) => {
     if (!mention) return;
-    const next = insertMention(
-      text,
-      mention.start,
-      caret,
-      mentionHandle(item.name),
-    );
+    const next = insertMention(text, mention.start, caret, handleOf(item));
     pendingCaret.current = next.caret;
     setText(next.text);
     setCaret(next.caret);
