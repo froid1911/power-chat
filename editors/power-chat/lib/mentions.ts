@@ -105,6 +105,30 @@ export function meansThem(handle: string, who: Mentioned): boolean {
 }
 
 /**
+ * Tells whether `@handle` means anyone at all: everyone, one of these names,
+ * or a webhook that listens for one of these words.
+ */
+export function whomNamesMean(
+  names: Iterable<string>,
+  words: Iterable<string> = [],
+): (handle: string) => boolean {
+  const people = [...new Set(names)].map((name) => ({ name }));
+  const listening = new Set(["everyone"]);
+  for (const word of words) listening.add(word.toLowerCase());
+  const known = new Map<string, boolean>();
+  return (handle) => {
+    let is = known.get(handle);
+    if (is === undefined) {
+      is =
+        listening.has(handle.toLowerCase()) ||
+        people.some((who) => meansThem(handle, who));
+      known.set(handle, is);
+    }
+    return is;
+  };
+}
+
+/**
  * Whether a message mentions this person by name or @everyone. The server
  * counts mentions with it too, so the app and the badge agree.
  */

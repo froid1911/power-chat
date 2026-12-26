@@ -139,7 +139,7 @@ A small file can also be built so that drawing it never ends: a picture that rep
 - A line ends where you end it, and a list keeps the numbers you gave it.
 - What only looks like Markdown stays as it is: `#general`, `>100`, `snake_case`, `C:\Users\*.txt`, a lone `---`. A `\` before a mark shows the mark itself.
 - A link that calls itself by another address, such as `[bank.com](https://…)`, shows as it is written, so that everyone sees where it leads.
-- An @ is a mention only where it shows as one, not in an address (`ann@example.com`), a link, code or a web page.
+- An @ is a mention only where it shows as one, not in an address (`ann@example.com`), the name of a package (`@powerhousedao/issueyard`), a link, code or a web page. An @name in color means someone here: a member, a bot, a webhook's word or everyone. One that means nobody stays plain text.
 - Notifications, the quote above a reply, and search results have the words without the marks, and of a web page its title.
 
 `editors/power-chat/lib/message-text.ts` reads all of it, for the app and for the API, so both agree. Someone's own words are never turned into HTML: the app draws what was read.

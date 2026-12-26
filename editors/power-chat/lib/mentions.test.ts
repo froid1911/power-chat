@@ -5,6 +5,7 @@ import {
   mentionHandle,
   mentions,
   suggestMembers,
+  whomNamesMean,
 } from "./mentions.js";
 
 const people = [
@@ -88,6 +89,26 @@ describe("who an @mention means", () => {
     ])
       expect(mentions(text, "Frank"), text).toBe(true);
   });
+  it("is nobody in the name of a package, and still each of two people", () => {
+    for (const text of ["@frank/tools 1.0", "npm i @frank/tools@latest"])
+      expect(mentions(text, "Frank"), text).toBe(false);
+    for (const text of [
+      "@Frank/@Bob",
+      "@frank/ Bob",
+      "@Frank/Bob",
+      "@frank /b",
+    ])
+      expect(mentions(text, "Frank"), text).toBe(true);
+  });
+
+  it("means someone only when a name or a webhook here fits", () => {
+    const means = whomNamesMean(["liberuum", "Tom Reed"], ["fleet"]);
+    const yes = ["liberuum", "LIBER", "tomreed", "tom", "everyone", "Fleet"];
+    for (const handle of yes) expect(means(handle), handle).toBe(true);
+    const no = ["powerhousedao", "t", "here", "liberuum2", "flee", "every"];
+    for (const handle of no) expect(means(handle), handle).toBe(false);
+  });
+
   it("is the one with exactly that name, not one it begins", () => {
     expect(mentions("hi @Frank", frank)).toBe(true);
     expect(mentions("hi @Frank", later)).toBe(false);

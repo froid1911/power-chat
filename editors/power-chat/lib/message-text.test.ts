@@ -90,6 +90,7 @@ describe("a line of a message", () => {
       ...["a ** b", "/_next/static/_app", "5 < 6 > 4", "~ about", "_", "**"],
       ...["f(x)[0](y)", "[ ] open", "[a] (b)", "C:\\Users\\*.txt and *.md"],
       ...["ann@example.com", "Ann.Lee_x+chat@mail.example.org."],
+      ...["@powerhousedao/issueyard 1.0.13", "npm i @a/b @x.y-z/q_r@^1.2"],
       ...["\\\\server\\share\\_old_", "¯\\_(ツ)_/¯", "a\\b"],
     ])
       expect(line(text), text).toBe(text);
