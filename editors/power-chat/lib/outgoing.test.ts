@@ -5,6 +5,7 @@ import {
   changedIn,
   hostIn,
   listensText,
+  deliveryPlace,
   outgoingTestText,
   suggestOutgoing,
   t3Prompt,
@@ -142,6 +143,15 @@ it("says how a test went, with the reason or at least the answer", () => {
   expect(
     outgoingTestText({ ...delivery, result: "SENT" }, "hooks.example"),
   ).toBe("The test arrived at hooks.example.");
+});
+
+it("tells a test from a message, though both name a channel", () => {
+  const channels = [{ id: "c1", name: "general" }];
+  const place = (channelId: string, messageId: string | null) =>
+    deliveryPlace({ channelId, messageId }, channels);
+  expect(place("c1", null)).toBe("a test");
+  expect(place("c1", "m1")).toBe("in #general");
+  expect(place("c2", "m1")).toBe("in a channel that is gone");
 });
 
 it("asks t3code for an answer only where one can come back", () => {

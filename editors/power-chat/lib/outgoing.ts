@@ -187,3 +187,13 @@ export const t3Prompt = (answers: boolean): string =>
   (answers
     ? ` When you are done, send your result with curl: POST it as JSON {"text": "…"} with the header content-type: application/json to {{body.answerUrl}}`
     : "");
+
+/** Where a delivery came from. A test names a channel, too, but no message. */
+export function deliveryPlace(
+  { channelId, messageId }: Pick<OutgoingDelivery, "channelId" | "messageId">,
+  channels: ReadonlyArray<{ id: string; name: string }>,
+): string {
+  if (messageId === null) return "a test";
+  const channel = channels.find(({ id }) => id === channelId);
+  return channel ? `in #${channel.name}` : "in a channel that is gone";
+}

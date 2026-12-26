@@ -6,6 +6,7 @@ import { stamp } from "../lib/format.js";
 import {
   OUTGOING_RESULTS,
   OUTGOING_STANDINGS,
+  deliveryPlace,
   outgoingTestText,
   reasonOf,
   WHO,
@@ -291,11 +292,6 @@ function Deliveries({
   deliveries: OutgoingDelivery[];
 }) {
   const is24h = useClock24h();
-  const placeOf = ({ channelId }: OutgoingDelivery) => {
-    if (channelId === null) return "a test";
-    const channel = state.channels.find((c) => c.id === channelId);
-    return channel ? `in #${channel.name}` : "in a channel that is gone";
-  };
   return (
     <ul className="divide-y divide-[var(--pc-line)] rounded-xl border border-[var(--pc-line)]">
       {deliveries.map((delivery) => {
@@ -311,7 +307,9 @@ function Deliveries({
                 {OUTGOING_RESULTS[result]}
               </span>
               <span className="min-w-0 truncate text-[var(--pc-text-2)] max-md:order-last! max-md:basis-full!">
-                {[authorName, placeOf(delivery)].filter(Boolean).join(", ")}
+                {[authorName, deliveryPlace(delivery, state.channels)]
+                  .filter(Boolean)
+                  .join(", ")}
               </span>
               <time
                 dateTime={at}
