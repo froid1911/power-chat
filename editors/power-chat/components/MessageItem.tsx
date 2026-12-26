@@ -517,7 +517,6 @@ export const MessageItem = memo(function MessageItem({
         (near || active || picker?.from === "toolbar") && (
           <MessageToolbar
             pinned={active || picker?.from === "toolbar"}
-            high={grouped && message.content.startsWith("```")}
             time={
               wide && grouped ? shortTime(message.createdAt, is24h) : undefined
             }
