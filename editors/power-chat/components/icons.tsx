@@ -116,6 +116,7 @@ export const SmileIcon = make(
   </>,
 );
 export const CloseIcon = make(<path d="M6 6l12 12M18 6 6 18" />);
+export const StopIcon = make(<path d="M5.5 5.5h13v13h-13z" />);
 export const SendIcon = make(<path d="M4 12 20 4l-6 16-3-7z" />);
 export const ArrowDownIcon = make(<path d="M12 5v14M6 13l6 6 6-6" />);
 export const VideoIcon = make(
@@ -260,6 +261,13 @@ export const ImageIcon = make(
     <rect x="3" y="4" width="18" height="16" rx="2" />
     <circle cx="9" cy="10" r="2" />
     <path d="m21 16-5-5-9 9" />
+  </>,
+);
+
+export const ClockIcon = make(
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3.5 2" />
   </>,
 );
 

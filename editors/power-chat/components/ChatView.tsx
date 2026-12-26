@@ -21,6 +21,7 @@ import {
   useChannel,
   useChat,
   useOutbox,
+  useTasksIn,
   useTyping,
 } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
@@ -33,6 +34,7 @@ import { mayPin } from "../lib/pins.js";
 import { drivePathOf } from "../lib/push.js";
 import { forgetPlace, placeLeft, placeWatch } from "../lib/return-place.js";
 import { withReaction } from "../lib/reactions.js";
+import { TaskDeskContext, useTaskDesk } from "../lib/task-desk.js";
 import { useUnsaved } from "../lib/unsaved.js";
 import { useUploads } from "../lib/uploads.js";
 import { usePins } from "../lib/use-pins.js";
@@ -44,12 +46,13 @@ import {
   type Channel,
   type ServerState,
 } from "../lib/server.js";
-import { useNarrow } from "../lib/narrow.js";
+import { useNarrow, useRoomy } from "../lib/narrow.js";
 import { picturesAround, type Viewed } from "../lib/viewed.js";
 import { isWebhook } from "../lib/webhooks.js";
 import { useWide } from "../lib/wide.js";
 import { BotHint } from "./BotHint.js";
 import { waitingAt } from "./BotsWaiting.js";
+import { BotTaskRoom } from "./BotTaskRoom.js";
 import { BotWorkLine } from "./BotWorkLine.js";
 import { ChannelIcon } from "./ChannelSidebar.js";
 import { Composer } from "./Composer.js";
@@ -65,6 +68,7 @@ import {
   ShieldIcon,
   UsersIcon,
 } from "./icons.js";
+import { ChannelJobs } from "./JobsButton.js";
 import { OpenPicture } from "./MessageFiles.js";
 import { MessageItem, type MessageActions } from "./MessageItem.js";
 import { PictureViewer } from "./PictureViewer.js";
@@ -79,6 +83,7 @@ import {
   AuthorBadge,
 } from "./ui.js";
 import { Shield } from "./Shield.js";
+import { TaskAsks } from "./TaskAsks.js";
 
 const GROUP_MS = 7 * 60_000;
 
@@ -101,6 +106,8 @@ export function ChatView({
   onOpenNotifications,
   notice,
   talk,
+  taskId,
+  onTask,
 }: {
   state: ServerState;
   channel: Channel;
@@ -136,6 +143,9 @@ export function ChatView({
     /** The other one, where there are two. */
     withId: string | null;
   };
+  /** The longer work of a bot whose room is open. */
+  taskId: string | null;
+  onTask: (taskId: string | null) => void;
 }) {
   const label = talk ? channel.name : `#${channel.name}`;
   const { api, me, serverId, features, writer, works } = useChat();
@@ -424,6 +434,27 @@ export function ChatView({
           ? `Only moderators post in #${channel.name}`
           : `You can't post in #${channel.name}`;
 
+  // Longer work of bots: its cards, the room at the side, and the line over
+  // the box for whom they ask.
+  const roomCovers = !useRoomy() && taskId !== null;
+  const desk = useTaskDesk({
+    openId: taskId,
+    onOpen: onTask,
+    canStop: !talk && canModerate,
+    isAdmin: !talk && can(state, me.id, "ADMINISTRATOR"),
+    canPost: disabledReason === null,
+    notify,
+  });
+  const closeRoom = useCallback(() => onTask(null), [onTask]);
+  const asking = useTasksIn(channel.id).filter(
+    (task) =>
+      task.state === "ASKING" && desk.isMine(task) && task.id !== taskId,
+  );
+  const colorOf = useCallback(
+    (id: string) => knownPerson(id)?.color ?? null,
+    [knownPerson],
+  );
+
   // Keyboard access to messages: the list is one tab stop, the arrow keys
   // pick a message, and Enter, the menu key or Shift+F10 open its menu.
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -653,10 +684,20 @@ export function ChatView({
     />
   );
 
-  return (
+  const jobs = (
+    <ChannelJobs
+      channelId={channel.id}
+      notify={notify}
+      onJump={(messageId) => void jump(messageId)}
+    />
+  );
+
+  const chat = (
     <section
       className="relative flex min-w-0 flex-1 flex-col bg-[var(--pc-chat)]"
       aria-label={label}
+      // What is written here stays, and nobody tabs into what is covered.
+      inert={roomCovers || undefined}
       onDragEnter={(e) => {
         if (!carriesFiles(e)) return;
         e.preventDefault();
@@ -695,7 +736,7 @@ export function ChatView({
         </div>
       )}
       <header className="@container relative h-14 shrink-0 border-b border-black/25">
-        <div className="flex h-full items-center gap-3 px-4 @max-[640px]:gap-1.5! @max-[640px]:px-2!">
+        <div className="flex h-full items-center gap-3 px-4 @max-[640px]:gap-1.5! @max-[640px]:px-2! @max-[360px]:gap-0.5!">
           {onOpenNav && (
             <IconButton
               label="Channels"
@@ -705,7 +746,10 @@ export function ChatView({
               <MenuIcon size={22} />
             </IconButton>
           )}
-          <span className="text-[var(--pc-text-3)]">
+          {/* On the smallest phones its name needs the room more. */}
+          <span
+            className={`text-[var(--pc-text-3)] ${channel.private ? "" : "@max-[360px]:hidden!"}`}
+          >
             {talk ? (
               <UsersIcon size={22} />
             ) : (
@@ -733,8 +777,10 @@ export function ChatView({
             </span>
           )}
           <div className={channel.topic ? "flex-1 md:hidden!" : "flex-1"} />
+          {talk && jobs}
           {talk && pinned}
           {talk?.actions}
+          {!talk && jobs}
           {level === "ADMIN" && onOpenAccess && (
             <IconButton
               label="Channel access"
@@ -1087,6 +1133,11 @@ export function ChatView({
             notify={notify}
           />
         )}
+        asks={
+          asking.length > 0 && (
+            <TaskAsks tasks={asking} nameOf={botName} onOpen={onTask} />
+          )
+        }
         works={
           working.length > 0 && (
             <BotWorkLine
@@ -1108,6 +1159,26 @@ export function ChatView({
         }
       />
     </section>
+  );
+  return (
+    <TaskDeskContext value={desk}>
+      <div className="relative flex min-w-0 flex-1">
+        {chat}
+        {taskId !== null && (
+          <BotTaskRoom
+            key={taskId}
+            taskId={taskId}
+            who={who}
+            colorOf={colorOf}
+            onClose={closeRoom}
+            onJump={(messageId) => {
+              if (roomCovers) closeRoom();
+              void jump(messageId);
+            }}
+          />
+        )}
+      </div>
+    </TaskDeskContext>
   );
 }
 

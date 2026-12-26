@@ -14,6 +14,7 @@ import { BotActivity } from "./BotActivity.js";
 import { BotAi } from "./BotAi.js";
 import { BotApps } from "./BotApps.js";
 import { BotChannels } from "./BotChannels.js";
+import { BotJobs } from "./BotJobs.js";
 import { BotLimits } from "./BotLimits.js";
 import { BotTrial } from "./BotTrial.js";
 import { ChevronIcon } from "./icons.js";
@@ -25,12 +26,18 @@ export const BOT_TABS = {
   channels: "Reads and speaks",
   apps: "Connected apps",
   ai: "AI",
+  jobs: "Jobs",
   limits: "Limits",
   activity: "Activity",
 };
 export type BotTab = keyof typeof BOT_TABS;
-/** On a Switchboard whose bots read only the chat. */
-const { apps: _, ...CHAT_TABS } = BOT_TABS;
+/** Without what the bots of an older Switchboard can't do. */
+const tabsFor = (readsApps: boolean, hasJobs: boolean) =>
+  Object.fromEntries(
+    Object.entries(BOT_TABS).filter(
+      ([tab]) => (tab !== "apps" || readsApps) && (tab !== "jobs" || hasJobs),
+    ),
+  ) as Partial<Record<BotTab, string>>;
 
 export function BotPage({
   tab,
@@ -39,6 +46,7 @@ export function BotPage({
   onBack,
   keepsKeys,
   readsApps,
+  hasJobs = false,
   ...props
 }: BotPageProps & {
   tab: BotTab;
@@ -48,6 +56,8 @@ export function BotPage({
   keepsKeys: boolean;
   /** Whether the bots of this Switchboard can read other apps. */
   readsApps: boolean;
+  /** Whether they can have standing jobs. */
+  hasJobs?: boolean;
 }) {
   const { me, api, serverId, bot, busy, change } = props;
   const { standing, name } = bot;
@@ -172,7 +182,7 @@ export function BotPage({
         <div className="min-w-0 flex-1" hidden={!roomy && trying}>
           <Tabs<BotTab>
             label={`Settings of ${name}`}
-            tabs={readsApps ? BOT_TABS : CHAT_TABS}
+            tabs={tabsFor(readsApps, hasJobs)}
             value={tab}
             onChange={goTo}
           />
@@ -198,6 +208,7 @@ export function BotPage({
             {tab === "ai" && (
               <BotAi {...props} keepsKeys={keepsKeys} settingUp={false} />
             )}
+            {tab === "jobs" && <BotJobs {...props} />}
             {tab === "limits" && <BotLimits {...props} />}
             {tab === "activity" && <BotActivity {...props} />}
           </div>

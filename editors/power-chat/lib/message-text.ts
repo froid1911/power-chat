@@ -17,7 +17,8 @@ export type Piece =
       is: "link";
       /**
        * An address, or `?channel=…&message=…` for a message of this chat, and
-       * `?drive=…&document=…` for a document of an app (see citations.ts).
+       * `?drive=…&document=…` for a document of an app (see citations.ts), or
+       * `?task=…` for a bot's longer work, which is a card (see bot-task.ts).
        */
       to: string;
       /** What it is called instead of its address. */
@@ -52,7 +53,9 @@ export type Block =
   | { is: "line" }
   | Sources
   /** A bot offers a private answer; `to` says which, and to what question. */
-  | { is: "offer"; to: string; label: string };
+  | { is: "offer"; to: string; label: string }
+  /** A bot proposes a standing job; `to` says which. */
+  | { is: "job"; to: string; label: string };
 /** Where a bot's answer comes from: the documents of one app. */
 export type Sources = {
   is: "sources";
@@ -72,7 +75,7 @@ const LINK = String.raw`https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!
 const NAME = String.raw`(?:\\[^\n]|[^[\]\\\n]|\[[^[\]\n]*\])+`;
 const ID = String.raw`[\w.:~%-]+`;
 const DOCUMENT = String.raw`drive=${ID}&document=${ID}(?:&kind=[\w.:~%/-]+)?`;
-const HERE = String.raw`\?(?:channel=${ID}&message=${ID}|${DOCUMENT}|ask=${ID}&message=${ID})`;
+const HERE = String.raw`\?(?:channel=${ID}&message=${ID}|${DOCUMENT}|ask=${ID}&message=${ID}|(?:task|job)=${ID})`;
 /** What stands at a place in a line. Of two that begin there, the first counts. */
 const INLINE = new RegExp(
   [
@@ -304,6 +307,9 @@ function listAt(lines: string[], from: number) {
 const OFFER = new RegExp(
   String.raw`^[ \t]*\[(${NAME})\]\(<(\?ask=${ID}&message=${ID})>\)[ \t]*$`,
 );
+const JOB = new RegExp(
+  String.raw`^[ \t]*\[(${NAME})\]\(<(\?job=${ID})>\)[ \t]*$`,
+);
 const SOURCE = new RegExp(String.raw`^\[(${NAME})\]\(<(\?${DOCUMENT})>\)$`);
 const SOURCES_TITLE = /^[ \t]*\*\*(\S.*)\*\*[ \t]*$/;
 
@@ -338,10 +344,11 @@ function withSources(blocks: Block[]): Block[] {
     if (title) lines.pop();
     let from = 0;
     for (const [at, line] of lines.entries()) {
-      const [, label, to] = OFFER.exec(line) ?? [];
+      const [, label, to] = OFFER.exec(line) ?? JOB.exec(line) ?? [];
       if (!to) continue;
       words(lines.slice(from, at));
-      found.push({ is: "offer", to, label: said(label) });
+      const is = to.startsWith("?job=") ? "job" : "offer";
+      found.push({ is, to, label: said(label) });
       from = at + 1;
     }
     words(lines.slice(from));
@@ -355,7 +362,7 @@ function withSources(blocks: Block[]): Block[] {
 /** What a text is made of. One without any Markdown is itself, untouched. */
 export function blocksOf(text: string): Block[] {
   const blocks = blocksIn(text, 0);
-  return /\]\(<\?(?:drive|ask)=/.test(text) ? withSources(blocks) : blocks;
+  return /\]\(<\?(?:drive|ask|job)=/.test(text) ? withSources(blocks) : blocks;
 }
 
 function blocksIn(text: string, depth: number): Block[] {
@@ -455,6 +462,23 @@ export function partsOf(content: string): Part[] {
   return parts;
 }
 
+/** The card of a bot's longer work, and what is said of its end after it. */
+export type TaskCard = { taskId: string; title: string; ending: string };
+const TASK_CARD = new RegExp(
+  String.raw`^\s*\[(${NAME})\]\(<\?task=(${ID})>\)([^\n]*)$`,
+);
+/** Null for a message that is anything else. */
+export function taskCardIn(content: string): TaskCard | null {
+  if (!content.includes("](<?task=")) return null;
+  const [, title, taskId, after] = TASK_CARD.exec(content.trimEnd()) ?? [];
+  if (!taskId) return null;
+  return {
+    taskId,
+    title: said(title),
+    ending: said(after.replace(/^[\s·]+/, "")).trim(),
+  };
+}
+
 /** What a page calls itself. */
 export function titleOf(html: string): string {
   const title = /<title[^>]*>([^<]{1,300})/i.exec(html)?.[1] ?? "";
@@ -482,6 +506,7 @@ export const textsOf = (blocks: Block[]): string[] =>
       // Names of documents, which lead nowhere but to them.
       case "sources":
       case "offer":
+      case "job":
         return [];
     }
   });
@@ -543,6 +568,8 @@ function linesOf(blocks: Block[]): string[] {
       case "sources":
       case "offer":
         return [];
+      case "job":
+        return [block.label];
     }
   });
 }
@@ -572,7 +599,7 @@ export function plainText(content: string): string {
  * of this chat.
  */
 export function forCopying(content: string): string {
-  if (!/\]\(<\?(?:drive|ask)=/.test(content) || isWholePage(content))
+  if (!/\]\(<\?(?:drive|ask|task|job)=/.test(content) || isWholePage(content))
     return content;
   return content
     .split("```")
@@ -582,7 +609,7 @@ export function forCopying(content: string): string {
 }
 
 const SOURCE_LINK = new RegExp(
-  String.raw`\[(${NAME})\]\(<\?(?:${DOCUMENT})>\)`,
+  String.raw`\[(${NAME})\]\(<\?(?:${DOCUMENT}|(?:task|job)=${ID})>\)`,
   "g",
 );
 const withoutSourceLinks = (text: string): string =>

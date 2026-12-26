@@ -88,6 +88,8 @@ export type DoorDeps = {
 
 const MOST_CALLS = 12;
 const MOST_LETTERS = 40_000;
+/** The same for a task, which has many steps. */
+const MOST_IN_A_TASK = { calls: 40, letters: 200_000 };
 const AT_ONCE = 20;
 /** Within one question, somebody's yes holds this long. A no is never kept. */
 const REMEMBER_MS = 3_000;
@@ -126,6 +128,12 @@ export async function mapped<T, R>(
   return results;
 }
 
+/** What was asked of each app, by its drive, to be looked at once more later. */
+export type DoorMemory = Record<
+  string,
+  { lines: AppLine[]; documents: string[] }
+>;
+
 /** An answer for the AI that isn't an app's own trouble. */
 class Told extends Error {}
 /** Says something to the AI, whatever else goes wrong around it. */
@@ -144,6 +152,9 @@ export class AppDoor {
   private readonly yes = new Map<string, number>();
   private calls = 0;
   private letters = 0;
+  private most = { calls: MOST_CALLS, letters: MOST_LETTERS };
+  /** Documents that a stretch of work before a restart saw, by their drive. */
+  private readonly before = new Map<string, readonly string[]>();
   /** An app was kept back because not everybody here can open it. */
   keptBack = false;
 
@@ -174,6 +185,38 @@ export class AppDoor {
       names.add(keyOf(name));
       return [{ ...line, name }];
     });
+  }
+
+  /** It is a task now: more may be read for it. */
+  forTask(): void {
+    this.most = MOST_IN_A_TASK;
+  }
+
+  /** What to look at again before anything is shown, for after a restart. */
+  memory(): DoorMemory {
+    const drives = new Set([...this.askedOf.keys(), ...this.before.keys()]);
+    return Object.fromEntries(
+      [...drives].map((driveId) => [
+        driveId,
+        {
+          lines: distinct(this.askedOf.get(driveId) ?? []),
+          documents: this.shownOf(driveId),
+        },
+      ]),
+    );
+  }
+  remember(memory: DoorMemory): void {
+    for (const [driveId, { lines, documents }] of Object.entries(memory)) {
+      if (lines.length > 0) this.askedOf.set(driveId, [...lines]);
+      this.before.set(driveId, documents);
+    }
+  }
+  private shownOf(driveId: string): string[] {
+    const now = [...this.shown].flatMap((id) => {
+      const doc = this.docs.get(id);
+      return doc?.driveId === driveId ? [doc.documentId] : [];
+    });
+    return [...new Set([...(this.before.get(driveId) ?? []), ...now])];
   }
 
   linesOf(kind: AppKind): readonly AppLine[] {
@@ -305,8 +348,8 @@ export class AppDoor {
       openOf: (ids: readonly string[]) => Promise<Set<string>>;
     }) => Promise<string>,
   ): Promise<{ text: string }> {
-    const room = MOST_LETTERS - this.letters;
-    if (this.calls >= MOST_CALLS || room <= 0) throw told(ENOUGH);
+    const room = this.most.letters - this.letters;
+    if (this.calls >= this.most.calls || room <= 0) throw told(ENOUGH);
     this.calls += 1;
     const { deps } = this;
     let text: string;
@@ -464,16 +507,18 @@ export class AppDoor {
       const open = await this.isOpen(before[0], true);
       if (typeof open === "string") return false;
       if (before.some((line) => isLess(open.line, line))) return false;
-      const ids = [...this.shown].flatMap((id) => {
-        const doc = this.docs.get(id);
-        return doc?.driveId === driveId ? [doc.documentId] : [];
-      });
+      const ids = this.shownOf(driveId);
       const may = await this.openTo(driveId, ids, open.people, true);
       if (!ids.every((id) => may.has(id))) return false;
     }
     return true;
   }
 }
+
+/** Each only once, however often it was asked. */
+const distinct = (lines: readonly AppLine[]): AppLine[] => [
+  ...new Map(lines.map((line) => [JSON.stringify(line), line])).values(),
+];
 
 const keyOf = (name: string) =>
   name.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();

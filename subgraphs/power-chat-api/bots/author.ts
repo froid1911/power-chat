@@ -10,3 +10,7 @@ export const isBotMember = (id: string) =>
 /** The bot's own id in a member's; undefined for a person's. */
 export const botIdOf = (memberId: string): string | undefined =>
   memberId.startsWith(BOT) ? memberId.slice(BOT.length) : undefined;
+
+/** Every card of a task has such an id, and no other message has. */
+export const BOT_CARD = "bot-card-";
+export const isCardId = (id: string) => id.startsWith(BOT_CARD);

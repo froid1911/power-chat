@@ -8,18 +8,39 @@
  * stored. Neither rows nor the log ever say what was asked or answered.
  */
 import { generateId } from "document-model";
-import { createHash } from "node:crypto";
-import type { AskResult, FailReason } from "../bot-ai/types.js";
+import type {
+  AskLimits,
+  AskResult,
+  BotTool,
+  FailReason,
+  ToolAnswer,
+} from "../bot-ai/types.js";
 import type { ConversationState } from "../conversations.js";
 import { can, type ServerState, visibleChannelIds } from "../permissions.js";
 import { Pace } from "../voice.js";
 import { isWebhookAuthor } from "../webhook-author.js";
 import { AppDoor } from "./apps.js";
-import { botIdOf, botMember, isBotMember } from "./author.js";
-import { askPrivately, shortName } from "./cites.js";
-import { type BotDeps, type BotMessage, type Keys, reasonOf } from "./deps.js";
-import type { Said } from "./input.js";
-import type { RunResult, Work, WorkState } from "./kinds.js";
+import { botIdOf, botMember, isBotMember, isCardId } from "./author.js";
+import { askPrivately, shortName, withMarksAtIds } from "./cites.js";
+import {
+  type BotDeps,
+  type BotMessage,
+  type Keys,
+  reasonOf,
+  type StoredFile,
+} from "./deps.js";
+import { listIn, type Said } from "./input.js";
+import {
+  type End,
+  type Job,
+  jobOf,
+  type Outcome,
+  type Place,
+  type Scene,
+} from "./job.js";
+import type { Jobs } from "./jobs.js";
+import type { LastTime, StandingJob, Task, Work } from "./kinds.js";
+import { LongWork, NOT_OPEN, take } from "./long-work.js";
 import type { ReadMessage } from "./message.js";
 import { answersIn, NOTHING, type Reach, reachOf } from "./reach.js";
 import {
@@ -41,10 +62,12 @@ import {
   changeBot,
   changeRun,
   channelsOf,
+  endRun,
   inDollars,
   inMicro,
   type KeyTrouble,
   openRuns,
+  runById,
   usageOf,
 } from "./store.js";
 import {
@@ -54,15 +77,40 @@ import {
   notifyingFew,
   speaksTo,
 } from "./text.js";
-import { Turn, type TurnDeps } from "./turn.js";
+import {
+  type BotTaskRow,
+  changeTask,
+  dropTask,
+  entriesById,
+  isOpen,
+  OPEN,
+  taskById,
+  type TaskEntryRow,
+  type TaskFilter,
+  taskOfCard,
+  tasksWhere,
+} from "./task-store.js";
+import { remindOf, stepsIn, stoppedBy, workedMs } from "./task-words.js";
+import { answerIn, digest, mayAnswer, type Person, Tasks } from "./tasks.js";
+import { type MadeFile, MOST_FILES, Turn, type TurnDeps } from "./turn.js";
 import { writtenAs } from "./written.js";
+import type { AttachmentDto } from "../attachments.js";
 
 const MOST_AT_ONCE = 4;
+/** Tasks have places of their own, so that quick questions don't wait. */
+const MOST_TASKS = 3;
+const MOST_TASKS_EACH = 2;
+const MOST_TASK_STEPS = 60;
 /** All that waits here, in all chats together. */
 const MOST_WAITING = 200;
 const MOST_WAITING_EACH = 2;
 const MOST_STEPS = 10;
 const MOST_TIME_MS = 5 * 60_000;
+/** After so long, the AI hears once that a task may be better. */
+const REMIND_MS = 20_000;
+/** So long before a task's time is up it writes its answer. */
+const SPARE_MS = 2 * 60_000;
+const TEND_MS = 15_000;
 /** An older question that nobody got to isn't answered any more. */
 const TOO_LATE_MS = 60 * 60_000;
 /** A question that ends the server each time isn't tried forever. */
@@ -75,13 +123,15 @@ const LEAST_CAP = inMicro(0.25);
 const OVER = 1.25;
 /** Roughly what a picture costs, to know whether there is money for one. */
 const PICTURE_COST = inMicro(0.05);
+/** What a task holds back of the money, so that quick questions have some. */
+const TASK_SLICE = LEAST_CAP;
 /** Its reaction to a question that it works on. */
 export const SEEN = "👀";
 
-const digest = (...parts: string[]) =>
-  createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 40);
 const runIdOf = (botId: string, questionId: string) =>
   digest("question", botId, questionId);
+const jobRunIdOf = (botId: string, { id, plannedAt }: StandingJob) =>
+  digest("job", botId, id, new Date(plannedAt).toISOString());
 const answerIdOf = (runId: string) =>
   `${BOT_MESSAGE}${digest("answer", runId)}`;
 const BOT_MESSAGE = "bot-";
@@ -101,6 +151,9 @@ const NOTICES = {
     "I can't answer right now. An administrator of this chat has to look at my settings.",
 };
 type Notice = keyof typeof NOTICES;
+
+/** Whether work is over, has to wait for its turn, or for a person. */
+type Then = "OVER" | "WAIT" | "ASLEEP";
 
 /** What it says when an answer didn't work out. */
 const SORRY: Partial<Record<FailReason, string>> = {
@@ -126,40 +179,28 @@ const DOING: Record<string, string> = {
   open_file: "looks at a file",
   react: "reacts",
   make_file: "writes a file",
+  make_chart: "draws a chart",
   make_picture: "makes a picture",
+  propose_job: "prepares a job",
+  note: "writes down what it found",
 };
-
-/** Why work ended before it was done. */
-type End = { why: "STOPPED" | "TIMEOUT" | "CLOSING"; reason: string };
-
-type Job = {
-  row: BotRunRow;
-  startedAt: string;
-  state: WorkState;
-  text: string | null;
-  controller: AbortController;
-  end: End | null;
-  /** What it cost before it was started again. */
-  before: number;
-  /** What it may cost, of which this much is in its row already. */
-  held: number;
-  noted: number;
-  /** There is money, but others have it in hand. */
-  needsMoney: boolean;
-  /** Its cost on the way into its row, one after another. */
-  writing: Promise<void>;
-};
-
-/** A place where people ask: a channel, or a conversation with the bot. */
-type Place = { conversation: ConversationState | null; channelId: string };
+const REMINDER =
+  "This takes a while already. If there is still much to do, call start_task now, so that people see what you are at.";
+const MORE_IN_THE_TASK = "What I found so far is in the task.";
+const NO_MONEY = "The money is used up.";
 
 type Picture = NonNullable<TurnDeps["picture"]>;
+/** Tools after which people see, or it knows, at which step it is. */
+const SAYS_ITS_STEP = new Set([
+  "start_task",
+  "next_step",
+  "update_steps",
+  "note",
+]);
+const MOST_UNSAID = 3;
 
-type Outcome = {
-  result: RunResult;
-  reason: string | null;
-  messageId?: string;
-};
+/** Why it takes no question right now. */
+type Refused = { reason: string; notice: Notice };
 
 export type TrialResult = {
   text: string | null;
@@ -179,18 +220,55 @@ export class Engine {
   private readonly waiting: Job[] = [];
   private readonly running = new Map<string, Job>();
   /** What goes on beside the callers, for a clean end. */
-  private readonly tasks = new Set<Promise<void>>();
+  private readonly asides = new Set<Promise<void>>();
+  private readonly tasks: Tasks;
+  private readonly long: LongWork;
   private readonly trying = new Set<string>();
   /** Notes of refused questions, so that a flood doesn't fill the list. */
   private readonly refusals = new Pace(30, 60 * 60_000);
   private readonly noticed = new Set<string>();
   private teller: ReturnType<typeof setInterval> | undefined;
   private looker: ReturnType<typeof setTimeout> | undefined;
+  private tender: ReturnType<typeof setInterval> | undefined;
 
   constructor(
     private readonly deps: BotDeps,
     private readonly keys: () => Keys | null,
-  ) {}
+    private readonly standing: () => Pick<
+      Jobs,
+      "known" | "mayRepeat" | "propose"
+    >,
+  ) {
+    this.tasks = new Tasks(deps, {
+      doing: (id) => {
+        const job = this.running.get(id);
+        return job ? (job.text ?? "thinks") : null;
+      },
+      wake: (task) => this.long.wake(task),
+    });
+    this.long = new LongWork(deps, this.tasks, {
+      running: this.running,
+      waiting: this.waiting,
+      isOn: () => this.on,
+      hasPlace: (botId) => this.hasPlace(botId),
+      look: (job) => this.look(job),
+      written: (job, said, files) => this.written(job, said, files, "BESIDE"),
+      messageOf: ({ row, question, place }, what) =>
+        this.messageOf(row, question, place, what),
+      endJob: (job, end) => this.endJob(job, end),
+      began: (job) => {
+        this.time(job);
+        this.next();
+      },
+      carded: (job) => {
+        this.deps.tell({ ...workOf(job), state: "DONE", text: null });
+      },
+      close: (run, outcome) => this.closeRun(run, outcome),
+      leave: (run, task, why) => this.leave(run, task, why),
+      next: () => this.next(),
+      aside: (what, work) => this.aside(what, work),
+    });
+  }
 
   start(): void {
     this.on = true;
@@ -199,6 +277,12 @@ export class Engine {
       for (const job of this.jobs()) this.tell(job);
     }, TELL_AGAIN_MS);
     this.teller.unref();
+    clearInterval(this.tender);
+    this.tender = setInterval(
+      () => this.aside("looking after tasks", () => this.tend()),
+      TEND_MS,
+    );
+    this.tender.unref();
     this.goOnWhenReady();
   }
 
@@ -207,7 +291,9 @@ export class Engine {
     this.on = false;
     clearInterval(this.teller);
     clearTimeout(this.looker);
-    this.waiting.length = 0;
+    clearInterval(this.tender);
+    this.tasks.stop();
+    for (const job of this.waiting.splice(0)) this.letGo(job);
     for (const job of this.running.values()) {
       this.endJob(job, { why: "CLOSING", reason: "" });
     }
@@ -219,7 +305,7 @@ export class Engine {
 
   /** When nothing goes on any more. */
   async settled(): Promise<void> {
-    while (this.tasks.size > 0) await Promise.allSettled([...this.tasks]);
+    while (this.asides.size > 0) await Promise.allSettled([...this.asides]);
   }
 
   private jobs(): Job[] {
@@ -227,13 +313,23 @@ export class Engine {
   }
 
   /** Does something that nobody waits for. */
-  private aside(what: string, task: () => Promise<void>): void {
-    const run: Promise<void> = task()
+  private aside(what: string, work: () => Promise<void>): void {
+    const run: Promise<void> = work()
       .catch((error: unknown) =>
         this.deps.warn(`${what} failed: ${reasonOf(error)}`),
       )
-      .finally(() => this.tasks.delete(run));
-    this.tasks.add(run);
+      .finally(() => this.asides.delete(run));
+    this.asides.add(run);
+  }
+
+  /** Leaves a task to the next server that has time for it. */
+  private letGo(job: Job): void {
+    if (job.isKept) this.aside("leaving a task", () => this.long.release(job));
+  }
+
+  /** Looks after the tasks: see long-work.ts. */
+  async tend(): Promise<void> {
+    if (this.on && this.deps.canPost()) await this.long.tend();
   }
 
   // ── after a restart ─────────────────────────────────────────────────────
@@ -251,27 +347,39 @@ export class Engine {
 
   private async goOn(): Promise<void> {
     const db = await this.deps.db();
-    for (const row of await openRuns(db)) {
+    const open = await openRuns(db);
+    const ids = open.map(({ id }) => id);
+    const tasks = new Map(
+      (await tasksWhere(db, { ids })).map((task) => [task.id, task]),
+    );
+    for (const row of open) {
+      const task = tasks.get(row.id);
+      if (task) {
+        // An open one has its own way to go on.
+        if (!isOpen(task)) await this.closeRun(row, endOf(task));
+        continue;
+      }
       if (this.jobs().some((job) => job.row.id === row.id)) continue;
       const age = this.deps.now() - Date.parse(row.at);
       const answer = (await this.deps.find([answerIdOf(row.id)])).at(0);
       if (answer) {
-        await this.close(row, {
+        await this.closeRun(row, {
           result: "ANSWERED",
           reason: null,
           messageId: answer.id,
         });
       } else if (row.trial || age > TOO_LATE_MS || row.tries >= MOST_TRIES) {
-        await this.close(row, {
+        await this.closeRun(row, {
           result: "FAILED",
           reason: "The server was restarted meanwhile.",
         });
       } else {
-        this.waiting.push(this.jobOf(row));
+        this.waiting.push(jobOf(row, this.deps.now()));
       }
     }
     for (const job of this.waiting) this.tell(job);
     this.next();
+    await this.tend();
   }
 
   // ── hearing ─────────────────────────────────────────────────────────────
@@ -303,6 +411,7 @@ export class Engine {
       const other = conversation.participants.find(({ id }) => isBotMember(id));
       const row = await botById(db, botIdOf(other?.id ?? "") ?? "");
       if (!row) return;
+      if (await this.saidToTask(row, message, place, null)) return;
       if (isStop(message.content)) return this.stopIn(row, message, null);
       return this.takeFor(row, message, place);
     }
@@ -317,6 +426,7 @@ export class Engine {
       const bot = people.find(({ id }) => id === memberId);
       if (!bot) continue;
       if (!isReply && !speaksTo(message.content, bot, people)) continue;
+      if (await this.saidToTask(row, message, place, state)) continue;
       if (isStop(message.content)) await this.stopIn(row, message, state);
       else await this.takeFor(row, message, place);
     }
@@ -328,14 +438,70 @@ export class Engine {
     message: ReadMessage,
     state: ServerState | null,
   ): Promise<void> {
+    const { authorId: by, channelId, authorName } = message;
+    const why = stoppedBy(authorName);
     for (const job of this.jobs()) {
       const { row } = job;
-      if (row.bot_id !== id || row.channel_id !== message.channelId) continue;
-      const by = message.authorId;
-      if (await this.mayStop(row, by, state)) {
-        await this.stopJob(job, `${message.authorName} stopped it.`);
-      }
+      if (row.bot_id !== id || row.channel_id !== channelId) continue;
+      if (await this.mayStop(row, by, state)) await this.stopJob(job, why);
     }
+    const db = await this.deps.db();
+    const of = { botId: id, channelId, states: OPEN };
+    for (const task of await tasksWhere(db, of)) {
+      if (await this.mayStop(task, by, state)) await this.stopTask(task, why);
+    }
+  }
+
+  /**
+   * A reply to a card: an answer, something to add, or "Stop". False when it
+   * is none of these, and a question like any other.
+   */
+  private async saidToTask(
+    row: BotRow,
+    message: ReadMessage,
+    place: Place,
+    state: ServerState | null,
+  ): Promise<boolean> {
+    const { replyToId, authorId, authorName, content } = message;
+    if (!replyToId || !isCardId(replyToId)) return false;
+    const task = await taskOfCard(await this.deps.db(), replyToId);
+    if (task?.bot_id !== row.id || !isOpen(task)) return false;
+    if (isStop(content)) {
+      if (await this.mayStop(task, authorId, state)) {
+        await this.stopTask(task, stoppedBy(authorName));
+      }
+      return true;
+    }
+    if (!content.trim()) return false;
+    const person = { id: authorId, name: authorName };
+    const isTaken =
+      (await this.answerWith(task, row, person, state, () => content)) ===
+        true ||
+      ((await this.whyNot(row, authorId, place)) === null &&
+        (await this.tasks.add(task.id, person, content.trim(), message.id)) ===
+          true);
+    if (isTaken) await this.showSeen(row, message);
+    return isTaken;
+  }
+
+  /** Null when they may not answer, false when it is answered already. */
+  private async answerWith(
+    task: BotTaskRow,
+    row: BotRow,
+    person: Person,
+    state: ServerState | null,
+    words: (ask: TaskEntryRow) => string | null,
+    askId = task.ask_id,
+  ): Promise<boolean | null> {
+    if (task.state !== "ASKING" || !task.ask_id || task.ask_id !== askId) {
+      return false;
+    }
+    const asks = await entriesById(await this.deps.db(), [askId]);
+    const ask = asks.get(askId);
+    if (!ask) return false;
+    if (!mayAnswer(task, ask, row, person.id, state)) return null;
+    const text = words(ask)?.trim();
+    return text ? this.tasks.answer(task, askId, person, text) : null;
   }
 
   private async takeFor(
@@ -345,30 +511,14 @@ export class Engine {
   ): Promise<void> {
     const db = await this.deps.db();
     const now = this.deps.now();
-    const run: BotRunRow = {
+    const run = this.newRun(row, {
       id: runIdOf(row.id, message.id),
-      bot_id: row.id,
-      server_id: row.server_id,
       place_id: message.serverId,
       channel_id: message.channelId,
       question_id: message.id,
       asker_id: message.authorId,
       asker_name: message.authorName,
-      at: new Date(now).toISOString(),
-      ended_at: null,
-      result: "WAITING",
-      reason: null,
-      tries: 0,
-      steps: 0,
-      messages_read: 0,
-      files: 0,
-      cost: 0,
-      model: row.model,
-      message_id: null,
-      trial: false,
-      documents: 0,
-      apps: "[]",
-    };
+    });
     const refuse = async (reason: string, notice?: Notice) => {
       if (this.refusals.allows(`${row.id}\n${run.asker_id}`, now)) {
         const at = run.at;
@@ -382,11 +532,55 @@ export class Engine {
     if (isInTrouble(row, now)) {
       return refuse("Its key didn't work a short while ago.", "TROUBLE");
     }
-    // One after another, or many at once would all count as the first.
-    type Refused = { reason: string; notice: Notice } | null;
-    const task = async (): Promise<Refused> => {
-      const usage = await this.usage(row);
-      const limit = limitReached(row, usage);
+    const refused = await this.takeUp(row, run);
+    if (refused) return refuse(refused.reason, refused.notice);
+    this.next();
+  }
+
+  private newRun(
+    row: BotRow,
+    of: Pick<
+      BotRunRow,
+      | "id"
+      | "place_id"
+      | "channel_id"
+      | "question_id"
+      | "asker_id"
+      | "asker_name"
+    >,
+  ): BotRunRow {
+    return {
+      ...of,
+      bot_id: row.id,
+      server_id: row.server_id,
+      at: new Date(this.deps.now()).toISOString(),
+      ended_at: null,
+      result: "WAITING",
+      reason: null,
+      tries: 0,
+      steps: 0,
+      messages_read: 0,
+      files: 0,
+      cost: 0,
+      model: row.model,
+      message_id: null,
+      trial: false,
+      documents: 0,
+      apps: "[]",
+      job_id: null,
+      job: null,
+      task: false,
+    };
+  }
+
+  /**
+   * Has something wait for its turn, once, if the limits allow it. One after
+   * another, or many at once would all count as the first.
+   */
+  private takeUp(row: BotRow, run: BotRunRow): Promise<Refused | null> {
+    return this.deps.lock(`bot:${row.id}`, async () => {
+      const db = await this.deps.db();
+      const limit = limitReached(row, await this.usage(row));
       if (limit) {
         const reason =
           limit === "DAY"
@@ -394,7 +588,10 @@ export class Engine {
             : "The money for the month is used up.";
         return { reason, notice: limit };
       }
-      const asked = await askedBy(db, row.id, run.asker_id, now);
+      const asked =
+        run.job_id === null
+          ? await askedBy(db, row.id, run.asker_id, this.deps.now())
+          : { today: 0, waiting: 0 };
       if (asked.today >= row.questions_per_person) {
         return {
           reason: "They have asked as much as one person may in a day.",
@@ -411,16 +608,68 @@ export class Engine {
         };
       }
       if (!(await addRun(db, run))) return null;
-      const job = this.jobOf(run);
+      const job = jobOf(run, this.deps.now());
       if (this.on) {
         this.waiting.push(job);
         this.tell(job);
       }
       return null;
+    });
+  }
+
+  // ── standing jobs ───────────────────────────────────────────────────────
+
+  /**
+   * Work that no message asked for. Never twice for the same job and time: a
+   * second call gives the run that there is. What is refused here leaves no
+   * trace, and `jobEnded` hears nothing of it.
+   */
+  async startJob(
+    job: StandingJob,
+  ): Promise<{ runId: string } | { refused: string }> {
+    if (!this.on || !this.deps.canPost()) {
+      return { refused: "The chat isn't ready yet." };
+    }
+    const db = await this.deps.db();
+    const row = await botById(db, job.botId);
+    if (row?.server_id !== job.serverId) {
+      return { refused: "The bot was deleted." };
+    }
+    const runId = jobRunIdOf(row.id, job);
+    if (await runById(db, runId)) return { runId };
+    const { conversationId, channelId } = job;
+    const conversation =
+      conversationId === null
+        ? null
+        : await this.deps.conversation(conversationId);
+    if (conversationId !== null && !conversation) {
+      return { refused: "The conversation is gone." };
+    }
+    const place: Place = { conversation, channelId };
+    const why = await this.whyNot(row, job.askerId, place);
+    if (why) return { refused: why };
+    if (!row.key_sealed || !row.model) return { refused: AWAY.NO_AI };
+    if (isInTrouble(row, this.deps.now())) {
+      return { refused: "Its key didn't work a short while ago." };
+    }
+    const { title, task, last = null } = job;
+    const run: BotRunRow = {
+      ...this.newRun(row, {
+        id: runId,
+        place_id: conversationId ?? row.server_id,
+        channel_id: channelId,
+        question_id: "",
+        asker_id: job.askerId,
+        asker_name: job.askerName,
+      }),
+      job_id: job.id,
+      // It has no message to be read from again after a restart.
+      job: JSON.stringify({ title, task, last }),
     };
-    const refused = await this.deps.lock(`bot:${row.id}`, task);
-    if (refused) return refuse(refused.reason, refused.notice);
+    const refused = await this.takeUp(row, run);
+    if (refused) return { refused: refused.reason };
     this.next();
+    return { runId };
   }
 
   /**
@@ -505,76 +754,85 @@ export class Engine {
     this.noticed.add(id);
     if ((await this.deps.find([id])).length > 0) return;
     await this.deps.post(
-      await this.messageOf(row, question, place, id, NOTICES[what], []),
+      await this.messageOf(row, question, place, {
+        id,
+        serverId: question.serverId,
+        content: NOTICES[what],
+        files: [],
+      }),
     );
   }
 
   private async messageOf(
     row: BotRow,
-    question: ReadMessage,
+    replyTo: ReadMessage | null,
     { conversation, channelId }: Place,
-    id: string,
-    content: string,
-    files: BotMessage["files"],
+    what: Pick<BotMessage, "id" | "serverId" | "content" | "files">,
   ): Promise<BotMessage> {
     const state = conversation ? null : await this.deps.chat(row.server_id);
     const channel = state?.channels.find((c) => c.id === channelId);
     return {
-      id,
-      serverId: question.serverId,
+      ...what,
       channelId,
       channelName: channel?.name ?? "channel",
       authorId: botMember(row.id),
       authorName: row.name,
       authorColor: row.color,
-      content,
-      replyTo: question,
-      files,
+      replyTo,
     };
   }
 
   // ── whose turn it is ────────────────────────────────────────────────────
 
-  private jobOf(row: BotRunRow): Job {
-    return {
-      row,
-      startedAt: new Date(this.deps.now()).toISOString(),
-      state: "WAITING",
-      text: null,
-      controller: new AbortController(),
-      end: null,
-      before: row.cost,
-      held: 0,
-      noted: row.cost,
-      needsMoney: false,
-      writing: Promise.resolve(),
-    };
+  /** Whether a bot can work on one more task: two each, and three in all. */
+  private hasPlace(botId: string): boolean {
+    const tasks = [...this.running.values()].filter(({ task }) => task);
+    return (
+      tasks.length < MOST_TASKS &&
+      tasks.filter(({ row }) => row.bot_id === botId).length < MOST_TASKS_EACH
+    );
   }
 
-  /** Starts what can start: one for each bot in a place, and a few in all. */
+  /** Whether it is its turn. Quick questions and tasks don't wait for each other. */
+  private canStart({ row, task, needsMoney }: Job): boolean {
+    const quick = [...this.running.values()].filter((job) => !job.task);
+    const others = quick.filter((job) => job.row.bot_id === row.bot_id);
+    if (needsMoney && others.length > 0) return false;
+    if (task) return this.hasPlace(row.bot_id);
+    return (
+      quick.length < MOST_AT_ONCE &&
+      others.every((job) => job.row.channel_id !== row.channel_id)
+    );
+  }
+
+  /** Starts what can start: one question for each bot in a place, and a few in all. */
   private next(): void {
     if (!this.on) return;
-    const now = [...this.running.values()];
     for (const job of [...this.waiting]) {
-      if (this.running.size >= MOST_AT_ONCE) return;
-      const { bot_id, channel_id } = job.row;
-      const others = now.filter(({ row }) => row.bot_id === bot_id);
-      if (others.some(({ row }) => row.channel_id === channel_id)) continue;
-      if (job.needsMoney && others.length > 0) continue;
+      if (!this.canStart(job)) continue;
       this.waiting.splice(this.waiting.indexOf(job), 1);
       this.running.set(job.row.id, job);
-      now.push(job);
       this.aside("answering", async () => {
-        let waits = false;
+        let then: Then = "OVER";
         try {
-          waits = await this.work(job);
+          then = await this.work(job);
         } finally {
           this.running.delete(job.row.id);
-          if (waits && this.on) this.waiting.unshift(job);
+          this.after(job, then);
         }
         this.next();
       });
     }
+  }
+
+  private after(job: Job, then: Then): void {
+    if (then === "OVER") return;
+    if (!this.on) return this.letGo(job);
+    if (job.end) return;
+    // The answer may have come before it was asleep.
+    if (then === "ASLEEP" && job.task?.state === "ASKING") this.long.sleep(job);
+    else if (job.needsMoney) this.waiting.unshift(job);
+    else this.waiting.push(job);
   }
 
   /** What a bot has spent, with what is in the hands of its other questions. */
@@ -597,76 +855,154 @@ export class Engine {
       );
       if (left <= 0) return null;
       let inHand = 0;
+      let ofTasks = 0;
       for (const other of this.running.values()) {
         if (other === job || other.row.bot_id !== row.id) continue;
-        inHand += Math.max(0, other.held - other.noted);
+        const theirs = Math.max(0, other.held - other.noted);
+        if (other.task) ofTasks += theirs;
+        else inHand += theirs;
       }
-      const cap = Math.max(LEAST_CAP, Math.floor(row.daily_limit / 4));
-      const money = Math.min(left - inHand, cap - job.before);
-      if (money <= 0) return inHand > 0 ? 0 : null;
-      job.held = job.before + money;
+      // A task goes on for long: it never keeps all from the others.
+      inHand += Math.min(ofTasks, left / 2);
+      const { cost } = job.row;
+      const cap = job.task
+        ? row.task_limit
+        : Math.max(LEAST_CAP, Math.floor(row.daily_limit / 4));
+      // What it has spent already is in what is left, once it is noted.
+      const money = Math.floor(
+        Math.min(left - inHand - (cost - job.noted), cap - cost),
+      );
+      if (money <= 0) return inHand > 0 && cap > cost ? 0 : null;
+      job.held = cost + (job.task ? Math.min(money, TASK_SLICE) : money);
       return money;
     });
   }
 
+  /** What the AI may still take, looked at before each of its steps. */
+  private async limits(job: Job, row: BotRow): Promise<AskLimits> {
+    const { task } = job;
+    if (!task) {
+      const maxCostUsd = inDollars(job.money) / OVER;
+      return { maxSteps: MOST_STEPS, maxCostUsd };
+    }
+    const now = (await botById(await this.deps.db(), row.id)) ?? row;
+    const left = (await this.hold(now, job)) ?? 0;
+    job.money = job.row.cost - job.before + left;
+    const most = now.task_minutes * 60_000;
+    const upTo = most - Math.min(SPARE_MS, most / 5);
+    const isLate = workedMs(task, this.deps.now()) >= upTo;
+    return {
+      maxSteps: isLate ? 0 : MOST_TASK_STEPS - job.earlier.steps,
+      maxCostUsd: inDollars(job.money - job.ofPictures) / OVER,
+    };
+  }
+
+  /** Ends the work when its time is up. */
+  private time(job: Job, minutes = job.scene?.row.task_minutes): void {
+    clearTimeout(job.timer);
+    const { task } = job;
+    const ms =
+      task && minutes
+        ? minutes * 60_000 - workedMs(task, this.deps.now())
+        : MOST_TIME_MS;
+    job.timer = setTimeout(
+      () => this.endJob(job, { why: "TIMEOUT", reason: "It took too long." }),
+      Math.max(0, ms),
+    );
+    job.timer.unref();
+  }
+
   // ── the work ────────────────────────────────────────────────────────────
 
-  /** Answers one question. Whether it has to wait for money instead. */
-  private async work(job: Job): Promise<boolean> {
+  /** Answers one question, or works on one task for as long as it can. */
+  private async work(job: Job): Promise<Then> {
     const { row: run } = job;
-    const timer = setTimeout(() => {
-      this.endJob(job, { why: "TIMEOUT", reason: "It took too long." });
-    }, MOST_TIME_MS);
-    timer.unref();
+    job.since = this.deps.now();
+    job.needsMoney = false;
+    this.time(job);
     let outcome: Outcome;
     try {
       const done = await this.answer(job);
-      if (done === "WAIT") {
-        job.needsMoney = true;
-        return true;
-      }
+      if (done === "WAIT") await this.long.rest(job);
+      if (done === "WAIT" || done === "ASLEEP") return done;
       outcome = done;
     } catch (error) {
       this.deps.warn(`a bot couldn't answer: ${reasonOf(error)}`);
       outcome = { result: "FAILED", reason: "Something went wrong here." };
     } finally {
-      clearTimeout(timer);
+      clearTimeout(job.timer);
     }
-    // It stays as it is, for the next start.
-    if (job.end?.why === "CLOSING" && outcome.result !== "ANSWERED") {
-      return false;
+    const why = job.end?.why;
+    if (outcome.result !== "ANSWERED") {
+      // It stays as it is, for the next start or for the server that has it.
+      if (why === "CLOSING" && job.isKept) await this.long.release(job);
+      if (why === "CLOSING" || why === "LEFT") return "OVER";
     }
-    await this.close(run, outcome);
+    await this.close(job, outcome);
     this.tell(job, "DONE");
     // Everyone sees that it won't answer any more.
     const row = await botById(await this.deps.db(), run.bot_id);
     if (row && run.cost > 0 && limitReached(row, await this.usage(row))) {
       this.deps.changed(row.server_id);
     }
-    return false;
+    return "OVER";
   }
 
-  private async close(run: BotRunRow, outcome: Outcome): Promise<void> {
-    const { result, reason, messageId } = outcome;
-    await changeRun(await this.deps.db(), run.id, {
+  /** Ends a question for good, and its task with it. */
+  private async close(job: Job, outcome: Outcome): Promise<void> {
+    if (job.isKept) {
+      const { result, reason, told, messageId } = outcome;
+      const isDone = ["ANSWERED", "REACTED", "SILENT"].includes(result);
+      const state =
+        result === "FAILED" ? "FAILED" : isDone ? "DONE" : "STOPPED";
+      const why = isDone ? null : (told ?? reason);
+      const { id } = job.row;
+      const ended = await this.tasks.end(
+        id,
+        { state, why, resultId: messageId },
+        { heldBy: this.tasks.me },
+      );
+      if (ended) take(job, ended);
+      else {
+        const now = await taskById(await this.deps.db(), id);
+        // Another server has taken it up.
+        if (now && isOpen(now)) return;
+      }
+    }
+    await this.closeRun(job.row, outcome);
+  }
+
+  private async closeRun(run: BotRunRow, outcome: Outcome): Promise<void> {
+    const { result, reason, messageId = null } = outcome;
+    const at = new Date(this.deps.now()).toISOString();
+    const isFirst = await endRun(await this.deps.db(), run.id, {
       result,
       reason: reason?.slice(0, 300) ?? null,
-      ended_at: new Date(this.deps.now()).toISOString(),
+      ended_at: at,
+      job: null,
       steps: run.steps,
       messages_read: run.messages_read,
       files: run.files,
-      cost: run.cost,
+      // Whoever works on it notes what it costs. Of a task that may be
+      // another server.
+      ...(run.task ? {} : { cost: run.cost }),
       model: run.model,
       documents: run.documents,
       apps: run.apps,
       ...(messageId ? { message_id: messageId } : {}),
     });
+    const { id: runId, job_id: jobId } = run;
+    if (!isFirst || jobId === null) return;
+    try {
+      this.deps.jobEnded({ jobId, runId, result, reason, messageId, at });
+    } catch (error) {
+      this.deps.warn(`a job's end wasn't noted: ${reasonOf(error)}`);
+    }
   }
 
-  private async answer(job: Job): Promise<Outcome | "WAIT"> {
-    const { row: run } = job;
-    const db = await this.deps.db();
-    const row = await botById(db, run.bot_id);
+  /** Who works where on what, or why nobody does any more. */
+  private async sceneOf(run: BotRunRow): Promise<Scene | Outcome> {
+    const row = await botById(await this.deps.db(), run.bot_id);
     if (!row) return { result: "STOPPED", reason: "The bot was deleted." };
     const conversation =
       run.place_id === run.server_id
@@ -678,33 +1014,88 @@ export class Engine {
     const place: Place = { conversation, channelId: run.channel_id };
     const why = await this.whyNot(row, run.asker_id, place);
     if (why) return { result: "REFUSED", reason: why };
-    const question = (await this.deps.find([run.question_id])).at(0);
-    if (!question || question.deleted) {
+    const isStanding = run.job_id !== null;
+    const question = isStanding
+      ? null
+      : ((await this.deps.find([run.question_id])).at(0) ?? null);
+    if (!isStanding && (!question || question.deleted)) {
       return { result: "STOPPED", reason: "The question was deleted." };
     }
     if (!row.key_sealed || !row.model || !row.provider) {
       return { result: "REFUSED", reason: AWAY.NO_AI };
     }
+    const state = conversation ? null : await this.deps.chat(row.server_id);
+    const alsoDirectly =
+      state !== null && (await this.mayWrite(row, run.asker_id, state));
+    return { row, place, question, alsoDirectly };
+  }
+
+  private async answer(job: Job): Promise<Outcome | "WAIT" | "ASLEEP"> {
+    const { row: run } = job;
+    const db = await this.deps.db();
+    const scene = await this.sceneOf(run);
+    if ("result" in scene) return scene;
+    const { row, place, question } = scene;
+    // Its talk goes on only with the same AI, and by the same rules.
+    if (!job.talk || !job.scene || !isSame(job.scene.row, row)) {
+      job.talk = null;
+      job.turn = null;
+    }
+    job.scene = scene;
+    if (job.isKept) {
+      if (!(await this.long.begin(job))) {
+        return { result: "STOPPED", reason: null };
+      }
+      this.time(job);
+      if (!job.task?.carded) {
+        this.turnFor(job);
+        await this.long.card(job);
+      }
+    }
     const money = await this.hold(row, job);
     if (money === null) {
+      if (job.task) return this.giveUp(job, NO_MONEY, NO_MONEY);
       const limit = limitReached(row, await this.usage(row));
-      if (limit) await this.notice(row, question, place, limit);
-      return { result: "REFUSED", reason: "The money is used up." };
+      if (limit && question) await this.notice(row, question, place, limit);
+      return { result: "REFUSED", reason: NO_MONEY };
     }
-    if (money === 0) return "WAIT";
+    if (money === 0) {
+      job.needsMoney = true;
+      return "WAIT";
+    }
+    job.money = money;
     const at = new Date(this.deps.now()).toISOString();
     run.tries += 1;
     run.model = row.model;
-    await changeRun(db, run.id, { result: "RUNNING", tries: run.tries });
+    await changeRun(db, run.id, {
+      result: "RUNNING",
+      tries: run.tries,
+      model: row.model,
+    });
     await changeBot(db, row.id, { last_at: at });
     this.tell(job, "THINKING");
+    const work = async () => {
+      for (;;) {
+        const result = await this.ask(job, row, {
+          place,
+          question,
+          text: jobIn(run)?.task ?? "",
+          before: [],
+        });
+        if (!(await this.long.triesAgain(job, result))) return result;
+      }
+    };
     // Beside each other: the answer doesn't wait for the sign.
-    const [{ turn, result }] = await Promise.all([
-      this.ask(job, row, { place, question, text: "", before: [], money }),
-      run.tries > 1 ? undefined : this.showSeen(row, question),
+    const [result] = await Promise.all([
+      work(),
+      run.tries > 1 || !question ? undefined : this.showSeen(row, question),
     ]);
     await this.noteTrouble(row, result);
-    return this.finish(job, row, place, question, turn, result);
+    if (result.ok && result.endedBy === "PAUSE" && !job.end) {
+      job.talk = result.state ?? null;
+      return job.task?.state === "ASKING" ? "ASLEEP" : "WAIT";
+    }
+    return this.finish(job, result);
   }
 
   /** A reaction that stays: the bot has read it and is on it. */
@@ -726,9 +1117,8 @@ export class Engine {
       question: ReadMessage | null;
       text: string;
       before: readonly Said[];
-      money: number;
     },
-  ): Promise<{ turn: Turn; result: AskResult }> {
+  ): Promise<AskResult> {
     const { row: run } = job;
     const { signal } = job.controller;
     const { place, question, text, before } = asked;
@@ -741,10 +1131,11 @@ export class Engine {
     } catch {
       // Sealed by a server with another master key.
     }
-    let ofAi = 0;
-    let ofPictures = 0;
+    job.before = run.cost;
+    job.ofAi = 0;
+    job.ofPictures = 0;
     const spent = () => {
-      run.cost = job.before + ofAi + ofPictures;
+      run.cost = job.before + job.ofAi + job.ofPictures;
       job.writing = job.writing
         .then(async () => {
           const { cost } = run;
@@ -756,10 +1147,8 @@ export class Engine {
         );
       return job.writing;
     };
-    const alsoDirectly =
-      state !== null && (await this.mayWrite(row, run.asker_id, state));
     const picture: Picture = async (prompt, stop) => {
-      if (!key || asked.money - ofAi - ofPictures < PICTURE_COST) {
+      if (!key || job.money - job.ofAi - job.ofPictures < PICTURE_COST) {
         throw new Error("There is no money left for a picture");
       }
       const { strict_privacy: strictPrivacy } = row;
@@ -769,78 +1158,144 @@ export class Engine {
         strictPrivacy,
         signal: stop,
       });
-      if (made.ok) ofPictures += inMicro(made.costUsd);
+      if (made.ok) job.ofPictures += inMicro(made.costUsd);
       await spent();
       return made;
     };
-    const deps = this.turnDeps(job, row, place, picture, alsoDirectly);
-    const turn = new Turn(deps, {
-      bot: row,
-      chatName: state?.name ?? "",
-      now: this.deps.now(),
-      asker: run.asker_name,
-      place: place && {
-        id: place.channelId,
-        isConversation: place.conversation !== null,
-      },
-      question,
-      text,
-    });
+    const resume = job.turn && job.talk;
+    const turn =
+      (resume && job.turn) ||
+      new Turn(this.turnDeps(job, row, place), {
+        bot: row,
+        chatName: state?.name ?? "",
+        now: this.deps.now(),
+        asker: run.asker_name,
+        place: place && {
+          id: place.channelId,
+          isConversation: place.conversation !== null,
+        },
+        question,
+        text,
+        job: jobIn(run),
+        longer: place ? this.long.toolsFor(job) : [],
+      });
+    job.turn = turn;
+    job.talk = null;
+    job.picture = picture;
     const nothing = { costUsd: 0, costIsEstimate: false, steps: 0 };
     const none = { ...nothing, tokensIn: 0, tokensOut: 0 };
     if (!key || !provider || !model) {
       const message = "The key can't be read any more. Enter it again.";
-      const reason = "KEY_REFUSED";
-      return { turn, result: { ...none, ok: false, reason, message } };
+      return { ...none, ok: false, reason: "KEY_REFUSED", message };
     }
-    await turn.door.begin();
-    const { system, parts } = await turn.begin();
-    const earlier = await turn.earlier(before.map(({ text: said }) => said));
+    const beginning = resume
+      ? { system: "", turns: [] }
+      : await this.beginningOf(job, turn, before);
     const result = await this.deps.ai.askBot({
       provider,
       key,
       model,
+      ...beginning,
+      ...(resume ? { resume } : {}),
+      tools: turn.tools().map((tool) => this.watched(job, tool)),
+      strictPrivacy: row.strict_privacy,
+      maxSteps: MOST_STEPS,
+      maxCostUsd: inDollars(job.money) / OVER,
+      signal,
+      limits: () => this.limits(job, row),
+      between: async (when) => {
+        if (!job.isKept || job.end) return null;
+        const news = await this.tasks.news(run.id, when);
+        turn.hears(news?.said ?? []);
+        return news?.text ?? null;
+      },
+      onStep: ({ number, tool }) => {
+        run.steps = job.earlier.steps + number;
+        noteReading(job, turn);
+        const doing = tool ? (DOING[tool] ?? null) : null;
+        this.tell(job, doing ? "WORKING" : "THINKING", doing);
+      },
+      onCost: (total) => {
+        job.ofAi = Math.max(job.ofAi, inMicro(total));
+        void spent();
+      },
+    });
+    job.ofAi = Math.max(job.ofAi, inMicro(result.costUsd));
+    run.steps = job.earlier.steps + result.steps;
+    // The next talk goes on counting from here.
+    if (job.isKept) job.earlier.steps = run.steps;
+    noteReading(job, turn);
+    if (!job.task) run.files = turn.files.length;
+    await spent();
+    return result;
+  }
+
+  /** All that an AI is told that knows nothing of it yet. */
+  private async beginningOf(job: Job, turn: Turn, before: readonly Said[]) {
+    const { row: run } = job;
+    await turn.door.begin();
+    let room = "";
+    if (job.isKept) {
+      job.earlier = {
+        steps: run.steps,
+        read: run.messages_read,
+        documents: run.documents,
+        apps: listIn(run.apps),
+      };
+      turn.door.forTask();
+      turn.remember(this.long.remembered(job));
+      room = await this.long.room(job, turn);
+    }
+    const { system, parts } = await turn.begin(room);
+    const earlier = await turn.earlier(before.map(({ text: said }) => said));
+    return {
       system,
       turns: [
         ...before.map(({ mine }, at) => ({
           role: mine ? ("user" as const) : ("assistant" as const),
           parts: [{ type: "text" as const, text: earlier[at] }],
         })),
-        { role: "user", parts },
+        { role: "user" as const, parts },
       ],
-      tools: turn.tools(),
-      strictPrivacy: row.strict_privacy,
-      maxSteps: MOST_STEPS,
-      maxCostUsd: inDollars(asked.money) / OVER,
-      signal,
-      onStep: ({ number, tool }) => {
-        run.steps = number;
-        noteReading(run, turn);
-        const doing = tool ? (DOING[tool] ?? null) : null;
-        this.tell(job, doing ? "WORKING" : "THINKING", doing);
+    };
+  }
+
+  /** A tool as the AI has it: the work ends when nothing may be shown. */
+  private watched(job: Job, tool: BotTool): BotTool {
+    return {
+      ...tool,
+      run: async (args, signal) => {
+        const over = { text: "", ends: true };
+        try {
+          const answer = await tool.run(args, signal);
+          if (job.shut) return over;
+          const isLong = this.deps.now() - job.since > REMIND_MS;
+          if (answer.ends || answer.pauses) return answer;
+          if (job.task) return this.withStand(job, tool.name, answer);
+          if (job.isReminded || !isLong || job.row.trial) return answer;
+          job.isReminded = true;
+          return { ...answer, text: `${answer.text}\n\n${REMINDER}` };
+        } catch (error) {
+          if (job.shut) return over;
+          throw error;
+        }
       },
-      onCost: (total) => {
-        ofAi = Math.max(ofAi, inMicro(total));
-        void spent();
-      },
-    });
-    ofAi = Math.max(ofAi, inMicro(result.costUsd));
-    run.steps = result.steps;
-    noteReading(run, turn);
-    run.files = turn.files.length;
-    await spent();
-    return { turn, result };
+    };
+  }
+
+  /** Says now and then which step people see it at, if it doesn't itself. */
+  private withStand(job: Job, tool: string, answer: ToolAnswer): ToolAnswer {
+    const says = SAYS_ITS_STEP.has(tool);
+    job.unsaid = says ? 0 : job.unsaid + 1;
+    if (!job.task || job.unsaid < MOST_UNSAID) return answer;
+    const stand = remindOf(stepsIn(job.task));
+    if (!stand) return answer;
+    job.unsaid = 0;
+    return { ...answer, text: `${answer.text}\n\n${stand}` };
   }
 
   /** The reach of a question, asked anew each time, and what goes with it. */
-  private turnDeps(
-    job: Job,
-    row: BotRow,
-    place: Place | null,
-    picture: Picture,
-    /** Whether whoever asks may write to it directly. */
-    alsoDirectly: boolean,
-  ): TurnDeps {
+  private turnDeps(job: Job, row: BotRow, place: Place | null): TurnDeps {
     const { deps } = this;
     const { asker_id: askerId } = job.row;
     /** The chat, and the bot if it may still read anything for this. */
@@ -878,7 +1333,7 @@ export class Engine {
       },
       audience: () => this.audienceOf(row, place, askerId),
       place: place && !place.conversation ? "CHANNEL" : "DIRECT",
-      alsoDirectly,
+      alsoDirectly: job.scene?.alsoDirectly ?? false,
       doing: (text) => this.tell(job, "WORKING", shortName(text, 80)),
       warn: (text) => deps.warn(text),
     });
@@ -899,8 +1354,21 @@ export class Engine {
           if (why !== null) throw new Error("You can't react here any more");
           await deps.react(message, emoji, botMember(row.id));
         }),
+      jobs: place && {
+        known: () =>
+          this.standing().known(row.id, job.row.place_id, place.channelId),
+        mayRepeat: () => this.standing().mayRepeat(row, askerId),
+        idOf: (of) => digest("standing job", job.row.id, of),
+      },
       picture:
-        row.makes_pictures && row.provider === "OPENROUTER" ? picture : null,
+        row.makes_pictures && row.provider === "OPENROUTER"
+          ? (prompt, signal) =>
+              job.picture
+                ? job.picture(prompt, signal)
+                : Promise.reject(new Error("No picture can be made now"))
+          : null,
+      keep: () => (job.task ? (file) => this.long.keepFile(job, file) : null),
+      bytesOfOwn: (file) => deps.bytesOfStored(job.row.place_id, file),
     };
   }
 
@@ -926,136 +1394,180 @@ export class Engine {
 
   // ── what comes of it ────────────────────────────────────────────────────
 
-  private async finish(
-    job: Job,
-    row: BotRow,
-    place: Place,
-    question: ReadMessage,
-    turn: Turn,
-    result: AskResult,
-  ): Promise<Outcome> {
-    const say = (text: string) =>
-      this.say(job, row, place, question, { content: text, files: [] });
+  private async finish(job: Job, result: AskResult): Promise<Outcome> {
+    const { turn } = job;
     if (job.end && job.end.why !== "TIMEOUT") {
       return { result: "STOPPED", reason: job.end.reason };
     }
-    if (job.end || !result.ok) {
+    if (job.shut) {
+      return job.shut === "CLOSED" ? this.shut(job) : job.shut;
+    }
+    if (job.end || !result.ok || !turn) {
       const why = job.end || result.ok ? "TIMEOUT" : result.reason;
       const reason =
         job.end?.reason ?? (result.ok ? "It took too long." : result.message);
-      const said = await say(SORRY[why] ?? SORRY_AT_ALL);
-      return { result: "FAILED", reason, messageId: said.messageId };
+      const words = why === "TOO_DEAR" && job.isKept ? NO_MONEY : SORRY[why];
+      return this.giveUp(job, words ?? SORRY_AT_ALL, reason);
     }
     if (turn.silent !== null) {
       return turn.reactions.length > 0
         ? { result: "REACTED", reason: null }
         : { result: "SILENT", reason: "There was nothing to say." };
     }
-    if (!result.text.trim() && turn.files.length === 0) {
+    // Those of a task are stored already.
+    const kept = job.isKept ? await this.long.filesOf(job.row.id) : [];
+    const { proposals } = turn.jobs;
+    const made =
+      turn.files.length + turn.charts.length + proposals.length + kept.length;
+    if (!result.text.trim() && made === 0) {
       if (turn.reactions.length > 0) return { result: "REACTED", reason: null };
-      const said = await say(SORRY_AT_ALL);
-      const reason = "The AI gave no answer.";
-      return { result: "FAILED", reason, messageId: said.messageId };
+      return this.giveUp(job, SORRY_AT_ALL, "The AI gave no answer.");
     }
-    const { content, files } = await this.written(
-      job.row,
-      row,
-      place,
-      question,
-      turn,
-      result.text,
-    );
-    const stored = [];
-    for (const file of files) {
-      stored.push(await this.deps.store(question.serverId, file));
+    const names = kept.map(({ fileName }) => fileName);
+    const written = await this.written(job, result.text, turn.files, names);
+    const stored: StoredFile[] = [];
+    for (const file of written.files) {
+      stored.push(await this.deps.store(job.row.place_id, file));
     }
+    // The whole answer comes first.
+    const files = [...stored, ...kept.map(storedOf)].slice(0, MOST_FILES);
     job.row.files = files.length;
-    const said = await this.say(
-      job,
-      row,
-      place,
-      question,
-      { content, files: stored },
-      turn,
-    );
-    if (said === "CLOSED") {
-      const sorry = await say(CLOSED_MEANWHILE);
-      return {
-        result: "FAILED",
-        reason: "Something it had read was closed before it answered.",
-        messageId: sorry.messageId,
-      };
+    if (job.scene?.question) {
+      const { row, place, question } = job.scene;
+      // Before the message with their cards, which asks for them at once.
+      await this.standing().propose(proposals, {
+        bot: row,
+        placeId: job.row.place_id,
+        channelId: place.channelId,
+        messageId: answerIdOf(job.row.id),
+        asker: { id: question.authorId, name: question.authorName },
+      });
     }
-    return said;
+    const said = await this.say(job, { content: written.content, files }, true);
+    return said === "CLOSED" ? this.shut(job) : said;
   }
 
-  /**
-   * Posts for a bot, if it still may: the last look before anyone sees it.
-   * With `turn`, everything the text may rest on is measured once more.
-   */
-  private say(
+  /** Something that it had read was closed before it answered. */
+  private async shut(job: Job): Promise<Outcome> {
+    const said = await this.sorry(job, CLOSED_MEANWHILE);
+    return {
+      result: "FAILED",
+      reason: "Something it had read was closed before it answered.",
+      told: NOT_OPEN,
+      messageId: said?.messageId,
+    };
+  }
+
+  /** To whoever waits for an answer. Of a standing job, nobody does. */
+  private async sorry(job: Job, content: string): Promise<Outcome | null> {
+    if (!job.scene?.question) return null;
+    const said = await this.say(job, { content, files: [] }, false);
+    return said === "CLOSED" ? null : said;
+  }
+
+  /** Ends without an answer, but with what a task found and made, if it did. */
+  private async giveUp(
     job: Job,
-    row: BotRow,
-    place: Place,
-    question: ReadMessage,
-    what: Pick<BotMessage, "content" | "files">,
-    turn: Turn,
-  ): Promise<Outcome | "CLOSED">;
-  private say(
-    job: Job,
-    row: BotRow,
-    place: Place,
-    question: ReadMessage,
-    what: Pick<BotMessage, "content" | "files">,
-  ): Promise<Outcome>;
+    words: string,
+    reason: string,
+  ): Promise<Outcome> {
+    // The company's own words are for the administrators alone.
+    const told = job.end?.reason ?? words;
+    const { files, hasNotes } = job.isKept
+      ? await this.long.leftOf(job.row.id)
+      : { files: [], hasNotes: false };
+    if (files.length > 0 || hasNotes) {
+      const content = hasNotes ? `${words} ${MORE_IN_THE_TASK}` : words;
+      this.turnFor(job);
+      const what = { content, files: files.map(storedOf) };
+      const said = await this.say(job, what, true);
+      if (said !== "CLOSED") {
+        const { messageId } = said;
+        return { result: "FAILED", reason, told, messageId };
+      }
+    }
+    const said = await this.sorry(job, words);
+    return { result: "FAILED", reason, told, messageId: said?.messageId };
+  }
+
+  /** What has to be looked at again, where no AI is at work on it. */
+  private turnFor(job: Job): void {
+    const { scene, row: run } = job;
+    if (job.turn || !scene) return;
+    const { row, place, question } = scene;
+    const turn = new Turn(this.turnDeps(job, row, place), {
+      bot: row,
+      chatName: "",
+      now: this.deps.now(),
+      asker: run.asker_name,
+      place: {
+        id: place.channelId,
+        isConversation: place.conversation !== null,
+      },
+      question,
+      text: "",
+      job: jobIn(run),
+      longer: [],
+    });
+    if (job.task) turn.remember(this.long.remembered(job));
+    job.turn = turn;
+  }
+
+  /** A task has ended without its bot at work: says so, if there is something. */
+  private async leave(
+    run: BotRunRow,
+    task: BotTaskRow,
+    why: string,
+  ): Promise<void> {
+    const outcome: Outcome = { result: "FAILED", reason: why };
+    try {
+      const scene = await this.sceneOf(run);
+      const { files, hasNotes } = await this.long.leftOf(task.id);
+      if (!("result" in scene) && (files.length > 0 || hasNotes)) {
+        const job = jobOf(run, this.deps.now());
+        Object.assign(job, { task, scene });
+        this.turnFor(job);
+        const content = hasNotes ? `${why} ${MORE_IN_THE_TASK}` : why;
+        const what = { content, files: files.map(storedOf) };
+        const said = await this.say(job, what, true);
+        if (said !== "CLOSED" && said.messageId) {
+          outcome.messageId = said.messageId;
+          const change = { result_id: said.messageId };
+          const db = await this.deps.db();
+          await changeTask(db, task.id, change, { states: ["FAILED"] });
+          this.tasks.tell(task.id, true);
+        }
+      }
+    } catch (error) {
+      this.deps.warn(`a task's end wasn't told: ${reasonOf(error)}`);
+    }
+    await this.closeRun(run, outcome);
+  }
+
+  /** Posts for a bot, if it still may: the last look before anyone sees it. */
   private async say(
     job: Job,
-    row: BotRow,
-    place: Place,
-    question: ReadMessage,
     { content, files }: Pick<BotMessage, "content" | "files">,
-    turn?: Turn,
+    /** Whether the text rests on what it read. */
+    isMeasured: boolean,
   ): Promise<Outcome | "CLOSED"> {
-    const id = answerIdOf(job.row.id);
-    const message = await this.messageOf(
-      row,
-      question,
-      place,
+    const { scene } = job;
+    if (!scene) return { result: "STOPPED", reason: null };
+    const { id: runId, place_id: serverId } = job.row;
+    const id = answerIdOf(runId);
+    const { row, question, place } = scene;
+    const message = await this.messageOf(row, question, place, {
       id,
+      serverId,
       content,
       files,
-    );
-    const now = await botById(await this.deps.db(), row.id);
-    if (!now) return { result: "STOPPED", reason: "The bot was deleted." };
-    const conversation =
-      place.conversation && (await this.deps.conversation(question.serverId));
-    if (place.conversation && !conversation) {
-      return { result: "STOPPED", reason: "The conversation is gone." };
-    }
-    const why = await this.whyNot(now, job.row.asker_id, {
-      ...place,
-      conversation,
     });
-    if (why) return { result: "STOPPED", reason: why };
-    const asked = (await this.deps.find([question.id])).at(0);
-    if (!asked || asked.deleted) {
-      return { result: "STOPPED", reason: "The question was deleted." };
-    }
-    if (turn) {
-      const state = await this.deps.chat(row.server_id);
-      if (!state) return { result: "STOPPED", reason: "The chat was deleted." };
-      const reach = await this.reachIn(
-        now,
-        state,
-        place.conversation
-          ? { directlyBy: job.row.asker_id }
-          : { channelId: place.channelId },
-      );
-      // A message that was only deleted meanwhile was read rightly.
-      const isOpen = (read: ReadMessage) =>
-        turn.mayRead({ ...read, deleted: false }, reach);
-      if (!turn.everythingRead.every(isOpen)) return "CLOSED";
-      if (!(await turn.door.stillOpen())) return "CLOSED";
+    const shut = await this.look(job, isMeasured);
+    if (shut) return shut;
+    // From here on nobody stops it any more, on whichever server they are.
+    if (job.isKept && !(await this.tasks.posting(runId))) {
+      this.endJob(job, { why: "LEFT", reason: "" });
+      return { result: "STOPPED", reason: null };
     }
     if (job.end && job.end.why !== "TIMEOUT") {
       return { result: "STOPPED", reason: job.end.reason };
@@ -1064,39 +1576,95 @@ export class Engine {
     return { result: "ANSWERED", reason: null, messageId: id };
   }
 
+  /**
+   * Why nothing may be shown for a question any more, or null. CLOSED:
+   * something that it read isn't open there now.
+   */
+  private async look(
+    job: Job,
+    isMeasured = true,
+  ): Promise<Outcome | "CLOSED" | null> {
+    const { scene, turn, row: run } = job;
+    if (!scene) return { result: "STOPPED", reason: null };
+    const { row, place, question } = scene;
+    const now = await botById(await this.deps.db(), row.id);
+    if (!now) return { result: "STOPPED", reason: "The bot was deleted." };
+    const conversation =
+      place.conversation && (await this.deps.conversation(run.place_id));
+    if (place.conversation && !conversation) {
+      return { result: "STOPPED", reason: "The conversation is gone." };
+    }
+    const why = await this.whyNot(now, run.asker_id, {
+      ...place,
+      conversation,
+    });
+    if (why) return { result: "STOPPED", reason: why };
+    const asked = question && (await this.deps.find([question.id])).at(0);
+    if (question && (!asked || asked.deleted)) {
+      return { result: "STOPPED", reason: "The question was deleted." };
+    }
+    if (!isMeasured || !turn) return null;
+    const state = await this.deps.chat(row.server_id);
+    if (!state) return { result: "STOPPED", reason: "The chat was deleted." };
+    const reach = await this.reachIn(
+      now,
+      state,
+      place.conversation
+        ? { directlyBy: run.asker_id }
+        : { channelId: place.channelId },
+    );
+    if (!turn.mayStillRead(reach)) return "CLOSED";
+    return (await turn.door.stillOpen()) ? null : "CLOSED";
+  }
+
   /** The AI's text and files, as they are posted. */
   private async written(
-    run: BotRunRow,
-    row: BotRow,
-    place: Place,
-    question: ReadMessage | null,
-    turn: Turn,
+    job: Job,
     said: string,
-  ) {
+    made: readonly MadeFile[],
+    /** BESIDE the answer, or names of files that go along with it. */
+    taken: "BESIDE" | readonly string[] = [],
+  ): Promise<{ content: string; files: MadeFile[] }> {
+    const { scene, turn } = job;
+    if (!turn) throw new Error("Nothing was read for this");
     const { door } = turn;
+    const named: Parameters<typeof withMarksAtIds>[1] = door.hasApps
+      ? (id) => door.named(id)
+      : null;
     const { content, files, docs } = writtenAs({
-      said,
-      files: turn.files,
+      said: taken === "BESIDE" ? withMarksAtIds(said, named) : said,
+      files: made,
+      charts: turn.charts,
+      isBeside: taken === "BESIDE",
+      taken: taken === "BESIDE" ? [] : taken,
       cited: (id) => {
         const message = turn.named(id);
         if (!message) return null;
         const search = new URLSearchParams({
-          [message.serverId === row.server_id ? "channel" : "dm"]:
+          [message.serverId === job.row.server_id ? "channel" : "dm"]:
             message.channelId,
           message: message.id,
         });
         return `?${search.toString()}`;
       },
-      named: door.hasApps ? (id) => door.named(id) : null,
-      ends:
-        door.keptBack && question && door.alsoDirectly
-          ? askPrivately(botMember(row.id), question.id)
+      named,
+      ends: [
+        taken === "BESIDE" ? "" : turn.jobs.links,
+        taken !== "BESIDE" &&
+        door.keptBack &&
+        scene?.question &&
+        door.alsoDirectly
+          ? askPrivately(botMember(scene.row.id), scene.question.id)
           : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
     });
     // What it copied from an earlier answer has to be open now, too.
     door.cites(docs);
-    noteReading(run, turn);
-    const people = await this.peopleAt(row, place);
+    noteReading(job, turn);
+    if (!scene) return { content, files };
+    const people = await this.peopleAt(scene.row, scene.place);
     return {
       content: notifyingFew(content, people.readers, people.all),
       files,
@@ -1151,15 +1719,20 @@ export class Engine {
     if (job.row.trial) return;
     job.state = state;
     job.text = state === "WORKING" ? text : null;
-    this.deps.tell(workOf(job));
+    // A task has its card for that.
+    if (job.task?.carded) this.tasks.tell(job.row.id);
+    else this.deps.tell(workOf(job));
   }
 
   /** What goes on in a chat's channels, or in a conversation. */
   works(placeId: string, visible: ReadonlySet<string>): Work[] {
     return this.jobs()
       .filter(
-        ({ row }) =>
-          !row.trial && row.place_id === placeId && visible.has(row.channel_id),
+        ({ row, task }) =>
+          !row.trial &&
+          !task?.carded &&
+          row.place_id === placeId &&
+          visible.has(row.channel_id),
       )
       .map(workOf);
   }
@@ -1175,17 +1748,46 @@ export class Engine {
 
   /** Ends a question for good, whether it has begun or not. */
   private async stopJob(job: Job, reason: string): Promise<void> {
+    if (job.isKept && job.task) {
+      await this.stopTask(job.task, reason);
+      return;
+    }
     const at = this.waiting.indexOf(job);
     this.endJob(job, { why: "STOPPED", reason });
     if (at < 0) return;
     this.waiting.splice(at, 1);
-    await this.close(job.row, { result: "STOPPED", reason });
+    await this.closeRun(job.row, { result: "STOPPED", reason });
     this.tell(job, "DONE");
+  }
+
+  /** The same for a task, wherever it is worked on. False when it is over. */
+  private async stopTask({ id }: BotTaskRow, reason: string): Promise<boolean> {
+    // In the database first: from here on no server shows anything of it.
+    const ended = await this.tasks.end(
+      id,
+      { state: "STOPPED", why: reason },
+      { doors: ["OPEN", "CLOSED"] },
+    );
+    if (!ended) return false;
+    const job = this.jobs().find(({ row }) => row.id === id);
+    if (job) {
+      this.endJob(job, { why: "STOPPED", reason });
+      take(job, ended);
+      const at = this.waiting.indexOf(job);
+      if (at >= 0) this.waiting.splice(at, 1);
+    }
+    this.long.forget(id);
+    const run = job?.row ?? (await runById(await this.deps.db(), id));
+    if (run) await this.closeRun(run, { result: "STOPPED", reason });
+    return true;
   }
 
   /** Whoever asked, the bot's owner, and who may delete others' messages there. */
   private async mayStop(
-    run: BotRunRow,
+    run: Pick<
+      BotRunRow,
+      "asker_id" | "bot_id" | "place_id" | "server_id" | "channel_id"
+    >,
     userId: string,
     state: ServerState | null,
   ): Promise<boolean> {
@@ -1210,15 +1812,20 @@ export class Engine {
     userId: string,
     runId: string,
   ): Promise<boolean | null> {
-    const job = this.jobs().find(
-      ({ row }) =>
-        row.id === runId &&
-        (row.place_id === placeId || row.server_id === placeId),
-    );
-    if (!job || job.row.trial) return false;
-    if (!(await this.mayStop(job.row, userId, state))) return null;
+    const isThere = (row: Pick<BotRunRow, "place_id" | "server_id">) =>
+      row.place_id === placeId || row.server_id === placeId;
     const name = state.members.find(({ id }) => id === userId)?.name;
-    await this.stopJob(job, `${name ?? "Someone"} stopped it.`);
+    const why = stoppedBy(name ?? "Someone");
+    const task = await taskById(await this.deps.db(), runId);
+    if (task) {
+      if (!isThere(task) || !isOpen(task)) return false;
+      if (!(await this.mayStop(task, userId, state))) return null;
+      return this.stopTask(task, why);
+    }
+    const job = this.jobs().find(({ row }) => row.id === runId);
+    if (!job || job.row.trial || !isThere(job.row)) return false;
+    if (!(await this.mayStop(job.row, userId, state))) return null;
+    await this.stopJob(job, why);
     return true;
   }
 
@@ -1233,6 +1840,103 @@ export class Engine {
       if (channelId && job.row.channel_id !== channelId) continue;
       await this.stopJob(job, reason);
     }
+    await this.stopTasks({ botId, channelId }, reason);
+  }
+
+  /** The same for tasks alone, on whichever server they are. */
+  private async stopTasks(which: TaskFilter, reason: string): Promise<void> {
+    const db = await this.deps.db();
+    for (const task of await tasksWhere(db, { ...which, states: OPEN })) {
+      await this.stopTask(task, reason);
+    }
+  }
+
+  /** Whoever asked is out of the chat: their tasks end. */
+  async askerGone(serverId: string, askerId: string): Promise<void> {
+    const db = await this.deps.db();
+    for (const task of await tasksWhere(db, { askerId, states: OPEN })) {
+      if (task.server_id !== serverId) continue;
+      const reason = "Whoever asked isn't in the chat any more.";
+      await this.stopTask(task, reason);
+    }
+  }
+
+  /** A message was deleted: a card with its room, a question with its task. */
+  async messageGone(messageId: string): Promise<void> {
+    const db = await this.deps.db();
+    await this.stopTasks(
+      { questionId: messageId },
+      "The question was deleted.",
+    );
+    if (!isCardId(messageId)) return;
+    const task = await taskOfCard(db, messageId);
+    if (!task) return;
+    await this.stopTask(task, "Its card was deleted.");
+    await dropTask(db, task.id);
+  }
+
+  // ── tasks, as people have them ──────────────────────────────────────────
+
+  /** Those that a filter finds, if `isTheirs` says so of each. */
+  async tasksFor(
+    filter: TaskFilter,
+    isTheirs: (task: BotTaskRow) => boolean | Promise<boolean>,
+  ): Promise<Task[]> {
+    const rows: BotTaskRow[] = [];
+    for (const row of await tasksWhere(await this.deps.db(), filter)) {
+      if (row.carded && (await isTheirs(row))) rows.push(row);
+    }
+    return this.tasks.shown(rows);
+  }
+
+  async taskRow(taskId: string): Promise<BotTaskRow | null> {
+    return (await taskById(await this.deps.db(), taskId)) ?? null;
+  }
+  room(task: BotTaskRow) {
+    return this.tasks.room(task);
+  }
+
+  /** A file of a task that isn't in a message yet. */
+  async fileOfCard(cardId: string, fileId: string) {
+    if (!isCardId(cardId)) return null;
+    const task = await taskOfCard(await this.deps.db(), cardId);
+    if (!task) return null;
+    const files = await this.long.filesOf(task.id);
+    const file = files.find(({ id }) => id === fileId);
+    return file ? { task, file } : null;
+  }
+
+  /** False: it was answered already. Null: it isn't theirs to answer. */
+  async answerAsk(
+    task: BotTaskRow,
+    person: Person,
+    state: ServerState | null,
+    askId: string,
+    given: { option: number | null; text: string | null },
+  ): Promise<boolean | null> {
+    const row = await botById(await this.deps.db(), task.bot_id);
+    if (!row) return false;
+    const words = (ask: TaskEntryRow) =>
+      answerIn(ask, given.option, given.text);
+    return this.answerWith(task, row, person, state, words, askId);
+  }
+
+  /** False: it is over. Null: they may not ask this bot, with the reason. */
+  async addTo(
+    task: BotTaskRow,
+    person: Person,
+    text: string,
+  ): Promise<boolean | "FULL" | { refused: string }> {
+    if (!isOpen(task)) return false;
+    const row = await botById(await this.deps.db(), task.bot_id);
+    if (!row) return false;
+    const conversation =
+      task.place_id === task.server_id
+        ? null
+        : await this.deps.conversation(task.place_id);
+    const place = { conversation, channelId: task.channel_id };
+    const why = await this.whyNot(row, person.id, place);
+    return why ? { refused: why } : this.tasks.add(task.id, person, text, null);
   }
 
   // ── trying it out ───────────────────────────────────────────────────────
@@ -1259,55 +1963,43 @@ export class Engine {
     if (this.trying.has(asker.id)) {
       return { ...none, failed: "It is still at your last question." };
     }
-    if (this.running.size >= MOST_AT_ONCE) {
+    const quick = [...this.running.values()].filter((job) => !job.task);
+    if (quick.length >= MOST_AT_ONCE) {
       return { ...none, failed: "The bots here are busy. Try again shortly." };
     }
     const id = digest("trial", generateId());
-    const at = new Date(started).toISOString();
     const run: BotRunRow = {
-      id,
-      bot_id: row.id,
-      server_id: row.server_id,
-      place_id: row.server_id,
-      // A place of its own, so that it keeps no one waiting.
-      channel_id: `trial:${id}`,
-      question_id: id,
-      asker_id: asker.id,
-      asker_name: asker.name,
-      at,
-      ended_at: null,
+      ...this.newRun(row, {
+        id,
+        place_id: row.server_id,
+        // A place of its own, so that it keeps no one waiting.
+        channel_id: `trial:${id}`,
+        question_id: id,
+        asker_id: asker.id,
+        asker_name: asker.name,
+      }),
       result: "RUNNING",
-      reason: null,
       tries: 1,
-      steps: 0,
-      messages_read: 0,
-      files: 0,
-      cost: 0,
-      model: row.model,
-      message_id: null,
       trial: true,
-      documents: 0,
-      apps: "[]",
     };
-    const job = this.jobOf(run);
+    const job = jobOf(run, this.deps.now());
     this.trying.add(asker.id);
     this.running.set(id, job);
-    const timer = setTimeout(() => {
-      this.endJob(job, { why: "TIMEOUT", reason: "It took too long." });
-    }, MOST_TIME_MS);
-    timer.unref();
+    this.time(job);
     try {
       const money = await this.hold(row, job);
       if (!money) return { ...none, failed: AWAY.LIMIT_REACHED };
+      job.money = money;
       await addRun(await this.deps.db(), run);
-      const { turn, result } = await this.ask(job, row, {
+      const result = await this.ask(job, row, {
         place: null,
         question: null,
         text,
         before,
-        money,
       });
       await this.noteTrouble(row, result);
+      const { turn } = job;
+      if (!turn) throw new Error("It never began");
       const sum = {
         ...none,
         reaction: turn.reactions[0] ?? null,
@@ -1317,23 +2009,19 @@ export class Engine {
         seconds: Math.round((this.deps.now() - started) / 1000),
       };
       if (!result.ok) {
-        await this.close(run, { result: "FAILED", reason: null });
+        await this.closeRun(run, { result: "FAILED", reason: null });
         return { ...sum, failed: job.end?.reason ?? result.message };
       }
-      const { content, files } = await this.written(
-        run,
-        row,
-        { conversation: null, channelId: run.channel_id },
-        null,
-        turn,
-        result.text,
-      );
+      const place = { conversation: null, channelId: run.channel_id };
+      job.scene = { row, place, question: null, alsoDirectly: false };
+      const { text: said } = result;
+      const { content, files } = await this.written(job, said, turn.files);
       if (!(await turn.door.stillOpen())) {
         const reason = "Something it had read was closed before it answered.";
-        await this.close(run, { result: "FAILED", reason });
+        await this.closeRun(run, { result: "FAILED", reason });
         return { ...sum, failed: CLOSED_MEANWHILE };
       }
-      await this.close(run, { result: "ANSWERED", reason: null });
+      await this.closeRun(run, { result: "ANSWERED", reason: null });
       return {
         ...sum,
         text: turn.silent === null ? content || null : null,
@@ -1346,10 +2034,10 @@ export class Engine {
       };
     } catch (error) {
       this.deps.warn(`trying a bot failed: ${reasonOf(error)}`);
-      await this.close(run, { result: "FAILED", reason: null });
+      await this.closeRun(run, { result: "FAILED", reason: null });
       return { ...none, failed: SORRY_AT_ALL };
     } finally {
-      clearTimeout(timer);
+      clearTimeout(job.timer);
       this.trying.delete(asker.id);
       this.running.delete(id);
       this.next();
@@ -1366,12 +2054,44 @@ export const readersOf = (state: ServerState, channelId: string) =>
       visibleChannelIds(state, id).has(channelId),
   );
 
-/** What was read for a question, for the activity. */
-function noteReading(run: BotRunRow, { read, door }: Turn): void {
-  run.messages_read = read;
-  run.documents = door.documents;
-  run.apps = JSON.stringify(door.asked);
+/** What a standing job is to do; null for a question. */
+function jobIn(
+  run: BotRunRow,
+): { title: string; task: string; last: LastTime | null } | null {
+  if (run.job_id === null) return null;
+  const { title, task, last } = JSON.parse(
+    run.job ?? "{}",
+  ) as Partial<StandingJob>;
+  return { title: title ?? "", task: task ?? "", last: last ?? null };
 }
+
+/** What was read for a question, for the activity. */
+function noteReading({ row, earlier }: Job, { read, door }: Turn): void {
+  row.messages_read = earlier.read + read;
+  row.documents = earlier.documents + door.documents;
+  row.apps = JSON.stringify([...new Set([...earlier.apps, ...door.asked])]);
+}
+
+/** How a task went, for the activity. */
+const endOf = ({ state, ended_why, result_id }: BotTaskRow): Outcome => ({
+  result:
+    state === "DONE" ? "ANSWERED" : state === "FAILED" ? state : "STOPPED",
+  reason: ended_why,
+  ...(result_id ? { messageId: result_id } : {}),
+});
+
+/** Whether a talk that began with one can go on with the other. */
+const isSame = (a: BotRow, b: BotRow) =>
+  a.provider === b.provider &&
+  a.model === b.model &&
+  a.owner === b.owner &&
+  a.key_sealed === b.key_sealed &&
+  a.strict_privacy === b.strict_privacy;
+
+const storedOf = ({ width, height, ...file }: AttachmentDto): StoredFile => ({
+  ...file,
+  ...(width && height ? { width, height } : {}),
+});
 
 const workOf = ({ row, state, text, startedAt }: Job): Work => ({
   runId: row.id,

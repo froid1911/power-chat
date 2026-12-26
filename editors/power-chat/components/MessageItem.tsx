@@ -13,14 +13,16 @@ import {
 } from "../lib/format.js";
 import { useNames } from "../lib/profiles.js";
 import { mentions, type Mentioned } from "../lib/mentions.js";
+import { JobCards } from "../lib/job-cards.js";
 import { MyQuestion } from "../lib/private-question.js";
-import { isWholePage, plainText } from "../lib/message-text.js";
+import { isWholePage, plainText, taskCardIn } from "../lib/message-text.js";
 import { type PageActions, pageAt } from "../lib/page-actions.js";
 import { isPinnable } from "../lib/pins.js";
 import { LONG_PRESS_MS, usePull } from "../lib/swipe.js";
 import { useUnsaved } from "../lib/unsaved.js";
 import { isWebhook } from "../lib/webhooks.js";
 import { BotsWaiting } from "./BotsWaiting.js";
+import { BotTaskCard } from "./BotTaskCard.js";
 import { CodeBlock } from "./CodeBlock.js";
 import { CopiesCode } from "./CopyCode.js";
 import { EmojiPicker, type PickerAnchor } from "./EmojiPicker.js";
@@ -165,6 +167,11 @@ export const MessageItem = memo(function MessageItem({
         ? { id: reply.id, botId: authorId, words: reply.content }
         : null,
     [reply, authorId, meId],
+  );
+  /** Longer work: only a bot's message can be the card of it. */
+  const card = useMemo(
+    () => (isBot(authorId) ? taskCardIn(message.content) : null),
+    [authorId, message.content],
   );
   const bigEmoji = isEmojiOnly(message.content);
   const gif = gifOf(message.content);
@@ -418,21 +425,32 @@ export const MessageItem = memo(function MessageItem({
           <CallNote id={message.id} content={message.content} own={own} />
         ) : gif ? (
           <GifEmbed url={gif} />
+        ) : card ? (
+          <BotTaskCard
+            card={card}
+            words={
+              <div className="pc-message-text text-[var(--pc-text)]/95">
+                {renderMessage(message.content, who)}
+              </div>
+            }
+          />
         ) : message.content || message.editedAt ? (
           <div
             className={`pc-message-text ${bigEmoji ? "text-[40px] leading-[1.2]" : "text-[var(--pc-text)]/95"}`}
           >
-            <MyQuestion value={mine}>
-              <CopiesCode value={true}>
-                {renderMessage(message.content, who, (code, language) => (
-                  <CodeBlock
-                    code={code}
-                    language={language}
-                    message={message}
-                  />
-                ))}
-              </CopiesCode>
-            </MyQuestion>
+            <JobCards value={isBot(message.authorId) ? message.authorId : null}>
+              <MyQuestion value={mine}>
+                <CopiesCode value={true}>
+                  {renderMessage(message.content, who, (code, language) => (
+                    <CodeBlock
+                      code={code}
+                      language={language}
+                      message={message}
+                    />
+                  ))}
+                </CopiesCode>
+              </MyQuestion>
+            </JobCards>
             {message.editedAt && (
               <span
                 className="ml-1 align-baseline text-[11px] text-[var(--pc-text-3)]"

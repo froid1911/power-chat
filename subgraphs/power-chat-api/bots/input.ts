@@ -23,6 +23,9 @@ export type BotInput = {
   monthlyLimitUsd: number;
   dailyLimitUsd: number;
   questionsPerPerson: number;
+  /** An older app doesn't know of these: they stay as they are. */
+  taskLimitUsd?: number | null;
+  taskMinutes?: number | null;
 };
 
 const MAX_PURPOSE = 80;
@@ -35,7 +38,7 @@ export const refused = (message: string, code: string) =>
   new GraphQLError(message, { extensions: { code } });
 
 /** One line without anything that nobody sees. */
-const line = (text: string) => text.replace(/[\p{C}\s]+/gu, " ").trim();
+export const line = (text: string) => text.replace(/[\p{C}\s]+/gu, " ").trim();
 
 function money(dollars: number, what: string): number {
   if (!Number.isFinite(dollars) || dollars < 0.1 || dollars > 1000) {
@@ -84,7 +87,25 @@ export function checkedBot(
       "INVALID_EXAMPLES",
     );
   }
-  const { questionsPerPerson } = input;
+  const { questionsPerPerson, taskLimitUsd, taskMinutes } = input;
+  if (
+    typeof taskLimitUsd === "number" &&
+    !(taskLimitUsd >= 0.1 && taskLimitUsd <= 50)
+  ) {
+    throw refused(
+      "The limit for a task has to be between $0.10 and $50.",
+      "INVALID_LIMIT",
+    );
+  }
+  if (
+    typeof taskMinutes === "number" &&
+    !(Number.isInteger(taskMinutes) && taskMinutes >= 5 && taskMinutes <= 120)
+  ) {
+    throw refused(
+      "A task may work between 5 and 120 minutes.",
+      "INVALID_LIMIT",
+    );
+  }
   if (
     !Number.isInteger(questionsPerPerson) ||
     questionsPerPerson < 1 ||
@@ -123,6 +144,10 @@ export function checkedBot(
     monthly_limit: money(input.monthlyLimitUsd, "month"),
     daily_limit: money(input.dailyLimitUsd, "day"),
     questions_per_person: questionsPerPerson,
+    ...(typeof taskLimitUsd === "number"
+      ? { task_limit: inMicro(taskLimitUsd) }
+      : {}),
+    ...(typeof taskMinutes === "number" ? { task_minutes: taskMinutes } : {}),
   } satisfies Partial<BotRow>;
 }
 

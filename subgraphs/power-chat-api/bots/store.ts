@@ -7,6 +7,7 @@
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import type { BotProvider } from "../bot-ai/types.js";
+import { type BotJobRow, setUpJobs } from "./jobs-store.js";
 import type {
   AppKind,
   Askers,
@@ -14,6 +15,12 @@ import type {
   Listening,
   RunResult,
 } from "./kinds.js";
+import {
+  dropTasksOf,
+  forgetOldTasks,
+  setUpTasks,
+  type TasksDB,
+} from "./task-store.js";
 
 export const BOTS_NAMESPACE = "power-chat-bots";
 
@@ -26,7 +33,11 @@ export const inMicro = (dollars: number) =>
     ? Math.min(Math.ceil(dollars * MICRO - 1e-6), 2_000_000_000)
     : 0;
 
-export interface BotsDB {
+/** For a bot whose administrators set nothing else. */
+export const USUAL_TASK = { limit: 1 * MICRO, minutes: 30 };
+
+export interface BotsDB extends TasksDB {
+  bot_jobs: BotJobRow;
   bots: {
     id: string;
     server_id: string;
@@ -75,6 +86,9 @@ export interface BotsDB {
     monthly_limit: number;
     daily_limit: number;
     questions_per_person: number;
+    /** What one task may cost, and how long it may work. */
+    task_limit: number;
+    task_minutes: number;
   };
   bot_channels: {
     bot_id: string;
@@ -93,6 +107,7 @@ export interface BotsDB {
     /** Where it was asked: that chat, or a conversation. */
     place_id: string;
     channel_id: string;
+    /** Empty where no message asked for it. */
     question_id: string;
     asker_id: string;
     asker_name: string;
@@ -114,6 +129,12 @@ export interface BotsDB {
     documents: number;
     /** The names of the apps that it asked, as JSON. */
     apps: string;
+    /** The standing job that it is for, and no question then. */
+    job_id: string | null;
+    /** What that job is, as JSON, for as long as it is under way. */
+    job: string | null;
+    /** Whether it became a task: see task-store.ts. */
+    task: boolean;
   };
   /** The other apps that a bot reads. */
   bot_apps: {
@@ -256,6 +277,34 @@ export async function setUpBots(db: Db): Promise<void> {
       col.ifNotExists().notNull().defaultTo("[]"),
     )
     .execute();
+  await db.schema
+    .alterTable("bot_runs")
+    .addColumn("job_id", "varchar(255)", (col) => col.ifNotExists())
+    .execute();
+  await db.schema
+    .alterTable("bot_runs")
+    .addColumn("job", "text", (col) => col.ifNotExists())
+    .execute();
+  await setUpJobs(db);
+  await db.schema
+    .alterTable("bot_runs")
+    .addColumn("task", "boolean", (col) =>
+      col.ifNotExists().notNull().defaultTo(false),
+    )
+    .execute();
+  await db.schema
+    .alterTable("bots")
+    .addColumn("task_limit", "integer", (col) =>
+      col.ifNotExists().notNull().defaultTo(USUAL_TASK.limit),
+    )
+    .execute();
+  await db.schema
+    .alterTable("bots")
+    .addColumn("task_minutes", "integer", (col) =>
+      col.ifNotExists().notNull().defaultTo(USUAL_TASK.minutes),
+    )
+    .execute();
+  await setUpTasks(db);
 }
 
 // ── bots ──────────────────────────────────────────────────────────────────
@@ -292,6 +341,8 @@ export async function dropBot(db: Db, id: string): Promise<void> {
   await db.deleteFrom("bot_channels").where("bot_id", "=", id).execute();
   await db.deleteFrom("bot_apps").where("bot_id", "=", id).execute();
   await db.deleteFrom("bot_runs").where("bot_id", "=", id).execute();
+  await db.deleteFrom("bot_jobs").where("bot_id", "=", id).execute();
+  await dropTasksOf(db, id);
 }
 
 export async function serversWithBots(db: Db): Promise<string[]> {
@@ -420,8 +471,38 @@ export async function changeRun(
   await db.updateTable("bot_runs").set(change).where("id", "=", id).execute();
 }
 
+/** Notes how a question ended; false when something else had ended it. */
+export async function endRun(
+  db: Db,
+  id: string,
+  change: BotRunChange & { ended_at: string },
+): Promise<boolean> {
+  const ended = await db
+    .updateTable("bot_runs")
+    .set(change)
+    .where("id", "=", id)
+    .where("result", "in", ["WAITING", "RUNNING"])
+    .returning("id")
+    .execute();
+  return ended.length > 0;
+}
+
 export const runById = (db: Db, id: string): Promise<BotRunRow | undefined> =>
   db.selectFrom("bot_runs").selectAll().where("id", "=", id).executeTakeFirst();
+
+/** What some of them cost. */
+export async function costsOf(
+  db: Db,
+  ids: readonly string[],
+): Promise<Map<string, number>> {
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .selectFrom("bot_runs")
+    .select(["id", "cost"])
+    .where("id", "in", [...ids])
+    .execute();
+  return new Map(rows.map(({ id, cost }) => [id, cost]));
+}
 
 /** What was asked of a bot, the newest first, without what was only tried out. */
 export function runsOf(
@@ -483,11 +564,23 @@ export async function usageOf(
         eb.fn
           .countAll<string>()
           .filterWhere("trial", "=", false)
+          .filterWhere("job_id", "is", null)
           .filterWhere("result", "!=", "REFUSED")
+          .filterWhere("at", ">=", since)
           .as("questions"),
       ])
       .where("bot_id", "in", [...botIds])
-      .where("at", ">=", since)
+      // A task can go on for days, and costs something on each of them. So
+      // all of it counts where it began, and where it ended, too.
+      .where((eb) =>
+        eb.or([
+          eb("at", ">=", since),
+          eb.and([
+            eb("task", "=", true),
+            eb.or([eb("ended_at", "is", null), eb("ended_at", ">=", since)]),
+          ]),
+        ]),
+      )
       .groupBy("bot_id")
       .execute();
   for (const row of await count(month)) {
@@ -516,6 +609,7 @@ export async function askedBy(
     .where("bot_id", "=", botId)
     .where("asker_id", "=", askerId)
     .where("trial", "=", false)
+    .where("job_id", "is", null)
     .where((eb) =>
       eb.or([eb("at", ">=", periodOf(now).day), eb("result", "=", "WAITING")]),
     )
@@ -529,6 +623,7 @@ export async function askedBy(
 
 /** Forgets questions from long ago, and what is left of bots that are gone. */
 export async function forgetOldRuns(db: Db, now: number): Promise<void> {
+  await forgetOldTasks(db, new Date(now - KEEP_RUNS_MS).toISOString());
   await db
     .deleteFrom("bot_runs")
     .where((eb) =>

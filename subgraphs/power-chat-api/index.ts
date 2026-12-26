@@ -154,8 +154,12 @@ import {
   isBotMessageId,
   type MemberChange,
 } from "./bots/index.js";
+import { botIdOf } from "./bots/author.js";
+import { isNoJob, type JobsBy, noJob } from "./bots/jobs.js";
 import { isBefore, isOnPage, pageOf, searchOf } from "./bots/reading.js";
+import type { Task } from "./bots/kinds.js";
 import { BOTS_NAMESPACE, type BotsDB, setUpBots } from "./bots/store.js";
+import { OPEN } from "./bots/task-store.js";
 import { type Call, CallBook, CallPush } from "./calls.js";
 import {
   ArchiveDeletedError,
@@ -246,7 +250,11 @@ import {
   PowerChatBotProvider,
   PowerChatBotRun,
   PowerChatBotTrial,
+  PowerChatBotJob,
+  PowerChatBotJobWhenInput,
   PowerChatBotWork,
+  PowerChatBotRoom,
+  PowerChatBotTask,
   PowerChatConversation,
   PowerChatConversationCall,
   PowerChatEvent,
@@ -3377,6 +3385,10 @@ export class PowerChatApiSubgraph extends Subgraph {
       return row?.last_read_at ?? null;
     },
     current: async (message) => {
+      if (message.ask) {
+        const task = await this.bots.taskRow(message.ask.taskId);
+        return task?.ask_id === message.id ? message : null;
+      }
       const found = await this.findMessage(message.id);
       if (found?.deleted) return null;
       // A call's note says how it went for everyone, not for someone alone.
@@ -3539,6 +3551,38 @@ export class PowerChatApiSubgraph extends Subgraph {
     })().catch((error: unknown) => {
       console.warn(
         `[power-chat] couldn't notify of a message: ${(error as Error).message}`,
+      );
+    });
+  }
+
+  /** Tells whoever a bot's task asks something, as if it had named them. */
+  private notifyOfAsk(task: Task, authorName: string): void {
+    const { ask, serverId, channelId } = task;
+    if (!ask) return;
+    void (async () => {
+      const read = this.clientsOf(undefined).read;
+      const { state, conversation } = await this.loadServer(read, serverId);
+      const channel = state.channels.find((c) => c.id === channelId);
+      const posted: Posted = {
+        id: ask.id,
+        serverId,
+        driveId: (await this.serverDriveId(read, serverId)) ?? serverId,
+        channelId,
+        channelName: channel?.name ?? "channel",
+        authorId: task.botId,
+        authorName,
+        content: ask.question,
+        createdAt: ask.at,
+        replyToAuthorId: task.askerId,
+        hasFiles: false,
+        members: await this.withFormerNames(serverId, state),
+        conversation: conversation?.kind ?? undefined,
+        ask: { taskId: task.id, cardId: task.messageId, title: task.title },
+      };
+      await this.pushSender.posted(posted, [task.askerId]);
+    })().catch((error: unknown) => {
+      console.warn(
+        `[power-chat] couldn't notify of a question: ${(error as Error).message}`,
       );
     });
   }
@@ -4409,6 +4453,8 @@ export class PowerChatApiSubgraph extends Subgraph {
       bots: this.bots.isOn,
       botKeys: this.bots.keepsKeys,
       botApps: this.bots.isOn,
+      botJobs: this.bots.isOn,
+      botTasks: this.bots.isOn,
     };
   }
 
@@ -4540,7 +4586,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         const id = generateId();
         return { id, ref, fileName, mimeType, sizeBytes, width, height };
       },
-      post: async ({ replyTo, files, ...message }) => {
+      post: async ({ replyTo, files, isQuiet = false, ...message }) => {
         const clients = this.unasked();
         if (!clients) throw new Error("the archive drive isn't ready");
         // Before a restart it had arrived already.
@@ -4554,7 +4600,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           {
             ...message,
             createdAt: now(),
-            reply: await this.findMessage(replyTo.id),
+            reply: replyTo ? await this.findMessage(replyTo.id) : undefined,
             files: files.map(({ ref, ...file }) => ({
               ...file,
               file: ref as `attachment://v${number}:${string}`,
@@ -4563,8 +4609,35 @@ export class PowerChatApiSubgraph extends Subgraph {
           },
           conversation,
         );
-        if (posted) this.notifyOf(stored, state);
+        if (posted && !isQuiet) this.notifyOf(stored, state);
       },
+      edit: async (id, content) => {
+        const clients = this.unasked();
+        const message = await this.findMessage(id);
+        if (!clients) throw new Error("the archive drive isn't ready");
+        if (!message || message.deleted || message.content === content) return;
+        const editedAt = now();
+        await this.applyToMessage(
+          clients,
+          message,
+          MessageBucket.actions.editMessage({ id, content, editedAt }),
+          "MESSAGE_UPDATED",
+        );
+      },
+      bytesOfStored: async (documentId, { ref }) => {
+        const client = serverAttachments();
+        if (!client) throw new Error("This Switchboard doesn't take files");
+        const { blob } = await client.downloadBlob({
+          documentId,
+          ref: ref as `attachment://v${number}:${string}`,
+        });
+        return new Uint8Array(await blob.arrayBuffer());
+      },
+      tellTask: (botTask) => {
+        const { serverId, channelId } = botTask;
+        publish({ kind: "BOT_TASK", serverId, channelId, botTask, at: now() });
+      },
+      needs: (task, botName) => this.notifyOfAsk(task, botName),
       react: async ({ id }, emoji, userId) => {
         const clients = this.unasked();
         const message = await this.findMessage(id);
@@ -4576,6 +4649,9 @@ export class PowerChatApiSubgraph extends Subgraph {
           "MESSAGE_UPDATED",
         );
       },
+      jobEnded: (end) => this.bots.jobEnded(end),
+      jobsChanged: (serverId, channelId) =>
+        publish({ kind: "BOT_JOB", serverId, channelId, at: now() }),
       tell: (botWork) => {
         const { serverId, channelId } = botWork;
         publish({ kind: "BOT_WORK", serverId, channelId, botWork, at: now() });
@@ -4716,6 +4792,22 @@ export class PowerChatApiSubgraph extends Subgraph {
     return { serverId, state, actor };
   }
 
+  /** Who does something with a standing job, in the place that it belongs to. */
+  async jobsCaller(
+    request: Context,
+    { id, userId }: { id: string; userId: string },
+  ): Promise<JobsBy> {
+    const actor = this.actor(request, userId);
+    const serverId = await this.bots.jobs.placeOf(id);
+    if (serverId === null) throw noJob();
+    await this.assertCanUseServer(serverId, request, actor, "ANY");
+    const { state } = await this.viewOf(request.clients.read, serverId, actor);
+    // One in a conversation of others is told like one that doesn't exist.
+    if (!isMember(state, actor)) throw noJob();
+    const vouch = (chat: ServerState) => this.assertVouchedFor(request, chat);
+    return { serverId, state, actor, vouch };
+  }
+
   // ── webhooks ────────────────────────────────────────────────────────────
 
   private webhookBook: Webhooks | undefined;
@@ -4825,6 +4917,21 @@ export class PowerChatApiSubgraph extends Subgraph {
   }
 
   /**
+   * A file of a message, or of a bot's task that is still in its room alone:
+   * that one goes by the task's card.
+   */
+  private async fileAt(messageId: string, fileId: string) {
+    const message = await this.findMessage(messageId);
+    if (!message || message.deleted) return null;
+    const file = message.attachments.find((a) => a.id === fileId);
+    if (file) return { at: message, file, documentId: message.bucketId };
+    const made = await this.bots.fileOfCard(messageId, fileId);
+    return (
+      made && { at: message, file: made.file, documentId: made.task.place_id }
+    );
+  }
+
+  /**
    * Streams one file of a message to whoever may read it: a reader of the
    * chat's drive who can see the message's channel. Every refusal looks like
    * a missing file, so none reveals that a file exists.
@@ -4837,10 +4944,10 @@ export class PowerChatApiSubgraph extends Subgraph {
   ): Promise<Response> {
     const missing = () =>
       Response.json({ error: "No such file." }, { status: 404 });
-    const message = await this.findMessage(messageId);
-    const file = message?.attachments.find((a) => a.id === fileId);
-    if (!message || !file) return missing();
-    if (!(await this.readerOf(address, claimed)(message))) return missing();
+    const found = await this.fileAt(messageId, fileId);
+    if (!found) return missing();
+    const { at, file, documentId } = found;
+    if (!(await this.readerOf(address, claimed)(at))) return missing();
     const client = serverAttachments();
     if (!client) {
       return Response.json(
@@ -4853,13 +4960,13 @@ export class PowerChatApiSubgraph extends Subgraph {
       if (scanner) {
         const verdict = await this.verdictFor(
           client,
-          message.bucketId,
+          documentId,
           file,
           scanner,
         );
         if (!verdict.clean) {
           console.warn(
-            `[power-chat] blocked ${file.ref} in message ${message.id}: ${verdict.signature}`,
+            `[power-chat] blocked ${file.ref} in message ${messageId}: ${verdict.signature}`,
           );
           return Response.json(
             {
@@ -4871,7 +4978,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         }
       }
       const { body } = await client.download({
-        documentId: message.bucketId,
+        documentId,
         ref: file.ref as `attachment://v${number}:${string}`,
       });
       return new Response(body, { headers: fileHeaders(file) });
@@ -5531,11 +5638,13 @@ export class PowerChatApiSubgraph extends Subgraph {
     }
     serverUpdated(serverId);
     for (const { type, input } of parsed) {
-      if (type !== "REMOVE_MEMBER" || !isBotMember(String(input.id))) continue;
+      if (type !== "REMOVE_MEMBER") continue;
       await this.bots
         .memberGone(serverId, String(input.id))
         .catch((error: Error) =>
-          console.warn(`[power-chat] couldn't pause a bot: ${error.message}`),
+          console.warn(
+            `[power-chat] couldn't end what a bot does: ${error.message}`,
+          ),
         );
     }
     // Someone in a call may have lost their place there.
@@ -5665,6 +5774,46 @@ export class PowerChatApiSubgraph extends Subgraph {
       throw new ForbiddenError(`without the ${permission} permission`);
     }
     return state;
+  }
+
+  /** A bot's task, for whoever can read where it is. Null for all others. */
+  async taskFor(request: Context, taskId: string, claimed: string) {
+    const task = await this.bots.taskRow(taskId);
+    if (!task) return null;
+    const { place_id: placeId, channel_id: channelId } = task;
+    const { read } = request.clients;
+    const viewer = this.actor(request, claimed);
+    try {
+      await this.assertCanUseServer(placeId, request, viewer, "ANY");
+      const { state, conversation } = await this.loadServer(read, placeId);
+      const isTheirs =
+        isMember(state, viewer) &&
+        visibleChannelIds(state, viewer).has(channelId);
+      return isTheirs ? { task, state, conversation, viewer } : null;
+    } catch (error) {
+      // Not even that it is there.
+      const isRefusal =
+        error instanceof GraphQLError || error instanceof ForbiddenError;
+      if (isRefusal) return null;
+      throw error;
+    }
+  }
+
+  /** The same for whoever can write there, too. */
+  async writerFor(request: Context, taskId: string, claimed: string) {
+    const at = await this.taskFor(request, taskId, claimed);
+    if (!at) {
+      throw new GraphQLError("This task isn't there any more.", {
+        extensions: { code: "TASK_NOT_FOUND" },
+      });
+    }
+    const { state, viewer, conversation, task } = at;
+    if (!canPostIn(state, viewer, task.channel_id)) {
+      throw new ForbiddenError("to write in this channel");
+    }
+    await this.assertNotBlocked(conversation, viewer);
+    const name = state.members.find(({ id }) => id === viewer)?.name ?? "";
+    return { ...at, person: { id: viewer, name } };
   }
 
   async applyToMessage(
@@ -6516,6 +6665,249 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
       }),
 
+      schema.query("powerChatBotJobs", {
+        description:
+          "What bots do by themselves in the channels the viewer sees, or in a conversation: what stands, and what is only proposed.",
+        args: {
+          serverId: ph.String({ required: true }),
+          viewerId: ph.String({ required: true }),
+          channelId: ph.String(),
+          botId: ph.String({
+            description: "As in the settings or among the members.",
+          }),
+          zone: ph.String({
+            description:
+              "Where the viewer is, as Europe/Berlin: a job that is only proposed shows its times for there.",
+          }),
+        },
+        type: ph.list(ph.ref(PowerChatBotJob, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { serverId, channelId, botId, zone } = args;
+          const actor = subgraph.actor(request, args.viewerId);
+          await subgraph.assertCanUseServer(serverId, request, actor, "ANY");
+          const { state } = await subgraph.viewOf(
+            request.clients.read,
+            serverId,
+            actor,
+          );
+          return subgraph.bots.jobs.list(
+            { serverId, state, actor },
+            { channelId, botId: botId && (botIdOf(botId) ?? botId) },
+            zone ?? null,
+          );
+        },
+      }),
+
+      schema.query("powerChatBotJob", {
+        description:
+          "One standing job, for the card that proposes it. Null once it is gone, and where the viewer can't see its channel.",
+        args: {
+          id: ph.String({ required: true }),
+          viewerId: ph.String({ required: true }),
+          zone: ph.String({
+            description:
+              "Where the viewer is, as Europe/Berlin: a job that is only proposed shows its times for there.",
+          }),
+        },
+        type: ph.ref(PowerChatBotJob),
+        resolve: async ({ args, request, subgraph }) => {
+          const { id, viewerId: userId, zone } = args;
+          const by = await subgraph
+            .jobsCaller(request, { id, userId })
+            .catch((error: unknown) => {
+              if (isNoJob(error)) return null;
+              throw error;
+            });
+          return by && subgraph.bots.jobs.one(by, id, zone ?? null);
+        },
+      }),
+
+      schema.mutation("powerChatSaveBotJob", {
+        description:
+          "Has a bot do something by itself in a channel, at a time; or changes the job that `id` names. It acts for the caller from then on. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          id: ph.String(),
+          botId: ph.String({ required: true }),
+          channelId: ph.String({ required: true }),
+          title: ph.String({ required: true }),
+          task: ph.String({ required: true }),
+          when: ph.ref(PowerChatBotJobWhenInput, { required: true }),
+        },
+        type: ph.ref(PowerChatBotJob, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          const botId = botIdOf(args.botId) ?? args.botId;
+          return subgraph.bots.jobs.save(by, { ...args, botId });
+        },
+      }),
+
+      schema.mutation("powerChatDecideBotJob", {
+        description:
+          "Sets a proposed job up, or turns it down. One that repeats is for the chat's administrators, and one that comes once for whoever asked, too.",
+        args: {
+          id: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          yes: ph.Boolean({ required: true }),
+          zone: ph.String({
+            required: true,
+            description:
+              "Where the caller is, as Europe/Berlin: its time is on the clocks there.",
+          }),
+        },
+        type: ph.ref(PowerChatBotJob, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.jobsCaller(request, args);
+          return subgraph.bots.jobs.decide(by, args.id, args.yes, args.zone);
+        },
+      }),
+
+      schema.mutation("powerChatPauseBotJob", {
+        description:
+          "Has a job stand still, or go on: for whoever set it up, the bot's owner and the chat's administrators, as the two below.",
+        args: {
+          id: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          paused: ph.Boolean({ required: true }),
+        },
+        type: ph.ref(PowerChatBotJob, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.jobsCaller(request, args);
+          return subgraph.bots.jobs.pause(by, args.id, args.paused);
+        },
+      }),
+
+      schema.mutation("powerChatRunBotJob", {
+        description: "Has a bot do a job now, beside the times that it has.",
+        args: {
+          id: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatBotJob, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.jobsCaller(request, args);
+          return subgraph.bots.jobs.runNow(by, args.id);
+        },
+      }),
+
+      schema.mutation("powerChatDeleteBotJob", {
+        description:
+          "Forgets a job and stops what it is doing. What it wrote stays. False when it was gone already.",
+        args: {
+          id: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph
+            .jobsCaller(request, args)
+            .catch((error: unknown) => {
+              if (isNoJob(error)) return null;
+              throw error;
+            });
+          return !!by && subgraph.bots.jobs.remove(by, args.id);
+        },
+      }),
+
+      schema.query("powerChatBotTasks", {
+        description:
+          "Longer work of bots, as its cards show it: by `ids`, or what is under way in a channel, or without either in all that the viewer sees. What isn't there any more, or not for them, is left out. BOT_TASK events tell the rest.",
+        args: {
+          serverId: ph.String({
+            required: true,
+            description: "The chat, or the conversation.",
+          }),
+          viewerId: ph.String({ required: true }),
+          ids: ph.list(ph.String({ required: true }), {
+            description: "At most 100.",
+          }),
+          channelId: ph.String(),
+        },
+        type: ph.list(ph.ref(PowerChatBotTask, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { serverId, ids, channelId } = args;
+          const viewer = subgraph.actor(request, args.viewerId);
+          await subgraph.assertCanUseServer(serverId, request, viewer, "ANY");
+          const { state, visible } = await subgraph.viewOf(
+            request.clients.read,
+            serverId,
+            viewer,
+          );
+          if (!isMember(state, viewer)) return [];
+          return subgraph.bots.tasksFor(
+            {
+              placeId: serverId,
+              ...(channelId ? { channelId } : {}),
+              ...(ids ? { ids: ids.slice(0, 100) } : { states: OPEN }),
+            },
+            (task) => visible.has(task.channel_id),
+          );
+        },
+      }),
+
+      schema.query("powerChatBotRoom", {
+        description:
+          "A task with its notes, questions, additions and files. Null when it isn't there any more, or not for the viewer.",
+        args: {
+          taskId: ph.String({ required: true }),
+          viewerId: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatBotRoom),
+        resolve: async ({ args, request, subgraph }) => {
+          const { taskId, viewerId } = args;
+          const at = await subgraph.taskFor(request, taskId, viewerId);
+          return at && subgraph.bots.room(at.task);
+        },
+      }),
+
+      schema.mutation("powerChatAnswerBotAsk", {
+        description:
+          "Answers what a task asks, with one of its options, counted from 0, or in own words. For whoever asked the bot and the chat's administrators, or everybody there if the question says so. False when somebody else was faster, or it is over.",
+        args: {
+          taskId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          askId: ph.String({ required: true }),
+          option: ph.Int(),
+          text: ph.String({ description: "At most 1,000 characters." }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { taskId, userId, askId, option, text } = args;
+          const at = await subgraph.writerFor(request, taskId, userId);
+          return subgraph.bots.answerAsk(
+            at.task,
+            at.person,
+            at.conversation ? null : at.state,
+            askId,
+            { option: option ?? null, text: text ?? null },
+          );
+        },
+      }),
+
+      schema.mutation("powerChatAddToBotTask", {
+        description:
+          "Adds something to a task under way, which the bot reads before its next step. For whoever may ask the bot and write there. False when it is over.",
+        args: {
+          taskId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          text: ph.String({
+            required: true,
+            description: "At most 1,000 characters.",
+          }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { taskId, userId, text } = args;
+          const at = await subgraph.writerFor(request, taskId, userId);
+          return subgraph.bots.addTo(at.task, at.person, text);
+        },
+      }),
+
       schema.mutation("powerChatSaveBot", {
         description:
           "Makes a bot, or changes the one that `botId` names. A new one has no AI yet and reads nothing. For the chat's administrators.",
@@ -6543,6 +6935,14 @@ export class PowerChatApiSubgraph extends Subgraph {
           monthlyLimitUsd: ph.Float({ required: true }),
           dailyLimitUsd: ph.Float({ required: true }),
           questionsPerPerson: ph.Int({ required: true }),
+          taskLimitUsd: ph.Float({
+            description:
+              "What one longer task may cost: $0.10 to $50. Left out, it stays, and is $1 for a new bot.",
+          }),
+          taskMinutes: ph.Int({
+            description:
+              "How long one may work: 5 to 120 minutes. Left out, it stays, and is 30 for a new bot.",
+          }),
         },
         type: ph.ref(PowerChatBot, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
@@ -6772,7 +7172,7 @@ export class PowerChatApiSubgraph extends Subgraph {
 
       schema.mutation("powerChatStopBot", {
         description:
-          "Ends what a bot is doing: for whoever asked, the bot's owner, and whoever may delete other people's messages there. False when it was over already.",
+          "Ends what a bot is doing, a task by its id in any state: for whoever asked, the bot's owner, and whoever may delete other people's messages there. False when it was over already.",
         args: {
           serverId: ph.String({
             required: true,
@@ -7825,6 +8225,13 @@ export class PowerChatApiSubgraph extends Subgraph {
           await subgraph.forgetPreviewsOf(message.id);
           // Its pin is left out from now on; the row is only tidied up.
           await subgraph.pins.remove(message.id).catch(() => undefined);
+          await subgraph.bots
+            .messageGone(message.id)
+            .catch((error: Error) =>
+              console.warn(
+                `[power-chat] couldn't end a task: ${error.message}`,
+              ),
+            );
           return deleted;
         },
       }),
