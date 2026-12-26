@@ -2,7 +2,8 @@
  * Quick actions on a message, as in Discord: the reactions you use most, more
  * reactions, reply, edit your own, and the full menu. It shows while the
  * mouse or the keyboard's focus is on the message, or the arrow keys picked
- * it, and never for a tap: a finger has the menu.
+ * it, and never for a tap: a finger has the menu. It stands above the message,
+ * so that it covers neither its words nor the button on a block of code.
  */
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { useQuickReactions } from "./EmojiPicker.js";
@@ -32,7 +33,6 @@ function Action({
 
 export function MessageToolbar({
   pinned,
-  high,
   time,
   onReact,
   onAddReaction,
@@ -42,8 +42,6 @@ export function MessageToolbar({
 }: {
   /** Shown wherever the mouse and the focus are. */
   pinned: boolean;
-  /** Clear of the button that a block of code has at its top. */
-  high: boolean;
   /** When it was sent, if that shows nowhere else. */
   time?: string;
   onReact: (emoji: string) => void;
@@ -57,7 +55,7 @@ export function MessageToolbar({
     <div
       role="toolbar"
       aria-label="Message actions"
-      className={`absolute right-4 z-10 items-center rounded-md border border-[var(--pc-line)] bg-[var(--pc-side)] p-0.5 shadow-lg ${high ? "-top-6" : "-top-4"} ${
+      className={`absolute -top-6 right-4 z-10 items-center rounded-md border border-[var(--pc-line)] bg-[var(--pc-side)] p-0.5 shadow-lg ${
         pinned
           ? "flex"
           : "hidden group-hover:flex! group-has-[:focus-visible]:flex!"
