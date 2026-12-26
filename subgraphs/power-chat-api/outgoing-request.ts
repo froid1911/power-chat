@@ -44,8 +44,10 @@ export function bodyOf(told: Told): string {
 
 /** What follows the word, or undefined when the text doesn't start with it. */
 export function afterWord(text: string, word: string): string | undefined {
-  const [, said, rest = ""] = /^@([a-z0-9-]+)(?:\s([^]*))?$/i.exec(text) ?? [];
-  return said?.toLowerCase() === word ? rest.trim() : undefined;
+  const [said] = /^@[a-z0-9-]+(?=\s|$)/i.exec(text) ?? [];
+  return said?.toLowerCase() === `@${word}`
+    ? text.slice(said.length).trim()
+    : undefined;
 }
 
 /** How a try went. `why` goes on after "This didn't arrive:". */

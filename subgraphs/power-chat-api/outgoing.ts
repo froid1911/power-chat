@@ -191,6 +191,8 @@ const forBody = (id: string) => `outgoing-delivery:${id}`;
 export class Outgoing {
   private box: Keys | null = null;
   private started = false;
+  /** Whether the table couldn't be read the last time. */
+  private isLost = false;
   private readonly all = new Pace(FOR_ALL, A_MINUTE);
   private readonly each = new Pace(FOR_ONE, A_MINUTE);
   private readonly told = new Pace(1, A_MINUTE);
@@ -780,7 +782,9 @@ export class Outgoing {
     try {
       const db = await this.deps.db();
       const now = this.deps.now();
-      for (const seen of await dueDeliveries(db, now, AT_ONCE)) {
+      const due = await dueDeliveries(db, now, AT_ONCE);
+      this.isLost = false;
+      for (const seen of due) {
         this.aside("sending a message once more", async () => {
           const row = await outgoingById(db, seen.webhook_id);
           const mine = await claimDelivery(db, seen, now + TRY_ENDS_MS);
@@ -792,7 +796,13 @@ export class Outgoing {
         });
       }
     } catch (error) {
-      this.deps.warn(`couldn't look for waiting messages: ${reasonOf(error)}`);
+      // Once, and not every few seconds until the database is back.
+      if (!this.isLost) {
+        this.deps.warn(
+          `couldn't look for waiting messages: ${reasonOf(error)}`,
+        );
+      }
+      this.isLost = true;
     }
   }
 
