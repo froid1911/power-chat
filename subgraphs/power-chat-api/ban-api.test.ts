@@ -417,6 +417,8 @@ const OPEN_TO_THE_BANNED: Record<string, string> = {
     "A closing window says so with a beacon, which carries no sign-in: the route knows no caller. All it can do is end what the window with that random id was doing.",
   "GET run":
     "The frame in which a web page from a message runs. A frame carries no sign-in, and this one is the same for everyone: nothing of the chat is in it.",
+  "POST answers/:token":
+    "A service answers a message here, and has no sign-in: the route knows no caller. Whoever has the address, which only the service gets, can reply to that one message, as the webhook. A ban of the webhook's owner closes it.",
 };
 
 const compiled = compileSubgraph<

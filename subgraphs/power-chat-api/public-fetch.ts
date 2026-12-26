@@ -258,3 +258,91 @@ async function read(
   }
   return { body: all(), cut: false };
 }
+
+/** Which address a service has: its name and its port, as `localhost:3773`. */
+export const hostAndPort = (url: URL) =>
+  `${url.hostname}:${url.port || (url.protocol === "https:" ? "443" : "80")}`;
+
+/**
+ * Whether something may be sent to this address. Those that whoever runs the
+ * server named may be private and without encryption; all others are public,
+ * encrypted, and on a port that no service of the system has.
+ */
+export function checkTarget(url: URL, named: ReadonlySet<string>): void {
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new NotAllowed("such an address isn't sent to");
+  }
+  if (url.username || url.password) {
+    throw new NotAllowed("an address with a password isn't sent to");
+  }
+  if (named.has(hostAndPort(url))) return;
+  if (url.protocol !== "https:") throw new NotAllowed("it isn't encrypted");
+  if (url.port && Number(url.port) < 1024) {
+    throw new NotAllowed("this port isn't sent to");
+  }
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (isIP(host) && !isPublicAddress(host)) {
+    throw new NotAllowed("it isn't public");
+  }
+}
+
+type Find = typeof addressesOf;
+
+/** The same, and that its name leads to a public address right now. */
+export async function checkReach(
+  url: URL,
+  named: ReadonlySet<string>,
+  find?: Find,
+): Promise<void> {
+  checkTarget(url, named);
+  const isName = !isIP(url.hostname.replace(/^\[|\]$/g, ""));
+  if (named.has(hostAndPort(url)) || !isName) return;
+  await new Promise<void>((resolve, reject) => {
+    lookupAllowed(isPublicAddress, find)(
+      url.hostname,
+      { all: true },
+      (error) => (error ? reject(error) : resolve()),
+    );
+  });
+}
+
+export type Sending = {
+  body: Buffer;
+  headers: Record<string, string>;
+  signal: AbortSignal;
+  /** `host:port` of those that may be private: see {@link checkTarget}. */
+  named: ReadonlySet<string>;
+  find?: Find;
+};
+
+/**
+ * Posts something to one address and gives the status of the answer, whose
+ * text nobody reads. A redirect is an answer like any other: not followed.
+ */
+export async function postPublic(
+  to: string,
+  sending: Sending,
+): Promise<number> {
+  const { body, headers, signal, named, find } = sending;
+  const url = new URL(to);
+  checkTarget(url, named);
+  // The system knows names of this network that name servers don't.
+  const isNamed = named.has(hostAndPort(url));
+  return new Promise((resolve, reject) => {
+    const send = url.protocol === "https:" ? overHttps : overHttp;
+    const request = send(url, {
+      method: "POST",
+      agent: false,
+      ...(isNamed ? {} : { lookup: lookupAllowed(isPublicAddress, find) }),
+      signal,
+      headers: { ...headers, "content-length": String(body.byteLength) },
+    });
+    request.on("response", (answer) => {
+      resolve(answer.statusCode ?? 0);
+      answer.destroy();
+    });
+    request.on("error", reject);
+    request.on("close", () => reject(new Error("no answer")));
+    request.end(body);
+  });
+}

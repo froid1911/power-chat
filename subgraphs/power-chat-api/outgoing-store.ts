@@ -1,0 +1,417 @@
+/**
+ * What webhooks that go out need to remember: their settings, the messages
+ * that went out or still wait, and which messages belong to a talk with a
+ * service. In the API's own namespace, as {@link file://./webhook-store.ts}
+ * says why. Addresses and secrets are only in here sealed.
+ */
+import type { IRelationalDb } from "@powerhousedao/shared/processors";
+
+export const OUTGOING_NAMESPACE = "power-chat-outgoing";
+
+export const WHO = ["OWNER", "CHOSEN", "EVERYONE"] as const;
+export type Who = (typeof WHO)[number];
+export const OUTGOING_RESULTS = ["WAITING", "SENT", "FAILED"] as const;
+export type OutgoingResult = (typeof OUTGOING_RESULTS)[number];
+
+export interface OutgoingDB {
+  outgoing_webhooks: {
+    id: string;
+    server_id: string;
+    name: string;
+    color: string | null;
+    picture: string | null;
+    /** In lower case, without the @. */
+    word: string;
+    /** JSON, like `people`. */
+    channel_ids: string;
+    address_sealed: string;
+    /** All that is shown of the address. */
+    host: string;
+    secret_sealed: string | null;
+    /** What the addresses for answers are signed with. */
+    answers_sealed: string;
+    who: Who;
+    people: string;
+    answers: boolean;
+    paused: boolean;
+    made_by: string;
+    made_by_name: string;
+    created_at: string;
+    last_at: string | null;
+    last_result: OutgoingResult | null;
+  };
+  outgoing_deliveries: {
+    /** What the service gets as x-powerchat-delivery, with each try. */
+    id: string;
+    webhook_id: string;
+    at: string;
+    result: OutgoingResult;
+    status: number | null;
+    reason: string | null;
+    tries: number;
+    channel_id: string;
+    message_id: string | null;
+    author_id: string;
+    author_name: string;
+    /** Whether the author had signed in when they wrote it. */
+    proved: boolean;
+    /** The message that the talk began with. */
+    root_id: string | null;
+    /** While it waits: when it is due, or when its sender must have given up. */
+    next_at: string | null;
+    /** While it waits: what is sent. Sealed, for the address to answer at. */
+    body_sealed: string | null;
+  };
+  outgoing_talks: {
+    message_id: string;
+    webhook_id: string;
+    root_id: string;
+    /** SAID by a person, or an ANSWER of the service. */
+    kind: "SAID" | "ANSWER";
+    /** How many answers a person's message got. */
+    answers: number;
+    at: string;
+  };
+}
+
+type Db = IRelationalDb<OutgoingDB>;
+export type OutgoingRow = OutgoingDB["outgoing_webhooks"];
+export type OutgoingDeliveryRow = OutgoingDB["outgoing_deliveries"];
+export type TalkRow = OutgoingDB["outgoing_talks"];
+
+export const MAX_DELIVERIES = 50;
+const DAY = 24 * 60 * 60 * 1000;
+const KEEP_DELIVERIES_MS = 30 * DAY;
+const KEEP_TALKS_MS = 90 * DAY;
+
+export async function setUpOutgoing(db: Db): Promise<void> {
+  await db.schema
+    .createTable("outgoing_webhooks")
+    .ifNotExists()
+    .addColumn("id", "varchar(64)", (col) => col.primaryKey())
+    .addColumn("server_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("name", "varchar(255)", (col) => col.notNull())
+    .addColumn("color", "varchar(32)")
+    .addColumn("picture", "text")
+    .addColumn("word", "varchar(24)", (col) => col.notNull())
+    .addColumn("channel_ids", "text", (col) => col.notNull())
+    .addColumn("address_sealed", "text", (col) => col.notNull())
+    .addColumn("host", "varchar(255)", (col) => col.notNull())
+    .addColumn("secret_sealed", "text")
+    .addColumn("answers_sealed", "text", (col) => col.notNull())
+    .addColumn("who", "varchar(16)", (col) => col.notNull())
+    .addColumn("people", "text", (col) => col.notNull())
+    .addColumn("answers", "boolean", (col) => col.notNull())
+    .addColumn("paused", "boolean", (col) => col.notNull())
+    .addColumn("made_by", "varchar(255)", (col) => col.notNull())
+    .addColumn("made_by_name", "varchar(255)", (col) => col.notNull())
+    .addColumn("created_at", "varchar(32)", (col) => col.notNull())
+    .addColumn("last_at", "varchar(32)")
+    .addColumn("last_result", "varchar(16)")
+    .execute();
+  await db.schema
+    .createIndex("outgoing_webhooks_word")
+    .ifNotExists()
+    .unique()
+    .on("outgoing_webhooks")
+    .columns(["server_id", "word"])
+    .execute();
+  await db.schema
+    .createTable("outgoing_deliveries")
+    .ifNotExists()
+    .addColumn("id", "varchar(64)", (col) => col.primaryKey())
+    .addColumn("webhook_id", "varchar(64)", (col) => col.notNull())
+    .addColumn("at", "varchar(32)", (col) => col.notNull())
+    .addColumn("result", "varchar(16)", (col) => col.notNull())
+    .addColumn("status", "integer")
+    .addColumn("reason", "text")
+    .addColumn("tries", "integer", (col) => col.notNull())
+    .addColumn("channel_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("message_id", "varchar(64)")
+    .addColumn("author_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("author_name", "varchar(255)", (col) => col.notNull())
+    .addColumn("proved", "boolean", (col) => col.notNull())
+    .addColumn("root_id", "varchar(64)")
+    .addColumn("next_at", "varchar(32)")
+    .addColumn("body_sealed", "text")
+    .execute();
+  await db.schema
+    .createIndex("outgoing_deliveries_newest")
+    .ifNotExists()
+    .on("outgoing_deliveries")
+    .columns(["webhook_id", "at"])
+    .execute();
+  await db.schema
+    .createIndex("outgoing_deliveries_due")
+    .ifNotExists()
+    .on("outgoing_deliveries")
+    .columns(["result", "next_at"])
+    .execute();
+  await db.schema
+    .createTable("outgoing_talks")
+    .ifNotExists()
+    .addColumn("message_id", "varchar(64)", (col) => col.primaryKey())
+    .addColumn("webhook_id", "varchar(64)", (col) => col.notNull())
+    .addColumn("root_id", "varchar(64)", (col) => col.notNull())
+    .addColumn("kind", "varchar(16)", (col) => col.notNull())
+    .addColumn("answers", "integer", (col) => col.notNull())
+    .addColumn("at", "varchar(32)", (col) => col.notNull())
+    .execute();
+}
+
+// ── webhooks ──────────────────────────────────────────────────────────────
+
+/** A chat's outgoing webhooks, the oldest first. */
+export function outgoingOf(db: Db, serverId: string): Promise<OutgoingRow[]> {
+  return db
+    .selectFrom("outgoing_webhooks")
+    .selectAll()
+    .where("server_id", "=", serverId)
+    .orderBy("created_at", "asc")
+    .orderBy("id", "asc")
+    .execute();
+}
+
+export function outgoingById(
+  db: Db,
+  id: string,
+): Promise<OutgoingRow | undefined> {
+  return db
+    .selectFrom("outgoing_webhooks")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirst();
+}
+
+export async function addOutgoing(db: Db, row: OutgoingRow): Promise<void> {
+  await db.insertInto("outgoing_webhooks").values(row).execute();
+}
+
+export async function changeOutgoing(
+  db: Db,
+  id: string,
+  change: Partial<Omit<OutgoingRow, "id" | "server_id">>,
+): Promise<void> {
+  if (Object.keys(change).length === 0) return;
+  await db
+    .updateTable("outgoing_webhooks")
+    .set(change)
+    .where("id", "=", id)
+    .execute();
+}
+
+/** Takes a webhook away, and all that is known of its messages. */
+export async function removeOutgoing(db: Db, id: string): Promise<void> {
+  await db.deleteFrom("outgoing_webhooks").where("id", "=", id).execute();
+  await db
+    .deleteFrom("outgoing_deliveries")
+    .where("webhook_id", "=", id)
+    .execute();
+  await db.deleteFrom("outgoing_talks").where("webhook_id", "=", id).execute();
+}
+
+export async function serversWithOutgoing(db: Db): Promise<string[]> {
+  const rows = await db
+    .selectFrom("outgoing_webhooks")
+    .select("server_id")
+    .distinct()
+    .execute();
+  return rows.map((row) => row.server_id);
+}
+
+// ── deliveries ────────────────────────────────────────────────────────────
+
+/** Writes a delivery down. Those that wait are never pushed off the list. */
+export async function addDelivery(
+  db: Db,
+  row: OutgoingDeliveryRow,
+): Promise<void> {
+  await db.insertInto("outgoing_deliveries").values(row).execute();
+  await noteLast(db, row);
+  const newest = await db
+    .selectFrom("outgoing_deliveries")
+    .select("id")
+    .where("webhook_id", "=", row.webhook_id)
+    .orderBy("at", "desc")
+    .orderBy("id", "desc")
+    .limit(MAX_DELIVERIES)
+    .execute();
+  if (newest.length < MAX_DELIVERIES) return;
+  await db
+    .deleteFrom("outgoing_deliveries")
+    .where("webhook_id", "=", row.webhook_id)
+    .where("result", "!=", "WAITING")
+    .where(
+      "id",
+      "not in",
+      newest.map(({ id }) => id),
+    )
+    .execute();
+}
+
+const noteLast = (
+  db: Db,
+  row: Pick<OutgoingDeliveryRow, "webhook_id" | "at" | "result">,
+) =>
+  db
+    .updateTable("outgoing_webhooks")
+    .set({ last_at: row.at, last_result: row.result })
+    .where("id", "=", row.webhook_id)
+    .where((eb) =>
+      eb.or([eb("last_at", "is", null), eb("last_at", "<=", row.at)]),
+    )
+    .execute();
+
+export function outgoingDeliveriesOf(
+  db: Db,
+  webhookId: string,
+  now: number,
+): Promise<OutgoingDeliveryRow[]> {
+  return db
+    .selectFrom("outgoing_deliveries")
+    .selectAll()
+    .where("webhook_id", "=", webhookId)
+    .where("at", ">=", new Date(now - KEEP_DELIVERIES_MS).toISOString())
+    .orderBy("at", "desc")
+    .orderBy("id", "desc")
+    .limit(MAX_DELIVERIES)
+    .execute();
+}
+
+/** Those that are due, the longest first. */
+export function dueDeliveries(
+  db: Db,
+  now: number,
+  most: number,
+): Promise<OutgoingDeliveryRow[]> {
+  return db
+    .selectFrom("outgoing_deliveries")
+    .selectAll()
+    .where("result", "=", "WAITING")
+    .where("next_at", "<=", new Date(now).toISOString())
+    .orderBy("next_at", "asc")
+    .limit(most)
+    .execute();
+}
+
+/**
+ * Takes one that is due for one more try, before it is sent. Undefined when
+ * another server was faster. Should this one stop in the middle, it is due
+ * again after `until`.
+ */
+export function claimDelivery(
+  db: Db,
+  row: OutgoingDeliveryRow,
+  until: number,
+): Promise<OutgoingDeliveryRow | undefined> {
+  return db
+    .updateTable("outgoing_deliveries")
+    .set({ tries: row.tries + 1, next_at: new Date(until).toISOString() })
+    .where("id", "=", row.id)
+    .where("result", "=", "WAITING")
+    .where("tries", "=", row.tries)
+    .where("next_at", "=", row.next_at)
+    .returningAll()
+    .executeTakeFirst();
+}
+
+/** What a try came to. False when it is over already, or gone. */
+export async function endTry(
+  db: Db,
+  row: OutgoingDeliveryRow,
+  change: Pick<OutgoingDeliveryRow, "result" | "status" | "reason" | "next_at">,
+): Promise<boolean> {
+  const isOver = change.result !== "WAITING";
+  const changed = await db
+    .updateTable("outgoing_deliveries")
+    .set({ ...change, ...(isOver && { body_sealed: null }) })
+    .where("id", "=", row.id)
+    .where("result", "=", "WAITING")
+    .returning("id")
+    .executeTakeFirst();
+  if (!changed) return false;
+  await noteLast(db, { ...row, result: change.result });
+  return true;
+}
+
+// ── talks ─────────────────────────────────────────────────────────────────
+
+export function talkOf(
+  db: Db,
+  messageId: string,
+): Promise<TalkRow | undefined> {
+  return db
+    .selectFrom("outgoing_talks")
+    .selectAll()
+    .where("message_id", "=", messageId)
+    .executeTakeFirst();
+}
+
+export async function addToTalk(db: Db, row: TalkRow): Promise<void> {
+  await db
+    .insertInto("outgoing_talks")
+    .values(row)
+    .onConflict((oc) => oc.column("message_id").doNothing())
+    .execute();
+}
+
+/** Counts one more answer to a message; false when it had `most`. */
+export async function countAnswer(
+  db: Db,
+  { message_id, webhook_id }: TalkRow,
+  most: number,
+): Promise<boolean> {
+  const counted = await db
+    .updateTable("outgoing_talks")
+    .set((eb) => ({ answers: eb("answers", "+", 1) }))
+    .where("message_id", "=", message_id)
+    .where("webhook_id", "=", webhook_id)
+    .where("answers", "<", most)
+    .returning("answers")
+    .executeTakeFirst();
+  return counted !== undefined;
+}
+
+/** Takes the count back, for an answer that couldn't be stored. */
+export async function uncountAnswer(
+  db: Db,
+  { message_id }: TalkRow,
+): Promise<void> {
+  await db
+    .updateTable("outgoing_talks")
+    .set((eb) => ({ answers: eb("answers", "-", 1) }))
+    .where("message_id", "=", message_id)
+    .where("answers", ">", 0)
+    .execute();
+}
+
+/** Forgets what is from long ago, and what belongs to webhooks that are gone. */
+export async function forgetOldOutgoing(db: Db, now: number): Promise<void> {
+  const before = (ms: number) => new Date(now - ms).toISOString();
+  await db
+    .deleteFrom("outgoing_deliveries")
+    .where((eb) =>
+      eb.or([
+        eb("at", "<", before(KEEP_DELIVERIES_MS)),
+        eb(
+          "webhook_id",
+          "not in",
+          eb.selectFrom("outgoing_webhooks").select("id"),
+        ),
+      ]),
+    )
+    .execute();
+  await db
+    .deleteFrom("outgoing_talks")
+    .where((eb) =>
+      eb.or([
+        eb("at", "<", before(KEEP_TALKS_MS)),
+        eb(
+          "webhook_id",
+          "not in",
+          eb.selectFrom("outgoing_webhooks").select("id"),
+        ),
+      ]),
+    )
+    .execute();
+}
