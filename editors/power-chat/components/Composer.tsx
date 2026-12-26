@@ -13,6 +13,7 @@ import {
 } from "../lib/mentions.js";
 import type { Uploads } from "../lib/uploads.js";
 import { CloseIcon, PlusCircleIcon, SendIcon, SmileIcon } from "./icons.js";
+import { WebhookBadge } from "./ui.js";
 import { EmojiPicker } from "./EmojiPicker.js";
 import { GifPicker } from "./GifPicker.js";
 import { UploadTray } from "./UploadTray.js";
@@ -173,7 +174,8 @@ export function Composer({
             Replying to{" "}
             <span className="font-semibold text-[var(--pc-text)]">
               {nameOf(replyTo.authorId, replyTo.authorName)}
-            </span>
+            </span>{" "}
+            <WebhookBadge authorId={replyTo.authorId} />
           </span>
           <button
             type="button"

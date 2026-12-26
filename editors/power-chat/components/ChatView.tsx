@@ -39,6 +39,7 @@ import {
 } from "../lib/server.js";
 import { useNarrow } from "../lib/narrow.js";
 import { picturesAround, type Viewed } from "../lib/viewed.js";
+import { isWebhook } from "../lib/webhooks.js";
 import { useWide } from "../lib/wide.js";
 import { ChannelIcon } from "./ChannelSidebar.js";
 import { Composer } from "./Composer.js";
@@ -59,7 +60,14 @@ import { MessageItem, type MessageActions } from "./MessageItem.js";
 import { PictureViewer } from "./PictureViewer.js";
 import { PinnedMessages } from "./Pins.js";
 import { KnownPeople } from "./Reactions.js";
-import { Avatar, DangerButton, GhostButton, IconButton, Modal } from "./ui.js";
+import {
+  Avatar,
+  DangerButton,
+  GhostButton,
+  IconButton,
+  Modal,
+  WebhookBadge,
+} from "./ui.js";
 import { Shield } from "./Shield.js";
 
 const GROUP_MS = 7 * 60_000;
@@ -839,6 +847,9 @@ export function ChatView({
                     !!previous &&
                     !newDay &&
                     previous.authorId === message.authorId &&
+                    // A webhook has the name it had then: a new one shows.
+                    (previous.authorName === message.authorName ||
+                      !isWebhook(message.authorId)) &&
                     !message.replyToId &&
                     Date.parse(message.createdAt) -
                       Date.parse(previous.createdAt) <
@@ -940,8 +951,11 @@ export function ChatView({
               size={32}
             />
             <div className="min-w-0">
-              <div className="text-[14px] font-semibold">
-                {nameOf(confirmDelete.authorId, confirmDelete.authorName)}
+              <div className="flex items-baseline gap-2 text-[14px] font-semibold">
+                <span className="min-w-0 break-words">
+                  {nameOf(confirmDelete.authorId, confirmDelete.authorName)}
+                </span>
+                <WebhookBadge authorId={confirmDelete.authorId} />
               </div>
               <div className="pc-message-text line-clamp-4 text-[14px] text-[var(--pc-text-2)]">
                 {plainText(confirmDelete.content)}

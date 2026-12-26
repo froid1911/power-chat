@@ -18,6 +18,7 @@ import {
   type Mentioned,
 } from "../../editors/power-chat/lib/mentions.js";
 import type { DB } from "../../processors/message-index/schema.js";
+import { isWebhookAuthor } from "./webhook-author.js";
 
 export const READS_NAMESPACE = "power-chat-reads";
 
@@ -195,7 +196,7 @@ export async function noteWriters(
   ]);
   const known = new Set(seen.map((row) => row.user_id));
   for (const { author_id, last } of writers) {
-    if (!known.has(author_id))
+    if (!known.has(author_id) && !isWebhookAuthor(author_id))
       await firstSeen(reads, author_id, serverId, last);
   }
 }

@@ -16,6 +16,7 @@ import { type PageActions, pageAt } from "../lib/page-actions.js";
 import { isPinnable } from "../lib/pins.js";
 import { LONG_PRESS_MS, usePull } from "../lib/swipe.js";
 import { useUnsaved } from "../lib/unsaved.js";
+import { isWebhook } from "../lib/webhooks.js";
 import { CodeBlock } from "./CodeBlock.js";
 import { EmojiPicker, type PickerAnchor } from "./EmojiPicker.js";
 import { EditIcon, ReplyIcon, SmileIcon } from "./icons.js";
@@ -27,7 +28,7 @@ import { LinkPreviews } from "./LinkPreviews.js";
 import { MessageToolbar } from "./MessageToolbar.js";
 import { Reactions, ReactionsDialog } from "./Reactions.js";
 import { CallNote } from "./TalkCall.js";
-import { Avatar } from "./ui.js";
+import { Avatar, WebhookBadge } from "./ui.js";
 
 /** A quoted message's text, or what it sent when it was only files. */
 function quoteOf(reply: NonNullable<ChatMessage["reply"]>): string {
@@ -144,7 +145,8 @@ export const MessageItem = memo(function MessageItem({
   const own = message.authorId === meId;
   /** What a call left here: nobody wrote it, so nobody corrects it. */
   const fromCall = isCallNote(message.id);
-  const canEdit = own && !fromCall;
+  const webhook = isWebhook(message.authorId);
+  const canEdit = own && !fromCall && !webhook;
   // A reply to you counts as a mention, as it does in the channel list.
   const mentioned =
     !own &&
@@ -211,7 +213,7 @@ export const MessageItem = memo(function MessageItem({
       aria-label={`Profile of ${authorName}`}
       // Their name next to it is the one that Tab stops at.
       tabIndex={-1}
-      className={`block rounded-full transition hover:brightness-110 active:translate-y-px ${
+      className={`block rounded-full ${webhook ? "" : "transition hover:brightness-110 active:translate-y-px"} ${
         wide
           ? // Small beside the name, but no smaller for a finger.
             `absolute h-7 after:absolute after:-inset-x-2.5 after:-top-2 after:bottom-0 ${message.reply ? "mt-6" : ""}`
@@ -371,6 +373,7 @@ export const MessageItem = memo(function MessageItem({
             >
               {replyName}
             </span>
+            <WebhookBadge authorId={message.reply.authorId} />
             <span className="truncate">
               {message.reply.deleted
                 ? "Original message was deleted"
@@ -393,11 +396,12 @@ export const MessageItem = memo(function MessageItem({
           >
             <PersonButton
               person={author}
-              className="truncate font-semibold hover:underline"
+              className={`truncate font-semibold ${webhook ? "" : "hover:underline"}`}
               style={{ color: roleColor ?? "var(--pc-text)" }}
             >
               {authorName}
             </PersonButton>
+            <WebhookBadge authorId={message.authorId} />
             <time
               dateTime={message.createdAt}
               title={fullTime(message.createdAt, is24h)}

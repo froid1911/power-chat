@@ -1,6 +1,6 @@
 # Power Chat
 
-A chat app in the style of Discord, built on Powerhouse: servers, channels (text, voice and announcement), roles and permissions, replies, reactions, edits, search, typing indicators and presence. Its history is built to grow to millions of messages without getting slower.
+A chat app in the style of Discord, built on Powerhouse: servers, channels (text, voice and announcement), roles and permissions, replies, reactions, edits, search, typing indicators and presence, and webhooks for services that write into a channel. Its history is built to grow to millions of messages without getting slower.
 
 ## Run it
 
@@ -407,6 +407,51 @@ What a ban can't close, which the dialog says beforehand where it applies: whoev
 
 **Guests** can be kept out on a Switchboard that checks identity. An open one can't tell guests apart, so the switch is off there.
 
+## Webhooks
+
+A webhook is an address through which a service writes into one channel: GitHub when something is pushed, Grafana when an alarm goes off, a script when a backup is done. The chat's administrators make them in the server settings, up to 25 in a chat. Each has a name, a color and a picture, and its messages carry those, whatever name the service sends along. It writes into a text or announcement channel, private ones too, but never into a voice room, a direct message or a group.
+
+**Whoever has the address can write there**, so treat it like a password. If it got out, give the webhook a new one; the old one leads nowhere from then on. Better still, choose a signature: then a delivery also needs the secret that only you and the service know. The settings never show a secret again.
+
+**GitHub.** In the repository, open **Settings → Webhooks → Add webhook**. Paste the address, choose `application/json`, and enter a secret. Enter the same one in Power Chat, with the signature **GitHub**. Then pick the events: pushes, pull requests and their reviews, issues, comments, releases and workflow runs. Shown are the ones people want to hear of: a pull request that was opened, closed, merged, reopened or is ready for review, an issue that was opened, closed or reopened, a workflow run that failed. The list of deliveries says why others weren't. GitHub doesn't send a failed delivery again by itself; **Redeliver** on its page does, and never writes a message twice.
+
+**Grafana.** Add a contact point with the integration **Discord** and paste the address as its webhook URL. Leave the signature off. Other services that can write to Discord or Slack work the same way. Paste the address as it is, without `/slack` or `/github` behind it.
+
+**A script.** Anything that can send a request will do:
+
+```sh
+curl -d 'The backup is done' https://chat.example/webhooks/…
+
+# With the signature "Token", the secret goes along in a header
+curl -H 'X-Webhook-Token: the-secret' -d 'The backup is done' https://chat.example/webhooks/…
+
+# As JSON, in Markdown
+curl -H 'content-type: application/json' -d '{"text": "**Backup** done"}' https://chat.example/webhooks/…
+```
+
+With the signature **HMAC**, a header (`X-Signature`, unless you name another) holds the HMAC-SHA256 of the body with the secret, in hex. **Stripe** checks deliveries as Stripe signs them, but its events have no form of their own yet: without a `text` or `content` in them they are refused.
+
+**Mentions.** A name with an @ in a webhook's message notifies nobody unless that is switched on for the webhook. Until then, an invisible character behind the @ keeps `@everyone`, `@here` and members' names from counting.
+
+**When it is silent.** A webhook writes for the administrator who made it. If they leave, are banned or lose the role, it stops until another administrator takes it over. It also stops while it is paused, and when its channel is deleted. The last 50 deliveries are listed for up to 30 days, each with the reason if it wrote nothing. What was in a delivery is kept nowhere but in its message.
+
+| Limit                                    | What the service is told                                                                   |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 4,000 characters in a message            | Nothing; the rest is cut off, with "…" at the end.                                         |
+| 256 KB for a delivery                    | `413`                                                                                      |
+| 60 messages a minute for each webhook    | `429`, to come back in 10 seconds                                                          |
+| 20 waiting to be written, over all chats | `429`, to come back in 10 seconds                                                          |
+| Not `POST`                               | `405`                                                                                      |
+| Nothing readable in it                   | `400`, with the reason                                                                     |
+| Signature missing or wrong               | `401`; it shows up in the list of deliveries about 10 seconds later                        |
+| Paused, or silent for another reason     | `403`, with the reason                                                                     |
+| Unknown address, or an old one           | `404`                                                                                      |
+| The Switchboard can't store it right now | `503`, to come back in 10 seconds. The same delivery never writes twice if it is GitHub's. |
+
+**What stays out.** Files in a delivery aren't taken over; pictures appear as links. Buttons and menus from Slack, and editing or deleting a message through the address, don't exist. Discord's `allowed_mentions` isn't read: the switch in the settings decides. A webhook only writes. To read or answer, a service would need an account.
+
+**How it works.** Switchboard's own webhook service holds the addresses and checks the signatures; `webhooks.ts` in the API does the rest, and `webhook-formats.ts` turns what comes into Markdown. Settings, secrets and the list of deliveries are in tables of the API (`power-chat-webhooks`), not in documents, because everyone who can open the drive can read those. Whoever runs the Switchboard can read them. A message's author is `webhook:` and the webhook's id, which nobody can claim to be. Behind a proxy, set `PUBLIC_URL`; without it the server only knows the path of an address, and the app puts its own idea of the server's origin in front.
+
 ## Voice rooms
 
 Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livekit.io) server: set `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`, and restart it. One's own server or LiveKit Cloud both work. Without the three, the app hides voice channels, the mic and the headphones; the channels stay in the server and show up once voice is there. On Vetra, the environment's **LiveKit** add-on sets all three.
@@ -507,6 +552,7 @@ The sounds are Power Chat's own, made of a few notes when they play (`editors/po
 - **Voice rooms** have no end-to-end encryption. Networks that allow only HTTPS on port 443 can't reach it unless the LiveKit server offers TURN over TLS. How long a phone keeps the call with its screen locked is up to the phone.
 - **Identity** is a guest id per browser unless the user signs in with Renown. Signed in, the app sends the Renown token and the API takes the caller's address from it instead of from the client; on an open Switchboard without authentication, the API trusts the id the client sends.
 - **One Switchboard process.** The event bus is in memory; several replicas need a shared pub/sub such as Redis behind the same interface. Who is active, and how recently each channel notified someone, are in memory too, so several replicas could send an extra notification. After a restart, whoever still had to be notified is, by each replica.
+- **Webhooks** count and wait in memory: with several replicas, each has its own limits and its own waiting line.
 - **Production storage** should be Postgres (`PH_REACTOR_DATABASE_URL`, `DATABASE_URL`). PGlite caps write throughput, and a very long bulk import grows Vetra's memory.
 - **Deleting a message hides it but keeps its text in the operation history.** Real erasure works on whole documents; options are compacting a bucket into a new one or encrypting message text with keys kept outside the history.
 - **Very large servers.** Members live in the Chat Server document, which suits thousands of members, not hundreds of thousands. Reactor permission groups also cap at 1,000 members, which is why roles are evaluated by the API.
@@ -515,13 +561,14 @@ The sounds are Power Chat's own, made of a few notes when they play (`editors/po
 
 ## Where the code is
 
-| Path                              | What it is                                                                                                                                   |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `document-models/chat-server/`    | Servers: profile, categories, channels, roles, members                                                                                       |
-| `document-models/message-bucket/` | One bucket of a channel's history: post, edit, delete, react, seal                                                                           |
-| `processors/message-index/`       | Builds the `buckets`, `messages` and `reactions` tables from bucket operations                                                               |
-| `subgraphs/power-chat-api/`       | The API: history, search, posting with bucket rollover, permissions, presence, live events, read places and unread counts, synthetic history |
-| `pieces/meetings/`                | The workflow piece that brings recorded meetings to a knowledge vault                                                                        |
-| `editors/power-chat/`             | The drive app: the chat UI                                                                                                                   |
-| `editors/power-chat/lib/readers/` | Reads files into plain data in a worker (`file-worker.ts`); the `File*.tsx` components draw it                                               |
-| `hosts/switchboard/host.js`       | Declares the Power Chat and Power Chat Archive drives                                                                                        |
+| Path                                   | What it is                                                                                                                                   |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `document-models/chat-server/`         | Servers: profile, categories, channels, roles, members                                                                                       |
+| `document-models/message-bucket/`      | One bucket of a channel's history: post, edit, delete, react, seal                                                                           |
+| `processors/message-index/`            | Builds the `buckets`, `messages` and `reactions` tables from bucket operations                                                               |
+| `subgraphs/power-chat-api/`            | The API: history, search, posting with bucket rollover, permissions, presence, live events, read places and unread counts, synthetic history |
+| `subgraphs/power-chat-api/webhooks.ts` | What services write into channels; `webhook-formats.ts` reads Discord's, Slack's and GitHub's formats                                        |
+| `pieces/meetings/`                     | The workflow piece that brings recorded meetings to a knowledge vault                                                                        |
+| `editors/power-chat/`                  | The drive app: the chat UI                                                                                                                   |
+| `editors/power-chat/lib/readers/`      | Reads files into plain data in a worker (`file-worker.ts`); the `File*.tsx` components draw it                                               |
+| `hosts/switchboard/host.js`            | Declares the Power Chat and Power Chat Archive drives                                                                                        |

@@ -12,10 +12,11 @@ import type { Mentioned } from "../lib/mentions.js";
 import { useNarrow } from "../lib/narrow.js";
 import { namesOf, type PinBook } from "../lib/pins.js";
 import { useNames } from "../lib/profiles.js";
+import { isWebhook } from "../lib/webhooks.js";
 import { CloseIcon, FileIcon, PinIcon } from "./icons.js";
 import { Shot } from "./LinkPreviews.js";
 import { GifEmbed } from "./MessageFiles.js";
-import { Avatar, GhostButton, IconButton } from "./ui.js";
+import { Avatar, GhostButton, IconButton, WebhookBadge } from "./ui.js";
 
 /** On a message that is pinned: that it is, and who did it. */
 export function PinMark({ pin }: { pin: Pin }) {
@@ -265,7 +266,7 @@ function PinEntry({
       <button
         type="button"
         data-pin
-        aria-label={`Go to the message from ${name}, ${at}`}
+        aria-label={`Go to the message from ${name}${isWebhook(message.authorId) ? " (webhook)" : ""}, ${at}`}
         // Pressed with a key, a button is clicked without a pointer.
         onClick={(e) => onJump(e.detail === 0)}
         className="absolute inset-0 rounded-lg"
@@ -280,6 +281,7 @@ function PinEntry({
         <div className="min-w-0 flex-1">
           <div className={`flex items-baseline gap-2 ${onUnpin ? "pr-7" : ""}`}>
             <span className="truncate text-[14px] font-semibold">{name}</span>
+            <WebhookBadge authorId={message.authorId} />
             <time
               dateTime={message.createdAt}
               className="shrink-0 text-[11.5px] text-[var(--pc-text-3)]"

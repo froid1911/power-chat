@@ -4,7 +4,14 @@
  * what someone can't do.
  */
 import { generateId } from "document-model";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ChatApi, ChatFeatures, Moderation } from "../lib/api.js";
 import { AVATAR_COLORS, type Me } from "../lib/identity.js";
 import {
@@ -43,6 +50,7 @@ import {
   PrimaryButton,
   Switch,
 } from "./ui.js";
+import { WebhookSettings } from "./WebhookSettings.js";
 
 const PAGES = {
   general: "General",
@@ -50,6 +58,7 @@ const PAGES = {
   channels: "Channels",
   meetings: "Meetings",
   roles: "Roles",
+  webhooks: "Bots & webhooks",
   security: "Security",
 };
 type Page = keyof typeof PAGES;
@@ -103,7 +112,7 @@ export function ServerSettings({
   onAddChannel: () => void;
   onClose: () => void;
 }) {
-  const [page, setPage] = useState<Page>("general");
+  const [wanted, setPage] = useState<Page>("general");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = useCallback(async (work: () => Promise<void>) => {
@@ -129,12 +138,33 @@ export function ServerSettings({
     manage: onManage,
     busy,
   };
-  const pages = (Object.keys(PAGES) as Page[]).filter(
-    (p) =>
+  const alert = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    // Above a long page, it may be out of sight of the button that failed.
+    if (error) alert.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
+  const had = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    // A button that is off while work runs loses the keyboard: it gets it back.
+    if (busy) had.current = document.activeElement;
+    else if (
+      document.activeElement === document.body &&
+      had.current instanceof HTMLElement &&
+      had.current.isConnected
+    )
+      had.current.focus({ preventScroll: true });
+  }, [busy]);
+  const pages = (Object.keys(PAGES) as Page[]).filter((p) => {
+    if (p === "webhooks")
+      return can(state, me.id, "ADMINISTRATOR") && features?.webhooks;
+    return (
       (p !== "security" && p !== "meetings") ||
       (can(state, me.id, "MANAGE_SERVER") &&
-        (p !== "meetings" || features?.recording)),
-  );
+        (p !== "meetings" || features?.recording))
+    );
+  });
+  // Someone may lose a role while its page is open.
+  const page = pages.includes(wanted) ? wanted : "general";
   return (
     <Modal title="Server settings" onClose={onClose} width={860}>
       <div className="flex gap-6 max-md:flex-col! max-md:gap-3!">
@@ -170,6 +200,7 @@ export function ServerSettings({
         >
           {error && (
             <p
+              ref={alert}
               role="alert"
               className="mb-3 rounded-lg bg-[var(--pc-danger)]/15 px-3 py-2 text-[13.5px] text-[var(--pc-danger)]"
             >
@@ -196,6 +227,7 @@ export function ServerSettings({
             />
           )}
           {page === "roles" && <Roles {...props} />}
+          {page === "webhooks" && <WebhookSettings {...props} />}
           {page === "security" && <Security {...props} />}
         </div>
       </div>

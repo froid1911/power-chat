@@ -250,6 +250,10 @@ import {
   PowerChatPushTest,
   PowerChatUnread,
   PowerChatVoicePass,
+  PowerChatWebhook,
+  PowerChatWebhookDelivery,
+  PowerChatWebhookFace,
+  PowerChatWebhookSignature,
 } from "./schema.js";
 import {
   firstSeen,
@@ -339,6 +343,13 @@ import {
   voiceRight,
   type VoiceServer,
 } from "./voice.js";
+import { isWebhookAuthor } from "./webhook-author.js";
+import {
+  setUpWebhooks,
+  WEBHOOKS_NAMESPACE,
+  type WebhooksDB,
+} from "./webhook-store.js";
+import { Webhooks } from "./webhooks.js";
 
 type Clients = Context["clients"];
 type ReadClient = Clients["read"];
@@ -361,6 +372,26 @@ type Changing = {
       branch: string,
       actions: Parameters<Clients["write"]["execute"]>[2],
     ): Promise<{ readable: Promise<{ job: unknown }> }>;
+  };
+};
+/** What it takes to store a message, for which a bucket may have to be made. */
+type Storing = {
+  read: ReadClient;
+  write: {
+    execute(...args: Parameters<Changing["write"]["execute"]>): Promise<{
+      jobId: string;
+      written: Promise<unknown>;
+      readable: Promise<{ job: unknown }>;
+    }>;
+    create(
+      document: PHDocument,
+      driveId?: string,
+    ): Promise<{
+      documentId: string;
+      written: Promise<unknown>;
+      readable: Promise<unknown>;
+    }>;
+    isDocumentIdTaken(id: string): Promise<boolean>;
   };
 };
 type ChatServerDocument = ReturnType<typeof ChatServer.utils.createDocument>;
@@ -838,23 +869,41 @@ export class PowerChatApiSubgraph extends Subgraph {
    * Changes documents when no mutation is running, through the Message
    * Index's host; null until that runs, which it does from the first visit.
    */
-  private unasked(): Changing | null {
+  private unasked(): Storing | null {
     const writer = serverWriter();
     if (!writer) return null;
     const read = this.clientsOf(undefined).read;
+    /** The writer answers before a change is in, so that is waited for here. */
+    const stagesOf = (jobId: string) => {
+      const readable = read
+        .waitForJob(jobId, AbortSignal.timeout(20_000))
+        .then((job) => {
+          if (String(job.status) !== "FAILED") return { job };
+          // With its record, as the write of a request fails.
+          const why = job.error?.message ?? "a document couldn't be changed";
+          throw Object.assign(new Error(why), { job });
+        });
+      // Switchboard stops, for every app, at an error nobody caught. Not
+      // all wait for a change, so one that takes too long is caught here.
+      readable.catch(() => undefined);
+      return { written: readable, readable };
+    };
     return {
       read,
       write: {
         execute: async (id, branch, actions) => {
-          // Answers before the change is in, so wait for that here.
           const { id: jobId } = await writer.execute(id, branch, actions);
-          const job = read.waitForJob(jobId, AbortSignal.timeout(20_000));
-          const readable = job.then((done) => ({ job: done }));
-          // Switchboard stops, for every app, at an error nobody caught. Not
-          // all wait for a change, so one that takes too long is caught here.
-          readable.catch(() => undefined);
-          return { readable };
+          return { jobId, ...stagesOf(jobId) };
         },
+        create: async (document, driveId) => {
+          // Only a drive is in no other, and making one takes a caller.
+          if (!driveId) throw new Error("There is no drive to put it in.");
+          const made = await writer.createInDrive(driveId, document);
+          return { documentId: made.documentId, ...stagesOf(made.id) };
+        },
+        // Asked only of an archive that isn't there. The writer comes from
+        // one that was, so it was deleted.
+        isDocumentIdTaken: () => Promise.resolve(true),
       },
     };
   }
@@ -977,18 +1026,8 @@ export class PowerChatApiSubgraph extends Subgraph {
     this.lockoutBook ??= new Lockouts({
       bans: async () => everyBan(await this.moderation()),
       chats: () => this.chats(),
-      isThere: async (id) => {
-        try {
-          await this.clientsOf(undefined).read.get(id);
-          return true;
-        } catch (error) {
-          // Only what the reactor says is gone, and no failure to look: the
-          // ban goes with it.
-          return !/document (not found|\S{20,} (not found|was deleted|has been deleted))/i.test(
-            String(error),
-          );
-        }
-      },
+      // Its bans go with it.
+      isThere: (id) => this.isThere(id),
       people: async (id) =>
         (await this.glance(id)).state.members.map((member) => member.id),
       visits: async (chats, people) =>
@@ -997,6 +1036,18 @@ export class PowerChatApiSubgraph extends Subgraph {
         this.isConversation(this.clientsOf(undefined).read, id),
     });
     return this.lockoutBook;
+  }
+
+  /** Whether a document is there. Only what the reactor says is gone isn't, and no failure to look. */
+  private async isThere(id: string): Promise<boolean> {
+    try {
+      await this.clientsOf(undefined).read.get(id);
+      return true;
+    } catch (error) {
+      return !/document (not found|\S{20,} (not found|was deleted|has been deleted))/i.test(
+        String(error),
+      );
+    }
   }
 
   /** Every chat server on this Switchboard, as the index lists them. */
@@ -2527,11 +2578,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   private async documentOrNull(id: string) {
     try {
       const document = await this.clientsOf(undefined).read.get(id);
-      // Some Switchboards still give out a deleted one.
-      const { document: about } = document.state as {
-        document?: { isDeleted?: boolean };
-      };
-      return about?.isDeleted ? null : document;
+      return isMarkedDeleted(document) ? null : document;
     } catch (error) {
       if (isNotThere(error)) return null;
       throw error;
@@ -3764,6 +3811,8 @@ export class PowerChatApiSubgraph extends Subgraph {
   /** {@link actor}, from a signed-in address (or none) and the claimed id. */
   actorFor(address: string | undefined, claimed: string): string {
     if (address) return address.toLowerCase();
+    // Only a webhook has such an id, and no webhook ever calls.
+    if (isWebhookAuthor(claimed)) return "";
     const checksIdentity = this.authorizationService.config.policy !== "OPEN";
     if (!RENOWN_ADDRESS.test(claimed)) return claimed;
     return checksIdentity ? "" : claimed.toLowerCase();
@@ -3892,6 +3941,13 @@ export class PowerChatApiSubgraph extends Subgraph {
         `[power-chat] web pages can't run: ${(error as Error).message}`,
       );
     }
+    try {
+      await this.webhooks.start(this.http.webhooks);
+    } catch (error) {
+      console.warn(
+        `[power-chat] services can't write through webhooks: ${(error as Error).message}`,
+      );
+    }
   }
 
   override async onDisconnect(): Promise<void> {
@@ -3902,6 +3958,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     this.catchingUp.stop();
     for (const { timer } of this.courses.values()) clearTimeout(timer);
     for (const route of this.routes.splice(0)) route.dispose();
+    await this.webhooks.stop();
     await super.onDisconnect();
   }
 
@@ -4279,7 +4336,79 @@ export class PowerChatApiSubgraph extends Subgraph {
       picturesPath: this.checksIdentity() ? "/pictures" : null,
       summarizedBy: summary && summarizedBy(summary),
       checksIdentity: this.checksIdentity(),
+      webhooks: this.webhooks.isOn,
     };
+  }
+
+  // ── webhooks ────────────────────────────────────────────────────────────
+
+  private webhookBook: Webhooks | undefined;
+
+  /** Through which services write into channels: see webhooks.ts. */
+  get webhooks(): Webhooks {
+    if (this.webhookBook) return this.webhookBook;
+    let store: Promise<IRelationalDb<WebhooksDB>> | null = null;
+    this.webhookBook = new Webhooks({
+      db: () => {
+        store ??= (async () => {
+          const db =
+            await this.relationalDb.createNamespace<WebhooksDB>(
+              WEBHOOKS_NAMESPACE,
+            );
+          await setUpWebhooks(db);
+          return db;
+        })().catch((error: unknown) => {
+          store = null;
+          throw error;
+        });
+        return store;
+      },
+      now: () => Date.now(),
+      chat: async (serverId) => {
+        try {
+          const { state, document } = await this.glance(serverId);
+          return isMarkedDeleted(document) ? null : state;
+        } catch (error) {
+          if (await this.isThere(serverId)) throw error;
+          return null;
+        }
+      },
+      isGone: async (serverId) =>
+        !(await this.isThere(serverId)) ||
+        isMarkedDeleted(await this.clientsOf(undefined).read.get(serverId)),
+      isKeptOut: async (serverId, userId) =>
+        (await this.refusal(
+          serverId,
+          RENOWN_ADDRESS.test(userId) ? userId : undefined,
+          userId,
+        )) !== null,
+      people: (serverId, state) => this.withFormerNames(serverId, state),
+      formerNames: async (serverId, { members }) => {
+        const former = await formerNames(
+          await this.profiles(),
+          serverId,
+          members,
+        );
+        return [...former.values()].flat();
+      },
+      canPost: () => serverWriter() !== undefined,
+      post: async (message, state) => {
+        const clients = this.unasked();
+        if (!clients) throw new Error("the archive drive isn't ready");
+        // Sent again, though it had arrived.
+        if (message.mayBeThere && (await this.findMessage(message.id))) return;
+        const { message: stored, posted } = await this.storeMessage(
+          clients,
+          { ...message, createdAt: now() },
+          null,
+        );
+        if (posted) this.notifyOf(stored, state);
+      },
+      changed: serverUpdated,
+      lock: withLock,
+      warn: (text) => console.warn(`[power-chat] ${text}`),
+    });
+    return this.webhookBook;
   }
 
   /**
@@ -4557,7 +4686,7 @@ export class PowerChatApiSubgraph extends Subgraph {
    * installs this package doesn't declare it, so the first write creates it;
    * the Message Index processor attaches to it by its slug.
    */
-  async archiveDriveId(clients: Clients): Promise<string> {
+  async archiveDriveId(clients: Storing): Promise<string> {
     const id = await this.resolveArchive(clients);
     // Once per process, so an archive someone else made gets both too.
     if (cache().archiveTended !== id) {
@@ -4601,7 +4730,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   }
 
   /** Finds the archive drive, creating it when there never was one. */
-  private resolveArchive(clients: Clients): Promise<string> {
+  private resolveArchive(clients: Storing): Promise<string> {
     const { read, write } = clients;
     const deps: ArchiveDeps = {
       ...this.archiveReads(read),
@@ -4629,7 +4758,7 @@ export class PowerChatApiSubgraph extends Subgraph {
    * an icon; a refusal leaves the default tile, which isn't worth failing for.
    */
   async giveIcon(
-    clients: Clients,
+    clients: Storing,
     drive: PHDocument,
     pick: (current: string | null | undefined) => string | null,
   ): Promise<void> {
@@ -4651,7 +4780,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   }
 
   async createBucket(
-    clients: Clients,
+    clients: Storing,
     serverId: string,
     channelId: string,
     channelName: string,
@@ -4678,7 +4807,7 @@ export class PowerChatApiSubgraph extends Subgraph {
 
   /** The bucket the next message of a channel goes to, opening one when needed. */
   async reserveSlot(
-    clients: Clients,
+    clients: Storing,
     serverId: string,
     channelId: string,
     channelName: string,
@@ -4780,7 +4909,7 @@ export class PowerChatApiSubgraph extends Subgraph {
    * looking. `posted` is false for one that was there already.
    */
   async storeMessage(
-    clients: Clients,
+    clients: Storing,
     given: {
       id: string;
       serverId: string;
@@ -5119,11 +5248,12 @@ export class PowerChatApiSubgraph extends Subgraph {
     });
   }
 
-  /** The caller, who must be allowed to manage the server. */
+  /** The caller, who must be allowed to manage the server, or whatever else is asked. */
   async moderator(
     request: Context,
     serverId: string,
     claimed: string,
+    permission: Permission = "MANAGE_SERVER",
   ): Promise<{ state: ServerState; actor: string }> {
     const actor = this.actor(request, claimed);
     await this.assertCanUseServer(serverId, request, actor);
@@ -5131,7 +5261,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       request.clients.read,
       serverId,
       actor,
-      "MANAGE_SERVER",
+      permission,
     );
     this.assertVouchedFor(request, state);
     return { state, actor };
@@ -5687,6 +5817,187 @@ export class PowerChatApiSubgraph extends Subgraph {
         resolve: ({ subgraph }) => subgraph.features(),
       }),
 
+      schema.query("powerChatWebhooks", {
+        description:
+          "A chat's webhooks, with their addresses. For its administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+        },
+        type: ph.list(ph.ref(PowerChatWebhook, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { serverId, userId } = args;
+          const { state } = await subgraph.moderator(
+            request,
+            serverId,
+            userId,
+            "ADMINISTRATOR",
+          );
+          return subgraph.webhooks.list(serverId, state);
+        },
+      }),
+
+      schema.query("powerChatWebhookDeliveries", {
+        description:
+          "What became of the last deliveries to a webhook, the newest first. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          webhookId: ph.String({ required: true }),
+        },
+        type: ph.list(ph.ref(PowerChatWebhookDelivery, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { serverId, userId, webhookId } = args;
+          await subgraph.moderator(request, serverId, userId, "ADMINISTRATOR");
+          return subgraph.webhooks.deliveries(serverId, webhookId);
+        },
+      }),
+
+      schema.query("powerChatWebhookFaces", {
+        description:
+          "The names and pictures of a chat's webhooks, for every member.",
+        args: {
+          serverId: ph.String({ required: true }),
+          viewerId: ph.String({ required: true }),
+        },
+        type: ph.list(ph.ref(PowerChatWebhookFace, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const viewer = subgraph.actor(request, args.viewerId);
+          await subgraph.assertCanUseServer(args.serverId, request, viewer);
+          await subgraph.requireMember(
+            request.clients.read,
+            args.serverId,
+            viewer,
+          );
+          return subgraph.webhooks.faces(args.serverId);
+        },
+      }),
+
+      schema.mutation("powerChatSaveWebhook", {
+        description:
+          "Makes a webhook, or changes the one that `webhookId` names. Without `secret` it keeps the one it has. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          webhookId: ph.String(),
+          name: ph.String({ required: true }),
+          color: ph.String(),
+          picture: ph.String({
+            description: "A PNG, JPEG or WebP of at most 48 KB, as a data URL.",
+          }),
+          channelId: ph.String({ required: true }),
+          signature: ph.ref(PowerChatWebhookSignature, { required: true }),
+          signatureHeader: ph.String(),
+          secret: ph.String(),
+          mentions: ph.Boolean({ required: true }),
+        },
+        type: ph.ref(PowerChatWebhook, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { serverId, userId, webhookId, ...input } = args;
+          const { state, actor } = await subgraph.moderator(
+            request,
+            serverId,
+            userId,
+            "ADMINISTRATOR",
+          );
+          return subgraph.webhooks.save(
+            serverId,
+            state,
+            actor,
+            webhookId ?? null,
+            input,
+          );
+        },
+      }),
+
+      schema.mutation("powerChatPauseWebhook", {
+        description:
+          "Has a webhook write no more, or again. Whoever has it write again is responsible for it from then on. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          webhookId: ph.String({ required: true }),
+          paused: ph.Boolean({ required: true }),
+        },
+        type: ph.ref(PowerChatWebhook, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { serverId, userId, webhookId, paused } = args;
+          const { state, actor } = await subgraph.moderator(
+            request,
+            serverId,
+            userId,
+            "ADMINISTRATOR",
+          );
+          return subgraph.webhooks.pause(
+            serverId,
+            state,
+            actor,
+            webhookId,
+            paused,
+          );
+        },
+      }),
+
+      schema.mutation("powerChatRenewWebhook", {
+        description:
+          "Gives a webhook a new address. The old one leads nowhere from then on. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          webhookId: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatWebhook, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { serverId, userId, webhookId } = args;
+          const { state } = await subgraph.moderator(
+            request,
+            serverId,
+            userId,
+            "ADMINISTRATOR",
+          );
+          return subgraph.webhooks.renew(serverId, state, webhookId);
+        },
+      }),
+
+      schema.mutation("powerChatTestWebhook", {
+        description:
+          "Has a webhook write a message to try it out, and says what became of it. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          webhookId: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatWebhookDelivery, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { serverId, userId, webhookId } = args;
+          await subgraph.moderator(request, serverId, userId, "ADMINISTRATOR");
+          return subgraph.webhooks.test(serverId, webhookId);
+        },
+      }),
+
+      schema.mutation("powerChatDeleteWebhook", {
+        description:
+          "Deletes a webhook, its address and what is known of its deliveries. Its messages stay. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          webhookId: ph.String({ required: true }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const { serverId, userId, webhookId } = args;
+          await subgraph.moderator(request, serverId, userId, "ADMINISTRATOR");
+          await subgraph.webhooks.remove(serverId, webhookId);
+          return true;
+        },
+      }),
+
       schema.query("powerChatBanned", {
         description:
           "Whether a ban keeps the caller out of the chat in a drive: a refusal with the code BANNED if so, false for everyone else. For the app where Connect can't open the drive.",
@@ -6026,6 +6337,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           const { read, write } = request.clients;
           const driveId = await read.resolveIdOrSlug(drive.fetchIdentifier);
           const owner = subgraph.actor(request, args.ownerId);
+          if (!owner) throw new ForbiddenError("to come as someone else");
           // One lock per drive, so two people opening a new drive at once
           // still get one server.
           return withLock(`drive:${driveId}`, async () => {
@@ -6109,6 +6421,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           );
           const { read, write } = request.clients;
           const actor = subgraph.actor(request, args.userId);
+          if (!actor) throw new ForbiddenError("to join as someone else");
           // Open apps ask this often, only to learn that nothing changed.
           if (args.update === false) {
             const { state } = await subgraph.loadServer(read, args.serverId);
@@ -8150,6 +8463,14 @@ function checkedAction(
     >
   )[creatorName];
   return creator(input);
+}
+
+/** Some Switchboards still give out a document that was deleted. */
+function isMarkedDeleted(document: PHDocument | null): boolean {
+  const { document: about } = (document?.state ?? {}) as {
+    document?: { isDeleted?: boolean };
+  };
+  return about?.isDeleted === true;
 }
 
 /** The index's tables come with the archive drive, on the first message. */

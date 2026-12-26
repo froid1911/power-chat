@@ -30,6 +30,9 @@ it("leaves out code, links in angle brackets, and too many", () => {
   expect(linksIn("<https://a.example/x> https://b.example")).toEqual([
     "https://b.example",
   ]);
+  expect(
+    linksIn("[one](<https://a.example/x>) [two](https://b.example)"),
+  ).toEqual(["https://b.example"]);
   const many = Array.from({ length: 9 }, (_, i) => `https://a.example/${i}`);
   expect(linksIn(many.join(" "))).toHaveLength(4);
 });

@@ -35,6 +35,7 @@ import {
 } from "./api.js";
 import type { Me } from "./identity.js";
 import { type Previews, previewsFor } from "./previews.js";
+import { facesFor } from "./webhook-faces.js";
 
 type Listener = (event: ChatEvent) => void;
 
@@ -226,6 +227,32 @@ export function ChatProvider({
       }),
     [hub, writer, previews, hearsPreviews],
   );
+  const faces = useMemo(() => facesFor(viewerApi), [viewerApi]);
+  // No webhook writes into a conversation, and an older Switchboard has none.
+  const hasWebhooks = !events && features?.webhooks !== undefined;
+  useEffect(() => {
+    if (!hasWebhooks) return;
+    void faces.look(serverId);
+    return hub.on((event) => {
+      if (event.kind === "SERVER_UPDATED") {
+        // Not everyone at the same moment.
+        faces.lookSoon(serverId, Math.random() * 1500);
+      } else if (event.kind === "MESSAGE_CREATED" && event.message) {
+        faces.heard(serverId, event.message.authorId);
+      }
+    });
+  }, [faces, hasWebhooks, serverId, hub]);
+  const broke = useRef(false);
+  useEffect(
+    () => (connected ? () => void (broke.current = true) : undefined),
+    [connected],
+  );
+  useEffect(() => {
+    // After a break in the stream, what changed meanwhile wasn't heard of.
+    if (!connected || !hasWebhooks || !broke.current) return;
+    broke.current = false;
+    faces.lookSoon(serverId);
+  }, [connected, faces, hasWebhooks, serverId]);
   const value = useMemo(
     () => ({
       api: viewerApi,
@@ -255,6 +282,7 @@ export function ChatProvider({
         myId={me.id}
         signedIn={me.signedIn}
         onServerChange={onServerChange}
+        faces={faces}
       >
         {children}
       </ProfilesProvider>

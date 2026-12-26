@@ -1,9 +1,10 @@
 /** Small building blocks shared by the Power Chat components. */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { useBack } from "../lib/back.js";
 import { initials } from "../lib/format.js";
 import { usePicture } from "../lib/profiles.js";
+import { isPicture, isWebhook } from "../lib/webhooks.js";
 import { CloseIcon } from "./icons.js";
 
 /** Anyone may write a color into a document: nothing else gets into a style. */
@@ -19,6 +20,7 @@ export function Avatar({
   className = "",
   speaking = false,
   userId,
+  picture: own,
 }: {
   name: string;
   /** Whose it is, to show their picture. */
@@ -28,9 +30,12 @@ export function Avatar({
   status?: "online" | "offline" | null;
   className?: string;
   speaking?: boolean;
+  /** A webhook's picture where it is at hand, as in its settings. */
+  picture?: string | null;
 }) {
   const bg = tintOf(color);
-  const picture = usePicture(userId);
+  const known = usePicture(userId);
+  const picture = isPicture(own) ? own : known;
   return (
     <span
       className={`relative inline-flex shrink-0 select-none items-center justify-center rounded-full font-semibold ${speaking ? "pc-speaking" : ""} ${className}`}
@@ -67,6 +72,16 @@ export function Avatar({
           }}
         />
       )}
+    </span>
+  );
+}
+
+/** Beside the name of a webhook: no person wrote this. */
+export function WebhookBadge({ authorId }: { authorId: string }) {
+  if (!isWebhook(authorId)) return null;
+  return (
+    <span className="inline-block shrink-0 self-center rounded bg-[var(--pc-raised)] px-1.5 text-[10.5px] leading-[16px] font-semibold text-[var(--pc-text-2)]">
+      Webhook
     </span>
   );
 }
@@ -134,7 +149,9 @@ export function GhostButton({
   children,
   className = "",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement>) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  ref?: Ref<HTMLButtonElement>;
+}) {
   return (
     <button
       type="button"
@@ -179,14 +196,17 @@ export function Modal({
       if (e.key === "Escape" && onClose) onClose();
     };
     window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  // Only as it opens: later it would take the focus from what is worked on.
+  useEffect(() => {
     // Keep a field that asked for focus itself, such as a confirm button.
     if (!ref.current?.contains(document.activeElement)) {
       ref.current
         ?.querySelector<HTMLElement>("input, textarea, button")
         ?.focus();
     }
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
   return (
     <div
       className={`${fixed ? "fixed z-[60]" : "absolute z-50"} inset-0 flex items-center justify-center bg-[#0d0a14]/70 p-4 backdrop-blur-[2px]`}

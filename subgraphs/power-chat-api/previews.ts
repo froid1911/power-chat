@@ -606,20 +606,23 @@ export class Previews {
     };
     const db = await this.db();
     if (closed) {
-      const { numInsertedOrUpdatedRows } = await db
+      // The rows themselves say so: PGlite doesn't count them.
+      const added = await db
         .insertInto("closed_previews")
         .values(row)
         .onConflict((oc) => oc.doNothing())
+        .returning("link")
         .executeTakeFirst();
-      return (numInsertedOrUpdatedRows ?? 0n) > 0n;
+      return added !== undefined;
     }
-    const { numDeletedRows } = await db
+    const gone = await db
       .deleteFrom("closed_previews")
       .where("message_id", "=", row.message_id)
       .where("link", "=", row.link)
       .where("user_id", "=", row.user_id)
-      .executeTakeFirst();
-    return numDeletedRows > 0n;
+      .returning("link")
+      .execute();
+    return gone.length > 0;
   }
 
   /** A message is gone: what was closed on it is of no use any more. */
