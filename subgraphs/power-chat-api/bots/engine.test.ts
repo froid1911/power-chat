@@ -960,3 +960,49 @@ describe("the settings", () => {
     expect(await all.db.selectFrom("bots").selectAll().execute()).toEqual([]);
   });
 });
+
+describe("charts", () => {
+  const chart = {
+    ...{ kind: "BARS", title: "Cities", labels: ["Berlin", "Munich"] },
+    series: [{ name: "", values: [2, 1] }],
+  };
+
+  it("draws what the AI gives as numbers, right in the answer", async () => {
+    const all = await standIn();
+    await all.make();
+    const heard: string[] = [];
+    all.world.think = async ({ call }) => {
+      heard.push(await call("make_chart", chart));
+      heard.push(await call("make_chart", { ...chart, labels: ["B", "M"] }));
+      for (const title of ["Two", "Three"])
+        await call("make_chart", { ...chart, title });
+      await expect(
+        call("make_chart", { ...chart, title: "Four" }),
+      ).rejects.toThrow("at most 3 charts");
+      return said("Look:\n\n[[c1]]");
+    };
+    await all.ask("general-id", "cleo", "@Fred draw it");
+    expect(heard[0]).toContain("[[c1]]");
+    // The same title again is the same chart.
+    expect(heard[1]).toContain("[[c1]]");
+    const { content } = all.posts[0];
+    expect(content).toMatch(/^Look:\n\n```html\n<title>Cities<\/title>/);
+    expect(content).toContain("<dt>B<dd>");
+    expect(content).not.toContain("[[");
+  });
+
+  it("answers with a chart alone, and reads it again as numbers", async () => {
+    const all = await standIn();
+    await all.make();
+    all.world.think = async ({ call }) => {
+      await call("make_chart", chart);
+      return said("");
+    };
+    await all.ask("general-id", "cleo", "@Fred draw it");
+    expect(all.posts[0].content).toMatch(/^```html\n<title>Cities/);
+    all.world.think = () => Promise.resolve(said("Yes"));
+    await all.ask("general-id", "cleo", "Sure?", { replyTo: all.posts[0].id });
+    expect(all.given()).toContain("Cities. Berlin 2 Munich 1");
+    expect(all.given()).not.toContain("<figure");
+  });
+});
