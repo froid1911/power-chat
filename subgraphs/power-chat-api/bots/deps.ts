@@ -15,7 +15,8 @@ import type {
   PictureResult,
 } from "../bot-ai/types.js";
 import type { AppsDeps } from "./apps.js";
-import type { JobEnd, Work } from "./kinds.js";
+import type { AttachmentDto } from "../attachments.js";
+import type { JobEnd, Task, Work } from "./kinds.js";
 import type { ReadFile, ReadMessage } from "./message.js";
 import type { BotsDB } from "./store.js";
 import type { Named } from "./text.js";
@@ -47,6 +48,8 @@ export type BotMessage = {
   content: string;
   /** Null for what nobody asked for. */
   replyTo: ReadMessage | null;
+  /** Nobody is notified of it. */
+  isQuiet?: boolean;
   files: readonly StoredFile[];
 };
 /** A file whose bytes are stored already. */
@@ -108,6 +111,14 @@ export type BotDeps = Pick<TurnDeps, "find" | "page" | "search"> & {
   /** Stores a message and tells everyone, unless its id is there already. */
   post(message: BotMessage): Promise<void>;
   react(message: ReadMessage, emoji: string, memberId: string): Promise<void>;
+  /** Other words for a message of a bot; it notifies nobody. */
+  edit(messageId: string, content: string): Promise<void>;
+  /** The bytes of a file that `store` stored. */
+  bytesOfStored(placeId: string, file: AttachmentDto): Promise<Uint8Array>;
+  /** Tells open apps how a task stands. */
+  tellTask(task: Task): void;
+  /** Notifies whoever a task asks something, unless they use the chat. */
+  needs(task: Task, botName: string): void;
   /** A standing job is done, however it went. Once for each run. */
   jobEnded(ended: JobEnd): void;
   /** Tells open apps what a bot is doing. */

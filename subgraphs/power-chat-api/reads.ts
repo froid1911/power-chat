@@ -18,7 +18,7 @@ import {
   type Mentioned,
 } from "../../editors/power-chat/lib/mentions.js";
 import type { DB } from "../../processors/message-index/schema.js";
-import { isBotMember } from "./bots/author.js";
+import { BOT_CARD, isBotMember } from "./bots/author.js";
 import { isWebhookAuthor } from "./webhook-author.js";
 
 export const READS_NAMESPACE = "power-chat-reads";
@@ -278,6 +278,8 @@ export async function unreadFor(
       .select(["m.message_id", "m.channel_id"])
       .where(unseen)
       .where("p.author_id", "=", userId)
+      // The card of a task is no answer yet, and calls nobody.
+      .where("m.message_id", "not like", `${BOT_CARD}%`)
       .limit(MENTION_SCAN)
       .execute(),
   ]);

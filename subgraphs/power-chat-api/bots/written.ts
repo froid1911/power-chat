@@ -56,6 +56,7 @@ export function writtenAs({
   cited,
   named,
   ends,
+  taken = [],
 }: {
   said: string;
   files: readonly MadeFile[];
@@ -65,6 +66,8 @@ export function writtenAs({
   named: ((id: string) => AppDoc | undefined) | null;
   /** What goes under the answer. */
   ends: string;
+  /** The names of files that go along with it already. */
+  taken?: readonly string[];
 }): Written {
   const docs = new Set<AppDoc>();
   const files = given.map((file) => {
@@ -85,7 +88,9 @@ export function writtenAs({
   if (message.isCut) {
     const whole = withTitles(plain(said), named, "MARKDOWN");
     for (const doc of whole.docs) docs.add(doc);
-    const names = new Set(files.map((f) => f.fileName.toLowerCase()));
+    const names = new Set(
+      [...files.map((f) => f.fileName), ...taken].map((n) => n.toLowerCase()),
+    );
     let name = "answer.md";
     for (let n = 2; names.has(name); n++) name = `answer-${n}.md`;
     files.splice(MOST_FILES - 1);
