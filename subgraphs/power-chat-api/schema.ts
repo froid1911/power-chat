@@ -1297,7 +1297,7 @@ export const PowerChatChannelUnread = ph.object("PowerChatChannelUnread", {
     channelId: ph.String({ required: true }),
     /** Messages by others since the caller last read the channel. */
     unread: ph.Int({ required: true }),
-    /** Of those, the ones that @mention the caller, @everyone, or reply to them. */
+    /** Of those, the ones that @mention the caller, @everyone or @here, or reply to them. */
     mentions: ph.Int({ required: true }),
     /** Muted by the caller, with its server or alone: shows mentions only. */
     muted: ph.Boolean({ required: true }),

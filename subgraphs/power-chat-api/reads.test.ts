@@ -142,7 +142,7 @@ describe("unread messages and mentions", () => {
     ]);
   });
 
-  it("counts @mentions of the person, @everyone and replies to them as mentions", async () => {
+  it("counts @mentions of the person, @everyone, @here and replies to them as mentions", async () => {
     const { post, unread } = await setUp();
     const mine = await post("general", 0, "my question", { author: ME });
     await unread(0);
@@ -151,10 +151,12 @@ describe("unread messages and mentions", () => {
     await post("general", 3, "here you go", { replyTo: mine });
     await post("general", 4, "@Fred not you");
     await post("general", 5, "an email: me@frank.io");
-    expect((await unread(6))[0]).toEqual({
+    await post("general", 6, "@here standup");
+    await post("general", 7, "npm i @here/pkg");
+    expect((await unread(8))[0]).toEqual({
       channelId: "general",
-      unread: 5,
-      mentions: 3,
+      unread: 7,
+      mentions: 4,
     });
   });
 

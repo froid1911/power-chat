@@ -43,7 +43,7 @@ export type ChannelUnread = {
   channelId: string;
   /** Messages by others since the person's read position. */
   unread: number;
-  /** Of those, the ones that @mention them, @everyone, or reply to them. */
+  /** Of those, the ones that @mention them, @everyone or @here, or reply to them. */
   mentions: number;
 };
 

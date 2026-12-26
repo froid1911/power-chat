@@ -4,12 +4,13 @@
  * too long goes along as a file.
  */
 import {
+  meansAll,
   mentionHandle,
   meansThem,
 } from "../../../editors/power-chat/lib/mentions.js";
 import { mentionsIn } from "../../../editors/power-chat/lib/message-text.js";
 import { cut } from "../webhook-formats.js";
-import { harmlessWhere, meansAll } from "../webhook-mentions.js";
+import { harmlessWhere } from "../webhook-mentions.js";
 
 /** Longer ones are posted as their beginning, with the whole as a file. */
 export const MOST_IN_A_MESSAGE = 3500;
@@ -23,8 +24,8 @@ const othersThan = (person: Named, people: readonly Named[]) =>
 
 /**
  * Whether a message speaks to a bot by name. More careful than what notifies
- * people, because every answer costs something: @everyone is nobody, and the
- * beginning of a name counts only while it is nobody else's.
+ * people, because every answer costs something: @everyone and @here are
+ * nobody, and the beginning of a name counts only while it is nobody else's.
  */
 export function speaksTo(
   content: string,

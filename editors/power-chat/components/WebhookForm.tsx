@@ -286,8 +286,8 @@ export function WebhookForm({
         <div className="min-w-0">
           <p className="text-[14px] font-medium">May notify people</p>
           <p className="text-[12.5px] leading-[1.45] text-[var(--pc-text-2)]">
-            @names and @everyone in its messages then notify people, as when a
-            person writes them.
+            @names, @everyone and @here in its messages then notify people, as
+            when a person writes them.
           </p>
         </div>
         <Switch

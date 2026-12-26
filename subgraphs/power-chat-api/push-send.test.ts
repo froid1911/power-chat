@@ -165,6 +165,20 @@ describe("who hears of a message", () => {
     expect(to().slice(2).sort()).toEqual(["bob", "cleo"]);
   });
 
+  it("is everyone who can read the channel after @here, also when away", async () => {
+    const { w, post, to } = world();
+    w.levels = { bob: "MENTIONS", cleo: "NOTHING" };
+    void post("@here lunch?");
+    await w.pass(5000);
+    expect(to()).toEqual(["bob"]);
+    w.levels = {};
+    w.blind.add("cleo");
+    void post("@here secret");
+    void post("npm i @here/pkg");
+    await w.pass(5000);
+    expect(to()).toEqual(["bob", "bob"]);
+  });
+
   it("is everyone who asked for all messages, and nobody who asked for none", async () => {
     const { w, post, to } = world();
     w.levels = { bob: "ALL", cleo: "NOTHING" };

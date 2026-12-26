@@ -1,9 +1,9 @@
 /**
  * Keeps a service's text from notifying people. Nobody asks who may use
- * @everyone, and mentions are found in several places by reading the text: so
+ * @everyone and @here, and mentions are found in several places by reading the text: so
  * the text itself is made harmless, once, before it is stored.
  */
-import { meansThem } from "../../editors/power-chat/lib/mentions.js";
+import { meansAll, meansThem } from "../../editors/power-chat/lib/mentions.js";
 import { mentionsIn } from "../../editors/power-chat/lib/message-text.js";
 import { MAX_MESSAGE_LENGTH } from "../../document-models/message-bucket/v1/modules/messages.js";
 import { cut } from "./webhook-formats.js";
@@ -29,9 +29,6 @@ export function harmless(text: string, people: readonly Person[]): string {
       people.some(({ name, former }) => meansThem(handle, { name, former })),
   );
 }
-
-/** Whether a mention is for everyone. */
-export const meansAll = (handle: string) => /^(?:everyone|here)$/i.test(handle);
 
 /** The same for the mentions that `isMeant` picks, and leaves the others. */
 export function harmlessWhere(

@@ -31,7 +31,7 @@ const LEVELS: Array<{ level: PushLevel; label: string; hint: string }> = [
   {
     level: "MENTIONS",
     label: "Only mentions",
-    hint: "@you, @everyone and replies to you",
+    hint: "@you, @everyone, @here and replies to you",
   },
   { level: "NOTHING", label: "Nothing", hint: "No notifications" },
 ];

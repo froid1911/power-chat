@@ -15,7 +15,7 @@ import type {
   BotStanding,
 } from "./api.js";
 import { AVATAR_COLORS } from "./identity.js";
-import { meansThem } from "./mentions.js";
+import { meansAll, meansThem } from "./mentions.js";
 import { mentionsIn } from "./message-text.js";
 
 const PREFIX = "bot:";
@@ -435,9 +435,7 @@ type Other = { id: string; name: string };
 
 /** The bots that a text mentions by name, among a chat's members. */
 export function botsMentioned(text: string, members: readonly Other[]) {
-  const handles = mentionsIn(text).filter(
-    (handle) => handle.toLowerCase() !== "everyone",
-  );
+  const handles = mentionsIn(text).filter((handle) => !meansAll(handle));
   if (handles.length === 0) return [];
   return members.filter(
     (member) =>

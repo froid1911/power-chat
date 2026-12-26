@@ -103,10 +103,34 @@ describe("who an @mention means", () => {
 
   it("means someone only when a name or a webhook here fits", () => {
     const means = whomNamesMean(["liberuum", "Tom Reed"], ["fleet"]);
-    const yes = ["liberuum", "LIBER", "tomreed", "tom", "everyone", "Fleet"];
+    const yes = ["liberuum", "LIBER", "tomreed", "tom", "Fleet"];
+    yes.push("everyone", "here", "Here");
     for (const handle of yes) expect(means(handle), handle).toBe(true);
-    const no = ["powerhousedao", "t", "here", "liberuum2", "flee", "every"];
+    const no = [
+      "powerhousedao",
+      "t",
+      "her",
+      "heres",
+      "liberuum2",
+      "flee",
+      "every",
+    ];
     for (const handle of no) expect(means(handle), handle).toBe(false);
+  });
+
+  it("is each person after @here, by the same rules as after @everyone", () => {
+    for (const all of ["everyone", "here"]) {
+      const yes = [`@${all}`, `Hi @${all}.`, `**@${all}**`, `> @${all}`];
+      yes.push(`(@${all})`, `- a\n- @${all}, look`, `@${all.toUpperCase()}`);
+      for (const text of yes) expect(mentions(text, "Bob"), text).toBe(true);
+      const no = [all, `\`@${all}\``, `\`\`\`\n@${all}\n\`\`\``, `a@${all}`];
+      no.push(`ann@${all}.example`, `@${all}/pkg`, `@${all}abouts`);
+      no.push(`https://a.io/@${all}`, `[x](https://a.io/@${all})`);
+      for (const text of no) expect(mentions(text, "Bob"), text).toBe(false);
+      // Even where someone took the name before it was reserved.
+      const other = { name: "Bob", others: [all] };
+      expect(mentions(`@${all}`, other)).toBe(true);
+    }
   });
 
   it("is the one with exactly that name, not one it begins", () => {

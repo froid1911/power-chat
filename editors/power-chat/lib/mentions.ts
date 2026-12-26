@@ -89,10 +89,14 @@ export type Mentioned = {
 
 const handleKey = (name: string) => mentionHandle(name).toLowerCase();
 
+/** Whether `@handle` is for all who can see the channel, online or not. */
+export const meansAll = (handle: string): boolean =>
+  /^(?:everyone|here)$/i.test(handle);
+
 /** Whether `@handle` means this person, or everyone. */
 export function meansThem(handle: string, who: Mentioned): boolean {
+  if (meansAll(handle)) return true;
   const said = handle.toLowerCase();
-  if (said === "everyone") return true;
   if (said.length < 2) return false;
   const name = handleKey(who.name);
   if (said === name) return true;
@@ -113,13 +117,13 @@ export function whomNamesMean(
   words: Iterable<string> = [],
 ): (handle: string) => boolean {
   const people = [...new Set(names)].map((name) => ({ name }));
-  const listening = new Set(["everyone"]);
-  for (const word of words) listening.add(word.toLowerCase());
+  const listening = new Set([...words].map((word) => word.toLowerCase()));
   const known = new Map<string, boolean>();
   return (handle) => {
     let is = known.get(handle);
     if (is === undefined) {
       is =
+        meansAll(handle) ||
         listening.has(handle.toLowerCase()) ||
         people.some((who) => meansThem(handle, who));
       known.set(handle, is);
@@ -129,8 +133,8 @@ export function whomNamesMean(
 }
 
 /**
- * Whether a message mentions this person by name or @everyone. The server
- * counts mentions with it too, so the app and the badge agree.
+ * Whether a message mentions this person by name, @everyone or @here. The
+ * server counts mentions with it too, so the app and the badge agree.
  */
 export function mentions(content: string, who: string | Mentioned): boolean {
   const person = typeof who === "string" ? { name: who } : who;

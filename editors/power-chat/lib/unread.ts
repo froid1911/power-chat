@@ -304,7 +304,7 @@ function serverIdOf(drive: { state?: unknown }): string | null {
 
 /**
  * The badge Connect shows on a Power Chat drive: the red number counts
- * mentions of you, @everyone and replies to you; with none, a mark says
+ * mentions of you, @everyone, @here and replies to you; with none, a mark says
  * there are unread messages.
  */
 export function useChatDriveBadge(drive: {
