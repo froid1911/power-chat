@@ -32,6 +32,8 @@ export type ChatEventKind =
   | "BOT_WORK"
   /** The standing jobs of a channel are other ones now: ask for them again. */
   | "BOT_JOB"
+  /** A change that a bot proposed in another app is further than it was. */
+  | "BOT_CHANGE"
   /** Something changed about a bot's longer task, or in its room. */
   | "BOT_TASK"
   /** They read a channel up to `at`: for their other devices. */
@@ -49,6 +51,9 @@ export type ChatEvent = {
   emoji?: string;
   botWork?: Work;
   botTask?: Task;
+  /** Which change it is; everybody gets to see it with their own eyes. */
+  changeId?: string;
+  botChange?: unknown;
   /** Who should hear of it though they are no longer in it; never sent out. */
   also?: string[];
   /** The one person it is for, on whichever devices; never sent out. */

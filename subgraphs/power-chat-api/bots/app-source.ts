@@ -43,6 +43,14 @@ export type AppSource = {
     data?: Record<string, unknown> | null;
     errors?: ReadonlyArray<{ message: string }>;
   }>;
+  canWrite(documentId: string, address: string): Promise<boolean>;
+  /** Has a subgraph here change something, as someone. */
+  change(
+    subgraph: string,
+    mutation: string,
+    variables: Record<string, unknown>,
+    address: string,
+  ): ReturnType<AppSource["ask"]>;
 };
 
 const DRIVES = ["powerhouse/document-drive", "powerhouse/reactor-drive"];
@@ -159,6 +167,25 @@ export function appsOn(source: AppSource): AppsDeps {
     },
     mayRead: (documentId, memberId) =>
       source.canRead(documentId, walletOf(memberId)),
+    async mayWrite(documentId, memberId) {
+      const address = walletOf(memberId);
+      // Where everything is open, a guest is still nobody in particular.
+      return address !== undefined && source.canWrite(documentId, address);
+    },
+    async change(owner, subgraph, mutation, values = {}) {
+      const address = walletOf(owner);
+      if (!address) throw new Error("only a signed-in owner changes anything");
+      const { data, errors } = await source.change(
+        subgraph ?? ALL_DOCUMENTS,
+        mutation,
+        values,
+        address,
+      );
+      if (errors?.length || !data) {
+        throw new Error(errors?.at(0)?.message ?? "no answer");
+      }
+      return data;
+    },
     async readsAllIn(driveId, memberId) {
       if (!source.hasLists) return true;
       const address = walletOf(memberId);

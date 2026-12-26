@@ -7,6 +7,7 @@ import {
   type Assistant,
   ASSISTANTS,
   type AssistantAnswer,
+  type AssistantChange,
   type AssistantCtx,
   type AssistantTool,
 } from "./assistants.js";
@@ -63,12 +64,24 @@ const salesOffer = (more: Partial<Assistant> = {}) =>
     ...more,
   });
 
+const change = (name: string): AssistantChange => ({
+  ...{ name, label: `Do ${name}`, about: "", careful: false },
+  description: `Does ${name}.`,
+  parameters: { type: "object", properties: { map: { type: "string" } } },
+  plan: (_, { driveId }) =>
+    Promise.resolve({
+      ...{ title: name, lines: [], touches: [driveId], basis: "r1", todo: {} },
+    }),
+  run: () => Promise.resolve(answer("Done.")),
+});
+
 type Row = { drive: string; topics?: string[]; types?: string[] };
 
 /** What the AI has for one question about these drives. */
 async function question(
   rows: Row[] = [{ drive: "vault-1" }],
   audience: string[] = ["cleo"],
+  modes: Record<string, string> = {},
 ) {
   const world = standInApps();
   const drives = fillApps(world);
@@ -81,6 +94,9 @@ async function question(
     kind: types ? ("RECORDS" as const) : ("VAULT" as const),
     topics: topics ? JSON.stringify(topics) : null,
     types: JSON.stringify(types ?? []),
+    get changes() {
+      return JSON.stringify(modes);
+    },
   }));
   const door = new AppDoor({
     apps: world.deps,
@@ -99,7 +115,9 @@ async function question(
     world.deps,
     () => START,
     () => Promise.resolve(new Map([[CLEO.toLowerCase(), "Cleo"]])),
+    { isTrial: false, askerId: "cleo", asked: "", idOf: (of) => of },
   );
+  drives.vault.writers = new Set(["ann", "cleo"]);
   await tools.offers.begin();
   const list: BotTool[] = tools.tools();
   tools.offers.addTo(list);
@@ -117,7 +135,7 @@ async function question(
   const { guides } = tools.offers;
   return {
     ...{ world, drives, works, warnings, clock },
-    ...{ door, list, call, names, guides },
+    ...{ door, list, call, names, guides, modes },
   };
 }
 const OWN = ["search_vault", "read_note", "vault_changes", "vault_sources"];
@@ -423,8 +441,67 @@ describe("whatever an app does", () => {
   });
 
   it("may bring more than is known here", async () => {
-    registry.set(VAULT, { ...offer(), changes: [{ name: "Add a source" }] });
+    registry.set(VAULT, { ...offer(), sounds: [{ name: "Bell" }] });
     expect((await question()).names()).toEqual([...OWN, "list_maps"]);
+  });
+
+  it.each([
+    ["no list", { careful: true }],
+    ["no name", [{ ...change("a"), name: "" }]],
+    ["no label", [{ ...change("a"), label: " " }]],
+    ["nothing said of its weight", [{ ...change("a"), careful: undefined }]],
+    ["no plan", [change("a"), { ...change("b"), plan: undefined }]],
+    ["no schema", [{ ...change("a"), parameters: "none" }]],
+    ["the name of a tool", [change("list_maps")]],
+    ["the same name twice", [change("a"), change("a")]],
+    ["too many", Array.from({ length: 21 }, (_, n) => change(`c${n}`))],
+  ])("can change nothing with %s, and is read all the same", async (_, own) => {
+    registry.set(VAULT, { ...offer(), changes: own });
+    const { names, warnings } = await question(
+      [{ drive: "vault-1" }],
+      ["cleo"],
+      {
+        a: "ASK",
+        list_maps: "ASK",
+      },
+    );
+    expect(names()).toEqual([...OWN, "list_maps"]);
+    expect(warnings).toEqual([`what ${VAULT} lets bots change can't be used`]);
+    expect((await question()).warnings).toEqual([]);
+  });
+
+  it("has its changes among its tools, as far as they are allowed", async () => {
+    const changes = [change("add_map"), change("drop_map")];
+    registry.set(VAULT, { ...offer(), changes });
+    const all = await question([{ drive: "vault-1" }], ["cleo"], {
+      add_map: "ASK",
+      gone: "DIRECT",
+    });
+    expect(all.names()).toEqual([...OWN, "list_maps", "add_map"]);
+    expect(all.list.at(-1)?.description).toMatch(
+      /^Prepares a change for a card.*Does add_map\.$/,
+    );
+    expect(await all.call("add_map", { map: "x" })).toContain(
+      "A card for this goes under your answer.",
+    );
+    // Switched off while the AI is at it.
+    all.modes.add_map = "OFF";
+    expect(await all.call("add_map")).toContain("may not be changed from here");
+    // It counts for what goes along with each step, as a tool does.
+    const long = {
+      ...change("add_map"),
+      description: "Read this. ".repeat(300),
+    };
+    const more = { ...change("drop_map"), description: long.description };
+    registry.set(VAULT, { ...offer(), changes: [long, more] });
+    const later = await question([{ drive: "vault-1" }], ["cleo"], {
+      add_map: "ASK",
+      drop_map: "ASK",
+    });
+    expect(later.names()).toEqual([...OWN, "open_app"]);
+    expect(await later.call("open_app")).toContain(
+      "you have these tools, too: list_maps, add_map, drop_map.",
+    );
   });
 
   it("isn't used if it fails when it is looked at", async () => {
