@@ -5,6 +5,7 @@
 import { ph } from "document-model";
 import { PLAYER_KINDS } from "./previews.js";
 import { NAME_KINDS } from "./renown.js";
+import { RESULTS, SIGNATURES } from "./webhook-store.js";
 
 export const PowerChatReaction = ph.object("PowerChatReaction", {
   fields: {
@@ -97,6 +98,88 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     summarizedBy: ph.String(),
     /** Whether it knows who is calling; an open one believes any id. */
     checksIdentity: ph.Boolean({ required: true }),
+    /** Whether services can write into channels through webhooks. */
+    webhooks: ph.Boolean({ required: true }),
+  },
+});
+
+export const PowerChatWebhookSignature = ph.enum("PowerChatWebhookSignature", {
+  description:
+    "How a delivery proves who sent it: as GitHub signs, as Stripe signs, with the secret itself in a header, or with an HMAC-SHA256 of the body in a header.",
+  values: SIGNATURES,
+});
+
+export const PowerChatWebhookStanding = ph.enum("PowerChatWebhookStanding", {
+  description:
+    "Only one that is ON writes messages. MAKER_GONE: whoever is responsible for it is no longer an administrator.",
+  values: ["ON", "PAUSED", "MAKER_GONE", "CHANNEL_GONE"],
+});
+
+export const PowerChatWebhookResult = ph.enum("PowerChatWebhookResult", {
+  description:
+    "TAKEN became a message; IGNORED was understood and isn't shown in the chat; REFUSED can't be taken as it is; FAILED may come again.",
+  values: RESULTS,
+});
+
+export const PowerChatWebhook = ph.object("PowerChatWebhook", {
+  description:
+    "Lets a service write into one channel. For the chat's administrators.",
+  fields: {
+    id: ph.String({ required: true }),
+    name: ph.String({ required: true }),
+    color: ph.String(),
+    /** A small picture, as a data URL. */
+    picture: ph.String(),
+    channelId: ph.String({ required: true }),
+    /**
+     * The address for the service. Only a path when the Switchboard doesn't
+     * know its public address: then its origin goes in front.
+     */
+    url: ph.String({ required: true }),
+    signature: ph.ref(PowerChatWebhookSignature, { required: true }),
+    /** The header a TOKEN or HMAC is read from; null for the usual one. */
+    signatureHeader: ph.String(),
+    /** The secret itself is never given out again. */
+    hasSecret: ph.Boolean({ required: true }),
+    /** Whether @names, @everyone and @here in its messages notify people. */
+    mentions: ph.Boolean({ required: true }),
+    standing: ph.ref(PowerChatWebhookStanding, { required: true }),
+    /** The administrator it writes for. */
+    madeBy: ph.String({ required: true }),
+    madeByName: ph.String({ required: true }),
+    createdAt: ph.String({ required: true }),
+    /** The newest delivery. */
+    lastAt: ph.String(),
+    lastResult: ph.ref(PowerChatWebhookResult),
+  },
+});
+
+export const PowerChatWebhookDelivery = ph.object("PowerChatWebhookDelivery", {
+  description: "What became of something a service sent. Never what was in it.",
+  fields: {
+    id: ph.String({ required: true }),
+    at: ph.String({ required: true }),
+    result: ph.ref(PowerChatWebhookResult, { required: true }),
+    /** Why it didn't become a message, for people. */
+    reason: ph.String(),
+    /** Such as "Discord", "Slack", "GitHub: push", "Text" or "Test". */
+    kind: ph.String(),
+    bytes: ph.Int({ required: true }),
+    /** How many alike this stands for: refusals in a flood share one. */
+    count: ph.Int({ required: true }),
+    /** The message it became. */
+    messageId: ph.String(),
+  },
+});
+
+export const PowerChatWebhookFace = ph.object("PowerChatWebhookFace", {
+  description: "How a webhook looks beside its messages.",
+  fields: {
+    /** The author id of its messages. */
+    id: ph.String({ required: true }),
+    name: ph.String({ required: true }),
+    color: ph.String(),
+    picture: ph.String(),
   },
 });
 

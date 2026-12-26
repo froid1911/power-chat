@@ -89,6 +89,76 @@ export type ChatFeatures = {
   summarizedBy: string | null;
   /** Whether it knows who is calling; an open one believes any id. */
   checksIdentity: boolean;
+  /**
+   * Whether services can write into a channel over a webhook. An older
+   * Switchboard, which has none, doesn't say.
+   */
+  webhooks?: boolean;
+};
+/** How a webhook makes sure that a message comes from its service. */
+export type WebhookSignature = "NONE" | "GITHUB" | "STRIPE" | "TOKEN" | "HMAC";
+/** Whether it writes; only one that is ON does. */
+export type WebhookStanding = "ON" | "PAUSED" | "MAKER_GONE" | "CHANNEL_GONE";
+export type WebhookResult = "TAKEN" | "IGNORED" | "REFUSED" | "FAILED";
+/** An address over which a service writes into one channel. */
+export type Webhook = {
+  id: string;
+  name: string;
+  color: string | null;
+  /** A data URL. */
+  picture: string | null;
+  channelId: string;
+  /** Whole, or a path on the Switchboard: see `ChatApi.webhookUrl`. */
+  url: string;
+  signature: WebhookSignature;
+  /** Where a token or signature is read from; null for the usual one. */
+  signatureHeader: string | null;
+  /** The secret itself is never given out again. */
+  hasSecret: boolean;
+  /** Whether @names and @everyone in its messages notify people. */
+  mentions: boolean;
+  standing: WebhookStanding;
+  /** Who answers for it: it stops when they are no administrator any more. */
+  madeBy: string;
+  madeByName: string;
+  createdAt: string;
+  lastAt: string | null;
+  lastResult: WebhookResult | null;
+};
+/** What someone sets; the rest is the server's. */
+export type WebhookInput = Pick<
+  Webhook,
+  | "name"
+  | "color"
+  | "picture"
+  | "channelId"
+  | "signature"
+  | "signatureHeader"
+  | "mentions"
+> & {
+  /** Null keeps the one there is. */
+  secret: string | null;
+};
+export type WebhookDelivery = {
+  id: string;
+  at: string;
+  result: WebhookResult;
+  /** Why not, for people; null when it was taken. */
+  reason: string | null;
+  /** "GitHub: push", "Text"; null when that can't be told. */
+  kind: string | null;
+  bytes: number;
+  /** How many alike this one stands for. */
+  count: number;
+  messageId: string | null;
+};
+/** How a webhook looks beside its messages. */
+export type WebhookFace = {
+  /** As messages name their author: `webhook:` and its id. */
+  id: string;
+  name: string;
+  color: string | null;
+  picture: string | null;
 };
 /** A call in a conversation that rings or runs now. */
 export type TalkCall = {
@@ -376,6 +446,9 @@ const RECORDING =
   "id title state startedBy startedAt endedAt problem audioUntil people { id name } agreed mine vault { state driveId driveName sourceId }";
 const MEETING_VAULT =
   "driveId driveName setBy allowed runs workflowId ownWorkflowId choices { id name }";
+const WEBHOOK =
+  "id name color picture channelId url signature signatureHeader hasSecret mentions standing madeBy madeByName createdAt lastAt lastResult";
+const DELIVERY = "id at result reason kind bytes count messageId";
 const REPLY =
   "id authorId authorName authorColor content deleted attachmentCount";
 export const MESSAGE = `id serverId channelId bucketId authorId authorName authorColor content createdAt editedAt deleted replyToId reply { ${REPLY} } reactions { emoji count userIds } attachments { id ref fileName mimeType sizeBytes width height }`;
@@ -815,11 +888,19 @@ export class ChatApi {
    * nothing. Fails when it can't be reached: that says nothing about it.
    */
   async features(): Promise<ChatFeatures> {
-    try {
+    const ask = async (newer: string) => {
       const data = await this.call<{ powerChatFeatures: ChatFeatures }>(
-        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice recording recordingsPath recordingDays transcribedBy summarizedBy checksIdentity } }`,
+        `{ powerChatFeatures { files filesPath leavePath maxFileBytes maxFiles blockedFileTypes virusScan gifs voice recording recordingsPath recordingDays transcribedBy summarizedBy checksIdentity${newer} } }`,
       );
       return data.powerChatFeatures;
+    };
+    try {
+      // One that doesn't know the newest refuses to tell the rest, too. It is
+      // asked for it again next time: it may have been updated since.
+      return await ask(" webhooks").catch((error: unknown) => {
+        if (!isUnknownThere(error)) throw error;
+        return ask("");
+      });
     } catch (error) {
       if ((error as ChatApiError).code === "UNREACHABLE") throw error;
       return {
@@ -1342,6 +1423,111 @@ export class ChatApi {
       `mutation($serverId:String!,$actorId:String!,$allowed:Boolean!){ powerChatAllowGuests(serverId:$serverId,actorId:$actorId,allowed:$allowed) }`,
       { serverId, actorId, allowed },
     );
+  }
+
+  // ── webhooks ────────────────────────────────────────────────────────────
+
+  /** All webhooks of a chat, for its administrators. */
+  async webhooks(serverId: string, userId: string): Promise<Webhook[]> {
+    const data = await this.call<{ powerChatWebhooks: Webhook[] }>(
+      `query($serverId:String!,$userId:String!){ powerChatWebhooks(serverId:$serverId,userId:$userId){ ${WEBHOOK} } }`,
+      { serverId, userId },
+    );
+    return data.powerChatWebhooks;
+  }
+
+  /** What came to one lately, the newest first. */
+  async webhookDeliveries(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+  ): Promise<WebhookDelivery[]> {
+    const data = await this.call<{
+      powerChatWebhookDeliveries: WebhookDelivery[];
+    }>(
+      `query($serverId:String!,$userId:String!,$webhookId:String!){ powerChatWebhookDeliveries(serverId:$serverId,userId:$userId,webhookId:$webhookId){ ${DELIVERY} } }`,
+      { serverId, userId, webhookId },
+    );
+    return data.powerChatWebhookDeliveries;
+  }
+
+  /** How the webhooks of a chat look, for everyone in it. */
+  async webhookFaces(serverId: string): Promise<WebhookFace[]> {
+    const data = await this.call<{ powerChatWebhookFaces: WebhookFace[] }>(
+      `query($serverId:String!,$viewerId:String!){ powerChatWebhookFaces(serverId:$serverId,viewerId:$viewerId){ id name color picture } }`,
+      { serverId, viewerId: this.viewerId },
+    );
+    return data.powerChatWebhookFaces;
+  }
+
+  /** Makes a webhook, or changes the one with that id. */
+  async saveWebhook(
+    serverId: string,
+    userId: string,
+    webhookId: string | null,
+    input: WebhookInput,
+  ): Promise<Webhook> {
+    const data = await this.call<{ powerChatSaveWebhook: Webhook }>(
+      `mutation($serverId:String!,$userId:String!,$webhookId:String,$name:String!,$color:String,$picture:String,$channelId:String!,$signature:PowerChatWebhookSignature!,$signatureHeader:String,$secret:String,$mentions:Boolean!){ powerChatSaveWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId,name:$name,color:$color,picture:$picture,channelId:$channelId,signature:$signature,signatureHeader:$signatureHeader,secret:$secret,mentions:$mentions){ ${WEBHOOK} } }`,
+      { serverId, userId, webhookId, ...input },
+    );
+    return data.powerChatSaveWebhook;
+  }
+
+  /** Not paused any more, it is the caller who answers for it. */
+  async pauseWebhook(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+    paused: boolean,
+  ): Promise<Webhook> {
+    const data = await this.call<{ powerChatPauseWebhook: Webhook }>(
+      `mutation($serverId:String!,$userId:String!,$webhookId:String!,$paused:Boolean!){ powerChatPauseWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId,paused:$paused){ ${WEBHOOK} } }`,
+      { serverId, userId, webhookId, paused },
+    );
+    return data.powerChatPauseWebhook;
+  }
+
+  /** Gives it a new address; the old one is dead at once. */
+  async renewWebhook(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+  ): Promise<Webhook> {
+    const data = await this.call<{ powerChatRenewWebhook: Webhook }>(
+      `mutation($serverId:String!,$userId:String!,$webhookId:String!){ powerChatRenewWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId){ ${WEBHOOK} } }`,
+      { serverId, userId, webhookId },
+    );
+    return data.powerChatRenewWebhook;
+  }
+
+  /** Has it write a test message, and says how that went. */
+  async testWebhook(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+  ): Promise<WebhookDelivery> {
+    const data = await this.call<{ powerChatTestWebhook: WebhookDelivery }>(
+      `mutation($serverId:String!,$userId:String!,$webhookId:String!){ powerChatTestWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId){ ${DELIVERY} } }`,
+      { serverId, userId, webhookId },
+    );
+    return data.powerChatTestWebhook;
+  }
+
+  async deleteWebhook(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+  ): Promise<void> {
+    await this.call(
+      `mutation($serverId:String!,$userId:String!,$webhookId:String!){ powerChatDeleteWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId) }`,
+      { serverId, userId, webhookId },
+    );
+  }
+
+  /** A webhook's whole address, to give to its service. */
+  webhookUrl({ url }: Pick<Webhook, "url">): string {
+    return new URL(url, new URL(this.graphqlBase).origin).toString();
   }
 
   // ── access to the drive ─────────────────────────────────────────────────

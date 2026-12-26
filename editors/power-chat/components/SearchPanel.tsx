@@ -9,7 +9,7 @@ import { anyOf, fromFound } from "../lib/found.js";
 import { useNames } from "../lib/profiles.js";
 import type { ServerState } from "../lib/server.js";
 import { CloseIcon, HashIcon } from "./icons.js";
-import { Avatar, IconButton } from "./ui.js";
+import { Avatar, IconButton, WebhookBadge } from "./ui.js";
 
 function highlight(text: string, words: string[]): ReactNode[] {
   if (words.length === 0) return [text];
@@ -117,6 +117,7 @@ export function SearchPanel({
                     <span className="truncate text-[14px] font-semibold">
                       {nameOf(message.authorId, message.authorName)}
                     </span>
+                    <WebhookBadge authorId={message.authorId} />
                     <span className="shrink-0 text-[11.5px] text-[var(--pc-text-3)]">
                       {stamp(message.createdAt, is24h)}
                     </span>

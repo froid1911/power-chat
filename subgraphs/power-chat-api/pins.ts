@@ -123,22 +123,25 @@ export class Pins<M extends Pinned> {
         { extensions: { code: "TOO_MANY_PINNED" } },
       );
     }
-    const { numInsertedOrUpdatedRows } = await db
+    // The row itself says so: PGlite doesn't count what it inserts.
+    const added = await db
       .insertInto("pins")
       .values(pin)
       .onConflict((oc) => oc.doNothing())
+      .returning("message_id")
       .executeTakeFirst();
-    return (numInsertedOrUpdatedRows ?? 0n) > 0n;
+    return added !== undefined;
   }
 
   /** Takes a pin away. Says whether there was one. */
   async remove(messageId: string): Promise<boolean> {
     const db = await this.db();
-    const { numDeletedRows } = await db
+    const gone = await db
       .deleteFrom("pins")
       .where("message_id", "=", messageId)
-      .executeTakeFirst();
-    return numDeletedRows > 0n;
+      .returning("message_id")
+      .execute();
+    return gone.length > 0;
   }
 
   private rowsOf(

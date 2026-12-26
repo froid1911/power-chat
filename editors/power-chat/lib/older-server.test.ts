@@ -67,6 +67,18 @@ it("runs no web page, which is no reason to do without files", async () => {
   expect(await api.runUrl()).toBe(`https://sb.example${path}`);
 });
 
+it("has no webhooks, and tells the rest of what it offers", async () => {
+  serve("webhooks", { powerChatFeatures: { filesPath: "/files" } });
+  const features = await api.features();
+  expect(features.filesPath).toBe("/files");
+  expect(features.webhooks).toBeUndefined();
+  expect(asked).toHaveLength(2);
+  // Updated since: it is asked again, not remembered as an old one.
+  serve(null, { powerChatFeatures: { filesPath: "/files", webhooks: true } });
+  expect((await api.features()).webhooks).toBe(true);
+  expect(asked).toHaveLength(1);
+});
+
 it("says any other error as it is", async () => {
   vi.stubGlobal("fetch", () =>
     Promise.resolve(Response.json({ errors: [{ message: "Sign in" }] })),

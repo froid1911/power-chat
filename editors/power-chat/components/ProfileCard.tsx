@@ -20,6 +20,7 @@ import { useNarrow } from "../lib/narrow.js";
 import { placeCard, type Side } from "../lib/place.js";
 import { useDetails, useNames, useRenownPage } from "../lib/profiles.js";
 import { type ServerState, visibleChannels } from "../lib/server.js";
+import { isWebhook } from "../lib/webhooks.js";
 import {
   CheckIcon,
   CloseIcon,
@@ -42,7 +43,10 @@ export const ShowProfile = createContext<
   ((profile: ShownProfile) => void) | null
 >(null);
 
-/** Someone's picture or name. Clicked, it shows their profile. */
+/**
+ * Someone's picture or name. Clicked, it shows their profile. A webhook has
+ * none, nor can anyone write to it or call it.
+ */
 export function PersonButton({
   person,
   side = "beside",
@@ -53,7 +57,14 @@ export function PersonButton({
   side?: Side;
 }) {
   const show = useContext(ShowProfile);
-  if (!show) return <span className={props.className}>{children}</span>;
+  if (!show || isWebhook(person.id)) {
+    const { className, style } = props;
+    return (
+      <span className={className} style={style}>
+        {children}
+      </span>
+    );
+  }
   return (
     <button
       type="button"

@@ -1,0 +1,196 @@
+/** How webhooks look in the chat and in the settings, drawn without a browser. */
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import type { ChatApi, ChatMessage, Webhook } from "../lib/api.js";
+import type { ServerState } from "../lib/server.js";
+import type { MessageActions } from "./MessageItem.js";
+
+// Drawn once, as on a server: a store is what it is now.
+vi.mock("react", async (real) => ({
+  ...(await real<object>()),
+  useSyncExternalStore: (_watch: unknown, now: () => unknown) => now(),
+}));
+vi.mock("@powerhousedao/reactor-browser", async (real) => ({
+  ...(await real<object>()),
+  useRenown: () => null,
+  useRenownUrl: () => undefined,
+}));
+vi.mock("./LinkPreviews.js", () => ({ LinkPreviews: () => null }));
+vi.mock("./MessageFiles.js", () => ({
+  MessageFiles: () => null,
+  GifEmbed: () => null,
+}));
+const kept = new Map<string, string>();
+vi.stubGlobal("localStorage", {
+  getItem: (key: string) => kept.get(key) ?? null,
+  setItem: (key: string, value: string) => void kept.set(key, value),
+});
+
+const { MessageItem } = await import("./MessageItem.js");
+const { ShowProfile } = await import("./ProfileCard.js");
+const { WebhookForm } = await import("./WebhookForm.js");
+const { WebhookGuide } = await import("./WebhookGuide.js");
+const { WebhookDetails } = await import("./WebhookDetails.js");
+
+const draw = (what: ReactNode) => renderToStaticMarkup(what);
+const nothing = () => undefined;
+
+const message = (more: Partial<ChatMessage>): ChatMessage => ({
+  id: "m1",
+  serverId: "s1",
+  channelId: "general",
+  bucketId: "b1",
+  authorId: "0x1",
+  authorName: "GitHub",
+  authorColor: null,
+  content: "Hello",
+  createdAt: "2026-12-26T10:00:00.000Z",
+  editedAt: null,
+  deleted: false,
+  replyToId: null,
+  reply: null,
+  reactions: [],
+  attachments: [],
+  ...more,
+});
+const inChat = (shown: ChatMessage) =>
+  draw(
+    <ShowProfile.Provider value={nothing}>
+      <MessageItem
+        message={shown}
+        grouped={false}
+        meId="0x2"
+        who={{ name: "Ada" }}
+        canModerate={false}
+        highlighted={false}
+        is24h
+        wide={false}
+        actions={{} as MessageActions}
+      />
+    </ShowProfile.Provider>,
+  );
+
+describe("a message from a webhook", () => {
+  it("has a badge, and opens no profile from the name or the picture", () => {
+    const html = inChat(message({ authorId: "webhook:w1" }));
+    expect(html).toContain(">Webhook</span>");
+    expect(html).not.toContain("Profile of");
+    expect(html).not.toContain("<button");
+  });
+  it("is told from one of a person with the same name", () => {
+    const html = inChat(message({}));
+    expect(html).not.toContain(">Webhook</span>");
+    expect(html).toContain("Profile of GitHub");
+  });
+  it("has the badge where it is quoted, too", () => {
+    const reply = {
+      id: "m0",
+      authorId: "webhook:w1",
+      authorName: "GitHub",
+      authorColor: null,
+      content: "2 commits",
+      deleted: false,
+      attachmentCount: 0,
+    };
+    const html = inChat(message({ replyToId: "m0", reply }));
+    expect(html).toContain(">Webhook</span>");
+  });
+});
+
+const state = {
+  members: [{ id: "0x2", name: "Ada" }],
+  categories: [],
+  channels: [
+    { id: "general", name: "general", kind: "TEXT", private: false },
+    { id: "plans", name: "plans", kind: "TEXT", private: true },
+    { id: "lounge", name: "lounge", kind: "VOICE", private: false },
+  ],
+} as unknown as ServerState;
+const ADDRESS = "https://sb.example/hook/w1/very-secret";
+const webhook = (more: Partial<Webhook> = {}): Webhook => ({
+  id: "w1",
+  name: "GitHub",
+  color: null,
+  picture: null,
+  channelId: "plans",
+  url: ADDRESS,
+  signature: "GITHUB",
+  signatureHeader: null,
+  hasSecret: true,
+  mentions: false,
+  standing: "ON",
+  madeBy: "0x3",
+  madeByName: "Bob",
+  createdAt: "2026-12-20T10:00:00.000Z",
+  lastAt: null,
+  lastResult: null,
+  ...more,
+});
+
+describe("the settings of a webhook", () => {
+  const form = (of: Webhook | null) =>
+    draw(
+      <WebhookForm
+        state={state}
+        webhook={of}
+        busy={false}
+        onSave={nothing}
+        onCancel={nothing}
+      />,
+    );
+  const details = (of: Webhook) =>
+    draw(
+      <WebhookDetails
+        state={state}
+        me={{ id: "0x2", name: "Ada", color: "#fff", signedIn: true }}
+        api={{ webhookUrl: () => ADDRESS } as unknown as ChatApi}
+        serverId="s1"
+        driveId={null}
+        run={() => Promise.resolve(true)}
+        manage={() => Promise.resolve()}
+        busy={false}
+        webhook={of}
+        change={() => Promise.resolve(true)}
+        onEdit={nothing}
+        onDelete={nothing}
+        onBack={nothing}
+      />,
+    );
+
+  it("keep the secret that is set, and mark a private channel", () => {
+    const html = form(webhook());
+    expect(html).toContain("Leave this empty to keep it");
+    expect(html).toContain("🔒 plans (private)");
+    expect(html).not.toContain("lounge");
+  });
+  it("ask for another channel when the one it had is gone", () => {
+    expect(form(webhook({ channelId: "gone" }))).toContain("Choose a channel");
+    expect(form(null)).not.toContain("Choose a channel");
+  });
+  it("show no address before someone asks for it, nor in the guide", () => {
+    expect(details(webhook())).not.toContain("very-secret");
+    expect(details(webhook({ signature: "NONE" }))).not.toContain(
+      "very-secret",
+    );
+    const guide = (shown: boolean) =>
+      draw(
+        <WebhookGuide
+          webhook={webhook({ signature: "NONE" })}
+          address={ADDRESS}
+          shown={shown}
+          first
+        />,
+      );
+    expect(guide(false)).not.toContain("very-secret");
+    expect(guide(true)).toContain("very-secret");
+  });
+  it("offer to take it over only when its maker is gone", () => {
+    expect(details(webhook())).toContain(">Pause<");
+    expect(details(webhook({ standing: "PAUSED" }))).toContain(">Resume<");
+    const html = details(webhook({ standing: "MAKER_GONE" }));
+    expect(html).toContain(">Take over<");
+    expect(html).toContain("name of Bob");
+    expect(html).not.toContain(">Resume<");
+  });
+});

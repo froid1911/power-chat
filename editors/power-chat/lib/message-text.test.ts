@@ -93,7 +93,7 @@ describe("a line of a message", () => {
       "see [link https://a.io/b_(c) as the [b docs]] now",
     );
     expect(line('[a](https://a.io "Title") [b](<https://b.io>)')).toBe(
-      "[link https://a.io as a] [link https://b.io as b]",
+      "[link https://a.io as a] [link https://b.io as b quiet]",
     );
     expect(line("![chart](https://a.io/c.png)")).toBe(
       "[link https://a.io/c.png as chart]",

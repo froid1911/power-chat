@@ -133,13 +133,14 @@ export function piecesOf(text: string, depth = 0): Piece[] {
       // As it is written, so that everyone sees where it leads.
       const start = whole.indexOf("](") + 2;
       add(whole.slice(0, start));
-      add({ is: "link", to });
+      add({ is: "link", to, ...(at.to1 && { quiet: true }) });
       add(whole.slice(start).replace(to, ""));
     } else if (to)
       add({
         is: "link",
         to,
         ...(at.label.trim() && { in: withoutLinks(inside(at.label)) }),
+        ...(at.to1 && { quiet: true }),
       });
     else if (at.quiet) add({ is: "link", to: at.quiet, quiet: true });
     else if (at.link) add({ is: "link", to: at.link });

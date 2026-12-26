@@ -17,6 +17,8 @@ import {
 import type { ChatApi, OwnProfile, Profile } from "./api.js";
 import { type Details, freshDetails, knownDetails } from "./details.js";
 import { type Pictures, picturesAt } from "./pictures.js";
+import type { WebhookFaces } from "./webhook-faces.js";
+import { isWebhook } from "./webhooks.js";
 
 /** How often an open window looks for changes made at Renown. */
 const LOOK_EVERY_MS = 60_000;
@@ -27,9 +29,16 @@ type Profiles = {
   former: readonly string[];
   /** Null where nobody has a Renown profile. */
   pictures: Pictures | null;
+  /** The pictures of webhooks, which aren't people. */
+  faces: WebhookFaces | null;
 };
 
-const NOBODY: Profiles = { people: new Map(), former: [], pictures: null };
+const NOBODY: Profiles = {
+  people: new Map(),
+  former: [],
+  pictures: null,
+  faces: null,
+};
 const ProfilesContext = createContext<Profiles>(NOBODY);
 
 export function ProfilesProvider({
@@ -39,6 +48,7 @@ export function ProfilesProvider({
   myId,
   signedIn,
   onServerChange,
+  faces,
   children,
 }: {
   api: ChatApi;
@@ -49,6 +59,7 @@ export function ProfilesProvider({
   signedIn: boolean;
   /** Calls back when the server's members may have changed. */
   onServerChange: (listener: () => void) => () => void;
+  faces: WebhookFaces;
   children: ReactNode;
 }) {
   const [found, setFound] = useState<{
@@ -107,8 +118,8 @@ export function ProfilesProvider({
     };
   }, [api, serverId, fromRenown, pictures, myId, signedIn, onServerChange]);
   const value = useMemo(
-    (): Profiles => ({ ...found, pictures }),
-    [found, pictures],
+    (): Profiles => ({ ...found, pictures, faces }),
+    [found, pictures, faces],
   );
   return (
     <ProfilesContext.Provider value={value}>
@@ -148,25 +159,22 @@ export function useNames(): (userId: string, name: string) => string {
 }
 
 /**
- * Someone's picture, ready to show. Null without one, undefined until that
- * is known and when it can't be loaded.
+ * Someone's picture, or a webhook's, ready to show. Null without one,
+ * undefined until that is known and when it can't be loaded.
  */
 export function usePicture(
   userId: string | undefined,
 ): string | null | undefined {
-  const { pictures } = useContext(ProfilesContext);
+  const { pictures, faces } = useContext(ProfilesContext);
   const address =
-    pictures && userId && /^0x[\da-f]{40}$/i.test(userId)
-      ? userId.toLowerCase()
-      : null;
+    userId && /^0x[\da-f]{40}$/i.test(userId) ? userId.toLowerCase() : null;
+  const webhook = userId && isWebhook(userId) ? userId : null;
+  const [from, id] = webhook ? [faces, webhook] : [pictures, address];
   const watch = useCallback(
-    (changed: () => void) =>
-      pictures && address ? pictures.watch(address, changed) : () => {},
-    [pictures, address],
+    (changed: () => void) => (from && id ? from.watch(id, changed) : () => {}),
+    [from, id],
   );
-  return useSyncExternalStore(watch, () =>
-    pictures && address ? pictures.of(address) : null,
-  );
+  return useSyncExternalStore(watch, () => (from && id ? from.of(id) : null));
 }
 
 /**

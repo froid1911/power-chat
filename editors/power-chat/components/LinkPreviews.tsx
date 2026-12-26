@@ -31,7 +31,7 @@ import {
 import { useNames } from "../lib/profiles.js";
 import { CloseIcon, PlayIcon } from "./icons.js";
 import { GifEmbed, PlayCard, useFile, useSeen } from "./MessageFiles.js";
-import { Avatar } from "./ui.js";
+import { Avatar, WebhookBadge } from "./ui.js";
 
 const BOX =
   "max-w-full rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)] max-md:w-full!";
@@ -531,6 +531,7 @@ function LinkedMessage(props: {
           size={20}
         />
         <span className="truncate text-[13.5px] font-semibold">{name}</span>
+        <WebhookBadge authorId={message.authorId} />
         <time
           dateTime={message.createdAt}
           className="shrink-0 text-[12px] text-[var(--pc-text-3)]"

@@ -1,5 +1,5 @@
 /** What the pages of the server settings share. */
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ChatApi } from "../lib/api.js";
 import type { Me } from "../lib/identity.js";
 import type { Role, ServerState } from "../lib/server.js";
@@ -59,9 +59,22 @@ export function Confirm({
   onConfirm: () => void;
 }) {
   const [asking, setAsking] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const answered = useRef(false);
+  useEffect(() => {
+    // Answered, the keyboard goes on where it was, unless it has a place.
+    if (asking || busy || !answered.current) return;
+    answered.current = false;
+    if (document.activeElement === document.body) button.current?.focus();
+  }, [asking, busy]);
+  const close = () => {
+    answered.current = true;
+    setAsking(false);
+  };
   if (!asking) {
     return (
       <GhostButton
+        ref={button}
         type="button"
         aria-label={describe}
         className={className}
@@ -79,14 +92,14 @@ export function Confirm({
         <DangerButton
           disabled={busy || !ready}
           onClick={() => {
-            setAsking(false);
+            close();
             onConfirm();
           }}
         >
           {confirm}
         </DangerButton>
         {/* The button that was pressed is gone: the keyboard goes on here. */}
-        <GhostButton autoFocus onClick={() => setAsking(false)}>
+        <GhostButton autoFocus onClick={close}>
           Cancel
         </GhostButton>
       </div>
