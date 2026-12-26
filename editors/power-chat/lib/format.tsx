@@ -3,6 +3,7 @@
  * becomes React nodes, and everything else stays text.
  */
 import {
+  createContext,
   type CSSProperties,
   Fragment,
   type ReactNode,
@@ -78,6 +79,24 @@ const beforeSource = (text: string, next: Piece | undefined) =>
     ? text.replace(/ $/, "\u00a0")
     : text;
 
+/**
+ * Whether an @name means anyone where the message is shown. Where nobody
+ * knows, each could.
+ */
+export const MeansSomeone = createContext<(handle: string) => boolean>(
+  () => true,
+);
+
+/** An @name: in color if it means somebody here, and else only words. */
+function Mention({ text, me }: { text: string; me?: Mentioned }) {
+  const meansAnyone = useContext(MeansSomeone);
+  const handle = text.slice(1);
+  if (me && meansThem(handle, me))
+    return <span className="pc-mention-chip">{text}</span>;
+  if (!meansAnyone(handle)) return text;
+  return <span className="font-medium text-[#ffd08a]">{text}</span>;
+}
+
 const drawPieces = (pieces: Piece[], me?: Mentioned): ReactNode[] =>
   pieces.map((piece, i) => {
     if (typeof piece === "string") return beforeSource(piece, pieces[i + 1]);
@@ -113,17 +132,8 @@ const drawPieces = (pieces: Piece[], me?: Mentioned): ReactNode[] =>
           </CopiesCode>
         );
       }
-      case "mention": {
-        const mine = !!me && meansThem(piece.text.slice(1), me);
-        return (
-          <span
-            key={i}
-            className={mine ? "pc-mention-chip" : "font-medium text-[#ffd08a]"}
-          >
-            {piece.text}
-          </span>
-        );
-      }
+      case "mention":
+        return <Mention key={i} text={piece.text} me={me} />;
     }
   });
 const drawText = (text: string, me?: Mentioned) =>

@@ -26,9 +26,10 @@ import {
   useTyping,
 } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
-import { count, dayKey, dayLabel } from "../lib/format.js";
+import { count, dayKey, dayLabel, MeansSomeone } from "../lib/format.js";
 import { followsEnd, watchSizes } from "../lib/keep-place.js";
 import { linkTo } from "../lib/links.js";
+import { whomNamesMean } from "../lib/mentions.js";
 import { forCopying, plainText } from "../lib/message-text.js";
 import { useBotFaces, useFormerNames, useNames } from "../lib/profiles.js";
 import { mayPin } from "../lib/pins.js";
@@ -399,6 +400,22 @@ export function ChatView({
       others: state.members.filter((m) => m.id !== me.id).map((m) => m.name),
     }),
     [me.id, me.name, former, state.members],
+  );
+  // Whom an @name in a message could mean: members by the name they have here
+  // or show, webhooks by their word, and those who wrote what is on show, who
+  // may have left or been called something else then.
+  const meansAnyone = useMemo(
+    () =>
+      whomNamesMean(
+        [
+          me.name,
+          ...former,
+          ...state.members.flatMap((m) => [m.name, nameOf(m.id, m.name)]),
+          ...view.messages.map((m) => m.authorName),
+        ],
+        outgoing.map(({ word }) => word),
+      ),
+    [me.name, former, state.members, nameOf, view.messages, outgoing],
   );
   const recentAuthors = useMemo(
     () => [
@@ -1166,22 +1183,24 @@ export function ChatView({
   );
   return (
     <TaskDeskContext value={desk}>
-      <div className="relative flex min-w-0 flex-1">
-        {chat}
-        {taskId !== null && (
-          <BotTaskRoom
-            key={taskId}
-            taskId={taskId}
-            who={who}
-            colorOf={colorOf}
-            onClose={closeRoom}
-            onJump={(messageId) => {
-              if (roomCovers) closeRoom();
-              void jump(messageId);
-            }}
-          />
-        )}
-      </div>
+      <MeansSomeone value={meansAnyone}>
+        <div className="relative flex min-w-0 flex-1">
+          {chat}
+          {taskId !== null && (
+            <BotTaskRoom
+              key={taskId}
+              taskId={taskId}
+              who={who}
+              colorOf={colorOf}
+              onClose={closeRoom}
+              onJump={(messageId) => {
+                if (roomCovers) closeRoom();
+                void jump(messageId);
+              }}
+            />
+          )}
+        </div>
+      </MeansSomeone>
     </TaskDeskContext>
   );
 }

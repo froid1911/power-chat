@@ -23,7 +23,7 @@ function Action({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)]"
+      className="flex h-6 w-6 items-center justify-center rounded text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)]"
     >
       {children}
     </button>
@@ -57,14 +57,14 @@ export function MessageToolbar({
     <div
       role="toolbar"
       aria-label="Message actions"
-      className={`absolute right-4 z-10 items-center rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)] p-0.5 shadow-lg ${high ? "-top-8" : "-top-4"} ${
+      className={`absolute right-4 z-10 items-center rounded-md border border-[var(--pc-line)] bg-[var(--pc-side)] p-0.5 shadow-lg ${high ? "-top-6" : "-top-4"} ${
         pinned
           ? "flex"
           : "hidden group-hover:flex! group-has-[:focus-visible]:flex!"
       }`}
     >
       {time && (
-        <span className="pr-1.5 pl-2 text-[11.5px] whitespace-nowrap text-[var(--pc-text-3)]">
+        <span className="pr-1 pl-1.5 text-[11px] whitespace-nowrap text-[var(--pc-text-3)]">
           {time}
         </span>
       )}
@@ -75,24 +75,24 @@ export function MessageToolbar({
           aria-label={`React with ${emoji}`}
           title={`React with ${emoji}`}
           onClick={() => onReact(emoji)}
-          className="flex h-8 w-8 items-center justify-center rounded-md text-[17px] transition-transform hover:scale-110 hover:bg-[var(--pc-hover)]"
+          className="flex h-6 w-6 items-center justify-center rounded text-[14px] transition-transform hover:scale-110 hover:bg-[var(--pc-hover)]"
         >
           {emoji}
         </button>
       ))}
-      <span className="mx-0.5 h-5 w-px bg-[var(--pc-line)]" />
+      <span className="mx-0.5 h-4 w-px bg-[var(--pc-line)]" />
       <Action
         label="Add a reaction"
         onClick={(e) => onAddReaction(e.currentTarget)}
       >
-        <SmileIcon size={18} />
+        <SmileIcon size={15} />
       </Action>
       <Action label="Reply" onClick={onReply}>
-        <ReplyIcon size={18} />
+        <ReplyIcon size={15} />
       </Action>
       {onEdit && (
         <Action label="Edit" onClick={onEdit}>
-          <EditIcon size={17} />
+          <EditIcon size={14} />
         </Action>
       )}
       <Action
@@ -102,7 +102,7 @@ export function MessageToolbar({
           onMore({ x: rect.left, y: rect.bottom + 4 });
         }}
       >
-        <MoreIcon size={18} />
+        <MoreIcon size={15} />
       </Action>
     </div>
   );

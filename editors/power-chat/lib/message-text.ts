@@ -104,8 +104,8 @@ const INLINE = new RegExp(
     String.raw`\[(?<label2>${NAME})\]\(<(?<here>${HERE})>\)`,
     String.raw`<(?<quiet>https?:\/\/[^\s<>]+)>`,
     `(?<link>${LINK})`,
-    // Not in ann@example.com.
-    String.raw`(?<mention>(?<!${WORD})@[\p{L}\p{N}_.-]*[\p{L}\p{N}_-])`,
+    // Not in ann@example.com, nor a package: @powerhousedao/issueyard.
+    String.raw`(?<mention>(?<!${WORD})(?!@[a-z0-9][a-z0-9._-]*\/[a-z0-9])@[\p{L}\p{N}_.-]*[\p{L}\p{N}_-])`,
   ].join("|"),
   "gu",
 );
