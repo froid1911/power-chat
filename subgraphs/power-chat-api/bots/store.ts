@@ -7,6 +7,7 @@
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import type { BotProvider } from "../bot-ai/types.js";
+import { type BotJobRow, setUpJobs } from "./jobs-store.js";
 import type { AppKind, Askers, Listening, RunResult } from "./kinds.js";
 
 export const BOTS_NAMESPACE = "power-chat-bots";
@@ -21,6 +22,7 @@ export const inMicro = (dollars: number) =>
     : 0;
 
 export interface BotsDB {
+  bot_jobs: BotJobRow;
   bots: {
     id: string;
     server_id: string;
@@ -260,6 +262,7 @@ export async function setUpBots(db: Db): Promise<void> {
     .alterTable("bot_runs")
     .addColumn("job", "text", (col) => col.ifNotExists())
     .execute();
+  await setUpJobs(db);
 }
 
 // ── bots ──────────────────────────────────────────────────────────────────
@@ -296,6 +299,7 @@ export async function dropBot(db: Db, id: string): Promise<void> {
   await db.deleteFrom("bot_channels").where("bot_id", "=", id).execute();
   await db.deleteFrom("bot_apps").where("bot_id", "=", id).execute();
   await db.deleteFrom("bot_runs").where("bot_id", "=", id).execute();
+  await db.deleteFrom("bot_jobs").where("bot_id", "=", id).execute();
 }
 
 export async function serversWithBots(db: Db): Promise<string[]> {

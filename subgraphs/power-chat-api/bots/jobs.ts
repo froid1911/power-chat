@@ -8,6 +8,7 @@
  */
 import { createHash } from "node:crypto";
 import { generateId } from "document-model";
+import { GraphQLError } from "graphql";
 import { plainText } from "../../../editors/power-chat/lib/message-text.js";
 import type { ConversationState } from "../conversations.js";
 import {
@@ -18,7 +19,6 @@ import {
 } from "../permissions.js";
 import { harmlessWhere } from "../webhook-mentions.js";
 import { botMember, isBotMember } from "./author.js";
-import { shortName } from "./cites.js";
 import { type BotDeps, reasonOf } from "./deps.js";
 import { line, refused } from "./input.js";
 import {
@@ -43,7 +43,7 @@ import {
 } from "./jobs-tool.js";
 import type { JobEnd, StandingJob } from "./kinds.js";
 import { answersIn } from "./reach.js";
-import { AWAY, hasOwner, mayAsk } from "./standing.js";
+import { hasOwner, mayAsk } from "./standing.js";
 import { botById, type BotRow, channelsOf, runById } from "./store.js";
 import {
   checkedWhen,
@@ -73,7 +73,13 @@ const KEEP_DONE_MS = 90 * DAY_MS;
 const MOST_OF_LAST = 1500;
 
 /** Who does something with a job, in its place: a chat, or a conversation. */
-export type JobsBy = { serverId: string; state: ServerState; actor: string };
+export type JobsBy = {
+  serverId: string;
+  state: ServerState;
+  actor: string;
+  /** Refuses whoever only claims to be who they are, where that counts. */
+  vouch?: (chat: ServerState) => void;
+};
 
 export type JobInput = {
   id?: string | null;
@@ -100,7 +106,10 @@ type Obstacle = {
   why: string;
 };
 
-const noJob = () => refused("There is no such job any more.", "JOB_NOT_FOUND");
+const NO_JOB = "JOB_NOT_FOUND";
+export const noJob = () => refused("There is no such job any more.", NO_JOB);
+export const isNoJob = (error: unknown) =>
+  error instanceof GraphQLError && error.extensions.code === NO_JOB;
 const OVER = "That time is over. Give the job a new one.";
 const later = (at: number, by: number) => new Date(at - by).toISOString();
 const isoOf = (at: number | null) =>
@@ -112,7 +121,10 @@ const nameIn = (state: ServerState, id: string) =>
 const stands = ({ state }: BotJobRow) => state === "ON" || state === "PAUSED";
 /** An id that only the server's own messages of bots have. */
 const messageIdOf = (...parts: string[]) =>
-  `bot-${createHash("sha256").update(["job", ...parts].join("\n")).digest("hex").slice(0, 40)}`;
+  `bot-${createHash("sha256")
+    .update(["job", ...parts].join("\n"))
+    .digest("hex")
+    .slice(0, 40)}`;
 
 /** Said with a time that can't be, a form shows it beside its field. */
 function whenOf<T>(check: () => T): T {
@@ -363,7 +375,12 @@ export class Jobs {
     const hasFailed = result === "FAILED";
     const counts = !hasFailed && result !== "REFUSED" && result !== "STOPPED";
     const failures = hasFailed ? row.failures + 1 : counts ? 0 : row.failures;
-    const change: JobChange = { last_at: at, last_result: result, failures };
+    const change: JobChange = {
+      last_at: at,
+      last_result: result,
+      last_why: reason,
+      failures,
+    };
     if (messageId && !hasFailed) change.last_message_id = messageId;
     const because = reason ? ` ${reason}` : "";
     let said: string | null = null;
@@ -431,7 +448,9 @@ export class Jobs {
       return ofBot("The bot is paused.");
     }
     if (!hasOwner(state, bot, await this.deps.isShutOut(serverId, bot.owner))) {
-      return ofBot(AWAY.OWNER_GONE);
+      return ofBot(
+        "Whoever was responsible for the bot is no longer an administrator. Another administrator has to take it over.",
+      );
     }
     if (!bot.key_sealed || !bot.model) return ofBot("The bot has no AI yet.");
     const name = nameIn(state, maker) ?? row.made_by_name;
@@ -493,7 +512,9 @@ export class Jobs {
       await jobsOf(db, { placeId: by.serverId, channelId: of.channelId })
     ).filter(
       (row) =>
-        visible.has(row.channel_id) && (!of.botId || row.bot_id === of.botId),
+        row.state !== "DONE" &&
+        visible.has(row.channel_id) &&
+        (!of.botId || row.bot_id === of.botId),
     );
     return Promise.all(rows.map((row) => this.shown(row, by.actor, zone)));
   }
@@ -544,6 +565,7 @@ export class Jobs {
           : null,
       lastAt: row.last_at,
       lastResult: row.last_result,
+      lastWhy: row.last_why,
       lastMessageId: row.last_message_id,
       state: obstacle ? ("PAUSED" as const) : row.state,
       pausedWhy: obstacle?.why ?? row.why,
@@ -609,6 +631,7 @@ export class Jobs {
           "FORBIDDEN",
         );
       }
+      if (row.kind !== "ONCE" || row.made_by !== actor) by.vouch?.(chat);
       const name = nameIn(chat, actor) ?? row.made_by_name;
       const db = await this.deps.db();
       const was = { state: "PROPOSED" } as const;
@@ -645,6 +668,13 @@ export class Jobs {
     const { state, actor, serverId } = by;
     const now = this.deps.now();
     const db = await this.deps.db();
+    const bot = await botById(db, input.botId);
+    if (bot?.server_id !== serverId) {
+      throw refused("This chat has no such bot any more.", "BOT_NOT_FOUND");
+    }
+    if (!runsIt(actor, bot, state)) {
+      throw refused("Only an administrator can set up jobs here.", "FORBIDDEN");
+    }
     const title = line(input.title);
     const task = input.task.trim();
     if (!title || title.length > MAX_JOB_TITLE) {
@@ -660,10 +690,6 @@ export class Jobs {
       );
     }
     const when = whenOf(() => checkedWhen(input.when, now));
-    const bot = await botById(db, input.botId);
-    if (bot?.server_id !== serverId) {
-      throw refused("This chat has no such bot any more.", "BOT_NOT_FOUND");
-    }
     if (!visibleChannelIds(state, actor).has(input.channelId)) {
       throw refused("There is no such channel any more.", "NO_CHANNEL");
     }
@@ -742,10 +768,10 @@ export class Jobs {
     });
   }
 
-  async pause(by: JobsBy, id: string, paused: boolean, zone: string | null) {
-    return this.changing(by, id, zone, async (row, bot, chat) => {
+  async pause(by: JobsBy, id: string, paused: boolean) {
+    return this.changing(by, id, null, async (row, bot, chat) => {
       const { actor } = by;
-      assertMayChange(row, actor, bot, chat);
+      assertMayChange(row, by, bot, chat);
       const db = await this.deps.db();
       const name = nameIn(chat, actor) ?? "Someone";
       if (paused) {
@@ -776,9 +802,9 @@ export class Jobs {
   }
 
   /** Does it now, as well as when it is due. */
-  async runNow(by: JobsBy, id: string, zone: string | null) {
-    return this.changing(by, id, zone, async (row, bot, chat) => {
-      assertMayChange(row, by.actor, bot, chat);
+  async runNow(by: JobsBy, id: string) {
+    return this.changing(by, id, null, async (row, bot, chat) => {
+      assertMayChange(row, by, bot, chat);
       if (!stands(row)) throw noJob();
       if (row.run_id || row.handed_at) {
         throw refused("It is at it already.", "RUNNING");
@@ -786,6 +812,13 @@ export class Jobs {
       const obstacle = await this.obstacleTo(row);
       if (obstacle) throw refused(obstacle.why, "FORBIDDEN");
       const at = new Date(this.deps.now()).toISOString();
+      const mine = await changeJob(
+        await this.deps.db(),
+        id,
+        { handed_for: at, handed_at: at },
+        { handed_at: null, run_id: null },
+      );
+      if (!mine) throw refused("It is at it already.", "RUNNING");
       const reason = await this.hand(row, at);
       if (reason) throw refused(reason, "REFUSED");
     });
@@ -797,7 +830,7 @@ export class Jobs {
       if (!row) return false;
       const bot = await botById(await this.deps.db(), row.bot_id);
       const chat = await this.deps.chat(row.server_id);
-      if (bot && chat) assertMayChange(row, by.actor, bot, chat);
+      if (bot && chat) assertMayChange(row, by, bot, chat);
       await this.drop(row);
       if (row.run_id && chat) {
         const { place_id: placeId, run_id: runId } = row;
@@ -915,6 +948,7 @@ const NEW = {
   run_id: null,
   last_at: null,
   last_result: null,
+  last_why: null,
   last_message_id: null,
   failures: 0,
 } as const;
@@ -931,8 +965,7 @@ const maySetUp = (
   userId: string,
   bot: BotRow,
   chat: ServerState,
-) =>
-  kind === "ONCE" ? isMember(chat, userId) : runsIt(userId, bot, chat);
+) => (kind === "ONCE" ? isMember(chat, userId) : runsIt(userId, bot, chat));
 
 /** What comes once is for whoever asked for it, too. */
 const mayDecideOnce = (
@@ -944,16 +977,18 @@ const mayDecideOnce = (
 
 function assertMayChange(
   row: BotJobRow,
-  userId: string,
+  { actor, vouch }: JobsBy,
   bot: BotRow,
   chat: ServerState,
 ): void {
-  if (row.made_by === userId || runsIt(userId, bot, chat)) return;
+  const isTheirs = row.made_by === actor;
+  if (isTheirs || runsIt(actor, bot, chat)) {
+    // A guest can take back what a guest could ask for.
+    if (!isTheirs || row.kind !== "ONCE") vouch?.(chat);
+    return;
+  }
   throw refused(
     `Only ${row.made_by_name} or an administrator can do that.`,
     "FORBIDDEN",
   );
 }
-
-/** A name for a message, on one line. */
-export const jobName = (title: string) => shortName(title, MAX_JOB_TITLE);

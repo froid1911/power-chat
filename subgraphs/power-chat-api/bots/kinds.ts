@@ -60,6 +60,8 @@ export type Work = {
   startedAt: string;
 };
 
+export type LastTime = { at: string; text: string };
+
 /** Work that no message asked for: a standing job whose time has come. */
 export type StandingJob = {
   id: string;
@@ -76,6 +78,8 @@ export type StandingJob = {
   askerName: string;
   /** ISO: with the job's id, what tells one time from the next. */
   plannedAt: string;
+  /** What it wrote for it last time. */
+  last?: LastTime | null;
 };
 
 export type JobEnd = {

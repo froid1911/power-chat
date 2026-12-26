@@ -98,6 +98,7 @@ export async function standIn() {
   const reactions: Array<{ id: string; emoji: string; by: string }> = [];
   const works: Work[] = [];
   const jobEnds: JobEnd[] = [];
+  const jobsChanged: string[] = [];
   const warnings: string[] = [];
   const stored: MadeFile[] = [];
   const files = new Map<string, Uint8Array>();
@@ -269,7 +270,11 @@ export async function standIn() {
       reactions.push({ id, emoji, by });
       return Promise.resolve();
     },
-    jobEnded: (ended) => void jobEnds.push(ended),
+    jobEnded: (ended) => {
+      jobEnds.push(ended);
+      bots.jobEnded(ended);
+    },
+    jobsChanged: (_, channelId) => void jobsChanged.push(channelId),
     tell: (work) => void works.push({ ...work }),
     changed: () => undefined,
     lock: async (key, task) => {
@@ -396,6 +401,7 @@ export async function standIn() {
     reactions,
     works,
     jobEnds,
+    jobsChanged,
     warnings,
     stored,
     files,

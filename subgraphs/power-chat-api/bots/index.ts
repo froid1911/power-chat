@@ -23,6 +23,7 @@ import {
 import { AppSettings } from "./app-settings.js";
 import { botIdOf, botMember } from "./author.js";
 import { type BotDeps, type Keys, reasonOf } from "./deps.js";
+import { Jobs } from "./jobs.js";
 import { Engine, type TrialResult } from "./engine.js";
 import {
   type BotInput,
@@ -31,7 +32,7 @@ import {
   refused,
   trialSoFar,
 } from "./input.js";
-import type { Listening, StandingJob, Work } from "./kinds.js";
+import type { JobEnd, Listening, StandingJob, Work } from "./kinds.js";
 import type { ReadMessage } from "./message.js";
 import { answersIn } from "./reach.js";
 import { AWAY, mayAsk, standingOf } from "./standing.js";
@@ -108,13 +109,20 @@ const NO_KEY = {
 export class Bots {
   private started = false;
   private box: Keys | null = null;
+  /** What they do by themselves, at a time that somebody set. */
+  readonly jobs: Jobs;
   private readonly engine: Engine;
   private readonly apps: AppSettings;
   private readonly logins = new Map<string, Login>();
   private tidyTimer: ReturnType<typeof setInterval> | undefined;
 
   constructor(private readonly deps: BotDeps) {
-    this.engine = new Engine(deps, () => this.box);
+    this.engine = new Engine(
+      deps,
+      () => this.box,
+      () => this.jobs,
+    );
+    this.jobs = new Jobs(deps, this.engine);
     this.apps = new AppSettings(deps);
   }
 
@@ -136,18 +144,23 @@ export class Bots {
     this.tidyTimer = setInterval(() => void this.tidy(), TIDY_MS);
     this.tidyTimer.unref();
     this.engine.start();
+    this.jobs.start();
   }
 
   /** What is under way is taken up again at the next start. */
-  stop(): Promise<void> {
+  async stop(): Promise<void> {
     clearInterval(this.tidyTimer);
     this.started = false;
-    return this.engine.stop();
+    // First, so that none is handed to an engine that stands still.
+    await this.jobs.stop();
+    await this.engine.stop();
   }
 
   /** When nothing goes on any more, for tests. */
-  settled(): Promise<void> {
-    return this.engine.settled();
+  async settled(): Promise<void> {
+    await this.jobs.settled();
+    await this.engine.settled();
+    await this.jobs.settled();
   }
 
   // ── what they hear ──────────────────────────────────────────────────────
@@ -167,6 +180,11 @@ export class Bots {
    */
   startJob(job: StandingJob): Promise<{ runId: string } | { refused: string }> {
     return this.engine.startJob(job);
+  }
+
+  /** The engine is done with a standing job. */
+  jobEnded(end: JobEnd): void {
+    this.jobs.ended(end);
   }
 
   works(placeId: string, visible: ReadonlySet<string>): Work[] {
@@ -864,6 +882,7 @@ export class Bots {
         }
       }
       await forgetOldRuns(db, this.deps.now());
+      await this.jobs.tidy();
     } catch (error) {
       this.deps.warn(`tidying up after bots failed: ${reasonOf(error)}`);
     }
