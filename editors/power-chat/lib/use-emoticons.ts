@@ -96,7 +96,7 @@ export function useEmoticons(
     setText(typed.text);
   };
   return {
-    onChange({ target, nativeEvent }: ChangeEvent<Box>) {
+    onChange: ({ target, nativeEvent }: ChangeEvent<Box>) => {
       const { value, selectionStart } = target;
       // Words that a keyboard still puts together aren't touched.
       const made = (nativeEvent as InputEvent).isComposing
@@ -106,7 +106,7 @@ export function useEmoticons(
       else setText(value);
     },
     /** Ctrl+Z, right after one was made. */
-    onKeyDown(e: KeyboardEvent<Box>) {
+    onKeyDown: (e: KeyboardEvent<Box>) => {
       if (e.key !== "z" || e.shiftKey || !(e.ctrlKey || e.metaKey)) return;
       const back = emoticons.undo(text);
       if (!back) return;
