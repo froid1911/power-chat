@@ -21,6 +21,7 @@ import {
   useChannel,
   useChat,
   useOutbox,
+  useOutgoingHere,
   useTasksIn,
   useTyping,
 } from "../lib/chat.js";
@@ -379,6 +380,7 @@ export function ChatView({
         })),
     [state, channel, me.id],
   );
+  const outgoing = useOutgoingHere(talk ? null : channel.id);
   const nameOf = useNames();
   const working = useBotWork(channel.id);
   const waiting = useMemo(() => waitingAt(working), [working]);
@@ -1122,6 +1124,7 @@ export function ChatView({
         typingNames={typing}
         members={mentionable}
         recentAuthors={recentAuthors}
+        outgoing={outgoing}
         chat={`${writer}|${channel.id}`}
         above={(text) => (
           <BotHint
