@@ -32,6 +32,7 @@ function Action({
 
 export function MessageToolbar({
   pinned,
+  high,
   time,
   onReact,
   onAddReaction,
@@ -41,6 +42,8 @@ export function MessageToolbar({
 }: {
   /** Shown wherever the mouse and the focus are. */
   pinned: boolean;
+  /** Clear of the button that a block of code has at its top. */
+  high: boolean;
   /** When it was sent, if that shows nowhere else. */
   time?: string;
   onReact: (emoji: string) => void;
@@ -54,7 +57,7 @@ export function MessageToolbar({
     <div
       role="toolbar"
       aria-label="Message actions"
-      className={`absolute -top-4 right-4 z-10 items-center rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)] p-0.5 shadow-lg ${
+      className={`absolute right-4 z-10 items-center rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)] p-0.5 shadow-lg ${high ? "-top-8" : "-top-4"} ${
         pinned
           ? "flex"
           : "hidden group-hover:flex! group-has-[:focus-visible]:flex!"

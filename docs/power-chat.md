@@ -146,6 +146,8 @@ A small file can also be built so that drawing it never ends: a picture that rep
 
 **Code in messages.** A block between ` shows in colours when the first line names its language (```` `ts ````), in the languages that files know. The colours come with the same reader as for files, once such a message is near the screen; until then the block is plain, and nothing moves when they come. A block of `html` is a web page, see the next paragraph.
 
+**Copying code.** A block of code has a copy button at its top right, which takes all of it, also what is scrolled out of sight. Code in a line, written in single backticks, shows a small one while the mouse is on it; on a phone, a tap on the code copies it.
+
 **Web pages in messages.** HTML shows as the page it makes, right in the message and as high as it is, and higher ones are folded. It can be sent in three ways: as an `.html` file, as a ` ```html ` block, or pasted as it is, when the whole message is one page. A pasted page that is longer than a message may be (4,000 characters) goes along as a file.
 
 A file has its bar below; a page that was written into the message is only the page. Everything else is in the message's menu, which a right click or a long press opens on the page too: **Copy HTML**, **Show the code** and **Open large**, where it can also be downloaded, named after its title. A few lines of HTML without a look of their own (no `<!doctype>`, `<html>`, `<body>`, `<style>`, `<svg>` or `style="…"`) stay code, with **Show the page** below.

@@ -1,5 +1,5 @@
 /** Copies a text, and says whether that worked. */
-import { useEffect, useState } from "react";
+import { useCopied } from "../lib/use-copied.js";
 import { GhostButton } from "./ui.js";
 
 export function CopyButton({
@@ -12,21 +12,7 @@ export function CopyButton({
   describe: string;
   children?: string;
 }) {
-  const [copied, setCopied] = useState<boolean | null>(null);
-  useEffect(() => {
-    if (copied === null) return;
-    const timer = setTimeout(() => setCopied(null), 2500);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  const copy = async () => {
-    try {
-      // Without a safe connection there is no clipboard at all.
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  };
+  const { says, copy } = useCopied(text);
   return (
     <span className="flex items-center gap-2">
       <GhostButton
@@ -40,7 +26,7 @@ export function CopyButton({
         role="status"
         className="text-[12.5px] text-[var(--pc-text-2)] empty:hidden"
       >
-        {copied === null ? "" : copied ? "Copied" : "Couldn't copy it"}
+        {says}
       </span>
     </span>
   );
