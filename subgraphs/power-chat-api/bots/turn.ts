@@ -94,6 +94,8 @@ export type TurnOf = {
   question: ReadMessage | null;
   /** What was asked, where there is no message. */
   text: string;
+  /** Set for a standing job. */
+  job: { title: string } | null;
 };
 
 const TEXT_TYPES: Record<string, string> = {
@@ -262,15 +264,15 @@ export class Turn {
 
   /** All that goes along with the question. */
   async begin(): Promise<{ system: string; parts: Part[] }> {
-    const { bot, chatName, now, asker, place, question, text } = this.of;
+    const { bot, chatName, now, asker, place, question, text, job } = this.of;
     const { state, reach } = await this.deps.reach();
     const older =
-      place && question
+      place && (question || job)
         ? await this.deps.page({
             channelId: place.id,
             since: place.isConversation ? null : (reach.get(place.id) ?? null),
             limit: LAST_MESSAGES,
-            before: question,
+            ...(question ? { before: question } : {}),
           })
         : [];
     const chain: ReadMessage[] = [];
@@ -302,6 +304,7 @@ export class Turn {
       question: question
         ? ((await this.note([question], reach, state)).at(0) ?? "")
         : JSON.stringify({ from: asker, text }),
+      job,
     });
     return {
       system: rulesFor({
@@ -619,7 +622,7 @@ export class Turn {
 
   private sayNothing(args: unknown) {
     const text = this.of.question?.content ?? this.of.text;
-    if (this.reactions.length === 0 && !isMereThanks(text)) {
+    if (!this.of.job && this.reactions.length === 0 && !isMereThanks(text)) {
       throw new Error(
         "Somebody waits for your answer. Write one, even if it is only that you don't know",
       );

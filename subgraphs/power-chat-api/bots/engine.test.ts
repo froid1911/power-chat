@@ -3,6 +3,7 @@ import { ChatServer } from "../../../document-models/chat-server/index.js";
 import type { AskResult } from "../bot-ai/types.js";
 import { SEEN } from "./engine.js";
 import type { BotInput } from "./index.js";
+import type { StandingJob } from "./kinds.js";
 import {
   nothingSpent,
   PNG,
@@ -745,6 +746,151 @@ describe("what it posts", () => {
       reason: "Something went wrong here.",
     });
     expect(JSON.stringify(all.posts)).not.toContain("socket");
+  });
+});
+
+describe("a standing job", () => {
+  const planned = "2026-12-26T16:00:00.000Z";
+  const jobFor = (botId: string, more: Partial<StandingJob> = {}) => ({
+    id: "job-1",
+    botId,
+    serverId: "team",
+    channelId: "general-id",
+    conversationId: null,
+    title: "The week",
+    task: "Sum up the week",
+    askerId: "cleo",
+    askerName: "Cleo",
+    plannedAt: planned,
+    ...more,
+  });
+
+  it("writes without a question, once for each time", async () => {
+    const all = await standIn();
+    const id = await all.make({ questionsPerPerson: 1 });
+    all.write("general-id", "dan", "We shipped it");
+    const started = await Promise.all([
+      all.bots.startJob(jobFor(id)),
+      all.bots.startJob(jobFor(id)),
+    ]);
+    await all.bots.settled();
+    const again = await all.bots.startJob(jobFor(id));
+    await all.bots.settled();
+    expect(
+      new Set([...started, again].map((one) => JSON.stringify(one))),
+    ).toHaveLength(1);
+    const { runId } = again as { runId: string };
+    expect(all.posts).toMatchObject([
+      {
+        serverId: "team",
+        channelId: "general-id",
+        replyTo: null,
+        content: "Hello!",
+      },
+    ]);
+    expect(all.reactions).toEqual([]);
+    expect(all.jobEnds).toEqual([
+      {
+        jobId: "job-1",
+        runId,
+        result: "ANSWERED",
+        reason: null,
+        messageId: all.posts[0].id,
+        at: expect.any(String) as string,
+      },
+    ]);
+    for (const part of ["The week", "Sum up the week", "We shipped it"]) {
+      expect(all.given()).toContain(part);
+    }
+    // Neither the person's questions nor what is known later has it.
+    await all.ask("general-id", "cleo", "@Fred hi");
+    expect(all.posts).toHaveLength(2);
+    const [bot] = await all.bots.list(all.by("ann"));
+    expect(bot).toMatchObject({ questionsToday: 1, spentTodayUsd: 0.02 });
+    const rows = await all.db.selectFrom("bot_runs").selectAll().execute();
+    expect(JSON.stringify(rows)).not.toContain("Sum up");
+    // Another time is another run.
+    const next = jobFor(id, { plannedAt: "2027-01-02T16:00:00.000Z" });
+    expect(await all.bots.startJob(next)).not.toEqual(again);
+    await all.bots.settled();
+    expect(all.posts).toHaveLength(3);
+  });
+
+  it("may say nothing, and says sorry to nobody", async () => {
+    const all = await standIn();
+    const id = await all.make();
+    all.world.think = async ({ call }) => {
+      await call("say_nothing", { reason: "no news" });
+      return said("");
+    };
+    await all.bots.startJob(jobFor(id));
+    await all.bots.settled();
+    all.world.think = () =>
+      Promise.resolve({
+        ...nothingSpent,
+        costUsd: 0,
+        ok: false,
+        reason: "BUSY",
+        message: "Busy.",
+      });
+    await all.bots.startJob(jobFor(id, { id: "job-2" }));
+    await all.bots.settled();
+    expect(all.posts).toEqual([]);
+    expect(all.jobEnds.map(({ result }) => result)).toEqual([
+      "SILENT",
+      "FAILED",
+    ]);
+  });
+
+  it("runs in a conversation, with what its person can read", async () => {
+    const all = await standIn();
+    const id = await all.make({}, [["ops-id", "MENTIONED", true]]);
+    all.write("ops-id", "dan", "The secret");
+    const conversationId = all.talk("cleo", id);
+    const channelId = conversationId;
+    all.world.think = async ({ call }) => {
+      const read = call("read_messages", { channel: "ops" });
+      await expect(read).rejects.toThrow("no such channel");
+      return said("Nothing new");
+    };
+    await all.bots.startJob(jobFor(id, { conversationId, channelId }));
+    await all.bots.settled();
+    expect(all.posts).toMatchObject([{ serverId: channelId, channelId }]);
+  });
+
+  it("says why it can't start, and leaves nothing behind", async () => {
+    const all = await standIn();
+    const id = await all.make();
+    const start = (more: Partial<StandingJob> = {}) =>
+      all.bots.startJob(jobFor(id, more));
+    expect(await start({ channelId: "help-id" })).toEqual({
+      refused: "It doesn't read this channel.",
+    });
+    expect(await start({ botId: "none" })).toEqual({
+      refused: "The bot was deleted.",
+    });
+    all.out.add("cleo");
+    expect(await start()).toEqual({
+      refused: "Whoever asked isn't in the chat any more.",
+    });
+    expect([await all.runs(id), all.jobEnds]).toEqual([[], []]);
+  });
+
+  it("goes on after a restart, knowing what to do", async () => {
+    const all = await standIn();
+    const id = await all.make();
+    slowly(all.world);
+    await all.bots.startJob(jobFor(id));
+    await until(() => expect(all.asked).toHaveLength(1));
+    await all.bots.stop();
+    expect(all.jobEnds).toEqual([]);
+    all.world.think = () => Promise.resolve(said("Done"));
+    await all.bots.start(all.keys);
+    await until(() => expect(all.jobEnds).toHaveLength(1));
+    expect(all.asked[1].turns[0].parts[0]).toMatchObject({
+      text: expect.stringContaining("Sum up the week") as string,
+    });
+    expect(all.posts).toHaveLength(1);
   });
 });
 
