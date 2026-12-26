@@ -122,7 +122,7 @@ async function service() {
 let worlds = 0;
 async function setUp({
   policy = "DOCUMENT_PERMISSIONS",
-  baseUrl = "https://chat.example/power-chat-api",
+  baseUrl = "https://chat.example/api/@froid1911/power-chat",
 } = {}) {
   const to = await service();
   vi.stubEnv("POWER_CHAT_WEBHOOK_HOSTS", to.host);
@@ -408,7 +408,7 @@ describe("what goes out", () => {
       isFollowUp: false,
       inReplyTo: null,
       answerUrl: expect.stringMatching(
-        /^https:\/\/chat\.example\/power-chat-api\/answers\/\S+$/,
+        /^https:\/\/chat\.example\/api\/%40froid1911\/power-chat\/answers\/\S+$/,
       ) as unknown,
     });
     expect(messages()[0].reactions).toEqual([
@@ -1198,7 +1198,7 @@ describe("an answer", () => {
 
   it("has no address when switched off, or when the server doesn't know its own", async () => {
     const { make, post, to, change, ask } = await setUp({
-      baseUrl: "http://localhost:4001/power-chat-api",
+      baseUrl: "http://localhost:4001/api/@froid1911/power-chat",
     });
     const { id } = await make();
     const seen = () =>
@@ -1217,6 +1217,19 @@ describe("an answer", () => {
     await change(id, { answers: false });
     await post("@fleet three");
     expect(to.bodies()[2].answerUrl).toBeNull();
+  });
+});
+
+describe("the address for answers", () => {
+  // t3code breaks up every @ in what it writes into an AI's instructions.
+  it("has no @, though the package's name does", async () => {
+    const { make, post, to } = await setUp();
+    await make();
+    await post("@fleet hi");
+    const { answerUrl } = to.bodies()[0] as { answerUrl: string };
+    expect(answerUrl).toMatch(
+      /^https:\/\/chat\.example\/api\/%40froid1911\/power-chat\/answers\/[\w.-]+$/,
+    );
   });
 });
 
