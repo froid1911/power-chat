@@ -12,6 +12,16 @@
 /* ── Power Chat ──────────────────────────────────────────────────────────
    A reactor control room at night: plum surfaces, amber for storage and
    activity, teal for presence. Everything is scoped to .pc-root. */
+
+/* Onest's backtick is so wide that ``` falls apart: this one is the system's */
+@font-face {
+  font-family: "Power Chat Backtick";
+  src:
+    local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Roboto"),
+    local("Helvetica Neue"), local("DejaVu Sans");
+  unicode-range: U+60;
+}
+
 @layer external-packages {
   .pc-root {
     --pc-rail: #1a1625;
@@ -31,7 +41,8 @@
     --pc-teal: #3dd6c4;
     --pc-danger: #ff6b7a;
     --pc-mention: rgba(255, 181, 71, 0.09);
-    --pc-font: "Onest", ui-sans-serif, system-ui, sans-serif;
+    --pc-font:
+      "Power Chat Backtick", "Onest", ui-sans-serif, system-ui, sans-serif;
     --pc-display: "Unbounded", "Onest", ui-sans-serif, sans-serif;
     --pc-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
@@ -183,8 +194,8 @@
     padding: 10px 12px;
     margin: 4px 0;
     max-width: 720px;
-    overflow-x: auto;
-    white-space: pre;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   /* The block has the frame; inline code's would draw one around every line */
   .pc-message-text pre code {
@@ -193,16 +204,30 @@
     padding: 0;
     font-size: inherit;
   }
+  /* As wide as a file, and wider for long lines where there is room */
   .pc-code-block {
     position: relative;
-    max-width: 720px;
+    width: fit-content;
+    min-width: min(100%, 720px);
+    max-width: 100%;
   }
-  /* The end of a long line can be scrolled out from under the button */
-  .pc-code-block pre code {
+  .pc-code-block pre {
+    max-width: none;
+  }
+  /* Room for the button, which the first line goes around */
+  .pc-code-block pre::before {
+    content: "";
+    float: right;
+    width: 30px;
+    height: 24px;
+  }
+  .pc-code-block span[data-lines] {
     display: block;
-    width: max-content;
-    min-width: 100%;
-    padding-right: 34px;
+  }
+  /* Broken in two, the lines of a table would say nothing any more */
+  .pc-code-block span[data-lines="drawn"] {
+    white-space: pre;
+    overflow-x: auto;
   }
   .pc-copy-block,
   .pc-snippet button {

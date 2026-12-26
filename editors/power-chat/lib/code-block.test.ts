@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { isWebPage, pageFile } from "./code-block.js";
+import { isWebPage, pageFile, runsOf } from "./code-block.js";
 import { blockIn } from "./message-text.js";
 
 it("takes the word after ``` as the language, alone on its line", () => {
@@ -32,4 +32,16 @@ it("names a page after its title, as a file can be called", async () => {
   const { file, bytes } = pageFile("<p>ü</p>");
   expect(file).toMatchObject({ fileName: "page.html", mimeType: "text/html" });
   expect([file.sizeBytes, await bytes.text()]).toEqual([9, "<p>ü</p>"]);
+});
+
+it("tells the lines of a drawn table from words", () => {
+  const code = "Stored:\n\n┌──┬──┐\n│a │b │\n└──┴──┘\nThat is | all";
+  expect(runsOf(code)).toEqual([
+    { drawn: false, lines: ["Stored:", ""] },
+    { drawn: true, lines: ["┌──┬──┐", "│a │b │", "└──┴──┘"] },
+    { drawn: false, lines: ["That is | all"] },
+  ]);
+  expect(runsOf("| a | b |\n+---+---+").map(({ drawn }) => drawn)).toEqual([
+    true,
+  ]);
 });

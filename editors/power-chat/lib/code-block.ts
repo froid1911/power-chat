@@ -40,3 +40,18 @@ export function pageFile(code: string): { file: Attachment; bytes: Blob } {
     },
   };
 }
+
+/** A line of a table or of a frame, drawn with letters. */
+const DRAWN = /[\u2500-\u259f]|^\s*[|+].*[|+]\s*$/;
+
+/** The lines, with those of a drawing apart from those that are only words. */
+export function runsOf(code: string): { drawn: boolean; lines: string[] }[] {
+  const runs: { drawn: boolean; lines: string[] }[] = [];
+  for (const line of code.split("\n")) {
+    const drawn = DRAWN.test(line);
+    const last = runs.at(-1);
+    if (last?.drawn === drawn) last.lines.push(line);
+    else runs.push({ drawn, lines: [line] });
+  }
+  return runs;
+}

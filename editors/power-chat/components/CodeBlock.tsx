@@ -13,7 +13,7 @@ import {
   useState,
 } from "react";
 import type { ChatMessage } from "../lib/api.js";
-import { drawsItself, isWebPage, pageFile } from "../lib/code-block.js";
+import { drawsItself, isWebPage, pageFile, runsOf } from "../lib/code-block.js";
 import { OpenFile } from "../lib/file-bytes.js";
 import { offerPage } from "../lib/page-actions.js";
 import { CopyBlock } from "./CopyCode.js";
@@ -44,7 +44,22 @@ function useColours(code: string, language: string, seen: boolean): ReactNode {
       gone = true;
     };
   }, [code, language, key, seen]);
-  return kept.get(key) ?? code;
+  return kept.get(key);
+}
+
+/** Without colours. Long lines wrap, but those of a drawn table. */
+function Plain({ code }: { code: string }) {
+  const runs = runsOf(code);
+  if (runs.every(({ drawn }) => !drawn)) return code;
+  return runs.map(({ drawn, lines }, i) => (
+    <span
+      key={i}
+      data-lines={drawn ? "drawn" : "words"}
+      className={drawn ? "pc-scroll" : undefined}
+    >
+      {`${lines.join("\n")}\n`}
+    </span>
+  ));
 }
 
 function Coloured({
@@ -60,7 +75,7 @@ function Coloured({
   return (
     <div className="pc-code-block">
       <pre>
-        <code>{drawn}</code>
+        <code>{drawn ?? <Plain code={code} />}</code>
       </pre>
       <CopyBlock code={code} />
     </div>
