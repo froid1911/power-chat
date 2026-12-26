@@ -247,3 +247,15 @@ it("is asked for all changes on the screen in one request", async () => {
     /^query\(\$viewerId:String!,\$id0:String!,\$id1:String!\){ c0:powerChatBotChange\(id:\$id0,viewerId:\$viewerId\){.+} c1:powerChatBotChange\(id:\$id1/,
   );
 });
+
+it("has webhooks that come in, and none that go out", async () => {
+  serve("outgoingWebhooks", { powerChatFeatures: { webhooks: true } });
+  expect(await api.features()).toEqual({ webhooks: true });
+  serve("powerChatOutgoingWebhooks", {});
+  expect(await api.outgoingWebhooks("s1", "0xme")).toBeNull();
+  // Anything else that goes wrong is said.
+  vi.stubGlobal("fetch", () =>
+    Promise.resolve(Response.json({ errors: [{ message: "Not now." }] })),
+  );
+  await expect(api.outgoingWebhooks("s1", "0xme")).rejects.toThrow("Not now.");
+});
