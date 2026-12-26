@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Attachment, ChatMessage, Gif } from "../lib/api.js";
-import { isWholePage, pageName } from "../lib/code-block.js";
+import { pageName } from "../lib/code-block.js";
 import { drafts } from "../lib/drafts.js";
 import { expandShortcodes } from "../lib/format.js";
+import { isWholePage } from "../lib/message-text.js";
 import { useNames } from "../lib/profiles.js";
 import {
   activeMention,

@@ -33,6 +33,7 @@ import {
 } from "../../document-models/chat-server/v2/names.js";
 import { Conversation } from "../../document-models/conversation/index.js";
 import { chatLinkIn, linksIn } from "../../editors/power-chat/lib/links-in.js";
+import { plainText } from "../../editors/power-chat/lib/message-text.js";
 import {
   type Looked,
   looksUpLinks,
@@ -3539,7 +3540,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         authorId: r.author_id,
         authorName: r.author_name,
         authorColor: r.author_color,
-        content: r.content.slice(0, 200),
+        content: quoted(r.content),
         deleted: r.deleted,
         attachmentCount: attachmentsOf(r.attachments).length,
       });
@@ -4918,7 +4919,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           authorId: sibling.authorId,
           authorName: sibling.authorName,
           authorColor: sibling.authorColor ?? null,
-          content: sibling.content.slice(0, 200),
+          content: quoted(sibling.content),
           deleted: sibling.deleted,
           attachmentCount: sibling.attachments?.length ?? 0,
         };
@@ -8202,13 +8203,16 @@ function serverUpdated(serverId: string): void {
   changed({ kind: "SERVER_UPDATED", serverId, at: now() });
 }
 
+/** What a reply shows of the message it answers: words, cut short. */
+const quoted = (content: string): string => plainText(content).slice(0, 200);
+
 function replyOf(message: MessageDto): ReplyDto {
   return {
     id: message.id,
     authorId: message.authorId,
     authorName: message.authorName,
     authorColor: message.authorColor,
-    content: message.content.slice(0, 200),
+    content: quoted(message.content),
     deleted: message.deleted,
     attachmentCount: message.attachments.length,
   };

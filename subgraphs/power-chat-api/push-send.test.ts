@@ -621,6 +621,22 @@ describe("what a notification says", () => {
     expect(w.sent[0].payload.body).toBe("Sent a file");
   });
 
+  it("has the words of a message, and the title of a web page", async () => {
+    for (const [content, body] of [
+      [
+        "## Plan\n- **call** [Ann](https://a.io)\n- `code`",
+        "Plan\n• call Ann\n• code",
+      ],
+      ["<!doctype html><html><title>News</title><p>x</p></html>", "News"],
+    ]) {
+      const { w, post } = world();
+      w.levels = { bob: "ALL", cleo: "NOTHING" };
+      void post(content);
+      await w.pass(5000);
+      expect(w.sent[0].payload.body).toBe(body);
+    }
+  });
+
   it("is silent on a device where the open chat plays its own sound", async () => {
     const { w, post } = world();
     w.chiming.add("bob");

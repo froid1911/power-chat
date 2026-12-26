@@ -112,12 +112,21 @@ function maySwipe(target: Element, area: Element, to: Swipe): boolean {
 }
 
 /**
+ * The touches that may pull a message, by the event they began with. The
+ * screen hears of every move before the message does, so the message couldn't
+ * keep one from it.
+ */
+const pulling = new WeakSet<globalThis.Event>();
+
+/**
  * Props for an element whose surface can be swiped. In an area within an
  * area, the inner one gets the swipe.
  */
 export function useSwipe(enabled: boolean, onSwipe: (swipe: Swipe) => void) {
   const [finger] = useState(followFinger);
   const may = useRef({ left: false, right: false });
+  /** To the left, the finger pulls a message. */
+  const pulls = useRef(false);
   const act = useRef(onSwipe);
   useLayoutEffect(() => {
     act.current = onSwipe;
@@ -134,6 +143,7 @@ export function useSwipe(enabled: boolean, onSwipe: (swipe: Swipe) => void) {
         const swipe = finger.move(touch.clientX, touch.clientY, e.timeStamp);
         const side = finger.side();
         if (side && may.current[side] && e.cancelable) e.preventDefault();
+        if (swipe === "left" && pulls.current) return;
         if (swipe && may.current[swipe]) act.current(swipe);
       };
       area.addEventListener("touchmove", onMove, { passive: false });
@@ -154,6 +164,7 @@ export function useSwipe(enabled: boolean, onSwipe: (swipe: Swipe) => void) {
         left: maySwipe(target, area, "left"),
         right: maySwipe(target, area, "right"),
       };
+      pulls.current = pulling.has(e.nativeEvent);
       const [touch] = Array.from(e.touches);
       finger.start(touch.clientX, touch.clientY, e.timeStamp);
     },
@@ -221,6 +232,7 @@ export function usePull(
       letGo();
       if (!enabled || e.touches.length !== 1) return;
       if (!maySwipe(e.target as Element, e.currentTarget, "left")) return;
+      pulling.add(e.nativeEvent);
       const [touch] = Array.from(e.touches);
       finger.start(touch.clientX, touch.clientY, e.timeStamp);
     },
@@ -233,7 +245,6 @@ export function usePull(
         finger.stop();
         return;
       }
-      e.stopPropagation();
       const pulled = pulledBy(dx, canEdit);
       const next = pullAt(pulled, canEdit);
       follow(pulled);

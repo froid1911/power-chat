@@ -4,6 +4,8 @@ import type { SearchResult } from "../lib/api.js";
 import { useChat } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
 import { number, stamp } from "../lib/format.js";
+import { plainText } from "../lib/message-text.js";
+import { anyOf, fromFound } from "../lib/found.js";
 import { useNames } from "../lib/profiles.js";
 import type { ServerState } from "../lib/server.js";
 import { CloseIcon, HashIcon } from "./icons.js";
@@ -11,11 +13,7 @@ import { Avatar, IconButton } from "./ui.js";
 
 function highlight(text: string, words: string[]): ReactNode[] {
   if (words.length === 0) return [text];
-  const pattern = new RegExp(
-    `(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`,
-    "gi",
-  );
-  return text.split(pattern).map((part, i) =>
+  return text.split(anyOf(words)).map((part, i) =>
     i % 2 === 1 ? (
       <mark
         key={i}
@@ -123,9 +121,9 @@ export function SearchPanel({
                       {stamp(message.createdAt, is24h)}
                     </span>
                   </span>
-                  <span className="pc-message-text line-clamp-3 block text-[14px] text-[var(--pc-text-2)]">
+                  <span className="pc-message-text line-clamp-3 text-[14px] text-[var(--pc-text-2)]">
                     {highlight(
-                      message.content.replace(/\*\*|~~|```|`/g, ""),
+                      fromFound(plainText(message.content), words),
                       words,
                     )}
                   </span>

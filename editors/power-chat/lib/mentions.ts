@@ -1,8 +1,9 @@
 /**
  * @mention autocomplete: finding the @word being typed, ranking the members
- * it could mean, and inserting the one picked. `mentions` in format.tsx
- * matches what this inserts.
+ * it could mean, and inserting the one picked. `mentions` matches what this
+ * inserts.
  */
+import { mentionsIn } from "./message-text.js";
 
 const NOT_HANDLE = /[^\p{L}\p{N}_.-]/gu;
 
@@ -109,9 +110,5 @@ export function meansThem(handle: string, who: Mentioned): boolean {
  */
 export function mentions(content: string, who: string | Mentioned): boolean {
   const person = typeof who === "string" ? { name: who } : who;
-  // The full stop in "Thanks @Frank." isn't part of the name.
-  for (const match of content.matchAll(/@([\p{L}\p{N}_.-]*[\p{L}\p{N}_-])/gu)) {
-    if (meansThem(match[1], person)) return true;
-  }
-  return false;
+  return mentionsIn(content).some((handle) => meansThem(handle, person));
 }

@@ -13,6 +13,7 @@ import {
   withoutWindow,
 } from "../lib/page-height.js";
 import { themeFor } from "../lib/page-theme.js";
+import { askMenu, menuIn } from "../lib/page-menu.js";
 import { type Wants, wantsOf } from "../lib/page-wants.js";
 import { loadPart } from "../lib/load-part.js";
 import type { Shown } from "../lib/readers/read.js";
@@ -33,10 +34,10 @@ const HEAD = `<meta http-equiv="Content-Security-Policy" content="${POLICY}"><me
  */
 function headInMessage(): string {
   const word = crypto.getRandomValues(new Uint32Array(4)).join("-");
-  const scripts = [sayHeight, findPlaces]
+  const scripts = [sayHeight, findPlaces, askMenu]
     .map((ours) => `<script nonce="${word}">(${ours.toString()})()</script>`)
     .join("");
-  return `${HEAD.replace("'none'; ", () => `'none'; script-src 'nonce-${word}'; `)}<style>html{scrollbar-width:none}</style>${scripts}`;
+  return `${HEAD.replace("'none'; ", () => `'none'; script-src 'nonce-${word}'; `)}<style>html{scrollbar-width:none}@media(pointer:coarse){html{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}}</style>${scripts}`;
 }
 
 export type CleanPage = {
@@ -224,10 +225,20 @@ export const PageView = memo(function PageView({
   useLayoutEffect(() => {
     if (!onHeight) return;
     const hear = ({ source, data }: MessageEvent) => {
-      const { contentWindow } = frame.current ?? {};
-      if (!contentWindow || source !== contentWindow) return;
+      const { current: el } = frame;
+      if (!el?.contentWindow || source !== el.contentWindow) return;
       const height = heightIn(data);
       if (height !== null) onHeight(height);
+      const at = menuIn(data);
+      if (!at) return;
+      // As if the frame were a part of the message.
+      const { left, top } = el.getBoundingClientRect();
+      el.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          ...{ bubbles: true, cancelable: true, button: 2 },
+          ...{ clientX: left + at.x, clientY: top + at.y },
+        }),
+      );
     };
     window.addEventListener("message", hear);
     return () => window.removeEventListener("message", hear);

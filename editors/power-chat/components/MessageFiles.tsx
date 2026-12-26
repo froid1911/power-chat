@@ -248,9 +248,12 @@ export function useBoxes(wanted: boolean) {
 export const BoxFrame = ({
   file,
   loads,
+  written = false,
 }: {
   file: Attachment;
   loads: boolean;
+  /** Into a message: it isn't a file, and has no bar. */
+  written?: boolean;
 }) => (
   <div
     className={`${kindOf(file) === "page" ? "w-[720px]" : "w-[600px]"} max-w-full overflow-hidden rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)]`}
@@ -259,9 +262,11 @@ export const BoxFrame = ({
       className={loads ? "pc-shimmer" : ""}
       style={{ height: heightInside(file.sizeBytes) }}
     />
-    <div className="flex h-[49px] items-center border-t border-[var(--pc-line)] bg-[var(--pc-chat)] px-3 max-md:h-[57px]!">
-      <p className="truncate text-[14px] font-medium">{file.fileName}</p>
-    </div>
+    {!written && (
+      <div className="flex h-[49px] items-center border-t border-[var(--pc-line)] bg-[var(--pc-chat)] px-3 max-md:h-[57px]!">
+        <p className="truncate text-[14px] font-medium">{file.fileName}</p>
+      </div>
+    )}
   </div>
 );
 

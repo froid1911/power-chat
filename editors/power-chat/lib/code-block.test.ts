@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { blockIn, isWebPage, pageFile } from "./code-block.js";
+import { isWebPage, pageFile } from "./code-block.js";
+import { blockIn } from "./message-text.js";
 
 it("takes the word after ``` as the language, alone on its line", () => {
   expect(blockIn("ts\nlet a;\n")).toEqual({ language: "ts", code: "let a;" });
@@ -26,7 +27,7 @@ it("names a page after its title, as a file can be called", async () => {
     pageFile(`<title>${title}</title>`).file.fileName;
   expect(nameOf("My  game")).toBe("My game.html");
   expect(nameOf("../../a:b?\u202Egpj.exe")).toBe("a b gpj.exe.html");
-  expect(nameOf("Cats &amp; dogs")).toBe("Cats dogs.html");
+  expect(nameOf("Cats &amp; dogs")).toBe("Cats & dogs.html");
   expect(nameOf("")).toBe("page.html");
   const { file, bytes } = pageFile("<p>ü</p>");
   expect(file).toMatchObject({ fileName: "page.html", mimeType: "text/html" });

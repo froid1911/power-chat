@@ -2,30 +2,38 @@
  * The links in a message's text. The app draws them and the Power Chat API
  * looks up what they lead to; both find them here, so that they agree.
  */
+import {
+  blocksOf,
+  isWholePage,
+  partsOf,
+  type Piece,
+  piecesOf,
+  textsOf,
+} from "./message-text.js";
 import { drivePathOf } from "./push.js";
-
-/**
- * What a text is made of besides plain words, see format.tsx: code, bold,
- * struck out, italic, a link, a mention. A link takes a bracket at its end
- * only with the one that opens it, and none of the marks after a sentence.
- */
-export const INLINE =
-  /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\s][^*\n]*\*)|(<https?:\/\/[^\s<>]+>|https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!?"'”’»]|\([^\s<>()]*\)))|(@[\p{L}\p{N}_.-]*[\p{L}\p{N}_-])/gu;
 
 /** More links than these in one message stay plain links. */
 const MAX_PREVIEWS = 4;
 
-/** The links to preview. As in Discord, one written <like this> has none. */
+const linksOf = (pieces: Piece[]): string[] =>
+  pieces.flatMap((piece) => {
+    if (typeof piece === "string") return [];
+    if (piece.is !== "link") return "in" in piece ? linksOf(piece.in) : [];
+    return piece.quiet || !piece.to.startsWith("http") ? [] : [piece.to];
+  });
+
+/**
+ * The links to preview. As in Discord, one written <like this> has none; nor
+ * do those in code, and in a web page that was pasted as it is.
+ */
 export function linksIn(content: string): string[] {
-  const found = new Set<string>();
-  // Every second part is code.
-  for (const text of content.split("```").filter((_, i) => i % 2 === 0)) {
-    for (const match of text.matchAll(INLINE)) {
-      const link = match[5];
-      if (link && !link.startsWith("<")) found.add(link);
-    }
-  }
-  return [...found].slice(0, MAX_PREVIEWS);
+  if (!content.includes("://") || isWholePage(content)) return [];
+  const found = partsOf(content).flatMap((part) =>
+    "text" in part
+      ? textsOf(blocksOf(part.text)).flatMap((text) => linksOf(piecesOf(text)))
+      : [],
+  );
+  return [...new Set(found)].slice(0, MAX_PREVIEWS);
 }
 
 /**

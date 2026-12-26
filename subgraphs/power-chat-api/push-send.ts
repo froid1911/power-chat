@@ -7,6 +7,7 @@
  * is still to be told isn't: see push-due.ts.
  */
 import { mentions } from "../../editors/power-chat/lib/mentions.js";
+import { plainText } from "../../editors/power-chat/lib/message-text.js";
 import { channelTag } from "../../editors/power-chat/lib/push.js";
 import type { Level, Subscription } from "./push-store.js";
 
@@ -580,7 +581,8 @@ function payloadOf(
     ? message.channelName
     : `#${message.channelName}`;
   const text =
-    message.content.trim() || (message.hasFiles ? "Sent a file" : "");
+    plainText(message.content).trim() ||
+    (message.hasFiles ? "Sent a file" : "");
   const query = `${conversation ? "dm" : "channel"}=${encodeURIComponent(message.channelId)}`;
   return {
     ...(device.hideText

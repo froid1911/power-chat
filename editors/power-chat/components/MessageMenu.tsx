@@ -6,6 +6,7 @@ import type {
   ReactNode,
 } from "react";
 import { useBackInHand } from "../lib/back.js";
+import type { PageActions } from "../lib/page-actions.js";
 import { useQuickReactions } from "./EmojiPicker.js";
 import {
   CopyIcon,
@@ -34,6 +35,8 @@ export function MessageMenu({
   onSeeReactions,
   onReply,
   onCopy,
+  page = null,
+  onCopyHtml,
   onCopyLink,
   pinned = false,
   onPin,
@@ -49,6 +52,9 @@ export function MessageMenu({
   onReply: () => void;
   /** Absent for a message without text. */
   onCopy?: () => void;
+  /** The web page in the message, if there is one. */
+  page?: PageActions | null;
+  onCopyHtml: (html: string | Blob) => void;
   onCopyLink: () => void;
   pinned?: boolean;
   /** Pins it, or takes its pin away. Absent for who may not. */
@@ -133,6 +139,16 @@ export function MessageMenu({
     { label: "Reply", icon: <ReplyIcon size={17} />, onSelect: onReply },
     ...(onCopy
       ? [{ label: "Copy text", icon: <CopyIcon size={17} />, onSelect: onCopy }]
+      : []),
+    ...(page
+      ? [
+          {
+            label: "Copy HTML",
+            icon: <CopyIcon size={17} />,
+            onSelect: () => onCopyHtml(page.html),
+          },
+          ...page.others,
+        ]
       : []),
     { label: "Copy link", icon: <LinkGlyph />, onSelect: onCopyLink },
     ...(onPin

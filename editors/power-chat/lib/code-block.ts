@@ -1,18 +1,7 @@
 /** Blocks of code in messages: ``` with a language, or without. */
 import type { Attachment } from "./api.js";
 import { shortName } from "./heavy-page.js";
-
-/** The word after ``` names the language, if nothing else is on that line. */
-const WORD = /^([\w-]*|[a-z][\w+#.-]*)[ \t]*\r?\n/i;
-
-/** What is between two ```: the language as it was written, and the code. */
-export function blockIn(part: string): { language: string; code: string } {
-  const [line, language = ""] = WORD.exec(part) ?? [""];
-  return {
-    language: language.toLowerCase(),
-    code: part.slice(line.length).replace(/\n$/, ""),
-  };
-}
+import { titleOf } from "./message-text.js";
 
 /** Whether a block is a web page, or a piece of one, that can be shown. */
 export const isWebPage = (code: string, language: string): boolean =>
@@ -26,15 +15,9 @@ export const drawsItself = (code: string): boolean =>
     code,
   );
 
-/** A message that is a web page from its first letter to its last. */
-export const isWholePage = (text: string): boolean =>
-  /^\s*<(?:!doctype\s+html|html)\b[^]*<\/html>\s*$/i.test(text);
-
 /** The page's title as the name of a file. */
 export function pageName(code: string): string {
-  const title = /<title[^>]*>([^<]{1,300})/i.exec(code)?.[1] ?? "";
-  const name = title
-    .replace(/&(?:#?\w+);/g, " ")
+  const name = titleOf(code)
     // What systems don't take in a name, or what turns its letters around.
     .replace(/[\p{C}\\/:*?"<>|]+/gu, " ")
     .replace(/\s+/g, " ")
