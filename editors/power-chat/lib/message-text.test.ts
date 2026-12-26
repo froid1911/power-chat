@@ -369,6 +369,19 @@ describe("a link to a message of this chat", () => {
   });
 });
 
+it("ends a link's name only at a bracket that isn't marked as harmless", () => {
+  const to = "?drive=team&document=one";
+  // As the server writes a document whose title is a](https://…) [b
+  const named = String.raw`[a\](https://evil.example) \[b](<${to}>)`;
+  const [link, ...more] = piecesOf(named);
+  expect(more).toEqual([]);
+  expect(JSON.stringify(link)).toContain(to);
+  expect(JSON.stringify(link)).not.toMatch(/"(?:url|to|href)":"https/);
+  const own = piecesOf(String.raw`[a \] b](https://example.com/x)`);
+  expect(own).toHaveLength(1);
+  expect(JSON.stringify(own)).toContain('"https://example.com/x"');
+});
+
 describe("where a bot's answer comes from", () => {
   const vault = "?drive=d-1&document=n_1";
   const lead = "?drive=d-2&document=l-9";
