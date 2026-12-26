@@ -19,7 +19,6 @@ import {
   BD_SETTINGS,
   GRANT_SETTINGS,
   isClosedType,
-  isKnownType,
   oneOf,
   wordsIn,
 } from "./known-apps.js";
@@ -429,9 +428,8 @@ export class AppOffers {
         return one ? [{ ...record, name: one.name, state: one.state }] : [];
       });
     } catch (error) {
+      // What the app keeps from AI isn't known now, so all of it stays closed.
       this.door.warnOf(error);
-      // For these, Power Chat knows what is private by itself.
-      if (isKnownType(type)) return all;
       throw error;
     }
   };
