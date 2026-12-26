@@ -967,7 +967,7 @@ describe("charts", () => {
     series: [{ name: "", values: [2, 1] }],
   };
 
-  it("draws what the AI gives as numbers, right in the answer", async () => {
+  it("draws what the AI gives as numbers, and reads it again as those", async () => {
     const all = await standIn();
     await all.make();
     const heard: string[] = [];
@@ -989,19 +989,16 @@ describe("charts", () => {
     expect(content).toMatch(/^Look:\n\n```html\n<title>Cities<\/title>/);
     expect(content).toContain("<dt>B<dd>");
     expect(content).not.toContain("[[");
-  });
 
-  it("answers with a chart alone, and reads it again as numbers", async () => {
-    const all = await standIn();
-    await all.make();
+    // A chart alone is an answer, too, and is read again as its numbers.
     all.world.think = async ({ call }) => {
       await call("make_chart", chart);
       return said("");
     };
-    await all.ask("general-id", "cleo", "@Fred draw it");
-    expect(all.posts[0].content).toMatch(/^```html\n<title>Cities/);
+    await all.ask("general-id", "cleo", "@Fred only the chart");
+    expect(all.posts[1].content).toMatch(/^```html\n<title>Cities/);
     all.world.think = () => Promise.resolve(said("Yes"));
-    await all.ask("general-id", "cleo", "Sure?", { replyTo: all.posts[0].id });
+    await all.ask("general-id", "cleo", "Sure?", { replyTo: all.posts[1].id });
     expect(all.given()).toContain("Cities. Berlin 2 Munich 1");
     expect(all.given()).not.toContain("<figure");
   });
