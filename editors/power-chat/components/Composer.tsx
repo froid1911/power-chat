@@ -49,6 +49,7 @@ export function Composer({
   onSendGif,
   chat,
   above,
+  asks,
   works,
 }: {
   channelName: string;
@@ -71,6 +72,8 @@ export function Composer({
   chat: string;
   /** What to tell whoever writes this, over the box. */
   above?: (text: string) => ReactNode;
+  /** A bot that waits for whoever writes here, right on top of the box. */
+  asks?: ReactNode;
   /** What bots are doing, beside who is typing. */
   works?: ReactNode;
 }) {
@@ -197,8 +200,11 @@ export function Composer({
         />
       )}
       {above?.(text)}
+      {asks}
       {replyTo && (
-        <div className="flex items-center justify-between rounded-t-xl bg-[#231e33] px-4 py-2 text-[13.5px] text-[var(--pc-text-2)]">
+        <div
+          className={`flex items-center justify-between ${asks ? "" : "rounded-t-xl"} bg-[#231e33] px-4 py-2 text-[13.5px] text-[var(--pc-text-2)]`}
+        >
           <span className="truncate">
             Replying to{" "}
             <span className="font-semibold text-[var(--pc-text)]">
@@ -218,7 +224,7 @@ export function Composer({
       )}
       {files.length > 0 && uploads && (
         <div
-          className={`bg-[var(--pc-input)] ${replyTo ? "" : "rounded-t-xl"} border-b border-[var(--pc-line)]`}
+          className={`bg-[var(--pc-input)] ${replyTo || asks ? "" : "rounded-t-xl"} border-b border-[var(--pc-line)]`}
         >
           <UploadTray items={files} onRemove={uploads.remove} />
           {waiting && (
@@ -229,7 +235,7 @@ export function Composer({
         </div>
       )}
       <div
-        className={`relative flex items-end gap-2 bg-[var(--pc-input)] px-3 py-2 ${replyTo || files.length > 0 ? "rounded-b-xl" : "rounded-xl"} ${
+        className={`relative flex items-end gap-2 bg-[var(--pc-input)] px-3 py-2 ${asks || replyTo || files.length > 0 ? "rounded-b-xl" : "rounded-xl"} ${
           disabledReason ? "opacity-60" : ""
         }`}
       >

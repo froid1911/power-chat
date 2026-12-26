@@ -2,6 +2,7 @@
 import {
   type FormEvent,
   type ReactNode,
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -334,6 +335,9 @@ type ViewProps = {
   /** The microphone or the headphones are off. */
   muted: boolean;
   onToggleMute: () => void;
+  /** The longer work of a bot whose room is open. */
+  taskId: string | null;
+  onTask: (taskId: string | null) => void;
 };
 
 export function TalkView(props: ViewProps) {
@@ -365,6 +369,8 @@ function OpenTalk({
   callPlace,
   muted,
   onToggleMute,
+  taskId,
+  onTask,
 }: ViewProps) {
   const { state, channel } = useMemo(
     () => talkAsServer(talk, me.id),
@@ -373,6 +379,13 @@ function OpenTalk({
   const other = otherIn(talk, me.id);
   const [managing, setManaging] = useState(false);
   const [query, setQuery] = useState<string | null>(null);
+  const openTask = useCallback(
+    (id: string | null) => {
+      if (id) setQuery(null);
+      onTask(id);
+    },
+    [onTask, setQuery],
+  );
   const narrow = useNarrow();
   const swipe = useSwipe(narrow, (to) => {
     if (to === "right") setQuery(null);
@@ -435,7 +448,12 @@ function OpenTalk({
         onJumpHandled={() => onJump(null)}
         onToggleMembers={() => undefined}
         onToggleScale={() => undefined}
-        onSearch={setQuery}
+        onSearch={(words) => {
+          onTask(null);
+          setQuery(words);
+        }}
+        taskId={taskId}
+        onTask={openTask}
         notify={notify}
         onOpenNav={onOpenNav}
         silenced={talk.muted}
