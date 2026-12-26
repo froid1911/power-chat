@@ -203,6 +203,14 @@ import {
 } from "./catching-up.js";
 import { muteUntil, parseSubscription } from "./push-input.js";
 import { addDue, endDue, leftDue } from "./push-due.js";
+import { Outgoing } from "./outgoing.js";
+import { outgoingCalls } from "./outgoing-calls.js";
+import { hostsNamed, isKnownAddress } from "./outgoing-place.js";
+import {
+  OUTGOING_NAMESPACE,
+  type OutgoingDB,
+  setUpOutgoing,
+} from "./outgoing-store.js";
 import { isGone, type Posted, PushSender } from "./push-send.js";
 import { PushService, serviceOf } from "./push-service.js";
 import {
@@ -388,7 +396,7 @@ import {
   WEBHOOKS_NAMESPACE,
   type WebhooksDB,
 } from "./webhook-store.js";
-import { Webhooks } from "./webhooks.js";
+import { MAX_TAKEN_IN, Webhooks } from "./webhooks.js";
 
 type Clients = Context["clients"];
 type ReadClient = Clients["read"];
@@ -3919,6 +3927,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   private picturesPath: string | null = null;
   private leavePath: string | null = null;
   private runPath: string | null = null;
+  private answersPath: string | null = null;
 
   override async onSetup(): Promise<void> {
     await super.onSetup();
@@ -4042,15 +4051,30 @@ export class PowerChatApiSubgraph extends Subgraph {
         `[power-chat] services can't write through webhooks: ${(error as Error).message}`,
       );
     }
+    let box: KeyBox | null = null;
     try {
-      let box: KeyBox | null = null;
-      try {
-        box = KeyBox.from(process.env);
-      } catch (error) {
-        console.warn(
-          `[power-chat] bots' keys can't be kept: ${(error as Error).message}`,
-        );
-      }
+      box = KeyBox.from(process.env);
+    } catch (error) {
+      console.warn(
+        `[power-chat] bots' keys can't be kept: ${(error as Error).message}`,
+      );
+    }
+    try {
+      // Public: a service has no token here. The address is all it needs.
+      const route = http.post(
+        "answers/:token",
+        { auth: "public", body: "raw", maxBodyBytes: MAX_TAKEN_IN },
+        (request, ctx) => this.takeAnswer(request, ctx),
+      );
+      this.routes.push(route);
+      this.answersPath = "/answers";
+    } catch (error) {
+      console.warn(
+        `[power-chat] services can't answer messages: ${(error as Error).message}`,
+      );
+    }
+    this.outgoing.start(box);
+    try {
       await this.bots.start(box);
     } catch (error) {
       console.warn(
@@ -4068,6 +4092,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     for (const { timer } of this.courses.values()) clearTimeout(timer);
     for (const route of this.routes.splice(0)) route.dispose();
     await this.webhooks.stop();
+    await this.outgoing.stop();
     await this.bots.stop();
     await super.onDisconnect();
   }
@@ -4454,6 +4479,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       summarizedBy: summary && summarizedBy(summary),
       checksIdentity: this.checksIdentity(),
       webhooks: this.webhooks.isOn,
+      outgoingWebhooks: this.outgoing.isOn,
       bots: this.bots.isOn,
       botKeys: this.bots.keepsKeys,
       botApps: this.bots.isOn,
@@ -4488,15 +4514,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       },
       now: () => Date.now(),
       ai: this.botAi,
-      chat: async (serverId) => {
-        try {
-          const { state, document } = await this.loadServer(read(), serverId);
-          return isMarkedDeleted(document) ? null : state;
-        } catch (error) {
-          if (await this.isThere(serverId)) throw error;
-          return null;
-        }
-      },
+      chat: (serverId) => this.chatNow(serverId),
       conversation: async (id) => {
         try {
           return (await this.loadServer(read(), id)).conversation;
@@ -4505,15 +4523,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           return null;
         }
       },
-      isGone: async (serverId) =>
-        !(await this.isThere(serverId)) ||
-        isMarkedDeleted(await read().get(serverId)),
-      isShutOut: async (placeId, userId) =>
-        (await this.barred(
-          placeId,
-          RENOWN_ADDRESS.test(userId) ? userId : undefined,
-          userId,
-        )) !== null,
+      isGone: (serverId) => this.isChatGone(serverId),
+      isShutOut: (placeId, userId) => this.isOutOf(placeId, userId),
       isBanned: async (serverId, userId) =>
         (await this.door.rules(serverId)).banned.has(userId),
       isBlocked: async (conversation, userId) => {
@@ -4643,17 +4654,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         publish({ kind: "BOT_TASK", serverId, channelId, botTask, at: now() });
       },
       needs: (task, botName) => this.notifyOfAsk(task, botName),
-      react: async ({ id }, emoji, userId) => {
-        const clients = this.unasked();
-        const message = await this.findMessage(id);
-        if (!clients || !message) throw new Error("The message is gone");
-        await this.applyToMessage(
-          clients,
-          message,
-          MessageBucket.actions.addReaction({ messageId: id, emoji, userId }),
-          "MESSAGE_UPDATED",
-        );
-      },
+      react: ({ id }, emoji, userId) => this.reactAs(id, emoji, userId),
       jobEnded: (end) => this.bots.jobEnded(end),
       jobsChanged: (serverId, channelId) =>
         publish({ kind: "BOT_JOB", serverId, channelId, at: now() }),
@@ -4908,9 +4909,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           return null;
         }
       },
-      isGone: async (serverId) =>
-        !(await this.isThere(serverId)) ||
-        isMarkedDeleted(await this.clientsOf(undefined).read.get(serverId)),
+      isGone: (serverId) => this.isChatGone(serverId),
       isKeptOut: async (serverId, userId) =>
         (await this.refusal(
           serverId,
@@ -4918,14 +4917,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           userId,
         )) !== null,
       people: (serverId, state) => this.withFormerNames(serverId, state),
-      formerNames: async (serverId, { members }) => {
-        const former = await formerNames(
-          await this.profiles(),
-          serverId,
-          members,
-        );
-        return [...former.values()].flat();
-      },
+      formerNames: (serverId, state) => this.namesBefore(serverId, state),
       canPost: () => serverWriter() !== undefined,
       post: async (message, state) => {
         const clients = this.unasked();
@@ -4944,6 +4936,142 @@ export class PowerChatApiSubgraph extends Subgraph {
       warn: (text) => console.warn(`[power-chat] ${text}`),
     });
     return this.webhookBook;
+  }
+
+  private outgoingBook: Outgoing | undefined;
+
+  /** Through which messages go to services, and answers come: see outgoing.ts. */
+  get outgoing(): Outgoing {
+    if (this.outgoingBook) return this.outgoingBook;
+    let store: Promise<IRelationalDb<OutgoingDB>> | null = null;
+    const warn = (text: string) => console.warn(`[power-chat] ${text}`);
+    this.outgoingBook = new Outgoing({
+      db: () => {
+        store ??= (async () => {
+          const db =
+            await this.relationalDb.createNamespace<OutgoingDB>(
+              OUTGOING_NAMESPACE,
+            );
+          await setUpOutgoing(db);
+          return db;
+        })().catch((error: unknown) => {
+          store = null;
+          throw error;
+        });
+        return store;
+      },
+      now: () => Date.now(),
+      chat: (serverId) => this.chatNow(serverId),
+      isGone: (serverId) => this.isChatGone(serverId),
+      isShutOut: (serverId, userId) => this.isOutOf(serverId, userId),
+      people: (serverId, state) => this.withFormerNames(serverId, state),
+      formerNames: (serverId, state) => this.namesBefore(serverId, state),
+      find: (messageId) => this.findMessage(messageId),
+      canPost: () => serverWriter() !== undefined,
+      post: async ({ replyToId, ...message }) => {
+        const clients = this.unasked();
+        if (!clients) throw new Error("the archive drive isn't ready");
+        if (message.mayBeThere && (await this.findMessage(message.id))) return;
+        const { state } = await this.loadServer(clients.read, message.serverId);
+        const reply = await this.findMessage(replyToId);
+        const { message: stored, posted } = await this.storeMessage(
+          clients,
+          { ...message, createdAt: now(), reply },
+          null,
+        );
+        if (posted) this.notifyOf(stored, state);
+      },
+      react: (messageId, emoji, userId) =>
+        this.reactAs(messageId, emoji, userId),
+      provesPeople: () => this.checksIdentity(),
+      answersAt: () =>
+        this.answersPath && this.knowsAddress()
+          ? `${this.http.baseUrl}${this.answersPath}`
+          : null,
+      linkTo: async ({ id, serverId, channelId }) => {
+        if (!this.knowsAddress()) return null;
+        const { read } = this.clientsOf(undefined);
+        const driveId = await this.serverDriveId(read, serverId);
+        if (!driveId) return null;
+        const { slug } = (await read.get(driveId)).header;
+        const query = new URLSearchParams({ channel: channelId, message: id });
+        const { origin } = new URL(this.http.baseUrl);
+        return `${origin}/d/${encodeURIComponent(slug || driveId)}?${query}`;
+      },
+      named: hostsNamed(process.env, warn),
+      changed: serverUpdated,
+      lock: withLock,
+      warn,
+    });
+    return this.outgoingBook;
+  }
+
+  /** Whether others can reach the address this server has for itself. */
+  private knowsAddress(): boolean {
+    return isKnownAddress(this.http.baseUrl, process.env);
+  }
+
+  /** An answer of a service to a message, at the address made for that. */
+  private async takeAnswer(
+    request: Request,
+    { params, rawBody }: { params: Record<string, string>; rawBody?: Buffer },
+  ): Promise<Response> {
+    const wait = new URL(request.url).searchParams.get("wait") ?? "";
+    const reply = await this.outgoing.answer(params.token, {
+      raw: rawBody ?? Buffer.alloc(0),
+      headers: Object.fromEntries(request.headers),
+      wait: /^(?:true|1)$/i.test(wait),
+    });
+    return new Response(reply.body as string | undefined, {
+      status: reply.status,
+      headers: {
+        ...(reply.contentType && { "content-type": reply.contentType }),
+        ...reply.headers,
+      },
+    });
+  }
+
+  /** A chat as it is right now; null once it is deleted. */
+  private async chatNow(serverId: string): Promise<ServerState | null> {
+    try {
+      const { read } = this.clientsOf(undefined);
+      const { state, document } = await this.loadServer(read, serverId);
+      return isMarkedDeleted(document) ? null : state;
+    } catch (error) {
+      if (await this.isThere(serverId)) throw error;
+      return null;
+    }
+  }
+
+  /** Whether a chat is certainly gone, and not only out of reach. */
+  private async isChatGone(serverId: string): Promise<boolean> {
+    if (!(await this.isThere(serverId))) return true;
+    return isMarkedDeleted(await this.clientsOf(undefined).read.get(serverId));
+  }
+
+  /** Whether someone can't use a chat or a conversation, whatever its members say. */
+  private async isOutOf(placeId: string, userId: string): Promise<boolean> {
+    const address = RENOWN_ADDRESS.test(userId) ? userId : undefined;
+    return (await this.barred(placeId, address, userId)) !== null;
+  }
+
+  /** Names that members had before and nobody has now. */
+  private async namesBefore(serverId: string, { members }: ServerState) {
+    const all = await formerNames(await this.profiles(), serverId, members);
+    return [...all.values()].flat();
+  }
+
+  /** Has a bot or a webhook react to a message. */
+  private async reactAs(messageId: string, emoji: string, userId: string) {
+    const clients = this.unasked();
+    const message = await this.findMessage(messageId);
+    if (!clients || !message) throw new Error("The message is gone");
+    await this.applyToMessage(
+      clients,
+      message,
+      MessageBucket.actions.addReaction({ messageId, emoji, userId }),
+      "MESSAGE_UPDATED",
+    );
   }
 
   /**
@@ -6475,7 +6603,13 @@ export class PowerChatApiSubgraph extends Subgraph {
             args.serverId,
             viewer,
           );
-          return subgraph.webhooks.faces(args.serverId);
+          const outgoing = await subgraph.outgoing
+            .faces(args.serverId)
+            .catch(() => []);
+          return [
+            ...(await subgraph.webhooks.faces(args.serverId)),
+            ...outgoing,
+          ];
         },
       }),
 
@@ -6597,6 +6731,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           return true;
         },
       }),
+
+      ...outgoingCalls(schema),
 
       schema.query("powerChatBots", {
         description:
@@ -8239,6 +8375,11 @@ export class PowerChatApiSubgraph extends Subgraph {
           if (posted) {
             subgraph.notifyOf(message, state);
             subgraph.bots.heard(message, state, conversation);
+            subgraph.outgoing.heard(
+              message,
+              conversation !== null,
+              subgraph.vouched(request),
+            );
           }
           return message;
         },

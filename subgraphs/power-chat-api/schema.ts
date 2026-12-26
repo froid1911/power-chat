@@ -20,6 +20,7 @@ import { CHANGE_MODES } from "./bots/change-modes.js";
 import { CHANGE_STATES } from "./bots/changes-store.js";
 import { JOB_STATES } from "./bots/jobs-store.js";
 import { DAYS, WHEN_KINDS } from "./bots/when.js";
+import { OUTGOING_RESULTS, WHO } from "./outgoing-store.js";
 import { PLAYER_KINDS } from "./previews.js";
 import { NAME_KINDS } from "./renown.js";
 import { RESULTS, SIGNATURES } from "./webhook-store.js";
@@ -119,6 +120,8 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     botTasks: ph.Boolean({ required: true }),
     /** Whether services can write into channels through webhooks. */
     webhooks: ph.Boolean({ required: true }),
+    /** Whether messages can go out to services through webhooks. */
+    outgoingWebhooks: ph.Boolean({ required: true }),
     /** Whether administrators can make bots here. */
     bots: ph.Boolean({ required: true }),
     /** Whether it can keep a bot's key; false without PH_WORKFLOWS_SECRETS_MASTER_KEY. */
@@ -209,6 +212,127 @@ export const PowerChatWebhookFace = ph.object("PowerChatWebhookFace", {
     name: ph.String({ required: true }),
     color: ph.String(),
     picture: ph.String(),
+  },
+});
+
+export const PowerChatOutgoingWho = ph.enum("PowerChatOutgoingWho", {
+  description:
+    "Whose messages go out: those of whoever made the webhook, of the people picked too, or of everyone who may write there. The first two only count for people who signed in.",
+  values: WHO,
+});
+
+export const PowerChatOutgoingResult = ph.enum("PowerChatOutgoingResult", {
+  description: "WAITING is sent again by itself.",
+  values: OUTGOING_RESULTS,
+});
+
+export const PowerChatOutgoingWebhook = ph.object("PowerChatOutgoingWebhook", {
+  description:
+    "Sends messages that start with its word to a service. For the chat's administrators; only whoever made it changes it.",
+  fields: {
+    id: ph.String({ required: true }),
+    name: ph.String({ required: true }),
+    color: ph.String(),
+    /** A small picture, as a data URL. */
+    picture: ph.String(),
+    /** Without the @. */
+    word: ph.String({ required: true }),
+    /** Those of its channels that are still there. */
+    channelIds: ph.list(ph.String({ required: true }), { required: true }),
+    /** The address itself is never given out again. */
+    host: ph.String({ required: true }),
+    hasSecret: ph.Boolean({ required: true }),
+    who: ph.ref(PowerChatOutgoingWho, { required: true }),
+    /** For CHOSEN, besides whoever made it. */
+    people: ph.list(ph.String({ required: true }), { required: true }),
+    /** Whether the service gets an address to answer at. */
+    answers: ph.Boolean({ required: true }),
+    paused: ph.Boolean({ required: true }),
+    standing: ph.ref(PowerChatWebhookStanding, { required: true }),
+    /** Whether the caller made it. */
+    isMine: ph.Boolean({ required: true }),
+    madeBy: ph.String({ required: true }),
+    madeByName: ph.String({ required: true }),
+    createdAt: ph.String({ required: true }),
+    /** The newest delivery. */
+    lastAt: ph.String(),
+    lastResult: ph.ref(PowerChatOutgoingResult),
+  },
+});
+
+export const PowerChatOutgoingDelivery = ph.object(
+  "PowerChatOutgoingDelivery",
+  {
+    description:
+      "What became of a message that went out. Never what was in it.",
+    fields: {
+      id: ph.String({ required: true }),
+      at: ph.String({ required: true }),
+      result: ph.ref(PowerChatOutgoingResult, { required: true }),
+      /** What the service answered last, such as 200. */
+      status: ph.Int(),
+      /** Why it didn't arrive, for people. */
+      reason: ph.String(),
+      tries: ph.Int({ required: true }),
+      channelId: ph.String(),
+      messageId: ph.String(),
+      authorName: ph.String(),
+    },
+  },
+);
+
+export const PowerChatOutgoingSettings = ph.object(
+  "PowerChatOutgoingSettings",
+  {
+    description: "A chat's outgoing webhooks, and what this server allows.",
+    fields: {
+      webhooks: ph.list(ph.ref(PowerChatOutgoingWebhook, { required: true }), {
+        required: true,
+      }),
+      available: ph.Boolean({ required: true }),
+      whyNot: ph.String(),
+      /** Whether it knows who is writing; without that, only EVERYONE works. */
+      provesPeople: ph.Boolean({ required: true }),
+      /** Whether PUBLIC_URL is set; without it no service can answer. */
+      hasPublicAddress: ph.Boolean({ required: true }),
+    },
+  },
+);
+
+export const PowerChatOutgoingHere = ph.object("PowerChatOutgoingHere", {
+  description: "Which service listens in a channel, for everyone who sees it.",
+  fields: {
+    id: ph.String({ required: true }),
+    name: ph.String({ required: true }),
+    color: ph.String(),
+    picture: ph.String(),
+    word: ph.String({ required: true }),
+    host: ph.String({ required: true }),
+    who: ph.ref(PowerChatOutgoingWho, { required: true }),
+    /** Whether the caller's messages go out. */
+    mayUse: ph.Boolean({ required: true }),
+    ownerName: ph.String({ required: true }),
+  },
+});
+
+export const PowerChatOutgoingInput = ph.input("PowerChatOutgoingInput", {
+  description:
+    "What is set for an outgoing webhook. What is left out stays as it is.",
+  fields: {
+    name: ph.String(),
+    /** 2 to 24 letters from a to z, digits or -, without the @. */
+    word: ph.String(),
+    color: ph.String(),
+    /** A PNG, JPEG or WebP of at most 48 KB, as a data URL. */
+    picture: ph.String(),
+    channelIds: ph.list(ph.String({ required: true })),
+    address: ph.String(),
+    /** An empty one takes it away. */
+    secret: ph.String(),
+    who: ph.ref(PowerChatOutgoingWho),
+    people: ph.list(ph.String({ required: true })),
+    answers: ph.Boolean(),
+    paused: ph.Boolean(),
   },
 });
 
