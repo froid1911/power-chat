@@ -22,6 +22,8 @@ import { type ServerState, shortId } from "../lib/server.js";
 import { muteLabel } from "../lib/push.js";
 import { useSwipe } from "../lib/swipe.js";
 import {
+  botsIn,
+  crowdOf,
   otherIn,
   talkAsServer,
   type TalkSource,
@@ -408,11 +410,8 @@ function OpenTalk({
 
   const withBot = !!other && isBot(other.userId);
   const goesTo = useBotFaces().get(other?.userId ?? "")?.textsGoTo;
-  const note = other
-    ? withBot
-      ? ""
-      : shortId(other.userId)
-    : `${talk.participants.length} people`;
+  const bots = botsIn(talk);
+  const note = other ? (withBot ? "" : shortId(other.userId)) : crowdOf(talk);
   const closed = other?.banned
     ? `${other.userName} is banned and doesn't get messages`
     : other?.blocked
@@ -465,7 +464,7 @@ function OpenTalk({
             ? `${other.userName} is a bot. What you write here goes to ${goesTo ?? "the company whose AI it uses"}.`
             : other
               ? `This is the start of your conversation with ${other.userName} (${note}). Only the two of you can read it.`
-              : "This is the start of the group. Only the people in it can read it.",
+              : `This is the start of the group. Only the people in it can read it${bots.length > 0 ? `, and ${bots.map((bot) => bot.userName).join(" and ")}: what is written here goes to the company whose AI it uses` : ""}.`,
           closed,
           actions: (
             <>
@@ -627,6 +626,8 @@ function TalkDialog({
   }
 
   const inIt = new Set(talk.participants.map((p) => p.userId));
+  const mayRemove = (userId: string) =>
+    userId !== me.id && (talk.createdBy === me.id || isBot(userId));
   return (
     <Modal title={talkTitle(talk, me.id)} onClose={onClose}>
       {error && (
@@ -707,7 +708,7 @@ function TalkDialog({
                 )}
               </span>
             </PersonButton>
-            {person.userId !== me.id && (
+            {person.userId !== me.id && !(group && isBot(person.userId)) && (
               <GhostButton
                 disabled={busy}
                 onClick={() =>
@@ -717,7 +718,7 @@ function TalkDialog({
                 {person.blocked ? "Unblock" : "Block"}
               </GhostButton>
             )}
-            {group && person.userId !== me.id && talk.createdBy === me.id && (
+            {group && mayRemove(person.userId) && (
               <GhostButton
                 disabled={busy}
                 onClick={() =>
@@ -770,11 +771,13 @@ function TalkDialog({
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        {!adding && inIt.size < MOST_PEOPLE && ![...inIt].some(isBot) && (
-          <GhostButton onClick={() => setAdding(new Set())}>
-            Add people
-          </GhostButton>
-        )}
+        {!adding &&
+          inIt.size < MOST_PEOPLE &&
+          !(other && isBot(other.userId)) && (
+            <GhostButton onClick={() => setAdding(new Set())}>
+              Add people
+            </GhostButton>
+          )}
         {me.signedIn && (
           <GhostButton
             disabled={busy}
@@ -813,7 +816,7 @@ function TalkDialog({
       </div>
       <p className="mt-3 text-[12.5px] leading-5 text-[var(--pc-text-3)]">
         {group
-          ? "Closed, it comes back with the next message. Once you leave, you can't read it any more."
+          ? `Closed, it comes back with the next message. Once you leave, you can't read it any more.${botsIn(talk).length > 0 ? " A bot leaves with whoever runs it, and everybody here can remove it." : ""}`
           : "Closed, it comes back with the next message. Whoever you block can't write to you or call you, and isn't told."}
       </p>
     </Modal>

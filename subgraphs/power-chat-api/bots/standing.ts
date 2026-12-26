@@ -5,6 +5,7 @@ import {
   type ServerState,
   visibleChannelIds,
 } from "../permissions.js";
+import type { ConversationState } from "../conversations.js";
 import { botMember } from "./author.js";
 import { listIn } from "./input.js";
 import type { Standing } from "./kinds.js";
@@ -88,4 +89,23 @@ export function mayWriteTo(
     ({ bot_id, channel_id: id }) =>
       bot_id === row.id && theirs.has(id) && its.has(id),
   );
+}
+
+/**
+ * Why a bot doesn't answer someone in a group, or null. Whoever runs it has to
+ * be in the group too: it reads nothing that they can't.
+ */
+export function whyNotInGroup(
+  row: BotRow,
+  askerId: string,
+  { participants }: Pick<ConversationState, "participants">,
+  listed: BotChannelRow | undefined,
+): string | null {
+  const isIn = (id: string) => participants.some((one) => one.id === id);
+  if (!listed || !isIn(botMember(row.id))) return "It isn't in this group.";
+  if (!isIn(row.owner)) {
+    return "Whoever is responsible for the bot isn't in this group.";
+  }
+  if (!isIn(askerId)) return "Whoever asked isn't in this group any more.";
+  return mayAsk(row, askerId) ? null : "They may not ask this bot.";
 }

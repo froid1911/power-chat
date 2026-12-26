@@ -137,7 +137,7 @@ function Row({ run, state }: { run: BotRun; state: ServerState }) {
     ? channel
       ? `in ${channel.name}`
       : "in a channel that is gone"
-    : "in a direct message";
+    : "in a private conversation";
   const facts = [
     run.task && "a longer task",
     run.read > 0 && `read ${countOf(run.read, "message")}`,

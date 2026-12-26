@@ -11,7 +11,10 @@
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { generateId } from "document-model";
 import type { BotModel, BotProvider } from "../bot-ai/types.js";
-import type { ConversationState } from "../conversations.js";
+import {
+  type ConversationState,
+  MAX_IN_CONVERSATION,
+} from "../conversations.js";
 import {
   atLeast,
   can,
@@ -21,12 +24,12 @@ import {
   visibleChannelIds,
 } from "../permissions.js";
 import { AppSettings } from "./app-settings.js";
-import { botIdOf, botMember } from "./author.js";
+import { botIdOf, botMember, isBotMember } from "./author.js";
 import { type BotDeps, type Keys, reasonOf } from "./deps.js";
 import type { ChangeMode } from "./change-modes.js";
 import { Changes } from "./changes.js";
 import { Jobs } from "./jobs.js";
-import { Engine, type TrialResult } from "./engine.js";
+import { BOT_MESSAGE, Engine, type TrialResult } from "./engine.js";
 import {
   type BotInput,
   checkedBot,
@@ -69,7 +72,7 @@ import {
   USUAL_TASK,
 } from "./store.js";
 import { type BotTaskRow, type TaskFilter, tasksWhere } from "./task-store.js";
-import { MOST_SAID, type Person } from "./tasks.js";
+import { digest, MOST_SAID, type Person } from "./tasks.js";
 
 export { isBotMember, isCardId } from "./author.js";
 export type { BotDeps, MemberChange } from "./deps.js";
@@ -234,8 +237,9 @@ export class Bots {
   }
 
   /**
-   * Why someone can't write to a bot directly, or null. A bot is in no group,
-   * and in a direct conversation only with whom it answers.
+   * Why someone can't write to a bot directly, or null. In a direct
+   * conversation it is only with whom it answers, and into a group it comes
+   * through its settings alone.
    */
   async whyNotTalk(
     serverId: string,
@@ -243,7 +247,9 @@ export class Bots {
     actor: string,
     isGroup: boolean,
   ): Promise<string | null> {
-    if (isGroup) return "Bots can't be in groups.";
+    if (isGroup) {
+      return "An administrator adds a bot to a group in the bot's settings.";
+    }
     const db = await this.deps.db();
     const row = this.started
       ? await botById(db, botIdOf(memberId) ?? "")
@@ -279,6 +285,7 @@ export class Bots {
       this.apps.namesOf(rows),
     ]);
     const there = new Set(state.channels.map(({ id }) => id));
+    const groups = await this.groupsOf(channels, state);
     return Promise.all(
       rows.map(async (row) => {
         const used = usage.get(row.id) ?? NOTHING_USED;
@@ -313,7 +320,11 @@ export class Bots {
           strictPrivacy: row.strict_privacy,
           makesPictures: row.makes_pictures,
           channels: channels
-            .filter((c) => c.bot_id === row.id && there.has(c.channel_id))
+            .filter(
+              ({ bot_id, channel_id: id }) =>
+                bot_id === row.id &&
+                (there.has(id) || isAmong(groups.get(id), botMember(row.id))),
+            )
             .map((c) => ({
               channelId: c.channel_id,
               listening: c.listening,
@@ -357,6 +368,7 @@ export class Bots {
       this.apps.namesOf(rows),
     ]);
     const visible = visibleChannelIds(state, actor);
+    const groups = await this.groupsOf(channels, state);
     return Promise.all(
       rows.map(async (row) => {
         const memberId = botMember(row.id);
@@ -372,6 +384,11 @@ export class Bots {
             visible.has(c.channel_id) &&
             seesItself.has(c.channel_id),
         );
+        const inGroups = channels.filter(
+          (c) =>
+            c.bot_id === row.id &&
+            isAmong(groups.get(c.channel_id), memberId, actor),
+        );
         return {
           id: memberId,
           name: row.name,
@@ -385,10 +402,14 @@ export class Bots {
           awayWhy: standing === "ON" ? null : AWAY[standing],
           mayAsk: mayAsk(row, actor),
           directMessages: mayWriteTo(row, actor, state, channels),
-          channelIds: theirs.map((c) => c.channel_id),
-          quietChannelIds: theirs
-            .filter((c) => !answersIn(state, memberId, c))
-            .map((c) => c.channel_id),
+          channelIds: [...theirs, ...inGroups].map((c) => c.channel_id),
+          quietChannelIds: [
+            ...theirs.filter((c) => !answersIn(state, memberId, c)),
+            // Without whoever runs it, it says nothing there.
+            ...inGroups.filter(
+              (c) => !isAmong(groups.get(c.channel_id), row.owner),
+            ),
+          ].map((c) => c.channel_id),
           apps: apps.get(row.id) ?? [],
           textsGoTo: textsGoTo(row),
           modelName: row.key_sealed ? row.model_name : null,
@@ -562,7 +583,8 @@ export class Bots {
       const row = await this.own(db, serverId, botId);
       const state = (await this.deps.chat(serverId)) ?? by.state;
       const channel = state.channels.find((c) => c.id === channelId);
-      if (!channel || !visibleChannelIds(state, by.actor).has(channelId)) {
+      if (!channel) return this.setGroup(db, by, row, channelId, olderMessages);
+      if (!visibleChannelIds(state, by.actor).has(channelId)) {
         throw refused("There is no such channel any more.", "NO_CHANNEL");
       }
       if (channel.kind === "VOICE") {
@@ -595,14 +617,10 @@ export class Bots {
     await this.changing(serverId, async (db) => {
       const { id } = await this.own(db, serverId, botId);
       // The list first: from here on it reads nothing there.
-      await dropChannel(db, id, channelId);
-      await this.engine.stopAll(
-        id,
-        "The bot was taken out of the channel.",
-        channelId,
-      );
+      await this.leave(db, id, channelId);
       const state = (await this.deps.chat(serverId)) ?? by.state;
       const channel = state.channels.find((c) => c.id === channelId);
+      if (!channel) await this.outOfGroup(id, channelId);
       if (channel?.access?.some((a) => a.memberId === botMember(id))) {
         await this.deps.change(serverId, [
           { is: "access", id: botMember(id), channelId, level: null },
@@ -610,6 +628,136 @@ export class Bots {
       }
     });
     return this.show({ id: botId }, by);
+  }
+
+  // ── groups ──────────────────────────────────────────────────────────────
+
+  /** The groups among the places of bots. */
+  private async groupsOf(
+    places: readonly BotChannelRow[],
+    { channels }: ServerState,
+  ): Promise<Map<string, ConversationState | null>> {
+    const ids = new Set(places.map((place) => place.channel_id));
+    for (const { id } of channels) ids.delete(id);
+    return new Map(
+      await Promise.all(
+        [...ids].map(async (id) => {
+          const group = await this.deps.conversation(id).catch(() => null);
+          return [id, group] as const;
+        }),
+      ),
+    );
+  }
+
+  /** Lets a bot into a group, and tells everybody there. */
+  private async setGroup(
+    db: IRelationalDb<BotsDB>,
+    by: By,
+    row: BotRow,
+    groupId: string,
+    olderMessages: boolean,
+  ): Promise<void> {
+    const group = await this.deps.conversation(groupId);
+    const isIn = (id: string) => isAmong(group, id);
+    if (!group || !isIn(by.actor)) {
+      throw refused("There is no such channel any more.", "NO_CHANNEL");
+    }
+    if (group.kind !== "GROUP") {
+      throw refused(
+        "A direct message is between two people. Start a group for a bot.",
+        "NO_CHANNEL",
+      );
+    }
+    const { id, name, color } = row;
+    if (!isIn(row.owner)) {
+      const owner = nameOf(by.state, row.owner) || row.owner_name;
+      throw refused(
+        `${owner} runs this bot and isn't in the group. It reads nothing that they can't.`,
+        "OWNER_NOT_THERE",
+      );
+    }
+    const wasIn = isIn(botMember(id));
+    if (!wasIn && group.participants.length >= MAX_IN_CONVERSATION) {
+      throw refused(
+        `A group has at most ${MAX_IN_CONVERSATION} members, with its bots.`,
+        "GROUP_FULL",
+      );
+    }
+    // What is left from a time before counts no more.
+    const before = wasIn ? await this.listed(db, id, groupId) : undefined;
+    const since = olderMessages ? null : (before?.since ?? this.at());
+    await putChannel(db, {
+      bot_id: id,
+      channel_id: groupId,
+      listening: "MENTIONED",
+      since,
+      quiet: false,
+    });
+    if (!wasIn) {
+      const join = { is: "join", id: botMember(id), name, color } as const;
+      await this.deps.changeGroup(groupId, by.actor, join);
+    }
+    if (before && before.since === since) return;
+    const who = nameOf(by.state, by.actor) || "An administrator";
+    await this.deps.post({
+      id: `${BOT_MESSAGE}${digest("group", id, groupId, before ? "older" : "new", this.at())}`,
+      serverId: groupId,
+      channelId: groupId,
+      channelName: "channel",
+      authorId: botMember(id),
+      authorName: name,
+      authorColor: color,
+      content: before
+        ? `${who} lets me read the older messages here now, too.`
+        : [
+            `${who} added me to this group. Mention me with @ and my name, or reply to me, and I answer.`,
+            `For that I read what is written here ${since === null ? "and everything from before" : "from now on"}. To answer, it goes to ${textsGoTo(row) ?? "the company whose AI I use"}. I use it only here.`,
+            "Anyone here can remove me: open ⋯ at the top.",
+          ].join("\n"),
+      files: [],
+      replyTo: null,
+    });
+  }
+
+  private async leave(
+    db: IRelationalDb<BotsDB>,
+    botId: string,
+    channelId: string,
+  ) {
+    await dropChannel(db, botId, channelId);
+    await this.engine.stopAll(
+      botId,
+      "The bot was taken out of the channel.",
+      channelId,
+    );
+  }
+
+  /** Takes it off the people of a group, if it is still among them. */
+  private async outOfGroup(botId: string, groupId: string): Promise<void> {
+    const id = botMember(botId);
+    const group = await this.deps.conversation(groupId);
+    if (!isAmong(group, id)) return;
+    await this.deps.changeGroup(groupId, id, { is: "leave", id });
+  }
+
+  /**
+   * Someone is out of a group. If it is a bot, it reads nothing there from
+   * here on; if a person, the bots that they run go with them.
+   */
+  async leftGroup(groupId: string, userId: string): Promise<void> {
+    if (!this.started) return;
+    const db = await this.deps.db();
+    const group = isBotMember(userId)
+      ? null
+      : await this.deps.conversation(groupId);
+    const ids = group?.participants.map(({ id }) => id) ?? [userId];
+    for (const id of ids) {
+      const row = await botById(db, botIdOf(id) ?? "");
+      if (!row || (group && row.owner !== userId)) continue;
+      await this.leave(db, row.id, groupId);
+      if (group) await this.outOfGroup(row.id, groupId);
+      this.deps.changed(row.server_id);
+    }
   }
 
   // ── other apps ──────────────────────────────────────────────────────────
@@ -826,6 +974,10 @@ export class Bots {
       await changeBot(db, id, { ...NO_KEY, paused: true });
       await this.engine.stopAll(id, "The bot was deleted.");
       const state = await this.deps.chat(serverId);
+      if (state) {
+        const groups = await this.groupsOf(await channelsOf(db, [id]), state);
+        for (const groupId of groups.keys()) await this.outOfGroup(id, groupId);
+      }
       if (state && isMember(state, botMember(id))) {
         await this.deps.change(serverId, [{ is: "leave", id: botMember(id) }]);
       }
@@ -1050,6 +1202,13 @@ function isWebAddress(address: string): boolean {
     return false;
   }
 }
+
+/** Whether all of them are in a group; nobody is in one that is gone. */
+const isAmong = (
+  group: ConversationState | null | undefined,
+  ...ids: string[]
+): boolean =>
+  !!group && ids.every((id) => group.participants.some((one) => one.id === id));
 
 /** Whose servers read what a bot reads. */
 function textsGoTo(row: BotRow): string | null {

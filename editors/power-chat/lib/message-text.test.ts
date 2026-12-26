@@ -350,6 +350,9 @@ describe("a link to a message of this chat", () => {
       "See [link ?channel=a-1&message=m:2 as Tom, Tuesday quiet].",
     );
     expect(plainText("[Tom](<?channel=a&message=b>)")).toBe("Tom");
+    expect(line("[Tom](<?dm=a-1&message=b>)")).toBe(
+      "[link ?dm=a-1&message=b as Tom quiet]",
+    );
     // It leads nowhere else, whatever its name looks like.
     expect(line("[notes.md](<?channel=a&message=b>)")).toBe(
       "[link ?channel=a&message=b as notes.md quiet]",
