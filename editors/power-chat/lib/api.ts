@@ -2,6 +2,7 @@
  * The browser side of the power-chat-api subgraph: a typed GraphQL client and
  * the live event stream, over server-sent events.
  */
+import type { JobWhen } from "../../../subgraphs/power-chat-api/bots/when.js";
 import {
   ambientRenownTokenProvider,
   useDefaultDrivesUrl,
@@ -100,6 +101,8 @@ export type ChatFeatures = {
   botKeys?: boolean;
   /** Whether they can read other apps; one from before that doesn't say. */
   botApps?: boolean;
+  /** Whether bots can have standing jobs. */
+  botJobs?: boolean;
   /** Whether longer work gets a card and a room; an older one doesn't say. */
   botTasks?: boolean;
 };
@@ -722,6 +725,38 @@ export type BotEntry = {
 /** What a bot wrote down while it worked, the oldest first. */
 export type BotRoom = { task: BotTask; entries: BotEntry[] };
 
+/** What a bot does by itself, at a time that somebody set. */
+export type BotJob = {
+  id: string;
+  /** With its `bot:`. */
+  botId: string;
+  serverId: string;
+  channelId: string;
+  title: string;
+  task: string;
+  when: JobWhen;
+  nextAt: string | null;
+  lastAt: string | null;
+  lastResult: BotResult | null;
+  lastWhy: string | null;
+  lastMessageId: string | null;
+  state: "PROPOSED" | "ON" | "PAUSED" | "DONE";
+  pausedWhy: string | null;
+  running: boolean;
+  madeBy: string;
+  madeByName: string;
+  madeAt: string;
+  /** Whether the viewer can set it up, pause it and delete it. */
+  mayChange: boolean;
+};
+export type BotJobInput = {
+  botId: string;
+  channelId: string;
+  title: string;
+  task: string;
+  when: JobWhen;
+};
+
 export type PresenceUser = {
   userId: string;
   userName: string;
@@ -755,7 +790,9 @@ export type ChatEvent = {
     /** A bot works on an answer; told again until it is done. */
     | "BOT_WORK"
     /** Something about a bot's longer work changed. */
-    | "BOT_TASK";
+    | "BOT_TASK"
+    /** A standing job of a bot changed: ask again. */
+    | "BOT_JOB";
   serverId: string;
   channelId: string | null;
   messageId: string | null;
@@ -789,6 +826,8 @@ const FILE = "id ref fileName mimeType sizeBytes width height";
 const BOT_TASK =
   "id botId serverId channelId messageId questionId jobId askerId askerName title state steps { text state } doing startedAt workedSeconds updatedAt endedAt endedWhy files costUsd resultId ask { id question options anyone at } revision";
 const BOT_ENTRY = `id at kind authorId authorName text options askId file { ${FILE} }`;
+const BOT_JOB =
+  "id botId serverId channelId title task when { kind date days dayOfMonth time zone } nextAt lastAt lastResult lastWhy lastMessageId state pausedWhy running madeBy madeByName madeAt mayChange";
 const REPLY =
   "id authorId authorName authorColor content deleted attachmentCount";
 export const MESSAGE = `id serverId channelId bucketId authorId authorName authorColor content createdAt editedAt deleted replyToId reply { ${REPLY} } reactions { emoji count userIds } attachments { ${FILE} }`;
@@ -906,7 +945,14 @@ const withBotApps = new Set<string>();
 /** Those whose bots do longer work, likewise. */
 const withBotTasks = new Set<string>();
 /** What a server offers, in the order in which it learned to. */
-const NEWER_FEATURES = ["webhooks", "bots", "botKeys", "botApps", "botTasks"];
+const NEWER_FEATURES = [
+  "webhooks",
+  "bots",
+  "botKeys",
+  "botApps",
+  "botTasks",
+  "botJobs",
+];
 /** Fields that a server turned out not to have; asked for again after a reload. */
 const withoutNewer = new Set<string>();
 
@@ -2006,6 +2052,73 @@ export class ChatApi {
       { serverId, viewerId: this.viewerId },
     );
     return data.powerChatBotWork;
+  }
+
+  /** What they do by themselves; proposals show their times for `zone`. */
+  async botJobs(
+    serverId: string,
+    zone: string,
+    botId: string | null = null,
+  ): Promise<BotJob[]> {
+    const data = await this.call<{ powerChatBotJobs: BotJob[] }>(
+      `query($serverId:String!,$viewerId:String!,$botId:String,$zone:String){ powerChatBotJobs(serverId:$serverId,viewerId:$viewerId,botId:$botId,zone:$zone){ ${BOT_JOB} } }`,
+      { serverId, viewerId: this.viewerId, botId, zone },
+    );
+    return data.powerChatBotJobs;
+  }
+
+  /** One of them, also when it is done; null when it is gone. */
+  async botJob(id: string, zone: string): Promise<BotJob | null> {
+    const data = await this.call<{ powerChatBotJob: BotJob | null }>(
+      `query($id:String!,$viewerId:String!,$zone:String){ powerChatBotJob(id:$id,viewerId:$viewerId,zone:$zone){ ${BOT_JOB} } }`,
+      { id, viewerId: this.viewerId, zone },
+    );
+    return data.powerChatBotJob;
+  }
+
+  /** Adds one, or changes the one with that id. */
+  async saveBotJob(
+    serverId: string,
+    id: string | null,
+    input: BotJobInput,
+  ): Promise<BotJob> {
+    const data = await this.call<{ powerChatSaveBotJob: BotJob }>(
+      `mutation($serverId:String!,$userId:String!,$id:String,$botId:String!,$channelId:String!,$title:String!,$task:String!,$when:PowerChatBotJobWhenInput!){ powerChatSaveBotJob(serverId:$serverId,userId:$userId,id:$id,botId:$botId,channelId:$channelId,title:$title,task:$task,when:$when){ ${BOT_JOB} } }`,
+      { serverId, userId: this.viewerId, id, ...input },
+    );
+    return data.powerChatSaveBotJob;
+  }
+
+  /** Yes or no to one that a bot proposed. */
+  async decideBotJob(id: string, yes: boolean, zone: string): Promise<BotJob> {
+    const data = await this.call<{ powerChatDecideBotJob: BotJob }>(
+      `mutation($id:String!,$userId:String!,$yes:Boolean!,$zone:String!){ powerChatDecideBotJob(id:$id,userId:$userId,yes:$yes,zone:$zone){ ${BOT_JOB} } }`,
+      { id, userId: this.viewerId, yes, zone },
+    );
+    return data.powerChatDecideBotJob;
+  }
+
+  async pauseBotJob(id: string, paused: boolean): Promise<BotJob> {
+    const data = await this.call<{ powerChatPauseBotJob: BotJob }>(
+      `mutation($id:String!,$userId:String!,$paused:Boolean!){ powerChatPauseBotJob(id:$id,userId:$userId,paused:$paused){ ${BOT_JOB} } }`,
+      { id, userId: this.viewerId, paused },
+    );
+    return data.powerChatPauseBotJob;
+  }
+
+  async runBotJob(id: string): Promise<BotJob> {
+    const data = await this.call<{ powerChatRunBotJob: BotJob }>(
+      `mutation($id:String!,$userId:String!){ powerChatRunBotJob(id:$id,userId:$userId){ ${BOT_JOB} } }`,
+      { id, userId: this.viewerId },
+    );
+    return data.powerChatRunBotJob;
+  }
+
+  async deleteBotJob(id: string): Promise<void> {
+    await this.call(
+      `mutation($id:String!,$userId:String!){ powerChatDeleteBotJob(id:$id,userId:$userId) }`,
+      { id, userId: this.viewerId },
+    );
   }
 
   /** Makes a bot, or changes the one with that id. */

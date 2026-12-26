@@ -4,6 +4,7 @@
  */
 import type { BotRow } from "./store.js";
 import { listIn } from "./input.js";
+import type { LastTime } from "./kinds.js";
 
 /** Stands before everything that people wrote. */
 export const SAID_BY_PEOPLE =
@@ -57,6 +58,11 @@ export function rulesFor({
 - Make one if someone asks for it, or if it shows at a glance what many numbers don't. Not for one or two numbers. A chart answers one question, and its title says which.
 - Give only numbers that you read or worked out from what you read, and count carefully. Where there is no number, give null.
 - Say in a sentence what the chart shows, and don't repeat its numbers. Keep your text under 1,400 characters then: a message has room for that and one chart. A chart that doesn't fit goes along as a file.`,
+    tools.has("propose_job") &&
+      `Work for later:
+- If someone asks you to do something at a later time or again and again, call propose_job. It puts a card under your answer, and nothing happens before somebody sets it up there. Never say that it is set up or that you will do it, and never offer jobs that nobody asked for.
+- Take the day and the time that they said. If they said none, ask which one, and propose nothing yet. You don't know what time it is where they live.
+- You can't change, pause or delete a job. Everybody finds the jobs of a channel at its top, and administrators change them in your settings, under Jobs.`,
     `What the chat shows: Markdown with headings, lists, checklists, quotes, tables and code blocks with colours. A block of \`\`\`html is shown as the page it makes, right in the message: good for an overview or a diagram, without scripts and without anything from the internet. Use the chat's own colours there: var(--background), --foreground, --card, --border, --muted-foreground, --primary, --success, --warning, --destructive, --info, --chart-1 to --chart-6, --radius. Leave the font as it is. Pictures from the internet aren't shown.`,
   ];
   return parts.filter(Boolean).join("\n\n");
@@ -124,6 +130,8 @@ export function questionFor({
   before,
   chain,
   question,
+  job = null,
+  jobs = null,
 }: {
   now: number;
   asker: string;
@@ -133,20 +141,31 @@ export function questionFor({
   before: readonly string[];
   chain: readonly string[];
   question: string;
+  /** Set for a standing job, which no message asks for. */
+  job?: { title: string; last: LastTime | null } | null;
+  /** The standing jobs here, for a question that may be about them. */
+  jobs?: string | null;
 }): string {
   const where =
     place === null ? "in a direct conversation with you" : `in #${place}`;
   return [
-    `It is ${longTime(now)}. ${JSON.stringify(asker)} asks you ${where}.`,
+    job
+      ? `It is ${longTime(now)}. It is time for a standing job of yours ${where}: ${JSON.stringify(job.title)}. ${JSON.stringify(asker)} set it up.`
+      : `It is ${longTime(now)}. ${JSON.stringify(asker)} asks you ${where}.`,
     channels.length > 0
       ? `You can read these channels for this question: ${channels.map((name) => JSON.stringify(`#${name}`)).join(", ")}`
       : "There are no channels that you can read for this question.",
     before.length > 0 &&
-      `The last messages before the question, the newest last. ${SAID_BY_PEOPLE}\n${before.join("\n")}`,
+      `The last messages ${job ? "there" : "before the question"}, the newest last. ${SAID_BY_PEOPLE}\n${before.join("\n")}`,
     chain.length > 0 &&
       `The question replies to the last of these, and each of them to the one before. ${SAID_BY_PEOPLE}\n${chain.join("\n")}`,
-    `The question:\n${question}`,
-    "Write your answer in the language that this question is written in, whatever language the messages are in.",
+    jobs,
+    job?.last &&
+      `What you wrote for this job last time, ${shortTime(job.last.at)} UTC:\n${JSON.stringify(job.last.text)}`,
+    `${job ? "What to do" : "The question"}:\n${question}`,
+    `Write your answer in the language that this ${job ? "job" : "question"} is written in, whatever language the messages are in.`,
+    job &&
+      `Nobody waits for it: what you write is posted by itself, so begin with what it is about. Write only if there is something new to tell${job.last ? " since last time" : ""}, unless the job says to write in any case. If there isn't, use say_nothing.`,
   ]
     .filter(Boolean)
     .join("\n\n");

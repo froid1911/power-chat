@@ -15,7 +15,7 @@ import type {
   PictureResult,
 } from "../bot-ai/types.js";
 import type { AppsDeps } from "./apps.js";
-import type { Work } from "./kinds.js";
+import type { JobEnd, Work } from "./kinds.js";
 import type { ReadFile, ReadMessage } from "./message.js";
 import type { BotsDB } from "./store.js";
 import type { Named } from "./text.js";
@@ -45,7 +45,8 @@ export type BotMessage = {
   authorName: string;
   authorColor: string | null;
   content: string;
-  replyTo: ReadMessage;
+  /** Null for what nobody asked for. */
+  replyTo: ReadMessage | null;
   files: readonly StoredFile[];
 };
 /** A file whose bytes are stored already. */
@@ -107,6 +108,10 @@ export type BotDeps = Pick<TurnDeps, "find" | "page" | "search"> & {
   /** Stores a message and tells everyone, unless its id is there already. */
   post(message: BotMessage): Promise<void>;
   react(message: ReadMessage, emoji: string, memberId: string): Promise<void>;
+  /** A standing job is done, however it went. Once for each run. */
+  jobEnded(ended: JobEnd): void;
+  /** Tells open apps that the standing jobs of a place are other ones now. */
+  jobsChanged(placeId: string, channelId: string): void;
   /** Tells open apps what a bot is doing. */
   tell(work: Work): void;
   changed(serverId: string): void;

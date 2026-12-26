@@ -361,6 +361,20 @@ const failure = async (task: Promise<unknown>) => {
   }
 };
 
+const jobIn = (team: string, botId: string, more = {}) => ({
+  botId,
+  channelId: `${team}-general`,
+  title: "The day",
+  task: "Sum up the day",
+  when: {
+    kind: "WEEKLY",
+    days: ["FRI"],
+    time: "16:00",
+    zone: "Europe/Berlin",
+  },
+  ...more,
+});
+
 const callsFor = ({ team }: World, botId: string) =>
   [
     ["powerChatBots", {}],
@@ -388,6 +402,7 @@ const callsFor = ({ team }: World, botId: string) =>
     ["powerChatSetBotApp", { botId, driveId: "vault-1" }],
     ["powerChatRemoveBotApp", { botId, driveId: "vault-1" }],
     ["powerChatPauseBot", { botId, paused: false }],
+    ["powerChatSaveBotJob", jobIn(team, botId)],
     ["powerChatPauseAllBots", { paused: true }],
     ["powerChatDeleteBot", { botId }],
   ] as const;
@@ -757,5 +772,166 @@ describe("what a bot finds in the index", () => {
     expect(await search(["apple", "green"])).toEqual(["a2", "b2", "a1"]);
     expect(await search(["pear", "plum"])).toEqual(["a4"]);
     expect(await search(["foreign", "early", "gone"])).toEqual([]);
+  });
+});
+
+describe("standing jobs", () => {
+  type Job = { id: string; state: string; mayChange: boolean };
+  const listFor = ({ ask, team }: World, who: string, serverId = team) =>
+    ask<Job[]>("powerChatBotJobs", who, { serverId, viewerId: who });
+
+  it("are proposed, set up, run, paused and deleted through the API", async () => {
+    const world = await setUp();
+    const { ask, team } = world;
+    const botId = await world.make();
+    const events: ChatEvent[] = [];
+    const heard = subscribe(team, CLEO);
+    void (async () => {
+      for await (const event of heard) events.push(event);
+    })();
+    world.world.think = async ({ tools, signal }) => {
+      await tools
+        .find(({ name }) => name === "propose_job")
+        ?.run(
+          {
+            title: "Numbers",
+            task: "Sum up the numbers",
+            when: { kind: "WEEKLY", days: ["FRI"], time: "16:00" },
+            saidWhen: ["every Friday at 16:00"],
+          },
+          signal,
+        );
+      return said("Here is what I would do.");
+    };
+    await world.post(CLEO, "@Fred the numbers, every Friday at 16:00");
+    const [job] = await listFor(world, CLEO);
+    expect(job).toMatchObject({ state: "PROPOSED", mayChange: false });
+    expect(world.messagesIn(`${team}-general`)[1].content).toBe(
+      `Here is what I would do.\n\n[Numbers](<?job=${job.id}>)`,
+    );
+    const zone = "Europe/Berlin";
+    const decide = (who: string) =>
+      ask<Job>("powerChatDecideBotJob", who, {
+        id: job.id,
+        userId: who,
+        yes: true,
+        zone,
+      });
+    expect(await failure(decide(CLEO))).toMatch(/Only an administrator/);
+    expect(await decide(ANN)).toMatchObject({
+      state: "ON",
+      botId: `bot:${botId}`,
+      when: { zone },
+      mayChange: true,
+    });
+    world.world.think = () => Promise.resolve(said("Three new customers."));
+    const mine = { id: job.id, userId: ANN };
+    await ask("powerChatRunBotJob", ANN, mine);
+    await world.api.bots.settled();
+    const last = world.messagesIn(`${team}-general`).at(-1);
+    expect(last).toMatchObject({
+      authorId: `bot:${botId}`,
+      content: "Three new customers.",
+    });
+    expect(last?.replyToId ?? null).toBeNull();
+    const pause = { ...mine, paused: true };
+    expect(await ask("powerChatPauseBotJob", ANN, pause)).toMatchObject({
+      state: "PAUSED",
+      lastMessageId: last?.id,
+    });
+    expect(await ask("powerChatDeleteBotJob", ANN, mine)).toBe(true);
+    expect(await ask("powerChatDeleteBotJob", ANN, mine)).toBe(false);
+    expect(await listFor(world, ANN)).toEqual([]);
+    await heard.return?.();
+    const told = events.filter(({ kind }) => kind === "BOT_JOB");
+    expect(told.length).toBeGreaterThan(3);
+    // Where it is, and nothing about it.
+    expect(JSON.stringify(told)).not.toMatch(/Numbers|numbers/);
+    expect(told[0]).toMatchObject({
+      serverId: team,
+      channelId: `${team}-general`,
+    });
+  });
+
+  it("aren't there for who doesn't see their channel", async () => {
+    const world = await setUp();
+    const { ask, team } = world;
+    const botId = await world.make();
+    const channelId = `${team}-ops`;
+    await ask("powerChatSetBotChannel", ANN, {
+      ...world.admin,
+      botId,
+      channelId,
+      listening: "MENTIONED",
+      olderMessages: true,
+    });
+    const { id } = await ask<Job>("powerChatSaveBotJob", ANN, {
+      ...world.admin,
+      ...jobIn(team, `bot:${botId}`, { channelId }),
+    });
+    expect(await listFor(world, ANN)).toHaveLength(1);
+    expect(await listFor(world, CLEO)).toEqual([]);
+    const one = (who: string) =>
+      ask("powerChatBotJob", who, { id, viewerId: who });
+    expect(await one(ANN)).toMatchObject({ id });
+    expect(await one(CLEO)).toBeNull();
+    const words = "There is no such job any more.";
+    for (const [name, more] of [
+      ["powerChatPauseBotJob", { paused: true }],
+      ["powerChatRunBotJob", {}],
+      ["powerChatDecideBotJob", { yes: true, zone: "UTC" }],
+    ] as const) {
+      const theirs = { id, userId: CLEO, ...more };
+      expect(await failure(ask(name, CLEO, theirs))).toBe(words);
+      const claimed = { ...theirs, userId: ANN };
+      expect(await failure(ask(name, undefined, claimed))).not.toBeNull();
+      expect(await failure(ask(name, CLEO, claimed))).not.toBeNull();
+      const unknown = { ...theirs, id: "nothing" };
+      expect(await failure(ask(name, CLEO, unknown))).toBe(words);
+    }
+    expect(await listFor(world, ANN)).toMatchObject([{ state: "ON" }]);
+  });
+
+  it("of a direct conversation are for its two alone", async () => {
+    const world = await setUp();
+    const { ask, team } = world;
+    const memberId = `bot:${await world.make()}`;
+    const place = await ask<string>("powerChatStartConversation", CLEO, {
+      serverId: team,
+      actorId: CLEO,
+      userIds: [memberId],
+    });
+    world.world.think = async ({ tools, signal }) => {
+      await tools
+        .find(({ name }) => name === "propose_job")
+        ?.run(
+          {
+            title: "Tea",
+            task: "Remind me of my tea",
+            when: { kind: "ONCE", inMinutes: 60 },
+            saidWhen: ["in an hour"],
+          },
+          signal,
+        );
+      return said("Gladly.");
+    };
+    await world.post(CLEO, "My tea, in an hour", {
+      serverId: place,
+      channelId: place,
+    });
+    const [job] = await listFor(world, CLEO, place);
+    expect(job).toMatchObject({ state: "PROPOSED", mayChange: true });
+    expect(await listFor(world, ANN)).toEqual([]);
+    const seen = { id: job.id, viewerId: ANN };
+    expect(
+      await ask("powerChatBotJob", ANN, seen).catch(() => null),
+    ).toBeNull();
+    const yes = { id: job.id, yes: true, zone: "Asia/Kolkata" };
+    expect(
+      await failure(ask("powerChatDecideBotJob", ANN, { ...yes, userId: ANN })),
+    ).not.toBeNull();
+    expect(
+      await ask("powerChatDecideBotJob", CLEO, { ...yes, userId: CLEO }),
+    ).toMatchObject({ state: "ON", serverId: place });
   });
 });

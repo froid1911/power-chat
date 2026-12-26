@@ -56,9 +56,43 @@ export type Work = {
   botId: string;
   serverId: string;
   channelId: string;
+  /** Empty for a standing job. */
   questionId: string;
   askerId: string;
   state: WorkState;
   text: string | null;
   startedAt: string;
+};
+
+export type LastTime = { at: string; text: string };
+
+/** Work that no message asked for: a standing job whose time has come. */
+export type StandingJob = {
+  id: string;
+  botId: string;
+  /** The bot's chat. */
+  serverId: string;
+  channelId: string;
+  /** Null in a channel. */
+  conversationId: string | null;
+  title: string;
+  /** What to do, as whoever set it up wrote it. */
+  task: string;
+  askerId: string;
+  askerName: string;
+  /** ISO: with the job's id, what tells one time from the next. */
+  plannedAt: string;
+  /** What it wrote for it last time. */
+  last?: LastTime | null;
+};
+
+export type JobEnd = {
+  jobId: string;
+  runId: string;
+  result: RunResult;
+  /** A plain sentence, where there is something to say. */
+  reason: string | null;
+  /** What it wrote. */
+  messageId: string | null;
+  at: string;
 };

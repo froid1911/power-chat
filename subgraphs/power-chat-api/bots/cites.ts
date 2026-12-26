@@ -194,6 +194,10 @@ export function withoutMarks(text: string, named: Named): Numbered {
   return { text: rest, docs: [...docs] };
 }
 
+/** The card under an answer for a standing job that it proposes. */
+export const jobLink = (id: string, title: string) =>
+  `[${harmlessName(title)}](<?job=${encoded(id)}>)`;
+
 /** The line under an answer that leads to a private one. */
 export const askPrivately = (botMember: string, questionId: string) =>
   `[Ask me privately](<?ask=${encoded(botMember)}&message=${encoded(questionId)}>)`;
@@ -210,7 +214,13 @@ const LIST = new RegExp(
   String.raw`(?:^|\n)\*\*From (${NAME})\*\*((?:\n${ROW})+)(?=\n|$)`,
   "g",
 );
-const OFFER = /(?:^|\n)\[[^\]\n]*\]\(<\?ask=[^>\s]+>\)[ \t]*(?=\n|$)/g;
+const lineTo = (what: string) =>
+  new RegExp(
+    String.raw`(?:^|\n)\[${NAME}\]\(<\?${what}=[^>\s]+>\)[ \t]*(?=\n|$)`,
+    "g",
+  );
+const PRIVATE_OFFER = lineTo("ask");
+const OFFER = lineTo("(?:ask|job)");
 
 const unescaped = (name: string) => name.replace(/\\([*_~`[\]<>#|])/g, "$1");
 
@@ -222,7 +232,9 @@ function placeIn(address: string): Place | "OFFER" | null {
   const driveId = search.get("drive");
   const documentId = search.get("document");
   if (driveId && documentId) return { driveId, documentId };
-  return search.has("ask") && search.has("message") ? "OFFER" : null;
+  const isOffer =
+    search.has("job") || (search.has("ask") && search.has("message"));
+  return isOffer ? "OFFER" : null;
 }
 
 /** Without links of this kind: only this writes them, whatever the AI says. */
@@ -276,13 +288,13 @@ export function asMarks(
 
 /** A message for where links mean nothing, as in a notification: [1]. */
 export const citesAsText = (text: string): string =>
-  /\]\(<\?(?:drive|ask)=/.test(text)
+  /\]\(<\?(?:drive|ask|job)=/.test(text)
     ? text
         .replace(LIST, "")
-        .replace(OFFER, "")
+        .replace(PRIVATE_OFFER, "")
         .replace(ANY_LINK, (whole, words: string, address: string) => {
           if (placeIn(address) === null) return whole;
-          return /^\d+$/.test(words) ? `[${words}]` : words;
+          return /^\d+$/.test(words) ? `[${words}]` : unescaped(words);
         })
         .trim()
     : text;

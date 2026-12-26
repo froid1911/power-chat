@@ -13,6 +13,8 @@ import {
   STANDINGS,
   WORK_STATES,
 } from "./bots/kinds.js";
+import { JOB_STATES } from "./bots/jobs-store.js";
+import { DAYS, WHEN_KINDS } from "./bots/when.js";
 import { PLAYER_KINDS } from "./previews.js";
 import { NAME_KINDS } from "./renown.js";
 import { RESULTS, SIGNATURES } from "./webhook-store.js";
@@ -116,6 +118,8 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     botKeys: ph.Boolean({ required: true }),
     /** Whether bots can read other apps on this Switchboard. */
     botApps: ph.Boolean({ required: true }),
+    /** Whether bots can have standing jobs. */
+    botJobs: ph.Boolean({ required: true }),
   },
 });
 
@@ -529,6 +533,79 @@ export const PowerChatBotWork = ph.object("PowerChatBotWork", {
     /** Such as "reads older messages". */
     text: ph.String(),
     startedAt: ph.String({ required: true }),
+  },
+});
+
+export const PowerChatBotJobKind = ph.enum("PowerChatBotJobKind", {
+  description: "WEEKLY with all seven days is every day.",
+  values: WHEN_KINDS,
+});
+export const PowerChatBotJobDay = ph.enum("PowerChatBotJobDay", {
+  values: DAYS,
+});
+export const PowerChatBotJobState = ph.enum("PowerChatBotJobState", {
+  description:
+    "PROPOSED waits for somebody to set it up, and DONE has nothing more to do.",
+  values: JOB_STATES,
+});
+
+const jobWhen = () => ({
+  kind: ph.ref(PowerChatBotJobKind, { required: true }),
+  /** Of ONCE: "2026-12-31". */
+  date: ph.String(),
+  /** Of WEEKLY. */
+  days: ph.list(ph.ref(PowerChatBotJobDay, { required: true })),
+  /** Of MONTHLY: 1 to 28, or 31 for the last day of each month. */
+  dayOfMonth: ph.Int(),
+  /** "16:00", on the clocks of the zone, whatever they do in spring. */
+  time: ph.String({ required: true }),
+  /** "Europe/Berlin" */
+  zone: ph.String({ required: true }),
+});
+export const PowerChatBotJobWhen = ph.object("PowerChatBotJobWhen", {
+  description: "When a standing job is due, as people say it.",
+  fields: jobWhen(),
+});
+export const PowerChatBotJobWhenInput = ph.input("PowerChatBotJobWhenInput", {
+  description: "When a standing job is due, as people say it.",
+  fields: jobWhen(),
+});
+
+export const PowerChatBotJob = ph.object("PowerChatBotJob", {
+  description:
+    "What a bot does by itself, at a time that somebody set. Everybody sees it who sees its channel.",
+  fields: {
+    id: ph.String({ required: true }),
+    /** Its id among the members: `bot:` and more. */
+    botId: ph.String({ required: true }),
+    /** For a direct message, the conversation. */
+    serverId: ph.String({ required: true }),
+    channelId: ph.String({ required: true }),
+    title: ph.String({ required: true }),
+    task: ph.String({ required: true }),
+    /** While it is only proposed, on the clocks of the zone asked for. */
+    when: ph.ref(PowerChatBotJobWhen, { required: true }),
+    /** Such as "Every Friday at 16:00", without the place. */
+    inWords: ph.String({ required: true }),
+    /** Null when it won't run, as things are. */
+    nextAt: ph.String(),
+    lastAt: ph.String(),
+    lastResult: ph.ref(PowerChatBotResult),
+    /** Why nothing came of it last time, where nothing did. */
+    lastWhy: ph.String(),
+    /** The last message that it wrote. */
+    lastMessageId: ph.String(),
+    state: ph.ref(PowerChatBotJobState, { required: true }),
+    /** Why it is paused or came to nothing, as a sentence. */
+    pausedWhy: ph.String(),
+    /** Whether it is at it right now. */
+    running: ph.Boolean({ required: true }),
+    /** Whom it acts for: it reaches no further than they do. */
+    madeBy: ph.String({ required: true }),
+    madeByName: ph.String({ required: true }),
+    madeAt: ph.String({ required: true }),
+    /** Whether the viewer can set it up, pause it and delete it. */
+    mayChange: ph.Boolean({ required: true }),
   },
 });
 
