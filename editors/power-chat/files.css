@@ -193,6 +193,7 @@
     margin: 0 0.5em 0 -1.5em;
     vertical-align: -0.12em;
     accent-color: var(--pc-amber);
+    color-scheme: dark;
     pointer-events: none;
   }
   .pc-doc :is(code, kbd) {

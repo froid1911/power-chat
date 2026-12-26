@@ -74,6 +74,20 @@ describe("who an @mention means", () => {
     expect(mentions("Hello @everyone.", "Frank")).toBe(true);
     expect(mentions("@frank.eth", "Frank")).toBe(false);
   });
+  it("is nobody after an @ in an address, in code, or in a web page", () => {
+    for (const text of [
+      ...["ann@frank.io", "write to Ann.Lee+chat@frank.com, please", "a@Frank"],
+      ...["https://medium.com/@frank/post", "[post](https://a.io/@frank)"],
+      ...["`@Frank`", "```\n@Frank()\n```", "```css\n@frank{}\n```"],
+      "<!doctype html><html><style>@frank{}</style>@everyone</html>",
+    ])
+      expect(mentions(text, "Frank"), text).toBe(false);
+    for (const text of [
+      ...["ann@frank.io and @Frank", "(@frank)", "**@Frank**", "_@frank_"],
+      ...["cc:@frank", "a/@frank", "- a\n- @frank", "`x` @frank", ".@Frank"],
+    ])
+      expect(mentions(text, "Frank"), text).toBe(true);
+  });
   it("is the one with exactly that name, not one it begins", () => {
     expect(mentions("hi @Frank", frank)).toBe(true);
     expect(mentions("hi @Frank", later)).toBe(false);

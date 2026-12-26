@@ -2,7 +2,7 @@
  * Code written into a message. Its colours come when it is near the screen,
  * with the reader of files, which a chat without code never loads. Until then,
  * and where that fails, it is plain: the same letters in the same places. A web
- * page is shown as the page, and its code on a press.
+ * page is shown as the page, and its code when asked for.
  */
 import {
   memo,
@@ -15,7 +15,10 @@ import {
 import type { ChatMessage } from "../lib/api.js";
 import { drawsItself, isWebPage, pageFile } from "../lib/code-block.js";
 import { OpenFile } from "../lib/file-bytes.js";
-import { BoxFrame, useBoxes, useDownload, useSeen } from "./MessageFiles.js";
+import { offerPage } from "../lib/page-actions.js";
+import { CodeIcon, ExpandIcon, EyeIcon } from "./icons.js";
+import { BoxFrame, useBoxes, useSeen } from "./MessageFiles.js";
+import { PageFoot } from "./PageFoot.js";
 
 /** Of the last blocks on the screen, so that they don't come up plain again. */
 const kept = new Map<string, ReactNode>();
@@ -43,27 +46,83 @@ function useColours(code: string, language: string, seen: boolean): ReactNode {
   return kept.get(key) ?? code;
 }
 
-/** A web page that was written into a message, in the box that files have. */
-function PageBlock({ code, message }: { code: string; message: ChatMessage }) {
-  const [ref, seen] = useSeen<HTMLDivElement>();
-  const { FileBox, failed } = useBoxes(seen);
-  const { file, bytes } = useMemo(() => pageFile(code), [code]);
-  const { error, download } = useDownload(message, file, bytes);
+function Coloured({
+  code,
+  language,
+  seen,
+}: {
+  code: string;
+  language: string;
+  seen: boolean;
+}) {
+  const drawn = useColours(code, language, seen);
   return (
-    <div ref={ref} className="my-1 max-w-full whitespace-normal">
-      {FileBox ? (
-        <FileBox
-          {...{ message, file, bytes, seen }}
-          codeFirst={!drawsItself(code)}
-          note={error}
-          onDownload={() => void download()}
-        />
-      ) : failed ? (
-        <pre>
-          <code>{code}</code>
-        </pre>
+    <pre>
+      <code>{drawn}</code>
+    </pre>
+  );
+}
+
+/** A web page that was written into a message: the page alone, not as a file. */
+function PageBlock({ code, message }: { code: string; message: ChatMessage }) {
+  const openLarge = useContext(OpenFile);
+  const [ref, seen] = useSeen<HTMLDivElement>();
+  /** A few lines to talk about are read, until someone wants to see them. */
+  const [asCode, setAsCode] = useState(() => !drawsItself(code));
+  const { FileBox, failed } = useBoxes(seen && !asCode);
+  const { file, bytes } = useMemo(() => pageFile(code), [code]);
+  const written = useMemo(
+    () => ({ bytes, onCode: () => setAsCode(true) }),
+    [bytes],
+  );
+  useEffect(() => {
+    const { current: box } = ref;
+    if (!box) return;
+    offerPage(box, () => ({
+      html: code,
+      others: [
+        asCode
+          ? {
+              label: "Show the page",
+              icon: <EyeIcon size={17} />,
+              onSelect: () => setAsCode(false),
+            }
+          : {
+              label: "Show the code",
+              icon: <CodeIcon size={17} />,
+              onSelect: written.onCode,
+            },
+        {
+          label: "Open large",
+          icon: <ExpandIcon size={17} />,
+          onSelect: () => openLarge?.(message, file, box, bytes),
+        },
+      ],
+    }));
+  }, [ref, code, asCode, written, openLarge, message, file, bytes]);
+  return (
+    <div
+      ref={ref}
+      data-page
+      // Where the page, opened large, gives the focus back to.
+      tabIndex={-1}
+      className="my-1 max-w-full whitespace-normal outline-none"
+    >
+      {asCode || failed ? (
+        <>
+          <Coloured code={code} language="html" seen={seen} />
+          {!failed && (
+            <PageFoot
+              choices={[
+                { label: "Show the page", onSelect: () => setAsCode(false) },
+              ]}
+            />
+          )}
+        </>
+      ) : FileBox ? (
+        <FileBox {...{ message, file, seen, written }} />
       ) : (
-        <BoxFrame file={file} loads={seen} />
+        <BoxFrame written file={file} loads={seen} />
       )}
     </div>
   );
@@ -81,14 +140,11 @@ export const CodeBlock = memo(function CodeBlock({
 }) {
   const opensLarge = useContext(OpenFile) !== null;
   const [ref, seen] = useSeen<HTMLDivElement>();
-  const isPage = opensLarge && isWebPage(code, language);
-  const drawn = useColours(code, language, seen && !isPage);
-  if (isPage) return <PageBlock code={code} message={message} />;
+  if (opensLarge && isWebPage(code, language))
+    return <PageBlock code={code} message={message} />;
   return (
     <div ref={ref}>
-      <pre>
-        <code>{drawn}</code>
-      </pre>
+      <Coloured {...{ code, language, seen }} />
     </div>
   );
 });

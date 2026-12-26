@@ -3,8 +3,8 @@
  * as it is written, to open it large, and for the rest. It is loaded with the
  * first file that comes on the screen; until then MessageFiles.tsx keeps its
  * place, and it is as high before the file is read as afterwards. A web page
- * is as high as it is itself, and may also have been written into the message
- * (CodeBlock.tsx).
+ * is as high as it is itself. One that was written into the message rather than
+ * sent with it (CodeBlock.tsx) is no file, and has no bar.
  */
 import {
   type FocusEvent,
@@ -23,6 +23,7 @@ import { Hopeless } from "../lib/file-reader.js";
 import { formatBytes } from "../lib/files.js";
 import { pageGuard } from "../lib/heavy-page.js";
 import { useNarrow } from "../lib/narrow.js";
+import { offerPage } from "../lib/page-actions.js";
 import { FOLDED } from "../lib/page-height.js";
 import { PageInside } from "./FileInside.js";
 import { type Choice, FileMenu } from "./FileMenu.js";
@@ -40,6 +41,7 @@ import {
   ShareIcon,
   WrapIcon,
 } from "./icons.js";
+import { PageFoot } from "./PageFoot.js";
 import { GhostButton, IconButton } from "./ui.js";
 
 type Start = { shown: Drawable; bytes: Blob };
@@ -138,26 +140,26 @@ function aboutPage(
   return wants.internet ? "Without what it loads from the internet" : "";
 }
 
+const FRAME =
+  "overflow-hidden rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)]";
+
 export function FileBox({
   message,
   file,
   seen,
   note,
-  bytes: given,
-  codeFirst = false,
+  written,
   onDownload,
 }: {
   message: ChatMessage;
   file: Attachment;
-  /** Of a page that was written into the message, rather than sent with it. */
-  bytes?: Blob;
-  /** A page shows its code until someone wants to see it. */
-  codeFirst?: boolean;
+  /** A page that was written into the message, and how to see its code. */
+  written?: { bytes: Blob; onCode: () => void };
   /** It has come near the screen. */
   seen: boolean;
   /** How a download goes, if there is one. */
-  note: string | null;
-  onDownload: () => void;
+  note?: string | null;
+  onDownload?: () => void;
 }) {
   const openLarge = useContext(OpenFile);
   const narrow = useNarrow();
@@ -165,7 +167,7 @@ export function FileBox({
   const [open, setOpen] = useState(false);
   const isPage = kindOf(file) === "page";
   const [source, setSource] = useState(
-    () => isPage && (codeFirst || guard.diedOf(file.ref)),
+    () => isPage && !written && guard.diedOf(file.ref),
   );
   const [wrap, setWrap] = useState<boolean>();
   /** The app ended with this file on the screen. Nobody has asked for it since. */
@@ -173,7 +175,7 @@ export function FileBox({
     guard.diedOf(guardName(file, source)),
   );
   const { start, error, loads, retry } = useStart(
-    ...([message, file, seen && !waits, source, given] as const),
+    ...([message, file, seen && !waits, source, written?.bytes] as const),
   );
   const shownPage = start?.shown.is === "page" ? start.shown : null;
   const run = useRun(shownPage?.wants);
@@ -188,6 +190,7 @@ export function FileBox({
     return () => clearTimeout(timer);
   }, [said]);
 
+  const box = useRef<HTMLElement>(null);
   const inside = useRef<HTMLDivElement>(null);
   /** More than fits. Until it is known, it looks as if there is. */
   const [more, setMore] = useState(true);
@@ -204,9 +207,10 @@ export function FileBox({
     return () => watch.disconnect();
   }, [start, open, wrap, run.running]);
 
+  const canRun = !!shownPage && run.some && run.url !== null;
+  const about = note ?? said ?? (shownPage ? aboutPage(shownPage, run) : "");
   const height = heightInside(file.sizeBytes);
-  const enlarge = (from: HTMLElement) =>
-    openLarge?.(message, file, from, given);
+  const enlarge = (from: HTMLElement) => openLarge?.(message, file, from);
   /** Someone went with Tab to a link that is folded away. */
   const onFocus = (e: FocusEvent<HTMLElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -235,12 +239,17 @@ export function FileBox({
       setSource(!source);
     },
   };
+  useEffect(() => {
+    const { current: el } = box;
+    if (!el || !isPage || written) return;
+    offerPage(el, () => (start ? { html: start.bytes, others: [] } : null));
+  }, [isPage, written, start]);
   const choices = (): Choice[] => {
     const list: Choice[] = [
       {
         label: "Download",
         icon: <DownloadIcon size={17} />,
-        onSelect: onDownload,
+        onSelect: () => onDownload?.(),
       },
     ];
     if (!start) return list;
@@ -269,10 +278,14 @@ export function FileBox({
   };
   return (
     <section
-      aria-label={file.fileName}
-      className={`${isPage ? "w-[720px]" : "w-[600px]"} max-w-full overflow-hidden rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)]`}
+      ref={box}
+      data-page={(isPage && !written) || undefined}
+      aria-label={
+        written ? file.fileName.replace(/\.html$/, "") : file.fileName
+      }
+      className={`${isPage ? "w-[720px]" : "w-[600px]"} max-w-full ${written ? "" : FRAME}`}
     >
-      <div className="relative">
+      <div className={`relative ${written ? FRAME : ""}`}>
         <div
           ref={inside}
           id={id}
@@ -320,7 +333,10 @@ export function FileBox({
             >
               {waits && (
                 <>
-                  <p>The app closed the last time that this file was shown.</p>
+                  <p>
+                    The app closed the last time that this{" "}
+                    {written ? "page" : "file"} was shown.
+                  </p>
                   <button
                     type="button"
                     onClick={() => setWaits(false)}
@@ -354,76 +370,107 @@ export function FileBox({
         </div>
         {start && more && !open && (
           <div
-            className={`pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t to-transparent ${shownPage ? "h-6 from-black/25" : "h-12 from-[var(--pc-side)]"}`}
+            className={`pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t to-transparent ${written ? "h-20 from-black/60" : shownPage ? "h-6 from-black/25" : "h-12 from-[var(--pc-side)]"}`}
           />
         )}
-      </div>
-      <div className="flex items-center gap-1 border-t border-[var(--pc-line)] bg-[var(--pc-chat)] p-1.5">
-        <IconButton
-          label={open ? "Fold" : "Unfold"}
-          aria-expanded={open}
-          aria-controls={id}
-          disabled={!start || (!open && !more)}
-          onClick={() => setOpen(!open)}
-          className={`${BUTTON} bg-[var(--pc-raised)]/60`}
-        >
-          <ChevronIcon size={18} className={open ? "rotate-180" : ""} />
-        </IconButton>
-        <div className="min-w-0 flex-1 px-1.5">
+        {written && start && more && !open && (
           <button
             type="button"
+            aria-expanded={false}
+            aria-controls={id}
+            onClick={() => setOpen(true)}
+            className="absolute bottom-3 left-1/2 flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full bg-[var(--pc-raised)] pr-2.5 pl-3.5 text-[13px] font-medium text-[var(--pc-text)] shadow-[0_4px_16px_rgba(0,0,0,0.4)] hover:brightness-115 max-md:h-11! max-md:pr-4! max-md:pl-5!"
+          >
+            Show all
+            <ChevronIcon size={15} />
+          </button>
+        )}
+      </div>
+      {written ? (
+        <PageFoot
+          about={about}
+          choices={[
+            ...(open && more
+              ? [{ label: "Show less", onSelect: () => setOpen(false) }]
+              : []),
+            ...(error || waits
+              ? [{ label: "Show the code", onSelect: written.onCode }]
+              : []),
+            ...(canRun
+              ? [
+                  {
+                    label: run.running ? "Stop" : "Run it",
+                    onSelect: () => (run.running ? run.stop() : void run.run()),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      ) : (
+        <div className="flex items-center gap-1 border-t border-[var(--pc-line)] bg-[var(--pc-chat)] p-1.5">
+          <IconButton
+            label={open ? "Fold" : "Unfold"}
+            aria-expanded={open}
+            aria-controls={id}
+            disabled={!start || (!open && !more)}
+            onClick={() => setOpen(!open)}
+            className={`${BUTTON} bg-[var(--pc-raised)]/60`}
+          >
+            <ChevronIcon size={18} className={open ? "rotate-180" : ""} />
+          </IconButton>
+          <div className="min-w-0 flex-1 px-1.5">
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={(e) => enlarge(e.currentTarget)}
+              className="block max-w-full truncate text-left text-[14px] leading-tight font-medium hover:underline max-md:relative! max-md:-my-[13px]! max-md:py-[13px]!"
+            >
+              {file.fileName}
+            </button>
+            <span
+              role="status"
+              className="block truncate text-[12px] text-[var(--pc-text-3)]"
+            >
+              {about || formatBytes(file.sizeBytes)}
+            </span>
+          </div>
+          {canRun && (
+            <GhostButton
+              className="shrink-0 bg-[var(--pc-raised)] max-md:h-11!"
+              onClick={() => (run.running ? run.stop() : void run.run())}
+            >
+              {run.running ? "Stop" : "Run"}
+            </GhostButton>
+          )}
+          {twoWays && !narrow && (
+            <IconButton
+              label={other.label}
+              aria-pressed={other.on}
+              onClick={other.onSelect}
+              className={`${BUTTON} ${other.on ? "bg-[var(--pc-raised)]" : ""}`}
+            >
+              {other.icon}
+            </IconButton>
+          )}
+          <IconButton
+            label="Open large"
             aria-haspopup="dialog"
             onClick={(e) => enlarge(e.currentTarget)}
-            className="block max-w-full truncate text-left text-[14px] leading-tight font-medium hover:underline max-md:relative! max-md:-my-[13px]! max-md:py-[13px]!"
+            className={BUTTON}
           >
-            {file.fileName}
-          </button>
-          <span
-            role="status"
-            className="block truncate text-[12px] text-[var(--pc-text-3)]"
-          >
-            {note ??
-              said ??
-              ((shownPage && aboutPage(shownPage, run)) ||
-                formatBytes(file.sizeBytes))}
-          </span>
-        </div>
-        {shownPage && run.some && run.url !== null && (
-          <GhostButton
-            className="shrink-0 bg-[var(--pc-raised)] max-md:h-11!"
-            onClick={() => (run.running ? run.stop() : void run.run())}
-          >
-            {run.running ? "Stop" : "Run"}
-          </GhostButton>
-        )}
-        {twoWays && !narrow && (
-          <IconButton
-            label={other.label}
-            aria-pressed={other.on}
-            onClick={other.onSelect}
-            className={`${BUTTON} ${other.on ? "bg-[var(--pc-raised)]" : ""}`}
-          >
-            {other.icon}
+            <ExpandIcon size={18} />
           </IconButton>
-        )}
-        <IconButton
-          label="Open large"
-          aria-haspopup="dialog"
-          onClick={(e) => enlarge(e.currentTarget)}
-          className={BUTTON}
-        >
-          <ExpandIcon size={18} />
-        </IconButton>
-        <IconButton
-          label="More"
-          aria-haspopup="menu"
-          aria-expanded={menu !== null}
-          onClick={(e) => setMenu(menu ? null : e.currentTarget)}
-          className={BUTTON}
-        >
-          <MoreIcon size={18} />
-        </IconButton>
-      </div>
+          <IconButton
+            label="More"
+            aria-haspopup="menu"
+            aria-expanded={menu !== null}
+            onClick={(e) => setMenu(menu ? null : e.currentTarget)}
+            className={BUTTON}
+          >
+            <MoreIcon size={18} />
+          </IconButton>
+        </div>
+      )}
       {menu && <FileMenu from={menu} choices={choices()} onClose={closeMenu} />}
     </section>
   );

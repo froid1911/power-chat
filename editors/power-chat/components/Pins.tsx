@@ -292,7 +292,7 @@ function PinEntry({
           ) : (
             message.content && (
               <div
-                className={`pc-message-text line-clamp-8 [&_a]:pointer-events-auto! ${
+                className={`pc-message-text line-clamp-8 max-h-[260px] [&_a]:pointer-events-auto! ${
                   isEmojiOnly(message.content)
                     ? "text-[28px] leading-[1.2]"
                     : "text-[14px]"

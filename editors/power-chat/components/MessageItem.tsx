@@ -11,6 +11,8 @@ import {
 } from "../lib/format.js";
 import { useNames } from "../lib/profiles.js";
 import { mentions, type Mentioned } from "../lib/mentions.js";
+import { isWholePage, plainText } from "../lib/message-text.js";
+import { type PageActions, pageAt } from "../lib/page-actions.js";
 import { isPinnable } from "../lib/pins.js";
 import { LONG_PRESS_MS, usePull } from "../lib/swipe.js";
 import { useUnsaved } from "../lib/unsaved.js";
@@ -29,7 +31,8 @@ import { Avatar } from "./ui.js";
 
 /** A quoted message's text, or what it sent when it was only files. */
 function quoteOf(reply: NonNullable<ChatMessage["reply"]>): string {
-  if (reply.content) return gifOf(reply.content) ? "GIF" : reply.content;
+  if (reply.content)
+    return gifOf(reply.content) ? "GIF" : plainText(reply.content);
   if (reply.attachmentCount > 0)
     return reply.attachmentCount === 1
       ? "Sent a file"
@@ -46,6 +49,8 @@ export type MessageActions = {
   onDelete: (message: ChatMessage, skipConfirm: boolean) => void;
   onJump: (messageId: string) => void;
   onCopy: (message: ChatMessage) => void;
+  /** Copies a web page in a message, as it is written. */
+  onCopyHtml: (html: string | Blob) => void;
   /** Copies an address that opens this message. */
   onCopyLink: (message: ChatMessage) => void;
   /** Pins it, or takes its pin away. */
@@ -80,6 +85,7 @@ export const MessageItem = memo(function MessageItem({
   highlighted,
   active = false,
   is24h,
+  wide,
   actions,
 }: {
   message: ChatMessage;
@@ -96,6 +102,8 @@ export const MessageItem = memo(function MessageItem({
   /** Picked with the arrow keys in the message list. */
   active?: boolean;
   is24h: boolean;
+  /** Below its author's picture and name, rather than beside a column of them. */
+  wide: boolean;
   actions: MessageActions;
 }) {
   const [picker, setPicker] = useState<{
@@ -107,6 +115,8 @@ export const MessageItem = memo(function MessageItem({
     x: number;
     y: number;
     keyboard: boolean;
+    /** The web page in the message that it was opened on. */
+    page: PageActions | null;
   } | null>(null);
   /** The emoji whose people are listed. */
   const [reaction, setReaction] = useState<string | null>(null);
@@ -195,12 +205,38 @@ export const MessageItem = memo(function MessageItem({
     if (saved) setEditing(false);
   };
 
+  const face = (
+    <PersonButton
+      person={author}
+      aria-label={`Profile of ${authorName}`}
+      // Their name next to it is the one that Tab stops at.
+      tabIndex={-1}
+      className={`block rounded-full transition hover:brightness-110 active:translate-y-px ${
+        wide
+          ? // Small beside the name, but no smaller for a finger.
+            `absolute h-7 after:absolute after:-inset-x-2.5 after:-top-2 after:bottom-0 ${message.reply ? "mt-6" : ""}`
+          : `h-10 ${message.reply ? "mt-[22px]" : "mt-0.5"}`
+      }`}
+    >
+      <Avatar
+        userId={message.authorId}
+        name={authorName}
+        color={message.authorColor}
+        size={wide ? 28 : 40}
+      />
+    </PersonButton>
+  );
+
   return (
     <div
       ref={rootRef}
       id={`msg-${message.id}`}
       data-message-id={message.id}
-      className={`group relative flex gap-4 px-4 pr-12 max-md:gap-3! max-md:px-3! max-md:pr-3! ${grouped ? "py-[2px]" : "mt-[17px] pt-[2px] pb-[2px]"} ${
+      className={`group relative px-4 pr-12 ${
+        wide
+          ? "max-md:pr-4!"
+          : "flex gap-4 max-md:gap-3! max-md:px-3! max-md:pr-3!"
+      } ${grouped ? "py-[2px]" : "mt-[17px] pt-[2px] pb-[2px]"} ${
         mentioned
           ? "border-l-2 border-[var(--pc-amber)] bg-[var(--pc-mention)] pl-[14px]"
           : "hover:bg-black/[0.06]"
@@ -238,10 +274,11 @@ export const MessageItem = memo(function MessageItem({
         // the message rather than at a pointer that isn't there.
         const keyboard = e.button !== 2 && !e.ctrlKey;
         const rect = e.currentTarget.getBoundingClientRect();
+        const page = pageAt(target, e.currentTarget);
         setMenu(
           keyboard
-            ? { x: rect.left + 72, y: rect.top + 22, keyboard }
-            : { x: e.clientX, y: e.clientY, keyboard },
+            ? { x: rect.left + 72, y: rect.top + 22, keyboard, page }
+            : { x: e.clientX, y: e.clientY, keyboard, page },
         );
       }}
       onTouchStart={(e) => {
@@ -257,7 +294,11 @@ export const MessageItem = memo(function MessageItem({
           held.current = true;
           if ("vibrate" in navigator) navigator.vibrate(10);
           if (emoji) setReaction(emoji);
-          else setMenu({ x: touch.clientX, y: touch.clientY, keyboard: false });
+          else
+            setMenu({
+              ...{ x: touch.clientX, y: touch.clientY, keyboard: false },
+              page: pageAt(target, rootRef.current),
+            });
         }, LONG_PRESS_MS);
       }}
       onTouchMove={(e) => {
@@ -293,38 +334,31 @@ export const MessageItem = memo(function MessageItem({
           </span>
         </div>
       )}
-      <div className="w-10 shrink-0">
-        {grouped ? (
-          <span
-            className={`block pt-[3px] text-right text-[11px] text-[var(--pc-text-3)] group-hover:visible! ${active ? "visible" : "invisible"}`}
-          >
-            {shortTime(message.createdAt, is24h)}
-          </span>
-        ) : (
-          <PersonButton
-            person={author}
-            aria-label={`Profile of ${authorName}`}
-            // Their name next to it is the one that Tab stops at.
-            tabIndex={-1}
-            className={`block h-10 rounded-full transition hover:brightness-110 active:translate-y-px ${message.reply ? "mt-[22px]" : "mt-0.5"}`}
-          >
-            <Avatar
-              userId={message.authorId}
-              name={authorName}
-              color={message.authorColor}
-              size={40}
-            />
-          </PersonButton>
-        )}
-      </div>
+      {!wide ? (
+        <div className="w-10 shrink-0">
+          {grouped ? (
+            <span
+              className={`block pt-[3px] text-right text-[11px] text-[var(--pc-text-3)] group-hover:visible! ${active ? "visible" : "invisible"}`}
+            >
+              {shortTime(message.createdAt, is24h)}
+            </span>
+          ) : (
+            face
+          )}
+        </div>
+      ) : (
+        !grouped && face
+      )}
       <div className="min-w-0 flex-1">
         {message.reply && !grouped && (
           <button
             type="button"
             onClick={() => actions.onJump(message.reply!.id)}
-            className="relative -ml-12 mb-0.5 flex max-w-full items-center gap-1.5 pl-12 text-left text-[13px] text-[var(--pc-text-2)] hover:text-[var(--pc-text)]"
+            className={`relative flex max-w-full items-center gap-1.5 text-left text-[13px] text-[var(--pc-text-2)] hover:text-[var(--pc-text)] ${wide ? "mb-1 pl-[38px]" : "-ml-12 mb-0.5 pl-12"}`}
           >
-            <span className="absolute left-[19px] top-[9px] h-[10px] w-[30px] rounded-tl-md border-l-2 border-t-2 border-[var(--pc-line)]" />
+            <span
+              className={`absolute top-[9px] h-[10px] rounded-tl-md border-l-2 border-t-2 border-[var(--pc-line)] ${wide ? "left-[13px] w-[21px]" : "left-[19px] w-[30px]"}`}
+            />
             <Avatar
               userId={message.reply.authorId}
               name={replyName}
@@ -354,7 +388,9 @@ export const MessageItem = memo(function MessageItem({
           </button>
         )}
         {!grouped && (
-          <div className="flex items-baseline gap-2">
+          <div
+            className={`flex gap-2 ${wide ? "mb-0.5 h-7 items-center pl-[38px]" : "items-baseline"}`}
+          >
             <PersonButton
               person={author}
               className="truncate font-semibold hover:underline"
@@ -469,13 +505,19 @@ export const MessageItem = memo(function MessageItem({
         (near || active || picker?.from === "toolbar") && (
           <MessageToolbar
             pinned={active || picker?.from === "toolbar"}
+            time={
+              wide && grouped ? shortTime(message.createdAt, is24h) : undefined
+            }
             onReact={toggle}
             onAddReaction={(anchor) => openPicker("toolbar", anchor, "right")}
             onReply={() => actions.onReply(message)}
             onEdit={canEdit ? startEdit : undefined}
             onMore={(at) => {
               setPicker(null);
-              setMenu({ ...at, keyboard: false });
+              setMenu({
+                ...{ ...at, keyboard: false },
+                page: pageAt(null, rootRef.current),
+              });
             }}
           />
         )}
@@ -516,7 +558,13 @@ export const MessageItem = memo(function MessageItem({
               : undefined
           }
           onReply={() => actions.onReply(message)}
-          onCopy={message.content ? () => actions.onCopy(message) : undefined}
+          onCopy={
+            message.content && !isWholePage(message.content)
+              ? () => actions.onCopy(message)
+              : undefined
+          }
+          page={menu.page}
+          onCopyHtml={actions.onCopyHtml}
           onCopyLink={() => actions.onCopyLink(message)}
           pinned={!!pin}
           onPin={

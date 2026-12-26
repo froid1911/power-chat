@@ -32,6 +32,7 @@ function Action({
 
 export function MessageToolbar({
   pinned,
+  time,
   onReact,
   onAddReaction,
   onReply,
@@ -40,6 +41,8 @@ export function MessageToolbar({
 }: {
   /** Shown wherever the mouse and the focus are. */
   pinned: boolean;
+  /** When it was sent, if that shows nowhere else. */
+  time?: string;
   onReact: (emoji: string) => void;
   onAddReaction: (anchor: HTMLElement) => void;
   onReply: () => void;
@@ -57,6 +60,11 @@ export function MessageToolbar({
           : "hidden group-hover:flex! group-has-[:focus-visible]:flex!"
       }`}
     >
+      {time && (
+        <span className="pr-1.5 pl-2 text-[11.5px] whitespace-nowrap text-[var(--pc-text-3)]">
+          {time}
+        </span>
+      )}
       {useQuickReactions(3).map((emoji) => (
         <button
           key={emoji}

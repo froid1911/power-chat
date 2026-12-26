@@ -12,7 +12,7 @@ Each drive is one chat server, and Connect's drive list is the server list. To s
 
 ## Show it in five minutes
 
-1. **Chat.** Post in `#general`. Use `**bold**`, `` `code` ``, `:fire:` and `@name` (type `@` to pick someone). Drop a picture or a file on the chat to send it, or press GIF for a GIF. Right-click a message (long-press on a touch screen) to react, reply, copy, edit or delete it. With the keyboard, Tab to the message list, pick a message with the arrow keys and press Enter. React with any of 1,570 emoji from the picker, which keeps your recent ones first; a reply to you is highlighted and counts as a mention. Rest the mouse on a reaction to see who it is from (hold it on a touch screen).
+1. **Chat.** Post in `#general`. Use `**bold**`, `` `code` ``, lists, tables and other Markdown, `:fire:` and `@name` (type `@` to pick someone). Drop a picture or a file on the chat to send it, or press GIF for a GIF. Right-click a message (long-press on a touch screen) to react, reply, copy, edit or delete it. With the keyboard, Tab to the message list, pick a message with the arrow keys and press Enter. React with any of 1,570 emoji from the picker, which keeps your recent ones first; a reply to you is highlighted and counts as a mention. Rest the mouse on a reaction to see who it is from (hold it on a touch screen).
 2. **History.** Scroll up. Older pages load in a few milliseconds each, however many messages the channel holds. The amber strip under the channel header shows the channel's history as documents, and how long the last page took.
 3. **Search.** Type a word in the search box. It searches every message on the server; `from:ada` narrows it to one person. Select a result to jump to it in its channel.
 4. **Scale Lab.** Select the bolt in the header. It shows how many messages are stored, how many documents hold them, and the newest documents filling up. **Add 10,000 messages** writes synthetic history through the same path as real posts, so you can watch the numbers move.
@@ -134,15 +134,27 @@ A file gets to the reader's browser the same way as a download, after the same c
 
 A small file can also be built so that drawing it never ends: a picture that repeats itself a billion times, a table with a million empty cells. Such files are recognised and not drawn, or cut, and say so (`readers/drawing.ts`, `readers/markdown.ts`, `heavy-page.ts` and `pdf.ts` in `editors/power-chat/lib`). If the browser tab ends all the same while a message shows a file, that file waits for a press on **Show it again** at the next visit, so that one file can't keep people out of a channel.
 
+**Markdown in messages.** `**bold**`, `*italic*`, `~~struck~~`, `` `code` ``, `# headings`, lists (`-` or `1.`, and further in with two spaces), tasks (`- [ ]`, `- [x]`), `> quotes`, tables, a line (`---`) and `[a name](https://…)`. It is read for a chat rather than for a document:
+
+- A line ends where you end it, and a list keeps the numbers you gave it.
+- What only looks like Markdown stays as it is: `#general`, `>100`, `snake_case`, `C:\Users\*.txt`, a lone `---`. A `\` before a mark shows the mark itself.
+- A link that calls itself by another address, such as `[bank.com](https://…)`, shows as it is written, so that everyone sees where it leads.
+- An @ is a mention only where it shows as one, not in an address (`ann@example.com`), a link, code or a web page.
+- Notifications, the quote above a reply, and search results have the words without the marks, and of a web page its title.
+
+`editors/power-chat/lib/message-text.ts` reads all of it, for the app and for the API, so both agree. Someone's own words are never turned into HTML: the app draws what was read.
+
 **Code in messages.** A block between ` shows in colours when the first line names its language (```` `ts ````), in the languages that files know. The colours come with the same reader as for files, once such a message is near the screen; until then the block is plain, and nothing moves when they come. A block of `html` is a web page, see the next paragraph.
 
-**Web pages in messages.** HTML shows as the page it makes, right in the message and as high as it is, and higher ones are folded. It can be sent in three ways: as an `.html` file, as a ` ```html ` block, or pasted as it is, when the whole message is one page. A pasted page that is longer than a message may be goes along as a file. `<>` shows the code, and the page can be opened large and downloaded, named after its title. A few lines of HTML without a look of their own (no `<!doctype>`, `<html>`, `<body>`, `<style>`, `<svg>` or `style="…"`) stay code, with an eye that shows the page.
+**Web pages in messages.** HTML shows as the page it makes, right in the message and as high as it is, and higher ones are folded. It can be sent in three ways: as an `.html` file, as a ` ```html ` block, or pasted as it is, when the whole message is one page. A pasted page that is longer than a message may be (4,000 characters) goes along as a file.
 
-- Without scripts and without the internet, like all saved pages; **Run** in the bar runs it in its place, as the next paragraph says. A page that is drawn by its scripts alone has a button in its place.
+A file has its bar below; a page that was written into the message is only the page. Everything else is in the message's menu, which a right click or a long press opens on the page too: **Copy HTML**, **Show the code** and **Open large**, where it can also be downloaded, named after its title. A few lines of HTML without a look of their own (no `<!doctype>`, `<html>`, `<body>`, `<style>`, `<svg>` or `style="…"`) stay code, with **Show the page** below.
+
+- Without scripts and without the internet, like all saved pages. Where that leaves something out, a line below says so, and **Run it** (**Run** in the bar of a file) runs it in its place, as the next paragraph says. A page that is drawn by its scripts alone has a button in its place.
 - A page is black on white, as in a browser. One that uses the colours of the chat by name looks like a part of it: `var(--background)`, `--foreground`, `--card`, `--border`, `--muted-foreground`, `--primary`, `--success`, `--warning`, `--destructive`, `--info`, `--chart-1` to `--chart-6`, `--radius`, `--font-mono` and more (`editors/power-chat/lib/page-theme.ts`). They are the names that T3 Code and shadcn/ui use, so pages which an assistant made for those fit in here.
 - `100vh` means 720 pixels in a message, because its window would be as high as the page.
 - The page says how high it is with a few lines of the chat's own, the only script that its policy lets run. A page that never comes to rest stays as it is after twelve changes in ten seconds.
-- If the browser tab ends while it draws a page, that page shows its code the next time.
+- If the browser tab ends while it draws a page, that page isn't drawn the next time until someone asks for it.
 
 **Running a web page.** A page that has scripts, or loads something from the internet, says so in a line above it, with **Run it**. Then it runs as in a browser: scripts, styles, fonts and pictures from elsewhere included. It never runs by itself, and the next time it asks again. **Stop**, the ×, and "back" end it, and nothing of it runs on. While it runs:
 
@@ -265,6 +277,8 @@ The installed app starts on Connect's home page, as its `start_url` says, and th
 ## On a phone
 
 Below 768px the chat fills the screen, and its header and composer always show. ☰ in the header slides the channel list in from the left; the members button slides the member list in from the right, as do search and the Scale Lab. Swiping to the right goes back to the channels from anywhere in the chat, or closes the panel on the right. Swiping to the left closes the channels; on the header or beside the messages it opens the members.
+
+Messages use the whole width there: the picture stands next to the name, and the text goes below both. On a larger screen pictures have a column of their own, where one sees at a glance who writes. **Full-width messages** in your profile (the gear next to your name) changes that for the device you are on (`editors/power-chat/lib/wide.ts`).
 
 A message follows a finger to the left, as in Discord, and the gap shows what letting go does: reply, or, pulled further, edit when it is your own. A code block that scrolls sideways scrolls first, and dialogs and players keep their own touches.
 

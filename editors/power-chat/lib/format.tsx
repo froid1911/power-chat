@@ -1,23 +1,43 @@
 /**
- * Message formatting without HTML injection: text becomes React nodes.
- * Supports ``` code blocks ```, `code`, **bold**, *italic*, ~~strike~~,
- * links and @mentions.
+ * Message formatting without HTML injection: the Markdown in message-text.ts
+ * becomes React nodes, and everything else stays text.
  */
-import { Fragment, type ReactNode, useContext } from "react";
+import {
+  type CSSProperties,
+  Fragment,
+  type ReactNode,
+  useContext,
+} from "react";
 import { formatTime } from "./clock.js";
-import { blockIn, isWholePage } from "./code-block.js";
 import { ChatLinks, readLink } from "./links.js";
-import { INLINE } from "./links-in.js";
 import { meansThem, type Mentioned } from "./mentions.js";
+import {
+  type Align,
+  type Block,
+  blocksOf,
+  isWholePage,
+  type Item,
+  type List,
+  partsOf,
+  type Piece,
+  piecesOf,
+  titleOf,
+} from "./message-text.js";
 
 /** A link in a message. One into the chat says where it leads, and stays here. */
-function Link({ url }: { url: string }) {
+function Link({ url, children }: { url: string; children?: ReactNode }) {
   const links = useContext(ChatLinks);
   const link = links && readLink(url, window.location.origin);
   if (!link) {
     return (
-      <a href={url} target="_blank" rel="noreferrer noopener">
-        {url}
+      <a
+        href={url}
+        target="_blank"
+        rel="noreferrer noopener"
+        // One with a name of its own hides where it leads.
+        title={children ? url : undefined}
+      >
+        {children ?? url}
       </a>
     );
   }
@@ -32,66 +52,178 @@ function Link({ url }: { url: string }) {
         links.open(link);
       }}
     >
-      {links.nameOf(link)}
+      {children ?? links.nameOf(link)}
     </a>
   );
 }
 
-function inline(text: string, key: string, me?: Mentioned): ReactNode[] {
-  const out: ReactNode[] = [];
-  let last = 0;
-  let i = 0;
-  for (const match of text.matchAll(INLINE)) {
-    const at = match.index ?? 0;
-    if (at > last) out.push(text.slice(last, at));
-    const [token] = match;
-    const k = `${key}-${i++}`;
-    if (match[1]) out.push(<code key={k}>{token.slice(1, -1)}</code>);
-    else if (match[2]) out.push(<strong key={k}>{token.slice(2, -2)}</strong>);
-    else if (match[3]) out.push(<s key={k}>{token.slice(2, -2)}</s>);
-    else if (match[4]) out.push(<em key={k}>{token.slice(1, -1)}</em>);
-    else if (match[5])
-      out.push(<Link key={k} url={token.replace(/^<|>$/g, "")} />);
-    else if (match[6]) {
-      const mine = !!me && meansThem(token.slice(1), me);
-      out.push(
-        <span
-          key={k}
-          className={mine ? "pc-mention-chip" : "font-medium text-[#ffd08a]"}
-        >
-          {token}
-        </span>,
-      );
+const drawPieces = (pieces: Piece[], me?: Mentioned): ReactNode[] =>
+  pieces.map((piece, i) => {
+    if (typeof piece === "string") return piece;
+    switch (piece.is) {
+      case "b":
+        return <strong key={i}>{drawPieces(piece.in, me)}</strong>;
+      case "i":
+        return <em key={i}>{drawPieces(piece.in, me)}</em>;
+      case "s":
+        return <s key={i}>{drawPieces(piece.in, me)}</s>;
+      case "code":
+        return <code key={i}>{piece.text}</code>;
+      case "link":
+        return (
+          <Link key={i} url={piece.to}>
+            {piece.in && drawPieces(piece.in, me)}
+          </Link>
+        );
+      case "mention": {
+        const mine = !!me && meansThem(piece.text.slice(1), me);
+        return (
+          <span
+            key={i}
+            className={mine ? "pc-mention-chip" : "font-medium text-[#ffd08a]"}
+          >
+            {piece.text}
+          </span>
+        );
+      }
     }
-    last = at + token.length;
-  }
-  if (last < text.length) out.push(text.slice(last));
-  return out;
+  });
+const drawText = (text: string, me?: Mentioned) =>
+  drawPieces(piecesOf(text), me);
+
+const drawItem = ({ number, done, text, in: inside }: Item, me?: Mentioned) => (
+  <>
+    {done !== null && (
+      <input
+        type="checkbox"
+        checked={done}
+        readOnly
+        tabIndex={-1}
+        aria-label={done ? "Done" : "Not done"}
+      />
+    )}
+    {/* The browser writes the numbers, which a copied text then has too. */}
+    <span data-number={number ?? undefined}>{drawText(text, me)}</span>
+    {drawBlocks(inside, me)}
+  </>
+);
+
+function drawList({ ordered, loose, items }: List, me?: Mentioned) {
+  const drawn = items.map((item, i) => (
+    <li
+      key={i}
+      value={item.number ?? undefined}
+      data-task={item.done !== null || undefined}
+    >
+      {drawItem(item, me)}
+    </li>
+  ));
+  if (!ordered) return <ul data-loose={loose || undefined}>{drawn}</ul>;
+  const digits = Math.max(...items.map(({ number }) => `${number}`.length));
+  return (
+    <ol
+      data-loose={loose || undefined}
+      style={{ "--digits": digits } as CSSProperties}
+    >
+      {drawn}
+    </ol>
+  );
 }
+
+const side = (align: Align) => (align ? { textAlign: align } : undefined);
+
+function drawTable(
+  { align, head, rows }: Extract<Block, { is: "table" }>,
+  me?: Mentioned,
+) {
+  const cells = (row: string[], Cell: "th" | "td") =>
+    row.map((cell, i) => (
+      <Cell key={i} style={side(align[i])}>
+        {drawText(cell, me)}
+      </Cell>
+    ));
+  return (
+    <div className="pc-md-table pc-scroll">
+      <table>
+        {head.some(Boolean) && (
+          <thead>
+            <tr>{cells(head, "th")}</tr>
+          </thead>
+        )}
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={i}>{cells(row, "td")}</tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function drawBlock(block: Block, me?: Mentioned): ReactNode {
+  switch (block.is) {
+    case "text":
+      return <p>{drawText(block.text, me)}</p>;
+    case "heading":
+      return (
+        <div
+          role="heading"
+          // Below those of the app.
+          aria-level={Math.min(block.level + 2, 6)}
+          data-level={block.level}
+        >
+          {drawText(block.text, me)}
+        </div>
+      );
+    case "list":
+      return drawList(block, me);
+    case "quote":
+      return <blockquote>{drawBlocks(block.in, me)}</blockquote>;
+    case "table":
+      return drawTable(block, me);
+    case "line":
+      return <hr />;
+  }
+}
+const drawBlocks = (blocks: Block[], me?: Mentioned): ReactNode[] =>
+  blocks.map((block, i) => <Fragment key={i}>{drawBlock(block, me)}</Fragment>);
 
 export function renderMessage(
   content: string,
   me?: Mentioned,
   /** Draws a block of code, where it is more than its letters. */
-  drawBlock?: (code: string, language: string) => ReactNode,
+  drawCode?: (code: string, language: string) => ReactNode,
 ): ReactNode[] {
   // A page pasted as it is. What it links to and mentions is its own affair.
-  if (drawBlock && isWholePage(content)) return [drawBlock(content, "html")];
-  const parts = content.split(/```/);
-  return parts.map((part, index) => {
-    if (index % 2 === 1) {
-      const { code, language } = blockIn(part);
+  if (isWholePage(content))
+    return [
+      drawCode?.(content, "html") ?? (
+        <span key="page">
+          <strong>{titleOf(content) || "Untitled"}</strong> (web page)
+        </span>
+      ),
+    ];
+  return partsOf(content).map((part, i) => {
+    if ("code" in part)
       return (
-        <Fragment key={`pre-${index}`}>
-          {drawBlock?.(code, language) ?? (
+        <Fragment key={i}>
+          {drawCode?.(part.code, part.language) ?? (
             <pre>
-              <code>{code}</code>
+              <code>{part.code}</code>
             </pre>
           )}
         </Fragment>
       );
-    }
-    return <span key={`t-${index}`}>{inline(part, `t${index}`, me)}</span>;
+    const blocks = blocksOf(part.text);
+    const [first] = blocks;
+    // Words as they were always shown.
+    if (blocks.length === 1 && first.is === "text")
+      return <span key={i}>{drawText(first.text, me)}</span>;
+    return (
+      <div key={i} className="pc-md">
+        {drawBlocks(blocks, me)}
+      </div>
+    );
   });
 }
 

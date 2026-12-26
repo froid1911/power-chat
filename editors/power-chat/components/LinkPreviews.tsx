@@ -34,7 +34,7 @@ import { GifEmbed, PlayCard, useFile, useSeen } from "./MessageFiles.js";
 import { Avatar } from "./ui.js";
 
 const BOX =
-  "max-w-full rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)]";
+  "max-w-full rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)] max-md:w-full!";
 const TITLE = "font-semibold text-[#8fb8ff] hover:underline";
 /** The room for a picture inside a box, in pixels. */
 const INNER = 406;
@@ -110,7 +110,7 @@ export function LinkPreviews({
         {previews.map((preview) => (
           <div
             key={preview.link}
-            className={`relative max-w-[min(432px,100%)] ${X_ROOM}`}
+            className={`relative max-w-[min(432px,100%)] max-md:w-full! ${X_ROOM}`}
           >
             <Preview preview={preview} is24h={is24h} />
             {closable && (
@@ -542,7 +542,7 @@ function LinkedMessage(props: {
         <GifEmbed url={gif} />
       ) : (
         message.content && (
-          <div className="pc-message-text mt-1 line-clamp-6 text-[14px]">
+          <div className="pc-message-text mt-1 line-clamp-6 max-h-[200px] text-[14px]">
             {renderMessage(message.content)}
           </div>
         )

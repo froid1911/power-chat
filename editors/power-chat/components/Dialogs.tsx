@@ -10,6 +10,7 @@ import type { OwnName } from "../lib/api.js";
 import { AVATAR_COLORS } from "../lib/identity.js";
 import { usePicture } from "../lib/profiles.js";
 import { type ServerState, shortId } from "../lib/server.js";
+import { useWide } from "../lib/wide.js";
 import { MemberChecklist } from "./ChannelAccessDialog.js";
 import { LockIcon, PowerChatMark } from "./icons.js";
 import {
@@ -75,6 +76,23 @@ function ClockField({
         <option value="12h">12-hour ({example(false)})</option>
       </select>
     </Field>
+  );
+}
+
+/** Where messages stand on this device, in every chat. It counts at once. */
+function WideField() {
+  const [wide, setWide] = useWide();
+  return (
+    <div className="mb-4 flex items-center justify-between gap-4">
+      <div className="min-w-0">
+        <p className="text-[15px]">Full-width messages</p>
+        <p className="text-[13px] leading-[1.4] text-[var(--pc-text-2)]">
+          Pictures go next to the names, and messages use the whole width below.
+          For this device only.
+        </p>
+      </div>
+      <Switch label="Full-width messages" checked={wide} onChange={setWide} />
+    </div>
   );
 }
 
@@ -156,7 +174,12 @@ export function ProfileDialog({
         <Field label="Color">
           <Swatches value={color} onChange={setColor} />
         </Field>
-        {!firstRun && <ClockField value={times} onChange={setTimes} />}
+        {!firstRun && (
+          <>
+            <ClockField value={times} onChange={setTimes} />
+            <WideField />
+          </>
+        )}
         {renownUrl && (
           <p className="mt-5 rounded-lg bg-[var(--pc-side)] px-3 py-2.5 text-[13.5px] leading-5 text-[var(--pc-text-2)]">
             You can set your name and picture at Renown instead. This chat then
@@ -310,6 +333,7 @@ export function RenownProfileDialog({
         {picture === null && " You have no picture there yet."}
       </p>
       <ClockField value={times} onChange={clock.set} />
+      <WideField />
       <div className="mt-6 flex items-center justify-between gap-2">
         {editUrl ? (
           <RenownLink url={editUrl}>Edit at Renown</RenownLink>

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { drawsItself, isWholePage, pageFile } from "./code-block.js";
+import { drawsItself, pageFile } from "./code-block.js";
+import { isWholePage } from "./message-text.js";
 import { isSlowToRead, pageGuard, shortName } from "./heavy-page.js";
 import {
   asksWindow,

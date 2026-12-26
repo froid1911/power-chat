@@ -21,6 +21,7 @@ import { useClock24h } from "../lib/clock.js";
 import { count, dayKey, dayLabel } from "../lib/format.js";
 import { followsEnd, watchSizes } from "../lib/keep-place.js";
 import { linkTo } from "../lib/links.js";
+import { plainText } from "../lib/message-text.js";
 import { useFormerNames, useNames } from "../lib/profiles.js";
 import { mayPin } from "../lib/pins.js";
 import { drivePathOf } from "../lib/push.js";
@@ -38,6 +39,7 @@ import {
 } from "../lib/server.js";
 import { useNarrow } from "../lib/narrow.js";
 import { picturesAround, type Viewed } from "../lib/viewed.js";
+import { useWide } from "../lib/wide.js";
 import { ChannelIcon } from "./ChannelSidebar.js";
 import { Composer } from "./Composer.js";
 import { rememberEmoji } from "./EmojiPicker.js";
@@ -300,6 +302,7 @@ export function ChatView({
   const nameOf = useNames();
   const former = useFormerNames();
   const is24h = useClock24h();
+  const [wide] = useWide();
   const who = useMemo(
     () => ({
       name: me.name,
@@ -423,9 +426,14 @@ export function ChatView({
   };
 
   const copy = useCallback(
-    (text: string, done: string) => {
-      navigator.clipboard
-        .writeText(text)
+    (text: string | Blob, done: string) => {
+      const plain = new Blob([text], { type: "text/plain" });
+      (typeof text === "string"
+        ? navigator.clipboard.writeText(text)
+        : navigator.clipboard.write([
+            new ClipboardItem({ [plain.type]: plain }),
+          ])
+      )
         .then(() => notify(done, true))
         .catch(() => notify("The browser didn't allow copying"));
     },
@@ -474,6 +482,7 @@ export function ChatView({
       },
       onJump: (messageId) => void jump(messageId),
       onCopy: (message) => copy(message.content, "Copied to the clipboard"),
+      onCopyHtml: (html) => copy(html, "HTML copied to the clipboard"),
       onCopyLink: (message) => {
         const drivePath = drivePathOf(window.location.pathname);
         if (!drivePath) return;
@@ -865,6 +874,7 @@ export function ChatView({
                           highlighted={highlightId === message.id}
                           active={listFocused && activeId === message.id}
                           is24h={is24h}
+                          wide={wide}
                           actions={actions}
                         />
                       </Shield>
@@ -934,7 +944,7 @@ export function ChatView({
                 {nameOf(confirmDelete.authorId, confirmDelete.authorName)}
               </div>
               <div className="pc-message-text line-clamp-4 text-[14px] text-[var(--pc-text-2)]">
-                {confirmDelete.content}
+                {plainText(confirmDelete.content)}
               </div>
             </div>
           </div>
@@ -986,23 +996,35 @@ export function ChatView({
 
 /** Where messages will be, until they are there. */
 export function SkeletonRows({ count = 3 }: { count?: number }) {
+  const [wide] = useWide();
+  const bar = "h-3 rounded bg-[var(--pc-raised)]";
   return (
     <div aria-hidden="true" className="space-y-5 px-4 py-4">
-      {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="flex gap-4 opacity-50">
-          <div className="h-10 w-10 rounded-full bg-[var(--pc-raised)]" />
-          <div className="flex-1 space-y-2 pt-1">
-            <div
-              className="h-3 rounded bg-[var(--pc-raised)]"
-              style={{ width: `${18 + ((i * 37) % 20)}%` }}
-            />
-            <div
-              className="h-3 rounded bg-[var(--pc-raised)]"
-              style={{ width: `${40 + ((i * 53) % 45)}%` }}
-            />
+      {Array.from({ length: count }, (_, i) => {
+        const name = (
+          <div className={bar} style={{ width: `${18 + ((i * 37) % 20)}%` }} />
+        );
+        const text = (
+          <div className={bar} style={{ width: `${40 + ((i * 53) % 45)}%` }} />
+        );
+        return wide ? (
+          <div key={i} className="space-y-2 opacity-50">
+            <div className="flex items-center gap-2.5">
+              <div className="h-7 w-7 rounded-full bg-[var(--pc-raised)]" />
+              {name}
+            </div>
+            {text}
           </div>
-        </div>
-      ))}
+        ) : (
+          <div key={i} className="flex gap-4 opacity-50">
+            <div className="h-10 w-10 rounded-full bg-[var(--pc-raised)]" />
+            <div className="flex-1 space-y-2 pt-1">
+              {name}
+              {text}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
