@@ -480,7 +480,7 @@ It also never reads what its owner can't. The server checks this each time the b
 
 **Other apps.** A bot can also read other drives on the same Switchboard: knowledge vaults, Power BD, and any other app. Administrators connect them one by one, up to 20 for a bot, and only drives that both they and the bot's owner can open. The chat's own drives can't be connected. A bot only reads there; it changes nothing.
 
-- **A knowledge vault** is searched by meaning, or by words while its model isn't there. All of it can be connected, or only some topics. If a note is contradicted or replaced by another, the bot is told of both.
+- **A knowledge vault** is searched by meaning, or by words while its model isn't there. All of it can be connected, or only some topics. If a note is contradicted or replaced by another, the bot is told of both. It also lists and reads the vault's sources, such as articles and meetings, the newest first, unless only some topics are ticked: sources have none.
 - **All other apps** are read record by record, and only the kinds of documents that are ticked. In Power BD, confidential items always stay out: the bot learns how many there are, and can't find a record by a word in them. In Grants, only calls and sources can be read, without how well a company fits and without what someone kept from AI there. Of an app that Power Chat doesn't know, nothing is ticked to begin with, because Power Chat can't tell which of its fields are private.
 
 The same rule holds as for channels, and it is checked at every look into an app and once more before posting:
