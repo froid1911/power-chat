@@ -45,10 +45,10 @@ describe("the words of a card", () => {
 });
 
 describe("how long, and how far", () => {
-  it("says whole minutes", () => {
-    expect([0, 59, 60, 372, 3600, 3900].map(lasted)).toEqual([
-      "under 1 min",
-      "under 1 min",
+  it("rounds as the server does", () => {
+    expect([0, 40, 60, 372, 3599, 3900].map(lasted)).toEqual([
+      "1 s",
+      "40 s",
       "1 min",
       "6 min",
       "1 h",
@@ -91,7 +91,7 @@ describe("how long, and how far", () => {
     expect(at({ steps: steps("DONE", "NOW") })).toBe("Step 2 of 2: Part 2");
     expect(at({ doing: "reads older messages" })).toBe("Reads older messages");
     expect(at({})).toBe("Works on it");
-    expect(at({ state: "WAITING" })).toBe("Starts when another task is done");
+    expect(at({ state: "WAITING" })).toBe("Waits for its turn");
     const ask = { anyone: false };
     expect(at({ state: "ASKING", ask }, true)).toBe("Waits for your answer");
     expect(at({ state: "ASKING", ask })).toBe("Waits for an answer from Tom");
