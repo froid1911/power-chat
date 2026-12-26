@@ -1132,6 +1132,7 @@ export function ChatView({
             replyToId={replyTo?.authorId ?? null}
             state={state}
             channel={talk ? null : channel}
+            groupId={talk && !talk.withId ? channel.id : null}
             talkWith={talk?.withId ?? null}
             notify={notify}
           />

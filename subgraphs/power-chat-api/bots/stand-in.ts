@@ -217,6 +217,19 @@ export async function standIn() {
     },
     chat: () => Promise.resolve(world.gone ? null : state()),
     conversation: (id) => Promise.resolve(conversations.get(id) ?? null),
+    changeGroup: (id, actor, change) => {
+      const group = conversations.get(id);
+      if (!group?.participants.some((one) => one.id === actor)) {
+        return Promise.reject(new Error("They aren't in this group"));
+      }
+      const others = group.participants.filter((one) => one.id !== change.id);
+      const joined =
+        change.is === "join"
+          ? [{ id: change.id, name: change.name, avatarColor: null, joinedAt }]
+          : [];
+      conversations.set(id, { ...group, participants: [...others, ...joined] });
+      return Promise.resolve();
+    },
     isGone: () => Promise.resolve(world.gone),
     isShutOut: (_, id) => Promise.resolve(out.has(id)),
     isBanned: (_, id) => Promise.resolve(out.has(id)),
@@ -409,9 +422,24 @@ export async function standIn() {
     });
     return id;
   };
+  const makeGroup = (id: string, ...people: string[]) => {
+    conversations.set(id, {
+      kind: "GROUP",
+      name: null,
+      createdBy: people[0],
+      participants: people.map((one) => ({
+        id: one,
+        name: state().members.find((m) => m.id === one)?.name ?? one,
+        avatarColor: null,
+        joinedAt,
+      })),
+    });
+    return id;
+  };
   return {
     close,
     world,
+    makeGroup,
     bots,
     db,
     deps,

@@ -471,7 +471,7 @@ export class AppDoor {
     }
     this.keptBack = true;
     return told(
-      `Not everybody in this channel can open ${name}, so nothing of it can be told here. Say that in a sentence.${this.deps.alsoDirectly ? " A link to ask you privately is put under your answer by itself." : ""}`,
+      `Not everybody here can open ${name}, so nothing of it can be told here. Say that in a sentence.${this.deps.alsoDirectly ? " A link to ask you privately is put under your answer by itself." : ""}`,
     );
   }
 

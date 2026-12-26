@@ -124,7 +124,7 @@ export type TurnOf = {
   now: number;
   asker: string;
   /** The channel or conversation it is asked in; null to try it out. */
-  place: { id: string; isConversation: boolean } | null;
+  place: { id: string; kind: "CHANNEL" | "DIRECT" | "GROUP" } | null;
   question: ReadMessage | null;
   /** What was asked, where there is no message. */
   text: string;
@@ -292,8 +292,9 @@ export class Turn {
     reach: Reach,
   ): boolean {
     const { place, bot } = this.of;
-    if (place?.isConversation && message.serverId === place.id) {
-      return !message.deleted;
+    if (place && message.serverId === place.id) {
+      if (place.kind === "DIRECT") return !message.deleted;
+      if (place.kind === "GROUP") return isWithin(reach, place.id, message);
     }
     return isWithin(reach, bot.server_id, message);
   }
@@ -422,7 +423,7 @@ export class Turn {
       place && (question || job)
         ? await this.deps.page({
             channelId: place.id,
-            since: place.isConversation ? null : (reach.get(place.id) ?? null),
+            since: reach.get(place.id) ?? null,
             limit: LAST_MESSAGES,
             ...(question ? { before: question } : {}),
           })
@@ -450,7 +451,8 @@ export class Turn {
     const written = questionFor({
       now,
       asker,
-      place: !place || place.isConversation ? null : (channel?.name ?? ""),
+      place: place?.kind === "CHANNEL" ? (channel?.name ?? "") : null,
+      isGroup: place?.kind === "GROUP",
       channels: state.channels
         .filter(({ id }) => reach.has(id))
         .map(({ name }) => name),
@@ -657,7 +659,7 @@ export class Turn {
     if (!channelId) throw new Error("Name one of the channels you can read");
     const since = reach.get(channelId) ?? null;
     const isHere =
-      this.of.place?.isConversation === true && channelId === this.of.place.id;
+      this.of.place?.kind === "DIRECT" && channelId === this.of.place.id;
     if (!isHere && !reach.has(channelId)) {
       throw new Error("There is no such channel that you can read");
     }
@@ -703,8 +705,11 @@ export class Turn {
             limit: MOST_FOUND,
           });
     const here =
-      place?.isConversation && !only
-        ? await search(place.id, new Map([[place.id, null]]))
+      place && place.kind !== "CHANNEL" && !only
+        ? await search(
+            place.id,
+            new Map([[place.id, reach.get(place.id) ?? null]]),
+          )
         : [];
     const messages = [
       ...here.slice(0, MOST_FOUND / 4),

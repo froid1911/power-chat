@@ -41,6 +41,7 @@ import {
 import { type BotDeps, type Keys, reasonOf } from "./deps.js";
 import { audienceAt } from "./engine.js";
 import { refused } from "./input.js";
+import { isDirect } from "./job.js";
 import { hasOwner } from "./standing.js";
 import { appsOf, botById, type BotRow } from "./store.js";
 
@@ -438,7 +439,7 @@ export class Changes {
           ({ drive_id }) => drive_id === row.drive_id,
         ),
       audience: () => audienceAt(deps, bot, place, actor),
-      place: conversation ? "DIRECT" : "CHANNEL",
+      place: isDirect(place) ? "DIRECT" : "CHANNEL",
       alsoDirectly: false,
       doing: () => undefined,
       warn: (text) => deps.warn(text),

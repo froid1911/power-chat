@@ -11,6 +11,7 @@ export function BotHint({
   replyToId,
   state,
   channel,
+  groupId,
   talkWith,
   notify,
 }: {
@@ -19,8 +20,9 @@ export function BotHint({
   /** Whose message it replies to. */
   replyToId: string | null;
   state: ServerState;
-  /** Null in a direct conversation. */
+  /** Null in a direct conversation and in a group. */
   channel: Channel | null;
+  groupId: string | null;
   /** The other one in it. */
   talkWith: string | null;
   notify: (text: string) => void;
@@ -38,7 +40,8 @@ export function BotHint({
         ];
   for (const id of ids) {
     const face = faces.get(id);
-    const obstacle = face && obstacleOf(face, channel?.id ?? null);
+    const obstacle =
+      face && obstacleOf(face, channel?.id ?? groupId, groupId !== null);
     if (!obstacle) continue;
     return (
       <Hint

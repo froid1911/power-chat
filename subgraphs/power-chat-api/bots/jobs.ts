@@ -43,7 +43,7 @@ import {
 } from "./jobs-tool.js";
 import type { JobEnd, StandingJob } from "./kinds.js";
 import { answersIn } from "./reach.js";
-import { hasOwner, mayAsk, mayWriteTo } from "./standing.js";
+import { hasOwner, mayAsk, mayWriteTo, whyNotInGroup } from "./standing.js";
 import { botById, type BotRow, channelsOf, runById } from "./store.js";
 import {
   checkedWhen,
@@ -469,7 +469,13 @@ export class Jobs {
       if (!conversation.participants.some(({ id }) => id === maker)) {
         return ofPerson(`${name} isn't in the conversation any more.`);
       }
-      if (!mayWriteTo(bot, maker, state, await channelsOf(db, [bot.id]))) {
+      const channels = await channelsOf(db, [bot.id]);
+      if (conversation.kind === "GROUP") {
+        const listed = channels.find((c) => c.channel_id === placeId);
+        const why = whyNotInGroup(bot, maker, conversation, listed);
+        return why ? ofPlace(why) : null;
+      }
+      if (!mayWriteTo(bot, maker, state, channels)) {
         return ofPerson(`${name} may not write to the bot directly.`);
       }
       return (await this.deps.isBlocked(conversation, maker))

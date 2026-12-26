@@ -350,7 +350,7 @@ A subgraph isn't told how far a processor is, so the API looks for itself (`subg
 
 **Who can write to whom.** Members of a chat server one is in too. Both must be signed in with Renown where the Switchboard checks identity. Whoever is blocked can't start a conversation with, write to or call the one who blocked them; in a shared group both still see each other. A banned person can do none of it (see [Server settings](#server-settings)). At most 30 new conversations an hour.
 
-**Direct and group.** Two people have exactly one direct conversation. It shows up for the other one with the first message. Adding someone to it starts a new, empty group; whoever is added to a group can read all of it. Anyone in a group can add people and rename it, its creator can remove people, and anyone can leave. A closed conversation comes back with its next message.
+**Direct and group.** Two people have exactly one direct conversation. It shows up for the other one with the first message. Adding someone to it starts a new, empty group; whoever is added to a group can read all of it. Anyone in a group can add people and rename it, its creator can remove people, and anyone can leave. A group can have a bot, too: see "In a private group" under [Bots](#bots). A closed conversation comes back with its next message.
 
 **Notifications** go to every device that gets them for any chat on this Switchboard, for each message, unless the conversation is muted. Unread ones count on the badge of the chat drive last used on a device, not on all of them.
 
@@ -565,8 +565,19 @@ The server keeps both. Someone who may not message it doesn't find it when they 
 | ------------ | --------------------------------------------------- |
 | in a channel | that channel, and the public ones on its list       |
 | directly     | the channels on its list that whoever asks can read |
+| in a group   | that group, and the public channels on its list     |
 
 It also never reads what its owner can't. The server checks this each time the bot reads something, and once more just before it posts: if a channel turned private in between, the answer isn't posted. The prompt doesn't have to be obeyed for that. In a channel that is set to **reads only**, it never writes or reacts.
+
+**In a private group.** An administrator who is in a group can add a bot to it: on the bot's page, under **Reads and speaks**, the groups are in the same list as the channels. Whoever runs the bot has to be in the group as well, because it reads nothing that they can't.
+
+- It says so in the group: who added it, from when on it reads, and which company gets that. It says it again if it may read older messages later.
+- It answers whoever mentions it or replies to it, by the same rule as in its channels.
+- What is written in a group is used only there: not in a channel, not in another group, and not in a direct message, not even for somebody who is in the group. If somebody from outside the chat is in it, the bot tells nothing of the chat's channels there.
+- **Everybody in the group can remove it**, with ⋯ at the top. It also leaves when whoever runs it leaves, and when it is deleted.
+- Administrators who aren't in the group see in the bot's settings that it is in "a private group that you aren't in". They can take it out, but don't learn which group it is.
+
+Two people have no room for a bot in their direct message. Adding someone there starts a new group, and that can have one. The people in a group can still call each other; the bot isn't called.
 
 **Other apps.** A bot can also read other drives on the same Switchboard: knowledge vaults, Power BD, and any other app. Administrators connect them one by one, up to 20 for a bot, and only drives that both they and the bot's owner can open. The chat's own drives can't be connected. A bot only reads there, unless an administrator allows it more: see "Changes in other apps".
 
@@ -578,6 +589,7 @@ The same rule holds as for channels, and it is checked at every look into an app
 | Asked        | It uses an app only while                                                                     |
 | ------------ | --------------------------------------------------------------------------------------------- |
 | in a channel | everybody who can open that channel can open the app: all members in a public one, guests too |
+| in a group   | everybody in it can open the app                                                              |
 | directly     | whoever asks can open it                                                                      |
 
 The bot's owner has to be able to open it, too. In a channel where that isn't so, the bot says it and offers to be asked privately. "There is nothing about it" is also news, so an answer isn't posted either if an app that it looked into was closed in the meantime. A document that was closed by itself in an open drive stays out for everyone who can't open it.
@@ -622,7 +634,7 @@ If a task fails, the bot says why, and sends the files that it has made so far. 
 
 **When it is silent.** A bot works for its owner: the administrator who made it or took it over last. If they leave, are banned or lose the role, it stops until another administrator takes it over. Taking the bot out of the chat or banning it pauses it. If the provider refuses the key or there is no money left, the bot says so once a day, and tries again after ten minutes when it is asked.
 
-**Jobs at set times.** Ask a bot for something later or again and again ("every Friday at four, sum up the week"), and a card goes under its answer with what, when and where. **Nothing happens before somebody presses "Set it up".** A job that repeats is set up by the chat's administrators, and one that comes once also by whoever asked for it. Administrators can add and change jobs in the bot's settings, under Jobs, too. A button at the top of a channel lists what stands there, for everybody who sees the channel; jobs in a direct conversation are seen by its two only.
+**Jobs at set times.** Ask a bot for something later or again and again ("every Friday at four, sum up the week"), and a card goes under its answer with what, when and where. **Nothing happens before somebody presses "Set it up".** A job that repeats is set up by the chat's administrators, and one that comes once also by whoever asked for it. Administrators can add and change jobs in the bot's settings, under Jobs, too. A button at the top of a channel lists what stands there, for everybody who sees the channel; jobs in a direct conversation or a group are seen only by those in it.
 
 - **The time** is that of the clocks where whoever sets it up lives, also after the clocks change. An hour that is left out in spring is taken an hour later, and one that comes twice in autumn counts the first time. People in other time zones see the place beside the time. "Tomorrow" is the day after the one on which it was said, where whoever presses lives.
 - **It acts for whoever set it up**, and reads no more than they and the channel may. If they leave or are no longer an administrator, or if the bot is paused, quiet or taken out of the channel, the job stands still and says why. Once that is put right, it goes on. Another administrator who lets it go on answers for it from then on.
@@ -653,7 +665,7 @@ Days and months are those of UTC. A question sets money aside before it starts, 
 
 **What administrators see.** For 90 days, the list of what a bot did: who asked, where, whether it was a task, how it ended, how many messages and documents it read and what it cost, but never what was said. **Try it** in the settings asks the bot without posting anything. It counts for the limits.
 
-**What stays out.** No groups, no calls, no roles, no memory of earlier questions beyond what is written in the chat.
+**What stays out.** No calls, no roles, no memory of earlier questions beyond what is written in the chat.
 
 **On a server.** Keys are kept sealed with `PH_WORKFLOWS_SECRETS_MASTER_KEY` (64 hex digits, for example from `openssl rand -hex 32`), which Powerhouse's workflows use too. Without it, bots can't have keys and the settings say so. If it changes, every bot needs its key again. On your own computer, a file in `.ph` takes its place.
 

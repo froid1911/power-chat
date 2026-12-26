@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatEvent, Talk, TalkCall } from "./api.js";
 import { canPostIn } from "./server.js";
 import {
+  botsIn,
   createTalkStore,
+  crowdOf,
   otherIn,
   talkAsServer,
   type TalkSource,
@@ -37,6 +39,19 @@ const message = (serverId: string, authorId: string) =>
   }) as unknown as ChatEvent;
 
 describe("how a conversation looks", () => {
+  it("keeps its name when a bot joins a group, and counts it apart", () => {
+    const people = ["me", "ann", "bob", "bot:1"].map(person);
+    const group = talk("g", { kind: "GROUP", participants: people });
+    expect(talkTitle(group, "me")).toBe("ANN, BOB");
+    expect(crowdOf(group)).toBe("3 people and a bot");
+    expect(botsIn(group).map(({ userId }) => userId)).toEqual(["bot:1"]);
+    const more = { ...group, participants: [...people, person("bot:2")] };
+    expect(crowdOf(more)).toBe("3 people and 2 bots");
+    const withBot = talk("d", { participants: [person("me"), people[3]] });
+    expect(talkTitle(withBot, "me")).toBe("BOT:1");
+    expect(botsIn(withBot)).toEqual([]);
+  });
+
   it("is called by its name, or by who else is in it", () => {
     const group = talk("g", {
       kind: "GROUP",

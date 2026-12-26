@@ -6,7 +6,7 @@ import { said, standIn } from "./stand-in.js";
 import { fillApps } from "./stand-in-apps.js";
 
 const NONE = "There is no such app here.";
-const NOT_ALL = /^Not everybody in this channel can open Team vault/;
+const NOT_ALL = /^Not everybody here can open Team vault/;
 const CLOSED =
   "Something that I read for this isn't open here any more. Ask me again.";
 

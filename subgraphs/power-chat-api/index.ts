@@ -4541,6 +4541,30 @@ export class PowerChatApiSubgraph extends Subgraph {
       formerNames: async (serverId, { members }) =>
         formerNames(await this.profiles(), serverId, members),
       change: (serverId, changes) => this.changeForBots(serverId, changes),
+      changeGroup: (groupId, actor, change) =>
+        this.changeConversation(this.ready(), groupId, actor, (group) => {
+          const { id } = change;
+          const isIn = group.participants.some((one) => one.id === id);
+          const { actions } = Conversation;
+          if (change.is === "leave") {
+            return Promise.resolve(
+              isIn ? [actions.removeParticipant({ id })] : [],
+            );
+          }
+          const { name, color: avatarColor } = change;
+          return Promise.resolve(
+            isIn
+              ? []
+              : [
+                  actions.addParticipant({
+                    id,
+                    name,
+                    avatarColor,
+                    joinedAt: now(),
+                  }),
+                ],
+          );
+        }),
       canPost: () => serverWriter() !== undefined,
       find: (ids) => this.messagesNow(ids),
       page: async (of) => {
@@ -4728,20 +4752,14 @@ export class PowerChatApiSubgraph extends Subgraph {
   botAi: BotDeps["ai"] = botAi;
 
   /** Has a bot join, leave or be renamed, as nobody but the server may. */
-  private changeForBots(
+  private async changeForBots(
     serverId: string,
     changes: readonly MemberChange[],
   ): Promise<void> {
-    return withLock(`server:${serverId}`, async () => {
-      const clients = this.unasked();
-      if (!clients) {
-        throw new GraphQLError(
-          "The chat isn't ready yet. Try again in a moment.",
-          { extensions: { code: "NOT_READY" } },
-        );
-      }
+    const clients = this.ready();
+    const former: Array<{ id: string; name: string }> = [];
+    await withLock(`server:${serverId}`, async () => {
       const { state } = await this.loadServer(clients.read, serverId);
-      const former: Array<{ id: string; name: string }> = [];
       type Built = Parameters<typeof clients.write.execute>[2];
       const built = changes.flatMap((change): Built => {
         const { actions } = ChatServer;
@@ -4800,6 +4818,18 @@ export class PowerChatApiSubgraph extends Subgraph {
           Date.now(),
         );
       }
+    });
+    for (const { id } of former) {
+      await this.renameInConversations(clients, serverId, id);
+    }
+  }
+
+  /** What this server changes by itself. */
+  private ready(): Storing {
+    const clients = this.unasked();
+    if (clients) return clients;
+    throw new GraphQLError("The chat isn't ready yet. Try again in a moment.", {
+      extensions: { code: "NOT_READY" },
     });
   }
 
@@ -7157,7 +7187,7 @@ export class PowerChatApiSubgraph extends Subgraph {
 
       schema.mutation("powerChatSetBotChannel", {
         description:
-          "Lets a bot read a channel that the caller sees, from now on or with `olderMessages` everything in it, and says whether it answers there. In a private channel it goes on the access list, where people see it. For the chat's administrators.",
+          "Lets a bot read a channel that the caller sees, from now on or with `olderMessages` everything in it, and says whether it answers there. In a private channel it goes on the access list, where people see it. `channelId` can also be a group that the caller and the bot's owner are in: it joins and says so there. For the chat's administrators.",
         args: {
           serverId: ph.String({ required: true }),
           userId: ph.String({ required: true }),
@@ -7181,7 +7211,7 @@ export class PowerChatApiSubgraph extends Subgraph {
 
       schema.mutation("powerChatRemoveBotChannel", {
         description:
-          "Has a bot read a channel no more, at once. For the chat's administrators.",
+          "Has a bot read a channel or a group no more, at once. For the chat's administrators.",
         args: {
           serverId: ph.String({ required: true }),
           userId: ph.String({ required: true }),
@@ -9366,7 +9396,7 @@ export class PowerChatApiSubgraph extends Subgraph {
 
       schema.mutation("powerChatRemoveFromConversation", {
         description:
-          "Leaves a group, or removes someone from a group the caller started.",
+          "Leaves a group, or removes someone from a group the caller started. Everybody in a group may remove a bot.",
         args: {
           conversationId: ph.String({ required: true }),
           actorId: ph.String({ required: true }),
@@ -9375,15 +9405,18 @@ export class PowerChatApiSubgraph extends Subgraph {
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
           const actor = subgraph.correspondent(request, args.actorId);
-          const userId =
-            subgraph.actorFor(undefined, args.userId) ||
-            args.userId.toLowerCase();
+          const isBot = isBotMember(args.userId);
+          const userId = isBot
+            ? args.userId
+            : subgraph.actorFor(undefined, args.userId) ||
+              args.userId.toLowerCase();
           await subgraph.changeConversation(
             request.clients,
             args.conversationId,
             actor,
             (conversation) => {
-              if (userId !== actor && conversation.createdBy !== actor) {
+              const isTheirs = userId === actor || isBot;
+              if (!isTheirs && conversation.createdBy !== actor) {
                 throw new ForbiddenError(
                   "to remove someone from a group you didn't start",
                 );
@@ -9393,6 +9426,7 @@ export class PowerChatApiSubgraph extends Subgraph {
               ]);
             },
           );
+          await subgraph.bots.leftGroup(args.conversationId, userId);
           return true;
         },
       }),
@@ -9988,8 +10022,9 @@ function assertNotOfABot(type: string, input: Record<string, unknown>): void {
   }
 }
 
-/** Nobody calls a bot, and none would hear it ring. */
+/** Nobody calls a bot; in a group, the people call each other. */
 function assertNoBotIn(conversation: ConversationState | null): void {
+  if (conversation?.kind === "GROUP") return;
   const bot = conversation?.participants.find(({ id }) => isBotMember(id));
   if (!bot) return;
   throw new GraphQLError(`${bot.name} is a bot and can't be called.`, {
