@@ -56,6 +56,23 @@ const IN_VAULTS: Record<string, { name: string; one: string }> = {
   "powerhouse/scopeofwork": { name: "Scopes of work", one: "Scope of work" },
 };
 
+/** Only their names: what of them is private, their apps say themselves. */
+const ONLY_NAMED: Record<string, { name: string; one: string }> = {
+  "powerhouse/invoice": { name: "Invoices", one: "Invoice" },
+  "atelier/project": { name: "Projects", one: "Project" },
+  "atelier/file": { name: "Files", one: "File" },
+  "atelier/ifc-model": { name: "Building models", one: "Building model" },
+  "atelier/bcf-board": { name: "Topics", one: "Topics" },
+  "atelier/site-note": { name: "Voice notes", one: "Voice note" },
+  "atelier/contact": { name: "Contacts", one: "Contact" },
+  "atelier/timesheet": { name: "Time sheets", one: "Time sheet" },
+  "atelier/fee": { name: "Fees", one: "Fee" },
+  "atelier/office-finances": {
+    name: "The office's finances",
+    one: "The office's finances",
+  },
+};
+
 /** Never open to a bot, ticked or not. */
 const CLOSED = [
   // The chat itself: bots read it by their list of channels.
@@ -149,6 +166,7 @@ export const isKnownType = (type: string) => Object.hasOwn(KNOWN, type);
 const typeAs = (type: string, how: "name" | "one"): string =>
   (Object.hasOwn(KNOWN, type) ? KNOWN[type] : undefined)?.[how] ??
   (Object.hasOwn(IN_VAULTS, type) ? IN_VAULTS[type] : undefined)?.[how] ??
+  (Object.hasOwn(ONLY_NAMED, type) ? ONLY_NAMED[type] : undefined)?.[how] ??
   asName(type.slice(type.lastIndexOf("/") + 1));
 
 /** What documents of a type are called: "Leads". */
