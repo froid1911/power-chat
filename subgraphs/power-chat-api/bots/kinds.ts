@@ -1,4 +1,5 @@
 /** The words that settings, tables and the API share about bots. */
+import type { AttachmentDto } from "../attachments.js";
 import type { BotProvider } from "../bot-ai/types.js";
 
 export const PROVIDERS = [
@@ -95,4 +96,84 @@ export type JobEnd = {
   /** What it wrote. */
   messageId: string | null;
   at: string;
+};
+
+// ── tasks: questions that became longer ───────────────────────────────────
+
+/** WAITING for a free place, ASKING a person. */
+export const TASK_STATES = [
+  "WAITING",
+  "WORKING",
+  "ASKING",
+  "DONE",
+  "FAILED",
+  "STOPPED",
+] as const;
+export type TaskState = (typeof TASK_STATES)[number];
+
+export const STEP_STATES = ["TODO", "NOW", "DONE", "SKIPPED"] as const;
+export type StepState = (typeof STEP_STATES)[number];
+export type Step = { text: string; state: StepState };
+
+export const ENTRY_KINDS = [
+  "NOTE",
+  "ASKED",
+  "ANSWERED",
+  "ADDED",
+  "FILE",
+  "ENDED",
+] as const;
+export type EntryKind = (typeof ENTRY_KINDS)[number];
+
+export type TaskAsk = {
+  id: string;
+  question: string;
+  options: string[];
+  /** Anybody who may ask the bot can answer, not only whom it asks. */
+  anyone: boolean;
+  at: string;
+};
+
+/** A task as its card shows it. */
+export type Task = {
+  /** The question's: see `bot_runs`. */
+  id: string;
+  botId: string;
+  /** The chat, or the conversation. */
+  serverId: string;
+  channelId: string;
+  /** The card. */
+  messageId: string;
+  questionId: string | null;
+  jobId: string | null;
+  askerId: string;
+  askerName: string;
+  title: string;
+  state: TaskState;
+  steps: Step[];
+  doing: string | null;
+  startedAt: string;
+  /** Up to `updatedAt`, without the time that it waited. */
+  workedSeconds: number;
+  updatedAt: string;
+  endedAt: string | null;
+  endedWhy: string | null;
+  files: number;
+  costUsd: number;
+  resultId: string | null;
+  ask: TaskAsk | null;
+  /** Grows with whatever is new in the room. */
+  revision: number;
+};
+
+export type TaskEntry = {
+  id: string;
+  at: string;
+  kind: EntryKind;
+  authorId: string;
+  authorName: string;
+  text: string;
+  options: string[] | null;
+  askId: string | null;
+  file: AttachmentDto | null;
 };
