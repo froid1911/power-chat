@@ -49,6 +49,28 @@ const FENCE = /(```[\s\S]*?(?:```|$))/;
 /** What an id stands for; null where there are no apps, and so no ids. */
 type Named = ((id: string) => AppDoc | undefined) | null;
 
+const BARE_ID =
+  /(?<whole>\[\[[^\]\n]*\]\]|\[[^\]\n]*\]\([^)\n]*\)|`[^`\n]*`)|(?<![\p{L}\p{N}_[\-./:#])(?<id>d\d+)(?![\p{L}\p{N}_\-/:])/gu;
+
+/**
+ * Marks documents that the AI named by their bare ids, as it does in notes:
+ * those are for itself as well, but people read along.
+ */
+export const withMarksAtIds = (text: string, named: Named): string =>
+  named === null
+    ? text
+    : text
+        .split(FENCE)
+        .map((part, at) =>
+          at % 2 === 1
+            ? part
+            : part.replace(BARE_ID, (found: string, ...of: unknown[]) => {
+                const { id } = of.at(-1) as { id?: string };
+                return id && named(id) ? `[[${id}]]` : found;
+              }),
+        )
+        .join("");
+
 export type Numbered = {
   /** The text, with a number wherever it names a document. */
   text: string;

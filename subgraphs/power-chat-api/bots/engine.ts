@@ -13,6 +13,7 @@ import type {
   AskResult,
   BotTool,
   FailReason,
+  ToolAnswer,
 } from "../bot-ai/types.js";
 import type { ConversationState } from "../conversations.js";
 import { can, type ServerState, visibleChannelIds } from "../permissions.js";
@@ -20,7 +21,7 @@ import { Pace } from "../voice.js";
 import { isWebhookAuthor } from "../webhook-author.js";
 import { AppDoor } from "./apps.js";
 import { botIdOf, botMember, isBotMember, isCardId } from "./author.js";
-import { askPrivately, shortName } from "./cites.js";
+import { askPrivately, shortName, withMarksAtIds } from "./cites.js";
 import {
   type BotDeps,
   type BotMessage,
@@ -89,7 +90,7 @@ import {
   taskOfCard,
   tasksWhere,
 } from "./task-store.js";
-import { stoppedBy, workedMs } from "./task-words.js";
+import { remindOf, stepsIn, stoppedBy, workedMs } from "./task-words.js";
 import { answerIn, digest, mayAnswer, type Person, Tasks } from "./tasks.js";
 import { type MadeFile, MOST_FILES, Turn, type TurnDeps } from "./turn.js";
 import { writtenAs } from "./written.js";
@@ -189,6 +190,15 @@ const MORE_IN_THE_TASK = "What I found so far is in the task.";
 const NO_MONEY = "The money is used up.";
 
 type Picture = NonNullable<TurnDeps["picture"]>;
+/** Tools after which people see, or it knows, at which step it is. */
+const SAYS_ITS_STEP = new Set([
+  "start_task",
+  "next_step",
+  "update_steps",
+  "note",
+]);
+const MOST_UNSAID = 3;
+
 /** Why it takes no question right now. */
 type Refused = { reason: string; notice: Notice };
 
@@ -1260,10 +1270,9 @@ export class Engine {
           const answer = await tool.run(args, signal);
           if (job.shut) return over;
           const isLong = this.deps.now() - job.since > REMIND_MS;
-          if (job.task || job.isReminded || !isLong || job.row.trial) {
-            return answer;
-          }
-          if (answer.ends) return answer;
+          if (answer.ends || answer.pauses) return answer;
+          if (job.task) return this.withStand(job, tool.name, answer);
+          if (job.isReminded || !isLong || job.row.trial) return answer;
           job.isReminded = true;
           return { ...answer, text: `${answer.text}\n\n${REMINDER}` };
         } catch (error) {
@@ -1272,6 +1281,17 @@ export class Engine {
         }
       },
     };
+  }
+
+  /** Says now and then which step people see it at, if it doesn't itself. */
+  private withStand(job: Job, tool: string, answer: ToolAnswer): ToolAnswer {
+    const says = SAYS_ITS_STEP.has(tool);
+    job.unsaid = says ? 0 : job.unsaid + 1;
+    if (!job.task || job.unsaid < MOST_UNSAID) return answer;
+    const stand = remindOf(stepsIn(job.task));
+    if (!stand) return answer;
+    job.unsaid = 0;
+    return { ...answer, text: `${answer.text}\n\n${stand}` };
   }
 
   /** The reach of a question, asked anew each time, and what goes with it. */
@@ -1608,8 +1628,11 @@ export class Engine {
     const { scene, turn } = job;
     if (!turn) throw new Error("Nothing was read for this");
     const { door } = turn;
+    const named: Parameters<typeof withMarksAtIds>[1] = door.hasApps
+      ? (id) => door.named(id)
+      : null;
     const { content, files, docs } = writtenAs({
-      said,
+      said: taken === "BESIDE" ? withMarksAtIds(said, named) : said,
       files: made,
       charts: turn.charts,
       isBeside: taken === "BESIDE",
@@ -1624,7 +1647,7 @@ export class Engine {
         });
         return `?${search.toString()}`;
       },
-      named: door.hasApps ? (id) => door.named(id) : null,
+      named,
       ends: [
         taken === "BESIDE" ? "" : turn.jobs.links,
         taken !== "BESIDE" &&

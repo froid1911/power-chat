@@ -10,9 +10,10 @@ import {
   replanned,
   ticked,
 } from "./task-words.js";
+import { beginningOf } from "./text.js";
 import { asked, schema, textIn } from "./tool-input.js";
 
-const MOST_NOTE = 1_000;
+const MOST_NOTE = 2_000;
 const MOST_QUESTION = 300;
 const MOST_OPTION = 60;
 
@@ -107,9 +108,14 @@ export const taskTools = (hand: TaskHand): BotTool[] => [
     run: async (args) => {
       const text = textIn(args, "text");
       if (!text) throw new Error("Write something into the note");
-      const answer = await hand.note(text.slice(0, MOST_NOTE));
-      return text.length > MOST_NOTE && !answer.ends
-        ? { text: `${answer.text} Only its first ${MOST_NOTE} characters.` }
+      const isCut = text.length > MOST_NOTE;
+      const answer = await hand.note(
+        isCut ? beginningOf(text, MOST_NOTE) : text,
+      );
+      return isCut && !answer.ends
+        ? {
+            text: `Only its first ${MOST_NOTE} characters, so write the rest into another one. ${answer.text}`,
+          }
         : answer;
     },
   },

@@ -32,6 +32,7 @@ import { taskTools } from "./task-tools.js";
 import {
   cardOf,
   notifyingNobody,
+  remindOf,
   roomFor,
   standOf,
   stepsIn,
@@ -292,7 +293,7 @@ export class LongWork {
       kind: "NOTE",
       text,
     });
-    return { text: "Noted." };
+    return { text: `Noted. ${remindOf(stepsIn(taskIn(job)))}`.trim() };
   }
 
   private async ask(

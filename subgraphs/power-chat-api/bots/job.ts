@@ -79,6 +79,8 @@ export type Job = {
   // ── once it is a task ──
   /** As this server knows it. */
   task: BotTaskRow | null;
+  /** What it did since it last said at which step it is. */
+  unsaid: number;
   /** Whether it is in its table yet. */
   isKept: boolean;
   /** How often it began anew, and went on after trouble. */
@@ -111,6 +113,7 @@ export const jobOf = (row: BotRunRow, now: number): Job => ({
   shut: null,
   isReminded: false,
   task: null,
+  unsaid: 0,
   isKept: false,
   anew: 0,
   troubles: 0,
