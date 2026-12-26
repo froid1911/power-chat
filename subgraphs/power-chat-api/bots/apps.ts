@@ -201,9 +201,7 @@ export class AppDoor {
     });
     const names = new Set<string>();
     this.lines = open.flatMap((line) => {
-      if (!line || (line.kind === "RECORDS" && line.types.length === 0)) {
-        return [];
-      }
+      if (!line) return [];
       let { name } = line;
       for (let n = 2; names.has(keyOf(name)); n++) name = `${line.name} (${n})`;
       names.add(keyOf(name));

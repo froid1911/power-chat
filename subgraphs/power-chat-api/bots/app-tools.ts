@@ -22,6 +22,7 @@ import {
   matching,
   openRecords,
   recordsIn,
+  type RecordsOfApps,
 } from "./records.js";
 import {
   hasSources,
@@ -63,7 +64,7 @@ export class AppTools {
   /** What the apps bring along themselves. */
   readonly offers: AppOffers;
   /** Their documents, without what they keep from AI. */
-  private readonly apps: Pick<AppsDeps, "records">;
+  private readonly apps: RecordsOfApps;
 
   constructor(
     private readonly door: AppDoor,
@@ -79,7 +80,10 @@ export class AppTools {
   /** Those that have an app, and no others. */
   tools(): BotTool[] {
     const vaults = this.door.linesOf("VAULT");
-    const records = this.door.linesOf("RECORDS");
+    // Some have nothing to list, only tools of their own.
+    const records = this.door
+      .linesOf("RECORDS")
+      .filter(({ types }) => types.length > 0);
     const which = (lines: readonly AppLine[], what: string) => ({
       type: "string",
       description: `Which ${what}: ${listOf(lines.map(({ name }) => name))}${lines.length === 1 ? ". It can be left out" : ""}`,

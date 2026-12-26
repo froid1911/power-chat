@@ -96,7 +96,9 @@ describe("the card", () => {
   });
 
   it("says plainly what can't be undone", () => {
-    expect(card(change({ careful: true }))).toContain("This can't be undone.");
+    expect(card(change({ careful: true }))).toContain(
+      "Look closely: this can't simply be undone.",
+    );
   });
 
   it("tells the others who can decide", () => {
@@ -141,13 +143,17 @@ describe("the card", () => {
   });
 
   it("shows six of many, and says how many more there are", () => {
-    const lines = Array.from({ length: 9 }, (_, i) => ({
+    const lines = Array.from({ length: 10 }, (_, i) => ({
       ...{ label: `Field ${i}`, before: null, after: "x" },
     }));
     const html = card(change({ lines }));
     expect(html).toContain("Field 5");
     expect(html).not.toContain("Field 6");
-    expect(html).toContain("Show 3 more");
+    expect(html).toContain("Show 4 more");
+    // A few more aren't worth a click.
+    const few = card(change({ lines: lines.slice(1) }));
+    expect(few).toContain("Field 9");
+    expect(few).not.toContain("more</button>");
   });
 
   it("waits, is gone, or is only words", () => {
@@ -173,12 +179,13 @@ describe("what a bot may change", () => {
   };
   const bot = {
     ...NEW_BOT,
-    ...{ id: "1", memberId: "bot:1", name: "Ada", ownerName: "Tom" },
+    ...{ id: "1", memberId: "bot:1", name: "Ada" },
+    ...{ owner: "tom", ownerName: "Tom" },
   } as unknown as Bot;
-  const list = (app: BotApp) =>
+  const list = (app: BotApp, viewer = "tom") =>
     draw(
       <AppList
-        {...({ bot, busy: false } as BotPageProps)}
+        {...({ bot, busy: false, me: { id: viewer } } as BotPageProps)}
         apps={[app]}
         last={null}
         onOpen={nothing}
@@ -204,6 +211,7 @@ describe("what a bot may change", () => {
       <BotAppChanges
         app={vault}
         bot={bot}
+        isMine
         busy={false}
         onSave={nothing}
         onCancel={nothing}
@@ -216,7 +224,36 @@ describe("what a bot may change", () => {
     expect(add).toMatch(/checked=""\/>Off</);
     expect(add).toContain("Right away");
     expect(del.match(/type="radio"/g)).toHaveLength(2);
-    expect(del).toContain("Never right away, because it can't be undone.");
+    expect(del).toContain("Never right away: it can't be undone, or");
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save</);
+  });
+
+  it("lets only whoever runs the bot connect another app", () => {
+    expect(list(vault)).toContain("Connect another app");
+    const html = list(vault, "ada");
+    expect(html).not.toContain("Connect another app");
+    expect(html).toContain("only they can let it do more there");
+    expect(html).toContain("Disconnect");
+  });
+
+  it("is given only by whoever runs the bot", () => {
+    const [add, del] = vault.changes!;
+    const changes = [{ ...add, mode: "ASK" as const }, del];
+    const html = draw(
+      <BotAppChanges
+        app={{ ...vault, changes }}
+        bot={bot}
+        isMine={false}
+        busy={false}
+        onSave={nothing}
+        onCancel={nothing}
+      />,
+    );
+    expect(html).toContain("only Tom can let it do more here");
+    const [, first, second] = html.split("<fieldset");
+    // Off and Ask first are open for the one, and only Off for the other.
+    expect(first.match(/<input[^>]*disabled=""/g)).toHaveLength(1);
+    expect(second.match(/<input[^>]*disabled=""/g)).toHaveLength(1);
+    expect(second.match(/type="radio"/g)).toHaveLength(2);
   });
 });

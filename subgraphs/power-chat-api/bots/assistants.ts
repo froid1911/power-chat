@@ -326,18 +326,45 @@ export function assistantsHere(warn: (text: string) => void): Assistant[] {
   );
 }
 
-/** The one for a drive: as its app says, or else by what lies in it. */
-export async function assistantFor(
+/** Whether it brings along what one app does with its drives. */
+const isAppOf = ({ editors }: Assistant, editor: string | null) =>
+  editor !== null && editors.includes(editor);
+
+/**
+ * Those for a drive: that of its own app alone, or else each that knows what
+ * lies in it. One that belongs to an app of its own doesn't look into the
+ * drives of others.
+ */
+export function assistantsFor(
   assistants: readonly Assistant[],
   editor: string | null,
-  typesIn: () => Promise<ReadonlyMap<string, number>>,
-): Promise<Assistant | null> {
-  if (assistants.length === 0) return null;
-  if (editor !== null) {
-    return assistants.find(({ editors }) => editors.includes(editor)) ?? null;
-  }
-  const types = await typesIn();
-  return (
-    assistants.find((one) => one.types.some((type) => types.has(type))) ?? null
-  );
+  types: Pick<ReadonlySet<string>, "has">,
+): Assistant[] {
+  const own = assistants.find((one) => isAppOf(one, editor));
+  if (own) return [own];
+  /** A change is known by its name, so one drive has each name once. */
+  const taken = new Set<string>();
+  return assistants.filter((one) => {
+    const names = (one.changes ?? []).map(({ name }) => name);
+    const isFor =
+      (editor === null || one.editors.length === 0) &&
+      one.types.some((type) => types.has(type)) &&
+      !names.some((name) => taken.has(name));
+    if (isFor) for (const name of names) taken.add(name);
+    return isFor;
+  });
 }
+
+/** Those that say what of a type isn't for AI, wherever such a document lies. */
+export const cleanersOf = (
+  assistants: readonly Assistant[],
+  editor: string | null,
+  type: string,
+): Assistant[] =>
+  assistants.filter(
+    (one) => one.clean && (isAppOf(one, editor) || one.types.includes(type)),
+  );
+
+/** Whether an app is here that knows what of this type is private. */
+export const isCleaned = (assistants: readonly Assistant[], type: string) =>
+  assistants.some((one) => one.clean && one.types.includes(type));
