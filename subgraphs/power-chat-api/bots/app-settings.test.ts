@@ -72,7 +72,7 @@ it("connects, changes and removes", async () => {
   const chat = await ready();
   await chat.set("vault-2");
   await chat.set("sales-1", { types: ["powerbd/lead"] });
-  await chat.set("sales-1", { types: ["powerbd/contact"] }, "olga");
+  await chat.set("sales-1", { types: ["powerbd/contact"] });
   const apps = await chat.set("vault-1", { topics: ["funding", "funding"] });
   expect(apps).toMatchObject([
     { name: "Board vault", topics: null, open: true, addedByName: "Ann" },
@@ -93,6 +93,32 @@ it("connects, changes and removes", async () => {
   await chat.bots.removeApp(chat.by("ann"), chat.id, "vault-2");
   await chat.bots.remove(chat.by("ann"), chat.id);
   expect(await appsOf(chat.db, [chat.id])).toEqual([]);
+});
+
+it("lets only its owner give it more, and any administrator less", async () => {
+  const chat = await ready();
+  const both = ["powerbd/lead", "powerbd/contact"];
+  const no = "only they can let it do more there";
+  await expect(chat.set("sales-1", { types: both }, "olga")).rejects.toThrow(
+    no,
+  );
+  await chat.set("sales-1", { types: both });
+  await chat.set("sales-1", { types: ["powerbd/lead"] }, "olga");
+  await expect(chat.set("sales-1", { types: both }, "olga")).rejects.toThrow(
+    no,
+  );
+  await chat.set("vault-1", { topics: ["funding"] });
+  for (const topics of [undefined, ["funding", "legal"]]) {
+    await expect(chat.set("vault-1", { topics }, "olga")).rejects.toThrow(no);
+  }
+  await chat.set("vault-1");
+  await chat.set("vault-1", { topics: ["legal"] }, "olga");
+  // Once she runs it herself, it has her rights.
+  await chat.bots.pause(chat.by("olga"), chat.id, true);
+  await chat.bots.pause(chat.by("olga"), chat.id, false);
+  await chat.set("sales-1", { types: both }, "olga");
+  await expect(chat.set("vault-1")).rejects.toThrow(no);
+  await chat.bots.removeApp(chat.by("ann"), chat.id, "vault-1");
 });
 
 it("shows an administrator nothing of a vault that they can't open", async () => {
@@ -259,12 +285,16 @@ function switchboard(change: Partial<AppSource> = {}) {
             cursor === ""
               ? {
                   results: [
-                    { kind: "folder" },
-                    { kind: "file", documentType: "powerbd/lead" },
+                    { id: "f1", kind: "folder" },
+                    { id: "l1", kind: "file", documentType: "powerbd/lead" },
                   ],
                   nextCursor: "2",
                 }
-              : { results: [{ kind: "file", documentType: "powerbd/lead" }] },
+              : {
+                  results: [
+                    { id: "l2", kind: "file", documentType: "powerbd/lead" },
+                  ],
+                },
           ),
       },
     },
@@ -277,6 +307,8 @@ function switchboard(change: Partial<AppSource> = {}) {
     isAdmin: () => false,
     hasGrant: (_, address) => Promise.resolve(address === WALLET.toLowerCase()),
     ask: () => Promise.resolve({ data: { a: 1 } }),
+    canWrite: () => Promise.resolve(true),
+    change: () => Promise.resolve({ data: { a: 1 } }),
     ...change,
   });
   return { apps, asked };
@@ -291,6 +323,7 @@ it("finds all drives but those of the chats", async () => {
     expect(await apps.drive(id), id).toBeNull();
   }
   expect([...(await apps.typesIn("sales"))]).toEqual([["powerbd/lead", 2]]);
+  expect([...(await apps.documentsIn("sales")).keys()]).toEqual(["l1", "l2"]);
   const [lead] = await apps.records("sales", "powerbd/lead");
   expect(lead).toMatchObject({ id: "lead", state: { a: 1 } });
   expect(JSON.stringify(lead)).not.toContain("PRIVATE");
@@ -304,6 +337,66 @@ it("asks for people by their wallets, and for guests as for anybody", async () =
   expect(await apps.readsAllIn("sales", "guest-1")).toBe(false);
   const { apps: without } = switchboard({ hasLists: false });
   expect(await without.readsAllIn("sales", "guest-1")).toBe(true);
+});
+
+it("lets nobody write who isn't signed in, however open all is", async () => {
+  const asked: string[] = [];
+  const { apps } = switchboard({
+    canWrite: (id, address) => {
+      asked.push(`${id} ${address}`);
+      return Promise.resolve(true);
+    },
+  });
+  expect(await apps.mayWrite("sales", WALLET)).toBe(true);
+  expect(await apps.mayWrite("sales", "guest-1")).toBe(false);
+  expect(asked).toEqual([`sales ${WALLET.toLowerCase()}`]);
+});
+
+it("changes something as a wallet and as nobody else", async () => {
+  const to: unknown[][] = [];
+  const { apps } = switchboard({
+    change: (...mutation) => {
+      to.push(mutation);
+      return Promise.resolve(
+        to.length < 3
+          ? { data: { a: 1 } }
+          : { data: null, errors: [{ message: "Forbidden: no" }] },
+      );
+    },
+  });
+  expect(await apps.change(WALLET, null, "mutation{a}")).toEqual({ a: 1 });
+  await apps.change(WALLET, "sales-book", "mutation{b}", { b: 2 });
+  const wallet = WALLET.toLowerCase();
+  expect(to).toEqual([
+    ["r", "mutation{a}", {}, wallet],
+    ["sales-book", "mutation{b}", { b: 2 }, wallet],
+  ]);
+  await expect(apps.change("guest-1", null, "mutation{a}")).rejects.toThrow(
+    /signed-in/,
+  );
+  expect(to).toHaveLength(2);
+  await expect(apps.change(WALLET, null, "mutation{c}")).rejects.toThrow(
+    "Forbidden: no",
+  );
+});
+
+it("asks any subgraph as a wallet, and the Switchboard's own by default", async () => {
+  const to: unknown[][] = [];
+  const { apps } = switchboard({
+    ask: (...query) => {
+      to.push(query);
+      return Promise.resolve({ data: { a: 1 } });
+    },
+  });
+  expect(await apps.ask(WALLET, null, "query{a}")).toEqual({ a: 1 });
+  await apps.ask(WALLET, "sales-book", "query{b}", { b: 2 });
+  await apps.askVault("guest-1", "query{c}", {});
+  const wallet = WALLET.toLowerCase();
+  expect(to).toEqual([
+    ["r", "query{a}", {}, wallet],
+    ["sales-book", "query{b}", { b: 2 }, wallet],
+    ["knowledge-graph", "query{c}", {}, undefined],
+  ]);
 });
 
 it("takes a vault's errors for no answer", async () => {

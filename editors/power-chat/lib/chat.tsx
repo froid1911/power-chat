@@ -29,6 +29,7 @@ import {
   type ChatEvent,
   type ChatFeatures,
   type ChatMessage,
+  type BotChange,
   type BotTask,
   type ChatStats,
   type MessagePage,
@@ -36,6 +37,7 @@ import {
 } from "./api.js";
 import { type BotFaces, botFacesFor } from "./bot-faces.js";
 import { BotRooms, type Room } from "./bot-rooms.js";
+import { BotChanges } from "./bot-changes.js";
 import { BotTasks, type Tasks } from "./bot-tasks.js";
 import { JobBook, zoneHere } from "./bot-jobs.js";
 import { BotWorks, type Work } from "./bot-work.js";
@@ -73,6 +75,8 @@ type ChatContextValue = {
   /** Their longer work, and what went on in it. */
   tasks: BotTasks;
   rooms: BotRooms;
+  /** What they would change in other apps, or did. */
+  changes: BotChanges;
   /** What they do by themselves here. */
   jobs: JobBook;
   /** Asks again how the bots look; not where there are none. */
@@ -305,6 +309,17 @@ export function ChatProvider({
       tasks.stop();
     };
   }, [hub, tasks, rooms]);
+  const changes = useMemo(
+    () => new BotChanges((ids) => viewerApi.botChanges(ids)),
+    [viewerApi],
+  );
+  useEffect(() => {
+    const off = hub.on((event) => changes.hear(event));
+    return () => {
+      off();
+      changes.stop();
+    };
+  }, [hub, changes]);
   const jobs = useMemo(
     () =>
       new JobBook({
@@ -338,8 +353,19 @@ export function ChatProvider({
     if (hasWebhooks) faces.lookSoon(serverId);
     if (hasOwnBots) bots.lookSoon(serverId);
     tasks.refresh();
+    changes.refresh();
     rooms.refresh();
-  }, [connected, faces, hasWebhooks, bots, hasOwnBots, serverId, tasks, rooms]);
+  }, [
+    connected,
+    faces,
+    hasWebhooks,
+    bots,
+    hasOwnBots,
+    serverId,
+    tasks,
+    changes,
+    rooms,
+  ]);
   const value = useMemo(
     () => ({
       api: viewerApi,
@@ -353,6 +379,7 @@ export function ChatProvider({
       works,
       tasks,
       rooms,
+      changes,
       jobs,
       bots,
     }),
@@ -368,6 +395,7 @@ export function ChatProvider({
       works,
       tasks,
       rooms,
+      changes,
       jobs,
       bots,
     ],
@@ -928,6 +956,19 @@ export function useTasksIn(channelId: string): Tasks {
 export function useBotRoom(taskId: string): Room {
   const { rooms } = useChat();
   return useSyncExternalStore(rooms.subscribe, () => rooms.of(taskId));
+}
+
+/**
+ * A change that a card shows: undefined until it is known, null once it is
+ * gone, and false where the server knows of none.
+ */
+export function useBotChange(id: string): BotChange | null | undefined | false {
+  const { changes, features } = useChat();
+  // Null while the server hasn't said what it offers.
+  const has = features && !!features.botChanges;
+  useEffect(() => (has ? changes.draw(id) : undefined), [has, changes, id]);
+  const change = useSyncExternalStore(changes.subscribe, () => changes.of(id));
+  return has === false ? false : change;
 }
 
 /** What stands in a channel, or is proposed, as it is now. */

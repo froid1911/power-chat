@@ -1,0 +1,259 @@
+/** How changes in other apps look, drawn without a browser. */
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import type { Bot, BotApp, BotChange } from "../lib/api.js";
+import { NEW_BOT } from "../lib/bots.js";
+import { SourceDoor } from "../lib/open-source.js";
+import type { BotPageProps } from "./bot-parts.js";
+
+vi.mock("react", async (real) => ({
+  ...(await real<object>()),
+  useSyncExternalStore: (_watch: unknown, now: () => unknown) => now(),
+}));
+vi.mock("@powerhousedao/reactor-browser", async (real) => ({
+  ...(await real<object>()),
+  useRenown: () => null,
+  useRenownUrl: () => undefined,
+  useDrives: () => [{ header: { id: "vault1" } }],
+  useLinkProps: ({ driveSlug, nodeSlug }: Record<string, string>) => ({
+    href: `/d/${driveSlug}/${nodeSlug}`,
+  }),
+}));
+vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+
+let known: BotChange | null | undefined | false;
+vi.mock("../lib/chat.js", async (real) => ({
+  ...(await real<object>()),
+  useChat: () => ({ api: {}, changes: {}, me: { id: "0xme" } }),
+  useChatEvents: () => undefined,
+  useBotChange: () => known,
+}));
+
+const { renderMessage } = await import("../lib/format.js");
+const { JobCards } = await import("../lib/job-cards.js");
+const { AppList } = await import("./BotApps.js");
+const { BotAppChanges } = await import("./BotAppChanges.js");
+
+const nothing = () => undefined;
+const door = { open: nothing, driveUrl: (id: string) => id };
+const draw = (what: ReactNode) =>
+  renderToStaticMarkup(<SourceDoor value={door}>{what}</SourceDoor>)
+    .replaceAll("&#x27;", "'")
+    .replaceAll("&quot;", '"');
+
+const change = (more: Partial<BotChange> = {}): BotChange => ({
+  id: "c1",
+  botId: "bot:1",
+  serverId: "s1",
+  channelId: "general",
+  messageId: "m1",
+  askerId: "0x1",
+  askerName: "Tom",
+  driveId: "vault1",
+  appName: "Team vault",
+  label: "Add a source",
+  title: "Add the source “Three talks”",
+  lines: [
+    { label: "Kind", before: null, after: "Transcript" },
+    { label: "Stage", before: "Pilot", after: "Review" },
+  ],
+  careful: false,
+  state: "PROPOSED",
+  at: "2026-12-26T10:00:00.000Z",
+  endsAt: "2099-01-02T10:00:00.000Z",
+  mayDecide: true,
+  whyNot: null,
+  decidedBy: null,
+  decidedByName: null,
+  decidedAt: null,
+  result: null,
+  documents: [],
+  ...more,
+});
+const decided = {
+  ...{ decidedBy: "0x2", decidedByName: "Ann" },
+  decidedAt: "2026-12-26T10:00:00.000Z",
+};
+
+describe("the card", () => {
+  const content = "I can do that.\n\n[Add the source](<?change=c1>)";
+  const card = (now: typeof known, by: string | null = "bot:1") => {
+    known = now;
+    return draw(<JobCards value={by}>{renderMessage(content)}</JobCards>);
+  };
+
+  it("shows where, what, before and after, and who asked", () => {
+    const html = card(change());
+    for (const words of [
+      ...["Team vault · Add a source", "Add the source “Three talks”"],
+      ...["Kind", "Transcript", "Before", "Pilot", "After", "Review"],
+      ...["Tom asked for this.", "Open until", ">Do it<", ">Not now<"],
+    ])
+      expect(html).toContain(words);
+    expect(html).not.toContain("can't be undone");
+    expect(card(change({ askerId: "0xme" }))).toContain("You asked for this.");
+  });
+
+  it("says plainly what can't be undone", () => {
+    expect(card(change({ careful: true }))).toContain(
+      "Look closely: this can't simply be undone.",
+    );
+  });
+
+  it("tells the others who can decide", () => {
+    const whyNot = "Only Ann may write in Team vault.";
+    const html = card(change({ mayDecide: false, whyNot }));
+    expect(html).toContain(whyNot);
+    expect(html).not.toContain("Do it");
+    expect(card(change({ mayDecide: false }))).toContain(
+      "Somebody who may change Team vault can decide.",
+    );
+  });
+
+  it("has no buttons once it is under way or over", () => {
+    const after = (more: Partial<BotChange>) => {
+      const html = card(change({ ...decided, ...more }));
+      expect(html).not.toContain(">Do it<");
+      expect(html).not.toContain(">Not now<");
+      return html;
+    };
+    expect(after({ state: "RUNNING" })).toContain("It is being done…");
+    const documents = [
+      { id: "n1", title: "Three talks", driveId: "vault1", kind: "bai/source" },
+    ];
+    const done = after({ state: "DONE", result: "It is there.", documents });
+    expect(done).toContain("It is there.");
+    expect(done).toMatch(/<a href="\/d\/vault1\/n1"[^>]*>.*Three talks/);
+    expect(done).toContain("Allowed by Ann");
+    expect(after({ state: "DONE", decidedBy: "0xme" })).toContain(
+      "Allowed by you",
+    );
+    const no = after({ state: "DECLINED" });
+    expect(no).toContain("Nothing was changed.");
+    expect(no).toContain("Declined by Ann");
+    const why = "The note was changed meanwhile, so nothing happened.";
+    expect(after({ state: "FAILED", result: why })).toContain(why);
+    expect(after({ state: "UNKNOWN" })).toContain("nobody knows whether");
+    expect(after({ state: "EXPIRED" })).toContain("Nobody decided in time");
+    // Its time is over, and the server hasn't said so yet.
+    expect(after({ endsAt: "2026-01-01T10:00:00.000Z" })).toContain(
+      "Nobody decided in time",
+    );
+  });
+
+  it("shows six of many, and says how many more there are", () => {
+    const lines = Array.from({ length: 10 }, (_, i) => ({
+      ...{ label: `Field ${i}`, before: null, after: "x" },
+    }));
+    const html = card(change({ lines }));
+    expect(html).toContain("Field 5");
+    expect(html).not.toContain("Field 6");
+    expect(html).toContain("Show 4 more");
+    // A few more aren't worth a click.
+    const few = card(change({ lines: lines.slice(1) }));
+    expect(few).toContain("Field 9");
+    expect(few).not.toContain("more</button>");
+  });
+
+  it("waits, is gone, or is only words", () => {
+    expect(card(undefined)).toContain('aria-label="Loading"');
+    expect(card(null)).toContain("can't be shown any more");
+    for (const html of [card(false), card(change(), null)]) {
+      expect(html).toContain("<p>Add the source</p>");
+      expect(html).not.toContain("<section");
+    }
+  });
+});
+
+describe("what a bot may change", () => {
+  const offered = { name: "add", label: "Add a source", about: "Puts it in." };
+  const vault: BotApp = {
+    ...{ driveId: "v", name: "Team vault", appName: "Knowledge vault" },
+    ...{ kind: "VAULT", open: true, topics: null, types: [], known: true },
+    ...{ closedIn: [], addedAt: "", addedByName: "Tom" },
+    changes: [
+      { ...offered, careful: false, mode: "OFF" },
+      { ...offered, name: "del", label: "Delete", careful: true, mode: "OFF" },
+    ],
+  };
+  const bot = {
+    ...NEW_BOT,
+    ...{ id: "1", memberId: "bot:1", name: "Ada" },
+    ...{ owner: "tom", ownerName: "Tom" },
+  } as unknown as Bot;
+  const list = (app: BotApp, viewer = "tom") =>
+    draw(
+      <AppList
+        {...({ bot, busy: false, me: { id: viewer } } as BotPageProps)}
+        apps={[app]}
+        last={null}
+        onOpen={nothing}
+        onRemove={nothing}
+      />,
+    );
+
+  it("is nothing at first, in each app that offers something", () => {
+    const html = list(vault);
+    expect(html).toMatch(/What it may change<\/p><p[^>]*>Nothing</);
+    expect(html).toContain("changes nothing in them.");
+    // An app without changes, and an older server.
+    for (const changes of [[], undefined])
+      expect(list({ ...vault, changes })).not.toContain("What it may change");
+    const [add, del] = vault.changes!;
+    const some = list({ ...vault, changes: [{ ...add, mode: "ASK" }, del] });
+    expect(some).toContain("Ask first: Add a source");
+    expect(some).toContain("only what you let it");
+  });
+
+  it("is chosen for each kind, and never at once what can't be undone", () => {
+    const html = draw(
+      <BotAppChanges
+        app={vault}
+        bot={bot}
+        isMine
+        busy={false}
+        onSave={nothing}
+        onCancel={nothing}
+      />,
+    );
+    expect(html).toContain("Ada acts with the rights of Tom");
+    expect(html).toContain("nobody gets more through it than they have");
+    const [, add, del] = html.split("<fieldset");
+    expect(add.match(/type="radio"/g)).toHaveLength(3);
+    expect(add).toMatch(/checked=""\/>Off</);
+    expect(add).toContain("Right away");
+    expect(del.match(/type="radio"/g)).toHaveLength(2);
+    expect(del).toContain("Never right away: it can't be undone, or");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save</);
+  });
+
+  it("lets only whoever runs the bot connect another app", () => {
+    expect(list(vault)).toContain("Connect another app");
+    const html = list(vault, "ada");
+    expect(html).not.toContain("Connect another app");
+    expect(html).toContain("only they can let it do more there");
+    expect(html).toContain("Disconnect");
+  });
+
+  it("is given only by whoever runs the bot", () => {
+    const [add, del] = vault.changes!;
+    const changes = [{ ...add, mode: "ASK" as const }, del];
+    const html = draw(
+      <BotAppChanges
+        app={{ ...vault, changes }}
+        bot={bot}
+        isMine={false}
+        busy={false}
+        onSave={nothing}
+        onCancel={nothing}
+      />,
+    );
+    expect(html).toContain("only Tom can let it do more here");
+    const [, first, second] = html.split("<fieldset");
+    // Off and Ask first are open for the one, and only Off for the other.
+    expect(first.match(/<input[^>]*disabled=""/g)).toHaveLength(1);
+    expect(second.match(/<input[^>]*disabled=""/g)).toHaveLength(1);
+    expect(second.match(/type="radio"/g)).toHaveLength(2);
+  });
+});

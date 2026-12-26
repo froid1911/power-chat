@@ -424,6 +424,42 @@ describe("records", () => {
     expect(await chat.tool("find_records", {})).toMatch(/nothing in it/);
   });
 
+  it("stay closed where they hold bank details and salaries", async () => {
+    const chat = await ready();
+    const closed = [
+      "powerhouse/invoice",
+      "billing/contributor-profile",
+      "atelier/office-finances",
+    ];
+    chat.apps.add({
+      id: "papers",
+      name: "Papers",
+      records: ["acme/note", ...closed].map((type) => ({
+        id: type,
+        type,
+        name: `A ${type}`,
+        changedAt: "2026-12-01T10:00:00.000Z",
+        state: { iban: "made-up-account" },
+      })),
+    });
+    const choices = await chat.bots.appChoices(chat.by("ann"), chat.id);
+    const papers = choices.find(({ driveId }) => driveId === "papers");
+    expect(papers?.types.map(({ type }) => type)).toEqual(["acme/note"]);
+    for (const type of closed) {
+      await expect(chat.connect("papers", null, [type])).rejects.toThrow(
+        "can't read all of these kinds",
+      );
+    }
+    await chat.connect("papers", null, ["acme/note"]);
+    await chat.db
+      .updateTable("bot_apps")
+      .set({ types: JSON.stringify(closed) })
+      .where("drive_id", "=", "papers")
+      .execute();
+    const found = await chat.tool("find_records", { app: "Papers" });
+    expect(found).not.toMatch(/made-up-account|invoice|profile|finances/);
+  });
+
   it("of a kind that isn't ticked aren't there", async () => {
     const chat = await ready();
     await chat.connect("sales-1", null, ["powerbd/contact"]);

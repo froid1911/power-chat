@@ -9,7 +9,6 @@ import {
   BD_SETTINGS,
   fieldRule,
   GRANT_SETTINGS,
-  isClosedType,
   oneOf,
   typeName,
   wordsIn,
@@ -62,7 +61,7 @@ function cleaned(
     if (rule === "OUT") continue;
     const name = wordsIn(field);
     if (rule === "COUNT") {
-      const count = Array.isArray(inner) ? inner.length : 0;
+      const count = howMany(inner);
       if (count > 0) view[name] = `${count}, not for you to read`;
       continue;
     }
@@ -72,6 +71,13 @@ function cleaned(
     if (!isEmpty(clean)) view[name] = clean;
   }
   return view;
+}
+
+/** How many there are: a list, or what its app says of one that it kept. */
+function howMany(value: unknown): number {
+  if (Array.isArray(value)) return value.length;
+  const said = isObject(value) ? value.withheld : null;
+  return typeof said === "number" ? said : 0;
 }
 
 const stringsIn = (value: unknown): string[] => {
@@ -129,15 +135,20 @@ async function keptBack(
   };
 }
 
+/** Records as their apps give them to an AI. */
+export type RecordsOfApps = Pick<AppsDeps, "records"> & {
+  isClosed: (type: string) => boolean;
+};
+
 // ── finding and reading ───────────────────────────────────────────────────
 
 /** All that may be read of an app's records, whoever asks. */
 export async function recordsIn(
-  apps: Pick<AppsDeps, "records">,
+  apps: RecordsOfApps,
   line: AppLine,
 ): Promise<CleanRecord[]> {
   const isKept = await keptBack(apps, line);
-  const types = line.types.filter((type) => !isClosedType(type));
+  const types = line.types.filter((type) => !apps.isClosed(type));
   const lists = await Promise.all(
     types.map((type) => apps.records(line.driveId, type)),
   );
@@ -211,7 +222,7 @@ async function teamOf(
  * that it speaks of: only names that stand in something open, too.
  */
 export async function openRecords(
-  apps: Pick<AppsDeps, "records">,
+  apps: RecordsOfApps,
   line: AppLine,
   openOf: (ids: readonly string[]) => Promise<Set<string>>,
 ): Promise<CleanRecord[]> {

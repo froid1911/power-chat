@@ -1,6 +1,7 @@
 /**
  * What Power Chat knows of other apps: how they call their documents, and
- * what of them they keep from AI. The apps say so only in their own chats, in
+ * what of them they keep from AI. Newer apps say it themselves (`clean` in
+ * assistants.ts), on top of this. Older ones say so only in their own chats, in
  * the browser (`power-bd/…/kit/chat/redact.ts`; `grant-management/…/kit/chat/
  * redact.ts` and `private-data.ts`), so it is written down here once more and
  * has to follow them. What isn't known starts closed.
@@ -55,6 +56,23 @@ const IN_VAULTS: Record<string, { name: string; one: string }> = {
   "powerhouse/scopeofwork": { name: "Scopes of work", one: "Scope of work" },
 };
 
+/** Only their names: what of them is private, their apps say themselves. */
+const ONLY_NAMED: Record<string, { name: string; one: string }> = {
+  "powerhouse/invoice": { name: "Invoices", one: "Invoice" },
+  "atelier/project": { name: "Projects", one: "Project" },
+  "atelier/file": { name: "Files", one: "File" },
+  "atelier/ifc-model": { name: "Building models", one: "Building model" },
+  "atelier/bcf-board": { name: "Topics", one: "Topics" },
+  "atelier/site-note": { name: "Voice notes", one: "Voice note" },
+  "atelier/contact": { name: "Contacts", one: "Contact" },
+  "atelier/timesheet": { name: "Time sheets", one: "Time sheet" },
+  "atelier/fee": { name: "Fees", one: "Fee" },
+  "atelier/office-finances": {
+    name: "The office's finances",
+    one: "The office's finances",
+  },
+};
+
 /** Never open to a bot, ticked or not. */
 const CLOSED = [
   // The chat itself: bots read it by their list of channels.
@@ -64,7 +82,19 @@ const CLOSED = [
   // What is private there depends on other records, which only the app sees through.
   /^grant-management\/(?!(?:call|source)$)/,
   /^powerhouse\/(?:document-drive|reactor-drive)$/,
+  // Everybody's invoices in one, and somebody's own space.
+  /^billing\//,
+  // Accounts, tokens, folders of somebody's computer, and who is in a group.
+  /^atelier\/(?:bank-account|invoice|folder-sync)$/,
+  /^speckle\//,
+  /^powerhouse\/reactor-group$/,
 ];
+
+/**
+ * Bank details, tax numbers, salaries, private addresses: only open while an
+ * app is here that takes them out.
+ */
+const FULL_OF_SECRETS = [/^powerhouse\/invoice$/, /^atelier\//];
 
 const APPS: Record<string, string> = {
   "knowledge-vault": "Knowledge vault",
@@ -117,8 +147,9 @@ export function appNameOf(
   return known?.[1] ?? "Drive";
 }
 
-export const isClosedType = (type: string) =>
-  CLOSED.some((closed) => closed.test(type));
+export const isClosedType = (type: string, isCleaned: boolean) =>
+  CLOSED.some((closed) => closed.test(type)) ||
+  (!isCleaned && FULL_OF_SECRETS.some((closed) => closed.test(type)));
 
 /** The types of an app that is known, whether there are any or not. */
 export function knownTypesOf(editor: string | null): string[] {
@@ -135,6 +166,7 @@ export const isKnownType = (type: string) => Object.hasOwn(KNOWN, type);
 const typeAs = (type: string, how: "name" | "one"): string =>
   (Object.hasOwn(KNOWN, type) ? KNOWN[type] : undefined)?.[how] ??
   (Object.hasOwn(IN_VAULTS, type) ? IN_VAULTS[type] : undefined)?.[how] ??
+  (Object.hasOwn(ONLY_NAMED, type) ? ONLY_NAMED[type] : undefined)?.[how] ??
   asName(type.slice(type.lastIndexOf("/") + 1));
 
 /** What documents of a type are called: "Leads". */
@@ -143,10 +175,12 @@ export const typeName = (type: string) => typeAs(type, "name");
 export const oneOf = (type: string) => typeAs(type, "one");
 
 /** What an administrator should know before ticking it. */
-export const typeNote = (type: string): string | null =>
+export const typeNote = (type: string, isCleaned: boolean): string | null =>
   isKnownType(type)
     ? (KNOWN[type].note ?? null)
-    : "Power Chat doesn't know which of its fields are private, so the bot would read all of them.";
+    : isCleaned
+      ? "Its app takes out what is private."
+      : "Power Chat doesn't know which of its fields are private, so the bot would read all of them.";
 
 /**
  * Fields that a bot never gets, in whatever document they turn up. Both apps

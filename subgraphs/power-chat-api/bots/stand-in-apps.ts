@@ -19,6 +19,8 @@ export type Note = {
 export type StandInDrive = AppDrive & {
   /** Who may read it; "ALL" for everybody. */
   readers: Set<string> | "ALL";
+  /** Who may change it, with all that is in it. */
+  writers: Set<string>;
   notes: Note[];
   records: AppRecord[];
   /** Documents that are closed by themselves, with who may read them. */
@@ -56,6 +58,14 @@ export function standInApps() {
     down: false,
     /** Whether the vault's model is there. */
     byMeaning: true,
+    /** What was changed, and what a change does if not simply that. */
+    changed: [] as Array<{
+      owner: string;
+      subgraph: string | null;
+      mutation: string;
+      values: object;
+    }>,
+    onChange: null as (() => Promise<Record<string, unknown>>) | null,
     /** How many times somebody's rights were asked for. */
     checks: 0,
     add: (
@@ -64,6 +74,7 @@ export function standInApps() {
       const made: StandInDrive = {
         editor: null,
         readers: "ALL",
+        writers: new Set(),
         notes: [],
         records: [],
         closed: new Map(),
@@ -172,6 +183,19 @@ export function standInApps() {
   const deps: AppsDeps = {
     drives: () => Promise.resolve([...drives.values()]),
     drive: (id) => Promise.resolve(drives.get(id) ?? null),
+    documentsIn: (id) => {
+      const { notes, records } = driveOf(id);
+      return Promise.resolve(
+        new Map([
+          ...notes.map((n) => [n.id, n.type ?? "bai/knowledge-note"] as const),
+          ...records.map((r) => [r.id, r.type] as const),
+        ]),
+      );
+    },
+    ask: (owner, subgraph, query, variables = {}) =>
+      subgraph === "knowledge-graph"
+        ? deps.askVault(owner, query, variables)
+        : Promise.reject(new Error("unknown subgraph")),
     typesIn: (id) => {
       const types = new Map<string, number>();
       const { notes, records } = driveOf(id);
@@ -199,6 +223,19 @@ export function standInApps() {
     readsAllIn: (driveId, memberId) => {
       const { readers } = driveOf(driveId);
       return Promise.resolve(readers !== "ALL" && readers.has(memberId));
+    },
+    mayWrite: (id, memberId) => {
+      const home =
+        drives.get(id) ??
+        [...drives.values()].find(({ notes, records }) =>
+          [...notes, ...records].some((one) => one.id === id),
+        );
+      return Promise.resolve(!!home?.writers.has(memberId));
+    },
+    // Whatever it is told, it notes, with whose name it was in.
+    change: async (owner, subgraph, mutation, variables = {}) => {
+      apps.changed.push({ owner, subgraph, mutation, values: variables });
+      return (await apps.onChange?.()) ?? { done: true };
     },
     records: (driveId, type) =>
       Promise.resolve(driveOf(driveId).records.filter((r) => r.type === type)),
