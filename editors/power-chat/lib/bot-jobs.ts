@@ -28,6 +28,7 @@ type Ask = {
 /** Within how long everyone who sees a channel asks what stands now. */
 const SPREAD_MS = 400;
 const SERVER_SPREAD_MS = 1500;
+const RETRY_MS = 15_000;
 
 export class JobBook {
   private state: JobsNow = { jobs: null, others: new Map() };
@@ -36,6 +37,8 @@ export class JobBook {
   private flying: Promise<void> | null = null;
   private again = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** For cards that couldn't be asked about. */
+  private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private readonly ask: Ask) {}
 
@@ -101,6 +104,11 @@ export class JobBook {
       this.set({ others: new Map(this.state.others).set(id, job) });
     } catch {
       this.asked.delete(id);
+      clearTimeout(this.retries.get(id));
+      this.retries.set(
+        id,
+        setTimeout(() => void this.look(id), RETRY_MS),
+      );
     }
   }
 
@@ -141,6 +149,7 @@ export class JobBook {
 
   close(): void {
     clearTimeout(this.timer);
+    for (const retry of this.retries.values()) clearTimeout(retry);
   }
 }
 
