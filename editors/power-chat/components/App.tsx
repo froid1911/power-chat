@@ -49,7 +49,7 @@ import { botIdOf, isBot } from "../lib/bots.js";
 import { prompts } from "../lib/prompts.js";
 import { useBotLogin } from "../lib/use-bot-login.js";
 import { nameProblem } from "../lib/names.js";
-import { useNarrow } from "../lib/narrow.js";
+import { useNarrow, useRoomy } from "../lib/narrow.js";
 import { usePageColor } from "../lib/page-color.js";
 import { useSwipe } from "../lib/swipe.js";
 import { useActive } from "../lib/active.js";
@@ -554,6 +554,26 @@ function ServerScreen({
     readId: openChannelId,
   } = showing(here, talks, channel, !!asked);
 
+  /** The room of a bot's longer work, beside the chat that it is in. */
+  const [room, setRoom] = useState<{ chat: string; taskId: string } | null>(
+    null,
+  );
+  const roomy = useRoomy();
+  const chatHere = talk?.id ?? (waiting ? null : (channel?.id ?? null));
+  // Someone went elsewhere: it doesn't open by itself when they are back.
+  if (room && room.chat !== chatHere) setRoom(null);
+  const taskId = room?.chat === chatHere ? (room?.taskId ?? null) : null;
+  const openTask = useCallback(
+    (id: string | null) => {
+      setRoom(id && chatHere ? { chat: chatHere, taskId: id } : null);
+      if (!id) return;
+      // One thing beside the chat at a time.
+      setSearchQuery(null);
+      setScaleOpen(false);
+    },
+    [chatHere],
+  );
+
   // The open channel is read while someone uses the window: when it opens,
   // and when they are back with something new in it. One that merely shows
   // may stand on a desk where nobody is, and their phone would stay silent.
@@ -947,7 +967,8 @@ function ServerScreen({
     setMobileMembers(false);
     setSearchQuery(null);
     setScaleOpen(false);
-  }, []);
+    if (!roomy) setRoom(null);
+  }, [roomy]);
 
   // Last time's conversation opens once its list has it. A link or a call
   // that asks for another place goes first.
@@ -1062,7 +1083,7 @@ function ServerScreen({
   };
 
   // Nothing beside a conversation, nor before it is known which one opens.
-  const noPanel = !!talk || waiting;
+  const noPanel = !!talk || waiting || taskId !== null;
   const right = noPanel ? null : searchQuery ? (
     <SearchPanel
       key={searchQuery}
@@ -1192,6 +1213,8 @@ function ServerScreen({
           callPlace={callPlace}
           muted={muted || deafened}
           onToggleMute={toggleMute}
+          taskId={taskId}
+          onTask={openTask}
         />
       ) : waiting ? (
         <Returning
@@ -1232,7 +1255,9 @@ function ServerScreen({
             state={state}
             channel={channel}
             stats={stats}
-            membersOpen={membersShown && !scaleOpen && !searchQuery}
+            membersOpen={
+              membersShown && !scaleOpen && !searchQuery && taskId === null
+            }
             onOpenNav={() => setNavOpen(true)}
             scaleOpen={scaleOpen}
             jumpRequest={jumpRequest}
@@ -1240,17 +1265,23 @@ function ServerScreen({
             onToggleMembers={() => {
               setScaleOpen(false);
               setSearchQuery(null);
+              setRoom(null);
               if (narrow) setMobileMembers((v) => !v);
-              else setMembersOpen(!membersOpen);
+              // The room was in their place: now they show.
+              else setMembersOpen(taskId !== null || !membersOpen);
             }}
             onToggleScale={() => {
               setSearchQuery(null);
+              setRoom(null);
               setScaleOpen(!scaleOpen);
             }}
             onSearch={(q) => {
               setScaleOpen(false);
+              setRoom(null);
               setSearchQuery(q);
             }}
+            taskId={taskId}
+            onTask={openTask}
             notify={toast}
             onPageTime={setLastPageMs}
             onOpenAccess={(c) => setAccessChannelId(c.id)}

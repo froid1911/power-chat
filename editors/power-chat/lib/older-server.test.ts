@@ -1,6 +1,7 @@
 /** The app is often newer than the Switchboard it talks to. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatApi } from "./api.js";
+import { NEW_BOT } from "./bots.js";
 
 vi.mock("@powerhousedao/reactor-browser", () => ({
   ambientRenownTokenProvider: () => Promise.resolve("token"),
@@ -172,4 +173,50 @@ it("says which model a bot uses, and not which apps it reads, or neither", async
   const tries = asked.length;
   await old.botFaces("s1");
   expect(asked).toHaveLength(tries + 1);
+});
+
+it("has bots without longer work, and is told nothing of its limits", async () => {
+  const old = new ChatApi("https://no-tasks.example/graphql", "0xme");
+  const known = { webhooks: true, bots: true, botKeys: true, botApps: true };
+  serve("botTasks", { powerChatFeatures: known });
+  expect(await old.features()).toEqual(known);
+  const input = { ...NEW_BOT, name: "Ada", taskLimitUsd: 2, taskMinutes: 45 };
+  const act = async () => {
+    serve(null, { powerChatBots: [], powerChatBotRuns: [] });
+    await old.saveBot("s1", "0xme", null, input);
+    await old.bots("s1", "0xme");
+    await old.botRuns("s1", "0xme", "1", null);
+  };
+  await act();
+  expect(asked.join()).not.toMatch(/taskLimitUsd|taskMinutes| task /);
+  // Updated since.
+  serve(null, { powerChatFeatures: { ...known, botTasks: true } });
+  await old.features();
+  await act();
+  expect(asked[0]).toMatch(/taskMinutes:\$taskMinutes/);
+  expect(asked[1]).toMatch(/taskLimitUsd taskMinutes/);
+  expect(asked[2]).toMatch(/ task /);
+});
+
+it("tells of what it knows when it doesn't know the newest", async () => {
+  const page = { addEventListener() {}, removeEventListener() {} };
+  vi.stubGlobal("window", page);
+  vi.stubGlobal("document", { ...page, hidden: false });
+  const newer = new ChatApi("https://went-back.example/graphql", "0xme");
+  const all = { webhooks: true, bots: true, botTasks: true };
+  serve(null, { powerChatFeatures: all });
+  await newer.features();
+  const asks: string[] = [];
+  vi.stubGlobal("fetch", (url: string) => {
+    const query = new URL(url).searchParams.get("query") ?? "";
+    asks.push(query);
+    return query.includes("botTask")
+      ? Promise.resolve(new Response("", { status: 400 }))
+      : new Promise(() => undefined);
+  });
+  const stop = newer.events("s1", () => undefined);
+  await vi.waitFor(() => expect(asks).toHaveLength(2));
+  stop();
+  expect(asks.map((query) => query.includes("botWork"))).toEqual([true, true]);
+  expect(asks[1]).not.toContain("botTask");
 });
