@@ -8,6 +8,7 @@ import { jobLink, shortName } from "./cites.js";
 import { SAID_BY_PEOPLE } from "./prompt.js";
 import { asked, schema, textIn } from "./tool-input.js";
 import {
+  checkClock,
   checkedPlan,
   DAYS,
   inWords,
@@ -180,10 +181,11 @@ export class JobTool {
     if (task.length > MAX_JOB_TASK) {
       throw new Error(`Say the task in at most ${MAX_JOB_TASK} characters`);
     }
-    if (known) this.checkSaid(asked(args).saidWhen);
+    const when = known ? this.checkSaid(asked(args).saidWhen) : [];
     // Some put what belongs into "when" beside it.
     const given = { ...asked(args), ...asked(asked(args).when) };
     const plan = checkedPlan(given, saidAt, now);
+    checkClock(plan, when);
     const words = planInWords(plan, now);
     if (!known) {
       return {
@@ -208,19 +210,23 @@ export class JobTool {
     };
   }
 
-  /** Only what they said counts, not what would be usual. */
-  private checkSaid(given: unknown): void {
+  /**
+   * Only what they said counts, not what would be usual. Gives their words
+   * for when.
+   */
+  private checkSaid(given: unknown): string[] {
     const list = (Array.isArray(given) ? given : [given])
-      .filter((one) => typeof one === "string")
-      .map(plain)
-      .filter(Boolean);
+      .filter((one): one is string => typeof one === "string")
+      .filter((one) => plain(one));
     const said = this.deps.said().map(plain);
-    const isSaid = (words: string) => said.some((text) => text.includes(words));
+    const isSaid = (words: string) =>
+      said.some((text) => text.includes(plain(words)));
     if (list.length === 0 || !list.every(isSaid)) {
       throw new Error(
         "They didn't write these words. Copy how they said when it should be, word by word. If they named no day or no time, ask for it and propose nothing",
       );
     }
+    return list;
   }
 
   /** Refuses what stands already; a proposal that is still open stays one. */

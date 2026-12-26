@@ -344,6 +344,46 @@ export function checkedPlan(
   return plan;
 }
 
+// ── what somebody said ────────────────────────────────────────────────────
+
+const CLOCK =
+  /(?<!\b(?:in|within|after|dans|en|nach)\s+(?:about\s+)?)(?<![\d:.,])(?<hour>[01]?\d|2[0-3])(?:(?:[:h]|\.(?=\d\d\s*uhr))(?<minute>[0-5]\d))?(?![\d:])\s*(?<half>[ap]\.?m\b|uhr\b)?/giu;
+
+/**
+ * The times of day in what somebody wrote, each as all that it can mean: 4:30
+ * is in the night or in the afternoon. A mere number is none, nor is a while
+ * from now, as in 1:30 h.
+ */
+export function clocksIn(said: string): string[][] {
+  return [...said.matchAll(CLOCK)].flatMap(({ groups = {} }) => {
+    const { hour, minute, half = "" } = groups as Record<string, string>;
+    if (!minute && !half) return [];
+    const at = Number(hour);
+    const isHalf = /^[ap]/i.test(half);
+    if (isHalf && (at < 1 || at > 12)) return [];
+    const hours = isHalf
+      ? [(at % 12) + (/^p/i.test(half) ? 12 : 0)]
+      : [at, ...(at >= 1 && at <= 12 && !half ? [(at + 12) % 24] : [])];
+    return [
+      hours.map((one) => `${String(one).padStart(2, "0")}:${minute ?? "00"}`),
+    ];
+  });
+}
+
+/** Throws where a plan has another time than the one that was said. */
+export function checkClock(plan: JobPlan, said: readonly string[]): void {
+  const clocks = said.flatMap(clocksIn);
+  if (clocks.length === 0) return;
+  if (plan.inMinutes === null) {
+    if (clocks.some((times) => times.includes(plan.time))) return;
+  }
+  const day =
+    plan.inMinutes === null ? "" : " with inDays or a date, not inMinutes";
+  throw wrong(
+    `They named a time of day. Give it as time, as they said it${day}: it is on their clock, not on yours.`,
+  );
+}
+
 // ── in words ──────────────────────────────────────────────────────────────
 
 const WORKDAYS = DAYS.slice(0, 5);
