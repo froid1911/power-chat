@@ -1,5 +1,6 @@
 /**
- * How the webhooks of the open chats look: their pictures, for their messages.
+ * How the webhooks of the open chats look: their pictures, for their messages,
+ * and their names, for their reactions.
  * A chat is asked once when it opens, and again when something about it
  * changed or a webhook writes that nobody has heard of.
  */
@@ -9,8 +10,11 @@ import { isPicture, isWebhook } from "./webhooks.js";
 /** Several changes at once are one question. */
 const GATHER_MS = 300;
 
+export type KnownWebhooks = ReadonlyMap<string, WebhookFace>;
+
 export class WebhookFaces {
-  private readonly known = new Map<string, string | null>();
+  private all: KnownWebhooks = new Map();
+  private readonly listeners = new Set<() => void>();
   private readonly watchers = new Map<string, Set<() => void>>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Not known even after asking: such a one is no reason to ask again. */
@@ -22,8 +26,16 @@ export class WebhookFaces {
 
   /** A webhook's picture; null without one, undefined until that is known. */
   of(authorId: string): string | null | undefined {
-    return this.known.get(authorId);
+    return this.all.get(authorId)?.picture;
   }
+
+  /** Every webhook that is known; the same object until one changes. */
+  readonly known = (): KnownWebhooks => this.all;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  };
 
   watch(authorId: string, changed: () => void): () => void {
     const watchers = this.watchers.get(authorId) ?? new Set();
@@ -37,13 +49,32 @@ export class WebhookFaces {
   /** Asks for those of one chat. Without an answer, initials do. */
   async look(serverId: string): Promise<void> {
     const faces = await this.read(serverId).catch(() => null);
-    if (!faces) this.unknown.clear();
-    for (const { id, picture } of faces ?? []) {
-      const shown = isPicture(picture) ? picture : null;
-      if (this.known.has(id) && this.known.get(id) === shown) continue;
-      this.known.set(id, shown);
-      for (const changed of this.watchers.get(id) ?? []) changed();
+    if (faces) this.learn(faces);
+    else this.unknown.clear();
+  }
+
+  private learn(faces: readonly WebhookFace[]): void {
+    const now = new Map(this.all);
+    const redrawn: string[] = [];
+    let changed = false;
+    for (const { id, name, color, picture } of faces) {
+      const face = {
+        id,
+        name,
+        color,
+        picture: isPicture(picture) ? picture : null,
+      };
+      const before = now.get(id);
+      if (JSON.stringify(before) === JSON.stringify(face)) continue;
+      now.set(id, face);
+      changed = true;
+      if (before?.picture !== face.picture) redrawn.push(id);
     }
+    if (!changed) return;
+    this.all = now;
+    for (const id of redrawn)
+      for (const tell of this.watchers.get(id) ?? []) tell();
+    for (const tell of [...this.listeners]) tell();
   }
 
   /** Asks again, in a moment. */
@@ -58,9 +89,9 @@ export class WebhookFaces {
     );
   }
 
-  /** Someone wrote: if that is a webhook nobody has heard of, it asks. */
+  /** Someone wrote or reacted: if that is a webhook nobody has heard of, it asks. */
   heard(serverId: string, authorId: string): void {
-    if (!isWebhook(authorId) || this.known.has(authorId)) return;
+    if (!isWebhook(authorId) || this.all.has(authorId)) return;
     if (this.unknown.has(authorId)) return;
     this.unknown.add(authorId);
     this.lookSoon(serverId);
