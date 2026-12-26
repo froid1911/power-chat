@@ -126,6 +126,7 @@ const DOING: Record<string, string> = {
   open_file: "looks at a file",
   react: "reacts",
   make_file: "writes a file",
+  make_chart: "draws a chart",
   make_picture: "makes a picture",
 };
 
@@ -951,7 +952,8 @@ export class Engine {
         ? { result: "REACTED", reason: null }
         : { result: "SILENT", reason: "There was nothing to say." };
     }
-    if (!result.text.trim() && turn.files.length === 0) {
+    const made = turn.files.length + turn.charts.length;
+    if (!result.text.trim() && made === 0) {
       if (turn.reactions.length > 0) return { result: "REACTED", reason: null };
       const said = await say(SORRY_AT_ALL);
       const reason = "The AI gave no answer.";
@@ -1077,6 +1079,7 @@ export class Engine {
     const { content, files, docs } = writtenAs({
       said,
       files: turn.files,
+      charts: turn.charts,
       cited: (id) => {
         const message = turn.named(id);
         if (!message) return null;

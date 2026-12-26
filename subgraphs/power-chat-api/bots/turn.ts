@@ -18,6 +18,13 @@ import type { BotTool, Part, PictureResult } from "../bot-ai/types.js";
 import type { AppDoor, AppsDeps } from "./apps.js";
 import { AppTools } from "./app-tools.js";
 import { isBotMember } from "./author.js";
+import {
+  type Chart,
+  chartsAsWords,
+  inMessage,
+  MOST_CHARTS,
+} from "./chart-place.js";
+import { CHART_INPUT, chartFrom } from "./chart.js";
 import { asMarks } from "./cites.js";
 import type { ReadFile, ReadMessage } from "./message.js";
 import { questionFor, rulesFor, SAID_BY_PEOPLE, shortTime } from "./prompt.js";
@@ -117,7 +124,7 @@ const PICTURE_ENDS: Record<string, string> = {
 };
 
 /** A name without folders and other surprises. */
-const fileNamed = (name: string) =>
+export const fileNamed = (name: string) =>
   plainName(name)
     .replace(/[\p{C}/\\:*?"<>|]+/gu, "-")
     .replace(/^[.\s-]+|[.\s]+$/g, "")
@@ -126,6 +133,7 @@ const fileNamed = (name: string) =>
 export class Turn {
   readonly files: MadeFile[] = [];
   readonly reactions: string[] = [];
+  readonly charts: Chart[] = [];
   silent: string | null = null;
   private pictures = 0;
   /** What it was told to do, by the question and by its instructions. */
@@ -205,8 +213,9 @@ export class Turn {
   }
 
   /** What was said before, naming documents of apps as the AI does now. */
-  async earlier(texts: readonly string[]): Promise<string[]> {
+  async earlier(said: readonly string[]): Promise<string[]> {
     const { door } = this.deps;
+    const texts = said.map(chartsAsWords);
     await this.apps.recall(texts);
     return texts.map((text) => asMarks(text, (...of) => door.idAt(...of)));
   }
@@ -419,13 +428,19 @@ export class Turn {
         ),
         run: (args) => this.makeFile(args),
       },
+      {
+        name: "make_chart",
+        description: `Draws a chart from numbers, exactly to scale. BARS compares things, and sorts them by size. COLUMNS is for a few days, months or groups in their order. LINES shows how something went over time. SHARES are the parts of one whole, 8 at most. STACKED compares wholes and their parts. At most ${MOST_CHARTS} an answer. The same title again replaces a chart.`,
+        parameters: CHART_INPUT,
+        run: (args) => this.makeChart(args),
+      },
       ...this.apps.tools(),
       ...(this.deps.picture
         ? [
             {
               name: "make_picture",
               description:
-                "Has a picture painted that goes along with your answer. Only when you are asked for a picture, a drawing or a photo: one costs as much as many answers. Never as decoration. For charts and diagrams, write html or svg instead.",
+                "Has a picture painted that goes along with your answer. Only when you are asked for a picture, a drawing or a photo: one costs as much as many answers. Never as decoration. For charts use make_chart, for diagrams write html or svg.",
               parameters: schema(
                 {
                   description: { type: "string" },
@@ -648,6 +663,25 @@ export class Turn {
     this.keep(file);
     return Promise.resolve({
       text: `${JSON.stringify(fileName)} goes along with your answer.`,
+    });
+  }
+
+  private makeChart(args: unknown) {
+    const { chart, said } = chartFrom(args);
+    const same = this.charts.find(({ of }) => of.title === chart.title);
+    if (!same && this.charts.length >= MOST_CHARTS) {
+      throw new Error(`An answer has at most ${MOST_CHARTS} charts`);
+    }
+    const id = same?.id ?? `c${this.charts.length + 1}`;
+    if (same) same.of = chart;
+    else this.charts.push({ id, of: chart });
+    const where = inMessage(chart)
+      ? `Put [[${id}]] on a line of its own where it shall stand in your answer, or in a file that you make.`
+      : `It is too large for a message, so it goes along as a file. Fewer labels would fit.`;
+    return Promise.resolve({
+      text: [`The chart ${id} is drawn.`, said, where]
+        .filter(Boolean)
+        .join(" "),
     });
   }
 
