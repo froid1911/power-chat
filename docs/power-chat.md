@@ -261,7 +261,7 @@ A member's name and color belong to the server, so they are the same on all thei
 
 Without a session the server shows no messages and takes none. The app then says "You're signed out", or "Your login has expired" when Switchboard rejects the login, and offers to sign in. When Switchboard only couldn't check a login that is fine, such as while it restarts, the app asks again by itself, and at once when you come back to the tab.
 
-**Connect's own card.** Up to 6.3.9, Connect stops syncing a drive for good after one refused request and shows "You don't have access to this drive" instead of the app, also to people who are signed in: a phone that was asleep sends a request late, and the pass on it was good for 10 seconds. Only a reload helps. So Power Chat asks Switchboard for the drive with a fresh pass, and reloads the page if that is accepted, at most three times an hour and never during a call (`editors/power-chat/lib/unlock.ts`). Someone who truly may not read the drive keeps the card.
+**Connect's own card.** Up to 6.3.10, Connect stops syncing a drive for good after one refused request and shows "You don't have access to this drive" instead of the app, also to people who are signed in: a phone that was asleep sends a request late, and the pass on it was good for 10 seconds. Only a reload helps. So Power Chat asks Switchboard for the drive with a fresh pass, and reloads the page if that is accepted, at most three times an hour and never during a call (`editors/power-chat/lib/unlock.ts`). A later Connect tries again by itself, so there it does nothing. Someone who truly may not read the drive keeps the card.
 
 ## Where it opens
 

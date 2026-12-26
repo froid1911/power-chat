@@ -1,15 +1,16 @@
 /**
  * Opens a drive again that Connect closed by mistake.
  *
- * Up to 6.3.9, Connect stops syncing a drive for good after a single refused
+ * Up to 6.3.10, Connect stops syncing a drive for good after a single refused
  * request, and shows "You don't have access to this drive" in place of its
  * app. That also happens to people whose login is fine: a phone that went to
  * sleep sends a request late, and the pass on it was good for ten seconds.
  * Nothing but a reload starts the sync again.
  *
  * So whenever that card is up, the Switchboard is asked for the drive with a
- * fresh pass, and the page reloads if it gives it. This can go once Connect
- * tries again by itself.
+ * fresh pass, and the page reloads if it gives it. A later Connect tries again
+ * by itself and counts the refusals; it is left alone, as a reload would only
+ * lose what is being typed.
  */
 import {
   ambientRenownTokenProvider,
@@ -41,7 +42,9 @@ export type RefusedSync = Pick<Sync, "list">;
 export function refusedAt(sync: RefusedSync, driveId: string): string | null {
   for (const { meta, channel } of sync.list()) {
     if (meta.collectionId.driveId !== driveId) continue;
-    const { state, requiresAuth } = channel.getConnectionState();
+    const { state, requiresAuth, authRefusalCount } =
+      channel.getConnectionState();
+    if (authRefusalCount !== undefined) continue;
     const { url } = meta.channelConfig.parameters;
     if (state === "error" && requiresAuth && typeof url === "string")
       return url;
