@@ -88,6 +88,7 @@
     "generate": "ph-cli generate",
     "connect": "ph-cli run connect",
     "build": "ph-cli build",
+    "build:computer": "bun scripts/build-computer.ts",
     "vetra": "ph-cli run vetra",
     "mcp": "ph-cli mcp"
   },
