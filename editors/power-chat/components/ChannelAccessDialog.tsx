@@ -3,6 +3,7 @@
  * or private, and a private one lists who may read, post or manage it.
  */
 import { useState } from "react";
+import type { OutgoingHere } from "../lib/api.js";
 import { peopleAmong } from "../lib/bot-faces.js";
 import { isBot } from "../lib/bots.js";
 import {
@@ -14,6 +15,7 @@ import {
   type ServerState,
 } from "../lib/server.js";
 import { CloseIcon, LockIcon } from "./icons.js";
+import { Listening } from "./Listening.js";
 import {
   AuthorBadge,
   Avatar,
@@ -72,7 +74,7 @@ export function MemberChecklist({
           const on = selected.has(member.id);
           return (
             <li key={member.id}>
-              <label className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-[var(--pc-hover)]">
+              <label className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-[var(--pc-hover)] pointer-coarse:min-h-11">
                 <input
                   type="checkbox"
                   checked={on}
@@ -105,12 +107,15 @@ export function ChannelAccessDialog({
   state,
   channel,
   meId,
+  outgoing = [],
   onManage,
   onClose,
 }: {
   state: ServerState;
   channel: Channel;
   meId: string;
+  /** The webhooks that listen in it. */
+  outgoing?: readonly OutgoingHere[];
   onManage: (actions: Action[]) => Promise<void>;
   onClose: () => void;
 }) {
@@ -353,6 +358,12 @@ export function ChannelAccessDialog({
           </p>
         </>
       )}
+
+      <Listening
+        webhooks={outgoing}
+        className="mt-4"
+        heading="mb-1.5 text-[13px] font-medium text-[var(--pc-text-2)]"
+      />
 
       {error && (
         <p className="mt-3 text-[13px] text-[var(--pc-danger)]">{error}</p>

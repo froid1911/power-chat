@@ -1,5 +1,5 @@
 import { isBot } from "../lib/bots.js";
-import type { PresenceUser } from "../lib/api.js";
+import type { OutgoingHere, PresenceUser } from "../lib/api.js";
 import {
   channelLevel,
   topRole,
@@ -10,6 +10,7 @@ import {
 import { shortWallet } from "../lib/names.js";
 import { useBotFaces } from "../lib/profiles.js";
 import { SpeakerIcon } from "./icons.js";
+import { Listening } from "./Listening.js";
 import { PersonButton } from "./ProfileCard.js";
 import { AuthorBadge, Avatar } from "./ui.js";
 
@@ -17,11 +18,14 @@ export function MemberList({
   state,
   presence,
   channel,
+  outgoing = [],
 }: {
   state: ServerState;
   presence: PresenceUser[];
   /** A private channel lists only the members who can see it. */
   channel?: Channel;
+  /** The webhooks that listen in it. */
+  outgoing?: readonly OutgoingHere[];
 }) {
   const faces = useBotFaces();
   const online = new Map(presence.map((p) => [p.userId, p]));
@@ -123,6 +127,11 @@ export function MemberList({
           </section>
         );
       })}
+      <Listening
+        webhooks={outgoing}
+        className="px-2"
+        heading="mb-1 text-[12.5px] font-semibold text-[var(--pc-text-3)]"
+      />
     </aside>
   );
 }

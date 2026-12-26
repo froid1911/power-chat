@@ -1,5 +1,8 @@
-/** The members an @word could mean, shown above the composer while typing it. */
-import { mentionHandle } from "../lib/mentions.js";
+/** Whom an @word could mean, shown above the composer while typing it. */
+import type { OutgoingHere } from "../lib/api.js";
+import { mentionHandle, suggestMembers } from "../lib/mentions.js";
+import { suggestOutgoing } from "../lib/outgoing.js";
+import { authorIdOf } from "../lib/webhooks.js";
 import { Avatar, AuthorBadge } from "./ui.js";
 
 export type MentionCandidate = {
@@ -7,7 +10,22 @@ export type MentionCandidate = {
   name: string;
   avatarColor: string | null;
   roleColor?: string;
+  /** What stands behind the @, where that isn't the name. */
+  word?: string;
+  picture?: string | null;
 };
+
+export const handleOf = ({ name, word }: MentionCandidate): string =>
+  word ?? mentionHandle(name);
+
+/** An outgoing webhook, called by its word. */
+const webhookCandidate = (webhook: OutgoingHere): MentionCandidate => ({
+  id: authorIdOf(webhook.id),
+  name: webhook.name,
+  avatarColor: webhook.color,
+  word: webhook.word,
+  picture: webhook.picture,
+});
 
 /** The pseudo-member that notifies everyone who can see the channel. */
 export const EVERYONE: MentionCandidate = {
@@ -16,8 +34,43 @@ export const EVERYONE: MentionCandidate = {
   avatarColor: null,
 };
 
+/** How many an @word offers, besides everyone. */
+const MAX_OFFERED = 8;
+/** As many of those are webhooks at most. */
+const MAX_HOOKS = 4;
+
+/** Whom the @word at `start` can mean, best first. */
+export function candidatesFor(
+  text: string,
+  { start, query }: { start: number; query: string },
+  members: MentionCandidate[],
+  recentAuthors: string[],
+  outgoing: readonly OutgoingHere[],
+): MentionCandidate[] {
+  // Only what a message starts with goes to a webhook.
+  const hooks = text.slice(0, start).trim()
+    ? []
+    : suggestOutgoing(outgoing, query).slice(0, MAX_HOOKS);
+  // Written out, the word means the webhook before a member with a longer name.
+  const isMeant = ({ word }: OutgoingHere) => word === query.toLowerCase();
+  return [
+    ...hooks.filter(isMeant).map(webhookCandidate),
+    ...suggestMembers(
+      members,
+      query,
+      recentAuthors,
+      MAX_OFFERED - hooks.length,
+    ),
+    ...hooks.filter((hook) => !isMeant(hook)).map(webhookCandidate),
+    ...("everyone".startsWith(query.toLowerCase()) ? [EVERYONE] : []),
+  ];
+}
+
 export const MENTION_LIST_ID = "pc-mention-list";
 export const mentionOptionId = (index: number) => `pc-mention-${index}`;
+
+const stayInSight = (row: HTMLElement | null) =>
+  row?.scrollIntoView({ block: "nearest" });
 
 /** The name with the part that matched the query in bold. */
 function Matched({ name, query }: { name: string; query: string }) {
@@ -47,21 +100,24 @@ export function MentionSuggestions({
   onHover: (index: number) => void;
   onChoose: (item: MentionCandidate) => void;
 }) {
+  const who = items.some((item) => item.word)
+    ? "Members and webhooks"
+    : "Members";
   return (
     <div
       id={MENTION_LIST_ID}
       role="listbox"
-      aria-label="Members to mention"
-      className="pc-panel-in absolute bottom-full left-4 right-4 z-30 mb-2 overflow-hidden rounded-xl border border-[var(--pc-line)] bg-[var(--pc-side)] p-1.5 shadow-[0_16px_48px_rgba(0,0,0,0.45)]"
+      aria-label={`${who} to mention`}
+      className="pc-panel-in pc-scroll absolute bottom-full left-4 right-4 z-30 mb-2 max-h-[55dvh] overflow-y-auto rounded-xl border border-[var(--pc-line)] bg-[var(--pc-side)] p-1.5 shadow-[0_16px_48px_rgba(0,0,0,0.45)]"
     >
       <p className="px-2 pb-1.5 pt-1 text-[12px] font-semibold text-[var(--pc-text-3)]">
         {query ? (
           <>
-            Members matching{" "}
+            {who} matching{" "}
             <span className="text-[var(--pc-text-2)]">@{query}</span>
           </>
         ) : (
-          "Members"
+          who
         )}
       </p>
       {items.map((item, index) => {
@@ -71,13 +127,14 @@ export function MentionSuggestions({
           <div
             key={item.id}
             id={mentionOptionId(index)}
+            ref={active ? stayInSight : undefined}
             role="option"
             aria-selected={active}
             // Keep the caret in the composer.
             onMouseDown={(e) => e.preventDefault()}
             onMouseEnter={() => onHover(index)}
             onClick={() => onChoose(item)}
-            className={`flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 ${
+            className={`flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 pointer-coarse:min-h-11 ${
               everyone && index > 0
                 ? "mt-1 border-t border-[var(--pc-line)] pt-2"
                 : ""
@@ -90,6 +147,7 @@ export function MentionSuggestions({
             ) : (
               <Avatar
                 userId={item.id}
+                picture={item.picture}
                 name={item.name}
                 color={item.avatarColor}
                 size={24}
@@ -113,7 +171,7 @@ export function MentionSuggestions({
             <span className="ml-auto min-w-0 truncate pl-3 text-[12.5px] text-[var(--pc-text-3)]">
               {everyone
                 ? "Everyone who can see this channel"
-                : `@${mentionHandle(item.name)}`}
+                : `@${handleOf(item)}`}
             </span>
           </div>
         );
