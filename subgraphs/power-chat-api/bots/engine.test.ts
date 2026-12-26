@@ -885,7 +885,10 @@ describe("a standing job", () => {
 
   it("runs in a conversation, with what its person can read", async () => {
     const all = await standIn();
-    const id = await all.make({}, [["ops-id", "MENTIONED", true]]);
+    const id = await all.make({}, [
+      ["general-id", "MENTIONED", false],
+      ["ops-id", "MENTIONED", true],
+    ]);
     all.write("ops-id", "dan", "The secret");
     const conversationId = all.talk("cleo", id);
     const channelId = conversationId;
@@ -909,6 +912,12 @@ describe("a standing job", () => {
     });
     expect(await start({ botId: "none" })).toEqual({
       refused: "The bot was deleted.",
+    });
+    const own = await all.make({ name: "Own", directAskers: "OWNER" });
+    const talk = all.talk("cleo", own);
+    const there = { botId: own, conversationId: talk, channelId: talk };
+    expect(await start(there)).toEqual({
+      refused: "They may not write to it directly.",
     });
     all.out.add("cleo");
     expect(await start()).toEqual({

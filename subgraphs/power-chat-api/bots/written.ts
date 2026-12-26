@@ -69,6 +69,8 @@ export function writtenAs({
   cited,
   named,
   ends,
+  taken = [],
+  isBeside = false,
 }: {
   said: string;
   files: readonly MadeFile[];
@@ -79,6 +81,10 @@ export function writtenAs({
   named: ((id: string) => AppDoc | undefined) | null;
   /** What goes under the answer. */
   ends: string;
+  /** The names of files that go along with it already. */
+  taken?: readonly string[];
+  /** Beside the answer, as a note is: only with the charts that it names. */
+  isBeside?: boolean;
 }): Written {
   const docs = new Set<AppDoc>();
   const files = given.map((file) => {
@@ -93,7 +99,9 @@ export function writtenAs({
       .flatMap(({ bytes }) => namedIn(new TextDecoder().decode(bytes), charts)),
   );
   const here = new Set(namedIn(said, charts));
-  const shown = charts.filter((one) => here.has(one) || !inFiles.has(one));
+  const shown = charts.filter(
+    (one) => here.has(one) || !(isBeside || inFiles.has(one)),
+  );
   const text = settled(plain(said, cited).trim(), shown);
   const message = fitting({
     text: withMarks(text, shown),
@@ -110,7 +118,11 @@ export function writtenAs({
   const more: MadeFile[] = [];
   const nameFor = (name: string, end: string) => {
     const names = new Set(
-      [...files, ...more].map((file) => file.fileName.toLowerCase()),
+      [
+        ...files.map((f) => f.fileName),
+        ...more.map((f) => f.fileName),
+        ...taken,
+      ].map((n) => n.toLowerCase()),
     );
     let free = `${name}.${end}`;
     for (let n = 2; names.has(free.toLowerCase()); n++) {

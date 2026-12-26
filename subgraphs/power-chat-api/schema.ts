@@ -7,10 +7,13 @@ import {
   APP_KINDS,
   ASKERS,
   DIRECT_ASKERS,
+  ENTRY_KINDS,
   LISTENING,
   PROVIDERS,
   RUN_RESULTS,
   STANDINGS,
+  STEP_STATES,
+  TASK_STATES,
   WORK_STATES,
 } from "./bots/kinds.js";
 import { JOB_STATES } from "./bots/jobs-store.js";
@@ -110,6 +113,8 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     summarizedBy: ph.String(),
     /** Whether it knows who is calling; an open one believes any id. */
     checksIdentity: ph.Boolean({ required: true }),
+    /** Whether bots can work on longer tasks, with a card and a room. */
+    botTasks: ph.Boolean({ required: true }),
     /** Whether services can write into channels through webhooks. */
     webhooks: ph.Boolean({ required: true }),
     /** Whether administrators can make bots here. */
@@ -313,6 +318,10 @@ export const PowerChatBot = ph.object("PowerChatBot", {
     dailyLimitUsd: ph.Float({ required: true }),
     /** Of each person, a day. */
     questionsPerPerson: ph.Int({ required: true }),
+    /** What one longer task may cost. */
+    taskLimitUsd: ph.Float({ required: true }),
+    /** How long one may work, without the time that it waits for people. */
+    taskMinutes: ph.Int({ required: true }),
     spentMonthUsd: ph.Float({ required: true }),
     spentTodayUsd: ph.Float({ required: true }),
     questionsToday: ph.Int({ required: true }),
@@ -452,6 +461,8 @@ export const PowerChatBotRun = ph.object("PowerChatBotRun", {
     model: ph.String(),
     /** Its answer. */
     messageId: ph.String(),
+    /** Whether it became a longer task, with a card. */
+    task: ph.Boolean({ required: true }),
   },
 });
 
@@ -606,6 +617,111 @@ export const PowerChatBotJob = ph.object("PowerChatBotJob", {
     madeAt: ph.String({ required: true }),
     /** Whether the viewer can set it up, pause it and delete it. */
     mayChange: ph.Boolean({ required: true }),
+  },
+});
+
+export const PowerChatBotTaskState = ph.enum("PowerChatBotTaskState", {
+  description:
+    "WAITING for a free place, WORKING, ASKING a person, or how it ended.",
+  values: TASK_STATES,
+});
+
+export const PowerChatBotStepState = ph.enum("PowerChatBotStepState", {
+  values: STEP_STATES,
+});
+
+export const PowerChatBotEntryKind = ph.enum("PowerChatBotEntryKind", {
+  description:
+    "What is in a task's room: a NOTE of the bot, what it ASKED and who ANSWERED, what people ADDED, a FILE that it made, and how it ENDED.",
+  values: ENTRY_KINDS,
+});
+
+export const PowerChatBotStep = ph.object("PowerChatBotStep", {
+  fields: {
+    text: ph.String({ required: true }),
+    state: ph.ref(PowerChatBotStepState, { required: true }),
+  },
+});
+
+export const PowerChatBotAsk = ph.object("PowerChatBotAsk", {
+  description: "What a task asks a person, and waits for.",
+  fields: {
+    id: ph.String({ required: true }),
+    question: ph.String({ required: true }),
+    options: ph.list(ph.String({ required: true }), { required: true }),
+    /** Whether everybody may answer who may ask the bot and write there. */
+    anyone: ph.Boolean({ required: true }),
+    at: ph.String({ required: true }),
+  },
+});
+
+export const PowerChatBotTask = ph.object("PowerChatBotTask", {
+  description: "A question to a bot that became longer work, as its card.",
+  fields: {
+    /** The same as the run's. */
+    id: ph.String({ required: true }),
+    /** Its id among the members: `bot:` and more. */
+    botId: ph.String({ required: true }),
+    /** The chat, or the conversation. */
+    serverId: ph.String({ required: true }),
+    channelId: ph.String({ required: true }),
+    /** The card. */
+    messageId: ph.String({ required: true }),
+    /** Null for a standing job. */
+    questionId: ph.String(),
+    jobId: ph.String(),
+    askerId: ph.String({ required: true }),
+    askerName: ph.String({ required: true }),
+    title: ph.String({ required: true }),
+    state: ph.ref(PowerChatBotTaskState, { required: true }),
+    steps: ph.list(ph.ref(PowerChatBotStep, { required: true }), {
+      required: true,
+    }),
+    /** Such as "reads older messages"; null while it doesn't work. */
+    doing: ph.String(),
+    startedAt: ph.String({ required: true }),
+    /** Up to `updatedAt`. */
+    workedSeconds: ph.Int({ required: true }),
+    updatedAt: ph.String({ required: true }),
+    endedAt: ph.String(),
+    /** A plain sentence for STOPPED and FAILED. */
+    endedWhy: ph.String(),
+    files: ph.Int({ required: true }),
+    costUsd: ph.Float({ required: true }),
+    /** The message with the result. */
+    resultId: ph.String(),
+    /** Only while it is ASKING. */
+    ask: ph.ref(PowerChatBotAsk),
+    /** Grows with whatever changes in the room; not with `doing` and the cost. */
+    revision: ph.Int({ required: true }),
+  },
+});
+
+export const PowerChatBotEntry = ph.object("PowerChatBotEntry", {
+  fields: {
+    id: ph.String({ required: true }),
+    at: ph.String({ required: true }),
+    kind: ph.ref(PowerChatBotEntryKind, { required: true }),
+    authorId: ph.String({ required: true }),
+    authorName: ph.String({ required: true }),
+    /** Markdown for a NOTE; a FILE's name; plain words for the others. */
+    text: ph.String({ required: true }),
+    /** Of what it ASKED. */
+    options: ph.list(ph.String({ required: true })),
+    /** Of what it ASKED, and of the answer to it. */
+    askId: ph.String(),
+    /** Under the card's id: `filesPath`/<messageId of the task>/<file id>. */
+    file: ph.ref(PowerChatAttachment),
+  },
+});
+
+export const PowerChatBotRoom = ph.object("PowerChatBotRoom", {
+  description: "A task with all that is in its room, the oldest first.",
+  fields: {
+    task: ph.ref(PowerChatBotTask, { required: true }),
+    entries: ph.list(ph.ref(PowerChatBotEntry, { required: true }), {
+      required: true,
+    }),
   },
 });
 
@@ -936,6 +1052,8 @@ export const PowerChatEvent = ph.object("PowerChatEvent", {
     emoji: ph.String(),
     /** What a BOT_WORK tells. */
     botWork: ph.ref(PowerChatBotWork),
+    /** What a BOT_TASK tells. */
+    botTask: ph.ref(PowerChatBotTask),
     at: ph.String({ required: true }),
   },
 });

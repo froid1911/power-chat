@@ -1,12 +1,13 @@
 /** A chat in memory with bots in it, and an AI that does what a test says. */
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
+import { onTestFinished } from "vitest";
 import { ChatServer } from "../../../document-models/chat-server/index.js";
 import type { AskOptions, AskResult } from "../bot-ai/types.js";
 import type { ConversationState } from "../conversations.js";
 import type { ServerState } from "../permissions.js";
 import type { BotDeps, BotMessage, MemberChange } from "./deps.js";
 import { type BotInput, Bots, type By } from "./index.js";
-import type { JobEnd, Work } from "./kinds.js";
+import type { JobEnd, Task, Work } from "./kinds.js";
 import type { ReadFile, ReadMessage } from "./message.js";
 import { isBefore, isOnPage } from "./reading.js";
 import { standInApps } from "./stand-in-apps.js";
@@ -101,6 +102,9 @@ export async function standIn() {
   const jobEnds: JobEnd[] = [];
   const jobsChanged: string[] = [];
   const warnings: string[] = [];
+  const edits: Array<{ id: string; content: string }> = [];
+  const toldTasks: Task[] = [];
+  const needed: Task[] = [];
   const stored: MadeFile[] = [];
   const files = new Map<string, Uint8Array>();
   const out = new Set<string>();
@@ -271,6 +275,18 @@ export async function standIn() {
       reactions.push({ id, emoji, by });
       return Promise.resolve();
     },
+    edit: (id, content) => {
+      edits.push({ id, content });
+      const message = messages.find((one) => one.id === id);
+      if (message) message.content = content;
+      return Promise.resolve();
+    },
+    bytesOfStored: (_, { id }) => {
+      const bytes = stored.at(Number(id.split("-")[1]) - 1)?.bytes;
+      return bytes ? Promise.resolve(bytes) : Promise.reject(new Error("gone"));
+    },
+    tellTask: (task) => void toldTasks.push(task),
+    needs: (task) => void needed.push(task),
     jobEnded: (ended) => {
       jobEnds.push(ended);
       bots.jobEnded(ended);
@@ -301,6 +317,15 @@ export async function standIn() {
   };
   const bots = new Bots(deps);
   await bots.start(keys);
+  let isClosed = false;
+  /** Each database takes much memory. */
+  const close = async () => {
+    if (isClosed) return;
+    isClosed = true;
+    await bots.stop();
+    await store.destroy();
+  };
+  onTestFinished(close);
   const by = (actor: string): By => ({
     serverId: "team",
     state: state(),
@@ -383,6 +408,7 @@ export async function standIn() {
     return id;
   };
   return {
+    close,
     world,
     bots,
     db,
@@ -404,6 +430,9 @@ export async function standIn() {
     jobEnds,
     jobsChanged,
     warnings,
+    edits,
+    toldTasks,
+    needed,
     stored,
     files,
     out,

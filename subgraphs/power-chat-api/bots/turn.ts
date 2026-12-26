@@ -5,6 +5,7 @@
  */
 import { kindOf } from "../../../editors/power-chat/lib/file-kinds.js";
 import {
+  type AttachmentDto,
   blockedFileTypes,
   extensionOf,
   maxFileBytes,
@@ -15,7 +16,7 @@ import { pictureIn } from "../page.js";
 import { isWebhookAuthor } from "../webhook-author.js";
 import type { ServerState } from "../permissions.js";
 import type { BotTool, Part, PictureResult } from "../bot-ai/types.js";
-import type { AppDoor, AppsDeps } from "./apps.js";
+import type { AppDoor, AppsDeps, DoorMemory } from "./apps.js";
 import { AppTools } from "./app-tools.js";
 import { isBotMember } from "./author.js";
 import {
@@ -66,6 +67,15 @@ export type PageOf = {
   after?: ReadMessage;
 };
 
+/**
+ * What the work rests on, for after a restart: of each channel how far back
+ * it read there, and what it asked other apps.
+ */
+export type Memory = {
+  channels: Array<{ serverId: string; channelId: string; since: string }>;
+  apps: DoorMemory;
+};
+
 /** What a turn needs from the rest of the world. */
 export type TurnDeps = {
   /** The way to other apps, and what has to be asked behind it. */
@@ -89,6 +99,10 @@ export type TurnDeps = {
   react: ((message: ReadMessage, emoji: string) => Promise<void>) | null;
   /** For proposing standing jobs; null where it is only tried out. */
   jobs: Pick<JobToolDeps, "known" | "mayRepeat" | "idOf"> | null;
+  /** Keeps a file at once, for a task; null while it is none. */
+  keep(): ((file: MadeFile) => Promise<void>) | null;
+  /** The bytes of a file that a task made. */
+  bytesOfOwn(file: AttachmentDto): Promise<Uint8Array>;
   /** Null when it makes no pictures. */
   picture:
     | ((prompt: string, signal: AbortSignal) => Promise<PictureResult>)
@@ -107,6 +121,8 @@ export type TurnOf = {
   text: string;
   /** Set for a standing job. */
   job: { title: string; last: LastTime | null } | null;
+  /** Its tools for longer work, where it may do that. */
+  longer: readonly BotTool[];
 };
 
 const TEXT_TYPES: Record<string, string> = {
@@ -140,6 +156,8 @@ export class Turn {
   readonly files: MadeFile[] = [];
   readonly reactions: string[] = [];
   readonly charts: Chart[] = [];
+  /** What people said to a task while it was under way. */
+  private readonly heard: string[] = [];
   silent: string | null = null;
   private pictures = 0;
   /** What it was told to do, by the question and by its instructions. */
@@ -151,6 +169,9 @@ export class Turn {
     string,
     { message: ReadMessage; file: ReadFile }
   >();
+  /** What a task made before a restart, by the id that the AI has. */
+  private readonly own = new Map<string, AttachmentDto>();
+  private before: Memory["channels"] = [];
   /** All that it read, but the question. */
   private readonly counted = new Set<string>();
   private readonly apps: AppTools;
@@ -181,9 +202,34 @@ export class Turn {
     return this.counted.size;
   }
 
-  /** What the answer may rest on, to look at it once more before posting. */
-  get everythingRead(): ReadMessage[] {
-    return [...this.seen.values()];
+  /**
+   * Whether all that the work rests on may still be read, to look at it once
+   * more before anything is shown. A message that was only deleted meanwhile
+   * was read rightly.
+   */
+  mayStillRead(reach: Reach): boolean {
+    return (
+      [...this.seen.values()].every((read) =>
+        this.mayRead({ ...read, deleted: false }, reach),
+      ) &&
+      this.before.every(({ since: createdAt, ...at }) =>
+        this.mayRead({ ...at, createdAt, deleted: false }, reach),
+      )
+    );
+  }
+
+  memory(): Memory {
+    const oldest = new Map(this.before.map((at) => [at.channelId, at]));
+    for (const { serverId, channelId, createdAt } of this.seen.values()) {
+      const known = oldest.get(channelId);
+      if (known && known.since <= createdAt) continue;
+      oldest.set(channelId, { serverId, channelId, since: createdAt });
+    }
+    return { channels: [...oldest.values()], apps: this.door.memory() };
+  }
+  remember({ channels, apps }: Memory): void {
+    this.before = channels;
+    this.door.remember(apps);
   }
 
   /** The message that an id stands for, of those that it was shown. */
@@ -194,19 +240,24 @@ export class Turn {
   /** What the asker said here, or agreed to: the bot's own words as well. */
   private saidHere(): string[] {
     const { question, place, bot } = this.of;
-    return this.everythingRead
-      .filter(
-        ({ id, authorId, channelId }) =>
-          channelId === place?.id &&
-          (authorId === question?.authorId ||
-            authorId === `bot:${bot.id}` ||
-            this.chain.has(id)),
-      )
-      .map(({ content }) => content);
+    const here = [...this.seen.values()].filter(
+      ({ id, authorId, channelId }) =>
+        channelId === place?.id &&
+        (authorId === question?.authorId ||
+          authorId === `bot:${bot.id}` ||
+          this.chain.has(id)),
+    );
+    return [...here.map(({ content }) => content), ...this.heard];
   }
 
   /** Whether the bot may read this for the question at hand. */
-  mayRead(message: ReadMessage, reach: Reach): boolean {
+  mayRead(
+    message: Pick<
+      ReadMessage,
+      "serverId" | "channelId" | "createdAt" | "deleted"
+    >,
+    reach: Reach,
+  ): boolean {
     const { place, bot } = this.of;
     if (place?.isConversation && message.serverId === place.id) {
       return !message.deleted;
@@ -223,7 +274,10 @@ export class Turn {
   ): Promise<string[]> {
     const readable = messages.filter((message) => this.mayRead(message, reach));
     for (const message of readable) this.idOf(message);
-    await this.learnLinks(readable, reach);
+    await this.learnLinks(
+      readable.map(({ content }) => content),
+      reach,
+    );
     const texts = await this.earlier(readable.map(({ content }) => content));
     return readable.map((message, at) => {
       if (message.id !== this.of.question?.id) this.counted.add(message.id);
@@ -252,14 +306,36 @@ export class Turn {
     return texts.map((text) => asMarks(text, (...of) => door.idAt(...of)));
   }
 
+  /** What people said later counts as asked for, too. */
+  hears(texts: readonly string[]): void {
+    this.asking.push(...texts.map(wordsOf));
+    this.heard.push(...texts);
+  }
+
+  /** The same for what it noted in a task, with ids for messages, too. */
+  async noted(texts: readonly string[]): Promise<string[]> {
+    const { reach } = await this.deps.reach();
+    await this.learnLinks(texts, reach);
+    return (await this.earlier(texts)).map((text) =>
+      asReferences(text, (one) => this.known.get(one)),
+    );
+  }
+
+  /** What it made before a restart, as the AI can open it again. */
+  ownFiles(files: readonly AttachmentDto[]) {
+    return files.map((file) => {
+      const id = `o${this.own.size + 1}`;
+      this.own.set(id, file);
+      return { fileId: id, name: file.fileName };
+    });
+  }
+
   /** Gives the messages that these link to an id, too, if it may read them. */
   private async learnLinks(
-    messages: readonly ReadMessage[],
+    texts: readonly string[],
     reach: Reach,
   ): Promise<void> {
-    const ids = messages
-      .flatMap(({ content }) => linkedIn(content))
-      .filter((id) => !this.known.has(id));
+    const ids = texts.flatMap(linkedIn).filter((id) => !this.known.has(id));
     if (ids.length === 0) return;
     const linked = await this.deps.find([...new Set(ids)].slice(-MOST_LINKED));
     for (const message of linked) {
@@ -302,7 +378,7 @@ export class Turn {
   // ── the question ────────────────────────────────────────────────────────
 
   /** All that goes along with the question. */
-  async begin(): Promise<{ system: string; parts: Part[] }> {
+  async begin(more = ""): Promise<{ system: string; parts: Part[] }> {
     const { bot, chatName, now, asker, place, question, text, job } = this.of;
     const { state, reach } = await this.deps.reach();
     const older =
@@ -323,7 +399,9 @@ export class Turn {
       this.chain.add(message.id);
       next = message.replyToId;
     }
+    const heard = this.asking;
     this.asking = [
+      ...heard,
       text,
       ...[question, ...chain].map((message) => message?.content ?? ""),
       bot.instructions,
@@ -354,7 +432,7 @@ export class Turn {
         tools: new Set(this.tools().map(({ name }) => name)),
       }),
       parts: [
-        { type: "text", text: written },
+        { type: "text", text: more ? `${written}\n\n${more}` : written },
         ...(await this.picturesOf(looks, reach)),
       ],
     };
@@ -472,6 +550,7 @@ export class Turn {
       // One that works by itself doesn't make itself more work.
       ...(this.of.job ? [] : [this.jobs.tool()]),
       ...this.apps.tools(),
+      ...this.of.longer,
       ...(this.deps.picture
         ? [
             {
@@ -592,6 +671,8 @@ export class Turn {
 
   private async openFile(args: unknown) {
     const { reach } = await this.deps.reach();
+    const own = this.own.get(textIn(args, "fileId") ?? "");
+    if (own) return this.openOwn(own);
     const seen = this.filesSeen.get(textIn(args, "fileId") ?? "");
     const none = "There is no such file here";
     if (!seen) throw new Error(none);
@@ -637,12 +718,12 @@ export class Turn {
     if (!isText(kind) && extensionOf(file.fileName) !== "svg") {
       throw new Error("You can't read this kind of file");
     }
-    const bytes = await this.deps.bytesOf(message, file);
-    const whole = new TextDecoder().decode(bytes);
-    const text = whole.slice(0, MOST_TEXT);
-    return {
-      text: `${SAID_BY_PEOPLE}\n${JSON.stringify({ file: file.fileName, text, ...(text.length < whole.length ? { note: "Only the beginning, the file is longer" } : {}) })}`,
-    };
+    return textOf(file, await this.deps.bytesOf(message, file));
+  }
+
+  private async openOwn(file: AttachmentDto) {
+    if (isPicture(file)) throw new Error("It is a picture that you had made");
+    return textOf(file, await this.deps.bytesOfOwn(file));
   }
 
   private async react(args: unknown) {
@@ -683,7 +764,9 @@ export class Turn {
     return Promise.resolve({ text: "", ends: true });
   }
 
-  private keep(file: MadeFile): void {
+  private async keep(file: MadeFile): Promise<void> {
+    const keep = this.deps.keep();
+    if (keep) return keep(file);
     const at = this.files.findIndex(
       ({ fileName }) => fileName.toLowerCase() === file.fileName.toLowerCase(),
     );
@@ -693,17 +776,15 @@ export class Turn {
     } else this.files.push(file);
   }
 
-  private makeFile(args: unknown) {
+  private async makeFile(args: unknown) {
     const fileName = fileNamed(textIn(args, "fileName") ?? "");
     const content = asked(args).content;
     if (!fileName || typeof content !== "string" || !content.trim()) {
       throw new Error("A file needs a name and something in it");
     }
     const file = textFile(fileName, content);
-    this.keep(file);
-    return Promise.resolve({
-      text: `${JSON.stringify(fileName)} goes along with your answer.`,
-    });
+    await this.keep(file);
+    return { text: `${JSON.stringify(fileName)} goes along with your answer.` };
   }
 
   private makeChart(args: unknown) {
@@ -758,7 +839,7 @@ export class Turn {
     if (blockedFileTypes().includes(end)) {
       throw new Error(`.${end} files can't be sent here`);
     }
-    this.keep({
+    await this.keep({
       fileName,
       mimeType: facts.mime,
       bytes: made.bytes,
@@ -797,6 +878,15 @@ export function textFile(fileName: string, content: string): MadeFile {
     throw new Error("The file is too large");
   }
   return { fileName, mimeType: TEXT_TYPES[end] ?? "text/plain", bytes };
+}
+
+/** A text file as the AI reads it. */
+function textOf({ fileName }: { fileName: string }, bytes: Uint8Array) {
+  const whole = new TextDecoder().decode(bytes);
+  const text = whole.slice(0, MOST_TEXT);
+  return {
+    text: `${SAID_BY_PEOPLE}\n${JSON.stringify({ file: fileName, text, ...(text.length < whole.length ? { note: "Only the beginning, the file is longer" } : {}) })}`,
+  };
 }
 
 const found = (lines: string[]) => ({
