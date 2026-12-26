@@ -569,6 +569,8 @@ describe("a preview that is closed", () => {
       "emoji",
       // New with bots: the app asks for it only where there are bots.
       "botWork",
+      // The same of longer work.
+      "botTask",
       "at",
     ]);
   });

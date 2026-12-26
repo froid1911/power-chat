@@ -5792,7 +5792,9 @@ export class PowerChatApiSubgraph extends Subgraph {
       return isTheirs ? { task, state, conversation, viewer } : null;
     } catch (error) {
       // Not even that it is there.
-      if (error instanceof GraphQLError) return null;
+      const isRefusal =
+        error instanceof GraphQLError || error instanceof ForbiddenError;
+      if (isRefusal) return null;
       throw error;
     }
   }
