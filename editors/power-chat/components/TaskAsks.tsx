@@ -29,7 +29,7 @@ export function TaskAsks({
           className="h-2 w-2 shrink-0 rounded-full bg-[var(--pc-amber)]"
         />
         <span className="min-w-0 flex-1 truncate">{line}</span>
-        <span className="shrink-0 font-semibold group-hover:underline">
+        <span className="shrink-0 font-semibold group-hover:underline!">
           Open
         </span>
       </button>
