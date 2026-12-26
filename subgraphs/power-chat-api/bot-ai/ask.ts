@@ -303,10 +303,7 @@ class Work {
   }
 
   private tooDear(): Trouble {
-    return trouble(this.o.provider, "OTHER", {
-      message:
-        "This would cost more than one answer may. Ask for something smaller.",
-    });
+    return trouble(this.o.provider, "TOO_DEAR");
   }
 
   private nudge(why: "STEPS" | "COST", empty = false): Json {

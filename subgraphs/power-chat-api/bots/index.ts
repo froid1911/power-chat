@@ -58,7 +58,7 @@ import {
   usageOf,
   USUAL_TASK,
 } from "./store.js";
-import type { BotTaskRow, TaskFilter } from "./task-store.js";
+import { type BotTaskRow, type TaskFilter, tasksWhere } from "./task-store.js";
 import { MOST_SAID, type Person } from "./tasks.js";
 
 export { isBotMember, isCardId } from "./author.js";
@@ -362,7 +362,18 @@ export class Bots {
     this.assertOn();
     const db = await this.deps.db();
     const { id } = await this.own(db, serverId, botId);
-    return (await runsOf(db, id, before)).map(shownRun);
+    const runs = await runsOf(db, id, before);
+    const ids = runs.flatMap((run) => (run.task ? [run.id] : []));
+    const worked = new Map(
+      (await tasksWhere(db, { ids })).map((row) => [row.id, row.worked_ms]),
+    );
+    return runs.map((run) => ({
+      ...shownRun(run),
+      // Without the days that a task waited for somebody.
+      ...(worked.has(run.id)
+        ? { seconds: Math.round((worked.get(run.id) ?? 0) / 1000) }
+        : {}),
+    }));
   }
 
   async models(

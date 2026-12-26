@@ -785,14 +785,14 @@ describe("longer work", () => {
     }
     let stretch = 0;
     world.world.think = async (o) => {
-      const use = (name: string, args: object) =>
+      const call = (name: string, args: object) =>
         o.tools.find((tool) => tool.name === name)?.run(args, o.signal);
       stretch += 1;
       if (stretch > 1) return said("In euros.");
-      await use("start_task", { title: "Prices", steps: ["Read", "Write"] });
-      await use("note", { text: "Tom wants **4** euros" });
+      await call("start_task", { title: "Prices", steps: ["Read", "Write"] });
+      await call("note", { text: "Tom wants **4** euros" });
       const options = ["Euros", "Pounds"];
-      await use("ask_person", { question: "Which money?", options });
+      await call("ask_person", { question: "Which money?", options });
       return { ...said(""), endedBy: "PAUSE" } as Awaited<
         ReturnType<BotDeps["ai"]["askBot"]>
       >;

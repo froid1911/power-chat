@@ -1360,7 +1360,8 @@ export class Engine {
       const why = job.end || result.ok ? "TIMEOUT" : result.reason;
       const reason =
         job.end?.reason ?? (result.ok ? "It took too long." : result.message);
-      return this.giveUp(job, SORRY[why] ?? SORRY_AT_ALL, reason);
+      const words = why === "TOO_DEAR" && job.isKept ? NO_MONEY : SORRY[why];
+      return this.giveUp(job, words ?? SORRY_AT_ALL, reason);
     }
     if (turn.silent !== null) {
       return turn.reactions.length > 0

@@ -47,6 +47,8 @@ export type FailReason =
   | "TIMEOUT"
   | "STOPPED"
   | "UNREACHABLE"
+  /** It would cost more than it may. */
+  | "TOO_DEAR"
   | "OTHER";
 
 /** Why it didn't work. The message is for people: plain, no key, no code. */
