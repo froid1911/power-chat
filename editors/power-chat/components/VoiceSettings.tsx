@@ -45,6 +45,23 @@ function Report({
   );
 }
 
+/** Which speakers a phone lets the app choose from, should that not work. */
+function Speakers() {
+  const { routes, route, phase } = useVoice();
+  const [line, setLine] = useState("");
+  useEffect(() => {
+    void voice.routeReport().then(setLine);
+  }, [routes, route, phase]);
+  return (
+    <p
+      data-route-report
+      className="mt-3 text-[13px] leading-5 text-[var(--pc-text-3)]"
+    >
+      {line}
+    </p>
+  );
+}
+
 export function VoiceSettings({ onClose }: { onClose: () => void }) {
   const { guard, denoise } = useVoiceOptions();
   const { mic, phase } = useVoice();
@@ -93,6 +110,7 @@ export function VoiceSettings({ onClose }: { onClose: () => void }) {
           "Join a voice room and unmute to see what your microphone goes through."
         )}
       </p>
+      {phone && <Speakers />}
     </Modal>
   );
 }
