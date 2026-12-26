@@ -43,7 +43,10 @@ const CITED = new RegExp(
   "g",
 );
 /** A link or a mark that was cut in two with the text that it was in. */
-const CUT_MARK = /[ \t]*\[(?:\[[^\]\n]*\]?|[^\]\n]*\]\([^)\n]*)?…?$/;
+const CUT_MARK = /[ \t]*\[(?:\[[^\]\n]*\]?|[^\]\n]*\]\([^)\n]*|[d\d,; ]*)?…?$/;
+/** A mark with one bracket on each side, as the AI sometimes writes it. */
+const HALF_MARK =
+  /`[^`\n]*`|(?<![[\\!])\[(?<ids>\s*d\d+(?:\s*[,;]\s*d\d+)*\s*)\](?![\](:])/g;
 const FENCE = /(```[\s\S]*?(?:```|$))/;
 
 /** What an id stands for; null where there are no apps, and so no ids. */
@@ -101,8 +104,13 @@ export function numbered(
     const number = `[${at + 1}]`;
     return links !== "NONE" && !inCode ? `${number}(<${linkTo(doc)}>)` : number;
   };
+  const whole = (part: string) =>
+    part.replace(HALF_MARK, (found: string, ...of: unknown[]) => {
+      const { ids } = of.at(-1) as { ids?: string };
+      return ids?.match(/d\d+/g)?.every(named) ? `[[${ids}]]` : found;
+    });
   const parts = text.split(FENCE).map((part, at) =>
-    part.replace(CITED, (...match) => {
+    (at % 2 === 1 ? part : whole(part)).replace(CITED, (...match) => {
       const { blank, mark, words, id } = match.at(-1) as Record<
         "blank" | "mark" | "words" | "id",
         string | undefined
@@ -220,6 +228,10 @@ export function withoutMarks(text: string, named: Named): Numbered {
 export const jobLink = (id: string, title: string) =>
   `[${harmlessName(title)}](<?job=${encoded(id)}>)`;
 
+/** The same for a change that it proposes in another app. */
+export const changeLink = (id: string, title: string) =>
+  `[${harmlessName(title)}](<?change=${encoded(id)}>)`;
+
 /** The line under an answer that leads to a private one. */
 export const askPrivately = (botMember: string, questionId: string) =>
   `[Ask me privately](<?ask=${encoded(botMember)}&message=${encoded(questionId)}>)`;
@@ -242,7 +254,11 @@ const lineTo = (what: string) =>
     "g",
   );
 const PRIVATE_OFFER = lineTo("ask");
-const OFFER = lineTo("(?:ask|job)");
+const OFFER = lineTo("(?:ask|job|change)");
+const CHANGE = new RegExp(
+  String.raw`\[(${NAME})\]\(<\?change=([\w-]+)>\)`,
+  "g",
+);
 
 const unescaped = (name: string) => name.replace(/\\([*_~`[\]<>#|])/g, "$1");
 
@@ -255,7 +271,9 @@ function placeIn(address: string): Place | "OFFER" | null {
   const documentId = search.get("document");
   if (driveId && documentId) return { driveId, documentId };
   const isOffer =
-    search.has("job") || (search.has("ask") && search.has("message"));
+    search.has("job") ||
+    (address.startsWith("?") && search.has("change")) ||
+    (search.has("ask") && search.has("message"));
   return isOffer ? "OFFER" : null;
 }
 
@@ -270,6 +288,22 @@ export const withoutAppLinks = (text: string): string =>
           ? ""
           : words,
     );
+
+/** The changes that a text has cards for. */
+export const changesIn = (text: string): string[] =>
+  [...text.matchAll(CHANGE)].map(([, , id]) => id);
+
+/** An earlier answer with what became of the changes that it proposed. */
+export const withStands = (
+  text: string,
+  standOf: (id: string) => string | undefined,
+): string =>
+  text.replace(CHANGE, (whole, title: string, id: string) => {
+    const stand = standOf(id);
+    return stand === undefined
+      ? whole
+      : `(Card for a change, ${JSON.stringify(unescaped(title))}: ${stand})`;
+  });
 
 /** The documents that a text leads to. */
 export const placesIn = (text: string): Place[] =>
@@ -310,7 +344,7 @@ export function asMarks(
 
 /** A message for where links mean nothing, as in a notification: [1]. */
 export const citesAsText = (text: string): string =>
-  /\]\(<\?(?:drive|ask|job)=/.test(text)
+  /\]\(<\?(?:drive|ask|job|change)=/.test(text)
     ? text
         .replace(LIST, "")
         .replace(PRIVATE_OFFER, "")

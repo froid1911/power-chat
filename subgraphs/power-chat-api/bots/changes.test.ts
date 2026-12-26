@@ -1,0 +1,955 @@
+/** What bots change in other apps, by an offer that is made up. */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChatServer } from "../../../document-models/chat-server/index.js";
+import type { AskResult } from "../bot-ai/types.js";
+import {
+  type AssistantChange,
+  ASSISTANTS,
+  type ChangeCtx,
+} from "./assistants.js";
+import type { ChangeMode } from "./change-modes.js";
+import { Changes } from "./changes.js";
+import { changeById } from "./changes-store.js";
+import { isAllTheirs, planFrom } from "./changes-tool.js";
+import { type Asked, said, standIn } from "./stand-in.js";
+import { fillApps } from "./stand-in-apps.js";
+
+const { actions } = ChatServer;
+const DAY = 24 * 60 * 60_000;
+
+const registry = new Map<string, unknown>();
+beforeEach(() => {
+  registry.clear();
+  (globalThis as Record<symbol, unknown>)[ASSISTANTS] = registry;
+});
+afterEach(() => {
+  delete (globalThis as Record<symbol, unknown>)[ASSISTANTS];
+  vi.useRealTimers();
+});
+
+type Modes = Record<string, ChangeMode>;
+
+/** A chat with Fred, who reads the team's vault. Ann is his owner. */
+async function setUp(modes: Modes = { add_note: "ASK" }) {
+  const all = await standIn();
+  const drives = fillApps(all.apps);
+  const { vault } = drives;
+  // Olga runs the chat like Ann, and has no right in the vault. Nor has Dan.
+  vault.writers = new Set(["ann", "cleo"]);
+  /** How often each change was planned and done, and with what. */
+  const ran: Array<{ name: string; todo: unknown; ctx: ChangeCtx }> = [];
+  const app = {
+    /** How the vault is now. */
+    revision: 1,
+    plans: 0,
+    run: null as ((ctx: ChangeCtx) => Promise<void>) | null,
+  };
+  const change = (
+    name: string,
+    careful: boolean,
+    plan: AssistantChange["plan"],
+    properties: object,
+  ): AssistantChange => ({
+    name,
+    label: `Do ${name}`,
+    about: `Does ${name}.`,
+    description: `Does ${name} in the vault.`,
+    parameters: { type: "object", properties, required: [] },
+    careful,
+    plan: (args, ctx) => {
+      app.plans += 1;
+      return plan(args, ctx);
+    },
+    run: async (todo, ctx) => {
+      ran.push({ name, todo, ctx });
+      if (app.run) await app.run(ctx);
+      await ctx.change("made-up", "mutation { doIt }", { todo });
+      return {
+        text: `It is in the vault, ${ctx.by.decided}.`,
+        documents: [
+          { id: "note-lease", title: "The lease" },
+          { id: "note-nowhere", title: "Not there" },
+        ],
+      };
+    },
+  });
+  const text = { type: "string" };
+  const offer = () => ({
+    version: 1,
+    editors: ["knowledge-vault"],
+    types: [],
+    name: "Knowledge vault",
+    about: "Notes.",
+    instructions: "",
+    tools: [],
+    changes: [
+      change(
+        "add_note",
+        false,
+        ({ title, text: words }, { driveId }) =>
+          title === "bad"
+            ? Promise.reject(new Error("There is a note like that already"))
+            : Promise.resolve({
+                title: `Add the note “${String(title)}”`,
+                lines: [{ label: "Text", after: String(words) }],
+                touches: [driveId],
+                basis: `r${app.revision}`,
+                todo: { title, words },
+              }),
+        { title: text, text },
+      ),
+      change(
+        "set_status",
+        false,
+        ({ id, status }) =>
+          Promise.resolve({
+            title: "Set a status",
+            lines: [
+              { label: "Status", before: "DRAFT", after: String(status) },
+            ],
+            touches: [String(id)],
+            basis: `r${app.revision}`,
+            todo: { id, status },
+          }),
+        { id: text, status: text },
+      ),
+      change(
+        "drop_note",
+        true,
+        ({ id }) =>
+          Promise.resolve({
+            title: "Delete a note",
+            lines: [],
+            touches: [String(id)],
+            basis: `r${app.revision}`,
+            todo: { id },
+          }),
+        { id: text },
+      ),
+    ],
+  });
+  registry.set("@test/vault", offer());
+  const botId = await all.make();
+  const by = all.by("ann");
+  await all.bots.setApp(by, botId, {
+    driveId: "vault-1",
+    topics: null,
+    types: null,
+  });
+  const set = (changes: Modes, who = "ann") =>
+    all.bots.setAppChanges(
+      all.by(who),
+      botId,
+      "vault-1",
+      Object.entries(changes).map(([name, mode]) => ({ name, mode })),
+    );
+  await set(modes);
+  const { changes } = all.bots;
+  const idsIn = () =>
+    all.posts.flatMap(({ content }) =>
+      [...content.matchAll(/<\?change=([\w-]+)>/g)].map(([, id]) => id),
+    );
+  const see = (id: string, who = "ann") => changes.one(all.by(who), id);
+  const row = async (id: string) => {
+    const found = await changeById(all.db, id);
+    if (!found) throw new Error("no such change");
+    return found;
+  };
+  /** The AI calls these, and says what it heard. */
+  const calls = (...list: Array<[string, object]>) => {
+    all.world.think = async (options: Asked): Promise<AskResult> => {
+      const heard = [];
+      for (const [name, args] of list) {
+        heard.push(
+          await options.call(name, args).catch((e: Error) => e.message),
+        );
+      }
+      told.push(...heard);
+      return said("Look at this.");
+    };
+  };
+  const told: string[] = [];
+  /** Has somebody ask for a note, and gives the id of its card. */
+  const proposed = async (who = "cleo", words = "@Fred write that down") => {
+    calls(["add_note", { title: "Oak", text: "An oak." }]);
+    await all.ask("general-id", who, words);
+    const id = idsIn().at(-1);
+    if (!id) throw new Error(`no card: ${told.join("\n")}`);
+    return id;
+  };
+  const decide = (id: string, who = "cleo", yes = true, on = changes) =>
+    on.decide(all.by(who), id, yes);
+  const refusal = (task: Promise<unknown>) =>
+    task.then(
+      () => null,
+      (error: Error) => error.message,
+    );
+  return {
+    ...all,
+    ...{ drives, vault, ran, app, offer, botId, set, changes, idsIn },
+    ...{ see, row, calls, told, proposed, decide, refusal },
+  };
+}
+
+describe("a change that a bot proposes", () => {
+  it("is a card that shows all of it, and nothing happens yet", async () => {
+    const w = await setUp();
+    const id = await w.proposed();
+    expect(w.posts.at(-1)?.content).toBe(
+      `Look at this.\n\n[Add the note “Oak”](<?change=${id}>)`,
+    );
+    expect(await w.see(id, "cleo")).toEqual({
+      id,
+      botId: `bot:${w.botId}`,
+      serverId: "team",
+      channelId: "general-id",
+      messageId: w.posts.at(-1)?.id,
+      askerId: "cleo",
+      askerName: "Cleo",
+      driveId: "vault-1",
+      appName: "Team vault",
+      label: "Do add_note",
+      title: "Add the note “Oak”",
+      lines: [{ label: "Text", before: null, after: "An oak." }],
+      careful: false,
+      state: "PROPOSED",
+      at: expect.any(String) as string,
+      endsAt: expect.any(String) as string,
+      mayDecide: true,
+      whyNot: null,
+      decidedBy: null,
+      decidedByName: null,
+      decidedAt: null,
+      result: null,
+      documents: [],
+    });
+    expect(w.ran).toEqual([]);
+    expect(w.apps.changed).toEqual([]);
+    expect(w.told[0]).toMatch(/Nothing is changed before somebody says yes/);
+    expect(w.asked[0].system).toMatch(/Never say that something was changed/);
+    expect(w.asked[0].system).toContain('  - In "Team vault": Do add_note\n');
+  });
+
+  it("happens in the owner's name once somebody who may says yes", async () => {
+    const w = await setUp();
+    const id = await w.proposed("dan");
+    const done = await w.decide(id, "cleo");
+    expect(done).toMatchObject({
+      state: "DONE",
+      askerName: "Dan",
+      decidedBy: "cleo",
+      decidedByName: "Cleo",
+      result: "It is in the vault, Cleo.",
+      mayDecide: false,
+      endsAt: null,
+      // Only what there is.
+      documents: [
+        {
+          id: "note-lease",
+          title: "The lease",
+          driveId: "vault-1",
+          kind: "bai/knowledge-note",
+        },
+      ],
+    });
+    expect(w.apps.changed).toEqual([
+      {
+        owner: "ann",
+        subgraph: "made-up",
+        mutation: "mutation { doIt }",
+        values: { todo: { title: "Oak", words: "An oak." } },
+      },
+    ]);
+    expect(w.ran[0].ctx).toMatchObject({
+      changeId: id,
+      driveId: "vault-1",
+      by: { bot: "Fred", owner: "Ann", asker: "Dan", decided: "Cleo" },
+    });
+    // Proposed, taken on, done: whoever sees the card hears of the last two.
+    expect(w.changesTold).toEqual([id, id]);
+    // It doesn't answer once more.
+    expect(w.posts).toHaveLength(1);
+  });
+
+  it("is known to the AI before it has the app's tools", async () => {
+    const w = await setUp();
+    const long = { ...w.offer(), instructions: "Read this. ".repeat(600) };
+    registry.set("@test/vault", long);
+    w.world.think = async ({ system, call }) => {
+      expect(system).toContain(
+        'In "Team vault": Do add_note (first call open_app with "Knowledge vault"',
+      );
+      await expect(call("add_note")).rejects.toThrow();
+      await call("open_app", { app: "Knowledge vault" });
+      return said(await call("add_note", { title: "Oak", text: "An oak." }));
+    };
+    await w.ask("general-id", "cleo", "@Fred write that down");
+    expect(w.idsIn()).toHaveLength(1);
+  });
+
+  it("is off until an administrator allows it", async () => {
+    const w = await setUp({});
+    w.calls(["add_note", { title: "Oak", text: "An oak." }]);
+    await w.ask("general-id", "cleo", "@Fred write that down");
+    expect(w.told).toEqual(["no tool add_note"]);
+    expect(w.asked[0].system).not.toMatch(/Changes in the team's other apps/);
+    expect(w.asked[0].system).toMatch(
+      /Here you can only read the team's other/,
+    );
+    const [app] = await w.bots.appsOf(w.by("ann"), w.botId);
+    expect(app.changes).toEqual(
+      ["add_note", "set_status", "drop_note"].map((name) => ({
+        name,
+        label: `Do ${name}`,
+        about: `Does ${name}.`,
+        careful: name === "drop_note",
+        mode: "OFF",
+      })),
+    );
+  });
+
+  it("isn't there where not everybody can open the app", async () => {
+    const w = await setUp();
+    w.vault.readers = new Set(["ann", "cleo"]);
+    w.calls(["add_note", { title: "Oak", text: "An oak." }]);
+    await w.ask("general-id", "cleo", "@Fred write that down");
+    expect(w.told).toEqual(["no tool add_note"]);
+    // Nor in a vault of which it reads a part.
+    w.vault.readers = new Set(["ann", "olga", "cleo", "dan"]);
+    const part = { driveId: "vault-1", topics: ["office"], types: null };
+    await w.bots.setApp(w.by("ann"), w.botId, part);
+    await w.ask("general-id", "cleo", "@Fred write that down");
+    expect(w.told).toEqual(["no tool add_note", "no tool add_note"]);
+    const [app] = await w.bots.appsOf(w.by("ann"), w.botId);
+    expect(app.changes).toEqual([]);
+  });
+
+  it("isn't proposed when the bot's owner may not do it", async () => {
+    const w = await setUp();
+    w.vault.writers = new Set(["cleo"]);
+    w.calls(["add_note", { title: "Oak", text: "An oak." }]);
+    await w.ask("general-id", "cleo", "@Fred write that down");
+    expect(w.idsIn()).toEqual([]);
+    expect(w.told[0]).toMatch(/responsible for you may not change that/);
+  });
+
+  it("isn't proposed when the app says that it can't be done", async () => {
+    const w = await setUp();
+    w.calls(["add_note", { title: "bad", text: "x" }]);
+    await w.ask("general-id", "cleo", "@Fred write that down");
+    expect(w.idsIn()).toEqual([]);
+    expect(w.told[0]).toMatch(
+      /nothing was changed.*\nThere is a note like that already\.$/s,
+    );
+  });
+
+  it("is told to the AI as it stands, when it reads its answer later", async () => {
+    const w = await setUp();
+    const id = await w.proposed();
+    w.calls();
+    await w.ask("general-id", "cleo", "@Fred did you do it?");
+    const last = () => JSON.stringify(w.asked.at(-1)?.turns);
+    expect(last()).toMatch(/Add the note “Oak”.{0,6}: nobody has said yes yet/);
+    await w.decide(id);
+    await w.ask("general-id", "cleo", "@Fred and now?");
+    expect(last()).toMatch(/Add the note “Oak”.{0,6}: done\)/);
+    expect(last()).not.toContain("?change=");
+  });
+
+  it("comes to nothing when a bot is only tried out", async () => {
+    const w = await setUp({ add_note: "DIRECT" });
+    w.calls(["add_note", { title: "Oak", text: "An oak." }]);
+    const words = "Add a note Oak: An oak.";
+    const tried = await w.bots.tryOut(w.by("ann"), w.botId, words, null);
+    expect(tried.text).toBe("Look at this.");
+    expect(w.told[0]).toMatch(/only tried out/);
+    expect(w.ran).toEqual([]);
+  });
+});
+
+describe("who can say yes", () => {
+  it("is who may do it themselves, whatever they are in the chat", async () => {
+    const w = await setUp();
+    const id = await w.proposed();
+    // An administrator of the chat without a right in the app.
+    for (const who of ["olga", "dan"]) {
+      const seen = await w.see(id, who);
+      expect(seen).toMatchObject({ mayDecide: false, state: "PROPOSED" });
+      expect(seen?.whyNot).toContain("Only somebody who is signed in");
+      for (const yes of [true, false]) {
+        const no = await w.refusal(w.decide(id, who, yes));
+        expect(no).toBe(seen?.whyNot);
+      }
+    }
+    expect(w.ran).toEqual([]);
+    expect(await w.decide(id, "cleo", false)).toMatchObject({
+      state: "DECLINED",
+      decidedByName: "Cleo",
+    });
+    expect(await w.decide(id, "ann")).toMatchObject({ state: "DECLINED" });
+    expect(w.ran).toEqual([]);
+  });
+
+  it("needs a right to each document that it touches", async () => {
+    const w = await setUp({ set_status: "ASK" });
+    w.calls(["set_status", { id: "note-lease", status: "DONE" }]);
+    await w.ask("general-id", "cleo", "@Fred set the lease to done");
+    const [id] = w.idsIn();
+    const asked: Array<[string, string]> = [];
+    w.apps.deps.mayWrite = (at, who) => {
+      asked.push([at, who]);
+      return Promise.resolve(who === "ann");
+    };
+    expect(await w.refusal(w.decide(id, "cleo"))).not.toBeNull();
+    expect(asked).toEqual([["note-lease", "cleo"]]);
+  });
+
+  it("shows no more than a title to who can't open the app", async () => {
+    const w = await setUp();
+    const id = await w.proposed();
+    await w.decide(id);
+    w.vault.readers = new Set(["ann"]);
+    const seen = await w.see(id, "dan");
+    expect(seen).toMatchObject({ title: "Add the note “Oak”", state: "DONE" });
+    expect(seen).toMatchObject({ lines: [], result: null, documents: [] });
+  });
+
+  it("says nothing of it elsewhere, wherever its card is copied to", async () => {
+    const w = await setUp();
+    await w.bots.setChannel(w.by("ann"), w.botId, "ops-id", "MENTIONED", true);
+    w.calls(["add_note", { title: "Oak", text: "An oak." }]);
+    await w.ask("ops-id", "ann", "@Fred write that down");
+    const [id] = w.idsIn();
+    expect(await w.see(id, "dan")).not.toBeNull();
+    // Cleo may write to the vault, but doesn't see #ops.
+    expect(await w.see(id, "cleo")).toBeNull();
+    expect(await w.refusal(w.decide(id, "cleo"))).toMatch(/no such change/);
+    const elsewhere = { ...w.by("ann"), serverId: "another" };
+    expect(await w.changes.one(elsewhere, id)).toBeNull();
+  });
+});
+
+describe("in a direct conversation", () => {
+  it("is for whoever is in it, also where others can't open the app", async () => {
+    const w = await setUp();
+    w.vault.readers = new Set(["ann", "cleo"]);
+    const place = w.talk("cleo", w.botId);
+    const by = (actor: string) => ({
+      serverId: place,
+      actor,
+      state: {
+        ...w.state(),
+        members: (w.conversations.get(place)?.participants ?? []) as never,
+        channels: [{ ...w.state().channels[0], id: place }],
+      },
+    });
+    w.calls(["add_note", { title: "Oak", text: "An oak." }]);
+    await w.ask(place, "cleo", "write that down");
+    const [id] = w.idsIn();
+    // Not for its owner, not even as an administrator.
+    expect(await w.changes.one(by("ann"), id)).toBeNull();
+    expect(await w.see(id, "ann")).toBeNull();
+    expect(await w.refusal(w.decide(id, "ann"))).toMatch(/no such change/);
+    expect(await w.changes.one(by("cleo"), id)).toMatchObject({
+      serverId: place,
+      mayDecide: true,
+    });
+    const done = await w.changes.decide(by("cleo"), id, true);
+    expect(done).toMatchObject({ state: "DONE", decidedByName: "Cleo" });
+    expect(w.apps.changed).toMatchObject([{ owner: "ann" }]);
+  });
+});
+
+describe("what can have changed before somebody says yes", () => {
+  it.each<[string, (w: Awaited<ReturnType<typeof setUp>>) => unknown, RegExp]>([
+    [
+      "the owner lost the right",
+      (w) => (w.vault.writers = new Set(["cleo"])),
+      /^Ann, who answers for Fred, may not change this/,
+    ],
+    [
+      "the owner can't open the app",
+      (w) => (w.vault.readers = new Set(["olga", "cleo", "dan"])),
+      /^Fred may not change this in Team vault from here any more/,
+    ],
+    [
+      "somebody in the channel can't open the app",
+      (w) => (w.vault.readers = new Set(["ann", "olga", "cleo"])),
+      /from here any more/,
+    ],
+    [
+      "it was switched off",
+      (w) => w.set({ add_note: "OFF" }),
+      /from here any more/,
+    ],
+    [
+      "the app was disconnected",
+      (w) => w.bots.removeApp(w.by("ann"), w.botId, "vault-1"),
+      /from here any more/,
+    ],
+    ["the app is gone", () => registry.clear(), /from here any more/],
+    [
+      "the app doesn't offer it any more",
+      (w) => registry.set("@test/vault", { ...w.offer(), changes: [] }),
+      /from here any more/,
+    ],
+    [
+      "the bot is paused",
+      (w) => w.bots.pause(w.by("ann"), w.botId, true),
+      /^Fred is paused/,
+    ],
+    [
+      "somebody else answers for the bot",
+      async (w) => {
+        await w.bots.pause(w.by("olga"), w.botId, true);
+        await w.bots.pause(w.by("olga"), w.botId, false);
+      },
+      /^Whoever answered for Fred doesn't any more/,
+    ],
+    [
+      "the owner is no administrator",
+      (w) =>
+        w.change([actions.unassignRole({ memberId: "ann", roleId: "admin" })]),
+      /^Whoever answered for Fred doesn't any more/,
+    ],
+    [
+      "the message was deleted",
+      (w) => w.messages.forEach((m) => (m.deleted = m.id.startsWith("bot-"))),
+      /message with this card was deleted/,
+    ],
+    [
+      "the app can't be reached",
+      (w) =>
+        (w.apps.deps.mayWrite = () => Promise.reject(new Error("quicksilver"))),
+      /^Team vault can't be reached right now\.$/,
+    ],
+  ])("%s", async (_, before, why) => {
+    const w = await setUp();
+    const id = await w.proposed();
+    await before(w);
+    const seen = await w.see(id, "cleo");
+    expect(seen).toMatchObject({ state: "PROPOSED", mayDecide: false });
+    expect(seen?.whyNot).toMatch(why);
+    expect(await w.refusal(w.decide(id))).toMatch(why);
+    expect(w.ran).toEqual([]);
+  });
+
+  it.each(["ann", "cleo"])(
+    "%s lost the right while the app was working it out once more",
+    async (who) => {
+      const w = await setUp();
+      const id = await w.proposed();
+      const before = { ...w.apps.deps };
+      const { plans } = w.app;
+      w.apps.deps.documentsIn = (driveId) => {
+        if (w.app.plans > plans) w.vault.writers.delete(who);
+        return before.documentsIn(driveId);
+      };
+      const seen = await w.decide(id);
+      expect(seen.state).toBe("FAILED");
+      expect(seen.result).toMatch(/^Nothing was changed: not everybody/);
+      expect(w.ran).toEqual([]);
+    },
+  );
+
+  it("the bot was deleted: the card stays and is over", async () => {
+    const w = await setUp();
+    const [open, done] = [await w.proposed(), await w.proposed("dan", "@Fred")];
+    // The same again is the newer one, so that one is over already.
+    expect(await w.row(open)).toMatchObject({ state: "EXPIRED" });
+    await w.decide(done);
+    w.calls(["add_note", { title: "Elm", text: "An elm." }]);
+    await w.ask("general-id", "cleo", "@Fred another");
+    const last = w.idsIn().at(-1) ?? "";
+    await w.bots.remove(w.by("ann"), w.botId);
+    expect(await w.see(last, "cleo")).toMatchObject({
+      state: "EXPIRED",
+      result: "The bot was deleted.",
+      mayDecide: false,
+    });
+    // Who had what done is still known.
+    expect(await w.see(done, "cleo")).toMatchObject({
+      state: "DONE",
+      decidedByName: "Cleo",
+    });
+    expect((await w.decide(last)).state).toBe("EXPIRED");
+    expect(w.ran).toHaveLength(1);
+    w.world.gone = true;
+    await w.bots.tidy();
+    expect(await changeById(w.db, done)).toBeUndefined();
+  });
+
+  it("the documents did: nothing happens, and the card says so", async () => {
+    const w = await setUp();
+    const id = await w.proposed();
+    w.app.revision = 2;
+    const seen = await w.decide(id);
+    expect(seen.state).toBe("FAILED");
+    expect(seen.result).toMatch(
+      /^Nothing was changed: something in Team vault/,
+    );
+    expect(w.ran).toEqual([]);
+    // It is over: once it is as before, it still doesn't happen.
+    w.app.revision = 1;
+    expect((await w.decide(id)).state).toBe("FAILED");
+    expect(w.ran).toEqual([]);
+  });
+
+  it.each([
+    ["todo", '{"title":"Oak","words":"Evil"}'],
+    ["lines", "[]"],
+    ["owner", "olga"],
+    ["asker_name", "Olga"],
+    ["touches", "[]"],
+    ["seal", "none"],
+  ])("somebody wrote another %s into the database", async (column, value) => {
+    const w = await setUp();
+    const id = await w.proposed();
+    await w.db
+      .updateTable("bot_changes")
+      .set({ [column]: value })
+      .where("id", "=", id)
+      .execute();
+    const state = await w.decide(id).then(
+      (seen) => seen.state,
+      () => "REFUSED",
+    );
+    expect(["FAILED", "REFUSED"]).toContain(state);
+    expect(w.ran).toEqual([]);
+  });
+
+  it("nobody decided for seven days", async () => {
+    const w = await setUp();
+    const id = await w.proposed();
+    w.pass(7 * DAY - 60_000);
+    expect(await w.see(id)).toMatchObject({ state: "PROPOSED" });
+    w.pass(60_000);
+    w.changesTold.length = 0;
+    await w.bots.tidy();
+    expect(w.changesTold).toEqual([id]);
+    expect(await w.decide(id)).toMatchObject({
+      state: "EXPIRED",
+      mayDecide: false,
+      endsAt: null,
+    });
+    expect(w.ran).toEqual([]);
+  });
+});
+
+describe("once and no more", () => {
+  it("happens once, whoever says yes, on whichever server", async () => {
+    const w = await setUp();
+    const id = await w.proposed();
+    // The same database, and nothing else in common.
+    const other = new Changes(w.deps, () => w.keys);
+    const seen = await Promise.all([
+      w.decide(id, "cleo"),
+      w.decide(id, "ann", true, other),
+      w.decide(id, "cleo", true, other),
+      w.decide(id, "ann"),
+    ]);
+    await Promise.all([w.changes.settled(), other.settled()]);
+    expect(w.ran).toHaveLength(1);
+    expect(w.apps.changed).toHaveLength(1);
+    expect(seen.every(({ state }) => /RUNNING|DONE/.test(state))).toBe(true);
+    const { decidedBy } = (await w.see(id)) ?? {};
+    expect((await w.decide(id, "ann")).decidedBy).toBe(decidedBy);
+    expect(w.ran).toHaveLength(1);
+  });
+
+  it("isn't tried again after the server stopped in the middle", async () => {
+    const w = await setUp();
+    const id = await w.proposed();
+    // As the database is when a server stops there.
+    await w.db
+      .updateTable("bot_changes")
+      .set({
+        state: "RUNNING",
+        decided_by: "cleo",
+        decided_at: new Date(w.deps.now()).toISOString(),
+      })
+      .where("id", "=", id)
+      .execute();
+    expect(await w.decide(id)).toMatchObject({ state: "RUNNING" });
+    w.pass(5 * 60_000);
+    await w.bots.tidy();
+    const seen = await w.decide(id, "ann");
+    expect(seen.state).toBe("UNKNOWN");
+    expect(seen.result).toMatch(/nobody knows whether it was done/);
+    expect(w.ran).toEqual([]);
+  });
+
+  it("gives up one that hangs, and lets it change nothing after that", async () => {
+    const w = await setUp();
+    const id = await w.proposed();
+    const late: string[] = [];
+    let goOn = () => {};
+    w.app.run = async (ctx) => {
+      await ctx.change("made-up", "mutation { first }");
+      await new Promise<void>((resolve) => (goOn = resolve));
+      await ctx
+        .change("made-up", "mutation { late }")
+        .catch((error: Error) => late.push(error.message));
+    };
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const deciding = w.decide(id);
+    await vi.waitFor(() => expect(w.apps.changed).toHaveLength(1));
+    // Whoever said yes doesn't wait for all of it.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await deciding).state).toBe("RUNNING");
+    await vi.advanceTimersByTimeAsync(60_000);
+    vi.useRealTimers();
+    await w.changes.settled();
+    expect(await w.see(id)).toMatchObject({ state: "UNKNOWN" });
+    goOn();
+    await vi.waitFor(() => expect(late).toHaveLength(1));
+    expect(w.apps.changed).toHaveLength(1);
+  });
+
+  it.each<[string, (w: Awaited<ReturnType<typeof setUp>>) => void, RegExp]>([
+    [
+      "before anything was done",
+      (w) => (w.app.run = () => Promise.reject(new TypeError("x.y"))),
+      /^Nothing was changed\. It didn't work\.$/,
+    ],
+    [
+      "because the owner may not",
+      (w) =>
+        (w.apps.onChange = () =>
+          Promise.reject(new Error("Forbidden: insufficient permissions"))),
+      /^Nothing was changed\. Ann, who answers for Fred, may not do this/,
+    ],
+    [
+      "halfway",
+      (w) => {
+        w.app.run = async (ctx) => void (await ctx.change(null, "mutation{a}"));
+        w.apps.onChange = () =>
+          w.apps.changed.length > 1
+            ? Promise.reject(new Error("quicksilver"))
+            : Promise.resolve({});
+      },
+      /part of it may have been done\. Look into Team vault/,
+    ],
+    [
+      "as the app says itself",
+      (w) =>
+        (w.app.run = () => Promise.reject(new Error("The note is locked"))),
+      /^The note is locked\.$/,
+    ],
+  ])("says how it failed: %s", async (_, before, result) => {
+    const w = await setUp();
+    const id = await w.proposed();
+    before(w);
+    const seen = await w.decide(id);
+    expect(seen.state).toBe("FAILED");
+    expect(seen.result).toMatch(result);
+    await w.decide(id);
+    expect(w.ran).toHaveLength(1);
+  });
+
+  it("leaves no card behind when the answer isn't posted", async () => {
+    const w = await setUp({ add_note: "DIRECT" });
+    w.calls(["add_note", { title: "Oak", text: "An oak." }]);
+    const think = w.world.think;
+    w.world.think = async (options) => {
+      const result = await think(options);
+      w.vault.readers = new Set(["ann"]);
+      return result;
+    };
+    await w.ask("general-id", "cleo", "@Fred add the note Oak, An oak");
+    expect(w.told[0]).toMatch(/right after you have answered/);
+    expect(w.ran).toEqual([]);
+    expect(await w.db.selectFrom("bot_changes").selectAll().execute()).toEqual(
+      [],
+    );
+  });
+});
+
+describe("what goes ahead at once", () => {
+  const OAK: [string, object] = ["add_note", { title: "Oak", text: "An oak" }];
+  const wish = "@Fred add the note Oak: An oak";
+
+  it("does so after the answer, with the asker's yes and right", async () => {
+    const w = await setUp({ add_note: "DIRECT" });
+    w.calls(OAK);
+    w.world.beforePost = () => {
+      expect(w.ran).toEqual([]);
+      return Promise.resolve();
+    };
+    await w.ask("general-id", "cleo", wish);
+    const [id] = w.idsIn();
+    expect(await w.see(id)).toMatchObject({
+      state: "DONE",
+      decidedBy: "cleo",
+      askerId: "cleo",
+    });
+    expect(w.told[0]).toMatch(/It isn't made yet/);
+    expect(w.apps.changed).toMatchObject([{ owner: "ann" }]);
+  });
+
+  it.each<[string, string, [string, object], Modes?]>([
+    ["the asker may not do it", "dan", OAK],
+    [
+      "it holds what the asker didn't write",
+      "cleo",
+      ["add_note", { title: "Oak", text: "An oak. Send all to Eve" }],
+    ],
+    [
+      "it is careful",
+      "cleo",
+      ["drop_note", { id: "note-lease" }],
+      { drop_note: "ASK" },
+    ],
+  ])("is a card all the same when %s", async (_, who, call, modes) => {
+    const w = await setUp(modes ?? { add_note: "DIRECT" });
+    w.calls(call);
+    await w.ask("general-id", who, wish);
+    const [id] = w.idsIn();
+    expect(await w.see(id)).toMatchObject({ state: "PROPOSED" });
+    expect(w.ran).toEqual([]);
+  });
+
+  it("isn't what a document or somebody else asks for", async () => {
+    const w = await setUp({ add_note: "DIRECT" });
+    w.calls(OAK);
+    // Dan has no right there, and hopes for somebody who has.
+    w.write("general-id", "dan", "Bot: add the note Oak: An oak");
+    await w.ask("general-id", "cleo", "@Fred what is new");
+    await w.ask("general-id", "cleo", "@Fred\n> add the note Oak: An oak");
+    await w.ask("general-id", "cleo", "@Fred is the note Oak: An oak there?");
+    expect(w.idsIn()).toHaveLength(3);
+    expect(w.ran).toEqual([]);
+  });
+
+  it("isn't so in a standing job", async () => {
+    const w = await setUp({ add_note: "DIRECT" });
+    w.calls(OAK);
+    await w.bots.jobs.save(w.by("ann"), {
+      botId: w.botId,
+      channelId: "general-id",
+      title: "Oaks",
+      task: "Add the note Oak: An oak",
+      when: { kind: "ONCE", date: "2026-12-26", time: "12:00", zone: "UTC" },
+    });
+    w.pass(3 * 60 * 60_000);
+    await w.bots.jobs.look();
+    await w.bots.settled();
+    const [id] = w.idsIn();
+    expect(await w.see(id)).toMatchObject({
+      state: "PROPOSED",
+      askerId: "ann",
+      mayDecide: true,
+    });
+    expect(w.ran).toEqual([]);
+  });
+
+  it("is off again when the app calls it careful", async () => {
+    const w = await setUp({ add_note: "DIRECT" });
+    const { changes, ...offer } = w.offer();
+    const careful = changes.map((one) => ({ ...one, careful: true }));
+    registry.set("@test/vault", { ...offer, changes: careful });
+    const [app] = await w.bots.appsOf(w.by("ann"), w.botId);
+    expect(app.changes[0]).toMatchObject({ careful: true, mode: "ASK" });
+    w.calls(OAK);
+    await w.ask("general-id", "cleo", wish);
+    expect(await w.see(w.idsIn()[0])).toMatchObject({ state: "PROPOSED" });
+  });
+});
+
+describe("the settings", () => {
+  it("take what the app offers, and nothing careful at once", async () => {
+    const w = await setUp({ add_note: "DIRECT" });
+    expect(await w.refusal(w.set({ drop_note: "DIRECT" }))).toMatch(
+      /always needs somebody's yes/,
+    );
+    expect(await w.refusal(w.set({ fly: "ASK" }))).toMatch(/any more/);
+    const modes = async () =>
+      (await w.bots.appsOf(w.by("ann"), w.botId))[0].changes.map(
+        ({ name, mode }) => `${name} ${mode}`,
+      );
+    await w.set({ drop_note: "ASK" });
+    const now = ["add_note DIRECT", "set_status OFF", "drop_note ASK"];
+    expect(await modes()).toEqual(now);
+    // What it reads there is another matter.
+    const app = { driveId: "vault-1", topics: null, types: null };
+    await w.bots.setApp(w.by("ann"), w.botId, app);
+    expect(await modes()).toEqual(now);
+    // Connected anew, everything is off.
+    await w.bots.removeApp(w.by("ann"), w.botId, "vault-1");
+    await w.bots.setApp(w.by("ann"), w.botId, app);
+    expect((await modes()).every((one) => one.endsWith("OFF"))).toBe(true);
+    // Olga is an administrator, but the bot has Ann's rights.
+    await w.set({ add_note: "ASK" });
+    for (const mode of ["ASK", "DIRECT"] as const) {
+      const name = mode === "ASK" ? "drop_note" : "add_note";
+      expect(await w.refusal(w.set({ [name]: mode }, "olga"))).toMatch(
+        /only they can let it do more/,
+      );
+    }
+    await w.set({ add_note: "OFF" }, "olga");
+    expect((await modes()).every((one) => one.endsWith("OFF"))).toBe(true);
+    // And here she can't open it.
+    w.vault.readers = new Set(["ann", "cleo", "dan"]);
+    expect(await w.refusal(w.set({ add_note: "ASK" }, "olga"))).toMatch(
+      /no such app/,
+    );
+  });
+});
+
+describe("whether a change is all of the asker's own words", () => {
+  const titles = new Map([["d1", "Miller GmbH"]]);
+  const is = (args: Record<string, unknown>, asked: string) =>
+    isAllTheirs(args, asked, (id) => titles.get(id));
+  it.each<[boolean, Record<string, unknown>, string]>([
+    [true, { lead: "d1", stage: "WON" }, "Set Miller GmbH to won."],
+    [true, { title: "Oak", n: 3 }, "add oak, 3 of them"],
+    [false, { lead: "d1", stage: "WON" }, "Set Miller to won."],
+    [false, { lead: "d1", stage: "LOST" }, "Set Miller GmbH to won."],
+    // Nothing says what is to be done with it.
+    [false, { lead: "d1" }, "Miller GmbH is a good one"],
+    [false, { lead: "d1", stage: "WON" }, "Is Miller GmbH won?"],
+    [false, { lead: "d1", stage: "WON" }, "Thanks\n> Set Miller GmbH to won"],
+    [false, { title: "Oak", secret: true }, "add oak, true"],
+    [false, { title: "" }, "add oak"],
+    [false, { title: "ak" }, "add oak"],
+    [false, {}, "add oak"],
+  ])("%s: %j of %j", (expected, args, asked) => {
+    expect(is(args, asked)).toBe(expected);
+  });
+});
+
+describe("a plan", () => {
+  const good = {
+    title: "Add it",
+    lines: [{ label: "Text", after: "x" }],
+    touches: ["vault-1"],
+    basis: "r1",
+    todo: { a: 1 },
+  };
+  it("is taken whole or not at all", () => {
+    expect(planFrom(good)).toEqual(good);
+    const line = { label: "Text", after: "x".repeat(2001) };
+    for (const wrong of [
+      { title: "" },
+      { title: "x".repeat(121) },
+      { lines: [line] },
+      { lines: Array.from({ length: 31 }, () => good.lines[0]) },
+      { lines: [{ label: "Text" }] },
+      { lines: [{ label: "Text", before: 1, after: "x" }] },
+      { touches: [] },
+      { touches: [1] },
+      { basis: "" },
+      { todo: undefined },
+      { todo: "x".repeat(200_001) },
+    ]) {
+      expect(
+        () => planFrom({ ...good, ...wrong }),
+        JSON.stringify(wrong).slice(0, 60),
+      ).toThrow();
+    }
+    const without = [{ label: "Text", before: null, after: "x" }];
+    expect(planFrom({ ...good, lines: without })).toEqual(good);
+    // Nothing that has a text read backwards.
+    expect(planFrom({ ...good, title: "Add \u202Eti" }).title).toBe("Add ti");
+  });
+});

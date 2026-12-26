@@ -105,6 +105,8 @@ export type ChatFeatures = {
   botJobs?: boolean;
   /** Whether longer work gets a card and a room; an older one doesn't say. */
   botTasks?: boolean;
+  /** Whether bots can change something in other apps. */
+  botChanges?: boolean;
 };
 /** How a webhook makes sure that a message comes from its service. */
 export type WebhookSignature = "NONE" | "GITHUB" | "STRIPE" | "TOKEN" | "HMAC";
@@ -614,6 +616,21 @@ export type BotApp = {
   closedIn: Array<{ channelId: string; people: string[]; more: number }>;
   addedAt: string;
   addedByName: string;
+  /** What the app lets bots change; an older server doesn't say. */
+  changes?: BotAppChange[];
+};
+/** Never, only once somebody says yes, or at once when they are asked to. */
+export type BotChangeMode = "OFF" | "ASK" | "DIRECT";
+/** One kind of change that an app offers. */
+export type BotAppChange = {
+  name: string;
+  /** "Add a source" */
+  label: string;
+  /** One sentence. */
+  about: string;
+  /** Can't be undone, or much depends on it: never at once. */
+  careful: boolean;
+  mode: BotChangeMode;
 };
 /** An app that a bot could read, or reads already. */
 export type BotAppChoice = Pick<
@@ -725,6 +742,55 @@ export type BotEntry = {
 /** What a bot wrote down while it worked, the oldest first. */
 export type BotRoom = { task: BotTask; entries: BotEntry[] };
 
+/** What a bot would change in another app, or has changed, as its card shows it. */
+export type BotChange = {
+  id: string;
+  /** With its `bot:`. */
+  botId: string;
+  serverId: string;
+  channelId: string;
+  /** The card. */
+  messageId: string;
+  askerId: string;
+  askerName: string;
+  driveId: string;
+  /** "Team vault" */
+  appName: string;
+  /** What kind of change: "Add a source". */
+  label: string;
+  title: string;
+  /** Exactly what happens; empty for whoever can't open the app. */
+  lines: Array<{ label: string; before: string | null; after: string }>;
+  careful: boolean;
+  state:
+    | "PROPOSED"
+    | "RUNNING"
+    | "DONE"
+    | "DECLINED"
+    | "FAILED"
+    /** Interrupted: it may have happened or not. */
+    | "UNKNOWN"
+    | "EXPIRED";
+  at: string;
+  /** Until when somebody can decide. */
+  endsAt: string | null;
+  /** Whether the viewer can let it happen or decline it, and if not, why. */
+  mayDecide: boolean;
+  whyNot: string | null;
+  decidedBy: string | null;
+  decidedByName: string | null;
+  decidedAt: string | null;
+  /** A sentence: what came of it, or why nothing did. */
+  result: string | null;
+  documents: Array<{
+    id: string;
+    title: string;
+    driveId: string;
+    /** Its document type. */
+    kind: string | null;
+  }>;
+};
+
 /** What a bot does by itself, at a time that somebody set. */
 export type BotJob = {
   id: string;
@@ -792,7 +858,9 @@ export type ChatEvent = {
     /** Something about a bot's longer work changed. */
     | "BOT_TASK"
     /** A standing job of a bot changed: ask again. */
-    | "BOT_JOB";
+    | "BOT_JOB"
+    /** A change that a bot proposed went on: decided, done, or over. */
+    | "BOT_CHANGE";
   serverId: string;
   channelId: string | null;
   messageId: string | null;
@@ -804,6 +872,8 @@ export type ChatEvent = {
   botWork?: BotWork | null;
   /** What BOT_TASK is about; only asked for where there are tasks. */
   botTask?: BotTask | null;
+  /** What BOT_CHANGE is about; only asked for where there are changes. */
+  botChange?: BotChange | null;
   at: string;
 };
 
@@ -818,6 +888,7 @@ const BOT =
   "id memberId name color picture purpose instructions examples owner ownerName standing createdAt lastAt ai { provider keyHint keySetByName keySetAt keyExpiresAt keyLimitUsd keyPage } model modelName strictPrivacy makesPictures channels { channelId listening since quiet } askers askerIds directAskers directAskerIds monthlyLimitUsd dailyLimitUsd questionsPerPerson spentMonthUsd spentTodayUsd questionsToday";
 const BOT_APP =
   "driveId name appName kind open topics types { type name count on note } known closedIn { channelId people more } addedAt addedByName";
+const BOT_APP_CHANGES = " changes { name label about careful mode }";
 const BOT_FACE =
   "id name color picture purpose examples owner ownerName awake awayWhy mayAsk directMessages channelIds quietChannelIds textsGoTo";
 const BOT_WORK =
@@ -826,6 +897,8 @@ const FILE = "id ref fileName mimeType sizeBytes width height";
 const BOT_TASK =
   "id botId serverId channelId messageId questionId jobId askerId askerName title state steps { text state } doing startedAt workedSeconds updatedAt endedAt endedWhy files costUsd resultId ask { id question options anyone at } revision";
 const BOT_ENTRY = `id at kind authorId authorName text options askId file { ${FILE} }`;
+const BOT_CHANGE =
+  "id botId serverId channelId messageId askerId askerName driveId appName label title lines { label before after } careful state at endsAt mayDecide whyNot decidedBy decidedByName decidedAt result documents { id title driveId kind }";
 const BOT_JOB =
   "id botId serverId channelId title task when { kind date days dayOfMonth time zone } nextAt lastAt lastResult lastWhy lastMessageId state pausedWhy running madeBy madeByName madeAt mayChange";
 const REPLY =
@@ -944,6 +1017,8 @@ const withoutPins = new Set<string>();
 const withBotApps = new Set<string>();
 /** Those whose bots do longer work, likewise. */
 const withBotTasks = new Set<string>();
+/** Those whose bots can change something in other apps, likewise. */
+const withBotChanges = new Set<string>();
 /** What a server offers, in the order in which it learned to. */
 const NEWER_FEATURES = [
   "webhooks",
@@ -952,6 +1027,7 @@ const NEWER_FEATURES = [
   "botApps",
   "botTasks",
   "botJobs",
+  "botChanges",
 ];
 /** Fields that a server turned out not to have; asked for again after a reload. */
 const withoutNewer = new Set<string>();
@@ -963,10 +1039,16 @@ const withoutNewer = new Set<string>();
  */
 const botsAt = createKnownAt("power-chat:bots-at");
 const tasksAt = createKnownAt("power-chat:bot-tasks-at");
+const changesAt = createKnownAt("power-chat:bot-changes-at");
 /** What a stream is asked for besides, in the order a server learned it. */
 const MORE_EVENTS = [
   { at: botsAt, field: "botWork", fields: `botWork { ${BOT_WORK} }` },
   { at: tasksAt, field: "botTask", fields: `botTask { ${BOT_TASK} }` },
+  {
+    at: changesAt,
+    field: "botChange",
+    fields: `botChange { ${BOT_CHANGE} }`,
+  },
 ];
 function createKnownAt(key: string) {
   const listeners = new Set<() => void>();
@@ -1352,6 +1434,9 @@ export class ChatApi {
       if (features.botTasks) withBotTasks.add(this.graphqlBase);
       else withBotTasks.delete(this.graphqlBase);
       tasksAt.set(this.graphqlBase, features.botTasks !== undefined);
+      if (features.botChanges) withBotChanges.add(this.graphqlBase);
+      else withBotChanges.delete(this.graphqlBase);
+      changesAt.set(this.graphqlBase, features.botChanges !== undefined);
       return features;
     } catch (error) {
       if ((error as ChatApiError).code === "UNREACHABLE") throw error;
@@ -1991,6 +2076,10 @@ export class ChatApi {
   private get hasTasks(): boolean {
     return withBotTasks.has(this.graphqlBase);
   }
+  private get appFields(): string {
+    const changes = withBotChanges.has(this.graphqlBase);
+    return `${BOT_APP}${changes ? BOT_APP_CHANGES : ""}`;
+  }
   private get botFields(): string {
     return `${BOT}${this.readsApps ? " apps" : ""}${this.hasTasks ? " taskLimitUsd taskMinutes" : ""}`;
   }
@@ -2121,6 +2210,32 @@ export class ChatApi {
     );
   }
 
+  /** What cards of changes show; those that are gone are left out. */
+  async botChanges(ids: string[]): Promise<BotChange[]> {
+    const data = await this.call<Record<string, BotChange | null>>(
+      `query($viewerId:String!,${ids.map((_, i) => `$id${i}:String!`).join()}){ ${ids
+        .map(
+          (_, i) =>
+            `c${i}:powerChatBotChange(id:$id${i},viewerId:$viewerId){ ${BOT_CHANGE} }`,
+        )
+        .join(" ")} }`,
+      {
+        viewerId: this.viewerId,
+        ...Object.fromEntries(ids.map((id, i) => [`id${i}`, id])),
+      },
+    );
+    return Object.values(data).filter((change) => change !== null);
+  }
+
+  /** Lets one happen, or declines it; whoever came second gets what came of it. */
+  async decideBotChange(id: string, yes: boolean): Promise<BotChange> {
+    const data = await this.call<{ powerChatDecideBotChange: BotChange }>(
+      `mutation($id:String!,$userId:String!,$yes:Boolean!){ powerChatDecideBotChange(id:$id,userId:$userId,yes:$yes){ ${BOT_CHANGE} } }`,
+      { id, userId: this.viewerId, yes },
+    );
+    return data.powerChatDecideBotChange;
+  }
+
   /** Makes a bot, or changes the one with that id. */
   async saveBot(
     serverId: string,
@@ -2249,7 +2364,7 @@ export class ChatApi {
     botId: string,
   ): Promise<BotApp[]> {
     const data = await this.call<{ powerChatBotApps: BotApp[] }>(
-      `query($serverId:String!,$userId:String!,$botId:String!){ powerChatBotApps(serverId:$serverId,userId:$userId,botId:$botId){ ${BOT_APP} } }`,
+      `query($serverId:String!,$userId:String!,$botId:String!){ powerChatBotApps(serverId:$serverId,userId:$userId,botId:$botId){ ${this.appFields} } }`,
       { serverId, userId, botId },
     );
     return data.powerChatBotApps;
@@ -2277,7 +2392,7 @@ export class ChatApi {
     reads: { topics: string[] | null; types: string[] | null },
   ): Promise<BotApp[]> {
     const data = await this.call<{ powerChatSetBotApp: BotApp[] }>(
-      `mutation($serverId:String!,$userId:String!,$botId:String!,$driveId:String!,$topics:[String!],$types:[String!]){ powerChatSetBotApp(serverId:$serverId,userId:$userId,botId:$botId,driveId:$driveId,topics:$topics,types:$types){ ${BOT_APP} } }`,
+      `mutation($serverId:String!,$userId:String!,$botId:String!,$driveId:String!,$topics:[String!],$types:[String!]){ powerChatSetBotApp(serverId:$serverId,userId:$userId,botId:$botId,driveId:$driveId,topics:$topics,types:$types){ ${this.appFields} } }`,
       { serverId, userId, botId, driveId, ...reads },
     );
     return data.powerChatSetBotApp;
@@ -2290,10 +2405,25 @@ export class ChatApi {
     driveId: string,
   ): Promise<BotApp[]> {
     const data = await this.call<{ powerChatRemoveBotApp: BotApp[] }>(
-      `mutation($serverId:String!,$userId:String!,$botId:String!,$driveId:String!){ powerChatRemoveBotApp(serverId:$serverId,userId:$userId,botId:$botId,driveId:$driveId){ ${BOT_APP} } }`,
+      `mutation($serverId:String!,$userId:String!,$botId:String!,$driveId:String!){ powerChatRemoveBotApp(serverId:$serverId,userId:$userId,botId:$botId,driveId:$driveId){ ${this.appFields} } }`,
       { serverId, userId, botId, driveId },
     );
     return data.powerChatRemoveBotApp;
+  }
+
+  /** What a bot may change in an app that it reads. */
+  async setBotAppChanges(
+    serverId: string,
+    userId: string,
+    botId: string,
+    driveId: string,
+    changes: Array<Pick<BotAppChange, "name" | "mode">>,
+  ): Promise<BotApp[]> {
+    const data = await this.call<{ powerChatSetBotAppChanges: BotApp[] }>(
+      `mutation($serverId:String!,$userId:String!,$botId:String!,$driveId:String!,$changes:[PowerChatBotAppChangeInput!]!){ powerChatSetBotAppChanges(serverId:$serverId,userId:$userId,botId:$botId,driveId:$driveId,changes:$changes){ ${this.appFields} } }`,
+      { serverId, userId, botId, driveId, changes },
+    );
+    return data.powerChatSetBotAppChanges;
   }
 
   /** Not paused any more, it is the caller who answers for it. */

@@ -7,7 +7,7 @@ import type { PHDocument } from "document-model";
 import type { AppDrive, AppsDeps } from "./apps.js";
 
 type Page = { results: PHDocument[]; next?: () => Promise<Page> };
-type Node = { kind: string; documentType?: string };
+type Node = { id: string; kind: string; documentType?: string };
 
 export type AppSource = {
   read: {
@@ -43,12 +43,22 @@ export type AppSource = {
     data?: Record<string, unknown> | null;
     errors?: ReadonlyArray<{ message: string }>;
   }>;
+  canWrite(documentId: string, address: string): Promise<boolean>;
+  /** Has a subgraph here change something, as someone. */
+  change(
+    subgraph: string,
+    mutation: string,
+    variables: Record<string, unknown>,
+    address: string,
+  ): ReturnType<AppSource["ask"]>;
 };
 
 const DRIVES = ["powerhouse/document-drive", "powerhouse/reactor-drive"];
 const VAULT_SUBGRAPH = "knowledge-graph";
+/** The Switchboard's own, which reads any document. */
+const ALL_DOCUMENTS = "r";
 const NODES_A_PAGE = 100;
-/** A vault that doesn't answer keeps nobody waiting for longer. */
+/** An app that doesn't answer keeps nobody waiting for longer. */
 const PATIENCE_MS = 20_000;
 
 /** Grants go to wallets. A guest can read what anybody can. */
@@ -86,7 +96,46 @@ export function appsOn(source: AppSource): AppsDeps {
     id === (await source.archiveId()) ||
     (await read.find({ type: "powerchat/chat-server", parentId: id })).results
       .length > 0;
+  const documentsIn = async (driveId: string) => {
+    const types = new Map<string, string>();
+    let cursor: string | undefined = "";
+    while (cursor !== undefined) {
+      const page: { results: Node[]; nextCursor?: string } =
+        await read.drives.listNodes(driveId, undefined, {
+          cursor,
+          limit: NODES_A_PAGE,
+        });
+      for (const { id, documentType } of page.results) {
+        if (documentType) types.set(id, documentType);
+      }
+      cursor = page.nextCursor;
+    }
+    return types;
+  };
+  const ask: AppsDeps["ask"] = async (owner, subgraph, query, values = {}) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tooLong = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("no answer in time")),
+        PATIENCE_MS,
+      );
+    });
+    try {
+      const { data, errors } = await Promise.race([
+        source.ask(subgraph ?? ALL_DOCUMENTS, query, values, walletOf(owner)),
+        tooLong,
+      ]);
+      if (errors?.length || !data) {
+        throw new Error(errors?.at(0)?.message ?? "no answer");
+      }
+      return data;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   return {
+    documentsIn,
+    ask,
     async drives() {
       const found = await Promise.all(
         DRIVES.map(async (type) => all(await read.find({ type }))),
@@ -111,23 +160,32 @@ export function appsOn(source: AppSource): AppsDeps {
     },
     async typesIn(driveId) {
       const types = new Map<string, number>();
-      let cursor: string | undefined = "";
-      while (cursor !== undefined) {
-        const page: { results: Node[]; nextCursor?: string } =
-          await read.drives.listNodes(driveId, undefined, {
-            cursor,
-            limit: NODES_A_PAGE,
-          });
-        for (const { documentType } of page.results) {
-          if (!documentType) continue;
-          types.set(documentType, (types.get(documentType) ?? 0) + 1);
-        }
-        cursor = page.nextCursor;
+      for (const type of (await documentsIn(driveId)).values()) {
+        types.set(type, (types.get(type) ?? 0) + 1);
       }
       return types;
     },
     mayRead: (documentId, memberId) =>
       source.canRead(documentId, walletOf(memberId)),
+    async mayWrite(documentId, memberId) {
+      const address = walletOf(memberId);
+      // Where everything is open, a guest is still nobody in particular.
+      return address !== undefined && source.canWrite(documentId, address);
+    },
+    async change(owner, subgraph, mutation, values = {}) {
+      const address = walletOf(owner);
+      if (!address) throw new Error("only a signed-in owner changes anything");
+      const { data, errors } = await source.change(
+        subgraph ?? ALL_DOCUMENTS,
+        mutation,
+        values,
+        address,
+      );
+      if (errors?.length || !data) {
+        throw new Error(errors?.at(0)?.message ?? "no answer");
+      }
+      return data;
+    },
     async readsAllIn(driveId, memberId) {
       if (!source.hasLists) return true;
       const address = walletOf(memberId);
@@ -145,26 +203,6 @@ export function appsOn(source: AppSource): AppsDeps {
         state: (state as { global?: unknown }).global ?? {},
       }));
     },
-    async askVault(owner, query, variables) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const tooLong = new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error("no answer in time")),
-          PATIENCE_MS,
-        );
-      });
-      try {
-        const { data, errors } = await Promise.race([
-          source.ask(VAULT_SUBGRAPH, query, variables, walletOf(owner)),
-          tooLong,
-        ]);
-        if (errors?.length || !data) {
-          throw new Error(errors?.at(0)?.message ?? "no answer");
-        }
-        return data;
-      } finally {
-        clearTimeout(timer);
-      }
-    },
+    askVault: (owner, ...query) => ask(owner, VAULT_SUBGRAPH, ...query),
   };
 }

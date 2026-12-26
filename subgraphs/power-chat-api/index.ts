@@ -145,6 +145,7 @@ import * as botAi from "./bot-ai/index.js";
 import { KeyBox } from "./bot-ai/index.js";
 import type { AppsDeps } from "./bots/apps.js";
 import { appsOn } from "./bots/app-source.js";
+import { asUser, mutateHere } from "./mutate-here.js";
 import { citesAsText } from "./bots/cites.js";
 import {
   type BotDeps,
@@ -155,6 +156,7 @@ import {
   type MemberChange,
 } from "./bots/index.js";
 import { botIdOf } from "./bots/author.js";
+import { type ChangesBy, noChange } from "./bots/changes.js";
 import { isNoJob, type JobsBy, noJob } from "./bots/jobs.js";
 import { isBefore, isOnPage, pageOf, searchOf } from "./bots/reading.js";
 import type { Task } from "./bots/kinds.js";
@@ -245,6 +247,8 @@ import {
   PowerChatBotFace,
   PowerChatBotListening,
   PowerChatBotApp,
+  PowerChatBotAppChangeInput,
+  PowerChatBotChange,
   PowerChatBotAppChoice,
   PowerChatBotModel,
   PowerChatBotProvider,
@@ -2085,7 +2089,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         if (!isIn && !also?.includes(viewer)) return null;
         // Banned since the line opened: nothing more of this conversation.
         const out = await this.lockouts.shutOut(viewer, event.serverId);
-        return out ? null : event;
+        return out ? null : await this.withChange(event, viewer);
       } catch {
         return null;
       }
@@ -4454,6 +4458,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       botKeys: this.bots.keepsKeys,
       botApps: this.bots.isOn,
       botJobs: this.bots.isOn,
+      botChanges: this.bots.isOn,
       botTasks: this.bots.isOn,
     };
   }
@@ -4652,6 +4657,15 @@ export class PowerChatApiSubgraph extends Subgraph {
       jobEnded: (end) => this.bots.jobEnded(end),
       jobsChanged: (serverId, channelId) =>
         publish({ kind: "BOT_JOB", serverId, channelId, at: now() }),
+      changeTold: (serverId, channelId, messageId, changeId) =>
+        publish({
+          kind: "BOT_CHANGE",
+          serverId,
+          channelId,
+          messageId,
+          changeId,
+          at: now(),
+        }),
       tell: (botWork) => {
         const { serverId, channelId } = botWork;
         publish({ kind: "BOT_WORK", serverId, channelId, botWork, at: now() });
@@ -4687,15 +4701,25 @@ export class PowerChatApiSubgraph extends Subgraph {
         this.graphqlManager.executeSubgraph(subgraph, {
           query,
           variables,
-          ...(address && {
-            user: {
-              address,
-              chainId: 1,
-              networkId: "eip155",
-              appKey: "power-chat",
-            },
-          }),
+          ...(address && { user: asUser(address) }),
         }),
+      canWrite: (id, address) =>
+        authorization.canWrite(
+          id as Parameters<typeof authorization.canWrite>[0],
+          address,
+        ),
+      change: (name, mutation, variables, address) =>
+        mutateHere(
+          this.graphqlManager.getSubgraphByName(name),
+          { mutation, variables },
+          {
+            user: asUser(address),
+            headers: {},
+            db: this.relationalDb,
+            // No request is running that could lend its own.
+            clients: { read, write: this.reactorClient.write },
+          },
+        ),
     });
   }
 
@@ -4797,15 +4821,58 @@ export class PowerChatApiSubgraph extends Subgraph {
     request: Context,
     { id, userId }: { id: string; userId: string },
   ): Promise<JobsBy> {
-    const actor = this.actor(request, userId);
     const serverId = await this.bots.jobs.placeOf(id);
     if (serverId === null) throw noJob();
+    const by = await this.placeCaller(request, serverId, userId);
+    // One in a conversation of others is told like one that doesn't exist.
+    if (!by) throw noJob();
+    const vouch = (chat: ServerState) => this.assertVouchedFor(request, chat);
+    return { ...by, vouch };
+  }
+
+  /** The caller in a chat or a conversation; null if they aren't in it. */
+  private async placeCaller(
+    request: Context,
+    serverId: string,
+    userId: string,
+  ): Promise<ChangesBy | null> {
+    const actor = this.actor(request, userId);
     await this.assertCanUseServer(serverId, request, actor, "ANY");
     const { state } = await this.viewOf(request.clients.read, serverId, actor);
-    // One in a conversation of others is told like one that doesn't exist.
-    if (!isMember(state, actor)) throw noJob();
-    const vouch = (chat: ServerState) => this.assertVouchedFor(request, chat);
-    return { serverId, state, actor, vouch };
+    return isMember(state, actor) ? { serverId, state, actor } : null;
+  }
+
+  /** The same for a change that a bot proposed; null for whoever can't see it. */
+  async changesCaller(
+    request: Context,
+    { id, userId }: { id: string; userId: string },
+  ): Promise<ChangesBy | null> {
+    const serverId = await this.bots.changes.placeOf(id);
+    if (serverId === null) return null;
+    try {
+      return await this.placeCaller(request, serverId, userId);
+    } catch (error) {
+      // A card can be linked anywhere: elsewhere it says nothing.
+      if (error instanceof GraphQLError) return null;
+      throw error;
+    }
+  }
+
+  /** A BOT_CHANGE as one viewer may see it. */
+  private async withChange(
+    event: ChatEvent,
+    viewer: string,
+  ): Promise<ChatEvent> {
+    const { changeId, serverId } = event;
+    if (!changeId) return event;
+    const read = this.clientsOf(undefined).read;
+    const botChange = await this.viewOf(read, serverId, viewer)
+      .then(({ state }) =>
+        this.bots.changes.one({ serverId, state, actor: viewer }, changeId),
+      )
+      // They can still ask for it.
+      .catch(() => null);
+    return { ...event, botChange };
   }
 
   // ── webhooks ────────────────────────────────────────────────────────────
@@ -7014,6 +7081,60 @@ export class PowerChatApiSubgraph extends Subgraph {
             topics: topics ?? null,
             types: types ?? null,
           });
+        },
+      }),
+
+      schema.mutation("powerChatSetBotAppChanges", {
+        description:
+          "Says what a bot may change in an app that it reads: a mode for each kind of change named here, the others stay. Whatever is set, nothing happens that the bot's owner and whoever says yes couldn't do themselves. For the chat's administrators.",
+        args: {
+          serverId: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          botId: ph.String({ required: true }),
+          driveId: ph.String({ required: true }),
+          changes: ph.list(
+            ph.ref(PowerChatBotAppChangeInput, { required: true }),
+            { required: true },
+          ),
+        },
+        type: ph.list(ph.ref(PowerChatBotApp, { required: true }), {
+          required: true,
+        }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.botKeeper(request, args);
+          const { botId, driveId, changes } = args;
+          return subgraph.bots.setAppChanges(by, botId, driveId, changes);
+        },
+      }),
+
+      schema.query("powerChatBotChange", {
+        description:
+          "What a bot proposed to change in another app, as its card shows it. Null when it is gone, or was proposed where the viewer can't look. BOT_CHANGE events tell the rest.",
+        args: {
+          id: ph.String({ required: true }),
+          viewerId: ph.String({ required: true }),
+        },
+        type: ph.ref(PowerChatBotChange),
+        resolve: async ({ args, request, subgraph }) => {
+          const { id, viewerId: userId } = args;
+          const by = await subgraph.changesCaller(request, { id, userId });
+          return by && subgraph.bots.changes.one(by, id);
+        },
+      }),
+
+      schema.mutation("powerChatDecideBotChange", {
+        description:
+          "Has a proposed change happen, or turns it down: for whoever may change all of it in the app themselves. Whoever comes second gets what came of the first.",
+        args: {
+          id: ph.String({ required: true }),
+          userId: ph.String({ required: true }),
+          yes: ph.Boolean({ required: true }),
+        },
+        type: ph.ref(PowerChatBotChange, { required: true }),
+        resolve: async ({ args, request, subgraph }) => {
+          const by = await subgraph.changesCaller(request, args);
+          if (!by) throw noChange();
+          return subgraph.bots.changes.decide(by, args.id, args.yes);
         },
       }),
 
@@ -9298,7 +9419,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           user: { ...user, voiceChannelId: null, handSince: null },
         };
       }
-      return event;
+      return this.withChange(event, viewer);
     };
   }
 

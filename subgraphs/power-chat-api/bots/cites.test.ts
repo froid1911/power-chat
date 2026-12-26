@@ -5,10 +5,13 @@ import {
   askPrivately,
   citesAsText,
   harmlessName,
+  changeLink,
+  changesIn,
   jobLink,
   placesIn,
   withMarksAtIds,
   withoutAppLinks,
+  withStands,
 } from "./cites.js";
 import { writtenAs } from "./written.js";
 
@@ -74,6 +77,17 @@ it("numbers what an answer names, with a list for each app", () => {
 **From Sales**
 3. [Title lead]${row("sales-1", "lead", "powerbd%2Flead")}`);
   expect(docs).toEqual(["doc-two", "doc-one", "doc-lead"]);
+});
+
+it("takes a mark with one bracket on each side for one, if it was given", () => {
+  const { content, docs } = write("Four [d2]. Both [ d1, d2 ][d3].");
+  expect(content.split("\n")[0]).toBe(
+    `Four [1](${at("vault-1", "two")}). Both [2](${at("vault-1", "one")}) [1](${at("vault-1", "two")})[3](${at("sales-1", "lead")}).`,
+  );
+  expect(docs).toEqual(["doc-two", "doc-one", "doc-lead"]);
+  const others =
+    "Seat [d9], [d1, d9], `[d1]`, [d1](https://a.example), - [d1]: x and [D1]\n```\n[d1]\n```";
+  expect(write(others).content).toBe(others);
 });
 
 it("drops what wasn't given, and links that the AI made up", () => {
@@ -199,6 +213,30 @@ it("keeps cards for jobs to the server, and names them where links mean nothing"
   const message = `Here it is.\n\n${card}`;
   expect(asMarks(message, () => undefined)).toBe("Here it is.");
   expect(citesAsText(message)).toBe("Here it is.\n\nNumbers *of* the [week]");
+});
+
+it("keeps cards for changes to the server, and tells the AI how they stand", () => {
+  const card = changeLink("ab-1", "Add [this]");
+  expect(card).toBe("[Add \\[this\\]](<?change=ab-1>)");
+  expect(withoutAppLinks(`Done.\n${card}\nSee [this](?change=x).`)).toBe(
+    "Done.\nSee this.",
+  );
+  // Another site may have such an address.
+  const other = "[it](https://example.com/?change=5)";
+  expect(withoutAppLinks(other)).toBe(other);
+  const message = `Here it is.\n\n${card}`;
+  expect(citesAsText(message)).toBe("Here it is.\n\nAdd [this]");
+  expect(changesIn(message)).toEqual(["ab-1"]);
+  expect(withStands(message, () => "done")).toBe(
+    'Here it is.\n\n(Card for a change, "Add [this]": done)',
+  );
+  // One that nobody knows is gone, like those of jobs.
+  expect(
+    asMarks(
+      withStands(message, () => undefined),
+      () => undefined,
+    ),
+  ).toBe("Here it is.");
 });
 
 it("marks the ids that a note names without marks, and no others", () => {
