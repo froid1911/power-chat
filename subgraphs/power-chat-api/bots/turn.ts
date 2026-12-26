@@ -26,7 +26,8 @@ import {
   MOST_CHARTS,
 } from "./chart-place.js";
 import { CHART_INPUT, chartFrom } from "./chart.js";
-import { asMarks } from "./cites.js";
+import type { Draft, ProposingDeps } from "./changes-tool.js";
+import { asMarks, changesIn, withStands } from "./cites.js";
 import { JobTool, type JobToolDeps } from "./jobs-tool.js";
 import type { LastTime } from "./kinds.js";
 import type { ReadFile, ReadMessage } from "./message.js";
@@ -80,7 +81,10 @@ export type Memory = {
 export type TurnDeps = {
   /** The way to other apps, and what has to be asked behind it. */
   door: AppDoor;
-  apps: Pick<AppsDeps, "drive" | "typesIn" | "documentsIn" | "records">;
+  apps: Pick<
+    AppsDeps,
+    "drive" | "typesIn" | "documentsIn" | "records" | "mayWrite"
+  >;
   /** What the bot may read for this question, right now. */
   reach(): Promise<{ state: ServerState; reach: Reach }>;
   find(ids: string[]): Promise<ReadMessage[]>;
@@ -99,6 +103,11 @@ export type TurnDeps = {
   react: ((message: ReadMessage, emoji: string) => Promise<void>) | null;
   /** For proposing standing jobs; null where it is only tried out. */
   jobs: Pick<JobToolDeps, "known" | "mayRepeat" | "idOf"> | null;
+  /** For proposing changes in other apps. */
+  changes: Pick<ProposingDeps, "isTrial" | "askerId" | "idOf"> & {
+    /** How the changes with these ids stand, in a few words. */
+    stands(ids: string[]): Promise<ReadonlyMap<string, string>>;
+  };
   /** Keeps a file at once, for a task; null while it is none. */
   keep(): ((file: MadeFile) => Promise<void>) | null;
   /** The bytes of a file that a task made. */
@@ -193,6 +202,10 @@ export class Turn {
         const { members } = (await deps.reach()).state;
         return new Map(members.map(({ id, name }) => [id.toLowerCase(), name]));
       },
+      {
+        ...deps.changes,
+        asked: of.job ? null : (of.question?.content ?? null),
+      },
     );
     this.jobs = new JobTool({
       known: null,
@@ -207,6 +220,16 @@ export class Turn {
 
   get door(): AppDoor {
     return this.deps.door;
+  }
+  /** What it proposes to change, each with a card under the answer. */
+  get changes(): readonly Draft[] {
+    return this.apps.offers.drafts?.all ?? [];
+  }
+  /** All cards for under the answer. */
+  get links(): string {
+    return [this.jobs.links, this.apps.offers.drafts?.links]
+      .filter(Boolean)
+      .join("\n");
   }
   get read(): number {
     return this.counted.size;
@@ -311,7 +334,10 @@ export class Turn {
   /** What was said before, naming documents of apps as the AI does now. */
   async earlier(said: readonly string[]): Promise<string[]> {
     const { door } = this.deps;
-    const texts = said.map(chartsAsWords);
+    const stands = await this.deps.changes.stands(said.flatMap(changesIn));
+    const texts = said.map((text) =>
+      withStands(chartsAsWords(text), (id) => stands.get(id)),
+    );
     await this.apps.recall(texts);
     return texts.map((text) => asMarks(text, (...of) => door.idAt(...of)));
   }
@@ -437,9 +463,9 @@ export class Turn {
       jobs: job ? null : await this.jobs.standing(),
     });
     const tools = new Set(this.tools().map(({ name }) => name));
-    const { guides } = this.apps.offers;
+    const { guides, mayChange } = this.apps.offers;
     return {
-      system: rulesFor({ bot, chatName, tools, guides }),
+      system: rulesFor({ bot, chatName, tools, guides, mayChange }),
       parts: [
         { type: "text", text: more ? `${written}\n\n${more}` : written },
         ...(await this.picturesOf(looks, reach)),
@@ -770,7 +796,7 @@ export class Turn {
 
   private sayNothing(args: unknown) {
     const text = this.of.question?.content ?? this.of.text;
-    if (this.jobs.proposals.length > 0) {
+    if (this.jobs.proposals.length + this.changes.length > 0) {
       throw new Error("Say in a sentence what the card under it is for");
     }
     if (!this.of.job && this.reactions.length === 0 && !isMereThanks(text)) {

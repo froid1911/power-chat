@@ -123,6 +123,13 @@ export type BotDeps = Pick<TurnDeps, "find" | "page" | "search"> & {
   jobEnded(ended: JobEnd): void;
   /** Tells open apps that the standing jobs of a place are other ones now. */
   jobsChanged(placeId: string, channelId: string): void;
+  /** Tells open apps that a change a bot proposed is further than it was. */
+  changeTold(
+    placeId: string,
+    channelId: string,
+    messageId: string,
+    id: string,
+  ): void;
   /** Tells open apps what a bot is doing. */
   tell(work: Work): void;
   changed(serverId: string): void;
