@@ -947,13 +947,25 @@ describe("standing jobs", () => {
 
 describe("longer work", () => {
   /** A bot with a task in #general, or in the private #ops, that asks Cleo or Bob. */
-  const asking = async (place = "general", settings = {}, withFile = false) => {
+  const asking = async (
+    place: "general" | "ops" | "DIRECT" = "general",
+    settings = {},
+    withFile = false,
+  ) => {
     const world = await setUp();
     const posted = vi.fn(() => Promise.resolve());
     Object.defineProperty(world.api, "pushSender", { value: { posted } });
     const { team } = world;
-    const channelId = `${team}-${place}`;
     const botId = await world.make(settings);
+    const isDirect = place === "DIRECT";
+    const placeId = isDirect
+      ? await world.ask<string>("powerChatStartConversation", CLEO, {
+          serverId: team,
+          actorId: CLEO,
+          userIds: [`bot:${botId}`],
+        })
+      : team;
+    const channelId = isDirect ? placeId : `${team}-${place}`;
     if (place === "ops") {
       await world.ask("powerChatSetBotChannel", ANN, {
         ...world.admin,
@@ -980,14 +992,17 @@ describe("longer work", () => {
       >;
     };
     const who = place === "ops" ? ANN : CLEO;
-    const question = await world.post(who, "@Fred compare", { channelId });
+    const question = await world.post(who, "@Fred compare", {
+      serverId: placeId,
+      channelId,
+    });
     const tasksOf = (viewerId: string, more = {}) =>
       world.ask<Task[]>("powerChatBotTasks", viewerId, {
-        serverId: team,
+        serverId: placeId,
         viewerId,
         ...more,
       });
-    const [task] = await tasksOf(ANN);
+    const [task] = await tasksOf(who);
     const answer = (userId: string, more: object, address = userId) =>
       world.ask<boolean>("powerChatAnswerBotAsk", address, {
         taskId: task.id,
@@ -1087,6 +1102,30 @@ describe("longer work", () => {
     expect(await w.api.eventFilter(w.team, ANN)(event)).toEqual(event);
   });
 
+  it("is for the person alone in a direct conversation", async () => {
+    const w = await asking("DIRECT");
+    expect(w.task).toMatchObject({
+      serverId: w.channelId,
+      channelId: w.channelId,
+      askerId: CLEO,
+      state: "ASKING",
+    });
+    // Not for the chat's administrator, nor the bot's owner, who Ann is both.
+    expect(await failure(w.tasksOf(ANN))).not.toBeNull();
+    expect(await failure(w.tasksOf(ANN, { ids: [w.task.id] }))).not.toBeNull();
+    expect(await w.tasksOf(ANN, { serverId: w.team })).toEqual([]);
+    const ids = [w.task.id];
+    expect(await w.tasksOf(ANN, { serverId: w.team, ids })).toEqual([]);
+    expect(await w.room(ANN)).toBeNull();
+    for (const attempt of [w.answer(ANN, { option: 0 }), w.add(ANN, "x")]) {
+      expect(await failure(attempt)).toBe("This task isn't there any more.");
+    }
+    expect((await w.room(CLEO))?.task.id).toBe(w.task.id);
+    expect(await w.answer(CLEO, { text: "Francs" })).toBe(true);
+    await w.api.bots.settled();
+    expect((await w.tasksOf(CLEO, { ids }))[0].state).toBe("DONE");
+  });
+
   it("gives a file under its card to whoever sees the channel alone", async () => {
     setServerAttachments({
       preprocess: (_file: Blob, more: object) =>
@@ -1095,7 +1134,7 @@ describe("longer work", () => {
       download: () => Promise.resolve({ body: "1" }),
     } as unknown as ServerAttachments);
     onTestFinished(() => setServerAttachments(undefined));
-    for (const place of ["general", "ops"]) {
+    for (const place of ["general", "ops"] as const) {
       const w = await asking(place, {}, true);
       const { entries } = (await w.room(ANN)) as unknown as {
         entries: { file: { id: string } | null }[];
