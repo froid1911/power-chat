@@ -47,8 +47,9 @@ export function outranks(
   );
 }
 
-/** A wallet address as people compare it, or "guest". */
+/** A wallet address as people compare it, or "guest", or "bot". */
 export function shortId(id: string): string {
+  if (id.startsWith("bot:")) return "bot";
   return /^0x[0-9a-f]{40}$/i.test(id)
     ? `${id.slice(0, 6)}…${id.slice(-4)}`
     : "guest";

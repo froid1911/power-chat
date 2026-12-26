@@ -31,7 +31,7 @@ import {
 import { useNames } from "../lib/profiles.js";
 import { CloseIcon, PlayIcon } from "./icons.js";
 import { GifEmbed, PlayCard, useFile, useSeen } from "./MessageFiles.js";
-import { Avatar, WebhookBadge } from "./ui.js";
+import { Avatar, AuthorBadge } from "./ui.js";
 
 const BOX =
   "max-w-full rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)] max-md:w-full!";
@@ -53,10 +53,10 @@ const UNDO =
 
 function useLinkPreviews(message: ChatMessage): readonly LinkPreview[] {
   const { previews } = useChat();
-  const { id, content, deleted, pending, failed } = message;
+  const { id, authorId, content, deleted, pending, failed } = message;
   const has = useMemo(
-    () => showsLinks({ id, content, deleted, pending, failed }),
-    [id, content, deleted, pending, failed],
+    () => showsLinks({ id, authorId, content, deleted, pending, failed }),
+    [id, authorId, content, deleted, pending, failed],
   );
   useEffect(
     () => (has ? previews.show(id, content) : undefined),
@@ -531,7 +531,7 @@ function LinkedMessage(props: {
           size={20}
         />
         <span className="truncate text-[13.5px] font-semibold">{name}</span>
-        <WebhookBadge authorId={message.authorId} />
+        <AuthorBadge authorId={message.authorId} />
         <time
           dateTime={message.createdAt}
           className="shrink-0 text-[12px] text-[var(--pc-text-3)]"

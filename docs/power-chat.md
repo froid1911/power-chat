@@ -1,6 +1,6 @@
 # Power Chat
 
-A chat app in the style of Discord, built on Powerhouse: servers, channels (text, voice and announcement), roles and permissions, replies, reactions, edits, search, typing indicators and presence, and webhooks for services that write into a channel. Its history is built to grow to millions of messages without getting slower.
+A chat app in the style of Discord, built on Powerhouse: servers, channels (text, voice and announcement), roles and permissions, replies, reactions, edits, search, typing indicators and presence, webhooks for services that write into a channel, and bots that answer with an AI. Its history is built to grow to millions of messages without getting slower.
 
 ## Run it
 
@@ -114,7 +114,7 @@ The bars tell who sent it and when, its file name and size, and the words that c
 
 How it works: the app hashes and uploads the bytes with Connect's attachment client, then posts the message with each file's `attachment://` reference. Switchboard writes them into the bucket's `POST_MESSAGE` operation as `AttachmentRef` fields. Nobody downloads a file from the bucket directly: the Power Chat API serves it at `/api/@froid1911/power-chat/files/<message>/<file>`, after checking that the caller can read the chat's drive and see the message's channel, so a private channel's files stay with its members. Deleting a message stops serving its files.
 
-**Looking into files.** Text files of up to 512 KB show how they begin in the message: Markdown as it is meant, code in colours, CSV as a table, and a web page (`.html`) as the page itself (see below). The bar below unfolds and folds the file, switches between what it means and how it is written (`<>`), opens it large, and has the rest behind …: download, copy the text, wrap long lines, and share on a phone. All other files show as a card. A click on its name opens the file large where it can be shown, over nearly the whole window or a phone's whole screen, and downloads it otherwise.
+**Looking into files.** Text files of up to 512 KB show how they begin in the message: Markdown as it is meant, code in colours, CSV as a table, and a web page (`.html`) as the page itself (see below). A short file shows all of it, and a longer one is folded after 300 pixels. The bar below unfolds and folds the file, switches between what it means and how it is written (`<>`), opens it large, and has the rest behind …: download, copy the text, wrap long lines, and share on a phone. All other files show as a card. A click on its name opens the file large where it can be shown, over nearly the whole window or a phone's whole screen, and downloads it otherwise.
 
 | Files                                                                                                                   | Opened large                                                                                                                                                |
 | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -454,6 +454,65 @@ With the signature **HMAC**, a header (`X-Signature`, unless you name another) h
 
 **How it works.** Switchboard's own webhook service holds the addresses and checks the signatures; `webhooks.ts` in the API does the rest, and `webhook-formats.ts` turns what comes into Markdown. Settings, secrets and the list of deliveries are in tables of the API (`power-chat-webhooks`), not in documents, because everyone who can open the drive can read those. Whoever runs the Switchboard can read them. A message's author is `webhook:` and the webhook's id, which nobody can claim to be. Behind a proxy, set `PUBLIC_URL`; without it the server only knows the path of an address, and the app puts its own idea of the server's origin in front.
 
+## Bots
+
+A bot is a member of the chat that an AI writes for. Mention it, reply to it or write to it directly, and it answers, with what it finds in the channels it may read. It can react, attach files it wrote, and draw a picture, but only when it is asked for one: the server compares the words. The chat's administrators make bots in the server settings, up to 20 in a chat.
+
+**The AI.** Each bot has a key of its own: by signing in with OpenRouter, or an API key from OpenRouter, OpenAI, Anthropic, Google or xAI. The administrator picks the model. What a bot reads goes to that company, and members see which one it is. With **strict privacy**, only providers that keep nothing of it are used, and a model that nobody offers that way can't be chosen.
+
+**What it reads.** Only the channels on its list, each from the moment it was added, or everything if that is switched on. **Nobody learns something from a bot that they can't open themselves:**
+
+| Asked        | It uses                                             |
+| ------------ | --------------------------------------------------- |
+| in a channel | that channel, and the public ones on its list       |
+| directly     | the channels on its list that whoever asks can read |
+
+It also never reads what its owner can't. The server checks this each time the bot reads something, and once more just before it posts: if a channel turned private in between, the answer isn't posted. The prompt doesn't have to be obeyed for that. In a channel that is set to **reads only**, it never writes or reacts.
+
+**Other apps.** A bot can also read other drives on the same Switchboard: knowledge vaults, Power BD, and any other app. Administrators connect them one by one, up to 20 for a bot, and only drives that both they and the bot's owner can open. The chat's own drives can't be connected. A bot only reads there; it changes nothing.
+
+- **A knowledge vault** is searched by meaning, or by words while its model isn't there. All of it can be connected, or only some topics. If a note is contradicted or replaced by another, the bot is told of both.
+- **All other apps** are read record by record, and only the kinds of documents that are ticked. In Power BD, confidential items always stay out: the bot learns how many there are, and can't find a record by a word in them. In Grants, only calls and sources can be read, without how well a company fits and without what someone kept from AI there. Of an app that Power Chat doesn't know, nothing is ticked to begin with, because Power Chat can't tell which of its fields are private.
+
+The same rule holds as for channels, and it is checked at every look into an app and once more before posting:
+
+| Asked        | It uses an app only while                                                                     |
+| ------------ | --------------------------------------------------------------------------------------------- |
+| in a channel | everybody who can open that channel can open the app: all members in a public one, guests too |
+| directly     | whoever asks can open it                                                                      |
+
+The bot's owner has to be able to open it, too. In a channel where that isn't so, the bot says it and offers to be asked privately. "There is nothing about it" is also news, so an answer isn't posted either if an app that it looked into was closed in the meantime. A document that was closed by itself in an open drive stays out for everyone who can't open it.
+
+An answer has a small number for each document it rests on, and a list of them at the end. The server makes both, and only for documents that the bot really had in hand for this question.
+
+What a bot reads in an app goes to the AI's company, like what it reads in the chat. The list of what a bot did names the apps and counts the documents; it doesn't say which ones, or what was looked for. If an app can't be reached, the server's log says so without a word of its content.
+
+**When it answers.** Only to people: messages of bots and webhooks never wake one, so two bots can't talk each other into a bill. Editing a message doesn't either. When it starts on a question, it reacts to it with 👀, and that stays. While it answers someone else first, the message shows ⏳. Reply **Stop**, or use the button, and it stops. Any member who can write in a channel can make a bot quiet there; administrators make it loud again. Its `@everyone` and `@here` notify nobody, and it can notify at most three people in a message, only those who can read it. Its links get no preview, because the server would have to open an address that the AI made up.
+
+**When it is silent.** A bot works for its owner: the administrator who made it or took it over last. If they leave, are banned or lose the role, it stops until another administrator takes it over. Taking the bot out of the chat or banning it pauses it. If the provider refuses the key or there is no money left, the bot says so once a day, and tries again after ten minutes when it is asked.
+
+| Limit                                              | What happens then                                        |
+| -------------------------------------------------- | -------------------------------------------------------- |
+| Dollars a day and a month, for each bot            | It says that it is used up, once per channel and day     |
+| Questions a day, for each person                   | The same                                                 |
+| 2 questions of a person waiting                    | It says that it is still busy, once per channel and day  |
+| 4 answers at once on a server, 1 per bot and place | The others wait                                          |
+| 10 steps and 5 minutes for an answer               | It answers with what it has, or says that it didn't work |
+| 3,500 characters in a message                      | The whole text is attached as a file                     |
+| 10 files and 2 pictures for an answer              | The AI is told that there can't be more                  |
+| 8 looks into other apps and 40,000 characters      | The AI is told to answer from what it has                |
+| 10 documents named in a message                    | Further ones get no number                               |
+
+Days and months are those of UTC. A question sets money aside before it starts, so that several at once don't run past the limit together. What an answer cost counts even if nothing came of it.
+
+**What administrators see.** For 90 days, the list of what a bot did: who asked, where, how it ended, how many messages and documents it read and what it cost, but never what was said. **Try it** in the settings asks the bot without posting anything. It counts for the limits.
+
+**What stays out.** No groups, no calls, no roles, no memory of earlier questions beyond what is written in the chat.
+
+**On a server.** Keys are kept sealed with `PH_WORKFLOWS_SECRETS_MASTER_KEY` (64 hex digits, for example from `openssl rand -hex 32`), which Powerhouse's workflows use too. Without it, bots can't have keys and the settings say so. If it changes, every bot needs its key again. On your own computer, a file in `.ph` takes its place.
+
+**How it works.** A bot is a member `bot:` and an id, which nobody can claim to be. Everything else about it is in tables of the API (`power-chat-bots`), not in documents, because everyone who can open the drive can read those. The API looks at a message after it was stored, so posting never waits for a bot. An answer's id is made from the question and the bot: a repeat can't write twice. After a restart, open questions are taken up again unless they are older than an hour. Links to messages are only written for messages the bot really read.
+
 ## Voice rooms
 
 Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livekit.io) server: set `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`, and restart it. One's own server or LiveKit Cloud both work. Without the three, the app hides voice channels, the mic and the headphones; the channels stay in the server and show up once voice is there. On Vetra, the environment's **LiveKit** add-on sets all three.
@@ -555,6 +614,7 @@ The sounds are Power Chat's own, made of a few notes when they play (`editors/po
 - **Identity** is a guest id per browser unless the user signs in with Renown. Signed in, the app sends the Renown token and the API takes the caller's address from it instead of from the client; on an open Switchboard without authentication, the API trusts the id the client sends.
 - **One Switchboard process.** The event bus is in memory; several replicas need a shared pub/sub such as Redis behind the same interface. Who is active, and how recently each channel notified someone, are in memory too, so several replicas could send an extra notification. After a restart, whoever still had to be notified is, by each replica.
 - **Webhooks** count and wait in memory: with several replicas, each has its own limits and its own waiting line.
+- **Bots** wait their turn in memory too. With several replicas, each works on 4 answers at once, and a sign-in with OpenRouter has to end at the replica where it began. One that starts also takes up what another is working on: the answer still appears once, but costs twice.
 - **Production storage** should be Postgres (`PH_REACTOR_DATABASE_URL`, `DATABASE_URL`). PGlite caps write throughput, and a very long bulk import grows Vetra's memory.
 - **Deleting a message hides it but keeps its text in the operation history.** Real erasure works on whole documents; options are compacting a bucket into a new one or encrypting message text with keys kept outside the history.
 - **Very large servers.** Members live in the Chat Server document, which suits thousands of members, not hundreds of thousands. Reactor permission groups also cap at 1,000 members, which is why roles are evaluated by the API.
@@ -563,14 +623,16 @@ The sounds are Power Chat's own, made of a few notes when they play (`editors/po
 
 ## Where the code is
 
-| Path                                   | What it is                                                                                                                                   |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `document-models/chat-server/`         | Servers: profile, categories, channels, roles, members                                                                                       |
-| `document-models/message-bucket/`      | One bucket of a channel's history: post, edit, delete, react, seal                                                                           |
-| `processors/message-index/`            | Builds the `buckets`, `messages` and `reactions` tables from bucket operations                                                               |
-| `subgraphs/power-chat-api/`            | The API: history, search, posting with bucket rollover, permissions, presence, live events, read places and unread counts, synthetic history |
-| `subgraphs/power-chat-api/webhooks.ts` | What services write into channels; `webhook-formats.ts` reads Discord's, Slack's and GitHub's formats                                        |
-| `pieces/meetings/`                     | The workflow piece that brings recorded meetings to a knowledge vault                                                                        |
-| `editors/power-chat/`                  | The drive app: the chat UI                                                                                                                   |
-| `editors/power-chat/lib/readers/`      | Reads files into plain data in a worker (`file-worker.ts`); the `File*.tsx` components draw it                                               |
-| `hosts/switchboard/host.js`            | Declares the Power Chat and Power Chat Archive drives                                                                                        |
+| Path                                   | What it is                                                                                                                                                                                                                                               |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `document-models/chat-server/`         | Servers: profile, categories, channels, roles, members                                                                                                                                                                                                   |
+| `document-models/message-bucket/`      | One bucket of a channel's history: post, edit, delete, react, seal                                                                                                                                                                                       |
+| `processors/message-index/`            | Builds the `buckets`, `messages` and `reactions` tables from bucket operations                                                                                                                                                                           |
+| `subgraphs/power-chat-api/`            | The API: history, search, posting with bucket rollover, permissions, presence, live events, read places and unread counts, synthetic history                                                                                                             |
+| `subgraphs/power-chat-api/webhooks.ts` | What services write into channels; `webhook-formats.ts` reads Discord's, Slack's and GitHub's formats                                                                                                                                                    |
+| `subgraphs/power-chat-api/bots/`       | What bots may read (`reach.ts`), when they answer and what it costs (`engine.ts`), what they are told (`prompt.ts`) and can do (`turn.ts`), their settings (`index.ts`), and what they get of other apps (`apps.ts`; `known-apps.ts` for private fields) |
+| `subgraphs/power-chat-api/bot-ai/`     | Talking to OpenRouter and the other providers, models, prices, sealed keys                                                                                                                                                                               |
+| `pieces/meetings/`                     | The workflow piece that brings recorded meetings to a knowledge vault                                                                                                                                                                                    |
+| `editors/power-chat/`                  | The drive app: the chat UI                                                                                                                                                                                                                               |
+| `editors/power-chat/lib/readers/`      | Reads files into plain data in a worker (`file-worker.ts`); the `File*.tsx` components draw it                                                                                                                                                           |
+| `hosts/switchboard/host.js`            | Declares the Power Chat and Power Chat Archive drives                                                                                                                                                                                                    |

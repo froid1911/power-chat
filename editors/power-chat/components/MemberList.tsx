@@ -1,3 +1,4 @@
+import { isBot } from "../lib/bots.js";
 import type { PresenceUser } from "../lib/api.js";
 import {
   channelLevel,
@@ -7,9 +8,10 @@ import {
   type ServerState,
 } from "../lib/server.js";
 import { shortWallet } from "../lib/names.js";
+import { useBotFaces } from "../lib/profiles.js";
 import { SpeakerIcon } from "./icons.js";
 import { PersonButton } from "./ProfileCard.js";
-import { Avatar } from "./ui.js";
+import { AuthorBadge, Avatar } from "./ui.js";
 
 export function MemberList({
   state,
@@ -21,6 +23,7 @@ export function MemberList({
   /** A private channel lists only the members who can see it. */
   channel?: Channel;
 }) {
+  const faces = useBotFaces();
   const online = new Map(presence.map((p) => [p.userId, p]));
   const groups = new Map<
     string,
@@ -30,12 +33,17 @@ export function MemberList({
   for (const role of hoisted)
     groups.set(role.id, { label: role.name, color: role.color, members: [] });
   groups.set("online", { label: "Online", members: [] });
+  groups.set("bots", { label: "Bots", members: [] });
   groups.set("offline", { label: "Offline", members: [] });
 
   const members = channel?.private
     ? state.members.filter((m) => channelLevel(state, m.id, channel) !== "NONE")
     : state.members;
   for (const member of members) {
+    if (isBot(member.id)) {
+      groups.get("bots")!.members.push(member);
+      continue;
+    }
     const role = hoisted.find((r) => member.roleIds.includes(r.id));
     if (!online.has(member.id)) groups.get("offline")!.members.push(member);
     else if (role) groups.get(role.id)!.members.push(member);
@@ -60,6 +68,13 @@ export function MemberList({
                 .sort((a, b) => a.name.localeCompare(b.name))
                 .map((member) => {
                   const live = online.get(member.id);
+                  const bot = isBot(member.id);
+                  const face = faces.get(member.id);
+                  // One of an older server says nothing, and isn't asleep.
+                  const awake = bot ? (face?.awake ?? true) : !!live;
+                  const about = bot
+                    ? (face?.purpose ?? "")
+                    : (shortWallet(member.id) ?? "guest");
                   const role = topRole(state, member);
                   const voice = live?.voiceChannelId
                     ? state.channels.find((c) => c.id === live.voiceChannelId)
@@ -69,25 +84,30 @@ export function MemberList({
                       <PersonButton
                         person={{ ...member, color: member.avatarColor }}
                         // Who a name belongs to: their wallet, or a guest.
-                        title={`${member.name} · ${shortWallet(member.id) ?? "guest"}`}
-                        className={`flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-[var(--pc-hover)] ${live ? "" : "opacity-45"}`}
+                        title={`${member.name}${about && ` · ${about}`}`}
+                        className={`flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-[var(--pc-hover)] ${awake ? "" : "opacity-45"}`}
                       >
                         <Avatar
                           userId={member.id}
                           name={member.name}
                           color={member.avatarColor}
                           size={32}
-                          status={live ? "online" : null}
+                          status={live || face?.awake ? "online" : null}
                         />
                         <span className="min-w-0">
-                          <span
-                            className="block truncate text-[14.5px] font-medium"
-                            style={{ color: role?.color }}
-                          >
-                            {member.name}
+                          <span className="flex items-center gap-1.5">
+                            <span
+                              className="min-w-0 truncate text-[14.5px] font-medium"
+                              style={{ color: role?.color }}
+                            >
+                              {member.name}
+                            </span>
+                            <AuthorBadge authorId={member.id} />
                           </span>
-                          <span className="block truncate font-mono text-[11px] text-[var(--pc-text-3)]">
-                            {shortWallet(member.id) ?? "guest"}
+                          <span
+                            className={`block truncate text-[var(--pc-text-3)] empty:hidden! ${bot ? "text-[12px]" : "font-mono text-[11px]"}`}
+                          >
+                            {about}
                           </span>
                           {voice && (
                             <span className="flex items-center gap-1 text-[12px] text-[var(--pc-teal)]">

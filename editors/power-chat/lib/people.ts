@@ -1,3 +1,4 @@
+import { peopleAmong } from "./bot-faces.js";
 import type { DriveAccess } from "./api.js";
 import {
   type AccessLevel,
@@ -36,7 +37,10 @@ export function peopleOf(
   meId: string,
 ): Person[] {
   const me = meId.toLowerCase();
-  const members = new Map(state.members.map((m) => [m.id.toLowerCase(), m]));
+  // Bots have a page of their own.
+  const members = new Map(
+    peopleAmong(state.members).map((m) => [m.id.toLowerCase(), m]),
+  );
   const entries = new Map(
     access?.entries.map((e) => [e.userAddress.toLowerCase(), e]),
   );

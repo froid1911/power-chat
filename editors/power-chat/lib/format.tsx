@@ -9,8 +9,15 @@ import {
   useContext,
 } from "react";
 import { CopiesCode, Snippet } from "../components/CopyCode.js";
+import {
+  PrivateOffer,
+  SourceList,
+  SourceMark,
+  WithSources,
+} from "../components/Sources.js";
+import { sourceIn } from "./citations.js";
 import { formatTime } from "./clock.js";
-import { ChatLinks, readLink } from "./links.js";
+import { ChatLinks, linkTo, readLink } from "./links.js";
 import { meansThem, type Mentioned } from "./mentions.js";
 import {
   type Align,
@@ -22,13 +29,17 @@ import {
   partsOf,
   type Piece,
   piecesOf,
+  type Sources,
   titleOf,
 } from "./message-text.js";
 
 /** A link in a message. One into the chat says where it leads, and stays here. */
 function Link({ url, children }: { url: string; children?: ReactNode }) {
   const links = useContext(ChatLinks);
-  const link = links && readLink(url, window.location.origin);
+  const link =
+    links && readLink(url, window.location.origin, window.location.pathname);
+  // A message of this chat, shown where no chat is open: only its words.
+  if (!link && url.startsWith("?")) return <>{children}</>;
   if (!link) {
     return (
       <a
@@ -44,7 +55,7 @@ function Link({ url, children }: { url: string; children?: ReactNode }) {
   }
   return (
     <a
-      href={url}
+      href={url.startsWith("?") ? linkTo(link) : url}
       className="pc-chat-link"
       onClick={(e) => {
         // A new tab or window, where that is asked for.
@@ -58,9 +69,15 @@ function Link({ url, children }: { url: string; children?: ReactNode }) {
   );
 }
 
+/** A number that names a source stays on the line of what it belongs to. */
+const beforeSource = (text: string, next: Piece | undefined) =>
+  typeof next === "object" && next.is === "link" && sourceIn(next.to)
+    ? text.replace(/ $/, "\u00a0")
+    : text;
+
 const drawPieces = (pieces: Piece[], me?: Mentioned): ReactNode[] =>
   pieces.map((piece, i) => {
-    if (typeof piece === "string") return piece;
+    if (typeof piece === "string") return beforeSource(piece, pieces[i + 1]);
     switch (piece.is) {
       case "b":
         return <strong key={i}>{drawPieces(piece.in, me)}</strong>;
@@ -70,12 +87,27 @@ const drawPieces = (pieces: Piece[], me?: Mentioned): ReactNode[] =>
         return <s key={i}>{drawPieces(piece.in, me)}</s>;
       case "code":
         return <Snippet key={i}>{piece.text}</Snippet>;
-      case "link":
+      case "link": {
+        // Offers have a line of their own.
+        if (piece.to.startsWith("?ask=")) return null;
+        const source = sourceIn(piece.to);
+        const [words] = piece.in ?? [];
+        if (source)
+          return (
+            <SourceMark
+              key={i}
+              source={source}
+              words={typeof words === "string" ? words : null}
+            >
+              {piece.in && drawPieces(piece.in, me)}
+            </SourceMark>
+          );
         return (
           <CopiesCode key={i} value={false}>
             <Link url={piece.to}>{piece.in && drawPieces(piece.in, me)}</Link>
           </CopiesCode>
         );
+      }
       case "mention": {
         const mine = !!me && meansThem(piece.text.slice(1), me);
         return (
@@ -184,6 +216,10 @@ function drawBlock(block: Block, me?: Mentioned): ReactNode {
       return drawTable(block, me);
     case "line":
       return <hr />;
+    case "sources":
+      return <SourceList {...block} />;
+    case "offer":
+      return <PrivateOffer to={block.to} label={block.label} />;
   }
 }
 const drawBlocks = (blocks: Block[], me?: Mentioned): ReactNode[] =>
@@ -204,7 +240,13 @@ export function renderMessage(
         </span>
       ),
     ];
-  return partsOf(content).map((part, i) => {
+  const parts = partsOf(content).map((part) =>
+    "code" in part ? part : { blocks: blocksOf(part.text) },
+  );
+  const sources = parts.flatMap((part) =>
+    "code" in part ? [] : part.blocks.filter(isSources),
+  );
+  const drawn = parts.map((part, i) => {
     if ("code" in part)
       return (
         <Fragment key={i}>
@@ -215,7 +257,7 @@ export function renderMessage(
           )}
         </Fragment>
       );
-    const blocks = blocksOf(part.text);
+    const { blocks } = part;
     const [first] = blocks;
     // Words as they were always shown.
     if (blocks.length === 1 && first.is === "text")
@@ -226,7 +268,15 @@ export function renderMessage(
       </div>
     );
   });
+  if (sources.length === 0) return drawn;
+  return [
+    <WithSources key="sources" sources={sources}>
+      {drawn}
+    </WithSources>,
+  ];
 }
+
+const isSources = (block: Block): block is Sources => block.is === "sources";
 
 /**
  * One emoji: a keycap such as 1️⃣, a flag, or a picture with what belongs to

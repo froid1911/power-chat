@@ -3,7 +3,11 @@ import {
   useDocumentsInSelectedDrive,
   useSelectedDriveSafe,
 } from "@powerhousedao/reactor-browser";
-import { useLocation, useRouter } from "@tanstack/react-router";
+import {
+  type RouterHistory,
+  useLocation,
+  useRouter,
+} from "@tanstack/react-router";
 import { generateId } from "document-model";
 import { ChatServer } from "document-models/chat-server";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -23,10 +27,12 @@ import {
   useCourier,
   usePresence,
   useStats,
+  writerOf,
 } from "../lib/chat.js";
 import { audioSettings, useAudioSettings } from "../lib/audio-settings.js";
 import { backOf, useBack } from "../lib/back.js";
 import { isCallNote } from "../lib/call-note.js";
+import type { Source } from "../lib/citations.js";
 import { type CallPlace, calls, isIn, useCalls } from "../lib/calls.js";
 import { useIncomingCalls } from "../lib/call-card.js";
 import { useVoice, voice } from "../lib/voice.js";
@@ -38,7 +44,10 @@ import {
   useTalks,
   useTalksCatchingUp,
 } from "../lib/use-talks.js";
-import { mentions } from "../lib/mentions.js";
+import { mentionHandle, mentions } from "../lib/mentions.js";
+import { botIdOf, isBot } from "../lib/bots.js";
+import { prompts } from "../lib/prompts.js";
+import { useBotLogin } from "../lib/use-bot-login.js";
 import { nameProblem } from "../lib/names.js";
 import { useNarrow } from "../lib/narrow.js";
 import { usePageColor } from "../lib/page-color.js";
@@ -55,11 +64,26 @@ import {
   withoutPlace,
 } from "../lib/links.js";
 import { drivePathOf } from "../lib/push.js";
+import {
+  bringDrive,
+  driveUrlOf,
+  openSource,
+  SourceDoor,
+} from "../lib/open-source.js";
+import { AskAlone, withoutMention } from "../lib/private-question.js";
+import { placeWatch, rememberPlace } from "../lib/return-place.js";
 import { wantsSound } from "../lib/sound.js";
 import { chimer, playRoomSound, soundSettings } from "../lib/use-sound.js";
 import { usePushRenewal, usePushSignOut } from "../lib/push-browser.js";
 import { unreadStore, useUnread } from "../lib/unread.js";
-import { keep, mayTalk, showing, useReturn, useWhere } from "../lib/where.js";
+import {
+  keep,
+  mayTalk,
+  showing,
+  useReturn,
+  useWhere,
+  type Way,
+} from "../lib/where.js";
 import {
   AVATAR_COLORS,
   profileAtRenown,
@@ -68,6 +92,7 @@ import {
   type Me,
 } from "../lib/identity.js";
 import {
+  useBotFaces,
   useFormerNames,
   useOwnProfile,
   usePictures,
@@ -75,6 +100,8 @@ import {
   useRenownEditUrl,
 } from "../lib/profiles.js";
 import {
+  can,
+  canPostIn,
   channelLevel,
   visibleChannels,
   type Channel,
@@ -431,7 +458,7 @@ function ServerScreen({
   onSaveProfile: (name: string, color: string) => void;
   onSignIn: () => void;
 }) {
-  const { api, me, serverId, features } = useChat();
+  const { api, me, serverId, features, bots } = useChat();
   useCourier(api, me.id);
   // Where this person was in this chat last time, and is now.
   const [here, way] = useWhere(serverId, me.id);
@@ -602,11 +629,35 @@ function ServerScreen({
     openTalk(id);
     return id;
   };
+  // A bot's card can silence it in the channel that is open. Whoever writes
+  // there may; to let it answer again is for administrators.
+  const cardFace = useBotFaces().get(card?.person.id ?? "");
+  const cardQuiet = (() => {
+    if (!cardFace || !channel || talk || waiting) return null;
+    const on = cardFace.quietChannelIds.includes(channel.id);
+    if (!cardFace.channelIds.includes(channel.id)) return null;
+    if (
+      !(on
+        ? can(state, me.id, "ADMINISTRATOR")
+        : canPostIn(state, me.id, channel))
+    )
+      return null;
+    return {
+      on,
+      change: (quiet: boolean) =>
+        void api
+          .quietBot(serverId, botIdOf(cardFace.id), channel.id, quiet)
+          .then(() => bots.look(serverId))
+          .catch((e: Error) => toast(e.message)),
+    };
+  })();
+  const directWith = (userId: string | undefined) =>
+    talks?.find(
+      (t) => t.kind === "DIRECT" && otherIn(t, me.id)?.userId === userId,
+    );
   /** Opens the direct conversation with whom the card is about. */
   const cardId = card?.person.id;
-  const cardTalk = talks?.find(
-    (t) => t.kind === "DIRECT" && otherIn(t, me.id)?.userId === cardId,
-  );
+  const cardTalk = directWith(cardId);
   const openDirect = cardTalk
     ? async () => {
         openTalk(cardTalk.id);
@@ -762,6 +813,25 @@ function ServerScreen({
       4500,
     );
   }, []);
+  /** Changes the address, without a step in the history. */
+  const readdress = (change: (href: string) => string) => {
+    router.history.replace(change(router.history.location.href));
+  };
+  // Back from OpenRouter, the settings open where the bot's AI is set.
+  const { back: botReturn, seen: botReturned } = useBotLogin({
+    serverId,
+    features,
+    isAdmin: can(state, me.id, "ADMINISTRATOR"),
+    signedIn: me.signedIn,
+    search: searchStr,
+    replace: readdress,
+    toast,
+  });
+  const showsSettings = settingsOpen || botReturn !== null;
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    botReturned();
+  };
 
   /** Joins, or with `update` changes the profile of a member. */
   const join = useCallback(
@@ -897,8 +967,9 @@ function ServerScreen({
       : undefined;
   useEffect(() => {
     if (!asked || refused) return;
-    const followed = () =>
-      router.history.replace(withoutPlace(router.history.location.href));
+    const followed = () => {
+      readdress(withoutPlace);
+    };
     if (askedFor) {
       way.go(
         asked.kind === "dm"
@@ -938,15 +1009,50 @@ function ServerScreen({
         );
         return known ? `#${known.name}` : "A channel you can't see";
       },
-      open: (link: ChatLink) =>
+      open: (to: ChatLink) => {
+        // A bot names every place a channel, also the conversation it is in.
+        const link: ChatLink = talks?.some((t) => t.id === to.id)
+          ? { ...to, kind: "dm" }
+          : to;
         backOf(router.history).clear(() => {
           if (link.drivePath === drivePathOf(window.location.pathname))
             router.history.replace(linkTo(link));
           else router.history.push(linkTo(link));
-        }),
+        });
+      },
     }),
     [talks, state, me.id, router],
   );
+
+  // What a bot's answer names opens in this tab, and back leads here again.
+  const door = useDoor(router.history, api, way, toast);
+  /** What a bot can't say in a channel, one may ask it directly. */
+  const askAlone = async (botId: string, questionId: string, known: string) => {
+    try {
+      // What is known of it here may be cut short.
+      const words = await api
+        .around(serverId, questionId)
+        .then(
+          ({ messages }) =>
+            messages.find((m) => m.id === questionId && !m.deleted)?.content,
+        )
+        .catch(() => undefined);
+      const name = state.members.find((m) => m.id === botId)?.name ?? "";
+      const question = withoutMention(words ?? known, name);
+      const id =
+        directWith(botId)?.id ?? (await api.startTalk(serverId, [botId], null));
+      if (id === talkId) {
+        prompts.put(question);
+        return;
+      }
+      // A conversation counts as a chat of its own.
+      prompts.putIn(`${writerOf(api, id, me.id)}|${id}`, question);
+      await talkStore.refresh(api);
+      openTalk(id);
+    } catch (e) {
+      toast((e as Error).message);
+    }
+  };
 
   const manage = async (
     actions: Array<{ type: string; input: Record<string, unknown> }>,
@@ -1221,16 +1327,32 @@ function ServerScreen({
               void openDirect().catch((e: Error) => toast(e.message));
             })
           }
+          onAsk={
+            !isBot(card.person.id) || !prompts.ready()
+              ? null
+              : (question) => {
+                  const { id, name } = card.person;
+                  closeCard();
+                  const alone = talk && otherIn(talk, me.id)?.userId === id;
+                  const now = state.members.find((m) => m.id === id)?.name;
+                  prompts.put(
+                    alone
+                      ? question
+                      : `@${mentionHandle(now ?? name)} ${question}`,
+                  );
+                }
+          }
+          quiet={cardQuiet}
           onCall={
-            openDirect &&
-            callPlace &&
-            ((video) => {
-              const title = card.person.name;
-              closeCard();
-              void openDirect()
-                .then((id) => calls.call(callPlace, { id, title }, video))
-                .catch((e: Error) => toast(e.message));
-            })
+            openDirect && callPlace && !isBot(card.person.id)
+              ? (video) => {
+                  const title = card.person.name;
+                  closeCard();
+                  void openDirect()
+                    .then((id) => calls.call(callPlace, { id, title }, video))
+                    .catch((e: Error) => toast(e.message));
+                }
+              : null
           }
         />
       )}
@@ -1272,8 +1394,10 @@ function ServerScreen({
           }}
         />
       )}
-      {settingsOpen && (
+      {showsSettings && (
         <ServerSettings
+          key={botReturn ? "back" : "settings"}
+          back={botReturn}
           state={state}
           fallbackName={name}
           me={me}
@@ -1285,10 +1409,10 @@ function ServerScreen({
           onManage={manage}
           onOpenAccess={(c) => setAccessChannelId(c.id)}
           onAddChannel={() => {
-            setSettingsOpen(false);
+            closeSettings();
             setAddingChannel(null);
           }}
-          onClose={() => setSettingsOpen(false)}
+          onClose={closeSettings}
         />
       )}
       {accessChannel && (
@@ -1377,10 +1501,56 @@ function ServerScreen({
   return (
     <ShowProfile.Provider value={showProfile}>
       <ChatLinks.Provider value={links}>
-        <FileHost>{screen}</FileHost>
+        <SourceDoor value={door}>
+          <AskAlone value={canTalk ? askAlone : null}>
+            <FileHost>{screen}</FileHost>
+          </AskAlone>
+        </SourceDoor>
       </ChatLinks.Provider>
     </ShowProfile.Provider>
   );
+}
+
+/** How sources in other apps are opened from this chat. */
+function useDoor(
+  history: RouterHistory,
+  api: ChatApi,
+  way: Way,
+  toast: (text: string, good?: boolean) => void,
+) {
+  /** Counts the clicks: only the last one opens something. */
+  const clicks = useRef(0);
+  useEffect(
+    () => () => {
+      clicks.current++;
+    },
+    [],
+  );
+  return useMemo(() => {
+    const driveUrl = (driveId: string) => driveUrlOf(api.graphqlBase, driveId);
+    return {
+      driveUrl,
+      open: async (source: Source, app: string | null) => {
+        const nth = ++clicks.current;
+        const from = way.get();
+        const name = app ?? "This app";
+        const refused = await bringDrive(
+          source.driveId,
+          driveUrl(source.driveId),
+          name,
+          () => toast(`${name} is being added to your Connect…`, true),
+        );
+        if (refused?.problem) toast(refused.problem);
+        // They may have gone somewhere else meanwhile.
+        if (refused || nth !== clicks.current || way.get() !== from) return;
+        const place = placeWatch.now();
+        backOf(history).clear(() => {
+          rememberPlace(history, place);
+          openSource(source);
+        });
+      },
+    };
+  }, [history, api, way, toast]);
 }
 
 /** Polls the whole server's stats only while the Scale Lab is open. */

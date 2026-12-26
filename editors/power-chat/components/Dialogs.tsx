@@ -9,6 +9,7 @@ import {
 import type { OwnName } from "../lib/api.js";
 import { AVATAR_COLORS } from "../lib/identity.js";
 import { usePicture } from "../lib/profiles.js";
+import { peopleAmong } from "../lib/bot-faces.js";
 import { type ServerState, shortId } from "../lib/server.js";
 import { useWide } from "../lib/wide.js";
 import { MemberChecklist } from "./ChannelAccessDialog.js";
@@ -504,7 +505,7 @@ export function CreateChannelDialog({
               Who can post here
             </p>
             <MemberChecklist
-              members={state.members.filter((m) => m.id !== meId)}
+              members={peopleAmong(state.members).filter((m) => m.id !== meId)}
               selected={invited}
               onChange={setInvited}
             />

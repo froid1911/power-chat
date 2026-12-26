@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 import type { ChatApi, ChatFeatures, Moderation } from "../lib/api.js";
+import type { BotReturn } from "../lib/bot-login.js";
 import { AVATAR_COLORS, type Me } from "../lib/identity.js";
 import {
   can,
@@ -24,6 +25,7 @@ import {
   shortId,
 } from "../lib/server.js";
 import { BanList } from "./BanList.js";
+import { BotSettings } from "./BotSettings.js";
 import { Swatches } from "./Dialogs.js";
 import {
   HashIcon,
@@ -39,8 +41,12 @@ import {
   Confirm,
   countOf,
   Heading,
+  LeaveProvider,
   Note,
   type PageProps,
+  Tabs,
+  useLeave,
+  useLeaving,
 } from "./settings-parts.js";
 import {
   Field,
@@ -95,6 +101,7 @@ export function ServerSettings({
   onManage,
   onOpenAccess,
   onAddChannel,
+  back,
   onClose,
 }: {
   state: ServerState;
@@ -110,9 +117,12 @@ export function ServerSettings({
   /** Opens who may use a private channel. */
   onOpenAccess: (channel: Channel) => void;
   onAddChannel: () => void;
+  /** Back from signing in with OpenRouter for a bot: it opens there. */
+  back: BotReturn | null;
   onClose: () => void;
 }) {
-  const [wanted, setPage] = useState<Page>("general");
+  const [wanted, setPage] = useState<Page>(back ? "webhooks" : "general");
+  const leaving = useLeaving();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = useCallback(async (work: () => Promise<void>) => {
@@ -156,7 +166,10 @@ export function ServerSettings({
   }, [busy]);
   const pages = (Object.keys(PAGES) as Page[]).filter((p) => {
     if (p === "webhooks")
-      return can(state, me.id, "ADMINISTRATOR") && features?.webhooks;
+      return (
+        can(state, me.id, "ADMINISTRATOR") &&
+        (features?.webhooks || features?.bots)
+      );
     return (
       (p !== "security" && p !== "meetings") ||
       (can(state, me.id, "MANAGE_SERVER") &&
@@ -166,72 +179,122 @@ export function ServerSettings({
   // Someone may lose a role while its page is open.
   const page = pages.includes(wanted) ? wanted : "general";
   return (
-    <Modal title="Server settings" onClose={onClose} width={860}>
-      <div className="flex gap-6 max-md:flex-col! max-md:gap-3!">
-        <div
-          role="tablist"
-          aria-label="Settings"
-          className="flex w-36 shrink-0 flex-col gap-1 max-md:w-full! max-md:flex-row! max-md:flex-wrap!"
-        >
-          {pages.map((p) => (
-            <button
-              key={p}
-              type="button"
-              role="tab"
-              aria-selected={p === page}
-              onClick={() => {
-                setPage(p);
-                setError(null);
-              }}
-              className={`shrink-0 rounded-md px-3 py-2 text-left text-[14.5px] font-medium ${
-                p === page
-                  ? "bg-[var(--pc-raised)] text-[var(--pc-text)]"
-                  : "text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)]"
-              }`}
-            >
-              {PAGES[p]}
-            </button>
-          ))}
+    <LeaveProvider value={leaving.value}>
+      <Modal
+        title="Server settings"
+        // While it asks, going back answers that and doesn't close this.
+        onClose={leaving.question ? undefined : () => leaving.leave(onClose)}
+        width={page === "webhooks" && features?.bots ? 1120 : 860}
+      >
+        <div className="flex gap-6 max-md:flex-col! max-md:gap-3!">
+          <div
+            role="tablist"
+            aria-label="Settings"
+            className="flex w-36 shrink-0 flex-col gap-1 max-md:w-full! max-md:flex-row! max-md:flex-wrap!"
+          >
+            {pages.map((p) => (
+              <button
+                key={p}
+                type="button"
+                role="tab"
+                aria-selected={p === page}
+                onClick={() =>
+                  leaving.leave(() => {
+                    setPage(p);
+                    setError(null);
+                  })
+                }
+                className={`shrink-0 rounded-md px-3 py-2 text-left text-[14.5px] font-medium ${
+                  p === page
+                    ? "bg-[var(--pc-raised)] text-[var(--pc-text)]"
+                    : "text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)]"
+                }`}
+              >
+                {PAGES[p]}
+              </button>
+            ))}
+          </div>
+          <div
+            role="tabpanel"
+            aria-label={PAGES[page]}
+            className="min-h-[440px] min-w-0 flex-1 max-md:min-h-0!"
+          >
+            {error && (
+              <p
+                ref={alert}
+                role="alert"
+                className="mb-3 rounded-lg bg-[var(--pc-danger)]/15 px-3 py-2 text-[13.5px] text-[var(--pc-danger)]"
+              >
+                {error}
+              </p>
+            )}
+            {page === "general" && (
+              <General {...props} fallbackName={fallbackName} />
+            )}
+            {page === "people" && (
+              <People {...props} checksIdentity={checksIdentity} />
+            )}
+            {page === "channels" && (
+              <Channels
+                {...props}
+                onOpenAccess={onOpenAccess}
+                onAddChannel={onAddChannel}
+              />
+            )}
+            {page === "meetings" && (
+              <MeetingsSettings
+                {...props}
+                summarizedBy={features?.summarizedBy ?? null}
+              />
+            )}
+            {page === "roles" && <Roles {...props} />}
+            {page === "webhooks" &&
+              (features?.bots ? (
+                <BotsAndWebhooks {...props} features={features} back={back} />
+              ) : (
+                <WebhookSettings {...props} />
+              ))}
+            {page === "security" && <Security {...props} />}
+          </div>
         </div>
-        <div
-          role="tabpanel"
-          aria-label={PAGES[page]}
-          className="min-h-[440px] min-w-0 flex-1 max-md:min-h-0!"
-        >
-          {error && (
-            <p
-              ref={alert}
-              role="alert"
-              className="mb-3 rounded-lg bg-[var(--pc-danger)]/15 px-3 py-2 text-[13.5px] text-[var(--pc-danger)]"
-            >
-              {error}
-            </p>
-          )}
-          {page === "general" && (
-            <General {...props} fallbackName={fallbackName} />
-          )}
-          {page === "people" && (
-            <People {...props} checksIdentity={checksIdentity} />
-          )}
-          {page === "channels" && (
-            <Channels
-              {...props}
-              onOpenAccess={onOpenAccess}
-              onAddChannel={onAddChannel}
-            />
-          )}
-          {page === "meetings" && (
-            <MeetingsSettings
-              {...props}
-              summarizedBy={features?.summarizedBy ?? null}
-            />
-          )}
-          {page === "roles" && <Roles {...props} />}
-          {page === "webhooks" && <WebhookSettings {...props} />}
-          {page === "security" && <Security {...props} />}
-        </div>
-      </div>
-    </Modal>
+      </Modal>
+      {leaving.question}
+    </LeaveProvider>
+  );
+}
+
+// ── bots & webhooks ───────────────────────────────────────────────────────
+
+const WRITERS = { bots: "Bots", webhooks: "Webhooks" };
+
+function BotsAndWebhooks({
+  features,
+  back,
+  ...props
+}: PageProps & { features: ChatFeatures; back: BotReturn | null }) {
+  const [tab, setTab] = useState<keyof typeof WRITERS>("bots");
+  const leave = useLeave();
+  return (
+    <>
+      {features.webhooks && (
+        <Tabs
+          label="Bots and webhooks"
+          tabs={WRITERS}
+          value={tab}
+          onChange={(next) => leave(() => setTab(next))}
+        />
+      )}
+      {tab === "bots" ? (
+        <BotSettings
+          {...props}
+          back={back}
+          keepsKeys={features.botKeys !== false}
+          readsApps={features.botApps === true}
+        />
+      ) : (
+        <WebhookSettings {...props} />
+      )}
+    </>
   );
 }
 

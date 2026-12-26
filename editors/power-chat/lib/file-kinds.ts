@@ -121,17 +121,6 @@ export function showsInside(file: Named & { sizeBytes: number }): boolean {
   );
 }
 
-/**
- * How high the beginning of a file is in a message. It follows from the size
- * alone, which is known before the file is there, so nothing moves when it is.
- */
-export function heightInside(sizeBytes: number): number {
-  if (sizeBytes <= 80) return 68;
-  if (sizeBytes <= 320) return 128;
-  if (sizeBytes <= 900) return 208;
-  return 300;
-}
-
 const TYPES: Partial<Record<string, string>> = {
   svg: "image/svg+xml",
   jpg: "image/jpeg",

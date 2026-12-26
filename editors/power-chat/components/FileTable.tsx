@@ -348,7 +348,7 @@ export function GridView({
         </div>
       </div>
       {chosen && (
-        <div className="flex max-h-[30%] shrink-0 items-start gap-3 overflow-y-auto border-t border-[var(--pc-line)] bg-[var(--pc-side)] px-4 py-2.5 text-[14px]">
+        <div className="pc-scroll flex max-h-[30%] shrink-0 items-start gap-3 overflow-y-auto border-t border-[var(--pc-line)] bg-[var(--pc-side)] px-4 py-2.5 text-[14px]">
           <span className="max-w-[40%] shrink-0 truncate text-[var(--pc-text-3)]">
             {titled
               ? `${nameOf(chosen.column)}, ${chosen.row + 1}`

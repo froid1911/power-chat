@@ -441,6 +441,106 @@
     background: rgba(255, 181, 71, 0.28);
   }
 
+  /* The number of a source, in the text of an answer. */
+  .pc-message-text .pc-source {
+    position: relative;
+    color: var(--pc-text-2);
+    text-decoration: none;
+  }
+  .pc-source > span {
+    padding: 2px 5px;
+    border: 1px solid var(--pc-md-line, var(--pc-line));
+    border-radius: 9px;
+    background: var(--pc-raised);
+    font-family: var(--pc-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    vertical-align: 1.5px;
+  }
+  .pc-source i {
+    font-size: 0;
+    line-height: 0;
+  }
+  .pc-message-text a.pc-source:hover {
+    text-decoration: none;
+    color: var(--pc-text);
+  }
+  a.pc-source:hover > span {
+    border-color: var(--pc-text-3);
+  }
+  /* What a finger hits is larger than what one sees. Where two of them meet,
+     each number itself still belongs to its own. */
+  @media (pointer: coarse) {
+    .pc-message-text:has(.pc-source) {
+      isolation: isolate;
+    }
+    a.pc-source::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 44px;
+      height: 44px;
+      transform: translate(-50%, -50%);
+    }
+    a.pc-source > span {
+      position: relative;
+      z-index: 1;
+    }
+  }
+
+  /* The documents that an answer rests on, under it. */
+  .pc-md .pc-sources {
+    max-width: 560px;
+    margin-top: 10px;
+    white-space: normal;
+  }
+  .pc-sources + .pc-sources {
+    margin-top: 8px;
+  }
+  .pc-sources > p {
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--pc-text-3);
+  }
+  .pc-md .pc-sources ol {
+    margin: 2px 0 0 -8px;
+    padding: 0;
+    list-style: none;
+  }
+  .pc-md .pc-sources li {
+    margin: 0;
+  }
+  .pc-message-text .pc-source-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    font-size: 13.5px;
+    line-height: 1.4;
+    color: var(--pc-text-2);
+    text-decoration: none;
+  }
+  .pc-message-text a.pc-source-row:hover {
+    text-decoration: none;
+    background: var(--pc-hover);
+    color: var(--pc-text);
+  }
+  .pc-source-number {
+    flex: none;
+    min-width: 1.4em;
+    font-family: var(--pc-mono);
+    font-size: 11px;
+    text-align: right;
+    color: var(--pc-text-3);
+  }
+  @media (pointer: coarse) {
+    .pc-message-text a.pc-source-row {
+      min-height: 44px;
+    }
+  }
+
   /* The bucket strip: the channel's history as documents. */
   .pc-bucket {
     position: relative;

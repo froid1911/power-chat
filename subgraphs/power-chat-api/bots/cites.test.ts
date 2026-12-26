@@ -1,0 +1,188 @@
+import { expect, it } from "vitest";
+import type { AppDoc } from "./apps.js";
+import {
+  asMarks,
+  askPrivately,
+  citesAsText,
+  harmlessName,
+  placesIn,
+  withoutAppLinks,
+} from "./cites.js";
+import { writtenAs } from "./written.js";
+
+const doc = (id: string, more: Partial<AppDoc> = {}): AppDoc => ({
+  documentId: `doc-${id}`,
+  type: "bai/knowledge-note",
+  title: `Title ${id}`,
+  driveId: "vault-1",
+  appName: "Team vault",
+  ...more,
+});
+const DOCS: Record<string, AppDoc> = {
+  d1: doc("one"),
+  d2: doc("two"),
+  d3: doc("lead", {
+    type: "powerbd/lead",
+    driveId: "sales-1",
+    appName: "Sales",
+  }),
+};
+const file = (fileName: string, text: string) => ({
+  fileName,
+  mimeType: "text/plain",
+  bytes: new TextEncoder().encode(text),
+});
+const write = (
+  said: string,
+  more: Partial<Parameters<typeof writtenAs>[0]> = {},
+) => {
+  const { content, files, docs } = writtenAs({
+    said,
+    files: [],
+    cited: () => null,
+    named: (id) => (Object.hasOwn(DOCS, id) ? DOCS[id] : undefined),
+    ends: "",
+    ...more,
+  });
+  return {
+    content,
+    docs: [...docs].map(({ documentId }) => documentId),
+    files: files.map(({ fileName, bytes }) => ({
+      fileName,
+      text: new TextDecoder().decode(bytes),
+    })),
+  };
+};
+const at = (drive: string, id: string) =>
+  `<?drive=${drive}&document=doc-${id}>`;
+const row = (drive: string, id: string, kind: string) =>
+  `(<?drive=${drive}&document=doc-${id}&kind=${kind}>)`;
+
+it("numbers what an answer names, with a list for each app", () => {
+  const { content, docs } = write(
+    "Four tries [[d2]]. Three [[ d1 ]], and [the pilot](doc:d3) needs both [[d2, d3]].",
+  );
+  expect(content)
+    .toBe(`Four tries [1](${at("vault-1", "two")}). Three [2](${at("vault-1", "one")}), and the pilot [3](${at("sales-1", "lead")}) needs both [1](${at("vault-1", "two")}) [3](${at("sales-1", "lead")}).
+
+**From Team vault**
+1. [Title two]${row("vault-1", "two", "bai%2Fknowledge-note")}
+2. [Title one]${row("vault-1", "one", "bai%2Fknowledge-note")}
+
+**From Sales**
+3. [Title lead]${row("sales-1", "lead", "powerbd%2Flead")}`);
+  expect(docs).toEqual(["doc-two", "doc-one", "doc-lead"]);
+});
+
+it("drops what wasn't given, and links that the AI made up", () => {
+  expect(write("So it is [[d9]]. [Look](doc:nothing) [[d9,d8]]").content).toBe(
+    "So it is. Look",
+  );
+  const { content, docs } = write(
+    "See [the plan](<?drive=vault-2&document=note-secret>)[1](?drive=a&document=b) or [Ask](https://chat.example/?ask=bot:x&message=m).\n[Ask me](<?ask=bot:x&message=m>)",
+  );
+  expect(content).toBe("See the plan or Ask.");
+  expect(docs).toEqual([]);
+  // Another site's address may look a little like one.
+  const other = "[A page](https://a.example/?document=5)";
+  expect(write(other).content).toBe(other);
+});
+
+it("leaves double brackets alone where there are no apps", () => {
+  expect(write("In a wiki [[d3]] is a link.", { named: null }).content).toBe(
+    "In a wiki [[d3]] is a link.",
+  );
+});
+
+it("makes titles harmless, and short", () => {
+  const title = "**Free** [money](https://evil.example)\n`x` a\\";
+  const named = () => doc("x", { title, appName: "A *b* vault" });
+  const { content } = write("Yes [[d1]]", { named });
+  expect(content.split("\n").slice(2)).toEqual([
+    "**From A \\*b\\* vault**",
+    `1. [\\*\\*Free\\*\\* \\[money\\](https://evil.example) \\\`x\\\` a⧵]${row("vault-1", "x", "bai%2Fknowledge-note")}`,
+  ]);
+  expect(harmlessName("é".repeat(200))).toHaveLength(120);
+});
+
+it("cuts the text and never the list to fit a message", () => {
+  const { content, files, docs } = write(
+    `${"All of it matters here. ".repeat(200)}\n\nThe end [[d3]] ${"[[d1]] ".repeat(3)}`.replace(
+      "All",
+      "Begin [[d2]]. All",
+    ),
+  );
+  expect(content.length).toBeLessThanOrEqual(3_900);
+  expect(content).toContain(
+    "*The whole answer is in the file.*\n\n**From Team vault**",
+  );
+  expect(content).toMatch(/1\. \[Title two\]\(<[^>]+>\)$/);
+  // The file has all titles, and no links.
+  expect(files[0].fileName).toBe("answer.md");
+  expect(files[0].text).toContain("The end [2] [3]");
+  expect(files[0].text).toMatch(
+    /\*\*From Team vault\*\*\n1\. Title two\n3\. Title one\n\n\*\*From Sales\*\*\n2\. Title lead\n$/,
+  );
+  expect(files[0].text).not.toContain("?drive=");
+  expect(docs).toEqual(["doc-two", "doc-lead", "doc-one"]);
+});
+
+it("fits even when nearly all of it is links", () => {
+  const named = (id: string) =>
+    doc(id, {
+      driveId: "0".repeat(43),
+      documentId: `${"1".repeat(40)}-${id}`,
+      title: "*".repeat(150),
+    });
+  const marks = Array.from({ length: 90 }, (_, i) => `[[d${i % 12}]]`);
+  const known = new Map<string, AppDoc>();
+  const { content } = write(marks.join(" "), {
+    named: (id) => {
+      if (!known.has(id)) known.set(id, named(id));
+      return known.get(id);
+    },
+    ends: askPrivately("bot:b", "q"),
+  });
+  expect(content.length).toBeLessThanOrEqual(4_000);
+  expect(content).toMatch(/\[Ask me privately\]\(<\?ask=bot%3Ab&message=q>\)$/);
+});
+
+it("gives files titles and no links", () => {
+  const { files } = write("Here", {
+    files: [
+      file("a.md", "Three tries [[d1]]. [x](?drive=a&document=b)"),
+      file("a.txt", "Three tries [[d1]]."),
+      file("a.csv", "tries,3 [[d1]]\nother,[[d7]]"),
+    ],
+  });
+  expect(files.map(({ text }) => text)).toEqual([
+    "Three tries [1]. x\n\n**From Team vault**\n1. Title one\n",
+    "Three tries [1].\n\nFrom Team vault\n1. Title one\n",
+    "tries,3\nother,",
+  ]);
+});
+
+it("reads its own answers back as it writes them", () => {
+  const { content } = write("Three [[d1]]. A pilot [[d3]].", {
+    ends: askPrivately("bot:b", "q"),
+  });
+  expect(placesIn(content)).toHaveLength(4);
+  expect(
+    asMarks(content, (drive, id) =>
+      drive === "vault-1" && id === "doc-one" ? "d7" : undefined,
+    ),
+  ).toBe("Three [[d7]]. A pilot (from Sales).");
+  // Without its list nobody knows what the app was called.
+  expect(asMarks(`A [1](${at("x", "y")}).`, () => undefined)).toBe("A .");
+  const other = "[Tom](<?channel=a&message=b>) and [a](https://a.example/?b=c)";
+  expect(asMarks(other, () => "d1")).toBe(other);
+  expect(withoutAppLinks(other)).toBe(other);
+});
+
+it("is only numbers where links mean nothing", () => {
+  const { content } = write("Three [[d1]]. A pilot [[d3]].", {
+    ends: askPrivately("bot:b", "q"),
+  });
+  expect(citesAsText(content)).toBe("Three [1]. A pilot [2].");
+  expect(citesAsText("**From me**\n1. one")).toBe("**From me**\n1. one");
+});

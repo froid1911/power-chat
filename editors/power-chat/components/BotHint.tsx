@@ -1,0 +1,147 @@
+/** Above the box: why a bot that someone writes to won't answer here. */
+import { useState } from "react";
+import type { BotFace } from "../lib/api.js";
+import { botIdOf, isBot, botsMentioned, obstacleOf } from "../lib/bots.js";
+import { useChat } from "../lib/chat.js";
+import { useBotFaces } from "../lib/profiles.js";
+import { can, type Channel, type ServerState } from "../lib/server.js";
+
+export function BotHint({
+  text,
+  replyToId,
+  state,
+  channel,
+  talkWith,
+  notify,
+}: {
+  /** What is being written. */
+  text: string;
+  /** Whose message it replies to. */
+  replyToId: string | null;
+  state: ServerState;
+  /** Null in a direct conversation. */
+  channel: Channel | null;
+  /** The other one in it. */
+  talkWith: string | null;
+  notify: (text: string) => void;
+}) {
+  const faces = useBotFaces();
+  if (faces.size === 0) return null;
+  const ids =
+    talkWith !== null
+      ? isBot(talkWith)
+        ? [talkWith]
+        : []
+      : [
+          ...(replyToId && isBot(replyToId) ? [replyToId] : []),
+          ...botsMentioned(text, state.members).map((bot) => bot.id),
+        ];
+  for (const id of ids) {
+    const face = faces.get(id);
+    const obstacle = face && obstacleOf(face, channel?.id ?? null);
+    if (!obstacle) continue;
+    return (
+      <Hint
+        key={`${id} ${obstacle.why}`}
+        face={face}
+        why={obstacle.why}
+        text={obstacle.text}
+        channel={channel}
+        state={state}
+        notify={notify}
+      />
+    );
+  }
+  return null;
+}
+
+const ACT =
+  "shrink-0 rounded-md px-2 py-1 font-semibold text-[var(--pc-amber)] hover:bg-[var(--pc-hover)] disabled:opacity-50 pointer-coarse:min-h-11! pointer-coarse:px-3!";
+
+function Hint({
+  face,
+  why,
+  text,
+  channel,
+  state,
+  notify,
+}: {
+  face: BotFace;
+  why: NonNullable<ReturnType<typeof obstacleOf>>["why"];
+  text: string;
+  channel: Channel | null;
+  state: ServerState;
+  notify: (text: string) => void;
+}) {
+  const { api, me, serverId, bots } = useChat();
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const admin = can(state, me.id, "ADMINISTRATOR");
+  const act = (work: () => Promise<unknown>) => {
+    setBusy(true);
+    void work()
+      .then(() => bots.look(serverId))
+      .catch((e: Error) => notify(e.message))
+      .finally(() => setBusy(false));
+  };
+  const add = (to: Channel) =>
+    act(() =>
+      api.setBotChannel(
+        serverId,
+        me.id,
+        botIdOf(face.id),
+        to.id,
+        "MENTIONED",
+        false,
+      ),
+    );
+  return (
+    <div
+      role="status"
+      className="mb-1.5 flex flex-wrap items-center gap-x-2 rounded-xl bg-[#231e33] px-4 py-1.5 text-[13px] text-[var(--pc-text-2)]"
+    >
+      <span className="min-w-0 py-1 [overflow-wrap:anywhere]">
+        {asking
+          ? `${channel?.name} is private. What people write there from now on then goes to ${face.textsGoTo ?? "the company whose AI it uses"}.`
+          : text}
+      </span>
+      {admin && channel && why === "ELSEWHERE" && (
+        <>
+          <button
+            type="button"
+            className={ACT}
+            disabled={busy}
+            onClick={() =>
+              channel.private && !asking ? setAsking(true) : add(channel)
+            }
+          >
+            {asking ? "Add it anyway" : "Add it"}
+          </button>
+          {asking && (
+            <button
+              type="button"
+              className={ACT}
+              onClick={() => setAsking(false)}
+            >
+              No
+            </button>
+          )}
+        </>
+      )}
+      {admin && channel && why === "QUIET" && (
+        <button
+          type="button"
+          className={ACT}
+          disabled={busy}
+          onClick={() =>
+            act(() =>
+              api.quietBot(serverId, botIdOf(face.id), channel.id, false),
+            )
+          }
+        >
+          Let it answer here again
+        </button>
+      )}
+    </div>
+  );
+}

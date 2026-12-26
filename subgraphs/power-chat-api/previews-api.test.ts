@@ -567,6 +567,8 @@ describe("a preview that is closed", () => {
       "message",
       "user",
       "emoji",
+      // New with bots: the app asks for it only where there are bots.
+      "botWork",
       "at",
     ]);
   });

@@ -33,6 +33,8 @@ import {
   type MessagePage,
   type PresenceUser,
 } from "./api.js";
+import { type BotFaces, botFacesFor } from "./bot-faces.js";
+import { BotWorks, type Work } from "./bot-work.js";
 import type { Me } from "./identity.js";
 import { type Previews, previewsFor } from "./previews.js";
 import { facesFor } from "./webhook-faces.js";
@@ -62,6 +64,10 @@ type ChatContextValue = {
   writer: string;
   /** What the links in messages lead to. */
   previews: Previews;
+  /** What bots are doing here. */
+  works: BotWorks;
+  /** Asks again how the bots look; not where there are none. */
+  bots: BotFaces;
 };
 
 /** One outbox for the page: messages go out whichever channel is open. */
@@ -69,7 +75,8 @@ const outbox = createOutbox({
   getItem: (key) => localStorage.getItem(key),
   setItem: (key, value) => localStorage.setItem(key, value),
 });
-const writerOf = (api: ChatApi, serverId: string, userId: string) =>
+/** Whose box or outbox it is: that of a person, in a chat or a talk. */
+export const writerOf = (api: ChatApi, serverId: string, userId: string) =>
   `${api.graphqlBase}|${serverId}|${userId}`;
 /** Who hears of a message that went out: its chat, when it is open. */
 const delivered = new Set<(writer: string, message: ChatMessage) => void>();
@@ -242,6 +249,35 @@ export function ChatProvider({
       }
     });
   }, [faces, hasWebhooks, serverId, hub]);
+  const bots = useMemo(() => botFacesFor(viewerApi), [viewerApi]);
+  const hasBots = !!features?.bots;
+  // In a conversation, those of the chat it was opened from are known.
+  const hasOwnBots = hasBots && !events;
+  useEffect(() => {
+    if (!hasOwnBots) return;
+    void bots.look(serverId);
+    return hub.on((event) => {
+      if (event.kind === "SERVER_UPDATED")
+        bots.lookSoon(serverId, Math.random() * 1500);
+    });
+  }, [bots, hasOwnBots, serverId, hub]);
+  // One per mount, as the hub.
+  const works = useMemo(() => new BotWorks(), []);
+  useEffect(() => hub.on((event) => works.hear(event)), [hub, works]);
+  useEffect(() => {
+    // Once as it opens, and after a break, when an end may have been missed.
+    if (!hasBots || !connected) return;
+    let live = true;
+    void viewerApi
+      .botWork(serverId)
+      .then((now) => {
+        if (live) works.begin(now);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [viewerApi, hasBots, connected, serverId, works]);
   const broke = useRef(false);
   useEffect(
     () => (connected ? () => void (broke.current = true) : undefined),
@@ -249,10 +285,11 @@ export function ChatProvider({
   );
   useEffect(() => {
     // After a break in the stream, what changed meanwhile wasn't heard of.
-    if (!connected || !hasWebhooks || !broke.current) return;
+    if (!connected || !broke.current) return;
     broke.current = false;
-    faces.lookSoon(serverId);
-  }, [connected, faces, hasWebhooks, serverId]);
+    if (hasWebhooks) faces.lookSoon(serverId);
+    if (hasOwnBots) bots.lookSoon(serverId);
+  }, [connected, faces, hasWebhooks, bots, hasOwnBots, serverId]);
   const value = useMemo(
     () => ({
       api: viewerApi,
@@ -263,8 +300,21 @@ export function ChatProvider({
       features,
       writer,
       previews,
+      works,
+      bots,
     }),
-    [viewerApi, me, serverId, hub, connected, features, writer, previews],
+    [
+      viewerApi,
+      me,
+      serverId,
+      hub,
+      connected,
+      features,
+      writer,
+      previews,
+      works,
+      bots,
+    ],
   );
   const onServerChange = useCallback(
     (listener: () => void) =>
@@ -283,6 +333,7 @@ export function ChatProvider({
         signedIn={me.signedIn}
         onServerChange={onServerChange}
         faces={faces}
+        bots={bots}
       >
         {children}
       </ProfilesProvider>
@@ -620,7 +671,11 @@ export function useChannel(channelId: string | null) {
    * when it can't be shown; what was on screen then stays.
    */
   const jumpTo = useCallback(
-    async (messageId: string): Promise<string | null> => {
+    async (
+      messageId: string,
+      /** Whether it lights up, in the middle; else it only shows. */
+      lights = true,
+    ): Promise<string | null> => {
       const gen = ++generation.current;
       loading.current?.stop();
       setState((s) => ({ ...s, loading: true }));
@@ -646,7 +701,7 @@ export function useChannel(channelId: string | null) {
           hasNewer: page.hasNewer,
           total: page.totalInChannel,
           tookMs: page.tookMs,
-          highlightId: messageId,
+          highlightId: lights ? messageId : null,
         });
         return null;
       } catch (error) {
@@ -779,6 +834,19 @@ export function useTyping(channelId: string | null): string[] {
   }, [typing.size]);
 
   return [...typing.values()].map((v) => v.name);
+}
+
+// ── bots ──────────────────────────────────────────────────────────────────
+
+/** What bots are doing in a channel, or in the whole chat without one. */
+export function useBotWork(channelId: string | null): Work {
+  const { works } = useChat();
+  const all = useSyncExternalStore(works.subscribe, works.list);
+  return useMemo(
+    () =>
+      channelId ? all.filter((work) => work.channelId === channelId) : all,
+    [all, channelId],
+  );
 }
 
 // ── presence ──────────────────────────────────────────────────────────────

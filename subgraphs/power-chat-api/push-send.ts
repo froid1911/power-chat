@@ -8,6 +8,7 @@
  */
 import { mentions } from "../../editors/power-chat/lib/mentions.js";
 import { plainText } from "../../editors/power-chat/lib/message-text.js";
+import { citesAsText } from "./bots/cites.js";
 import { channelTag } from "../../editors/power-chat/lib/push.js";
 import type { Level, Subscription } from "./push-store.js";
 
@@ -581,7 +582,7 @@ function payloadOf(
     ? message.channelName
     : `#${message.channelName}`;
   const text =
-    plainText(message.content).trim() ||
+    plainText(citesAsText(message.content)).trim() ||
     (message.hasFiles ? "Sent a file" : "");
   const query = `${conversation ? "dm" : "channel"}=${encodeURIComponent(message.channelId)}`;
   return {

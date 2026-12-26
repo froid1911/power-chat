@@ -3,6 +3,8 @@
  * or private, and a private one lists who may read, post or manage it.
  */
 import { useState } from "react";
+import { peopleAmong } from "../lib/bot-faces.js";
+import { isBot } from "../lib/bots.js";
 import {
   can,
   channelLevel,
@@ -13,6 +15,7 @@ import {
 } from "../lib/server.js";
 import { CloseIcon, LockIcon } from "./icons.js";
 import {
+  AuthorBadge,
   Avatar,
   GhostButton,
   IconButton,
@@ -57,7 +60,7 @@ export function MemberChecklist({
         placeholder="Search members"
         aria-label="Search members"
       />
-      <ul className="mt-2 max-h-44 overflow-y-auto rounded-lg border border-[var(--pc-line)]">
+      <ul className="pc-scroll mt-2 max-h-44 overflow-y-auto rounded-lg border border-[var(--pc-line)]">
         {shown.length === 0 && (
           <li className="px-3 py-3 text-[13px] text-[var(--pc-text-3)]">
             {members.length === 0
@@ -88,6 +91,7 @@ export function MemberChecklist({
                   size={26}
                 />
                 <span className="truncate text-[14px]">{member.name}</span>
+                <AuthorBadge authorId={member.id} />
               </label>
             </li>
           );
@@ -120,7 +124,7 @@ export function ChannelAccessDialog({
   const managesAll = can(state, meId, "MANAGE_CHANNELS");
   const listed = new Set(access.map((a) => a.memberId));
   const byId = new Map(state.members.map((m) => [m.id, m]));
-  const candidates = state.members
+  const candidates = peopleAmong(state.members)
     .filter((m) => !listed.has(m.id) && matches(m, query))
     .slice(0, 6);
   const name = channel.kind === "VOICE" ? channel.name : `#${channel.name}`;
@@ -248,7 +252,7 @@ export function ChannelAccessDialog({
           <p className="mt-4 mb-1.5 text-[13px] font-medium text-[var(--pc-text-2)]">
             People with access
           </p>
-          <ul className="max-h-64 overflow-y-auto">
+          <ul className="pc-scroll max-h-64 overflow-y-auto">
             {access.length === 0 && (
               <li className="py-2 text-[13px] text-[var(--pc-text-3)]">
                 No one yet. Add people above.
@@ -257,6 +261,27 @@ export function ChannelAccessDialog({
             {access.map((entry) => {
               const member = byId.get(entry.memberId);
               const self = entry.memberId === meId;
+              if (isBot(entry.memberId))
+                return (
+                  <li
+                    key={entry.memberId}
+                    className="flex items-center gap-3 py-1.5"
+                  >
+                    <Avatar
+                      userId={entry.memberId}
+                      name={member?.name ?? "?"}
+                      color={member?.avatarColor}
+                      size={30}
+                    />
+                    <span className="min-w-0 truncate text-[14px]">
+                      {member?.name ?? "A bot that left"}
+                    </span>
+                    <AuthorBadge authorId={entry.memberId} />
+                    <span className="ml-auto text-right text-[12.5px] text-[var(--pc-text-3)]">
+                      Set under Bots & webhooks
+                    </span>
+                  </li>
+                );
               // Changing your own access could lock you out, unless you
               // manage every channel anyway.
               const locked = busy || (self && !managesAll);

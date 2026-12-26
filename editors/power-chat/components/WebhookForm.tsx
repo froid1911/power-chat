@@ -32,7 +32,13 @@ import {
 const SIGNATURES = Object.keys(SENDERS) as WebhookSignature[];
 
 /** Belongs to the field above it. */
-function Hint({ id, children }: { id?: string; children: React.ReactNode }) {
+export function Hint({
+  id,
+  children,
+}: {
+  id?: string;
+  children: React.ReactNode;
+}) {
   return (
     <p
       id={id}
@@ -43,7 +49,7 @@ function Hint({ id, children }: { id?: string; children: React.ReactNode }) {
   );
 }
 
-function Problem({ id, children }: { id: string; children: string }) {
+export function Problem({ id, children }: { id: string; children: string }) {
   return (
     <p
       id={id}
@@ -299,7 +305,7 @@ export function WebhookForm({
   );
 }
 
-function PictureField({
+export function PictureField({
   name,
   color,
   picture,

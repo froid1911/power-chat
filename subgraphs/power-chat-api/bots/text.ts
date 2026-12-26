@@ -1,0 +1,163 @@
+/**
+ * What becomes of a bot's text before it is a message: it notifies nobody it
+ * shouldn't, its references lead to messages that it really read, and what is
+ * too long goes along as a file.
+ */
+import {
+  mentionHandle,
+  meansThem,
+} from "../../../editors/power-chat/lib/mentions.js";
+import { mentionsIn } from "../../../editors/power-chat/lib/message-text.js";
+import { cut } from "../webhook-formats.js";
+import { harmlessWhere, meansAll } from "../webhook-mentions.js";
+
+/** Longer ones are posted as their beginning, with the whole as a file. */
+export const MOST_IN_A_MESSAGE = 3500;
+const BEGINNING = 1500;
+const MOST_NOTIFIED = 3;
+
+export type Named = { id: string; name: string; former?: readonly string[] };
+
+const othersThan = (person: Named, people: readonly Named[]) =>
+  people.filter(({ id }) => id !== person.id).map(({ name }) => name);
+
+/**
+ * Whether a message speaks to a bot by name. More careful than what notifies
+ * people, because every answer costs something: @everyone is nobody, and the
+ * beginning of a name counts only while it is nobody else's.
+ */
+export function speaksTo(
+  content: string,
+  bot: Named,
+  people: readonly Named[],
+): boolean {
+  const others = othersThan(bot, people);
+  return mentionsIn(content).some((handle) => {
+    if (meansAll(handle)) return false;
+    if (!meansThem(handle, { ...bot, others })) return false;
+    const said = handle.toLowerCase();
+    return (
+      said === mentionHandle(bot.name).toLowerCase() ||
+      !others.some((name) => mentionHandle(name).toLowerCase().startsWith(said))
+    );
+  });
+}
+
+const words = (content: string) =>
+  content
+    .replace(/(^|\s)@[\p{L}\p{N}_.-]+/gu, " ")
+    .replace(/[\s!.,]+/g, " ")
+    .trim()
+    .toLowerCase();
+
+/** Whether somebody only tells it to stop. */
+export const isStop = (content: string) => words(content) === "stop";
+
+const THANKS =
+  /^(?:(?:ok|okay|great|perfect|super|cool|nice|ah|oh|many|so much|very much|a lot|again|thank you|thank u|thanks|thx|ty|cheers|danke(?: dir| schön)?|vielen dank|merci(?: beaucoup)?|gracias|muchas gracias|grazie(?: mille)?|obrigad[oa]|dank je(?: wel)?|dziękuję|tack|kiitos|спасибо|ありがとう|谢谢|bot|for that|for your help|that helps|got it) ?)+$/u;
+
+/** Whether somebody only says thanks, which needs no answer. */
+export function isMereThanks(content: string): boolean {
+  const said = words(content);
+  if (said.length > 60) return false;
+  return said === "" || !/[\p{L}\p{N}]/u.test(said) || THANKS.test(said);
+}
+
+/** Where a reference may lead: to a message, by the address the app opens. */
+export type Cited = (reference: string) => string | null;
+
+const REFERENCE =
+  /\[([^\]\n]*)\]\(\s*<?\s*message:\s*([^)>\s]*)\s*>?[^)\n]*\)/g;
+const BARE = /\s?[([]\s*(?:message:\s*[\w-]+[,;\s]*)+[)\]]|<?message:m\d+>?/g;
+/** It knows only UTC, and the message itself shows the reader's own time. */
+const HOUR = /,?\s*(?:at\s+)?\b\d{1,2}:\d{2}(?:\s*UTC)?$/;
+const CHAT_LINK =
+  /\[([^\]\n]*)\]\(\s*<?\s*([^)>\s]*\?(?:[^)>\s]*&)?(?:channel|dm)=[^)>\s]*)\s*>?[^)\n]*\)/g;
+
+const ADDRESS = /https?:\/\/[^\s<>()[\]]*\?[^\s<>()[\]]*/g;
+
+/** The message that a link into the chat leads to. */
+const messageAt = (address: string): string | null =>
+  new URLSearchParams(
+    address.slice(address.indexOf("?") + 1).split("#")[0],
+  ).get("message");
+
+/**
+ * Turns `[Tom, Tuesday](message:m12)` into a link to that message, or into
+ * its words alone when there is no such message or nobody here may open it.
+ * Other links into a chat, which it can only have made up or copied, too.
+ */
+export function withReferences(text: string, cited: Cited): string {
+  const linked = (words: string, id: string | null) => {
+    const said = words.replace(HOUR, "");
+    const to = id && cited(id);
+    return to ? `[${said || "message"}](<${to}>)` : said;
+  };
+  return text
+    .replace(CHAT_LINK, (_, words: string, address: string) =>
+      linked(words, messageAt(address)),
+    )
+    .replace(REFERENCE, (_, words: string, id: string) => linked(words, id))
+    .replace(BARE, "");
+}
+
+/** The messages that a text links to. */
+export const linkedIn = (text: string): string[] =>
+  [...text.matchAll(CHAT_LINK), ...text.matchAll(ADDRESS)]
+    .map((match) => messageAt(match.at(2) ?? match[0]))
+    .filter((id) => id !== null);
+
+/**
+ * The other way around: links to messages as the AI writes them itself. It
+ * would copy the long ones of its own answers, and could follow neither.
+ */
+export function asReferences(
+  text: string,
+  known: (messageId: string) => string | undefined,
+): string {
+  const idAt = (address: string) => known(messageAt(address) ?? "");
+  return text
+    .replace(CHAT_LINK, (whole, words: string, address: string) => {
+      const id = idAt(address);
+      return id ? `[${words}](message:${id})` : whole;
+    })
+    .replace(ADDRESS, (address) => {
+      const id = idAt(address);
+      return id ? `message:${id}` : address;
+    });
+}
+
+/**
+ * The text with mentions of at most three people who can read it, by names
+ * that mean nobody else. All others stay as words.
+ */
+export function notifyingFew(
+  text: string,
+  readers: readonly Named[],
+  people: readonly Named[],
+): string {
+  const notified = new Set<string>();
+  return harmlessWhere(text, (handle) => {
+    const meant = people.filter((person) =>
+      meansThem(handle, { ...person, others: othersThan(person, people) }),
+    );
+    if (meansAll(handle)) return true;
+    if (meant.length === 0) return false;
+    const [person] = meant;
+    if (meant.length > 1 || !readers.some(({ id }) => id === person.id)) {
+      return true;
+    }
+    if (!notified.has(person.id) && notified.size >= MOST_NOTIFIED) return true;
+    notified.add(person.id);
+    return false;
+  });
+}
+
+/** The beginning of a long text, up to the end of a paragraph if one is near. */
+export function beginningOf(text: string, most = BEGINNING): string {
+  const upTo = text.slice(0, most);
+  const end = upTo.lastIndexOf("\n\n");
+  const begin = end > most / 3 ? upTo.slice(0, end) : cut(text, most);
+  // A block of code that was cut still has to end.
+  return begin.split("```").length % 2 === 1 ? begin : `${begin}\n\`\`\``;
+}

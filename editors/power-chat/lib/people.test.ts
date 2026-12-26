@@ -17,6 +17,8 @@ const state = {
     member(BOB, "Bob"),
     member(ANN, "Ann", ["admin"]),
     member("guest-1", "Nova"),
+    // Not a person: nobody gives it a role here, or bans it.
+    member("bot:1", "Ada"),
   ],
   roles: [{ id: "admin", permissions: ["ADMINISTRATOR"] }],
 } as unknown as ServerState;

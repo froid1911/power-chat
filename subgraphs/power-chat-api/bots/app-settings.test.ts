@@ -1,0 +1,314 @@
+/** What administrators see and choose of other apps, and where it is kept. */
+import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
+import type { PHDocument } from "document-model";
+import { expect, it } from "vitest";
+import { type AppSource, appsOn } from "./app-source.js";
+import { standIn } from "./stand-in.js";
+import { fillApps } from "./stand-in-apps.js";
+import { addRun, appsOf, type BotsDB, runsOf, setUpBots } from "./store.js";
+
+async function ready() {
+  const chat = await standIn();
+  const drives = fillApps(chat.apps);
+  const id = await chat.make();
+  const set = (
+    driveId: string,
+    what: { topics?: string[]; types?: string[] } = {},
+    who = "ann",
+  ) => {
+    chat.pass(1000);
+    return chat.bots.setApp(chat.by(who), id, {
+      driveId,
+      topics: what.topics ?? null,
+      types: what.types ?? null,
+    });
+  };
+  return { ...chat, ...drives, id, set };
+}
+
+it("offers what both the owner and the caller can open", async () => {
+  const chat = await ready();
+  const mine = await chat.bots.appChoices(chat.by("ann"), chat.id);
+  expect(mine).toEqual([
+    {
+      driveId: "vault-2",
+      name: "Board vault",
+      appName: "Knowledge vault",
+      kind: "VAULT",
+      known: true,
+      about: "1 note",
+      topics: [{ name: "board", count: 1 }],
+      types: [],
+    },
+    expect.objectContaining({
+      driveId: "sales-1",
+      appName: "Power BD",
+      kind: "RECORDS",
+      known: true,
+      about: "2 leads, 1 contact",
+      topics: [],
+    }),
+    expect.objectContaining({ driveId: "vault-1", about: "4 notes" }),
+  ]);
+  const { types } = mine[1];
+  expect(types[0]).toEqual({
+    type: "powerbd/lead",
+    name: "Leads",
+    count: 2,
+    on: true,
+    note: "Confidential items always stay out.",
+  });
+  // What there may be later is there to tick, and what is closed isn't.
+  expect(types.map(({ type }) => type)).toContain("powerbd/opportunity");
+  expect(types.map(({ type }) => type)).not.toContain("powerbd/settings");
+  chat.apps.add({ id: "empty", name: "Empty" });
+  expect(await chat.bots.appChoices(chat.by("ann"), chat.id)).toHaveLength(3);
+  // Olga gets to know nothing of the board, though the bot's owner is on it.
+  const olgas = await chat.bots.appChoices(chat.by("olga"), chat.id);
+  expect(olgas.map(({ name }) => name)).toEqual(["Sales", "Team vault"]);
+});
+
+it("connects, changes and removes", async () => {
+  const chat = await ready();
+  await chat.set("vault-2");
+  await chat.set("sales-1", { types: ["powerbd/lead"] });
+  await chat.set("sales-1", { types: ["powerbd/contact"] }, "olga");
+  const apps = await chat.set("vault-1", { topics: ["funding", "funding"] });
+  expect(apps).toMatchObject([
+    { name: "Board vault", topics: null, open: true, addedByName: "Ann" },
+    { name: "Sales", kind: "RECORDS", known: true, addedByName: "Ann" },
+    { name: "Team vault", topics: ["funding"], types: [], closedIn: [] },
+  ]);
+  const ticked = apps[1].types.filter(({ on }) => on);
+  expect(ticked.map(({ type }) => type)).toEqual(["powerbd/contact"]);
+  // In #general, not everybody can open the board's vault.
+  expect(apps[0].closedIn).toEqual([
+    { channelId: "general-id", people: ["Olga", "Cleo", "Dan"], more: 0 },
+  ]);
+  const names = ["Board vault", "Sales", "Team vault"];
+  const [bot] = await chat.bots.list(chat.by("ann"));
+  expect(bot.apps).toEqual(names);
+  const [face] = await chat.bots.faces(chat.by("cleo"));
+  expect(face.apps).toEqual(names);
+  await chat.bots.removeApp(chat.by("ann"), chat.id, "vault-2");
+  await chat.bots.remove(chat.by("ann"), chat.id);
+  expect(await appsOf(chat.db, [chat.id])).toEqual([]);
+});
+
+it("shows an administrator nothing of a vault that they can't open", async () => {
+  const chat = await ready();
+  await chat.set("vault-2", { topics: ["board"] });
+  const [app] = await chat.bots.appsOf(chat.by("olga"), chat.id);
+  expect(app).toMatchObject({ name: "Board vault", topics: [], types: [] });
+  await chat.set("sales-1");
+  chat.sales.readers = new Set(["ann"]);
+  const [, sales] = await chat.bots.appsOf(chat.by("olga"), chat.id);
+  expect(sales.types.every(({ count }) => count === 0)).toBe(true);
+  // Once its owner can't open it, it isn't read, and nobody is told its name.
+  chat.board.readers = new Set();
+  const [closed] = await chat.bots.appsOf(chat.by("ann"), chat.id);
+  expect(closed).toMatchObject({ open: false, topics: [] });
+  expect((await chat.bots.faces(chat.by("cleo")))[0].apps).toEqual(["Sales"]);
+  chat.apps.drives.delete("vault-2");
+  const [gone] = await chat.bots.appsOf(chat.by("ann"), chat.id);
+  expect(gone).toMatchObject({ name: "A drive that is gone", open: false });
+});
+
+it("refuses what can't be read, in the same words as what isn't there", async () => {
+  const chat = await ready();
+  const why = (work: Promise<unknown>) =>
+    work.then(
+      () => null,
+      (error: Error) => error.message,
+    );
+  const none =
+    "There is no such app here that both you and the bot's owner can open.";
+  expect(await why(chat.set("nowhere"))).toBe(none);
+  expect(await why(chat.set("vault-2", {}, "olga"))).toBe(none);
+  chat.board.readers = new Set(["olga"]);
+  expect(await why(chat.set("vault-2", {}, "olga"))).toBe(none);
+  expect(await why(chat.set("vault-1", { topics: [] }))).toMatch(/^Tick/);
+  expect(await why(chat.set("sales-1", { types: [] }))).toMatch(/^Tick/);
+  for (const type of ["powerbd/settings", "made/up"]) {
+    expect(await why(chat.set("sales-1", { types: [type] }))).toBe(
+      "A bot can't read all of these kinds.",
+    );
+  }
+  for (let n = 0; n < 20; n++) {
+    chat.apps.add({ id: `v${n}`, name: `V${n}`, editor: "knowledge-vault" });
+    await chat.set(`v${n}`);
+  }
+  expect(await why(chat.set("vault-1"))).toBe("A bot reads at most 20 apps.");
+  await chat.set("v3", { topics: ["a"] });
+});
+
+it("starts closed with an app that it doesn't know", async () => {
+  const chat = await ready();
+  chat.apps.add({
+    id: "todo-1",
+    name: "Chores",
+    editor: "todo-lists",
+    records: [
+      {
+        id: "t1",
+        type: "acme/todo-list",
+        name: "Kitchen",
+        changedAt: "2026-12-01T10:00:00.000Z",
+        state: { items: ["Mop"] },
+      },
+    ],
+  });
+  const choices = await chat.bots.appChoices(chat.by("ann"), chat.id);
+  expect(choices.find(({ driveId }) => driveId === "todo-1")).toMatchObject({
+    appName: "Todo lists",
+    known: false,
+    types: [
+      {
+        name: "Todo list",
+        on: false,
+        note: "Power Chat doesn't know which of its fields are private, so the bot would read all of them.",
+      },
+    ],
+  });
+  await expect(chat.set("todo-1")).rejects.toThrow("Tick at least one kind");
+  const apps = await chat.set("todo-1", { types: ["acme/todo-list"] });
+  expect(apps).toMatchObject([{ known: false, appName: "Todo lists" }]);
+});
+
+it("goes on with the tables of a server without apps", async () => {
+  const db =
+    await createTestRelationalDb().createNamespace<BotsDB>("power-chat-bots");
+  await setUpBots(db);
+  await db.schema.dropTable("bot_apps").execute();
+  for (const column of ["documents", "apps"]) {
+    await db.schema.alterTable("bot_runs").dropColumn(column).execute();
+  }
+  const old = {
+    ...{ id: "r", bot_id: "b", server_id: "s", place_id: "s" },
+    ...{ channel_id: "c", question_id: "q", asker_id: "a", asker_name: "A" },
+    ...{ at: "2026-12-26", ended_at: null, result: "ANSWERED", reason: null },
+    ...{ tries: 1, steps: 1, messages_read: 2, files: 0, cost: 3 },
+    ...{ model: null, message_id: null, trial: false },
+  };
+  await addRun(db, old as Parameters<typeof addRun>[1]);
+  await setUpBots(db);
+  await setUpBots(db);
+  expect(await runsOf(db, "b", null)).toEqual([
+    { ...old, documents: 0, apps: "[]" },
+  ]);
+  expect(await appsOf(db, ["b"])).toEqual([]);
+});
+
+// ── the drives of a Switchboard ───────────────────────────────────────────
+
+const WALLET = `0x${"A".repeat(40)}`;
+const document = (id: string, type: string, more: object = {}) =>
+  ({
+    header: {
+      ...{ id, documentType: type, name: id, slug: id },
+      lastModifiedAtUtcIso: "2026-12-26T10:00:00.000Z",
+      meta: { preferredEditor: "power-bd" },
+    },
+    state: { global: { a: 1 }, local: { mine: "PRIVATE" }, document: {} },
+    ...more,
+  }) as unknown as PHDocument;
+
+function switchboard(change: Partial<AppSource> = {}) {
+  const DRIVE = "powerhouse/document-drive";
+  const asked: Array<string | undefined> = [];
+  const lying = new Map([
+    ["sales", [document("lead", "powerbd/lead")]],
+    ["chat", [document("team", "powerchat/chat-server")]],
+    ["archive", []],
+  ]);
+  const deleted = { state: { document: { isDeleted: true } } };
+  const all = [
+    ...[...lying.keys()].map((id) => document(id, DRIVE)),
+    document("gone", DRIVE, deleted),
+    document("new", DRIVE, {
+      header: {
+        id: "new",
+        documentType: DRIVE,
+        meta: { preferredEditor: "power-chat" },
+      },
+    }),
+    ...[...lying.values()].flat(),
+  ];
+  const apps = appsOn({
+    read: {
+      get: () => Promise.reject(new Error("not used")),
+      // One at a time, to see that all pages are read.
+      find: ({ type, parentId, ids }) => {
+        const results = (parentId ? (lying.get(parentId) ?? []) : all).filter(
+          ({ header }) =>
+            header.documentType === type && (!ids || ids.includes(header.id)),
+        );
+        const page = (
+          at: number,
+        ): Awaited<ReturnType<AppSource["read"]["find"]>> => ({
+          results: results.slice(at, at + 1),
+          ...(at + 1 < results.length && {
+            next: () => Promise.resolve(page(at + 1)),
+          }),
+        });
+        return Promise.resolve(page(0));
+      },
+      drives: {
+        listNodes: (_, __, { cursor }) =>
+          Promise.resolve(
+            cursor === ""
+              ? {
+                  results: [
+                    { kind: "folder" },
+                    { kind: "file", documentType: "powerbd/lead" },
+                  ],
+                  nextCursor: "2",
+                }
+              : { results: [{ kind: "file", documentType: "powerbd/lead" }] },
+          ),
+      },
+    },
+    archiveId: () => Promise.resolve("archive"),
+    canRead: (_, address) => {
+      asked.push(address);
+      return Promise.resolve(true);
+    },
+    hasLists: true,
+    isAdmin: () => false,
+    hasGrant: (_, address) => Promise.resolve(address === WALLET.toLowerCase()),
+    ask: () => Promise.resolve({ data: { a: 1 } }),
+    ...change,
+  });
+  return { apps, asked };
+}
+
+it("finds all drives but those of the chats", async () => {
+  const { apps } = switchboard();
+  const sales = { id: "sales", name: "sales", editor: "power-bd" };
+  expect(await apps.drives()).toEqual([sales]);
+  expect(await apps.drive("sales")).toEqual(sales);
+  for (const id of ["chat", "new", "archive", "gone", "nowhere", "lead"]) {
+    expect(await apps.drive(id), id).toBeNull();
+  }
+  expect([...(await apps.typesIn("sales"))]).toEqual([["powerbd/lead", 2]]);
+  const [lead] = await apps.records("sales", "powerbd/lead");
+  expect(lead).toMatchObject({ id: "lead", state: { a: 1 } });
+  expect(JSON.stringify(lead)).not.toContain("PRIVATE");
+});
+
+it("asks for people by their wallets, and for guests as for anybody", async () => {
+  const { apps, asked } = switchboard();
+  for (const id of [WALLET, "guest-1", null]) await apps.mayRead("sales", id);
+  expect(asked).toEqual([WALLET.toLowerCase(), undefined, undefined]);
+  expect(await apps.readsAllIn("sales", WALLET)).toBe(true);
+  expect(await apps.readsAllIn("sales", "guest-1")).toBe(false);
+  const { apps: without } = switchboard({ hasLists: false });
+  expect(await without.readsAllIn("sales", "guest-1")).toBe(true);
+});
+
+it("takes a vault's errors for no answer", async () => {
+  const { apps } = switchboard({
+    ask: () => Promise.resolve({ data: { a: 1 }, errors: [{ message: "no" }] }),
+  });
+  await expect(apps.askVault("ann", "query{a}", {})).rejects.toThrow("no");
+});

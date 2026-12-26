@@ -14,6 +14,9 @@ import { type CallPlace, calls, isIn } from "../lib/calls.js";
 import { ChatProvider, useChatEvents } from "../lib/chat.js";
 import type { Me } from "../lib/identity.js";
 import { useNarrow } from "../lib/narrow.js";
+import { peopleAmong } from "../lib/bot-faces.js";
+import { isBot } from "../lib/bots.js";
+import { useBotFaces } from "../lib/profiles.js";
 import { type ServerState, shortId } from "../lib/server.js";
 import { muteLabel } from "../lib/push.js";
 import { useSwipe } from "../lib/swipe.js";
@@ -41,6 +44,7 @@ import { PersonButton } from "./ProfileCard.js";
 import { SearchPanel } from "./SearchPanel.js";
 import { CallAgain, CallPanel, CallStrip } from "./TalkCall.js";
 import {
+  AuthorBadge,
   Avatar,
   DangerButton,
   Field,
@@ -152,6 +156,9 @@ export function TalkList({
             <span className="min-w-0 flex-1 truncate">
               {talkTitle(talk, me.id)}
             </span>
+            {otherIn(talk, me.id) && (
+              <AuthorBadge authorId={otherIn(talk, me.id)!.userId} />
+            )}
             {calling.has(talk.id) && (
               <PhoneIcon
                 size={14}
@@ -224,10 +231,18 @@ export function StartTalkDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [firstTime] = useState(() => !localStorage.getItem(SEEN_NOTE));
-  const people = state.members.filter(
-    (m) => m.id !== me.id && (!checksIdentity || shortId(m.id) !== "guest"),
-  );
+  const faces = useBotFaces();
+  const people = state.members.filter((m) => {
+    if (m.id === me.id) return false;
+    // A bot talks with one person at a time.
+    if (isBot(m.id)) {
+      const face = faces.get(m.id);
+      return picked.length === 0 && !!face?.directMessages && face.mayAsk;
+    }
+    return !checksIdentity || shortId(m.id) !== "guest";
+  });
   const tooMany = selected.size >= MOST_PEOPLE;
+  const crowded = selected.size > 1 && [...selected].some(isBot);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -259,7 +274,7 @@ export function StartTalkDialog({
             onChange={setSelected}
           />
         </div>
-        {selected.size > 1 && (
+        {selected.size > 1 && !crowded && (
           <Field label="Name of the group (optional)">
             <input
               className={inputClass}
@@ -269,11 +284,13 @@ export function StartTalkDialog({
             />
           </Field>
         )}
-        {(error || tooMany) && (
+        {(error || tooMany || crowded) && (
           <p role="alert" className="mb-3 text-[13px] text-[var(--pc-danger)]">
-            {tooMany
-              ? `A group has at most ${MOST_PEOPLE} people, you included.`
-              : error}
+            {crowded
+              ? "A bot can't be in a group. Write to it alone."
+              : tooMany
+                ? `A group has at most ${MOST_PEOPLE} people, you included.`
+                : error}
           </p>
         )}
         <div className="flex justify-end gap-2">
@@ -283,6 +300,7 @@ export function StartTalkDialog({
             disabled={
               busy ||
               tooMany ||
+              crowded ||
               selected.size === 0 ||
               (picked.length > 0 && selected.size <= picked.length)
             }
@@ -375,8 +393,12 @@ function OpenTalk({
     talkStore.markRead(source, talk.id, event.message.createdAt);
   });
 
+  const withBot = !!other && isBot(other.userId);
+  const goesTo = useBotFaces().get(other?.userId ?? "")?.textsGoTo;
   const note = other
-    ? shortId(other.userId)
+    ? withBot
+      ? ""
+      : shortId(other.userId)
     : `${talk.participants.length} people`;
   const closed = other?.banned
     ? `${other.userName} is banned and doesn't get messages`
@@ -396,7 +418,7 @@ function OpenTalk({
     void work.catch((error: Error) => notify(error.message));
   useCallReady(callPlace ? "conversation" : null);
   const startCall =
-    callPlace && !closed && !call && !here
+    callPlace && !closed && !call && !here && !withBot
       ? (video: boolean) =>
           start(calls.call(callPlace, { id: talk.id, title }, video))
       : null;
@@ -420,9 +442,12 @@ function OpenTalk({
         onOpenNotifications={() => undefined}
         talk={{
           note,
-          welcome: other
-            ? `This is the start of your conversation with ${other.userName} (${note}). Only the two of you can read it.`
-            : "This is the start of the group. Only the people in it can read it.",
+          withId: other?.userId ?? null,
+          welcome: withBot
+            ? `${other.userName} is a bot. What you write here goes to ${goesTo ?? "the company whose AI it uses"}.`
+            : other
+              ? `This is the start of your conversation with ${other.userName} (${note}). Only the two of you can read it.`
+              : "This is the start of the group. Only the people in it can read it.",
           closed,
           actions: (
             <>
@@ -645,6 +670,11 @@ function TalkDialog({
                       (you)
                     </span>
                   )}
+                  {isBot(person.userId) && (
+                    <span className="ml-2 inline-flex align-[1px]">
+                      <AuthorBadge authorId={person.userId} />
+                    </span>
+                  )}
                   {person.banned && (
                     <span className="font-normal text-[var(--pc-text-3)]">
                       {" "}
@@ -652,9 +682,11 @@ function TalkDialog({
                     </span>
                   )}
                 </span>
-                <span className="block font-mono text-[12px] text-[var(--pc-text-3)]">
-                  {shortId(person.userId)}
-                </span>
+                {!isBot(person.userId) && (
+                  <span className="block font-mono text-[12px] text-[var(--pc-text-3)]">
+                    {shortId(person.userId)}
+                  </span>
+                )}
               </span>
             </PersonButton>
             {person.userId !== me.id && (
@@ -686,7 +718,7 @@ function TalkDialog({
             They can read everything written here before.
           </p>
           <MemberChecklist
-            members={server.members.filter(
+            members={peopleAmong(server.members).filter(
               (m) =>
                 !inIt.has(m.id) &&
                 (!checksIdentity || shortId(m.id) !== "guest"),
@@ -720,7 +752,7 @@ function TalkDialog({
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        {!adding && inIt.size < MOST_PEOPLE && (
+        {!adding && inIt.size < MOST_PEOPLE && ![...inIt].some(isBot) && (
           <GhostButton onClick={() => setAdding(new Set())}>
             Add people
           </GhostButton>

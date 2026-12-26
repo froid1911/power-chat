@@ -10,12 +10,8 @@ import {
 import { type Attachment, ChatApiError, type ChatMessage } from "../lib/api.js";
 import { useChat } from "../lib/chat.js";
 import { OpenFile, useBytes } from "../lib/file-bytes.js";
-import {
-  canOpen,
-  heightInside,
-  kindOf,
-  showsInside,
-} from "../lib/file-kinds.js";
+import { canOpen, kindOf, showsInside } from "../lib/file-kinds.js";
+import { roomFor } from "../lib/file-room.js";
 import {
   extensionOf,
   fileUrl,
@@ -260,7 +256,7 @@ export const BoxFrame = ({
   >
     <div
       className={loads ? "pc-shimmer" : ""}
-      style={{ height: heightInside(file.sizeBytes) }}
+      style={{ height: roomFor(file) }}
     />
     {!written && (
       <div className="flex h-[49px] items-center border-t border-[var(--pc-line)] bg-[var(--pc-chat)] px-3 max-md:h-[57px]!">

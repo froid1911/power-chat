@@ -2,8 +2,8 @@
  * A text file in a message: how it begins, and a bar to unfold it, to see it
  * as it is written, to open it large, and for the rest. It is loaded with the
  * first file that comes on the screen; until then MessageFiles.tsx keeps its
- * place, and it is as high before the file is read as afterwards. A web page
- * is as high as it is itself. One that was written into the message rather than
+ * place. It is as high as what is in it, and folded when that is long
+ * (file-room.ts). One that was written into the message rather than
  * sent with it (CodeBlock.tsx) is no file, and has no bar.
  */
 import {
@@ -12,13 +12,15 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import type { Attachment, ChatMessage } from "../lib/api.js";
 import { copyText, shareFile, sharesFile } from "../lib/file-actions.js";
 import { OpenFile, useBytes } from "../lib/file-bytes.js";
-import { heightInside, kindOf } from "../lib/file-kinds.js";
+import { kindOf } from "../lib/file-kinds.js";
+import { FILE_FOLDED, isFolded, keepRoom, roomFor } from "../lib/file-room.js";
 import { Hopeless } from "../lib/file-reader.js";
 import { formatBytes } from "../lib/files.js";
 import { pageGuard } from "../lib/heavy-page.js";
@@ -190,26 +192,31 @@ export function FileBox({
     return () => clearTimeout(timer);
   }, [said]);
 
+  const { ref } = file;
   const box = useRef<HTMLElement>(null);
   const inside = useRef<HTMLDivElement>(null);
   /** More than fits. Until it is known, it looks as if there is. */
   const [more, setMore] = useState(true);
-  useEffect(() => {
+  // Before it is painted, or a short one would be folded for a moment.
+  useLayoutEffect(() => {
     const { current: el } = inside;
     if (!el || !start || open) return;
     el.scrollTop = 0;
-    const measure = () => setMore(el.scrollHeight > el.clientHeight + 4);
+    const measure = () => {
+      if (shownPage) return setMore(el.scrollHeight > el.clientHeight + 4);
+      setMore(isFolded(el.scrollHeight));
+      if (!source) keepRoom(ref, el.scrollHeight);
+    };
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(el);
     // A page gets its height once it is drawn.
     if (el.firstElementChild) watch.observe(el.firstElementChild);
     return () => watch.disconnect();
-  }, [start, open, wrap, run.running]);
+  }, [start, open, wrap, run.running, shownPage, source, ref]);
 
   const canRun = !!shownPage && run.some && run.url !== null;
   const about = note ?? said ?? (shownPage ? aboutPage(shownPage, run) : "");
-  const height = heightInside(file.sizeBytes);
   const enlarge = (from: HTMLElement) => openLarge?.(message, file, from);
   /** Someone went with Tab to a link that is folded away. */
   const onFocus = (e: FocusEvent<HTMLElement>) => {
@@ -312,9 +319,11 @@ export function FileBox({
           style={
             shownPage
               ? { maxHeight: open ? undefined : FOLDED }
-              : open
-                ? { minHeight: height, maxHeight: `max(${height}px, 60dvh)` }
-                : { height }
+              : !start
+                ? { height: roomFor(file) }
+                : open
+                  ? { maxHeight: `max(${FILE_FOLDED}px, 60dvh)` }
+                  : { maxHeight: more ? FILE_FOLDED : undefined }
           }
         >
           {shownPage ? (
@@ -329,7 +338,7 @@ export function FileBox({
           ) : (
             <div
               className={`flex flex-col items-center justify-center px-6 text-center text-[13.5px] text-[var(--pc-text-2)] ${loads ? "pc-shimmer" : ""}`}
-              style={{ height }}
+              style={{ height: roomFor(file) }}
             >
               {waits && (
                 <>

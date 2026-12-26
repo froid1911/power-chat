@@ -1,0 +1,12 @@
+/** What a bot is called among a chat's members, and as an author: `bot:<its id>`. */
+const BOT = "bot:";
+
+export const botMember = (id: string) => `${BOT}${id}`;
+
+/** Whether an id is one that only bots have, however it is spelled. */
+export const isBotMember = (id: string) =>
+  id.trimStart().toLowerCase().startsWith(BOT);
+
+/** The bot's own id in a member's; undefined for a person's. */
+export const botIdOf = (memberId: string): string | undefined =>
+  memberId.startsWith(BOT) ? memberId.slice(BOT.length) : undefined;

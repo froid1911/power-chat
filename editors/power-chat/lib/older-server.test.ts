@@ -87,3 +87,89 @@ it("says any other error as it is", async () => {
   await expect(api.pushTest("s1", "e")).rejects.toThrow("Sign in");
   await expect(api.talks()).rejects.toThrow("Sign in");
 });
+
+it("has webhooks and no bots, or neither", async () => {
+  serve("bots", { powerChatFeatures: { webhooks: true } });
+  expect(await api.features()).toEqual({ webhooks: true });
+  expect(asked).toHaveLength(2);
+  serve(null, { powerChatFeatures: { webhooks: true, bots: true } });
+  expect((await api.features()).bots).toBe(true);
+  expect(asked).toHaveLength(1);
+});
+
+it("is asked what bots do only where there are some", async () => {
+  const page = { addEventListener() {}, removeEventListener() {} };
+  vi.stubGlobal("window", page);
+  vi.stubGlobal("document", { ...page, hidden: false });
+  const urls: string[] = [];
+  const listen = async (unknown: string | null, features: object) => {
+    serve(unknown, { powerChatFeatures: features });
+    const answer = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init: { body: string }) => {
+      if (!url.includes("/stream")) return answer(url, init);
+      urls.push(new URL(url).searchParams.get("query") ?? "");
+      return new Promise(() => undefined);
+    });
+    urls.length = 0;
+    const stop = api.events("s1", () => undefined);
+    await vi.waitFor(() => expect(urls).not.toHaveLength(0));
+    await api.features();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    stop();
+    return urls.map((query) => query.includes("botWork"));
+  };
+  // It turns out while it listens: it is asked once more, with them.
+  expect(await listen("bots", { webhooks: true })).toEqual([true, false]);
+  expect(await listen(null, { webhooks: true, bots: true })).toEqual([
+    false,
+    true,
+  ]);
+  expect(await listen(null, { webhooks: true, bots: true })).toEqual([true]);
+});
+
+it("doesn't say which model a bot uses", async () => {
+  serve("modelName", { powerChatBotFaces: [{ id: "bot:1" }] });
+  expect(await api.botFaces("s1")).toEqual([{ id: "bot:1" }]);
+});
+
+it("has bots that read no other apps, and is asked nothing about them", async () => {
+  const old = { webhooks: true, bots: true, botKeys: true };
+  serve("botApps", { powerChatFeatures: old });
+  expect(await api.features()).toEqual(old);
+  expect(asked).toHaveLength(2);
+  expect(asked[1]).toMatch(/webhooks bots botKeys /);
+  serve(null, { powerChatBots: [], powerChatBotRuns: [], powerChatTryBot: {} });
+  await api.bots("s1", "0xme");
+  await api.botRuns("s1", "0xme", "1", null);
+  await api.tryBot("s1", "0xme", "1", "Hi", []);
+  expect(asked.join()).not.toMatch(/ apps| documents/);
+  // A newer one is.
+  serve(null, { powerChatFeatures: { ...old, botApps: true } });
+  await api.features();
+  serve(null, { powerChatBots: [], powerChatBotRuns: [], powerChatTryBot: {} });
+  await api.bots("s1", "0xme");
+  await api.botRuns("s1", "0xme", "1", null);
+  await api.tryBot("s1", "0xme", "1", "Hi", []);
+  expect(asked.map((q) => / apps /.test(q) || / documents /.test(q))).toEqual([
+    true,
+    true,
+    true,
+  ]);
+});
+
+it("says which model a bot uses, and not which apps it reads, or neither", async () => {
+  const old = new ChatApi("https://older.example/graphql", "0xme");
+  serve(" apps", { powerChatBotFaces: [] });
+  const answer = globalThis.fetch;
+  // As the validator words it: without the blank.
+  vi.stubGlobal("fetch", async (url: string, init: { body: string }) => {
+    const text = await (await answer(url, init)).text();
+    return Response.json(JSON.parse(text.replace(/\\" apps/, '\\"apps')));
+  });
+  expect(await old.botFaces("s1")).toEqual([]);
+  expect(asked.at(-1)).toMatch(/modelName/);
+  expect(asked.at(-1)).not.toMatch(/ apps/);
+  const tries = asked.length;
+  await old.botFaces("s1");
+  expect(asked).toHaveLength(tries + 1);
+});
