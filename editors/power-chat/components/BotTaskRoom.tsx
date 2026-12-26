@@ -19,10 +19,12 @@ import type { Attachment, BotEntry, BotTask, ChatMessage } from "../lib/api.js";
 import { useBack } from "../lib/back.js";
 import { isOver } from "../lib/bot-tasks.js";
 import { useBotRoom, useBotTask, useChat } from "../lib/chat.js";
+import { usd } from "../lib/bots.js";
 import { useClock24h } from "../lib/clock.js";
 import { drafts } from "../lib/drafts.js";
 import { isImage } from "../lib/files.js";
 import { dayKey, renderMessage, shortTime, stamp } from "../lib/format.js";
+import { useKeepsFocus } from "../lib/keep-focus.js";
 import { followsEnd, watchSizes } from "../lib/keep-place.js";
 import type { Mentioned } from "../lib/mentions.js";
 import { useNarrow, useRoomy } from "../lib/narrow.js";
@@ -35,7 +37,6 @@ import {
   endingOf,
   progressOf,
   saidOf,
-  stepOf,
 } from "../lib/task-words.js";
 import { CodeBlock } from "./CodeBlock.js";
 import { CopiesCode } from "./CopyCode.js";
@@ -52,6 +53,7 @@ import { PictureViewer } from "./PictureViewer.js";
 import { AskOptions, Bar, Facts, StopTask } from "./task-parts.js";
 import { Avatar, GhostButton, IconButton } from "./ui.js";
 
+const itself = (panel: HTMLElement) => panel;
 /** As long as the server takes. */
 const MAX_WORDS = 1000;
 
@@ -88,21 +90,33 @@ export function BotTaskRoom({
 
   const ref = useRef<HTMLElement>(null);
   const [opener] = useState(() => document.activeElement);
-  useEffect(() => {
-    ref.current?.focus({ preventScroll: true });
+  const hadFocus = useRef(false);
+  useLayoutEffect(() => {
     const panel = ref.current;
+    panel?.focus({ preventScroll: true });
+    // Asked while it is still in the page, and given back once it isn't: until
+    // then the chat behind it takes no focus.
     return () => {
-      if (!panel?.contains(document.activeElement)) return;
+      hadFocus.current = !!panel?.contains(document.activeElement);
+    };
+  }, [taskId]);
+  useEffect(
+    () => () => {
+      if (!hadFocus.current) return;
       // The card may have become a line since, with another button.
       const back =
-        opener instanceof HTMLElement && opener.isConnected
+        opener instanceof HTMLElement &&
+        opener !== document.body &&
+        opener.isConnected
           ? opener
           : document.querySelector<HTMLElement>(
               `[data-task-open="${CSS.escape(taskId)}"]`,
             );
       back?.focus({ preventScroll: true });
-    };
-  }, [opener, taskId]);
+    },
+    [opener, taskId],
+  );
+  const keeps = useKeepsFocus(ref, itself);
   const swipe = useSwipe(narrow, (to) => {
     if (to === "right") onClose();
   });
@@ -119,15 +133,14 @@ export function BotTaskRoom({
     <aside
       ref={setRef}
       {...swiping}
-      role={roomy ? undefined : "dialog"}
-      aria-modal={roomy ? undefined : true}
       aria-labelledby={titleId}
       tabIndex={-1}
+      {...keeps}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || e.defaultPrevented) return;
         // A picture or a file that is open over it closes first.
-        const over = (e.target as HTMLElement).closest("[role=dialog]");
-        if (over && over !== e.currentTarget) return;
+        if ((e.target as HTMLElement).closest("[role=dialog], [role=menu]"))
+          return;
         e.stopPropagation();
         onClose();
       }}
@@ -153,7 +166,7 @@ export function BotTaskRoom({
         >
           {task?.title ?? (gone ? "Not here any more" : "\u00a0")}
         </h2>
-        {task && !isOver(task) && <StopTask task={task} />}
+        {task && !gone && !isOver(task) && <StopTask task={task} />}
         {roomy && (
           <IconButton
             label="Close this task"
@@ -222,23 +235,23 @@ function Inside({
   const face = useBotFaces().get(task.botId);
   const over = isOver(task);
   const { ask } = task;
-  const list = useList(entries.length);
+  const { box, content, onScroll, toEnd, newBelow } = useList(entries.length);
   const carrier = useCarrier(task, entries, face?.name ?? "");
   const bot = face?.name ?? "The bot";
   return (
     <OpenPicture.Provider value={carrier.openPicture}>
-      <div className="shrink-0 px-4 pt-3 pb-2.5">
+      <div className="shrink-0 border-b border-black/20 px-4 pt-3 pb-3">
         <p className="flex items-baseline justify-between gap-3 text-[13px] text-[var(--pc-text-2)]">
           <span className="min-w-0 truncate">
-            {over
-              ? sentence(endingOf(task, ""))
-              : task.state === "WORKING"
-                ? (stepOf(task.steps) ?? "Works on it")
-                : atNow(task, mine)}
+            {over ? sentence(endingOf(task, "")) : atNow(task, mine)}
           </span>
-          <span className="shrink-0 tabular-nums">
-            {!over && <Facts task={task} />}
-            {over && task.costUsd > 0 && <Facts task={task} />}
+          <span className="shrink-0">
+            {over && task.state !== "FAILED" ? (
+              // How long it took is said beside it.
+              task.costUsd > 0 && usd(task.costUsd)
+            ) : (
+              <Facts task={task} />
+            )}
           </span>
         </p>
         <div className="mt-2">
@@ -253,13 +266,13 @@ function Inside({
       </p>
       <div className="relative min-h-0 flex-1">
         <div
-          ref={list.box}
-          onScroll={list.onScroll}
+          ref={box}
+          onScroll={onScroll}
           tabIndex={0}
           aria-label={`What went on in ${task.title}`}
-          className="pc-scroll absolute inset-0 overflow-x-hidden overflow-y-auto px-4 pt-1 pb-3 outline-none focus-visible:shadow-[inset_0_0_0_2px_rgba(255,181,71,0.35)]"
+          className="pc-scroll absolute inset-0 overflow-x-hidden overflow-y-auto px-4 pt-3 pb-3 outline-none focus-visible:shadow-[inset_0_0_0_2px_rgba(255,181,71,0.35)]"
         >
-          <div ref={list.content}>
+          <div ref={content}>
             <Steps steps={task.steps} />
             {entries.map((entry, i) => {
               const before = entries[i - 1];
@@ -311,11 +324,11 @@ function Inside({
             )}
           </div>
         </div>
-        {list.newBelow && (
+        {newBelow && (
           <div className="pointer-events-none absolute inset-x-4 bottom-2 flex justify-center">
             <button
               type="button"
-              onClick={list.toEnd}
+              onClick={toEnd}
               className="pointer-events-auto flex items-center gap-1.5 rounded-full bg-[var(--pc-amber)] px-3.5 py-1.5 text-[13px] font-semibold text-[var(--pc-amber-ink)] shadow-lg hover:brightness-110 pointer-coarse:min-h-11!"
             >
               <ArrowDownIcon size={15} />
@@ -324,7 +337,7 @@ function Inside({
           </div>
         )}
       </div>
-      <Foot {...{ task, rights, bot }} onSent={list.toEnd} />
+      <Foot {...{ task, rights, bot }} onSent={toEnd} />
       {carrier.viewer}
     </OpenPicture.Provider>
   );

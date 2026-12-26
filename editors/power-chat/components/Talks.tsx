@@ -384,7 +384,7 @@ function OpenTalk({
       if (id) setQuery(null);
       onTask(id);
     },
-    [onTask],
+    [onTask, setQuery],
   );
   const narrow = useNarrow();
   const swipe = useSwipe(narrow, (to) => {

@@ -2,18 +2,21 @@
  * A bot's longer work in the chat: one card that says how far it is, and one
  * line once it is over. What came of it is a message of its own.
  */
-import { type ReactNode, useContext, useEffect, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import type { BotTask } from "../lib/api.js";
 import { isOver } from "../lib/bot-tasks.js";
 import { useBotRoom, useBotTask, useChat } from "../lib/chat.js";
 import { count } from "../lib/format.js";
+import { useKeepsFocus } from "../lib/keep-focus.js";
 import type { TaskCard } from "../lib/message-text.js";
 import { useNames } from "../lib/profiles.js";
 import { TaskDeskContext } from "../lib/task-desk.js";
 import { answerTo, atNow, endingOf, progressOf } from "../lib/task-words.js";
 import { CheckIcon, CloseIcon, StopIcon } from "./icons.js";
-import { useSeen } from "./MessageFiles.js";
 import { AskOptions, Bar, Facts, RAISED, StopTask } from "./task-parts.js";
+
+const openButton = (card: HTMLElement) =>
+  card.querySelector<HTMLElement>("[data-task-open]");
 
 export function BotTaskCard({
   card,
@@ -26,17 +29,20 @@ export function BotTaskCard({
   const { tasks, features } = useChat();
   const desk = useContext(TaskDeskContext);
   const { taskId, title, ending } = card;
-  const [ref, seen] = useSeen<HTMLDivElement>();
+  const ref = useRef<HTMLDivElement>(null);
   // Null while the server hasn't said what it offers.
   const has = features && !!features.botTasks;
+  // Not only once it is in sight: those of a page of messages are asked for
+  // together then, and none grows while someone scrolls.
   useEffect(
-    () => (seen && has ? tasks.draw(taskId) : undefined),
-    [seen, has, tasks, taskId],
+    () => (has ? tasks.draw(taskId, ending !== "") : undefined),
+    [has, tasks, taskId, ending],
   );
   const task = useBotTask(taskId);
+  const keeps = useKeepsFocus(ref, openButton);
   if (!desk || has === false || task === null) return words;
   return (
-    <div ref={ref}>
+    <div ref={ref} {...keeps}>
       {task ? (
         isOver(task) ? (
           <Ended {...{ title, ending, task }} />
@@ -180,13 +186,15 @@ function Ended({
       {`, ${task ? endingOf(task, ending) : ending}`}
       {task && (
         <>
-          {task.files > 0 && ` · ${count(task.files, "file")}`}
-          {" · "}
-          <OpenRoom
-            task={task}
-            // For a finger it is larger than what one sees.
-            className="relative font-semibold text-[var(--pc-amber)] after:absolute after:-inset-x-3 after:-inset-y-1.5 hover:underline pointer-coarse:after:-inset-y-3!"
-          />
+          {task.files > 0 && ` · ${count(task.files, "file")}`}{" "}
+          <span className="whitespace-nowrap">
+            {"· "}
+            <OpenRoom
+              task={task}
+              // For a finger it is larger than what one sees.
+              className="relative font-semibold text-[var(--pc-amber)] after:absolute after:-inset-x-3 after:-inset-y-1.5 hover:underline pointer-coarse:after:-inset-y-3!"
+            />
+          </span>
         </>
       )}
     </p>

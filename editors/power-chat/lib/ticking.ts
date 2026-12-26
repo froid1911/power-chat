@@ -12,7 +12,7 @@ export function createTicking(everyMs: number) {
     for (const listener of [...listeners]) listener();
   };
   return {
-    subscribe(listener: () => void): () => void {
+    subscribe: (listener: () => void): (() => void) => {
       listeners.add(listener);
       timer ??= setInterval(tick, everyMs);
       return () => {

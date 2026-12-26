@@ -64,8 +64,12 @@ export class BotTasks {
     return () => void this.listeners.delete(listener);
   };
 
-  /** A card shows it, until the returned call. */
-  draw(id: string): () => void {
+  /**
+   * A card shows it, until the returned call. One that says how it ended is
+   * no new one: not found once, it is gone.
+   */
+  draw(id: string, ended = false): () => void {
+    if (ended && !this.known.has(id)) this.doubted.add(id);
     this.drawn.set(id, (this.drawn.get(id) ?? 0) + 1);
     if (this.known.get(id) === undefined) this.want(id);
     return () => {
