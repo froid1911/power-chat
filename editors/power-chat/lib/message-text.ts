@@ -18,7 +18,8 @@ export type Piece =
       /**
        * An address, or `?channel=…&message=…` for a message of this chat, and
        * `?drive=…&document=…` for a document of an app (see citations.ts), or
-       * `?task=…` for a bot's longer work, which is a card (see bot-task.ts).
+       * `?task=…`, `?job=…` and `?change=…` for a card of a bot's (see
+       * bot-task.ts and job-cards.ts).
        */
       to: string;
       /** What it is called instead of its address. */
@@ -55,7 +56,9 @@ export type Block =
   /** A bot offers a private answer; `to` says which, and to what question. */
   | { is: "offer"; to: string; label: string }
   /** A bot proposes a standing job; `to` says which. */
-  | { is: "job"; to: string; label: string };
+  | { is: "job"; to: string; label: string }
+  /** A bot would change something in an app; `to` says which change. */
+  | { is: "change"; to: string; label: string };
 /** Where a bot's answer comes from: the documents of one app. */
 export type Sources = {
   is: "sources";
@@ -75,7 +78,7 @@ const LINK = String.raw`https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!
 const NAME = String.raw`(?:\\[^\n]|[^[\]\\\n]|\[[^[\]\n]*\])+`;
 const ID = String.raw`[\w.:~%-]+`;
 const DOCUMENT = String.raw`drive=${ID}&document=${ID}(?:&kind=[\w.:~%/-]+)?`;
-const HERE = String.raw`\?(?:channel=${ID}&message=${ID}|${DOCUMENT}|ask=${ID}&message=${ID}|(?:task|job)=${ID})`;
+const HERE = String.raw`\?(?:channel=${ID}&message=${ID}|${DOCUMENT}|ask=${ID}&message=${ID}|(?:task|job|change)=${ID})`;
 /** What stands at a place in a line. Of two that begin there, the first counts. */
 const INLINE = new RegExp(
   [
@@ -307,8 +310,8 @@ function listAt(lines: string[], from: number) {
 const OFFER = new RegExp(
   String.raw`^[ \t]*\[(${NAME})\]\(<(\?ask=${ID}&message=${ID})>\)[ \t]*$`,
 );
-const JOB = new RegExp(
-  String.raw`^[ \t]*\[(${NAME})\]\(<(\?job=${ID})>\)[ \t]*$`,
+const PROPOSAL = new RegExp(
+  String.raw`^[ \t]*\[(${NAME})\]\(<(\?(?:job|change)=${ID})>\)[ \t]*$`,
 );
 const SOURCE = new RegExp(String.raw`^\[(${NAME})\]\(<(\?${DOCUMENT})>\)$`);
 const SOURCES_TITLE = /^[ \t]*\*\*(\S.*)\*\*[ \t]*$/;
@@ -344,10 +347,14 @@ function withSources(blocks: Block[]): Block[] {
     if (title) lines.pop();
     let from = 0;
     for (const [at, line] of lines.entries()) {
-      const [, label, to] = OFFER.exec(line) ?? JOB.exec(line) ?? [];
+      const [, label, to] = OFFER.exec(line) ?? PROPOSAL.exec(line) ?? [];
       if (!to) continue;
       words(lines.slice(from, at));
-      const is = to.startsWith("?job=") ? "job" : "offer";
+      const is = to.startsWith("?job=")
+        ? "job"
+        : to.startsWith("?change=")
+          ? "change"
+          : "offer";
       found.push({ is, to, label: said(label) });
       from = at + 1;
     }
@@ -362,7 +369,9 @@ function withSources(blocks: Block[]): Block[] {
 /** What a text is made of. One without any Markdown is itself, untouched. */
 export function blocksOf(text: string): Block[] {
   const blocks = blocksIn(text, 0);
-  return /\]\(<\?(?:drive|ask|job)=/.test(text) ? withSources(blocks) : blocks;
+  return /\]\(<\?(?:drive|ask|job|change)=/.test(text)
+    ? withSources(blocks)
+    : blocks;
 }
 
 function blocksIn(text: string, depth: number): Block[] {
@@ -507,6 +516,7 @@ export const textsOf = (blocks: Block[]): string[] =>
       case "sources":
       case "offer":
       case "job":
+      case "change":
         return [];
     }
   });
@@ -569,6 +579,7 @@ function linesOf(blocks: Block[]): string[] {
       case "offer":
         return [];
       case "job":
+      case "change":
         return [block.label];
     }
   });
@@ -599,7 +610,10 @@ export function plainText(content: string): string {
  * of this chat.
  */
 export function forCopying(content: string): string {
-  if (!/\]\(<\?(?:drive|ask|task|job)=/.test(content) || isWholePage(content))
+  if (
+    !/\]\(<\?(?:drive|ask|task|job|change)=/.test(content) ||
+    isWholePage(content)
+  )
     return content;
   return content
     .split("```")
@@ -609,7 +623,7 @@ export function forCopying(content: string): string {
 }
 
 const SOURCE_LINK = new RegExp(
-  String.raw`\[(${NAME})\]\(<\?(?:${DOCUMENT}|(?:task|job)=${ID})>\)`,
+  String.raw`\[(${NAME})\]\(<\?(?:${DOCUMENT}|(?:task|job|change)=${ID})>\)`,
   "g",
 );
 const withoutSourceLinks = (text: string): string =>

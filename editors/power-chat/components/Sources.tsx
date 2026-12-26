@@ -61,7 +61,7 @@ export function WithSources({
   return <NamedSources value={named}>{children}</NamedSources>;
 }
 
-function SourceLink({
+export function SourceLink({
   source,
   app,
   children,
