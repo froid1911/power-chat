@@ -704,7 +704,8 @@ describe("what people add", () => {
       expect(w.posts).toHaveLength(2);
       await w.close();
     }
-  });
+    // Twelve whole chats, one after the other.
+  }, 30_000);
 
   it("is a new question once the task is over", async () => {
     const w = await begun([START_TASK, "Done", "Another answer"]);
