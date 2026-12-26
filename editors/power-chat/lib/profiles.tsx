@@ -19,7 +19,7 @@ import type { BotFaces, Faces } from "./bot-faces.js";
 import { isBot } from "./bots.js";
 import { type Details, freshDetails, knownDetails } from "./details.js";
 import { type Pictures, picturesAt } from "./pictures.js";
-import type { WebhookFaces } from "./webhook-faces.js";
+import type { KnownWebhooks, WebhookFaces } from "./webhook-faces.js";
 import { isWebhook } from "./webhooks.js";
 
 /** How often an open window looks for changes made at Renown. */
@@ -203,6 +203,19 @@ export function useBotFaces(): Faces {
     bots?.subscribe ?? never,
     bots?.known ?? nobody,
     nobody,
+  );
+}
+
+const NO_WEBHOOKS: KnownWebhooks = new Map();
+const noWebhook = () => NO_WEBHOOKS;
+
+/** The webhooks that are known, by the id they write with. */
+export function useWebhookFaces(): KnownWebhooks {
+  const { faces } = useContext(ProfilesContext);
+  return useSyncExternalStore(
+    faces?.subscribe ?? never,
+    faces?.known ?? noWebhook,
+    noWebhook,
   );
 }
 
