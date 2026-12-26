@@ -20,6 +20,12 @@ export type AssistantCtx = {
   driveId: string;
   /** The types of documents that are open; null for all of the drive. */
   types: readonly string[] | null;
+  /**
+   * Who will read the answer, and whose bot it is: addresses in small letters,
+   * and for whoever has none an id that no app knows. All of them can open the
+   * drive. An app with rules of its own, such as roles, holds each to them.
+   */
+  readers: readonly string[];
   now: number;
   signal: AbortSignal;
   ask: AskHere;

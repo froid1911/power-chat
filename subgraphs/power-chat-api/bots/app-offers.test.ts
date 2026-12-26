@@ -324,6 +324,26 @@ describe("the tools of an app", () => {
   });
 });
 
+describe("several apps", () => {
+  it("bring only so much at once, the smallest first", async () => {
+    const guide = (letters: number) => "Read this. ".repeat(letters / 11);
+    registry.set(VAULT, offer({ instructions: guide(4_400) }));
+    registry.set(
+      SALES,
+      salesOffer({ instructions: guide(2_200), tools: [tool("changes")] }),
+    );
+    const { names, list, guides } = await question([
+      { drive: "vault-1" },
+      { drive: "sales-1", types: ["powerbd/lead"] },
+    ]);
+    expect(names().slice(-2)).toEqual(["changes", "open_app"]);
+    expect(guides).toHaveLength(1);
+    expect(guides[0]).toContain("How Power BD works");
+    expect(list.at(-1)?.description).toContain("Knowledge vault:");
+    expect(list.at(-1)?.description).not.toContain("Power BD:");
+  });
+});
+
 describe("whatever an app does", () => {
   it("is asked for in the name of the bot's owner, and only while it runs", async () => {
     let kept: AssistantCtx | undefined;
@@ -350,6 +370,34 @@ describe("whatever an app does", () => {
     expect([...((await kept?.names([CLEO, NOBODY])) ?? [])]).toEqual([
       [CLEO.toLowerCase(), "Cleo"],
     ]);
+  });
+
+  it("hears who reads the answer, for rules of its own", async () => {
+    let readers: readonly string[] = [];
+    const onlyFor = (_: unknown, ctx: AssistantCtx) => {
+      ({ readers } = ctx);
+      return Promise.resolve(answer("Maps."));
+    };
+    registry.set(VAULT, offer({ tools: [tool("list_maps", onlyFor)] }));
+    registry.set(
+      SALES,
+      salesOffer({
+        tools: [],
+        // As an app with roles would: one reader without the role closes it.
+        clean: (records, ctx) =>
+          Promise.resolve(ctx.readers.includes("cleo") ? [] : [...records]),
+      }),
+    );
+    const rows = [
+      { drive: "vault-1" },
+      { drive: "sales-1", types: ["powerbd/lead"] },
+    ];
+    const { call } = await question(rows);
+    await call("list_maps");
+    expect(readers).toEqual(["ann", "cleo"]);
+    expect(await call("find_records")).not.toContain("Bexley");
+    const alone = await question(rows, ["ann"]);
+    expect(await alone.call("find_records")).toContain("Bexley");
   });
 
   it.each([
