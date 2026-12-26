@@ -22,6 +22,13 @@ export function isKnownAddress(baseUrl: string, env: Env): boolean {
   );
 }
 
+/**
+ * An address without `@`, which the package's name brings into it. Services
+ * that write it into an AI's instructions, such as t3code, break an `@` up so
+ * that it mentions nobody, and the address with it.
+ */
+export const withoutAt = (address: string) => address.replaceAll("@", "%40");
+
 /** The hosts in POWER_CHAT_WEBHOOK_HOSTS; says which it can't use. */
 export function hostsNamed(
   env: Env,

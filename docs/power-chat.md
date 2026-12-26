@@ -484,8 +484,11 @@ the service gets "fix the login test in power-chat", who wrote it and where, and
 
 3. Switch on **Require signature**, enter a secret of 8 characters or more, and leave the header as it is (`x-hub-signature-256`, with `sha256=` in front).
 4. As **Duplicate request key**, enter `{{headers.x-powerchat-delivery}}`. If Power Chat sends a message again because the first answer got lost, it runs only once.
-5. Choose **New thread each run** to start a thread for each message, replies too. Choose **One thread, continuing the conversation** to have everything in one thread that remembers what was said.
-6. Save the task and copy its address. In Power Chat, open the server settings, make a webhook that goes out, and enter the address, the same secret, a word and the channels. Then send a test.
+5. Under **Filters**, add `body.event` equals `message`. Without it, a test from Power Chat starts an agent, too.
+6. Choose **New thread each run** to start a thread for each message, replies too. Choose **One thread, continuing the conversation** to have everything in one thread that remembers what was said.
+7. Save the task and copy its address. In Power Chat, open the server settings, make a webhook that goes out, and enter the address, the same secret, a word and the channels. Then send a test.
+
+A task made on this page of t3code always runs with full access to the computer. So whoever may use the webhook can do there what you can: keep it at **Only me** unless you trust the others that far. The 📨 says that t3code took the message, not that an agent works on it. If nothing comes back, look at the task in t3code.
 
 T3 Connect gives the task an address on the internet, which works as it is. If t3code runs on the same machine or in the same network as the Switchboard, its address is private, and whoever runs the Switchboard has to allow it: `POWER_CHAT_WEBHOOK_HOSTS=localhost:3773`. For answers, the agent has to reach the Switchboard at its `PUBLIC_URL`.
 

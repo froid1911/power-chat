@@ -205,7 +205,7 @@ import { muteUntil, parseSubscription } from "./push-input.js";
 import { addDue, endDue, leftDue } from "./push-due.js";
 import { Outgoing } from "./outgoing.js";
 import { outgoingCalls } from "./outgoing-calls.js";
-import { hostsNamed, isKnownAddress } from "./outgoing-place.js";
+import { hostsNamed, isKnownAddress, withoutAt } from "./outgoing-place.js";
 import {
   OUTGOING_NAMESPACE,
   type OutgoingDB,
@@ -4986,7 +4986,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       provesPeople: () => this.checksIdentity(),
       answersAt: () =>
         this.answersPath && this.knowsAddress()
-          ? `${this.http.baseUrl}${this.answersPath}`
+          ? withoutAt(`${this.http.baseUrl}${this.answersPath}`)
           : null,
       linkTo: async ({ id, serverId, channelId }) => {
         if (!this.knowsAddress()) return null;
