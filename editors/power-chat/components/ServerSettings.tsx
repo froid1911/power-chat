@@ -290,6 +290,7 @@ function BotsAndWebhooks({
           back={back}
           keepsKeys={features.botKeys !== false}
           readsApps={features.botApps === true}
+          hasJobs={features.botJobs === true}
         />
       ) : (
         <WebhookSettings {...props} />

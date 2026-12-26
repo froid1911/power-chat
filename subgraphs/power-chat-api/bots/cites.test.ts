@@ -5,7 +5,9 @@ import {
   askPrivately,
   citesAsText,
   harmlessName,
+  jobLink,
   placesIn,
+  withMarksAtIds,
   withoutAppLinks,
 } from "./cites.js";
 import { writtenAs } from "./written.js";
@@ -185,4 +187,34 @@ it("is only numbers where links mean nothing", () => {
   });
   expect(citesAsText(content)).toBe("Three [1]. A pilot [2].");
   expect(citesAsText("**From me**\n1. one")).toBe("**From me**\n1. one");
+});
+
+it("keeps cards for jobs to the server, and names them where links mean nothing", () => {
+  const card = jobLink("abc", "Numbers *of* the [week]");
+  expect(card).toBe("[Numbers \\*of\\* the \\[week\\]](<?job=abc>)");
+  // As an AI writes one, whatever it is called.
+  expect(withoutAppLinks(`Done.\n${card}\nSee [this](?job=x).`)).toBe(
+    "Done.\nSee this.",
+  );
+  const message = `Here it is.\n\n${card}`;
+  expect(asMarks(message, () => undefined)).toBe("Here it is.");
+  expect(citesAsText(message)).toBe("Here it is.\n\nNumbers *of* the [week]");
+});
+
+it("marks the ids that a note names without marks, and no others", () => {
+  const known = new Set(["d5", "d14"]);
+  const named = (id: string) =>
+    known.has(id) ? ({ title: id } as AppDoc) : undefined;
+  const marked = (text: string) => withMarksAtIds(text, named);
+  expect(marked("- d5 Oskerby (needs a word, d14); d5.")).toBe(
+    "- [[d5]] Oskerby (needs a word, [[d14]]); [[d5]].",
+  );
+  for (const same of [
+    "Due [[d5]] and [[d5, d14]], [so](doc:d5)",
+    "d9 isn't one, nor are id5, d5a, a/d5, d5-x, D5 and `d5`",
+    "```\nd5\n```",
+  ]) {
+    expect(marked(same)).toBe(same);
+  }
+  expect(withMarksAtIds("d5", null)).toBe("d5");
 });

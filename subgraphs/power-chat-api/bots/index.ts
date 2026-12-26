@@ -23,6 +23,7 @@ import {
 import { AppSettings } from "./app-settings.js";
 import { botIdOf, botMember } from "./author.js";
 import { type BotDeps, type Keys, reasonOf } from "./deps.js";
+import { Jobs } from "./jobs.js";
 import { Engine, type TrialResult } from "./engine.js";
 import {
   type BotInput,
@@ -31,7 +32,14 @@ import {
   refused,
   trialSoFar,
 } from "./input.js";
-import type { Listening, Work } from "./kinds.js";
+import type {
+  JobEnd,
+  Listening,
+  StandingJob,
+  Task,
+  TaskEntry,
+  Work,
+} from "./kinds.js";
 import type { ReadMessage } from "./message.js";
 import { answersIn } from "./reach.js";
 import { AWAY, mayAsk, mayWriteTo, standingOf } from "./standing.js";
@@ -56,9 +64,12 @@ import {
   setQuiet,
   type Usage,
   usageOf,
+  USUAL_TASK,
 } from "./store.js";
+import { type BotTaskRow, type TaskFilter, tasksWhere } from "./task-store.js";
+import { MOST_SAID, type Person } from "./tasks.js";
 
-export { isBotMember } from "./author.js";
+export { isBotMember, isCardId } from "./author.js";
 export type { BotDeps, MemberChange } from "./deps.js";
 export { isBotMessageId } from "./engine.js";
 export type { BotInput } from "./input.js";
@@ -91,6 +102,13 @@ const notFound = () =>
   refused("This chat has no such bot any more.", "BOT_NOT_FOUND");
 const nameOf = (state: ServerState, id: string) =>
   state.members.find((m) => m.id === id)?.name ?? "";
+function assertShort(text: string): void {
+  if (text.length <= MOST_SAID) return;
+  throw refused(
+    `Write at most ${MOST_SAID.toLocaleString("en")} characters.`,
+    "TOO_LONG",
+  );
+}
 const NOTHING_USED: Usage = { month: 0, day: 0, questions: 0 };
 
 const NO_KEY = {
@@ -108,13 +126,20 @@ const NO_KEY = {
 export class Bots {
   private started = false;
   private box: Keys | null = null;
+  /** What they do by themselves, at a time that somebody set. */
+  readonly jobs: Jobs;
   private readonly engine: Engine;
   private readonly apps: AppSettings;
   private readonly logins = new Map<string, Login>();
   private tidyTimer: ReturnType<typeof setInterval> | undefined;
 
   constructor(private readonly deps: BotDeps) {
-    this.engine = new Engine(deps, () => this.box);
+    this.engine = new Engine(
+      deps,
+      () => this.box,
+      () => this.jobs,
+    );
+    this.jobs = new Jobs(deps, this.engine);
     this.apps = new AppSettings(deps);
   }
 
@@ -136,18 +161,23 @@ export class Bots {
     this.tidyTimer = setInterval(() => void this.tidy(), TIDY_MS);
     this.tidyTimer.unref();
     this.engine.start();
+    this.jobs.start();
   }
 
   /** What is under way is taken up again at the next start. */
-  stop(): Promise<void> {
+  async stop(): Promise<void> {
     clearInterval(this.tidyTimer);
     this.started = false;
-    return this.engine.stop();
+    // First, so that none is handed to an engine that stands still.
+    await this.jobs.stop();
+    await this.engine.stop();
   }
 
   /** When nothing goes on any more, for tests. */
-  settled(): Promise<void> {
-    return this.engine.settled();
+  async settled(): Promise<void> {
+    await this.jobs.settled();
+    await this.engine.settled();
+    await this.jobs.settled();
   }
 
   // ── what they hear ──────────────────────────────────────────────────────
@@ -161,14 +191,31 @@ export class Bots {
     this.engine.heard(message, state, conversation);
   }
 
+  /**
+   * Has a bot do a standing job now, never twice for the same time. What
+   * comes of it is told to `jobEnded`; not when it is refused right here.
+   */
+  startJob(job: StandingJob): Promise<{ runId: string } | { refused: string }> {
+    return this.engine.startJob(job);
+  }
+
+  /** The engine is done with a standing job. */
+  jobEnded(end: JobEnd): void {
+    this.jobs.ended(end);
+  }
+
   works(placeId: string, visible: ReadonlySet<string>): Work[] {
     return this.engine.works(placeId, visible);
   }
 
-  /** Somebody was taken off a chat's members: if it was a bot, it pauses. */
+  /**
+   * Somebody was taken off a chat's members, or can't use it any more: if it
+   * was a bot, it pauses. What a person had asked for ends.
+   */
   async memberGone(serverId: string, memberId: string): Promise<void> {
     const id = botIdOf(memberId);
-    if (!id || !this.started) return;
+    if (!this.started) return;
+    if (!id) return this.engine.askerGone(serverId, memberId);
     const db = await this.deps.db();
     const row = await botById(db, id);
     if (row?.server_id !== serverId) return;
@@ -272,6 +319,8 @@ export class Bots {
           monthlyLimitUsd: inDollars(row.monthly_limit),
           dailyLimitUsd: inDollars(row.daily_limit),
           questionsPerPerson: row.questions_per_person,
+          taskLimitUsd: inDollars(row.task_limit),
+          taskMinutes: row.task_minutes,
           spentMonthUsd: inDollars(used.month),
           spentTodayUsd: inDollars(used.day),
           questionsToday: used.questions,
@@ -343,7 +392,18 @@ export class Bots {
     this.assertOn();
     const db = await this.deps.db();
     const { id } = await this.own(db, serverId, botId);
-    return (await runsOf(db, id, before)).map(shownRun);
+    const runs = await runsOf(db, id, before);
+    const ids = runs.flatMap((run) => (run.task ? [run.id] : []));
+    const worked = new Map(
+      (await tasksWhere(db, { ids })).map((row) => [row.id, row.worked_ms]),
+    );
+    return runs.map((run) => ({
+      ...shownRun(run),
+      // Without the days that a task waited for somebody.
+      ...(worked.has(run.id)
+        ? { seconds: Math.round((worked.get(run.id) ?? 0) / 1000) }
+        : {}),
+    }));
   }
 
   async models(
@@ -413,6 +473,8 @@ export class Bots {
       await addBot(db, {
         id,
         server_id: serverId,
+        task_limit: USUAL_TASK.limit,
+        task_minutes: USUAL_TASK.minutes,
         ...checked,
         owner: actor,
         owner_name: nameOf(by.state, actor),
@@ -747,6 +809,82 @@ export class Bots {
     });
   }
 
+  // ── tasks ───────────────────────────────────────────────────────────────
+
+  /** Says again that this server is at its tasks. For tests, too. */
+  tend(): Promise<void> {
+    return this.engine.tend();
+  }
+
+  /** Tasks as their cards show them, of those that `isTheirs` lets through. */
+  async tasksFor(
+    filter: TaskFilter,
+    isTheirs: (task: BotTaskRow) => boolean | Promise<boolean>,
+  ): Promise<Task[]> {
+    return this.started ? this.engine.tasksFor(filter, isTheirs) : [];
+  }
+
+  /** Where a task is, to see who may open it. */
+  async taskRow(taskId: string): Promise<BotTaskRow | null> {
+    return this.started ? this.engine.taskRow(taskId) : null;
+  }
+  room(task: BotTaskRow): Promise<{ task: Task; entries: TaskEntry[] }> {
+    return this.engine.room(task);
+  }
+  async fileOfCard(cardId: string, fileId: string) {
+    return this.started ? this.engine.fileOfCard(cardId, fileId) : null;
+  }
+
+  /** `state` is null in a direct conversation. False: answered already. */
+  async answerAsk(
+    task: BotTaskRow,
+    person: Person,
+    state: ServerState | null,
+    askId: string,
+    given: { option: number | null; text: string | null },
+  ): Promise<boolean> {
+    this.assertOn();
+    const { text, option } = given;
+    if ((option === null) === (text === null || !text.trim())) {
+      throw refused("Choose an answer, or write one.", "INVALID");
+    }
+    assertShort(text ?? "");
+    const isTaken = await this.engine.answerAsk(
+      task,
+      person,
+      state,
+      askId,
+      given,
+    );
+    if (isTaken === null) {
+      throw refused("This question isn't for you to answer.", "FORBIDDEN");
+    }
+    return isTaken;
+  }
+
+  /** False: it is over. */
+  async addTo(
+    task: BotTaskRow,
+    person: Person,
+    text: string,
+  ): Promise<boolean> {
+    this.assertOn();
+    const said = text.trim();
+    if (!said) throw refused("Write something to add.", "INVALID");
+    assertShort(said);
+    const added = await this.engine.addTo(task, person, said);
+    if (added === "FULL") {
+      throw refused("Enough was added to this task already.", "TOO_MANY");
+    }
+    if (typeof added === "object") throw refused(added.refused, "FORBIDDEN");
+    return added;
+  }
+
+  /** A message was deleted: its task ends, if it has one. */
+  async messageGone(messageId: string): Promise<void> {
+    if (this.started) await this.engine.messageGone(messageId);
+  }
+
   // ── what members do ─────────────────────────────────────────────────────
 
   async stopRun({ serverId, state, actor }: By, runId: string) {
@@ -861,6 +999,7 @@ export class Bots {
         }
       }
       await forgetOldRuns(db, this.deps.now());
+      await this.jobs.tidy();
     } catch (error) {
       this.deps.warn(`tidying up after bots failed: ${reasonOf(error)}`);
     }
@@ -917,4 +1056,5 @@ const shownRun = (run: BotRunRow) => ({
     : 0,
   model: run.model,
   messageId: run.message_id,
+  task: run.task,
 });

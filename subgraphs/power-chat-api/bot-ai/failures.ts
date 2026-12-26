@@ -33,6 +33,8 @@ const TEXTS: Record<FailReason, (service: string) => string> = {
   TIMEOUT: () => "The AI took too long. Try again.",
   STOPPED: () => "Stopped.",
   UNREACHABLE: (it) => `${it} can't be reached right now. Try again later.`,
+  TOO_DEAR: () =>
+    "This would cost more than one answer may. Ask for something smaller.",
   OTHER: (it) => `${it} couldn't answer this. Try again, or another model.`,
 };
 

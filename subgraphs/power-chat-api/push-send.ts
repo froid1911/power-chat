@@ -67,6 +67,11 @@ export type Posted = {
   members: Array<{ id: string; name: string; former?: string[] }>;
   /** Set for a message in no server's channel. */
   conversation?: "DIRECT" | "GROUP";
+  /**
+   * Set for what a bot's task asks someone, which is in its room and no
+   * message: where it leads, the card, and what stands above it.
+   */
+  ask?: { taskId: string; cardId: string; title: string };
 };
 
 /** What Connect's push worker shows. */
@@ -584,25 +589,35 @@ function payloadOf(
   const text =
     plainText(citesAsText(message.content)).trim() ||
     (message.hasFiles ? "Sent a file" : "");
-  const query = `${conversation ? "dm" : "channel"}=${encodeURIComponent(message.channelId)}`;
+  const at = message.ask
+    ? `&message=${encodeURIComponent(message.ask.cardId)}`
+    : "";
+  const query = `${conversation ? "dm" : "channel"}=${encodeURIComponent(message.channelId)}${at}`;
   return {
     ...(device.hideText
       ? {
           title: conversation ? "New message" : `New message in ${channel}`,
           body: "",
         }
-      : count > 1
+      : message.ask
         ? {
-            title: `${conversation === "DIRECT" ? message.authorName : channel}: ${count} new messages`,
-            body: shorten(`${message.authorName}: ${text}`),
-          }
-        : {
-            title:
-              conversation === "DIRECT"
-                ? message.authorName
-                : `${message.authorName} in ${channel}`,
+            title: shorten(
+              `${message.authorName} needs you: ${message.ask.title}`,
+            ),
             body: shorten(text),
-          }),
+          }
+        : count > 1
+          ? {
+              title: `${conversation === "DIRECT" ? message.authorName : channel}: ${count} new messages`,
+              body: shorten(`${message.authorName}: ${text}`),
+            }
+          : {
+              title:
+                conversation === "DIRECT"
+                  ? message.authorName
+                  : `${message.authorName} in ${channel}`,
+              body: shorten(text),
+            }),
     tag: channelTag(message.serverId, message.channelId),
     path: `${device.drivePath}?${query}`,
     icon: device.iconDriveId ?? message.driveId,

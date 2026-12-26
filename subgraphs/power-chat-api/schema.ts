@@ -7,12 +7,17 @@ import {
   APP_KINDS,
   ASKERS,
   DIRECT_ASKERS,
+  ENTRY_KINDS,
   LISTENING,
   PROVIDERS,
   RUN_RESULTS,
   STANDINGS,
+  STEP_STATES,
+  TASK_STATES,
   WORK_STATES,
 } from "./bots/kinds.js";
+import { JOB_STATES } from "./bots/jobs-store.js";
+import { DAYS, WHEN_KINDS } from "./bots/when.js";
 import { PLAYER_KINDS } from "./previews.js";
 import { NAME_KINDS } from "./renown.js";
 import { RESULTS, SIGNATURES } from "./webhook-store.js";
@@ -108,6 +113,8 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     summarizedBy: ph.String(),
     /** Whether it knows who is calling; an open one believes any id. */
     checksIdentity: ph.Boolean({ required: true }),
+    /** Whether bots can work on longer tasks, with a card and a room. */
+    botTasks: ph.Boolean({ required: true }),
     /** Whether services can write into channels through webhooks. */
     webhooks: ph.Boolean({ required: true }),
     /** Whether administrators can make bots here. */
@@ -116,6 +123,8 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     botKeys: ph.Boolean({ required: true }),
     /** Whether bots can read other apps on this Switchboard. */
     botApps: ph.Boolean({ required: true }),
+    /** Whether bots can have standing jobs. */
+    botJobs: ph.Boolean({ required: true }),
   },
 });
 
@@ -309,6 +318,10 @@ export const PowerChatBot = ph.object("PowerChatBot", {
     dailyLimitUsd: ph.Float({ required: true }),
     /** Of each person, a day. */
     questionsPerPerson: ph.Int({ required: true }),
+    /** What one longer task may cost. */
+    taskLimitUsd: ph.Float({ required: true }),
+    /** How long one may work, without the time that it waits for people. */
+    taskMinutes: ph.Int({ required: true }),
     spentMonthUsd: ph.Float({ required: true }),
     spentTodayUsd: ph.Float({ required: true }),
     questionsToday: ph.Int({ required: true }),
@@ -448,6 +461,8 @@ export const PowerChatBotRun = ph.object("PowerChatBotRun", {
     model: ph.String(),
     /** Its answer. */
     messageId: ph.String(),
+    /** Whether it became a longer task, with a card. */
+    task: ph.Boolean({ required: true }),
   },
 });
 
@@ -529,6 +544,184 @@ export const PowerChatBotWork = ph.object("PowerChatBotWork", {
     /** Such as "reads older messages". */
     text: ph.String(),
     startedAt: ph.String({ required: true }),
+  },
+});
+
+export const PowerChatBotJobKind = ph.enum("PowerChatBotJobKind", {
+  description: "WEEKLY with all seven days is every day.",
+  values: WHEN_KINDS,
+});
+export const PowerChatBotJobDay = ph.enum("PowerChatBotJobDay", {
+  values: DAYS,
+});
+export const PowerChatBotJobState = ph.enum("PowerChatBotJobState", {
+  description:
+    "PROPOSED waits for somebody to set it up, and DONE has nothing more to do.",
+  values: JOB_STATES,
+});
+
+const jobWhen = () => ({
+  kind: ph.ref(PowerChatBotJobKind, { required: true }),
+  /** Of ONCE: "2026-12-31". */
+  date: ph.String(),
+  /** Of WEEKLY. */
+  days: ph.list(ph.ref(PowerChatBotJobDay, { required: true })),
+  /** Of MONTHLY: 1 to 28, or 31 for the last day of each month. */
+  dayOfMonth: ph.Int(),
+  /** "16:00", on the clocks of the zone, whatever they do in spring. */
+  time: ph.String({ required: true }),
+  /** "Europe/Berlin" */
+  zone: ph.String({ required: true }),
+});
+export const PowerChatBotJobWhen = ph.object("PowerChatBotJobWhen", {
+  description: "When a standing job is due, as people say it.",
+  fields: jobWhen(),
+});
+export const PowerChatBotJobWhenInput = ph.input("PowerChatBotJobWhenInput", {
+  description: "When a standing job is due, as people say it.",
+  fields: jobWhen(),
+});
+
+export const PowerChatBotJob = ph.object("PowerChatBotJob", {
+  description:
+    "What a bot does by itself, at a time that somebody set. Everybody sees it who sees its channel.",
+  fields: {
+    id: ph.String({ required: true }),
+    /** Its id among the members: `bot:` and more. */
+    botId: ph.String({ required: true }),
+    /** For a direct message, the conversation. */
+    serverId: ph.String({ required: true }),
+    channelId: ph.String({ required: true }),
+    title: ph.String({ required: true }),
+    task: ph.String({ required: true }),
+    /** While it is only proposed, on the clocks of the zone asked for. */
+    when: ph.ref(PowerChatBotJobWhen, { required: true }),
+    /** Such as "Every Friday at 16:00", without the place. */
+    inWords: ph.String({ required: true }),
+    /** Null when it won't run, as things are. */
+    nextAt: ph.String(),
+    lastAt: ph.String(),
+    lastResult: ph.ref(PowerChatBotResult),
+    /** Why nothing came of it last time, where nothing did. */
+    lastWhy: ph.String(),
+    /** The last message that it wrote. */
+    lastMessageId: ph.String(),
+    state: ph.ref(PowerChatBotJobState, { required: true }),
+    /** Why it is paused or came to nothing, as a sentence. */
+    pausedWhy: ph.String(),
+    /** Whether it is at it right now. */
+    running: ph.Boolean({ required: true }),
+    /** Whom it acts for: it reaches no further than they do. */
+    madeBy: ph.String({ required: true }),
+    madeByName: ph.String({ required: true }),
+    madeAt: ph.String({ required: true }),
+    /** Whether the viewer can set it up, pause it and delete it. */
+    mayChange: ph.Boolean({ required: true }),
+  },
+});
+
+export const PowerChatBotTaskState = ph.enum("PowerChatBotTaskState", {
+  description:
+    "WAITING for a free place, WORKING, ASKING a person, or how it ended.",
+  values: TASK_STATES,
+});
+
+export const PowerChatBotStepState = ph.enum("PowerChatBotStepState", {
+  values: STEP_STATES,
+});
+
+export const PowerChatBotEntryKind = ph.enum("PowerChatBotEntryKind", {
+  description:
+    "What is in a task's room: a NOTE of the bot, what it ASKED and who ANSWERED, what people ADDED, a FILE that it made, and how it ENDED.",
+  values: ENTRY_KINDS,
+});
+
+export const PowerChatBotStep = ph.object("PowerChatBotStep", {
+  fields: {
+    text: ph.String({ required: true }),
+    state: ph.ref(PowerChatBotStepState, { required: true }),
+  },
+});
+
+export const PowerChatBotAsk = ph.object("PowerChatBotAsk", {
+  description: "What a task asks a person, and waits for.",
+  fields: {
+    id: ph.String({ required: true }),
+    question: ph.String({ required: true }),
+    options: ph.list(ph.String({ required: true }), { required: true }),
+    /** Whether everybody may answer who may ask the bot and write there. */
+    anyone: ph.Boolean({ required: true }),
+    at: ph.String({ required: true }),
+  },
+});
+
+export const PowerChatBotTask = ph.object("PowerChatBotTask", {
+  description: "A question to a bot that became longer work, as its card.",
+  fields: {
+    /** The same as the run's. */
+    id: ph.String({ required: true }),
+    /** Its id among the members: `bot:` and more. */
+    botId: ph.String({ required: true }),
+    /** The chat, or the conversation. */
+    serverId: ph.String({ required: true }),
+    channelId: ph.String({ required: true }),
+    /** The card. */
+    messageId: ph.String({ required: true }),
+    /** Null for a standing job. */
+    questionId: ph.String(),
+    jobId: ph.String(),
+    askerId: ph.String({ required: true }),
+    askerName: ph.String({ required: true }),
+    title: ph.String({ required: true }),
+    state: ph.ref(PowerChatBotTaskState, { required: true }),
+    steps: ph.list(ph.ref(PowerChatBotStep, { required: true }), {
+      required: true,
+    }),
+    /** Such as "reads older messages"; null while it doesn't work. */
+    doing: ph.String(),
+    startedAt: ph.String({ required: true }),
+    /** Up to `updatedAt`. */
+    workedSeconds: ph.Int({ required: true }),
+    updatedAt: ph.String({ required: true }),
+    endedAt: ph.String(),
+    /** A plain sentence for STOPPED and FAILED. */
+    endedWhy: ph.String(),
+    files: ph.Int({ required: true }),
+    costUsd: ph.Float({ required: true }),
+    /** The message with the result. */
+    resultId: ph.String(),
+    /** Only while it is ASKING. */
+    ask: ph.ref(PowerChatBotAsk),
+    /** Grows with whatever changes in the room; not with `doing` and the cost. */
+    revision: ph.Int({ required: true }),
+  },
+});
+
+export const PowerChatBotEntry = ph.object("PowerChatBotEntry", {
+  fields: {
+    id: ph.String({ required: true }),
+    at: ph.String({ required: true }),
+    kind: ph.ref(PowerChatBotEntryKind, { required: true }),
+    authorId: ph.String({ required: true }),
+    authorName: ph.String({ required: true }),
+    /** Markdown for a NOTE; a FILE's name; plain words for the others. */
+    text: ph.String({ required: true }),
+    /** Of what it ASKED. */
+    options: ph.list(ph.String({ required: true })),
+    /** Of what it ASKED, and of the answer to it. */
+    askId: ph.String(),
+    /** Under the card's id: `filesPath`/<messageId of the task>/<file id>. */
+    file: ph.ref(PowerChatAttachment),
+  },
+});
+
+export const PowerChatBotRoom = ph.object("PowerChatBotRoom", {
+  description: "A task with all that is in its room, the oldest first.",
+  fields: {
+    task: ph.ref(PowerChatBotTask, { required: true }),
+    entries: ph.list(ph.ref(PowerChatBotEntry, { required: true }), {
+      required: true,
+    }),
   },
 });
 
@@ -859,6 +1052,8 @@ export const PowerChatEvent = ph.object("PowerChatEvent", {
     emoji: ph.String(),
     /** What a BOT_WORK tells. */
     botWork: ph.ref(PowerChatBotWork),
+    /** What a BOT_TASK tells. */
+    botTask: ph.ref(PowerChatBotTask),
     at: ph.String({ required: true }),
   },
 });

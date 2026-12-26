@@ -21,6 +21,8 @@ export type ToolAnswer = {
   parts?: Part[];
   /** The turn ends here, without a text. */
   ends?: boolean;
+  /** The work stops here for now. It goes on with `resume`. */
+  pauses?: boolean;
 };
 
 export type BotTool = {
@@ -45,6 +47,8 @@ export type FailReason =
   | "TIMEOUT"
   | "STOPPED"
   | "UNREACHABLE"
+  /** It would cost more than it may. */
+  | "TOO_DEAR"
   | "OTHER";
 
 /** Why it didn't work. The message is for people: plain, no key, no code. */
@@ -55,6 +59,27 @@ export type Failure = {
   /** ISO. */
   retryAt?: string;
 };
+
+/**
+ * A talk with a model as it was when it stopped, to go on from there. What is
+ * in it is for `askBot` alone, and only the same model of the same service
+ * understands it.
+ */
+export interface AskState {
+  readonly provider: BotProvider;
+  readonly model: string;
+  /** Roughly what it takes to keep it. */
+  readonly bytes: number;
+}
+
+/** What the work may take, counted from the beginning of this `askBot`. */
+export type AskLimits = { maxSteps: number; maxCostUsd: number };
+
+/**
+ * STEP: before another request. END: the answer is there, and is given if
+ * nobody said anything. LAST: before the last request that there will be.
+ */
+export type Between = "STEP" | "END" | "LAST";
 
 export type AskOptions = {
   provider: BotProvider;
@@ -69,6 +94,12 @@ export type AskOptions = {
   signal: AbortSignal;
   onStep?(step: { number: number; tool: string | null }): void;
   onCost?(totalUsd: number): void;
+  /** Goes on from there: `system` counts no more, and `turns` come after it. */
+  resume?: AskState;
+  /** Asked before each step, for work whose limits change on the way. */
+  limits?(): Promise<AskLimits>;
+  /** What was said meanwhile, for the model to read before it goes on. */
+  between?(when: Between): Promise<string | null>;
   fetch?: typeof fetch;
 };
 
@@ -78,11 +109,13 @@ export type AskResult = {
   tokensIn: number;
   tokensOut: number;
   steps: number;
+  /** Where it paused, or broke off. */
+  state?: AskState;
 } & (
   | {
       ok: true;
       text: string;
-      endedBy: "ANSWER" | "TOOL" | "STEPS" | "COST";
+      endedBy: "ANSWER" | "TOOL" | "STEPS" | "COST" | "PAUSE";
     }
   | Failure
 );

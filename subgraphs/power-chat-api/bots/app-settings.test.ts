@@ -194,7 +194,7 @@ it("goes on with the tables of a server without apps", async () => {
   await setUpBots(db);
   await setUpBots(db);
   expect(await runsOf(db, "b", null)).toEqual([
-    { ...old, documents: 0, apps: "[]" },
+    { ...old, documents: 0, apps: "[]", job_id: null, job: null, task: false },
   ]);
   expect(await appsOf(db, ["b"])).toEqual([]);
 });

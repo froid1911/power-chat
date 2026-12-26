@@ -6,6 +6,7 @@ import { useChatEvents } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
 import { stamp } from "../lib/format.js";
 import type { ServerState } from "../lib/server.js";
+import { lasted } from "../lib/task-words.js";
 import type { BotPageProps } from "./bot-parts.js";
 import { countOf, listed, Note, smallSelect } from "./settings-parts.js";
 import { GhostButton } from "./ui.js";
@@ -138,12 +139,16 @@ function Row({ run, state }: { run: BotRun; state: ServerState }) {
       : "in a channel that is gone"
     : "in a direct message";
   const facts = [
+    run.task && "a longer task",
     run.read > 0 && `read ${countOf(run.read, "message")}`,
     !!run.documents &&
       `read ${countOf(run.documents, "document")}${run.apps?.length ? ` in ${listed(run.apps)}` : ""}`,
     run.files > 0 && `made ${countOf(run.files, "file")}`,
     run.costUsd > 0 && usd(run.costUsd),
-    run.seconds > 0 && `${Math.max(1, Math.round(run.seconds))} s`,
+    run.seconds > 0 &&
+      (run.task && run.seconds >= 60
+        ? lasted(run.seconds)
+        : `${Math.max(1, Math.round(run.seconds))} s`),
   ].filter(Boolean);
   return (
     <li className="px-3 py-2 text-[13.5px]">

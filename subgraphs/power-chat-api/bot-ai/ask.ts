@@ -34,6 +34,8 @@ import { responsesFormat } from "./responses-format.js";
 import type {
   AskOptions,
   AskResult,
+  AskState,
+  Between,
   BotTool,
   Part,
   ToolAnswer,
@@ -57,7 +59,27 @@ const NOW = {
   COST: "There is no room for more tools. Answer now with what you have, and say what is missing.",
 };
 
+/** For what a model wants done beside something that pauses the work. */
+const NOT_YET =
+  "Not done: the work pauses here. If it is still needed, do it when you go on.";
+
 class Stopped extends Error {}
+
+/** What it takes to go on with a talk. */
+class Talk implements AskState {
+  readonly bytes: number;
+
+  constructor(
+    readonly provider: AskOptions["provider"],
+    readonly model: string,
+    readonly messages: readonly Json[],
+    readonly session: string,
+    readonly caches: boolean,
+    readonly lastCostUsd: number,
+  ) {
+    this.bytes = JSON.stringify(messages).length;
+  }
+}
 
 export async function askBot(options: AskOptions): Promise<AskResult> {
   const { signal } = options;
@@ -88,6 +110,7 @@ export async function askBot(options: AskOptions): Promise<AskResult> {
     tokensIn: cost.in,
     tokensOut: cost.out,
     steps: work.steps,
+    ...((!end.ok || end.endedBy === "PAUSE") && { state: work.talk() }),
   };
   if (end.ok) return { ...sum, ...end };
   const { reason, message, retryAt } = end;
@@ -109,7 +132,7 @@ const whyStopped = (signal: AbortSignal) =>
 type Answer = {
   ok: true;
   text: string;
-  endedBy: "ANSWER" | "TOOL" | "STEPS" | "COST";
+  endedBy: "ANSWER" | "TOOL" | "STEPS" | "COST" | "PAUSE";
 };
 type Ending = Answer | Trouble;
 
@@ -122,7 +145,12 @@ class Work {
   private caches = true;
   private readonly fetch: typeof fetch;
   private readonly format: Format;
-  private readonly session = randomUUID();
+  private session: string = randomUUID();
+  private messages: Json[] = [];
+  /** So many of them are whole: no tool was asked for without an answer. */
+  private whole = 0;
+  private maxSteps: number;
+  private maxCostUsd: number;
   private readonly gone = new AbortController();
   /** The request under way, whose cost nobody has told yet. */
   private open: { body: string; reader: Reader } | null = null;
@@ -132,6 +160,8 @@ class Work {
     private readonly stopped: Promise<never>,
   ) {
     this.fetch = o.fetch ?? fetch;
+    this.maxSteps = o.maxSteps;
+    this.maxCostUsd = o.maxCostUsd;
     this.format =
       SERVICES[o.provider].format === "CHAT" ? chatFormat : responsesFormat;
   }
@@ -141,27 +171,80 @@ class Work {
     this.gone.abort();
   }
 
+  /** The talk so far, if there was any. */
+  talk(): AskState | undefined {
+    if (this.whole === 0) return undefined;
+    return new Talk(
+      this.o.provider,
+      this.o.model,
+      this.messages.slice(0, this.whole),
+      this.session,
+      this.caches,
+      this.lastCostUsd,
+    );
+  }
+
+  private async lookAtLimits(): Promise<void> {
+    if (!this.o.limits) return;
+    const { maxSteps, maxCostUsd } = await this.orStop(this.o.limits());
+    this.maxSteps = maxSteps;
+    this.maxCostUsd = maxCostUsd;
+  }
+
+  /** What was said meanwhile, as a message. */
+  private async meanwhile(when: Between): Promise<Json[]> {
+    if (!this.o.between) return [];
+    const text = await this.orStop(this.o.between(when));
+    return text ? [this.format.person([{ type: "text", text }])] : [];
+  }
+
+  /** The talk to go on with, if this model had it. */
+  private goesOn(): Talk | null {
+    const { resume, provider, model } = this.o;
+    return resume instanceof Talk &&
+      resume.provider === provider &&
+      resume.model === model
+      ? resume
+      : null;
+  }
+
   async run(): Promise<Ending> {
     const { o, format } = this;
     if (!looksLikeKey(o.key)) return trouble(o.provider, "KEY_REFUSED");
-    if (o.maxCostUsd <= 0) return this.tooDear();
+    await this.lookAtLimits();
+    if (this.maxCostUsd <= 0) return this.tooDear();
     const list = await this.orStop(catalog(this.fetch));
     this.listed = findListed(list, o.provider, o.model);
     this.mostOut = Math.min(this.listed?.mostOut ?? MOST_OUT, MOST_OUT);
     const pdfs = this.pdfs(list);
-    const messages = format.begin(
-      o.system,
-      o.turns
-        .map((turn) => ({ ...turn, parts: sendable(turn.parts, pdfs) }))
-        .filter((turn) => turn.parts.length > 0),
-    );
+    const turns = o.turns
+      .map((turn) => ({ ...turn, parts: sendable(turn.parts, pdfs) }))
+      .filter((turn) => turn.parts.length > 0);
+    const before = this.goesOn();
+    if (o.resume && !before) return trouble(o.provider, "OTHER");
+    if (before) {
+      this.session = before.session;
+      this.caches = before.caches;
+      this.lastCostUsd = before.lastCostUsd;
+      this.messages = [
+        ...before.messages,
+        ...turns.map((turn) => format.person(turn.parts)),
+      ];
+    } else this.messages = format.begin(o.system, turns);
+    const { messages } = this;
     let last: "STEPS" | "COST" | null = null;
+    /** Told before the next request. */
+    let nudge: Json | null = null;
     let nudged = false;
     for (;;) {
-      if (last === null && this.steps >= o.maxSteps && o.tools.length > 0) {
+      if (last === null && this.steps >= this.maxSteps && o.tools.length > 0) {
         last = "STEPS";
-        messages.push(this.nudge(last));
+        nudge = this.nudge(last);
       }
+      messages.push(...(await this.meanwhile(last === null ? "STEP" : "LAST")));
+      if (nudge) messages.push(nudge);
+      nudge = null;
+      this.whole = messages.length;
       this.steps += 1;
       this.tell(null);
       const said = await this.ask(messages, pdfs, last === null);
@@ -169,7 +252,15 @@ class Work {
       // A text beside tools it may not use is all there will be.
       const text = without(o.key, said.text).trim();
       if (last !== null || said.calls.length === 0) {
-        if (text !== "") return { ok: true, text, endedBy: last ?? "ANSWER" };
+        if (text !== "") {
+          const more = last === null ? await this.meanwhile("END") : [];
+          if (more.length === 0) {
+            return { ok: true, text, endedBy: last ?? "ANSWER" };
+          }
+          messages.push(...said.back, ...more);
+          await this.lookAtLimits();
+          continue;
+        }
         if (nudged) {
           return trouble(o.provider, "OTHER", {
             message: "The AI gave no answer. Try again, or another model.",
@@ -180,7 +271,7 @@ class Work {
           const refused = said.calls.map((call) => ({ call, text: NOW.STEPS }));
           messages.push(...said.back, ...format.results(refused));
         }
-        messages.push(this.nudge(last ?? "STEPS", last === null));
+        nudge = this.nudge(last ?? "STEPS", last === null);
         continue;
       }
       messages.push(...said.back);
@@ -199,20 +290,20 @@ class Work {
           ]),
         );
       }
+      this.whole = messages.length;
+      if (used.pauses) return { ok: true, text: "", endedBy: "PAUSE" };
+      await this.lookAtLimits();
       const next = this.next(used);
-      if (this.cost.usd + next > o.maxCostUsd * OVER) return this.tooDear();
-      if (this.cost.usd + 2 * next > o.maxCostUsd) {
+      if (this.cost.usd + next > this.maxCostUsd * OVER) return this.tooDear();
+      if (this.cost.usd + 2 * next > this.maxCostUsd) {
         last = "COST";
-        messages.push(this.nudge(last));
+        nudge = this.nudge(last);
       }
     }
   }
 
   private tooDear(): Trouble {
-    return trouble(this.o.provider, "OTHER", {
-      message:
-        "This would cost more than one answer may. Ask for something smaller.",
-    });
+    return trouble(this.o.provider, "TOO_DEAR");
   }
 
   private nudge(why: "STEPS" | "COST", empty = false): Json {
@@ -284,7 +375,7 @@ class Work {
         !got.again ||
         tried >= TRIES ||
         wait > LONGEST_WAIT_MS ||
-        this.cost.usd >= o.maxCostUsd
+        this.cost.usd >= this.maxCostUsd
       ) {
         return got;
       }
@@ -301,7 +392,7 @@ class Work {
   private room(): number {
     const price = this.listed?.price?.out ?? 0;
     if (price === 0) return this.mostOut;
-    const left = this.o.maxCostUsd - this.cost.usd - this.lastCostUsd;
+    const left = this.maxCostUsd - this.cost.usd - this.lastCostUsd;
     const most = Math.max(LEAST_OUT, Math.floor(left / price));
     return Math.min(this.mostOut, most);
   }
@@ -435,15 +526,21 @@ class Work {
   private async use(calls: Call[]) {
     const given: Array<{ call: Call; text: string }> = [];
     const parts: Part[] = [];
+    let pauses = false;
     for (const call of calls) {
       if (this.o.signal.aborted) throw new Stopped();
+      if (pauses) {
+        given.push({ call, text: NOT_YET });
+        continue;
+      }
       this.tell(call.name);
       const answer = await this.useOne(call);
       given.push({ call, text: without(this.o.key, answer.text) });
       if (answer.parts) parts.push(...answer.parts);
-      if (answer.ends) return { given, parts, ends: true };
+      if (answer.ends) return { given, parts, ends: true, pauses };
+      pauses = answer.pauses ?? false;
     }
-    return { given, parts, ends: false };
+    return { given, parts, ends: false, pauses };
   }
 
   private async useOne(call: Call): Promise<ToolAnswer> {

@@ -39,9 +39,10 @@ async function setUp() {
       replyTo?: string;
       deleted?: boolean;
       server?: string;
+      id?: string;
     } = {},
   ) => {
-    const id = `m${++n}`;
+    const id = more.id ?? `m${++n}`;
     await store
       .insertInto("messages")
       .values({
@@ -155,6 +156,15 @@ describe("unread messages and mentions", () => {
       unread: 5,
       mentions: 3,
     });
+  });
+
+  it("counts the card of a bot's task as a message, but as no reply", async () => {
+    const { post, unread } = await setUp();
+    await unread(0);
+    const mine = await post("general", 1, "@Fred compare", { author: ME });
+    const id = "bot-card-1";
+    await post("general", 2, "[Prices](<?task=1>)", { replyTo: mine, id });
+    expect((await unread(3))[0]).toMatchObject({ unread: 1, mentions: 0 });
   });
 
   it("stops counting a channel's mentions once it is read", async () => {
