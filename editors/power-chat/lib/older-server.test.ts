@@ -259,3 +259,25 @@ it("has webhooks that come in, and none that go out", async () => {
   );
   await expect(api.outgoingWebhooks("s1", "0xme")).rejects.toThrow("Not now.");
 });
+
+it("has bots and no computers, which it is asked about once", async () => {
+  const old = new ChatApi("https://no-computers.example/graphql", "0xme");
+  serve("computer", { powerChatBots: [{ id: "1" }] });
+  expect(await old.bots("s1", "0xme")).toEqual([{ id: "1" }]);
+  expect(old.linksComputers).toBe(false);
+  expect(asked).toHaveLength(2);
+  await old.bots("s1", "0xme");
+  serve(null, { powerChatPauseBot: {} });
+  await old.pauseBot("s1", "0xme", "1", true);
+  expect(asked.join()).not.toMatch(/computer/);
+  // A newer one is asked about them wherever a bot comes back.
+  const newer = new ChatApi("https://computers.example/graphql", "0xme");
+  serve(null, { powerChatBots: [], powerChatPauseBot: {} });
+  await newer.bots("s1", "0xme");
+  await newer.pauseBot("s1", "0xme", "1", true);
+  expect(newer.linksComputers).toBe(true);
+  expect(asked.map((q) => q.includes("computer { id name"))).toEqual([
+    true,
+    true,
+  ]);
+});

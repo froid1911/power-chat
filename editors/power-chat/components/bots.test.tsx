@@ -84,6 +84,8 @@ const page = {
   change: async () => true,
   save: async () => true,
   keepsKeys: true,
+  linksComputers: false,
+  reload: () => undefined,
 };
 const face: BotFace = {
   id: "bot:1",

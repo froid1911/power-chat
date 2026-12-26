@@ -1,6 +1,6 @@
 /** One bot: what it is, where it works, its AI, its limits, and a try. */
 import { useEffect, useRef, useState } from "react";
-import { openStep } from "../lib/bots.js";
+import { computerTrouble, openStep } from "../lib/bots.js";
 import { useRoomy } from "../lib/narrow.js";
 import {
   BotAvatar,
@@ -47,6 +47,8 @@ export function BotPage({
   keepsKeys,
   readsApps,
   hasJobs = false,
+  linksComputers,
+  reload,
   ...props
 }: BotPageProps & {
   tab: BotTab;
@@ -54,6 +56,9 @@ export function BotPage({
   onDelete: () => void;
   onBack: () => void;
   keepsKeys: boolean;
+  linksComputers: boolean;
+  /** Asks for all bots again. */
+  reload: () => void;
   /** Whether the bots of this Switchboard can read other apps. */
   readsApps: boolean;
   /** Whether they can have standing jobs. */
@@ -71,6 +76,8 @@ export function BotPage({
     void change(() => api.pauseBot(serverId, me.id, bot.id, paused));
   const step = openStep(bot);
   const goTo = (next: BotTab) => leave(() => onTab(next));
+  const computer = bot.ai?.computer;
+  const trouble = computerTrouble(bot);
   /** What helps, where something keeps it from working. */
   const help: {
     text: string;
@@ -81,51 +88,67 @@ export function BotPage({
   } | null =
     standing === "OWNER_GONE"
       ? {
-          text: `${bot.ownerName} ran it, and is no longer an administrator. Take it over, and it works again in your name.`,
+          text: computer
+            ? `${bot.ownerName} ran it, and is no longer an administrator. Take it over, and give it another AI: the one it has is on the computer of ${computer.ownerName}.`
+            : `${bot.ownerName} ran it, and is no longer an administrator. Take it over, and it works again in your name.`,
           action: "Take over",
           act: () => pause(false),
         }
-      : standing === "KEY_REFUSED"
-        ? {
-            text: "Its AI no longer takes the key. It may have ended, or someone deleted it.",
-            action: "Look at the key",
-            on: "ai",
-            act: () => goTo("ai"),
-          }
-        : standing === "NO_CREDIT"
+      : trouble && computer
+        ? // The page about its AI says more itself.
+          tab === "ai"
+          ? null
+          : {
+              text:
+                trouble === "OFF"
+                  ? `${computer.name} is off, so it can't answer.`
+                  : trouble === "USED_UP"
+                    ? "The ChatGPT plan behind it is used up for now."
+                    : `Its AI on ${computer.name} isn't ready.`,
+              action: computer.isMine ? "What to do" : "Look at its AI",
+              act: () => goTo("ai"),
+            }
+        : standing === "KEY_REFUSED"
           ? {
-              text: "There is no money left behind its key. Add some at its provider, or use another key.",
+              text: "Its AI no longer takes the key. It may have ended, or someone deleted it.",
               action: "Look at the key",
               on: "ai",
               act: () => goTo("ai"),
             }
-          : standing === "LIMIT_REACHED"
+          : standing === "NO_CREDIT"
             ? {
-                text: "It has spent what it may, and waits for the next day or month.",
-                action: "Look at the limits",
-                on: "limits",
-                act: () => goTo("limits"),
+                text: "There is no money left behind its key. Add some at its provider, or use another key.",
+                action: "Look at the key",
+                on: "ai",
+                act: () => goTo("ai"),
               }
-            : step === 2 && tab !== "ai"
+            : standing === "LIMIT_REACHED"
               ? {
-                  text: bot.ai
-                    ? "It has a key, and no model yet."
-                    : "It has no AI yet, so it can't answer.",
-                  action: "Choose its AI",
-                  act: () => goTo("ai"),
+                  text: "It has spent what it may, and waits for the next day or month.",
+                  action: "Look at the limits",
+                  on: "limits",
+                  act: () => goTo("limits"),
                 }
-              : step === 3 && tab !== "channels"
+              : step === 2 && tab !== "ai"
                 ? {
-                    text: "It is in no channel yet, so nobody can ask it there.",
-                    action: "Add a channel",
-                    act: () => goTo("channels"),
+                    text: bot.ai
+                      ? `It has ${computer ? "an AI" : "a key"}, and no model yet.`
+                      : "It has no AI yet, so it can't answer.",
+                    action: "Choose its AI",
+                    act: () => goTo("ai"),
                   }
-                : null;
+                : step === 3 && tab !== "channels"
+                  ? {
+                      text: "It is in no channel yet, so nobody can ask it there.",
+                      action: "Add a channel",
+                      act: () => goTo("channels"),
+                    }
+                  : null;
   const beside = roomy || trying;
   return (
     <div>
       <GhostButton
-        className="mb-2 -ml-2 flex items-center gap-1 px-2! py-1!"
+        className="mb-2 -ml-2 flex items-center gap-1 px-2! py-1! pointer-coarse:min-h-11"
         onClick={() => leave(onBack)}
       >
         <ChevronIcon size={16} className="rotate-90" /> All bots
@@ -143,13 +166,13 @@ export function BotPage({
           <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-[13px] text-[var(--pc-text-2)]">
             <BotStandingLine bot={bot} />
             {bot.modelName && <span>{bot.modelName}</span>}
-            <span>{spentOf(bot)}</span>
+            {spentOf(bot) && <span>{spentOf(bot)}</span>}
           </div>
         </div>
         <div className="flex flex-wrap gap-1">
           {!roomy && (
             <GhostButton
-              className="bg-[var(--pc-raised)] px-3! py-1.5! text-[var(--pc-text)]"
+              className="bg-[var(--pc-raised)] px-3! py-1.5! text-[var(--pc-text)] pointer-coarse:min-h-11"
               onClick={() => {
                 setTrying(!trying);
                 // Its box is at the bottom, which may be out of sight.
@@ -163,7 +186,7 @@ export function BotPage({
           )}
           {standing !== "OWNER_GONE" && standing !== "NO_AI" && (
             <GhostButton
-              className="px-3! py-1.5!"
+              className="px-3! py-1.5! pointer-coarse:min-h-11"
               aria-label={
                 standing === "PAUSED"
                   ? `Let ${name} work again`
@@ -206,7 +229,13 @@ export function BotPage({
             {tab === "channels" && <BotChannels {...props} />}
             {tab === "apps" && <BotApps {...props} />}
             {tab === "ai" && (
-              <BotAi {...props} keepsKeys={keepsKeys} settingUp={false} />
+              <BotAi
+                {...props}
+                keepsKeys={keepsKeys}
+                linksComputers={linksComputers}
+                reload={reload}
+                settingUp={false}
+              />
             )}
             {tab === "jobs" && <BotJobs {...props} />}
             {tab === "limits" && <BotLimits {...props} />}

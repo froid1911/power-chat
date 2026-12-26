@@ -504,12 +504,16 @@ export type ChatStats = {
 };
 // ── bots ──────────────────────────────────────────────────────────────────
 
-export type BotProvider =
+/** Those that take a key. */
+export type BotKeyProvider =
   | "OPENROUTER"
   | "OPENAI"
   | "ANTHROPIC"
   | "GOOGLE"
   | "XAI";
+/** Or what somebody's own computer lends: a ChatGPT plan, or a model there. */
+export type ComputerAiKind = "CHATGPT" | "LOCAL";
+export type BotProvider = BotKeyProvider | ComputerAiKind;
 /** In one channel: it answers when mentioned, or reads and never writes. */
 export type BotListening = "MENTIONED" | "READS";
 export type BotAskers = "EVERYONE" | "PEOPLE" | "OWNER";
@@ -522,7 +526,8 @@ export type BotStanding =
   | "OWNER_GONE"
   | "KEY_REFUSED"
   | "NO_CREDIT"
-  | "LIMIT_REACHED";
+  | "LIMIT_REACHED"
+  | "COMPUTER_OFF";
 export type BotResult =
   | "WAITING"
   | "RUNNING"
@@ -532,18 +537,63 @@ export type BotResult =
   | "STOPPED"
   | "FAILED"
   | "REFUSED";
-/** What is known of a bot's key. The key itself never comes back. */
+/**
+ * What is known of a bot's key. The key itself never comes back. Without one,
+ * as with a computer, the hint is empty and the rest is null.
+ */
 export type BotAi = {
   provider: BotProvider;
   /** Its beginning and end, such as sk-or-v1-…abcd. */
   keyHint: string;
-  keySetByName: string;
-  keySetAt: string;
+  keySetByName: string | null;
+  keySetAt: string | null;
   keyExpiresAt: string | null;
   /** What it may spend at its provider; null without a limit, or unknown. */
   keyLimitUsd: number | null;
   /** The provider's page about this key. */
   keyPage: string | null;
+  /** The computer it thinks through; an older server doesn't say. */
+  computer?: BotComputer | null;
+};
+/** The computer behind a bot, as every administrator may know of it. */
+export type BotComputer = {
+  id: string;
+  name: string;
+  ownerName: string;
+  isOn: boolean;
+  /** Whether it is the caller's. Of others, the rest may be left out. */
+  isMine: boolean;
+  offerId: string | null;
+  /** "ChatGPT Plus", "Ollama" */
+  title: string | null;
+  ready: boolean | null;
+  problem: string | null;
+};
+/** One AI that a computer lends. */
+export type ComputerOffer = {
+  id: string;
+  kind: ComputerAiKind;
+  title: string;
+  ready: boolean;
+  /** For people. */
+  problem: string | null;
+  /** How many. */
+  models: number;
+};
+/** A computer of the caller, linked with this chat. */
+export type Computer = {
+  id: string;
+  name: string;
+  system: string;
+  version: string;
+  linkedAt: string | null;
+  lastSeenAt: string | null;
+  isOn: boolean;
+  /** Its person said yes in the terminal, and not here yet. */
+  isWaiting: boolean;
+  offers: ComputerOffer[];
+  /** The names of the bots that think through it. */
+  bots: string[];
 };
 export type BotChannel = {
   channelId: string;
@@ -630,6 +680,8 @@ export type BotModel = {
   perAnswerUsd: number | null;
   suggested: "CHEAP" | "GOOD" | "BEST" | null;
   free: boolean;
+  /** Without them it can't look anything up; an older server doesn't say. */
+  usesTools?: boolean;
 };
 /** One question to a bot and what came of it, without anybody's words. */
 export type BotRun = {
@@ -977,6 +1029,11 @@ const OUTGOING_DELIVERY =
   "id at result status reason tries channelId messageId authorName";
 const BOT =
   "id memberId name color picture purpose instructions examples owner ownerName standing createdAt lastAt ai { provider keyHint keySetByName keySetAt keyExpiresAt keyLimitUsd keyPage } model modelName strictPrivacy makesPictures channels { channelId listening since quiet } askers askerIds directAskers directAskerIds monthlyLimitUsd dailyLimitUsd questionsPerPerson spentMonthUsd spentTodayUsd questionsToday";
+/** Beside the `ai` above, which a server from before computers knows too. */
+const BOT_COMPUTER =
+  " ai { computer { id name ownerName isOn isMine offerId title ready problem } }";
+const COMPUTER =
+  "id name system version linkedAt lastSeenAt isOn isWaiting offers { id kind title ready problem models } bots";
 const BOT_APP =
   "driveId name appName kind open topics types { type name count on note } known closedIn { channelId people more } addedAt addedByName";
 const BOT_APP_CHANGES = " changes { name label about careful mode }";
@@ -1110,6 +1167,8 @@ const withBotApps = new Set<string>();
 const withBotTasks = new Set<string>();
 /** Those whose bots can change something in other apps, likewise. */
 const withBotChanges = new Set<string>();
+/** Those whose bots can think through somebody's own computer, likewise. */
+const withComputers = new Set<string>();
 /** What a server offers, in the order in which it learned to. */
 const NEWER_FEATURES = [
   "webhooks",
@@ -2263,16 +2322,31 @@ export class ChatApi {
     return `${BOT_APP}${changes ? BOT_APP_CHANGES : ""}`;
   }
   private get botFields(): string {
-    return `${BOT}${this.readsApps ? " apps" : ""}${this.hasTasks ? " taskLimitUsd taskMinutes" : ""}`;
+    return this.botFieldsWith(this.linksComputers ? BOT_COMPUTER : "");
+  }
+  private botFieldsWith(computer: string): string {
+    return `${BOT}${computer}${this.readsApps ? " apps" : ""}${this.hasTasks ? " taskLimitUsd taskMinutes" : ""}`;
+  }
+  /** Whether computers can be linked there: known once its bots were asked for. */
+  get linksComputers(): boolean {
+    return withComputers.has(this.graphqlBase);
+  }
+  /** What the program on somebody's computer talks to. */
+  get computersBase(): string {
+    return new URL("/api/@froid1911/power-chat", this.graphqlBase).toString();
   }
 
   /** All bots of a chat, for its administrators. */
   async bots(serverId: string, userId: string): Promise<Bot[]> {
-    const data = await this.call<{ powerChatBots: Bot[] }>(
-      `query($serverId:String!,$userId:String!){ powerChatBots(serverId:$serverId,userId:$userId){ ${this.botFields} } }`,
-      { serverId, userId },
-    );
-    return data.powerChatBots;
+    return this.withNewer(BOT_COMPUTER, async (computer) => {
+      const data = await this.call<{ powerChatBots: Bot[] }>(
+        `query($serverId:String!,$userId:String!){ powerChatBots(serverId:$serverId,userId:$userId){ ${this.botFieldsWith(computer)} } }`,
+        { serverId, userId },
+      );
+      if (computer) withComputers.add(this.graphqlBase);
+      else withComputers.delete(this.graphqlBase);
+      return data.powerChatBots;
+    });
   }
 
   /** What was asked of one lately, the newest first, 50 at a time. */
@@ -2296,11 +2370,13 @@ export class ChatApi {
     provider: BotProvider,
     botId: string,
   ): Promise<BotModel[]> {
-    const data = await this.call<{ powerChatBotModels: BotModel[] }>(
-      `query($serverId:String!,$userId:String!,$provider:PowerChatBotProvider!,$botId:String){ powerChatBotModels(serverId:$serverId,userId:$userId,provider:$provider,botId:$botId){ id name company keepsNothing readsPictures readsPdfs contextTokens inUsd outUsd perAnswerUsd suggested free } }`,
-      { serverId, userId, provider, botId },
+    const { powerChatBotModels } = await this.withNewer(" usesTools", (newer) =>
+      this.call<{ powerChatBotModels: BotModel[] }>(
+        `query($serverId:String!,$userId:String!,$provider:PowerChatBotProvider!,$botId:String){ powerChatBotModels(serverId:$serverId,userId:$userId,provider:$provider,botId:$botId){ id name company keepsNothing readsPictures readsPdfs contextTokens inUsd outUsd perAnswerUsd suggested free${newer} } }`,
+        { serverId, userId, provider, botId },
+      ),
     );
-    return data.powerChatBotModels;
+    return powerChatBotModels;
   }
 
   /** The bots of a chat, as everyone in it may see them. */
@@ -2473,7 +2549,7 @@ export class ChatApi {
     serverId: string,
     userId: string,
     botId: string,
-    provider: BotProvider,
+    provider: BotKeyProvider,
     key: string,
   ): Promise<Bot> {
     const data = await this.call<{ powerChatSetBotKey: Bot }>(
@@ -2493,6 +2569,70 @@ export class ChatApi {
       { serverId, userId, botId },
     );
     return data.powerChatRemoveBotKey;
+  }
+
+  /** The caller's own computers, also those that wait to be allowed. */
+  async computers(serverId: string, userId: string): Promise<Computer[]> {
+    const data = await this.call<{ powerChatComputers: Computer[] }>(
+      `query($serverId:String!,$userId:String!){ powerChatComputers(serverId:$serverId,userId:$userId){ ${COMPUTER} } }`,
+      { serverId, userId },
+    );
+    return data.powerChatComputers;
+  }
+
+  /** A code for linking one. It ends the one before. */
+  async linkComputer(
+    serverId: string,
+    userId: string,
+    botId: string,
+  ): Promise<{ code: string; until: string }> {
+    const data = await this.call<{
+      powerChatLinkComputer: { code: string; until: string };
+    }>(
+      `mutation($serverId:String!,$userId:String!,$botId:String!){ powerChatLinkComputer(serverId:$serverId,userId:$userId,botId:$botId){ code until } }`,
+      { serverId, userId, botId },
+    );
+    return data.powerChatLinkComputer;
+  }
+
+  /** Lets one join that waits for it, or sends it away: then null. */
+  async allowComputer(
+    serverId: string,
+    userId: string,
+    computerId: string,
+    allowed: boolean,
+  ): Promise<Computer | null> {
+    const data = await this.call<{ powerChatAllowComputer: Computer | null }>(
+      `mutation($serverId:String!,$userId:String!,$computerId:String!,$allowed:Boolean!){ powerChatAllowComputer(serverId:$serverId,userId:$userId,computerId:$computerId,allowed:$allowed){ ${COMPUTER} } }`,
+      { serverId, userId, computerId, allowed },
+    );
+    return data.powerChatAllowComputer;
+  }
+
+  async removeComputer(
+    serverId: string,
+    userId: string,
+    computerId: string,
+  ): Promise<void> {
+    await this.call(
+      `mutation($serverId:String!,$userId:String!,$computerId:String!){ powerChatRemoveComputer(serverId:$serverId,userId:$userId,computerId:$computerId) }`,
+      { serverId, userId, computerId },
+    );
+  }
+
+  /** Has a bot think through one. A key that it had is removed. */
+  async setBotComputer(
+    serverId: string,
+    userId: string,
+    botId: string,
+    computerId: string,
+    offerId: string,
+  ): Promise<Bot> {
+    const data = await this.call<{ powerChatSetBotComputer: Bot }>(
+      `mutation($serverId:String!,$userId:String!,$botId:String!,$computerId:String!,$offerId:String!){ powerChatSetBotComputer(serverId:$serverId,userId:$userId,botId:$botId,computerId:$computerId,offerId:$offerId){ ${this.botFields} } }`,
+      { serverId, userId, botId, computerId, offerId },
+    );
+    return data.powerChatSetBotComputer;
   }
 
   /** Where to sign in with OpenRouter, which then leads back to `returnTo`. */

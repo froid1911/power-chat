@@ -4,7 +4,9 @@ import type { Bot, BotInput, ChatApiError } from "../lib/api.js";
 import { type Answer, type BotReturn, firstTime } from "../lib/bot-login.js";
 import { inputOf, MAX_BOTS, openStep } from "../lib/bots.js";
 import { useChat, useChatEvents } from "../lib/chat.js";
+import { pollWhileSeen } from "../lib/poll.js";
 import type { ServerState } from "../lib/server.js";
+import { COMPUTERS_MS } from "../lib/use-computers.js";
 import { BotAvatar, BotStandingLine, Notice, spentOf } from "./bot-parts.js";
 import { BotPage, type BotTab } from "./BotPage.js";
 import { BotSetup, type Step } from "./BotSetup.js";
@@ -14,7 +16,7 @@ import { focusIt } from "./webhook-parts.js";
 
 type View =
   /** `from` is the bot that was open, or gone since. */
-  | { at: "list"; from?: string }
+  | { at: "list"; from?: string; /** It had one, now deleted. */ key?: boolean }
   | { at: "setup"; id: string | null; step: Step }
   | { at: "one"; id: string; tab: BotTab };
 
@@ -84,6 +86,16 @@ export function BotSettings({
     )
       loadSoon();
   });
+  // A computer goes on and off without a word.
+  const hasComputer = !!bots?.some((bot) => bot.ai?.computer);
+  useEffect(() => {
+    if (!hasComputer) return;
+    const timer = pollWhileSeen(
+      () => void load().catch(() => undefined),
+      COMPUTERS_MS,
+    );
+    return () => clearInterval(timer);
+  }, [hasComputer, load]);
   const broke = useRef(false);
   useEffect(() => {
     // Something may have changed while nothing was heard.
@@ -108,12 +120,12 @@ export function BotSettings({
       put(now);
       then?.(now);
     });
-  const remove = (id: string) =>
+  const remove = ({ id, ai }: Bot) =>
     run(async () => {
       changes.current++;
       await api.deleteBot(serverId, me.id, id).finally(() => changes.current++);
       setBots((all) => all?.filter((b) => b.id !== id) ?? null);
-      setView({ at: "list", from: id });
+      setView({ at: "list", from: id, key: !!ai && !ai.computer });
     });
   const pauseAll = (paused: boolean) =>
     void run(async () => {
@@ -168,13 +180,16 @@ export function BotSettings({
         <div className="mt-1 -ml-2">
           {login.again && (
             <GhostButton
-              className="px-2! py-1!"
+              className="px-2! py-1! pointer-coarse:min-h-11"
               onClick={() => void finish(login.again!)}
             >
               Try again
             </GhostButton>
           )}
-          <GhostButton className="px-2! py-1!" onClick={() => setLogin(null)}>
+          <GhostButton
+            className="px-2! py-1! pointer-coarse:min-h-11"
+            onClick={() => setLogin(null)}
+          >
             Close
           </GhostButton>
         </div>
@@ -186,7 +201,9 @@ export function BotSettings({
       <>
         {said}
         {failed && !busy ? (
-          <GhostButton onClick={loadFirst}>Try again</GhostButton>
+          <GhostButton className="pointer-coarse:min-h-11" onClick={loadFirst}>
+            Try again
+          </GhostButton>
         ) : (
           <Note>Loading…</Note>
         )}
@@ -209,6 +226,8 @@ export function BotSettings({
           bot={open}
           step={open ? view.step : 1}
           keepsKeys={keepsKeys}
+          linksComputers={api.linksComputers}
+          reload={loadSoon}
           change={change}
           save={save}
           onMake={(input) =>
@@ -238,12 +257,14 @@ export function BotSettings({
           bot={open}
           tab={view.tab}
           keepsKeys={keepsKeys}
+          linksComputers={api.linksComputers}
+          reload={loadSoon}
           readsApps={readsApps}
           hasJobs={hasJobs}
           change={change}
           save={save}
           onTab={(tab) => setView({ at: "one", id: open.id, tab })}
-          onDelete={() => void remove(open.id)}
+          onDelete={() => void remove(open)}
           onBack={() => setView({ at: "list", from: open.id })}
         />
       </>
@@ -258,6 +279,7 @@ export function BotSettings({
         from={view.at === "list" ? view.from : (view.id ?? undefined)}
         // Open here, and deleted by someone else meanwhile.
         vanished={view.at !== "list"}
+        hadKey={view.at === "list" && !!view.key}
         onOpen={(bot) =>
           setView(
             openStep(bot) === 2 && bot.standing === "NO_AI"
@@ -278,6 +300,7 @@ function BotList({
   busy,
   from,
   vanished,
+  hadKey,
   onOpen,
   onNew,
   onPauseAll,
@@ -287,6 +310,7 @@ function BotList({
   busy: boolean;
   from?: string;
   vanished: boolean;
+  hadKey: boolean;
   onOpen: (bot: Bot) => void;
   onNew: () => void;
   onPauseAll: (paused: boolean) => void;
@@ -309,7 +333,9 @@ function BotList({
         >
           {vanished
             ? "Someone else deleted this bot."
-            : "Deleted, along with its key."}
+            : hadKey
+              ? "Deleted, along with its key."
+              : "Deleted."}
         </p>
       )}
       {bots.length === 0 ? (
@@ -318,18 +344,27 @@ function BotList({
             A bot is a member of this chat with an AI behind it. When someone
             mentions it, it reads the channels you gave it and answers.
           </p>
-          <PrimaryButton disabled={busy} onClick={onNew}>
+          <PrimaryButton
+            className="pointer-coarse:min-h-11"
+            disabled={busy}
+            onClick={onNew}
+          >
             Add a bot
           </PrimaryButton>
         </div>
       ) : (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <PrimaryButton disabled={busy || full} onClick={onNew}>
+            <PrimaryButton
+              className="pointer-coarse:min-h-11"
+              disabled={busy || full}
+              onClick={onNew}
+            >
               Add a bot
             </PrimaryButton>
             {(works || paused) && (
               <GhostButton
+                className="pointer-coarse:min-h-11"
                 disabled={busy}
                 onClick={() => {
                   setStopped(works);
@@ -379,7 +414,11 @@ function BotList({
                       </span>
                     )}
                     <span className="block text-[12.5px] text-[var(--pc-text-3)]">
-                      {spentOf(bot)}, run by {bot.ownerName}
+                      {[spentOf(bot), "run by"]
+                        .filter(Boolean)
+                        .join(", ")
+                        .replace(/^r/, "R")}{" "}
+                      {bot.ownerName}
                     </span>
                   </span>
                 </button>

@@ -79,6 +79,8 @@ export function BotSetup({
   onBack,
   onMake,
   keepsKeys,
+  linksComputers,
+  reload,
   bot,
   change,
   save,
@@ -93,6 +95,9 @@ export function BotSetup({
     onBack: () => void;
     onMake: (input: BotInput) => Promise<boolean>;
     keepsKeys: boolean;
+    linksComputers: boolean;
+    /** Asks for all bots again. */
+    reload: () => void;
   }) {
   const { busy } = page;
   const leave = useLeave();
@@ -101,18 +106,24 @@ export function BotSetup({
   const next = (label: string, ready = true) => (
     <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-[var(--pc-line)] pt-4">
       <PrimaryButton
+        className="pointer-coarse:min-h-11"
         disabled={busy}
         onClick={() => (step === 4 ? onDone() : onStep((step + 1) as Step))}
       >
         {ready ? label : "Do this later"}
       </PrimaryButton>
-      <GhostButton onClick={() => onStep((step - 1) as Step)}>Back</GhostButton>
+      <GhostButton
+        className="pointer-coarse:min-h-11"
+        onClick={() => onStep((step - 1) as Step)}
+      >
+        Back
+      </GhostButton>
     </div>
   );
   return (
     <div>
       <GhostButton
-        className="mb-2 -ml-2 flex items-center gap-1 px-2! py-1!"
+        className="mb-2 -ml-2 flex items-center gap-1 px-2! py-1! pointer-coarse:min-h-11"
         onClick={() => leave(onBack)}
       >
         <ChevronIcon size={16} className="rotate-90" /> All bots
@@ -158,6 +169,8 @@ export function BotSetup({
             change={change}
             save={save}
             keepsKeys={keepsKeys}
+            linksComputers={linksComputers}
+            reload={reload}
             settingUp
           />
           {next("Continue", bot.ai !== null && bot.model !== null)}

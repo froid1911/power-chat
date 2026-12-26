@@ -8,9 +8,9 @@ import type {
   BotDirectAskers,
   BotFace,
   BotInput,
+  BotKeyProvider,
   BotListening,
   BotModel,
-  BotProvider,
   BotResult,
   BotStanding,
 } from "./api.js";
@@ -38,7 +38,7 @@ export const MAX_EXAMPLE = 120;
 // ── its AI ────────────────────────────────────────────────────────────────
 
 export const PROVIDERS: Record<
-  BotProvider,
+  BotKeyProvider,
   {
     name: string;
     /** Where one makes a key there. */
@@ -71,7 +71,7 @@ export const PROVIDERS: Record<
 };
 
 /** As they are offered. */
-export const PROVIDER_ORDER: BotProvider[] = [
+export const PROVIDER_ORDER: BotKeyProvider[] = [
   "OPENROUTER",
   "OPENAI",
   "ANTHROPIC",
@@ -80,11 +80,11 @@ export const PROVIDER_ORDER: BotProvider[] = [
 ];
 
 /** Whose key this looks like, or null. */
-export function providerOf(key: string): BotProvider | null {
+export function providerOf(key: string): BotKeyProvider | null {
   const found = Object.entries(PROVIDERS).find(([, { begins }]) =>
     key.trim().startsWith(begins),
   );
-  return found ? (found[0] as BotProvider) : null;
+  return found ? (found[0] as BotKeyProvider) : null;
 }
 
 const DAY_MS = 86_400_000;
@@ -127,14 +127,19 @@ export function longDay(iso: string, now = new Date()): string {
 
 /** Who gets to read what it reads, as well as it can be told. */
 export function goesTo(
-  bot: Pick<Bot, "ai">,
+  bot: Pick<Bot, "ai" | "ownerName">,
   face: Pick<BotFace, "textsGoTo"> | undefined,
 ): string {
   if (face?.textsGoTo) return face.textsGoTo;
   if (!bot.ai) return "the company whose AI it uses";
-  return bot.ai.provider === "OPENROUTER"
+  const { provider } = bot.ai;
+  if (provider === "CHATGPT")
+    return `OpenAI, through the ChatGPT plan of ${bot.ownerName}`;
+  if (provider === "LOCAL")
+    return `a model on the computer of ${bot.ownerName}`;
+  return provider === "OPENROUTER"
     ? "OpenRouter and the company behind its model"
-    : PROVIDERS[bot.ai.provider].name;
+    : PROVIDERS[provider].name;
 }
 
 // ── money ─────────────────────────────────────────────────────────────────
@@ -186,6 +191,10 @@ export function readsInWords({
   return "Reads text only";
 }
 
+/** What to know of a model that knows only what stands around a question. */
+export const looksNothingUp = ({ usesTools }: Pick<BotModel, "usesTools">) =>
+  usesTools === false ? "Can't look anything up, so it knows little" : null;
+
 /** What the three suggestions are for. */
 export const SUGGESTED = { CHEAP: "Cheap", GOOD: "Good", BEST: "Best" };
 const RANK = { CHEAP: 0, GOOD: 1, BEST: 2 };
@@ -227,10 +236,8 @@ export const companiesOf = (models: readonly BotModel[]): string[] =>
 
 // ── how it is doing ───────────────────────────────────────────────────────
 
-export const STANDINGS: Record<
-  BotStanding,
-  { text: string; look: "good" | "still" | "bad" }
-> = {
+type Doing = { text: string; look: "good" | "still" | "bad" };
+export const STANDINGS: Record<BotStanding, Doing> = {
   ON: { text: "Working", look: "good" },
   NO_AI: { text: "Not ready: it has no AI yet", look: "still" },
   PAUSED: { text: "Paused", look: "still" },
@@ -241,7 +248,49 @@ export const STANDINGS: Record<
   KEY_REFUSED: { text: "Stopped: its key is refused", look: "bad" },
   NO_CREDIT: { text: "Stopped: no credit left at its AI", look: "bad" },
   LIMIT_REACHED: { text: "Waits: its money limit is reached", look: "bad" },
+  COMPUTER_OFF: { text: "Waits: its computer is off", look: "bad" },
 };
+
+/** What keeps the computer behind a bot from answering, if anything. */
+export type ComputerTrouble = "OFF" | "USED_UP" | "NOT_READY";
+export function computerTrouble({
+  standing,
+  ai,
+}: Pick<Bot, "standing" | "ai">): ComputerTrouble | null {
+  const computer = ai?.computer;
+  // These hold whatever the computer does.
+  if (
+    !computer ||
+    ["PAUSED", "OWNER_GONE", "NO_AI", "LIMIT_REACHED"].includes(standing)
+  )
+    return null;
+  if (!computer.isOn || standing === "COMPUTER_OFF") return "OFF";
+  if (standing === "NO_CREDIT") return "USED_UP";
+  return computer.ready === false || standing === "KEY_REFUSED"
+    ? "NOT_READY"
+    : null;
+}
+
+/** How it is doing, in a line. */
+export function doingOf(bot: Pick<Bot, "standing" | "ai">): Doing {
+  const name = bot.ai?.computer?.name;
+  switch (computerTrouble(bot)) {
+    case "OFF":
+      return { text: `Waits: ${name} is off`, look: "bad" };
+    case "USED_UP":
+      return { text: "Waits: the ChatGPT plan is used up", look: "bad" };
+    case "NOT_READY":
+      return { text: `Stopped: its AI on ${name} isn't ready`, look: "bad" };
+    default:
+      // A newer server may have a reason that isn't known here.
+      return (
+        (STANDINGS as Partial<typeof STANDINGS>)[bot.standing] ?? {
+          text: "It can't answer now",
+          look: "bad",
+        }
+      );
+  }
+}
 
 /** The step of the setting up that it still needs, or null. */
 export function openStep(bot: Bot): 2 | 3 | null {
