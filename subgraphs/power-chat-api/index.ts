@@ -566,6 +566,14 @@ const TEST_TTL_SECONDS = 5 * 60;
 const RESUME_PUSHES_AFTER_MS = 20_000;
 const MAX_SEED_PER_CALL = 25_000;
 
+/**
+ * A channel's name in what is kept by channel. Its id alone doesn't say which:
+ * whoever makes a chat chooses the ids of its channels, and may choose those
+ * of another chat.
+ */
+const channelKey = (serverId: string, channelId: string): string =>
+  `${serverId}/${channelId}`;
+
 function cache(): ChatCache {
   const holder = globalThis as { [CACHE_KEY]?: ChatCache };
   holder[CACHE_KEY] ??= {
@@ -1313,7 +1321,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       this.lockouts.forget();
       for (const userId of new Set(bans.map((ban) => ban.userId))) {
         for (const { id } of await this.theirs(userId)) {
-          again.set(id, { serverId: id, channelId: id });
+          again.set(channelKey(id, id), { serverId: id, channelId: id });
         }
       }
     } catch (error) {
@@ -3777,10 +3785,11 @@ export class PowerChatApiSubgraph extends Subgraph {
     }));
   }
 
-  async channelTotal(channelId: string): Promise<number> {
+  async channelTotal(serverId: string, channelId: string): Promise<number> {
     const row = await this.index()
       .selectFrom("buckets")
       .select((eb) => eb.fn.sum<number>("message_count").as("total"))
+      .where("server_id", "=", serverId)
       .where("channel_id", "=", channelId)
       .executeTakeFirst();
     return Number(row?.total ?? 0);
@@ -5570,8 +5579,9 @@ export class PowerChatApiSubgraph extends Subgraph {
     channelId: string,
     channelName: string,
   ): Promise<OpenBucket> {
-    return withLock(`channel:${channelId}`, async () => {
-      const open = cache().open.get(channelId);
+    const key = channelKey(serverId, channelId);
+    return withLock(`channel:${key}`, async () => {
+      const open = cache().open.get(key);
       if (open && open.count < open.capacity) {
         open.count += 1;
         return open;
@@ -5583,6 +5593,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         const latest = await this.index()
           .selectFrom("buckets")
           .selectAll()
+          .where("server_id", "=", serverId)
           .where("channel_id", "=", channelId)
           .orderBy("sequence", "desc")
           .limit(1)
@@ -5602,7 +5613,7 @@ export class PowerChatApiSubgraph extends Subgraph {
                 count: state.messages.length + 1,
                 capacity: state.capacity,
               };
-              cache().open.set(channelId, resumed);
+              cache().open.set(key, resumed);
               return resumed;
             }
           }
@@ -5640,8 +5651,8 @@ export class PowerChatApiSubgraph extends Subgraph {
         Set<string>
       >());
       newBuckets.set(
-        channelId,
-        (newBuckets.get(channelId) ?? new Set<string>()).add(bucketId),
+        key,
+        (newBuckets.get(key) ?? new Set<string>()).add(bucketId),
       );
       // A private channel's new bucket is protected before any message lands.
       await this.mirrorChannel(
@@ -5657,7 +5668,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         count: 1,
         capacity: BUCKET_CAPACITY,
       };
-      cache().open.set(channelId, fresh);
+      cache().open.set(key, fresh);
       return fresh;
     });
   }
@@ -5719,7 +5730,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         slot.count = Math.max(0, slot.count - 1);
         if (!isDeletedError(error)) throw error;
         // Deleted meanwhile: see where messages go now, if anywhere.
-        cache().open.delete(channelId);
+        cache().open.delete(channelKey(serverId, channelId));
         cache().archived?.delete(slot.bucketId);
         continue;
       }
@@ -6163,6 +6174,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             .index()
             .selectFrom("messages")
             .selectAll()
+            .where("server_id", "=", args.serverId)
             .where("channel_id", "=", args.channelId);
           let rows: MessageRow[];
           let hasMore = false;
@@ -6213,14 +6225,9 @@ export class PowerChatApiSubgraph extends Subgraph {
             hasMore = rows.length > limit;
             rows = rows.slice(0, limit).reverse();
           }
-          // A channel's rows all belong to one server; checking them here keeps
-          // the query on the (channel, time, id) index.
-          if (rows.some((row) => row.server_id !== args.serverId)) {
-            throw new GraphQLError("No channel of this server has this id.");
-          }
           const [messages, totalInChannel, catchingUp] = await Promise.all([
             subgraph.toDtos(rows),
-            subgraph.channelTotal(args.channelId),
+            subgraph.channelTotal(args.serverId, args.channelId),
             // Older pages lack nothing.
             !args.before && !hasNewer
               ? subgraph.catchingUp.inChannel(args.channelId)
@@ -6282,6 +6289,7 @@ export class PowerChatApiSubgraph extends Subgraph {
               .index()
               .selectFrom("messages")
               .selectAll()
+              .where("server_id", "=", args.serverId)
               .where("channel_id", "=", target.channel_id)
               .where((eb) =>
                 eb(
@@ -6298,6 +6306,7 @@ export class PowerChatApiSubgraph extends Subgraph {
               .index()
               .selectFrom("messages")
               .selectAll()
+              .where("server_id", "=", args.serverId)
               .where("channel_id", "=", target.channel_id)
               .where((eb) =>
                 eb(
@@ -6318,7 +6327,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           ];
           const [messages, totalInChannel] = await Promise.all([
             subgraph.toDtos(rows),
-            subgraph.channelTotal(target.channel_id),
+            subgraph.channelTotal(args.serverId, target.channel_id),
           ]);
           return {
             messages,
@@ -9260,7 +9269,10 @@ export class PowerChatApiSubgraph extends Subgraph {
           const jobs: Array<() => Promise<void>> = [];
           for (const { channel, count } of plan) {
             if (count <= 0) continue;
-            const floor = await subgraph.channelFloor(channel.id);
+            const floor = await subgraph.channelFloor(
+              args.serverId,
+              channel.id,
+            );
             const messages = generateMessages(
               channel.name,
               count,
@@ -9288,7 +9300,7 @@ export class PowerChatApiSubgraph extends Subgraph {
                 ),
               );
             }
-            cache().floors.set(channel.id, {
+            cache().floors.set(channelKey(args.serverId, channel.id), {
               minMs: Date.parse(messages[0].createdAt),
               minSequence: sequence,
             });
@@ -9727,6 +9739,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         await this.index()
           .selectFrom("buckets")
           .select("document_id")
+          .where("server_id", "=", serverId)
           .where("channel_id", "=", channelId)
           .execute()
           .catch((error: unknown) => {
@@ -9734,7 +9747,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             throw error;
           })
       ).map((b) => b.document_id);
-      const fresh = cache().newBuckets?.get(channelId);
+      const fresh = cache().newBuckets?.get(channelKey(serverId, channelId));
       buckets = [...new Set([...listed, ...(fresh ?? [])])];
       for (const id of listed) fresh?.delete(id);
     }
@@ -9764,8 +9777,9 @@ export class PowerChatApiSubgraph extends Subgraph {
         );
       }
     }
-    if (failed) again.set(channelId, { serverId, channelId });
-    else if (!bucketIds) again.delete(channelId);
+    const key = channelKey(serverId, channelId);
+    if (failed) again.set(key, { serverId, channelId });
+    else if (!bucketIds) again.delete(key);
   }
 
   /** Brings grants in line that couldn't be before. */
@@ -9812,14 +9826,16 @@ export class PowerChatApiSubgraph extends Subgraph {
 
   /** The oldest message time and lowest bucket sequence of a channel. */
   async channelFloor(
+    serverId: string,
     channelId: string,
   ): Promise<{ minMs: number; minSequence: number }> {
-    const known = cache().floors.get(channelId);
+    const known = cache().floors.get(channelKey(serverId, channelId));
     if (known) return known;
     const [oldest, lowest] = await Promise.all([
       this.index()
         .selectFrom("messages")
         .select("created_at")
+        .where("server_id", "=", serverId)
         .where("channel_id", "=", channelId)
         .orderBy("created_at", "asc")
         .limit(1)
@@ -9827,6 +9843,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       this.index()
         .selectFrom("buckets")
         .select("sequence")
+        .where("server_id", "=", serverId)
         .where("channel_id", "=", channelId)
         .orderBy("sequence", "asc")
         .limit(1)
