@@ -3,7 +3,13 @@
  * out of it; a policy lets it load nothing, also not from its styles; and its
  * frame runs no scripts and is no part of the app.
  */
-import { type CSSProperties, memo, useLayoutEffect, useRef } from "react";
+import {
+  type CSSProperties,
+  memo,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Hopeless } from "../lib/file-reader.js";
 import { isSlowToRead } from "../lib/heavy-page.js";
 import { fitEdges } from "../lib/page-edges.js";
@@ -255,16 +261,20 @@ export const PageView = memo(function PageView({
     window.addEventListener("message", hear);
     return () => window.removeEventListener("message", hear);
   }, [onHeight]);
+  /** Until its page is drawn, a frame with paper is an empty white sheet. */
+  const [isDrawn, setDrawn] = useState(dark !== undefined);
   /** The page that has loaded in the frame. */
   const held = useRef<string | null>(null);
   // Nothing in a page may load another one into its frame, where that would
   // look like a part of the chat. If one gets there after all, it goes again.
   // Safari also loads a page anew for a link to one of its own places.
   const onLoad = () => {
+    setDrawn(true);
     const first = held.current !== html || html.includes(`"${OWN}#`);
     held.current = first ? html : null;
     if (!first && frame.current) frame.current.srcdoc = html;
   };
+  const look = frameLook(zoom, dark);
   return (
     <iframe
       ref={frame}
@@ -275,7 +285,8 @@ export const PageView = memo(function PageView({
       // Its policy lets no script of the page's run in there either.
       sandbox={onHeight ? `allow-scripts ${LINKS}` : LINKS}
       referrerPolicy="no-referrer"
-      {...frameLook(zoom, dark)}
+      className={`${look.className} ${isDrawn ? "" : "opacity-0"}`}
+      style={look.style}
     />
   );
 });

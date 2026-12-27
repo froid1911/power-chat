@@ -120,7 +120,7 @@ export function PageStage({
           )}
         </div>
       )}
-      <div className="relative min-h-0 flex-1 overflow-hidden bg-white">
+      <div className="relative min-h-0 flex-1 overflow-hidden">
         {running && url ? (
           <Running
             {...{ url, raw, name, zoom, onState }}

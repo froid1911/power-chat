@@ -14,6 +14,8 @@ vi.mock("../lib/chat.js", () => ({ useChat: () => ({ api: {} }) }));
 const { FileBox } = await import("./FileBox.js");
 const { FileControls } = await import("./FileControls.js");
 const { FileMenu } = await import("./FileMenu.js");
+const { CodeBlock } = await import("./CodeBlock.js");
+const { OpenFile } = await import("../lib/file-bytes.js");
 const { MessageFiles } = await import("./MessageFiles.js");
 
 beforeEach(() => void (has.mouse = true));
@@ -53,6 +55,25 @@ describe("how wide a file is in a message", () => {
     for (const one of [file("a.pdf"), file("a.docx"), file("a.zip")])
       expect(drawn(one), one.fileName).toContain("w-[360px]");
     expect(drawn(file("a.png", "image/png"))).toContain("width:400px");
+  });
+});
+
+describe("the code of a page in a message", () => {
+  it("has the way back to the page in the same bar as the way there", () => {
+    const code = "<p>Hi</p>";
+    const html = renderToStaticMarkup(
+      <OpenFile.Provider value={() => undefined}>
+        <CodeBlock code={code} language="html" message={messageWith()} />
+      </OpenFile.Provider>,
+    );
+    const bar = html.slice(html.indexOf("data-file-bar"));
+    expect(
+      [...bar.matchAll(/aria-label="([^"]*)"/g)].map(([, l]) => l),
+    ).toEqual(["Copy the code", "Show the page", "Open large", "More"]);
+    expect(html.match(/Show the page/g)).toHaveLength(
+      bar.match(/Show the page/g)!.length,
+    );
+    expect(html).not.toContain("pc-copy-block");
   });
 });
 

@@ -2,6 +2,9 @@
    them are in the components; the colours come from .pc-root in style.css. */
 @layer external-packages {
   /* Two fingers zoom the file, never the app. */
+  .pc-file-cover {
+    animation: pc-viewer-in 140ms ease-out;
+  }
   .pc-file-dialog {
     touch-action: pan-x pan-y;
     animation: pc-viewer-in 140ms ease-out;

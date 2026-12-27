@@ -35,6 +35,26 @@ describe("the walls around a file", () => {
     expect(source).not.toMatch(/script-src (?!'nonce-\$\{word\}')/);
   });
 
+  it("shows no white sheet before the page is drawn", () => {
+    const drawn = (dark?: boolean) =>
+      attribute(
+        renderToStaticMarkup(
+          <PageView html="<p>Hi</p>" name="a.html" dark={dark} />,
+        ),
+        "class",
+      );
+    expect(drawn()).toContain("opacity-0");
+    expect(drawn(true)).not.toContain("opacity-0");
+    // Around it, white would show as well.
+    expect(read("./FileRun.tsx")).not.toContain("bg-white");
+  });
+
+  it("opens large over one dark layer, which stays when the rest arrives", () => {
+    const layer = "bg-[#0d0a14]/75";
+    expect(read("./FileHost.tsx").split(layer)).toHaveLength(2);
+    expect(read("./FileDialog.tsx")).not.toContain(layer);
+  });
+
   it("runs a page without the chat's origin, windows or downloads", () => {
     const sandbox = /sandbox="([^"]*)"/.exec(read("./FileRun.tsx"))?.[1];
     expect(sandbox).toBe("allow-scripts allow-forms");

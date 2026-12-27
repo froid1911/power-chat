@@ -15,11 +15,20 @@ import {
 import type { ChatMessage } from "../lib/api.js";
 import { drawsItself, isWebPage, pageFile, runsOf } from "../lib/code-block.js";
 import { OpenFile } from "../lib/file-bytes.js";
+import { formatBytes } from "../lib/files.js";
 import { offerPage } from "../lib/page-actions.js";
+import { useCopied } from "../lib/use-copied.js";
 import { CopyBlock } from "./CopyCode.js";
-import { CodeIcon, ExpandIcon, EyeIcon } from "./icons.js";
+import { FileControls } from "./FileControls.js";
+import {
+  CheckIcon,
+  CodeIcon,
+  CopyIcon,
+  DownloadIcon,
+  ExpandIcon,
+  EyeIcon,
+} from "./icons.js";
 import { BoxRoom, useBoxes, useDownload, useSeen } from "./MessageFiles.js";
-import { PageFoot } from "./PageFoot.js";
 
 /** Of the last blocks on the screen, so that they don't come up plain again. */
 const kept = new Map<string, ReactNode>();
@@ -66,10 +75,13 @@ function Coloured({
   code,
   language,
   seen,
+  children = <CopyBlock code={code} />,
 }: {
   code: string;
   language: string;
   seen: boolean;
+  /** What one can do with it, on top of it. */
+  children?: ReactNode;
 }) {
   const drawn = useColours(code, language, seen);
   return (
@@ -77,7 +89,7 @@ function Coloured({
       <pre>
         <code>{drawn ?? <Plain code={code} />}</code>
       </pre>
-      <CopyBlock code={code} />
+      {children}
     </div>
   );
 }
@@ -91,6 +103,7 @@ function PageBlock({ code, message }: { code: string; message: ChatMessage }) {
   const { FileBox, failed } = useBoxes(seen && !asCode);
   const { file, bytes } = useMemo(() => pageFile(code), [code]);
   const { download } = useDownload(message, file, bytes);
+  const { copied, says, copy } = useCopied(code);
   const written = useMemo(
     () => ({ bytes, onCode: () => setAsCode(true) }),
     [bytes],
@@ -129,16 +142,51 @@ function PageBlock({ code, message }: { code: string; message: ChatMessage }) {
       className="my-1 w-full whitespace-normal outline-none"
     >
       {asCode || failed ? (
-        <>
-          <Coloured code={code} language="html" seen={seen} />
-          {!failed && (
-            <PageFoot
-              choices={[
-                { label: "Show the page", onSelect: () => setAsCode(false) },
+        <div className="group/file [&>.pc-code-block]:w-full!">
+          <Coloured code={code} language="html" seen={seen}>
+            {/* Where the page has them, so that one goes back where one came from. */}
+            <FileControls
+              name={file.fileName}
+              size={formatBytes(file.sizeBytes)}
+              said={says || null}
+              folded={false}
+              controls={[
+                {
+                  label: "Copy the code",
+                  icon: copied ? (
+                    <CheckIcon size={17} />
+                  ) : (
+                    <CopyIcon size={17} />
+                  ),
+                  quick: true,
+                  onSelect: () => void copy(),
+                },
+                ...(failed
+                  ? []
+                  : [
+                      {
+                        label: "Show the page",
+                        icon: <EyeIcon size={17} />,
+                        quick: true,
+                        onSelect: () => setAsCode(false),
+                      },
+                    ]),
+                {
+                  label: "Open large",
+                  icon: <ExpandIcon size={17} />,
+                  quick: true,
+                  aria: { "aria-haspopup": "dialog" },
+                  onSelect: (from) => openLarge?.(message, file, from, bytes),
+                },
+                {
+                  label: "Download",
+                  icon: <DownloadIcon size={17} />,
+                  onSelect: () => void download(),
+                },
               ]}
             />
-          )}
-        </>
+          </Coloured>
+        </div>
       ) : FileBox ? (
         <FileBox
           {...{ message, file, seen, written }}
