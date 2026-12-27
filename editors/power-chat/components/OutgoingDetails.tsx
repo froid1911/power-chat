@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { OutgoingDelivery, OutgoingWebhook } from "../lib/services-api.js";
 import { useClock24h } from "../lib/clock.js";
+import type { GuideId } from "../lib/connect-guide.js";
 import { stamp } from "../lib/format.js";
 import {
   OUTGOING_RESULTS,
@@ -40,6 +41,8 @@ export function OutgoingDetails({
   webhook,
   hasPublicAddress,
   made,
+  guide,
+  onGuide,
   change,
   onEdit,
   onDelete,
@@ -50,12 +53,15 @@ export function OutgoingDetails({
   hasPublicAddress: boolean;
   /** Just now. */
   made: boolean;
+  /** Which way of connecting a service is explained. */
+  guide: GuideId;
+  onGuide: (guide: GuideId) => void;
   change: (work: () => Promise<OutgoingWebhook>) => Promise<boolean>;
   onEdit: () => void;
   onDelete: () => void;
   onBack: () => void;
 }) {
-  const { id, standing, isMine, host, word } = webhook;
+  const { id, standing, isMine, host } = webhook;
   const [deliveries, setDeliveries] = useState<OutgoingDelivery[] | null>(null);
   const [said, setSaid] = useState<{ text: string; wrong: boolean } | null>(
     null,
@@ -174,11 +180,15 @@ export function OutgoingDetails({
 
       {isMine && (
         <OutgoingGuide
-          word={word}
-          hasSecret={webhook.hasSecret}
-          answers={webhook.answers && hasPublicAddress}
+          now={{
+            word: webhook.word,
+            hasSecret: webhook.hasSecret,
+            answers: webhook.answers && hasPublicAddress,
+            at: "page",
+          }}
           first={made}
-          then="put it in here as the address, under Change"
+          guide={guide}
+          onGuide={onGuide}
         />
       )}
 

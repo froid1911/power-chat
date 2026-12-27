@@ -227,6 +227,8 @@ describe("what calls a bot", () => {
         }}
         webhook={service({ word, isMine: true })}
         busy={false}
+        guide="any"
+        onGuide={() => undefined}
         onSave={nothing}
         onCancel={nothing}
       />,

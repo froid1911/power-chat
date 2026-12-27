@@ -6,7 +6,6 @@ import {
   hostIn,
   deliveryPlace,
   outgoingTestText,
-  t3Prompt,
   whoText,
 } from "./outgoing.js";
 
@@ -107,12 +106,4 @@ it("tells a test from a message, though both name a channel", () => {
   expect(place("c1", null)).toBe("a test");
   expect(place("c1", "m1")).toBe("in #general");
   expect(place("c2", "m1")).toBe("in a channel that is gone");
-});
-
-it("asks t3code for an answer only where one can come back", () => {
-  expect(t3Prompt(true)).toContain(
-    "{{body.author.name}} asks from Power Chat: {{body.text}}",
-  );
-  expect(t3Prompt(true)).toContain("{{body.answerUrl}}");
-  expect(t3Prompt(false)).not.toContain("answerUrl");
 });

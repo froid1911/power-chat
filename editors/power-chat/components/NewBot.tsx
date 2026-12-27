@@ -50,8 +50,8 @@ export function NewBot({
           onChoose={onService}
         >
           A program of yours gets the messages that begin with the bot's word,
-          and writes back: an agent in t3code, a script, a build server. You may
-          know this as an outgoing webhook.
+          and writes back: a script, a workflow in n8n, an agent in t3code. You
+          may know this as an outgoing webhook.
         </Way>
       </div>
     </div>

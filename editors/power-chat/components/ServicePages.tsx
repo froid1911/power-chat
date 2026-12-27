@@ -1,5 +1,7 @@
 /** The pages of one bot that somebody's own service answers for. */
+import { useState } from "react";
 import type { OutgoingSettings, OutgoingWebhook } from "../lib/services-api.js";
+import type { GuideId } from "../lib/connect-guide.js";
 import { changedIn } from "../lib/outgoing.js";
 import { OutgoingDetails } from "./OutgoingDetails.js";
 import { OutgoingForm } from "./OutgoingForm.js";
@@ -31,6 +33,8 @@ export function ServicePages({
   onList: (from?: string, isDeleted?: boolean) => void;
 }) {
   const { state, me, api, serverId, busy } = props;
+  // Kept here, so that saving a new bot doesn't lose what was chosen.
+  const [guide, setGuide] = useState<GuideId>("any");
   const open =
     "id" in view ? settings.webhooks.find(({ id }) => id === view.id) : null;
   // It is gone meanwhile.
@@ -45,6 +49,8 @@ export function ServicePages({
         settings={settings}
         webhook={open}
         busy={busy}
+        guide={guide}
+        onGuide={setGuide}
         onSave={(input) =>
           void change(
             () =>
@@ -68,6 +74,8 @@ export function ServicePages({
       webhook={open}
       hasPublicAddress={settings.hasPublicAddress}
       made={!!view.made}
+      guide={guide}
+      onGuide={setGuide}
       change={change}
       onEdit={() => onView({ at: "service-change", id: open.id })}
       onDelete={() => void remove(open.id, () => onList(open.id, true))}

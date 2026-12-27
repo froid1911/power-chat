@@ -669,6 +669,181 @@ the service gets "fix the login test in power-chat", who wrote it and where, and
 
 **It belongs to whoever made it**, because the address leads to a machine of theirs. Only they change it, test it, or switch it on again. Other administrators see its name, its host and what became of its messages, and can pause or delete it. Its owner can offer it to another administrator, who has to accept; its keys end then, and for a bot without an address so do the orders its program hasn't acknowledged and the addresses to answer at. It is silent when its owner leaves, is banned or is no longer an administrator. Only then can another administrator take it over, without its address, secret, keys and rights, and paused. Whoever can write in a channel can make it be quiet there: it hears and writes nothing in that channel until an administrator allows it again.
 
+**Connecting a service.** The settings explain this for any service, a program of your own, n8n, Make, Zapier and t3code, with what is to be copied. The words and the program are in `editors/power-chat/lib/connect-guide.ts`, and a test holds this chapter to them.
+
+Whatever can take a web request can answer for this bot. This is all it has to do:
+
+1. **Have an address.** It begins with `https://` and takes a `POST`. Copy it, and enter it in Power Chat as the address.
+
+2. **Say at once that it arrived.** Answer with `200`, or any other `2xx`, and do the work afterwards. If nothing comes within 10 seconds, or a `408`, `429` or `5xx`, the message is sent again, up to three times. Any other answer means that it failed, a redirect too.
+
+3. **Read the message.** It comes as JSON. `text` is what somebody wrote, without the @fleet, and `author.name` is who it was. In a reply, `inReplyTo` has what it replies to, and `conversation` is the same for the whole talk. Skip fields that you don't know: there may be more one day.
+
+   ```json
+   {
+     "version": 1,
+     "event": "message",
+     "delivery": "5d41402abc4b2a76b9719d911017c592",
+     "text": "fix the login test in our app",
+     "author": {
+       "id": "0x1111111111111111111111111111111111111111",
+       "name": "Tom"
+     },
+     "answerUrl": "https://chat.example/api/%40froid1911/power-chat/answers/token",
+     "reason": "reply",
+     "isFollowUp": true,
+     "inReplyTo": {
+       "text": "Which test?",
+       "author": "Fleet"
+     },
+     "conversation": "message-1",
+     "message": {
+       "id": "message-2",
+       "url": "https://chat.example/d/our-team?channel=channel-1&message=message-2",
+       "sentAt": "2026-12-27T10:00:00.000Z"
+     },
+     "bot": {
+       "id": "bot-1",
+       "name": "Fleet"
+     },
+     "chat": {
+       "id": "chat-1",
+       "name": "Our team"
+     },
+     "channel": {
+       "id": "channel-1",
+       "name": "general"
+     },
+     "sentAt": "2026-12-27T10:00:00.120Z",
+     "expiresAt": "2026-12-27T10:15:00.120Z"
+   }
+   ```
+
+4. **Answer.** Send a text as a `POST` to the `answerUrl` of the message. It appears as a reply to it. You can do so up to 30 times within 7 days, so say first that you are on it, and later what came of it.
+
+   ```sh
+   curl -H 'content-type: application/json' \
+     -d '{"text": "The test is **fixed**."}' \
+     'the answerUrl from the message'
+   ```
+
+5. **Do nothing for a test.** Its `event` is `test`, and it has no `answerUrl`. Answer with `200`, and work only when `event` is `message`.
+
+6. **Do nothing twice.** The same message can come again, when your `200` got lost. It then has the same `delivery`. Remember the ones you had, and answer a second one with `200`, too.
+
+7. **Check the signature.** The header `x-hub-signature-256` is `sha256=` and the HMAC-SHA256 of the body in hex, with the secret as the key. GitHub signs in the same way, so many tools know it. Take the body exactly as it came, before it is read as JSON. If yours is another one, answer with `401`.
+
+8. Add the bot, and send a test from its page to see that it arrives. Then write **@fleet** and what you want in one of its channels.
+
+The address has to be reachable from this Switchboard over `https`, on port 443 or one above 1023. For a service on the same machine or network, whoever runs the Switchboard names its host in `POWER_CHAT_WEBHOOK_HOSTS`; that one may also begin with `http`.
+
+**A program to start from.** A small program that does all of it: it checks the signature, takes tests, does nothing twice and answers. You only add what it is for.
+
+1. Save this as `bot.mjs`. It needs nothing but Node 22 or newer, or Bun.
+
+   ```js
+   // Answers for a bot in Power Chat. It needs Node 22 or newer, or Bun.
+   import { createHmac, timingSafeEqual } from "node:crypto";
+   import { createServer } from "node:http";
+
+   const PORT = Number(process.env.PORT ?? 3000);
+   // The same secret as in Power Chat. Empty: nothing is checked.
+   const SECRET = process.env.SECRET ?? "";
+
+   // ===== YOUR OWN CODE GOES HERE =====
+   // It gets a message, and what it returns is the answer in the chat.
+   async function work(message) {
+     return "Done, " + message.author.name + ". You wrote: " + message.text;
+   }
+   // ===== END OF YOUR OWN CODE =====
+
+   function isGenuine(raw, signature = "") {
+     if (!SECRET) return true;
+     const hex = createHmac("sha256", SECRET).update(raw).digest("hex");
+     const right = Buffer.from("sha256=" + hex);
+     const given = Buffer.from(signature);
+     return given.length === right.length && timingSafeEqual(given, right);
+   }
+
+   async function answer(message, text) {
+     // Without an address, answers are off: then it is only shown here.
+     if (!message.answerUrl) return console.log(text);
+     const response = await fetch(message.answerUrl, {
+       method: "POST",
+       headers: { "content-type": "application/json" },
+       body: JSON.stringify({ text }),
+     });
+     if (!response.ok) {
+       console.error("Not taken:", response.status, await response.text());
+     }
+   }
+
+   async function handle(message) {
+     try {
+       await answer(message, "On it.");
+       await answer(message, await work(message));
+     } catch (error) {
+       console.error(error);
+       await answer(message, "That went wrong.").catch(console.error);
+     }
+   }
+
+   /** The last messages it had: one can come twice. */
+   const had = new Set();
+
+   /** Says how it went, as a number, and works on afterwards. */
+   async function take(request) {
+     if (request.method !== "POST") return 405;
+     const parts = [];
+     let size = 0;
+     for await (const part of request) {
+       size += part.length;
+       if (size > 1_000_000) return 413;
+       parts.push(part);
+     }
+     const raw = Buffer.concat(parts);
+     if (!isGenuine(raw, request.headers["x-hub-signature-256"])) return 401;
+     let message;
+     try {
+       message = JSON.parse(raw.toString("utf8"));
+     } catch {
+       return 400;
+     }
+     // A test only wants to hear that it arrived.
+     if (message?.event !== "message") return 200;
+     if (had.has(message.delivery)) return 200;
+     had.add(message.delivery);
+     if (had.size > 1000) had.delete(had.values().next().value);
+     void handle(message);
+     return 202;
+   }
+
+   const server = createServer(async (request, response) => {
+     const status = await take(request).catch(() => 400);
+     response.writeHead(status).end();
+   });
+   server.listen(PORT, () => {
+     console.log("Listening on port " + server.address().port);
+     if (!SECRET) console.log("No SECRET: anyone with the address can use it.");
+   });
+   ```
+
+2. Put your own code where it says so, in `work`. What it returns is the answer in the chat.
+
+3. Start it with the same secret as here:
+
+   ```sh
+   SECRET='the same as here' node bot.mjs
+   ```
+
+   With Bun, write `bun` in place of `node`. On Windows, write the secret into the line with `SECRET` in the program, and start it with `node bot.mjs`.
+
+4. It listens on port 3000. On a server, have your web server pass an `https` address on to it. Take that address, and enter it in Power Chat as the address.
+
+5. Add the bot, and send a test from its page to see that it arrives. Then write **@fleet** and what you want in one of its channels. It says "On it." first, and then the result.
+
+If it runs on the same machine as the Switchboard, it needs no web server: whoever runs the Switchboard adds `localhost:3000` to `POWER_CHAT_WEBHOOK_HOSTS`, and the address is `http://localhost:3000`.
+
 **Example: t3code.** Steer the agents on your computer from a channel.
 
 1. In t3code, open **Settings → Scheduled tasks** and make a task with the schedule **On webhook**.
@@ -697,29 +872,7 @@ T3 Connect gives the task an address on the internet, which works as it is. If t
 | `PUBLIC_URL`                      | none    | The Switchboard's own address. Without it, a service gets no address to answer at. On one computer, `http://localhost:4001` is fine.                                                       |
 | `POWER_CHAT_WEBHOOK_HOSTS`        | none    | Hosts that may be private and without `https`, each with its port: `localhost:3773,box.lan:3773`. **Every administrator of every chat on this Switchboard can send to them**, so name few. |
 
-**What a service gets.** A `POST` with `content-type: application/json`, `x-powerchat-delivery`, which is the same each time a message is sent again, and, if there is a secret, `x-hub-signature-256`, made as GitHub makes it:
-
-```json
-{
-  "event": "message",
-  "delivery": "0b8f…",
-  "text": "fix the login test in power-chat",
-  "author": { "id": "0x…", "name": "Tom" },
-  "chat": { "id": "…", "name": "Our team" },
-  "channel": { "id": "…", "name": "general" },
-  "message": {
-    "id": "…",
-    "url": "https://…",
-    "sentAt": "2026-12-26T10:00:00.000Z"
-  },
-  "conversation": "the id of the message that the talk began with",
-  "isFollowUp": false,
-  "inReplyTo": { "text": "…", "author": "…" },
-  "answerUrl": "https://…/answers/…"
-}
-```
-
-A test has `"event": "test"` and no address to answer at. `message.url` opens the message if Connect has the same address as the Switchboard.
+**What a service gets.** A `POST` with `content-type: application/json`, `x-powerchat-delivery`, which is the same each time a message is sent again, and, if there is a secret, `x-hub-signature-256`, made as GitHub makes it. The body is the one [in the steps above](#your-own-service-answers). A test has `"event": "test"` and no address to answer at. `message.url` opens the message if Connect has the same address as the Switchboard.
 
 **Answering.** Send a text to `answerUrl`:
 

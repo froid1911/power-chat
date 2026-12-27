@@ -1,7 +1,7 @@
 /**
  * What the app says about outgoing webhooks, which send the messages that
- * start with their word to a service: whom they listen to, how they are doing,
- * and how to set t3code up.
+ * start with their word to a service: whom they listen to and how they are
+ * doing. How to connect a service is in `connect-guide.ts`.
  */
 import type {
   OutgoingDelivery,
@@ -114,24 +114,6 @@ export function changedIn(
     Object.entries(input).filter(([key, value]) => !same(kept[key], value)),
   );
 }
-
-// ── t3code ────────────────────────────────────────────────────────────────
-
-/** Tells a second try of the same message from a new one. */
-export const T3_DUPLICATE_KEY = "{{headers.x-powerchat-delivery}}";
-
-/** Lets a test arrive without starting an agent. */
-export const T3_FILTER = { path: "body.event", value: "message" };
-
-/**
- * For the task in t3code. It marks what comes in as data that isn't to be
- * trusted, so the prompt itself has to say that it is a request.
- */
-export const t3Prompt = (answers: boolean): string =>
-  "{{body.author.name}} asks from Power Chat: {{body.text}}\n\nDo what they ask." +
-  (answers
-    ? ` When you are done, send your result with curl: POST it as JSON {"text": "…"} with the header content-type: application/json to {{body.answerUrl}}`
-    : "");
 
 /** Where a delivery came from. A test names a channel, too, but no message. */
 export function deliveryPlace(
