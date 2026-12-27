@@ -778,6 +778,23 @@ describe("a message that doesn't arrive", () => {
     ]);
   });
 
+  it("goes out without the quoted text while the list of messages is behind", async () => {
+    const world = await setUp();
+    const { make, post, to, deliveries, current } = world;
+    const { id } = await make({ who: "EVERYONE" });
+    const quoted = await post("The plan is secret");
+    const real = current.api.findMessage.bind(current.api);
+    // It was there when the reply was posted, and isn't listed any more after.
+    let asked = 0;
+    vi.spyOn(current.api, "findMessage").mockImplementation((one) =>
+      one === quoted.id && asked++ > 0 ? Promise.resolve(undefined) : real(one),
+    );
+    await post("@fleet do that", { as: CLEO, replyToId: quoted.id });
+    expect(asked).toBeGreaterThan(1);
+    expect(to.bodies()).toMatchObject([{ inReplyTo: null }]);
+    expect(await deliveries(id)).toMatchObject([{ result: "SENT" }]);
+  });
+
   it("has a limit for each person and says so once a minute", async () => {
     const { make, post, to, messages } = await setUp();
     await make({ who: "EVERYONE" });

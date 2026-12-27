@@ -736,7 +736,7 @@ export class Outgoing {
       return { ended: "What it answers never went out." };
     }
     const delivery = this.deliveryOf(row, order);
-    const why = await this.whyNot(row, delivery);
+    const why = await this.whyNot(row, delivery, true);
     if (why !== null) {
       // As always: only what somebody waited for is told of.
       if (isAgain) await this.endWith(db, row, delivery, why);
@@ -910,10 +910,16 @@ export class Outgoing {
     );
   }
 
-  /** Why a message doesn't go out, as things are now; null when it does. */
+  /**
+   * Why a message doesn't go out, as things are now; null when it does. After
+   * an update the list of messages can be behind, so what a new order belongs
+   * to may not be found: it goes out without that text. One that was written
+   * before has the text in it, and is held back unless it is surely there.
+   */
   private async whyNot(
     row: OutgoingRow,
     delivery: OutgoingDeliveryRow,
+    isNew = false,
   ): Promise<string | null> {
     const { channel_id: channelId, author_id: authorId } = delivery;
     const state = await this.deps.chat(row.server_id);
@@ -934,14 +940,16 @@ export class Outgoing {
       message.channelId === channelId;
     const message = messageId ? await this.deps.find(messageId) : undefined;
     if (!isThere(message)) return "The message was deleted.";
+    const mayGo = (other: ReadMessage | undefined) =>
+      isThere(other) || (isNew && !other);
     if (rootId !== messageId) {
       const root = rootId ? await this.deps.find(rootId) : undefined;
-      if (!isThere(root)) return "The message was deleted.";
+      if (!mayGo(root)) return "The message was deleted.";
     }
     // Its text goes along.
     const quotedId = message?.replyToId;
     if (quotedId && quotedId !== rootId) {
-      if (!isThere(await this.deps.find(quotedId))) {
+      if (!mayGo(await this.deps.find(quotedId))) {
         return "The message that it replies to was deleted.";
       }
     }
