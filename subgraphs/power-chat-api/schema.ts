@@ -20,7 +20,7 @@ import { CHANGE_MODES } from "./bots/change-modes.js";
 import { CHANGE_STATES } from "./bots/changes-store.js";
 import { JOB_STATES } from "./bots/jobs-store.js";
 import { DAYS, WHEN_KINDS } from "./bots/when.js";
-import { OUTGOING_RESULTS, WHO } from "./outgoing-store.js";
+import { OUTGOING_RESULTS, OUTGOING_VIAS, WHO } from "./outgoing-store.js";
 import { PLAYER_KINDS } from "./previews.js";
 import { NAME_KINDS } from "./renown.js";
 import { RESULTS, SIGNATURES } from "./webhook-store.js";
@@ -226,6 +226,33 @@ export const PowerChatOutgoingResult = ph.enum("PowerChatOutgoingResult", {
   values: OUTGOING_RESULTS,
 });
 
+export const PowerChatOutgoingVia = ph.enum("PowerChatOutgoingVia", {
+  description:
+    "PUSH: its orders are sent to its address. PULL: its program asks for them with a key, and there is no address.",
+  values: OUTGOING_VIAS,
+});
+
+export const PowerChatOutgoingKey = ph.object("PowerChatOutgoingKey", {
+  description: "A key that a bot's program calls with. Never the key itself.",
+  fields: {
+    id: ph.String({ required: true }),
+    /** Its last letters. */
+    hint: ph.String({ required: true }),
+    madeAt: ph.String({ required: true }),
+    /** To 5 minutes; null for never. */
+    lastUsedAt: ph.String(),
+  },
+});
+
+export const PowerChatNewOutgoingKey = ph.object("PowerChatNewOutgoingKey", {
+  description: "A key that was just made.",
+  fields: {
+    key: ph.ref(PowerChatOutgoingKey, { required: true }),
+    /** The key itself. It is shown now and never again. */
+    secret: ph.String({ required: true }),
+  },
+});
+
 export const PowerChatOutgoingWebhook = ph.object("PowerChatOutgoingWebhook", {
   description:
     "Sends messages that start with its word to a service. For the chat's administrators; only whoever made it changes it.",
@@ -241,7 +268,7 @@ export const PowerChatOutgoingWebhook = ph.object("PowerChatOutgoingWebhook", {
     purpose: ph.String(),
     /** Those of its channels that are still there. */
     channelIds: ph.list(ph.String({ required: true }), { required: true }),
-    /** The address itself is never given out again. */
+    /** The address itself is never given out again. Empty for PULL. */
     host: ph.String({ required: true }),
     hasSecret: ph.Boolean({ required: true }),
     who: ph.ref(PowerChatOutgoingWho, { required: true }),
@@ -259,6 +286,31 @@ export const PowerChatOutgoingWebhook = ph.object("PowerChatOutgoingWebhook", {
     /** The newest delivery. */
     lastAt: ph.String(),
     lastResult: ph.ref(PowerChatOutgoingResult),
+    via: ph.ref(PowerChatOutgoingVia, { required: true }),
+    /** `messages:write` to write by itself, `messages:mention` to mention. */
+    scopes: ph.list(ph.String({ required: true }), { required: true }),
+    /** At most two. */
+    keys: ph.list(ph.ref(PowerChatOutgoingKey, { required: true }), {
+      required: true,
+    }),
+    /** Whether its program asked for orders within the last 40 seconds. */
+    isAsking: ph.Boolean({ required: true }),
+    /** Where somebody told it to be quiet: it hears and writes nothing. */
+    quietChannelIds: ph.list(ph.String({ required: true }), {
+      required: true,
+    }),
+    /**
+     * Those that became private since its owner chose them. Its program gets
+     * and writes nothing there until they set the channels again.
+     */
+    turnedPrivateIds: ph.list(ph.String({ required: true }), {
+      required: true,
+    }),
+    /** The administrator who may accept it. */
+    offeredTo: ph.String(),
+    offeredToName: ph.String(),
+    /** False: another administrator can take it over. */
+    hasOwner: ph.Boolean({ required: true }),
   },
 });
 
@@ -279,6 +331,11 @@ export const PowerChatOutgoingDelivery = ph.object(
       channelId: ph.String(),
       messageId: ph.String(),
       authorName: ph.String(),
+      /** `message` or `test`. */
+      event: ph.String({ required: true }),
+      /** While its program has it and hasn't said so yet. */
+      lentUntil: ph.String(),
+      acknowledgedAt: ph.String(),
     },
   },
 );
@@ -297,6 +354,10 @@ export const PowerChatOutgoingSettings = ph.object(
       provesPeople: ph.Boolean({ required: true }),
       /** Whether PUBLIC_URL is set; without it no service can answer. */
       hasPublicAddress: ph.Boolean({ required: true }),
+      /** Whether keys, scopes and PULL can be set: only where people sign in. */
+      keysAvailable: ph.Boolean({ required: true }),
+      /** What programs put before `/me` and the others; null without PUBLIC_URL. */
+      callsAt: ph.String(),
     },
   },
 );
@@ -311,7 +372,9 @@ export const PowerChatOutgoingHere = ph.object("PowerChatOutgoingHere", {
     word: ph.String({ required: true }),
     /** What it is for, in a line; null where nobody has said. */
     purpose: ph.String(),
+    /** Empty for PULL. */
     host: ph.String({ required: true }),
+    via: ph.ref(PowerChatOutgoingVia, { required: true }),
     who: ph.ref(PowerChatOutgoingWho, { required: true }),
     /** Whether the caller's messages go out. */
     mayUse: ph.Boolean({ required: true }),
@@ -339,6 +402,13 @@ export const PowerChatOutgoingInput = ph.input("PowerChatOutgoingInput", {
     people: ph.list(ph.String({ required: true })),
     answers: ph.Boolean(),
     paused: ph.Boolean(),
+    /**
+     * PULL takes no address and forgets the one there was; PUSH after PULL
+     * needs one. What waits ends, and the chat is told.
+     */
+    via: ph.ref(PowerChatOutgoingVia),
+    /** All that it is allowed: `messages:write`, `messages:mention`. */
+    scopes: ph.list(ph.String({ required: true })),
   },
 });
 
@@ -798,14 +868,16 @@ export const PowerChatListedBot = ph.object("PowerChatListedBot", {
      * host is only for those who see one of its channels.
      */
     textsGoTo: ph.String(),
+    /** Its texts go to a program of its owner, which asks for them. */
+    isPulled: ph.Boolean({ required: true }),
     /** Only for SERVICE: whom it takes messages of. */
     who: ph.ref(PowerChatOutgoingWho),
-    /** This and the rest: only for AI, as in PowerChatBotFace. */
-    examples: ph.list(ph.String({ required: true }), { required: true }),
-    directMessages: ph.Boolean({ required: true }),
     quietChannelIds: ph.list(ph.String({ required: true }), {
       required: true,
     }),
+    /** This and the rest: only for AI, as in PowerChatBotFace. */
+    examples: ph.list(ph.String({ required: true }), { required: true }),
+    directMessages: ph.Boolean({ required: true }),
     apps: ph.list(ph.String({ required: true }), { required: true }),
     modelName: ph.String(),
   },

@@ -486,6 +486,8 @@ describe("the door in front of every route", () => {
         made.push({ method: "get", path, handler }),
       post: (path: string, _options: never, handler: never) =>
         made.push({ method: "post", path, handler }),
+      patch: (path: string, _options: never, handler: never) =>
+        made.push({ method: "patch", path, handler }),
     };
     return { made, http };
   };

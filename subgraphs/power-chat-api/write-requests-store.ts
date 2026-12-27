@@ -213,3 +213,18 @@ export async function forgetOldRequests(db: Db, now: number): Promise<void> {
     )
     .execute();
 }
+
+/** Where a message of this writer was written to, if that is still noted. */
+export async function bucketOf(
+  db: Db,
+  writer: string,
+  messageId: string,
+): Promise<string | null> {
+  const row = await db
+    .selectFrom("write_requests")
+    .select("bucket_id")
+    .where("writer", "=", writer)
+    .where("message_id", "=", messageId)
+    .executeTakeFirst();
+  return row?.bucket_id ?? null;
+}

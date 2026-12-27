@@ -58,11 +58,12 @@ export type HookHostDeps = {
   readonly names: Pick<Names, "namesBefore" | "withFormerNames">;
   readonly messages: Pick<MessageStore, "storeMessage">;
   readonly telling: Pick<Telling, "notifyOf">;
-  readonly acts: Pick<ServerActs, "reactAs">;
+  readonly acts: Pick<ServerActs, "reactAs" | "rewrite">;
   readonly whereabouts: Pick<Whereabouts, "findSurely" | "into">;
   readonly bots: () => Pick<Bots, "namesIn">;
   readonly hearing: () => Pick<Hearing, "talkBegunBy">;
   readonly answersPath: () => string | null;
+  readonly callsPath: () => string | null;
 };
 
 /** Holds the chat's webhooks. */
@@ -184,7 +185,9 @@ export class HookHost {
           clients.read,
           message.serverId,
         );
-        const reply = await this.deps.whereabouts.findSurely(replyToId);
+        const reply = replyToId
+          ? await this.deps.whereabouts.findSurely(replyToId)
+          : undefined;
         const { message: stored, posted } =
           await this.deps.messages.storeMessage(
             clients,
@@ -198,12 +201,17 @@ export class HookHost {
           );
         if (posted) this.deps.telling.notifyOf(stored, place);
       },
+      edit: (messageId, content) => this.deps.acts.rewrite(messageId, content),
       react: (messageId, emoji, userId) =>
         this.deps.acts.reactAs(messageId, emoji, userId),
       provesPeople: () => this.deps.callers.checksIdentity(),
       answersAt: () =>
         this.deps.answersPath() && this.knowsAddress()
           ? withoutAt(`${this.deps.http.baseUrl}${this.deps.answersPath()}`)
+          : null,
+      callsAt: () =>
+        this.deps.callsPath() && this.knowsAddress()
+          ? withoutAt(`${this.deps.http.baseUrl}${this.deps.callsPath()}`)
           : null,
       linkTo: async ({ id, serverId, channelId }) => {
         if (!this.knowsAddress()) return null;

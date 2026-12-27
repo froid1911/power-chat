@@ -122,6 +122,10 @@ export class WaitingLine {
     return this.inside >= this.most;
   }
 
+  get isEmpty(): boolean {
+    return this.inside === 0;
+  }
+
   join<T>(task: () => Promise<T>): Promise<T> {
     this.inside++;
     const run = this.last.then(task).finally(() => this.inside--);

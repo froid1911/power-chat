@@ -370,8 +370,9 @@ export function untilShutOut<T>(
 
 /** What a route's handler gets, as far as the door needs it. */
 type RouteCall = { user?: { address?: string } };
+type Method = "get" | "patch" | "post";
 type Routes = Record<
-  "get" | "post",
+  Method,
   (path: string, options: never, handler: never) => unknown
 >;
 
@@ -383,9 +384,9 @@ type Routes = Record<
 export function routesBehindTheDoor<TRoutes extends Routes>(
   http: TRoutes,
   shutOut: (address: string | undefined, claimed: string) => Promise<boolean>,
-): Pick<TRoutes, "get" | "post"> {
+): Pick<TRoutes, Method> {
   const guard =
-    (method: "get" | "post") =>
+    (method: Method) =>
     (
       path: string,
       options: { auth?: string },
@@ -406,5 +407,5 @@ export function routesBehindTheDoor<TRoutes extends Routes>(
           return handler(request, ctx);
         }) as never,
       );
-  return { get: guard("get"), post: guard("post") };
+  return { get: guard("get"), patch: guard("patch"), post: guard("post") };
 }

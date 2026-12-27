@@ -138,6 +138,7 @@ export class PowerChatApiSubgraph extends ChatParts {
       );
     }
     this.paths.openForAnswers();
+    this.paths.openForServiceBots();
     this.outgoing.start(box);
     this.paths.openForComputers();
     try {

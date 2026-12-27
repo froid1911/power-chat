@@ -19,6 +19,7 @@ import { type Lockouts, routesBehindTheDoor } from "./lockout.js";
 import type { Recordings } from "./meetings/recordings.js";
 import type { Ringing } from "./rooms/ringing.js";
 import { runPage } from "./run-page.js";
+import { SERVICE_BOTS_PATH, serviceBotRoutes } from "./service-bots/routes.js";
 import { MAX_TAKEN_IN } from "./webhooks.js";
 
 /** What {@link Routes} needs of the rest of the chat. */
@@ -30,7 +31,7 @@ export type RoutesDeps = {
   readonly files: Pick<Files, "serveFile">;
   readonly meetings: Pick<Recordings, "serveLine">;
   readonly botHost: Pick<BotHost, "bots">;
-  readonly hookHost: Pick<HookHost, "takeAnswer">;
+  readonly hookHost: Pick<HookHost, "outgoing" | "takeAnswer">;
   readonly lockouts: Pick<Lockouts, "shutOut">;
 };
 
@@ -152,6 +153,23 @@ export class Routes {
     }
   }
 
+  /** What the program of a service calls with its key. */
+  openForServiceBots(): void {
+    const http = this.behindTheDoor();
+    try {
+      for (const { method, path, options, handler } of serviceBotRoutes(
+        () => this.deps.hookHost.outgoing.byKey,
+      )) {
+        this.routes.push(http[method](path, options, handler));
+      }
+      this.serviceBotsPath = `/${SERVICE_BOTS_PATH}`;
+    } catch (error) {
+      console.warn(
+        `[power-chat] bots can't be reached with a key: ${(error as Error).message}`,
+      );
+    }
+  }
+
   /** What an owner's computer calls to be linked and to get its work. */
   openForComputers(): void {
     const http = this.behindTheDoor();
@@ -191,6 +209,8 @@ export class Routes {
   runPath: string | null = null;
 
   answersPath: string | null = null;
+
+  serviceBotsPath: string | null = null;
 
   recordingsPath: string | null = null;
 }

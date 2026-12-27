@@ -55,7 +55,9 @@ async function team(bots = ["Fred", "Frida"]) {
     },
     react: () => Promise.resolve(),
     provesPeople: () => true,
+    edit: () => Promise.resolve(),
     answersAt: () => "https://chat.example/answers",
+    callsAt: () => null,
     linkTo: () => Promise.resolve(null),
     named: new Set([to.host]),
   });

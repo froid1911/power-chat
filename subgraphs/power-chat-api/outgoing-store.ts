@@ -4,7 +4,13 @@
  * service. In the API's own namespace, as {@link file://./webhook-store.ts}
  * says why. Addresses and secrets are only in here sealed.
  */
-import type { Kysely } from "kysely";
+import { type Kysely, sql } from "kysely";
+import {
+  forgetLostKeys,
+  removeKeysOf,
+  type ServiceKeysDB,
+  setUpServiceKeys,
+} from "./service-bots/keys-store.js";
 import { webhookAuthor } from "./webhook-author.js";
 import {
   forgetOldRequests,
@@ -19,8 +25,11 @@ export const WHO = ["OWNER", "CHOSEN", "EVERYONE"] as const;
 export type Who = (typeof WHO)[number];
 export const OUTGOING_RESULTS = ["WAITING", "SENT", "FAILED"] as const;
 export type OutgoingResult = (typeof OUTGOING_RESULTS)[number];
+/** Whether orders are sent to its address, or its program asks for them. */
+export const OUTGOING_VIAS = ["PUSH", "PULL"] as const;
+export type OutgoingVia = (typeof OUTGOING_VIAS)[number];
 
-export interface OutgoingDB extends WriteRequestsDB {
+export interface OutgoingDB extends WriteRequestsDB, ServiceKeysDB {
   outgoing_webhooks: {
     id: string;
     server_id: string;
@@ -48,6 +57,19 @@ export interface OutgoingDB extends WriteRequestsDB {
     last_result: OutgoingResult | null;
     /** What it is for, for people. */
     purpose: string | null;
+    /** Read it with {@link isPulled}. */
+    via: OutgoingVia;
+    /** JSON: what it may do with a key beside pulling and answering. */
+    scopes: string;
+    /** JSON: the channels where somebody told it to be quiet; null for none. */
+    quiet_in: string | null;
+    /**
+     * JSON: which of its channels were private when its owner chose them. Null
+     * in rows from before there were keys.
+     */
+    private_given: string | null;
+    /** The administrator who may accept it from its owner. */
+    offered_to: string | null;
   };
   outgoing_deliveries: {
     /** What the service gets as x-powerchat-delivery, with each try. */
@@ -67,7 +89,8 @@ export interface OutgoingDB extends WriteRequestsDB {
     /** The message that the talk began with. */
     root_id: string | null;
     /**
-     * While it waits: when it is due, or when its sender must have given up.
+     * While it waits: when it is due, or when its sender must have given up;
+     * null for one that is to be pulled, so that nothing ever sends it.
      * Once it is over: when to say so in the chat, null when that is done.
      */
     next_at: string | null;
@@ -78,6 +101,12 @@ export interface OutgoingDB extends WriteRequestsDB {
      * member can write a message with it first. Null in rows of 1.18.6.
      */
     note_id: string | null;
+    event: "message" | "test";
+    /** Pulled: until when whoever has it may say so. `tries` counts how often. */
+    lent_until: string | null;
+    /** What the last who pulled it proves that with. */
+    lease: string | null;
+    acked_at: string | null;
   };
   outgoing_talks: {
     message_id: string;
@@ -192,8 +221,54 @@ export async function setUpOutgoing(db: Db): Promise<void> {
     .alterTable("outgoing_deliveries")
     .addColumn("note_id", "varchar(64)", (col) => col.ifNotExists())
     .execute();
+  await db.schema
+    .alterTable("outgoing_webhooks")
+    .addColumn("via", "varchar(8)", (col) =>
+      col.ifNotExists().notNull().defaultTo("PUSH"),
+    )
+    .execute();
+  await db.schema
+    .alterTable("outgoing_webhooks")
+    .addColumn("scopes", "text", (col) =>
+      col.ifNotExists().notNull().defaultTo("[]"),
+    )
+    .execute();
+  for (const [column, type] of [
+    ["quiet_in", "text"],
+    ["private_given", "text"],
+    ["offered_to", "varchar(255)"],
+  ] as const) {
+    await db.schema
+      .alterTable("outgoing_webhooks")
+      .addColumn(column, type, (col) => col.ifNotExists())
+      .execute();
+  }
+  await db.schema
+    .alterTable("outgoing_deliveries")
+    .addColumn("event", "varchar(32)", (col) =>
+      col.ifNotExists().notNull().defaultTo("message"),
+    )
+    .execute();
+  for (const [column, type] of [
+    ["lent_until", "varchar(32)"],
+    ["lease", "varchar(64)"],
+    ["acked_at", "varchar(32)"],
+  ] as const) {
+    await db.schema
+      .alterTable("outgoing_deliveries")
+      .addColumn(column, type, (col) => col.ifNotExists())
+      .execute();
+  }
+  await setUpServiceKeys(db);
   await setUpWriteRequests(db);
 }
+
+/**
+ * Whether its program asks for the orders. One that got an address in 1.18
+ * after going back is sent to: whoever entered that meant it.
+ */
+export const isPulled = ({ via, host }: Pick<OutgoingRow, "via" | "host">) =>
+  via === "PULL" && host === "";
 
 // ── webhooks ──────────────────────────────────────────────────────────────
 
@@ -238,12 +313,14 @@ export async function changeOutgoing(
 
 /** Takes a webhook away, and all that is known of its messages. */
 export async function removeOutgoing(db: Db, id: string): Promise<void> {
+  // Its keys mean nothing from here on, whatever becomes of the rest.
   await db.deleteFrom("outgoing_webhooks").where("id", "=", id).execute();
   await db
     .deleteFrom("outgoing_deliveries")
     .where("webhook_id", "=", id)
     .execute();
   await db.deleteFrom("outgoing_talks").where("webhook_id", "=", id).execute();
+  await removeKeysOf(db, id);
   await removeRequestsOf(db, webhookAuthor(id));
 }
 
@@ -258,9 +335,13 @@ export async function serversWithOutgoing(db: Db): Promise<string[]> {
 
 // ── deliveries ────────────────────────────────────────────────────────────
 
+/** The way a webhook's orders go changed while one was being made. */
+export class WayChanged extends Error {}
+
 /**
  * Writes a delivery down, false when it is there already, and with it what
- * was said in the talk. Those that wait, or that the chat has still to hear
+ * was said in the talk. With `way`, only while the orders of its webhook
+ * still go that way: whoever changes it ends all that waits. Those that wait, or that the chat has still to hear
  * of, are never pushed off the list. Nor are those of a short while ago:
  * they say that a message was sent, to whoever asks after a restart.
  */
@@ -268,8 +349,20 @@ export async function addDelivery(
   db: Db,
   row: OutgoingDeliveryRow,
   talk?: TalkRow,
+  way?: Pick<OutgoingRow, "via" | "address_sealed">,
 ): Promise<boolean> {
   const added = await db.transaction().execute(async (trx) => {
+    if (way) {
+      const now = await trx
+        .selectFrom("outgoing_webhooks")
+        .select(["via", "address_sealed"])
+        .where("id", "=", row.webhook_id)
+        .forUpdate()
+        .executeTakeFirst();
+      if (now?.via !== way.via || now.address_sealed !== way.address_sealed) {
+        throw new WayChanged("its orders go another way now");
+      }
+    }
     const isNew = await trx
       .insertInto("outgoing_deliveries")
       .values(row)
@@ -297,6 +390,13 @@ export async function addDelivery(
     .where("result", "!=", "WAITING")
     .where("next_at", "is", null)
     .where("at", "<", new Date(Date.parse(row.at) - FRESH_MS).toISOString())
+    // Whoever says for a day that they have it gets the same answer.
+    .where((eb) =>
+      eb.or([
+        eb("acked_at", "is", null),
+        eb("acked_at", "<", new Date(Date.parse(row.at) - DAY).toISOString()),
+      ]),
+    )
     .where(
       "id",
       "not in",
@@ -344,23 +444,107 @@ export function outgoingDeliveriesOf(
     .execute();
 }
 
+/** At most so many of one webhook in each round, so that the others go on. */
+const MOST_OF_ONE = 5;
+
 /**
  * Those that are due, the longest first: to be sent, or, when they are over,
- * to be told of in the chat.
+ * to be told of in the chat. Also those that nobody pulled in time, which have
+ * no `next_at`.
  */
 export function dueDeliveries(
   db: Db,
   now: number,
   most: number,
 ): Promise<OutgoingDeliveryRow[]> {
+  const at = new Date(now).toISOString();
+  const tooLate = new Date(now - FRESH_MS).toISOString();
   return db
     .selectFrom("outgoing_deliveries")
     .selectAll()
-    .where("result", "in", OUTGOING_RESULTS)
-    .where("next_at", "<=", new Date(now).toISOString())
-    .orderBy("next_at", "asc")
+    .where("id", "in", (eb) =>
+      eb
+        .selectFrom((inner) =>
+          inner
+            .selectFrom("outgoing_deliveries")
+            .select([
+              "id",
+              sql<number>`row_number() over (partition by webhook_id order by coalesce(next_at, at))`.as(
+                "place",
+              ),
+            ])
+            .where("result", "in", OUTGOING_RESULTS)
+            .where((or) =>
+              or.or([
+                or("next_at", "<=", at),
+                or.and([
+                  or("next_at", "is", null),
+                  or("result", "=", "WAITING"),
+                  or("at", "<", tooLate),
+                  or.or([
+                    or("lent_until", "is", null),
+                    or("lent_until", "<=", at),
+                  ]),
+                ]),
+              ]),
+            )
+            .as("due"),
+        )
+        .select("due.id")
+        .where("due.place", "<=", MOST_OF_ONE),
+    )
+    .orderBy(sql`coalesce(next_at, at)`, "asc")
     .limit(most)
     .execute();
+}
+
+/**
+ * Changes which way a webhook's orders go, and ends all that waits, in one go.
+ * What was ended is due to be told of at once.
+ */
+export async function changeWay(
+  db: Db,
+  id: string,
+  change: Parameters<typeof changeOutgoing>[2],
+  why: { sure: string; unclear: string },
+  now: number,
+): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    // Before the webhook's own row, as whoever ends a try takes them.
+    await trx
+      .selectFrom("outgoing_deliveries")
+      .select("id")
+      .where("webhook_id", "=", id)
+      .where("result", "=", "WAITING")
+      .forUpdate()
+      .execute();
+    await changeOutgoing(trx, id, change);
+    await trx
+      .updateTable("outgoing_deliveries")
+      .set((eb) => ({
+        ...{ result: "FAILED" as const, body_sealed: null },
+        // One that was lent, or that is being sent right now, may be there.
+        reason: eb
+          .case()
+          .when(
+            eb.or([
+              eb("lease", "is not", null),
+              eb.and([
+                eb("next_at", "is not", null),
+                eb("tries", ">", 0),
+                eb("reason", "is", null),
+              ]),
+            ]),
+          )
+          .then(why.unclear)
+          .else(why.sure)
+          .end(),
+        next_at: new Date(now).toISOString(),
+      }))
+      .where("webhook_id", "=", id)
+      .where("result", "=", "WAITING")
+      .execute();
+  });
 }
 
 /**
@@ -375,7 +559,12 @@ export function claimDelivery(
 ): Promise<OutgoingDeliveryRow | undefined> {
   return db
     .updateTable("outgoing_deliveries")
-    .set({ tries: row.tries + 1, next_at: new Date(until).toISOString() })
+    .set({
+      tries: row.tries + 1,
+      next_at: new Date(until).toISOString(),
+      // Not known until this one is over, and it may never be.
+      ...{ status: null, reason: null },
+    })
     .where("id", "=", row.id)
     .where("result", "=", "WAITING")
     .where("tries", "=", row.tries)
@@ -535,5 +724,6 @@ export async function forgetOldOutgoing(db: Db, now: number): Promise<void> {
       ]),
     )
     .execute();
+  await forgetLostKeys(db);
   await forgetOldRequests(db, now);
 }

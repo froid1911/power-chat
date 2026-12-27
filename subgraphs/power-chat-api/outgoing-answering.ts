@@ -16,23 +16,21 @@ import {
   isGenuine,
   readToken,
 } from "./outgoing-answers.js";
-import {
-  messageBy,
-  NOT_ON,
-  standingOf,
-  writerOf,
-} from "./outgoing-standing.js";
+import { messageBy, offIn, writerOf } from "./outgoing-standing.js";
 import {
   addToTalk,
   countAnswer,
   type OutgoingDB,
   outgoingById,
+  type OutgoingRow,
   removeAnswer,
   talkOf,
   type TalkRow,
   uncountAnswer,
 } from "./outgoing-store.js";
 import { isMember } from "./permissions.js";
+import { ChatLines } from "./service-bots/chat-lines.js";
+import { mayMention } from "./service-bots/scopes.js";
 import { Pace } from "./voice.js";
 import { webhookAuthor } from "./webhook-author.js";
 import { readDelivery } from "./webhook-formats.js";
@@ -45,7 +43,6 @@ import {
   reasonOf,
   taken,
   tooMany,
-  WaitingLine,
 } from "./webhooks.js";
 import {
   type Asked,
@@ -58,8 +55,8 @@ import {
 } from "./write-requests.js";
 
 const A_MINUTE = 60_000;
-const ANSWERS_A_MINUTE = 60;
-const MAX_WAITING = 20;
+/** Answers, what a service writes by itself, and its edits together. */
+const MESSAGES_A_MINUTE = 60;
 /** Answers to one message of a person. */
 const MAX_ANSWERS = 30;
 
@@ -75,8 +72,8 @@ const FULL = `A message can be answered ${MAX_ANSWERS} times, and it was.`;
 const MAY_BE_FULL = `A message can be answered ${MAX_ANSWERS} times, and it isn't known yet whether it was. Send it again later.`;
 
 export class Answering {
-  private readonly pace = new Pace(ANSWERS_A_MINUTE, A_MINUTE);
-  private readonly line = new WaitingLine(MAX_WAITING);
+  private readonly pace = new Pace(MESSAGES_A_MINUTE, A_MINUTE);
+  private readonly lines = new ChatLines();
   private readonly writes: WriteRequests;
 
   constructor(
@@ -150,27 +147,51 @@ export class Answering {
       replyFor: (message: Written) =>
         taken(answers, wait, row.id, { ...by, ...message }, at),
     };
-    return this.writes.once(asked, (write) => {
-      if (!this.deps.canPost()) {
-        return Promise.resolve(json(503, { message: NOT_STORED }, comeBack()));
-      }
-      if (this.line.isFull) {
-        const why = "Too many answers came at once. Send it again later.";
-        return Promise.resolve(tooMany(why));
-      }
-      if (!this.pace.allows(row.id, this.deps.now())) {
-        const why = `This webhook takes ${ANSWERS_A_MINUTE} answers a minute, and more came.`;
-        return Promise.resolve(tooMany(why));
-      }
-      return this.line.join(async () => {
-        const answer = await this.answerTo(to, text);
-        return typeof answer === "string" ? no(answer) : write(answer);
-      });
+    return this.written(asked, row, async () => {
+      const answer = await this.answerTo(to, text);
+      return typeof answer === "string" ? no(answer) : answer;
     });
   }
 
+  /**
+   * Writes something of a service once, when it is its turn. What it is to be
+   * is asked for only then, as things are by then.
+   */
+  written(
+    asked: Asked,
+    service: Pick<OutgoingRow, "id" | "server_id">,
+    make: () => Promise<Writing | WebhookReply>,
+  ): Promise<WebhookReply> {
+    return this.writes.once(asked, (write) =>
+      this.inTurn(service, async () => {
+        const made = await make();
+        return "status" in made ? made : write(made);
+      }),
+    );
+  }
+
+  /** Does one thing for a service after the others of its chat, if it may. */
+  async inTurn(
+    { id, server_id }: Pick<OutgoingRow, "id" | "server_id">,
+    task: () => Promise<WebhookReply>,
+  ): Promise<WebhookReply> {
+    if (!this.deps.canPost()) {
+      return json(503, { message: NOT_STORED }, comeBack());
+    }
+    const line = this.lines.of(server_id);
+    if (line.isFull) {
+      return tooMany("Too many messages came at once. Send it again later.");
+    }
+    if (!this.pace.allows(id, this.deps.now())) {
+      return tooMany(
+        `This bot writes ${MESSAGES_A_MINUTE} messages a minute, and more came.`,
+      );
+    }
+    return line.join(task);
+  }
+
   /** An answer as it is to be written, or why there is to be none. */
-  private async answerTo(
+  async answerTo(
     { webhookId, messageId }: Pick<AnswerTo, "webhookId" | "messageId">,
     text: string,
   ): Promise<Writing | string> {
@@ -199,8 +220,8 @@ export class Answering {
       return ASKER_GONE;
     }
     const { channelId } = answered;
-    const standing = await standingOf(this.deps, row, state, channelId);
-    if (standing !== "ON") return NOT_ON[standing];
+    const off = await offIn(this.deps, row, state, channelId);
+    if (off) return off.why;
     const people = await this.deps.people(row.server_id, state);
     const mayBeSoon =
       said.answers >= MAX_ANSWERS &&
@@ -211,7 +232,7 @@ export class Answering {
     return {
       message: {
         ...messageBy(row, state, channelId),
-        content: asMessage(text, people, false),
+        content: asMessage(text, people, mayMention(row)),
       },
       countsFor: said.message_id,
       together: async (trx, id) => {
