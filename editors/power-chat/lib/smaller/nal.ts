@@ -6,7 +6,18 @@
 /** "User data unregistered": free words of whoever made the video. */
 const FREE_WORDS = 5;
 
-function hasFreeWords(unit: Uint8Array, from: number): boolean {
+/** As it was before a 3 was written behind each two zeros, which no size counts. */
+function unescaped(unit: Uint8Array): Uint8Array {
+  let zeros = 0;
+  return unit.filter((byte) => {
+    const isExtra = zeros >= 2 && byte === 3;
+    zeros = byte === 0 ? zeros + 1 : 0;
+    return !isExtra;
+  });
+}
+
+function hasFreeWords(written: Uint8Array, from: number): boolean {
+  const unit = unescaped(written);
   let at = from;
   // The last byte only fills up.
   while (at < unit.length - 1) {
@@ -22,22 +33,51 @@ function hasFreeWords(unit: Uint8Array, from: number): boolean {
   return false;
 }
 
-/** How many bytes tell the length of a unit, by the codec's own description. */
-export function lengthSize(
-  codec: string | null,
-  description: AllowSharedBufferSource | undefined,
-): number | null {
-  if (!description) return null;
-  const bytes = ArrayBuffer.isView(description)
+const bytesOf = (description: AllowSharedBufferSource) =>
+  ArrayBuffer.isView(description)
     ? new Uint8Array(
         description.buffer,
         description.byteOffset,
         description.byteLength,
       )
     : new Uint8Array(description);
+
+/** How many bytes tell the length of a unit, by the codec's own description. */
+export function lengthSize(
+  codec: string | null,
+  description: AllowSharedBufferSource | undefined,
+): number | null {
+  if (!description) return null;
+  const bytes = bytesOf(description);
   if (codec === "avc") return (bytes[4] & 3) + 1;
   if (codec === "hevc") return (bytes[21] & 3) + 1;
   return null;
+}
+
+/**
+ * What stands before the whole video, without such words: HEVC may list some
+ * there. H.264 has no room for them.
+ */
+export function descriptionWithoutWords(
+  codec: string | null,
+  description: AllowSharedBufferSource | undefined,
+): AllowSharedBufferSource | undefined {
+  if (codec !== "hevc" || !description) return description;
+  const bytes = bytesOf(description);
+  const kept: number[] = [];
+  let lists = 0;
+  let at = 23;
+  for (let list = 0; list < bytes[22]; list++) {
+    const start = at;
+    const units = bytes[at + 1] * 256 + bytes[at + 2];
+    at += 3;
+    for (let i = 0; i < units; i++) at += 2 + bytes[at] * 256 + bytes[at + 1];
+    if (!(at <= bytes.length)) throw new Error("This video is broken.");
+    if ([39, 40].includes(bytes[start] & 63)) continue;
+    kept.push(...bytes.subarray(start, at));
+    lists++;
+  }
+  return Uint8Array.from([...bytes.subarray(0, 22), lists, ...kept]);
 }
 
 /** One picture's bytes without such words. The same bytes, if there are none. */
@@ -64,7 +104,8 @@ export function withoutWords(
     }
     at = end;
   }
-  if (length === data.length || length === 0) return data;
+  if (length === data.length) return data;
+  if (length === 0) throw new Error("There is no picture in this.");
   const all = new Uint8Array(length);
   let at = 0;
   for (const part of kept) {

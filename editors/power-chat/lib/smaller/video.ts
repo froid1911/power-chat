@@ -26,7 +26,7 @@ import {
   WEBM,
   WebMOutputFormat,
 } from "mediabunny";
-import { lengthSize, withoutWords } from "./nal.js";
+import { descriptionWithoutWords, lengthSize, withoutWords } from "./nal.js";
 import type { Job, TooLarge, VideoOutcome, Watch } from "./types.js";
 import {
   planVideo,
@@ -140,8 +140,10 @@ async function copied(
     if (track !== primary.video) continue;
     if (!codec) throw new Error("Nobody knows this kind of video.");
     const source = new EncodedVideoPacketSource(codec);
-    const decoderConfig = (await track.getDecoderConfig()) ?? undefined;
-    const size = lengthSize(codec, decoderConfig?.description);
+    const config = await track.getDecoderConfig();
+    const description = descriptionWithoutWords(codec, config?.description);
+    const decoderConfig = config ? { ...config, description } : undefined;
+    const size = lengthSize(codec, description);
     output.addVideoTrack(source, {
       rotation: await track.getRotation(),
       flip: await track.getFlip(),

@@ -20,7 +20,7 @@ import {
   QTFF,
 } from "mediabunny";
 import { expect, it } from "vitest";
-import { withoutWords } from "./nal.js";
+import { descriptionWithoutWords, withoutWords } from "./nal.js";
 import { check, repack } from "./video.js";
 import { work } from "./worker.js";
 
@@ -49,11 +49,14 @@ async function film({
   seconds = 4,
   sound = true,
   name = "film",
+  extraSound = 0,
 }: {
   kind?: keyof typeof FORMATS;
   seconds?: number;
   sound?: boolean;
   name?: string;
+  /** Seconds that the sound goes on after the pictures. */
+  extraSound?: number;
 } = {}): Promise<File> {
   const output = new Output({
     format: FORMATS[kind](),
@@ -91,6 +94,10 @@ async function film({
         },
       });
   }
+  for (let i = 0; i < extraSound * 10; i++)
+    await audio.add(
+      new EncodedPacket(latin("sound"), "key", seconds + i / 10, 0.1),
+    );
   await output.finalize();
   const type = { mp4: "video/mp4", mov: "video/quicktime", mkv: "" }[kind];
   return new File([output.target.buffer!], `${name}.${kind}`, { type });
@@ -194,4 +201,28 @@ it("keeps what a video needs, and takes only free words out", () => {
   expect([...withoutWords(Uint8Array.from(hevc), "hevc", 4)]).toEqual(
     unit(0x26, 1, 9),
   );
+});
+
+it("finds free words behind others that had to be written longer", () => {
+  // Three bytes that say 0 0 1 are written 0 0 3 1, and counted as three.
+  const mixed = unit(6, 1, 3, 0, 0, 3, 1, 5, 2, 7, 7, 0x80);
+  const data = Uint8Array.from([...mixed, ...PICTURE]);
+  expect([...withoutWords(data, "avc", 4)]).toEqual(PICTURE);
+  // Nothing but such words is no picture, and they don't stay for that.
+  expect(() => withoutWords(Uint8Array.from(WORDS), "avc", 4)).toThrow();
+});
+
+it("takes free words out of what stands before an HEVC video, too", () => {
+  const list = (type: number, ...body: number[]) => [
+    ...[0x80 | type, 0, 1],
+    ...[0, body.length, ...body],
+  ];
+  const head = [...new Array<number>(21).fill(1), 3];
+  const sets = [...list(32, 0x40, 1, 9), ...list(33, 0x42, 1, 9)];
+  const words = list(39, 0x4e, 1, 5, PLACE.length, ...latin(PLACE), 0x80);
+  const whole = Uint8Array.from([...head, 3, ...sets, ...words]);
+  const clean = descriptionWithoutWords("hevc", whole) as Uint8Array;
+  expect([...clean]).toEqual([...head, 2, ...sets]);
+  expect(descriptionWithoutWords("avc", AVC)).toBe(AVC);
+  expect(descriptionWithoutWords("hevc", undefined)).toBeUndefined();
 });
