@@ -1,3 +1,5 @@
+import { hasParts, PARTS } from "./page-parts.js";
+
 /**
  * The chat's colours for web pages that ask for them. The names are those that
  * assistants already use for pages in a conversation (T3 Code, shadcn/ui), so
@@ -50,6 +52,27 @@ const OTHERS: Record<string, string> = {
 };
 const ALL = { ...COLOURS, ...OTHERS };
 
+/** The same on white paper, for a page that was taken out of the chat. */
+const ON_PAPER: Record<string, string> = {
+  background: "#ffffff",
+  foreground: "#1f1a2b",
+  muted: "#f3f0f8",
+  "muted-foreground": "#645a7a",
+  card: "#faf8fd",
+  "card-foreground": "#1f1a2b",
+  border: "#dcd5e8",
+  primary: "#7d5200",
+  "primary-foreground": "#ffffff",
+  destructive: "#b3263a",
+  warning: "#7d5200",
+  success: "#0b6b60",
+  info: "#2558a8",
+};
+const rootOf = (colours: Record<string, string>) =>
+  Object.entries(colours)
+    .map(([name, value]) => `--${name}:${value}`)
+    .join(";");
+
 const NAMES = Object.keys(ALL).join("|");
 const ASKS = new RegExp(String.raw`var\(\s*--(?:${NAMES})\s*[,)]`);
 /** It names a colour, or shows something that has some. */
@@ -58,15 +81,36 @@ const COLOURED =
 /** It brings colours of its own under these names. */
 const BRINGS = /--(?:background|foreground)\s*:/;
 
-const STYLE = `<style>:root{color-scheme:dark;${Object.entries(ALL)
-  .map(([name, value]) => `--${name}:${value}`)
-  .join(
-    ";",
-  )}}html{box-sizing:border-box;padding:12px 14px;background:var(--background);color:var(--foreground);font:14px/1.5 var(--font-sans)}body{margin:0}code,kbd,pre,samp{font-family:var(--font-mono)}</style>`;
+const STYLE = `<style>:root{color-scheme:dark;${rootOf(ALL)}}html{box-sizing:border-box;padding:12px 14px;background:var(--background);color:var(--foreground);font:14px/1.5 var(--font-sans)}body{margin:0}code,kbd,pre,samp{font-family:var(--font-mono)}</style>`;
 
 /** What goes in front of a page's own styles, which have the last word. */
 export const themeFor = (html: string): string =>
-  (ASKS.test(html) && !BRINGS.test(html)) || !COLOURED.test(html) ? STYLE : "";
+  hasParts(html)
+    ? STYLE + PARTS
+    : (ASKS.test(html) && !BRINGS.test(html)) || !COLOURED.test(html)
+      ? STYLE
+      : "";
+
+/**
+ * A page as a file of its own, which has to bring along what the chat gave it.
+ * It follows the colours of the computer that it is opened on.
+ */
+export async function toTake(page: Blob, name: string): Promise<Blob> {
+  if (!/\.x?html?$/i.test(name)) return page;
+  const html = await page.text();
+  if (!hasParts(html)) return page;
+  const [start] = /^\uFEFF?\s*(?:<!doctype[^>]*>)?/i.exec(html) ?? [""];
+  return new Blob(
+    [
+      '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
+      STYLE,
+      `<style>@media not (prefers-color-scheme:dark){:root{color-scheme:light;${rootOf(ON_PAPER)}}}body{max-width:1100px;margin:auto}</style>`,
+      PARTS,
+      html.slice(start.length),
+    ],
+    { type: page.type },
+  );
+}
 
 /** A page for a dark window: it says so, or has the chat's colours. */
 export const isDark = (html: string): boolean =>

@@ -24,6 +24,7 @@ import { goBackPast } from "../lib/frame-steps.js";
 import { NOT_LOADED } from "../lib/load-part.js";
 import { useNarrow } from "../lib/narrow.js";
 import { paintPage } from "../lib/page-color.js";
+import { toTake } from "../lib/page-theme.js";
 import { coverScreen } from "../lib/picture-stage.js";
 import { useNames } from "../lib/profiles.js";
 import type { Entry } from "../lib/readers/archive.js";
@@ -316,6 +317,7 @@ function Level({
   const save = (what: Opened) =>
     void what
       .bytes()
+      .then((bytes) => toTake(bytes, what.file.fileName))
       .then((bytes) => saveBlob(bytes, what.file.fileName))
       .catch((e: Error) => say(e.message));
   const download = (what: Opened) =>
