@@ -38,11 +38,12 @@ const stacked = (which: string) =>
 
 const RULES = [
   "main{display:block;overflow-wrap:break-word}",
-  "main>*{margin:0}main>*+*{margin-top:12px}",
+  // First, so that what follows something keeps its distance from it.
+  "p,dl{margin:0}main>*{margin:0}main>*+*{margin-top:12px}",
   "h1,h2,h3,h4{margin:0;line-height:1.3;text-wrap:balance}",
   "h1,h2{font-size:20px}h3,h4{font-size:15px}main>*+h2,main>*+h3{margin-top:22px}main>h2+*,main>h3+*{margin-top:8px}",
   // Longer lines are hard to read, however wide the chat is.
-  "p,main>ul,main>ol:not(.steps){max-width:80ch}p{margin:0}p+p{margin-top:8px}",
+  "p,main>ul,main>ol:not(.steps){max-width:80ch}p+p{margin-top:8px}",
   "ul,ol{padding-left:20px}li+li{margin-top:4px}",
   "small,figcaption{font-size:12.5px;color:var(--muted-foreground)}",
   "a{color:var(--info)}hr{border:0;border-top:1px solid var(--border)}img,svg{max-width:100%}",
@@ -66,7 +67,7 @@ const RULES = [
   ".cards>*,main>article{box-sizing:border-box;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--card)}",
   `${each((n) => `.cards>.${n}`)}{border-color:var(--c)}`,
   ".cards>*>*{margin:0}.cards>*>*+*{margin-top:8px}",
-  "dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;margin:0}dt{color:var(--muted-foreground)}dd{margin:0;min-width:0}",
+  "dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px}dt{color:var(--muted-foreground)}dd{margin:0;min-width:0}",
   ".tag{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12.5px;font-weight:500;text-indent:0;color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent)}",
   `.tag:not(${each((n) => `.${n}`)}){--c:var(--muted-foreground)}`,
   "aside{box-sizing:border-box;padding:10px 14px;border-radius:var(--radius);background:color-mix(in srgb,var(--c,var(--muted-foreground)) 14%,transparent)}",
