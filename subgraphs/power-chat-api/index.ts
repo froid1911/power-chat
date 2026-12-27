@@ -17,11 +17,10 @@ import {
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
-import { generateId, ph, type PHDocument } from "document-model";
+import { generateId, ph } from "document-model";
 import { GraphQLError } from "graphql";
 import { ChatServer } from "../../document-models/chat-server/index.js";
 import { Conversation } from "../../document-models/conversation/index.js";
-import { Meeting } from "../../document-models/meeting/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import { APP_VERSION } from "../../editors/power-chat/lib/app-version.js";
 import { ARCHIVE_DRIVE_SLUG } from "../../processors/message-index/config.js";
@@ -70,7 +69,6 @@ import {
   withLock,
 } from "./core/cache.js";
 import {
-  driveName,
   isMarkedDeleted,
   isMissingTable,
   once,
@@ -81,11 +79,14 @@ import { serverUpdated } from "./core/events.js";
 import { OwnWriter } from "./core/own-writer.js";
 import { Tables } from "./core/tables.js";
 import { now } from "./core/time.js";
-import type { Clients, LoadedServer, ReadClient } from "./core/types.js";
+import type { LoadedServer } from "./core/types.js";
 import { Files } from "./files/files.js";
 import { Gifs } from "./files/gifs.js";
 import { LinkPreviews } from "./links/link-previews.js";
 import { behindTheDoor, Lockouts, routesBehindTheDoor } from "./lockout.js";
+import { Recordings } from "./meetings/recordings.js";
+import { Tending } from "./meetings/tending.js";
+import { MeetingVaults } from "./meetings/vaults.js";
 import { Joining } from "./members/joining.js";
 import { Managing } from "./members/managing.js";
 import { Names } from "./members/names.js";
@@ -112,10 +113,7 @@ import {
 } from "./outgoing-store.js";
 import { Outgoing } from "./outgoing.js";
 import {
-  atLeast,
-  can,
   canPostIn,
-  channelLevel,
   isMember,
   type ServerState,
   visibleChannelIds,
@@ -132,25 +130,12 @@ import {
   setPreference,
 } from "./push-store.js";
 import { visitsWith } from "./reads.js";
-import { liveKitRecorder } from "./recorder.js";
-import type { RecordingRow, SendRow, VaultRow } from "./recording-store.js";
 import {
-  answer,
   answersOf,
-  answersOfAll,
   deleteRecording,
-  dropOrphans,
   keepDays,
   linesOf,
-  recordingById,
-  type RecordingDeps,
-  runningIn,
-  soundOf,
-  startRecording,
   stopRecording,
-  record as takeRecordings,
-  tidy,
-  transcribe as transcribeRecordings,
   tryAgain,
 } from "./recording.js";
 import { BeingHere } from "./rooms/being-here.js";
@@ -212,39 +197,11 @@ import {
   PowerChatWebhookFace,
   PowerChatWebhookSignature,
 } from "./schema.js";
-import { objectStorage, storageConfig } from "./storage.js";
-import { summarizedBy, summarizer, summaryConfig } from "./summary.js";
+import { summarizedBy, summaryConfig } from "./summary.js";
 import { TalkList } from "./talks/listing.js";
 import { Talks } from "./talks/talks.js";
-import {
-  transcribedBy,
-  transcriber,
-  transcriptionConfig,
-} from "./transcribe.js";
-import {
-  meetingsFor,
-  noteWorkflow,
-  runs,
-  sendOf,
-  sendToVault,
-  setVault,
-  shownVault,
-  tellVault,
-  tendVault,
-  textForVault,
-  type VaultDeps,
-  vaultOf,
-  workflowOf,
-} from "./vault.js";
-import {
-  callOf,
-  CHECK_EVERY_MS,
-  isEmoji,
-  liveKit,
-  Pace,
-  roomOf,
-  voiceConfig,
-} from "./voice.js";
+import { transcribedBy, transcriptionConfig } from "./transcribe.js";
+import { CHECK_EVERY_MS, isEmoji, Pace, voiceConfig } from "./voice.js";
 import {
   setUpWebhooks,
   WEBHOOKS_NAMESPACE,
@@ -256,11 +213,6 @@ import { MAX_TAKEN_IN, Webhooks } from "./webhooks.js";
  * seconds, so by then it is known again who uses the chat.
  */
 const RESUME_PUSHES_AFTER_MS = 20_000;
-
-const notInCall = () =>
-  new GraphQLError("Join the room first.", {
-    extensions: { code: "NOT_IN_CALL" },
-  });
 
 export class PowerChatApiSubgraph extends Subgraph {
   static override readonly subgraphName = "power-chat-api";
@@ -739,6 +691,56 @@ export class PowerChatApiSubgraph extends Subgraph {
     );
   }
 
+  get tending(): Tending {
+    return this.part(
+      "tending",
+      () =>
+        new Tending({
+          clientsOf: (request) => this.clientsOf(request),
+          authorizationService: this.authorizationService,
+          tables: this.tables,
+          servers: this.servers,
+          names: this.names,
+          voice: this.voice,
+          isClosed: () => this.closed,
+        }),
+    );
+  }
+
+  get meetings(): Recordings {
+    return this.part(
+      "meetings",
+      () =>
+        new Recordings({
+          clientsOf: (request) => this.clientsOf(request),
+          tables: this.tables,
+          callers: this.callers,
+          servers: this.servers,
+          archive: this.archive,
+          access: this.access,
+          names: this.names,
+          voice: this.voice,
+          tending: this.tending,
+        }),
+    );
+  }
+
+  get vaults(): MeetingVaults {
+    return this.part(
+      "vaults",
+      () =>
+        new MeetingVaults({
+          tables: this.tables,
+          callers: this.callers,
+          servers: this.servers,
+          access: this.access,
+          voice: this.voice,
+          tending: this.tending,
+          meetings: this.meetings,
+        }),
+    );
+  }
+
   readonly door = new Door(async (serverId) => {
     const db = await this.tables.moderation();
     const [bans, guests] = await Promise.all([
@@ -795,722 +797,9 @@ export class PowerChatApiSubgraph extends Subgraph {
   // ── calls in conversations ──────────────────────────────────────────────
 
   private callTimer: ReturnType<typeof setInterval> | undefined;
-  private courses = new Map<
-    string,
-    { again: boolean; busy: boolean; timer?: ReturnType<typeof setTimeout> }
-  >();
-  private orphansAt = 0;
   private recordingsPath: string | null = null;
 
-  /**
-   * What recording needs: voice, a storage, and someone to write it down. And
-   * to know who is who: where anyone may claim to be anyone, a yes is worth
-   * nothing.
-   */
-  canRecord(): boolean {
-    return (
-      this.callers.checksIdentity() &&
-      voiceConfig() !== null &&
-      storageConfig() !== null &&
-      transcriptionConfig() !== null &&
-      serverWriter() !== undefined
-    );
-  }
-
-  /**
-   * Also with only a part of it set up: what runs must still end, and what
-   * is to be deleted must go.
-   */
-  private async recordingDeps(): Promise<RecordingDeps | null> {
-    const voice = voiceConfig();
-    const storage = storageConfig();
-    const transcription = transcriptionConfig();
-    const writer = serverWriter();
-    if (!writer) return null;
-    const silent = () => Promise.reject(new Error("Voice isn't set up."));
-    const none = () =>
-      Promise.reject(new Error("The recording storage isn't set up."));
-    const rooms = await this.tables.voices();
-    const live = voice && liveKit(voice);
-    const read = this.clientsOf(undefined).read;
-    return {
-      db: await this.tables.recordings(),
-      recorder: voice
-        ? liveKitRecorder(voice, storage)
-        : { start: silent, stop: silent, find: silent, inRoom: silent },
-      storage: storage
-        ? objectStorage(storage)
-        : { stream: none, part: none, remove: none },
-      transcribe: transcription && transcriber(transcription),
-      prefix: storage?.prefix ?? "",
-      keepDays: keepDays(),
-      roomOf: (serverId, channelId) => roomOf(rooms, serverId, channelId),
-      people: async (room) => {
-        if (!live) return silent();
-        return (await live.among([room])).length > 0 ? live.people(room) : [];
-      },
-      mayTalk: async (serverId, channelId, userId) =>
-        (await this.voice.voiceRightNow(serverId, channelId, userId)) ===
-        "TALK",
-      exists: async (serverId, channelId) => {
-        const document = await this.servers.documentOrNull(serverId);
-        if (!document) return false;
-        const { state } = await this.servers.loadServer(read, serverId);
-        return state.channels.some((c) => c.id === channelId);
-      },
-      setStatus: async (documentId, status, endedAt) => {
-        await writer.execute(documentId, "main", [
-          Meeting.actions.setMeetingStatus({ status, endedAt }),
-        ]);
-      },
-      statusOf: async (documentId) => {
-        const document = await this.servers.documentOrNull(documentId);
-        return Meeting.utils.isDocumentOfType(document)
-          ? (document.state.global.status ?? "NONE")
-          : null;
-      },
-      removeDocument: async (documentId) => {
-        await writer.deleteDocument(documentId, "none");
-      },
-      changed: (row) => this.recordingChanged(row),
-      now: () => Date.now(),
-    };
-  }
-
-  // ── meetings for a knowledge vault ─────────────────────────────────────
-
-  private async vaultDeps(): Promise<VaultDeps> {
-    const summary = summaryConfig();
-    const read = this.clientsOf(undefined).read;
-    return {
-      db: await this.tables.recordings(),
-      summarize: summary && summarizer(summary),
-      isPrivate: async (serverId, channelId) => {
-        const { state } = await this.servers.loadServer(read, serverId);
-        return (
-          state.channels.find((c) => c.id === channelId)?.private !== false
-        );
-      },
-      newSource: async () => {
-        const { header } = await read.newDocument("bai/source");
-        const { id, sig, createdAtUtcIso, protocolVersions } = header;
-        return {
-          id,
-          header: JSON.stringify({
-            id,
-            sig,
-            createdAtUtcIso,
-            protocolVersions,
-          }),
-        };
-      },
-      arrival: async (sourceId, driveId) => {
-        const source = await this.servers.documentOrNull(sourceId);
-        const { content, status } = ((
-          source?.state as { global?: unknown } | undefined
-        )?.global ?? {}) as {
-          content?: string | null;
-          status?: string | null;
-        };
-        if (!content) return "NONE";
-        // The workflow sets the status last, when its task is there too. A
-        // vault without a pipeline gets no task, and its source stays new.
-        if (status !== "INBOX") return "ALL";
-        const queues = await read.find({
-          type: "bai/pipeline-queue",
-          parentId: driveId,
-        });
-        return queues.results.length > 0 ? "PART" : "ALL";
-      },
-      mayChoose: async (vault) => {
-        const { state } = await this.servers.loadServer(read, vault.server_id);
-        return (
-          can(state, vault.set_by, "MANAGE_SERVER") &&
-          (await this.managesDrive(vault.drive_id, vault.set_by))
-        );
-      },
-      names: (serverId) => this.names.namesNow(serverId),
-      changed: (row) => this.recordingChanged(row),
-      now: () => Date.now(),
-    };
-  }
-
-  private managesDrive(driveId: string, address: string | undefined) {
-    return this.authorizationService.canManage(
-      driveId as Parameters<typeof this.authorizationService.canManage>[0],
-      address?.toLowerCase(),
-    );
-  }
-
-  /** Where this server's meetings go, for whoever runs the server. */
-  async meetingVault(request: Context, serverId: string, userId: string) {
-    const actor = await this.assertRunsServer(request, serverId, userId);
-    const deps = await this.vaultDeps();
-    const vault = await vaultOf(deps.db, serverId);
-    const workflow = await workflowOf(deps.db, vault?.set_by ?? actor);
-    return {
-      driveId: vault?.drive_id ?? null,
-      driveName: vault?.drive_name ?? null,
-      setBy: vault?.set_by ?? null,
-      allowed: vault ? await deps.mayChoose(vault) : true,
-      runs: runs(workflow, Date.now()),
-      workflowId: workflow?.workflow_id ?? null,
-      ownWorkflowId: (await workflowOf(deps.db, actor))?.workflow_id ?? null,
-      choices: await this.vaultsOf(request),
-    };
-  }
-
-  /** The knowledge vaults the caller manages. */
-  private async vaultsOf(request: Context) {
-    const { read } = request.clients;
-    const found: Array<{ id: string; name: string }> = [];
-    let page = await read.find({ type: "powerhouse/document-drive" });
-    for (;;) {
-      for (const drive of page.results) {
-        if (
-          (await this.isVault(read, drive)) &&
-          (await this.managesDrive(drive.header.id, request.user?.address))
-        ) {
-          found.push({ id: drive.header.id, name: driveName(drive) });
-        }
-      }
-      if (!page.next) break;
-      page = await page.next();
-    }
-    return found.sort((a, b) => a.name.localeCompare(b.name));
-  }
-
-  /** As the vault app tells its drives from others. */
-  private async isVault(read: ReadClient, drive: PHDocument) {
-    const app = drive.header.meta?.preferredEditor;
-    if (app) return app === "knowledge-vault";
-    const marks = await read.find({
-      type: "bai/vault-config",
-      parentId: drive.header.id,
-    });
-    return marks.results.length > 0;
-  }
-
-  private async assertRunsServer(
-    request: Context,
-    serverId: string,
-    userId: string,
-  ): Promise<string> {
-    const actor = this.voice.voiceUser(request, userId);
-    await this.access.assertCanUseServer(serverId, request, actor);
-    const { state } = await this.servers.loadServer(
-      request.clients.read,
-      serverId,
-    );
-    if (!can(state, actor, "MANAGE_SERVER")) {
-      throw new ForbiddenError("to change where meetings go");
-    }
-    return actor;
-  }
-
-  /** Sends this server's meetings to a vault from now on, or to none. */
-  async chooseVault(
-    request: Context,
-    serverId: string,
-    userId: string,
-    driveId: string | null,
-    workflowId: string | null,
-  ): Promise<void> {
-    const actor = await this.assertRunsServer(request, serverId, userId);
-    const db = await this.tables.recordings();
-    if (driveId === null) {
-      await setVault(db, serverId, null, Date.now());
-      return;
-    }
-    // Where anyone may claim to be anyone, so could who fetches the text.
-    if (!this.callers.checksIdentity()) {
-      throw new GraphQLError(
-        "This Switchboard doesn't check who is who, so meetings stay here.",
-        { extensions: { code: "RECORDING_OFF" } },
-      );
-    }
-    const { read } = request.clients;
-    // Only who manages the vault may fill it.
-    if (!(await this.managesDrive(driveId, request.user?.address))) {
-      throw new ForbiddenError("to choose this vault");
-    }
-    const drive = await read.get(driveId);
-    if (!(await this.isVault(read, drive))) {
-      throw new GraphQLError("That drive isn't a knowledge vault.", {
-        extensions: { code: "NOT_A_VAULT" },
-      });
-    }
-    if (workflowId) await noteWorkflow(db, actor, { workflow_id: workflowId });
-    await setVault(
-      db,
-      serverId,
-      { driveId: drive.header.id, name: driveName(drive), by: actor },
-      Date.now(),
-    );
-    this.tendRecordings();
-  }
-
-  /** Has a meeting brought to the vault that doesn't go there by itself. */
-  async sendMeeting(
-    request: Context,
-    args: { serverId: string; recordingId: string; userId: string },
-  ): Promise<void> {
-    const row = await this.ownRecording(request, args);
-    const refused = await sendToVault(
-      await this.tables.recordings(),
-      row,
-      this.voice.voiceUser(request, args.userId),
-    );
-    if (refused) {
-      const why = {
-        NOT_TOLD:
-          "The people in this meeting weren't told that it may go to a knowledge vault, so it stays here.",
-        VAULT_OFF:
-          "The knowledge vault these people were told about isn't set up any more.",
-        NOT_READY: "The text of this meeting isn't ready yet.",
-      }[refused];
-      throw new GraphQLError(why, { extensions: { code: refused } });
-    }
-    this.recordingChanged(row);
-    this.tendRecordings();
-  }
-
-  /** What the caller's workflow is to bring to a vault now. */
-  async meetingsForVault(request: Context, userId: string) {
-    const due = await meetingsFor(
-      await this.vaultDeps(),
-      this.voice.voiceUser(request, userId),
-    );
-    // Also tries again what failed since.
-    this.tendVaults();
-    return due;
-  }
-
-  async meetingForVault(request: Context, recordingId: string, userId: string) {
-    return textForVault(
-      await this.vaultDeps(),
-      recordingId,
-      this.voice.voiceUser(request, userId),
-    );
-  }
-
-  recordingChanged(row: RecordingRow): void {
-    publish({
-      kind: "RECORDING",
-      serverId: row.server_id,
-      channelId: row.channel_id,
-      at: now(),
-    });
-  }
-
-  /**
-   * Takes the recordings further, and goes on until all are at rest. Those
-   * that run don't wait for the text of others.
-   */
-  tendRecordings(): void {
-    void this.tend("live", takeRecordings);
-    void this.tend("ended", async (deps) => {
-      const more = await transcribeRecordings(deps);
-      // On its own: a slow text model must not hold up the next meeting.
-      this.tendVaults();
-      return more;
-    });
-    void this.tend("unwanted", async (deps) => {
-      if (Date.now() - this.orphansAt > 10 * 60_000) {
-        this.orphansAt = Date.now();
-        await dropOrphans(deps);
-      }
-      return tidy(deps);
-    });
-  }
-
-  private tendVaults(): void {
-    void this.tend("vault", async () => tendVault(await this.vaultDeps()));
-  }
-
-  /** One pass at a time and one timer for each, however often it is asked. */
-  private async tend(
-    which: string,
-    pass: (deps: RecordingDeps) => Promise<boolean>,
-  ): Promise<void> {
-    const course = this.courses.get(which) ?? { again: false, busy: false };
-    this.courses.set(which, course);
-    if (course.busy) {
-      course.again = true;
-      return;
-    }
-    course.busy = true;
-    clearTimeout(course.timer);
-    let more = false;
-    try {
-      const deps = await this.recordingDeps();
-      do {
-        course.again = false;
-        more = deps !== null && (await pass(deps));
-      } while (course.again && !this.closed);
-    } catch (error) {
-      console.warn(
-        `[power-chat] couldn't look after the recordings: ${(error as Error).message}`,
-      );
-    } finally {
-      course.busy = false;
-    }
-    if (!more || this.closed) return;
-    course.timer = setTimeout(() => {
-      if (!this.closed) void this.tend(which, pass);
-    }, 3000);
-    course.timer.unref();
-  }
-  /** Leaves the courses where they are, for the next process to go on. */
-  stopTending(): void {
-    for (const { timer } of this.courses.values()) clearTimeout(timer);
-  }
-
   private closed = false;
-
-  /** Someone's rights over the recordings of a channel they can see. */
-  private async recordingRights(
-    read: ReadClient,
-    serverId: string,
-    channelId: string,
-    viewer: string,
-  ) {
-    const { state } = await this.servers.loadServer(read, serverId);
-    const channel = state.channels.find((c) => c.id === channelId);
-    const level = channelLevel(state, viewer, channel);
-    if (!channel || level === "NONE") {
-      throw new ForbiddenError("to see this room's recordings");
-    }
-    return { state, channel, manages: atLeast(level, "ADMIN") };
-  }
-
-  private asRecording(
-    row: RecordingRow,
-    answers: Awaited<ReturnType<typeof answersOf>>,
-    viewer: string,
-    manages: boolean,
-    send: SendRow | undefined,
-    vault: VaultRow | undefined,
-    nameNow: Awaited<ReturnType<Names["namesNow"]>>,
-  ) {
-    return {
-      vault: shownVault(send, row, vault, Date.now()),
-      id: row.id,
-      title: row.title,
-      state: row.state,
-      startedBy: row.started_by,
-      startedAt: row.started_at,
-      endedAt: row.ended_at,
-      problem: row.problem,
-      audioUntil: row.cleared_at
-        ? null
-        : new Date(
-            Date.parse(row.started_at) + keepDays() * 86_400_000,
-          ).toISOString(),
-      people: [...answers]
-        .filter(([, one]) => one.agreed)
-        .map(([id, { name }]) => ({ id, name: nameNow(id, name) })),
-      agreed: answers.get(viewer)?.agreed ?? null,
-      mine: manages || row.started_by === viewer,
-    };
-  }
-
-  async listRecordings(
-    read: ReadClient,
-    serverId: string,
-    channelId: string,
-    viewer: string,
-  ) {
-    const { channel, manages } = await this.recordingRights(
-      read,
-      serverId,
-      channelId,
-      viewer,
-    );
-    const db = await this.tables.recordings();
-    const rows = await db
-      .selectFrom("recordings")
-      .selectAll()
-      .where("server_id", "=", serverId)
-      .where("channel_id", "=", channelId)
-      .where("state", "!=", "DELETING")
-      .orderBy("started_at", "desc")
-      .limit(1000)
-      .execute();
-    const ids = rows.map((row) => row.id);
-    const [answers, vault, sends] = await Promise.all([
-      answersOfAll(db, ids),
-      vaultOf(db, serverId),
-      ids.length === 0
-        ? []
-        : db
-            .selectFrom("meeting_sends")
-            .selectAll()
-            .where("recording_id", "in", ids)
-            .execute(),
-    ]);
-    const nameNow = await this.names.namesNow(serverId);
-    const sendsById = new Map(sends.map((send) => [send.recording_id, send]));
-    return {
-      canRecord: manages && channel.kind === "VOICE" && this.canRecord(),
-      items: rows.map((row) =>
-        this.asRecording(
-          row,
-          answers.get(row.id)!,
-          viewer,
-          manages,
-          sendsById.get(row.id),
-          vault,
-          nameNow,
-        ),
-      ),
-    };
-  }
-
-  /** A recording of this server that the viewer may see, or an error. */
-  async recordingFor(
-    read: ReadClient,
-    serverId: string,
-    recordingId: string,
-    viewer: string,
-  ) {
-    const row = await recordingById(
-      await this.tables.recordings(),
-      recordingId,
-    );
-    if (!row || row.server_id !== serverId) {
-      throw new GraphQLError("There is no such recording.", {
-        extensions: { code: "RECORDING_NOT_FOUND" },
-      });
-    }
-    const { state, manages } = await this.recordingRights(
-      read,
-      serverId,
-      row.channel_id,
-      viewer,
-    );
-    return { row, state, mine: manages || row.started_by === viewer };
-  }
-
-  /** Refuses whoever isn't in this room's call with this very window. */
-  async assertInCall(
-    serverId: string,
-    channelId: string,
-    userId: string,
-    windowId: string,
-  ): Promise<void> {
-    const rooms = await this.tables.voices();
-    const [call, room] = await Promise.all([
-      callOf(rooms, userId),
-      roomOf(rooms, serverId, channelId),
-    ]);
-    // Only the window knows its id: on an open Switchboard, where anyone may
-    // claim to be anyone, nobody else can say yes for them.
-    if (call?.room !== room || call.windowId !== windowId) {
-      throw notInCall();
-    }
-    // The table keeps the last call of someone who has left.
-    const config = voiceConfig();
-    const people = config ? await liveKit(config).people(room) : [];
-    if (!people.some((p) => p.identity === userId)) throw notInCall();
-  }
-
-  /** Whether someone lets themselves be recorded; false when it has ended. */
-  async answerRecording(
-    request: Context,
-    args: {
-      serverId: string;
-      recordingId: string;
-      userId: string;
-      windowId: string;
-      agreed: boolean;
-    },
-  ): Promise<boolean> {
-    const userId = this.voice.voiceUser(request, args.userId);
-    // In the order they were given: a yes takes longer to check than a no,
-    // and must not come out of it as the last word.
-    return withLock(`answer:${args.recordingId}:${userId}`, () =>
-      this.answerInTurn(request, args, userId),
-    );
-  }
-
-  private async answerInTurn(
-    request: Context,
-    args: Parameters<PowerChatApiSubgraph["answerRecording"]>[1],
-    userId: string,
-  ): Promise<boolean> {
-    const db = await this.tables.recordings();
-    if (!args.agreed) {
-      // A no needs nothing but to be theirs: not the room, which they may
-      // have lost, nor a recording that still runs.
-      const row = await recordingById(db, args.recordingId);
-      if (!row || row.server_id !== args.serverId) return true;
-      const before = (await answersOf(db, row.id)).get(userId);
-      if (before || row.state === "RECORDING") {
-        const name = before?.name ?? "";
-        await answer(db, row.id, { id: userId, name }, false);
-        this.recordingChanged(row);
-        this.tendRecordings();
-      }
-      return true;
-    }
-    await this.access.assertCanUseServer(args.serverId, request, userId);
-    const { row, state } = await this.recordingFor(
-      request.clients.read,
-      args.serverId,
-      args.recordingId,
-      userId,
-    );
-    await this.assertInCall(
-      args.serverId,
-      row.channel_id,
-      userId,
-      args.windowId,
-    );
-    if (row.state !== "RECORDING") return false;
-    // The name everyone knows them by here, not one they send along.
-    const name = state.members.find((m) => m.id === userId)?.name ?? userId;
-    await answer(db, row.id, { id: userId, name }, true);
-    this.recordingChanged(row);
-    this.tendRecordings();
-    return true;
-  }
-
-  /** A recording the caller may stop, delete or retry, or an error. */
-  async ownRecording(
-    request: Context,
-    args: { serverId: string; recordingId: string; userId: string },
-  ): Promise<RecordingRow> {
-    const userId = this.voice.voiceUser(request, args.userId);
-    await this.access.assertCanUseServer(args.serverId, request, userId);
-    const { row, mine } = await this.recordingFor(
-      request.clients.read,
-      args.serverId,
-      args.recordingId,
-      userId,
-    );
-    if (!mine) throw new ForbiddenError("to change this recording");
-    return row;
-  }
-
-  /** Records the call someone is in, for everyone who then agrees. */
-  async record(
-    clients: Clients,
-    serverId: string,
-    channelId: string,
-    userId: string,
-    windowId: string,
-  ) {
-    if (!this.canRecord()) {
-      throw new GraphQLError("Recording isn't set up on this Switchboard.", {
-        extensions: { code: "RECORDING_OFF" },
-      });
-    }
-    const { channel, manages } = await this.recordingRights(
-      clients.read,
-      serverId,
-      channelId,
-      userId,
-    );
-    if (!manages || channel.kind !== "VOICE") {
-      throw new ForbiddenError("to record this room");
-    }
-    await this.assertInCall(serverId, channelId, userId, windowId);
-    const db = await this.tables.recordings();
-    const row = await withLock(`record:${serverId}:${channelId}`, async () => {
-      const running = await runningIn(db, serverId, channelId);
-      if (running) return running;
-      const startedAt = now();
-      const archive = await this.archive.archiveDriveId(clients);
-      const document = await clients.read.newDocument("powerchat/meeting", {
-        name: `Meeting in ${channel.name}`,
-      });
-      const created = await clients.write.create(document, archive);
-      await created.written;
-      const handle = await clients.write.execute(created.documentId, "main", [
-        Meeting.actions.startMeeting({
-          title: channel.name,
-          serverId,
-          channelId,
-          channelName: channel.name,
-          private: channel.private === true,
-          startedBy: userId,
-          startedAt,
-        }),
-      ]);
-      const { job } = await handle.readable;
-      const failed = outcomesOf(job).find((o) => o.kind !== "applied");
-      if (failed) throw rejection(failed);
-      const started = await startRecording(db, {
-        serverId,
-        channelId,
-        channelName: channel.name,
-        title: channel.name,
-        documentId: created.documentId,
-        startedBy: userId,
-        startedAt,
-      });
-      // Before anyone is asked: the question says where the text goes.
-      await tellVault(db, started, channel.private === true);
-      return started;
-    });
-    this.recordingChanged(row);
-    this.tendRecordings();
-    const [answers, send, vault] = await Promise.all([
-      answersOf(db, row.id),
-      sendOf(db, row.id),
-      vaultOf(db, serverId),
-    ]);
-    return this.asRecording(
-      row,
-      answers,
-      userId,
-      manages,
-      send,
-      vault,
-      await this.names.namesNow(serverId),
-    );
-  }
-
-  /** The sound of one line, for whoever may read it. */
-  async serveLine(
-    recordingId: string,
-    line: string,
-    address: string | undefined,
-    claimed: string,
-  ): Promise<Response> {
-    const missing = () =>
-      Response.json({ error: "No such recording." }, { status: 404 });
-    const db = await this.tables.recordings();
-    const row = await recordingById(db, recordingId);
-    const storage = storageConfig();
-    if (!row || row.cleared_at || !storage) return missing();
-    try {
-      if (await this.access.barred(row.server_id, address, claimed))
-        return missing();
-      await this.recordingRights(
-        this.clientsOf(undefined).read,
-        row.server_id,
-        row.channel_id,
-        this.callers.actorFor(address, claimed),
-      );
-    } catch {
-      return missing();
-    }
-    const sound = await soundOf(
-      { db, storage: objectStorage(storage) },
-      row.id,
-      line,
-    );
-    if (!sound) return missing();
-    return new Response(new Uint8Array(sound), {
-      headers: {
-        "content-type": "audio/ogg",
-        "cache-control": "private, no-store",
-        "x-content-type-options": "nosniff",
-      },
-    });
-  }
 
   private resumeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -1538,7 +827,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         "recordings/:recordingId/:line",
         { auth: "renown-optional", body: "none" },
         (request, ctx) =>
-          this.serveLine(
+          this.meetings.serveLine(
             ctx.params.recordingId,
             ctx.params.line,
             ctx.user?.address,
@@ -1705,7 +994,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     this.voiceTimer = setInterval(() => {
       void this.voice.checkVoice();
       void this.grants.retryMirrors();
-      this.tendRecordings();
+      this.tending.tendRecordings();
     }, CHECK_EVERY_MS);
     this.voiceTimer.unref();
     clearInterval(this.callTimer);
@@ -1759,7 +1048,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     clearTimeout(this.resumeTimer);
     this.closed = true;
     this.tables.catchingUp.stop();
-    this.stopTending();
+    this.tending.stopTending();
     this.close();
     await this.webhooks.stop();
     await this.outgoing.stop();
@@ -1782,7 +1071,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       virusScan: clamavConfig() !== null,
       gifs: Boolean(process.env.GIPHY_API_KEY),
       voice: voiceConfig() !== null,
-      recording: this.canRecord(),
+      recording: this.meetings.canRecord(),
       recordingsPath: this.recordingsPath,
       recordingDays: keepDays(),
       transcribedBy: transcription && transcribedBy(transcription),
@@ -4413,7 +3702,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             request,
             subgraph.callers.actor(request, args.userId),
           );
-          return subgraph.listRecordings(
+          return subgraph.meetings.listRecordings(
             request.clients.read,
             args.serverId,
             args.channelId,
@@ -4439,7 +3728,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             subgraph.callers.actor(request, args.userId),
           );
           const read = request.clients.read;
-          const { row } = await subgraph.recordingFor(
+          const { row } = await subgraph.meetings.recordingFor(
             read,
             args.serverId,
             args.recordingId,
@@ -4481,7 +3770,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             request,
             subgraph.callers.actor(request, args.userId),
           );
-          return subgraph.record(
+          return subgraph.meetings.record(
             request.clients,
             args.serverId,
             args.channelId,
@@ -4506,7 +3795,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.answerRecording(request, args),
+          subgraph.meetings.answerRecording(request, args),
       }),
 
       schema.mutation("powerChatStopRecording", {
@@ -4519,11 +3808,11 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const row = await subgraph.ownRecording(request, args);
+          const row = await subgraph.meetings.ownRecording(request, args);
           const db = await subgraph.tables.recordings();
           await stopRecording(db, row.id, Date.now());
-          subgraph.recordingChanged(row);
-          subgraph.tendRecordings();
+          subgraph.tending.recordingChanged(row);
+          subgraph.tending.tendRecordings();
           return true;
         },
       }),
@@ -4538,11 +3827,11 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const row = await subgraph.ownRecording(request, args);
+          const row = await subgraph.meetings.ownRecording(request, args);
           const db = await subgraph.tables.recordings();
           await deleteRecording(db, row.id);
-          subgraph.recordingChanged(row);
-          subgraph.tendRecordings();
+          subgraph.tending.recordingChanged(row);
+          subgraph.tending.tendRecordings();
           return true;
         },
       }),
@@ -4557,11 +3846,11 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const row = await subgraph.ownRecording(request, args);
+          const row = await subgraph.meetings.ownRecording(request, args);
           const db = await subgraph.tables.recordings();
           if (!(await tryAgain(db, row.id, Date.now()))) return false;
-          subgraph.recordingChanged(row);
-          subgraph.tendRecordings();
+          subgraph.tending.recordingChanged(row);
+          subgraph.tending.tendRecordings();
           return true;
         },
       }),
@@ -4575,7 +3864,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatMeetingVault, { required: true }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.meetingVault(request, args.serverId, args.userId),
+          subgraph.vaults.meetingVault(request, args.serverId, args.userId),
       }),
 
       schema.mutation("powerChatSetMeetingVault", {
@@ -4591,14 +3880,18 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatMeetingVault, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          await subgraph.chooseVault(
+          await subgraph.vaults.chooseVault(
             request,
             args.serverId,
             args.userId,
             args.driveId ?? null,
             args.workflowId ?? null,
           );
-          return subgraph.meetingVault(request, args.serverId, args.userId);
+          return subgraph.vaults.meetingVault(
+            request,
+            args.serverId,
+            args.userId,
+          );
         },
       }),
 
@@ -4612,7 +3905,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          await subgraph.sendMeeting(request, args);
+          await subgraph.vaults.sendMeeting(request, args);
           return true;
         },
       }),
@@ -4625,7 +3918,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.meetingsForVault(request, args.userId),
+          subgraph.vaults.meetingsForVault(request, args.userId),
       }),
 
       schema.query("powerChatMeetingForVault", {
@@ -4637,7 +3930,11 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatMeetingText),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.meetingForVault(request, args.recordingId, args.userId),
+          subgraph.vaults.meetingForVault(
+            request,
+            args.recordingId,
+            args.userId,
+          ),
       }),
 
       schema.mutation("powerChatJoinVoice", {

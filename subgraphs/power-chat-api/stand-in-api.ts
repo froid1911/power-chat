@@ -45,6 +45,9 @@ import { Posting } from "./messages/posting.js";
 import { MessageChanges } from "./messages/changing.js";
 import { History } from "./messages/history.js";
 import { Seeding } from "./messages/seeding.js";
+import { Tending } from "./meetings/tending.js";
+import { Recordings } from "./meetings/recordings.js";
+import { MeetingVaults } from "./meetings/vaults.js";
 import { PowerChatApiSubgraph as Real } from "./index.js";
 
 /** Each part's name on the subgraph, its class, and its fields that tests use. */
@@ -93,6 +96,9 @@ const PARTS = {
   changing: [MessageChanges],
   history: [History],
   seeding: [Seeding],
+  tending: [Tending, "courses", "orphansAt"],
+  meetings: [Recordings],
+  vaults: [MeetingVaults],
   // <list>
 } as const;
 
