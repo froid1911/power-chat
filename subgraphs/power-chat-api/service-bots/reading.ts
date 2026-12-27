@@ -104,8 +104,10 @@ const newNote = () => `out-${randomUUID()}`;
 const goesTo = (row: OutgoingRow) => (isPulled(row) ? "" : row.host);
 
 export class ReadingAlong {
-  /** The whole table. Only this server writes it; null until it was read. */
+  /** The whole table as it was read last; null until then. */
   private rows: ReadingRow[] | null = null;
+  private reads = 0;
+  private newest = 0;
   private lookedAt = -Infinity;
 
   constructor(
@@ -117,8 +119,14 @@ export class ReadingAlong {
     return this.rows ?? this.readAgain();
   }
 
-  private async readAgain(): Promise<ReadingRow[]> {
-    return (this.rows = await allReading(await this.deps.db()));
+  /** Also before people are told of it: another server may have changed it. */
+  async readAgain(): Promise<ReadingRow[]> {
+    const nth = ++this.reads;
+    const rows = await allReading(await this.deps.db());
+    // One that was asked later and came first knows better.
+    if (nth < this.newest) return rows;
+    this.newest = nth;
+    return (this.rows = rows);
   }
 
   // ── what is told of it ──────────────────────────────────────────────────

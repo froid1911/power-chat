@@ -244,7 +244,8 @@ export class ServiceEvents {
     lease: string,
     isGone: () => boolean,
   ): Promise<Array<{ id: string; body: object }>> {
-    if (most <= 0 || !this.hasWork) return [];
+    // Another server may have noted something: only the table knows.
+    if (most <= 0) return [];
     const db = await this.deps.db();
     const bodies = new Map<string, object>();
     for (const event of await this.waiting(db, row, most)) {

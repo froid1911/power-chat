@@ -373,6 +373,7 @@ export class Outgoing {
       rows.map(({ id }) => id),
     );
     const isOut = onceEach((id) => this.deps.isShutOut(serverId, id));
+    if (rows.length > 0) await this.reading.readAgain();
     return {
       webhooks: await Promise.all(
         rows.map((row) => this.shown(row, state, actor, keys, isOut)),
@@ -658,6 +659,7 @@ export class Outgoing {
     if (!this.isOn) return [];
     const { serverId, state, actor, proved } = by;
     const rows = await outgoingOf(await this.deps.db(), serverId);
+    if (rows.length > 0) await this.reading.readAgain();
     const found = [];
     for (const row of rows) {
       if (!listIn(row.channel_ids).includes(channelId)) continue;
@@ -698,7 +700,9 @@ export class Outgoing {
     const visible = visibleChannelIds(state, actor);
     const isOut = onceEach((id) => this.deps.isShutOut(serverId, id));
     const found = [];
-    for (const row of await outgoingOf(await this.deps.db(), serverId)) {
+    const rows = await outgoingOf(await this.deps.db(), serverId);
+    if (rows.length > 0) await this.reading.readAgain();
+    for (const row of rows) {
       const channelIds = channelsOf(row, state).filter((id) => visible.has(id));
       if (channelIds.length === 0 && !isKeeper) continue;
       const standing = await standingOf(

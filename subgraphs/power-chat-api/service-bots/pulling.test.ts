@@ -244,15 +244,12 @@ describe("a request that waits", () => {
     const power = new Counted();
     await world.restart(power);
     await world.take();
-    // From the first look on, it knows that no events wait.
-    await world.current.api.outgoing.sendDue();
-    await world.settled();
     power.asked = [];
     const timers = vi.spyOn(globalThis, "setTimeout");
     const waiting = world.take(1);
     await soon(300);
-    // Who it is, and what waits.
-    expect(power.asked).toEqual(["Select", "Select"]);
+    // Who it is, what waits, and what it read along.
+    expect(power.asked).toEqual(["Select", "Select", "Select"]);
     expect(timers.mock.calls.filter(([, ms]) => (ms ?? 0) > 500)).toHaveLength(
       1,
     );

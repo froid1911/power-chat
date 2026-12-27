@@ -158,9 +158,8 @@ export class Pulling {
     }
     const room = MOST_TAKEN - lent.length;
     const until = new Date(this.deps.now() + LENT_MS).toISOString();
-    const others = await this.parts.events.lend(
-      ...([row, room, lease, () => pull.isGone] as const),
-    );
+    const isGone = () => pull.isGone;
+    const others = await this.parts.events.lend(row, room, lease, isGone);
     for (const { body } of others) lent.push({ lease, lentUntil: until, body });
     return { lent, freeAt };
   }

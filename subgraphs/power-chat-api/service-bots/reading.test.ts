@@ -768,6 +768,29 @@ describe("whatever way it comes", () => {
   });
 });
 
+describe("two servers on one database", () => {
+  it("tell the same, and either lends what the other noted", async () => {
+    const world = await withKey();
+    const first = world.current.api;
+    const second = await world.start(true, world.store);
+    const on = async <T>(api: typeof first, task: () => Promise<T>) => {
+      world.current.api = api;
+      return task().finally(() => (world.current.api = first));
+    };
+    // Both have looked, and know of nothing.
+    await second.outgoing.sendDue();
+    expect(await on(second, () => readsIn(world))).toEqual([]);
+    await read(world);
+    expect(await on(second, () => readsIn(world))).toEqual([world.general]);
+    await world.post("noted by the first", { as: CLEO });
+    expect(texts(beside(await on(second, () => world.take())))).toEqual([
+      "noted by the first",
+    ]);
+    await read(world, { on: false });
+    expect(await on(second, () => readsIn(world))).toEqual([]);
+  });
+});
+
 describe("the limit", () => {
   it("is 120 a minute, and the list says what became of the rest", async () => {
     const world = await withKey();
