@@ -262,3 +262,11 @@ describe.each([
     ).toBe(200);
   });
 });
+
+it("starts the program that fetches with its key outside the file", () => {
+  const { steps } = GUIDES.fetching.guide({ ...inDocs, fetches: true });
+  const start = steps.find(({ code }) => code?.language === "sh");
+  expect(start?.code?.text).toMatch(/ KEY='pcb_…' node /);
+  expect(start?.more).toContain("$env:KEY='pcb_…'");
+  expect(start?.more).not.toMatch(/write .* into the line/);
+});
