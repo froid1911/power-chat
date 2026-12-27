@@ -67,6 +67,42 @@ describe("a text that is too long, or none", () => {
   });
 });
 
+describe("a message that quotes another", () => {
+  const post = (reply: { serverId: string; channelId: string }) => {
+    const reserveSlot = vi.fn(() => Promise.reject(new Error("got that far")));
+    const store = new MessageStore({
+      tables: { catchingUp: {} as never },
+      buckets: { reserveSlot },
+    });
+    const given = {
+      ...{ id: "message-2", serverId: "s", channelId: "c" },
+      ...{ channelName: "general", authorName: "Bot", authorColor: null },
+      ...{ authorId: "bot:1", content: "Yes.", createdAt: at },
+      reply: { id: "message-1", ...reply } as MessageDto,
+    };
+    return store.storeMessage({} as never, given, null);
+  };
+
+  it.each([
+    ["channel", { serverId: "s", channelId: "secret" }],
+    // Whoever makes a chat chooses the ids of its channels.
+    ["chat with the same channel id", { serverId: "other", channelId: "c" }],
+  ])("of another %s is stored for nobody", async (_what, from) => {
+    await expect(post(from)).rejects.toMatchObject({
+      // By this name write-requests.ts knows that nothing was stored.
+      name: "GraphQLError",
+      message: "You can only reply to a message in the same channel.",
+      extensions: { code: "REPLY_IN_OTHER_CHANNEL" },
+    });
+  });
+
+  it("of the same channel is taken", async () => {
+    await expect(post({ serverId: "s", channelId: "c" })).rejects.toThrow(
+      "got that far",
+    );
+  });
+});
+
 describe("changing a message", () => {
   const message = {
     id: "message-1",

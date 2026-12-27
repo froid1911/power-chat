@@ -728,9 +728,22 @@ export class Outgoing {
       return "Its author may not use this webhook.";
     }
     const { message_id: messageId, root_id: rootId } = delivery;
-    for (const id of new Set([messageId, rootId])) {
-      const message = id ? await this.deps.find(id) : undefined;
-      if (!message || message.deleted) return "The message was deleted.";
+    const isThere = (message: ReadMessage | undefined) =>
+      message?.deleted === false &&
+      message.serverId === row.server_id &&
+      message.channelId === channelId;
+    const message = messageId ? await this.deps.find(messageId) : undefined;
+    if (!isThere(message)) return "The message was deleted.";
+    if (rootId !== messageId) {
+      const root = rootId ? await this.deps.find(rootId) : undefined;
+      if (!isThere(root)) return "The message was deleted.";
+    }
+    // Its text goes along.
+    const quotedId = message?.replyToId;
+    if (quotedId && quotedId !== rootId) {
+      if (!isThere(await this.deps.find(quotedId))) {
+        return "The message that it replies to was deleted.";
+      }
     }
     return null;
   }

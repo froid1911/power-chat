@@ -746,6 +746,37 @@ describe("a message that doesn't arrive", () => {
     expect(messages()).toHaveLength(1);
   });
 
+  it.each([
+    ["is deleted", { deleted: true }],
+    ["is in another channel", { channelId: "elsewhere" }],
+    ["is in another chat", { serverId: "others" }],
+    ["is gone", null],
+  ])("isn't sent again when what it quotes %s by then", async (_, now) => {
+    const world = await setUp();
+    const { make, post, to, later, deliveries, current } = world;
+    const { id } = await make({ who: "EVERYONE" });
+    const quoted = await post("The plan is secret");
+    to.answers.push(503);
+    await post("@fleet do that", { as: CLEO, replyToId: quoted.id });
+    expect(to.bodies()[0].inReplyTo).toMatchObject({
+      text: "The plan is secret",
+    });
+    const real = current.api.findMessage.bind(current.api);
+    vi.spyOn(current.api, "findMessage").mockImplementation(async (one) => {
+      const found = await real(one);
+      if (one !== quoted.id) return found;
+      return now && found ? { ...found, ...now } : undefined;
+    });
+    await later(60_000);
+    expect(to.got).toHaveLength(1);
+    expect(await deliveries(id)).toMatchObject([
+      {
+        ...{ result: "FAILED", tries: 2 },
+        reason: "The message that it replies to was deleted.",
+      },
+    ]);
+  });
+
   it("has a limit for each person and says so once a minute", async () => {
     const { make, post, to, messages } = await setUp();
     await make({ who: "EVERYONE" });
