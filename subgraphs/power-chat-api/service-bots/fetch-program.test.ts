@@ -36,8 +36,16 @@ type Stop = { at: string; when: "before" | "after" };
 /** The routes of the server, for programs on this computer. */
 async function door(world: WithKey) {
   const calls: Call[] = [];
-  const now: { stop: Stop | null; kill: () => void } = {
+  const now: {
+    stop: Stop | null;
+    kill: () => void;
+    /** What happens before the server answers a call. */
+    meanwhile: (path: string) => unknown;
+    /** While it is true, the server starts and knows none of its routes. */
+    isStarting: (path: string) => boolean;
+  } = {
     ...{ stop: null, kill: () => undefined },
+    ...{ meanwhile: () => undefined, isStarting: () => false },
   };
   const server = createServer((request, response) => {
     const gone = new AbortController();
@@ -51,6 +59,11 @@ async function door(world: WithKey) {
       const isAt = (when: Stop["when"]) =>
         now.stop?.at === path && now.stop.when === when;
       if (isAt("before")) return now.kill();
+      await now.meanwhile(path);
+      if (now.isStarting(path)) {
+        response.writeHead(404, { "content-type": "text/html" });
+        return response.end("<!DOCTYPE html><title>Not found</title>");
+      }
       const key = request.headers.authorization!.slice("Bearer ".length);
       const sent = request.headers["idempotency-key"] as string | undefined;
       const reply = await callOn(world, key, ["POST", path], body, {
@@ -86,10 +99,10 @@ async function computer(world: WithKey, command = node, program = COUNTED) {
   writeFileSync(join(folder, FETCH_FILE), program);
   const { calls, now, url } = await door(world);
   let said = "";
-  const start = (key = world.secret) => {
+  const start = (key = world.secret, more: Record<string, string> = {}) => {
     const child: ChildProcess = spawn(command, [FETCH_FILE], {
       cwd: folder,
-      env: { PATH: process.env.PATH, SERVER: url, KEY: key },
+      env: { PATH: process.env.PATH, SERVER: url, KEY: key, ...more },
     });
     for (const from of [child.stdout, child.stderr]) {
       from?.on("data", (part: Buffer) => (said += part.toString()));
@@ -216,4 +229,80 @@ it("ends when its key was revoked", async () => {
   const { over } = start(`pcb_${"x".repeat(43)}`);
   expect(await over).toBe(1);
   expect(said()).toContain("BAD_KEY");
+});
+
+it("keeps an answer while the server starts and knows no such page", async () => {
+  const world = await withKey();
+  const { start, isDone, now, calls } = await computer(world);
+  const left = { messages: 1, "events/ack": 1 } as Record<string, number>;
+  now.isStarting = (path) => (left[path] ?? 0) > 0 && !!left[path]--;
+  start();
+  const { id } = await world.order("fix it");
+  await isDone();
+  expect(calls.filter(({ path }) => path === "messages")).toHaveLength(2);
+  expect(world.under(id).map(({ content }) => content)).toEqual([
+    "Done, Cleo. You wrote: fix it",
+  ]);
+}, 40_000);
+
+it("keeps an answer for the next key when its own is no good", async () => {
+  const world = await withKey();
+  const { start, isDone, now, jobs } = await computer(world);
+  now.stop = { at: "messages", when: "before" };
+  const first = start();
+  const { id } = await world.order("fix it");
+  await first.over;
+  now.stop = null;
+  // The answer is refused first, and only then the question for more.
+  now.meanwhile = (path) =>
+    path === "events/take" && new Promise((done) => setTimeout(done, 500));
+  expect(await start(`pcb_${"x".repeat(43)}`).over).toBe(1);
+  expect(Object.values(jobs()).map(({ doneAt }) => doneAt)).toEqual([
+    undefined,
+  ]);
+  start();
+  await isDone();
+  expect(world.under(id)).toHaveLength(1);
+});
+
+it("forgets an order that ended before it said that it has it", async () => {
+  const world = await withKey();
+  const { start, now, jobs, said } = await computer(world);
+  now.meanwhile = (path) => path === "events/ack" && world.later(16 * 60_000);
+  const { stop } = start();
+  await world.order("fix it");
+  await vi.waitFor(() => expect(jobs()).toEqual({}), 20_000);
+  await stop();
+  expect(said()).not.toContain("working");
+});
+
+it("ends rather than lose the jobs of another one that uses its file", async () => {
+  const world = await withKey();
+  const { start, now, jobs, said, calls } = await computer(world);
+  const ends = [start(), start()].map(({ over }) => over);
+  await vi.waitFor(
+    () => expect(calls.length).toBeGreaterThanOrEqual(2),
+    20_000,
+  );
+  now.stop = null;
+  for (const text of ["one", "two", "three", "four", "five", "six"]) {
+    await world.order(text);
+    await world.later(61_000);
+    await new Promise((done) => setTimeout(done, 300));
+  }
+  expect(await Promise.race(ends)).toBe(1);
+  expect(said()).toContain("jobs.json");
+  // The other goes on, and has all of them.
+  await vi.waitFor(async () => {
+    const rows = await world.rows();
+    expect(rows.map(({ result }) => result)).toEqual(Array(6).fill("SENT"));
+    expect(Object.keys(jobs()).sort()).toEqual(rows.map(({ id }) => id).sort());
+  }, 20_000);
+}, 60_000);
+
+it("says what is missing", async () => {
+  const world = await withKey();
+  const { start, said } = await computer(world);
+  expect(await start(world.secret, { SERVER: "" }).over).toBe(1);
+  expect(said()).toContain("SERVER");
 });

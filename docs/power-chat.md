@@ -959,6 +959,7 @@ A small program that fetches the messages itself. So it runs anywhere, also on a
    const KEY = process.env.KEY ?? "";
    /** What it has to do, and what it did lately. Keep it between two starts. */
    const FILE = process.env.JOBS ?? "jobs.json";
+   if (!SERVER || !KEY) stop("SERVER and KEY are needed to start.");
 
    // ===== YOUR OWN CODE GOES HERE =====
    // It gets a message, and what it returns is the answer in the chat. If the
@@ -969,12 +970,19 @@ A small program that fetches the messages itself. So it runs anywhere, also on a
    // ===== END OF YOUR OWN CODE =====
 
    const DAY = 24 * 60 * 60 * 1000;
-   const jobs = JSON.parse(
-     await readFile(FILE, "utf8").catch((error) => {
+   const read = () =>
+     readFile(FILE, "utf8").catch((error) => {
        if (error.code === "ENOENT") return "{}";
        throw error;
-     }),
-   );
+     });
+   /** The file as this program knows it. */
+   let kept = await read();
+   const jobs = JSON.parse(kept);
+
+   function stop(why) {
+     console.error(why);
+     process.exit(1);
+   }
 
    /** One after the other, and whole or not at all, wherever it is stopped. */
    let saving = Promise.resolve();
@@ -983,8 +991,13 @@ A small program that fetches the messages itself. So it runs anywhere, also on a
        for (const [delivery, { doneAt }] of Object.entries(jobs)) {
          if (doneAt < Date.now() - DAY) delete jobs[delivery];
        }
-       const file = await open(FILE + ".new", "w");
-       await file.writeFile(JSON.stringify(jobs));
+       // Two programs with one file would lose each other's jobs.
+       if ((await read()) !== kept) {
+         stop("Another program writes " + FILE + ". Give each its own: JOBS.");
+       }
+       kept = JSON.stringify(jobs);
+       const file = await open(FILE + ".new", "w", 0o600);
+       await file.writeFile(kept);
        await file.sync();
        await file.close();
        await rename(FILE + ".new", FILE);
@@ -992,7 +1005,10 @@ A small program that fetches the messages itself. So it runs anywhere, also on a
      return saving;
    }
 
-   /** Asks the chat, and asks again while it can't be reached or is busy. */
+   /**
+    * Asks the chat, and asks again while it can't be reached, starts or is busy.
+    * Only what the chat itself says counts: it is JSON, and a "no" has a code.
+    */
    async function call(path, body, headers = {}) {
      for (;;) {
        let wait = 5;
@@ -1007,10 +1023,17 @@ A small program that fetches the messages itself. So it runs anywhere, also on a
            body: JSON.stringify(body),
            signal: AbortSignal.timeout(60_000),
          });
+         const { ok, status } = response;
+         const said = await response.json().catch(() => null);
+         // What is open stays in the file, for a start with a good key.
+         if (status === 401 && said?.code) {
+           stop(said.code + ": " + said.message);
+         }
          const later = response.headers.get("retry-after");
-         if (!later && response.status < 500) return response;
+         const isAnswer = said && (ok || said.code);
+         if (isAnswer && !later && status < 500) return { ok, said };
          wait = Number(later) || wait;
-         console.error("The chat is busy:", response.status);
+         console.error("The chat isn't ready:", status);
        } catch (error) {
          console.error("The chat can't be reached:", error.message);
        }
@@ -1036,10 +1059,10 @@ A small program that fetches the messages itself. So it runs anywhere, also on a
        text: job.text,
      };
      // With the same key, it is written once, however often it is sent.
-     const response = await call("/messages", answer, {
+     const { ok, said } = await call("/messages", answer, {
        "idempotency-key": delivery,
      });
-     if (!response.ok) console.error("Not taken:", await response.text());
+     if (!ok) console.error("Not taken:", said.message);
      jobs[delivery] = { doneAt: Date.now() };
      await save();
    }
@@ -1056,15 +1079,14 @@ A small program that fetches the messages itself. So it runs anywhere, also on a
    console.log("Asking for messages");
    for (;;) {
      // The chat answers as soon as there is something, or after 25 seconds.
-     const response = await call("/events/take", { wait: 25 });
-     if (!response.ok) {
-       console.error("Nothing to fetch:", await response.text());
-       // A key that is no good never will be. Anything else may change.
-       if (response.status === 401) process.exit(1);
+     const { ok, said } = await call("/events/take", { wait: 25 });
+     if (!ok) {
+       // It is paused, say. That may change.
+       console.error("Nothing to fetch:", said.message);
        await sleep(30_000);
        continue;
      }
-     const { events } = await response.json();
+     const { events } = said;
      if (events.length === 0) continue;
      const fresh = [];
      for (const { body } of events) {
@@ -1081,12 +1103,12 @@ A small program that fetches the messages itself. So it runs anywhere, also on a
          delivery: body.delivery,
        })),
      });
-     const { acknowledged = [] } = await reply.json();
-     for (const delivery of fresh) {
-       if (acknowledged.includes(delivery)) begin(delivery);
-       // It was too late for this one. If it still counts, it comes again.
-       else delete jobs[delivery];
-     }
+     const { acknowledged = [] } = reply.said;
+     const late = fresh.filter((delivery) => !acknowledged.includes(delivery));
+     // It was too late for these. Those that still count come again.
+     for (const delivery of late) delete jobs[delivery];
+     if (late.length > 0) await save();
+     for (const delivery of fresh) if (jobs[delivery]) begin(delivery);
    }
    ```
 
