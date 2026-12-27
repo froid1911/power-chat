@@ -797,7 +797,7 @@ describe("an app that goes on after a change", () => {
     expect(old).toMatchObject({ state: "DONE", result: w.done.result });
     await w.db
       .insertInto("bot_changes")
-      .values({ ...old, id: "older" } as never)
+      .values({ ...old, id: "older" })
       .execute();
     expect(await w.row("older")).toMatchObject({ reached: null });
     await setUpChanges(w.db);
