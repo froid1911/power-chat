@@ -275,7 +275,11 @@ describe("an order that waits is ended, not lent, when meanwhile", () => {
     expect(await world.take()).toEqual([]);
     await world.settled();
     expect(await world.rows()).toMatchObject([
-      { result: "FAILED", reason: expect.stringMatching(why), tries: 0 },
+      {
+        result: "FAILED",
+        reason: expect.stringMatching(why) as string,
+        tries: 0,
+      },
     ]);
     const notes = world.under(id).map(({ content }) => content);
     expect(notes).toEqual(isTold ? [expect.stringMatching(why)] : []);

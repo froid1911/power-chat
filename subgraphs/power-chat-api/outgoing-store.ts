@@ -493,7 +493,7 @@ export function dueDeliveries(
         .select("due.id")
         .where("due.place", "<=", MOST_OF_ONE),
     )
-    .orderBy("next_at", "asc")
+    .orderBy(sql`coalesce(next_at, at)`, "asc")
     .limit(most)
     .execute();
 }

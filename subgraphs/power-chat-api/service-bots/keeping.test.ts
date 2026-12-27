@@ -140,7 +140,7 @@ describe("taking over", () => {
     ["was banned", (w: WithKey) => w.world.banned.add(ANN)],
   ])("is possible when the owner %s", async (_what, go) => {
     const world = await withKey();
-    await go(world);
+    go(world);
     expect(await act(world, "TakeOver", BOB)).toMatchObject({
       ...{ madeBy: BOB, via: "PULL" },
     });

@@ -376,7 +376,7 @@ it("gets a test of its owner as it gets an order", async () => {
   expect(await world.ack(lent)).toMatchObject({ status: 200 });
   await world.settled();
   expect(await world.deliveries(world.id)).toMatchObject([
-    { result: "SENT", acknowledgedAt: expect.any(String) },
+    { result: "SENT", acknowledgedAt: expect.any(String) as string },
   ]);
   expect(world.messages()).toEqual([]);
 });
@@ -426,6 +426,23 @@ describe("the settings", () => {
     expect(await callOn(world, null, ["GET", "me"])).toMatchObject({
       status: 401,
     });
+  });
+});
+
+it("is a pushed one again once 1.18 gave it an address", async () => {
+  const world = await withKey({ via: "PUSH" });
+  // What 1.18 leaves: it knows no way, and writes only the address.
+  await (
+    await world.db()
+  )
+    .updateTable("outgoing_webhooks")
+    .set({ via: "PULL" })
+    .execute();
+  await world.restart();
+  await world.order("to the address");
+  expect(world.to.bodies()).toMatchObject([{ text: "to the address" }]);
+  expect(await world.call(TAKE, { wait: 0 })).toMatchObject({
+    ...{ status: 409, body: { code: "NOT_PULLED" } },
   });
 });
 

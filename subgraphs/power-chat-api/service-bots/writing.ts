@@ -80,7 +80,7 @@ export class ServiceWriting {
       const still = await mayAct(this.deps, now, channelId, action);
       if (isNo(still)) return refusal(still);
       const writing = isAnswer
-        ? await this.answer(now, channelId, replyToId!, text)
+        ? await this.answer(now, channelId, replyToId, text)
         : await this.byItself(now, still.state, given);
       return "status" in writing ? refusal(writing) : writing;
     });
