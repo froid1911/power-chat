@@ -3,7 +3,11 @@
  * documents they stand for. A click opens one in this tab, as the apps
  * themselves do, and back leads to the same place in the chat.
  */
-import { useDrives, useLinkProps } from "@powerhousedao/reactor-browser";
+import {
+  useDrives,
+  useLinkProps,
+  useVetraPackages,
+} from "@powerhousedao/reactor-browser";
 import {
   createContext,
   type ReactNode,
@@ -11,6 +15,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { addressOf, type Place } from "../lib/app-places.js";
 import {
   kindLook,
   kindName,
@@ -19,7 +24,7 @@ import {
   sourceIn,
 } from "../lib/citations.js";
 import type { Sources } from "../lib/message-text.js";
-import { SourceDoor } from "../lib/open-source.js";
+import { placeFound, placeNow, SourceDoor } from "../lib/open-source.js";
 import { useBotFaces } from "../lib/profiles.js";
 import { AskAlone, MyQuestion } from "../lib/private-question.js";
 import { CopiesCode } from "./CopyCode.js";
@@ -34,7 +39,10 @@ import {
 } from "./icons.js";
 
 /** What a message says about its sources, for the numbers in its text. */
-type Named = ReadonlyMap<string, { title: string; app: string }>;
+type Named = ReadonlyMap<
+  string,
+  { title: string; app: string; kind: string | null }
+>;
 const NamedSources = createContext<Named>(new Map());
 
 const appIn = (title: string) => title.replace(/^From\s+/, "");
@@ -53,7 +61,12 @@ export function WithSources({
       app.items.flatMap(({ to, title }) => {
         const source = sourceIn(to);
         return source
-          ? [[keyOf(source), { title, app: appIn(app.title) }] as const]
+          ? [
+              [
+                keyOf(source),
+                { title, app: appIn(app.title), kind: source.kind },
+              ] as const,
+            ]
           : [];
       }),
     ),
@@ -79,19 +92,39 @@ export function SourceLink({
   const drives = useDrives();
   const missing =
     !!drives && !drives.some(({ header }) => header.id === driveId);
+  // What has an editor depends on them, and they may still be loading.
+  useVetraPackages();
+  const [seen, setSeen] = useState<{ of: string; place: Place } | null>(null);
+  const known = placeNow(source);
+  const place =
+    known ??
+    (seen?.of === keyOf(source) ? seen.place : null) ??
+    (source.kind ? {} : { nodeSlug: documentId });
+  // Its address may be taken for a new tab: whoever comes near gets the whole.
+  const look = () => {
+    if (known || missing) return;
+    void placeFound(source).then((found) =>
+      setSeen({ of: keyOf(source), place: found }),
+    );
+  };
   const link = useLinkProps(
-    { driveSlug: driveId, nodeSlug: documentId },
+    { driveSlug: driveId, nodeSlug: place.nodeSlug },
     // A plain click. Any other is the browser's, such as for a new tab.
     () => door?.open(source, app),
   );
   if (!door) return <span className={props.className}>{children}</span>;
   // A new tab may have to add the drive first; Connect does so when asked.
   const href =
-    missing && link.href
-      ? `${link.href}${link.href.includes("?") ? "&" : "?"}driveUrl=${encodeURIComponent(door.driveUrl(driveId))}`
-      : link.href;
+    link.href &&
+    addressOf(link.href, place, missing ? door.driveUrl(driveId) : undefined);
   return (
-    <a {...link} {...props} href={href}>
+    <a
+      {...link}
+      {...props}
+      href={href}
+      onPointerEnter={look}
+      onFocusCapture={look}
+    >
       {children}
     </a>
   );
@@ -99,7 +132,7 @@ export function SourceLink({
 
 /** A source in the text: a small number, or a name if it has one there. */
 export function SourceMark({
-  source,
+  source: named,
   words,
   children,
 }: {
@@ -108,7 +141,9 @@ export function SourceMark({
   words: string | null;
   children?: ReactNode;
 }) {
-  const known = useContext(NamedSources).get(keyOf(source));
+  const known = useContext(NamedSources).get(keyOf(named));
+  // Only the list says what kind of document it is.
+  const source = { ...named, kind: named.kind ?? known?.kind ?? null };
   const app = known?.app ?? null;
   if (!words || !/^\d+$/.test(words))
     return (

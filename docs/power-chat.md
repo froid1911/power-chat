@@ -529,6 +529,8 @@ An answer has a small number for each document it rests on, and a list of them a
 
 What a bot reads in an app goes to the AI's company, like what it reads in the chat. The list of what a bot did names the apps and counts the documents; it doesn't say which ones, or what was looked for. If an app can't be reached, the server's log says so without a word of its content.
 
+**A source opens inside its app.** A click on a source, on a document of a change card, or on a plain link to a document leads to the screen where its app shows it, and Back returns to the chat. Many apps have no editor of their own for their documents, so Power Chat knows the screens of Grants, Atelier and Issueyard (`editors/power-chat/lib/app-places.ts`; when an app moves a screen, that file has to follow). Any other document opens in its editor, and where Connect has none for it, its app is opened.
+
 **An app can bring its own tools.** What an app's own chat can do, a bot can do as well, if the app offers it: Knowledge vault, Power BD and Grants do. The vault then also tells of projects, of what changed in a subject over weeks, of who edits it and of its sources by folder. Power BD and Grants tell who changed a record and what it said before. There is nothing to set up. A bot uses these tools only where everybody who reads the answer can open all of the app, and only if all of a vault is connected; everywhere else it has the tools above, which look at each document. If a tool of an app fails, the bot goes on with those, too.
 
 Such an app also says what of its records no AI may read. That comes on top of what Power Chat knows of it: a call in Grants whose funder bans AI stays out whole, with its name. If the app can't say it, none of its records are read.

@@ -4,7 +4,12 @@ import { useEffect, useMemo, useRef } from "react";
 import type { ChatApi } from "./api.js";
 import { backOf } from "./back.js";
 import type { Source } from "./citations.js";
-import { bringSource, driveUrlOf, openSource } from "./open-source.js";
+import {
+  bringSource,
+  driveUrlOf,
+  openPlace,
+  placeFound,
+} from "./open-source.js";
 import { placeWatch, rememberPlace } from "./return-place.js";
 import type { Way } from "./where.js";
 
@@ -37,12 +42,13 @@ export function useDoor(
           (text) => toast(text, true),
         );
         if (refused?.problem) toast(refused.problem);
+        const to = refused ? null : await placeFound(source);
         // They may have gone somewhere else meanwhile.
-        if (refused || nth !== clicks.current || way.get() !== from) return;
+        if (!to || nth !== clicks.current || way.get() !== from) return;
         const place = placeWatch.now();
         backOf(history).clear(() => {
           rememberPlace(history, place);
-          openSource(source);
+          openPlace(source.driveId, to, history);
         });
       },
     };
