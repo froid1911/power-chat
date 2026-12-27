@@ -751,6 +751,67 @@ describe("an app that goes on after a change", () => {
     });
   });
 
+  it("costs a server at rest nothing, and is taken over from one that is gone", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const w = await followed(READ);
+    let looks = 0;
+    const db = () => {
+      looks += 1;
+      return w.deps.db();
+    };
+    const other = new Changes({ ...w.deps, db }, () => w.keys);
+    // Nothing is followed yet as far as it knows, and it doesn't look again.
+    await w.db
+      .updateTable("bot_changes")
+      .set({ follow_at: null })
+      .where("id", "=", w.id)
+      .execute();
+    other.start();
+    await vi.advanceTimersByTimeAsync(20_000);
+    await other.settled();
+    expect(looks).toBe(1);
+    await vi.advanceTimersByTimeAsync(DAY);
+    await other.settled();
+    expect(looks).toBe(1);
+
+    // The server that did the change stopped right after it.
+    await w.db
+      .updateTable("bot_changes")
+      .set({ follow_at: new Date(w.deps.now()).toISOString() })
+      .where("id", "=", w.id)
+      .execute();
+    w.pass(2 * 60_000);
+    await other.one(w.by("cleo"), w.id);
+    await vi.advanceTimersByTimeAsync(10);
+    await other.settled();
+    expect(await other.one(w.by("cleo"), w.id)).toMatchObject({
+      state: "DONE",
+      result: READ.text,
+    });
+    // Once more, to see that nothing is left; then it rests.
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    await other.settled();
+    const before = looks;
+    await vi.advanceTimersByTimeAsync(DAY);
+    expect(looks).toBe(before);
+    await other.stop();
+  });
+
+  it("goes on by itself while the server runs", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const w = await followed(WAITS, READ);
+    const on = new Changes(w.deps, () => w.keys);
+    on.start();
+    for (const ms of [15_000, 60_000, 60_000]) {
+      w.pass(ms);
+      await vi.advanceTimersByTimeAsync(ms);
+      await on.settled();
+    }
+    expect(w.asked).toHaveLength(2);
+    expect(await w.see(w.id)).toMatchObject({ result: READ.text });
+    await on.stop();
+  });
+
   it("isn't asked any more once a right is gone", async () => {
     for (const lose of [
       (w: Awaited<ReturnType<typeof followed>>) =>

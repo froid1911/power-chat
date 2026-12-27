@@ -68,8 +68,10 @@ const FOLLOW_FIRST_MS = 3_000;
 const FOLLOW_MOST_MS = 2 * 60_000;
 /** So long, and what isn't over by then is left to people. */
 const FOLLOW_FOR_MS = 15 * 60_000;
-/** Another server may have stopped in the middle of it. */
+/** One that nobody asked about for so long was left by a server that stopped. */
 const FOLLOW_LOOK_MS = 60_000;
+/** After a start, so that the apps have left their offers. */
+const FOLLOW_START_MS = 15_000;
 const MOST_FOLLOW = 4_000;
 const MOST_RESULT = 500;
 const MOST_DOCUMENTS = 50;
@@ -133,7 +135,10 @@ export class Changes {
   /** What goes on beside the callers, for a clean end. */
   private readonly tasks = new Set<Promise<void>>();
   private isOn = false;
+  private isStopped = false;
+  /** Only there while something is followed: a server at rest asks nothing. */
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private wakesAt = Infinity;
   private looking: Promise<void> | null = null;
 
   constructor(
@@ -144,11 +149,12 @@ export class Changes {
   /** Goes on following what was followed before a restart. */
   start(): void {
     this.isOn = true;
-    void this.look();
+    this.wake(FOLLOW_START_MS);
   }
 
   async stop(): Promise<void> {
     this.isOn = false;
+    this.isStopped = true;
     clearTimeout(this.timer);
     await this.settled();
   }
@@ -272,6 +278,7 @@ export class Changes {
     const rows = await changesNamed(await this.deps.db(), bot.server_id, ids);
     const stands = new Map<string, string>();
     for (const row of rows) {
+      this.takeOver(row);
       const state = this.stateOf(row);
       const stand =
         state === "DONE" && row.reached ? REACHED[row.reached] : STANDS[state];
@@ -335,6 +342,7 @@ export class Changes {
     const isOpen = await this.deps.apps
       .mayRead(row.drive_id, viewer)
       .catch(() => false);
+    this.takeOver(row);
     const { state } = row;
     const isProposed = state === "PROPOSED";
     const able = isProposed ? await this.ableFor(row, viewer) : null;
@@ -393,6 +401,7 @@ export class Changes {
   }
 
   async tidy(): Promise<void> {
+    this.wake(0);
     const db = await this.deps.db();
     const now = this.deps.now();
     const since = isoOf(now - LOST_MS);
@@ -685,22 +694,48 @@ export class Changes {
     return this.looking;
   }
 
+  /** Looks after so long, or earlier when that was asked for already. */
   private wake(inMs: number): void {
-    if (!this.isOn) return;
+    const at = Date.now() + inMs;
+    if (!this.isOn || at >= this.wakesAt) return;
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.look(), inMs);
+    this.wakesAt = at;
+    this.timer = setTimeout(() => {
+      this.wakesAt = Infinity;
+      // A look that goes on already may have missed what this one is for.
+      void (this.looking ?? Promise.resolve()).then(() => this.look());
+    }, inMs);
     this.timer.unref();
   }
 
+  /** The server that followed it may be gone: whoever sees its card goes on. */
+  private takeOver({ reached, follow_at }: BotChangeRow): void {
+    const isLeft =
+      reached === "WAITING" &&
+      Date.parse(follow_at ?? "") < this.deps.now() - FOLLOW_LOOK_MS;
+    if (isLeft) this.wake(0);
+  }
+
   private async lookNow(): Promise<void> {
-    this.wake(FOLLOW_LOOK_MS);
+    try {
+      const next = await this.askDue();
+      if (next !== null) this.wake(next);
+    } catch (error) {
+      this.wake(FOLLOW_LOOK_MS);
+      throw error;
+    }
+  }
+
+  /** Asks about all that are due; gives how long the next has, if there is one. */
+  private async askDue(): Promise<number | null> {
     const db = await this.deps.db();
-    let next = FOLLOW_LOOK_MS;
+    let next: number | null = null;
     for (const row of await followed(db)) {
+      if (this.isStopped) return null;
       const now = this.deps.now();
       const due = Date.parse(row.follow_at ?? "") - now;
       if (due > 0) {
-        next = Math.min(next, due);
+        next = Math.min(next ?? due, due);
         continue;
       }
       const since = now - Date.parse(row.decided_at ?? row.at);
@@ -708,13 +743,13 @@ export class Changes {
         FOLLOW_MOST_MS,
         Math.max(FOLLOW_FIRST_MS, since / 2),
       );
+      next = Math.min(next ?? pause, pause);
       // Whoever moves it on asks: a server that stops now leaves it to the next.
       const follow_at = isoOf(now + pause);
       if (!(await moveFollowed(db, row, { follow_at }))) continue;
-      next = Math.min(next, pause);
       await this.follow({ ...row, follow_at }, since >= FOLLOW_FOR_MS);
     }
-    this.wake(next);
+    return next;
   }
 
   private async follow(row: BotChangeRow, isLast: boolean): Promise<void> {
