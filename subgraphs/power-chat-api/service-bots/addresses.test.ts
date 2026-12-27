@@ -152,14 +152,14 @@ describe("its address", () => {
     const world = await office();
     await world.put();
     await world.comeIn("The disk is full");
+    // Nothing is even noted down for it.
+    const noted = await world.store.createNamespace<EventsDB>(EVENTS_NAMESPACE);
+    expect(await noted.selectFrom("events").selectAll().execute()).toEqual([]);
     await world.gathered();
     expect(world.arrived()).toEqual(["The disk is full"]);
     expect(world.to.got).toEqual([]);
     expect(await world.events()).toEqual([]);
     expect(world.notes()).toEqual([]);
-    // Nothing is even noted down for it.
-    const noted = await world.store.createNamespace<EventsDB>(EVENTS_NAMESPACE);
-    expect(await noted.selectFrom("events").selectAll().execute()).toEqual([]);
   });
 
   it("is seen by nobody but its owner, once they signed in", async () => {
@@ -286,7 +286,7 @@ describe("its address", () => {
     Object.assign(api.authorizationService.config, { policy: "OPEN" });
     expect(await failure(world.renew())).toBe("NEEDS_SIGN_IN");
     await expect(world.renew()).rejects.toThrow(
-      "This server doesn't check who is writing",
+      "so no bot can have an address of its own here",
     );
   });
 
@@ -455,7 +455,7 @@ describe("what goes on to the service", () => {
     }
   });
 
-  it.each(["renewed", "taken away", "switched off"])(
+  it.each(["renewed", "taken away", "switched off", "about to be told of"])(
     "isn't what was put in the line in the very moment it was %s",
     async (what) => {
       const world = await passing({
@@ -467,8 +467,15 @@ describe("what goes on to the service", () => {
         await world.renew();
         await world.pass();
       } else if (what === "switched off") await world.pass(false);
-      else await world.callAs("powerChatDeleteOutgoingAddress");
+      else if (what === "taken away") {
+        await world.callAs("powerChatDeleteOutgoingAddress");
+      }
       const db = await world.db();
+      if (what === "about to be told of") {
+        // Another server ended it, and hasn't written the note yet.
+        const ends = { state: "STOPPING" } as const;
+        await db.updateTable("service_passing").set(ends).execute();
+      }
       // As if it had been noted right after what waits was ended.
       const again = { result: "WAITING", reason: null } as const;
       await db.updateTable("service_events").set(again).execute();
