@@ -1,0 +1,380 @@
+/** Reading a channel's messages: page by page, around one of them, by words, and in numbers. */
+import type { Context } from "@powerhousedao/reactor-api";
+import { GraphQLError } from "graphql";
+import { sql } from "kysely";
+import {
+  ARCHIVE_DRIVE_SLUG,
+  BUCKET_CAPACITY,
+} from "../../../processors/message-index/config.js";
+import type { Access } from "../access/access.js";
+import type { Callers } from "../access/callers.js";
+import { ArchiveDeletedError, isArchiveDeleted } from "../archive.js";
+import type { Tables } from "../core/tables.js";
+import { ms } from "../core/time.js";
+import type { MessageRow } from "../core/types.js";
+import type { ArchiveDrive } from "../places/archive-drive.js";
+import { decodeCursor, encodeCursor } from "./cursors.js";
+import type { Finding } from "./finding.js";
+
+/** What {@link History} needs of the rest of the chat. */
+export type HistoryDeps = {
+  readonly tables: Pick<Tables, "catchingUp" | "index">;
+  readonly callers: Pick<Callers, "actor">;
+  readonly archive: Pick<ArchiveDrive, "archiveReads">;
+  readonly finding: Pick<Finding, "channelTotal" | "toDtos">;
+  readonly access: Pick<
+    Access,
+    "assertCanReadChannel" | "assertCanUseServer" | "viewOf"
+  >;
+};
+
+/** Reads what was written. */
+export class History {
+  constructor(private readonly deps: HistoryDeps) {}
+
+  /** A page of a channel, as the caller may see it. */
+  async page(
+    request: Context,
+    args: {
+      serverId: string;
+      channelId: string;
+      before?: string | null | undefined;
+      after?: string | null | undefined;
+      limit?: number | null | undefined;
+      viewerId?: string | null | undefined;
+    },
+  ) {
+    await this.deps.access.assertCanUseServer(
+      args.serverId,
+      request,
+      this.deps.callers.actor(request, args.viewerId ?? ""),
+      "ANY",
+    );
+    await this.deps.access.assertCanReadChannel(
+      request.clients.read,
+      args.serverId,
+      args.channelId,
+      this.deps.callers.actor(request, args.viewerId ?? ""),
+    );
+    const start = performance.now();
+    const limit = Math.min(Math.max(args.limit ?? 50, 1), 200);
+    let query = this.deps.tables
+      .index()
+      .selectFrom("messages")
+      .selectAll()
+      .where("channel_id", "=", args.channelId);
+    let rows: MessageRow[];
+    let hasMore = false;
+    let hasNewer = false;
+    if (args.after) {
+      const [at, id] = decodeCursor(args.after);
+      query = query.where((eb) =>
+        eb(eb.refTuple("created_at", "message_id"), ">", eb.tuple(at, id)),
+      );
+      rows = await query
+        .orderBy("created_at", "asc")
+        .orderBy("message_id", "asc")
+        .limit(limit + 1)
+        .execute();
+      hasNewer = rows.length > limit;
+      rows = rows.slice(0, limit);
+      hasMore = true;
+    } else {
+      if (args.before) {
+        const [at, id] = decodeCursor(args.before);
+        query = query.where((eb) =>
+          eb(eb.refTuple("created_at", "message_id"), "<", eb.tuple(at, id)),
+        );
+      }
+      rows = await query
+        .orderBy("created_at", "desc")
+        .orderBy("message_id", "desc")
+        .limit(limit + 1)
+        .execute();
+      // Nothing written yet, or everything lost: not the same.
+      if (
+        rows.length === 0 &&
+        !args.before &&
+        (await isArchiveDeleted(
+          this.deps.archive.archiveReads(request.clients.read),
+        ))
+      ) {
+        throw new ArchiveDeletedError(ARCHIVE_DRIVE_SLUG);
+      }
+      hasMore = rows.length > limit;
+      rows = rows.slice(0, limit).reverse();
+    }
+    // A channel's rows all belong to one server; checking them here keeps
+    // the query on the (channel, time, id) index.
+    if (rows.some((row) => row.server_id !== args.serverId)) {
+      throw new GraphQLError("No channel of this server has this id.");
+    }
+    const [messages, totalInChannel, catchingUp] = await Promise.all([
+      this.deps.finding.toDtos(rows),
+      this.deps.finding.channelTotal(args.channelId),
+      // Older pages lack nothing.
+      !args.before && !hasNewer
+        ? this.deps.tables.catchingUp.inChannel(args.channelId)
+        : false,
+    ]);
+    return {
+      messages,
+      hasMore,
+      hasNewer,
+      cursor: rows[0] ? encodeCursor(rows[0]) : null,
+      totalInChannel,
+      tookMs: ms(start),
+      catchingUp,
+    };
+  }
+
+  /** The page of a channel that a message stands on. */
+  async around(
+    request: Context,
+    args: {
+      serverId: string;
+      messageId: string;
+      limit?: number | null | undefined;
+      viewerId?: string | null | undefined;
+    },
+  ) {
+    await this.deps.access.assertCanUseServer(
+      args.serverId,
+      request,
+      this.deps.callers.actor(request, args.viewerId ?? ""),
+      "ANY",
+    );
+    const start = performance.now();
+    const half = Math.min(Math.max(args.limit ?? 25, 1), 100);
+    const target = await this.deps.tables
+      .index()
+      .selectFrom("messages")
+      .selectAll()
+      .where("message_id", "=", args.messageId)
+      .executeTakeFirst();
+    if (!target || target.server_id !== args.serverId) {
+      throw new GraphQLError("No message of this server has this id.", {
+        extensions: { code: "MESSAGE_NOT_FOUND" },
+      });
+    }
+    await this.deps.access.assertCanReadChannel(
+      request.clients.read,
+      args.serverId,
+      target.channel_id,
+      this.deps.callers.actor(request, args.viewerId ?? ""),
+    );
+    const tuple = [target.created_at, target.message_id] as const;
+    const [older, newer] = await Promise.all([
+      this.deps.tables
+        .index()
+        .selectFrom("messages")
+        .selectAll()
+        .where("channel_id", "=", target.channel_id)
+        .where((eb) =>
+          eb(eb.refTuple("created_at", "message_id"), "<", eb.tuple(...tuple)),
+        )
+        .orderBy("created_at", "desc")
+        .orderBy("message_id", "desc")
+        .limit(half + 1)
+        .execute(),
+      this.deps.tables
+        .index()
+        .selectFrom("messages")
+        .selectAll()
+        .where("channel_id", "=", target.channel_id)
+        .where((eb) =>
+          eb(eb.refTuple("created_at", "message_id"), ">", eb.tuple(...tuple)),
+        )
+        .orderBy("created_at", "asc")
+        .orderBy("message_id", "asc")
+        .limit(half + 1)
+        .execute(),
+    ]);
+    const rows = [
+      ...older.slice(0, half).reverse(),
+      target,
+      ...newer.slice(0, half),
+    ];
+    const [messages, totalInChannel] = await Promise.all([
+      this.deps.finding.toDtos(rows),
+      this.deps.finding.channelTotal(target.channel_id),
+    ]);
+    return {
+      messages,
+      hasMore: older.length > half,
+      hasNewer: newer.length > half,
+      cursor: rows[0] ? encodeCursor(rows[0]) : null,
+      totalInChannel,
+      tookMs: ms(start),
+      catchingUp: null,
+    };
+  }
+
+  /** Messages with these words, in what the caller may read. */
+  async search(
+    request: Context,
+    args: {
+      serverId: string;
+      query: string;
+      channelId?: string | null | undefined;
+      limit?: number | null | undefined;
+      viewerId?: string | null | undefined;
+    },
+  ) {
+    await this.deps.access.assertCanUseServer(
+      args.serverId,
+      request,
+      this.deps.callers.actor(request, args.viewerId ?? ""),
+      "ANY",
+    );
+    const start = performance.now();
+    const limit = Math.min(Math.max(args.limit ?? 25, 1), 100);
+    let from: string | undefined;
+    const words: string[] = [];
+    for (const token of args.query.trim().split(/\s+/)) {
+      if (token.toLowerCase().startsWith("from:")) {
+        from = token.slice(5);
+        continue;
+      }
+      const word = token.replace(/[^\p{L}\p{N}_]/gu, "");
+      if (word) words.push(word.toLowerCase());
+    }
+    // Only what they may see is searched.
+    const { visible } = await this.deps.access.viewOf(
+      request.clients.read,
+      args.serverId,
+      this.deps.callers.actor(request, args.viewerId ?? ""),
+    );
+    const channelIds = args.channelId
+      ? [args.channelId].filter((id) => visible.has(id))
+      : [...visible];
+    if ((words.length === 0 && !from) || channelIds.length === 0) {
+      return {
+        messages: [],
+        total: 0,
+        totalCapped: false,
+        tookMs: ms(start),
+      };
+    }
+    let base = this.deps.tables
+      .index()
+      .selectFrom("messages")
+      .where("server_id", "=", args.serverId)
+      .where("channel_id", "in", channelIds)
+      .where("deleted", "=", false);
+    if (from) base = base.where("author_name", "ilike", `${from}%`);
+    if (words.length) {
+      const tsquery = words.map((w) => `${w}:*`).join(" & ");
+      base = base.where(
+        sql<boolean>`to_tsvector('simple', content) @@ to_tsquery('simple', ${tsquery})`,
+      );
+    }
+    const CAP = 10_000;
+    const [rows, counted] = await Promise.all([
+      base.selectAll().orderBy("created_at", "desc").limit(limit).execute(),
+      base
+        .select("message_id")
+        .limit(CAP + 1)
+        .execute(),
+    ]);
+    return {
+      messages: await this.deps.finding.toDtos(rows),
+      total: Math.min(counted.length, CAP),
+      totalCapped: counted.length > CAP,
+      tookMs: ms(start),
+    };
+  }
+
+  /** How much a server holds, for its overview. */
+  async stats(
+    request: Context,
+    args: {
+      serverId: string;
+      channelId?: string | null | undefined;
+      viewerId?: string | null | undefined;
+    },
+  ) {
+    await this.deps.access.assertCanUseServer(
+      args.serverId,
+      request,
+      this.deps.callers.actor(request, args.viewerId ?? ""),
+      "ANY",
+    );
+    const { visible } = await this.deps.access.viewOf(
+      request.clients.read,
+      args.serverId,
+      this.deps.callers.actor(request, args.viewerId ?? ""),
+    );
+    const start = performance.now();
+    const [perChannel, sealed, reactions, recent] = await Promise.all([
+      this.deps.tables
+        .index()
+        .selectFrom("buckets")
+        .select((eb) => [
+          "channel_id",
+          eb.fn.countAll<number>().as("buckets"),
+          eb.fn.sum<number>("message_count").as("messages"),
+        ])
+        .where("server_id", "=", args.serverId)
+        .groupBy("channel_id")
+        .execute(),
+      this.deps.tables
+        .index()
+        .selectFrom("buckets")
+        .select((eb) => eb.fn.countAll<number>().as("count"))
+        .where("server_id", "=", args.serverId)
+        .where("sealed", "=", true)
+        .executeTakeFirst(),
+      this.deps.tables
+        .index()
+        .selectFrom("reactions")
+        .select((eb) => eb.fn.countAll<number>().as("count"))
+        .executeTakeFirst(),
+      (args.channelId
+        ? this.deps.tables
+            .index()
+            .selectFrom("buckets")
+            .selectAll()
+            .where("server_id", "=", args.serverId)
+            .where("channel_id", "=", args.channelId)
+            .orderBy("sequence", "desc")
+            .limit(72)
+        : this.deps.tables
+            .index()
+            .selectFrom("buckets")
+            .selectAll()
+            .where("server_id", "=", args.serverId)
+            .orderBy("opened_at", "desc")
+            .orderBy("sequence", "desc")
+            .limit(160)
+      ).execute(),
+    ]);
+    const channels = perChannel
+      .filter((row) => visible.has(row.channel_id))
+      .map((row) => ({
+        channelId: row.channel_id,
+        buckets: Number(row.buckets),
+        messages: Number(row.messages ?? 0),
+      }));
+    return {
+      serverId: args.serverId,
+      messages: channels.reduce((sum, c) => sum + c.messages, 0),
+      buckets: channels.reduce((sum, c) => sum + c.buckets, 0),
+      sealedBuckets: Number(sealed?.count ?? 0),
+      reactions: Number(reactions?.count ?? 0),
+      bucketCapacity: BUCKET_CAPACITY,
+      channels,
+      recentBuckets: recent
+        .filter((b) => visible.has(b.channel_id))
+        .map((b) => ({
+          id: b.document_id,
+          channelId: b.channel_id,
+          sequence: b.sequence,
+          messageCount: b.message_count,
+          capacity: b.capacity,
+          sealed: b.sealed,
+        })),
+      tookMs: ms(start),
+    };
+  }
+}

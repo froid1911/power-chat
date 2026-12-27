@@ -37,6 +37,14 @@ import { Standing } from "./access/standing.js";
 import { Managing } from "./members/managing.js";
 import { Bans } from "./access/bans.js";
 import { Joining } from "./members/joining.js";
+import { LinkPreviews } from "./links/link-previews.js";
+import { Pinning } from "./messages/pinning.js";
+import { Files } from "./files/files.js";
+import { Gifs } from "./files/gifs.js";
+import { Posting } from "./messages/posting.js";
+import { MessageChanges } from "./messages/changing.js";
+import { History } from "./messages/history.js";
+import { Seeding } from "./messages/seeding.js";
 import { PowerChatApiSubgraph as Real } from "./index.js";
 
 /** Each part's name on the subgraph, its class, and its fields that tests use. */
@@ -77,6 +85,14 @@ const PARTS = {
   managing: [Managing],
   bans: [Bans],
   joining: [Joining],
+  links: [LinkPreviews, "previewsDb", "linkPictures", "previews"],
+  pinning: [Pinning, "pins"],
+  files: [Files],
+  gifs: [Gifs],
+  posting: [Posting],
+  changing: [MessageChanges],
+  history: [History],
+  seeding: [Seeding],
   // <list>
 } as const;
 

@@ -19,18 +19,12 @@ import {
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { generateId, ph, type PHDocument } from "document-model";
 import { GraphQLError } from "graphql";
-import { sql } from "kysely";
 import { ChatServer } from "../../document-models/chat-server/index.js";
 import { Conversation } from "../../document-models/conversation/index.js";
 import { Meeting } from "../../document-models/meeting/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import { APP_VERSION } from "../../editors/power-chat/lib/app-version.js";
-import { isCallNote } from "../../editors/power-chat/lib/call-note.js";
-import { chatLinkIn, linksIn } from "../../editors/power-chat/lib/links-in.js";
-import {
-  ARCHIVE_DRIVE_SLUG,
-  BUCKET_CAPACITY,
-} from "../../processors/message-index/config.js";
+import { ARCHIVE_DRIVE_SLUG } from "../../processors/message-index/config.js";
 import { serverAttachments } from "../../processors/message-index/server-attachments.js";
 import { serverWriter } from "../../processors/message-index/server-writer.js";
 import { Access } from "./access/access.js";
@@ -41,20 +35,10 @@ import { ChannelGrants } from "./access/channel-grants.js";
 import { DriveRights } from "./access/drive-rights.js";
 import { Entrance } from "./access/entrance.js";
 import { Standing } from "./access/standing.js";
-import { ArchiveDeletedError, isArchiveDeleted } from "./archive.js";
 import {
-  type AttachmentDto,
-  AttachmentInputError,
   blockedFileTypes,
-  CallBudget,
-  fileHeaders,
-  gifCallsPerHour,
-  type GifDto,
-  gifsOf,
   MAX_ATTACHMENTS,
   maxFileBytes,
-  normalizeGifQuery,
-  parseAttachments,
 } from "./attachments.js";
 import * as botAi from "./bot-ai/index.js";
 import { KeyBox } from "./bot-ai/index.js";
@@ -67,7 +51,6 @@ import {
   Bots,
   type By,
   isBotMember,
-  isBotMessageId,
   type MemberChange,
 } from "./bots/index.js";
 import { isNoJob, type JobsBy, noJob } from "./bots/jobs.js";
@@ -94,26 +77,26 @@ import {
   outcomesOf,
   rejection,
 } from "./core/documents.js";
-import { changed, serverUpdated } from "./core/events.js";
+import { serverUpdated } from "./core/events.js";
 import { OwnWriter } from "./core/own-writer.js";
 import { Tables } from "./core/tables.js";
-import { ms, now } from "./core/time.js";
-import type {
-  Clients,
-  LoadedServer,
-  MessageDto,
-  MessageRow,
-  ReadClient,
-  Reads,
-} from "./core/types.js";
+import { now } from "./core/time.js";
+import type { Clients, LoadedServer, ReadClient } from "./core/types.js";
+import { Files } from "./files/files.js";
+import { Gifs } from "./files/gifs.js";
+import { LinkPreviews } from "./links/link-previews.js";
 import { behindTheDoor, Lockouts, routesBehindTheDoor } from "./lockout.js";
 import { Joining } from "./members/joining.js";
 import { Managing } from "./members/managing.js";
 import { Names } from "./members/names.js";
 import { nameRefusal } from "./members/naming.js";
 import { Buckets } from "./messages/buckets.js";
-import { decodeCursor, encodeCursor } from "./messages/cursors.js";
+import { MessageChanges } from "./messages/changing.js";
 import { Finding } from "./messages/finding.js";
+import { History } from "./messages/history.js";
+import { Pinning } from "./messages/pinning.js";
+import { Posting } from "./messages/posting.js";
+import { Seeding } from "./messages/seeding.js";
 import { MessageStore } from "./messages/storing.js";
 import { bansOf, Door, everyBan, guestsAllowed } from "./moderation.js";
 import { asUser, mutateHere } from "./mutate-here.js";
@@ -137,25 +120,9 @@ import {
   type ServerState,
   visibleChannelIds,
 } from "./permissions.js";
-import { type PinPlace, Pins, PINS_NAMESPACE, type PinsDB } from "./pins.js";
 import { ArchiveDrive } from "./places/archive-drive.js";
 import { Servers } from "./places/servers.js";
-import {
-  type Looked,
-  looksUpLinks,
-  makePreview,
-  NO_PREVIEW,
-  pictureHeaders,
-  pictureKey,
-  Pictures,
-  type Preview,
-  Previews,
-  PREVIEWS_NAMESPACE,
-  type PreviewsDB,
-  setUpPreviews,
-} from "./previews.js";
 import { formerNames, rememberName } from "./profile-store.js";
-import { fetchPublic } from "./public-fetch.js";
 import { muteUntil, parseSubscription } from "./push-input.js";
 import {
   type Level,
@@ -190,12 +157,7 @@ import { BeingHere } from "./rooms/being-here.js";
 import { Ringing } from "./rooms/ringing.js";
 import { VoiceRooms } from "./rooms/voice-rooms.js";
 import { runPage } from "./run-page.js";
-import {
-  clamavConfig,
-  type ClamavConfig,
-  scanBytes,
-  type ScanResult,
-} from "./scan.js";
+import { clamavConfig } from "./scan.js";
 import {
   PowerChatBanEffect,
   PowerChatBot,
@@ -250,7 +212,6 @@ import {
   PowerChatWebhookFace,
   PowerChatWebhookSignature,
 } from "./schema.js";
-import { CAST, generateMessages } from "./seed-content.js";
 import { objectStorage, storageConfig } from "./storage.js";
 import { summarizedBy, summarizer, summaryConfig } from "./summary.js";
 import { TalkList } from "./talks/listing.js";
@@ -290,33 +251,11 @@ import {
   type WebhooksDB,
 } from "./webhook-store.js";
 import { MAX_TAKEN_IN, Webhooks } from "./webhooks.js";
-type BucketAction = Parameters<Clients["write"]["execute"]>[2][number];
-/** A preview as the app gets it: its picture by a path on this Switchboard. */
-type ShownPreview = Omit<Preview, "picture"> & {
-  link: string;
-  picture:
-    | (Omit<NonNullable<Preview["picture"]>, "url"> & { path: string })
-    | null;
-  message: MessageDto | null;
-};
-/** Messages whose links one request may ask about. */
-const MAX_PREVIEWED = 100;
-/** How long such a request waits for sites that answer slowly. */
-const PREVIEW_WAIT_MS = 2500;
-/**
- * How many previews one person closes or puts back in a minute. By hand
- * nobody gets there: it is one a second for a minute, each on another ×.
- * A script does, and each change makes everyone who sees the message ask.
- */
-const PREVIEW_CHANGES_A_MINUTE = 60;
-/** The same for messages that one person pins or unpins. */
-const PIN_CHANGES_A_MINUTE = 60;
 /**
  * When notifications go on after a restart: open windows report every 15
  * seconds, so by then it is known again who uses the chat.
  */
 const RESUME_PUSHES_AFTER_MS = 20_000;
-const MAX_SEED_PER_CALL = 25_000;
 
 const notInCall = () =>
   new GraphQLError("Join the room first.", {
@@ -690,6 +629,112 @@ export class PowerChatApiSubgraph extends Subgraph {
           names: this.names,
           talks: this.talks,
           standing: this.standing,
+        }),
+    );
+  }
+
+  get links(): LinkPreviews {
+    return this.part(
+      "links",
+      () =>
+        new LinkPreviews({
+          relationalDb: this.relationalDb,
+          callers: this.callers,
+          finding: this.finding,
+          access: this.access,
+          picturesPath: () => this.picturesPath,
+        }),
+    );
+  }
+
+  get pinning(): Pinning {
+    return this.part(
+      "pinning",
+      () =>
+        new Pinning({
+          relationalDb: this.relationalDb,
+          servers: this.servers,
+          finding: this.finding,
+          access: this.access,
+        }),
+    );
+  }
+
+  get files(): Files {
+    return this.part(
+      "files",
+      () =>
+        new Files({
+          finding: this.finding,
+          access: this.access,
+          bots: () => this.bots,
+        }),
+    );
+  }
+
+  get gifs(): Gifs {
+    return this.part("gifs", () => new Gifs());
+  }
+
+  get posting(): Posting {
+    return this.part(
+      "posting",
+      () =>
+        new Posting({
+          callers: this.callers,
+          servers: this.servers,
+          finding: this.finding,
+          access: this.access,
+          names: this.names,
+          messages: this.messages,
+          telling: this.telling,
+          bots: () => this.bots,
+          outgoing: () => this.outgoing,
+        }),
+    );
+  }
+
+  get changing(): MessageChanges {
+    return this.part(
+      "changing",
+      () =>
+        new MessageChanges({
+          callers: this.callers,
+          servers: this.servers,
+          finding: this.finding,
+          access: this.access,
+          messages: this.messages,
+          links: this.links,
+          pinning: this.pinning,
+          bots: () => this.bots,
+        }),
+    );
+  }
+
+  get history(): History {
+    return this.part(
+      "history",
+      () =>
+        new History({
+          tables: this.tables,
+          callers: this.callers,
+          archive: this.archive,
+          finding: this.finding,
+          access: this.access,
+        }),
+    );
+  }
+
+  get seeding(): Seeding {
+    return this.part(
+      "seeding",
+      () =>
+        new Seeding({
+          tables: this.tables,
+          callers: this.callers,
+          servers: this.servers,
+          access: this.access,
+          buckets: this.buckets,
         }),
     );
   }
@@ -1512,7 +1557,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         "files/:messageId/:fileId",
         { auth: "renown-optional", body: "none" },
         (request, ctx) =>
-          this.serveFile(
+          this.files.serveFile(
             ctx.params.messageId,
             ctx.params.fileId,
             ctx.user?.address,
@@ -1531,7 +1576,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         "previews/:messageId/:picture",
         { auth: "renown-optional", body: "none" },
         (request, ctx) =>
-          this.serveLinkPicture(
+          this.links.serveLinkPicture(
             ctx.params.messageId,
             ctx.params.picture,
             ctx.user?.address,
@@ -1722,320 +1767,6 @@ export class PowerChatApiSubgraph extends Subgraph {
     await super.onDisconnect();
   }
 
-  // ── what links lead to ──────────────────────────────────────────────────
-
-  private previewsDb: Promise<IRelationalDb<PreviewsDB>> | null = null;
-
-  private readonly linkPictures = new Pictures();
-  private readonly previews = new Previews(
-    () => {
-      this.previewsDb ??= (async () => {
-        const db =
-          await this.relationalDb.createNamespace<PreviewsDB>(
-            PREVIEWS_NAMESPACE,
-          );
-        await setUpPreviews(db);
-        return db;
-      })().catch((error: unknown) => {
-        this.previewsDb = null;
-        throw error;
-      });
-      return this.previewsDb;
-    },
-    (link) =>
-      makePreview(link, {
-        get: fetchPublic,
-        picture: (url) => this.linkPictures.of(url),
-      }),
-  );
-
-  /** What the links in these messages lead to, for someone who may read them. */
-  async previewsOf(
-    messageIds: readonly string[],
-    address: string | undefined,
-    claimed: string,
-  ) {
-    const mayRead = this.access.readerOf(address, claimed);
-    const readable = async (ids: readonly string[]) => {
-      const messages = await this.finding.findMessages([...new Set(ids)]);
-      const may = await Promise.all(
-        messages.map((message) => mayRead(message).catch(() => false)),
-      );
-      return messages.filter((_, i) => may[i]);
-    };
-    const asked = await readable(messageIds.slice(0, MAX_PREVIEWED));
-    const closed = await this.previews
-      .closedFor(
-        asked.map(({ id }) => id),
-        this.callers.actorFor(address, claimed),
-      )
-      .catch(() => null);
-    if (!closed) {
-      // Rather none for now than one that its author took away: the app
-      // asks again for what is pending.
-      return asked.map(({ id, content }) => ({
-        messageId: id,
-        pending: linksIn(content).length > 0,
-        previews: [],
-      }));
-    }
-    const messages = asked.map(({ id, authorId, content }) => ({
-      id,
-      authorId,
-      links: linksIn(content).filter(
-        (link) =>
-          !closed(id, link) &&
-          // A bot may have made it up, or been talked into it: looking there
-          // would tell whoever runs that site what is in the address.
-          (!isBotMember(authorId) || chatLinkIn(link) !== null),
-      ),
-    }));
-    // A link into a chat leads to a message here, or to nothing one can see.
-    const web = new Map<string, string>();
-    const intoChat = new Map<string, string | null>();
-    for (const { authorId, links } of messages) {
-      for (const link of links) {
-        const chat = chatLinkIn(link);
-        if (chat) intoChat.set(link, chat.messageId);
-        else if (!web.has(link)) web.set(link, authorId);
-      }
-    }
-    const [pages, linked] = await Promise.all([
-      looksUpLinks()
-        ? this.previews.of(web, PREVIEW_WAIT_MS)
-        : new Map<string, Looked>(),
-      readable([...intoChat.values()].filter((id) => id !== null)),
-    ]);
-    const byId = new Map(linked.map((message) => [message.id, message]));
-    return messages.map(({ id, links }) => ({
-      messageId: id,
-      pending: links.some((link) => pages.get(link)?.pending),
-      previews: links.flatMap((link): ShownPreview[] => {
-        const page = pages.get(link)?.found;
-        if (page) return [this.shownPreview(id, link, page)];
-        const message = byId.get(intoChat.get(link) ?? "");
-        return message ? [{ ...NO_PREVIEW, link, picture: null, message }] : [];
-      }),
-    }));
-  }
-
-  /**
-   * Closes the preview of a link, or puts it back: for everyone on the
-   * caller's own message, and only for the caller on someone else's. Says
-   * whether that changed anything; only then are the others told.
-   */
-  async closePreview(
-    messageId: string,
-    link: string,
-    closed: boolean,
-    address: string | undefined,
-    claimed: string,
-  ): Promise<boolean> {
-    const caller = this.callers.actorFor(address, claimed);
-    const pace = (cache().previewChanges ??= new Pace(
-      PREVIEW_CHANGES_A_MINUTE,
-      60_000,
-    ));
-    if (caller && !pace.allows(caller, Date.now())) {
-      throw new GraphQLError(
-        "That's a lot of previews in a minute. Try again a little later.",
-        { extensions: { code: "TOO_MANY_PREVIEWS" } },
-      );
-    }
-    const message = await this.finding.findMessage(messageId);
-    // A chat that can't be loaded is one that can't be read.
-    const mayRead = (of: MessageDto) =>
-      this.access
-        .readerOf(
-          address,
-          claimed,
-        )(of)
-        .catch(() => false);
-    if (
-      !caller ||
-      !message ||
-      !(await mayRead(message)) ||
-      !linksIn(message.content).includes(link)
-    ) {
-      throw new GraphQLError("This preview isn't there any more.", {
-        extensions: { code: "PREVIEW_NOT_FOUND" },
-      });
-    }
-    const own = message.authorId === caller;
-    const changed = await this.previews.close(
-      messageId,
-      link,
-      own ? "" : caller,
-      closed,
-    );
-    if (!changed) return false;
-    const { serverId, channelId } = message;
-    publish({
-      kind: "PREVIEWS",
-      serverId,
-      channelId,
-      messageId,
-      at: now(),
-      ...(own ? {} : { only: caller }),
-    });
-    return true;
-  }
-
-  /** What was closed on a message goes with it. */
-  async forgetPreviewsOf(messageId: string): Promise<void> {
-    // It is only tidying: the message is deleted whether this works or not.
-    await this.previews.forget(messageId).catch(() => undefined);
-  }
-
-  private shownPreview(
-    messageId: string,
-    link: string,
-    { picture, ...page }: Preview,
-  ): ShownPreview {
-    const shown = { ...page, link, picture: null, message: null };
-    if (!picture || !this.picturesPath) return shown;
-    const { url, ...shape } = picture;
-    const path = [this.picturesPath, encodeURIComponent(messageId)];
-    path.push(pictureKey(url));
-    return { ...shown, picture: { ...shape, path: path.join("/") } };
-  }
-
-  /**
-   * The picture of a page that a message links to, for its readers: whoever
-   * runs the site doesn't learn who they are.
-   */
-  async serveLinkPicture(
-    messageId: string,
-    key: string,
-    address: string | undefined,
-    claimed: string,
-  ): Promise<Response> {
-    const missing = () =>
-      Response.json({ error: "No such picture." }, { status: 404 });
-    const message = await this.finding.findMessage(messageId);
-    if (!message || !looksUpLinks()) return missing();
-    if (!(await this.access.readerOf(address, claimed)(message)))
-      return missing();
-    const web = new Map(
-      linksIn(message.content)
-        .filter((link) => !chatLinkIn(link))
-        .map((link) => [link, message.authorId]),
-    );
-    const url = [...(await this.previews.of(web, PREVIEW_WAIT_MS)).values()]
-      .map(({ found }) => found?.picture?.url)
-      .find((address) => address && pictureKey(address) === key);
-    const picture = url
-      ? await this.linkPictures.of(url).catch(() => null)
-      : null;
-    if (!picture) return missing();
-    // The same bytes for everyone who asks: a copy each would stay for as
-    // long as someone is slow to read theirs.
-    const bytes = new ReadableStream<Uint8Array>({
-      start(stream) {
-        stream.enqueue(picture.bytes);
-        stream.close();
-      },
-    });
-    return new Response(bytes, { headers: pictureHeaders(picture) });
-  }
-
-  // ── pinned messages ─────────────────────────────────────────────────────
-
-  readonly pins = new Pins<MessageDto>(
-    () => this.relationalDb.createNamespace<PinsDB>(PINS_NAMESPACE),
-    (ids) => this.finding.messagesNow(ids),
-  );
-
-  /** What is pinned in a channel, for someone who may read it. */
-  async pinsIn(
-    read: Reads,
-    place: PinPlace,
-    withMessages: boolean,
-  ): Promise<
-    Array<{
-      messageId: string;
-      pinnedById: string;
-      pinnedByName: string;
-      pinnedAt: string;
-      message: MessageDto | null;
-    }>
-  > {
-    const pins = await this.pins.of(place);
-    if (pins.length === 0) return [];
-    const { state } = await this.servers.loadServer(read, place.serverId);
-    const names = new Map(state.members.map((m) => [m.id, m.name]));
-    return pins.map(({ pin, message }) => ({
-      messageId: message.id,
-      pinnedById: pin.pinned_by,
-      pinnedByName: names.get(pin.pinned_by) ?? pin.pinned_by_name,
-      pinnedAt: pin.pinned_at,
-      message: withMessages ? message : null,
-    }));
-  }
-
-  /**
-   * Pins a message, or takes its pin away: for whoever may manage messages in
-   * a chat server, and for everyone in a conversation. Says whether that
-   * changed anything; only then are the others told.
-   */
-  async setPin(
-    read: Reads,
-    serverId: string,
-    messageId: string,
-    pinned: boolean,
-    actor: string,
-  ): Promise<boolean> {
-    const state = await this.access.requireMember(read, serverId, actor);
-    const { conversation } = await this.servers.loadServer(read, serverId);
-    if (conversation) await this.access.assertNotBlocked(conversation, actor);
-    else if (!can(state, actor, "MANAGE_MESSAGES")) {
-      throw new ForbiddenError("to pin messages here");
-    }
-    const pace = (cache().pinChanges ??= new Pace(
-      PIN_CHANGES_A_MINUTE,
-      60_000,
-    ));
-    if (!pace.allows(actor, Date.now())) {
-      throw new GraphQLError(
-        "That's a lot of pins in a minute. Try again a little later.",
-        { extensions: { code: "TOO_MANY_PINS" } },
-      );
-    }
-    const [message] = await this.finding.messagesNow([messageId]);
-    if (
-      message?.serverId !== serverId ||
-      message.deleted ||
-      !visibleChannelIds(state, actor).has(message.channelId)
-    ) {
-      throw new GraphQLError("This message isn't there any more.", {
-        extensions: { code: "MESSAGE_NOT_FOUND" },
-      });
-    }
-    if (pinned && isCallNote(messageId)) {
-      throw new GraphQLError("What a call left here can't be pinned.", {
-        extensions: { code: "NOT_PINNABLE" },
-      });
-    }
-    const { channelId } = message;
-    const changed = await withLock(`pins:${serverId}:${channelId}`, () =>
-      pinned
-        ? this.pins.add({
-            message_id: messageId,
-            server_id: serverId,
-            channel_id: channelId,
-            pinned_by: actor,
-            pinned_by_name:
-              state.members.find((m) => m.id === actor)?.name ?? "",
-            pinned_at: now(),
-          })
-        : this.pins.remove(messageId),
-    );
-    if (changed) {
-      publish({ kind: "PINS", serverId, channelId, messageId, at: now() });
-    }
-    return changed;
-  }
-
   /** What the app may offer here: files, and GIF search. */
   features() {
     const transcription = transcriptionConfig();
@@ -2185,7 +1916,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         const scanner = clamavConfig();
         if (scanner) {
           const { bucketId } = message;
-          const verdict = await this.verdictFor(
+          const verdict = await this.files.verdictFor(
             client,
             bucketId,
             whole,
@@ -2667,201 +2398,6 @@ export class PowerChatApiSubgraph extends Subgraph {
     );
   }
 
-  /**
-   * ClamAV's verdict on a file, asked once per content: the same bytes in
-   * any message share it. A scan that fails is forgotten, to be tried again.
-   */
-  async verdictFor(
-    client: NonNullable<ReturnType<typeof serverAttachments>>,
-    documentId: string,
-    file: AttachmentDto,
-    config: ClamavConfig,
-  ): Promise<ScanResult> {
-    const scans = (cache().scans ??= new Map<string, Promise<ScanResult>>());
-    let verdict = scans.get(file.ref);
-    if (!verdict) {
-      verdict = (async () => {
-        const { blob } = await client.downloadBlob({
-          documentId,
-          ref: file.ref as `attachment://v${number}:${string}`,
-        });
-        const bytes = new Uint8Array(await blob.arrayBuffer());
-        try {
-          return await scanBytes(config, bytes);
-        } catch (error) {
-          throw Object.assign(new Error((error as Error).message), {
-            name: "ScanUnavailable",
-          });
-        }
-      })();
-      scans.set(file.ref, verdict);
-      verdict.catch(() => scans.delete(file.ref));
-      if (scans.size > 5000) {
-        const oldest = scans.keys().next().value;
-        if (oldest !== undefined) scans.delete(oldest);
-      }
-    }
-    return verdict;
-  }
-
-  /**
-   * A file of a message, or of a bot's task that is still in its room alone:
-   * that one goes by the task's card.
-   */
-  private async fileAt(messageId: string, fileId: string) {
-    const message = await this.finding.findMessage(messageId);
-    if (!message || message.deleted) return null;
-    const file = message.attachments.find((a) => a.id === fileId);
-    if (file) return { at: message, file, documentId: message.bucketId };
-    const made = await this.bots.fileOfCard(messageId, fileId);
-    return (
-      made && { at: message, file: made.file, documentId: made.task.place_id }
-    );
-  }
-
-  /**
-   * Streams one file of a message to whoever may read it: a reader of the
-   * chat's drive who can see the message's channel. Every refusal looks like
-   * a missing file, so none reveals that a file exists.
-   */
-  async serveFile(
-    messageId: string,
-    fileId: string,
-    address: string | undefined,
-    claimed: string,
-  ): Promise<Response> {
-    const missing = () =>
-      Response.json({ error: "No such file." }, { status: 404 });
-    const found = await this.fileAt(messageId, fileId);
-    if (!found) return missing();
-    const { at, file, documentId } = found;
-    if (!(await this.access.readerOf(address, claimed)(at))) return missing();
-    const client = serverAttachments();
-    if (!client) {
-      return Response.json(
-        { error: "This Switchboard doesn't serve files." },
-        { status: 503 },
-      );
-    }
-    try {
-      const scanner = clamavConfig();
-      if (scanner) {
-        const verdict = await this.verdictFor(
-          client,
-          documentId,
-          file,
-          scanner,
-        );
-        if (!verdict.clean) {
-          console.warn(
-            `[power-chat] blocked ${file.ref} in message ${messageId}: ${verdict.signature}`,
-          );
-          return Response.json(
-            {
-              error: "This file was blocked: it looks infected.",
-              blocked: true,
-            },
-            { status: 451 },
-          );
-        }
-      }
-      const { body } = await client.download({
-        documentId,
-        ref: file.ref as `attachment://v${number}:${string}`,
-      });
-      return new Response(body, { headers: fileHeaders(file) });
-    } catch (error) {
-      if ((error as Error).name === "ScanUnavailable") {
-        // Set up to scan but can't: hold the file back rather than serve it unchecked.
-        console.warn(
-          `[power-chat] couldn't scan ${file.ref}: ${(error as Error).message}`,
-        );
-        return Response.json(
-          {
-            error:
-              "The file couldn't be checked for viruses right now. Try again later.",
-          },
-          { status: 503 },
-        );
-      }
-      if ((error as Error).name === "AttachmentPending") {
-        // Still uploading: the app tries again shortly.
-        return Response.json(
-          { error: "The file is still uploading.", pending: true },
-          { status: 409, headers: { "retry-after": "2" } },
-        );
-      }
-      if ((error as Error).name === "AttachmentNotFound") return missing();
-      throw error;
-    }
-  }
-
-  // ── GIFs ────────────────────────────────────────────────────────────────
-
-  /**
-   * Giphy search, or trending GIFs for an empty query. A key allows few calls
-   * an hour, shared by everyone on this Switchboard, so answers are kept for
-   * an hour and calls are budgeted; past the budget, an older answer is
-   * served when there is one.
-   */
-  async searchGifs(
-    key: string,
-    query: string,
-    limit: number,
-  ): Promise<GifDto[]> {
-    const q = normalizeGifQuery(query);
-    const cacheKey = `${q}|${limit}`;
-    const gifCache = (cache().gifs ??= new Map<
-      string,
-      { at: number; gifs: GifDto[] }
-    >());
-    const budget = (cache().gifBudget ??= new CallBudget(gifCallsPerHour()));
-    const hit = gifCache.get(cacheKey);
-    if (hit && Date.now() - hit.at < 60 * 60_000) return hit.gifs;
-    const resting = () => {
-      const minutes = Math.max(1, Math.ceil(budget.waitMs() / 60_000));
-      return new GraphQLError(
-        `GIF search is taking a break. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
-        {
-          extensions: { code: "GIFS_RATE_LIMITED", retryAfterMinutes: minutes },
-        },
-      );
-    };
-    if (!budget.take()) {
-      if (hit) return hit.gifs;
-      throw resting();
-    }
-    const url = new URL(
-      `https://api.giphy.com/v1/gifs/${q ? "search" : "trending"}`,
-    );
-    url.searchParams.set("api_key", key);
-    url.searchParams.set("limit", String(limit));
-    url.searchParams.set("rating", process.env.GIPHY_RATING ?? "r");
-    url.searchParams.set("bundle", "messaging_non_clips");
-    if (q) url.searchParams.set("q", q);
-    const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
-    if (response.status === 429) {
-      budget.block();
-      if (hit) return hit.gifs;
-      throw resting();
-    }
-    if (!response.ok) {
-      if (hit) return hit.gifs;
-      throw new GraphQLError("GIF search is unavailable right now.", {
-        extensions: { code: "GIFS_UNAVAILABLE" },
-      });
-    }
-    const gifs = gifsOf(await response.json());
-    // Keep the 500 most recent searches.
-    gifCache.delete(cacheKey);
-    gifCache.set(cacheKey, { at: Date.now(), gifs });
-    if (gifCache.size > 500) {
-      const oldest = gifCache.keys().next().value;
-      if (oldest !== undefined) gifCache.delete(oldest);
-    }
-    return gifs;
-  }
-
   /** A bot's task, for whoever can read where it is. Null for all others. */
   async taskFor(request: Context, taskId: string, claimed: string) {
     const task = await this.bots.taskRow(taskId);
@@ -2905,707 +2441,6 @@ export class PowerChatApiSubgraph extends Subgraph {
     return { ...at, person: { id: viewer, name } };
   }
 
-  /** A page of a channel, as the caller may see it. */
-  async page(
-    request: Context,
-    args: {
-      serverId: string;
-      channelId: string;
-      before?: string | null | undefined;
-      after?: string | null | undefined;
-      limit?: number | null | undefined;
-      viewerId?: string | null | undefined;
-    },
-  ) {
-    await this.access.assertCanUseServer(
-      args.serverId,
-      request,
-      this.callers.actor(request, args.viewerId ?? ""),
-      "ANY",
-    );
-    await this.access.assertCanReadChannel(
-      request.clients.read,
-      args.serverId,
-      args.channelId,
-      this.callers.actor(request, args.viewerId ?? ""),
-    );
-    const start = performance.now();
-    const limit = Math.min(Math.max(args.limit ?? 50, 1), 200);
-    let query = this.tables
-      .index()
-      .selectFrom("messages")
-      .selectAll()
-      .where("channel_id", "=", args.channelId);
-    let rows: MessageRow[];
-    let hasMore = false;
-    let hasNewer = false;
-    if (args.after) {
-      const [at, id] = decodeCursor(args.after);
-      query = query.where((eb) =>
-        eb(eb.refTuple("created_at", "message_id"), ">", eb.tuple(at, id)),
-      );
-      rows = await query
-        .orderBy("created_at", "asc")
-        .orderBy("message_id", "asc")
-        .limit(limit + 1)
-        .execute();
-      hasNewer = rows.length > limit;
-      rows = rows.slice(0, limit);
-      hasMore = true;
-    } else {
-      if (args.before) {
-        const [at, id] = decodeCursor(args.before);
-        query = query.where((eb) =>
-          eb(eb.refTuple("created_at", "message_id"), "<", eb.tuple(at, id)),
-        );
-      }
-      rows = await query
-        .orderBy("created_at", "desc")
-        .orderBy("message_id", "desc")
-        .limit(limit + 1)
-        .execute();
-      // Nothing written yet, or everything lost: not the same.
-      if (
-        rows.length === 0 &&
-        !args.before &&
-        (await isArchiveDeleted(
-          this.archive.archiveReads(request.clients.read),
-        ))
-      ) {
-        throw new ArchiveDeletedError(ARCHIVE_DRIVE_SLUG);
-      }
-      hasMore = rows.length > limit;
-      rows = rows.slice(0, limit).reverse();
-    }
-    // A channel's rows all belong to one server; checking them here keeps
-    // the query on the (channel, time, id) index.
-    if (rows.some((row) => row.server_id !== args.serverId)) {
-      throw new GraphQLError("No channel of this server has this id.");
-    }
-    const [messages, totalInChannel, catchingUp] = await Promise.all([
-      this.finding.toDtos(rows),
-      this.finding.channelTotal(args.channelId),
-      // Older pages lack nothing.
-      !args.before && !hasNewer
-        ? this.tables.catchingUp.inChannel(args.channelId)
-        : false,
-    ]);
-    return {
-      messages,
-      hasMore,
-      hasNewer,
-      cursor: rows[0] ? encodeCursor(rows[0]) : null,
-      totalInChannel,
-      tookMs: ms(start),
-      catchingUp,
-    };
-  }
-
-  /** The page of a channel that a message stands on. */
-  async around(
-    request: Context,
-    args: {
-      serverId: string;
-      messageId: string;
-      limit?: number | null | undefined;
-      viewerId?: string | null | undefined;
-    },
-  ) {
-    await this.access.assertCanUseServer(
-      args.serverId,
-      request,
-      this.callers.actor(request, args.viewerId ?? ""),
-      "ANY",
-    );
-    const start = performance.now();
-    const half = Math.min(Math.max(args.limit ?? 25, 1), 100);
-    const target = await this.tables
-      .index()
-      .selectFrom("messages")
-      .selectAll()
-      .where("message_id", "=", args.messageId)
-      .executeTakeFirst();
-    if (!target || target.server_id !== args.serverId) {
-      throw new GraphQLError("No message of this server has this id.", {
-        extensions: { code: "MESSAGE_NOT_FOUND" },
-      });
-    }
-    await this.access.assertCanReadChannel(
-      request.clients.read,
-      args.serverId,
-      target.channel_id,
-      this.callers.actor(request, args.viewerId ?? ""),
-    );
-    const tuple = [target.created_at, target.message_id] as const;
-    const [older, newer] = await Promise.all([
-      this.tables
-        .index()
-        .selectFrom("messages")
-        .selectAll()
-        .where("channel_id", "=", target.channel_id)
-        .where((eb) =>
-          eb(eb.refTuple("created_at", "message_id"), "<", eb.tuple(...tuple)),
-        )
-        .orderBy("created_at", "desc")
-        .orderBy("message_id", "desc")
-        .limit(half + 1)
-        .execute(),
-      this.tables
-        .index()
-        .selectFrom("messages")
-        .selectAll()
-        .where("channel_id", "=", target.channel_id)
-        .where((eb) =>
-          eb(eb.refTuple("created_at", "message_id"), ">", eb.tuple(...tuple)),
-        )
-        .orderBy("created_at", "asc")
-        .orderBy("message_id", "asc")
-        .limit(half + 1)
-        .execute(),
-    ]);
-    const rows = [
-      ...older.slice(0, half).reverse(),
-      target,
-      ...newer.slice(0, half),
-    ];
-    const [messages, totalInChannel] = await Promise.all([
-      this.finding.toDtos(rows),
-      this.finding.channelTotal(target.channel_id),
-    ]);
-    return {
-      messages,
-      hasMore: older.length > half,
-      hasNewer: newer.length > half,
-      cursor: rows[0] ? encodeCursor(rows[0]) : null,
-      totalInChannel,
-      tookMs: ms(start),
-      catchingUp: null,
-    };
-  }
-
-  /** Messages with these words, in what the caller may read. */
-  async search(
-    request: Context,
-    args: {
-      serverId: string;
-      query: string;
-      channelId?: string | null | undefined;
-      limit?: number | null | undefined;
-      viewerId?: string | null | undefined;
-    },
-  ) {
-    await this.access.assertCanUseServer(
-      args.serverId,
-      request,
-      this.callers.actor(request, args.viewerId ?? ""),
-      "ANY",
-    );
-    const start = performance.now();
-    const limit = Math.min(Math.max(args.limit ?? 25, 1), 100);
-    let from: string | undefined;
-    const words: string[] = [];
-    for (const token of args.query.trim().split(/\s+/)) {
-      if (token.toLowerCase().startsWith("from:")) {
-        from = token.slice(5);
-        continue;
-      }
-      const word = token.replace(/[^\p{L}\p{N}_]/gu, "");
-      if (word) words.push(word.toLowerCase());
-    }
-    // Only what they may see is searched.
-    const { visible } = await this.access.viewOf(
-      request.clients.read,
-      args.serverId,
-      this.callers.actor(request, args.viewerId ?? ""),
-    );
-    const channelIds = args.channelId
-      ? [args.channelId].filter((id) => visible.has(id))
-      : [...visible];
-    if ((words.length === 0 && !from) || channelIds.length === 0) {
-      return {
-        messages: [],
-        total: 0,
-        totalCapped: false,
-        tookMs: ms(start),
-      };
-    }
-    let base = this.tables
-      .index()
-      .selectFrom("messages")
-      .where("server_id", "=", args.serverId)
-      .where("channel_id", "in", channelIds)
-      .where("deleted", "=", false);
-    if (from) base = base.where("author_name", "ilike", `${from}%`);
-    if (words.length) {
-      const tsquery = words.map((w) => `${w}:*`).join(" & ");
-      base = base.where(
-        sql<boolean>`to_tsvector('simple', content) @@ to_tsquery('simple', ${tsquery})`,
-      );
-    }
-    const CAP = 10_000;
-    const [rows, counted] = await Promise.all([
-      base.selectAll().orderBy("created_at", "desc").limit(limit).execute(),
-      base
-        .select("message_id")
-        .limit(CAP + 1)
-        .execute(),
-    ]);
-    return {
-      messages: await this.finding.toDtos(rows),
-      total: Math.min(counted.length, CAP),
-      totalCapped: counted.length > CAP,
-      tookMs: ms(start),
-    };
-  }
-
-  /** How much a server holds, for its overview. */
-  async stats(
-    request: Context,
-    args: {
-      serverId: string;
-      channelId?: string | null | undefined;
-      viewerId?: string | null | undefined;
-    },
-  ) {
-    await this.access.assertCanUseServer(
-      args.serverId,
-      request,
-      this.callers.actor(request, args.viewerId ?? ""),
-      "ANY",
-    );
-    const { visible } = await this.access.viewOf(
-      request.clients.read,
-      args.serverId,
-      this.callers.actor(request, args.viewerId ?? ""),
-    );
-    const start = performance.now();
-    const [perChannel, sealed, reactions, recent] = await Promise.all([
-      this.tables
-        .index()
-        .selectFrom("buckets")
-        .select((eb) => [
-          "channel_id",
-          eb.fn.countAll<number>().as("buckets"),
-          eb.fn.sum<number>("message_count").as("messages"),
-        ])
-        .where("server_id", "=", args.serverId)
-        .groupBy("channel_id")
-        .execute(),
-      this.tables
-        .index()
-        .selectFrom("buckets")
-        .select((eb) => eb.fn.countAll<number>().as("count"))
-        .where("server_id", "=", args.serverId)
-        .where("sealed", "=", true)
-        .executeTakeFirst(),
-      this.tables
-        .index()
-        .selectFrom("reactions")
-        .select((eb) => eb.fn.countAll<number>().as("count"))
-        .executeTakeFirst(),
-      (args.channelId
-        ? this.tables
-            .index()
-            .selectFrom("buckets")
-            .selectAll()
-            .where("server_id", "=", args.serverId)
-            .where("channel_id", "=", args.channelId)
-            .orderBy("sequence", "desc")
-            .limit(72)
-        : this.tables
-            .index()
-            .selectFrom("buckets")
-            .selectAll()
-            .where("server_id", "=", args.serverId)
-            .orderBy("opened_at", "desc")
-            .orderBy("sequence", "desc")
-            .limit(160)
-      ).execute(),
-    ]);
-    const channels = perChannel
-      .filter((row) => visible.has(row.channel_id))
-      .map((row) => ({
-        channelId: row.channel_id,
-        buckets: Number(row.buckets),
-        messages: Number(row.messages ?? 0),
-      }));
-    return {
-      serverId: args.serverId,
-      messages: channels.reduce((sum, c) => sum + c.messages, 0),
-      buckets: channels.reduce((sum, c) => sum + c.buckets, 0),
-      sealedBuckets: Number(sealed?.count ?? 0),
-      reactions: Number(reactions?.count ?? 0),
-      bucketCapacity: BUCKET_CAPACITY,
-      channels,
-      recentBuckets: recent
-        .filter((b) => visible.has(b.channel_id))
-        .map((b) => ({
-          id: b.document_id,
-          channelId: b.channel_id,
-          sequence: b.sequence,
-          messageCount: b.message_count,
-          capacity: b.capacity,
-          sealed: b.sealed,
-        })),
-      tookMs: ms(start),
-    };
-  }
-
-  /** Takes a message, stores it, and tells whoever is to hear of it. */
-  async post(
-    request: Context,
-    args: {
-      serverId: string;
-      channelId: string;
-      content: string;
-      authorId: string;
-      authorName: string;
-      authorColor?: string | null | undefined;
-      replyToId?: string | null | undefined;
-      id?: string | null | undefined;
-      attachments?: string | null | undefined;
-    },
-  ) {
-    await this.access.assertCanUseServer(
-      args.serverId,
-      request,
-      this.callers.actor(request, args.authorId),
-      "ANY",
-    );
-    const clients = request.clients;
-    const actor = this.callers.actor(request, args.authorId);
-    const { state, conversation } = await this.servers.loadServer(
-      clients.read,
-      args.serverId,
-    );
-    if (!isMember(state, actor)) {
-      throw new ForbiddenError("to post on a server you haven't joined");
-    }
-    if (!canPostIn(state, actor, args.channelId)) {
-      throw new ForbiddenError("to post in this channel");
-    }
-    await this.access.assertNotBlocked(conversation, actor);
-    const channel = state.channels.find((c) => c.id === args.channelId);
-    const member = state.members.find((m) => m.id === actor);
-    if (args.id !== null && args.id !== undefined) {
-      if (!/^[\w-]{8,64}$/.test(args.id)) {
-        throw new GraphQLError(
-          "A message id has 8 to 64 letters, digits, - or _.",
-        );
-      }
-      if (isCallNote(args.id)) {
-        throw new GraphQLError("Only a call can have such an id.");
-      }
-      if (isBotMessageId(args.id)) {
-        throw new GraphQLError("Only a bot can write with such an id.");
-      }
-      const known = await this.finding.findMessage(args.id);
-      // Sent again because the answer got lost: it arrived before.
-      if (
-        known &&
-        known.authorId === actor &&
-        known.serverId === args.serverId &&
-        known.channelId === args.channelId
-      ) {
-        return known;
-      }
-      if (known) throw new GraphQLError("A message with this id exists.");
-    }
-    const reply = args.replyToId
-      ? await this.finding.findMessageIn(args.serverId, args.replyToId)
-      : undefined;
-    // A reply quotes its message, so it stays in that message's
-    // channel: a private channel's text never shows up elsewhere.
-    if (reply && reply.channelId !== args.channelId) {
-      throw new GraphQLError(
-        "You can only reply to a message in the same channel.",
-        { extensions: { code: "REPLY_IN_OTHER_CHANNEL" } },
-      );
-    }
-    let files: ReturnType<typeof parseAttachments>;
-    try {
-      files = parseAttachments(args.attachments);
-    } catch (error) {
-      if (error instanceof AttachmentInputError) {
-        throw new GraphQLError(error.message, {
-          extensions: { code: "INVALID_ATTACHMENT" },
-        });
-      }
-      throw error;
-    }
-    const id = args.id ?? generateId();
-    const createdAt = now();
-    const shown = member
-      ? null
-      : await this.names.shownAs(request, args.serverId, actor, {
-          name: args.authorName,
-        });
-    const authorName = member?.name ?? shown?.name ?? args.authorName;
-    const authorColor = member?.avatarColor ?? args.authorColor ?? null;
-    const { message, posted } = await this.messages.storeMessage(
-      clients,
-      {
-        id,
-        serverId: args.serverId,
-        channelId: args.channelId,
-        channelName: channel?.name ?? "channel",
-        authorId: actor,
-        authorName,
-        authorColor,
-        content: args.content,
-        createdAt,
-        reply,
-        files,
-        // One with an id of the app's own may have been sent twice.
-        mayBeThere: !!args.id,
-      },
-      conversation,
-    );
-    if (posted) {
-      this.telling.notifyOf(message, state);
-      this.bots.heard(message, state, conversation);
-      this.outgoing.heard(
-        message,
-        conversation !== null,
-        this.callers.vouched(request),
-      );
-    }
-    return message;
-  }
-
-  /** Writes the caller's own message anew. */
-  async edit(
-    request: Context,
-    args: {
-      serverId: string;
-      messageId: string;
-      content: string;
-      actorId: string;
-    },
-  ) {
-    const read = once(request.clients.read);
-    await this.access.assertCanUseServer(
-      args.serverId,
-      request,
-      this.callers.actor(request, args.actorId),
-      "ANY",
-    );
-    const actor = this.callers.actor(request, args.actorId);
-    await this.access.requireMember(read, args.serverId, actor);
-    const { conversation } = await this.servers.loadServer(read, args.serverId);
-    await this.access.assertNotBlocked(conversation, actor);
-    const message = await this.finding.findMessageIn(
-      args.serverId,
-      args.messageId,
-    );
-    if (message.authorId !== actor) {
-      throw new ForbiddenError("to edit someone else's message");
-    }
-    if (isCallNote(message.id)) {
-      throw new ForbiddenError("to edit what became of a call");
-    }
-    await this.access.assertCanReadChannel(
-      read,
-      args.serverId,
-      message.channelId,
-      actor,
-    );
-    return this.messages.applyToMessage(
-      request.clients,
-      message,
-      MessageBucket.actions.editMessage({
-        id: message.id,
-        content: args.content,
-        editedAt: now(),
-      }),
-      "MESSAGE_UPDATED",
-    );
-  }
-
-  /** Deletes a message, and what hangs on it. */
-  async remove(
-    request: Context,
-    args: { serverId: string; messageId: string; actorId: string },
-  ) {
-    await this.access.assertCanUseServer(
-      args.serverId,
-      request,
-      this.callers.actor(request, args.actorId),
-      "ANY",
-    );
-    const actor = this.callers.actor(request, args.actorId);
-    const state = await this.access.requireMember(
-      request.clients.read,
-      args.serverId,
-      actor,
-    );
-    const message = await this.finding.findMessageIn(
-      args.serverId,
-      args.messageId,
-    );
-    const level = channelLevel(
-      state,
-      actor,
-      state.channels.find((c) => c.id === message.channelId),
-    );
-    const moderates = can(state, actor, "MANAGE_MESSAGES") || level === "ADMIN";
-    if (
-      message.authorId === actor
-        ? !atLeast(level, "READ") && !moderates
-        : !moderates
-    ) {
-      throw new ForbiddenError("to delete this message");
-    }
-    const deleted = await this.messages.applyToMessage(
-      request.clients,
-      message,
-      MessageBucket.actions.deleteMessage({
-        id: message.id,
-        deletedAt: now(),
-      }),
-      "MESSAGE_DELETED",
-    );
-    await this.forgetPreviewsOf(message.id);
-    // Its pin is left out from now on; the row is only tidied up.
-    await this.pins.remove(message.id).catch(() => undefined);
-    await this.bots
-      .messageGone(message.id)
-      .catch((error: Error) =>
-        console.warn(`[power-chat] couldn't end a task: ${error.message}`),
-      );
-    return deleted;
-  }
-
-  /** Adds a reaction, or takes it back. */
-  async react(
-    request: Context,
-    args: {
-      serverId: string;
-      messageId: string;
-      emoji: string;
-      userId: string;
-      add: boolean;
-    },
-  ) {
-    const read = once(request.clients.read);
-    await this.access.assertCanUseServer(
-      args.serverId,
-      request,
-      this.callers.actor(request, args.userId),
-      "ANY",
-    );
-    const actor = this.callers.actor(request, args.userId);
-    await this.access.requireMember(
-      read,
-      args.serverId,
-      actor,
-      "ADD_REACTIONS",
-    );
-    const { conversation } = await this.servers.loadServer(read, args.serverId);
-    await this.access.assertNotBlocked(conversation, actor);
-    const message = await this.finding.findMessageIn(
-      args.serverId,
-      args.messageId,
-    );
-    await this.access.assertCanReadChannel(
-      read,
-      args.serverId,
-      message.channelId,
-      actor,
-    );
-    if (args.add && !isEmoji(args.emoji)) {
-      throw new GraphQLError("A reaction is one emoji.", {
-        extensions: { code: "NOT_AN_EMOJI" },
-      });
-    }
-    const input = {
-      messageId: message.id,
-      emoji: args.emoji,
-      userId: actor,
-    };
-    return this.messages.applyToMessage(
-      request.clients,
-      message,
-      args.add
-        ? MessageBucket.actions.addReaction(input)
-        : MessageBucket.actions.removeReaction(input),
-      "MESSAGE_UPDATED",
-    );
-  }
-
-  /** Fills a server with messages, to try it out. */
-  async seed(
-    request: Context,
-    args: { serverId: string; count: number; actorId: string },
-  ) {
-    await this.access.assertCanUseServer(
-      args.serverId,
-      request,
-      this.callers.actor(request, args.actorId),
-    );
-    const start = performance.now();
-    const clients = request.clients;
-    const actor = this.callers.actor(request, args.actorId);
-    const { state } = await this.servers.loadServer(
-      clients.read,
-      args.serverId,
-    );
-    if (!can(state, actor, "MANAGE_SERVER")) {
-      throw new ForbiddenError("to seed history without MANAGE_SERVER");
-    }
-    await this.ensureCast(clients, args.serverId, state);
-    const channels = state.channels.filter((c) => c.kind !== "VOICE");
-    if (channels.length === 0) {
-      return { written: 0, buckets: 0, tookMs: ms(start) };
-    }
-    const total = Math.min(Math.max(args.count, 0), MAX_SEED_PER_CALL);
-    // Seed the template's channels only, so channels people add stay
-    // theirs; a server without them gets every text channel seeded.
-    const known = channels.map((c) => SEED_WEIGHTS[c.name] ?? 0);
-    const weights = known.some((w) => w > 0) ? known : channels.map(() => 1);
-    const weightSum = weights.reduce((a, b) => a + b, 0);
-    const plan = channels.map((channel, i) => ({
-      channel,
-      count: Math.floor((total * weights[i]) / weightSum),
-    }));
-    // Rounding leftovers go to the busiest channel, never to one
-    // that gets no history.
-    const leftover = total - plan.reduce((sum, p) => sum + p.count, 0);
-    const busiest = weights.indexOf(Math.max(...weights));
-    plan[busiest].count += leftover;
-    let buckets = 0;
-    const jobs: Array<() => Promise<void>> = [];
-    for (const { channel, count } of plan) {
-      if (count <= 0) continue;
-      const floor = await this.channelFloor(channel.id);
-      const messages = generateMessages(
-        channel.name,
-        count,
-        floor.minMs - 60_000,
-        generateId,
-      );
-      const chunks: (typeof messages)[] = [];
-      for (let end = messages.length; end > 0; end -= BUCKET_CAPACITY) {
-        chunks.push(messages.slice(Math.max(0, end - BUCKET_CAPACITY), end));
-      }
-      let sequence = floor.minSequence;
-      for (const chunk of chunks) {
-        sequence -= 1;
-        const seq = sequence;
-        buckets += 1;
-        jobs.push(() =>
-          this.writeSealedBucket(clients, args.serverId, channel, seq, chunk),
-        );
-      }
-      cache().floors.set(channel.id, {
-        minMs: Date.parse(messages[0].createdAt),
-        minSequence: sequence,
-      });
-    }
-    await runPool(jobs, 2);
-    return { written: total, buckets, tookMs: ms(start) };
-  }
-
   // ── schema ──────────────────────────────────────────────────────────────
 
   static override getSchema(
@@ -3629,7 +2464,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           }),
         },
         type: ph.ref(PowerChatMessagePage, { required: true }),
-        resolve: ({ args, request, subgraph }) => subgraph.page(request, args),
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.history.page(request, args),
       }),
 
       schema.query("powerChatAround", {
@@ -3645,7 +2481,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatMessagePage, { required: true }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.around(request, args),
+          subgraph.history.around(request, args),
       }),
 
       schema.query("powerChatSearch", {
@@ -3663,7 +2499,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatSearchResult, { required: true }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.search(request, args),
+          subgraph.history.search(request, args),
       }),
 
       schema.query("powerChatStats", {
@@ -3677,7 +2513,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           }),
         },
         type: ph.ref(PowerChatStats, { required: true }),
-        resolve: ({ args, request, subgraph }) => subgraph.stats(request, args),
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.history.stats(request, args),
       }),
 
       schema.query("powerChatPreviews", {
@@ -3693,7 +2530,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.previewsOf(
+          subgraph.links.previewsOf(
             args.messageIds,
             request.user?.address,
             args.viewerId ?? "",
@@ -3711,7 +2548,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.closePreview(
+          subgraph.links.closePreview(
             args.messageId,
             args.link,
             args.closed,
@@ -3753,7 +2590,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             args.channelId,
             viewer,
           );
-          return subgraph.pinsIn(read, args, args.messages ?? false);
+          return subgraph.pinning.pinsIn(read, args, args.messages ?? false);
         },
       }),
 
@@ -3775,7 +2612,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             actor,
             "ANY",
           );
-          return subgraph.setPin(
+          return subgraph.pinning.setPin(
             once(request.clients.read),
             args.serverId,
             args.messageId,
@@ -4936,7 +3773,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           const limit = Math.min(Math.max(args.limit ?? 24, 1), 50);
           return {
             enabled: true,
-            gifs: await subgraph.searchGifs(key, args.query ?? "", limit),
+            gifs: await subgraph.gifs.searchGifs(key, args.query ?? "", limit),
           };
         },
       }),
@@ -5438,7 +4275,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           }),
         },
         type: ph.ref(PowerChatMessage, { required: true }),
-        resolve: ({ args, request, subgraph }) => subgraph.post(request, args),
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.posting.post(request, args),
       }),
 
       schema.mutation("powerChatEdit", {
@@ -5449,7 +4287,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           actorId: ph.String({ required: true }),
         },
         type: ph.ref(PowerChatMessage, { required: true }),
-        resolve: ({ args, request, subgraph }) => subgraph.edit(request, args),
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.changing.edit(request, args),
       }),
 
       schema.mutation("powerChatDelete", {
@@ -5460,7 +4299,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatMessage, { required: true }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.remove(request, args),
+          subgraph.changing.remove(request, args),
       }),
 
       schema.mutation("powerChatReact", {
@@ -5472,7 +4311,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           add: ph.Boolean({ required: true }),
         },
         type: ph.ref(PowerChatMessage, { required: true }),
-        resolve: ({ args, request, subgraph }) => subgraph.react(request, args),
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.changing.react(request, args),
       }),
 
       schema.mutation("powerChatTyping", {
@@ -5857,7 +4697,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           actorId: ph.String({ required: true }),
         },
         type: ph.ref(PowerChatSeedResult, { required: true }),
-        resolve: ({ args, request, subgraph }) => subgraph.seed(request, args),
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.seeding.seed(request, args),
       }),
 
       schema.query("powerChatConversationsCatchingUp", {
@@ -6252,125 +5093,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       return this.withChange(event, viewer);
     };
   }
-
-  // ── seeding ─────────────────────────────────────────────────────────────
-
-  async ensureCast(clients: Clients, serverId: string, state: ServerState) {
-    const roleIds = new Set(state.roles.map((r) => r.id));
-    const missing = CAST.filter((c) => !isMember(state, c.id));
-    if (missing.length === 0) return;
-    const at = now();
-    const handle = await clients.write.execute(
-      serverId,
-      "main",
-      missing.map((c) =>
-        ChatServer.actions.addMember({
-          id: c.id,
-          name: c.name,
-          avatarColor: c.color,
-          roleIds: c.roleIds.filter((id) => roleIds.has(id)),
-          joinedAt: at,
-        }),
-      ),
-    );
-    await handle.readable;
-    serverUpdated(serverId);
-  }
-
-  /** The oldest message time and lowest bucket sequence of a channel. */
-  async channelFloor(
-    channelId: string,
-  ): Promise<{ minMs: number; minSequence: number }> {
-    const known = cache().floors.get(channelId);
-    if (known) return known;
-    const [oldest, lowest] = await Promise.all([
-      this.tables
-        .index()
-        .selectFrom("messages")
-        .select("created_at")
-        .where("channel_id", "=", channelId)
-        .orderBy("created_at", "asc")
-        .limit(1)
-        .executeTakeFirst(),
-      this.tables
-        .index()
-        .selectFrom("buckets")
-        .select("sequence")
-        .where("channel_id", "=", channelId)
-        .orderBy("sequence", "asc")
-        .limit(1)
-        .executeTakeFirst(),
-    ]);
-    return {
-      minMs: oldest ? Date.parse(oldest.created_at) : Date.now(),
-      minSequence: Math.min(lowest?.sequence ?? 0, 0),
-    };
-  }
-
-  async writeSealedBucket(
-    clients: Clients,
-    serverId: string,
-    channel: { id: string; name: string },
-    sequence: number,
-    messages: ReturnType<typeof generateMessages>,
-  ): Promise<void> {
-    const bucketId = await this.buckets.createBucket(
-      clients,
-      serverId,
-      channel.id,
-      channel.name,
-      sequence,
-    );
-    const { actions } = MessageBucket;
-    // The reactor orders a job's actions by the time each action was created,
-    // so the bucket's opening action must be created before its posts.
-    const open = actions.initBucket({
-      serverId,
-      channelId: channel.id,
-      sequence,
-      capacity: BUCKET_CAPACITY,
-      openedAt: messages[0]?.createdAt ?? now(),
-    });
-    const list: BucketAction[] = [open];
-    for (const m of messages) {
-      list.push(
-        actions.postMessage({
-          id: m.id,
-          authorId: m.authorId,
-          authorName: m.authorName,
-          authorColor: m.authorColor,
-          content: m.content,
-          createdAt: m.createdAt,
-          replyToId: m.replyToId ?? undefined,
-        }),
-      );
-      for (const r of m.reactions) {
-        list.push(
-          actions.addReaction({
-            messageId: m.id,
-            emoji: r.emoji,
-            userId: r.userId,
-          }),
-        );
-      }
-    }
-    list.push(
-      actions.sealBucket({ sealedAt: messages.at(-1)?.createdAt ?? now() }),
-    );
-    const handle = await clients.write.execute(bucketId, "main", list);
-    // Wait until the read models hold the bucket: without this backpressure
-    // a long seed outruns indexing and the backlog grows in memory.
-    await handle.readable;
-  }
 }
-
-const SEED_WEIGHTS: Record<string, number> = {
-  general: 9,
-  "reactor-dev": 6,
-  random: 5,
-  design: 3,
-  announcements: 0.5,
-};
 
 /**
  * Wraps each bus event as `{ <subscription>: event }`, as GraphQL expects.
@@ -6401,21 +5124,4 @@ function wrapEvents<Field extends string>(
     },
   };
   return iterator;
-}
-
-async function runPool(
-  jobs: Array<() => Promise<void>>,
-  size: number,
-): Promise<void> {
-  let next = 0;
-  const workers = Array.from(
-    { length: Math.min(size, jobs.length) },
-    async () => {
-      while (next < jobs.length) {
-        const job = jobs[next++];
-        await job();
-      }
-    },
-  );
-  await Promise.all(workers);
 }
