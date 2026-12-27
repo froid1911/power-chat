@@ -13,6 +13,10 @@ export const NOT_SMALLER = "Couldn't be made smaller";
 export const tooLarge = (was: number, limit: number) =>
   `${bytesOf(was)} is too large. The most here is ${bytesOf(limit)}.`;
 
+/** The size alone would sound as if there were nothing to be done. */
+export const notHere = (was: number, limit: number) =>
+  `This browser couldn't make it smaller, and ${bytesOf(was)} is more than the ${bytesOf(limit)} that can be sent here. Another browser may manage it.`;
+
 export const stillTooLarge = (was: number, made: number, limit: number) =>
   `${bytesOf(was)}, and still ${bytesOf(made)} made smaller. The most here is ${bytesOf(limit)}.`;
 

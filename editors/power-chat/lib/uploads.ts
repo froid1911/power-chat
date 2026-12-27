@@ -262,7 +262,12 @@ export function useUploads(
           attachment: undefined,
         });
         const outcome = await smaller(file, chosen, features, signal, (now) =>
-          update(key, { progress: now.part, doing: now.doing, left: now.left }),
+          update(key, {
+            progress: now.part,
+            doing: now.doing,
+            left: now.left,
+            ...(now.sizes ? { sizes: now.sizes, about: now.about } : {}),
+          }),
         );
         if (signal.aborted || !outcome) return;
         const next = whatNext(file, outcome, limit);

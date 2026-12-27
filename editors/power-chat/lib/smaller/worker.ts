@@ -13,6 +13,7 @@ import {
   loweredTo,
   NOT_SMALLER,
   renamed,
+  notHere,
   tooLarge,
 } from "./words.js";
 
@@ -44,7 +45,7 @@ async function video(job: Job, watch: Watch): Promise<Outcome | ForPage> {
     return {
       as: "no",
       ...more,
-      why: tooLarge(file.size, limit),
+      why: (made.failed ? notHere : tooLarge)(file.size, limit),
       help: helpWith(made, limit),
     };
   const { blob, isMp4 } = made;

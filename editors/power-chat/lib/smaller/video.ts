@@ -23,7 +23,6 @@ import {
   Output,
   QTFF,
   Quality,
-  VideoSampleSink,
   WEBM,
   WebMOutputFormat,
 } from "mediabunny";
@@ -46,6 +45,7 @@ import {
   type VideoFacts,
   type VideoPlan,
 } from "./video-plan.js";
+import { picturesOf } from "./without-card.js";
 
 const FORMATS = [MP4, QTFF, WEBM, MATROSKA];
 /** Two files are as long as each other up to this, in seconds. */
@@ -281,7 +281,7 @@ async function compare(before: Input, after: Input): Promise<void> {
   await sameLength(old.audio, now.audio);
   if (!now.video || !(await canDecode(now.video))) return;
   // One picture from the beginning, and one from the end.
-  const sink = new VideoSampleSink(now.video);
+  const sink = await picturesOf(now.video);
   const [start, end] = [
     await now.video.getFirstTimestamp(),
     await after.computeDuration([now.video]),
@@ -535,6 +535,7 @@ export async function makeVideo(job: Job, watch: Watch): Promise<VideoOutcome> {
   const no = (why: TooLarge = {}): VideoOutcome => ({
     as: "no",
     ...more,
+    failed: failed || job.note !== undefined,
     ...why,
   });
 
@@ -549,6 +550,7 @@ export async function makeVideo(job: Job, watch: Watch): Promise<VideoOutcome> {
   }
 
   if (plan.do === "encode" && facts) {
+    watch.onProgress({ part: 0, sizes, about });
     try {
       const { isStill } = measured;
       const attempt = (how: Encode) =>

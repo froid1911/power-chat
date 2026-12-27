@@ -22,7 +22,8 @@ const nameOf = (size: Size, item: PendingUpload): string => {
 /** Plainly, and not more exactly than one can know. */
 export function leftIn(seconds: number): string {
   if (seconds < 8) return "a few seconds left";
-  if (seconds < 55) return `about ${Math.ceil(seconds / 10) * 10} seconds left`;
+  const tens = Math.ceil(seconds / 10) * 10;
+  if (tens < 60) return `about ${tens} seconds left`;
   const minutes = Math.max(1, Math.round(seconds / 60));
   return `about ${minutes} minute${minutes === 1 ? "" : "s"} left`;
 }

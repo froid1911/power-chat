@@ -11,7 +11,6 @@ import {
   EncodedPacketSink,
   type InputVideoTrack,
   type VideoSample,
-  VideoSampleSink,
 } from "mediabunny";
 import type { Step } from "./video-plan.js";
 import type { Measured } from "./types.js";
@@ -22,6 +21,7 @@ import {
   spanFor,
   wholeOf,
 } from "./video-rate.js";
+import { picturesOf, withoutCard } from "./without-card.js";
 
 /**
  * Seconds from one whole picture to the next. On a screen they are most of
@@ -54,21 +54,20 @@ async function configFor(
     // the same: text takes half the bytes.
     ...(isStill ? { contentHint: "text" } : {}),
   };
-  for (const hardwareAcceleration of isStill
-    ? // It keeps to a quality; what is built in often uses up the rate.
-      (["prefer-software", "no-preference"] as const)
-    : (["no-preference"] as const))
-    for (const profile of ["6400", "4d00", "42e0"]) {
-      const whole = {
-        ...config,
-        codec: `avc1.${profile}${level}`,
-        hardwareAcceleration,
-      };
-      const answer = await VideoEncoder.isConfigSupported(whole).catch(
-        () => null,
-      );
-      if (answer?.supported) return whole;
-    }
+  const profiles = ["6400", "4d00", "42e0"].map((profile) => ({
+    ...config,
+    codec: `avc1.${profile}${level}`,
+  }));
+  for (const whole of profiles) {
+    const way = await withoutCard(VideoEncoder, whole);
+    if (way.hardwareAcceleration) return { ...whole, ...way };
+  }
+  for (const whole of profiles) {
+    const answer = await VideoEncoder.isConfigSupported(whole).catch(
+      () => null,
+    );
+    if (answer?.supported) return whole;
+  }
   throw new Error("This browser can't write H.264 of this size.");
 }
 
@@ -82,6 +81,7 @@ async function tryScaling(): Promise<boolean> {
   context.fillStyle = "#fff";
   context.fillRect(128, 0, 128, 256);
   let seen = false;
+  let way = {};
   const decoder = new VideoDecoder({
     output: (frame) => {
       context.fillStyle = "#f00";
@@ -96,19 +96,22 @@ async function tryScaling(): Promise<boolean> {
   });
   const encoder = new VideoEncoder({
     output: (chunk, meta) => {
-      if (meta?.decoderConfig) decoder.configure(meta.decoderConfig);
+      if (meta?.decoderConfig)
+        decoder.configure({ ...meta.decoderConfig, ...way });
       decoder.decode(chunk);
     },
     error: () => undefined,
   });
-  encoder.configure({
+  const config = {
     codec: "avc1.42e01f",
     width: 128,
     height: 128,
     bitrate: 500_000,
     framerate: 30,
-    avc: { format: "avc" },
-  });
+    avc: { format: "avc" as const },
+  };
+  way = await withoutCard(VideoEncoder, config);
+  encoder.configure({ ...config, ...way });
   const frame = new VideoFrame(canvas, { timestamp: 0 });
   encoder.encode(frame, { keyFrame: true });
   frame.close();
@@ -276,7 +279,7 @@ export async function looksStill(
   const context = canvas.getContext("2d", { willReadFrequently: true })!;
   context.imageSmoothingEnabled = false;
   const pixels = async (at: number) => {
-    const sample = await new VideoSampleSink(track).getSample(from + at);
+    const sample = await (await picturesOf(track)).getSample(from + at);
     if (!sample) return null;
     sample.draw(context, 0, 0, 320, 180);
     sample.close();
@@ -327,7 +330,7 @@ export async function measure(
     const ways = [];
     try {
       const start0 = from + at;
-      const samples = new VideoSampleSink(track).samples(
+      const samples = (await picturesOf(track)).samples(
         start0,
         start0 + seconds,
       );
@@ -427,9 +430,11 @@ export async function encodePictures(
   };
   let encoder: Awaited<ReturnType<typeof start>> | undefined;
   let asIs = false;
+  let mayRestart = false;
+  let rate = step.rate;
   let span = -1;
   let key = -Infinity;
-  const samples = new VideoSampleSink(track).samples(from);
+  const samples = (await picturesOf(track)).samples(from);
   try {
     for await (const sample of thinned(samples, step.fps)) {
       try {
@@ -437,19 +442,31 @@ export async function encodePictures(
         if (isAnother) throw new Error("The encoder began another stream.");
         sample.setTimestamp(Math.max(0, sample.timestamp - from));
         const at = sample.timestamp;
-        if (!encoder) {
-          asIs = await goesAsIs(sample);
-          encoder = await start(step, isStill, { asIs, rotation }, onPacket);
-        }
+        const begin = (rate: number) =>
+          start({ ...step, rate }, isStill, { asIs, rotation }, onPacket);
         const now = Math.floor(at / seconds);
         if (now > span) {
           span = now;
           // The file may still fit by a hair, but not with much left to do.
           if (bytes > plan.room * 1.02) throw new OverRoom();
-          encoder.setRate(budget.rateFor(span, bytes));
+          rate = budget.rateFor(span, bytes);
+          mayRestart ||= budget.isIgnored;
+          encoder?.setRate(rate);
         }
         const isKey = at - key >= keyEvery(isStill) - 1e-3;
-        if (isKey) key = at;
+        if (isKey) {
+          key = at;
+          // Firefox doesn't take another rate while it runs, only at a start.
+          if (encoder && mayRestart) {
+            await encoder.finish();
+            encoder = await begin(rate);
+            mayRestart = false;
+          }
+        }
+        if (!encoder) {
+          asIs = await goesAsIs(sample);
+          encoder = await begin(rate);
+        }
         await encoder.take(sample, isKey);
         onPart(Math.min(1, at / duration));
       } finally {

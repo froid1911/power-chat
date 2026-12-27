@@ -10,7 +10,7 @@ import type { ForPage, Job, Measured, Outcome, Said, Watch } from "./types.js";
 
 const START_MS = 20_000;
 /** Without a word for so long, it has got stuck. */
-const SILENT_MS = 90_000;
+const SILENT_MS = 45_000;
 const NOT_SMALLER = "Couldn't be made smaller";
 
 type Answer = Outcome | ForPage;
