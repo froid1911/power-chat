@@ -2,12 +2,8 @@
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { ChatApi, ChatMessage } from "../lib/api.js";
-import type {
-  OutgoingHere,
-  OutgoingSettings,
-  OutgoingWebhook,
-} from "../lib/services-api.js";
+import type { ChatApi } from "../lib/api.js";
+import type { OutgoingSettings, OutgoingWebhook } from "../lib/services-api.js";
 import type { ServerState } from "../lib/server.js";
 
 // Drawn once, as on a server: a store is what it is now.
@@ -35,14 +31,6 @@ const { OutgoingList } = await import("./OutgoingSettings.js");
 const { OutgoingForm } = await import("./OutgoingForm.js");
 const { OutgoingDetails } = await import("./OutgoingDetails.js");
 const { OutgoingGuide } = await import("./OutgoingGuide.js");
-const { MemberList } = await import("./MemberList.js");
-const { ChannelAccessDialog } = await import("./ChannelAccessDialog.js");
-const { candidatesFor, MentionSuggestions } =
-  await import("./MentionSuggestions.js");
-const { Reactions } = await import("./Reactions.js");
-const { ProfilesProvider } = await import("../lib/profiles.js");
-const { WebhookFaces } = await import("../lib/webhook-faces.js");
-const { BotFaces } = await import("../lib/bot-faces.js");
 const { renderMessage } = await import("../lib/format.js");
 
 const draw = (what: ReactNode) => renderToStaticMarkup(what);
@@ -112,19 +100,6 @@ const settings = (more: Partial<OutgoingSettings> = {}): OutgoingSettings => ({
   hasPublicAddress: true,
   ...more,
 });
-const here = (more: Partial<OutgoingHere> = {}): OutgoingHere => ({
-  id: "o1",
-  name: "Fleet",
-  color: null,
-  picture: null,
-  word: "fleet",
-  host: "hooks.example",
-  who: "EVERYONE",
-  mayUse: true,
-  ownerName: "Tom",
-  ...more,
-});
-
 describe("the list", () => {
   const list = (of: OutgoingSettings) =>
     draw(
@@ -357,127 +332,9 @@ it("explains t3code with what is to be copied there", () => {
   expect(guide(false, false)).not.toContain("{{body.answerUrl}}");
 });
 
-describe("who listens in a channel", () => {
-  const said =
-    "Messages that start with @fleet go to hooks.example, set up by Tom.";
-  it("stands in the member list", () => {
-    const list = (outgoing: OutgoingHere[]) =>
-      draw(<MemberList state={state} presence={[]} outgoing={outgoing} />);
-    expect(list([here()])).toContain(said);
-    expect(list([here()])).toContain(">Webhook</span>");
-    expect(list([])).not.toContain("Webhooks");
-  });
-  it("stands where one sees who can see a channel, private or not", () => {
-    for (const channel of state.channels.slice(0, 2))
-      expect(
-        draw(
-          <ChannelAccessDialog
-            state={state}
-            channel={channel}
-            meId={TOM}
-            outgoing={[here()]}
-            onManage={() => Promise.resolve()}
-            onClose={nothing}
-          />,
-        ),
-      ).toContain(said);
-  });
-});
-
-describe("the @ menu", () => {
-  const members = [
-    { id: BOB, name: "Fleetwood", avatarColor: null },
-    { id: "0x3", name: "Flo", avatarColor: null },
-  ];
-  const ids = (text: string, query: string, all = [here()]) =>
-    candidatesFor(
-      text,
-      { start: text.length - query.length - 1, query },
-      members,
-      [],
-      all,
-    ).map((c) => c.id);
-  it("offers a webhook only at the start of a message", () => {
-    expect(ids("@fl", "fl")).toEqual([BOB, "0x3", "webhook:o1"]);
-    expect(ids(" \n@fl", "fl")).toContain("webhook:o1");
-    expect(ids("ask @fl", "fl")).toEqual([BOB, "0x3"]);
-  });
-  it("offers none that the person may not use", () => {
-    expect(ids("@fl", "fl", [here({ mayUse: false })])).toEqual([BOB, "0x3"]);
-  });
-  it("has the word that is written out first", () => {
-    expect(ids("@fleet", "fleet")).toEqual(["webhook:o1", BOB]);
-  });
-  it("stays short with many of them", () => {
-    const many = Array.from({ length: 10 }, (_, i) =>
-      here({ id: `o${i}`, word: `f${i}` }),
-    );
-    expect(ids("@f", "f", many)).toHaveLength(6);
-  });
-  it("shows the badge and the word", () => {
-    const [item] = candidatesFor(
-      "@fleet",
-      { start: 0, query: "fleet" },
-      [],
-      [],
-      [here({ name: "The ships" })],
-    );
-    const html = draw(
-      <MentionSuggestions
-        query="fleet"
-        items={[item]}
-        selected={0}
-        onHover={nothing}
-        onChoose={nothing}
-      />,
-    );
-    expect(html).toContain(">Webhook</span>");
-    expect(html).toContain("@fleet");
-    expect(html).toContain("The ships");
-    expect(html).toContain("Members and webhooks");
-  });
-});
-
 it("draws the word like a mention, wherever the message goes on", () => {
   for (const text of ["@fleet fix it", "@fleet-2\nfix it"])
     expect(draw(renderMessage(text))).toMatch(
       /<span class="[^"]*">@fleet(-2)?<\/span>/,
     );
-});
-
-describe("a reaction by a webhook", () => {
-  const message = {
-    id: "m1",
-    reactions: [{ emoji: "📨", count: 1, userIds: ["webhook:o1"] }],
-  } as unknown as ChatMessage;
-  const reactions = async (known: boolean) => {
-    const faces = new WebhookFaces(async () =>
-      known
-        ? [{ id: "webhook:o1", name: "Fleet", color: null, picture: null }]
-        : [],
-    );
-    await faces.look("s1");
-    return draw(
-      <ProfilesProvider
-        api={{} as unknown as ChatApi}
-        serverId="s1"
-        fromRenown={false}
-        myId={TOM}
-        signedIn
-        onServerChange={() => nothing}
-        faces={faces}
-        bots={new BotFaces(async () => [])}
-      >
-        <Reactions message={message} meId={TOM} onToggle={nothing}>
-          {null}
-        </Reactions>
-      </ProfilesProvider>,
-    );
-  };
-  it("shows its name, and never its id", async () => {
-    expect(await reactions(true)).toContain("Fleet reacted with 📨");
-    const unknown = await reactions(false);
-    expect(unknown).toContain("a webhook reacted with 📨");
-    expect(unknown).not.toContain("webhook:o1");
-  });
 });

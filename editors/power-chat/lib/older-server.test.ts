@@ -260,6 +260,26 @@ it("has webhooks that come in, and none that go out", async () => {
   await expect(api.services.settings("s1", "0xme")).rejects.toThrow("Not now.");
 });
 
+it("doesn't keep what a service is for, which it is asked once", async () => {
+  const old = new ChatApi("https://no-purpose.example/graphql", "0xme");
+  serve("purpose", {
+    powerChatOutgoingWebhooks: { webhooks: [] },
+    c0: [],
+    c1: [],
+  });
+  expect((await old.services.settings("s1", "0xme"))?.keepsPurpose).toBe(false);
+  expect(asked).toHaveLength(2);
+  // All channels in one request, and nothing asked in vain a second time.
+  const here = await old.services.hereIn("s1", ["general", "plans"]);
+  expect([...here.keys()]).toEqual(["general", "plans"]);
+  expect(asked).toHaveLength(3);
+  const newer = new ChatApi("https://purpose.example/graphql", "0xme");
+  serve(null, { powerChatOutgoingWebhooks: { webhooks: [] } });
+  expect((await newer.services.settings("s1", "0xme"))?.keepsPurpose).toBe(
+    true,
+  );
+});
+
 it("has bots and no computers, which it is asked about once", async () => {
   const old = new ChatApi("https://no-computers.example/graphql", "0xme");
   serve("computer", { powerChatBots: [{ id: "1" }] });

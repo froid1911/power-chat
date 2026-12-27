@@ -11,7 +11,7 @@ import {
   shortTime,
   stamp,
 } from "../lib/format.js";
-import { useNames } from "../lib/profiles.js";
+import { useBot, useNames } from "../lib/profiles.js";
 import { mentions, type Mentioned } from "../lib/mentions.js";
 import { JobCards } from "../lib/job-cards.js";
 import { MyQuestion } from "../lib/private-question.js";
@@ -153,7 +153,10 @@ export const MessageItem = memo(function MessageItem({
   const own = message.authorId === meId;
   /** What a call left here: nobody wrote it, so nobody corrects it. */
   const fromCall = isCallNote(message.id);
+  const isKnownBot = !!useBot(message.authorId);
   const webhook = isWebhook(message.authorId);
+  /** Nothing opens on a click: there is no more to know about it. */
+  const noCard = webhook && !isKnownBot;
   const canEdit = own && !fromCall && !webhook;
   // A reply to you counts as a mention, as it does in the channel list.
   const mentioned =
@@ -211,7 +214,7 @@ export const MessageItem = memo(function MessageItem({
       aria-label={`Profile of ${authorName}`}
       // Their name next to it is the one that Tab stops at.
       tabIndex={-1}
-      className={`block rounded-full ${webhook ? "" : "transition hover:brightness-110 active:translate-y-px"} ${
+      className={`block rounded-full ${noCard ? "" : "transition hover:brightness-110 active:translate-y-px"} ${
         wide
           ? // Small beside the name, but no smaller for a finger.
             `absolute h-7 after:absolute after:-inset-x-2.5 after:-top-2 after:bottom-0 ${message.reply ? "mt-6" : ""}`
@@ -394,7 +397,7 @@ export const MessageItem = memo(function MessageItem({
           >
             <PersonButton
               person={author}
-              className={`truncate font-semibold ${webhook ? "" : "hover:underline"}`}
+              className={`truncate font-semibold ${noCard ? "" : "hover:underline"}`}
               style={{ color: roleColor ?? "var(--pc-text)" }}
             >
               {authorName}

@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 import type { Attachment, ChatMessage, Gif } from "../lib/api.js";
-import type { OutgoingHere } from "../lib/services-api.js";
+import type { ServiceBot } from "../lib/bot-directory.js";
 import { pageName } from "../lib/code-block.js";
 import { drafts } from "../lib/drafts.js";
 import { after, prompts } from "../lib/prompts.js";
@@ -41,7 +41,7 @@ export function Composer({
   typingNames,
   members = [],
   recentAuthors = [],
-  outgoing = [],
+  services = [],
   uploads,
   gifs = false,
   onSendGif,
@@ -62,7 +62,7 @@ export function Composer({
   /** Who spoke here lately, most recent first, to rank suggestions. */
   recentAuthors?: string[];
   /** The webhooks that a message here can start with. */
-  outgoing?: readonly OutgoingHere[];
+  services?: readonly ServiceBot[];
   /** Files waiting to go with the next message, when files are on. */
   uploads?: Uploads;
   /** Whether GIF search is on. */
@@ -109,7 +109,7 @@ export function Composer({
   const mention = activeMention(text, caret);
   const open = mention !== null && mention.start !== dismissed;
   const suggestions = open
-    ? candidatesFor(text, mention, members, recentAuthors, outgoing)
+    ? candidatesFor(text, mention, members, recentAuthors, services)
     : [];
   const showing = suggestions.length > 0;
   const current = Math.min(selected, suggestions.length - 1);

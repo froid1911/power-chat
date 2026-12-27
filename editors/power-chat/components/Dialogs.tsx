@@ -9,7 +9,7 @@ import {
 import type { OwnName } from "../lib/api.js";
 import { AVATAR_COLORS } from "../lib/identity.js";
 import { usePicture } from "../lib/profiles.js";
-import { peopleAmong } from "../lib/bot-faces.js";
+import { peopleAmong } from "../lib/bots.js";
 import { type ServerState, shortId } from "../lib/server.js";
 import { useWide } from "../lib/wide.js";
 import { MemberChecklist } from "./ChannelAccessDialog.js";

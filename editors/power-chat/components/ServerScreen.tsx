@@ -8,7 +8,8 @@ import {
   useChat,
   useChatEvents,
   useCourier,
-  useOutgoingHere,
+  useBotsHere,
+  useBotUpkeep,
   usePresence,
   useStats,
   writerOf,
@@ -341,10 +342,8 @@ export function ServerScreen({
 
   const [accessChannelId, setAccessChannelId] = useState<string | null>(null);
   const accessChannel = state.channels.find((c) => c.id === accessChannelId);
-  const listens = (c: Channel | undefined) =>
-    c && c.kind !== "VOICE" ? c.id : null;
-  const outgoing = useOutgoingHere(talk ? null : listens(channel));
-  const outgoingAsked = useOutgoingHere(listens(accessChannel));
+  useBotUpkeep(state);
+  const botsHere = useBotsHere();
 
   const presence = usePresence();
   // The page's call, if it is in this server or in a conversation.
@@ -653,7 +652,7 @@ export function ServerScreen({
       state={state}
       presence={presence}
       channel={channel}
-      outgoing={outgoing}
+      bots={botsHere}
     />
   ) : null;
   const drawerOpen = narrow && (navOpen || right !== null);
@@ -978,7 +977,7 @@ export function ServerScreen({
           state={state}
           channel={accessChannel}
           meId={me.id}
-          outgoing={outgoingAsked}
+          bots={botsHere}
           onManage={manage}
           onClose={() => setAccessChannelId(null)}
         />

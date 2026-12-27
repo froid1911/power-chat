@@ -112,7 +112,7 @@ it("has a badge from its id alone, and a person has none", () => {
 });
 
 it("stands in a group of its own among the members", () => {
-  const html = draw(<MemberList state={state} presence={[]} />);
+  const html = draw(<MemberList state={state} presence={[]} bots={[]} />);
   expect(html).toMatch(/Bots, 1/);
   expect(html).toMatch(/Offline, 1/);
 });

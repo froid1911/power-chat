@@ -21,7 +21,8 @@ import {
   useChannel,
   useChat,
   useOutbox,
-  useOutgoingHere,
+  useMeetsBots,
+  useServicesIn,
   useTasksIn,
   useTyping,
 } from "../lib/chat.js";
@@ -384,7 +385,8 @@ export function ChatView({
         })),
     [state, channel, me.id],
   );
-  const outgoing = useOutgoingHere(talk ? null : channel.id);
+  const services = useServicesIn(talk ? null : channel.id);
+  useMeetsBots(view.messages);
   const nameOf = useNames();
   const working = useBotWork(channel.id);
   const waiting = useMemo(() => waitingAt(working), [working]);
@@ -405,7 +407,7 @@ export function ChatView({
     [me.id, me.name, former, state.members],
   );
   // Whom an @name in a message could mean: members by the name they have here
-  // or show, webhooks by their word, and those who wrote what is on show, who
+  // or show, services by their word, and those who wrote what is on show, who
   // may have left or been called something else then.
   const meansAnyone = useMemo(
     () =>
@@ -416,9 +418,9 @@ export function ChatView({
           ...state.members.flatMap((m) => [m.name, nameOf(m.id, m.name)]),
           ...view.messages.map((m) => m.authorName),
         ],
-        outgoing.map(({ word }) => word),
+        services.flatMap(({ handle }) => handle ?? []),
       ),
-    [me.name, former, state.members, nameOf, view.messages, outgoing],
+    [me.name, former, state.members, nameOf, view.messages, services],
   );
   const recentAuthors = useMemo(
     () => [
@@ -1154,12 +1156,12 @@ export function ChatView({
         typingNames={typing}
         members={mentionable}
         recentAuthors={recentAuthors}
-        outgoing={outgoing}
+        services={services}
         chat={`${writer}|${channel.id}`}
         above={(text) => (
           <BotHint
             text={text}
-            replyToId={replyTo?.authorId ?? null}
+            replyTo={replyTo}
             state={state}
             channel={talk ? null : channel}
             groupId={talk && !talk.withId ? channel.id : null}

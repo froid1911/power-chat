@@ -1,13 +1,11 @@
 import { expect, it } from "vitest";
-import type { OutgoingHere, OutgoingWebhook } from "./services-api.js";
+import type { OutgoingWebhook } from "./services-api.js";
 import {
   addressProblem,
   changedIn,
   hostIn,
-  listensText,
   deliveryPlace,
   outgoingTestText,
-  suggestOutgoing,
   t3Prompt,
   whoText,
   wordOf,
@@ -18,19 +16,6 @@ const state = {
   members: [{ id: "0x1", name: "Tom Reed", roleIds: [], joinedAt: "" }],
   roles: [{ id: "r1", name: "Admins" }],
 } as unknown as Parameters<typeof wordProblem>[1];
-
-const here = (more: Partial<OutgoingHere> = {}): OutgoingHere => ({
-  id: "o1",
-  name: "Fleet",
-  color: null,
-  picture: null,
-  word: "fleet",
-  host: "hooks.example",
-  who: "EVERYONE",
-  mayUse: true,
-  ownerName: "Tom",
-  ...more,
-});
 
 it("makes a word out of whatever is typed", () => {
   expect(wordOf("@My Fleet-2!")).toBe("myfleet-2");
@@ -79,28 +64,12 @@ it("says whom it listens to", () => {
   expect(of({ who: "EVERYONE" })).toBe("Everyone who may write there");
 });
 
-it("tells members where their messages go, and who may use it", () => {
-  expect(listensText(here())).toBe(
-    "Messages that start with @fleet go to hooks.example, set up by Tom.",
-  );
-  expect(listensText(here({ who: "OWNER" }))).toContain("Only Tom may use it.");
-});
-
-it("offers only what the person may use, by its word or name", () => {
-  const all = [
-    here(),
-    here({ id: "o2", word: "ops", name: "Night shift" }),
-    here({ id: "o3", word: "flags", name: "Flags", mayUse: false }),
-  ];
-  const ids = (query: string) => suggestOutgoing(all, query).map((w) => w.id);
-  expect(ids("")).toEqual(["o1", "o2"]);
-  expect(ids("FL")).toEqual(["o1"]);
-  expect(ids("night")).toEqual(["o2"]);
-});
-
 it("sends only what was changed", () => {
   const before = {
-    ...here(),
+    id: "o1",
+    name: "Fleet",
+    word: "fleet",
+    who: "EVERYONE",
     channelIds: ["general"],
     people: [],
     picture: "data:image/png;base64,AAAA",

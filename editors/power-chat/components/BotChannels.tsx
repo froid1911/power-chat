@@ -6,7 +6,7 @@ import type {
   BotListening,
   Talk,
 } from "../lib/api.js";
-import { peopleAmong } from "../lib/bot-faces.js";
+import { peopleAmong } from "../lib/bots.js";
 import {
   ASKERS,
   DIRECT_ASKERS,

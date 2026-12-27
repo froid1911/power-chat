@@ -5,7 +5,6 @@
  */
 import type {
   OutgoingDelivery,
-  OutgoingHere,
   OutgoingInput,
   OutgoingResult,
   OutgoingWebhook,
@@ -88,34 +87,6 @@ export function whoText({
   return isMine
     ? `You and ${others} you chose`
     : `${owner} and ${others} they chose`;
-}
-
-/** What members read about one that listens in their channel. */
-export function listensText({
-  word,
-  host,
-  ownerName,
-  who,
-}: Pick<OutgoingHere, "word" | "host" | "ownerName" | "who">): string {
-  const only =
-    who === "OWNER"
-      ? ` Only ${ownerName} may use it.`
-      : who === "CHOSEN"
-        ? ` Only ${ownerName} and people they chose may use it.`
-        : "";
-  return `Messages that start with @${word} go to ${host}, set up by ${ownerName}.${only}`;
-}
-
-/** Those that an @word at the start of a message could mean. */
-export function suggestOutgoing(
-  here: readonly OutgoingHere[],
-  query: string,
-): OutgoingHere[] {
-  const q = query.toLowerCase();
-  return here.filter(
-    ({ mayUse, word, name }) =>
-      mayUse && (word.startsWith(q) || name.toLowerCase().startsWith(q)),
-  );
 }
 
 // ── how it is doing ───────────────────────────────────────────────────────

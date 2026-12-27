@@ -76,6 +76,16 @@ export function PersonCard({
           .catch((e: Error) => toast(e.message)),
     };
   })();
+  const service = bots.known().get(id);
+  /** Where the box is, it would get what one writes there now. */
+  const hearsHere =
+    service?.kind === "SERVICE" &&
+    service.awake &&
+    service.mayAsk &&
+    !!channel &&
+    service.channelIds.includes(channel.id) &&
+    canPostIn(state, me.id, channel) &&
+    prompts.ready();
   const known = directWith(id);
   /** Opens the direct conversation with them; null for someone who left. */
   const openDirect = known
@@ -115,6 +125,14 @@ export function PersonCard({
                   : `@${mentionHandle(member?.name ?? name)} ${question}`,
               );
             }
+      }
+      onCallService={
+        hearsHere
+          ? () => {
+              onClose();
+              prompts.put(`@${service.handle} `);
+            }
+          : null
       }
       quiet={quiet}
       onCall={

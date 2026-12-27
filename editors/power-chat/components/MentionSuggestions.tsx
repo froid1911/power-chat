@@ -1,8 +1,7 @@
 /** Whom an @word could mean, shown above the composer while typing it. */
-import type { OutgoingHere } from "../lib/services-api.js";
+import { type ServiceBot, suggestServices } from "../lib/bot-directory.js";
+import { isBot } from "../lib/bots.js";
 import { mentionHandle, suggestMembers } from "../lib/mentions.js";
-import { suggestOutgoing } from "../lib/outgoing.js";
-import { authorIdOf } from "../lib/webhooks.js";
 import { Avatar, AuthorBadge } from "./ui.js";
 
 export type MentionCandidate = {
@@ -18,13 +17,13 @@ export type MentionCandidate = {
 export const handleOf = ({ name, word }: MentionCandidate): string =>
   word ?? mentionHandle(name);
 
-/** An outgoing webhook, called by its word. */
-const webhookCandidate = (webhook: OutgoingHere): MentionCandidate => ({
-  id: authorIdOf(webhook.id),
-  name: webhook.name,
-  avatarColor: webhook.color,
-  word: webhook.word,
-  picture: webhook.picture,
+/** A bot that a service answers for is called by its word, not its name. */
+const serviceCandidate = (bot: ServiceBot): MentionCandidate => ({
+  id: bot.id,
+  name: bot.name,
+  avatarColor: bot.color,
+  word: bot.handle ?? undefined,
+  picture: bot.picture,
 });
 
 /** The pseudo-member that notifies everyone who can see the channel. */
@@ -49,8 +48,8 @@ const FOR_ALL = new Map([
 
 /** How many an @word offers, besides everyone and here. */
 const MAX_OFFERED = 8;
-/** As many of those are webhooks at most. */
-const MAX_HOOKS = 4;
+/** As many of those are services at most. */
+const MAX_SERVICES = 4;
 
 /** Whom the @word at `start` can mean, best first. */
 export function candidatesFor(
@@ -58,26 +57,26 @@ export function candidatesFor(
   { start, query }: { start: number; query: string },
   members: MentionCandidate[],
   recentAuthors: string[],
-  outgoing: readonly OutgoingHere[],
+  services: readonly ServiceBot[],
 ): MentionCandidate[] {
-  // Only what a message starts with goes to a webhook.
-  const hooks = text.slice(0, start).trim()
+  // Only what a message starts with goes to a service.
+  const called = text.slice(0, start).trim()
     ? []
-    : suggestOutgoing(outgoing, query).slice(0, MAX_HOOKS);
-  // Written out, the word means the webhook before a member with a longer name.
+    : suggestServices(services, query).slice(0, MAX_SERVICES);
+  // Written out, the word means the service before a member with a longer name.
   const said = query.toLowerCase();
-  const isMeant = ({ word }: OutgoingHere) => word === said;
+  const isMeant = ({ handle }: ServiceBot) => handle === said;
   const forAll = [EVERYONE, HERE].filter(({ name }) => name.startsWith(said));
   return [
     ...forAll.filter(({ name }) => name === said),
-    ...hooks.filter(isMeant).map(webhookCandidate),
+    ...called.filter(isMeant).map(serviceCandidate),
     ...suggestMembers(
       members,
       query,
       recentAuthors,
-      MAX_OFFERED - hooks.length,
+      MAX_OFFERED - called.length,
     ),
-    ...hooks.filter((hook) => !isMeant(hook)).map(webhookCandidate),
+    ...called.filter((bot) => !isMeant(bot)).map(serviceCandidate),
     ...forAll.filter(({ name }) => name !== said),
   ];
 }
@@ -116,8 +115,8 @@ export function MentionSuggestions({
   onHover: (index: number) => void;
   onChoose: (item: MentionCandidate) => void;
 }) {
-  const who = items.some((item) => item.word)
-    ? "Members and webhooks"
+  const who = items.some((item) => item.word || isBot(item.id))
+    ? "Members and bots"
     : "Members";
   return (
     <div

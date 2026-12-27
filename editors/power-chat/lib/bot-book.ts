@@ -1,0 +1,139 @@
+/**
+ * What is known of the bots in the open chats. A chat is asked once when it
+ * opens, and again when something about it changed.
+ */
+import type { ChatApi } from "./api.js";
+import {
+  type AiBot,
+  askDirectory,
+  type KnownBot,
+  type Seeing,
+  servicesAmong,
+  type ServiceBot,
+  unlisted,
+} from "./bot-directory.js";
+import { isPicture } from "./webhooks.js";
+
+/** Several changes at once are one question. */
+const GATHER_MS = 300;
+
+export type KnownBots = ReadonlyMap<string, KnownBot>;
+export type AiBots = ReadonlyMap<string, AiBot>;
+const NONE: readonly KnownBot[] = [];
+
+export class BotBook {
+  private readonly chats = new Map<string, readonly KnownBot[]>();
+  /** Services that no chat lists, known by what they wrote. */
+  private readonly met = new Map<string, ServiceBot>();
+  private all: KnownBots = new Map();
+  private ai: AiBots = new Map();
+  private readonly seeing = new Map<string, Seeing>();
+  private readonly listeners = new Set<() => void>();
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly asked = new Map<string, number>();
+
+  constructor(
+    private readonly read: (
+      serverId: string,
+      seeing: Seeing,
+      before: readonly KnownBot[],
+    ) => Promise<KnownBot[]>,
+  ) {}
+
+  /** Every bot that is known; the same object until one of them changes. */
+  readonly known = (): KnownBots => this.all;
+
+  /** Those of them that an AI answers for, by their ids as members. */
+  readonly knownAi = (): AiBots => this.ai;
+
+  /** The bots of one chat; the same list until one of them changes. */
+  of(serverId: string): readonly KnownBot[] {
+    return this.chats.get(serverId) ?? NONE;
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  };
+
+  /** A bot's picture; null without one, undefined until that is known. */
+  pictureOf(id: string): string | null | undefined {
+    const bot = this.all.get(id);
+    return bot && (isPicture(bot.picture) ? bot.picture : null);
+  }
+
+  /**
+   * Asks for those of one chat, with what whoever looks can see there, or
+   * could the last time. Without an answer, what was known stays.
+   */
+  async look(serverId: string, now?: Seeing): Promise<void> {
+    if (now) this.seeing.set(serverId, now);
+    const seeing = this.seeing.get(serverId);
+    if (!seeing) return;
+    const nth = (this.asked.get(serverId) ?? 0) + 1;
+    this.asked.set(serverId, nth);
+    const before = this.of(serverId);
+    const bots = await this.read(serverId, seeing, before).catch(() => null);
+    // A newer question will say it better.
+    if (!bots || this.asked.get(serverId) !== nth) return;
+    if (JSON.stringify(before) === JSON.stringify(bots)) return;
+    this.chats.set(serverId, bots);
+    // Asleep or gone since, its old messages are still those of a bot.
+    for (const { id, kind, name, color } of before)
+      if (kind === "SERVICE") this.met.set(id, unlisted(id, name, color));
+    this.tell();
+  }
+
+  /** Asks again, in a moment. */
+  lookSoon(serverId: string, withinMs = GATHER_MS): void {
+    if (this.timers.has(serverId)) return;
+    this.timers.set(
+      serverId,
+      setTimeout(() => {
+        this.timers.delete(serverId);
+        void this.look(serverId);
+      }, withinMs),
+    );
+  }
+
+  /** Learns from what is on show which webhooks are services. */
+  meet(messages: Parameters<typeof servicesAmong>[0]): void {
+    let isNew = false;
+    for (const { id, name, color } of servicesAmong(messages)) {
+      const before = this.met.get(id);
+      // A reaction doesn't say what it is called; an answer does.
+      if (before && (name === null || before.name !== "")) continue;
+      this.met.set(id, unlisted(id, name ?? "", color));
+      isNew = true;
+    }
+    if (isNew) this.tell();
+  }
+
+  private tell(): void {
+    this.all = new Map<string, KnownBot>([
+      ...this.met,
+      ...[...this.chats.values()].flat().map((bot) => [bot.id, bot] as const),
+    ]);
+    this.ai = new Map(
+      [...this.all.values()].flatMap((bot) =>
+        bot.kind === "AI" ? [[bot.id, bot] as const] : [],
+      ),
+    );
+    for (const listener of [...this.listeners]) listener();
+  }
+}
+
+const books = new Map<string, BotBook>();
+
+/** One book for all chats of a person: a bot looks the same in each. */
+export function botBookFor(api: ChatApi): BotBook {
+  const key = `${api.graphqlBase}|${api.viewerId ?? ""}`;
+  let book = books.get(key);
+  if (!book) {
+    book = new BotBook((serverId, seeing, before) =>
+      askDirectory(api, serverId, seeing, before),
+    );
+    books.set(key, book);
+  }
+  return book;
+}

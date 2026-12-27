@@ -3,7 +3,12 @@
  * them outgoing webhooks: messages that start with their word go out to an
  * address.
  */
-import { type ChatApi, isUnknownThere, type WebhookStanding } from "./api.js";
+import {
+  type ChatApi,
+  ChatApiError,
+  isUnknownThere,
+  type WebhookStanding,
+} from "./api.js";
 
 /** Who may have a message sent by one: its owner, some people, or all. */
 export type OutgoingWho = "OWNER" | "CHOSEN" | "EVERYONE";
@@ -17,6 +22,8 @@ export type OutgoingWebhook = {
   picture: string | null;
   /** Without the @. */
   word: string;
+  /** What it is for, in a line; an older server doesn't say. */
+  purpose?: string | null;
   channelIds: string[];
   /** Of its address, which is never given out again. */
   host: string;
@@ -42,6 +49,7 @@ export type OutgoingInput = Partial<
     OutgoingWebhook,
     | "name"
     | "word"
+    | "purpose"
     | "color"
     | "picture"
     | "channelIds"
@@ -77,11 +85,13 @@ export type OutgoingSettings = {
   provesPeople: boolean;
   /** Without one, no service can answer. */
   hasPublicAddress: boolean;
+  /** Whether it keeps what each is for; an older server doesn't. */
+  keepsPurpose?: boolean;
 };
 /** One that listens in a channel, as its members see it. */
 export type OutgoingHere = Pick<
   OutgoingWebhook,
-  "id" | "name" | "color" | "picture" | "word" | "host" | "who"
+  "id" | "name" | "color" | "picture" | "word" | "purpose" | "host" | "who"
 > & {
   /** Whether it takes messages of the person looking. */
   mayUse: boolean;
@@ -92,6 +102,13 @@ const OUTGOING =
   "id name color picture word channelIds host hasSecret who people answers paused standing isMine madeBy madeByName createdAt lastAt lastResult";
 const OUTGOING_DELIVERY =
   "id at result status reason tries channelId messageId authorName";
+const HERE = "id name color picture word host who mayUse ownerName";
+/** Asked for where the server has it. */
+const PURPOSE = " purpose";
+
+/** The server answered, and said no. */
+const isRefused = (error: unknown): boolean =>
+  error instanceof ChatApiError && error.code !== "UNREACHABLE";
 
 export class ServicesApi {
   constructor(private readonly chat: ChatApi) {}
@@ -102,13 +119,18 @@ export class ServicesApi {
     userId: string,
   ): Promise<OutgoingSettings | null> {
     try {
-      const data = await this.chat.call<{
-        powerChatOutgoingWebhooks: OutgoingSettings;
-      }>(
-        `query($serverId:String!,$userId:String!){ powerChatOutgoingWebhooks(serverId:$serverId,userId:$userId){ webhooks { ${OUTGOING} } available whyNot provesPeople hasPublicAddress } }`,
-        { serverId, userId },
-      );
-      return data.powerChatOutgoingWebhooks;
+      return await this.chat.withNewer(PURPOSE, async (purpose) => {
+        const data = await this.chat.call<{
+          powerChatOutgoingWebhooks: OutgoingSettings;
+        }>(
+          `query($serverId:String!,$userId:String!){ powerChatOutgoingWebhooks(serverId:$serverId,userId:$userId){ webhooks { ${OUTGOING}${purpose} } available whyNot provesPeople hasPublicAddress } }`,
+          { serverId, userId },
+        );
+        return {
+          ...data.powerChatOutgoingWebhooks,
+          keepsPurpose: purpose !== "",
+        };
+      });
     } catch (error) {
       if (isUnknownThere(error)) return null;
       throw error;
@@ -130,15 +152,51 @@ export class ServicesApi {
     return data.powerChatOutgoingDeliveries;
   }
 
-  /** Those that listen in a channel, for whoever can see it. */
-  async here(serverId: string, channelId: string): Promise<OutgoingHere[]> {
-    const data = await this.chat.call<{
-      powerChatOutgoingHere: OutgoingHere[];
-    }>(
-      `query($serverId:String!,$channelId:String!,$viewerId:String!){ powerChatOutgoingHere(serverId:$serverId,channelId:$channelId,viewerId:$viewerId){ id name color picture word host who mayUse ownerName } }`,
-      { serverId, channelId, viewerId: this.chat.viewerId },
-    );
-    return data.powerChatOutgoingHere;
+  /**
+   * Those that listen in each of these channels, for whoever can see them.
+   * One of them may be closed by now: then the others count.
+   */
+  async hereIn(
+    serverId: string,
+    channelIds: readonly string[],
+  ): Promise<Map<string, OutgoingHere[]>> {
+    if (channelIds.length === 0) return new Map();
+    try {
+      return await this.hereAtOnce(serverId, channelIds);
+    } catch (error) {
+      if (channelIds.length === 1 || !isRefused(error)) throw error;
+      const each = await Promise.allSettled(
+        channelIds.map((id) => this.hereAtOnce(serverId, [id])),
+      );
+      return new Map(
+        each.flatMap((one) =>
+          one.status === "fulfilled" ? [...one.value] : [],
+        ),
+      );
+    }
+  }
+
+  private hereAtOnce(
+    serverId: string,
+    channelIds: readonly string[],
+  ): Promise<Map<string, OutgoingHere[]>> {
+    const names = channelIds.map((_, i) => `c${i}`);
+    return this.chat.withNewer(PURPOSE, async (purpose) => {
+      const data = await this.chat.call<Record<string, OutgoingHere[]>>(
+        `query($serverId:String!,$viewerId:String!,${names.map((c) => `$${c}:String!`).join()}){ ${names
+          .map(
+            (c) =>
+              `${c}:powerChatOutgoingHere(serverId:$serverId,channelId:$${c},viewerId:$viewerId){ ${HERE}${purpose} }`,
+          )
+          .join(" ")} }`,
+        {
+          serverId,
+          viewerId: this.chat.viewerId,
+          ...Object.fromEntries(channelIds.map((id, i) => [names[i], id])),
+        },
+      );
+      return new Map(channelIds.map((id, i) => [id, data[names[i]]]));
+    });
   }
 
   /** Makes one, or changes the one with that id. */
@@ -148,13 +206,16 @@ export class ServicesApi {
     webhookId: string | null,
     input: OutgoingInput,
   ): Promise<OutgoingWebhook> {
-    const data = await this.chat.call<{ saved: OutgoingWebhook }>(
-      webhookId === null
-        ? `mutation($serverId:String!,$userId:String!,$input:PowerChatOutgoingInput!){ saved: powerChatCreateOutgoingWebhook(serverId:$serverId,userId:$userId,input:$input){ ${OUTGOING} } }`
-        : `mutation($serverId:String!,$userId:String!,$webhookId:String!,$input:PowerChatOutgoingInput!){ saved: powerChatUpdateOutgoingWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId,input:$input){ ${OUTGOING} } }`,
-      { serverId, userId, ...(webhookId !== null && { webhookId }), input },
-    );
-    return data.saved;
+    return this.chat.withNewer(PURPOSE, async (purpose) => {
+      const fields = `${OUTGOING}${purpose}`;
+      const data = await this.chat.call<{ saved: OutgoingWebhook }>(
+        webhookId === null
+          ? `mutation($serverId:String!,$userId:String!,$input:PowerChatOutgoingInput!){ saved: powerChatCreateOutgoingWebhook(serverId:$serverId,userId:$userId,input:$input){ ${fields} } }`
+          : `mutation($serverId:String!,$userId:String!,$webhookId:String!,$input:PowerChatOutgoingInput!){ saved: powerChatUpdateOutgoingWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId,input:$input){ ${fields} } }`,
+        { serverId, userId, ...(webhookId !== null && { webhookId }), input },
+      );
+      return data.saved;
+    });
   }
 
   /** Has it send a test, and says how the first try went. */
