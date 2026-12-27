@@ -164,11 +164,13 @@ it("asks before it sends a video that nobody can read or write anew", async () =
   });
   expect(await work(job(cut))).toEqual({ as: "asks" });
   // Its index is whole, and tells of pictures that aren't there any more.
-  const front = (await repack(whole)).blob;
-  const half = new File([front.slice(0, front.size * 0.7)], "half.mp4", {
-    type: "video/mp4",
-  });
-  expect(await work(job(half))).toEqual({ as: "asks" });
+  const front = (await repack(await film({ seconds: 20 }))).blob;
+  for (const part of [0.5, 0.7, 0.9]) {
+    const some = new File([front.slice(0, front.size * part)], "some.mp4", {
+      type: "video/mp4",
+    });
+    expect(await work(job(some))).toEqual({ as: "asks" });
+  }
 });
 
 it("says how large it is when it doesn't fit", async () => {
