@@ -119,6 +119,10 @@ describe("the card", () => {
       return html;
     };
     expect(after({ state: "RUNNING" })).toContain("It is being done…");
+    // The app goes on by itself, and says how far it is.
+    expect(
+      after({ state: "RUNNING", result: "AI is reading the call." }),
+    ).toContain("AI is reading the call.");
     const documents = [
       { id: "n1", title: "Three talks", driveId: "vault1", kind: "bai/source" },
     ];

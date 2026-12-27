@@ -215,6 +215,7 @@ export class Bots {
     this.engine.start();
     this.jobs.start();
     this.triggers.start();
+    this.changes.start();
   }
 
   /** What is under way is taken up again at the next start. */
@@ -227,7 +228,7 @@ export class Bots {
     await this.triggers.settled();
     this.computers.stop();
     // What is being done is brought to its end.
-    await this.changes.settled();
+    await this.changes.stop();
   }
 
   /** When nothing goes on any more, for tests. */

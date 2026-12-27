@@ -76,6 +76,17 @@ export type ChangeCtx = AssistantCtx & {
   /** The same whenever this change is run, to make ids from. */
   changeId: string;
 };
+/** What `run` of a change gives back. */
+export type ChangeDone = AssistantAnswer & {
+  /** Where the app goes on by itself after it: what `follow` needs, as JSON. */
+  follow?: unknown;
+};
+/** How far the app got: WAITING until it is over, well or not. */
+export type ChangeReached = {
+  state: "WAITING" | "WELL" | "STUCK";
+  /** A sentence for the card; of a STUCK one, with what helps. */
+  text: string;
+};
 /** A kind of change that an app lets bots propose: see changes.ts. */
 export type AssistantChange = {
   name: string;
@@ -90,7 +101,9 @@ export type AssistantChange = {
   careful: boolean;
   /** Reads only. What it throws is a sentence for people. */
   plan(args: Record<string, unknown>, ctx: AssistantCtx): Promise<ChangePlan>;
-  run(todo: unknown, ctx: ChangeCtx): Promise<AssistantAnswer>;
+  run(todo: unknown, ctx: ChangeCtx): Promise<ChangeDone>;
+  /** Asked again and again for a few minutes after `run`; reads only. */
+  follow?(what: unknown, ctx: AssistantCtx): Promise<ChangeReached>;
 };
 /** A document as it is stored: its public state and what it is called. */
 export type StoredRecord = {
@@ -218,7 +231,7 @@ function toolFrom(given: unknown): AssistantTool | null {
 
 function changeFrom(given: unknown): AssistantChange | null {
   if (!isObject(given)) return null;
-  const { label, about, careful, plan, run } = given;
+  const { label, about, careful, plan, run, follow } = given;
   const called = calledFrom(given);
   const isWhole =
     called !== null &&
@@ -228,7 +241,8 @@ function changeFrom(given: unknown): AssistantChange | null {
     // Not said is not "no": much may depend on it.
     typeof careful === "boolean" &&
     typeof plan === "function" &&
-    typeof run === "function";
+    typeof run === "function" &&
+    (follow === undefined || typeof follow === "function");
   if (!isWhole) return null;
   const change = given as AssistantChange;
   return {
@@ -238,6 +252,9 @@ function changeFrom(given: unknown): AssistantChange | null {
     careful,
     plan: (args, ctx) => change.plan(args, ctx),
     run: (todo, ctx) => change.run(todo, ctx),
+    ...(follow
+      ? { follow: (what: unknown, ctx) => change.follow!(what, ctx) }
+      : {}),
   };
 }
 

@@ -1860,7 +1860,7 @@ export class Engine {
         isTrial: place === null,
         askerId,
         idOf: (of) => digest("change", job.row.id, of),
-        stands: (ids) => this.changes().stands(row, ids),
+        stands: (ids, isOpen) => this.changes().stands(row, ids, isOpen),
       },
       picture:
         row.makes_pictures && row.provider === "OPENROUTER"

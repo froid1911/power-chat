@@ -108,7 +108,10 @@ export type TurnDeps = {
   /** For proposing changes in other apps. */
   changes: Pick<ProposingDeps, "isTrial" | "askerId" | "idOf"> & {
     /** How the changes with these ids stand, in a few words. */
-    stands(ids: string[]): Promise<ReadonlyMap<string, string>>;
+    stands(
+      ids: string[],
+      isOpen: (driveId: string) => Promise<boolean>,
+    ): Promise<ReadonlyMap<string, string>>;
   };
   /** Keeps a file at once, for a task; null while it is none. */
   keep(): ((file: MadeFile) => Promise<void>) | null;
@@ -345,7 +348,10 @@ export class Turn {
   /** What was said before, naming documents of apps as the AI does now. */
   async earlier(said: readonly string[]): Promise<string[]> {
     const { door } = this.deps;
-    const stands = await this.deps.changes.stands(said.flatMap(changesIn));
+    const stands = await this.deps.changes.stands(
+      said.flatMap(changesIn),
+      (driveId) => door.isWholeAt(driveId),
+    );
     const texts = said.map((text) =>
       withStands(chartsAsWords(text), (id) => stands.get(id)),
     );

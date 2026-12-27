@@ -669,10 +669,12 @@ A bot is a member `bot:` and an id, which nobody can claim to be. Everything els
 
 Guide and descriptions go to the AI with every step and cost each time. Up to 6,000 characters of all apps together are there from the start. The others come when the AI calls `open_app`: a question that needs none of them pays for one short description.
 
-**How an app offers a change.** Each one in `changes` has a `name`, a `label` (60 characters) and `about` (200) for the settings, `description` and `parameters` for the AI, `careful`, and two functions:
+**How an app offers a change.** Each one in `changes` has a `name`, a `label` (60 characters) and `about` (200) for the settings, `description` and `parameters` for the AI, `careful`, and two functions, with a third if the app goes on by itself afterwards:
 
 - `plan(args, ctx)` changes nothing. It gives back what the card shows, a `title` (120 characters) and up to 30 `lines` with `label`, `before` and `after`; `touches`, the ids of all documents that will be written to, with the drive for a new one; `basis`, which is another one once those documents changed, such as `id:revision`; and `todo`, what `run` needs (200,000 characters). An error with a sentence in it is told to the bot.
 - `run(todo, ctx)` does exactly that, and gives back a sentence and the documents that came of it. `ctx.change(subgraph, mutation, variables)` is how: like `ctx.ask`, but for mutations, with the rights of the bot's owner. `ctx.changeId` is the same for the same card, for ids of new documents. `ctx.by` has the names of the bot, its owner, whoever asked and whoever said yes.
+
+- `follow(what, ctx)` says how it went on, for an app that reads a page or starts a job after `run`. `run` then also gives back `follow`, up to 4,000 characters of JSON, which is `what`. It only reads, and answers `{ state, text }`: `WAITING` with how far it is, then `WELL`, or `STUCK` with what helps. Power Chat asks after 3 seconds and at growing distances for 15 minutes, also after a restart, and looks at everybody's rights each time. The card says the latest `text`, and so does the bot when somebody asks it.
 
 Before `run`, Power Chat calls `plan` again with the same `args`. If title, lines, touches or basis differ, nothing happens. So don't put the time or anything by chance into them. Power Chat checks the rights for what stands in `touches`; it can't see whether `run` writes elsewhere, too, where only the owner's rights hold it back. After a minute `ctx.change` refuses everything.
 

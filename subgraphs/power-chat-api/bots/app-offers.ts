@@ -591,6 +591,19 @@ export class AppOffers {
     );
   }
 
+  /** Asks the app how it went on after a change; what it says isn't checked. */
+  followed(
+    line: AppLine,
+    change: AssistantChange,
+    what: unknown,
+  ): Promise<unknown> {
+    const { signal } = new AbortController();
+    return this.inTime(line, signal, PATIENCE_MS, async (ctx) => {
+      if (!change.follow) throw new Error("the app can't tell any more");
+      return change.follow(what, ctx);
+    });
+  }
+
   private titleOf(value: string): string | undefined {
     const id = shortIdIn(value);
     return id && this.door.named(id)?.title;
