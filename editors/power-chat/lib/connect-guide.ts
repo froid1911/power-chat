@@ -543,10 +543,10 @@ const fetching = (now: Situation): Guide => ({
         what: "the command that starts it",
         language: "sh",
       },
-      more: `${now.callsAt ? "" : "Put the address of your Switchboard in it. "}With Bun, write \`bun\` in place of \`node\`. On Windows, write both into the lines with \`SERVER\` and \`KEY\` in the program, and start it with \`node ${FETCH_FILE}\`.`,
+      more: `${now.callsAt ? "" : "Put the address of your Switchboard in it. "}With Bun, write \`bun\` in place of \`node\`. In PowerShell on Windows, it is \`$env:SERVER='…'; $env:KEY='pcb_…'; node ${FETCH_FILE}\`. Keep the key out of the file: whoever gets a copy of the program would have it.`,
     },
     {
-      say: "Leave it running. It keeps what it has to do in `jobs.json`, and when it is stopped, it goes on with that at the next start.",
+      say: "Leave it running. It keeps what it has to do in `jobs.json`, and when it is stopped, it goes on with that at the next start. Start it once in a folder: a second one ends when it sees that.",
     },
     {
       say: `Write **@${now.word}** and what you want in one of its channels.`,

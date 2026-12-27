@@ -1120,9 +1120,9 @@ A small program that fetches the messages itself. So it runs anywhere, also on a
    SERVER='https://your-switchboard/api/@froid1911/power-chat/bots/v1' KEY='pcb_…' node fetch.mjs
    ```
 
-   Put the address of your Switchboard in it. With Bun, write `bun` in place of `node`. On Windows, write both into the lines with `SERVER` and `KEY` in the program, and start it with `node fetch.mjs`.
+   Put the address of your Switchboard in it. With Bun, write `bun` in place of `node`. In PowerShell on Windows, it is `$env:SERVER='…'; $env:KEY='pcb_…'; node fetch.mjs`. Keep the key out of the file: whoever gets a copy of the program would have it.
 
-5. Leave it running. It keeps what it has to do in `jobs.json`, and when it is stopped, it goes on with that at the next start.
+5. Leave it running. It keeps what it has to do in `jobs.json`, and when it is stopped, it goes on with that at the next start. Start it once in a folder: a second one ends when it sees that.
 
 6. Write **@fleet** and what you want in one of its channels.
 
