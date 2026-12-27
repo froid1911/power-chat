@@ -376,6 +376,12 @@ export class AppDoor {
     }
   }
 
+  /** The same for a drive by its id; not when the bot has nothing to do with it. */
+  async isWholeAt(driveId: string): Promise<boolean> {
+    const line = this.lines.find((one) => one.driveId === driveId);
+    return line !== undefined && this.isWhole(line);
+  }
+
   // ── a call to an app ────────────────────────────────────────────────────
 
   /** The app that the AI means, by its name or by a document of it. */
