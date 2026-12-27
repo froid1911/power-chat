@@ -8,6 +8,7 @@ import {
   namespaceSchemaOf,
 } from "@powerhousedao/shared/processors";
 import { sql } from "kysely";
+import { RENOWN_ADDRESS } from "./access/addresses.js";
 import { isBotMember } from "./bots/author.js";
 import type { DriveLevel } from "./drive-access.js";
 import { LastKnown } from "./last-known.js";
@@ -367,13 +368,11 @@ export function administrators(state: ServerState): string[] {
     .map((member) => member.id);
 }
 
-const WALLET = /^0x[0-9a-f]{40}$/i;
-
 /**
  * Whether a caller nobody vouches for may manage a server. Anyone can claim a
  * guest's id, so not where an administrator has a wallet. Where all of them
  * are guests, someone has to, or nobody could.
  */
 export function guestsManage(state: ServerState): boolean {
-  return !administrators(state).some((id) => WALLET.test(id));
+  return !administrators(state).some((id) => RENOWN_ADDRESS.test(id));
 }

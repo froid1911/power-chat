@@ -26,27 +26,29 @@ describe("together", () => {
 
   it("never answers with what was read before the question", async () => {
     let now = "member";
-    let slow: (() => void) | undefined;
+    const slow: Array<() => void> = [];
     const ask = together(
       () => "",
       async () => {
         const read = now;
         await new Promise<void>((resolve) => {
-          slow = resolve;
+          slow.push(resolve);
         });
         return read;
       },
     );
+    const reading = async (times: number) => {
+      while (slow.length < times) {
+        await new Promise((resolve) => setTimeout(resolve, 1));
+      }
+    };
     const before = ask(undefined, undefined);
-    while (!slow) await new Promise((resolve) => setTimeout(resolve, 1));
+    await reading(1);
     now = "banned";
-    const first = slow;
-    slow = undefined;
     // Asked while the earlier answer is still on its way.
     const after = ask(undefined, undefined);
-    while (!slow) await new Promise((resolve) => setTimeout(resolve, 1));
-    first();
-    (slow as () => void)();
+    await reading(2);
+    for (const answer of slow) answer();
     expect(await before).toBe("member");
     expect(await after).toBe("banned");
   });

@@ -4,6 +4,7 @@
  * state, and without what the app keeps from AI. That is taken out before
  * anything is looked for or counted, so that no question can feel for it.
  */
+import { RENOWN_ADDRESS } from "../access/addresses.js";
 import type { AppDoc, AppLine, AppsDeps } from "./apps.js";
 import {
   BD_SETTINGS,
@@ -172,16 +173,18 @@ export async function recordsIn(
 
 /** An id that nobody gave a name means nothing to the AI, nor to people. */
 const NO_NAME = /^(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[\w-]{43})$/i;
-const WALLET = /^0x[0-9a-f]{40}$/i;
 
 function withNames(
   value: unknown,
   nameOf: (id: string) => string | undefined,
 ): unknown {
   if (typeof value === "string") {
-    const name = nameOf(WALLET.test(value) ? value.toLowerCase() : value);
+    const name = nameOf(
+      RENOWN_ADDRESS.test(value) ? value.toLowerCase() : value,
+    );
     if (name !== undefined) return name;
-    if (WALLET.test(value)) return `${value.slice(0, 6)}…${value.slice(-4)}`;
+    if (RENOWN_ADDRESS.test(value))
+      return `${value.slice(0, 6)}…${value.slice(-4)}`;
     return NO_NAME.test(value) ? undefined : value;
   }
   if (Array.isArray(value)) {

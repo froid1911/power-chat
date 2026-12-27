@@ -12,7 +12,7 @@ import { mentionsIn } from "../../editors/power-chat/lib/message-text.js";
 
 /** The first letter of what an @mention of a name says, in lower case. */
 const initialOf = (name: string): string =>
-  [...mentionHandle(name).toLowerCase()][0] ?? "";
+  /^./u.exec(mentionHandle(name).toLowerCase())?.[0] ?? "";
 
 /**
  * Tells whether a message mentions this person, @everyone or @here: the same
