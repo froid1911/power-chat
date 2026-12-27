@@ -8,7 +8,7 @@ import {
   heightIn,
   withoutWindow,
 } from "./page-height.js";
-import { themeFor } from "./page-theme.js";
+import { isDark, themeFor } from "./page-theme.js";
 import { runnable, saidIn } from "./run-page.js";
 
 describe("what shows as a page in a message", () => {
@@ -71,32 +71,43 @@ describe("how high a page is", () => {
 
   it("follows it both ways, within limits", () => {
     const follow = follower();
-    expect(follow(200.2, 0)).toBe(201);
-    expect(follow(350, 100)).toBe(350);
-    expect(follow(180, 200)).toBe(180);
-    expect(follow(1, 300)).toBe(24);
-    expect(follow(1e9, 400)).toBe(10_000);
+    expect(follow(200.2, 0, 700)).toBe(201);
+    expect(follow(350, 100, 700)).toBe(350);
+    expect(follow(180, 200, 700)).toBe(180);
+    expect(follow(1, 300, 700)).toBe(24);
+    expect(follow(1e9, 400, 700)).toBe(10_000);
   });
 
   it("stops following a page that grows with its frame", () => {
     const follow = follower();
     let height = 480;
-    for (let i = 0; i < 40; i++) height = follow(height + 100, i * 50);
+    for (let i = 0; i < 40; i++) height = follow(height + 100, i * 50, 700);
     expect(height).toBeLessThanOrEqual(480 + 13 * 100);
   });
 
   it("stops following a page that never comes to rest, at its greatest height", () => {
     const follow = follower();
     let last = 0;
-    for (let i = 0; i < 40; i++) last = follow(i % 2 ? 300 : 200, i * 100);
+    for (let i = 0; i < 40; i++) last = follow(i % 2 ? 300 : 200, i * 100, 700);
     expect(last).toBe(300);
-    expect(follow(200, 9000)).toBe(300);
+    expect(follow(200, 9000, 700)).toBe(300);
   });
 
   it("goes on following one that changes now and then", () => {
     const follow = follower();
     for (let i = 0; i < 60; i++)
-      expect(follow(i % 2 ? 300 : 200, i * 2000)).toBe(i % 2 ? 300 : 200);
+      expect(follow(i % 2 ? 300 : 200, i * 2000, 700)).toBe(i % 2 ? 300 : 200);
+  });
+
+  it("follows it again once it has another width, however often that changes", () => {
+    const follow = follower();
+    let last = 0;
+    for (let i = 0; i < 40; i++)
+      last = follow(900 - i * 10, i * 16, 300 + i * 20);
+    expect(last).toBe(510);
+    for (let i = 0; i < 40; i++) follow(i % 2 ? 300 : 200, 700 + i, 1_080);
+    expect(follow(200, 800, 1_080)).toBe(300);
+    expect(follow(200, 801, 1_100)).toBe(200);
   });
 });
 
@@ -135,8 +146,29 @@ describe("the chat's colours", () => {
     expect(themeFor("<p style='color:var( --card, red )'>")).toBe(style);
   });
 
+  it("go to one that names no colour, which has no look to lose", () => {
+    const page = "<h2>Who does what</h2><style>td{padding:4px}</style><table>";
+    expect(themeFor(page)).toContain("--foreground:#eeeaf6");
+  });
+
+  it("make a page dark, and so does its own word", () => {
+    for (const page of [
+      "<p>Hi</p>",
+      "<style>:root{color-scheme: dark}p{color:#eee}</style>",
+      `<meta name="color-scheme" content="dark"><p style="color:#eee">`,
+    ])
+      expect(isDark(page), page).toBe(true);
+    for (const page of [
+      "<p style='color:#222'>",
+      "<style>@media(prefers-color-scheme: dark){p{color:#eee}}</style>",
+      "<style>:root{color-scheme:light dark}p{color:#222}</style>",
+    ])
+      expect(isDark(page), page).toBe(false);
+  });
+
   it("don't go to any other", () => {
-    expect(themeFor("<p>Black on white</p>")).toBe("");
+    expect(themeFor("<p style='color:black'>Black on white</p>")).toBe("");
+    expect(themeFor("<table><tr><td bgcolor=red>1</table>")).toBe("");
     expect(themeFor("<style>a{color:var(--brand)}</style>")).toBe("");
     expect(themeFor("<style>a{color:var(--cards)}</style>")).toBe("");
     // It has colours of its own under these names.

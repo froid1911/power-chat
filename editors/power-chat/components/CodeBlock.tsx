@@ -18,7 +18,7 @@ import { OpenFile } from "../lib/file-bytes.js";
 import { offerPage } from "../lib/page-actions.js";
 import { CopyBlock } from "./CopyCode.js";
 import { CodeIcon, ExpandIcon, EyeIcon } from "./icons.js";
-import { BoxFrame, useBoxes, useSeen } from "./MessageFiles.js";
+import { BoxRoom, useBoxes, useDownload, useSeen } from "./MessageFiles.js";
 import { PageFoot } from "./PageFoot.js";
 
 /** Of the last blocks on the screen, so that they don't come up plain again. */
@@ -90,6 +90,7 @@ function PageBlock({ code, message }: { code: string; message: ChatMessage }) {
   const [asCode, setAsCode] = useState(() => !drawsItself(code));
   const { FileBox, failed } = useBoxes(seen && !asCode);
   const { file, bytes } = useMemo(() => pageFile(code), [code]);
+  const { download } = useDownload(message, file, bytes);
   const written = useMemo(
     () => ({ bytes, onCode: () => setAsCode(true) }),
     [bytes],
@@ -125,7 +126,7 @@ function PageBlock({ code, message }: { code: string; message: ChatMessage }) {
       data-page
       // Where the page, opened large, gives the focus back to.
       tabIndex={-1}
-      className="my-1 max-w-full whitespace-normal outline-none"
+      className="my-1 w-full whitespace-normal outline-none"
     >
       {asCode || failed ? (
         <>
@@ -139,9 +140,12 @@ function PageBlock({ code, message }: { code: string; message: ChatMessage }) {
           )}
         </>
       ) : FileBox ? (
-        <FileBox {...{ message, file, seen, written }} />
+        <FileBox
+          {...{ message, file, seen, written }}
+          onDownload={() => void download()}
+        />
       ) : (
-        <BoxFrame written file={file} loads={seen} />
+        <BoxRoom file={file} loads={seen} />
       )}
     </div>
   );

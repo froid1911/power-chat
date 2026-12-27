@@ -11,7 +11,7 @@ import { type Attachment, ChatApiError, type ChatMessage } from "../lib/api.js";
 import { useChat } from "../lib/chat.js";
 import { OpenFile, useBytes } from "../lib/file-bytes.js";
 import { canOpen, kindOf, showsInside } from "../lib/file-kinds.js";
-import { roomFor } from "../lib/file-room.js";
+import { roomFor, useFold } from "../lib/file-room.js";
 import {
   extensionOf,
   fileUrl,
@@ -123,7 +123,7 @@ export function useFile(
 }
 const NOTHING_YET = {};
 
-function useDownload(
+export function useDownload(
   message: ChatMessage,
   file: Attachment,
   /** Of a file that was written into the message. */
@@ -276,29 +276,19 @@ export function useBoxes(wanted: boolean) {
 }
 
 /** Takes the room of a file's box until that is loaded, so nothing moves then. */
-export const BoxFrame = ({
+export const BoxRoom = ({
   file,
   loads,
-  written = false,
 }: {
   file: Attachment;
   loads: boolean;
-  /** Into a message: it isn't a file, and has no bar. */
-  written?: boolean;
 }) => (
   <div
-    className={`${kindOf(file) === "page" ? "w-[720px]" : "w-[600px]"} max-w-full overflow-hidden rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)]`}
-  >
-    <div
-      className={loads ? "pc-shimmer" : ""}
-      style={{ height: roomFor(file) }}
-    />
-    {!written && (
-      <div className="flex h-[49px] items-center border-t border-[var(--pc-line)] bg-[var(--pc-chat)] px-3 max-md:h-[57px]!">
-        <p className="truncate text-[14px] font-medium">{file.fileName}</p>
-      </div>
-    )}
-  </div>
+    aria-label={file.fileName}
+    role="img"
+    className={`w-full ${loads ? "pc-shimmer" : ""}`}
+    style={{ height: roomFor(file, useFold(file)) }}
+  />
 );
 
 /** A file that isn't a picture, a video or a sound. */
@@ -317,9 +307,9 @@ function OtherFile({
   const risky = isRisky(file.fileName);
   const onDownload = () => (risky ? setAsking(true) : void download());
   return (
-    <div ref={ref} className="max-w-full">
+    <div ref={ref} className={boxed && !failed ? "w-full" : "max-w-full"}>
       {boxed && !failed && !FileBox ? (
-        <BoxFrame file={file} loads={seen} />
+        <BoxRoom file={file} loads={seen} />
       ) : boxed && FileBox ? (
         <FileBox
           message={message}

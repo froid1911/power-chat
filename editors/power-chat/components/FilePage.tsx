@@ -6,13 +6,14 @@
 import { type CSSProperties, memo, useLayoutEffect, useRef } from "react";
 import { Hopeless } from "../lib/file-reader.js";
 import { isSlowToRead } from "../lib/heavy-page.js";
+import { fitEdges } from "../lib/page-edges.js";
 import {
   findPlaces,
   heightIn,
   sayHeight,
   withoutWindow,
 } from "../lib/page-height.js";
-import { themeFor } from "../lib/page-theme.js";
+import { isDark, themeFor } from "../lib/page-theme.js";
 import { askMenu, menuIn } from "../lib/page-menu.js";
 import { type Wants, wantsOf } from "../lib/page-wants.js";
 import { loadPart } from "../lib/load-part.js";
@@ -29,12 +30,13 @@ const OUT =
 const HEAD = `<meta http-equiv="Content-Security-Policy" content="${POLICY}"><meta http-equiv="x-dns-prefetch-control" content="off"><style>html{touch-action:pan-x pan-y}</style>`;
 
 /**
- * In a message the page also says how high it is. Of all scripts only ours run,
- * which have a word that nobody knew when the page was written.
+ * In a message the page also fits itself to its edges and says how high it is.
+ * Of all scripts only ours run, which have a word that nobody knew when the
+ * page was written.
  */
 function headInMessage(): string {
   const word = crypto.getRandomValues(new Uint32Array(4)).join("-");
-  const scripts = [sayHeight, findPlaces, askMenu]
+  const scripts = [fitEdges, sayHeight, findPlaces, askMenu]
     .map((ours) => `<script nonce="${word}">(${ours.toString()})()</script>`)
     .join("");
   return `${HEAD.replace("'none'; ", () => `'none'; script-src 'nonce-${word}'; `)}<style>html{scrollbar-width:none}@media(pointer:coarse){html{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}}</style>${scripts}`;
@@ -47,6 +49,8 @@ export type CleanPage = {
   /** As it is written: it only runs when a reader says so. */
   raw: string;
   wants: Wants;
+  /** Made for a dark window. */
+  dark: boolean;
   /** Nothing of it can be seen before its scripts run. */
   empty: boolean;
 };
@@ -120,6 +124,7 @@ export async function cleanPage(
     html: `<!doctype html>${page.documentElement.outerHTML}`,
     raw,
     wants,
+    dark: isDark(raw),
     empty,
   };
 }
@@ -194,11 +199,15 @@ function clean(
   }
 }
 
-/** A frame that fills its place, with the page in it larger or smaller. */
-export const frameLook = (zoom: number) => ({
-  className: "absolute top-0 left-0 origin-top-left border-0 bg-white",
+/**
+ * A frame that fills its place, with the page in it larger or smaller. Without
+ * paper, the chat shows behind a page that has no background of its own; a
+ * browser allows that only where the frame is as dark as the page says it is.
+ */
+export const frameLook = (zoom: number, dark?: boolean) => ({
+  className: `absolute top-0 left-0 origin-top-left border-0 ${dark === undefined ? "bg-white" : ""}`,
   style: {
-    colorScheme: "light",
+    colorScheme: dark ? "dark" : "light",
     width: `${100 / zoom}%`,
     height: `${100 / zoom}%`,
     transform: `scale(${zoom})`,
@@ -211,12 +220,15 @@ export const PageView = memo(function PageView({
   html,
   name,
   zoom = 1,
+  dark,
   onHeight,
 }: {
   /** As `cleanPage` gave it back. */
   html: string;
   name: string;
   zoom?: number;
+  /** For one in a message, which stands right on the chat. */
+  dark?: boolean;
   /** For one that was made for a message, which says how high it is. */
   onHeight?: (height: number) => void;
 }) {
@@ -263,7 +275,7 @@ export const PageView = memo(function PageView({
       // Its policy lets no script of the page's run in there either.
       sandbox={onHeight ? `allow-scripts ${LINKS}` : LINKS}
       referrerPolicy="no-referrer"
-      {...frameLook(zoom)}
+      {...frameLook(zoom, dark)}
     />
   );
 });
