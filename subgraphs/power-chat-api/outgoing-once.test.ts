@@ -86,6 +86,19 @@ describe("a late try", () => {
   });
 });
 
+describe("an order that is heard twice", () => {
+  it("goes out once", async () => {
+    const { world, id, order } = await asked();
+    const { outgoing } = world.current.api;
+    const message = (await world.current.api.findMessage(order.id))!;
+    for (let i = 0; i < 2; i++) outgoing.heard(message, false, true);
+    await outgoing.settled();
+    await world.later(61_000);
+    expect(world.to.got).toHaveLength(1);
+    expect(await world.deliveries(id)).toHaveLength(1);
+  });
+});
+
 describe("an answer with a key", () => {
   it("comes once, and its sender gets the first reply again for a day", async () => {
     const { world, id, order, url } = await asked();
@@ -290,8 +303,35 @@ describe("a write that nobody knows of", () => {
     vi.spyOn(api, "findMessage").mockImplementation(async (id) =>
       id === message_id ? undefined : real(id),
     );
+    const post = vi.spyOn(api.outgoing["deps"], "post");
     expect((await world.answer(url, "Done.", KEY)).status).toBe(200);
+    // Whoever stores it has to know that it may be there.
+    expect(post.mock.lastCall?.[0]).toMatchObject({
+      ...{ id: message_id, mayBeThere: true },
+    });
     expect(under(world, order.id)).toHaveLength(1);
+  });
+
+  it("isn't taken for one that is being written right now", async () => {
+    const { world, url, order } = await asked();
+    const write = world.writer.execute.getMockImplementation()!;
+    let goOn = () => {};
+    const gate = new Promise<void>((resolve) => (goOn = resolve));
+    world.writer.execute.mockImplementationOnce(async (...args) => {
+      await gate;
+      return write(...args);
+    });
+    const first = world.answer(url, "Still working");
+    await vi.waitFor(async () =>
+      expect(await requests(world)).toMatchObject([{ state: "WRITING" }]),
+    );
+    // The same words twice are two messages, as they were in 1.18.6.
+    const second = world.answer(url, "Still working");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    goOn();
+    expect([(await first).status, (await second).status]).toEqual([200, 200]);
+    expect(under(world, order.id)).toHaveLength(2);
+    expect(await requests(world)).toEqual([]);
   });
 
   it("without a key is another one after ten minutes", async () => {
@@ -465,7 +505,7 @@ describe("the thirty answers", () => {
     const { world, url, order } = await asked();
     vi.spyOn(console, "warn").mockReturnValue();
     const deps = world.current.api.outgoing["deps"];
-    const real = deps.post;
+    const real = deps.post.bind(deps);
     const post = vi.spyOn(deps, "post");
     // One arrives although its sender was told that nobody knows.
     post.mockImplementationOnce(async (...args) => {

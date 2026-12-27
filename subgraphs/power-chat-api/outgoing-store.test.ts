@@ -8,11 +8,13 @@ import {
   dueDeliveries,
   endTelling,
   endTry,
+  forgetOldOutgoing,
   MAX_DELIVERIES,
   OUTGOING_NAMESPACE,
   outgoingById,
   type OutgoingDB,
   outgoingDeliveriesOf,
+  removeOutgoing,
   type OutgoingDeliveryRow,
   type OutgoingRow,
   setUpOutgoing,
@@ -21,6 +23,7 @@ import {
 } from "./outgoing-store.js";
 import { ANN, setUp } from "./outgoing-stand-in.js";
 import { testDb } from "./stand-in-db.js";
+import { addRequest } from "./write-requests-store.js";
 
 const AT = Date.parse("2026-12-27T10:00:00.000Z");
 const iso = (ms: number) => new Date(AT + ms).toISOString();
@@ -187,6 +190,42 @@ it("keeps on the list what waits, and what the chat hasn't heard of", async () =
     .execute();
   expect(left).toEqual([{ id: "untold" }, { id: "waits" }]);
   expect(await outgoingDeliveriesOf(db, "w1", AT)).toHaveLength(MAX_DELIVERIES);
+});
+
+it("forgets a request once its key or its address is over", async () => {
+  const db = await database();
+  await setUpOutgoing(db);
+  await addOutgoing(db, { ...OLD.webhook, purpose: null });
+  const HOUR = 60 * 60_000;
+  const request = (request_key: string, state: "WRITING" | "DONE") => ({
+    ...{ writer: "webhook:w1", request_key, state, fingerprint: "f" },
+    ...{ message_id: request_key, bucket_id: null, counts_for: null },
+    ...{ reply_sealed: null, at: iso(0) },
+  });
+  await addRequest(db, request("done", "DONE"));
+  await addRequest(db, request("doubt", "WRITING"));
+  await addRequest(db, { ...request("other", "DONE"), writer: "webhook:w2" });
+  await addRequest(db, { ...request("new", "DONE"), at: iso(200 * HOUR) });
+  const left = async () => {
+    const rows = await db
+      .selectFrom("write_requests")
+      .select("request_key")
+      .orderBy("request_key")
+      .execute();
+    return rows.map((row) => row.request_key);
+  };
+  await forgetOldOutgoing(db, AT + 23 * HOUR);
+  expect(await left()).toEqual(["done", "doubt", "new", "other"]);
+  await forgetOldOutgoing(db, AT + 25 * HOUR);
+  expect(await left()).toEqual(["doubt", "new"]);
+  // An address for answers is good for seven days.
+  await forgetOldOutgoing(db, AT + 7 * 24 * HOUR);
+  expect(await left()).toEqual(["doubt", "new"]);
+  await forgetOldOutgoing(db, AT + 8 * 24 * HOUR + 1);
+  expect(await left()).toEqual(["new"]);
+  await addRequest(db, { ...request("other", "DONE"), writer: "webhook:w2" });
+  await removeOutgoing(db, "w1");
+  expect(await left()).toEqual(["other"]);
 });
 
 it("knows what a webhook is for", async () => {
