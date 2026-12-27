@@ -277,6 +277,42 @@ describe("its address", () => {
     expect(world.arrived()).toEqual([]);
   });
 
+  it.each([
+    ["was private before there were keys", null],
+    ["became private since", "[]"],
+  ])(
+    "works in a channel that %s, once its owner chose it",
+    async (_, given) => {
+      const world = await office();
+      const { general, id } = world;
+      const { db } = world;
+      await world.inChat(
+        actions.setChannelPrivacy({ channelId: general, private: true }),
+      );
+      await (
+        await db()
+      )
+        .updateTable("outgoing_webhooks")
+        .set({ private_given: given })
+        .where("id", "=", id)
+        .execute();
+      expect(await failure(world.put(general, false))).toBe("CHANGED_SINCE");
+      await world.put(general, true);
+      expect((await world.comeIn("The disk is full")).status).toBe(204);
+      expect(world.arrived()).toEqual(["The disk is full"]);
+    },
+  );
+
+  it("isn't said to take anything where it was closed since", async () => {
+    const world = await office();
+    await world.put();
+    expect((await world.listed(BOB))?.arrivesIn).toEqual([world.general]);
+    await world.inChat(
+      actions.setChannelPrivacy({ channelId: world.general, private: true }),
+    );
+    expect((await world.listed(BOB))?.arrivesIn).toEqual([]);
+  });
+
   it("can't be had where nobody signs in, or in a channel that isn't its own", async () => {
     const world = await office();
     expect(await failure(world.put(`${world.general}-2`))).toBe("CHANNEL_GONE");

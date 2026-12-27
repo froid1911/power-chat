@@ -10,12 +10,18 @@
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { generateId } from "document-model";
 import { randomUUID } from "node:crypto";
-import { refused } from "../bots/input.js";
+import { listIn, refused } from "../bots/input.js";
 import type { DeliveryRow } from "../delivery-list.js";
 import type { Coming } from "../events/gathering.js";
 import type { OutgoingBy, OutgoingDeps } from "../outgoing.js";
-import { offIn } from "../outgoing-standing.js";
 import {
+  channelsOf,
+  offIn,
+  privateAmong,
+  turnedPrivate,
+} from "../outgoing-standing.js";
+import {
+  changeOutgoing,
   type OutgoingDB,
   outgoingById,
   type OutgoingRow,
@@ -184,12 +190,34 @@ export class ServiceAddresses extends Intake<AddressHook> {
   ): Promise<void> {
     await this.owned(by, webhookId, async (db, row, before) => {
       await assertItsChannel(this.bots, row, by, { channelId, isPrivate });
+      await this.allow(db, row, by.state, channelId);
       if (before?.channel_id === channelId) return;
       const after = before
         ? { ...before, channel_id: channelId }
         : this.newOne(by, webhookId, channelId);
       await putAddress(db, webhookId, after, ENDED);
     });
+  }
+
+  /**
+   * Its owner saw that the channel is private, and has it write there. One
+   * that is only sent its orders may never have been asked for that: without
+   * this, all that arrives would be refused, and nothing would say how to
+   * change it.
+   */
+  private async allow(
+    db: Db,
+    row: OutgoingRow,
+    state: ServerState,
+    channelId: string,
+  ): Promise<void> {
+    if (!turnedPrivate(row, state).includes(channelId)) return;
+    const private_given =
+      row.private_given === null
+        ? // From before there were keys: as when it gets its first one.
+          privateAmong(channelsOf(row, state), state)
+        : JSON.stringify([...listIn(row.private_given), channelId]);
+    await changeOutgoing(db, row.id, { private_given });
   }
 
   /** The old one is dead at once. */

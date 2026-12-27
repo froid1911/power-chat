@@ -15,6 +15,7 @@ import {
   addressProblem,
   chosenChannels,
   closedSince,
+  onlyArrivalsClosed,
   hostIn,
   MAX_ADDRESS,
   WHO,
@@ -110,7 +111,9 @@ export function OutgoingForm({
   const chosen = channels.filter((channel) => picked.has(channel.id));
   const closed = chosen.filter((channel) => channel.private);
   const waiting = webhook ? closedSince(webhook) : [];
-  const shut = closed.filter(({ id }) => waiting.includes(id));
+  const shut = closed.filter(
+    ({ id }) => waiting.includes(id) && !onlyArrivalsClosed(webhook!, id),
+  );
   const others = peopleAmong(state.members).filter((m) => m.id !== meId);
   // Whoever is no more than a guest can't be made sure of.
   const sure = others.filter((m) => shortWallet(m.id) !== null);

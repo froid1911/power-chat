@@ -1,6 +1,10 @@
 /** The channels in which a bot takes nothing now, and what one can do about it. */
 import type { OutgoingWebhook } from "../lib/services-api.js";
-import { chosenChannels, closedSince } from "../lib/outgoing.js";
+import {
+  chosenChannels,
+  closedSince,
+  onlyArrivalsClosed,
+} from "../lib/outgoing.js";
 import type { ServerState } from "../lib/server.js";
 import { Notice } from "./bot-parts.js";
 import type { PageProps } from "./settings-parts.js";
@@ -57,7 +61,10 @@ export function ServiceChannels({
         <Notice key={channelId} warns>
           <p>
             <b className="font-semibold">{nameOf(channelId)}</b> became private
-            after {name} was put there. The bot gets and writes nothing in it
+            after {name} was put there.{" "}
+            {onlyArrivalsClosed(webhook, channelId)
+              ? "What others send to its own address doesn't appear in it"
+              : "The bot gets and writes nothing in it"}{" "}
             until {isMine ? "you allow" : `${owner} allows`} it.
           </p>
           {isMine && (

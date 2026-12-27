@@ -799,7 +799,8 @@ export class Outgoing {
           (id) =>
             away === null &&
             address?.channel_id === id &&
-            address.by_id === row.made_by,
+            address.by_id === row.made_by &&
+            !turnedPrivate(row, state).includes(id),
         ),
         passesOnIn: away === null ? await onAmong(this.passing, row) : [],
       });

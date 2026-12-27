@@ -42,17 +42,25 @@ export const isFetched = ({ via }: Pick<OutgoingWebhook, "via">): boolean =>
 
 // ── its channels ──────────────────────────────────────────────────────────
 
+type Closing = Pick<
+  OutgoingWebhook,
+  "via" | "keys" | "turnedPrivateIds" | "ownAddress"
+>;
+const isWatched = ({ via, keys }: Closing) => via === "PULL" || !!keys?.length;
+
 /**
- * Those of its channels that became private, and so are closed to its program
- * until its owner allows them. One that has neither a key nor a program that
- * fetches goes on as before.
+ * Those of its channels that became private, and so are closed to it until its
+ * owner allows them. One that has neither a key nor a program that fetches
+ * goes on as before, except for what arrives at its own address.
  */
-export const closedSince = ({
-  via,
-  keys,
-  turnedPrivateIds = [],
-}: Pick<OutgoingWebhook, "via" | "keys" | "turnedPrivateIds">): string[] =>
-  via === "PULL" || keys?.length ? turnedPrivateIds : [];
+export const closedSince = (webhook: Closing): string[] =>
+  (webhook.turnedPrivateIds ?? []).filter(
+    (id) => isWatched(webhook) || onlyArrivalsClosed(webhook, id),
+  );
+
+/** Whether orders go on there, and only what others send to it is refused. */
+export const onlyArrivalsClosed = (webhook: Closing, id: string): boolean =>
+  !isWatched(webhook) && webhook.ownAddress?.channelId === id;
 
 type Place = { id: string; private?: boolean | null };
 
