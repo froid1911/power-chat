@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { useNarrow } from "../lib/narrow.js";
 import { usePageColor } from "../lib/page-color.js";
+import { usePageMark } from "../lib/page-mark.js";
 
 const FONTS_URL =
   "https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap";
@@ -25,6 +26,7 @@ function useFonts(): void {
 export function Shell({ children }: { children: ReactNode }) {
   useFonts();
   usePageColor(useNarrow());
+  usePageMark("data-power-chat");
   return (
     <div className="pc-root relative flex h-full w-full overflow-hidden">
       {children}

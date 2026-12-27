@@ -33,6 +33,7 @@ import { prompts } from "../lib/prompts.js";
 import { useBotLogin } from "../lib/use-bot-login.js";
 import { nameProblem } from "../lib/names.js";
 import { useNarrow, useRoomy } from "../lib/narrow.js";
+import { usePageMark } from "../lib/page-mark.js";
 import { useSwipe } from "../lib/swipe.js";
 import { useActive } from "../lib/active.js";
 import {
@@ -685,20 +686,21 @@ export function ServerScreen({
     return () => document.removeEventListener("keydown", onKey);
   }, [drawerOpen, closeDrawers]);
 
+  // On a phone the chat then has the whole screen (see style.css). Without a
+  // channel there is no ☰ to bring Connect's bar of apps back, so it stays.
+  usePageMark(
+    "data-power-chat-full",
+    !refused && !navOpen && !!(talk || channel),
+  );
+
   if (refused) {
     return (
       <KeptOut why={refused} onSignIn={onSignIn} onRetry={() => knock(0)} />
     );
   }
 
-  // On a phone the chat then has the whole screen (see style.css). Without a
-  // channel there is no ☰ to bring Connect's bar of apps back, so it stays.
   const screen = (
-    <div
-      className="contents"
-      data-full-view={!navOpen && (talk || channel) ? "" : undefined}
-      {...swipe}
-    >
+    <div className="contents" {...swipe}>
       {/* On a phone the channel list slides in from the left, over the chat. */}
       <div
         className={`md:contents! max-md:absolute! max-md:inset-y-0! max-md:left-0! max-md:z-40! max-md:flex! max-md:w-[min(85vw,320px)]! max-md:shadow-2xl! max-md:transition-transform! max-md:duration-200! max-md:*:w-full! ${
