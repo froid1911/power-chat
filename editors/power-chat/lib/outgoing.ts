@@ -36,6 +36,51 @@ export function addressProblem(address: string): string | null {
     : "This is no web address. One begins with https://.";
 }
 
+/** Whether its program fetches the messages, and it has no address. */
+export const isFetched = ({ via }: Pick<OutgoingWebhook, "via">): boolean =>
+  via === "PULL";
+
+// ── its channels ──────────────────────────────────────────────────────────
+
+/**
+ * Those of its channels that became private, and so are closed to its program
+ * until its owner allows them. One that has neither a key nor a program that
+ * fetches goes on as before.
+ */
+export const closedSince = ({
+  via,
+  keys,
+  turnedPrivateIds = [],
+}: Pick<OutgoingWebhook, "via" | "keys" | "turnedPrivateIds">): string[] =>
+  via === "PULL" || keys?.length ? turnedPrivateIds : [];
+
+type Place = { id: string; private?: boolean | null };
+
+/**
+ * The channels as they are saved. Whoever sends them allows the private ones
+ * among them: so it says which ones the owner knows, and those that became
+ * private stay closed, except the one that is `allowed` by this.
+ */
+export function chosenChannels(
+  chosen: readonly Place[],
+  webhook: OutgoingWebhook | null,
+  hasKeys: boolean,
+  allowed?: string,
+): Pick<OutgoingInput, "channelIds" | "privateIds"> {
+  const closed = webhook ? closedSince(webhook) : [];
+  return {
+    channelIds: chosen.map(({ id }) => id),
+    ...(hasKeys && {
+      privateIds: chosen
+        .filter(
+          (one) =>
+            one.private && (one.id === allowed || !closed.includes(one.id)),
+        )
+        .map(({ id }) => id),
+    }),
+  };
+}
+
 // ── whom it listens to ────────────────────────────────────────────────────
 
 export const WHO: Record<OutgoingWho, string> = {
@@ -91,6 +136,8 @@ export function outgoingTestText(
   host: string,
 ): string {
   if (delivery.result === "SENT") return `The test arrived at ${host}.`;
+  if (delivery.result === "WAITING" && !host)
+    return "The test waits for your program. Once it was fetched, the list below says so.";
   const { status } = delivery;
   // It was there and said no: that is for whoever wrote the service.
   if (status !== null && status >= 400 && status < 500) {
@@ -104,15 +151,25 @@ export function outgoingTestText(
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a) === JSON.stringify(b);
 
-/** Only what is new: the rest stays as it is, whatever happened meanwhile. */
+/**
+ * Only what is new: the rest stays as it is, whatever happened meanwhile. To
+ * send the channels allows the private ones among them, so they are left out
+ * when they are the same ones.
+ */
 export function changedIn(
   before: OutgoingWebhook,
   input: OutgoingInput,
 ): OutgoingInput {
   const kept: Partial<Record<string, unknown>> = before;
-  return Object.fromEntries(
-    Object.entries(input).filter(([key, value]) => !same(kept[key], value)),
-  );
+  const { channelIds, privateIds, ...rest } = input;
+  const isNew =
+    channelIds && !same([...channelIds].sort(), [...before.channelIds].sort());
+  return {
+    ...Object.fromEntries(
+      Object.entries(rest).filter(([key, value]) => !same(kept[key], value)),
+    ),
+    ...(isNew && { channelIds, ...(privateIds && { privateIds }) }),
+  };
 }
 
 /** Where a delivery came from. A test names a channel, too, but no message. */

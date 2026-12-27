@@ -4,10 +4,11 @@
  */
 import { useState } from "react";
 import type { BotFace, ChatMessage } from "../lib/api.js";
-import { serviceHint } from "../lib/bot-directory.js";
+import { type ServiceBot, serviceHint } from "../lib/bot-directory.js";
 import { botIdOf, isBot, botsMentioned, obstacleOf } from "../lib/bots.js";
 import { useBotsHere, useChat } from "../lib/chat.js";
 import { useBotFaces } from "../lib/profiles.js";
+import { webhookIdOf } from "../lib/webhooks.js";
 import { can, type Channel, type ServerState } from "../lib/server.js";
 import { ShareIcon } from "./icons.js";
 
@@ -48,6 +49,14 @@ export function BotHint({
         >
           {hint.text}
         </span>
+        {hint.quiet && channel && (
+          <LetAnswer
+            service={hint.quiet}
+            channel={channel}
+            state={state}
+            notify={notify}
+          />
+        )}
       </div>
     );
   if (faces.size === 0) return null;
@@ -84,6 +93,36 @@ const LINE =
   "mb-1.5 flex flex-wrap items-center gap-x-2 rounded-xl bg-[#231e33] px-4 py-1.5 text-[13px] text-[var(--pc-text-2)]";
 const ACT =
   "shrink-0 rounded-md px-2 py-1 font-semibold text-[var(--pc-amber)] hover:bg-[var(--pc-hover)] disabled:opacity-50 pointer-coarse:min-h-11! pointer-coarse:px-3!";
+
+/** For administrators: a service that is quiet here answers again. */
+function LetAnswer({
+  service,
+  channel,
+  state,
+  notify,
+}: {
+  service: ServiceBot;
+  channel: Channel;
+  state: ServerState;
+  notify: (text: string) => void;
+}) {
+  const { api, me, serverId, bots } = useChat();
+  const [busy, setBusy] = useState(false);
+  if (!can(state, me.id, "ADMINISTRATOR")) return null;
+  const letIt = () => {
+    setBusy(true);
+    void api.services
+      .quiet(serverId, webhookIdOf(service.id), channel.id, false)
+      .then(() => bots.look(serverId))
+      .catch((e: Error) => notify(e.message))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <button type="button" className={ACT} disabled={busy} onClick={letIt}>
+      Let it answer here again
+    </button>
+  );
+}
 
 function Hint({
   face,

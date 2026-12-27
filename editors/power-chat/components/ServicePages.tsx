@@ -72,7 +72,7 @@ export function ServicePages({
       key={open.id}
       {...props}
       webhook={open}
-      hasPublicAddress={settings.hasPublicAddress}
+      settings={settings}
       made={!!view.made}
       guide={guide}
       onGuide={setGuide}

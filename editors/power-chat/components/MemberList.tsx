@@ -1,7 +1,11 @@
 import { memo, type ReactNode } from "react";
 import { isBot } from "../lib/bots.js";
 import type { PresenceUser } from "../lib/api.js";
-import type { KnownBot, ServiceBot } from "../lib/bot-directory.js";
+import {
+  type KnownBot,
+  placeOf,
+  type ServiceBot,
+} from "../lib/bot-directory.js";
 import {
   channelLevel,
   topRole,
@@ -152,7 +156,9 @@ const MemberRow = memo(function MemberRow({
 });
 
 function ServiceRow({ bot }: { bot: ServiceBot }) {
-  const goes = bot.textsGoTo && `Goes to ${bot.textsGoTo}`;
+  const goes = bot.isPulled
+    ? `Goes to ${placeOf(bot, "")}`
+    : bot.textsGoTo && `Goes to ${bot.textsGoTo}`;
   return (
     <Someone
       person={bot}

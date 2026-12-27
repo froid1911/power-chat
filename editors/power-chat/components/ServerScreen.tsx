@@ -447,6 +447,12 @@ export function ServerScreen({
     botReturned();
   };
 
+  const openMessage = (channelId: string, messageId: string) => {
+    const target = state.channels.find((c) => c.id === channelId);
+    if (target) selectChannel(target);
+    setJumpRequest(messageId);
+  };
+
   const isMember = state.members.some((m) => m.id === me.id);
   const nameTaken = useCallback((why: string) => {
     setNameError(why);
@@ -638,11 +644,7 @@ export function ServerScreen({
       query={searchQuery}
       state={state}
       onClose={() => setSearchQuery(null)}
-      onJump={(channelId, messageId) => {
-        const target = state.channels.find((c) => c.id === channelId);
-        if (target) selectChannel(target);
-        setJumpRequest(messageId);
-      }}
+      onJump={openMessage}
     />
   ) : scaleOpen ? (
     <ScaleLabContainer
@@ -971,6 +973,10 @@ export function ServerScreen({
           onAddChannel={() => {
             closeSettings();
             setAddingChannel(null);
+          }}
+          onOpenMessage={(channelId, messageId) => {
+            closeSettings();
+            openMessage(channelId, messageId);
           }}
           onClose={closeSettings}
         />

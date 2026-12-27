@@ -101,6 +101,7 @@ export function ServerSettings({
   onManage,
   onOpenAccess,
   onAddChannel,
+  onOpenMessage,
   back,
   onClose,
 }: {
@@ -117,6 +118,7 @@ export function ServerSettings({
   /** Opens who may use a private channel. */
   onOpenAccess: (channel: Channel) => void;
   onAddChannel: () => void;
+  onOpenMessage: (channelId: string, messageId: string) => void;
   /** Back from signing in with OpenRouter for a bot: it opens there. */
   back: BotReturn | null;
   onClose: () => void;
@@ -147,6 +149,7 @@ export function ServerSettings({
     run,
     manage: onManage,
     busy,
+    openMessage: onOpenMessage,
   };
   const alert = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
