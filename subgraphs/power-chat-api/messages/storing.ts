@@ -5,7 +5,7 @@
 import { GraphQLError } from "graphql";
 import { MessageBucket } from "../../../document-models/message-bucket/index.js";
 import { isDeletedError } from "../archive.js";
-import { parseAttachments, plainName } from "../attachments.js";
+import { type parseAttachments, plainName } from "../attachments.js";
 import { type ChatEvent, publish } from "../bus.js";
 import type { ConversationState } from "../conversations.js";
 import { cache, remember } from "../core/cache.js";

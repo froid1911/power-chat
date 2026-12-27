@@ -14,7 +14,6 @@ import type { Callers } from "../access/callers.js";
 import type { CallBook } from "../calls.js";
 import { blocksOf } from "../conversations.js";
 import type { Tables } from "../core/tables.js";
-import { now } from "../core/time.js";
 import type { ReadClient } from "../core/types.js";
 import type { Servers } from "../places/servers.js";
 import {

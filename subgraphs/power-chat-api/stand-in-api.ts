@@ -124,7 +124,6 @@ const PARTS = {
     "recordingsPath",
   ],
   offers: [Features],
-  // <list>
 } as const;
 
 type Parts = typeof PARTS;
@@ -162,8 +161,8 @@ function linked<T>(host: object, part: T): T {
             : given;
         }
         if (isField) return value;
-        const { get, value: method } = inherited[name];
-        return get ? (get.call(target) as unknown) : (method as unknown);
+        const own: PropertyDescriptor = inherited[name];
+        return (own.get ? own.get.call(target) : own.value) as unknown;
       },
       set(next: unknown) {
         isField = true;
@@ -187,6 +186,9 @@ for (const [prop, [{ prototype }, ...fields]] of Object.entries(PARTS)) {
   >;
   for (const name of [...Object.keys(methods), ...(fields as string[])]) {
     if (name === "constructor") continue;
+    if (Object.hasOwn(StandIn.prototype, name) && name !== "part") {
+      throw new Error(`Two parts have a "${name}": tests couldn't say which.`);
+    }
     const method = methods[name]?.value as
       | ((...args: unknown[]) => unknown)
       | undefined;

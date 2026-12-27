@@ -14,7 +14,6 @@ import type { Callers } from "../access/callers.js";
 import { isBotMember } from "../bots/index.js";
 import { publish } from "../bus.js";
 import { cache } from "../core/cache.js";
-import { changed } from "../core/events.js";
 import { now } from "../core/time.js";
 import type { MessageDto } from "../core/types.js";
 import type { Finding } from "../messages/finding.js";

@@ -5,7 +5,6 @@ import { isCallNote } from "../../../editors/power-chat/lib/call-note.js";
 import type { Access } from "../access/access.js";
 import { publish } from "../bus.js";
 import { cache, withLock } from "../core/cache.js";
-import { changed } from "../core/events.js";
 import { now } from "../core/time.js";
 import type { MessageDto, Reads } from "../core/types.js";
 import { can, visibleChannelIds } from "../permissions.js";

@@ -26,7 +26,7 @@ import {
 } from "../core/cache.js";
 import type { OwnWriter } from "../core/own-writer.js";
 import type { Tables } from "../core/tables.js";
-import { ms, now } from "../core/time.js";
+import { now } from "../core/time.js";
 import type { Clients, MessageDto } from "../core/types.js";
 import type { Lockouts } from "../lockout.js";
 import type { Finding } from "../messages/finding.js";

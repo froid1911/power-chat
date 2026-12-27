@@ -17,7 +17,7 @@ import { outcomesOf, rejection } from "../core/documents.js";
 import type { Tables } from "../core/tables.js";
 import { now } from "../core/time.js";
 import type { Clients, ReadClient } from "../core/types.js";
-import { Names } from "../members/names.js";
+import type { Names } from "../members/names.js";
 import { atLeast, channelLevel } from "../permissions.js";
 import type { ArchiveDrive } from "../places/archive-drive.js";
 import type { Servers } from "../places/servers.js";

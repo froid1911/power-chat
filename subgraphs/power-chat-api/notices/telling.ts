@@ -9,7 +9,7 @@ import type { Bots } from "../bots/index.js";
 import type { Task } from "../bots/kinds.js";
 import { activeWindows, openWindows, placeKey, told } from "../core/cache.js";
 import type { Tables } from "../core/tables.js";
-import { ms, now } from "../core/time.js";
+import { now } from "../core/time.js";
 import type { MessageDto } from "../core/types.js";
 import type { Names } from "../members/names.js";
 import type { Finding } from "../messages/finding.js";

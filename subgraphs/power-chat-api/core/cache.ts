@@ -5,12 +5,12 @@
  * this is one of the reasons.
  */
 import { ActiveWindows, BACKGROUND_SILENCE_MS } from "../active.js";
-import { CallBudget, type GifDto } from "../attachments.js";
+import type { CallBudget, GifDto } from "../attachments.js";
 import type { Call } from "../calls.js";
 import { type Presence, PresenceBook } from "../presence.js";
 import type { ScanResult } from "../scan.js";
 import { ToldBook } from "../told.js";
-import { Pace } from "../voice.js";
+import type { Pace } from "../voice.js";
 import type { LoadedServer, MessageDto, OpenBucket } from "./types.js";
 
 export type ChatCache = {

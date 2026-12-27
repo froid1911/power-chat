@@ -4,7 +4,7 @@
  */
 import type { Context } from "@powerhousedao/reactor-api";
 import type { PHDocument } from "document-model";
-import { ChatServer } from "../../../document-models/chat-server/index.js";
+import type { ChatServer } from "../../../document-models/chat-server/index.js";
 import type { AttachmentDto } from "../attachments.js";
 import type { ConversationState } from "../conversations.js";
 import type { ServerState } from "../permissions.js";
