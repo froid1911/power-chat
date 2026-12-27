@@ -161,6 +161,8 @@ export class AppOffers {
   /** What all apps here bring, whatever they are used for. */
   private assistants: Assistant[] = [];
   private offered: Offered[] = [];
+  /** Apps that it could change something in, if everybody here could open them. */
+  readonly notHere: string[] = [];
   /** What lies in a drive, as it was last looked up for this question. */
   private readonly lying = new Map<string, ReadonlyMap<string, string>>();
 
@@ -203,7 +205,13 @@ export class AppOffers {
         ).filter(
           (one) => one.tools.length > 0 || changesOn(one, line).length > 0,
         );
-        if (has.length === 0 || !(await this.door.isWhole(line))) continue;
+        if (has.length === 0) continue;
+        if (!(await this.door.isWhole(line))) {
+          const could = has.some((one) => changesOn(one, line).length > 0);
+          if (could && (await this.door.isShutToSome(line)))
+            this.notHere.push(line.name);
+          continue;
+        }
         for (const assistant of has) this.offer(assistant, line);
       } catch (error) {
         this.door.warnOf(error);

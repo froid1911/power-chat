@@ -498,9 +498,9 @@ export class Turn {
       jobs: job ? null : await this.jobs.standing(),
     });
     const tools = new Set(this.tools().map(({ name }) => name));
-    const { guides, mayChange } = this.apps.offers;
+    const { guides, mayChange, notHere } = this.apps.offers;
     return {
-      system: rulesFor({ bot, chatName, tools, guides, mayChange }),
+      system: rulesFor({ bot, chatName, tools, guides, mayChange, notHere }),
       parts: [
         { type: "text", text: more ? `${written}\n\n${more}` : written },
         ...(await this.picturesOf(looks, reach)),

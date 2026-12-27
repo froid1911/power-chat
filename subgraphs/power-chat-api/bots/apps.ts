@@ -376,7 +376,12 @@ export class AppDoor {
     }
   }
 
-  /** The same for a drive by its id; not when the bot has nothing to do with it. */
+  /** Whether it isn't open because somebody who will read this can't open it. */
+  async isShutToSome(line: AppLine): Promise<boolean> {
+    return (await this.isOpen(line, false)) === "NOT_FOR_ALL";
+  }
+
+  /** {@link isWhole} for a drive by its id; not when the bot has nothing to do with it. */
   async isWholeAt(driveId: string): Promise<boolean> {
     const line = this.lines.find((one) => one.driveId === driveId);
     return line !== undefined && this.isWhole(line);

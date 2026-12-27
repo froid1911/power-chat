@@ -319,7 +319,9 @@ describe("a change that a bot proposes", () => {
     w.calls(["add_note", { title: "Oak", text: "An oak." }]);
     await w.ask("general-id", "cleo", "@Fred write that down");
     expect(w.told).toEqual(["no tool add_note"]);
-    expect(w.asked[0].system).not.toMatch(/Changes in the team's other apps/);
+    expect(w.asked[0].system).not.toMatch(
+      /Changes in the team's other apps|Not everybody here can open/,
+    );
     expect(w.asked[0].system).toMatch(
       /Here you can only read the team's other/,
     );
@@ -341,12 +343,17 @@ describe("a change that a bot proposes", () => {
     w.calls(["add_note", { title: "Oak", text: "An oak." }]);
     await w.ask("general-id", "cleo", "@Fred write that down");
     expect(w.told).toEqual(["no tool add_note"]);
+    // It says why, and sends nobody to an administrator for it.
+    const { system } = w.asked[0];
+    expect(system).toMatch(/Not everybody here can open "Team vault"/);
+    expect(system).not.toMatch(/Here you can only read/);
     // Nor in a vault of which it reads a part.
     w.vault.readers = new Set(["ann", "olga", "cleo", "dan"]);
     const part = { driveId: "vault-1", topics: ["office"], types: null };
     await w.bots.setApp(w.by("ann"), w.botId, part);
     await w.ask("general-id", "cleo", "@Fred write that down");
     expect(w.told).toEqual(["no tool add_note", "no tool add_note"]);
+    expect(w.asked[1].system).not.toMatch(/Not everybody here can open/);
     const [app] = await w.bots.appsOf(w.by("ann"), w.botId);
     expect(app.changes).toEqual([]);
   });

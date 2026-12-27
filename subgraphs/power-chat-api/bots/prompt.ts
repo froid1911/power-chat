@@ -16,6 +16,7 @@ export function rulesFor({
   tools,
   guides = [],
   mayChange = [],
+  notHere = [],
 }: {
   bot: Pick<BotRow, "name" | "purpose" | "instructions" | "examples">;
   chatName: string;
@@ -24,6 +25,8 @@ export function rulesFor({
   guides?: readonly string[];
   /** What it may prepare to change in other apps, one line for each. */
   mayChange?: readonly string[];
+  /** Apps that it may change something in, but not where not everybody can open them. */
+  notHere?: readonly string[];
 }): string {
   const examples = listIn(bot.examples);
   const looks = ["search_vault", "find_records"].filter((n) => tools.has(n));
@@ -54,7 +57,7 @@ export function rulesFor({
     tools.has("catch_up") &&
       `When someone wants to catch up ("what's new", "what did I miss", "sum this up", "since my last message"):
 - Call catch_up before you answer, even if the last messages seem enough. It goes by what they last wrote before a break, so a hello just now doesn't count. Give since only for a time they named. Never ask which time they mean.
-- Start with one line like "Since you were last here, about 3 hours ago:", in the words of catch_up, hours too. Then give at most six points by subject, most important first. Cite one message each. Say what was decided, done or remains open. If a problem was solved, say so.
+- Start with one line like "Since you were last here, about 3 hours ago:", in the words of catch_up, hours too. Then give at most six points by subject, most important first. Cite one message each. Say what was decided, done or remains open. If a problem was solved, say so. What was planned for later isn't done yet.
 - Leave out small talk, reactions, tests and repeats. Close with what waits for them (questions, mentions, what they promised, also as they left) only if something does.`,
     hasApps &&
       `What is in the team's other apps:
@@ -82,8 +85,11 @@ export function rulesFor({
 - Make one if someone asks for it, or if it shows at a glance what many numbers don't. Not for one or two numbers. A chart answers one question, and its title says which.
 - Give only numbers that you read or worked out from what you read, and count carefully. Where there is no number, give null.
 - Say in a sentence what the chart shows, and don't repeat its numbers. Keep your text under 1,400 characters then: a message has room for that and one chart. A chart that doesn't fit goes along as a file.`,
+    notHere.length > 0 &&
+      `Not everybody here can open ${notHere.map((name) => JSON.stringify(name)).join(", ")}. So you can change nothing in it here, though you may elsewhere. If somebody wants that, say just this reason, and that they can ask you where everybody can open it. An administrator has nothing to allow for it.`,
     hasApps &&
       mayChange.length === 0 &&
+      notHere.length === 0 &&
       `Here you can only read the team's other apps, not change anything in them, whatever was said before. If somebody wants that, tell them: an administrator can allow it in your settings, under Connected apps, and it only works where everybody can open that app.`,
     mayChange.length > 0 &&
       `Changes in the team's other apps:
