@@ -174,7 +174,7 @@ export class ReadingAlong {
       const place = { webhook_id: webhookId, channel_id: channelId };
       const before = await readingIn(db, place);
       if (!on) {
-        if (before) await this.stop(db, before, "SWITCHED_OFF");
+        if (before) await this.stopNow(db, before, "SWITCHED_OFF");
         return;
       }
       const isOn = before && before.state !== "STOPPING";
@@ -214,9 +214,27 @@ export class ReadingAlong {
   async end({ id, server_id }: OutgoingRow): Promise<void> {
     const db = await this.deps.db();
     for (const reading of await allReading(db)) {
-      if (reading.webhook_id === id) await this.stop(db, reading, "DELETED");
+      if (reading.webhook_id === id) await this.stopNow(db, reading, "DELETED");
     }
     await this.settle(server_id);
+  }
+
+  /** Not beside a step that is being taken: that could undo or outlast it. */
+  private stopNow(db: Db, place: ReadingRow, why: WhyNot): Promise<void> {
+    return this.oneByOne(place, async () => {
+      for (;;) {
+        const now = await readingIn(db, place);
+        // Another server may take a step in between.
+        if (!now || (await this.stop(db, now, why))) return;
+      }
+    });
+  }
+
+  private oneByOne(
+    { webhook_id, channel_id }: ReadingRow,
+    task: () => Promise<void>,
+  ): Promise<void> {
+    return this.deps.lock(`reading:${webhook_id}:${channel_id}`, task);
   }
 
   /** From here on it reads nothing there; the channel is told by goOn. */
@@ -240,9 +258,8 @@ export class ReadingAlong {
   async settle(serverId?: string): Promise<void> {
     for (const reading of await this.readAgain()) {
       if (serverId !== undefined && reading.server_id !== serverId) continue;
-      const name = `reading:${reading.webhook_id}:${reading.channel_id}`;
       try {
-        await this.deps.lock(name, () => this.goOnWith(reading));
+        await this.oneByOne(reading, () => this.goOnWith(reading));
       } catch (error) {
         // It stays where it is, and is tried again with the next look.
         this.deps.warn(

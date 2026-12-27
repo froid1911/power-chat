@@ -506,6 +506,30 @@ describe("it ends", () => {
     expect(texts(got(world))).toEqual(["among us"]);
   });
 
+  it("when that is said while the channel is still being told", async () => {
+    const world = await push();
+    const { execute } = world.writer;
+    const works = execute.getMockImplementation()!;
+    let goOn: () => void = () => undefined;
+    const wait = new Promise<void>((done) => (goOn = done));
+    execute.mockImplementationOnce(async (...args) => {
+      await wait;
+      return works(...args);
+    });
+    const on = read(world);
+    await vi.waitFor(() => expect(execute).toHaveBeenCalled());
+    const off = read(world, { on: false });
+    await new Promise((done) => setTimeout(done, 100));
+    goOn();
+    await Promise.all([on, off]);
+    await world.settled();
+    expect(await rows(world)).toEqual([]);
+    expect(notes(world)).toEqual([
+      expect.stringContaining("reads along here from now on"),
+      expect.stringContaining("no longer reads along here"),
+    ]);
+  });
+
   it("before what waits goes out", async () => {
     const world = await withKey();
     await read(world);
