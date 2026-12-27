@@ -1,0 +1,159 @@
+/**
+ * The documents that messages lie in: a channel has one open bucket at a time,
+ * and a full one is sealed.
+ */
+import { GraphQLError } from "graphql";
+import { MessageBucket } from "../../../document-models/message-bucket/index.js";
+import {
+  ARCHIVE_DRIVE_SLUG,
+  BUCKET_CAPACITY,
+} from "../../../processors/message-index/config.js";
+import type { ChannelGrants } from "../access/channel-grants.js";
+import { ArchiveDeletedError } from "../archive.js";
+import { cache, withLock } from "../core/cache.js";
+import type { Tables } from "../core/tables.js";
+import { now } from "../core/time.js";
+import type { OpenBucket, Storing } from "../core/types.js";
+import type { ArchiveDrive } from "../places/archive-drive.js";
+import type { Servers } from "../places/servers.js";
+
+/** What {@link Buckets} needs of the rest of the chat. */
+export type BucketsDeps = {
+  readonly tables: Pick<Tables, "index">;
+  readonly servers: Pick<Servers, "isArchived">;
+  readonly archive: Pick<ArchiveDrive, "archiveDriveId">;
+  readonly grants: Pick<ChannelGrants, "mirrorChannel">;
+};
+
+/** Makes buckets, and finds room in them. */
+export class Buckets {
+  constructor(private readonly deps: BucketsDeps) {}
+
+  async createBucket(
+    clients: Storing,
+    serverId: string,
+    channelId: string,
+    channelName: string,
+    sequence: number,
+  ): Promise<string> {
+    const archive = await this.deps.archive
+      .archiveDriveId(clients)
+      .catch((error: Error) => {
+        if (error instanceof ArchiveDeletedError) throw error;
+        console.warn(
+          `[power-chat] couldn't set up the archive drive: ${error.message}`,
+        );
+        throw new GraphQLError(
+          `Messages can't be stored: Power Chat's archive drive (${ARCHIVE_DRIVE_SLUG}) couldn't be set up. ${error.message}`,
+          { extensions: { code: "ARCHIVE_UNAVAILABLE" } },
+        );
+      });
+    const document = await clients.read.newDocument(
+      "powerchat/message-bucket",
+      { name: `#${channelName} · bucket ${sequence}` },
+    );
+    const created = await clients.write.create(document, archive);
+    await created.written;
+    return created.documentId;
+  }
+
+  /** The bucket the next message of a channel goes to, opening one when needed. */
+  async reserveSlot(
+    clients: Storing,
+    serverId: string,
+    channelId: string,
+    channelName: string,
+  ): Promise<OpenBucket> {
+    return withLock(`channel:${channelId}`, async () => {
+      const open = cache().open.get(channelId);
+      if (open && open.count < open.capacity) {
+        open.count += 1;
+        return open;
+      }
+      let sequence = 0;
+      if (open) {
+        sequence = open.sequence + 1;
+      } else {
+        const latest = await this.deps.tables
+          .index()
+          .selectFrom("buckets")
+          .selectAll()
+          .where("channel_id", "=", channelId)
+          .orderBy("sequence", "desc")
+          .limit(1)
+          .executeTakeFirst();
+        if (
+          latest &&
+          !latest.sealed &&
+          (await this.deps.servers.isArchived(clients.read, latest.document_id))
+        ) {
+          const doc = await clients.read.get(latest.document_id);
+          if (MessageBucket.utils.isDocumentOfType(doc)) {
+            const state = doc.state.global;
+            if (!state.sealed && state.messages.length < state.capacity) {
+              const resumed = {
+                bucketId: latest.document_id,
+                sequence: latest.sequence,
+                count: state.messages.length + 1,
+                capacity: state.capacity,
+              };
+              cache().open.set(channelId, resumed);
+              return resumed;
+            }
+          }
+        }
+        sequence = latest ? Math.max(latest.sequence + 1, 0) : 0;
+      }
+      if (open) {
+        // Seal the full bucket; nothing waits on it.
+        void clients.write
+          .execute(open.bucketId, "main", [
+            MessageBucket.actions.sealBucket({ sealedAt: now() }),
+          ])
+          .catch(() => undefined);
+      }
+      const bucketId = await this.createBucket(
+        clients,
+        serverId,
+        channelId,
+        channelName,
+        sequence,
+      );
+      const opening = await clients.write.execute(bucketId, "main", [
+        MessageBucket.actions.initBucket({
+          serverId,
+          channelId,
+          sequence,
+          capacity: BUCKET_CAPACITY,
+          openedAt: now(),
+        }),
+      ]);
+      await opening.written;
+      // Known here until the index lists it: someone may leave meanwhile.
+      const newBuckets = (cache().newBuckets ??= new Map<
+        string,
+        Set<string>
+      >());
+      newBuckets.set(
+        channelId,
+        (newBuckets.get(channelId) ?? new Set<string>()).add(bucketId),
+      );
+      // A private channel's new bucket is protected before any message lands.
+      await this.deps.grants.mirrorChannel(
+        clients.read,
+        serverId,
+        channelId,
+        "power-chat",
+        [bucketId],
+      );
+      const fresh = {
+        bucketId,
+        sequence,
+        count: 1,
+        capacity: BUCKET_CAPACITY,
+      };
+      cache().open.set(channelId, fresh);
+      return fresh;
+    });
+  }
+}
