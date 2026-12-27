@@ -2546,7 +2546,7 @@ export class Engine {
       };
       const { text: said } = result;
       const { content, files } = await this.written(job, said, turn.files);
-      if (!(await turn.door.stillOpen())) {
+      if (!(await turn.maySayNow()) || !(await turn.door.stillOpen())) {
         const reason = "Something it had read was closed before it answered.";
         await this.closeRun(run, { result: "FAILED", reason });
         return { ...sum, failed: CLOSED_MEANWHILE };

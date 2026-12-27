@@ -72,17 +72,22 @@ function readable(index: Index, serverId: string, channels: Times["channels"]) {
     );
 }
 
+/** With more than these without a break, somebody never was away. */
+export const MOST_TIMES = 500;
+
 /** When somebody wrote in these channels, the newest first. */
 export async function timesOf(
   index: Index,
-  { serverId, channels, authorId, before }: Times,
+  { serverId, channels, authorId, since, before }: Times,
 ) {
   const rows = await readable(index, serverId, channels)
     .select("created_at")
     .where("author_id", "=", authorId)
+    // Of somebody quiet, this would read each channel from its beginning.
+    .where("created_at", ">", since)
     .where("created_at", "<", before)
     .orderBy("created_at", "desc")
-    .limit(500)
+    .limit(MOST_TIMES)
     .execute();
   return rows.map((row) => row.created_at);
 }

@@ -35,7 +35,7 @@ it("only tells a bot how to catch up if it can", () => {
     tools: new Set(["catch_up"]),
   });
   for (const part of [
-    "catch_up first",
+    "Call catch_up before you answer",
     "hello",
     "at most six",
     "solved",

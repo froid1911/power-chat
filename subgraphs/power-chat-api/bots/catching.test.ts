@@ -91,8 +91,13 @@ it("defaults to here, or everywhere when asked directly", async () => {
   expect(all).toMatch(/5 hours ago[^]*#help.*in help[^]*#general.*in general/);
   expect(help).toContain("in help");
   expect(help).not.toContain("in general");
-  const [direct] = await read([{}], talk("cleo", id));
-  expect(direct).toMatch(/in help[^]*in general/);
+  const alone = talk("cleo", id);
+  const [direct] = await read([{}], alone);
+  expect(direct).toMatch(/5 hours ago[^]*in help[^]*in general/);
+  write(alone, "cleo", "just the two of us", ago(3));
+  const [later] = await read([{}], alone);
+  expect(later).toMatch(/3 hours ago[^]*in general/);
+  expect(later).not.toMatch(/in help|just the two/);
 });
 
 it("reads just the group by default", async () => {
@@ -121,7 +126,7 @@ it("learns neither words nor times outside its reach", async () => {
   expect(denied).toMatch(/no such channel/);
   expect(all).toContain("visible");
   expect(all).not.toMatch(/secret|hidden|T0[78]:00|[23] hours ago/);
-  expect(none).toMatch(/yesterday.*\n.*[Nn]o messages/);
+  expect(none).toMatch(/7 days ago.*\n.*[Nn]o messages/);
 });
 
 it.each([0, 2])(
@@ -177,6 +182,8 @@ it.each([
       expect(kept).toHaveLength(Math.min(count, 400));
     else expect(kept.length).toBeLessThan(400);
     if (size > 1) expect(answer).toContain("…");
+    for (const line of answer.split("\n").filter((one) => one[0] === "{"))
+      expect(() => JSON.parse(line) as unknown).not.toThrow();
     if (kept.length < count) {
       expect(answer).toContain("There are older messages in that time");
       expect(answer).toMatch(/read_messages.*before/);
@@ -200,4 +207,66 @@ it("uses the trial user's messages in all readable channels, including a gap of 
   expect(answer).toMatch(
     /30 minutes ago.*Ann[^]*#help.*bye[^]*#help.*first[^]*#general.*after/,
   );
+});
+
+it("keeps the limit with long names of files, and then doesn't point at what is gone", async () => {
+  const { write, read } = await ready();
+  write(general, "cleo", "bye", ago(2));
+  const files = Array.from({ length: 10 }, (_, i) => ({
+    id: `file-${i}`,
+    ref: `attachment://${i}` as const,
+    fileName: `${"long ".repeat(48)}${i}.txt`,
+    mimeType: "text/plain",
+    sizeBytes: 5,
+  }));
+  for (let i = 0; i < 90; i++)
+    write(general, "dan", `entry-${i}`, { ...ago(1), files });
+  const [answer] = await read();
+  expect(answer.length).toBeLessThanOrEqual(60000);
+  expect(answer).toContain("There are older messages in that time");
+  expect(answer).not.toMatch(/first below/);
+});
+
+it("reads many channels one after another, and only as far back as there is room", async () => {
+  const { write, read, deps } = await ready();
+  const { page } = deps;
+  const from: (string | null)[] = [];
+  deps.page = (of) => {
+    from.push(of.since);
+    return page(of);
+  };
+  for (let i = 0; i < 401; i++) write(general, "dan", `new ${i}`, ago(1));
+  for (let i = 0; i < 401; i++) write("help-id", "dan", `old ${i}`, ago(2));
+  const [answer] = await read([{ everywhere: true }]);
+  expect(answer).not.toContain("old ");
+  expect(from).toContain(new Date(START - hour).toISOString());
+});
+
+it("goes back as far as it looked when somebody never took a break", async () => {
+  const { write, read } = await ready();
+  for (let i = 0; i < 520; i++)
+    write(general, "cleo", `on ${i}`, ago(5 - i / 110));
+  const [answer] = await read();
+  expect(answer).toMatch(/never was away since then/);
+  expect(answer).not.toMatch(/hasn't written/);
+});
+
+it("says nothing of a channel that was closed meanwhile, not even that there was nothing", async () => {
+  const { write, bots, by, id, world, ask, posts } = await ready();
+  write(general, "dan", "public news", ago(1));
+  world.think = async ({ call }) => {
+    await call("catch_up", { everywhere: true });
+    await bots.removeChannel(by("ann"), id, "help-id");
+    return said("All quiet in help");
+  };
+  await ask(general, "cleo", "@Fred whats new?");
+  expect(posts.map(({ content }) => content).join()).not.toContain("All quiet");
+  world.think = async ({ call }) => {
+    await call("catch_up", { everywhere: true });
+    await bots.removeChannel(by("ann"), id, "ops-id");
+    return said("All quiet in ops");
+  };
+  const tried = await bots.tryOut(by("ann"), id, "News?", null);
+  expect(tried.text).toBeNull();
+  expect(tried.failed).toBeTruthy();
 });

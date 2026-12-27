@@ -1,15 +1,19 @@
 import type { ReadMessage } from "./message.js";
 import { SAID_BY_PEOPLE } from "./prompt.js";
 import type { Reach } from "./reach.js";
-import { isBefore } from "./reading.js";
+import { isBefore, MOST_TIMES } from "./reading.js";
 import { asked } from "./tool-input.js";
 import type { TurnDeps, TurnOf } from "./turn.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+const WEEK = 7 * DAY;
+/** Who was away for longer is told of the last week. */
+const MONTH = 30 * DAY;
 const MOST = 400;
 const ROOM = 60_000;
+const LEFT_WITH = "What they left with is the first below.";
 const LEFT_OUT =
   "There are older messages in that time, left out here: read_messages with before the first of these has them. Say that you went through the latest part.";
 
@@ -64,39 +68,43 @@ async function start(read: Reading, since: unknown, end: number) {
       ? { at: Date.parse(of.job.last.at), why: "when this job last wrote" }
       : { at: end - DAY, why: "this job hasn't written before" };
   }
+  const { place } = of;
+  // Who asks the bot alone may have been here just for that.
+  const rooms = new Map(channels);
+  if (place?.kind === "DIRECT") rooms.set(place.id, null);
   // A group has its own server id.
   const places = new Map<string, Map<string, string | null>>();
-  for (const [id, from] of channels) {
+  for (const [id, from] of rooms) {
     const server = read.serverOf(id);
     const within = places.get(server) ?? new Map<string, string | null>();
     within.set(id, from);
     places.set(server, within);
   }
-  const times: string[] = [];
+  const all: string[] = [];
   for (const [serverId, within] of places) {
-    times.push(
+    all.push(
       ...(await deps.times({
         serverId,
         channels: within,
         authorId: deps.changes.askerId,
+        since: new Date(end - MONTH).toISOString(),
         before: new Date(end).toISOString(),
       })),
     );
   }
+  const times = all.sort().reverse().slice(0, MOST_TIMES);
   let later = end;
-  for (const time of times.sort().reverse().slice(0, 500)) {
+  for (const time of times) {
     const at = Date.parse(time);
-    if (later - at >= 30 * MINUTE) {
-      // Recheck access before posting, even if only the time was used.
-      for (const [id, from] of channels)
-        if (!from || time > from) read.remember(id, time);
+    if (later - at >= 30 * MINUTE)
       return { at, why: `${of.asker} was last here then`, isVisit: true };
-    }
     later = at;
   }
+  if (times.length >= MOST_TIMES)
+    return { at: later, why: `${of.asker} never was away since then` };
   return {
-    at: end - DAY,
-    why: `${of.asker} hasn't written here before this visit`,
+    at: end - WEEK,
+    why: `${of.asker} hasn't written here in the 30 days before this visit`,
   };
 }
 
@@ -107,25 +115,29 @@ const oldestFirst = (a: ReadMessage, b: ReadMessage) =>
 async function history(read: Reading, from: string, end: string) {
   const { channels, deps, of } = read;
   const before = { id: of.question?.id ?? "\uffff", createdAt: end };
-  const pages = await Promise.all(
-    [...channels].map(async ([channelId, allowed]) => {
-      const since = allowed && allowed > from ? allowed : from;
-      const page = await deps.page({
-        serverId: read.serverOf(channelId),
-        channelId,
-        since,
-        before,
-        // One more tells whether there are older ones.
-        limit: MOST + 1,
-      });
-      return page.filter((m) => m.createdAt > since && read.mayRead(m));
-    }),
-  );
-  const all = pages.flat().sort(oldestFirst);
-  return {
-    kept: all.slice(-MOST),
-    hasMore: all.length > MOST,
-  };
+  let newest: ReadMessage[] = [];
+  // One after another, each only as far back as there is still room: of many
+  // busy channels at once this would be thousands.
+  for (const [channelId, allowed] of channels) {
+    const open = allowed && allowed > from ? allowed : from;
+    // Even that there was nothing is told only of what stays open to the bot.
+    read.remember(channelId, new Date(Date.parse(open) + 1).toISOString());
+    const full = newest.length > MOST ? newest[0].createdAt : open;
+    const since = full > open ? full : open;
+    const page = await deps.page({
+      serverId: read.serverOf(channelId),
+      channelId,
+      since,
+      before,
+      // One more tells whether there are older ones.
+      limit: MOST + 1,
+    });
+    newest = newest
+      .concat(page.filter((m) => m.createdAt > since && read.mayRead(m)))
+      .sort(oldestFirst)
+      .slice(-MOST - 1);
+  }
+  return { kept: newest.slice(-MOST), hasMore: newest.length > MOST };
 }
 
 function shorten(line: string, limit: number) {
@@ -136,9 +148,13 @@ function shorten(line: string, limit: number) {
   return JSON.stringify(message);
 }
 
-function fit(header: string, lines: string[], hasMore: boolean) {
+function fit(
+  header: string,
+  lines: string[],
+  { hasMore, isTheirsFirst }: { hasMore: boolean; isTheirsFirst: boolean },
+) {
   if (lines.length === 0) return `${header}\nNo messages in that time.`;
-  const room = ROOM - header.length - SAID_BY_PEOPLE.length - LEFT_OUT.length;
+  const room = ROOM - sizeOf([header, LEFT_WITH, LEFT_OUT, SAID_BY_PEOPLE]);
   let shown = lines;
   for (const limit of [Infinity, 700, 300, 150]) {
     shown = lines.map((line) => shorten(line, limit));
@@ -149,7 +165,7 @@ function fit(header: string, lines: string[], hasMore: boolean) {
   while (size > room) size -= shown[first++].length + 1;
   return [
     header,
-    ...(hasMore || first > 0 ? [LEFT_OUT] : []),
+    ...(hasMore || first > 0 ? [LEFT_OUT] : isTheirsFirst ? [LEFT_WITH] : []),
     SAID_BY_PEOPLE,
     ...shown.slice(first),
   ].join("\n");
@@ -171,8 +187,12 @@ export async function catchUp(read: Reading, args: unknown) {
   // what somebody left with: it may hold a promise.
   const from = new Date(isNamed || isVisit ? at - 1 : at).toISOString();
   const { kept, hasMore } = await history(read, from, until);
-  const left =
-    isVisit && !hasMore ? " What they left with is the first below." : "";
-  const header = `From ${new Date(at).toISOString()} (${ago(end - at)}, ${why}) to ${until} UTC.${left}`;
-  return { text: fit(header, await read.note(kept), hasMore) };
+  const first = kept.at(0);
+  const isTheirsFirst =
+    isVisit === true &&
+    first?.authorId === read.deps.changes.askerId &&
+    Date.parse(first.createdAt) === at;
+  const header = `From ${new Date(at).toISOString()} (${ago(end - at)}, ${why}) to ${until} UTC.`;
+  const lines = await read.note(kept);
+  return { text: fit(header, lines, { hasMore, isTheirsFirst }) };
 }

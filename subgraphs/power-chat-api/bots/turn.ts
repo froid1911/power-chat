@@ -98,6 +98,7 @@ export type TurnDeps = {
     serverId: string;
     channels: Reach;
     authorId: string;
+    since: string;
     before: string;
   }): Promise<string[]>;
   /** The best first. */
@@ -264,8 +265,17 @@ export class Turn {
     );
   }
 
+  /** The same, by what may be read at this moment. */
+  async maySayNow(): Promise<boolean> {
+    return this.mayStillRead((await this.deps.reach()).reach);
+  }
+
   memory(): Memory {
-    const oldest = new Map(this.before.map((at) => [at.channelId, at]));
+    const oldest = new Map<string, Memory["channels"][number]>();
+    for (const at of this.before) {
+      const known = oldest.get(at.channelId);
+      if (!known || at.since < known.since) oldest.set(at.channelId, at);
+    }
     for (const { serverId, channelId, createdAt } of this.seen.values()) {
       const known = oldest.get(channelId);
       if (known && known.since <= createdAt) continue;
@@ -761,16 +771,8 @@ export class Turn {
         serverOf: (id) => this.serverOf(id),
         mayRead: (m) => this.mayRead(m, reach),
         remember: (channelId, since) => {
-          const prior = this.before.find(
-            (entry) => entry.channelId === channelId,
-          );
-          if (!prior)
-            this.before.push({
-              serverId: this.serverOf(channelId),
-              channelId,
-              since,
-            });
-          else if (prior.since > since) prior.since = since;
+          const serverId = this.serverOf(channelId);
+          this.before.push({ serverId, channelId, since });
         },
         note: (messages) =>
           this.note(messages, reach, state, channels.size > 1),

@@ -39,6 +39,7 @@ it("reads only the asker's last 500 visible times before the question", async ()
       ["help", at(503)],
     ]),
     authorId: "cleo",
+    since: at(-1),
     before: at(508),
   });
   expect(times).toEqual(Array.from({ length: 500 }, (_, i) => at(502 - i)));

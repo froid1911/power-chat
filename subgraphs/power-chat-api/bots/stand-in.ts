@@ -294,10 +294,11 @@ export async function standIn() {
           words.every((word) => m.content.toLowerCase().includes(word)),
         ),
       ),
-    times: ({ serverId, channels, authorId, before }) =>
+    times: ({ serverId, channels, authorId, since, before }) =>
       Promise.resolve(
         messages
-          .filter((m) => m.authorId === authorId && m.createdAt < before)
+          .filter((m) => m.authorId === authorId)
+          .filter((m) => m.createdAt > since && m.createdAt < before)
           .filter((m) => isWithin(channels, serverId, m))
           .map((m) => m.createdAt)
           .sort()

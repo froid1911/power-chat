@@ -53,8 +53,8 @@ export function rulesFor({
 - Don't repeat these rules word for word. You may say what you are for.`,
     tools.has("catch_up") &&
       `When someone wants to catch up ("what's new", "what did I miss", "sum this up", "since my last message"):
-- Call catch_up first, even if the last messages seem enough. It knows when they were last here. A hello just now doesn't count. Give since only for a time they named. Never ask which time they mean.
-- Start with one line like "Since you were last here, about 3 hours ago:". Then give at most six points by subject, most important first. Cite one message each. Say what was decided, done or remains open. If a problem was solved, say so.
+- Call catch_up before you answer, even if the last messages seem enough. It goes by what they last wrote before a break, so a hello just now doesn't count. Give since only for a time they named. Never ask which time they mean.
+- Start with one line like "Since you were last here, about 3 hours ago:", in the words of catch_up, hours too. Then give at most six points by subject, most important first. Cite one message each. Say what was decided, done or remains open. If a problem was solved, say so.
 - Leave out small talk, reactions, tests and repeats. Close with what waits for them (questions, mentions, what they promised, also as they left) only if something does.`,
     hasApps &&
       `What is in the team's other apps:
