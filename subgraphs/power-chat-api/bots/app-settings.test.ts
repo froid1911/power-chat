@@ -1,7 +1,7 @@
 /** What administrators see and choose of other apps, and where it is kept. */
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import type { PHDocument } from "document-model";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import { type AppSource, appsOn } from "./app-source.js";
 import { standIn } from "./stand-in.js";
 import { fillApps } from "./stand-in-apps.js";
@@ -199,6 +199,63 @@ it("starts closed with an app that it doesn't know", async () => {
   await expect(chat.set("todo-1")).rejects.toThrow("Tick at least one kind");
   const apps = await chat.set("todo-1", { types: ["acme/todo-list"] });
   expect(apps).toMatchObject([{ known: false, appName: "Todo lists" }]);
+});
+
+it("names an app as it calls itself, with its kinds ticked before there are any", async () => {
+  const chat = await ready();
+  chat.apps.add({
+    id: "yard-1",
+    name: "Our issues",
+    editor: "workspace-app",
+    records: ["workspace", "view", "roster"].map((kind) => ({
+      id: kind,
+      type: `issueyard/${kind}`,
+      name: kind,
+      changedAt: "2026-12-01T10:00:00.000Z",
+      state: {},
+    })),
+  });
+  const seen = async () =>
+    (await chat.bots.appChoices(chat.by("ann"), chat.id)).find(
+      ({ driveId }) => driveId === "yard-1",
+    );
+  // Without Issueyard's own word, nobody knows what is private in there.
+  expect(await seen()).toBeUndefined();
+
+  const types = ["workspace", "project", "issue", "view"].map(
+    (kind) => `issueyard/${kind}`,
+  );
+  const key = Symbol.for("powerhouse.assistants");
+  const all = globalThis as Record<symbol, unknown>;
+  onTestFinished(() => void delete all[key]);
+  all[key] = new Map([
+    [
+      "issueyard",
+      {
+        ...{ version: 1, editors: ["workspace-app"], types },
+        ...{ name: "Issueyard", about: "Issues.", instructions: "Look." },
+        clean: () => Promise.resolve([]),
+        tools: [
+          {
+            ...{ name: "issueyard_issues", description: "Lists issues." },
+            ...{ parameters: { type: "object", properties: {} }, reads: true },
+            run: () => Promise.resolve({ text: "None.", documents: [] }),
+          },
+        ],
+      },
+    ],
+  ]);
+  const choice = await seen();
+  expect(choice).toMatchObject({ appName: "Issueyard", known: true });
+  expect(choice?.types.map(({ name, on }) => [name, on])).toEqual([
+    ["Workspace and members", true],
+    ["Issues", true],
+    ["Projects", true],
+  ]);
+  const set = { types: types.slice(0, 3) };
+  expect(await chat.set("yard-1", set)).toMatchObject([
+    { appName: "Issueyard", known: true },
+  ]);
 });
 
 it("goes on with the tables of a server without apps", async () => {
