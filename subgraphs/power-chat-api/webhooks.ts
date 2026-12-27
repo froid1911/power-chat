@@ -484,9 +484,11 @@ export class Webhooks {
     const row = this.deps.db().then((db) => webhookById(db, id));
     const entry = { at: now, row };
     this.known.set(id, entry);
-    row.catch(() => {
+    // An address that anyone can make up isn't kept.
+    const forget = () => {
       if (this.known.get(id) === entry) this.known.delete(id);
-    });
+    };
+    void row.then((hook) => hook ?? forget(), forget);
     return row;
   }
 

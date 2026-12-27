@@ -14,7 +14,7 @@ import type { Servers } from "../places/servers.js";
 import { isEmoji } from "../voice.js";
 import type { Finding } from "./finding.js";
 import type { Pinning } from "./pinning.js";
-import type { MessageStore } from "./storing.js";
+import { assertFits, type MessageStore } from "./storing.js";
 
 /** What {@link MessageChanges} needs of the rest of the chat. */
 export type MessageChangesDeps = {
@@ -78,6 +78,7 @@ export class MessageChanges {
       message.channelId,
       actor,
     );
+    assertFits(args.content, message.attachments.length > 0);
     return this.deps.messages.applyToMessage(
       request.clients,
       message,
@@ -189,6 +190,13 @@ export class MessageChanges {
       throw new GraphQLError("A reaction is one emoji.", {
         extensions: { code: "NOT_AN_EMOJI" },
       });
+    }
+    // Nobody could ever add it, so there is nothing to take back.
+    if (
+      !isEmoji(args.emoji) &&
+      !message.reactions.some((reaction) => reaction.emoji === args.emoji)
+    ) {
+      return message;
     }
     const input = {
       messageId: message.id,

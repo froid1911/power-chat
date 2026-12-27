@@ -317,6 +317,8 @@ export async function tendVault(deps: VaultDeps): Promise<boolean> {
     .selectFrom("meeting_sends")
     .selectAll()
     .where("state", "in", ["TOLD", "ASKED", "READY"])
+    // Those wait for a person, not for this.
+    .where((eb) => eb.or([eb("state", "!=", "TOLD"), eb("by_hand", "=", 0)]))
     .execute();
   let soon = false;
   for (const found of sends) {

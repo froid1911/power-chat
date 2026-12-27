@@ -30,6 +30,23 @@ export const MEMBERSHIP_TYPES = new Set([
   "REMOVE_MEMBER",
 ]);
 
+/** The channels whose readers these changes may alter; `after` them. */
+export function channelsTouched(
+  changes: readonly ManageAction[],
+  after: Pick<ServerState, "channels">,
+): Set<string> {
+  const touched = new Set<string>();
+  for (const { type, input } of changes) {
+    if (CHANNEL_ACCESS_TYPES.has(type)) touched.add(String(input.channelId));
+  }
+  if (changes.some(({ type }) => MEMBERSHIP_TYPES.has(type))) {
+    for (const channel of after.channels) {
+      if (channel.private) touched.add(channel.id);
+    }
+  }
+  return touched;
+}
+
 export const MANAGE_RULES: Record<string, Permission | "self" | "channel"> = {
   SET_SERVER_PROFILE: "MANAGE_SERVER",
   ADD_CATEGORY: "MANAGE_CHANNELS",
@@ -52,8 +69,17 @@ export const MANAGE_RULES: Record<string, Permission | "self" | "channel"> = {
 
 export type ManageAction = { type: string; input: Record<string, unknown> };
 
+/** No screen of the app changes nearly as much at once. */
+const MOST_ACTIONS = 500;
+const MOST_TEXT = 1_000_000;
+
 /** Parses the `actions` argument of powerChatManage, or says what's wrong with it. */
 export function parseManageActions(raw: string): ManageAction[] {
+  const tooMuch = () =>
+    new GraphQLError("These are too many changes at once.", {
+      extensions: { code: "TOO_MANY_CHANGES" },
+    });
+  if (raw.length > MOST_TEXT) throw tooMuch();
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -73,6 +99,7 @@ export function parseManageActions(raw: string): ManageAction[] {
   ) {
     throw new GraphQLError("`actions` must be a list of { type, input }.");
   }
+  if (parsed.length > MOST_ACTIONS) throw tooMuch();
   return parsed as Array<{ type: string; input: Record<string, unknown> }>;
 }
 

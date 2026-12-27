@@ -7,9 +7,6 @@
 export const ARCHIVE_DRIVE_SLUG = "power-chat-archive";
 export const ARCHIVE_DRIVE_NAME = "Power Chat Archive";
 
-/** The drive the chat app opens: chat servers live here and sync to Connect. */
-export const CHAT_DRIVE_SLUG = "power-chat";
-
 /** Messages per bucket before the server seals it and opens the next one. */
 export const BUCKET_CAPACITY = 500;
 

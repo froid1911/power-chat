@@ -10,10 +10,11 @@ import type { Task } from "../bots/kinds.js";
 import { activeWindows, openWindows, placeKey, told } from "../core/cache.js";
 import type { Tables } from "../core/tables.js";
 import { now } from "../core/time.js";
-import type { MessageDto } from "../core/types.js";
+import { together } from "../core/together.js";
+import type { LoadedServer, MessageDto } from "../core/types.js";
 import type { Names } from "../members/names.js";
 import type { Finding } from "../messages/finding.js";
-import { isMember, type ServerState } from "../permissions.js";
+import { isMember, visibleChannelIds } from "../permissions.js";
 import type { Servers } from "../places/servers.js";
 import { addDue, endDue, leftDue } from "../push-due.js";
 import { type Posted, PushSender } from "../push-send.js";
@@ -29,7 +30,7 @@ export type TellingDeps = {
     "isConversation" | "loadServer" | "serverDriveId"
   >;
   readonly finding: Pick<Finding, "findMessage">;
-  readonly access: Pick<Access, "barred" | "viewOf">;
+  readonly access: Pick<Access, "barred">;
   readonly names: Pick<Names, "withFormerNames">;
   readonly devices: Pick<Devices, "devicesFor" | "pushService">;
   readonly bots: () => Pick<Bots, "taskRow">;
@@ -43,17 +44,18 @@ export class Telling {
 
   /**
    * Notifies people of a new message, after the post was answered; or `only`
-   * these, of one that they weren't told of yet.
+   * these, of one that they weren't told of yet. `place` is the chat or the
+   * conversation it is in, as it was when the message was taken.
    */
-  notifyOf(message: MessageDto, state: ServerState, only?: string[]): void {
+  notifyOf(
+    message: MessageDto,
+    { state, conversation }: Pick<LoadedServer, "state" | "conversation">,
+    only?: string[],
+  ): void {
     const channel = state.channels.find((c) => c.id === message.channelId);
     void (async () => {
       const read = this.deps.clientsOf(undefined).read;
       const driveId = await this.deps.servers.serverDriveId(
-        read,
-        message.serverId,
-      );
-      const { conversation } = await this.deps.servers.loadServer(
         read,
         message.serverId,
       );
@@ -126,22 +128,9 @@ export class Telling {
           if (!this.deps.isClosed()) resolve();
         }, ms).unref();
       }),
-    subscriptions: (serverId) => this.deps.devices.devicesFor(serverId),
-    levels: async (serverId, channelId, userIds) =>
-      levelFor(
-        await this.deps.tables.pushes(),
-        serverId,
-        channelId,
-        userIds,
-        now(),
-        // Nobody writes in a conversation for no one in particular.
-        (await this.deps.servers.isConversation(
-          this.deps.clientsOf(undefined).read,
-          serverId,
-        ))
-          ? "ALL"
-          : undefined,
-      ),
+    subscriptions: (serverId) => this.asks.devices(serverId, null),
+    levels: (serverId, channelId, userIds) =>
+      this.asks.levels({ serverId, channelId }, userIds),
     isActive: (userId, { serverId, conversation }) =>
       activeWindows().isActive(
         placeKey(userId, conversation ? "" : serverId),
@@ -155,13 +144,14 @@ export class Telling {
         told().byPush(userId, id, endpoint, Date.now(), isOn);
       }
     },
-    lastRead: (userId, channelId) => this.lastRead(userId, channelId),
+    lastRead: async (userId, channelId) =>
+      (await this.asks.lastRead(channelId, userId)).get(userId) ?? null,
     current: async (message) => {
       if (message.ask) {
         const task = await this.deps.bots().taskRow(message.ask.taskId);
         return task?.ask_id === message.id ? message : null;
       }
-      const found = await this.deps.finding.findMessage(message.id);
+      const found = await this.asks.message(message.id, null);
       if (found?.deleted) return null;
       // A call's note says how it went for everyone, not for someone alone.
       if (!found || isCallNote(message.id)) return message;
@@ -180,19 +170,74 @@ export class Telling {
         { ...message, mentioned },
         userIds,
       ).catch((error: Error) => console.warn(`[power-chat] ${error.message}`)),
-    done: async (message, userIds) =>
-      endDue(await this.deps.tables.pushes(), message, userIds),
+    done: (message, userIds) => this.asks.done(message, userIds),
   });
+
+  /**
+   * What is asked for each device that a message goes to. They come to the same
+   * question at the same moment, so it is asked once for all of them.
+   */
+  private readonly asks = {
+    devices: together(
+      (serverId: string) => serverId,
+      (serverId) => this.deps.devices.devicesFor(serverId),
+    ),
+    levels: together(
+      (at: { serverId: string; channelId: string }) =>
+        `${at.serverId}\n${at.channelId}`,
+      async ({ serverId, channelId }, userIds: string[][]) =>
+        levelFor(
+          await this.deps.tables.pushes(),
+          serverId,
+          channelId,
+          [...new Set(userIds.flat())],
+          now(),
+          // Nobody writes in a conversation for no one in particular.
+          (await this.deps.servers.isConversation(
+            this.deps.clientsOf(undefined).read,
+            serverId,
+          ))
+            ? "ALL"
+            : undefined,
+        ),
+    ),
+    lastRead: together(
+      (channelId: string) => channelId,
+      (channelId, userIds: string[]) => this.lastReads(userIds, channelId),
+    ),
+    message: together(
+      (messageId: string) => messageId,
+      (messageId) => this.deps.finding.findMessage(messageId),
+    ),
+    server: together(
+      (serverId: string) => serverId,
+      (serverId) =>
+        this.deps.servers.loadServer(
+          this.deps.clientsOf(undefined).read,
+          serverId,
+        ),
+    ),
+    done: together(
+      (message: Posted) => `${message.id}\n${message.channelId}`,
+      async (message, userIds: string[][]) =>
+        endDue(await this.deps.tables.pushes(), message, userIds.flat()),
+    ),
+  };
 
   /** Asked when a push goes out, with the server and grants as they are then. */
   private async canStillSee(userId: string, message: Posted): Promise<boolean> {
-    if (await this.deps.access.barred(message.serverId, userId)) return false;
-    const { state, visible } = await this.deps.access.viewOf(
-      this.deps.clientsOf(undefined).read,
-      message.serverId,
-      userId,
+    const { serverId, channelId } = message;
+    // Who is let into a conversation is said by the conversation itself.
+    const loaded = message.conversation
+      ? await this.asks.server(serverId, null)
+      : undefined;
+    if (await this.deps.access.barred(serverId, userId, undefined, loaded)) {
+      return false;
+    }
+    const { state } = loaded ?? (await this.asks.server(serverId, null));
+    return (
+      isMember(state, userId) && visibleChannelIds(state, userId).has(channelId)
     );
-    return isMember(state, userId) && visible.has(message.channelId);
   }
 
   /** Up to when someone has read a channel. */
@@ -200,15 +245,23 @@ export class Telling {
     userId: string,
     channelId: string,
   ): Promise<string | null> {
-    const row = await (
+    return (await this.lastReads([userId], channelId)).get(userId) ?? null;
+  }
+
+  /** {@link lastRead} of several; who never read it isn't among them. */
+  private async lastReads(
+    userIds: string[],
+    channelId: string,
+  ): Promise<Map<string, string>> {
+    const rows = await (
       await this.deps.tables.reads()
     )
       .selectFrom("channel_reads")
-      .select("last_read_at")
-      .where("user_id", "=", userId)
+      .select(["user_id", "last_read_at"])
+      .where("user_id", "in", userIds)
       .where("channel_id", "=", channelId)
-      .executeTakeFirst();
-    return row?.last_read_at ?? null;
+      .execute();
+    return new Map(rows.map((row) => [row.user_id, row.last_read_at]));
   }
 
   /**
@@ -252,11 +305,11 @@ export class Telling {
         // The index may not have it yet: then the next start tells it.
         const message = await this.deps.finding.findMessage(messageId);
         if (!message) continue;
-        const { state } = await this.deps.servers.loadServer(
+        const place = await this.deps.servers.loadServer(
           read,
           message.serverId,
         );
-        this.notifyOf(message, state, userIds);
+        this.notifyOf(message, place, userIds);
       } catch (error) {
         // Such as a chat that is gone. The others are told all the same.
         console.warn(

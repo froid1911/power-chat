@@ -61,10 +61,11 @@ export class Posting {
     );
     const clients = request.clients;
     const actor = this.deps.callers.actor(request, args.authorId);
-    const { state, conversation } = await this.deps.servers.loadServer(
+    const place = await this.deps.servers.loadServer(
       clients.read,
       args.serverId,
     );
+    const { state, conversation } = place;
     if (!isMember(state, actor)) {
       throw new ForbiddenError("to post on a server you haven't joined");
     }
@@ -149,7 +150,7 @@ export class Posting {
       conversation,
     );
     if (posted) {
-      this.deps.telling.notifyOf(message, state);
+      this.deps.telling.notifyOf(message, place);
       this.deps.bots().heard(message, state, conversation);
       this.deps
         .outgoing()

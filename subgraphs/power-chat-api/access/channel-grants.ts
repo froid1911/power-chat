@@ -8,6 +8,7 @@ import { isMissingTable } from "../core/documents.js";
 import type { Tables } from "../core/tables.js";
 import type { ReadClient } from "../core/types.js";
 import type { Lockouts } from "../lockout.js";
+import { endGrantsDue, grantsDue, noteGrantsDue } from "../moderation.js";
 import { planBucketAccess } from "../permissions.js";
 import type { Servers } from "../places/servers.js";
 
@@ -15,7 +16,7 @@ import type { Servers } from "../places/servers.js";
 export type ChannelGrantsDeps = {
   readonly clientsOf: Subgraph["clientsOf"];
   readonly documentPermissionService: Subgraph["documentPermissionService"];
-  readonly tables: Pick<Tables, "index">;
+  readonly tables: Pick<Tables, "index" | "moderation">;
   readonly servers: Pick<Servers, "isConversation" | "loadServer">;
   readonly lockouts: Pick<Lockouts, "shutOutAmong">;
 };
@@ -86,10 +87,6 @@ export class ChannelGrants {
       buckets = [...new Set([...listed, ...(fresh ?? [])])];
       for (const id of listed) fresh?.delete(id);
     }
-    const again = (cache().mirrorAgain ??= new Map<
-      string,
-      { serverId: string; channelId: string }
-    >());
     let failed = false;
     for (const bucketId of buckets) {
       try {
@@ -112,9 +109,79 @@ export class ChannelGrants {
         );
       }
     }
-    const key = channelKey(serverId, channelId);
-    if (failed) again.set(key, { serverId, channelId });
-    else if (!bucketIds) again.delete(key);
+    if (failed) this.tryAgain(serverId, channelId);
+    else if (!bucketIds) {
+      cache().mirrorAgain?.delete(channelKey(serverId, channelId));
+      await endGrantsDue(
+        await this.deps.tables.moderation(),
+        serverId,
+        channelId,
+      );
+    }
+  }
+
+  /**
+   * Before a change to who may read these channels: should the process end
+   * before their grants follow, the next start sees to it.
+   */
+  async noteChange(serverId: string, channelIds: Set<string>): Promise<void> {
+    if (!this.deps.documentPermissionService || channelIds.size === 0) return;
+    try {
+      await noteGrantsDue(
+        await this.deps.tables.moderation(),
+        serverId,
+        channelIds,
+      );
+    } catch (error) {
+      console.warn(
+        `[power-chat] couldn't note whose permissions change: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  /**
+   * After it: brings each of them in line, whatever becomes of the others.
+   * What fails is tried again until it works.
+   */
+  async followChange(
+    read: ReadClient,
+    serverId: string,
+    channelIds: Set<string>,
+    actor: string,
+  ): Promise<void> {
+    for (const channelId of channelIds) {
+      try {
+        await this.mirrorChannel(read, serverId, channelId, actor);
+      } catch (error) {
+        this.tryAgain(serverId, channelId);
+        console.warn(
+          `[power-chat] couldn't set the permissions of a channel, trying again soon: ${(error as Error).message}`,
+        );
+      }
+    }
+  }
+
+  private tryAgain(serverId: string, channelId: string): void {
+    const again = (cache().mirrorAgain ??= new Map<
+      string,
+      { serverId: string; channelId: string }
+    >());
+    again.set(channelKey(serverId, channelId), { serverId, channelId });
+  }
+
+  /** After a start: what the last one left undone is tried again. */
+  async catchUp(): Promise<void> {
+    if (!this.deps.documentPermissionService) return;
+    try {
+      const left = await grantsDue(await this.deps.tables.moderation());
+      for (const { serverId, channelId } of left) {
+        this.tryAgain(serverId, channelId);
+      }
+    } catch (error) {
+      console.warn(
+        `[power-chat] couldn't look up which permissions are left to set: ${(error as Error).message}`,
+      );
+    }
   }
 
   /** Lets the people in a conversation, and nobody else, read its documents. */

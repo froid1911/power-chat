@@ -399,6 +399,34 @@ describe("MessageIndex", () => {
     expect(row.message_count).toBe(450);
   });
 
+  it("says which message it leaves out for want of a bucket", async () => {
+    const { processor, store } = await createProcessor();
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const [, stray] = operationsWithContext(bucket(post("m1")));
+    await processor.onOperations([stray]);
+    expect(await store.selectFrom("messages").selectAll().execute()).toEqual(
+      [],
+    );
+    expect(String(said.mock.calls[0]?.[0])).toMatch(/message m1, for/);
+    said.mockRestore();
+  });
+
+  it("says which document of a deleted chat is still there", async () => {
+    const { processor } = await createProcessor();
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    await processor.onOperations(operationsWithContext(bucket(post("m1"))));
+    const gone = async (failure: string) => {
+      processor.deleteDocument = () => Promise.reject(new Error(failure));
+      await (
+        processor as unknown as { tryDelete(id: string): Promise<void> }
+      ).tryDelete("bucket-1");
+      return said.mock.calls.length;
+    };
+    expect(await gone("Document not found: bucket-1")).toBe(0);
+    expect(await gone("the database is starting up")).toBe(1);
+    said.mockRestore();
+  });
+
   it("deletes a drive's chat server and its history with the drive", async () => {
     const { processor, store } = await createProcessor();
     const deleted: string[] = [];

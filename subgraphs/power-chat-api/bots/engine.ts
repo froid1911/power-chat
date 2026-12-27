@@ -441,11 +441,14 @@ export class Engine {
     if (isBotMember(message.authorId) || isWebhookAuthor(message.authorId)) {
       return;
     }
-    this.aside("hearing a question", () => this.take(message, conversation));
+    this.aside("hearing a question", () =>
+      this.take(message, state, conversation),
+    );
   }
 
   private async take(
     message: ReadMessage,
+    state: ServerState,
     conversation: ConversationState | null,
   ): Promise<void> {
     const db = await this.deps.db();
@@ -466,9 +469,7 @@ export class Engine {
       return this.takeFor(row, message, place);
     }
     const rows = await botsOf(db, message.serverId);
-    const state =
-      rows.length > 0 ? await this.deps.chat(message.serverId) : null;
-    if (!state) return;
+    if (rows.length === 0) return;
     const people = await this.deps.people(message.serverId, state);
     await this.takeAmong(rows, message, place, people, state);
   }

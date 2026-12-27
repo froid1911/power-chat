@@ -12,13 +12,11 @@ import type {
   IRelationalDb,
   IRelationalQueryBuilder,
 } from "@powerhousedao/shared/processors";
-import type { ExpressionBuilder } from "kysely";
-import {
-  mentions,
-  type Mentioned,
-} from "../../editors/power-chat/lib/mentions.js";
+import { sql } from "kysely";
+import type { Mentioned } from "../../editors/power-chat/lib/mentions.js";
 import type { DB } from "../../processors/message-index/schema.js";
 import { BOT_CARD, isBotMember } from "./bots/author.js";
+import { mentionsOf } from "./mentioned.js";
 import { isWebhookAuthor } from "./webhook-author.js";
 
 export const READS_NAMESPACE = "power-chat-reads";
@@ -242,41 +240,44 @@ export async function unreadFor(
     }
   }
 
+  // Channel by channel, so that each is read from its own place in the index.
+  const read = sql<{ channel_id: string; after: string }>`(values ${sql.join(
+    channelIds.map((id) => sql`(${id}, ${after.get(id) ?? since})`),
+  )})`.as<"r">(sql`r(channel_id, after)`);
   // Messages by others after the read position of their channel.
-  const unseen = (eb: ExpressionBuilder<DB & { m: DB["messages"] }, "m">) =>
-    eb.and([
-      eb("m.server_id", "=", serverId),
-      eb("m.deleted", "=", false),
-      eb("m.author_id", "!=", userId),
-      eb.or(
-        channelIds.map((id) =>
-          eb.and([
-            eb("m.channel_id", "=", id),
-            eb("m.created_at", ">", after.get(id) ?? since),
-          ]),
-        ),
-      ),
-    ]);
+  const unseen = sql<boolean>`(m.channel_id = r.channel_id
+    and m.created_at > r.after
+    and m.server_id = ${serverId}
+    and m.deleted = false
+    and m.author_id != ${userId})`;
 
   const [counts, named, replies] = await Promise.all([
     index
-      .selectFrom("messages as m")
-      .select(["m.channel_id", (eb) => eb.fn.countAll().as("n")])
-      .where(unseen)
-      .groupBy("m.channel_id")
+      .selectFrom(read)
+      .select((eb) => [
+        "r.channel_id",
+        eb
+          .selectFrom("messages as m")
+          .select((of) => of.fn.countAll().as("n"))
+          .where(unseen)
+          .as("n"),
+      ])
       .execute(),
     index
-      .selectFrom("messages as m")
+      .selectFrom(read)
+      .innerJoin("messages as m", (join) => join.on(unseen))
       .select(["m.message_id", "m.channel_id", "m.content"])
-      .where(unseen)
-      .where("m.content", "like", "%@%")
+      // As the index "messages_naming" has it.
+      .where(sql<boolean>`m.content like '%@%'`)
       .limit(MENTION_SCAN)
       .execute(),
     index
-      .selectFrom("messages as m")
+      .selectFrom(read)
+      .innerJoin("messages as m", (join) => join.on(unseen))
       .innerJoin("messages as p", "p.message_id", "m.reply_to_id")
       .select(["m.message_id", "m.channel_id"])
-      .where(unseen)
+      // As the index "messages_replies" has it.
+      .where("m.reply_to_id", "is not", null)
       .where("p.author_id", "=", userId)
       // The card of a task is no answer yet, and calls nobody.
       .where("m.message_id", "not like", `${BOT_CARD}%`)
@@ -295,8 +296,9 @@ export async function unreadFor(
     if (!ids) mentioned.set(channelId, (ids = new Set()));
     ids.add(messageId);
   };
+  const isMeant = mentionsOf(who);
   for (const { message_id, channel_id, content } of named) {
-    if (mentions(content, who)) note(channel_id, message_id);
+    if (isMeant(content)) note(channel_id, message_id);
   }
   for (const { message_id, channel_id } of replies)
     note(channel_id, message_id);

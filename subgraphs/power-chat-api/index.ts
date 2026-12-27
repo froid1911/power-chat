@@ -118,6 +118,7 @@ export class PowerChatApiSubgraph extends ChatParts {
         );
     }, RESUME_PUSHES_AFTER_MS);
     this.resumeTimer.unref();
+    void this.grants.catchUp();
     void this.standing.catchUpWithBans();
     this.paths.openForPeople();
     try {

@@ -27,7 +27,7 @@ export type SeedingDeps = {
   readonly tables: Pick<Tables, "index">;
   readonly callers: Pick<Callers, "actor">;
   readonly servers: Pick<Servers, "loadServer">;
-  readonly access: Pick<Access, "assertCanUseServer">;
+  readonly access: Pick<Access, "assertCanUseServer" | "assertVouchedFor">;
   readonly buckets: Pick<Buckets, "createBucket">;
 };
 
@@ -55,6 +55,7 @@ export class Seeding {
     if (!can(state, actor, "MANAGE_SERVER")) {
       throw new ForbiddenError("to seed history without MANAGE_SERVER");
     }
+    this.deps.access.assertVouchedFor(request, state);
     await this.ensureCast(clients, args.serverId, state);
     const channels = state.channels.filter((c) => c.kind !== "VOICE");
     if (channels.length === 0) {

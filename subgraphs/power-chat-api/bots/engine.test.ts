@@ -118,6 +118,14 @@ describe("when a bot answers", () => {
     expect(await all.runs(id)).toEqual([]);
   });
 
+  it("doesn't read the chat again for a message that calls no bot", async () => {
+    const all = await standIn();
+    await all.make();
+    const before = all.world.chatReads;
+    await all.ask("general", "bob", "lunch?");
+    expect(all.world.chatReads).toBe(before);
+  });
+
   it("does nothing at all in a chat without bots", async () => {
     const all = await standIn();
     const db = vi.spyOn(all.deps, "db");

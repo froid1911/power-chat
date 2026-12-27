@@ -700,13 +700,23 @@ export async function tidy(deps: RecordingDeps): Promise<boolean> {
   await each(unwanted, "a recording couldn't be deleted", (file) =>
     discard(deps, file),
   );
-  const rows = await db.selectFrom("recordings").selectAll().execute();
+  const old = iso(now() - deps.keepDays * DAY);
+  // Of all that were ever made, only those with something left to do.
+  const rows = await db
+    .selectFrom("recordings")
+    .selectAll()
+    .where((eb) =>
+      eb.or([
+        eb("state", "=", "DELETING"),
+        eb.and([eb("cleared_at", "is", null), eb("started_at", "<", old)]),
+      ]),
+    )
+    .execute();
   const deleting = rows.filter((row) => row.state === "DELETING");
   await each(deleting, "a recording couldn't be deleted", (row) =>
     removeRest(deps, row),
   );
   // The sound of every recording that ended, when its days are over.
-  const old = iso(now() - deps.keepDays * DAY);
   await each(
     rows.filter(
       (row) =>

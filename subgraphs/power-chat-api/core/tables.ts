@@ -33,7 +33,6 @@ import { PUSH_NAMESPACE, type PushDB, setUpPush } from "../push-store.js";
 import { READS_NAMESPACE, type ReadsDB, setUpReads } from "../reads.js";
 import {
   RECORDING_NAMESPACE,
-  type RecordingDB,
   type RecordingStore,
   setUpRecording,
 } from "../recording-store.js";
@@ -48,6 +47,24 @@ export type TablesDeps = {
 export class Tables {
   constructor(private readonly deps: TablesDeps) {}
 
+  /** A namespace with its tables; `failed` when there is none to keep. */
+  private async open<Schema>(
+    namespace: string,
+    setUp: (db: IRelationalDb<Schema>) => Promise<void>,
+    failed: () => void,
+  ): Promise<IRelationalDb<Schema>> {
+    try {
+      const made = await this.deps.relationalDb.createNamespace(namespace);
+      // Its type follows from what `setUp` makes in it.
+      const db = made as unknown as IRelationalDb<Schema>;
+      await setUp(db);
+      return db;
+    } catch (error) {
+      failed();
+      throw error;
+    }
+  }
+
   index() {
     return MessageIndex.query(ARCHIVE_DRIVE_SLUG, this.deps.relationalDb);
   }
@@ -56,69 +73,48 @@ export class Tables {
 
   /** Where read positions are kept: the API's own namespace, set up once. */
   reads(): Promise<IRelationalDb<ReadsDB>> {
-    this.readsDb ??= (async () => {
-      const db =
-        await this.deps.relationalDb.createNamespace<ReadsDB>(READS_NAMESPACE);
-      await setUpReads(db);
-      return db;
-    })().catch((error: unknown) => {
+    return (this.readsDb ??= this.open(READS_NAMESPACE, setUpReads, () => {
       this.readsDb = null;
-      throw error;
-    });
-    return this.readsDb;
+    }));
   }
 
   private moderationDb: Promise<IRelationalDb<ModerationDB>> | null = null;
 
   /** Bans, and which servers take no guests, set up once. */
   moderation(): Promise<IRelationalDb<ModerationDB>> {
-    this.moderationDb ??= (async () => {
-      const db =
-        await this.deps.relationalDb.createNamespace<ModerationDB>(
-          MODERATION_NAMESPACE,
-        );
-      await setUpModeration(db);
-      return db;
-    })().catch((error: unknown) => {
-      this.moderationDb = null;
-      throw error;
-    });
-    return this.moderationDb;
+    return (this.moderationDb ??= this.open(
+      MODERATION_NAMESPACE,
+      setUpModeration,
+      () => {
+        this.moderationDb = null;
+      },
+    ));
   }
 
   private profilesDb: Promise<IRelationalDb<ProfilesDB>> | null = null;
 
   /** What Renown said last, and members' earlier names, set up once. */
   profiles(): Promise<IRelationalDb<ProfilesDB>> {
-    this.profilesDb ??= (async () => {
-      const db =
-        await this.deps.relationalDb.createNamespace<ProfilesDB>(
-          PROFILES_NAMESPACE,
-        );
-      await setUpProfiles(db);
-      return db;
-    })().catch((error: unknown) => {
-      this.profilesDb = null;
-      throw error;
-    });
-    return this.profilesDb;
+    return (this.profilesDb ??= this.open(
+      PROFILES_NAMESPACE,
+      setUpProfiles,
+      () => {
+        this.profilesDb = null;
+      },
+    ));
   }
 
   private personalDb: Promise<IRelationalDb<PersonalDB>> | null = null;
 
   /** Whom people blocked, and what they closed, set up once. */
   personal(): Promise<IRelationalDb<PersonalDB>> {
-    this.personalDb ??= (async () => {
-      const db = await this.deps.relationalDb.createNamespace<PersonalDB>(
-        CONVERSATIONS_NAMESPACE,
-      );
-      await setUpPersonal(db);
-      return db;
-    })().catch((error: unknown) => {
-      this.personalDb = null;
-      throw error;
-    });
-    return this.personalDb;
+    return (this.personalDb ??= this.open(
+      CONVERSATIONS_NAMESPACE,
+      setUpPersonal,
+      () => {
+        this.personalDb = null;
+      },
+    ));
   }
 
   private catchingUpDb: Promise<IRelationalDb<CatchingUpDB>> | null = null;
@@ -127,17 +123,13 @@ export class Tables {
   readonly catchingUp = new CatchingUp(
     () => this.index(),
     () => {
-      this.catchingUpDb ??= (async () => {
-        const db = await this.deps.relationalDb.createNamespace<CatchingUpDB>(
-          CATCHING_UP_NAMESPACE,
-        );
-        await setUpCatchingUp(db);
-        return db;
-      })().catch((error: unknown) => {
-        this.catchingUpDb = null;
-        throw error;
-      });
-      return this.catchingUpDb;
+      return (this.catchingUpDb ??= this.open(
+        CATCHING_UP_NAMESPACE,
+        setUpCatchingUp,
+        () => {
+          this.catchingUpDb = null;
+        },
+      ));
     },
   );
 
@@ -145,48 +137,29 @@ export class Tables {
 
   /** Which LiveKit room each voice channel uses, set up once. */
   voices(): Promise<IRelationalDb<VoiceDB>> {
-    this.voiceDb ??= (async () => {
-      const db =
-        await this.deps.relationalDb.createNamespace<VoiceDB>(VOICE_NAMESPACE);
-      await setUpVoice(db);
-      return db;
-    })().catch((error: unknown) => {
+    return (this.voiceDb ??= this.open(VOICE_NAMESPACE, setUpVoice, () => {
       this.voiceDb = null;
-      throw error;
-    });
-    return this.voiceDb;
+    }));
   }
 
   private recordingDb: Promise<RecordingStore> | null = null;
 
   recordings(): Promise<RecordingStore> {
-    this.recordingDb ??= (async () => {
-      const db =
-        await this.deps.relationalDb.createNamespace<RecordingDB>(
-          RECORDING_NAMESPACE,
-        );
-      await setUpRecording(db);
-      return db;
-    })().catch((error: unknown) => {
-      this.recordingDb = null;
-      throw error;
-    });
-    return this.recordingDb;
+    return (this.recordingDb ??= this.open(
+      RECORDING_NAMESPACE,
+      setUpRecording,
+      () => {
+        this.recordingDb = null;
+      },
+    ));
   }
 
   private pushDb: Promise<IRelationalDb<PushDB>> | null = null;
 
   /** Where push subscriptions and choices are kept, set up once. */
   pushes(): Promise<IRelationalDb<PushDB>> {
-    this.pushDb ??= (async () => {
-      const db =
-        await this.deps.relationalDb.createNamespace<PushDB>(PUSH_NAMESPACE);
-      await setUpPush(db);
-      return db;
-    })().catch((error: unknown) => {
+    return (this.pushDb ??= this.open(PUSH_NAMESPACE, setUpPush, () => {
       this.pushDb = null;
-      throw error;
-    });
-    return this.pushDb;
+    }));
   }
 }

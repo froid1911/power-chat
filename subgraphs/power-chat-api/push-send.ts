@@ -6,13 +6,13 @@
  * was sent when is kept in memory, like presence: a restart forgets it. What
  * is still to be told isn't: see push-due.ts.
  */
-import { mentions } from "../../editors/power-chat/lib/mentions.js";
 import {
   noticeText,
   noticeWords,
   shorten,
 } from "../../editors/power-chat/lib/notice-words.js";
 import { channelTag } from "../../editors/power-chat/lib/push.js";
+import { mentionsOf } from "./mentioned.js";
 import type { Level, Subscription } from "./push-store.js";
 
 /** Time to read a message, or delete it, before anyone is notified. */
@@ -585,10 +585,9 @@ function isMeantFor(message: Posted, userId: string): boolean {
   const person = message.members.find((m) => m.id === userId);
   if (!person) return false;
   const others = message.members.filter((m) => m !== person);
-  return mentions(message.content, {
-    ...person,
-    others: others.map((m) => m.name),
-  });
+  return mentionsOf({ ...person, others: others.map((m) => m.name) })(
+    message.content,
+  );
 }
 
 /** Few, in order, and never without the last one that is meant for them. */
