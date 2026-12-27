@@ -1,0 +1,103 @@
+import { expect, it } from "vitest";
+import { drawsItself } from "./code-block.js";
+import { hasParts, PARTS, readyTables } from "./page-parts.js";
+import { isDark, themeFor, toTake } from "./page-theme.js";
+
+const OURS = `<main class="pc-page"><h2>Hi</h2></main>`;
+
+it("gives its parts to a page that asks for them, and to no other", () => {
+  for (const page of [
+    OURS,
+    "<main class=pc-page><p>",
+    `<!doctype html><title>x</title>\n<main id="a" class='wide pc-page'>`,
+    `<main class="pc-page"><svg fill="red"/></main>`,
+  ]) {
+    expect(hasParts(page), page).toBe(true);
+    expect(themeFor(page), page).toContain(PARTS);
+    // It is a page, though it has no styles of its own.
+    expect(drawsItself(page), page).toBe(true);
+    expect(isDark(page), page).toBe(true);
+  }
+  for (const page of [
+    `<main class="page"><p style="color:red">`,
+    `<main class="pc-page-2">`,
+    `<main class="my-pc-page">`,
+    `<div class="pc-page">`,
+    `<main title="class=pc-page">`,
+    `<p>pc-page</p>`,
+    `<style>.pc-page{color:var(--card)}</style>`,
+  ]) {
+    expect(hasParts(page), page).toBe(false);
+    expect(themeFor(page), page).not.toContain(PARTS);
+  }
+});
+
+it("asks nothing from outside in its looks", () => {
+  expect(PARTS).not.toMatch(/url\(|@import|image-set|https?:|<script/i);
+  expect(PARTS.match(/<\/?style>/g)).toEqual(["<style>", "</style>"]);
+});
+
+it("takes its looks along in a file, on white paper too", async () => {
+  const taken = async (html: string, name = "a.html") =>
+    (await toTake(new Blob([html], { type: "text/html" }), name)).text();
+  const file = await taken(`<!DOCTYPE html>${OURS}`);
+  expect(file).toMatch(/^<!doctype html><meta charset="utf-8">/);
+  expect(file.match(/<!doctype/gi)).toHaveLength(1);
+  expect(file).toContain(PARTS);
+  expect(file).toContain("color-scheme:light;--background:#ffffff");
+  expect(file.endsWith(OURS)).toBe(true);
+  // All others are handed out as they are.
+  expect(await taken("<p style='color:red'>x")).toBe("<p style='color:red'>x");
+  expect(await taken(OURS, "a.txt")).toBe(OURS);
+});
+
+/** As much of a table as the rule asks. */
+function table(...lines: string[][]) {
+  const made = () => {
+    const set: Record<string, string> = {};
+    return {
+      set,
+      setAttribute: (name: string, to: string) => void (set[name] = to),
+    };
+  };
+  const rows = lines.map((cells, at) => ({
+    ...made(),
+    cells: cells.map((textContent) => ({
+      ...made(),
+      textContent,
+      localName: at === 0 ? "th" : "td",
+    })),
+  }));
+  const it = { ...made(), rows };
+  readyTables({ querySelectorAll: () => [it] } as unknown as ParentNode);
+  return it;
+}
+
+it("knows amounts, which stand to the right, from days and words", () => {
+  const { rows } = table(
+    ["Who", "a", "b", "c", "d", "e"],
+    ["Ann", "EUR 1,190.00", "€84,000", "51 %", "2026-12-29", "3 h of work"],
+    ["Bo", "USD 9,200 [2]", "–", "45 EUR", "2026-12-30", "7"],
+  );
+  for (const { cells } of rows)
+    expect(cells.map(({ set }) => "data-num" in set)).toEqual([
+      ...[false, true, true, true, false, false],
+    ]);
+});
+
+it("names the cells of a table that is too wide for a phone", () => {
+  const { set, rows } = table(
+    ["Deal", " Next\n step ", "Owner", "Due"],
+    ["Orbital", "Call", "Mara", "Monday"],
+  );
+  expect(set).toEqual({ "data-wide": "", role: "table" });
+  expect(rows[0].set).toEqual({ "data-head": "", role: "row" });
+  expect(rows[0].cells[1].set).toEqual({ role: "columnheader" });
+  expect(rows[1].cells[1].set).toEqual({
+    "data-label": "Next step",
+    role: "cell",
+  });
+  // A small one fits, and one with joined cells would get wrong names.
+  expect(table(["A", "B"], ["x", "y"]).set).toEqual({});
+  expect(table(["A", "B", "C", "D"], ["x", "y"]).set).toEqual({});
+});

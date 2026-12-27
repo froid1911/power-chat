@@ -256,3 +256,32 @@ it("marks the ids that a note names without marks, and no others", () => {
   }
   expect(withMarksAtIds("d5", null)).toBe("d5");
 });
+
+const longPage = (inside = "") =>
+  `\`\`\`html\n<style>p{margin:0}</style><h2>Open <b>calls</b> [[d1]]</h2>${"<p>All of it matters here.</p>".repeat(140)}${inside}\n\`\`\``;
+
+it("sends a page along that is too long for a message, and never cuts it", () => {
+  const { content, files, docs } = write(
+    `Three calls [[d2]].\n\n${longPage("<p>Last [[d1]]</p>")}\n\nLook soon.`,
+  );
+  expect(content).toMatch(
+    /^Three calls \[1\][^\n]*\n\nLook soon\.\n\n\[2\][^\n]*\n\n\*\*From/,
+  );
+  expect(content).not.toMatch(/```|whole answer/);
+  expect(files).toHaveLength(1);
+  expect(files[0].fileName).toBe("Open calls.html");
+  expect(files[0].text).toMatch(/^<style>.*<p>Last<\/p>$/s);
+  expect(docs.sort()).toEqual(["doc-one", "doc-two"]);
+});
+
+it("has a word for a page that was all of the answer", () => {
+  const { content, files } = write(longPage());
+  expect(content).toMatch(/^Open calls \[1\]/);
+  expect(files).toHaveLength(1);
+});
+
+it("leaves a page that fits where it is", () => {
+  const { content, files } = write("```html\n<p style='margin:0'>Hi</p>\n```");
+  expect(content).toContain("<p style='margin:0'>Hi</p>");
+  expect(files).toEqual([]);
+});

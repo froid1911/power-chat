@@ -186,3 +186,15 @@ it("puts in the middle what can't fill the width", () => {
   fit(box("body", {}, svg));
   expect(svg.set).toMatchObject({ display: "block", "margin-left": "auto" });
 });
+
+it("leaves a bar as long as it is, in a page with the chat's parts", () => {
+  const page = (className: string) => {
+    const bar = box("div", {});
+    const main = { ...box("main", {}, words(), bar), className };
+    fit(box("body", {}, main));
+    return bar.set;
+  };
+  expect(page("pc-page")).not.toHaveProperty("width");
+  // All others stay as they always were.
+  expect(page("page")).toHaveProperty("width", "auto");
+});

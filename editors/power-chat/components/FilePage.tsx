@@ -15,6 +15,7 @@ import {
 } from "../lib/page-height.js";
 import { isDark, themeFor } from "../lib/page-theme.js";
 import { askMenu, menuIn } from "../lib/page-menu.js";
+import { readyTables } from "../lib/page-parts.js";
 import { pointedIn, sayPointed } from "../lib/page-pointed.js";
 import { type Wants, wantsOf } from "../lib/page-wants.js";
 import { loadPart } from "../lib/load-part.js";
@@ -189,6 +190,7 @@ function clean(
       link.setAttribute("rel", "noreferrer noopener");
     }
   }
+  readyTables(page);
   if (inMessage) {
     for (const style of page.querySelectorAll("style"))
       style.textContent = withoutWindow(style.textContent ?? "");

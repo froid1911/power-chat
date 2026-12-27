@@ -134,9 +134,15 @@ export function fitEdges(): void {
       /^(?:block|flow-root)$/.test(display) ||
       (/flex/.test(display) && flexDirection.startsWith("column"));
     if (!isColumn) return;
+    const hasParts = [...body.children].some(
+      ({ localName, className }) =>
+        localName === "main" && /(?:^|\s)pc-page(?:\s|$)/.test(className),
+    );
     // Parts one below the other, each with a width and a padding of its own.
     for (const part of inside) {
       if (!isBox(part)) continue;
+      // A bar says something by how long it is.
+      if (hasParts && shownIn(part).length === 0) continue;
       const style = getComputedStyle(part);
       if (
         style.float !== "none" ||

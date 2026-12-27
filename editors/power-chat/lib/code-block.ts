@@ -2,6 +2,7 @@
 import type { Attachment } from "./api.js";
 import { shortName } from "./heavy-page.js";
 import { titleOf } from "./message-text.js";
+import { hasParts } from "./page-parts.js";
 
 /** Whether a block is a web page, or a piece of one, that can be shown. */
 export const isWebPage = (code: string, language: string): boolean =>
@@ -11,6 +12,7 @@ export const isWebPage = (code: string, language: string): boolean =>
 
 /** It has a look of its own, rather than being a few lines of code to talk about. */
 export const drawsItself = (code: string): boolean =>
+  hasParts(code) ||
   /<!doctype\s+html|<(?:html|body|style|svg)[\s>]|<[a-z][^<>]*\sstyle\s*=/i.test(
     code,
   );
