@@ -170,25 +170,28 @@ it("ends a try only for the one who made it", async () => {
   expect((await outgoingById(db, "w1"))?.last_result).toBe("SENT");
 });
 
-it("keeps on the list what waits, and what the chat hasn't heard of", async () => {
+it("keeps on the list what waits, is untold, or was said a short while ago", async () => {
   const db = await database();
   await setUpOutgoing(db);
   await addOutgoing(db, { ...OLD.webhook, purpose: null });
   await addDelivery(db, delivery("waits"));
   const over = { result: "SENT", status: 202, reason: null } as const;
   await addDelivery(db, { ...delivery("untold"), ...over });
+  const A_MINUTE = 60_000;
   await addDelivery(db, { ...delivery("told"), ...over, next_at: null });
+  const lately = { ...delivery("lately", A_MINUTE), ...over, next_at: null };
+  await addDelivery(db, lately);
   for (let i = 1; i <= MAX_DELIVERIES; i++) {
-    const told = { ...delivery(`d${i}`, i), ...over, next_at: null };
-    await addDelivery(db, told);
+    const at = 15.5 * A_MINUTE + i;
+    await addDelivery(db, { ...delivery(`d${i}`, at), ...over, next_at: null });
   }
   const left = await db
     .selectFrom("outgoing_deliveries")
     .select("id")
-    .where("id", "in", ["waits", "untold", "told"])
+    .where("id", "in", ["waits", "untold", "told", "lately"])
     .orderBy("id")
     .execute();
-  expect(left).toEqual([{ id: "untold" }, { id: "waits" }]);
+  expect(left).toEqual([{ id: "lately" }, { id: "untold" }, { id: "waits" }]);
   expect(await outgoingDeliveriesOf(db, "w1", AT)).toHaveLength(MAX_DELIVERIES);
 });
 

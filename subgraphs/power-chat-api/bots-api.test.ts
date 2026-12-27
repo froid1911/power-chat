@@ -100,7 +100,10 @@ const keys = {
 
 const open: PowerChatApiSubgraph[] = [];
 afterEach(async () => {
-  for (const api of open.splice(0)) await api.bots.stop();
+  for (const api of open.splice(0)) {
+    await api.hearing.stop();
+    await api.bots.stop();
+  }
 });
 
 let worlds = 0;
@@ -278,6 +281,7 @@ async function setUp(policy = "DOCUMENT_PERMISSIONS") {
     Object.defineProperty(api, key, { value, writable: true });
   }
   await api.bots.start(keys);
+  await api.hearing.start();
   open.push(api);
 
   const ask = async <T = unknown>(
@@ -344,6 +348,7 @@ async function setUp(policy = "DOCUMENT_PERMISSIONS") {
         ...more,
       },
     );
+    await api.hearing.settled();
     await api.bots.settled();
     return message;
   };

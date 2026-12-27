@@ -147,6 +147,7 @@ export class PowerChatApiSubgraph extends ChatParts {
         `[power-chat] there are no bots: ${(error as Error).message}`,
       );
     }
+    await this.hearing.start();
   }
 
   override async onDisconnect(): Promise<void> {
@@ -158,6 +159,7 @@ export class PowerChatApiSubgraph extends ChatParts {
     this.tending.stopTending();
     this.paths.close();
     await this.webhooks.stop();
+    await this.hearing.stop();
     await this.outgoing.stop();
     await this.bots.stop();
     await super.onDisconnect();

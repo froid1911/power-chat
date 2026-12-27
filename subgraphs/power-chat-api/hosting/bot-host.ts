@@ -27,9 +27,11 @@ import type { Finding } from "../messages/finding.js";
 import type { MessageStore } from "../messages/storing.js";
 import type { Door } from "../moderation.js";
 import type { Telling } from "../notices/telling.js";
+import type { Outgoing } from "../outgoing.js";
 import type { Servers } from "../places/servers.js";
 import { formerNames } from "../profile-store.js";
 import { clamavConfig } from "../scan.js";
+import type { Whereabouts } from "../spoken/whereabouts.js";
 import type { Talks } from "../talks/talks.js";
 import type { OtherApps } from "./other-apps.js";
 import type { ServerActs } from "./server-acts.js";
@@ -49,6 +51,8 @@ export type BotHostDeps = {
   readonly names: Pick<Names, "withFormerNames">;
   readonly messages: Pick<MessageStore, "applyToMessage" | "storeMessage">;
   readonly telling: Pick<Telling, "notifyOf" | "notifyOfAsk">;
+  readonly outgoing: () => Pick<Outgoing, "words">;
+  readonly whereabouts: Pick<Whereabouts, "allSurely" | "findSurely" | "into">;
   readonly talks: Pick<Talks, "changeConversation">;
   readonly files: Pick<Files, "verdictFor">;
   readonly apps: Pick<OtherApps, "otherApps">;
@@ -111,6 +115,8 @@ export class BotHost {
         this.deps.names.withFormerNames(serverId, state),
       formerNames: async (serverId, { members }) =>
         formerNames(await this.deps.tables.profiles(), serverId, members),
+      wordsIn: (serverId, hearing) =>
+        this.deps.outgoing().words(serverId, hearing),
       change: (serverId, changes) =>
         this.deps.acts.changeForBots(serverId, changes),
       changeGroup: (groupId, actor, change) =>
@@ -143,7 +149,7 @@ export class BotHost {
           },
         ),
       canPost: () => serverWriter() !== undefined,
-      find: (ids) => this.deps.finding.messagesNow(ids),
+      find: (ids) => this.deps.whereabouts.allSurely(ids),
       page: async (of) => {
         const listed = await pageOf(this.deps.tables.index(), of).catch(
           (error: unknown) => {
@@ -226,8 +232,9 @@ export class BotHost {
               ...message,
               createdAt: now(),
               reply: replyTo
-                ? await this.deps.finding.findMessage(replyTo.id)
+                ? await this.deps.whereabouts.findSurely(replyTo.id)
                 : undefined,
+              into: await this.deps.whereabouts.into(message.id),
               files: files.map(({ ref, ...file }) => ({
                 ...file,
                 file: ref as `attachment://v${number}:${string}`,

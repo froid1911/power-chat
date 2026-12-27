@@ -10,17 +10,25 @@ import { type parseAttachments, plainName } from "../attachments.js";
 import { type ChatEvent, publish } from "../bus.js";
 import type { ConversationState } from "../conversations.js";
 import { cache, channelKey, remember } from "../core/cache.js";
-import { type Outcome, outcomesOf, rejection } from "../core/documents.js";
+import {
+  isGone,
+  once,
+  type Outcome,
+  outcomesOf,
+  rejection,
+} from "../core/documents.js";
 import type { Tables } from "../core/tables.js";
 import { now } from "../core/time.js";
 import type {
   Changing,
   Clients,
   MessageDto,
-  ReadClient,
+  OpenBucket,
+  Reads,
   ReplyDto,
   Storing,
 } from "../core/types.js";
+import type { Into } from "../write-requests.js";
 import type { Buckets } from "./buckets.js";
 import { quoted, replyOf } from "./quoting.js";
 
@@ -84,20 +92,38 @@ export class MessageStore {
       reply?: MessageDto;
       files?: ReturnType<typeof parseAttachments>;
       mayBeThere?: boolean;
+      /** Where an earlier try may have written it, and notes where this does. */
+      into?: Into;
     },
     conversation: ConversationState | null,
   ): Promise<{ message: MessageDto; posted: boolean }> {
     const { id, serverId, channelId, authorId, createdAt, reply } = given;
+    const { into } = given;
     const { authorName, authorColor, content, files = [] } = given;
     assertFits(content, files.length > 0, ", or files");
     assertQuotesHere(reply, given);
+    const before = await this.triedBefore(clients.read, given);
+    if (before?.message?.authorId === authorId) {
+      return { message: before.message, posted: false };
+    }
     for (let attempt = 0; attempt < 3; attempt++) {
-      const slot = await this.deps.buckets.reserveSlot(
-        clients,
-        serverId,
-        channelId,
-        given.channelName,
-      );
+      const again = attempt === 0 ? before?.room : undefined;
+      const slot =
+        again ??
+        (await this.deps.buckets.reserveSlot(
+          clients,
+          serverId,
+          channelId,
+          given.channelName,
+        ));
+      if (into && !again) {
+        try {
+          await into.note(slot.bucketId);
+        } catch (error) {
+          slot.count = Math.max(0, slot.count - 1);
+          throw error;
+        }
+      }
       let outcome: Outcome | undefined;
       try {
         const handle = await clients.write.execute(slot.bucketId, "main", [
@@ -178,18 +204,58 @@ export class MessageStore {
       // The slot was reserved for a post that didn't land: give it back.
       slot.count = Math.max(0, slot.count - 1);
       // Sent twice at once, say by two tabs: the other one landed.
-      const twin = given.mayBeThere
-        ? await this.messageFromBucket(clients.read, slot.bucketId, id)
-        : undefined;
+      const twin =
+        given.mayBeThere || into
+          ? await this.messageFromBucket(clients.read, slot.bucketId, id)
+          : undefined;
       if (twin?.authorId === authorId) return { message: twin, posted: false };
       throw rejection(outcome);
     }
     throw new GraphQLError("The channel is too busy, try again.");
   }
 
+  /**
+   * The bucket that an earlier try was for: with the message, if it got there,
+   * or else the room there is left. That try may still be on its way, and only
+   * the same bucket takes the message once. One that is full or sealed doesn't
+   * take it any more, so then the message can go to another.
+   */
+  private async triedBefore(
+    read: Reads,
+    {
+      id,
+      serverId,
+      channelId,
+      into,
+    }: { id: string; serverId: string; channelId: string; into?: Into },
+  ): Promise<{ message?: MessageDto; room?: OpenBucket } | null> {
+    const bucketId = into?.bucketId;
+    if (!bucketId) return null;
+    // Read once: it may arrive between two looks, and fill the bucket.
+    const look = once(read);
+    try {
+      const message = await this.messageFromBucket(look, bucketId, id);
+      if (message) return { message };
+      const doc = await look.get(bucketId);
+      if (!MessageBucket.utils.isDocumentOfType(doc)) return null;
+      const { sealed, messages, capacity, sequence } = doc.state.global;
+      if (sealed || messages.length >= capacity) return null;
+      const open = cache().open.get(channelKey(serverId, channelId));
+      if (open?.bucketId === bucketId) {
+        open.count += 1;
+        return { room: open };
+      }
+      const count = messages.length + 1;
+      return { room: { bucketId, sequence: sequence ?? 0, count, capacity } };
+    } catch (error) {
+      if (isGone(error)) return null;
+      throw error;
+    }
+  }
+
   /** Reads a message back from its bucket, the source of truth. */
   async messageFromBucket(
-    read: ReadClient,
+    read: Reads,
     bucketId: string,
     messageId: string,
   ): Promise<MessageDto | undefined> {

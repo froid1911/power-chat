@@ -1,3 +1,4 @@
+import { UNHEARD } from "./unheard.js";
 import { describe, expect, it, vi } from "vitest";
 import { ChatServer } from "../../../document-models/chat-server/index.js";
 import type { AskResult } from "../bot-ai/types.js";
@@ -477,7 +478,10 @@ describe("after a restart", () => {
     await all.bots.stop();
     await all.bots.start(all.keys);
     await all.bots.settled();
-    expect(all.posts).toHaveLength(1);
+    // Whoever asked hears of it once.
+    expect(all.posts.slice(1)).toMatchObject([
+      { content: UNHEARD.UNANSWERED, replyTo: { id: "message-1" } },
+    ]);
     expect(all.asked).toHaveLength(1);
     expect(await results(all, id)).toEqual(["ANSWERED", "FAILED"]);
   });

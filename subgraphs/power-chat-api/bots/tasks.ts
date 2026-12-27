@@ -53,6 +53,9 @@ export const digest = (...parts: string[]) =>
   createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 40);
 export const answerEntryOf = (askId: string) => digest("answer to", askId);
 
+const addedIdOf = (taskId: string, about: string) =>
+  digest("added", taskId, about);
+
 export type Person = { id: string; name: string };
 
 /** Whom a question of a bot is for. */
@@ -282,6 +285,37 @@ export class Tasks {
     return row !== undefined;
   }
 
+  /**
+   * Whether the words of a message are in a task's room already, because a
+   * server stopped after it put them there. What nobody will hear there any
+   * more is taken out again.
+   */
+  async took(
+    { taskId, askId }: { taskId: string; askId: string | null },
+    person: Person,
+    text: string,
+    about: string,
+  ): Promise<boolean> {
+    const db = await this.deps.db();
+    const said = text.slice(0, MOST_SAID);
+    const ids = [addedIdOf(taskId, about)];
+    if (askId !== null) ids.push(answerEntryOf(askId));
+    for (const entry of (await entriesById(db, ids)).values()) {
+      if (entry.author_id !== person.id || entry.text !== said) continue;
+      if (entry.taken) return true;
+      const goneOn =
+        entry.kind === "ANSWERED" && askId !== null
+          ? await this.goesOn(taskId, askId)
+          : undefined;
+      if (goneOn) this.engine.wake(goneOn);
+      if (goneOn || (await this.change(taskId, {}, { doors: ["OPEN"] }))) {
+        return true;
+      }
+      await dropEntry(db, entry.id);
+    }
+    return false;
+  }
+
   /** A question that has its answer: the task waits for its turn. */
   goesOn(id: string, askId: string): Promise<BotTaskRow | undefined> {
     return this.change(
@@ -318,7 +352,7 @@ export class Tasks {
       );
       if (about === null && isAgain) return true;
       if (added.length >= MOST_ADDED) return "FULL";
-      const id = digest("added", taskId, about ?? randomUUID());
+      const id = addedIdOf(taskId, about ?? randomUUID());
       const entry = { id, kind: "ADDED", text: said, taken: false } as const;
       if (!(await addEntry(db, this.entry(task, person, entry)))) return true;
       if (await this.change(taskId, {}, { doors: ["OPEN"] })) return true;

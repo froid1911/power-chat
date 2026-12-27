@@ -54,7 +54,6 @@ import {
 import {
   addDelivery,
   addOutgoing,
-  addToTalk,
   changeOutgoing,
   claimDelivery,
   claimTelling,
@@ -62,6 +61,7 @@ import {
   endTelling,
   endTry,
   forgetOldOutgoing,
+  isDelivery,
   type OutgoingDB,
   outgoingById,
   outgoingDeliveriesOf,
@@ -71,6 +71,7 @@ import {
   removeOutgoing,
   serversWithOutgoing,
   talkOf,
+  type TalkRow,
 } from "./outgoing-store.js";
 import {
   canPostIn,
@@ -79,8 +80,20 @@ import {
   visibleChannelIds,
 } from "./permissions.js";
 import type { Sending } from "./public-fetch.js";
+import type {
+  Carried,
+  Meant,
+  Order,
+  OrderTodo,
+  Said,
+  Why,
+} from "./spoken/todo.js";
 import { Pace } from "./voice.js";
-import { isWebhookAuthor, webhookAuthor } from "./webhook-author.js";
+import {
+  isWebhookAuthor,
+  webhookAuthor,
+  webhookIdOf,
+} from "./webhook-author.js";
 import { checkedColor, checkedName, checkedPicture } from "./webhook-input.js";
 import { type Into } from "./write-requests.js";
 import {
@@ -134,7 +147,17 @@ export type OutgoingDeps = Pick<
   chat(serverId: string): Promise<ServerState | null>;
   /** Whether someone can't use a chat, whatever its members say. */
   isShutOut(serverId: string, userId: string): Promise<boolean>;
-  find(messageId: string): Promise<ReadMessage | undefined>;
+  /** A chat's AI bots, also those that were taken out and may come back. */
+  botsIn(serverId: string): Promise<Array<{ id: string; name: string }>>;
+  /** A message, also from the document it was written to if that is known. */
+  find(
+    messageId: string,
+    bucketId?: string | null,
+  ): Promise<ReadMessage | undefined>;
+  /** The talk that a message begins, noted but not written down yet. */
+  talkBegunBy(
+    messageId: string,
+  ): Promise<{ who: string; todo: OrderTodo } | undefined>;
   /**
    * Stores a reply and tells everyone, unless its id is there already. For an
    * answer, `into` says where an earlier try may have written it, and notes
@@ -160,6 +183,12 @@ export type OutgoingBy = {
   state: ServerState;
   actor: string;
   proved: boolean;
+};
+
+/** Goes on after "This wasn't sent:". */
+const NEVER_SENT: Record<Why, string> = {
+  LATE: "the server was stopped, and then it was too late. Send it again.",
+  CHANGED: "it was changed before it could go out. Send it again.",
 };
 
 const notFound = () =>
@@ -395,6 +424,24 @@ export class Outgoing {
     }));
   }
 
+  /** What a chat's services listen for, or only those that hear a channel. */
+  async words(
+    serverId: string,
+    hearing?: { channelId: string; state: ServerState },
+  ): Promise<string[]> {
+    if (hearing && !this.box) return [];
+    const rows = await outgoingOf(await this.deps.db(), serverId);
+    if (!hearing) return rows.map(({ word }) => word);
+    const { channelId, state } = hearing;
+    const found: string[] = [];
+    for (const row of rows) {
+      if (!listIn(row.channel_ids).includes(channelId)) continue;
+      const standing = await standingOf(this.deps, row, state, channelId);
+      if (standing === "ON") found.push(row.word);
+    }
+    return found;
+  }
+
   /** Who listens in a channel, for someone who sees it. */
   async here(by: OutgoingBy, channelId: string) {
     if (!this.isOn) return [];
@@ -561,7 +608,10 @@ export class Outgoing {
     { serverId, state }: OutgoingBy,
     others: readonly OutgoingRow[],
   ) {
-    const people = await this.deps.people(serverId, state);
+    const people = [
+      ...(await this.deps.people(serverId, state)),
+      ...(await this.deps.botsIn(serverId)),
+    ];
     const word = checkedWord(given, people, state.roles);
     if (others.some((other) => other.word === word)) {
       throw refused(
@@ -641,56 +691,67 @@ export class Outgoing {
   }
 
   /**
-   * A person posted this just now. `proved` is whether the request said who
-   * they are by a sign-in, and not only by an id. Returns at once.
+   * Which service a message is an order for, before it is stored. Nothing is
+   * asked for one that can't be any.
    */
-  heard(message: ReadMessage, isConversation: boolean, proved: boolean): void {
-    if (!this.isOn || isConversation) return;
+  async meant({
+    message,
+    conversation,
+  }: Pick<Said, "message" | "conversation">): Promise<Array<Meant<OrderTodo>>> {
+    // While it is stopped, too: whoever starts next carries it out.
+    if (!this.box || conversation) return [];
     const { authorId, content, replyToId } = message;
-    if (isBotMember(authorId) || isWebhookAuthor(authorId)) return;
-    if (!replyToId && !content.startsWith("@")) return;
-    this.aside("sending a message to a webhook", () =>
-      this.take(message, proved),
-    );
+    if (isBotMember(authorId) || isWebhookAuthor(authorId)) return [];
+    if (!replyToId && !content.startsWith("@")) return [];
+    const meant = await this.meantBy(await this.deps.db(), message);
+    if (!meant?.text) return [];
+    const { row, text, rootId, reason, after } = meant;
+    const from = content.length - text.length;
+    return [
+      {
+        who: webhookAuthor(row.id),
+        todo: { do: "ORDER", from, rootId, reason, ...(after && { after }) },
+      },
+    ];
   }
 
-  private async take(message: ReadMessage, proved: boolean): Promise<void> {
+  /** Whether an order is on its way already, whatever became of it. */
+  async took({ who, message }: Order<OrderTodo>): Promise<boolean> {
     const db = await this.deps.db();
-    const meant = await this.meantBy(db, message);
-    if (!meant?.text) return;
-    const { row, text, rootId, reason } = meant;
+    const id = deliveryIdOf(webhookIdOf(who), "message", message.id);
+    return isDelivery(db, id);
+  }
+
+  /** Sends an order, if it may go out as things are now. */
+  async carryOut(order: Order<OrderTodo>): Promise<Carried> {
+    if (!this.isOn) return "LATER";
+    const { who, todo, message, isAgain } = order;
+    const { rootId, reason } = todo;
+    const db = await this.deps.db();
+    const row = await outgoingById(db, webhookIdOf(who));
+    if (!row) return { ended: "This webhook was deleted." };
     const { id: messageId, authorId, authorName, channelId } = message;
-    const delivery: OutgoingDeliveryRow = {
-      id: deliveryIdOf(row.id, "message", messageId),
-      webhook_id: row.id,
-      at: this.at(),
-      result: "WAITING",
-      status: null,
-      reason: null,
-      tries: 1,
-      channel_id: channelId,
-      message_id: messageId,
-      author_id: authorId,
-      author_name: authorName,
-      proved,
-      root_id: rootId,
-      next_at: this.at(this.deps.now() + TRY_ENDS_MS),
-      body_sealed: null,
-      note_id: `out-${randomUUID()}`,
-    };
-    if ((await this.whyNot(row, delivery)) !== null) return;
+    // It began no talk after all, so what answers it is for nobody.
+    if (todo.after && !(await talkOf(db, rootId))) {
+      return { ended: "What it answers never went out." };
+    }
+    const delivery = this.deliveryOf(row, order);
+    const why = await this.whyNot(row, delivery);
+    if (why !== null) {
+      // As always: only what somebody waited for is told of.
+      if (isAgain) await this.endWith(db, row, delivery, why);
+      return { ended: why };
+    }
     const tooFast = this.tooFast(row, authorId);
     if (tooFast) {
-      if (!this.told.allows(row.id, this.deps.now())) return;
-      const failed: OutgoingDeliveryRow = {
-        ...delivery,
-        ...{ result: "FAILED", tries: 0, reason: capital(tooFast) },
-      };
-      if (await addDelivery(db, failed)) await this.tell(db, row, failed);
-      return;
+      // After a restart, all that waited comes at once.
+      if (isAgain) return "LATER";
+      if (!this.told.allows(row.id, this.deps.now())) return { ended: tooFast };
+      await this.endWith(db, row, delivery, tooFast);
+      return { ended: tooFast };
     }
     const state = await this.deps.chat(row.server_id);
-    if (!state || !this.box) return;
+    if (!state || !this.box) return "LATER";
     const answered = message.replyToId
       ? await this.deps.find(message.replyToId)
       : undefined;
@@ -701,7 +762,7 @@ export class Outgoing {
       reason,
       sentAt: delivery.at,
       expiresAt: this.lastMoment(delivery),
-      text,
+      text: message.content.slice(todo.from).trim(),
       author: { id: authorId, name: authorName },
       serverId: row.server_id,
       state,
@@ -719,7 +780,12 @@ export class Outgoing {
           : null,
       answerUrl: this.answerUrl(this.box, row, messageId),
     });
-    await addToTalk(db, {
+    const written = {
+      ...delivery,
+      body_sealed: this.box.seal(body, forBody(delivery.id)),
+    };
+    // In one go: whoever finds the one knows that the other is there.
+    const isNew = await addDelivery(db, written, {
       message_id: messageId,
       webhook_id: row.id,
       root_id: rootId,
@@ -728,11 +794,62 @@ export class Outgoing {
       at: this.at(),
       counts_for: null,
     });
-    const written = {
-      ...delivery,
-      body_sealed: this.box.seal(body, forBody(delivery.id)),
+    if (isNew) {
+      this.aside("sending a message to a webhook", () =>
+        this.send(db, row, written),
+      );
+    }
+    return "DONE";
+  }
+
+  /** Says under an order that it never went out, and why. */
+  async end(order: Order<OrderTodo>, why: Why): Promise<void> {
+    const db = await this.deps.db();
+    const row = await outgoingById(db, webhookIdOf(order.who));
+    if (!row) return;
+    await this.endWith(db, row, this.deliveryOf(row, order), NEVER_SENT[why]);
+  }
+
+  private deliveryOf(
+    row: OutgoingRow,
+    { message, todo, proved }: Order<OrderTodo>,
+  ): OutgoingDeliveryRow {
+    return {
+      id: deliveryIdOf(row.id, "message", message.id),
+      webhook_id: row.id,
+      // What it waited counts: it is too late 15 minutes after the message.
+      at: message.createdAt,
+      result: "WAITING",
+      status: null,
+      reason: null,
+      tries: 1,
+      channel_id: message.channelId,
+      message_id: message.id,
+      author_id: message.authorId,
+      author_name: message.authorName,
+      proved,
+      root_id: todo.rootId,
+      next_at: this.at(this.deps.now() + TRY_ENDS_MS),
+      body_sealed: null,
+      note_id: `out-${randomUUID()}`,
     };
-    if (await addDelivery(db, written)) await this.send(db, row, written);
+  }
+
+  /** Its row is what makes sure that the chat is told, and told once. */
+  private async endWith(
+    db: IRelationalDb<OutgoingDB>,
+    row: OutgoingRow,
+    delivery: OutgoingDeliveryRow,
+    why: string,
+  ): Promise<void> {
+    const failed: OutgoingDeliveryRow = {
+      ...delivery,
+      ...{ result: "FAILED", tries: 0, reason: capital(why) },
+    };
+    if (!(await addDelivery(db, failed))) return;
+    this.aside("telling of a message that wasn't sent", () =>
+      this.tell(db, row, failed),
+    );
   }
 
   /** Which webhook a message is for, by its word or by the talk it is in. */
@@ -740,13 +857,19 @@ export class Outgoing {
     db: IRelationalDb<OutgoingDB>,
     message: ReadMessage,
   ): Promise<
-    | { row: OutgoingRow; text: string; rootId: string; reason: Reason }
+    | {
+        row: OutgoingRow;
+        text: string;
+        rootId: string;
+        reason: Reason;
+        after?: string;
+      }
     | undefined
   > {
     const rows = await outgoingOf(db, message.serverId);
     if (rows.length === 0) return undefined;
     const talk = message.replyToId
-      ? await talkOf(db, message.replyToId)
+      ? await this.talkAt(db, message.replyToId)
       : undefined;
     // Only what the service said, and what the talk began with.
     const goesOn =
@@ -756,12 +879,35 @@ export class Outgoing {
       if (text === undefined) continue;
       const isSame = goesOn && talk.webhook_id === row.id;
       const rootId = isSame ? talk.root_id : message.id;
-      return { row, text, rootId, reason: "mention" };
+      const after = isSame ? talk.after : undefined;
+      return { row, text, rootId, reason: "mention", after };
     }
     const row = goesOn && rows.find(({ id }) => id === talk.webhook_id);
     if (!row) return undefined;
     const text = message.content.trim();
-    return { row, text, rootId: talk.root_id, reason: "reply" };
+    const { root_id: rootId, after } = talk;
+    return { row, text, rootId, reason: "reply", after };
+  }
+
+  /** The talk a message is in, also one whose first order isn't out yet. */
+  private async talkAt(
+    db: IRelationalDb<OutgoingDB>,
+    messageId: string,
+  ): Promise<
+    | (Pick<TalkRow, "message_id" | "webhook_id" | "root_id" | "kind"> & {
+        after?: string;
+      })
+    | undefined
+  > {
+    const talk = await talkOf(db, messageId);
+    if (talk) return talk;
+    const begun = await this.deps.talkBegunBy(messageId);
+    return (
+      begun && {
+        ...{ message_id: messageId, root_id: messageId, after: messageId },
+        ...{ webhook_id: webhookIdOf(begun.who), kind: "SAID" as const },
+      }
+    );
   }
 
   /** Why a message doesn't go out, as things are now; null when it does. */

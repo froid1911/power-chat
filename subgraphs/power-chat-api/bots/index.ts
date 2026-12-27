@@ -8,8 +8,11 @@
  * know is its face, and its key is for nobody: it goes in, and is only ever
  * opened to ask the AI.
  */
+import { nameKey } from "../../../document-models/chat-server/v2/names.js";
+import { meansThem } from "../../../editors/power-chat/lib/mentions.js";
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { generateId } from "document-model";
+import type { Named } from "./text.js";
 import type { BotModel, BotProvider, KeyProvider } from "../bot-ai/types.js";
 import { Computers, type Lent } from "../computers/index.js";
 import { onceEach } from "../core/once.js";
@@ -49,7 +52,14 @@ import type {
   TaskEntry,
   Work,
 } from "./kinds.js";
-import type { ReadMessage } from "./message.js";
+import type {
+  BotTodo,
+  Carried,
+  Meant,
+  Order,
+  Said,
+  Why,
+} from "../spoken/todo.js";
 import { answersIn } from "./reach.js";
 import {
   AWAY,
@@ -220,15 +230,26 @@ export class Bots {
     await this.changes.settled();
   }
 
+  /** All of a chat's, also those that were taken out and may come back. */
+  async namesIn(serverId: string): Promise<Named[]> {
+    const rows = await botsOf(await this.deps.db(), serverId);
+    return rows.map(({ id, name }) => ({ id: botMember(id), name }));
+  }
+
   // ── what they hear ──────────────────────────────────────────────────────
 
-  /** A person posted a message. Returns at once. */
-  heard(
-    message: ReadMessage,
-    state: ServerState,
-    conversation: ConversationState | null,
-  ): void {
-    this.engine.heard(message, state, conversation);
+  /** Which bots a message is for, before it is stored. Changes nothing. */
+  meant(said: Said): Promise<Array<Meant<BotTodo>>> {
+    return this.engine.meant(said);
+  }
+  took(order: Order<BotTodo>): Promise<boolean> {
+    return this.engine.took(order);
+  }
+  carryOut(order: Order<BotTodo>): Promise<Carried> {
+    return this.engine.carryOut(order);
+  }
+  end(order: Order<BotTodo>, why: Why): Promise<void> {
+    return this.engine.end(order, why);
   }
 
   /**
@@ -562,8 +583,12 @@ export class Bots {
     const chosen = botId === null ? {} : await this.chosen(by, botId, input);
     const id = await this.changing(serverId, async (db) => {
       const { name, color } = checked;
-      if (botId !== null) {
-        const before = await this.own(db, serverId, botId);
+      const before = botId && (await this.own(db, serverId, botId));
+      // One that has such a name from before keeps it.
+      if (!before || nameKey(before.name) !== nameKey(name)) {
+        await this.assertNoWord(serverId, name);
+      }
+      if (before) {
         // Its name first: another member may have taken it meanwhile.
         const isIn = isMember(by.state, botMember(botId));
         if (isIn && (before.name !== name || before.color !== color)) {
@@ -617,6 +642,17 @@ export class Bots {
       return id;
     });
     return this.show({ id }, by);
+  }
+
+  /** One name means one: a service may listen for it already. */
+  private async assertNoWord(serverId: string, name: string): Promise<void> {
+    const words = await this.deps.wordsIn(serverId);
+    const word = words.find((one) => meansThem(one, { name }));
+    if (word === undefined) return;
+    throw refused(
+      `@${word} already goes to a service in this chat. Pick another name.`,
+      "NAME_TAKEN",
+    );
   }
 
   /** What stays as it is for a bot on somebody's own computer. */

@@ -15,7 +15,6 @@ import type {
   FailReason,
   ToolAnswer,
 } from "../bot-ai/types.js";
-import type { ConversationState } from "../conversations.js";
 import { isOff, wordsFor } from "../computers/words.js";
 import type { Computers } from "../computers/index.js";
 import { can, type ServerState, visibleChannelIds } from "../permissions.js";
@@ -31,7 +30,7 @@ import {
   reasonOf,
   type StoredFile,
 } from "./deps.js";
-import { listIn, type Said } from "./input.js";
+import { listIn, type Said as SaidBefore } from "./input.js";
 import {
   type End,
   type Job,
@@ -78,6 +77,7 @@ import {
   inDollars,
   inMicro,
   type KeyTrouble,
+  openIn,
   openRuns,
   runById,
   usageOf,
@@ -105,7 +105,18 @@ import {
 import { remindOf, stepsIn, stoppedBy, workedMs } from "./task-words.js";
 import { answerIn, digest, mayAnswer, type Person, Tasks } from "./tasks.js";
 import { type MadeFile, MOST_FILES, Turn, type TurnDeps } from "./turn.js";
+import { UNHEARD, unheardIdOf } from "./unheard.js";
 import { writtenAs } from "./written.js";
+import { mentionsIn } from "../../../editors/power-chat/lib/message-text.js";
+import type {
+  BotTodo,
+  Carried,
+  Meant,
+  Order,
+  Said,
+  Where,
+  Why,
+} from "../spoken/todo.js";
 import type { AttachmentDto } from "../attachments.js";
 
 const MOST_AT_ONCE = 4;
@@ -142,7 +153,7 @@ const TASK_SLICE = LEAST_CAP;
 /** Its reaction to a question that it works on. */
 export const SEEN = "👀";
 
-const runIdOf = (botId: string, questionId: string) =>
+export const runIdOf = (botId: string, questionId: string) =>
   digest("question", botId, questionId);
 const jobRunIdOf = (botId: string, { id, plannedAt }: StandingJob) =>
   digest("job", botId, id, new Date(plannedAt).toISOString());
@@ -231,6 +242,10 @@ export type TrialResult = {
 
 export class Engine {
   private on = false;
+  /** Whether there were bots here at all, on or stopped by now. */
+  private hasBegun = false;
+  /** Whether it has taken up what an earlier server left. */
+  private hasGoneOn = false;
   private readonly waiting: Job[] = [];
   private readonly running = new Map<string, Job>();
   /** What goes on beside the callers, for a clean end. */
@@ -294,6 +309,8 @@ export class Engine {
 
   start(): void {
     this.on = true;
+    this.hasBegun = true;
+    this.hasGoneOn = false;
     clearInterval(this.teller);
     this.teller = setInterval(() => {
       for (const job of this.jobs()) this.tell(job);
@@ -390,6 +407,19 @@ export class Engine {
   }
 
   private async goOn(): Promise<void> {
+    try {
+      await this.takeUpAll();
+    } finally {
+      // What couldn't be taken up can be stopped all the same.
+      this.hasGoneOn = true;
+    }
+    for (const job of this.waiting) this.tell(job);
+    this.next();
+    await this.tend();
+  }
+
+  /** What an earlier server was at, or what became of it. */
+  private async takeUpAll(): Promise<void> {
     const db = await this.deps.db();
     const open = await openRuns(db);
     const ids = open.map(({ id }) => id);
@@ -413,132 +443,271 @@ export class Engine {
           messageId: answer.id,
         });
       } else if (row.trial || age > TOO_LATE_MS || row.tries >= MOST_TRIES) {
+        if (!row.trial && row.job_id === null) await this.unanswered(row);
         await this.closeRun(row, {
           result: "FAILED",
           reason: "The server was restarted meanwhile.",
         });
-      } else {
+      } else if (!this.jobs().some((job) => job.row.id === row.id)) {
         this.waiting.push(jobOf(row, this.deps.now()));
       }
     }
-    for (const job of this.waiting) this.tell(job);
-    this.next();
-    await this.tend();
+  }
+
+  /** Whoever asked hears that no answer comes any more, if they still wait. */
+  private async unanswered(run: BotRunRow): Promise<void> {
+    if (this.deps.now() - Date.parse(run.at) > MOST_AWAY_MS) return;
+    try {
+      const row = await botById(await this.deps.db(), run.bot_id);
+      const question = (await this.deps.find([run.question_id])).at(0);
+      const isChat = run.place_id === run.server_id;
+      const conversation = isChat
+        ? null
+        : await this.deps.conversation(run.place_id);
+      if (!row || !question || question.deleted) return;
+      if (!isChat && !conversation) return;
+      const place = { conversation, channelId: run.channel_id };
+      await this.sayUnheard(row, question, place, run.id, "UNANSWERED");
+    } catch (error) {
+      this.deps.warn(`nobody was told of a lost answer: ${reasonOf(error)}`);
+    }
   }
 
   // ── hearing ─────────────────────────────────────────────────────────────
 
   /**
-   * A person posted this. Returns at once, and does nothing at all in a chat
-   * without bots.
+   * Which bots a message is for, and what each is to do, before it is stored.
+   * Nothing is asked for one that can't be for any.
    */
-  heard(
-    message: ReadMessage,
-    state: ServerState,
-    conversation: ConversationState | null,
-  ): void {
-    if (!this.on || !state.members.some(({ id }) => isBotMember(id))) return;
+  async meant({
+    message,
+    state,
+    conversation,
+  }: Pick<Said, "message" | "state" | "conversation">): Promise<
+    Array<Meant<BotTodo>>
+  > {
+    // While it is stopped, too: whoever starts next carries it out.
+    if (!this.hasBegun || !state.members.some(({ id }) => isBotMember(id))) {
+      return [];
+    }
     if (isBotMember(message.authorId) || isWebhookAuthor(message.authorId)) {
-      return;
+      return [];
     }
-    this.aside("hearing a question", () =>
-      this.take(message, state, conversation),
-    );
-  }
-
-  private async take(
-    message: ReadMessage,
-    state: ServerState,
-    conversation: ConversationState | null,
-  ): Promise<void> {
+    const where = conversation ? "TALK" : "CHAT";
     const db = await this.deps.db();
-    const place: Place = { conversation, channelId: message.channelId };
-    if (conversation?.kind === "GROUP") {
-      const people = conversation.participants;
-      const ids = people.map(({ id }) => botIdOf(id) ?? "").filter(Boolean);
-      const rows = await Promise.all(ids.map((id) => botById(db, id)));
-      const there = rows.filter((row) => row !== undefined);
-      return this.takeAmong(there, message, place, people, null);
-    }
-    if (conversation) {
+    if (conversation?.kind === "DIRECT") {
       const other = conversation.participants.find(({ id }) => isBotMember(id));
       const row = await botById(db, botIdOf(other?.id ?? "") ?? "");
-      if (!row) return;
-      if (await this.saidToTask(row, message, place, null)) return;
-      if (isStop(message.content)) return this.stopIn(row, message, null);
-      return this.takeFor(row, message, place);
+      return row ? [await this.meantFor(row, message, where)] : [];
     }
-    const rows = await botsOf(db, message.serverId);
-    if (rows.length === 0) return;
-    const people = await this.deps.people(message.serverId, state);
-    await this.takeAmong(rows, message, place, people, state);
-  }
-
-  /** Where several people read along, it is for whom it mentions or answers. */
-  private async takeAmong(
-    rows: readonly BotRow[],
-    message: ReadMessage,
-    place: Place,
-    people: readonly Named[],
-    state: ServerState | null,
-  ): Promise<void> {
+    const answers = message.reply?.authorId ?? "";
+    if (!isBotMember(answers) && mentionsIn(message.content).length === 0) {
+      return [];
+    }
+    let rows: BotRow[];
+    let people: readonly Named[];
+    if (conversation) {
+      people = conversation.participants;
+      const ids = people.map(({ id }) => botIdOf(id) ?? "").filter(Boolean);
+      const found = await Promise.all(ids.map((id) => botById(db, id)));
+      rows = found.filter((row) => row !== undefined);
+    } else {
+      rows = await botsOf(db, message.serverId);
+      if (rows.length === 0) return [];
+      people = await this.deps.people(message.serverId, state);
+    }
+    // Where several people read along, it is for whom it mentions or answers.
+    const { content, serverId, channelId } = message;
+    const meant: Array<Meant<BotTodo>> = [];
+    let taken: readonly string[] | undefined;
     for (const row of rows) {
       const memberId = botMember(row.id);
-      const isReply = message.reply?.authorId === memberId;
       const bot = people.find(({ id }) => id === memberId);
       if (!bot) continue;
-      if (!isReply && !speaksTo(message.content, bot, people)) continue;
-      if (await this.saidToTask(row, message, place, state)) continue;
-      if (isStop(message.content)) await this.stopIn(row, message, state);
-      else await this.takeFor(row, message, place);
+      if (answers !== memberId) {
+        if (!speaksTo(content, bot, people)) continue;
+        // Asked for only now, when it matters. Services hear chats alone.
+        taken ??= conversation
+          ? []
+          : await this.deps.wordsIn(serverId, { channelId, state });
+        if (!speaksTo(content, bot, people, taken)) continue;
+      }
+      meant.push(await this.meantFor(row, message, where));
     }
+    return meant;
   }
 
-  /** "Stop", written to the bot: as the button does it. */
-  private async stopIn(
-    { id }: BotRow,
-    message: ReadMessage,
-    state: ServerState | null,
-  ): Promise<void> {
-    const { authorId: by, channelId, authorName } = message;
-    const why = stoppedBy(authorName);
-    for (const job of this.jobs()) {
-      const { row } = job;
-      if (row.bot_id !== id || row.channel_id !== channelId) continue;
-      if (await this.mayStop(row, by, state)) await this.stopJob(job, why);
-    }
+  /** What one of them is to do with a message that is for it. */
+  private async meantFor(
+    row: BotRow,
+    { content, replyToId, channelId }: ReadMessage,
+    where: Where,
+  ): Promise<Meant<BotTodo>> {
+    const who = botMember(row.id);
     const db = await this.deps.db();
-    const of = { botId: id, channelId, states: OPEN };
-    for (const task of await tasksWhere(db, of)) {
-      if (await this.mayStop(task, by, state)) await this.stopTask(task, why);
+    const isCard = replyToId !== null && isCardId(replyToId);
+    const card = isCard ? await taskOfCard(db, replyToId) : undefined;
+    const task = card?.bot_id === row.id && isOpen(card) ? card : null;
+    if (isStop(content)) {
+      const runs = task
+        ? [task.id]
+        : await openIn(db, { botId: row.id, channelId });
+      return { who, todo: { do: "STOP", in: where, runs } };
     }
+    if (task && content.trim()) {
+      const askId = task.state === "ASKING" ? task.ask_id : null;
+      const todo = { do: "TASK", in: where, taskId: task.id, askId } as const;
+      return { who, todo };
+    }
+    return { who, todo: { do: "QUESTION", in: where } };
   }
 
-  /**
-   * A reply to a card: an answer, something to add, or "Stop". False when it
-   * is none of these, and a question like any other.
-   */
-  private async saidToTask(
+  // ── carrying it out ─────────────────────────────────────────────────────
+
+  /** Where something was said; null once a conversation is gone. */
+  private async placeOf({
+    todo,
+    message: { serverId, channelId },
+    conversation,
+  }: Order<BotTodo>): Promise<Place | null> {
+    if (todo.in === "CHAT") return { conversation: null, channelId };
+    const talk = conversation ?? (await this.deps.conversation(serverId));
+    return talk && { conversation: talk, channelId };
+  }
+
+  /** Whether a bot heard this already, of this server or the one before it. */
+  async took({ who, todo, message }: Order<BotTodo>): Promise<boolean> {
+    // To stop the same things again does nothing.
+    if (todo.do === "STOP") return false;
+    const botId = botIdOf(who) ?? "";
+    const runId = runIdOf(botId, message.id);
+    if (await runById(await this.deps.db(), runId)) return true;
+    if ((await this.deps.find([unheardIdOf(runId)])).length > 0) return true;
+    if (todo.do === "QUESTION") return false;
+    const { authorId: id, authorName: name, content } = message;
+    return this.tasks.took(todo, { id, name }, content.trim(), message.id);
+  }
+
+  /** Has a bot do what was noted for it, and nothing else. */
+  async carryOut(order: Order<BotTodo>): Promise<Carried> {
+    const { who, todo, message, isAgain } = order;
+    if (!this.on || (isAgain && !this.deps.canPost())) return "LATER";
+    const row = await botById(await this.deps.db(), botIdOf(who) ?? "");
+    if (!row) return { ended: "The bot was deleted." };
+    const place = await this.placeOf(order);
+    if (!place) return { ended: "The conversation is gone." };
+    if (todo.do === "STOP") return this.stopThese(todo.runs, message, place);
+    if (todo.do === "TASK") {
+      if (await this.saidToTask(row, todo, message, place)) return "DONE";
+      if (isAgain && !(await this.taskRow(todo.taskId))) {
+        await this.unheard(row, message, place, "UNCLEAR");
+        return { ended: "It isn't clear whether the task got it." };
+      }
+    }
+    return this.takeFor(row, message, place, isAgain);
+  }
+
+  /** Says under a message that its bot never got to it. */
+  async end(order: Order<BotTodo>, why: Why): Promise<void> {
+    const { who, todo, message } = order;
+    const row = await botById(await this.deps.db(), botIdOf(who) ?? "");
+    const place = row && (await this.placeOf(order));
+    if (!row || !place) return;
+    const isUnclear =
+      todo.do === "TASK" && (await this.taskRow(todo.taskId)) === null;
+    await this.unheard(row, message, place, isUnclear ? "UNCLEAR" : why);
+  }
+
+  /** The note itself, and a row for the administrators. */
+  private async unheard(
     row: BotRow,
     message: ReadMessage,
     place: Place,
-    state: ServerState | null,
-  ): Promise<boolean> {
-    const { replyToId, authorId, authorName, content } = message;
-    if (!replyToId || !isCardId(replyToId)) return false;
-    const task = await taskOfCard(await this.deps.db(), replyToId);
-    if (task?.bot_id !== row.id || !isOpen(task)) return false;
-    if (isStop(content)) {
-      if (await this.mayStop(task, authorId, state)) {
-        await this.stopTask(task, stoppedBy(authorName));
+    why: keyof typeof UNHEARD,
+    reason: string = UNHEARD[why],
+  ): Promise<void> {
+    const run = this.runFor(row, message);
+    await this.sayUnheard(row, message, place, run.id, why);
+    const result = "REFUSED";
+    const db = await this.deps.db();
+    await addRun(db, { ...run, result, reason, ended_at: run.at });
+  }
+
+  /** Nothing where the bot itself may not write any more. */
+  private async sayUnheard(
+    row: BotRow,
+    message: ReadMessage,
+    place: Place,
+    runId: string,
+    why: keyof typeof UNHEARD,
+  ): Promise<void> {
+    // The rights of whoever asked may be gone, but not those of the bot.
+    const mayWrite =
+      (await this.whyNot(row, message.authorId, place)) === null ||
+      (await this.whyNot(row, row.owner, place)) === null;
+    if (!mayWrite) return;
+    await this.deps.post(
+      await this.messageOf(row, message, place, {
+        id: unheardIdOf(runId),
+        serverId: message.serverId,
+        content: UNHEARD[why],
+        files: [],
+      }),
+    );
+  }
+
+  /** "Stop", written to a bot: ends what was open then, as the button does. */
+  private async stopThese(
+    ids: readonly string[],
+    { authorId: by, authorName }: ReadMessage,
+    place: Place,
+  ): Promise<Carried> {
+    // What the server before this one was at isn't taken up yet.
+    if (!this.hasGoneOn) return "LATER";
+    const db = await this.deps.db();
+    const isChat = place.conversation === null;
+    const why = stoppedBy(authorName);
+    for (const id of ids) {
+      const task = await taskById(db, id);
+      if (task) {
+        if (isOpen(task) && (await this.mayStop(task, by, isChat))) {
+          await this.stopTask(task, why);
+        }
+        continue;
       }
-      return true;
+      const run = await runById(db, id);
+      if (!run || !(await this.mayStop(run, by, isChat))) continue;
+      const job = this.jobs().find(({ row }) => row.id === id);
+      if (job) await this.stopJob(job, why);
+      else await this.closeRun(run, { result: "STOPPED", reason: why });
     }
-    if (!content.trim()) return false;
+    return "DONE";
+  }
+
+  /**
+   * A reply to a card: an answer, or something to add. False when it is
+   * neither any more, and a question like any other.
+   */
+  private async saidToTask(
+    row: BotRow,
+    { taskId, askId }: Extract<BotTodo, { do: "TASK" }>,
+    message: ReadMessage,
+    place: Place,
+  ): Promise<boolean> {
+    const { authorId, authorName, content } = message;
+    const task = await this.taskRow(taskId);
+    if (!task || !isOpen(task)) return false;
     const person = { id: authorId, name: authorName };
+    const isChat = place.conversation === null;
     const isTaken =
-      (await this.answerWith(task, row, person, state, () => content)) ===
-        true ||
+      (await this.answerWith(
+        task,
+        row,
+        person,
+        isChat,
+        () => content,
+        askId,
+      )) === true ||
       ((await this.whyNot(row, authorId, place)) === null &&
         (await this.tasks.add(task.id, person, content.trim(), message.id)) ===
           true);
@@ -551,9 +720,10 @@ export class Engine {
     task: BotTaskRow,
     row: BotRow,
     person: Person,
-    state: ServerState | null,
+    /** Whether it is asked in a chat, and not in a conversation. */
+    isChat: boolean,
     words: (ask: TaskEntryRow) => string | null,
-    askId = task.ask_id,
+    askId: string | null,
   ): Promise<boolean | null> {
     if (task.state !== "ASKING" || !task.ask_id || task.ask_id !== askId) {
       return false;
@@ -564,7 +734,7 @@ export class Engine {
     // A posted message carries the chat as it was when sent. Check a right
     // only the administrator has against the chat as it is now.
     if (!mayAnswer(task, ask, row, person.id, null)) {
-      if (!state || task.place_id !== task.server_id) return null;
+      if (!isChat || task.place_id !== task.server_id) return null;
       const current = await this.deps.chat(task.server_id);
       if (!mayAnswer(task, ask, row, person.id, current)) return null;
     }
@@ -572,14 +742,8 @@ export class Engine {
     return text ? this.tasks.answer(task, askId, person, text) : null;
   }
 
-  private async takeFor(
-    row: BotRow,
-    message: ReadMessage,
-    place: Place,
-  ): Promise<void> {
-    const db = await this.deps.db();
-    const now = this.deps.now();
-    const run = this.newRun(row, {
+  private runFor(row: BotRow, message: ReadMessage): BotRunRow {
+    return this.newRun(row, {
       id: runIdOf(row.id, message.id),
       place_id: message.serverId,
       channel_id: message.channelId,
@@ -587,14 +751,31 @@ export class Engine {
       asker_id: message.authorId,
       asker_name: message.authorName,
     });
+  }
+
+  private async takeFor(
+    row: BotRow,
+    message: ReadMessage,
+    place: Place,
+    isAgain: boolean,
+  ): Promise<Carried> {
+    const db = await this.deps.db();
+    const now = this.deps.now();
+    const run = this.runFor(row, message);
     const refuse = async (reason: string, notice?: Notice) => {
       if (this.refusals.allows(`${row.id}\n${run.asker_id}`, now)) {
         const at = run.at;
         await addRun(db, { ...run, result: "REFUSED", reason, ended_at: at });
       }
       if (notice) await this.notice(row, message, place, notice);
+      return { ended: reason };
     };
     const why = await this.whyNot(row, run.asker_id, place);
+    if (why && isAgain) {
+      // They may have been allowed to when they asked, and still wait.
+      await this.unheard(row, message, place, "REFUSED", why);
+      return { ended: why };
+    }
     if (why) return refuse(why);
     if (!hasAi(row)) return refuse(AWAY.NO_AI);
     // What a computer has can be in order again at any time.
@@ -604,6 +785,7 @@ export class Engine {
     const refused = await this.takeUp(row, run);
     if (refused) return refuse(refused.reason, refused.notice);
     this.next();
+    return "DONE";
   }
 
   private newRun(
@@ -1261,7 +1443,7 @@ export class Engine {
       place: Place | null;
       question: ReadMessage | null;
       text: string;
-      before: readonly Said[];
+      before: readonly SaidBefore[];
     },
   ): Promise<AskResult> {
     const { row: run } = job;
@@ -1391,7 +1573,11 @@ export class Engine {
   }
 
   /** All that an AI is told that knows nothing of it yet. */
-  private async beginningOf(job: Job, turn: Turn, before: readonly Said[]) {
+  private async beginningOf(
+    job: Job,
+    turn: Turn,
+    before: readonly SaidBefore[],
+  ) {
     const { row: run } = job;
     await turn.door.begin();
     let room = "";
@@ -1950,12 +2136,13 @@ export class Engine {
       "asker_id" | "bot_id" | "place_id" | "server_id" | "channel_id"
     >,
     userId: string,
-    state: ServerState | null,
+    /** Whether they say so in a chat, and not in a conversation. */
+    isChat: boolean,
   ): Promise<boolean> {
     if (run.asker_id === userId) return true;
     const bot = await botById(await this.deps.db(), run.bot_id);
     if (bot?.owner === userId) return true;
-    if (!state || run.place_id !== run.server_id) return false;
+    if (!isChat || run.place_id !== run.server_id) return false;
     const current = await this.deps.chat(run.server_id);
     return (
       current !== null &&
@@ -1981,12 +2168,12 @@ export class Engine {
     const task = await taskById(await this.deps.db(), runId);
     if (task) {
       if (!isThere(task) || !isOpen(task)) return false;
-      if (!(await this.mayStop(task, userId, state))) return null;
+      if (!(await this.mayStop(task, userId, true))) return null;
       return this.stopTask(task, why);
     }
     const job = this.jobs().find(({ row }) => row.id === runId);
     if (!job || job.row.trial || !isThere(job.row)) return false;
-    if (!(await this.mayStop(job.row, userId, state))) return null;
+    if (!(await this.mayStop(job.row, userId, true))) return null;
     await this.stopJob(job, why);
     return true;
   }
@@ -2080,7 +2267,7 @@ export class Engine {
     if (!row) return false;
     const words = (ask: TaskEntryRow) =>
       answerIn(ask, given.option, given.text);
-    return this.answerWith(task, row, person, state, words, askId);
+    return this.answerWith(task, row, person, state !== null, words, askId);
   }
 
   /** False: it is over. Null: they may not ask this bot, with the reason. */
@@ -2108,7 +2295,7 @@ export class Engine {
     row: BotRow,
     asker: { id: string; name: string },
     text: string,
-    before: readonly Said[],
+    before: readonly SaidBefore[],
   ): Promise<TrialResult> {
     const started = this.deps.now();
     const none = {

@@ -93,21 +93,22 @@ describe("what goes out", () => {
   });
 
   it("isn't what a webhook, a bot or a conversation says", async () => {
-    const { to, make, post, current } = await setUp();
+    const { make, post, current } = await setUp();
     await make({ who: "EVERYONE" });
     const { id } = await post("hello");
     const message = (await current.api.findMessage(id))!;
     const text = { ...message, content: "@fleet fix it" };
     const hear = async (authorId: string, isConversation = false) => {
-      current.api.outgoing.heard({ ...text, authorId }, isConversation, true);
-      await current.api.outgoing.settled();
+      const meant = await current.api.outgoing.meant({
+        message: { ...text, authorId },
+        conversation: isConversation ? ({} as never) : null,
+      });
+      return meant.map(({ todo }) => todo.do);
     };
-    await hear("webhook:1");
-    await hear("bot:1");
-    await hear(ANN, true);
-    expect(to.got).toHaveLength(0);
-    await hear(ANN);
-    expect(to.got).toHaveLength(1);
+    expect(await hear("webhook:1")).toEqual([]);
+    expect(await hear("bot:1")).toEqual([]);
+    expect(await hear(ANN, true)).toEqual([]);
+    expect(await hear(ANN)).toEqual(["ORDER"]);
   });
 
   it("goes on by a reply to the first message or to an answer, and no other", async () => {
@@ -526,7 +527,7 @@ describe("the settings", () => {
   it("aren't there without a place for secrets, and say so", async () => {
     const world = await setUp();
     await world.make();
-    world.current.api = world.start(false);
+    world.current.api = await world.start(false);
     expect(
       await world.ask("powerChatOutgoingWebhooks", ANN, {
         serverId: "team",
@@ -639,8 +640,8 @@ describe("a message that doesn't arrive", () => {
     to.answers.push(503);
     await post("@fleet hi");
     await current.api.outgoing.stop();
-    current.api = start();
-    const other = start();
+    current.api = await start();
+    const other = await start();
     await later(21_000);
     await other.outgoing.sendDue();
     await other.outgoing.settled();
@@ -728,7 +729,6 @@ describe("a message that doesn't arrive", () => {
     const { id } = await make({ who: "CHOSEN", people: [CLEO] });
     to.answers.push(503);
     const message = await post("@fleet hi", { as: CLEO });
-    vi.spyOn(world.current.api.bots, "heard");
     Object.assign(world.current.api, {
       forgetPreviewsOf: () => Promise.resolve(),
     });
@@ -850,13 +850,13 @@ describe("an answer", () => {
     const { make, post, to, answer, messages } = world;
     const { id } = await make({ who: "EVERYONE" });
     await post("@fleet one");
-    const heard = world.world.heardByBots.mock.calls.length;
+    const heard = world.world.askedOfBots.mock.calls.length;
     const body = JSON.stringify({ text: "@fleet go on, @Cleo and @everyone" });
     const { status } = await answer(to.bodies()[0].answerUrl, body);
     expect(status).toBe(200);
     await world.current.api.outgoing.settled();
     expect(to.got).toHaveLength(1);
-    expect(world.world.heardByBots).toHaveBeenCalledTimes(heard);
+    expect(world.world.askedOfBots).toHaveBeenCalledTimes(heard);
     const { content, authorId } = messages().at(-1)!;
     expect(authorId).toBe(`webhook:${id}`);
     expect(content).not.toMatch(/@Cleo|@everyone/);
@@ -943,10 +943,15 @@ describe("posting", () => {
     const broken = {
       createNamespace: () => Promise.reject(new Error("no database")),
     };
-    world.current.api = world.start(true, broken as never);
-    const { id } = await world.post("@fleet hi");
-    expect(world.messages()).toMatchObject([{ id, content: "@fleet hi" }]);
-    expect(world.to.got).toHaveLength(0);
+    world.current.api = await world.start(true, broken as never);
+    // Nobody could say later that it was for the fleet: the app has to send
+    // it again, and does so for this error alone.
+    expect(await failure(world.post("@fleet hi"))).toBe(
+      "INTERNAL_SERVER_ERROR",
+    );
+    expect(world.messages()).toEqual([]);
+    const { id } = await world.post("Lunch?");
+    expect(world.messages()).toMatchObject([{ id, content: "Lunch?" }]);
     expect(warned).toHaveBeenCalledWith(expect.stringContaining("no database"));
     // Looked for every few seconds, and complained about once.
     warned.mockClear();
@@ -960,10 +965,11 @@ describe("posting", () => {
     const { api } = world.current;
     let done = false;
     const send = vi
-      .spyOn(api.outgoing as unknown as { take(): Promise<void> }, "take")
+      .spyOn(api.outgoing, "carryOut")
       .mockImplementation(async () => {
         await new Promise((resolve) => setTimeout(resolve, 200));
         done = true;
+        return "DONE";
       });
     await world.ask("powerChatPost", ANN, {
       serverId: "team",
@@ -972,7 +978,8 @@ describe("posting", () => {
       authorId: ANN,
       authorName: "Ann",
     });
-    expect(send).toHaveBeenCalledOnce();
     expect(done).toBe(false);
+    await api.hearing.settled();
+    expect(send).toHaveBeenCalledOnce();
   });
 });

@@ -152,7 +152,11 @@ export class WriteRequests {
       now(): number;
       /** What seals the replies; without it they aren't kept. */
       box(): Keys | null;
-      find(messageId: string): Promise<Written | undefined>;
+      /** Also in the document that is noted, if the index doesn't list it. */
+      find(
+        messageId: string,
+        bucketId: string | null,
+      ): Promise<Written | undefined>;
       warn(text: string): void;
     },
   ) {}
@@ -192,7 +196,7 @@ export class WriteRequests {
         if (before.state === "DONE") return this.replyOf(before);
         hold(before);
         // Whoever began it is gone, or gave up waiting. It may be there.
-        const there = await this.deps.find(before.message_id);
+        const there = await this.deps.find(before.message_id, before.bucket_id);
         if (there) return await this.done(db, before, replyFor(there));
       }
       return await open((writing) =>
@@ -307,7 +311,7 @@ export class WriteRequests {
     for (const row of await placesInDoubt(db, of)) {
       if (this.underWay.has(`${row.writer}\n${row.request_key}`)) continue;
       if (this.deps.now() < Date.parse(row.at) + WRITING_MS) mayBeSoon = true;
-      else if (!(await this.deps.find(row.message_id))) {
+      else if (!(await this.deps.find(row.message_id, row.bucket_id))) {
         await db.transaction().execute(async (trx) => {
           if (await leavePlace(trx, row)) await giveBack(trx);
         });

@@ -124,6 +124,8 @@ export async function standIn() {
     },
     beforePost: () => Promise.resolve(),
     canPost: true,
+    /** What services listen for: none is there, unless a test has some. */
+    wordsIn: (() => Promise.resolve([])) as BotDeps["wordsIn"],
     gone: false,
     /** How often the chat was read. */
     chatReads: 0,
@@ -245,6 +247,7 @@ export async function standIn() {
     people: () =>
       Promise.resolve(state().members.map(({ id, name }) => ({ id, name }))),
     formerNames: () => Promise.resolve(new Map()),
+    wordsIn: (serverId, hearing) => world.wordsIn(serverId, hearing),
     change: (_, changes) => {
       change(changes.flatMap(asActions));
       return Promise.resolve();
@@ -340,6 +343,13 @@ export async function standIn() {
   };
   const bots = new Bots(deps);
   await bots.start(keys);
+  /** What `post` told them, which they may still be hearing of. */
+  const heard = new Set<Promise<void>>();
+  const settled = bots.settled.bind(bots);
+  bots.settled = async () => {
+    while (heard.size > 0) await Promise.all(heard);
+    await settled();
+  };
   let isClosed = false;
   /** Each database takes much memory. */
   const close = async () => {
@@ -389,7 +399,14 @@ export async function standIn() {
     const heardBy = conversation
       ? { ...state(), members: conversation.participants as never }
       : state();
-    bots.heard(message, heardBy, conversation);
+    const said = { message, state: heardBy, conversation, proved: true };
+    const hearing = (async () => {
+      const again = { message, conversation, proved: true, isAgain: false };
+      for (const one of await bots.meant(said)) {
+        await bots.carryOut({ ...one, ...again });
+      }
+    })().finally(() => heard.delete(hearing));
+    heard.add(hearing);
     return message;
   };
   /** Posts, and waits until the bots are done. */

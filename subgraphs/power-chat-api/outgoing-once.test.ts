@@ -9,7 +9,7 @@ import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import { KeyBox } from "./bot-ai/index.js";
 import { answerToken, forAnswers } from "./outgoing-answers.js";
 import { ANN, BOB, CLEO, setUp, type World } from "./outgoing-stand-in.js";
-import { Power } from "./stand-in-db.js";
+import { atEveryWrite } from "./stand-in-db.js";
 import { NotStored } from "./write-requests.js";
 
 const { actions, reducer } = ChatServer;
@@ -89,9 +89,13 @@ describe("a late try", () => {
 describe("an order that is heard twice", () => {
   it("goes out once", async () => {
     const { world, id, order } = await asked();
-    const { outgoing } = world.current.api;
-    const message = (await world.current.api.findMessage(order.id))!;
-    for (let i = 0; i < 2; i++) outgoing.heard(message, false, true);
+    const { outgoing, findMessage } = world.current.api;
+    const message = (await findMessage.call(world.current.api, order.id))!;
+    const [meant] = await outgoing.meant({ message, conversation: null });
+    const again = { ...meant, message, proved: true, isAgain: true };
+    expect(await outgoing.took(again)).toBe(true);
+    // Not even by one that doesn't look first.
+    await outgoing.carryOut({ ...again, isAgain: false });
     await outgoing.settled();
     await world.later(61_000);
     expect(world.to.got).toHaveLength(1);
@@ -189,7 +193,11 @@ describe("an answer with a key", () => {
 
   it("is written once by two servers, as during an update", async () => {
     const { world, url, order } = await asked();
-    const servers = [world.current.api, world.start(), world.start()];
+    const servers = [
+      world.current.api,
+      await world.start(),
+      await world.start(),
+    ];
     for (const round of ["one", "two", "three"]) {
       const all = await Promise.all(
         servers.map((api) =>
@@ -214,7 +222,7 @@ describe("an answer with a key", () => {
 
   it("isn't taken back when another server was faster with the same", async () => {
     const { world, url, order } = await asked();
-    const [one, two] = [world.current.api, world.start()];
+    const [one, two] = [world.current.api, await world.start()];
     const ask = (api: typeof one) =>
       api.outgoing.answer(url.split("/answers/")[1], {
         ...{ raw: Buffer.from("Done."), headers: KEY, wait: false },
@@ -305,10 +313,7 @@ describe("a write that nobody knows of", () => {
     );
     const post = vi.spyOn(api.outgoing["deps"], "post");
     expect((await world.answer(url, "Done.", KEY)).status).toBe(200);
-    // Whoever stores it has to know that it may be there.
-    expect(post.mock.lastCall?.[0]).toMatchObject({
-      ...{ id: message_id, mayBeThere: true },
-    });
+    expect(post).not.toHaveBeenCalled();
     expect(under(world, order.id)).toHaveLength(1);
   });
 
@@ -570,20 +575,12 @@ describe("the thirty answers", () => {
   });
 });
 
-/** Goes on until a try got through without being stopped. */
-async function atEveryWrite(
-  from: number,
-  task: (power: Power, where: string) => Promise<void>,
-): Promise<number> {
-  for (let at = from; ; at++) {
-    for (const when of ["before", "after"] as const) {
-      const power = new Power({ at, when });
-      await task(power, `${when} write ${at}`);
-      if (!power.wasCut) return at - from;
-    }
-    if (at > 30) throw new Error("it never got through");
-  }
-}
+/**
+ * The note and whom it is for; the document it goes to; the message. The
+ * delivery, its talk and the last result; that it is on its way; the end and
+ * the last result; the 📨, or the note and where it goes; that the chat knows.
+ */
+const WRITES = { taken: 12, refused: 13 };
 
 describe("a server that stops before or after any write", () => {
   it.each([
@@ -622,8 +619,9 @@ describe("a server that stops before or after any write", () => {
           ...{ kind: "ANSWER", counts_for: order.id },
         });
       });
-      // The request, its place, its talk, the message, and that it is there.
-      expect(writes).toBe(5);
+      // The request, its place, its talk, where the message goes, the message,
+      // and that it is there.
+      expect(writes).toBe(6);
       const doubts = (await requests(world)).filter(
         ({ state }) => state === "WRITING",
       );
@@ -642,35 +640,43 @@ describe("a server that stops before or after any write", () => {
     async (how, statuses) => {
       const world = await setUp();
       vi.spyOn(console, "warn").mockReturnValue();
-      const { id } = await world.make({ who: "EVERYONE" });
+      const { id: webhookId } = await world.make({ who: "EVERYONE" });
       await world.post("The channel has a place for messages now");
-      let lost = 0;
-      // The first write is the message itself, which the app sends again.
-      const writes = await atEveryWrite(2, async (power, where) => {
+      let sentAgain = 0;
+      const writes = await atEveryWrite(1, async (power, where) => {
         await world.later(61_000);
         world.to.answers.push(...statuses);
         const before = world.to.got.length;
         await world.restart(power);
-        const order = await world.post(`@fleet ${where}`, { as: BOB });
+        const id = `${how}-${where.replaceAll(" ", "-")}`;
+        const order = () => world.post(`@fleet ${where}`, { as: BOB, id });
+        const isSent = await order().then(
+          () => true,
+          () => false,
+        );
         await world.restart();
+        // Its app sends it again until it knows that it is there, and only
+        // then: from the moment it is stored, nobody helps.
+        const isStored = world.messages().some((one) => one.id === id);
+        if (!isSent && !isStored) {
+          sentAgain++;
+          await order();
+        }
         await world.later(61_000);
         await world.later(61_000);
         world.to.answers.length = 0;
         const got = world.to.bodies().slice(before);
-        if (got.length === 0) {
-          // Not noted yet when it stopped: that is 0.1 of the plan.
-          lost++;
-          return;
-        }
-        expect(new Set(got.map(({ delivery }) => delivery)).size).toBe(1);
-        const { reactions } = world
-          .messages()
-          .find((one) => one.id === order.id)!;
-        const notes = under(world, order.id).map(({ content }) => content);
+        expect([where, new Set(got.map((one) => one.delivery)).size]).toEqual([
+          where,
+          1,
+        ]);
+        const said = world.messages().filter((one) => one.id === id);
+        expect(said).toHaveLength(1);
+        const notes = under(world, id).map(({ content }) => content);
         if (how === "taken") {
-          expect([where, reactions]).toEqual([
+          expect([where, said[0].reactions]).toEqual([
             where,
-            [{ emoji: "📨", userIds: [`webhook:${id}`] }],
+            [{ emoji: "📨", userIds: [`webhook:${webhookId}`] }],
           ]);
           expect(notes).toEqual([]);
         } else {
@@ -679,12 +685,13 @@ describe("a server that stops before or after any write", () => {
             ["This didn't arrive: the service answered 404."],
           ]);
         }
+        if (!isSent && !isStored) return;
+        // An app that didn't hear of it sends it all the same.
+        await order();
+        expect(world.to.bodies().slice(before)).toHaveLength(got.length);
       });
-      // Talk; delivery and the last result; the end and the last result; the
-      // 📨 or the note; that the chat knows.
-      expect(writes).toBe(7);
-      // Around the talk, and until the delivery is noted for good.
-      expect(lost).toBe(6);
+      expect(writes).toBe(WRITES[how as keyof typeof WRITES]);
+      expect(sentAgain).toBeGreaterThan(3);
       const waiting = await (
         await world.db()
       )
@@ -724,16 +731,19 @@ describe("a server that stops before or after any write", () => {
     expect((await world.deliveries(id))[0]).toMatchObject({ result: "FAILED" });
   });
 
-  it("writes its note whatever ids the members take", async () => {
+  it("writes its note, whose id no member can take", async () => {
     const { world, id } = await asked();
     world.to.answers.push(503);
     const order = await world.post("@fleet deploy it");
     // All that a member can know: the webhook, the message and the delivery.
     const [{ id: delivery }] = await world.deliveries(id);
     for (const known of [delivery, order.id, id]) {
-      const taken = `out-${known as string}`;
-      const hers = await world.post("Nothing to see", { as: CLEO, id: taken });
-      expect(hers.id).toBe(taken);
+      for (const prefix of ["out-", "wh-"]) {
+        const taken = `${prefix}${known as string}`;
+        await expect(
+          world.post("Nothing to see", { as: CLEO, id: taken }),
+        ).rejects.toThrow("Only a bot can write with such an id.");
+      }
     }
     world.to.answers.push(404);
     await world.later(21_000);
