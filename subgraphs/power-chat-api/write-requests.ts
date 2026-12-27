@@ -193,7 +193,9 @@ export class WriteRequests {
           : await requestOf(db, { writer, request_key });
       if (before) {
         if (before.fingerprint !== fingerprint) return forAnother();
-        if (before.state === "DONE") return this.replyOf(before);
+        if (before.state === "DONE") {
+          return await this.replyOf(before, replyFor);
+        }
         hold(before);
         // Whoever began it is gone, or gave up waiting. It may be there.
         const there = await this.deps.find(before.message_id, before.bucket_id);
@@ -359,7 +361,10 @@ export class WriteRequests {
     return box && box.seal(JSON.stringify(reply), forReply(row.message_id));
   }
 
-  private replyOf({ message_id, reply_sealed }: WriteRequestRow): WebhookReply {
+  private async replyOf(
+    { message_id, bucket_id, reply_sealed }: WriteRequestRow,
+    replyFor: Asked["replyFor"],
+  ): Promise<WebhookReply> {
     try {
       const text =
         reply_sealed &&
@@ -368,6 +373,7 @@ export class WriteRequests {
     } catch {
       // Sealed with a key that this server had before. It was stored then.
     }
-    return { status: 200, body: "ok" };
+    const there = await this.deps.find(message_id, bucket_id);
+    return there ? replyFor(there) : { status: 200, body: "ok" };
   }
 }

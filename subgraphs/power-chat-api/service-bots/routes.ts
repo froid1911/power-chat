@@ -26,8 +26,17 @@ const CODES: Record<number, string> = {
   503: "TRY_AGAIN",
 };
 
+/** Nearly all are JSON; a word alone comes from write-requests.ts. */
+function saidIn(body = "{}"): Record<string, unknown> {
+  try {
+    return JSON.parse(body) as Record<string, unknown>;
+  } catch {
+    return { message: body };
+  }
+}
+
 function responseOf({ status, body, headers }: WebhookReply): Response {
-  const said = JSON.parse(body ?? "{}") as Record<string, unknown>;
+  const said = saidIn(body);
   const code = status >= 400 && !said.code && (CODES[status] ?? "FAILED");
   return Response.json(code ? { code, ...said } : said, {
     status,

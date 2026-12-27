@@ -267,6 +267,21 @@ describe("the same message sent again", () => {
     });
   });
 
+  it("tells which message it was, also when its reply can't be opened", async () => {
+    const world = await withKey();
+    const first = await world.say({ text: "Alert" }, headers);
+    // As after a new PH_WORKFLOWS_SECRETS_MASTER_KEY.
+    await (
+      await world.db()
+    )
+      .updateTable("write_requests")
+      .set({ reply_sealed: "sealed before" })
+      .execute();
+    const again = await world.say({ text: "Alert" }, headers);
+    expect([again.status, again.body]).toEqual([200, first.body]);
+    expect(world.messages()).toHaveLength(1);
+  });
+
   it.each([
     ["by itself", false],
     ["as an answer", true],
