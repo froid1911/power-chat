@@ -36,7 +36,6 @@ import {
   isCallNote,
 } from "../../editors/power-chat/lib/call-note.js";
 import { chatLinkIn, linksIn } from "../../editors/power-chat/lib/links-in.js";
-import { TEST_TAG } from "../../editors/power-chat/lib/push.js";
 import {
   ARCHIVE_DRIVE_SLUG,
   BUCKET_CAPACITY,
@@ -78,7 +77,6 @@ import {
   type MemberChange,
 } from "./bots/index.js";
 import { isNoJob, type JobsBy, noJob } from "./bots/jobs.js";
-import type { Task } from "./bots/kinds.js";
 import { isBefore, isOnPage, pageOf, searchOf } from "./bots/reading.js";
 import { BOTS_NAMESPACE, type BotsDB, setUpBots } from "./bots/store.js";
 import { OPEN } from "./bots/task-store.js";
@@ -167,6 +165,9 @@ import {
   outranks,
 } from "./moderation.js";
 import { asUser, mutateHere } from "./mutate-here.js";
+import { Devices } from "./notices/devices.js";
+import { Telling } from "./notices/telling.js";
+import { Unread } from "./notices/unread.js";
 import { outgoingCalls } from "./outgoing-calls.js";
 import { hostsNamed, isKnownAddress, withoutAt } from "./outgoing-place.js";
 import {
@@ -205,30 +206,22 @@ import {
 } from "./previews.js";
 import { formerNames, rememberName } from "./profile-store.js";
 import { fetchPublic } from "./public-fetch.js";
-import { addDue, endDue, leftDue } from "./push-due.js";
 import { muteUntil, parseSubscription } from "./push-input.js";
-import { isGone, type Posted, PushSender } from "./push-send.js";
-import { PushService, serviceOf } from "./push-service.js";
 import {
-  devicesOf,
   endSubscription,
   type Level,
   levelFor,
   LEVELS,
   mutedAmong,
-  mutesOf,
   removeSubscription,
   saveSubscription,
   setPreference,
-  subscriptionsFor,
-  vapidKeys,
 } from "./push-store.js";
 import {
   firstSeen,
   markRead,
   noteWriters,
   placesOf,
-  unreadFor,
   unreadInEach,
   visitsWith,
 } from "./reads.js";
@@ -385,8 +378,6 @@ const PREVIEW_WAIT_MS = 2500;
 const PREVIEW_CHANGES_A_MINUTE = 60;
 /** The same for messages that one person pins or unpins. */
 const PIN_CHANGES_A_MINUTE = 60;
-/** Nobody waits longer for a test notification. */
-const TEST_TTL_SECONDS = 5 * 60;
 /**
  * When notifications go on after a restart: open windows report every 15
  * seconds, so by then it is known again who uses the chat.
@@ -554,6 +545,52 @@ export class PowerChatApiSubgraph extends Subgraph {
         new MessageStore({
           tables: this.tables,
           buckets: this.buckets,
+        }),
+    );
+  }
+
+  get devices(): Devices {
+    return this.part(
+      "devices",
+      () =>
+        new Devices({
+          clientsOf: (request) => this.clientsOf(request),
+          tables: this.tables,
+          servers: this.servers,
+          access: this.access,
+          door: this.door,
+          lockouts: this.lockouts,
+        }),
+    );
+  }
+
+  get telling(): Telling {
+    return this.part(
+      "telling",
+      () =>
+        new Telling({
+          clientsOf: (request) => this.clientsOf(request),
+          tables: this.tables,
+          servers: this.servers,
+          finding: this.finding,
+          access: this.access,
+          names: this.names,
+          devices: this.devices,
+          bots: () => this.bots,
+          isClosed: () => this.closed,
+        }),
+    );
+  }
+
+  get unread(): Unread {
+    return this.part(
+      "unread",
+      () =>
+        new Unread({
+          tables: this.tables,
+          callers: this.callers,
+          access: this.access,
+          names: this.names,
         }),
     );
   }
@@ -1678,7 +1715,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       };
     },
     devices: async (call, userId) =>
-      (await this.devicesFor(call.conversationId)).filter(
+      (await this.devices.devicesFor(call.conversationId)).filter(
         (device) => device.userId === userId,
       ),
     isActive: (userId) =>
@@ -1698,12 +1735,14 @@ export class PowerChatApiSubgraph extends Subgraph {
         read,
         call.conversationId,
       );
-      this.notifyOf({ ...note, content: callEnded("MISSED", 0) }, state, [
-        userId,
-      ]);
+      this.telling.notifyOf(
+        { ...note, content: callEnded("MISSED", 0) },
+        state,
+        [userId],
+      );
     },
     send: async (device, payload, ttl) =>
-      (await this.pushService.send(device, payload, ttl)).status,
+      (await this.devices.pushService.send(device, payload, ttl)).status,
     remove: async (endpoint) =>
       endSubscription(await this.tables.pushes(), endpoint, now()),
   });
@@ -2613,405 +2652,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     });
   }
 
-  /**
-   * The wallet that asks for notifications, from its token only. The id the
-   * app claims is never enough: it would send someone's mentions elsewhere.
-   */
-  pushUser(request: Context): string {
-    const address = request.user?.address;
-    if (!address) {
-      throw new GraphQLError("Sign in to get notifications.", {
-        extensions: { code: "SIGN_IN_REQUIRED" },
-      });
-    }
-    return address.toLowerCase();
-  }
-
-  /** {@link pushUser}, who must also be a member of the server. */
-  async pushMember(
-    request: Context,
-    serverId: string,
-    takes: "SERVER" | "ANY" = "SERVER",
-  ): Promise<string> {
-    const user = this.pushUser(request);
-    await this.access.assertCanUseServer(serverId, request, user, takes);
-    const { state } = await this.servers.loadServer(
-      request.clients.read,
-      serverId,
-    );
-    if (!isMember(state, user)) {
-      throw new ForbiddenError("to follow a server you haven't joined");
-    }
-    return user;
-  }
-
-  async pushSettings(user: string, serverId: string) {
-    const db = await this.tables.pushes();
-    const { level, chosen, server, channels } = await mutesOf(
-      db,
-      user,
-      serverId,
-      now(),
-    );
-    return {
-      publicKey: (await vapidKeys(db)).publicKey,
-      level,
-      chosen,
-      mutedUntil: server,
-      mutedChannels: Object.entries(channels).map(([channelId, until]) => ({
-        channelId,
-        until,
-      })),
-    };
-  }
-
-  private readonly pushService = new PushService({
-    keys: async () => vapidKeys(await this.tables.pushes()),
-    now: () => Date.now(),
-    log: (text) => console.warn(`[power-chat] ${text}`),
-  });
-
-  private readonly pushSender = new PushSender({
-    now: () => Date.now(),
-    wait: (ms) =>
-      new Promise((resolve) => {
-        // A pending notification is no reason to keep a process alive. After a
-        // code reload the next instance tells what is left; see push-due.ts.
-        setTimeout(() => {
-          if (!this.closed) resolve();
-        }, ms).unref();
-      }),
-    subscriptions: (serverId) => this.devicesFor(serverId),
-    levels: async (serverId, channelId, userIds) =>
-      levelFor(
-        await this.tables.pushes(),
-        serverId,
-        channelId,
-        userIds,
-        now(),
-        // Nobody writes in a conversation for no one in particular.
-        (await this.servers.isConversation(
-          this.clientsOf(undefined).read,
-          serverId,
-        ))
-          ? "ALL"
-          : undefined,
-      ),
-    isActive: (userId, { serverId, conversation }) =>
-      activeWindows().isActive(
-        placeKey(userId, conversation ? "" : serverId),
-        Date.now(),
-      ),
-    isOpen: ({ userId, serverId }) =>
-      openWindows().isActive(placeKey(userId, serverId), Date.now()),
-    isTold: (userId, { id }, endpoint) => told().isTold(userId, id, endpoint),
-    pushing: ({ userId, endpoint }, messages, isOn) => {
-      for (const { id } of messages) {
-        told().byPush(userId, id, endpoint, Date.now(), isOn);
-      }
-    },
-    lastRead: (userId, channelId) => this.lastRead(userId, channelId),
-    current: async (message) => {
-      if (message.ask) {
-        const task = await this.bots.taskRow(message.ask.taskId);
-        return task?.ask_id === message.id ? message : null;
-      }
-      const found = await this.finding.findMessage(message.id);
-      if (found?.deleted) return null;
-      // A call's note says how it went for everyone, not for someone alone.
-      if (!found || isCallNote(message.id)) return message;
-      const hasFiles = found.attachments.length > 0;
-      return { ...message, content: found.content, hasFiles };
-    },
-    canSee: (userId, message) => this.canStillSee(userId, message),
-    send: (device, payload, ttl) => this.pushService.send(device, payload, ttl),
-    remove: async (endpoint) =>
-      endSubscription(await this.tables.pushes(), endpoint, now()),
-    // Without it only a restart in between would lose the notification.
-    due: async (message, userIds, mentioned) =>
-      addDue(
-        await this.tables.pushes(),
-        { ...message, mentioned },
-        userIds,
-      ).catch((error: Error) => console.warn(`[power-chat] ${error.message}`)),
-    done: async (message, userIds) =>
-      endDue(await this.tables.pushes(), message, userIds),
-  });
-
   private resumeTimer: ReturnType<typeof setTimeout> | undefined;
-
-  /** Tells what was still to be told when the Switchboard stopped. */
-  private async resumePushes(startedAt: string): Promise<void> {
-    const db = await this.tables.pushes();
-    const read = this.clientsOf(undefined).read;
-    for (const { messageId, userIds } of await leftDue(db, startedAt)) {
-      try {
-        // The index may not have it yet: then the next start tells it.
-        const message = await this.finding.findMessage(messageId);
-        if (!message) continue;
-        const { state } = await this.servers.loadServer(read, message.serverId);
-        this.notifyOf(message, state, userIds);
-      } catch (error) {
-        // Such as a chat that is gone. The others are told all the same.
-        console.warn(
-          `[power-chat] couldn't go on notifying: ${(error as Error).message}`,
-        );
-      }
-    }
-  }
-
-  /** Up to when someone has read a channel. */
-  private async lastRead(
-    userId: string,
-    channelId: string,
-  ): Promise<string | null> {
-    const row = await (
-      await this.tables.reads()
-    )
-      .selectFrom("channel_reads")
-      .select("last_read_at")
-      .where("user_id", "=", userId)
-      .where("channel_id", "=", channelId)
-      .executeTakeFirst();
-    return row?.last_read_at ?? null;
-  }
-
-  /**
-   * Whether an open page may tell its person of a message now. Of all their
-   * pages in one browser and the push that would come there, only one does.
-   */
-  async mayTell(
-    userId: string,
-    page: {
-      messageId: string;
-      device: string;
-      windowId: string;
-      inFront: boolean;
-    },
-  ): Promise<boolean> {
-    const { messageId, device, windowId, inFront } = page;
-    if (!device || device.length > 1024) return false;
-    // What it reported a moment ago may no longer be so.
-    if (!inFront) activeWindows().end(windowId);
-    const message = await this.finding.findMessage(messageId);
-    if (!message || message.deleted) return false;
-    if (told().isQuiet(messageId)) return false;
-    const { serverId, channelId } = message;
-    const read = this.clientsOf(undefined).read;
-    const isTalk = await this.servers.isConversation(read, serverId);
-    const at = placeKey(userId, isTalk ? "" : serverId);
-    const lastRead = (await this.lastRead(userId, channelId)) ?? "";
-    if (message.createdAt <= lastRead) return false;
-    // They use it in another window, which tells them. Whatever they leave
-    // unread there is pushed once they stop.
-    if (!inFront && activeWindows().isActive(at, Date.now())) return false;
-    return told().byPage(userId, messageId, device, Date.now());
-  }
-
-  /** Sends one of the caller's devices a notification, to see that it works. */
-  async testPush(userId: string, serverId: string, endpoint: string) {
-    const pace = (cache().pushTests ??= new Pace(30, 10 * 60_000));
-    if (!pace.allows(userId, Date.now())) {
-      throw new GraphQLError(
-        "You sent many tests in a few minutes. Try again a little later.",
-        { extensions: { code: "TOO_MANY_TESTS" } },
-      );
-    }
-    const db = await this.tables.pushes();
-    const device = (await subscriptionsFor(db, serverId)).find(
-      (s) => s.userId === userId && s.endpoint === endpoint,
-    );
-    if (!device) return { result: "UNKNOWN", service: "" };
-    const service = serviceOf(endpoint);
-    const read = this.clientsOf(undefined).read;
-    const driveId = await this.servers.serverDriveId(read, serverId);
-    const send = () =>
-      this.pushService.send(
-        device,
-        {
-          title: "Notifications work",
-          body: "This is how Power Chat tells you of new messages.",
-          tag: TEST_TAG,
-          path: device.drivePath,
-          icon: driveId ?? serverId,
-          silent: false,
-        },
-        TEST_TTL_SECONDS,
-      );
-    let answer = await send();
-    // Google may say so of a brand-new address too, for its first seconds.
-    for (const ms of [3000, 5000]) {
-      if (!isGone(answer)) break;
-      await new Promise((resolve) => setTimeout(resolve, ms));
-      answer = await send();
-    }
-    if (isGone(answer)) {
-      await endSubscription(db, endpoint, now());
-      return { result: "ENDED", service };
-    }
-    const { status } = answer;
-    if (status >= 200 && status < 300) return { result: "SENT", service };
-    const isBusy = status === 0 || status === 429 || status >= 500;
-    return { result: isBusy ? "BUSY" : "REFUSED", service };
-  }
-
-  /**
-   * The devices to notify of a message: a server's own, or for a conversation
-   * all devices of its people, by whichever chat they asked for notifications.
-   */
-  private async devicesFor(serverId: string) {
-    const db = await this.tables.pushes();
-    const read = this.clientsOf(undefined).read;
-    if (!(await this.servers.isConversation(read, serverId))) {
-      // A banned person's devices stay on the list for when the ban is
-      // lifted, and get nothing until then.
-      const listed = await subscriptionsFor(db, serverId);
-      const bannedHere = (await this.door.rules(serverId)).banned;
-      return listed.filter((device) => !bannedHere.has(device.userId));
-    }
-    const { state } = await this.servers.loadServer(read, serverId);
-    const people = state.members.map((m) => m.id);
-    const out = await this.lockouts.shutOutAmong(people);
-    const devices = await devicesOf(
-      db,
-      people.filter((id) => !out.has(id)),
-    );
-    return Promise.all(
-      devices.map(async (device) => ({
-        ...device,
-        iconDriveId: await this.servers
-          .serverDriveId(read, device.serverId)
-          .catch(() => undefined),
-        // Its open window reports for the server it shows, not for this.
-        serverId: "",
-      })),
-    );
-  }
-
-  /** Asked when a push goes out, with the server and grants as they are then. */
-  private async canStillSee(userId: string, message: Posted): Promise<boolean> {
-    if (await this.access.barred(message.serverId, userId)) return false;
-    const { state, visible } = await this.access.viewOf(
-      this.clientsOf(undefined).read,
-      message.serverId,
-      userId,
-    );
-    return isMember(state, userId) && visible.has(message.channelId);
-  }
-
-  /**
-   * Notifies people of a new message, after the post was answered; or `only`
-   * these, of one that they weren't told of yet.
-   */
-  notifyOf(message: MessageDto, state: ServerState, only?: string[]): void {
-    const channel = state.channels.find((c) => c.id === message.channelId);
-    void (async () => {
-      const read = this.clientsOf(undefined).read;
-      const driveId = await this.servers.serverDriveId(read, message.serverId);
-      const { conversation } = await this.servers.loadServer(
-        read,
-        message.serverId,
-      );
-      const posted: Posted = {
-        id: message.id,
-        serverId: message.serverId,
-        driveId: driveId ?? message.serverId,
-        channelId: message.channelId,
-        channelName: channel?.name ?? "channel",
-        authorId: message.authorId,
-        authorName: message.authorName,
-        content: message.content,
-        createdAt: message.createdAt,
-        replyToAuthorId: message.reply?.authorId ?? null,
-        hasFiles: message.attachments.length > 0,
-        members: await this.names.withFormerNames(message.serverId, state),
-        conversation: conversation?.kind ?? undefined,
-      };
-      await this.pushSender.posted(posted, only);
-    })().catch((error: unknown) => {
-      console.warn(
-        `[power-chat] couldn't notify of a message: ${(error as Error).message}`,
-      );
-    });
-  }
-
-  /** Tells whoever a bot's task asks something, as if it had named them. */
-  private notifyOfAsk(task: Task, authorName: string): void {
-    const { ask, serverId, channelId } = task;
-    if (!ask) return;
-    void (async () => {
-      const read = this.clientsOf(undefined).read;
-      const { state, conversation } = await this.servers.loadServer(
-        read,
-        serverId,
-      );
-      const channel = state.channels.find((c) => c.id === channelId);
-      const posted: Posted = {
-        id: ask.id,
-        serverId,
-        driveId: (await this.servers.serverDriveId(read, serverId)) ?? serverId,
-        channelId,
-        channelName: channel?.name ?? "channel",
-        authorId: task.botId,
-        authorName,
-        content: ask.question,
-        createdAt: ask.at,
-        replyToAuthorId: task.askerId,
-        hasFiles: false,
-        members: await this.names.withFormerNames(serverId, state),
-        conversation: conversation?.kind ?? undefined,
-        ask: { taskId: task.id, cardId: task.messageId, title: task.title },
-      };
-      await this.pushSender.posted(posted, [task.askerId]);
-    })().catch((error: unknown) => {
-      console.warn(
-        `[power-chat] couldn't notify of a question: ${(error as Error).message}`,
-      );
-    });
-  }
-
-  /** What waits for the viewer in each channel they may read. */
-  async unreadOf(read: Reads, serverId: string, viewer: string) {
-    if (!viewer) {
-      return {
-        serverId,
-        channels: [],
-        unread: 0,
-        mentions: 0,
-        level: "MENTIONS",
-      };
-    }
-    const { state, visible } = await this.access.viewOf(read, serverId, viewer);
-    const channelIds = state.channels
-      .filter((channel) => channel.kind !== "VOICE" && visible.has(channel.id))
-      .map((channel) => channel.id);
-    const people = await this.names.withFormerNames(serverId, state);
-    const [counts, mutes] = await Promise.all([
-      unreadFor(this.tables.index(), await this.tables.reads(), {
-        serverId,
-        userId: viewer,
-        who: {
-          name: people.find((m) => m.id === viewer)?.name ?? "",
-          former: people.find((m) => m.id === viewer)?.former,
-          others: people.filter((m) => m.id !== viewer).map((m) => m.name),
-        },
-        channelIds,
-        now: now(),
-      }),
-      mutesOf(await this.tables.pushes(), viewer, serverId, now()),
-    ]);
-    const channels = counts.map((c) => ({
-      ...c,
-      muted: mutes.server !== null || c.channelId in mutes.channels,
-    }));
-    return {
-      serverId,
-      channels,
-      unread: channels.reduce((sum, c) => sum + (c.muted ? 0 : c.unread), 0),
-      mentions: channels.reduce((sum, c) => sum + c.mentions, 0),
-      level: mutes.level,
-    };
-  }
 
   // ── files ───────────────────────────────────────────────────────────────
 
@@ -3214,9 +2855,13 @@ export class PowerChatApiSubgraph extends Subgraph {
     clearTimeout(this.resumeTimer);
     const startedAt = now();
     this.resumeTimer = setTimeout(() => {
-      void this.resumePushes(startedAt).catch((error: Error) =>
-        console.warn(`[power-chat] couldn't go on notifying: ${error.message}`),
-      );
+      void this.telling
+        .resumePushes(startedAt)
+        .catch((error: Error) =>
+          console.warn(
+            `[power-chat] couldn't go on notifying: ${error.message}`,
+          ),
+        );
     }, RESUME_PUSHES_AFTER_MS);
     this.resumeTimer.unref();
     void this.catchUpWithBans();
@@ -3780,7 +3425,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           },
           conversation,
         );
-        if (posted && !isQuiet) this.notifyOf(stored, state);
+        if (posted && !isQuiet) this.telling.notifyOf(stored, state);
       },
       edit: async (id, content) => {
         const clients = this.ownWriter.unasked();
@@ -3808,7 +3453,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         const { serverId, channelId } = botTask;
         publish({ kind: "BOT_TASK", serverId, channelId, botTask, at: now() });
       },
-      needs: (task, botName) => this.notifyOfAsk(task, botName),
+      needs: (task, botName) => this.telling.notifyOfAsk(task, botName),
       react: ({ id }, emoji, userId) => this.reactAs(id, emoji, userId),
       jobEnded: (end) => this.bots.jobEnded(end),
       jobsChanged: (serverId, channelId) =>
@@ -4088,7 +3733,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           { ...message, createdAt: now() },
           null,
         );
-        if (posted) this.notifyOf(stored, state);
+        if (posted) this.telling.notifyOf(stored, state);
       },
       changed: serverUpdated,
       lock: withLock,
@@ -4142,7 +3787,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           { ...message, createdAt: now(), reply },
           null,
         );
-        if (posted) this.notifyOf(stored, state);
+        if (posted) this.telling.notifyOf(stored, state);
       },
       react: (messageId, emoji, userId) =>
         this.reactAs(messageId, emoji, userId),
@@ -5064,7 +4709,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       conversation,
     );
     if (posted) {
-      this.notifyOf(message, state);
+      this.telling.notifyOf(message, state);
       this.bots.heard(message, state, conversation);
       this.outgoing.heard(
         message,
@@ -5683,45 +5328,6 @@ export class PowerChatApiSubgraph extends Subgraph {
       guests: await guestsAllowed(db, args.serverId),
       checksIdentity: this.callers.checksIdentity(),
     };
-  }
-
-  /** Notes how far the caller has read. */
-  async markSeen(
-    request: Context,
-    args: {
-      serverId: string;
-      channelId: string;
-      at?: string | null | undefined;
-      viewerId?: string | null | undefined;
-    },
-  ) {
-    await this.access.assertCanUseServer(
-      args.serverId,
-      request,
-      this.callers.actor(request, args.viewerId ?? ""),
-      "ANY",
-    );
-    const viewer = this.callers.actor(request, args.viewerId ?? "");
-    if (!viewer) return false;
-    await this.access.assertCanReadChannel(
-      request.clients.read,
-      args.serverId,
-      args.channelId,
-      viewer,
-    );
-    const at =
-      args.at && !Number.isNaN(Date.parse(args.at)) && args.at.length <= 32
-        ? args.at
-        : now();
-    await markRead(await this.tables.reads(), {
-      serverId: args.serverId,
-      channelId: args.channelId,
-      userId: viewer,
-      at,
-    });
-    const { serverId, channelId } = args;
-    publish({ kind: "READ", serverId, channelId, at, only: viewer });
-    return true;
   }
 
   /** Fills a server with messages, to try it out. */
@@ -7150,7 +6756,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             subgraph.callers.actor(request, args.viewerId ?? ""),
             "ANY",
           );
-          return subgraph.unreadOf(
+          return subgraph.unread.unreadOf(
             request.clients.read,
             args.serverId,
             subgraph.callers.actor(request, args.viewerId ?? ""),
@@ -7164,8 +6770,12 @@ export class PowerChatApiSubgraph extends Subgraph {
         args: { serverId: ph.String({ required: true }) },
         type: ph.ref(PowerChatPushSettings, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const user = await subgraph.pushMember(request, args.serverId, "ANY");
-          return subgraph.pushSettings(user, args.serverId);
+          const user = await subgraph.devices.pushMember(
+            request,
+            args.serverId,
+            "ANY",
+          );
+          return subgraph.devices.pushSettings(user, args.serverId);
         },
       }),
 
@@ -7187,7 +6797,10 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const user = await subgraph.pushMember(request, args.serverId);
+          const user = await subgraph.devices.pushMember(
+            request,
+            args.serverId,
+          );
           return saveSubscription(
             await subgraph.tables.pushes(),
             {
@@ -7219,7 +6832,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.mayTell(subgraph.pushUser(request), {
+          subgraph.telling.mayTell(subgraph.devices.pushUser(request), {
             messageId: args.messageId,
             device: args.device,
             windowId: args.windowId,
@@ -7236,8 +6849,11 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatPushTest, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const user = await subgraph.pushMember(request, args.serverId);
-          return subgraph.testPush(user, args.serverId, args.endpoint);
+          const user = await subgraph.devices.pushMember(
+            request,
+            args.serverId,
+          );
+          return subgraph.devices.testPush(user, args.serverId, args.endpoint);
         },
       }),
 
@@ -7253,7 +6869,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           await removeSubscription(
             await subgraph.tables.pushes(),
             args.endpoint,
-            subgraph.pushUser(request),
+            subgraph.devices.pushUser(request),
             args.serverId ?? undefined,
           );
           return true;
@@ -7269,7 +6885,11 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatPushSettings, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const user = await subgraph.pushMember(request, args.serverId, "ANY");
+          const user = await subgraph.devices.pushMember(
+            request,
+            args.serverId,
+            "ANY",
+          );
           if (!LEVELS.includes(args.level as Level)) {
             throw new GraphQLError("The level is ALL, MENTIONS or NOTHING.");
           }
@@ -7280,7 +6900,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             "",
             { level: args.level as Level },
           );
-          return subgraph.pushSettings(user, args.serverId);
+          return subgraph.devices.pushSettings(user, args.serverId);
         },
       }),
 
@@ -7297,7 +6917,11 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatPushSettings, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const user = await subgraph.pushMember(request, args.serverId, "ANY");
+          const user = await subgraph.devices.pushMember(
+            request,
+            args.serverId,
+            "ANY",
+          );
           if (args.channelId) {
             const { visible } = await subgraph.access.viewOf(
               request.clients.read,
@@ -7315,7 +6939,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             args.channelId ?? "",
             { mutedUntil: muteUntil(args.minutes, Date.now()) },
           );
-          return subgraph.pushSettings(user, args.serverId);
+          return subgraph.devices.pushSettings(user, args.serverId);
         },
       }),
 
@@ -7333,7 +6957,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.markSeen(request, args),
+          subgraph.unread.markSeen(request, args),
       }),
 
       schema.query("powerChatPresence", {

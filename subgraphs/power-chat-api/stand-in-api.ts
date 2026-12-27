@@ -24,6 +24,9 @@ import { Entrance } from "./access/entrance.js";
 import { Names } from "./members/names.js";
 import { Buckets } from "./messages/buckets.js";
 import { MessageStore } from "./messages/storing.js";
+import { Devices } from "./notices/devices.js";
+import { Telling } from "./notices/telling.js";
+import { Unread } from "./notices/unread.js";
 import { PowerChatApiSubgraph as Real } from "./index.js";
 
 /** Each part's name on the subgraph, its class, and its fields that tests use. */
@@ -51,6 +54,9 @@ const PARTS = {
   names: [Names, "book", "syncing", "profilesTended"],
   buckets: [Buckets],
   messages: [MessageStore],
+  devices: [Devices, "pushService"],
+  telling: [Telling, "pushSender"],
+  unread: [Unread],
   // <list>
 } as const;
 
