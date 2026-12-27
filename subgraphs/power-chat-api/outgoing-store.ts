@@ -6,11 +6,24 @@
  */
 import { type Kysely, sql } from "kysely";
 import {
+  endWaiting,
+  forgetOldEvents,
+  removeEventsOf,
+  type ServiceEventsDB,
+  setUpServiceEvents,
+} from "./service-bots/events-store.js";
+import {
   forgetLostKeys,
   removeKeysOf,
   type ServiceKeysDB,
   setUpServiceKeys,
 } from "./service-bots/keys-store.js";
+import {
+  forgetLostReading,
+  type ReadingDB,
+  removeReadingOf,
+  setUpReading,
+} from "./service-bots/reading-store.js";
 import {
   forgetOldUses,
   type KeyUsesDB,
@@ -35,7 +48,13 @@ export type OutgoingResult = (typeof OUTGOING_RESULTS)[number];
 export const OUTGOING_VIAS = ["PUSH", "PULL"] as const;
 export type OutgoingVia = (typeof OUTGOING_VIAS)[number];
 
-export interface OutgoingDB extends WriteRequestsDB, ServiceKeysDB, KeyUsesDB {
+export interface OutgoingDB
+  extends
+    WriteRequestsDB,
+    ServiceKeysDB,
+    KeyUsesDB,
+    ServiceEventsDB,
+    ReadingDB {
   outgoing_webhooks: {
     id: string;
     server_id: string;
@@ -267,6 +286,8 @@ export async function setUpOutgoing(db: Db): Promise<void> {
   }
   await setUpServiceKeys(db);
   await setUpKeyUses(db);
+  await setUpServiceEvents(db);
+  await setUpReading(db);
   await setUpWriteRequests(db);
 }
 
@@ -329,6 +350,8 @@ export async function removeOutgoing(db: Db, id: string): Promise<void> {
   await db.deleteFrom("outgoing_talks").where("webhook_id", "=", id).execute();
   await removeKeysOf(db, id);
   await removeUsesOf(db, id);
+  await removeReadingOf(db, id);
+  await removeEventsOf(db, id);
   await removeRequestsOf(db, webhookAuthor(id));
 }
 
@@ -566,6 +589,7 @@ export async function changeWay(
       .where("webhook_id", "=", id)
       .where("result", "=", "WAITING")
       .execute();
+    await endWaiting(trx, id, why);
   });
 }
 
@@ -747,6 +771,8 @@ export async function forgetOldOutgoing(db: Db, now: number): Promise<void> {
     )
     .execute();
   await forgetLostKeys(db);
+  await forgetLostReading(db);
+  await forgetOldEvents(db, now);
   await forgetOldUses(db, before(KEEP_DELIVERIES_MS), MAX_DELIVERIES);
   await forgetOldRequests(db, now);
 }

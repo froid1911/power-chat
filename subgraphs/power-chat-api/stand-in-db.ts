@@ -57,8 +57,9 @@ export class Power {
     if (this.isOff) throw new Error("the power is off");
   }
 
-  private off(when: "before" | "after"): void {
-    if (this.writes !== this.cut?.at || this.cut.when !== when) return;
+  /** `write` is its number: others may have begun before it was over. */
+  private off(when: "before" | "after", write: number): void {
+    if (write !== this.cut?.at || this.cut.when !== when) return;
     this.isOff = true;
     this.assertOn();
   }
@@ -66,28 +67,28 @@ export class Power {
   /** A write into the documents. */
   async write<T>(task: () => T | Promise<T>): Promise<T> {
     this.assertOn();
-    this.writes++;
-    this.off("before");
+    const write = ++this.writes;
+    this.off("before", write);
     const result = await task();
-    this.off("after");
+    this.off("after", write);
     return result;
   }
 
   /** The same for each write into a database. */
   on(store: IRelationalDb): IRelationalDb {
-    const writing = new WeakSet<object>();
+    const writing = new WeakMap<object, number>();
     const plugin: KyselyPlugin = {
       transformQuery: ({ node, queryId }) => {
         this.assertOn();
         if (/^(?:Insert|Update|Delete)QueryNode$/.test(node.kind)) {
-          this.writes++;
-          this.off("before");
-          writing.add(queryId);
+          const write = ++this.writes;
+          this.off("before", write);
+          writing.set(queryId, write);
         }
         return node;
       },
       transformResult: ({ queryId, result }) => {
-        if (writing.has(queryId)) this.off("after");
+        this.off("after", writing.get(queryId) ?? 0);
         this.assertOn();
         return Promise.resolve(result);
       },

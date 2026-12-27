@@ -13,6 +13,7 @@ import {
   PowerChatNewOutgoingKey,
   PowerChatOutgoingKeyUse,
   PowerChatOutgoingDelivery,
+  PowerChatOutgoingEvent,
   PowerChatOutgoingHere,
   PowerChatOutgoingInput,
   PowerChatOutgoingSettings,
@@ -63,6 +64,19 @@ export const outgoingCalls = (
     resolve: async ({ args, request, subgraph }) => {
       const { serverId } = await keeper(subgraph, request, args);
       return subgraph.outgoing.deliveries(serverId, args.webhookId);
+    },
+  }),
+
+  schema.query("powerChatOutgoingEvents", {
+    description:
+      "What a service got lately that was no order to it, the newest first: the messages of channels where it reads along. For the chat's administrators.",
+    args: one,
+    type: ph.list(ph.ref(PowerChatOutgoingEvent, { required: true }), {
+      required: true,
+    }),
+    resolve: async ({ args, request, subgraph }) => {
+      const { serverId } = await keeper(subgraph, request, args);
+      return subgraph.outgoing.eventsOf(serverId, args.webhookId);
     },
   }),
 
@@ -220,6 +234,25 @@ export const outgoingCalls = (
       const by = await keeper(subgraph, request, args);
       await subgraph.outgoing.keeping.takeOver(by, args.webhookId);
       return subgraph.outgoing.show(by, args.webhookId);
+    },
+  }),
+
+  schema.mutation("powerChatReadAlongOutgoingWebhook", {
+    description:
+      "Lets a bot read along in one of its channels, or ends that: it then gets every message that people write there from now on, and the channel is told. `isPrivate` is how the caller saw the channel; it is refused if that changed. It ends by itself with another owner, when the channel becomes private and when somebody tells the bot to be quiet there. For whoever runs the bot.",
+    args: {
+      ...one,
+      channelId: ph.String({ required: true }),
+      on: ph.Boolean({ required: true }),
+      isPrivate: ph.Boolean({ required: true }),
+    },
+    type: ph.ref(PowerChatOutgoingWebhook, { required: true }),
+    resolve: async ({ args, request, subgraph }) => {
+      const by = await keeper(subgraph, request, args);
+      const { webhookId, channelId, on, isPrivate } = args;
+      const how = { on, isPrivate };
+      await subgraph.outgoing.reading.change(by, webhookId, channelId, how);
+      return subgraph.outgoing.show(by, webhookId);
     },
   }),
 

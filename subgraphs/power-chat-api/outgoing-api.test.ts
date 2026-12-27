@@ -417,6 +417,7 @@ describe("what people see of it", () => {
           purpose: "Starts agents",
         },
         ...{ who: "CHOSEN", mayUse: true, ownerName: "Ann" },
+        readsAlong: false,
       },
     ]);
     expect(await here(BOB)).toMatchObject([{ mayUse: false }]);

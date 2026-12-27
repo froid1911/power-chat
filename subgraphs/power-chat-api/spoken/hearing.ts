@@ -73,6 +73,8 @@ export type HearingDeps = {
 /** A message that is for somebody, noted and ready to be stored. */
 export type Noted = {
   into: Into;
+  /** Those that it is for. */
+  to: string[];
   /** It is stored: they hear of it now. Returns at once. */
   stored: (message: ReadMessage) => void;
 };
@@ -200,6 +202,7 @@ export class Hearing {
     if (open.length > 0) this.open.set(message.id, open.length);
     const { conversation } = said;
     return {
+      to: to.map(({ who }) => who),
       into: {
         bucketId: spoken.bucket_id,
         note: async (bucketId) =>

@@ -328,6 +328,11 @@ export const PowerChatOutgoingWebhook = ph.object("PowerChatOutgoingWebhook", {
     hasOwner: ph.Boolean({ required: true }),
     /** Stands for its settings as they are here, for whoever accepts it. */
     mark: ph.String({ required: true }),
+    /**
+     * Where its owner lets it read along: it gets all that people write there.
+     * While it is paused it reads nothing, and goes on with it afterwards.
+     */
+    readsAlongIn: ph.list(ph.String({ required: true }), { required: true }),
   },
 });
 
@@ -356,6 +361,25 @@ export const PowerChatOutgoingDelivery = ph.object(
     },
   },
 );
+
+export const PowerChatOutgoingEvent = ph.object("PowerChatOutgoingEvent", {
+  description:
+    "Something that a service got without being asked to do anything, such as a message in a channel where it reads along. Never what was in it, or who wrote it.",
+  fields: {
+    id: ph.String({ required: true }),
+    /** `channel_message`; there may be others one day. */
+    event: ph.String({ required: true }),
+    at: ph.String({ required: true }),
+    /** It is tried once: WAITING hasn't been yet, or is being so now. */
+    result: ph.ref(PowerChatOutgoingResult, { required: true }),
+    status: ph.Int(),
+    /** Why it didn't arrive, for people. */
+    reason: ph.String(),
+    channelId: ph.String({ required: true }),
+    messageId: ph.String({ required: true }),
+    acknowledgedAt: ph.String(),
+  },
+});
 
 export const PowerChatOutgoingSettings = ph.object(
   "PowerChatOutgoingSettings",
@@ -396,6 +420,8 @@ export const PowerChatOutgoingHere = ph.object("PowerChatOutgoingHere", {
     /** Whether the caller's messages go out. */
     mayUse: ph.Boolean({ required: true }),
     ownerName: ph.String({ required: true }),
+    /** Whether it gets all that people write there. */
+    readsAlong: ph.Boolean({ required: true }),
   },
 });
 
@@ -901,6 +927,8 @@ export const PowerChatListedBot = ph.object("PowerChatListedBot", {
     turnedPrivateIds: ph.list(ph.String({ required: true }), {
       required: true,
     }),
+    /** Only for SERVICE: those where it gets all that people write now. */
+    readsAlongIn: ph.list(ph.String({ required: true }), { required: true }),
     /** This and the rest: only for AI, as in PowerChatBotFace. */
     examples: ph.list(ph.String({ required: true }), { required: true }),
     directMessages: ph.Boolean({ required: true }),

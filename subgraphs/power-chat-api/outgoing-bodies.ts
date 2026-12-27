@@ -8,6 +8,13 @@ import { createHash } from "node:crypto";
 
 export const BODY_VERSION = 1;
 
+/**
+ * All that a service can get. The first two are in the table of deliveries,
+ * and are what outgoing.ts sends; the others are no orders, and one more of
+ * those is one more entry among the kinds of service-bots/events.ts.
+ */
+export type EventKind = "message" | "test" | "trigger" | "channel_message";
+
 /** Why an order went to this service: by its word, or by a reply in a talk. */
 export type Reason = "mention" | "reply";
 
@@ -64,7 +71,7 @@ export type ChannelMessageBody = Every<"channel_message"> & {
  */
 export const deliveryIdOf = (
   botId: string,
-  event: "message" | "test" | "trigger" | "channel_message",
+  event: EventKind,
   subject: string,
 ) =>
   createHash("sha256")

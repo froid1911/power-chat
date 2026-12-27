@@ -8,6 +8,9 @@ it("is as many as written here", async () => {
   await world.restart(power);
   // The first call notes that the key is used, and opens the tables.
   await world.call(["GET", "me"]);
+  // And the first look finds that no events wait.
+  await world.current.api.outgoing.sendDue();
+  await world.settled();
   const asked: Record<string, string> = {};
   const count = async <T>(name: string, task: () => Promise<T>): Promise<T> => {
     power.asked = [];

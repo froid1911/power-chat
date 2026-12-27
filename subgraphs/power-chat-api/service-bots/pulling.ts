@@ -13,11 +13,13 @@ import {
 } from "../outgoing-store.js";
 import type { ServerState } from "../permissions.js";
 import { json, tooMany } from "../webhooks.js";
+import type { ServiceEvents } from "./events.js";
 import { isNo, mayAct, no } from "./may-act.js";
 import type { OpenPull, OpenPulls } from "./open-pulls.js";
 import {
   acknowledge,
   acknowledgedBefore,
+  LENT_MS,
   type Lease,
   lend,
   toPull,
@@ -41,6 +43,8 @@ const PUSHED = no(
 /** What Outgoing does for this. */
 export type PullingParts = {
   readonly pulls: OpenPulls;
+  /** What it gets beside its orders, which come first. */
+  readonly events: Pick<ServiceEvents, "acknowledge" | "lend">;
   /** From when on a delivery isn't too late yet. */
   freshSince(): number;
   /** Why an order doesn't go out, as things are now. */
@@ -152,6 +156,12 @@ export class Pulling {
       if (body) lent.push({ lease, lentUntil: delivery.lent_until, body });
       else await this.parts.end(row, delivery, CANT_OPEN);
     }
+    const room = MOST_TAKEN - lent.length;
+    const until = new Date(this.deps.now() + LENT_MS).toISOString();
+    const others = await this.parts.events.lend(
+      ...([row, room, lease, () => pull.isGone] as const),
+    );
+    for (const { body } of others) lent.push({ lease, lentUntil: until, body });
     return { lent, freeAt };
   }
 
@@ -168,7 +178,14 @@ export class Pulling {
     const taken = new Set(done.map(({ id }) => id));
     const others = leases.filter(({ delivery }) => !taken.has(delivery));
     const before = await acknowledgedBefore(db, row.id, others, now);
-    const refused = others.filter(({ delivery }) => !before.has(delivery));
+    const left = others.filter(({ delivery }) => !before.has(delivery));
+    // What is no order is in another table. Nobody waits for that in the chat.
+    if (left.length > 0) {
+      for (const id of await this.parts.events.acknowledge(row, left)) {
+        taken.add(id);
+      }
+    }
+    const refused = left.filter(({ delivery }) => !taken.has(delivery));
     return json(refused.length > 0 ? 409 : 200, {
       ...(refused.length > 0 && { code: "OLD_LEASE", message: OLD_LEASE }),
       acknowledged: [...taken, ...before],

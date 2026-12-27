@@ -244,6 +244,9 @@ describe("a request that waits", () => {
     const power = new Counted();
     await world.restart(power);
     await world.take();
+    // From the first look on, it knows that no events wait.
+    await world.current.api.outgoing.sendDue();
+    await world.settled();
     power.asked = [];
     const timers = vi.spyOn(globalThis, "setTimeout");
     const waiting = world.take(1);

@@ -17,9 +17,9 @@ import { BAD_KEY, keyIn } from "../write-requests.js";
 import { hashIn } from "./keys.js";
 import { type KeyUse, noteUse, serviceByKey } from "./keys-store.js";
 import { isNo, mayAct, type No, no } from "./may-act.js";
-import type { OpenPulls } from "./open-pulls.js";
 import { MOST_WAIT_S, Pulling, type PullingParts } from "./pulling.js";
 import type { Lease } from "./pulling-store.js";
+import type { ReadingAlong } from "./reading.js";
 import { scopesOf } from "./scopes.js";
 import { KeyUses } from "./uses.js";
 import {
@@ -65,7 +65,9 @@ export class ServiceBots {
     /** Whether anything is taken: not while this server starts or stops. */
     private readonly isOn: () => boolean,
     answering: Answering,
-    parts: PullingParts & { readonly pulls: OpenPulls },
+    private readonly parts: PullingParts & {
+      readonly reading: Pick<ReadingAlong, "readsIn">;
+    },
   ) {
     this.writing = new ServiceWriting(deps, answering);
     this.pulling = new Pulling(deps, parts);
@@ -82,11 +84,13 @@ export class ServiceBots {
       const may = await mayAct(this.deps, row, null, "LOOK");
       if (isNo(may)) return refusal(may);
       const { state } = may;
+      const reads = await this.parts.reading.readsIn(row, state);
       const closed = [...quietIn(row), ...turnedPrivate(row, state)];
       const channels = channelsOf(row, state).map((id) => ({
         id,
         name: state.channels.find((one) => one.id === id)?.name ?? "",
         open: !closed.includes(id),
+        readsAlong: reads.includes(id),
       }));
       return json(200, {
         ...{ id: row.id, name: row.name, word: row.word },

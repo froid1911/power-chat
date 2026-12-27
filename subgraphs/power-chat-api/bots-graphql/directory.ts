@@ -68,6 +68,7 @@ export const botDirectoryEntries = (schema: Schema): Entries => [
             who: null,
             isPulled: false,
             turnedPrivateIds: [],
+            readsAlongIn: [],
           })),
           ...others.map((service) => ({
             ...service,

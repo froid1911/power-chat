@@ -18,7 +18,9 @@ import type { Telling } from "../notices/telling.js";
 import { canPostIn, isMember } from "../permissions.js";
 import type { Servers } from "../places/servers.js";
 import type { Finding } from "./finding.js";
+import type { ReadingAlong } from "../service-bots/reading.js";
 import type { Hearing } from "../spoken/hearing.js";
+import type { Said } from "../spoken/todo.js";
 import { isHookMessageId } from "../webhook-author.js";
 import { replyOf } from "./quoting.js";
 import { assertFits, type MessageStore } from "./storing.js";
@@ -33,6 +35,8 @@ export type PostingDeps = {
   readonly messages: Pick<MessageStore, "storeMessage">;
   readonly telling: Pick<Telling, "notifyOf">;
   readonly hearing: () => Pick<Hearing, "note">;
+  /** The services that read along. */
+  readonly reading: () => Pick<ReadingAlong, "heard">;
 };
 
 /** Takes what people write. */
@@ -132,7 +136,7 @@ export class Posting {
     const authorColor = member?.avatarColor ?? args.authorColor ?? null;
     assertFits(args.content, files.length > 0, ", or files");
     // Before it is stored, so that nobody it is for can miss it from then on.
-    const heard = await this.deps.hearing().note({
+    const said: Said = {
       message: {
         ...{ id, serverId: args.serverId, channelId: args.channelId },
         ...{ bucketId: "", authorId: actor, authorName, deleted: false },
@@ -145,7 +149,9 @@ export class Posting {
       state,
       conversation,
       proved: this.deps.callers.vouched(request),
-    });
+    };
+    const heard = await this.deps.hearing().note(said);
+    const read = await this.deps.reading().heard(said, heard?.to ?? []);
     const { message, posted } = await this.deps.messages.storeMessage(
       clients,
       {
@@ -168,6 +174,7 @@ export class Posting {
     );
     if (posted) this.deps.telling.notifyOf(message, place);
     heard?.stored(message);
+    read();
     return message;
   }
 }

@@ -90,11 +90,13 @@ import {
   visibleChannelIds,
 } from "./permissions.js";
 import type { Sending } from "./public-fetch.js";
+import { ServiceEvents } from "./service-bots/events.js";
 import { ServiceBots } from "./service-bots/index.js";
 import { Keeping, markOf, shownKey } from "./service-bots/keeping.js";
 import { keysOf, type ServiceKeyRow } from "./service-bots/keys-store.js";
 import { OpenPulls } from "./service-bots/open-pulls.js";
 import { CANT_OPEN } from "./service-bots/pulling.js";
+import { ReadingAlong } from "./service-bots/reading.js";
 import { checkedScopes, scopesOf } from "./service-bots/scopes.js";
 import type {
   Carried,
@@ -226,6 +228,11 @@ const BOT_DELETED = {
   sure: "This bot was deleted.",
   unclear: `${UNCLEAR}: this bot was deleted meanwhile.`,
 };
+/** The key that seals addresses is another one than before. */
+const CANT_SEND: Outcome = {
+  ...{ is: "refused", status: null },
+  why: "this server can't open the service's address any more. Whoever made the webhook has to enter it again.",
+};
 /** Why nothing is told of an order: there is nothing left to tell it under. */
 const CHAT_DELETED = "This chat was deleted.";
 const MESSAGE_DELETED = "The message was deleted.";
@@ -258,6 +265,10 @@ export class Outgoing {
   readonly byKey: ServiceBots;
   /** Who runs a service, and its keys. */
   readonly keeping: Keeping;
+  /** What goes to services without being an order to them. */
+  private readonly events: ServiceEvents;
+  /** Which of them read along in a channel. */
+  readonly reading: ReadingAlong;
   private readonly underWay = new Set<Promise<void>>();
   private lookTimer: ReturnType<typeof setInterval> | undefined;
   private tidyTimer: ReturnType<typeof setInterval> | undefined;
@@ -269,8 +280,25 @@ export class Outgoing {
       own: (db, serverId, webhookId) => this.own(db, serverId, webhookId),
       changing: (serverId, change) => this.changing(serverId, change),
     });
+    this.reading = new ReadingAlong(deps, {
+      assertOn: () => void this.assertOn(),
+      assertProved: (by) => this.keeping.assertProved(by),
+      own: (db, serverId, webhookId) => this.own(db, serverId, webhookId),
+      changing: (serverId, change) => this.changing(serverId, change),
+      note: (events) => this.events.note(events),
+      aside: (what, task) => void this.aside(what, task),
+    });
+    // One more kind of event is one more line here.
+    const kinds = { channel_message: this.reading.kind };
+    this.events = new ServiceEvents(deps, kinds, {
+      isOn: () => this.isOn,
+      send: (row, what) => this.sendOnce(row, what),
+      wake: (webhookId) => this.pulls.ring({ bot: webhookId }),
+      aside: (what, task) => void this.aside(what, task),
+    });
     this.byKey = new ServiceBots(deps, () => this.isOn, this.answering, {
       pulls: this.pulls,
+      ...{ events: this.events, reading: this.reading },
       freshSince: () => this.deps.now() - TOO_LATE_MS,
       whyNot: (row, delivery, state) =>
         this.whyNot(row, delivery, false, state),
@@ -547,6 +575,7 @@ export class Outgoing {
     const db = await this.deps.db();
     const row = await this.own(db, serverId, webhookId);
     const now = this.deps.now();
+    await this.reading.end(row);
     await this.changing(serverId, (db) =>
       changeWay(db, row.id, { paused: true }, BOT_DELETED, now),
     );
@@ -565,6 +594,17 @@ export class Outgoing {
   async keyUses(serverId: string, webhookId: string) {
     const { id } = await this.own(await this.deps.db(), serverId, webhookId);
     return this.byKey.uses.of(id);
+  }
+
+  /** What it got that was no order to it, without a text or an author. */
+  async eventsOf(serverId: string, webhookId: string) {
+    const { id } = await this.own(await this.deps.db(), serverId, webhookId);
+    return (await this.events.of(id)).map((row) => ({
+      ...{ id: row.id, event: row.event, at: row.at, result: row.result },
+      ...{ status: row.status, reason: row.reason },
+      ...{ channelId: row.channel_id, messageId: row.subject },
+      acknowledgedAt: row.acked_at,
+    }));
   }
 
   async deliveries(serverId: string, webhookId: string) {
@@ -625,6 +665,9 @@ export class Outgoing {
         mayUse:
           canPostIn(state, actor, channelId) && maySend(row, actor, proved),
         ownerName: makerOf(row, state),
+        readsAlong: (await this.reading.readsIn(row, state)).includes(
+          channelId,
+        ),
       });
     }
     return found;
@@ -694,6 +737,12 @@ export class Outgoing {
           (id) => isPulled(row) && turnedPrivate(row, state).includes(id),
         ),
         who: row.who,
+        readsAlongIn:
+          away === null
+            ? (await this.reading.readsIn(row, state)).filter((id) =>
+                open.includes(id),
+              )
+            : [],
       });
     }
     return found;
@@ -742,7 +791,7 @@ export class Outgoing {
         ? { is: "refused", status: null, why: NOT_ON[standing] }
         : waits
           ? { is: "again", status: null, why: "" }
-          : await this.sendTo(box, row, told);
+          : await this.sendOnce(row, { delivery, body: bodyOf(told) });
     const done: OutgoingDeliveryRow = {
       id: delivery,
       webhook_id: row.id,
@@ -824,6 +873,8 @@ export class Outgoing {
     this.deps.changed(serverId);
     // Whoever waits may have lost what they wait with.
     this.pulls.ring({ chat: serverId });
+    // And who reads along may have changed with it.
+    this.reading.settleSoon(serverId);
   }
 
   /** A webhook of this chat. Another chat's is as unknown as a made-up one. */
@@ -887,6 +938,7 @@ export class Outgoing {
       offeredToName: state.members.find(({ id }) => id === to)?.name ?? null,
       hasOwner: await hasOwner(outs, row, state),
       mark: markOf(row),
+      readsAlongIn: await this.reading.wantedIn(row),
     };
   }
 
@@ -897,13 +949,14 @@ export class Outgoing {
   }
 
   /** Does something nobody waits for, and whose failure is only noted. */
-  private aside(what: string, task: () => Promise<void>): void {
+  private aside(what: string, task: () => Promise<void>): Promise<void> {
     const run: Promise<void> = task()
       .catch((error: unknown) =>
         this.deps.warn(`${what} failed: ${reasonOf(error)}`),
       )
       .finally(() => this.underWay.delete(run));
     this.underWay.add(run);
+    return run;
   }
 
   /**
@@ -1022,9 +1075,10 @@ export class Outgoing {
     }
     if (isNew && isPulled(row)) this.pulls.ring({ bot: row.id });
     else if (isNew) {
-      this.aside("sending a message to a webhook", () =>
+      const sending = this.aside("sending a message to a webhook", () =>
         this.send(db, row, written),
       );
+      this.events.after(row.id, sending);
     }
     return "DONE";
   }
@@ -1249,9 +1303,8 @@ export class Outgoing {
       const db = await this.deps.db();
       const now = this.deps.now();
       const due = await dueDeliveries(db, now, AT_ONCE);
-      this.isLost = false;
       for (const seen of due) {
-        this.aside("sending a message once more", async () => {
+        const work = this.aside("sending a message once more", async () => {
           const row = await outgoingById(db, seen.webhook_id);
           if (seen.result === "WAITING" && seen.next_at === null) {
             if (row) return this.notPulled(row, seen);
@@ -1278,7 +1331,12 @@ export class Outgoing {
           const end = { status: mine.status, reason: why, next_at: null };
           await endTry(db, mine, { result: "FAILED", ...end });
         });
+        if (seen.result === "WAITING") this.events.after(seen.webhook_id, work);
       }
+      // After the orders that are due, which go first.
+      await this.events.look();
+      void this.aside("looking who reads along", () => this.reading.look());
+      this.isLost = false;
     } catch (error) {
       // Once, and not every few seconds until the database is back.
       if (!this.isLost) {
@@ -1403,35 +1461,37 @@ export class Outgoing {
       const last = reason ?? "The service couldn't be reached in time.";
       return { is: "refused", status, why: small(last) };
     }
-    let address: string;
-    let secret: string | null;
     let text: string;
     try {
       if (!this.box || !body) throw new Error("nothing to send");
+      text = this.box.open(body, forBody(id));
+    } catch {
+      return CANT_SEND;
+    }
+    return this.sendOnce(row, { delivery: id, body: text });
+  }
+
+  /** Sends something to the service's address, and says how it went. */
+  private async sendOnce(
+    row: OutgoingRow,
+    what: { delivery: string; body: string },
+  ): Promise<Outcome> {
+    let address: string;
+    let secret: string | null;
+    try {
+      if (!this.box) throw new Error("nothing to open it with");
       address = this.box.open(row.address_sealed, forAddress(row.id));
       secret =
         row.secret_sealed &&
         this.box.open(row.secret_sealed, forSecret(row.id));
-      text = this.box.open(body, forBody(id));
     } catch {
-      const why =
-        "this server can't open the service's address any more. Whoever made the webhook has to enter it again.";
-      return { is: "refused", status: null, why };
+      return CANT_SEND;
     }
-    return deliver(address, secret, { delivery: id, body: text }, this.net);
+    return deliver(address, secret, what, this.net);
   }
 
   private get net(): Pick<Sending, "named" | "find"> {
     return { named: this.deps.named, find: this.deps.lookUp };
-  }
-
-  private sendTo(box: Keys, row: OutgoingRow, told: Told): Promise<Outcome> {
-    return deliver(
-      box.open(row.address_sealed, forAddress(row.id)),
-      row.secret_sealed && box.open(row.secret_sealed, forSecret(row.id)),
-      { delivery: told.delivery, body: bodyOf(told) },
-      this.net,
-    );
   }
 
   private async showTaken(

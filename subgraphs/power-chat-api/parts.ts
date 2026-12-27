@@ -316,6 +316,7 @@ export abstract class ChatParts extends Subgraph implements ChatApi {
           messages: this.messages,
           telling: this.telling,
           hearing: () => this.hearing,
+          reading: () => this.outgoing.reading,
         }),
     );
   }

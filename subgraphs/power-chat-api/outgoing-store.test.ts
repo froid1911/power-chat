@@ -87,6 +87,8 @@ it("adds what is new to the tables of 1.18.6, and keeps their rows", async () =>
   await setUpOutgoing(db);
   await db.schema.dropTable("write_requests").execute();
   await db.schema.dropTable("service_keys").execute();
+  await db.schema.dropTable("service_events").execute();
+  await db.schema.dropTable("service_reading").execute();
   for (const [table, column] of [
     ...LATER.webhook.map((name) => ["outgoing_webhooks", name] as const),
     ...LATER.delivery.map((name) => ["outgoing_deliveries", name] as const),
@@ -114,6 +116,10 @@ it("adds what is new to the tables of 1.18.6, and keeps their rows", async () =>
     ...{ answers: 2, counts_for: null },
   });
   expect(await db.selectFrom("write_requests").selectAll().execute()).toEqual(
+    [],
+  );
+  // No bot reads along anywhere after an update.
+  expect(await db.selectFrom("service_reading").selectAll().execute()).toEqual(
     [],
   );
   expect(await dueDeliveries(db, AT + 60_000, 9)).toMatchObject([
@@ -159,6 +165,32 @@ it("leaves nothing to do for 1.18.6 in what is over", async () => {
   expect(await dueDeliveries(db, AT + 1, 9)).toHaveLength(1);
   await endTelling(db, ended!);
   expect(await dueDeliveries(db, AT + 60_000, 9)).toEqual([]);
+});
+
+it("has nothing for 1.18.6 to send of what a bot reads along", async () => {
+  const world = await setUp();
+  const { id } = await world.make();
+  const { general: channelId } = world;
+  await world.ask("powerChatReadAlongOutgoingWebhook", ANN, {
+    ...{ serverId: "team", userId: ANN, webhookId: id, channelId },
+    ...{ on: true, isPrivate: false },
+  });
+  world.to.answers.push(503);
+  await world.post("read along");
+  const db = await world.db();
+  expect(
+    await db.selectFrom("service_events").select("result").execute(),
+  ).toEqual([{ result: "FAILED" }]);
+  // All tables that it knows, whatever is due in them.
+  for (const table of ["outgoing_deliveries", "outgoing_talks"] as const) {
+    expect(await db.selectFrom(table).selectAll().execute()).toEqual([]);
+  }
+  // It deletes a bot without knowing of these: they go with the next look.
+  await db.deleteFrom("outgoing_webhooks").execute();
+  await forgetOldOutgoing(db, Date.now());
+  for (const table of ["service_events", "service_reading"] as const) {
+    expect(await db.selectFrom(table).selectAll().execute()).toEqual([]);
+  }
 });
 
 it("lets one server tell the chat, and another one when that stopped", async () => {

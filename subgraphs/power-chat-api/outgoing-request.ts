@@ -14,17 +14,28 @@ export type Told = Omit<OrderBody, "version" | "chat" | "channel"> & {
   channelId: string;
 };
 
-const short = (text: string) => text.slice(0, MAX_MESSAGE_LENGTH);
+export const short = (text: string) => text.slice(0, MAX_MESSAGE_LENGTH);
+
+/** The chat and the channel, as each event names them. */
+export const placeIn = (
+  state: ServerState,
+  serverId: string,
+  channelId: string,
+) => ({
+  chat: { id: serverId, name: state.name },
+  channel: {
+    id: channelId,
+    name: state.channels.find(({ id }) => id === channelId)?.name ?? "",
+  },
+});
 
 export function bodyOf(told: Told): string {
   const { serverId, state, channelId, text, inReplyTo, ...rest } = told;
-  const channel = state.channels.find(({ id }) => id === channelId);
   const body: OrderBody = {
     version: BODY_VERSION,
     ...rest,
     text: short(text),
-    chat: { id: serverId, name: state.name },
-    channel: { id: channelId, name: channel?.name ?? "" },
+    ...placeIn(state, serverId, channelId),
     inReplyTo: inReplyTo && { ...inReplyTo, text: short(inReplyTo.text) },
   };
   return JSON.stringify(body);
