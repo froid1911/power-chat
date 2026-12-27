@@ -126,6 +126,16 @@ const PLACES: Record<string, Finder> = {
   },
 };
 
+/** A page that the app itself names: `?…` or `#…`. */
+export function placeAt(at: string): Place {
+  const { searchParams, hash } = new URL(at, "http://here");
+  const search = Object.fromEntries(searchParams);
+  return {
+    ...(Object.keys(search).length > 0 ? { search } : {}),
+    ...(hash ? { hash } : {}),
+  };
+}
+
 /** Where a document is shown; null if that takes a look at the document. */
 export function placeOf(
   kind: string | null,

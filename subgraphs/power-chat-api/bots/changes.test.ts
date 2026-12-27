@@ -6,10 +6,11 @@ import {
   type AssistantChange,
   ASSISTANTS,
   type ChangeCtx,
+  type ChangeDone,
 } from "./assistants.js";
 import type { ChangeMode } from "./change-modes.js";
 import { Changes } from "./changes.js";
-import { changeById } from "./changes-store.js";
+import { changeById, setUpChanges } from "./changes-store.js";
 import { isAllTheirs, planFrom } from "./changes-tool.js";
 import { type Asked, said, standIn } from "./stand-in.js";
 import { fillApps } from "./stand-in-apps.js";
@@ -43,6 +44,8 @@ async function setUp(modes: Modes = { add_note: "ASK" }) {
     revision: 1,
     plans: 0,
     run: null as ((ctx: ChangeCtx) => Promise<void>) | null,
+    /** Where the app leads on to afterwards. */
+    links: null as unknown,
   };
   const change = (
     name: string,
@@ -70,6 +73,7 @@ async function setUp(modes: Modes = { add_note: "ASK" }) {
           { id: "note-lease", title: "The lease" },
           { id: "note-nowhere", title: "Not there" },
         ],
+        links: app.links as ChangeDone["links"],
       };
     },
   });
@@ -230,6 +234,29 @@ describe("a change that a bot proposes", () => {
     expect(w.asked[0].system).toContain('  - In "Team vault": Do add_note\n');
   });
 
+  it("leads on into the app, and nowhere else", async () => {
+    const w = await setUp();
+    w.app.links = [
+      { label: "Join the call", at: "?meet=room-1" },
+      { label: "Elsewhere", at: "https://bad.example/?meet=room-1" },
+      { label: "Another app", at: "/d/other?meet=room-1" },
+      { label: "", at: "#nameless" },
+      { label: "In pieces", at: "?a=\nb" },
+      { label: "The meeting", at: "#/meeting/1" },
+      { label: "Third", at: "?a=3" },
+      { label: "One too many", at: "?a=4" },
+      "rubbish",
+    ];
+    const done = await w.decide(await w.proposed("dan"), "cleo");
+    const there = { driveId: "vault-1", kind: "" };
+    expect(done.documents).toEqual([
+      { id: "?meet=room-1", title: "Join the call", ...there },
+      { id: "#/meeting/1", title: "The meeting", ...there },
+      { id: "?a=3", title: "Third", ...there },
+      expect.objectContaining({ id: "note-lease" }),
+    ]);
+  });
+
   it("happens in the owner's name once somebody who may says yes", async () => {
     const w = await setUp();
     const id = await w.proposed("dan");
@@ -352,7 +379,9 @@ describe("a change that a bot proposes", () => {
     expect(last()).toMatch(/Add the note “Oak”.{0,6}: nobody has said yes yet/);
     await w.decide(id);
     await w.ask("general-id", "cleo", "@Fred and now?");
-    expect(last()).toMatch(/Add the note “Oak”.{0,6}: done\)/);
+    expect(last()).toMatch(
+      /Add the note “Oak”.{0,6}: somebody said yes, and it is done\. Its card says: .{0,6}It is in the vault, Cleo\./,
+    );
     expect(last()).not.toContain("?change=");
   });
 
@@ -633,6 +662,296 @@ describe("what can have changed before somebody says yes", () => {
       endsAt: null,
     });
     expect(w.ran).toEqual([]);
+  });
+});
+
+describe("an app that decides itself who may do a change", () => {
+  /** As Billing does: by role, and nobody may write to its drive. */
+  async function byRole(...roles: string[]) {
+    const w = await setUp();
+    const may = new Set(roles);
+    const asked: unknown[] = [];
+    const offer = w.offer();
+    registry.set("@test/vault", {
+      ...offer,
+      changes: offer.changes.map((change) => ({
+        ...change,
+        may: (who: string, todo: unknown) => {
+          asked.push(todo);
+          return Promise.resolve(may.has(who));
+        },
+      })),
+    });
+    w.vault.writers = new Set();
+    return { ...w, may, questions: asked };
+  }
+
+  const ONLY_THEY = /^Only somebody who .* may change this in .* can decide it/;
+
+  it("is asked instead of the right to write, for the owner and whoever decides", async () => {
+    const w = await byRole("ann", "cleo");
+    const id = await w.proposed();
+    expect(await w.see(id, "cleo")).toMatchObject({ mayDecide: true });
+    expect(await w.see(id, "dan")).toMatchObject({ mayDecide: false });
+    expect(await w.refusal(w.decide(id, "dan"))).toMatch(ONLY_THEY);
+    expect(w.ran).toEqual([]);
+    expect(await w.decide(id)).toMatchObject({ state: "DONE" });
+    // About exactly what would be done.
+    expect(w.questions.every((todo) => todo !== undefined)).toBe(true);
+  });
+
+  it("doesn't let the right to write count where the app says no", async () => {
+    const w = await byRole("ann");
+    w.vault.writers = new Set(["ann", "cleo"]);
+    const id = await w.proposed();
+    expect(await w.refusal(w.decide(id))).toMatch(ONLY_THEY);
+    expect(w.ran).toEqual([]);
+  });
+
+  it("proposes nothing that the owner may not do there", async () => {
+    const w = await byRole("cleo");
+    w.calls(["add_note", { title: "Oak", text: "An oak." }]);
+    await w.ask("general-id", "cleo", "@Fred write that down");
+    expect(w.idsIn()).toEqual([]);
+    expect(w.told[0]).toMatch(/responsible for you may not change that/);
+  });
+
+  it("does nothing once the owner lost the role", async () => {
+    const w = await byRole("ann", "cleo");
+    const id = await w.proposed();
+    w.may.delete("ann");
+    expect(await w.refusal(w.decide(id))).toMatch(
+      /^Ann, who answers for Fred, may not change this/,
+    );
+    expect(w.ran).toEqual([]);
+  });
+});
+
+describe("an app that goes on after a change", () => {
+  type Said = { state: string; text: string };
+  /** As Grant Management does: a page is read after its call was added. */
+  async function followed(...says: Array<Said | Error>) {
+    const w = await setUp();
+    const asked: unknown[] = [];
+    const offer = w.offer();
+    const goOn = () => {
+      registry.set("@test/vault", {
+        ...offer,
+        changes: offer.changes.map((change) => ({
+          ...change,
+          run: async (todo: unknown, ctx: ChangeCtx) => ({
+            ...(await change.run(todo, ctx)),
+            follow: { callId: "note-lease" },
+          }),
+          follow: (what: unknown) => {
+            asked.push(what);
+            const said = says.length > 1 ? says.shift() : says[0];
+            return said instanceof Error
+              ? Promise.reject(said)
+              : Promise.resolve(said);
+          },
+        })),
+      });
+    };
+    goOn();
+    const id = await w.proposed();
+    const done = await w.decide(id);
+    const later = async (ms: number, on = w.changes) => {
+      w.pass(ms);
+      await on.look();
+      return w.see(id, "cleo");
+    };
+    return { ...w, id, done, asked, later, goOn, questions: w.asked };
+  }
+  const WAITS = { state: "WAITING", text: "AI is reading the call." };
+  const READ = { state: "WELL", text: "Read: open until 10 Jan 2027." };
+  const STUCK = { state: "STUCK", text: "Couldn't be read. Paste its text." };
+
+  it("is asked until it is over, and the card says how it ended", async () => {
+    const w = await followed(WAITS, WAITS, READ);
+    // The change itself is done; the card goes on.
+    expect(w.done).toMatchObject({
+      state: "RUNNING",
+      result: "It is in the vault, Cleo.",
+      documents: [{ id: "note-lease" }],
+    });
+    expect(await w.later(1000)).toMatchObject({ result: w.done.result });
+    expect(w.asked).toEqual([]);
+    w.changesTold.length = 0;
+    expect(await w.later(3000)).toMatchObject({
+      state: "RUNNING",
+      result: WAITS.text,
+    });
+    // Nothing new, so nobody is told.
+    await w.later(5000);
+    expect(w.changesTold).toEqual([w.id]);
+    expect(await w.later(10_000)).toMatchObject({
+      state: "DONE",
+      result: READ.text,
+      documents: [{ id: "note-lease" }],
+    });
+    await w.later(DAY);
+    expect(w.asked).toEqual(Array(3).fill({ callId: "note-lease" }));
+    expect(w.ran).toHaveLength(1);
+  });
+
+  it("asks at growing distances, and not for ever", async () => {
+    const w = await followed(WAITS);
+    for (let s = 0; s < 20 * 60; s++) await w.later(1000);
+    expect(w.asked.length).toBeGreaterThan(8);
+    expect(w.asked.length).toBeLessThan(25);
+    expect(await w.see(w.id)).toMatchObject({
+      state: "FAILED",
+      result: `${WAITS.text} That took longer than I could wait: look into Team vault.`,
+    });
+  });
+
+  it("is known to the bot when somebody writes next, but only where all can open the app", async () => {
+    const w = await followed(STUCK);
+    expect(await w.later(5000)).toMatchObject({
+      state: "FAILED",
+      result: STUCK.text,
+    });
+    const last = async () => {
+      w.calls();
+      await w.ask("general-id", "cleo", "@Fred and now?");
+      return JSON.stringify(w.questions.at(-1)?.turns);
+    };
+    const told = await last();
+    expect(told).toContain("couldn't bring it to its end");
+    expect(told).toContain("Paste its text.");
+    w.vault.readers = new Set(["ann", "cleo"]);
+    expect(await last()).not.toContain("Paste its text.");
+  });
+
+  it("goes on after a restart, once, and also before the app is there", async () => {
+    const w = await followed(READ);
+    registry.clear();
+    // Two servers with nothing in common but the database.
+    const [one, two] = [1, 2].map(() => new Changes(w.deps, () => w.keys));
+    expect(await w.later(5000, one)).toMatchObject({ state: "RUNNING" });
+    w.goOn();
+    w.pass(10_000);
+    await Promise.all([one.look(), two.look()]);
+    expect(w.asked).toHaveLength(1);
+    expect(await w.see(w.id)).toMatchObject({
+      state: "DONE",
+      result: READ.text,
+    });
+  });
+
+  it("costs a server at rest nothing, and is taken over from one that is gone", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const w = await followed(READ);
+    let looks = 0;
+    const db = () => {
+      looks += 1;
+      return w.deps.db();
+    };
+    const other = new Changes({ ...w.deps, db }, () => w.keys);
+    // Nothing is followed yet as far as it knows, and it doesn't look again.
+    await w.db
+      .updateTable("bot_changes")
+      .set({ follow_at: null })
+      .where("id", "=", w.id)
+      .execute();
+    other.start();
+    await vi.advanceTimersByTimeAsync(20_000);
+    await other.settled();
+    expect(looks).toBe(1);
+    await vi.advanceTimersByTimeAsync(DAY);
+    await other.settled();
+    expect(looks).toBe(1);
+
+    // The server that did the change stopped right after it.
+    await w.db
+      .updateTable("bot_changes")
+      .set({ follow_at: new Date(w.deps.now()).toISOString() })
+      .where("id", "=", w.id)
+      .execute();
+    w.pass(2 * 60_000);
+    await other.one(w.by("cleo"), w.id);
+    await vi.advanceTimersByTimeAsync(10);
+    await other.settled();
+    expect(await other.one(w.by("cleo"), w.id)).toMatchObject({
+      state: "DONE",
+      result: READ.text,
+    });
+    // Once more, to see that nothing is left; then it rests.
+    await vi.advanceTimersByTimeAsync(3 * 60_000);
+    await other.settled();
+    const before = looks;
+    await vi.advanceTimersByTimeAsync(DAY);
+    expect(looks).toBe(before);
+    await other.stop();
+  });
+
+  it("goes on by itself while the server runs", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const w = await followed(WAITS, READ);
+    const on = new Changes(w.deps, () => w.keys);
+    on.start();
+    for (const ms of [15_000, 60_000, 60_000]) {
+      w.pass(ms);
+      await vi.advanceTimersByTimeAsync(ms);
+      await on.settled();
+    }
+    expect(w.asked).toHaveLength(2);
+    expect(await w.see(w.id)).toMatchObject({ result: READ.text });
+    await on.stop();
+  });
+
+  it("isn't asked any more once a right is gone", async () => {
+    for (const lose of [
+      (w: Awaited<ReturnType<typeof followed>>) =>
+        void (w.vault.writers = new Set(["cleo"])),
+      (w: Awaited<ReturnType<typeof followed>>) =>
+        void (w.vault.writers = new Set(["ann"])),
+      (w: Awaited<ReturnType<typeof followed>>) => w.set({ add_note: "OFF" }),
+    ]) {
+      const w = await followed(WAITS, READ);
+      await w.later(5000);
+      await lose(w);
+      expect(await w.later(10_000)).toMatchObject({
+        state: "FAILED",
+        result: expect.stringContaining("can't be followed") as string,
+      });
+      await w.later(60_000);
+      expect(w.asked).toHaveLength(1);
+    }
+  });
+
+  it("bears with one that fails now and then or says nonsense", async () => {
+    const nonsense = { state: "FINE", text: "x" };
+    const w = await followed(new Error("quicksilver"), nonsense, READ);
+    for (const ms of [5000, 10_000])
+      expect(await w.later(ms)).toMatchObject({
+        state: "RUNNING",
+        result: w.done.result,
+      });
+    expect(await w.later(20_000)).toMatchObject({ result: READ.text });
+  });
+
+  it("isn't followed when it gives nothing to ask with, as an older app", async () => {
+    const w = await setUp();
+    const id = await w.proposed();
+    expect(await w.decide(id)).toMatchObject({ state: "DONE" });
+    expect(await w.row(id)).toMatchObject({ reached: null, follow_at: null });
+  });
+
+  it("leaves a table that an earlier version writes to as before", async () => {
+    const w = await followed(WAITS);
+    const { reached, follow, follow_at, ...old } = await w.row(w.id);
+    expect([reached, follow, follow_at].every(Boolean)).toBe(true);
+    // What 1.18.7 shows meanwhile, and what it writes itself.
+    expect(old).toMatchObject({ state: "DONE", result: w.done.result });
+    await w.db
+      .insertInto("bot_changes")
+      .values({ ...old, id: "older" })
+      .execute();
+    expect(await w.row("older")).toMatchObject({ reached: null });
+    await setUpChanges(w.db);
+    expect(await w.row(w.id)).toMatchObject({ reached: "WAITING" });
   });
 });
 

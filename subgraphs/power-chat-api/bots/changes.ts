@@ -8,6 +8,10 @@
  * Switchboard, which checks each step. No right is kept from one moment for
  * the next: owner, whoever says yes, app and plan are looked at anew.
  *
+ * An app may go on by itself after a change, such as reading a page that was
+ * added. Then it is asked how that went, at growing distances and with the
+ * same rights looked at anew each time, until the card can say how it ended.
+ *
  * It happens once or not at all. The step from PROPOSED to RUNNING is one
  * change in the database, which only one of two clicks or servers can make.
  * From there it isn't tried again by itself, whatever goes wrong.
@@ -20,7 +24,12 @@ import {
 } from "../permissions.js";
 import { AppDoor, allOf, type AppLine } from "./apps.js";
 import { AppOffers, sentenceOf } from "./app-offers.js";
-import type { AssistantChange, ChangePlan } from "./assistants.js";
+import {
+  type AssistantChange,
+  assistantsHere,
+  type ChangePlan,
+  type ChangeReached,
+} from "./assistants.js";
 import { botMember } from "./author.js";
 import { modeOf } from "./change-modes.js";
 import { type Draft, isSamePlan } from "./changes-tool.js";
@@ -32,7 +41,9 @@ import {
   type ChangeState,
   dropChangesOf,
   dropProposal,
+  followed,
   moveChange,
+  moveFollowed,
   overdue,
   PLAN_GONE,
   serversWithChanges,
@@ -52,8 +63,19 @@ const RUN_MS = 60_000;
 const LOST_MS = 3 * 60_000;
 /** Whoever says yes waits this long to see what comes of it. */
 const WAIT_MS = 8_000;
+/** An app that goes on is asked after this, then after ever longer. */
+const FOLLOW_FIRST_MS = 3_000;
+const FOLLOW_MOST_MS = 2 * 60_000;
+/** So long, and what isn't over by then is left to people. */
+const FOLLOW_FOR_MS = 15 * 60_000;
+/** One that nobody asked about for so long was left by a server that stopped. */
+const FOLLOW_LOOK_MS = 60_000;
+/** After a start, so that the apps have left their offers. */
+const FOLLOW_START_MS = 15_000;
+const MOST_FOLLOW = 4_000;
 const MOST_RESULT = 500;
 const MOST_DOCUMENTS = 50;
+const MOST_LINKS = 3;
 
 /** Who looks at a change or decides it, in the place that it belongs to. */
 export type ChangesBy = {
@@ -62,6 +84,11 @@ export type ChangesBy = {
   actor: string;
 };
 
+/**
+ * A document of the app. Where it isn't one but a page of the app, its kind is
+ * empty and its id is what follows the address of the drive: an older chat on
+ * either side knows no other field.
+ */
 type Shown = { id: string; title: string; driveId: string; kind: string };
 /** All that it takes to do it, as it was found a moment ago. */
 type Able = {
@@ -86,11 +113,24 @@ const planOf = (row: BotChangeRow): ChangePlan => ({
   todo: JSON.parse(row.todo) as unknown,
 });
 
+/** How its card shows it: it is over once the app that goes on is, too. */
+const shownState = ({ state, reached }: BotChangeRow): ChangeState => {
+  if (state !== "DONE") return state;
+  if (reached === "WAITING") return "RUNNING";
+  return reached === "STUCK" ? "FAILED" : "DONE";
+};
+const REACHED = {
+  WAITING: "done, and the app is still going on with it",
+  WELL: "done",
+  STUCK: "done, but the app couldn't bring it to its end",
+} as const;
+const NOT_FOLLOWED = { follow: null, follow_at: null } as const;
+
 /** How a change stands, for the AI that proposed it. */
 const STANDS: Record<ChangeState, string> = {
   PROPOSED: "nobody has said yes yet, so nothing was changed",
   RUNNING: "it is being done right now",
-  DONE: "done",
+  DONE: "somebody said yes, and it is done",
   DECLINED: "somebody said no, so nothing was changed",
   FAILED: "it didn't work",
   UNKNOWN: "it was interrupted, and nobody knows whether it was done",
@@ -100,11 +140,30 @@ const STANDS: Record<ChangeState, string> = {
 export class Changes {
   /** What goes on beside the callers, for a clean end. */
   private readonly tasks = new Set<Promise<void>>();
+  private isOn = false;
+  private isStopped = false;
+  /** Only there while something is followed: a server at rest asks nothing. */
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private wakesAt = Infinity;
+  private looking: Promise<void> | null = null;
 
   constructor(
     private readonly deps: BotDeps,
     private readonly keys: () => Keys | null,
   ) {}
+
+  /** Goes on following what was followed before a restart. */
+  start(): void {
+    this.isOn = true;
+    this.wake(FOLLOW_START_MS);
+  }
+
+  async stop(): Promise<void> {
+    this.isOn = false;
+    this.isStopped = true;
+    clearTimeout(this.timer);
+    await this.settled();
+  }
 
   /** When nothing goes on any more. */
   async settled(): Promise<void> {
@@ -169,6 +228,8 @@ export class Changes {
         decided_at: null,
         result: null,
         documents: "[]",
+        reached: null,
+        ...NOT_FOLLOWED,
       };
       row.seal = this.sealOf(row);
       // Said once more, perhaps with something else in it: the newest counts.
@@ -211,15 +272,31 @@ export class Changes {
     });
   }
 
-  /** How changes stand, by their ids, for the AI. */
+  /**
+   * How changes stand, by their ids, for the AI. What came of one is said by
+   * its app, so it is only told where all who read the answer can open that.
+   */
   async stands(
     bot: BotRow,
     ids: readonly string[],
+    isOpen: (driveId: string) => Promise<boolean>,
   ): Promise<ReadonlyMap<string, string>> {
     const rows = await changesNamed(await this.deps.db(), bot.server_id, ids);
-    return new Map(
-      rows.map((row) => [row.id, STANDS[this.stateOf(row)]] as const),
-    );
+    const stands = new Map<string, string>();
+    for (const row of rows) {
+      this.takeOver(row);
+      const state = this.stateOf(row);
+      const stand =
+        state === "DONE" && row.reached ? REACHED[row.reached] : STANDS[state];
+      const isTold = row.result !== null && (await isOpen(row.drive_id));
+      stands.set(
+        row.id,
+        isTold
+          ? `${stand}. Its card says: ${JSON.stringify(row.result)}`
+          : stand,
+      );
+    }
+    return stands;
   }
 
   /**
@@ -271,6 +348,7 @@ export class Changes {
     const isOpen = await this.deps.apps
       .mayRead(row.drive_id, viewer)
       .catch(() => false);
+    this.takeOver(row);
     const { state } = row;
     const isProposed = state === "PROPOSED";
     const able = isProposed ? await this.ableFor(row, viewer) : null;
@@ -294,7 +372,7 @@ export class Changes {
           }))
         : [],
       careful: row.careful,
-      state,
+      state: shownState(row),
       at: row.at,
       endsAt: isProposed ? row.ends_at : null,
       mayDecide: able !== null && typeof able !== "string",
@@ -329,6 +407,7 @@ export class Changes {
   }
 
   async tidy(): Promise<void> {
+    this.wake(0);
     const db = await this.deps.db();
     const now = this.deps.now();
     const since = isoOf(now - LOST_MS);
@@ -367,14 +446,6 @@ export class Changes {
     if (!(await apps.mayRead(row.drive_id, actor))) {
       return `You can't open ${app}, so you can't decide this.`;
     }
-    const touches = JSON.parse(row.touches) as string[];
-    const mayAll = (id: string) =>
-      allOf(touches, (at) => apps.mayWrite(at, id));
-    if (!(await mayAll(actor))) {
-      return isSignedIn(actor)
-        ? `You may not change this in ${app} yourself, so you can't decide it.`
-        : `Only somebody who is signed in and may change this in ${app} can decide it.`;
-    }
     const db = await this.deps.db();
     const bot = await botById(db, row.bot_id);
     if (!bot) return `${botName} was deleted.`;
@@ -396,6 +467,13 @@ export class Changes {
     const found = offers.changeIn(row.drive_id, row.name);
     if (!found) {
       return `${botName} may not change this in ${app} from here any more.`;
+    }
+    const { line, change } = found;
+    const mayAll = (id: string) => offers.mayDo(line, change, planOf(row), id);
+    if (!(await mayAll(actor))) {
+      return isSignedIn(actor)
+        ? `You may not change this in ${app} yourself, so you can't decide it.`
+        : `Only somebody who is signed in and may change this in ${app} can decide it.`;
     }
     if (!(await mayAll(bot.owner))) {
       return `${nameIn(chat, bot.owner) ?? bot.owner_name}, who answers for ${botName}, may not change this in ${app} any more.`;
@@ -543,7 +621,7 @@ export class Changes {
       }
       // Reading takes a while, and a right can end meanwhile.
       const mayStill = await allOf([row.owner, actor], (id) =>
-        allOf(planned.touches, (at) => apps.mayWrite(at, id)),
+        offers.mayDo(line, change, planned, id),
       );
       if (!mayStill) {
         return await failed(
@@ -580,7 +658,18 @@ export class Changes {
         },
       );
       const { text, documents } = await this.cameOf(row, got);
-      await this.end(row, "DONE", { result: text, documents }, ["RUNNING"]);
+      const what = change.follow && followIn(got);
+      const goesOn = what
+        ? {
+            reached: "WAITING" as const,
+            follow: what,
+            follow_at: isoOf(this.deps.now() + FOLLOW_FIRST_MS),
+          }
+        : {};
+      await this.end(row, "DONE", { result: text, documents, ...goesOn }, [
+        "RUNNING",
+      ]);
+      if (what) this.wake(FOLLOW_FIRST_MS);
     } catch (error) {
       this.deps.warn(`a bot's change didn't work: ${reasonOf(error)}`);
       if (isTooLong) {
@@ -598,19 +687,119 @@ export class Changes {
     }
   }
 
+  // ── what the app goes on with ───────────────────────────────────────────
+
+  /** Asks the apps that are due how it went; one look at a time. */
+  look(): Promise<void> {
+    this.looking ??= this.aside("following bots' changes", () =>
+      this.lookNow(),
+    ).finally(() => {
+      this.looking = null;
+    });
+    return this.looking;
+  }
+
+  /** Looks after so long, or earlier when that was asked for already. */
+  private wake(inMs: number): void {
+    const at = Date.now() + inMs;
+    if (!this.isOn || at >= this.wakesAt) return;
+    clearTimeout(this.timer);
+    this.wakesAt = at;
+    this.timer = setTimeout(() => {
+      this.wakesAt = Infinity;
+      // A look that goes on already may have missed what this one is for.
+      void (this.looking ?? Promise.resolve()).then(() => this.look());
+    }, inMs);
+    this.timer.unref();
+  }
+
+  /** The server that followed it may be gone: whoever sees its card goes on. */
+  private takeOver({ reached, follow_at }: BotChangeRow): void {
+    const isLeft =
+      reached === "WAITING" &&
+      Date.parse(follow_at ?? "") < this.deps.now() - FOLLOW_LOOK_MS;
+    if (isLeft) this.wake(0);
+  }
+
+  private async lookNow(): Promise<void> {
+    try {
+      const next = await this.askDue();
+      if (next !== null) this.wake(next);
+    } catch (error) {
+      this.wake(FOLLOW_LOOK_MS);
+      throw error;
+    }
+  }
+
+  /** Asks about all that are due; gives how long the next has, if there is one. */
+  private async askDue(): Promise<number | null> {
+    const db = await this.deps.db();
+    let next: number | null = null;
+    for (const row of await followed(db)) {
+      if (this.isStopped) return null;
+      const now = this.deps.now();
+      const due = Date.parse(row.follow_at ?? "") - now;
+      if (due > 0) {
+        next = Math.min(next ?? due, due);
+        continue;
+      }
+      const since = now - Date.parse(row.decided_at ?? row.at);
+      const pause = Math.min(
+        FOLLOW_MOST_MS,
+        Math.max(FOLLOW_FIRST_MS, since / 2),
+      );
+      next = Math.min(next ?? pause, pause);
+      // Whoever moves it on asks: a server that stops now leaves it to the next.
+      const follow_at = isoOf(now + pause);
+      if (!(await moveFollowed(db, row, { follow_at }))) continue;
+      await this.follow({ ...row, follow_at }, since >= FOLLOW_FOR_MS);
+    }
+    return next;
+  }
+
+  private async follow(row: BotChangeRow, isLast: boolean): Promise<void> {
+    const { app_name: app } = row;
+    let reached: ChangeReached;
+    try {
+      const able = await this.lookedAt(row, row.decided_by ?? row.owner);
+      if (typeof able === "string") {
+        // Right after a restart an app may not have left its offer yet.
+        if (!isOffered(row.name)) throw new Error("its app isn't there");
+        reached = {
+          state: "STUCK",
+          text: `It was done, but what came of it can't be followed from here any more. Look into ${app}.`,
+        };
+      } else {
+        const { offers, line, change } = able;
+        const what = JSON.parse(row.follow ?? "null") as unknown;
+        reached = reachedFrom(await offers.followed(line, change, what));
+      }
+    } catch (error) {
+      this.deps.warn(`a bot's change couldn't be followed: ${reasonOf(error)}`);
+      if (!isLast) return;
+      reached = { state: "WAITING", text: "It was done." };
+    }
+    const isOver = reached.state !== "WAITING";
+    const isLeft = !isOver && isLast;
+    const result = isLeft
+      ? `${reached.text} That took longer than I could wait: look into ${app}.`
+      : reached.text;
+    if (!isOver && !isLeft && result === row.result) return;
+    const moved = await moveFollowed(await this.deps.db(), row, {
+      result,
+      reached: isLeft ? "STUCK" : reached.state,
+      ...(isOver || isLeft ? NOT_FOLLOWED : {}),
+    });
+    if (moved) this.tell(row);
+  }
+
   /** What an app says that it has done, of what is really there. */
   private async cameOf(
     row: BotChangeRow,
     got: unknown,
   ): Promise<{ text: string; documents: string }> {
-    const { text, documents } = (got ?? {}) as Record<string, unknown>;
-    const said =
-      typeof text === "string"
-        ? text
-            .replace(/[\p{C}\s]+/gu, " ")
-            .trim()
-            .slice(0, MOST_RESULT)
-        : "";
+    const { text, documents, links } = (got ?? {}) as Record<string, unknown>;
+    const said = resultFrom(text);
     const types = await this.deps.apps
       .documentsIn(row.drive_id)
       .catch(() => new Map<string, string>());
@@ -629,7 +818,8 @@ export class Changes {
           ]
         : [];
     });
-    return { text: said || "Done.", documents: JSON.stringify(shown) };
+    const all = [...linksFrom(links, row.drive_id), ...shown];
+    return { text: said || "Done.", documents: JSON.stringify(all) };
   }
 
   /** It is over, unless it isn't in one of these states any more. */
@@ -648,6 +838,47 @@ export class Changes {
     this.deps.changeTold(place_id, channel_id, message_id, id);
   }
 }
+
+/** A sentence of an app, as a card shows it. */
+/** Only within the app: it says what follows its own address, and nothing before. */
+const linksFrom = (links: unknown, driveId: string): Shown[] =>
+  (Array.isArray(links) ? (links as unknown[]) : [])
+    .flatMap((one): Shown[] => {
+      const { label, at } = (one ?? {}) as Record<string, unknown>;
+      const title = resultFrom(label).slice(0, 40);
+      return title && typeof at === "string" && /^[?#][!-~]{1,250}$/.test(at)
+        ? [{ id: at, title, driveId, kind: "" }]
+        : [];
+    })
+    .slice(0, MOST_LINKS);
+
+const resultFrom = (text: unknown): string =>
+  typeof text === "string"
+    ? text
+        .replace(/[\p{C}\s]+/gu, " ")
+        .trim()
+        .slice(0, MOST_RESULT)
+    : "";
+
+/** What an app wants to be asked with; null when it is done with it. */
+function followIn(got: unknown): string | null {
+  const { follow } = (got ?? {}) as { follow?: unknown };
+  const json = JSON.stringify(follow ?? null);
+  return json === "null" || json.length > MOST_FOLLOW ? null : json;
+}
+
+function reachedFrom(given: unknown): ChangeReached {
+  const { state, text } = (given ?? {}) as Partial<ChangeReached>;
+  const said = resultFrom(text);
+  if ((state !== "WAITING" && state !== "WELL" && state !== "STUCK") || !said)
+    throw new Error("its answer has another shape");
+  return { state, text: said };
+}
+
+const isOffered = (name: string) =>
+  assistantsHere(() => undefined).some(({ changes = [] }) =>
+    changes.some((change) => change.name === name),
+  );
 
 const nobodyKnows = ({ app_name }: BotChangeRow) =>
   `It was interrupted, and nobody knows whether it was done. Look into ${app_name} before you ask for it again.`;

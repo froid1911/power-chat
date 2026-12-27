@@ -5,7 +5,6 @@
  * and the settings has to know that.
  */
 import type { BotFace, ChatApi } from "./api.js";
-import { isBot } from "./bot-ids.js";
 import { mentionHandle } from "./mentions.js";
 import type {
   OutgoingHere,
@@ -268,12 +267,6 @@ export const servicesIn = (
     (bot): bot is ServiceBot =>
       bot.kind === "SERVICE" && listensIn(bot, channelId),
   );
-
-/** Whether an author is a bot, of either kind. */
-export const isAnyBot = (
-  authorId: string,
-  known: ReadonlyMap<string, KnownBot>,
-): boolean => isBot(authorId) || known.has(authorId);
 
 /** Someone who wrote or reacted, with what gives a service away. */
 type Said = {

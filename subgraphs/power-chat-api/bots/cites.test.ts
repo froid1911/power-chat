@@ -90,6 +90,15 @@ it("takes a mark with one bracket on each side for one, if it was given", () => 
   expect(write(others).content).toBe(others);
 });
 
+it("drops a mark that says there is nothing to name, and no other words", () => {
+  for (const mark of ["none", "None", "n/a", "no record", "", "–"])
+    expect(write(`There is no lead yet [[${mark}]].`).content).toBe(
+      "There is no lead yet.",
+    );
+  const said = "The note is called [[None of these]], and `x[[0]]` is code.";
+  expect(write(said).content).toBe(said);
+});
+
 it("drops what wasn't given, and links that the AI made up", () => {
   expect(write("So it is [[d9]]. [Look](doc:nothing) [[d9,d8]]").content).toBe(
     "So it is. Look",

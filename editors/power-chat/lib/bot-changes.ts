@@ -79,8 +79,9 @@ export function outcomeOf(change: BotChange): string {
   if (isTooLate(change))
     return "Nobody decided in time, so nothing was changed.";
   switch (state) {
+    // The app may go on by itself after it, and say how far it is.
     case "RUNNING":
-      return "It is being done…";
+      return result ?? "It is being done…";
     case "DONE":
       return result ?? "Done.";
     case "DECLINED":

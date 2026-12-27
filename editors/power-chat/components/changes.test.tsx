@@ -99,6 +99,10 @@ describe("the card", () => {
     expect(card(change({ careful: true }))).toContain(
       "Look closely: this can't simply be undone.",
     );
+    // Afterwards there is nothing left to look at before saying yes.
+    expect(
+      card(change({ ...decided, careful: true, state: "DONE" })),
+    ).not.toContain("Look closely");
   });
 
   it("tells the others who can decide", () => {
@@ -119,6 +123,10 @@ describe("the card", () => {
       return html;
     };
     expect(after({ state: "RUNNING" })).toContain("It is being done…");
+    // The app goes on by itself, and says how far it is.
+    expect(
+      after({ state: "RUNNING", result: "AI is reading the call." }),
+    ).toContain("AI is reading the call.");
     const documents = [
       { id: "n1", title: "Three talks", driveId: "vault1", kind: "bai/source" },
     ];
@@ -133,13 +141,36 @@ describe("the card", () => {
     expect(no).toContain("Nothing was changed.");
     expect(no).toContain("Declined by Ann");
     const why = "The note was changed meanwhile, so nothing happened.";
-    expect(after({ state: "FAILED", result: why })).toContain(why);
+    const failed = after({ state: "FAILED", result: why });
+    expect(failed).toContain(why);
+    expect(failed).not.toContain(">!</span>");
+    // Done, but the app couldn't go on: a sign of its own.
+    expect(after({ state: "FAILED", result: why, documents })).toContain(
+      ">!</span>",
+    );
     expect(after({ state: "UNKNOWN" })).toContain("nobody knows whether");
     expect(after({ state: "EXPIRED" })).toContain("Nobody decided in time");
     // Its time is over, and the server hasn't said so yet.
     expect(after({ endsAt: "2026-01-01T10:00:00.000Z" })).toContain(
       "Nobody decided in time",
     );
+  });
+
+  it("leads into a call that came of it, before the documents", () => {
+    const documents = [
+      {
+        id: "?meet=room-1",
+        title: "Join the call",
+        driveId: "vault1",
+        kind: "",
+      },
+      { id: "n1", title: "Three talks", driveId: "vault1", kind: "bai/source" },
+    ];
+    const html = card(change({ ...decided, state: "DONE", documents }));
+    expect(html).toMatch(
+      /<a href="\/d\/vault1[^"]*\?meet=room-1"[^>]*>Join the call<\/a>/,
+    );
+    expect(html).toMatch(/<a href="\/d\/vault1\/n1"[^>]*>.*Three talks/);
   });
 
   it("shows six of many, and says how many more there are", () => {
