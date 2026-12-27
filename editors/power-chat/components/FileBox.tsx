@@ -296,7 +296,7 @@ export function FileBox({
     >
       {/* A line shows how far it goes: a page could look like a message. */}
       <div
-        className={`relative rounded outline-1 outline-offset-4 group-hover/file:outline-[var(--pc-line)]! group-has-[:focus-visible]/file:outline-[var(--pc-line)]! ${
+        className={`relative rounded outline-1 outline-offset-4 group-hover/file:outline-[var(--pc-line)]! group-has-[[data-pointed]]/file:outline-[var(--pc-line)]! group-has-[:focus-visible]/file:outline-[var(--pc-line)]! ${
           run.running ? "outline-[var(--pc-line)]" : "outline-transparent"
         }`}
       >

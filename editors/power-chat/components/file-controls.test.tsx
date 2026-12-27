@@ -124,7 +124,11 @@ describe("what lies on top of a file", () => {
     expect(bar).toContain("opacity-0");
     // Hidden, it takes no click from the page below it.
     expect(html).toContain('<div class="pointer-events-none absolute');
-    for (const when of ["group-hover/file", "group-has-[:focus-visible]/file"])
+    for (const when of [
+      "group-hover/file",
+      "group-has-[[data-pointed]]/file",
+      "group-has-[:focus-visible]/file",
+    ])
       for (const what of ["opacity-100!", "pointer-events-auto!"])
         expect(bar).toContain(`${when}:${what}`);
     expect(html).toContain("a.html");

@@ -100,7 +100,7 @@ export function FileControls({
             className={`m-2 flex max-w-[calc(100%-16px)] items-center rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)] p-0.5 shadow-lg transition-opacity duration-100 ${
               menu || said || inFrame
                 ? "pointer-events-auto"
-                : "opacity-0 group-hover/file:pointer-events-auto! group-hover/file:opacity-100! group-has-[:focus-visible]/file:pointer-events-auto! group-has-[:focus-visible]/file:opacity-100!"
+                : "opacity-0 group-hover/file:pointer-events-auto! group-hover/file:opacity-100! group-has-[[data-pointed]]/file:pointer-events-auto! group-has-[[data-pointed]]/file:opacity-100! group-has-[:focus-visible]/file:pointer-events-auto! group-has-[:focus-visible]/file:opacity-100!"
             }`}
           >
             <span className="flex min-w-0 items-baseline gap-2 px-2 text-[12.5px]">

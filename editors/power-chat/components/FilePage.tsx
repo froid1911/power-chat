@@ -15,6 +15,7 @@ import {
 } from "../lib/page-height.js";
 import { isDark, themeFor } from "../lib/page-theme.js";
 import { askMenu, menuIn } from "../lib/page-menu.js";
+import { pointedIn, sayPointed } from "../lib/page-pointed.js";
 import { type Wants, wantsOf } from "../lib/page-wants.js";
 import { loadPart } from "../lib/load-part.js";
 import type { Shown } from "../lib/readers/read.js";
@@ -36,7 +37,7 @@ const HEAD = `<meta http-equiv="Content-Security-Policy" content="${POLICY}"><me
  */
 function headInMessage(): string {
   const word = crypto.getRandomValues(new Uint32Array(4)).join("-");
-  const scripts = [fitEdges, sayHeight, findPlaces, askMenu]
+  const scripts = [fitEdges, sayHeight, findPlaces, askMenu, sayPointed]
     .map((ours) => `<script nonce="${word}">(${ours.toString()})()</script>`)
     .join("");
   return `${HEAD.replace("'none'; ", () => `'none'; script-src 'nonce-${word}'; `)}<style>html{scrollbar-width:none}@media(pointer:coarse){html{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}}</style>${scripts}`;
@@ -241,6 +242,16 @@ export const PageView = memo(function PageView({
       if (!el?.contentWindow || source !== el.contentWindow) return;
       const height = heightIn(data);
       if (height !== null) onHeight(height);
+      const pointed = pointedIn(data);
+      // FileControls.tsx looks for this.
+      if (pointed !== null) el.toggleAttribute("data-pointed", pointed);
+      // A page may never hear that the mouse has left it. The chat does.
+      if (pointed)
+        document.addEventListener(
+          "mousemove",
+          () => el.removeAttribute("data-pointed"),
+          { once: true },
+        );
       const at = menuIn(data);
       if (!at) return;
       // As if the frame were a part of the message.
