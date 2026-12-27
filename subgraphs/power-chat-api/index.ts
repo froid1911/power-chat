@@ -24,6 +24,7 @@ import { KeyBox } from "./bot-ai/index.js";
 import { botAppEntries } from "./bots-graphql/apps.js";
 import { botDirectoryEntries } from "./bots-graphql/directory.js";
 import { botJobEntries } from "./bots-graphql/jobs.js";
+import { botTriggerEntries } from "./bots-graphql/triggers.js";
 import { botKeyEntries } from "./bots-graphql/keys.js";
 import { botEntries } from "./bots-graphql/settings.js";
 import { botTaskEntries } from "./bots-graphql/tasks.js";
@@ -148,6 +149,8 @@ export class PowerChatApiSubgraph extends ChatParts {
         `[power-chat] there are no bots: ${(error as Error).message}`,
       );
     }
+    // What came in meanwhile is noted already.
+    if (this.bots.isOn) this.hookHost.gathering.start();
     await this.hearing.start();
   }
 
@@ -160,6 +163,7 @@ export class PowerChatApiSubgraph extends ChatParts {
     this.tending.stopTending();
     this.paths.close();
     await this.webhooks.stop();
+    await this.hookHost.gathering.stop();
     await this.hearing.stop();
     await this.outgoing.stop();
     await this.bots.stop();
@@ -183,6 +187,7 @@ export class PowerChatApiSubgraph extends ChatParts {
       ...botDirectoryEntries(chat),
       ...botAppEntries(chat),
       ...botJobEntries(chat),
+      ...botTriggerEntries(chat),
       ...botTaskEntries(chat),
       ...botKeyEntries(chat),
       ...accessEntries(chat),

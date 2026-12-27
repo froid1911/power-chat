@@ -13,6 +13,14 @@ import { isBefore, isOnPage } from "./reading.js";
 import { standInApps } from "./stand-in-apps.js";
 import { BOTS_NAMESPACE, type BotsDB, setUpBots } from "./store.js";
 import type { MadeFile } from "./turn.js";
+import { TRIGGERS } from "./triggers.js";
+import {
+  EVENTS_NAMESPACE,
+  type EventsDB,
+  setUpEvents,
+} from "../events/event-store.js";
+import { GATHER_MS, Gathering } from "../events/gathering.js";
+import type { HookFacts } from "../webhooks.js";
 
 const { actions, reducer, utils } = ChatServer;
 type Action = Parameters<typeof reducer>[1];
@@ -115,6 +123,18 @@ export async function standIn() {
   const store = createTestRelationalDb();
   const db = await store.createNamespace<BotsDB>(BOTS_NAMESPACE);
   await setUpBots(db);
+  const eventsDb = await store.createNamespace<EventsDB>(EVENTS_NAMESPACE);
+  await setUpEvents(eventsDb);
+  /** The incoming webhooks of the chat, by their ids. */
+  const hooks = new Map<string, HookFacts>();
+  const gathering = new Gathering({
+    db: () => Promise.resolve(eventsDb),
+    now: () => clock,
+    followers: () => ({ [TRIGGERS]: bots.triggers }),
+    canPost: () => world.canPost,
+    find: (ids) => deps.find(ids),
+    warn: (text) => void warnings.push(text),
+  });
   const apps = standInApps();
   const world = {
     /** What the AI does with a question. */
@@ -129,6 +149,8 @@ export async function standIn() {
     gone: false,
     /** How often the chat was read. */
     chatReads: 0,
+    provesPeople: true,
+    hasWebhooks: true,
   };
   const change = (list: readonly Action[]) => {
     document = list.reduce(applied, document);
@@ -318,6 +340,10 @@ export async function standIn() {
     },
     jobsChanged: (_, channelId) => void jobsChanged.push(channelId),
     changeTold: (_, __, ___, id) => void changesTold.push(id),
+    provesPeople: () => world.provesPeople,
+    hasWebhooks: () => world.hasWebhooks,
+    hook: (id) => Promise.resolve(hooks.get(id) ?? null),
+    events: () => gathering,
     tell: (work) => void works.push({ ...work }),
     changed: () => undefined,
     lock: async (key, task) => {
@@ -343,6 +369,7 @@ export async function standIn() {
   };
   const bots = new Bots(deps);
   await bots.start(keys);
+  gathering.start();
   /** What `post` told them, which they may still be hearing of. */
   const heard = new Set<Promise<void>>();
   const settled = bots.settled.bind(bots);
@@ -355,6 +382,7 @@ export async function standIn() {
   const close = async () => {
     if (isClosed) return;
     isClosed = true;
+    await gathering.stop();
     await bots.stop();
     await store.destroy();
   };
@@ -391,6 +419,41 @@ export async function standIn() {
     };
     messages.push(message);
     return message;
+  };
+  /** A webhook that writes into a channel, as its administrator made it. */
+  const makeHook = (more: Partial<HookFacts> = {}): HookFacts => {
+    const id = more.id ?? `hook${hooks.size + 1}`;
+    const channelId = more.channelId ?? "general-id";
+    const seals = { ADDRESS: id, CHANNEL: channelId, SIGNATURE: "", OWNER: "" };
+    const facts: HookFacts = {
+      ...{ id, serverId: "team", name: "Grafana", channelId, standing: "ON" },
+      seals,
+      ...more,
+    };
+    hooks.set(id, facts);
+    return facts;
+  };
+  /** Something comes in through a webhook, as webhooks.ts has it written. */
+  const comeIn = async (hookId: string, content: string): Promise<string> => {
+    const channelId = hooks.get(hookId)?.channelId ?? "general-id";
+    const coming = {
+      ...{ id: `event-${++count}`, serverId: "team", channelId },
+      ...{ authorId: `webhook:${hookId}`, mayBeThere: false },
+    };
+    clock += 1000;
+    const isStored = await gathering.coming(coming);
+    const message = write(channelId, coming.authorId, content);
+    Object.assign(message, { id: coming.id, authorName: "Grafana" });
+    await isStored();
+    return coming.id;
+  };
+  /** So long later, whatever came in is looked at, and done. */
+  const later = async (ms = GATHER_MS) => {
+    clock += ms;
+    await gathering.look();
+    await bots.settled();
+    await gathering.look();
+    await bots.settled();
   };
   /** As a person who posts: the bots hear of it. */
   const post = (...args: Parameters<typeof write>): ReadMessage => {
@@ -495,6 +558,7 @@ export async function standIn() {
     blocked,
     asked,
     apps,
+    ...{ hooks, makeHook, comeIn, later, gathering, eventsDb },
     pass: (ms: number) => void (clock += ms),
     runs: (id: string) => bots.runs(by("ann"), id, null),
     /** All that the AI was given, as one text. */

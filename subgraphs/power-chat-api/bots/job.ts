@@ -1,6 +1,7 @@
 /** One question on its way through a bot's hands, as the server has it in mind. */
 import type { AskState } from "../bot-ai/types.js";
 import type { ConversationState } from "../conversations.js";
+import type { HeldEvent } from "./held-turn.js";
 import type { RunResult, WorkState } from "./kinds.js";
 import type { ReadMessage } from "./message.js";
 import type { BotRow, BotRunRow } from "./store.js";
@@ -26,12 +27,22 @@ export type Place = {
 export const isDirect = ({ conversation }: Pick<Place, "conversation">) =>
   conversation?.kind === "DIRECT";
 
+/** See held-turn.ts and held-answer.ts. */
+export type Held = {
+  /** What came in; null for a reply to an answer about that. */
+  event: (HeldEvent & { left: number }) | null;
+  /** The addresses that were in it: no others become links. */
+  known: ReadonlySet<string>;
+};
+
 /** Who answers what, and where. */
 export type Scene = {
   row: BotRow;
   place: Place;
-  /** Null for a standing job. */
+  /** Null for what nobody asked for. */
   question: ReadMessage | null;
+  /** Set where strangers may have written what it is about. */
+  held: Held | null;
   /** Whether whoever asks in a channel may write to the bot directly, too. */
   alsoDirectly: boolean;
 };

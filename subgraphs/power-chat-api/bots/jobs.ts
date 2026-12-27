@@ -10,7 +10,6 @@ import { createHash } from "node:crypto";
 import { generateId } from "document-model";
 import { GraphQLError } from "graphql";
 import { plainText } from "../../../editors/power-chat/lib/message-text.js";
-import type { ConversationState } from "../conversations.js";
 import {
   can,
   isMember,
@@ -42,15 +41,9 @@ import {
   timeKey,
 } from "./jobs-tool.js";
 import type { JobEnd, StandingJob } from "./kinds.js";
-import { answersIn } from "./reach.js";
-import {
-  hasAi,
-  hasOwner,
-  mayAsk,
-  mayWriteTo,
-  whyNotInGroup,
-} from "./standing.js";
-import { botById, type BotRow, channelsOf, runById } from "./store.js";
+import { type Obstacle, obstacleFor } from "./obstacles.js";
+import { mayAsk } from "./standing.js";
+import { botById, type BotRow, runById } from "./store.js";
 import {
   checkedWhen,
   firstOf,
@@ -104,12 +97,6 @@ export type JobsEngine = {
     userId: string,
     runId: string,
   ): Promise<boolean | null>;
-};
-
-/** Why a job stands still. What it is about says who can help. */
-type Obstacle = {
-  about: "GONE" | "BOT" | "PLACE" | "PERSON";
-  why: string;
 };
 
 const NO_JOB = "JOB_NOT_FOUND";
@@ -433,82 +420,10 @@ export class Jobs {
   // ── whether it may ──────────────────────────────────────────────────────
 
   /** What keeps a job from running, or null. */
-  private async obstacleTo(row: BotJobRow): Promise<Obstacle | null> {
-    const gone = (why: string): Obstacle => ({ about: "GONE", why });
-    const { made_by: maker, server_id: serverId, place_id: placeId } = row;
-    const db = await this.deps.db();
-    const bot = await botById(db, row.bot_id);
-    if (!bot) return gone("The bot was deleted.");
-    const state = await this.deps.chat(serverId);
-    if (!state) return gone("The chat was deleted.");
-    const memberId = botMember(bot.id);
-    const ofBot = (why: string): Obstacle => ({ about: "BOT", why });
-    const ofPlace = (why: string): Obstacle => ({ about: "PLACE", why });
-    const ofPerson = (why: string): Obstacle => ({ about: "PERSON", why });
-    let conversation: ConversationState | null = null;
-    if (placeId !== serverId) {
-      conversation = await this.deps.conversation(placeId);
-      if (!conversation) return gone("The conversation is gone.");
-    } else if (!state.channels.some((c) => c.id === row.channel_id)) {
-      return gone("The channel was deleted.");
-    }
-    if (bot.paused || !isMember(state, memberId)) {
-      return ofBot("The bot is paused.");
-    }
-    if (!hasOwner(state, bot, await this.deps.isShutOut(serverId, bot.owner))) {
-      return ofBot(
-        "Whoever was responsible for the bot is no longer an administrator. Another administrator has to take it over.",
-      );
-    }
-    if (!hasAi(bot)) return ofBot("The bot has no AI yet.");
-    const name = nameIn(state, maker) ?? row.made_by_name;
-    if (
-      !isMember(state, maker) ||
-      (await this.deps.isShutOut(serverId, maker))
-    ) {
-      return ofPerson(`${name} set it up and isn't in the chat any more.`);
-    }
-    if (!maySetUp(row.kind, maker, bot, state)) {
-      return ofPerson(`${name} set it up and is no administrator any more.`);
-    }
-    if (conversation) {
-      if (!conversation.participants.some(({ id }) => id === maker)) {
-        return ofPerson(`${name} isn't in the conversation any more.`);
-      }
-      const channels = await channelsOf(db, [bot.id]);
-      if (conversation.kind === "GROUP") {
-        const listed = channels.find((c) => c.channel_id === placeId);
-        const why = whyNotInGroup(bot, maker, conversation, listed);
-        return why ? ofPlace(why) : null;
-      }
-      if (!mayWriteTo(bot, maker, state, channels)) {
-        return ofPerson(`${name} may not write to the bot directly.`);
-      }
-      return (await this.deps.isBlocked(conversation, maker))
-        ? ofPlace("Nothing gets through between them.")
-        : null;
-    }
-    if (!mayAsk(bot, maker)) return ofPerson(`${name} may not ask this bot.`);
-    if (!visibleChannelIds(state, maker).has(row.channel_id)) {
-      return ofPerson(`${name} set it up and can't open the channel any more.`);
-    }
-    const listed = (await channelsOf(db, [bot.id])).find(
-      (c) => c.channel_id === row.channel_id,
+  private obstacleTo(row: BotJobRow): Promise<Obstacle | null> {
+    return obstacleFor(this.deps, row, (bot, chat) =>
+      maySetUp(row.kind, row.made_by, bot, chat),
     );
-    if (!listed || !visibleChannelIds(state, memberId).has(row.channel_id)) {
-      return ofPlace("The bot isn't in this channel.");
-    }
-    if (!visibleChannelIds(state, bot.owner).has(row.channel_id)) {
-      return ofBot(
-        "Whoever is responsible for the bot can't open the channel.",
-      );
-    }
-    if (listed.quiet) {
-      return ofPlace("The bot was told to be quiet in this channel.");
-    }
-    return answersIn(state, memberId, listed)
-      ? null
-      : ofPlace("The bot only reads this channel and writes nothing there.");
   }
 
   // ── what is shown ───────────────────────────────────────────────────────

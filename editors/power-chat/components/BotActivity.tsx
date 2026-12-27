@@ -159,7 +159,7 @@ function Row({ run, state }: { run: BotRun; state: ServerState }) {
           {resultText(run.result)}
         </span>
         <span className="min-w-0 truncate text-[var(--pc-text-2)] max-md:order-last! max-md:basis-full!">
-          {run.askerName} {where}
+          {run.byWebhook ? `A webhook ${where}` : `${run.askerName} ${where}`}
         </span>
         <time
           dateTime={run.at}

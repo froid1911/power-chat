@@ -1,39 +1,70 @@
-/** What a bot does by itself, at times that an administrator sets here. */
+/**
+ * What a bot does by itself, at times that an administrator sets here, or
+ * whenever a webhook writes.
+ */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { BotJob, BotJobInput } from "../lib/api.js";
+import type {
+  BotJob,
+  BotJobInput,
+  BotTrigger,
+  BotTriggerInput,
+  Webhook,
+} from "../lib/api.js";
 import { zoneHere } from "../lib/bot-jobs.js";
-import { useChatEvents, useJobs } from "../lib/chat.js";
+import { useChat, useChatEvents, useJobs } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
 import { useNames } from "../lib/profiles.js";
 import { visibleChannels } from "../lib/server.js";
 import type { BotPageProps } from "./bot-parts.js";
 import { outcomeOf } from "./JobCard.js";
 import { Facts, JobLast, JobState, JobTask, JobWhenLine } from "./JobFacts.js";
-import { JobForm } from "./JobForm.js";
+import { CHOICE, JobForm, look } from "./JobForm.js";
 import { Confirm, Note, useLeave } from "./settings-parts.js";
+import { MAX_TRIGGERS, TriggerForm, TriggerRow } from "./BotTriggers.js";
 import { GhostButton, PrimaryButton } from "./ui.js";
 import { ChannelName } from "./webhook-parts.js";
 
 export const MAX_JOBS = 10;
 const GATHER_MS = 300;
 
+/** What starts one. */
+const STARTS = {
+  TIME: "At a set time",
+  EVENT: "When something arrives",
+};
+type Start = keyof typeof STARTS;
+
 export function BotJobs(props: BotPageProps) {
   const { state, me, api, serverId, bot, run, busy } = props;
   const { memberId } = bot;
+  const { features } = useChat();
+  const hasTriggers = !!features?.botTriggers && features.webhooks;
+  /** Strangers start them: only where it is known who set them up. */
+  const offersTriggers = hasTriggers && !!features.checksIdentity;
   const { book } = useJobs();
   const [jobs, setJobs] = useState<BotJob[] | null>(null);
+  const [triggers, setTriggers] = useState<BotTrigger[]>([]);
+  const [hooks, setHooks] = useState<Webhook[]>([]);
   const [failed, setFailed] = useState(false);
   /** Which one is changed; one without an id is new. */
   const [editing, setEditing] = useState<{ id: string | null } | null>(null);
+  const [start, setStart] = useState<Start>("TIME");
   const leave = useLeave();
   const add = useRef<HTMLButtonElement>(null);
   /** Counts what is changed here: a slower answer can't undo it. */
   const changes = useRef(0);
   const load = useCallback(async () => {
     const before = changes.current;
-    const all = await api.botJobs(serverId, zoneHere(), memberId);
-    if (before === changes.current) setJobs(all);
-  }, [api, serverId, memberId]);
+    const [all, triggers, hooks] = await Promise.all([
+      api.botJobs(serverId, zoneHere(), memberId),
+      hasTriggers ? api.botTriggers(serverId, memberId) : [],
+      hasTriggers ? api.webhooks(serverId, me.id) : [],
+    ]);
+    if (before !== changes.current) return;
+    setJobs(all);
+    setTriggers(triggers);
+    setHooks(hooks);
+  }, [api, serverId, memberId, me.id, hasTriggers]);
   const loadFirst = useCallback(() => {
     void run(load).then((ok) => setFailed(!ok));
   }, [run, load]);
@@ -74,12 +105,32 @@ export function BotJobs(props: BotPageProps) {
       setJobs((all) => all?.filter((j) => j.id !== id) ?? null);
       void book.refresh();
     });
+  const changeTrigger = (work: () => Promise<BotTrigger>) =>
+    run(async () => {
+      changes.current++;
+      const now = await work().finally(() => changes.current++);
+      setTriggers((all) =>
+        all.some(({ id }) => id === now.id)
+          ? all.map((one) => (one.id === now.id ? now : one))
+          : [...all, now],
+      );
+    });
+  const removeTrigger = (id: string) =>
+    run(async () => {
+      changes.current++;
+      await api.deleteBotTrigger(serverId, id).finally(() => changes.current++);
+      setTriggers((all) => all.filter((one) => one.id !== id));
+    });
   const close = () => {
     setEditing(null);
     requestAnimationFrame(() => add.current?.focus({ preventScroll: true }));
   };
   const save = (id: string | null) => (input: BotJobInput) =>
     void change(() => api.saveBotJob(serverId, id, input), !id).then(
+      (ok) => ok && close(),
+    );
+  const saveTrigger = (id: string | null) => (input: BotTriggerInput) =>
+    void changeTrigger(() => api.saveBotTrigger(serverId, id, input)).then(
       (ok) => ok && close(),
     );
   if (!jobs)
@@ -97,11 +148,53 @@ export function BotJobs(props: BotPageProps) {
     writes.has(id),
   );
   const count = jobs.filter(({ state }) => state !== "PROPOSED").length;
+  const isFull = {
+    TIME: count >= MAX_JOBS,
+    EVENT: triggers.length >= MAX_TRIGGERS,
+  };
+  const choice = offersTriggers ? (
+    <fieldset className="mb-3">
+      <legend className="mb-1.5 text-[13px] font-medium text-[var(--pc-text-2)]">
+        When it does it
+      </legend>
+      <div className="flex flex-wrap gap-1.5">
+        {(Object.keys(STARTS) as Start[]).map((one) => (
+          <button
+            key={one}
+            type="button"
+            aria-pressed={start === one}
+            disabled={isFull[one]}
+            className={`${CHOICE} px-3 py-1.5 ${look(start === one)}`}
+            onClick={() => start !== one && leave(() => setStart(one))}
+          >
+            {STARTS[one]}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  ) : undefined;
+  const triggerForm = (trigger: BotTrigger | null) => (
+    <TriggerForm
+      key={trigger?.id ?? "new"}
+      bot={bot}
+      state={state}
+      trigger={trigger}
+      choice={trigger ? undefined : choice}
+      hooks={hooks.filter(
+        ({ channelId, id }) =>
+          writes.has(channelId) || id === trigger?.webhookId,
+      )}
+      busy={busy}
+      onSave={saveTrigger(trigger?.id ?? null)}
+      onCancel={close}
+    />
+  );
   const form = (job: BotJob | null) => (
     <JobForm
       key={job?.id ?? "new"}
       botId={bot.id}
       job={job}
+      choice={job ? undefined : choice}
       channels={channels}
       busy={busy}
       onSave={save(job?.id ?? null)}
@@ -111,10 +204,13 @@ export function BotJobs(props: BotPageProps) {
   return (
     <>
       <Note>
-        What it does by itself, at a set time. It writes only when there is
-        something to tell. People can also ask it for a job in the chat.
+        {offersTriggers
+          ? "What it does by itself, at a set time or when a service writes through a webhook."
+          : "What it does by itself, at a set time."}{" "}
+        It writes only when there is something to tell. People can also ask it
+        for a job in the chat.
       </Note>
-      {jobs.length > 0 && (
+      {jobs.length + triggers.length > 0 && (
         <ul className="mb-3 divide-y divide-[var(--pc-line)] rounded-xl border border-[var(--pc-line)]">
           {jobs.map((job) => (
             <li key={job.id} className="p-3">
@@ -131,25 +227,63 @@ export function BotJobs(props: BotPageProps) {
               )}
             </li>
           ))}
+          {triggers.map((trigger) => (
+            <li key={trigger.id} className="p-3">
+              {editing?.id === trigger.id ? (
+                triggerForm(trigger)
+              ) : (
+                <TriggerRow
+                  state={state}
+                  bot={bot}
+                  trigger={trigger}
+                  busy={busy}
+                  onEdit={() => leave(() => setEditing({ id: trigger.id }))}
+                  onPause={(paused) =>
+                    void changeTrigger(() =>
+                      api.pauseBotTrigger(serverId, trigger.id, paused),
+                    )
+                  }
+                  onDelete={() => void removeTrigger(trigger.id)}
+                />
+              )}
+            </li>
+          ))}
         </ul>
       )}
       {editing && editing.id === null ? (
-        form(null)
+        start === "EVENT" && offersTriggers ? (
+          triggerForm(null)
+        ) : (
+          form(null)
+        )
       ) : channels.length === 0 ? (
         <Note>
           It writes in no channel yet. Add one under Reads and speaks first.
         </Note>
-      ) : count >= MAX_JOBS ? (
+      ) : isFull.TIME && (isFull.EVENT || !offersTriggers) ? (
         <Note>It has {MAX_JOBS} jobs, as many as a bot can have.</Note>
       ) : (
         <GhostButton
           ref={add}
           className="bg-[var(--pc-raised)] text-[var(--pc-text)]"
           disabled={busy}
-          onClick={() => leave(() => setEditing({ id: null }))}
+          onClick={() =>
+            leave(() => {
+              setStart(isFull.TIME ? "EVENT" : "TIME");
+              setEditing({ id: null });
+            })
+          }
         >
           Add a job
         </GhostButton>
+      )}
+      {hasTriggers && !offersTriggers && (
+        <div className="mt-3">
+          <Note>
+            This server doesn't check who is writing. So a bot can't start here
+            when a webhook writes.
+          </Note>
+        </div>
       )}
     </>
   );

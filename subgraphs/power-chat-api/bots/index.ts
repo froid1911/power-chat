@@ -12,6 +12,7 @@ import { nameKey } from "../../../document-models/chat-server/v2/names.js";
 import { meansThem } from "../../../editors/power-chat/lib/mentions.js";
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { generateId } from "document-model";
+import type { HookChange } from "../webhooks.js";
 import type { Named } from "./text.js";
 import type { BotModel, BotProvider, KeyProvider } from "../bot-ai/types.js";
 import { Computers, type Lent } from "../computers/index.js";
@@ -36,6 +37,7 @@ import { type BotDeps, type Keys, reasonOf } from "./deps.js";
 import type { ChangeMode } from "./change-modes.js";
 import { Changes } from "./changes.js";
 import { Jobs } from "./jobs.js";
+import { Triggers } from "./triggers.js";
 import { BOT_MESSAGE, Engine, type TrialResult } from "./engine.js";
 import {
   type BotInput,
@@ -160,6 +162,8 @@ export class Bots {
   private box: Keys | null = null;
   /** What they do by themselves, at a time that somebody set. */
   readonly jobs: Jobs;
+  /** What they do when a webhook writes. */
+  readonly triggers: Triggers;
   /** What they propose to change in other apps, and what came of it. */
   readonly changes: Changes;
   /** People's own computers, which lend them an AI. */
@@ -182,9 +186,11 @@ export class Bots {
       () => this.jobs,
       () => this.changes,
       this.computers,
+      () => this.triggers,
     );
     this.changes = new Changes(deps, () => this.box);
     this.jobs = new Jobs(deps, this.engine);
+    this.triggers = new Triggers(deps, this.engine);
     this.apps = new AppSettings(deps);
   }
 
@@ -208,6 +214,7 @@ export class Bots {
     this.computers.start();
     this.engine.start();
     this.jobs.start();
+    this.triggers.start();
   }
 
   /** What is under way is taken up again at the next start. */
@@ -217,6 +224,7 @@ export class Bots {
     // First, so that none is handed to an engine that stands still.
     await this.jobs.stop();
     await this.engine.stop();
+    await this.triggers.settled();
     this.computers.stop();
     // What is being done is brought to its end.
     await this.changes.settled();
@@ -227,6 +235,7 @@ export class Bots {
     await this.jobs.settled();
     await this.engine.settled();
     await this.jobs.settled();
+    await this.triggers.settled();
     await this.changes.settled();
   }
 
@@ -258,6 +267,11 @@ export class Bots {
    */
   startJob(job: StandingJob): Promise<{ runId: string } | { refused: string }> {
     return this.engine.startJob(job);
+  }
+
+  /** Told before an incoming webhook changes. */
+  hookChanging(webhookId: string, what: HookChange): Promise<void> {
+    return this.triggers.hookChanging(webhookId, what);
   }
 
   /** The engine is done with a standing job. */
@@ -1435,6 +1449,7 @@ export class Bots {
       await this.computers.tidy();
       await forgetOldRuns(db, this.deps.now());
       await this.jobs.tidy();
+      await this.triggers.tidy();
       await this.changes.tidy();
     } catch (error) {
       this.deps.warn(`tidying up after bots failed: ${reasonOf(error)}`);
@@ -1541,4 +1556,5 @@ const shownRun = (run: BotRunRow) => ({
   model: run.model,
   messageId: run.message_id,
   task: run.task,
+  byWebhook: run.batch_id !== null,
 });

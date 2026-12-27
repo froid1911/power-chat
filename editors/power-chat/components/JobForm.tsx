@@ -1,5 +1,5 @@
 /** A standing job: what, when and where, in as few words as it takes. */
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import {
   checkedWhen,
   type Day,
@@ -35,9 +35,9 @@ const KINDS: Record<JobWhen["kind"], string> = {
   MONTHLY: "Every month",
   ONCE: "Once",
 };
-const CHOICE =
+export const CHOICE =
   "rounded-lg border text-[13px] font-medium transition disabled:opacity-60 pointer-coarse:min-h-11";
-const look = (chosen: boolean) =>
+export const look = (chosen: boolean) =>
   chosen
     ? "border-[var(--pc-amber)] bg-[var(--pc-amber-glow)] text-[var(--pc-text)]"
     : "border-[var(--pc-line)] text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)]";
@@ -57,7 +57,7 @@ export function firstTime(
 }
 
 /** Starts at its top: it opens below the others, often out of sight. */
-const begin = (heading: HTMLElement | null) => {
+export const begin = (heading: HTMLElement | null) => {
   heading?.focus({ preventScroll: true });
   heading?.scrollIntoView({ block: "start" });
 };
@@ -65,6 +65,7 @@ const begin = (heading: HTMLElement | null) => {
 export function JobForm({
   botId,
   job,
+  choice,
   channels,
   busy,
   onSave,
@@ -73,6 +74,8 @@ export function JobForm({
   botId: string;
   /** Null for a new one. */
   job: BotJob | null;
+  /** For a new one: whether a time starts it, or something that arrives. */
+  choice?: ReactNode;
   /** Where the bot can write. */
   channels: Channel[];
   busy: boolean;
@@ -132,6 +135,7 @@ export function JobForm({
       >
         {job ? "Change this job" : "Add a job"}
       </h4>
+      {choice}
       <Field label="Name">
         <input
           className={inputClass}
