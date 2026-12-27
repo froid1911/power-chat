@@ -1,0 +1,117 @@
+import { MessageBucket } from "../../../document-models/message-bucket/index.js";
+import { describe, expect, it, vi } from "vitest";
+import type { MessageDto } from "../core/types.js";
+import { MessageChanges } from "./changing.js";
+import { assertFits, MessageStore } from "./storing.js";
+
+const at = "2026-12-27T10:00:00.000Z";
+const LONG = "x".repeat(5000);
+
+/** What the document model says of a text, or null. */
+function modelSays(content: string): string | null {
+  const { actions, reducer, utils } = MessageBucket;
+  const given = { serverId: "s", channelId: "c", sequence: 0, capacity: 5 };
+  const bucket = [
+    actions.initBucket({ ...given, openedAt: at }),
+    actions.postMessage({
+      id: "message-1",
+      authorId: "ann",
+      authorName: "Ann",
+      content,
+      createdAt: at,
+    }),
+  ].reduce((doc, action) => reducer(doc, action), utils.createDocument());
+  return bucket.operations.global.at(-1)?.error ?? null;
+}
+
+const refusal = (run: () => void): string | null => {
+  try {
+    run();
+    return null;
+  } catch (error) {
+    return (error as Error).message;
+  }
+};
+
+describe("a text that is too long, or none", () => {
+  it.each(["", "  \n ", "x", "x".repeat(4000), ` ${"x".repeat(4000)} `, LONG])(
+    "is refused in the words of the document model (%#)",
+    (content) => {
+      expect(refusal(() => assertFits(content, false, ", or files"))).toBe(
+        modelSays(content),
+      );
+    },
+  );
+
+  it("is never stored", async () => {
+    const reserveSlot = vi.fn();
+    const store = new MessageStore({
+      tables: { catchingUp: {} as never },
+      buckets: { reserveSlot },
+    });
+    const given = {
+      id: "message-1",
+      serverId: "s",
+      channelId: "c",
+      channelName: "general",
+      authorId: "ann",
+      authorName: "Ann",
+      authorColor: null,
+      content: LONG,
+      createdAt: at,
+    };
+    await expect(
+      store.storeMessage({} as never, given, null),
+    ).rejects.toMatchObject({ extensions: { code: "EMPTY_MESSAGE" } });
+    expect(reserveSlot).not.toHaveBeenCalled();
+  });
+});
+
+describe("changing a message", () => {
+  const message = {
+    id: "message-1",
+    serverId: "s",
+    channelId: "c",
+    authorId: "ann",
+    reactions: [{ emoji: "old", count: 1, userIds: ["ann"] }],
+    attachments: [],
+  } as unknown as MessageDto;
+  const setUp = () => {
+    const applyToMessage = vi.fn(() => Promise.resolve(message));
+    const changing = new MessageChanges({
+      callers: { actor: () => "ann" },
+      servers: { loadServer: () => Promise.resolve({ conversation: null }) },
+      finding: { findMessageIn: () => Promise.resolve(message) },
+      access: {
+        assertCanUseServer: () => Promise.resolve(),
+        assertCanReadChannel: () => Promise.resolve(),
+        assertNotBlocked: () => Promise.resolve(),
+        requireMember: () => Promise.resolve({}),
+      },
+      messages: { applyToMessage },
+    } as never);
+    return { applyToMessage, changing };
+  };
+  const request = { clients: { read: {} } } as never;
+  const about = { serverId: "s", messageId: "message-1" };
+
+  it("stores no text that is too long", async () => {
+    const { applyToMessage, changing } = setUp();
+    await expect(
+      changing.edit(request, { ...about, content: LONG, actorId: "ann" }),
+    ).rejects.toThrow("1 to 4000 characters");
+    expect(applyToMessage).not.toHaveBeenCalled();
+  });
+
+  it("stores nothing for taking back what is no emoji and isn't there", async () => {
+    const { applyToMessage, changing } = setUp();
+    const back = (emoji: string) =>
+      changing.react(request, { ...about, emoji, userId: "ann", add: false });
+    expect(await back(LONG)).toBe(message);
+    expect(applyToMessage).not.toHaveBeenCalled();
+    // From before only emoji were taken: that one can still go.
+    await back("old");
+    await back("👍");
+    expect(applyToMessage).toHaveBeenCalledTimes(2);
+  });
+});

@@ -4,6 +4,7 @@
  */
 import { GraphQLError } from "graphql";
 import { MessageBucket } from "../../../document-models/message-bucket/index.js";
+import { MAX_MESSAGE_LENGTH } from "../../../document-models/message-bucket/v1/modules/messages.js";
 import { isDeletedError } from "../archive.js";
 import { type parseAttachments, plainName } from "../attachments.js";
 import { type ChatEvent, publish } from "../bus.js";
@@ -28,6 +29,21 @@ export type MessageStoreDeps = {
   readonly tables: Pick<Tables, "catchingUp">;
   readonly buckets: Pick<Buckets, "reserveSlot">;
 };
+
+/**
+ * Refuses a text that the bucket would refuse, in the same words. There it is
+ * too late: a refused operation is stored all the same, with all its text.
+ */
+export function assertFits(content: string, hasFiles: boolean, or = ""): void {
+  const { length } = content.trim();
+  if (length <= MAX_MESSAGE_LENGTH && (length > 0 || hasFiles)) return;
+  throw rejection({
+    kind: "rejected",
+    message: `A message has 1 to ${MAX_MESSAGE_LENGTH} characters${or}.`,
+    code: "EMPTY_MESSAGE",
+    name: "EmptyMessage",
+  });
+}
 
 /** Stores messages, and changes stored ones. */
 export class MessageStore {
@@ -57,6 +73,7 @@ export class MessageStore {
   ): Promise<{ message: MessageDto; posted: boolean }> {
     const { id, serverId, channelId, authorId, createdAt, reply } = given;
     const { authorName, authorColor, content, files = [] } = given;
+    assertFits(content, files.length > 0, ", or files");
     for (let attempt = 0; attempt < 3; attempt++) {
       const slot = await this.deps.buckets.reserveSlot(
         clients,
