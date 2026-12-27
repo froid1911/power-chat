@@ -85,6 +85,10 @@ async function setUp() {
     changed: [] as string[],
     warnings: [] as string[],
     post: (): Promise<void> => Promise.resolve(),
+    /** What was asked of those who have something follow, in its order. */
+    told: [] as string[],
+    coming: (): Promise<void> => Promise.resolve(),
+    changing: (): Promise<void> => Promise.resolve(),
   };
   const hooks = new Webhooks({
     db: () => Promise.resolve(db),
@@ -105,6 +109,17 @@ async function setUp() {
     post: async (message) => {
       await world.post();
       world.posted.push(message);
+      world.told.push("posted");
+    },
+    coming: async ({ id, mayBeThere }) => {
+      world.told.push(`coming ${mayBeThere ? id.slice(0, 3) : "new"}`);
+      await world.coming();
+      return () => Promise.resolve(void world.told.push("stored"));
+    },
+    changing: async (id, what) => {
+      const facts = await hooks.facts(id);
+      world.told.push(`${what} ${facts?.channelId} ${tokens.get(id)}`);
+      await world.changing();
     },
     changed: (id) => world.changed.push(id),
     lock: (_key, task) => task(),
@@ -711,5 +726,122 @@ describe("arrivals", () => {
       { id: "b", count: 1 },
     ]);
     expect(arrivals.missing(40_000)).toEqual([]);
+  });
+});
+
+describe("what is to follow from a message", () => {
+  it("is noted before the message is stored", async () => {
+    const world = await setUp();
+    const { url } = await world.make();
+    await world.send(url, "It broke");
+    expect(world.world.told).toEqual(["coming new", "posted", "stored"]);
+    world.world.told.length = 0;
+    await world.send(url, ...event("d-1"));
+    // One with an id of its own may have been stored before.
+    expect(world.world.told).toEqual(["coming wh-", "posted", "stored"]);
+  });
+
+  it("refuses the message where it can't be noted", async () => {
+    const { world, send, make } = await setUp();
+    const { url } = await make();
+    world.coming = () => Promise.reject(new Error("no database"));
+    expect(await send(url, "It broke")).toMatchObject({ status: 503 });
+    expect(world.posted).toEqual([]);
+  });
+
+  it("isn't asked for by a test", async () => {
+    const { world, hooks, make } = await setUp();
+    const { id } = await make();
+    expect(await hooks.test("s1", id)).toMatchObject({ result: "TAKEN" });
+    expect(world.posted).toHaveLength(1);
+    expect(world.told).toEqual(["posted"]);
+  });
+});
+
+describe("a webhook that becomes another one", () => {
+  const SIGNED = { signature: "GITHUB" as const, secret: SECRET };
+
+  it("tells of it before it changes", async () => {
+    const { world, hooks, state, make, tokens } = await setUp();
+    const { id } = await make(SIGNED);
+    const save = (more: Partial<WebhookInput>) =>
+      hooks.save("s1", state(), "ann", id, { ...INPUT, ...SIGNED, ...more });
+    await save({ name: "Other", color: null, mentions: true, secret: null });
+    await hooks.pause("s1", state(), "ann", id, true);
+    await hooks.pause("s1", state(), "ann", id, false);
+    expect(world.told).toEqual([]);
+    const first = tokens.get(id);
+    await hooks.renew("s1", state(), id);
+    const next = tokens.get(id);
+    expect(next).not.toBe(first);
+    await save({ channelId: "news" });
+    await save({ channelId: "news", secret: "another secret" });
+    await save({ channelId: "news", signature: "NONE", secret: null });
+    await hooks.pause("s1", state(), "ida", id, false);
+    expect(world.told).toEqual([
+      `ADDRESS general ${first}`,
+      `CHANNEL general ${next}`,
+      `SIGNATURE news ${next}`,
+      `SIGNATURE news ${next}`,
+      `OWNER news ${next}`,
+    ]);
+  });
+
+  it("stays as it was where nobody could be told", async () => {
+    const { world, hooks, state, make, tokens } = await setUp();
+    const { id } = await make();
+    const before = await hooks.facts(id);
+    world.changing = () => Promise.reject(new Error("no database"));
+    const token = tokens.get(id);
+    await expect(hooks.renew("s1", state(), id)).rejects.toThrow();
+    await expect(
+      hooks.save("s1", state(), "ann", id, { ...INPUT, channelId: "news" }),
+    ).rejects.toThrow();
+    await expect(
+      hooks.pause("s1", state(), "ida", id, false),
+    ).rejects.toThrow();
+    expect(tokens.get(id)).toBe(token);
+    expect(await hooks.facts(id)).toEqual(before);
+  });
+
+  it("has another seal for each part, and none of them says what it is", async () => {
+    const { hooks, state, make } = await setUp();
+    const { id } = await make(SIGNED);
+    const seals = async () => (await hooks.facts(id))?.seals ?? {};
+    const before = await seals();
+    expect(JSON.stringify(before)).not.toMatch(/secret|token|general|ann/);
+    const after = async (change: Promise<unknown>) => {
+      const old = await seals();
+      await change;
+      const now = await seals();
+      return Object.keys(now).filter(
+        (part) =>
+          now[part as keyof typeof now] !== old[part as keyof typeof old],
+      );
+    };
+    const save = (more: Partial<WebhookInput>) =>
+      hooks.save("s1", state(), "ann", id, { ...INPUT, ...SIGNED, ...more });
+    expect(await after(save({ name: "Other" }))).toEqual([]);
+    expect(await after(save({ secret: "another secret" }))).toEqual([
+      "SIGNATURE",
+    ]);
+    expect(await after(save({ channelId: "news", secret: null }))).toEqual([
+      "CHANNEL",
+    ]);
+    expect(await after(hooks.renew("s1", state(), id))).toEqual(["ADDRESS"]);
+    expect(await after(hooks.pause("s1", state(), "ida", id, false))).toEqual([
+      "OWNER",
+    ]);
+  });
+
+  it("is known until the very end, and is nothing once it is deleted", async () => {
+    const { hooks, make } = await setUp();
+    const { id } = await make();
+    const other = await make();
+    await hooks.remove("s1", other.id);
+    await hooks.stop();
+    expect(hooks.isOn).toBe(false);
+    expect(await hooks.facts(id)).toMatchObject({ standing: "ON" });
+    expect(await hooks.facts(other.id)).toBeNull();
   });
 });

@@ -12,6 +12,8 @@ import {
 } from "./chart-place.js";
 import {
   fitting,
+  harmlessName,
+  shortName,
   type Numbered,
   withoutAppLinks,
   withoutMarks,
@@ -62,16 +64,58 @@ function withoutLinks(
   return { file: { ...file, bytes }, docs: made.docs };
 }
 
-export function writtenAs({
-  said,
-  files: given,
-  charts = [],
-  cited,
-  named,
-  ends,
-  taken = [],
-  isBeside = false,
-}: {
+const BARE_PAGE =
+  /^[ \t]*<main\b[^<>]*\bpc-page\b[^<>]*>[\s\S]*?<\/main>[ \t]*$/im;
+
+/** A page that the AI forgot to put into a block would be shown as code. */
+export function pageInBlock(said: string): string {
+  const page = BARE_PAGE.exec(said);
+  if (!page) return said;
+  const before = said.slice(0, page.index);
+  const isInBlock = (before.match(/^[ \t]*```/gm) ?? []).length % 2 === 1;
+  if (isInBlock) return said;
+  const after = said.slice(page.index + page[0].length);
+  return `${before.trimEnd()}\n\n\`\`\`html\n${page[0].trim()}\n\`\`\`\n\n${after.trimStart()}`.trim();
+}
+
+const PAGE = /```html[ \t]*\n([\s\S]*?)(?:\n```|$)/i;
+const DOC_MARK = /\[\[\s*d\d+(?:\s*[,;]\s*d\d+)*\s*\]\]/g;
+
+/**
+ * The page of an answer that is too long for a message, as a file: it shows
+ * there in the same way, and cut in two it would be broken. The answer keeps
+ * the marks of the documents, which lead nowhere in a file.
+ */
+function pageApart(said: string): { rest: string; file: MadeFile } | null {
+  const [block, page] = PAGE.exec(said) ?? [];
+  if (!block || !page.trim()) return null;
+  const [, , words = ""] =
+    /<(title|h[1-3])\b[^<>]*>([\s\S]*?)<\/\1>/i.exec(page) ?? [];
+  const title = words
+    .replace(/<[^>]*>|\[\[[^\]]*\]\]/g, "")
+    .replace(/&(?:#?\w+);/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const around = said
+    .replace(block, () => "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  const marks = new Set(
+    (page.match(DOC_MARK) ?? []).filter((mark) => !around.includes(mark)),
+  );
+  const rest = [around || harmlessName(title), [...marks].join(" ")]
+    .filter(Boolean)
+    .join(around ? "\n\n" : " ");
+  try {
+    const name = fileNamed(shortName(title, 60)) || "page";
+    return { rest, file: textFile(`${name}.html`, page) };
+  } catch {
+    // This chat takes no such files.
+    return null;
+  }
+}
+
+export function writtenAs(of: {
   said: string;
   files: readonly MadeFile[];
   charts?: readonly Chart[];
@@ -86,6 +130,9 @@ export function writtenAs({
   /** Beside the answer, as a note is: only with the charts that it names. */
   isBeside?: boolean;
 }): Written {
+  const { files: given, charts = [], cited, named, ends } = of;
+  const said = pageInBlock(of.said);
+  const { taken = [], isBeside = false } = of;
   const docs = new Set<AppDoc>();
   const files = given.map((file) => {
     const made = withoutLinks(file, named, charts);
@@ -113,6 +160,13 @@ export function writtenAs({
     note: "*The whole answer is in the file.*",
     ends,
   });
+  const apart = message.isCut ? pageApart(said) : null;
+  if (apart)
+    return writtenAs({
+      ...of,
+      said: apart.rest,
+      files: [apart.file, ...given].slice(0, MOST_FILES),
+    });
   for (const doc of message.docs) docs.add(doc);
   const drawn = drawnInto(message.text, shown, MOST_WITH_SOURCES);
   const more: MadeFile[] = [];

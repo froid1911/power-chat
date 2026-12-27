@@ -186,3 +186,17 @@ it("puts in the middle what can't fill the width", () => {
   fit(box("body", {}, svg));
   expect(svg.set).toMatchObject({ display: "block", "margin-left": "auto" });
 });
+
+it("leaves a bar as long as it is, and widens what only had room around it", () => {
+  const part = (width: string, look: Look, ...inside: string[]) => {
+    const made = box("div", look, ...inside);
+    Object.assign(made.style as object, { width });
+    fit(box("body", {}, "Won", made));
+    return made.set;
+  };
+  const colour = { backgroundColor: "rgb(140, 120, 240)" };
+  expect(part("", colour)).not.toHaveProperty("width");
+  expect(part("51%", colour, "51 %")).not.toHaveProperty("width");
+  expect(part("90%", {}, "Words")).toHaveProperty("width", "auto");
+  expect(part("100%", colour, "Words")).toHaveProperty("width", "auto");
+});

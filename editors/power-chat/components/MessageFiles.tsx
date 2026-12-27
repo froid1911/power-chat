@@ -24,6 +24,7 @@ import {
   isVideo,
   saveBlob,
 } from "../lib/files.js";
+import { toTake } from "../lib/page-theme.js";
 import type { FileBox } from "./FileBox.js";
 import { DownloadIcon, ExpandIcon, FileIcon, PlayIcon } from "./icons.js";
 import { GhostButton, IconButton, Modal, PrimaryButton } from "./ui.js";
@@ -140,7 +141,8 @@ export function useDownload(
       setBusy(true);
       setError(null);
       try {
-        saveBlob(given ?? (await bytesOf(message, file)), file.fileName);
+        const bytes = given ?? (await bytesOf(message, file));
+        saveBlob(await toTake(bytes, file.fileName), file.fileName);
       } catch (e) {
         setError((e as Error).message);
       } finally {

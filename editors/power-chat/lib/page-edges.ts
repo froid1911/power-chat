@@ -138,6 +138,11 @@ export function fitEdges(): void {
     for (const part of inside) {
       if (!isBox(part)) continue;
       const style = getComputedStyle(part);
+      // A bar says something by how long it is.
+      const isBar =
+        shownIn(part).length === 0 ||
+        (/^\d{1,2}(?:\.\d+)?%$/.test(part.style.width) && hasGround(style));
+      if (isBar) continue;
       if (
         style.float !== "none" ||
         !/^(?:block|flex|grid|flow-root)$/.test(style.display)

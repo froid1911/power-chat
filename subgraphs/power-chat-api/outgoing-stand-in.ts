@@ -3,6 +3,7 @@
  * its outgoing webhooks lead to. For tests.
  */
 import type { Context } from "@powerhousedao/reactor-api";
+import type { IWebhookScope } from "@powerhousedao/shared/processors";
 import type { Action, PHDocument } from "document-model";
 import { compileSubgraph, createSubgraphEntryBuilders } from "document-model";
 import type { GraphQLResolveInfo } from "graphql";
@@ -133,11 +134,14 @@ export async function setUp({
   policy = "DOCUMENT_PERMISSIONS",
   baseUrl = "https://chat.example/api/@froid1911/power-chat",
   botAi,
+  hooks,
 }: {
   policy?: string;
   baseUrl?: string;
   /** What bots think with. Without it, the chat has none. */
   botAi?: BotDeps["ai"];
+  /** Through which services write into channels. Without it, none does. */
+  hooks?: IWebhookScope;
 } = {}) {
   const to = await service();
   vi.stubEnv("POWER_CHAT_WEBHOOK_HOSTS", to.host);
@@ -282,18 +286,26 @@ export async function setUp({
     const keys = box
       ? KeyBox.from({ PH_WORKFLOWS_SECRETS_MASTER_KEY: "ab".repeat(32) })
       : null;
+    if (hooks) await api.webhooks.start(hooks);
     api.outgoing.start(keys);
     if (botAi) await api.bots.start(keys).catch(() => undefined);
+    if (hooks) api.gathering.start();
     await api.hearing.start();
     cleanUp.push(() => stop(api));
     return api;
   };
-  const settled = async ({ hearing, outgoing, bots } = current.api) => {
+  const settled = async (api = current.api) => {
+    const { hearing, outgoing, bots } = api;
+    if (hooks) await api.gathering.settled();
     await hearing.settled();
     await outgoing.settled();
     if (botAi) await bots.settled();
   };
   const stop = async (api: PowerChatApiSubgraph) => {
+    if (hooks) {
+      await api.webhooks.stop();
+      await api.gathering.stop();
+    }
     await api.hearing.stop();
     await api.outgoing.stop();
     if (botAi) await api.bots.stop();
@@ -432,6 +444,7 @@ export async function setUp({
     clock += ms;
     const real = performance.timeOrigin + performance.now();
     vi.spyOn(Date, "now").mockReturnValue(Math.round(real) + clock);
+    if (hooks) await current.api.gathering.look();
     await current.api.hearing.look();
     await current.api.hearing.settled();
     await current.api.outgoing.sendDue();

@@ -22,6 +22,7 @@ import { Tables } from "./core/tables.js";
 import { Features } from "./features.js";
 import { Files } from "./files/files.js";
 import { Gifs } from "./files/gifs.js";
+import { TRIGGERS } from "./bots/triggers.js";
 import { BotHost } from "./hosting/bot-host.js";
 import { HookHost } from "./hosting/hook-host.js";
 import { OtherApps } from "./hosting/other-apps.js";
@@ -743,6 +744,8 @@ export abstract class ChatParts extends Subgraph implements ChatApi {
           outgoing: () => this.outgoing,
           whereabouts: this.whereabouts,
           door: this.door,
+          callers: this.callers,
+          hooks: () => this.hookHost,
         }),
     );
   }
@@ -765,6 +768,7 @@ export abstract class ChatParts extends Subgraph implements ChatApi {
           telling: this.telling,
           acts: this.acts,
           bots: () => this.bots,
+          followers: () => ({ [TRIGGERS]: this.bots.triggers }),
           whereabouts: this.whereabouts,
           hearing: () => this.hearing,
           answersPath: () => this.paths.answersPath,

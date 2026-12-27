@@ -10,7 +10,7 @@ vi.mock("@powerhousedao/reactor-browser", async (real) => ({
   ...(await real<object>()),
   useDrives: () => here.drives.map((id) => ({ header: { id } })),
   useLinkProps: ({ driveSlug, nodeSlug }: Record<string, string>) => ({
-    href: `/d/${driveSlug}/${nodeSlug}`,
+    href: `/d/${driveSlug}${nodeSlug ? `/${nodeSlug}` : ""}`,
   }),
 }));
 
@@ -58,6 +58,18 @@ describe("an answer with sources", () => {
     here.drives = [];
     expect(draw(ANSWER)).toContain(
       'href="/d/d1/n1?driveUrl=https%3A%2F%2Fsb.example%2Fd%2Fd1"',
+    );
+    here.drives = ["d1"];
+  });
+
+  it("leads to the screen of an app that shows its documents itself", () => {
+    const grants = ANSWER.replaceAll("bai/tension", "grant-management/call");
+    // The number doesn't say what kind it is; the list does.
+    const links = draw(grants).split("/d/d1?gm=call&amp;gmCall=n2");
+    expect(links).toHaveLength(3);
+    here.drives = [];
+    expect(draw(grants)).toContain(
+      'href="/d/d1?gm=call&amp;gmCall=n2&amp;driveUrl=https%3A%2F%2Fsb.example%2Fd%2Fd1"',
     );
     here.drives = ["d1"];
   });

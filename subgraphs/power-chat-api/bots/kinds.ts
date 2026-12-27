@@ -101,6 +101,20 @@ export type JobEnd = {
   at: string;
 };
 
+/** Work that something from outside started: see triggers.ts. */
+export type EventWork = {
+  /** Fixed before anything began, so that it is there once. */
+  runId: string;
+  batchId: string;
+  botId: string;
+  serverId: string;
+  channelId: string;
+  /** The administrator that it acts for. */
+  askerId: string;
+  askerName: string;
+};
+export type EventEnd = Omit<JobEnd, "jobId"> & { batchId: string };
+
 // ── tasks: questions that became longer ───────────────────────────────────
 
 /** WAITING for a free place, ASKING a person. */

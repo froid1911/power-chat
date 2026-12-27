@@ -16,7 +16,7 @@ import {
   isVideo,
   seedFileUrl,
 } from "./files.js";
-import type { Outcome, Size } from "./smaller/types.js";
+import type { About, Outcome, Progress, Size } from "./smaller/types.js";
 
 export type PendingUpload = {
   key: string;
@@ -31,15 +31,24 @@ export type PendingUpload = {
   status: "making" | "uploading" | "asks" | "done" | "error";
   /** 0 to 1. */
   progress: number;
+  /** While it is made: what for, before that, and the seconds that are left. */
+  doing?: Progress["doing"];
+  left?: number;
   attachment?: Attachment;
   error?: string;
+  /** What helps against that. */
+  help?: string;
   /** What was asked for, and what it can be, if there is a choice. */
   chosen?: Size;
   sizes?: Size[];
+  /** How large it gets in each size, where that is known. */
+  about?: About;
   /** The original is too large to be sent. */
   originalTooLarge?: boolean;
   /** Why it isn't smaller. */
   note?: string;
+  /** What had to be lowered so that it can be sent. */
+  lowered?: string;
 };
 
 /**
@@ -78,11 +87,14 @@ export function whatNext(
   outcome: Outcome,
   limit: number,
 ): { change: Partial<PendingUpload>; file: File | null } {
-  const no = (error: string, sizes?: Size[]) => ({
-    change: { status: "error" as const, error, sizes },
+  const no = (error: string, more: Partial<PendingUpload> = {}) => ({
+    change: { status: "error" as const, error, ...more },
     file: null,
   });
-  if (outcome.as === "no") return no(outcome.why, outcome.sizes);
+  if (outcome.as === "no") {
+    const { why, help, sizes, about } = outcome;
+    return no(why, { help, sizes, about });
+  }
   const ready = typed(outcome.as === "ready" ? outcome.file : file);
   if (ready.size > limit) return no(tooLarge(ready, limit));
   if (outcome.as === "asks")
@@ -96,7 +108,9 @@ export function whatNext(
       type: ready.type,
       was: ready.size < file.size * 0.95 ? file.size : undefined,
       sizes: outcome.sizes,
+      about: outcome.about,
       note: outcome.note,
+      lowered: outcome.lowered,
     },
     file: ready,
   };
@@ -108,7 +122,7 @@ async function smaller(
   size: Size,
   features: ChatFeatures,
   signal: AbortSignal,
-  onProgress: (part: number) => void,
+  onProgress: (progress: Progress) => void,
 ): Promise<Outcome | null> {
   try {
     const { makeSmaller } = await import("./smaller/client.js");
@@ -237,14 +251,23 @@ export function useUploads(
         update(key, {
           status: "making",
           progress: 0,
+          doing: undefined,
+          left: undefined,
           chosen,
           error: undefined,
+          help: undefined,
           note: undefined,
+          lowered: undefined,
           was: undefined,
           attachment: undefined,
         });
-        const outcome = await smaller(file, chosen, features, signal, (part) =>
-          update(key, { progress: part }),
+        const outcome = await smaller(file, chosen, features, signal, (now) =>
+          update(key, {
+            progress: now.part,
+            doing: now.doing,
+            left: now.left,
+            ...(now.sizes ? { sizes: now.sizes, about: now.about } : {}),
+          }),
         );
         if (signal.aborted || !outcome) return;
         const next = whatNext(file, outcome, limit);

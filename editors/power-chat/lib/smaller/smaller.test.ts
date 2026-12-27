@@ -148,11 +148,13 @@ describe("the page", () => {
 
   it("stops at once when someone cancels, and says how far it is", async () => {
     const stop = new AbortController();
-    const { all, start } = workers((_, say) => say({ id: 0, progress: 0.4 }));
+    const { all, start } = workers((_, say) =>
+      say({ id: 0, progress: { part: 0.4 } }),
+    );
     const own = options(stop.signal);
     const made = createMaker(load, start)(video, own);
     await later();
-    expect(own.onProgress).toHaveBeenCalledWith(0.4);
+    expect(own.onProgress).toHaveBeenCalledWith({ part: 0.4 });
     stop.abort();
     await expect(made).rejects.toThrow();
     expect(all).toHaveLength(1);
@@ -186,6 +188,35 @@ describe("the page", () => {
     );
     expect(await make(video, own)).toBe(READY);
     expect(work).toHaveBeenCalledExactlyOnceWith(video, own);
+  });
+
+  it("remembers what samples of a video said, for its other sizes", async () => {
+    const seen: Array<Job["measured"]> = [];
+    const measured = { isStill: true, natural: { "854x480@15": 5 }, least: {} };
+    const { start } = workers((job, say) => {
+      seen.push(job.measured);
+      say({ id: 0, outcome: { ...READY, measured } as Outcome });
+    });
+    const make = createMaker(load, start);
+    await make(video, options());
+    await make({ ...video, size: "hd" }, options());
+    await make(job(fileOf("b.mov", "video/quicktime")), options());
+    expect(seen).toEqual([undefined, measured, undefined]);
+  });
+
+  it("says that a video waits for the one before it", async () => {
+    const { start } = workers(
+      (_, say) => void setTimeout(() => say({ id: 0, outcome: READY })),
+    );
+    const make = createMaker(load, start);
+    const [one, two, three] = [options(), options(), options()];
+    await Promise.all([make(video, one), make(video, two)]);
+    await later();
+    await make(video, three);
+    const waits = { part: 0, doing: "waits" };
+    expect(one.onProgress).not.toHaveBeenCalledWith(waits);
+    expect(two.onProgress).toHaveBeenCalledWith(waits);
+    expect(three.onProgress).not.toHaveBeenCalledWith(waits);
   });
 
   it("asks when this part of the app can't be loaded", async () => {
@@ -274,6 +305,57 @@ describe("before it is sent", () => {
       /<option value="original" disabled="">Original, too large/,
     );
     expect(tray({ status: "asks" })).toContain("Send it anyway");
+  });
+
+  it("says how long it takes, and what comes before", () => {
+    const making = (change: Partial<PendingUpload>) =>
+      tray({ status: "making", progress: 0.31, ...change });
+    expect(making({ left: 118 })).toContain(
+      "Making it smaller, 31%, about 2 minutes left",
+    );
+    expect(making({ left: 33 })).toContain("about 40 seconds left");
+    expect(making({ left: 58 })).toContain("about 1 minute left");
+    expect(making({ left: 3 })).toContain("a few seconds left");
+    expect(making({ doing: "looks" })).toContain("Trying how small it gets");
+    // Nobody has to wait for one size to choose another.
+    expect(making({ sizes: ["smallest", "small", "hd"] })).toContain(
+      "Smallest, 480p",
+    );
+    expect(making({ doing: "waits" })).toContain("Waits for the other video");
+  });
+
+  it("says what was lowered, and how large the other sizes get", () => {
+    const html = tray({
+      was: 40 * MB,
+      size: 7.8 * MB,
+      lowered: "15 pictures a second",
+      sizes: ["smallest", "small", "hd", "original"],
+      about: { smallest: 5 * MB, small: 7.8 * MB, hd: null },
+    });
+    expect(html).toContain("40 MB → 7.8 MB, 15 pictures a second");
+    expect(html).toContain("Smallest, 480p, about 5.0 MB");
+    expect(html).toContain("Small, 720p<");
+    expect(html).toMatch(/value="hd" disabled="">HD, 1080p, too large/);
+  });
+
+  it("shows what helps when it can't be sent", () => {
+    const next = whatNext(
+      mov,
+      { as: "no", why: "Too large.", help: "Ask for more.", sizes: ["small"] },
+      5000,
+    );
+    expect(next.file).toBeNull();
+    const html = tray(next.change);
+    expect(html).toContain("Too large.");
+    expect(html).toContain("Ask for more.");
+    const all = { small: null, hd: null };
+    const about = { ...next.change, originalTooLarge: true, about: all };
+    expect(
+      tray({ ...about, sizes: ["small", "hd", "original"] }),
+    ).not.toContain("<select");
+    expect(
+      tray({ ...about, sizes: ["small", "original"], about: {} }),
+    ).toContain("<select");
   });
 
   it("holds the message back until every file is ready", () => {

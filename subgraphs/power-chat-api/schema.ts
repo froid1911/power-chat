@@ -118,6 +118,8 @@ export const PowerChatFeatures = ph.object("PowerChatFeatures", {
     checksIdentity: ph.Boolean({ required: true }),
     /** Whether bots can work on longer tasks, with a card and a room. */
     botTasks: ph.Boolean({ required: true }),
+    /** Whether bots can do something when a webhook writes. */
+    botTriggers: ph.Boolean({ required: true }),
     /** Whether services can write into channels through webhooks. */
     webhooks: ph.Boolean({ required: true }),
     /** Whether messages can go out to services through webhooks. */
@@ -815,6 +817,8 @@ export const PowerChatBotRun = ph.object("PowerChatBotRun", {
     messageId: ph.String(),
     /** Whether it became a longer task, with a card. */
     task: ph.Boolean({ required: true }),
+    /** Whether a webhook started it, and nobody asked. */
+    byWebhook: ph.Boolean({ required: true }),
   },
 });
 
@@ -1037,6 +1041,49 @@ export const PowerChatBotJob = ph.object("PowerChatBotJob", {
     madeAt: ph.String({ required: true }),
     /** Whether the viewer can set it up, pause it and delete it. */
     mayChange: ph.Boolean({ required: true }),
+  },
+});
+
+export const PowerChatBotTriggerState = ph.enum("PowerChatBotTriggerState", {
+  description:
+    "PAUSED also when nothing would come of it, as things are: `pausedWhy` says why.",
+  values: ["ON", "PAUSED"],
+});
+
+export const PowerChatBotTrigger = ph.object("PowerChatBotTrigger", {
+  description:
+    "What a bot does whenever an incoming webhook writes. Only administrators see it.",
+  fields: {
+    id: ph.String({ required: true }),
+    /** Its id among the members: `bot:` and more. */
+    botId: ph.String({ required: true }),
+    serverId: ph.String({ required: true }),
+    webhookId: ph.String({ required: true }),
+    /** Null once the webhook is deleted. */
+    webhookName: ph.String(),
+    /** Where the webhook wrote when somebody last said yes to it. */
+    channelId: ph.String({ required: true }),
+    /** Where it writes now, if that is another channel. */
+    movesTo: ph.String(),
+    title: ph.String({ required: true }),
+    task: ph.String({ required: true }),
+    dailyLimitUsd: ph.Float({ required: true }),
+    spentTodayUsd: ph.Float({ required: true }),
+    runsAnHour: ph.Int({ required: true }),
+    state: ph.ref(PowerChatBotTriggerState, { required: true }),
+    /** Why it stands still, as a sentence. */
+    pausedWhy: ph.String(),
+    /** Whether it is at it right now. */
+    running: ph.Boolean({ required: true }),
+    lastAt: ph.String(),
+    lastResult: ph.ref(PowerChatBotResult),
+    /** Why nothing came of it last time, where nothing did. */
+    lastWhy: ph.String(),
+    lastMessageId: ph.String(),
+    /** The administrator that it acts for. */
+    madeBy: ph.String({ required: true }),
+    madeByName: ph.String({ required: true }),
+    madeAt: ph.String({ required: true }),
   },
 });
 

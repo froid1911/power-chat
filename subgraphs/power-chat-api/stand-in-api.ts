@@ -115,7 +115,7 @@ const PARTS = {
   apps: [OtherApps],
   acts: [ServerActs],
   botHost: [BotHost, "botBook", "botAi"],
-  hookHost: [HookHost, "webhookBook", "outgoingBook"],
+  hookHost: [HookHost, "webhookBook", "outgoingBook", "gatheringBook"],
   botCallers: [BotCallers],
   paths: [
     Routes,

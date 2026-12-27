@@ -222,7 +222,11 @@ export const jobsCount = (count: number) =>
 
 /** How it went last time, where that is worth a word. */
 export function lastWritten(
-  { lastAt, lastResult, lastWhy }: BotJob,
+  {
+    lastAt,
+    lastResult,
+    lastWhy,
+  }: Pick<BotJob, "lastAt" | "lastResult" | "lastWhy">,
   is24h: boolean,
 ): string | null {
   if (!lastAt || !lastResult) return null;
