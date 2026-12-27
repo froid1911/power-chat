@@ -116,13 +116,7 @@ import {
 import { remindOf, stepsIn, stoppedBy, workedMs } from "./task-words.js";
 import { answerIn, digest, mayAnswer, type Person, Tasks } from "./tasks.js";
 import { type Triggers, TRIGGERS } from "./triggers.js";
-import {
-  type MadeFile,
-  MOST_FILES,
-  MOST_IN_CHAIN,
-  Turn,
-  type TurnDeps,
-} from "./turn.js";
+import { type MadeFile, MOST_FILES, Turn, type TurnDeps } from "./turn.js";
 import { UNHEARD, unheardIdOf } from "./unheard.js";
 import { writtenAs } from "./written.js";
 import { mentionsIn } from "../../../editors/power-chat/lib/message-text.js";
@@ -178,6 +172,8 @@ const jobRunIdOf = (botId: string, { id, plannedAt }: StandingJob) =>
 const answerIdOf = (runId: string) =>
   `${BOT_MESSAGE}${digest("answer", runId)}`;
 const heldIdOf = (runId: string) => `${BOT_HELD}${digest("answer", runId)}`;
+/** So many replies to replies are followed to what began them. */
+const MOST_LOOKED_BACK = 100;
 export const BOT_MESSAGE = "bot-";
 
 /** Whether a message id is one that only bots' messages have. */
@@ -1021,13 +1017,17 @@ export class Engine {
     let isHeld = false;
     let known: ReadonlySet<string> = new Set();
     let next = question?.replyToId;
-    for (let i = 0; next && i < MOST_IN_CHAIN; i++) {
+    // Further than the AI is shown: people may have talked for long about it.
+    for (let i = 0; next && i < MOST_LOOKED_BACK; i++) {
       if (isHeldId(next)) {
         isHeld = true;
         // The first of them was about what came in.
         known = (await this.addressesFor(run.bot_id, next)) ?? known;
       }
-      next = (await this.deps.find([next])).at(0)?.replyToId;
+      const message = (await this.deps.find([next])).at(0);
+      // It was there to be replied to. Nobody can say what it was about.
+      if (!message) isHeld = true;
+      next = message?.replyToId;
     }
     return isHeld ? { event: null, known } : null;
   }

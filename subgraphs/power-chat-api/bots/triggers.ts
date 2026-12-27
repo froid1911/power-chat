@@ -212,6 +212,9 @@ export class Triggers implements Follower {
       const db = await this.deps.db();
       const row = await triggerById(db, batch.listener);
       const { outcomeId: runId } = batch;
+      // Let go of while this waited for its turn.
+      const isThere = await this.deps.events().listenerOf(TRIGGERS, batch.id);
+      if (isThere === null) return "DONE";
       // It had begun before the server stopped.
       if (!row || row.run_id === runId || row.last_run_id === runId) {
         return "DONE";
@@ -579,7 +582,7 @@ export class Triggers implements Follower {
         if (row.bot_id !== bot.id) throw noTrigger();
         const yes = await this.saidYes(by, input.webhookId);
         await this.assertCanStand({ ...row, ...set, ...yes });
-        await this.letGo(row.id);
+        await this.letGo(by, row);
         // Paused by a person, it stays so. By itself, this may be the cure.
         const byHand = row.state === "PAUSED" && row.why?.endsWith(BY_HAND);
         const cure = byHand ? {} : ({ state: "ON", why: null } as const);
@@ -622,9 +625,13 @@ export class Triggers implements Follower {
     return this.shown(row);
   }
 
-  /** What came in before is nothing for what is set now. */
-  private letGo(id: string): Promise<void> {
-    return this.deps.events().drop(TRIGGERS, id);
+  /** What came in before is nothing for what is set now, also once begun. */
+  private async letGo(
+    { serverId, state, actor }: TriggersBy,
+    { id, run_id: runId }: BotTriggerRow,
+  ): Promise<void> {
+    await this.deps.events().drop(TRIGGERS, id);
+    if (runId) await this.engine.stopRun(serverId, state, actor, runId);
   }
 
   private async changing(
@@ -653,7 +660,7 @@ export class Triggers implements Follower {
         if (row.state === "PAUSED") return;
         const why = `${nameIn(by.state, by.actor) ?? "Someone"}${BY_HAND}`;
         await changeTrigger(db, id, { state: "PAUSED", why });
-        await this.letGo(id);
+        await this.letGo(by, row);
         return;
       }
       const again = {
@@ -664,7 +671,7 @@ export class Triggers implements Follower {
       } as const;
       const obstacle = await this.obstacleOf({ ...row, ...again });
       if (obstacle) throw refused(obstacle.why, "CANT_GO_ON");
-      await this.letGo(id);
+      await this.letGo(by, row);
       await changeTrigger(db, id, again);
     });
   }

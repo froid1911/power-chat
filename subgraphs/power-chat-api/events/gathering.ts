@@ -31,6 +31,7 @@ import {
   batchesSince,
   closeBatch,
   dropEvents,
+  dropOpenBatches,
   type EventRow,
   type EventsDB,
   eventsOf,
@@ -399,9 +400,11 @@ export class Gathering {
     return rows.map(({ at, outcome_id: outcomeId }) => ({ at, outcomeId }));
   }
 
-  /** Nothing follows from what waits for a listener. */
+  /** Nothing follows from what waits for a listener, in a batch or not. */
   async drop(prefix: string, listener: string): Promise<void> {
-    await dropEvents(await this.deps.db(), nameOf(prefix, listener), false);
+    const name = nameOf(prefix, listener);
+    await dropEvents(await this.deps.db(), name, false);
+    await dropOpenBatches(await this.deps.db(), name);
   }
 
   /** A listener is gone, and with it all that is known of its events. */

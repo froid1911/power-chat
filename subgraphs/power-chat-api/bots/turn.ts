@@ -18,7 +18,7 @@ import type { ServerState } from "../permissions.js";
 import type { BotTool, Part, PictureResult } from "../bot-ai/types.js";
 import type { AppDoor, AppsDeps, DoorMemory } from "./apps.js";
 import { AppTools } from "./app-tools.js";
-import { isBotMember } from "./author.js";
+import { isBotMember, isHeldId } from "./author.js";
 import {
   type Chart,
   chartsAsWords,
@@ -272,12 +272,16 @@ export class Turn {
     return this.seen.get(id) ?? this.seen.get(this.known.get(id) ?? "");
   }
 
-  /** What the asker said here, or agreed to: the bot's own words as well. */
+  /**
+   * What the asker said here, or agreed to: the bot's own words as well, but
+   * not those that strangers may have had it write.
+   */
   private saidHere(): string[] {
     const { question, place, bot } = this.of;
     const here = [...this.seen.values()].filter(
       ({ id, authorId, channelId }) =>
         channelId === place?.id &&
+        !isHeldId(id) &&
         (authorId === question?.authorId ||
           authorId === `bot:${bot.id}` ||
           this.chain.has(id)),

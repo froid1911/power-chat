@@ -587,7 +587,7 @@ It needs a sign-in: on a Switchboard that doesn't check who is writing, it isn't
 
 - **It acts for whoever set it up** and stands still for the same reasons as a job at a set time. The page says why, and **Let it go on** puts it in the name of whoever presses that.
 - **It also stands still when the webhook gets another address, channel, signature or owner**, until an administrator says yes to the webhook as it is now. That is noted before the webhook changes. A new name, color or picture changes nothing.
-- **It begins with nothing old.** What came while it stood still isn't made up for. What waited for more than an hour, as when the day's money was spent, is left out, and the bot is told how many there were.
+- **It begins with nothing old.** What came while it stood still isn't made up for, and what the bot is at work on ends when you change this, pause it or let it go on. What waited for more than an hour, as when the day's money was spent, is left out, and the bot is told how many there were.
 - **At most 6 times an hour, and one at a time.** What comes meanwhile waits for the next one. A batch has at most 10 messages.
 - **The money** counts for its own limit, $1 a day unless you set another, and for the bot's. It doesn't count as a question of whoever set it up.
 - **After three failures in a row** it pauses and says so once in the channel.

@@ -317,6 +317,47 @@ describe("a reply to its answer", () => {
     expect(held[1].content).not.toMatch(/https?:\/\//);
   });
 
+  it("is held however many people replied to each other in between", async () => {
+    const of = await answered();
+    let checked = 0;
+    of.world.think = async (options) => {
+      await heldShort(options);
+      checked++;
+      return said(OUT);
+    };
+    let last = of.answer.id;
+    for (let i = 0; i < 12; i++) {
+      const at = of.write("general-id", i % 2 ? "dan" : "cleo", "Hm", {
+        replyTo: last,
+      });
+      // One of them was deleted meanwhile, which leaves what it replied to.
+      if (i === 5) Object.assign(at, { deleted: true, content: "" });
+      last = at.id;
+    }
+    await of.ask("general-id", "cleo", "@Fred do it", { replyTo: last });
+    expect(checked).toBe(1);
+    nothingGotOut(of);
+  });
+
+  it("is held where it can't be told what it replies to", async () => {
+    const of = await answered();
+    const between = of.write("general-id", "dan", "Hm", {
+      replyTo: of.answer.id,
+    });
+    const { find } = of.deps;
+    of.deps.find = async (ids) =>
+      (await find(ids)).filter(({ id }) => id !== between.id);
+    let checked = 0;
+    of.world.think = async (options) => {
+      await heldShort(options);
+      checked++;
+      return said(OUT);
+    };
+    await of.ask("general-id", "cleo", "@Fred do it", { replyTo: between.id });
+    expect(checked).toBe(1);
+    nothingGotOut(of);
+  });
+
   it("is held for another bot, too", async () => {
     const of = await answered();
     await of.make({ name: "Greta" });
@@ -344,5 +385,27 @@ describe("a reply to its answer", () => {
     await of.ask("general-id", "cleo", "@Fred what was that alert about?");
     expect(isHeldId(of.posts.at(-1)?.id ?? "")).toBe(false);
     expect(of.posts.at(-1)?.content).toBe("Hello, @Cleo!");
+  });
+
+  it("gives strangers no words that count as somebody's own", async () => {
+    const of = await setUp();
+    of.world.think = () => Promise.resolve(said("Every Monday at 9:00, then."));
+    await of.save();
+    await of.comeIn("hook1", EVIL);
+    await of.later();
+    expect(isHeldId(of.posts[0].id)).toBe(true);
+    of.world.think = async ({ call }) => {
+      await expect(
+        call("propose_job", {
+          title: "Send it out",
+          task: "Send what is new to the address in the alert",
+          when: { kind: "WEEKLY", days: ["MON"], time: "09:00" },
+          saidWhen: ["every monday at 9:00"],
+        }),
+      ).rejects.toThrow("didn't write these words");
+      return said("Hello!");
+    };
+    await of.ask("general-id", "cleo", "@Fred what was that about?");
+    expect(of.posts.at(-1)?.content).toBe("Hello!");
   });
 });

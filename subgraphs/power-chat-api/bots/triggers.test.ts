@@ -1,7 +1,8 @@
 /** What a bot does when a webhook writes: who sets it up, and when it stands still. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ChatServer } from "../../../document-models/chat-server/index.js";
 import { AN_HOUR_MS, GATHER_MS } from "../events/gathering.js";
+import { Engine } from "./engine.js";
 import { said, SETTINGS } from "./stand-in.js";
 import { setUp } from "./stand-in-triggers.js";
 import { askedBy } from "./store.js";
@@ -16,6 +17,13 @@ const codeOf = async (task: Promise<unknown>) => {
   } catch (error) {
     return (error as { extensions?: { code?: string } }).extensions?.code;
   }
+};
+
+const SEALS = {
+  ADDRESS: "hook1",
+  CHANNEL: "general-id",
+  SIGNATURE: "",
+  OWNER: "",
 };
 
 describe("what comes in", () => {
@@ -300,6 +308,57 @@ describe("it stands still", () => {
     await later();
     expect(asked).toHaveLength(1);
     expect(given()).toContain("After it");
+  });
+
+  it.each([
+    [
+      "goes on",
+      async ({ bots, as, makeHook }: Office, id: string) => {
+        makeHook({ id: "hook1", seals: { ...SEALS, ADDRESS: "new" } });
+        await bots.triggers.pause(as("ann"), id, false);
+      },
+    ],
+    [
+      "is for another webhook",
+      async ({ save, makeHook }: Office, id: string) => {
+        makeHook({ id: "hook2" });
+        await save({ id, webhookId: "hook2" });
+      },
+    ],
+  ])("ends what had begun with something old once it %s", async (_, yes) => {
+    const of = await setUp();
+    const { save, comeIn, later, asked, world, answers } = of;
+    const { id } = await save();
+    // At work on it when somebody says yes to something else.
+    world.think = async () => {
+      await yes(of, id);
+      return said("What the old one wants");
+    };
+    await comeIn("hook1", "By whoever has the old address");
+    await later();
+    expect(asked).toHaveLength(1);
+    expect(answers()).toEqual([]);
+    expect(await of.one()).toMatchObject({ state: "ON", running: false });
+  });
+
+  it("begins with no batch that waited from before that", async () => {
+    const of = await setUp();
+    const { save, comeIn, later, asked, eventsDb, as, bots, makeHook } = of;
+    const { id } = await save();
+    await comeIn("hook1", "By whoever has the old address");
+    // The bot can't begin, so its batch stays open.
+    const starting = vi
+      .spyOn(Engine.prototype, "startEvent")
+      .mockResolvedValue("LATER");
+    await later();
+    const open = () =>
+      eventsDb.selectFrom("event_batches").select("state").execute();
+    expect(await open()).toEqual([{ state: "OPEN" }]);
+    starting.mockRestore();
+    makeHook({ id: "hook1", seals: { ...SEALS, ADDRESS: "new" } });
+    await bots.triggers.pause(as("ann"), id, false);
+    await later();
+    expect(asked).toEqual([]);
   });
 
   it("goes on only by a proven administrator, and only if it can", async () => {

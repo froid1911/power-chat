@@ -239,6 +239,21 @@ export async function dropEvents(
     .execute();
 }
 
+/** Takes away the batches that nothing has begun with, and their events. */
+export async function dropOpenBatches(db: Db, listener: string): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    const gone = await trx
+      .deleteFrom("event_batches")
+      .where("listener", "=", listener)
+      .where("state", "=", "OPEN")
+      .returning("id")
+      .execute();
+    if (gone.length === 0) return;
+    const ids = gone.map(({ id }) => id);
+    await trx.deleteFrom("events").where("batch_id", "in", ids).execute();
+  });
+}
+
 /** Forgets what is long over, and events that nobody took. */
 export async function forgetOldEvents(
   db: Db,
