@@ -4,7 +4,7 @@ A chat app in the style of Discord, built on Powerhouse: servers, channels (text
 
 ## Run it
 
-1. `npm run vetra`, or let a coding agent call any `reactor-mcp` tool.
+1. `bun run vetra`, or let a coding agent call any `reactor-mcp` tool.
 2. Open Connect at the `connectUrl` in `.ph/vetra-runtime.json` (for this project `http://localhost:2463/`).
 3. Open the **Power Chat** drive and pick a display name. (Signed in, on a Switchboard that checks identity, it comes from Renown.)
 

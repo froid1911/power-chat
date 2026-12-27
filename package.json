@@ -84,7 +84,7 @@
     "format:check": "oxfmt --check",
     "tsc": "ph-cli generate connect-routes && tsc && tsc -p hosts",
     "tsc:watch": "tsc --watch",
-    "check-circular-imports": "npx dpdm -T ./index.ts",
+    "check-circular-imports": "bunx dpdm -T ./index.ts",
     "generate": "ph-cli generate",
     "connect": "ph-cli run connect",
     "build": "ph-cli build",
