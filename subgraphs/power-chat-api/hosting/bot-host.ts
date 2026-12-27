@@ -10,6 +10,7 @@ import { MessageBucket } from "../../../document-models/message-bucket/index.js"
 import { serverAttachments } from "../../../processors/message-index/server-attachments.js";
 import { serverWriter } from "../../../processors/message-index/server-writer.js";
 import type { Access } from "../access/access.js";
+import type { Callers } from "../access/callers.js";
 import * as botAi from "../bot-ai/index.js";
 import { type BotDeps, Bots } from "../bots/index.js";
 import { isBefore, isOnPage, pageOf, searchOf } from "../bots/reading.js";
@@ -33,6 +34,7 @@ import { formerNames } from "../profile-store.js";
 import { clamavConfig } from "../scan.js";
 import type { Whereabouts } from "../spoken/whereabouts.js";
 import type { Talks } from "../talks/talks.js";
+import type { HookHost } from "./hook-host.js";
 import type { OtherApps } from "./other-apps.js";
 import type { ServerActs } from "./server-acts.js";
 
@@ -58,6 +60,8 @@ export type BotHostDeps = {
   readonly apps: Pick<OtherApps, "otherApps">;
   readonly acts: Pick<ServerActs, "changeForBots" | "reactAs">;
   readonly door: Pick<Door, "rules">;
+  readonly callers: Pick<Callers, "checksIdentity">;
+  readonly hooks: () => Pick<HookHost, "webhooks" | "gathering">;
 };
 
 /** Holds the chat's bots. */
@@ -288,6 +292,10 @@ export class BotHost {
           changeId,
           at: now(),
         }),
+      provesPeople: () => this.deps.callers.checksIdentity(),
+      hasWebhooks: () => this.deps.hooks().webhooks.hasBegun,
+      hook: (webhookId) => this.deps.hooks().webhooks.facts(webhookId),
+      events: () => this.deps.hooks().gathering,
       tell: (botWork) => {
         const { serverId, channelId } = botWork;
         publish({ kind: "BOT_WORK", serverId, channelId, botWork, at: now() });

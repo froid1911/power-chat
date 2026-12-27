@@ -34,7 +34,15 @@ export const JobWhenLine = ({
 }) => <>{whenWritten(job.when, is24h)}</>;
 
 /** Whether it goes on, when next, and why not. */
-export function JobState({ job, is24h }: { job: BotJob; is24h: boolean }) {
+export function JobState({
+  job,
+  is24h,
+}: {
+  job: Pick<BotJob, "state" | "running" | "pausedWhy"> & {
+    nextAt?: string | null;
+  };
+  is24h: boolean;
+}) {
   const { state, running, nextAt, pausedWhy } = job;
   if (running)
     return <span className="text-[var(--pc-teal)]">At it right now</span>;
@@ -54,7 +62,7 @@ export function JobLast({
   is24h,
   onJump,
 }: {
-  job: BotJob;
+  job: Pick<BotJob, "lastAt" | "lastResult" | "lastWhy" | "lastMessageId">;
   is24h: boolean;
   onJump?: (messageId: string) => void;
 }) {

@@ -21,7 +21,14 @@ import { can, type ServerState, visibleChannelIds } from "../permissions.js";
 import { Pace } from "../voice.js";
 import { isWebhookAuthor } from "../webhook-author.js";
 import { AppDoor } from "./apps.js";
-import { botIdOf, botMember, isBotMember, isCardId } from "./author.js";
+import {
+  BOT_HELD,
+  botIdOf,
+  botMember,
+  isBotMember,
+  isCardId,
+  isHeldId,
+} from "./author.js";
 import { askPrivately, shortName, withMarksAtIds } from "./cites.js";
 import {
   type BotDeps,
@@ -30,9 +37,12 @@ import {
   reasonOf,
   type StoredFile,
 } from "./deps.js";
+import { addressesIn, heldAnswer } from "./held-answer.js";
+import { HeldTurn, onlyIn } from "./held-turn.js";
 import { listIn, type Said as SaidBefore } from "./input.js";
 import {
   type End,
+  type Held,
   type Job,
   jobOf,
   type Outcome,
@@ -42,7 +52,7 @@ import {
 } from "./job.js";
 import type { Changes } from "./changes.js";
 import type { Jobs } from "./jobs.js";
-import type { LastTime, StandingJob, Task, Work } from "./kinds.js";
+import type { EventWork, LastTime, StandingJob, Task, Work } from "./kinds.js";
 import { LongWork, NOT_OPEN, take } from "./long-work.js";
 import type { ReadMessage } from "./message.js";
 import {
@@ -80,6 +90,7 @@ import {
   openIn,
   openRuns,
   runById,
+  runOfMessage,
   usageOf,
 } from "./store.js";
 import {
@@ -104,7 +115,14 @@ import {
 } from "./task-store.js";
 import { remindOf, stepsIn, stoppedBy, workedMs } from "./task-words.js";
 import { answerIn, digest, mayAnswer, type Person, Tasks } from "./tasks.js";
-import { type MadeFile, MOST_FILES, Turn, type TurnDeps } from "./turn.js";
+import { type Triggers, TRIGGERS } from "./triggers.js";
+import {
+  type MadeFile,
+  MOST_FILES,
+  MOST_IN_CHAIN,
+  Turn,
+  type TurnDeps,
+} from "./turn.js";
 import { UNHEARD, unheardIdOf } from "./unheard.js";
 import { writtenAs } from "./written.js";
 import { mentionsIn } from "../../../editors/power-chat/lib/message-text.js";
@@ -159,6 +177,7 @@ const jobRunIdOf = (botId: string, { id, plannedAt }: StandingJob) =>
   digest("job", botId, id, new Date(plannedAt).toISOString());
 const answerIdOf = (runId: string) =>
   `${BOT_MESSAGE}${digest("answer", runId)}`;
+const heldIdOf = (runId: string) => `${BOT_HELD}${digest("answer", runId)}`;
 export const BOT_MESSAGE = "bot-";
 
 /** Whether a message id is one that only bots' messages have. */
@@ -275,6 +294,7 @@ export class Engine {
       Computers,
       "ask" | "isOn" | "isAway" | "lentTo"
     >,
+    private readonly events: () => Pick<Triggers, "ended" | "workOf">,
   ) {
     this.tasks = new Tasks(deps, {
       doing: (id) => {
@@ -435,7 +455,8 @@ export class Engine {
       }
       if (this.jobs().some((job) => job.row.id === row.id)) continue;
       const age = this.deps.now() - Date.parse(row.at);
-      const answer = (await this.deps.find([answerIdOf(row.id)])).at(0);
+      const answers = [answerIdOf(row.id), heldIdOf(row.id)];
+      const answer = (await this.deps.find(answers)).at(0);
       if (answer) {
         await this.closeRun(row, {
           result: "ANSWERED",
@@ -443,7 +464,7 @@ export class Engine {
           messageId: answer.id,
         });
       } else if (row.trial || age > TOO_LATE_MS || row.tries >= MOST_TRIES) {
-        if (!row.trial && row.job_id === null) await this.unanswered(row);
+        if (!row.trial && row.question_id) await this.unanswered(row);
         await this.closeRun(row, {
           result: "FAILED",
           reason: "The server was restarted meanwhile.",
@@ -821,6 +842,7 @@ export class Engine {
       job_id: null,
       job: null,
       task: false,
+      batch_id: null,
     };
   }
 
@@ -840,7 +862,7 @@ export class Engine {
         return { reason, notice: limit };
       }
       const asked =
-        run.job_id === null
+        run.question_id !== ""
           ? await askedBy(db, row.id, run.asker_id, this.deps.now())
           : { today: 0, waiting: 0 };
       if (asked.today >= row.questions_per_person) {
@@ -897,18 +919,10 @@ export class Engine {
       return { refused: "The conversation is gone." };
     }
     const place: Place = { conversation, channelId };
-    const why = await this.whyNot(row, job.askerId, place);
+    const why =
+      (await this.whyNot(row, job.askerId, place)) ??
+      (hasAi(row) ? await this.aiIsAway(row) : AWAY.NO_AI);
     if (why) return { refused: why };
-    if (!hasAi(row)) return { refused: AWAY.NO_AI };
-    if (row.computer_id) {
-      // No failure of the job: a computer is off at night.
-      const { owner, computer } = await this.whoseComputer(row);
-      if (this.computers.isAway(row.computer_id)) {
-        return { refused: isOff({ owner, computer }) };
-      }
-    } else if (isInTrouble(row, this.deps.now())) {
-      return { refused: "Its key didn't work a short while ago." };
-    }
     const { title, task, last = null } = job;
     const run: BotRunRow = {
       ...this.newRun(row, {
@@ -927,6 +941,105 @@ export class Engine {
     if (refused) return { refused: refused.reason };
     this.next();
     return { runId };
+  }
+
+  /** Why its AI does nothing right now, though it can again by itself. */
+  private async aiIsAway(row: BotRow): Promise<string | null> {
+    if (row.computer_id) {
+      // No failure of its work: a computer is off at night.
+      const { owner, computer } = await this.whoseComputer(row);
+      return this.computers.isAway(row.computer_id)
+        ? isOff({ owner, computer })
+        : null;
+    }
+    return isInTrouble(row, this.deps.now())
+      ? "Its key didn't work a short while ago."
+      : null;
+  }
+
+  // ── what comes in from outside ──────────────────────────────────────────
+
+  /** Why a bot could begin with nothing right now, though that will pass. */
+  async whyNotNow(botId: string): Promise<string | null> {
+    if (!this.on || !this.deps.canPost()) return "The chat isn't ready yet.";
+    const row = await botById(await this.deps.db(), botId);
+    if (!row) return null;
+    return limitReached(row, await this.usage(row))
+      ? "The bot has reached its limit for now."
+      : this.aiIsAway(row);
+  }
+
+  /**
+   * Work that something from outside started, never twice for the same id.
+   * What it is about, and whether it may, the triggers say at every start:
+   * the run only names the batch. So a version that knows none closes it.
+   */
+  async startEvent(
+    work: EventWork,
+  ): Promise<"STARTED" | "LATER" | { refused: string }> {
+    if (!this.on || !this.deps.canPost()) return "LATER";
+    const db = await this.deps.db();
+    if (await runById(db, work.runId)) return "STARTED";
+    const row = await botById(db, work.botId);
+    if (row?.server_id !== work.serverId) {
+      return { refused: "The bot was deleted." };
+    }
+    if (await this.aiIsAway(row)) return "LATER";
+    const run: BotRunRow = {
+      ...this.newRun(row, {
+        id: work.runId,
+        place_id: row.server_id,
+        channel_id: work.channelId,
+        question_id: "",
+        asker_id: work.askerId,
+        asker_name: work.askerName,
+      }),
+      batch_id: work.batchId,
+    };
+    const refused = await this.takeUp(row, run);
+    // Its limits, or too much to do: that passes, so what came in waits.
+    if (refused) return "LATER";
+    this.next();
+    return "STARTED";
+  }
+
+  /**
+   * What holds a run short, or null for an ordinary one. It is asked anew at
+   * every start, and rests on what stays: the run's batch, and the ids of the
+   * messages that a question replies to.
+   */
+  private async heldBy(
+    run: BotRunRow,
+    question: ReadMessage | null,
+  ): Promise<Held | null | { why: string }> {
+    if (run.batch_id !== null) {
+      const event = await this.events().workOf(run);
+      if ("why" in event) return event;
+      const known = addressesIn(event.messages.map(({ content }) => content));
+      return { event, known };
+    }
+    let isHeld = false;
+    let known: ReadonlySet<string> = new Set();
+    let next = question?.replyToId;
+    for (let i = 0; next && i < MOST_IN_CHAIN; i++) {
+      if (isHeldId(next)) {
+        isHeld = true;
+        // The first of them was about what came in.
+        known = (await this.addressesFor(run.bot_id, next)) ?? known;
+      }
+      next = (await this.deps.find([next])).at(0)?.replyToId;
+    }
+    return isHeld ? { event: null, known } : null;
+  }
+
+  /** The addresses in what an answer was about; null for a later one. */
+  private async addressesFor(botId: string, answerId: string) {
+    const run = await runOfMessage(await this.deps.db(), botId, answerId);
+    if (!run?.batch_id) return null;
+    const messages = await this.deps.events().batch(TRIGGERS, run.batch_id);
+    return messages
+      ? addressesIn(messages.messages.map(({ content }) => content))
+      : null;
   }
 
   /**
@@ -1132,6 +1245,8 @@ export class Engine {
       const left = Math.min(
         row.monthly_limit - usage.month,
         row.daily_limit - usage.day,
+        // What came in from outside has a limit of its own.
+        job.scene?.held?.event?.left ?? Infinity,
       );
       if (left <= 0) return null;
       let inHand = 0;
@@ -1271,10 +1386,12 @@ export class Engine {
       apps: run.apps,
       ...(messageId ? { message_id: messageId } : {}),
     });
-    const { id: runId, job_id: jobId } = run;
-    if (!isFirst || jobId === null) return;
+    const { id: runId, job_id: jobId, batch_id: batchId } = run;
+    if (!isFirst) return;
+    const end = { runId, result, reason, messageId, at };
     try {
-      this.deps.jobEnded({ jobId, runId, result, reason, messageId, at });
+      if (jobId !== null) this.deps.jobEnded({ jobId, ...end });
+      if (batchId !== null) this.events().ended({ batchId, ...end });
     } catch (error) {
       this.deps.warn(`a job's end wasn't noted: ${reasonOf(error)}`);
     }
@@ -1294,20 +1411,22 @@ export class Engine {
     const place: Place = { conversation, channelId: run.channel_id };
     const why = await this.whyNot(row, run.asker_id, place);
     if (why) return { result: "REFUSED", reason: why };
-    const isStanding = run.job_id !== null;
-    const question = isStanding
-      ? null
-      : ((await this.deps.find([run.question_id])).at(0) ?? null);
-    if (!isStanding && (!question || question.deleted)) {
+    const isAsked = run.job_id === null && run.batch_id === null;
+    const question = isAsked
+      ? ((await this.deps.find([run.question_id])).at(0) ?? null)
+      : null;
+    if (isAsked && (!question || question.deleted)) {
       return { result: "STOPPED", reason: "The question was deleted." };
     }
+    const held = await this.heldBy(run, question);
+    if (held && "why" in held) return { result: "STOPPED", reason: held.why };
     if (!hasAi(row)) {
       return { result: "REFUSED", reason: AWAY.NO_AI };
     }
     const state = isDirect(place) ? null : await this.deps.chat(row.server_id);
     const alsoDirectly =
       state !== null && (await this.mayWrite(row, run.asker_id, state));
-    return { row, place, question, alsoDirectly };
+    return { row, place, question, held, alsoDirectly };
   }
 
   private async answer(job: Job): Promise<Outcome | "WAIT" | "ASLEEP"> {
@@ -1492,6 +1611,7 @@ export class Engine {
     const resume = job.turn && job.talk;
     const turn =
       (resume && job.turn) ||
+      this.heldTurnOf(job, state?.name ?? "") ||
       new Turn(this.turnDeps(job, row, place), {
         bot: row,
         chatName: state?.name ?? "",
@@ -1640,10 +1760,35 @@ export class Engine {
     return { ...answer, text: `${answer.text}\n\n${stand}` };
   }
 
-  /** The reach of a question, asked anew each time, and what goes with it. */
-  private turnDeps(job: Job, row: BotRow, place: Place | null): TurnDeps {
+  /** One that strangers may have had a hand in; null for any other. */
+  private heldTurnOf({ scene, row: run }: Job, chatName: string) {
+    if (!scene?.held) return null;
     const { deps } = this;
-    const { asker_id: askerId } = job.row;
+    const { row, place, question, held } = scene;
+    return new HeldTurn(
+      {
+        reach: this.standingOf(row, place, run.asker_id).reach,
+        find: (ids) => deps.find(ids),
+        page: (of) => deps.page(of),
+        search: (what) => deps.search(what),
+        now: () => deps.now(),
+        owner: row.owner,
+      },
+      {
+        bot: row,
+        chatName,
+        now: deps.now(),
+        asker: run.asker_name,
+        channelId: place.channelId,
+        question,
+        event: held.event,
+      },
+    );
+  }
+
+  /** What may be read for a question, asked anew each time. */
+  private standingOf(row: BotRow, place: Place | null, askerId: string) {
+    const { deps } = this;
     /** The chat, and the bot if it may still read anything for this. */
     const standing = async () => {
       const state = await deps.chat(row.server_id);
@@ -1666,6 +1811,14 @@ export class Engine {
       const askedIn = await this.askedIn(place, askerId);
       return { state, reach: await this.reachIn(now, state, askedIn) };
     };
+    return { standing, reach };
+  }
+
+  /** The same for a turn, and what goes with it. */
+  private turnDeps(job: Job, row: BotRow, place: Place | null): TurnDeps {
+    const { deps } = this;
+    const { asker_id: askerId } = job.row;
+    const { standing, reach } = this.standingOf(row, place, askerId);
     const door = new AppDoor({
       apps: deps.apps,
       now: () => deps.now(),
@@ -1765,6 +1918,16 @@ export class Engine {
       return turn.reactions.length > 0
         ? { result: "REACTED", reason: null }
         : { result: "SILENT", reason: "There was nothing to say." };
+    }
+    const { held } = job.scene ?? {};
+    if (held) {
+      // Not by what others are written by: see held-answer.ts.
+      const content = heldAnswer(result.text, held.known);
+      if (!content) {
+        return this.giveUp(job, SORRY_AT_ALL, "The AI gave no answer.");
+      }
+      const said = await this.say(job, { content, files: [] }, true);
+      return said === "CLOSED" ? this.shut(job) : said;
     }
     // Those of a task are stored already.
     const kept = job.isKept ? await this.long.filesOf(job.row.id) : [];
@@ -1867,6 +2030,8 @@ export class Engine {
     const { scene, row: run } = job;
     if (job.turn || !scene) return;
     const { row, place, question } = scene;
+    job.turn = this.heldTurnOf(job, "");
+    if (job.turn) return;
     const turn = new Turn(this.turnDeps(job, row, place), {
       bot: row,
       chatName: "",
@@ -1926,9 +2091,11 @@ export class Engine {
     const { scene } = job;
     if (!scene) return { result: "STOPPED", reason: null };
     const { id: runId, place_id: serverId } = job.row;
-    const id = answerIdOf(runId);
-    const { row, question, place } = scene;
-    const message = await this.messageOf(row, question, place, {
+    const { row, question, held, place } = scene;
+    // Whoever replies to it is held short as well, whenever that is.
+    const id = held ? heldIdOf(runId) : answerIdOf(runId);
+    const replyTo = question ?? held?.event?.messages.at(-1) ?? null;
+    const message = await this.messageOf(row, replyTo, place, {
       id,
       serverId,
       content,
@@ -1975,6 +2142,10 @@ export class Engine {
     if (question && (!asked || asked.deleted)) {
       return { result: "STOPPED", reason: "The question was deleted." };
     }
+    if (scene.held?.event) {
+      const event = await this.events().workOf(run);
+      if ("why" in event) return { result: "STOPPED", reason: event.why };
+    }
     if (!isMeasured || !turn) return null;
     const state = await this.deps.chat(row.server_id);
     if (!state) return { result: "STOPPED", reason: "The chat was deleted." };
@@ -1983,7 +2154,8 @@ export class Engine {
       state,
       await this.askedIn(place, run.asker_id),
     );
-    if (!turn.mayStillRead(reach)) return "CLOSED";
+    const theirs = scene.held ? onlyIn(reach, place.channelId) : reach;
+    if (!turn.mayStillRead(theirs)) return "CLOSED";
     return (await turn.door.stillOpen()) ? null : "CLOSED";
   }
 
@@ -2362,7 +2534,13 @@ export class Engine {
         return { ...sum, failed: job.end?.reason ?? result.message };
       }
       const place = { conversation: null, channelId: run.channel_id };
-      job.scene = { row, place, question: null, alsoDirectly: false };
+      job.scene = {
+        row,
+        place,
+        question: null,
+        held: null,
+        alsoDirectly: false,
+      };
       const { text: said } = result;
       const { content, files } = await this.written(job, said, turn.files);
       if (!(await turn.door.stillOpen())) {

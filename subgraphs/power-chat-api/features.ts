@@ -65,6 +65,7 @@ export class Features {
       botJobs: this.deps.botHost.bots.isOn,
       botChanges: this.deps.botHost.bots.isOn,
       botTasks: this.deps.botHost.bots.isOn,
+      botTriggers: this.deps.botHost.bots.isOn,
     };
   }
 }

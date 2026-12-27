@@ -14,6 +14,7 @@ import {
   setUpChanges,
 } from "./changes-store.js";
 import { type BotJobRow, setUpJobs } from "./jobs-store.js";
+import { type BotTriggerRow, setUpTriggers } from "./triggers-store.js";
 import type {
   AppKind,
   Askers,
@@ -44,6 +45,7 @@ export const USUAL_TASK = { limit: 1 * MICRO, minutes: 30 };
 
 export interface BotsDB extends TasksDB {
   bot_jobs: BotJobRow;
+  bot_triggers: BotTriggerRow;
   bot_changes: BotChangeRow;
   bot_computers: BotComputerRow;
   bots: {
@@ -149,6 +151,8 @@ export interface BotsDB extends TasksDB {
     job: string | null;
     /** Whether it became a task: see task-store.ts. */
     task: boolean;
+    /** What came in from outside and started it: see triggers.ts. */
+    batch_id: string | null;
   };
   /** The other apps that a bot reads. */
   bot_apps: {
@@ -328,6 +332,11 @@ export async function setUpBots(db: Db): Promise<void> {
     )
     .execute();
   await setUpChanges(db);
+  await setUpTriggers(db);
+  await db.schema
+    .alterTable("bot_runs")
+    .addColumn("batch_id", "varchar(64)", (col) => col.ifNotExists())
+    .execute();
   await setUpComputers(db);
 }
 
@@ -366,6 +375,7 @@ export async function dropBot(db: Db, id: string): Promise<void> {
   await db.deleteFrom("bot_apps").where("bot_id", "=", id).execute();
   await db.deleteFrom("bot_runs").where("bot_id", "=", id).execute();
   await db.deleteFrom("bot_jobs").where("bot_id", "=", id).execute();
+  await db.deleteFrom("bot_triggers").where("bot_id", "=", id).execute();
   await endChangesOf(db, id);
   await dropTasksOf(db, id);
 }
@@ -545,6 +555,19 @@ export async function costsOf(
   return new Map(rows.map(({ id, cost }) => [id, cost]));
 }
 
+/** The run that a message of a bot came of. */
+export const runOfMessage = (
+  db: Db,
+  botId: string,
+  messageId: string,
+): Promise<BotRunRow | undefined> =>
+  db
+    .selectFrom("bot_runs")
+    .selectAll()
+    .where("bot_id", "=", botId)
+    .where("message_id", "=", messageId)
+    .executeTakeFirst();
+
 /** What was asked of a bot, the newest first, without what was only tried out. */
 export function runsOf(
   db: Db,
@@ -623,7 +646,8 @@ export async function usageOf(
         eb.fn
           .countAll<string>()
           .filterWhere("trial", "=", false)
-          .filterWhere("job_id", "is", null)
+          // Nobody asked for what comes at a set time, or from outside.
+          .filterWhere("question_id", "!=", "")
           .filterWhere("result", "!=", "REFUSED")
           .filterWhere("at", ">=", since)
           .as("questions"),
@@ -668,7 +692,7 @@ export async function askedBy(
     .where("bot_id", "=", botId)
     .where("asker_id", "=", askerId)
     .where("trial", "=", false)
-    .where("job_id", "is", null)
+    .where("question_id", "!=", "")
     .where((eb) =>
       eb.or([eb("at", ">=", periodOf(now).day), eb("result", "=", "WAITING")]),
     )

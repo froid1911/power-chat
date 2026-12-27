@@ -74,6 +74,20 @@ const TIDY_MS = 60 * 60 * 1000;
 
 export type Standing = "ON" | "PAUSED" | "MAKER_GONE" | "CHANNEL_GONE";
 
+/** What makes a webhook another one to whoever relies on what it writes. */
+export type HookChange = "ADDRESS" | "CHANNEL" | "SIGNATURE" | "OWNER";
+
+/** A webhook, for what is to follow from its messages. */
+export type HookFacts = {
+  id: string;
+  serverId: string;
+  name: string;
+  channelId: string;
+  standing: Standing;
+  /** One for each part that counts: another value, and it was changed. */
+  seals: Record<HookChange, string>;
+};
+
 export type NewMessage = {
   id: string;
   serverId: string;
@@ -107,6 +121,13 @@ export type WebhookDeps = {
   canPost(): boolean;
   /** Stores a message and tells everyone. */
   post(message: NewMessage, state: ServerState): Promise<void>;
+  /**
+   * Notes what is to follow from a message, before it is stored, and gives
+   * what to call afterwards. Where it throws, the message isn't stored.
+   */
+  coming(message: NewMessage): Promise<() => Promise<void>>;
+  /** Told before a webhook changes. Where it throws, nothing changes. */
+  changing(webhookId: string, what: HookChange): Promise<void>;
   changed(serverId: string): void;
   lock<T>(key: string, task: () => Promise<T>): Promise<T>;
   warn(text: string): void;
@@ -178,6 +199,8 @@ type Coming = {
   key: string | null;
   /** Whether the sender asked to get the message back, as Discord gives it. */
   wait: boolean;
+  /** Written by an administrator to try it out: nothing follows from it. */
+  isTest: boolean;
 };
 
 export const json = (
@@ -216,6 +239,8 @@ const notFound = () =>
 
 export class Webhooks {
   private endpoints: IWebhookEndpoints | undefined;
+  /** The same, still there while this Switchboard stops. */
+  private addresses: IWebhookEndpoints | undefined;
   private readonly known = new Map<
     string,
     { at: number; row: Promise<WebhookRow | undefined> }
@@ -240,6 +265,11 @@ export class Webhooks {
     return this.endpoints !== undefined;
   }
 
+  /** Whether it is known here what webhooks there are, also at the end. */
+  get hasBegun(): boolean {
+    return this.addresses !== undefined;
+  }
+
   async start(scope: IWebhookScope): Promise<void> {
     clearInterval(this.timer);
     clearInterval(this.tidyTimer);
@@ -248,6 +278,7 @@ export class Webhooks {
       policyFor: (id) => this.policyFor(id),
       onRequest: (request) => this.receive(request),
     });
+    this.addresses = this.endpoints;
     this.timer = setInterval(() => void this.writeDown(), WRITE_DOWN_MS);
     this.timer.unref();
     this.tidyTimer = setInterval(() => void this.tidy(), TIDY_MS);
@@ -282,11 +313,14 @@ export class Webhooks {
     const id = await this.changing(serverId, async (db) => {
       if (webhookId !== null) {
         const before = await this.own(db, serverId, webhookId);
-        await changeWebhook(
-          db,
-          before.id,
-          checkedInput(input, state, former, before),
-        );
+        const after = checkedInput(input, state, former, before);
+        if (after.channel_id !== before.channel_id) {
+          await this.deps.changing(before.id, "CHANNEL");
+        }
+        if (signatureOf(after) !== signatureOf(before)) {
+          await this.deps.changing(before.id, "SIGNATURE");
+        }
+        await changeWebhook(db, before.id, after);
         return before.id;
       }
       const checked = checkedInput(input, state, former);
@@ -321,7 +355,8 @@ export class Webhooks {
   ) {
     this.assertOn();
     await this.changing(serverId, async (db) => {
-      const { id } = await this.own(db, serverId, webhookId);
+      const { id, made_by } = await this.own(db, serverId, webhookId);
+      if (!paused && made_by !== actor) await this.deps.changing(id, "OWNER");
       // Whoever has it write again answers for it from now on.
       await changeWebhook(
         db,
@@ -337,6 +372,7 @@ export class Webhooks {
     const endpoints = this.assertOn();
     await this.changing(serverId, async (db) => {
       const { id } = await this.own(db, serverId, webhookId);
+      await this.deps.changing(id, "ADDRESS");
       await endpoints.revoke(id);
       await endpoints.endpointFor(id);
     });
@@ -370,6 +406,28 @@ export class Webhooks {
     }));
   }
 
+  /** A webhook as it is this moment, or null once it is deleted. */
+  async facts(webhookId: string): Promise<HookFacts | null> {
+    const { addresses } = this;
+    if (!addresses) throw new Error("webhooks haven't started");
+    const row = await webhookById(await this.deps.db(), webhookId);
+    const state = row && (await this.deps.chat(row.server_id));
+    if (!row || !state) return null;
+    return {
+      id: row.id,
+      serverId: row.server_id,
+      name: row.name,
+      channelId: row.channel_id,
+      standing: await this.standing(row, state),
+      seals: {
+        ADDRESS: sealOf((await addresses.endpointFor(row.id)).token),
+        CHANNEL: sealOf(row.channel_id),
+        SIGNATURE: sealOf(signatureOf(row)),
+        OWNER: sealOf(row.made_by),
+      },
+    };
+  }
+
   /** Writes a message to try it out, by the same way as a real one. */
   async test(serverId: string, webhookId: string) {
     this.assertOn();
@@ -378,7 +436,7 @@ export class Webhooks {
     const { row } = await this.take(
       hook,
       { is: "message", kind: "Test", text, answers: "OK" },
-      { bytes: Buffer.byteLength(text), key: null, wait: false },
+      { bytes: Buffer.byteLength(text), key: null, wait: false, isTest: true },
     );
     return shownDelivery(row);
   }
@@ -551,6 +609,7 @@ export class Webhooks {
       bytes,
       key: event && sent && /^[\w-]{1,100}$/.test(sent) ? sent : null,
       wait: /^(?:true|1)$/i.test(String(queryParams.wait)),
+      isTest: false,
     });
   }
 
@@ -631,7 +690,7 @@ export class Webhooks {
   private async write(
     id: string,
     { kind, text, answers }: Reading & { is: "message" },
-    { bytes, key, wait }: Coming,
+    { bytes, key, wait, isTest }: Coming,
   ): Promise<Outcome> {
     // As it is by now: it may have been paused while this waited.
     const hook = await this.row(id);
@@ -661,7 +720,9 @@ export class Webhooks {
       ),
       mayBeThere: key !== null,
     };
+    const isStored = isTest ? null : await this.deps.coming(message);
     await within(WRITING_MS, this.deps.post(message, state));
+    await isStored?.();
     const row: DeliveryRow = {
       ...this.newRow(id, "TAKEN", kind, bytes, null),
       message_id: message.id,
@@ -868,6 +929,12 @@ const madeBy = (state: ServerState, actor: string) => ({
   made_by: actor,
   made_by_name: state.members.find((m) => m.id === actor)?.name ?? "",
 });
+
+type Signed = Pick<WebhookRow, "signature" | "signature_header" | "secret">;
+const signatureOf = (row: Signed) =>
+  JSON.stringify([row.signature, row.signature_header, row.secret]);
+const sealOf = (text: string) =>
+  createHash("sha256").update(text).digest("hex").slice(0, 40);
 
 /** How Switchboard checks a webhook's signature. */
 function verification(hook: WebhookRow): WebhookPolicy["verify"] {
