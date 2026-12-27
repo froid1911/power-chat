@@ -21,7 +21,13 @@ import {
 } from "@powerhousedao/reactor-browser";
 import type { RouterHistory } from "@tanstack/react-router";
 import { createContext } from "react";
-import { addressOf, type Facts, type Place, placeOf } from "./app-places.js";
+import {
+  addressOf,
+  type Facts,
+  type Place,
+  placeAt,
+  placeOf,
+} from "./app-places.js";
 import type { Source } from "./citations.js";
 
 /** How the sources of an answer are followed, inside an open chat. */
@@ -72,9 +78,10 @@ function hasEditor(kind: string): boolean {
 }
 
 const placeWith = (
-  { driveId, documentId, kind }: Source,
+  { driveId, documentId, kind, at }: Source,
   facts: Facts | null,
 ): Place | null => {
+  if (at) return placeAt(at);
   const drive = getPHStore()?.drives?.find(
     ({ header }) => header.id === driveId,
   );
@@ -135,13 +142,14 @@ async function arrives(documentId: string, timeoutMs: number) {
 
 /** Null once this Connect has the document; else what to say about it. */
 export async function bringSource(
-  { driveId, documentId }: Source,
+  { driveId, documentId, at }: Source,
   url: string,
   app: string,
   /** It takes a moment: whoever waits is told. */
   onWait: (text: string) => void,
 ): Promise<{ problem: string | null } | null> {
   if (isHere(driveId)) {
+    if (at) return null;
     const slow = setTimeout(
       () => onWait(`Getting it from ${app}…`),
       TELL_AFTER_MS,
@@ -161,7 +169,7 @@ export async function bringSource(
       problem: `${app} isn't in your Connect, and it couldn't be added now. Try again in a moment.`,
     };
   }
-  if (!(await arrives(documentId, NEW_DRIVE_MS)))
+  if (!at && !(await arrives(documentId, NEW_DRIVE_MS)))
     return {
       problem: `${app} is in your Connect now, but this document is still on its way. Try again in a moment.`,
     };

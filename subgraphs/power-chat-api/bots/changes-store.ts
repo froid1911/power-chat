@@ -18,6 +18,8 @@ export const CHANGE_STATES = [
   "EXPIRED",
 ] as const;
 export type ChangeState = (typeof CHANGE_STATES)[number];
+/** How far the app got that goes on by itself after a change that is DONE. */
+export type Reached = "WAITING" | "WELL" | "STUCK";
 
 export type BotChangeRow = {
   id: string;
@@ -60,6 +62,11 @@ export type BotChangeRow = {
   result: string | null;
   /** The documents that came of it, as JSON. */
   documents: string;
+  /** Null where the app doesn't go on after it, or nobody knows of that. */
+  reached: Reached | null;
+  /** What the app needs to say how it goes on, as JSON, and when to ask next. */
+  follow: string | null;
+  follow_at: string | null;
 };
 
 type Db = IRelationalDb<BotsDB>;
@@ -106,6 +113,19 @@ export async function setUpChanges(db: Db): Promise<void> {
     .addColumn("decided_at", "varchar(32)")
     .addColumn("result", "text")
     .addColumn("documents", "text", (col) => col.notNull())
+    .execute();
+  // These came later: the table may be there without them.
+  await db.schema
+    .alterTable("bot_changes")
+    .addColumn("reached", "varchar(16)", (col) => col.ifNotExists())
+    .execute();
+  await db.schema
+    .alterTable("bot_changes")
+    .addColumn("follow", "text", (col) => col.ifNotExists())
+    .execute();
+  await db.schema
+    .alterTable("bot_changes")
+    .addColumn("follow_at", "varchar(32)", (col) => col.ifNotExists())
     .execute();
   await db.schema
     .createIndex("bot_changes_state")
@@ -208,6 +228,33 @@ export const overdue = (
       ]),
     )
     .execute();
+
+// ── what an app goes on with ──────────────────────────────────────────────
+
+/** Those whose app is to be asked again, the first to come first. */
+export const followed = (db: Db): Promise<BotChangeRow[]> =>
+  db
+    .selectFrom("bot_changes")
+    .selectAll()
+    .where("follow_at", "is not", null)
+    .orderBy("follow_at", "asc")
+    .execute();
+
+/** Changes one that is still followed as it was; false when another server was faster. */
+export async function moveFollowed(
+  db: Db,
+  { id, follow_at }: Pick<BotChangeRow, "id" | "follow_at">,
+  change: Partial<Omit<BotChangeRow, "id">>,
+): Promise<boolean> {
+  const moved = await db
+    .updateTable("bot_changes")
+    .set(change)
+    .where("id", "=", id)
+    .where("follow_at", "=", follow_at)
+    .returning("id")
+    .execute();
+  return moved.length > 0;
+}
 
 /** The bot is deleted: what waits can't happen any more, the rest stays. */
 export async function endChangesOf(db: Db, botId: string): Promise<void> {

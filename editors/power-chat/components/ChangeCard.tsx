@@ -22,6 +22,10 @@ const FEW_MORE = 3;
 /** A second click sooner than this belongs to the first. */
 const DOUBLE_CLICK_MS = 700;
 
+/** The way on into the app looks like a button, and is a link. */
+const PAGE =
+  "flex min-h-8 items-center rounded-lg px-3 text-sm transition pointer-coarse:min-h-11";
+
 const outcomeIn = (card: HTMLElement) =>
   card.querySelector<HTMLElement>("[data-outcome]");
 
@@ -185,6 +189,9 @@ function Foot({ change, titleId }: { change: BotChange; titleId: string }) {
   const { state, askerId, askerName, careful, decidedBy, decidedAt } = change;
   const isOpen = state === "PROPOSED" && !isTooLate(change);
   const mine = isOpen && change.mayDecide;
+  // Pages of the app, such as a call, come without a type.
+  const pages = change.documents.filter(({ kind }) => !kind);
+  const documents = change.documents.filter(({ kind }) => kind);
   const by = (id: string, name: string, you: string) =>
     id === me.id ? you : nameOf(id, name);
   const decided =
@@ -193,7 +200,7 @@ function Foot({ change, titleId }: { change: BotChange; titleId: string }) {
   const small = "text-[12.5px] leading-[1.45] text-[var(--pc-text-2)]";
   return (
     <div className="mt-2.5 border-t border-[var(--pc-line)] pt-2.5">
-      {careful && (isOpen || state === "RUNNING" || state === "DONE") && (
+      {careful && isOpen && (
         <p className="text-[13.5px] leading-5 font-medium text-[var(--pc-danger)]">
           Look closely: this can't simply be undone.
         </p>
@@ -223,9 +230,23 @@ function Foot({ change, titleId }: { change: BotChange; titleId: string }) {
           )}
         </div>
         {mine && <Decide change={change} titleId={titleId} />}
-        {!isOpen && change.documents.length > 0 && (
+        {!isOpen && pages.length > 0 && (
+          <div className="mt-2 mb-1 ml-5.5 flex flex-wrap gap-2">
+            {pages.map(({ id, title, driveId }, at) => (
+              <SourceLink
+                key={id}
+                source={{ driveId, documentId: "", kind: null, at: id }}
+                app={change.appName}
+                className={`${PAGE} ${at === 0 ? "bg-[var(--pc-amber)] font-semibold text-[var(--pc-amber-ink)] hover:brightness-110" : "border border-[var(--pc-line)] font-medium text-[var(--pc-text)] hover:bg-[var(--pc-hover)]"}`}
+              >
+                {title}
+              </SourceLink>
+            ))}
+          </div>
+        )}
+        {!isOpen && documents.length > 0 && (
           <div className="-mr-2 ml-3.5">
-            {change.documents.map(({ id, title, driveId, kind }) => (
+            {documents.map(({ id, title, driveId, kind }) => (
               <SourceLink
                 key={`${driveId}|${id}`}
                 source={{ driveId, documentId: id, kind }}
@@ -259,13 +280,15 @@ function Sign({ change }: { change: BotChange }) {
         <span className="pc-typing-dot" />
       </span>
     );
-  if (state === "UNKNOWN")
+  // It was done, as its documents show, and the app couldn't go on after it.
+  const isHalf = state === "FAILED" && change.documents.length > 0;
+  if (state === "UNKNOWN" || isHalf)
     return (
       <span
         aria-hidden="true"
         className="w-4 shrink-0 text-center font-bold text-[var(--pc-amber)]"
       >
-        ?
+        {isHalf ? "!" : "?"}
       </span>
     );
   const [Icon, color] =
