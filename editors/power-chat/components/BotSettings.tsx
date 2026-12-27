@@ -26,6 +26,9 @@ type View =
 const LIST: View = { at: "list" };
 const viewOf = (id: string, settingUp: boolean): View =>
   settingUp ? { at: "setup", id, step: 2 } : { at: "one", id, tab: "ai" };
+const UNREAD =
+  "Bots that an AI answers for couldn't be loaded, and aren't in the list.";
+const NO_SERVICES = "This Switchboard can't send messages to a service.";
 const fits = (count: number, most: number): string | null =>
   count < most ? null : `There are ${most}, and no more fit in one chat.`;
 
@@ -47,7 +50,7 @@ export function BotSettings({
   const { state, run, busy } = props;
   const ai = useAiBots({ ...props, isOn: hasAi });
   const services = useServices(props);
-  const { bots } = ai;
+  const bots = ai.bots ?? [];
   const [view, setView] = useState<View>(
     back?.botId ? viewOf(back.botId, back.settingUp) : LIST,
   );
@@ -68,7 +71,11 @@ export function BotSettings({
       Try again
     </GhostButton>
   );
-  if (!bots || (services.settings === undefined && services.failed === null))
+  // Where the AI's bots can't be read, the services still show.
+  if (
+    (!ai.bots && !(ai.failed && services.settings)) ||
+    (services.settings === undefined && services.failed === null)
+  )
     return (
       <>
         {said}
@@ -125,12 +132,11 @@ export function BotSettings({
   if (view.at === "choose" && services.settings)
     return (
       <NewBot
-        whyNoAi={fits(bots.length, MAX_BOTS)}
+        whyNoAi={ai.bots ? fits(bots.length, MAX_BOTS) : UNREAD}
         whyNoService={
           services.settings.available
             ? fits(listed.length, MAX_OUTGOING)
-            : (services.settings.whyNot ??
-              "This Switchboard can't send messages to a service.")
+            : (services.settings.whyNot ?? NO_SERVICES)
         }
         onAi={newAi}
         onService={newService}
@@ -154,6 +160,12 @@ export function BotSettings({
   return (
     <>
       {said}
+      {!ai.bots && (
+        <div role="alert" className="mb-3 text-[13.5px]">
+          <p className="mb-1">{UNREAD}</p>
+          {again(ai.loadFirst)}
+        </div>
+      )}
       {services.failed !== null && (
         <div role="alert" className="mb-3 text-[13.5px]">
           <p className="mb-1">
@@ -167,7 +179,15 @@ export function BotSettings({
         state={state}
         bots={bots}
         services={listed}
-        mayAdd={{ ai: hasAi, service: !!services.settings?.available }}
+        mayAdd={{
+          ai: hasAi && !!ai.bots,
+          service: !!services.settings?.available,
+        }}
+        whyNone={
+          hasAi || !services.settings || services.settings.available
+            ? null
+            : (services.settings.whyNot ?? NO_SERVICES)
+        }
         busy={busy}
         from={
           "from" in view

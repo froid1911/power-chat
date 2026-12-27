@@ -13,7 +13,7 @@ import {
 import type { ServerState } from "../lib/server.js";
 import type { OutgoingWebhook } from "../lib/services-api.js";
 import { BotAvatar, BotStandingLine, spentOf } from "./bot-parts.js";
-import { countOf, listed, Note } from "./settings-parts.js";
+import { Confirm, countOf, listed, Note } from "./settings-parts.js";
 import { GhostButton, PrimaryButton } from "./ui.js";
 import { Doing, focusIt, WebhookAvatar } from "./webhook-parts.js";
 
@@ -35,6 +35,7 @@ export function BotList({
   bots,
   services,
   mayAdd,
+  whyNone,
   busy,
   from,
   gone,
@@ -48,6 +49,8 @@ export function BotList({
   services: readonly OutgoingWebhook[];
   /** Which kinds there can be more of, but for how many fit. */
   mayAdd: { ai: boolean; service: boolean };
+  /** Why there can be none of either; null where there can. */
+  whyNone: string | null;
   busy: boolean;
   /** The one that was open. */
   from?: string;
@@ -75,8 +78,19 @@ export function BotList({
       ({ standing }) => standing !== "PAUSED" && standing !== "NO_AI",
     ) || services.some(({ standing }) => standing === "ON");
   const paused = bots.some(({ standing }) => standing === "PAUSED");
+  // Not as long as one of them works: it would bring back nothing then.
+  const mayGoOn =
+    paused &&
+    bots.every(({ standing }) => standing === "PAUSED" || standing === "NO_AI");
+  const others = services.filter(
+    ({ standing, isMine }) => standing === "ON" && !isMine,
+  );
   const pausedServices = services.some(({ standing }) => standing === "PAUSED");
   const [stopped, setStopped] = useState(false);
+  const pauseAll = (paused: boolean) => {
+    setStopped(paused);
+    onPauseAll(paused);
+  };
   return (
     <>
       {isGone && (
@@ -103,6 +117,11 @@ export function BotList({
           >
             Add bot
           </PrimaryButton>
+          {whyNone && (
+            <p className="mx-auto mt-3 max-w-md text-[13px] [overflow-wrap:anywhere] text-[var(--pc-text-2)]">
+              {whyNone}
+            </p>
+          )}
         </div>
       ) : (
         <>
@@ -114,28 +133,49 @@ export function BotList({
             >
               Add bot
             </PrimaryButton>
-            {(works || paused) && (
+            {works &&
+              (others.length === 0 ? (
+                <GhostButton
+                  className="pointer-coarse:min-h-11"
+                  disabled={busy}
+                  onClick={() => pauseAll(true)}
+                >
+                  Pause all
+                </GhostButton>
+              ) : (
+                <Confirm
+                  label="Pause all"
+                  className="pointer-coarse:min-h-11"
+                  question={`This also pauses ${listed(others.map(({ name, madeByName }) => `${name}, which ${madeByName} runs`))}. Only whoever runs such a bot can let it work again.`}
+                  confirm="Pause all bots"
+                  busy={busy}
+                  onConfirm={() => pauseAll(true)}
+                />
+              ))}
+            {mayGoOn && (
               <GhostButton
                 className="pointer-coarse:min-h-11"
                 disabled={busy}
-                onClick={() => {
-                  setStopped(works);
-                  onPauseAll(works);
-                }}
+                onClick={() => pauseAll(false)}
               >
-                {works ? "Pause all" : "Let all work again"}
+                Let all work again
               </GhostButton>
             )}
             {isFull && (
-              <span className="text-[13px] text-[var(--pc-text-2)]">
-                There are {rows.length}, and no more fit in one chat.
+              <span className="min-w-0 text-[13px] [overflow-wrap:anywhere] text-[var(--pc-text-2)]">
+                {whyNone ??
+                  `There are ${rows.length}, and no more fit in one chat.`}
               </span>
             )}
           </div>
-          {!works && (paused || pausedServices) && (
+          {(mayGoOn || (!works && pausedServices)) && (
             <Note>
-              {stopped ? "All bots are paused. " : "No bot works now. "}
-              {paused &&
+              {works
+                ? "The bots that an AI answers for are paused. "
+                : stopped
+                  ? "All bots are paused. "
+                  : "No bot works now. "}
+              {mayGoOn &&
                 "“Let all work again” leaves out those that someone paused one by one. "}
               {pausedServices &&
                 "A bot with a service behind it only goes on when whoever runs it resumes it."}
