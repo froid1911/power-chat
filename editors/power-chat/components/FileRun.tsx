@@ -81,7 +81,7 @@ export function useRun(wants: Wants | undefined) {
 }
 
 export function PageStage({
-  page: { html, raw, wants },
+  page: { html, raw, wants, dark },
   name,
   zoom,
 }: {
@@ -120,14 +120,18 @@ export function PageStage({
           )}
         </div>
       )}
-      <div className="relative min-h-0 flex-1 overflow-hidden bg-white">
+      {/* A browser draws the frame a moment before the page: white behind a
+          dark one would flash. */}
+      <div
+        className={`relative min-h-0 flex-1 overflow-hidden ${dark && !running ? "" : "bg-white"}`}
+      >
         {running && url ? (
           <Running
             {...{ url, raw, name, zoom, onState }}
             hasBase={wants.base}
           />
         ) : (
-          <PageView html={html} name={name} zoom={zoom} />
+          <PageView {...{ html, name, zoom }} dark={dark ? true : undefined} />
         )}
       </div>
     </div>

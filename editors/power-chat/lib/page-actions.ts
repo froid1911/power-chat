@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 export type PageActions = {
   /** As it is written. */
   html: string | Blob;
-  /** Of a page that was written into the message: it has no bar of its own. */
+  /** Of a page that was written into the message, which can also show as code. */
   others: Array<{ label: string; icon: ReactNode; onSelect: () => void }>;
 };
 

@@ -7,6 +7,7 @@ import { stamp } from "../lib/format.js";
 import {
   MAX_OUTGOING,
   OUTGOING_RESULTS,
+  isFetched,
   OUTGOING_STANDINGS,
   whoText,
 } from "../lib/outgoing.js";
@@ -32,6 +33,7 @@ type Row = { id: string; createdAt: string } & (
 
 export function BotList({
   state,
+  meId,
   bots,
   services,
   mayAdd,
@@ -45,6 +47,7 @@ export function BotList({
   onPauseAll,
 }: {
   state: ServerState;
+  meId: string;
   bots: readonly Bot[];
   services: readonly OutgoingWebhook[];
   /** Which kinds there can be more of, but for how many fit. */
@@ -69,6 +72,10 @@ export function BotList({
       service,
     })),
   ].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // What somebody waits for an answer to comes first.
+  const isForMe = ({ service }: Row) =>
+    !!service?.offeredTo && service.offeredTo === meId;
+  rows.sort((a, b) => Number(isForMe(b)) - Number(isForMe(a)));
   const isFull =
     (!mayAdd.ai || bots.length >= MAX_BOTS) &&
     (!mayAdd.service || services.length >= MAX_OUTGOING);
@@ -195,7 +202,11 @@ export function BotList({
                   {row.bot ? (
                     <AiRow bot={row.bot} state={state} />
                   ) : (
-                    <ServiceRow service={row.service} state={state} />
+                    <ServiceRow
+                      service={row.service}
+                      state={state}
+                      isForMe={isForMe(row)}
+                    />
                   )}
                 </button>
               </li>
@@ -241,9 +252,12 @@ function AiRow({ bot, state }: { bot: Bot; state: ServerState }) {
 function ServiceRow({
   service,
   state,
+  isForMe,
 }: {
   service: OutgoingWebhook;
   state: ServerState;
+  /** Its owner offers it to whoever looks. */
+  isForMe: boolean;
 }) {
   const is24h = useClock24h();
   const { lastAt, lastResult } = service;
@@ -268,7 +282,11 @@ function ServiceRow({
         <Facts>
           <Doing {...OUTGOING_STANDINGS[service.standing]} />
           <span className="min-w-0 [overflow-wrap:anywhere]">
-            Goes to {service.host}
+            {!isFetched(service)
+              ? `Goes to ${service.host || "no address yet"}`
+              : service.isAsking
+                ? "Its program is asking for messages"
+                : "Its program isn't asking for messages"}
           </span>
         </Facts>
         <Aside>
@@ -296,6 +314,15 @@ function ServiceRow({
           Run by {service.isMine ? "you" : service.madeByName}.{" "}
           {mayAsk(service)}
         </Aside>
+        {isForMe ? (
+          <span className="mt-1 block text-[13px] font-medium break-words text-[var(--pc-amber)]">
+            {service.madeByName} offers it to you. Open it to accept or decline.
+          </span>
+        ) : service.offeredTo ? (
+          <Aside>Offered to {service.offeredToName ?? "someone"}.</Aside>
+        ) : (
+          service.hasOwner === false && <Aside>You can take it over.</Aside>
+        )}
       </span>
     </>
   );

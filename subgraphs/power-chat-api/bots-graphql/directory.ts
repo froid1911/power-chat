@@ -67,6 +67,7 @@ export const botDirectoryEntries = (schema: Schema): Entries => [
             handle: mentionHandle(face.name),
             who: null,
             isPulled: false,
+            turnedPrivateIds: [],
           })),
           ...others.map((service) => ({
             ...service,

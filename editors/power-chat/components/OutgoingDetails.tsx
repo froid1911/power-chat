@@ -1,6 +1,11 @@
 /** One bot that a service answers for: what it does, a test, what it sent, and ending it. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { OutgoingDelivery, OutgoingWebhook } from "../lib/services-api.js";
+import type {
+  OutgoingDelivery,
+  OutgoingKeyUse,
+  OutgoingSettings,
+  OutgoingWebhook,
+} from "../lib/services-api.js";
 import { useClock24h } from "../lib/clock.js";
 import type { GuideId } from "../lib/connect-guide.js";
 import { stamp } from "../lib/format.js";
@@ -8,6 +13,7 @@ import {
   OUTGOING_RESULTS,
   OUTGOING_STANDINGS,
   deliveryPlace,
+  isFetched,
   outgoingTestText,
   reasonOf,
   WHO,
@@ -16,8 +22,11 @@ import { pollWhileSeen } from "../lib/poll.js";
 import type { ServerState } from "../lib/server.js";
 import { Notice } from "./bot-parts.js";
 import { ChevronIcon } from "./icons.js";
+import { HandOver, Offered, TakeOver } from "./HandOver.js";
 import { NoAnswers } from "./OutgoingForm.js";
 import { OutgoingGuide } from "./OutgoingGuide.js";
+import { ServiceChannels } from "./ServiceChannels.js";
+import { askingText, KeyUses, ServiceKeys } from "./ServiceKeys.js";
 import {
   Confirm,
   Heading,
@@ -38,8 +47,9 @@ export function OutgoingDetails({
   serverId,
   run,
   busy,
+  openMessage,
   webhook,
-  hasPublicAddress,
+  settings: { hasPublicAddress, keysAvailable = false, callsAt },
   made,
   guide,
   onGuide,
@@ -49,8 +59,7 @@ export function OutgoingDetails({
   onBack,
 }: PageProps & {
   webhook: OutgoingWebhook;
-  /** Without one, no service can answer. */
-  hasPublicAddress: boolean;
+  settings: OutgoingSettings;
   /** Just now. */
   made: boolean;
   /** Which way of connecting a service is explained. */
@@ -62,13 +71,24 @@ export function OutgoingDetails({
   onBack: () => void;
 }) {
   const { id, standing, isMine, host } = webhook;
+  const fetches = isFetched(webhook);
+  const shared = { webhook, me, api, serverId, busy, change };
   const [deliveries, setDeliveries] = useState<OutgoingDelivery[] | null>(null);
   const [said, setSaid] = useState<{ text: string; wrong: boolean } | null>(
     null,
   );
+  const [uses, setUses] = useState<OutgoingKeyUse[] | null>(null);
+  const hasKeys = webhook.keys !== undefined;
   const load = useCallback(
-    () => api.services.deliveries(serverId, me.id, id).then(setDeliveries),
-    [api, serverId, me.id, id],
+    () =>
+      Promise.all([
+        api.services.deliveries(serverId, me.id, id),
+        hasKeys ? api.services.keyUses(serverId, me.id, id) : null,
+      ]).then(([deliveries, uses]) => {
+        setDeliveries(deliveries);
+        setUses(uses);
+      }),
+    [api, serverId, me.id, id, hasKeys],
   );
   useEffect(() => {
     // Through `run`, so that the reason shows.
@@ -105,11 +125,14 @@ export function OutgoingDetails({
       const delivery = await api.services.test(serverId, me.id, id);
       setSaid({
         text: outgoingTestText(delivery, host),
-        wrong: delivery.result !== "SENT",
+        wrong:
+          delivery.result !== "SENT" &&
+          !(fetches && delivery.result === "WAITING"),
       });
       await load().catch(() => undefined);
     });
   };
+  const keys = isMine && keysAvailable && <ServiceKeys {...shared} />;
   return (
     <div className="space-y-5">
       <section>
@@ -133,18 +156,36 @@ export function OutgoingDetails({
         >
           <Doing {...OUTGOING_STANDINGS[standing]} />
         </WebhookHead>
-        {!isMine && (
+        <div className="mt-3 empty:hidden">
+          {webhook.offeredTo === me.id && webhook.hasOwner && (
+            <Offered {...shared} owner={owner} />
+          )}
+          {!isMine && keysAvailable && webhook.hasOwner === false && (
+            <TakeOver {...shared} owner={owner} />
+          )}
+          <ServiceChannels {...shared} state={state} owner={owner} />
+          {isMine && !fetches && !host && (
+            <Notice warns>
+              It has no address yet. Enter one under Change, or let a program of
+              yours fetch its messages.
+            </Notice>
+          )}
+        </div>
+        {!isMine && webhook.hasOwner !== false && (
           <div className="mt-3">
             <Notice>
-              {owner} runs it, and the address leads to a service of theirs. So
-              only they can change what it does, send a test, or let it go on
-              after a pause. You can give it a picture
+              {owner} runs it, and{" "}
+              {fetches
+                ? "a program of theirs fetches its messages"
+                : "the address leads to a service of theirs"}
+              . So only they can change what it does, send a test, or let it go
+              on after a pause. You can give it a picture
               {standing === "ON" && ", pause it"} or delete it.
             </Notice>
           </div>
         )}
         <Facts state={state} webhook={webhook} owner={owner} />
-        {webhook.answers && !hasPublicAddress && <NoAnswers />}
+        {webhook.answers && !hasPublicAddress && !fetches && <NoAnswers />}
         <div className="flex flex-wrap items-center gap-2">
           {isMine && (
             <PrimaryButton
@@ -178,18 +219,28 @@ export function OutgoingDetails({
         </p>
       </section>
 
+      {/* The first that its program needs, and what the guide begins with. */}
+      {fetches && keys}
+
       {isMine && (
         <OutgoingGuide
           now={{
             word: webhook.word,
             hasSecret: webhook.hasSecret,
-            answers: webhook.answers && hasPublicAddress,
+            answers: webhook.answers && (fetches || hasPublicAddress),
             at: "page",
+            ...{ fetches, callsAt },
           }}
           first={made}
           guide={guide}
           onGuide={onGuide}
         />
+      )}
+
+      {!fetches && keys}
+
+      {uses && (uses.length > 0 || !!webhook.keys?.length) && (
+        <KeyUses uses={uses} state={state} onOpen={openMessage} />
       )}
 
       <section>
@@ -203,13 +254,15 @@ export function OutgoingDetails({
         )}
       </section>
 
+      {isMine && keysAvailable && <HandOver {...shared} state={state} />}
+
       <Confirm
         label="Delete"
         describe={`Delete ${webhook.name}`}
         className="pointer-coarse:min-h-11"
         confirm="Delete the bot"
         busy={busy}
-        question="Nothing is sent any more, and the service can't answer what it got. This can't be undone. The answers it wrote stay."
+        question={`Nothing is sent any more, and the service can't answer what it got.${hasKeys ? " Its keys end, and messages that still wait end with a note in the chat." : ""} This can't be undone. The answers it wrote stay.`}
         onConfirm={onDelete}
       />
     </div>
@@ -218,7 +271,14 @@ export function OutgoingDetails({
 
 function Facts({
   state,
-  webhook: {
+  webhook,
+  owner,
+}: {
+  state: ServerState;
+  webhook: OutgoingWebhook;
+  owner: string;
+}) {
+  const {
     purpose,
     word,
     host,
@@ -229,13 +289,8 @@ function Facts({
     isMine,
     answers,
     madeBy,
-  },
-  owner,
-}: {
-  state: ServerState;
-  webhook: OutgoingWebhook;
-  owner: string;
-}) {
+  } = webhook;
+  const fetches = isFetched(webhook);
   const names = [
     isMine ? "You" : owner,
     ...people
@@ -249,7 +304,19 @@ function Facts({
     ...(purpose && { "What it is for": purpose }),
     "Run by": isMine ? "You" : owner,
     Gets: `Messages that begin with @${word}, and replies to them and to its answers`,
-    "Goes to": `${host}, ${hasSecret ? "signed with a secret" : "without a signature"}`,
+    "Goes to": fetches
+      ? `A program that ${isMine ? "you run" : `${owner} runs`}, which fetches it`
+      : host
+        ? `${host}, ${hasSecret ? "signed with a secret" : "without a signature"}`
+        : "Nowhere yet",
+    ...(fetches && {
+      "Its program": (
+        <Doing
+          text={askingText(webhook.isAsking)}
+          look={webhook.isAsking ? "good" : "still"}
+        />
+      ),
+    }),
     "Listens in":
       channelIds.length === 0 ? (
         "No channel"
@@ -279,10 +346,10 @@ function Facts({
         ))}
       </dl>
       <Note>
-        Whoever may ask it gives orders to what is behind the address. It stops
-        when {isMine ? "you are" : `${owner} is`} no longer an administrator. A
-        📨 on a message says that it arrived there, not that somebody works on
-        it.
+        Whoever may ask it gives orders to{" "}
+        {fetches ? "that program" : "what is behind the address"}. It stops when{" "}
+        {isMine ? "you are" : `${owner} is`} no longer an administrator. A 📨 on
+        a message says that it arrived there, not that somebody works on it.
       </Note>
     </>
   );

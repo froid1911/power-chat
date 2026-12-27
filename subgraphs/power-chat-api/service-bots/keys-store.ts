@@ -51,7 +51,7 @@ export async function setUpServiceKeys(db: Db): Promise<void> {
 
 export type KeyUse = {
   row: OutgoingRow;
-  key: Pick<ServiceKeyRow, "id" | "last_used_at">;
+  key: Pick<ServiceKeyRow, "id" | "hint" | "last_used_at">;
 };
 
 /** The service that a key belongs to, if whoever made it still runs it. */
@@ -67,12 +67,16 @@ export async function serviceByKey(
         .onRef("hook.made_by", "=", "key.made_by"),
     )
     .selectAll("hook")
-    .select(["key.id as key_id", "key.last_used_at as key_used"])
+    .select([
+      "key.id as key_id",
+      "key.hint as key_hint",
+      "key.last_used_at as key_used",
+    ])
     .where("key.hash", "=", hash)
     .executeTakeFirst();
   if (!found) return undefined;
-  const { key_id: id, key_used: last_used_at, ...row } = found;
-  return { row, key: { id, last_used_at } };
+  const { key_id: id, key_hint: hint, key_used, ...row } = found;
+  return { row, key: { id, hint, last_used_at: key_used } };
 }
 
 /** The keys of some services, the oldest first. */

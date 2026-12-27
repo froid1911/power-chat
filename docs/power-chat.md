@@ -132,7 +132,7 @@ The bars tell who sent it and when, its file name and size, and the words that c
 
 How it works: the app hashes and uploads the bytes with Connect's attachment client, then posts the message with each file's `attachment://` reference. Switchboard writes them into the bucket's `POST_MESSAGE` operation as `AttachmentRef` fields. Nobody downloads a file from the bucket directly: the Power Chat API serves it at `/api/@froid1911/power-chat/files/<message>/<file>`, after checking that the caller can read the chat's drive and see the message's channel, so a private channel's files stay with its members. Deleting a message stops serving its files.
 
-**Looking into files.** Text files of up to 512 KB show how they begin in the message: Markdown as it is meant, code in colours, CSV as a table, and a web page (`.html`) as the page itself (see below). A short file shows all of it, and a longer one is folded after 300 pixels. The bar below unfolds and folds the file, switches between what it means and how it is written (`<>`), opens it large, and has the rest behind …: download, copy the text, wrap long lines, and share on a phone. All other files show as a card. A click on its name opens the file large where it can be shown, over nearly the whole window or a phone's whole screen, and downloads it otherwise.
+**Looking into files.** Text files of up to 512 KB show how they begin in the message: Markdown as it is meant, code in colours, CSV as a table, and a web page (`.html`) as the page itself (see below). It is as wide as the message and has no frame, for the message is one. A short file shows all of it, and a longer one is folded, after 420 pixels on a large screen and 300 on a small one, with **Show all** at its end. What can be done with it lies on top and shows while the mouse is on the file or the keyboard's focus in it: a small bar with its name and size, which unfolds and folds the file, switches between what it means and how it is written (`<>`), opens it large, and has the rest behind …: download, copy the text and wrap long lines. On a phone one small button opens a menu with all of that. All other files show as a card. A click on its name opens the file large where it can be shown, over nearly the whole window or a phone's whole screen, and downloads it otherwise.
 
 | Files                                                                                                                   | Opened large                                                                                                                                                |
 | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -167,12 +167,14 @@ A small file can also be built so that drawing it never ends: a picture that rep
 
 **Copying code.** Long lines wrap; only a table drawn with letters scrolls sideways, as it would fall apart. A block of code has a copy button at its top right, which takes all of it. Code in a line, written in single backticks, shows a small one while the mouse is on it; on a phone, a tap on the code copies it.
 
-**Web pages in messages.** HTML shows as the page it makes, right in the message and as high as it is, and higher ones are folded. It can be sent in three ways: as an `.html` file, as a ` ```html ` block, or pasted as it is, when the whole message is one page. A pasted page that is longer than a message may be (4,000 characters) goes along as a file.
+**Web pages in messages.** HTML shows as the page it makes, right in the message, over its whole width and as high as it is. Higher ones are folded, after 640 pixels on a large screen and 480 on a small one. It can be sent in three ways: as an `.html` file, as a ` ```html ` block, or pasted as it is, when the whole message is one page. A pasted page that is longer than a message may be (4,000 characters) goes along as a file.
 
-A file has its bar below; a page that was written into the message is only the page. Everything else is in the message's menu, which a right click or a long press opens on the page too: **Copy HTML**, **Show the code** and **Open large**, where it can also be downloaded, named after its title. A few lines of HTML without a look of their own (no `<!doctype>`, `<html>`, `<body>`, `<style>`, `<svg>` or `style="…"`) stay code, with **Show the page** below.
+It has the same bar on top as a file, and a thin line shows how far it goes while the mouse is on it. The message's menu, which a right click or a long press opens on the page too, has **Copy HTML**, and for a page that was written into the message **Show the code** and **Open large**. Such a page is named after its title. A few lines of HTML without a look of their own (no `<!doctype>`, `<html>`, `<body>`, `<style>`, `<svg>` or `style="…"`) stay code, with **Show the page** below.
 
-- Without scripts and without the internet, like all saved pages. Where that leaves something out, a line below says so, and **Run it** (**Run** in the bar of a file) runs it in its place, as the next paragraph says. A page that is drawn by its scripts alone has a button in its place.
-- A page is black on white, as in a browser. One that uses the colours of the chat by name looks like a part of it: `var(--background)`, `--foreground`, `--card`, `--border`, `--muted-foreground`, `--primary`, `--success`, `--warning`, `--destructive`, `--info`, `--chart-1` to `--chart-6`, `--radius`, `--font-mono` and more (`editors/power-chat/lib/page-theme.ts`). They are the names that T3 Code and shadcn/ui use, so pages which an assistant made for those fit in here.
+- Without scripts and without the internet, like all saved pages. Where that leaves something out, a line below says so, and **Run it** runs it in its place, as the next paragraph says. A page that is drawn by its scripts alone has a button in its place.
+- A page stands right on the chat if it has no background of its own, or the chat's. What it keeps free around itself, a limit to its width and a card or a line around everything are left out then, so that it begins and ends where the words of the message do (`editors/power-chat/lib/page-edges.ts`). A page with a background keeps its padding and only grows to the whole width. One with dark words and no background gets white paper, as in a browser.
+- So whoever writes pages for the chat, such as a bot, a service or a webhook, leaves all of that out: no outer padding, border, background or `max-width`, columns that wrap by themselves, and nothing that needs scrolling sideways, from 320 to 1,400 pixels. Power Chat's own bots are told so.
+- A page that names no colour gets those of the chat. One that uses them by name looks like a part of it too: `var(--background)`, `--foreground`, `--card`, `--border`, `--muted-foreground`, `--primary`, `--success`, `--warning`, `--destructive`, `--info`, `--chart-1` to `--chart-6`, `--radius`, `--font-mono` and more (`editors/power-chat/lib/page-theme.ts`). They are the names that T3 Code and shadcn/ui use, so pages which an assistant made for those fit in here.
 - `100vh` means 720 pixels in a message, because its window would be as high as the page.
 - The page says how high it is with a few lines of the chat's own, the only script that its policy lets run. A page that never comes to rest stays as it is after twelve changes in ten seconds.
 - If the browser tab ends while it draws a page, that page isn't drawn the next time until someone asks for it.
@@ -674,9 +676,21 @@ the service gets "fix the login test in power-chat", who wrote it and where, and
 
 **Connecting a service.** The settings explain this for any service, a program of your own, n8n, Make, Zapier and t3code, with what is to be copied. The words and the program are in `editors/power-chat/lib/connect-guide.ts`, and a test holds this chapter to them.
 
-Whatever can take a web request can answer for this bot. This is all it has to do:
+Whatever can take a web request can answer for this bot. Both sides have something to do:
 
-1. **Have an address.** It begins with `https://` and takes a `POST`. Copy it, and enter it in Power Chat as the address.
+_Here in Power Chat_
+
+1. **Word and channels.** Only messages that begin with **@fleet** in the channels you choose go out, and replies in such a talk.
+
+2. **Address.** Get it from the service, or from whoever runs it, and enter it in Power Chat as the address.
+
+3. **Secret.** Enter the same one at the service, so that it can tell that a message comes from here.
+
+4. **Answers.** Leave them on, so that the service can reply in the chat.
+
+_In your service_
+
+1. **Have an address.** It begins with `https://` and takes a `POST`.
 
 2. **Say at once that it arrived.** Answer with `200`, or any other `2xx`, and do the work afterwards. If nothing comes within 10 seconds, or a `408`, `429` or `5xx`, the message is sent again, up to three times. Any other answer means that it failed, a redirect too.
 
@@ -736,7 +750,25 @@ Whatever can take a web request can answer for this bot. This is all it has to d
 
 7. **Check the signature.** The header `x-hub-signature-256` is `sha256=` and the HMAC-SHA256 of the body in hex, with the secret as the key. GitHub signs in the same way, so many tools know it. Take the body exactly as it came, before it is read as JSON. If yours is another one, answer with `401`.
 
-8. Add the bot, and send a test from its page to see that it arrives. Then write **@fleet** and what you want in one of its channels.
+_Then try it_
+
+1. Add the bot, and send a test from its page to see that it arrives. Then write **@fleet** and what you want in one of its channels.
+
+   The bot's page lists the last deliveries, each with what came of it.
+
+_If it doesn't work_
+
+1. **It can't be reached, or no answer came in time:** compare the address, and look whether the service is running.
+
+2. **`401` or `403`:** the secret isn't the same on both sides, or the address wants a sign-in of its own.
+
+3. **`404` or `410`:** the address is wrong or old, or the service isn't switched on.
+
+4. **Another `4xx`:** the service got the message and refused it. Whoever runs it finds the reason there.
+
+5. **`5xx`:** something went wrong inside the service.
+
+6. **It arrived, but nothing comes back:** the service has to send its answer to the `answerUrl` of that message, and answers have to be on here.
 
 The address has to be reachable from this Switchboard over `https`, on port 443 or one above 1023. For a service on the same machine or network, whoever runs the Switchboard names its host in `POWER_CHAT_WEBHOOK_HOSTS`; that one may also begin with `http`.
 
@@ -899,7 +931,9 @@ It takes what an [incoming webhook](#webhooks) takes: plain text, `{"text": "…
 
 **Which addresses it takes.** Only `https`, on port 443 or one above 1023, without a password in it, and only public ones: the name is looked up when it is entered and again each time something is sent, so an address that later leads into the server's own network is refused. What `POWER_CHAT_WEBHOOK_HOSTS` names is the one exception. The address often has a password or token in it, so it is stored sealed and never shown again, only its host. It isn't in a log, an error or the list of deliveries either.
 
-**With a key.** A service can also call the chat by itself, at `/api/@froid1911/power-chat/bots/v1` on the Switchboard, with `Authorization: Bearer pcb_…`. Its owner makes the key, up to two at a time, and sees it once. It needs a Switchboard that checks who is writing (`AUTH_ENABLED`). With each call it is asked anew what the bot may do, and it never may more than its owner.
+**What waits is never lost in silence.** When a bot is deleted, handed over without an address, or gets its messages in another way, each order that still waits gets a reply that says so. Whoever writes to a bot where it was told to be quiet, or where the owner has yet to allow a private channel, gets one too, at most once a minute in a channel, and the @ menu doesn't offer the bot there.
+
+**With a key.** A service can also call the chat by itself, at `/api/@froid1911/power-chat/bots/v1` on the Switchboard, with `Authorization: Bearer pcb_…`. Its owner makes the key on the bot's page, under **Keys**, up to two at a time, and sees it once. The page says when each was last used. Whoever revokes one is asked whether somebody else may have it: then the addresses to answer at end with it, and what still waits ends with a note. What was written or changed with a key is listed there without its text, the last 50 for up to 30 days, with a link to the message. It needs a Switchboard that checks who is writing (`AUTH_ENABLED`). With each call it is asked anew what the bot may do, and it never may more than its owner.
 
 | Call                   | Sends                                 | Gets                                                                                                           |
 | ---------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -911,7 +945,193 @@ It takes what an [incoming webhook](#webhooks) takes: plain text, `{"text": "…
 
 With an `Idempotency-Key`, a message that is sent again is written once. Names with an @ notify nobody unless the bot has the right `messages:mention`. An error is `{"code", "message"}`.
 
-**Without an address.** A bot can keep its orders until its program asks for them, so the program needs no address that others can reach. The `body` is the one described above. An order is lent for 60 seconds. If its program doesn't say within them that it has it, it is lent again, so save it first, then acknowledge it, then work on it, and leave out a `delivery` that you have already. After 15 minutes it is over, and a reply says that nobody picked it up. A channel that became private after the owner chose it has to be chosen again before a key or a program gets anything from there.
+**Without an address.** With **It fetches them itself, with a key**, a bot keeps its orders until its program asks for them, so the program needs no address that others can reach. The bot's page says whether it is asking now. The `body` is the one described above. An order is lent for 60 seconds. If its program doesn't say within them that it has it, it is lent again, so save it first, then acknowledge it, then work on it, and leave out a `delivery` that you have already. After 15 minutes it is over, and a reply says that nobody picked it up. A channel that became private after the owner chose it is closed to a key and a program until the owner allows it on the bot's page.
+
+A small program that fetches the messages itself. So it runs anywhere, also on a laptop: it needs no address, only the internet. You only add what it is for.
+
+1. Make a key on the bot's page, under **Keys**, and copy it.
+
+2. Save this as `fetch.mjs`. It needs nothing but Node 22 or newer, or Bun.
+
+   ```js
+   // Answers for a bot in Power Chat, from any computer: it fetches the messages
+   // itself, so it needs no address. It needs Node 22 or newer, or Bun.
+   import { open, readFile, rename } from "node:fs/promises";
+   import { setTimeout as sleep } from "node:timers/promises";
+
+   // Both are on the bot's page in Power Chat.
+   const SERVER = process.env.SERVER ?? "";
+   const KEY = process.env.KEY ?? "";
+   /** What it has to do, and what it did lately. Keep it between two starts. */
+   const FILE = process.env.JOBS ?? "jobs.json";
+   if (!SERVER || !KEY) stop("SERVER and KEY are needed to start.");
+
+   // ===== YOUR OWN CODE GOES HERE =====
+   // It gets a message, and what it returns is the answer in the chat. If the
+   // program is stopped in the middle of it, it runs once more after the start.
+   async function work(message) {
+     return "Done, " + message.author.name + ". You wrote: " + message.text;
+   }
+   // ===== END OF YOUR OWN CODE =====
+
+   const DAY = 24 * 60 * 60 * 1000;
+   const read = () =>
+     readFile(FILE, "utf8").catch((error) => {
+       if (error.code === "ENOENT") return "{}";
+       throw error;
+     });
+   /** The file as this program knows it. */
+   let kept = await read();
+   const jobs = JSON.parse(kept);
+
+   function stop(why) {
+     console.error(why);
+     process.exit(1);
+   }
+
+   /** One after the other, and whole or not at all, wherever it is stopped. */
+   let saving = Promise.resolve();
+   function save() {
+     saving = saving.then(async () => {
+       for (const [delivery, { doneAt }] of Object.entries(jobs)) {
+         if (doneAt < Date.now() - DAY) delete jobs[delivery];
+       }
+       // Two programs with one file would lose each other's jobs.
+       if ((await read()) !== kept) {
+         stop("Another program writes " + FILE + ". Give each its own: JOBS.");
+       }
+       kept = JSON.stringify(jobs);
+       const file = await open(FILE + ".new", "w", 0o600);
+       await file.writeFile(kept);
+       await file.sync();
+       await file.close();
+       await rename(FILE + ".new", FILE);
+     });
+     return saving;
+   }
+
+   /**
+    * Asks the chat, and asks again while it can't be reached, starts or is busy.
+    * Only what the chat itself says counts: it is JSON, and a "no" has a code.
+    */
+   async function call(path, body, headers = {}) {
+     for (;;) {
+       let wait = 5;
+       try {
+         const response = await fetch(SERVER + path, {
+           method: "POST",
+           headers: {
+             authorization: "Bearer " + KEY,
+             "content-type": "application/json",
+             ...headers,
+           },
+           body: JSON.stringify(body),
+           signal: AbortSignal.timeout(60_000),
+         });
+         const { ok, status } = response;
+         const said = await response.json().catch(() => null);
+         // What is open stays in the file, for a start with a good key.
+         if (status === 401 && said?.code) {
+           stop(said.code + ": " + said.message);
+         }
+         const later = response.headers.get("retry-after");
+         const isAnswer = said && (ok || said.code);
+         if (isAnswer && !later && status < 500) return { ok, said };
+         wait = Number(later) || wait;
+         console.error("The chat isn't ready:", status);
+       } catch (error) {
+         console.error("The chat can't be reached:", error.message);
+       }
+       await sleep(wait * 1000);
+     }
+   }
+
+   async function finish(delivery) {
+     const job = jobs[delivery];
+     if (job.text === undefined) {
+       try {
+         job.text = String((await work(job.message)) || "Done.").slice(0, 4000);
+       } catch (error) {
+         console.error(error);
+         job.text = "That went wrong.";
+       }
+       await save();
+     }
+     const { channel, message } = job.message;
+     const answer = {
+       channelId: channel.id,
+       replyToId: message.id,
+       text: job.text,
+     };
+     // With the same key, it is written once, however often it is sent.
+     const { ok, said } = await call("/messages", answer, {
+       "idempotency-key": delivery,
+     });
+     if (!ok) console.error("Not taken:", said.message);
+     jobs[delivery] = { doneAt: Date.now() };
+     await save();
+   }
+
+   /** One job after the other, while new ones are fetched. */
+   let line = Promise.resolve();
+   const begin = (delivery) => (line = line.then(() => finish(delivery)));
+
+   // What was open when it stopped comes first.
+   for (const [delivery, { doneAt }] of Object.entries(jobs)) {
+     if (!doneAt) begin(delivery);
+   }
+
+   console.log("Asking for messages");
+   for (;;) {
+     // The chat answers as soon as there is something, or after 25 seconds.
+     const { ok, said } = await call("/events/take", { wait: 25 });
+     if (!ok) {
+       // It is paused, say. That may change.
+       console.error("Nothing to fetch:", said.message);
+       await sleep(30_000);
+       continue;
+     }
+     const { events } = said;
+     if (events.length === 0) continue;
+     const fresh = [];
+     for (const { body } of events) {
+       // A test has nothing to do, and what it has already isn't new.
+       if (body.event !== "message" || jobs[body.delivery]) continue;
+       jobs[body.delivery] = { message: body };
+       fresh.push(body.delivery);
+     }
+     // First saved, then "I have it", then done: so nothing gets lost.
+     if (fresh.length > 0) await save();
+     const reply = await call("/events/ack", {
+       events: events.map(({ lease, body }) => ({
+         lease,
+         delivery: body.delivery,
+       })),
+     });
+     const { acknowledged = [] } = reply.said;
+     const late = fresh.filter((delivery) => !acknowledged.includes(delivery));
+     // It was too late for these. Those that still count come again.
+     for (const delivery of late) delete jobs[delivery];
+     if (late.length > 0) await save();
+     for (const delivery of fresh) if (jobs[delivery]) begin(delivery);
+   }
+   ```
+
+3. Put your own code where it says so, in `work`. What it returns is the answer in the chat.
+
+4. Start it with the key:
+
+   ```sh
+   SERVER='https://your-switchboard/api/@froid1911/power-chat/bots/v1' KEY='pcb_…' node fetch.mjs
+   ```
+
+   Put the address of your Switchboard in it. With Bun, write `bun` in place of `node`. In PowerShell on Windows, it is `$env:SERVER='…'; $env:KEY='pcb_…'; node fetch.mjs`. Keep the key out of the file: whoever gets a copy of the program would have it.
+
+5. Leave it running. It keeps what it has to do in `jobs.json`, and when it is stopped, it goes on with that at the next start. Start it once in a folder: a second one ends when it sees that.
+
+6. Write **@fleet** and what you want in one of its channels.
+
+If nobody fetches a message within 15 minutes, the chat says so under it. A program in any other language can do the same: the docs of Power Chat have all calls.
 
 **How it works.** In the code and the API such a bot is an outgoing webhook, and the author of its messages is `webhook:` and its id. `outgoing.ts` in the API finds the messages, sends them and takes the answers. Posting a message never waits for it. Settings and deliveries are in tables of the API (`power-chat-outgoing`). The last 50 deliveries are listed for up to 30 days, without their text; while a message waits to be sent again, its text is stored sealed. An address for answers is signed over the bot, the message and its end, with a key that each bot has for itself, so it can't be guessed or changed into one for another message.
 

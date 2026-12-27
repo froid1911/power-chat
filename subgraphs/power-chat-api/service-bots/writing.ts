@@ -20,12 +20,19 @@ import { mayMention } from "./scopes.js";
 /** The service that a call is from, read anew each time it is asked for. */
 export type Who = () => Promise<OutgoingRow | No>;
 
+/** Takes note that a message was written or changed with the caller's key. */
+export type Noting = (
+  what: "WROTE" | "CHANGED",
+  message: { id: string; channelId: string },
+) => void;
+
 export type NewText = {
   channelId: string;
   text: string;
   replyToId: string | null;
   /** The sender's own for this message; null for none. */
   key: string | null;
+  note: Noting;
 };
 
 /** What the server itself says in a service's name. */
@@ -56,7 +63,7 @@ export class ServiceWriting {
   ) {}
 
   async post(who: Who, given: NewText): Promise<WebhookReply> {
-    const { channelId, text, replyToId, key } = given;
+    const { channelId, text, replyToId, key, note } = given;
     const row = await who();
     if (isNo(row)) return refusal(row);
     const talk = replyToId && (await talkOf(await this.deps.db(), replyToId));
@@ -70,8 +77,11 @@ export class ServiceWriting {
       fingerprint: fingerprintOf({
         ...{ route: "messages", channelId, replyToId, text },
       }),
-      replyFor: (message: { id: string; content: string }) =>
-        shown({ ...message, channelId, replyToId }),
+      // Asked for once it is there, and not again for the same request.
+      replyFor: (message: { id: string; content: string }) => {
+        note("WROTE", { id: message.id, channelId });
+        return shown({ ...message, channelId, replyToId });
+      },
     };
     return this.answering.written(asked, row, async () => {
       // As it is by now, and not as it was when this began to wait.
@@ -130,7 +140,12 @@ export class ServiceWriting {
   }
 
   /** Changes one of its own messages. The channel comes from the message. */
-  async edit(who: Who, id: string, text: string): Promise<WebhookReply> {
+  async edit(
+    who: Who,
+    id: string,
+    text: string,
+    note: Noting,
+  ): Promise<WebhookReply> {
     const first = await who();
     if (isNo(first)) return refusal(first);
     return this.answering.inTurn(first, async () => {
@@ -145,6 +160,8 @@ export class ServiceWriting {
       if (isNo(may)) return refusal(may);
       const content = (await this.written(row, may.state, text)).trim();
       if (content !== message.content) {
+        // Also where it isn't known whether that worked.
+        note("CHANGED", { id, channelId });
         try {
           await within(WRITING_MS, this.deps.edit(id, content));
         } catch {

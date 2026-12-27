@@ -35,6 +35,12 @@ describe("the walls around a file", () => {
     expect(source).not.toMatch(/script-src (?!'nonce-\$\{word\}')/);
   });
 
+  it("opens large over one dark layer, which stays when the rest arrives", () => {
+    const layer = "bg-[#0d0a14]/75";
+    expect(read("./FileHost.tsx").split(layer)).toHaveLength(2);
+    expect(read("./FileDialog.tsx")).not.toContain(layer);
+  });
+
   it("runs a page without the chat's origin, windows or downloads", () => {
     const sandbox = /sandbox="([^"]*)"/.exec(read("./FileRun.tsx"))?.[1];
     expect(sandbox).toBe("allow-scripts allow-forms");

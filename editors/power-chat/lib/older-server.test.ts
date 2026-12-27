@@ -351,6 +351,34 @@ it("is asked for nothing in vain where its schema says what it has", async () =>
   expect(asked).toHaveLength(2);
 });
 
+it("has no keys for services on 1.18.7, and all else as before", async () => {
+  const old = new ChatApi("https://no-keys.example/graphql", "0xme");
+  const all = { bots: [], unread: [] };
+  serve(
+    "via",
+    { powerChatOutgoingWebhooks: { webhooks: [] }, saved: { id: "o1" }, all },
+    {
+      PowerChatOutgoingWebhook: ["id", "purpose"],
+      PowerChatListedBot: ["id", "quietChannelIds"],
+    },
+  );
+  const settings = await old.services.settings("s1", "0xme");
+  expect(settings?.keepsPurpose).toBe(true);
+  expect(settings?.keysAvailable).toBeUndefined();
+  await old.services.save("s1", "0xme", "o1", { name: "New" });
+  expect(await old.services.directory("s1")).toEqual(all);
+  expect(asked).toHaveLength(3);
+  expect(asked.join()).not.toMatch(
+    /keysAvailable|callsAt|isPulled|turnedPrivate/,
+  );
+  // One that doesn't tell what it has is asked once in vain.
+  const shy = new ChatApi("https://no-keys-shy.example/graphql", "0xme");
+  serve("via", { powerChatOutgoingWebhooks: { webhooks: [] } });
+  expect((await shy.services.settings("s1", "0xme"))?.keepsPurpose).toBe(true);
+  await shy.services.settings("s1", "0xme");
+  expect(asked).toHaveLength(3);
+});
+
 it("can't list all bots at once, which it is asked a single time", async () => {
   const older = new ChatApi("https://no-directory.example/graphql", "0xme");
   serve("powerChatBotDirectory", {});

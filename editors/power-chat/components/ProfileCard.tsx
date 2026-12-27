@@ -258,6 +258,7 @@ export function ProfileCard({
             state={state}
             meId={me.id}
             onAsk={onCallService}
+            quiet={quiet}
           />
         )}
         {bot && !service && (

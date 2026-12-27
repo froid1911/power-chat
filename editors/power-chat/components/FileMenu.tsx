@@ -10,18 +10,22 @@ import {
 export type Choice = {
   label: string;
   icon: ReactNode;
-  onSelect: () => void;
+  /** `from` is the button that it was chosen with, or that opened the menu. */
+  onSelect: (from: HTMLElement) => void;
 };
 
 const MARGIN = 8;
 
 export function FileMenu({
   from,
+  title,
   choices,
   onClose,
 }: {
   /** The button it opens at. */
   from: HTMLElement;
+  /** What it is about, where that stands nowhere else. */
+  title?: { name: string; size: string };
   choices: Choice[];
   onClose: () => void;
 }) {
@@ -70,7 +74,7 @@ export function FileMenu({
     <div
       ref={ref}
       role="menu"
-      aria-label="File actions"
+      aria-label={title ? `${title.name}, ${title.size}` : "File actions"}
       onKeyDown={(e) => {
         const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
         if (!step) return;
@@ -86,6 +90,16 @@ export function FileMenu({
       className="pc-panel-in fixed z-[70] w-[216px] rounded-xl border border-[var(--pc-line)] bg-[var(--pc-side)] p-1.5 text-[var(--pc-text)] shadow-[0_16px_48px_rgba(0,0,0,0.45)]"
       style={place}
     >
+      {title && (
+        <p aria-hidden="true" className="px-2.5 pt-1.5 pb-2">
+          <span className="line-clamp-2 text-[14px] font-semibold break-words">
+            {title.name}
+          </span>
+          <span className="text-[12px] text-[var(--pc-text-3)]">
+            {title.size}
+          </span>
+        </p>
+      )}
       {choices.map(({ label, icon, onSelect }) => (
         <button
           key={label}
@@ -93,7 +107,7 @@ export function FileMenu({
           role="menuitem"
           onClick={() => {
             onClose();
-            onSelect();
+            onSelect(from);
           }}
           className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-[14px] font-medium text-[var(--pc-text-2)] outline-none transition hover:bg-[var(--pc-amber)] hover:text-[var(--pc-amber-ink)] focus-visible:bg-[var(--pc-amber)] focus-visible:text-[var(--pc-amber-ink)] max-md:py-3!"
         >

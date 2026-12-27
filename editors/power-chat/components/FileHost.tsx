@@ -47,21 +47,25 @@ export function FileHost({ children }: { children: ReactNode }) {
   return (
     <OpenFile.Provider value={open}>
       {children}
+      {/* It stays the same one under the dialog: another would flicker. */}
+      {opened && !failed && (
+        <div
+          className="pc-file-cover fixed inset-0 z-[60] bg-[#0d0a14]/75"
+          onClick={close}
+        />
+      )}
       {opened &&
         (parts ? (
           <parts.Dialog {...opened} onClose={close} />
-        ) : failed ? (
-          <Modal fixed title={opened.file.fileName} onClose={close}>
-            <p className="text-[14.5px] text-[var(--pc-text-2)]">
-              What shows files couldn't be loaded. Look at your connection, and
-              open it again.
-            </p>
-          </Modal>
         ) : (
-          <div
-            className="fixed inset-0 z-[60] bg-[#0d0a14]/75"
-            onClick={close}
-          />
+          failed && (
+            <Modal fixed title={opened.file.fileName} onClose={close}>
+              <p className="text-[14.5px] text-[var(--pc-text-2)]">
+                What shows files couldn't be loaded. Look at your connection,
+                and open it again.
+              </p>
+            </Modal>
+          )
         ))}
     </OpenFile.Provider>
   );

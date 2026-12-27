@@ -11,7 +11,14 @@ import { MAX_PURPOSE, peopleAmong } from "../lib/bots.js";
 import type { GuideId } from "../lib/connect-guide.js";
 import { AVATAR_COLORS } from "../lib/identity.js";
 import { nameProblem, shortWallet } from "../lib/names.js";
-import { addressProblem, hostIn, MAX_ADDRESS, WHO } from "../lib/outgoing.js";
+import {
+  addressProblem,
+  chosenChannels,
+  closedSince,
+  hostIn,
+  MAX_ADDRESS,
+  WHO,
+} from "../lib/outgoing.js";
 import { type ServerState, visibleChannels } from "../lib/server.js";
 import { useUnsaved } from "../lib/unsaved.js";
 import { channelChoices, MAX_NAME, secretProblem } from "../lib/webhooks.js";
@@ -20,6 +27,7 @@ import { MemberChecklist } from "./ChannelAccessDialog.js";
 import { Swatches } from "./Dialogs.js";
 import { LockIcon } from "./icons.js";
 import { OutgoingGuide } from "./OutgoingGuide.js";
+import { ServiceWay } from "./ServiceWay.js";
 import { listed } from "./settings-parts.js";
 import { Field, GhostButton, inputClass, PrimaryButton, Switch } from "./ui.js";
 import { Hint, PictureField, Problem, SecretField } from "./WebhookForm.js";
@@ -32,7 +40,13 @@ const CHOICE = "flex items-center gap-2.5 py-1 pointer-coarse:min-h-11";
 export function OutgoingForm({
   state,
   meId,
-  settings: { webhooks, provesPeople, hasPublicAddress, keepsPurpose },
+  settings: {
+    webhooks,
+    provesPeople,
+    hasPublicAddress,
+    keepsPurpose,
+    keysAvailable,
+  },
   webhook,
   busy,
   guide,
@@ -66,6 +80,10 @@ export function OutgoingForm({
   const [picked, setPicked] = useState<ReadonlySet<string>>(
     new Set(webhook?.channelIds),
   );
+  /** To send them again allows those that became private. */
+  const [choseAgain, setChoseAgain] = useState(false);
+  const [via, setVia] = useState(webhook?.via ?? "PUSH");
+  const fetches = via === "PULL";
   const [address, setAddress] = useState("");
   const [secret, setSecret] = useState("");
   /** The one that is set is to be taken away. */
@@ -91,6 +109,8 @@ export function OutgoingForm({
   // One that is gone, or can't be seen any more, falls out.
   const chosen = channels.filter((channel) => picked.has(channel.id));
   const closed = chosen.filter((channel) => channel.private);
+  const waiting = webhook ? closedSince(webhook) : [];
+  const shut = closed.filter(({ id }) => waiting.includes(id));
   const others = peopleAmong(state.members).filter((m) => m.id !== meId);
   // Whoever is no more than a guest can't be made sure of.
   const sure = others.filter((m) => shortWallet(m.id) !== null);
@@ -102,8 +122,9 @@ export function OutgoingForm({
   const otherWords = webhooks.filter((other) => other.id !== webhook?.id);
   const badWord = wordProblem(word, state, otherWords);
   const freeOne = badWord && freeWord(word, state, otherWords);
-  const badAddress = webhook && !address ? null : addressProblem(address);
-  const badSecret = secret ? secretProblem(secret) : null;
+  const keepsAddress = !!webhook?.host && !address;
+  const badAddress = fetches || keepsAddress ? null : addressProblem(address);
+  const badSecret = secret && !fetches ? secretProblem(secret) : null;
   const badWho =
     who === null
       ? "Choose who may ask it."
@@ -134,9 +155,11 @@ export function OutgoingForm({
       ...(keepsPurpose && { purpose: purpose.trim() }),
       color,
       picture,
-      channelIds: chosen.map((channel) => channel.id),
-      ...(address && { address: address.trim() }),
-      ...((secret || drops) && { secret }),
+      ...((!webhook || choseAgain) &&
+        chosenChannels(chosen, webhook, keysAvailable !== undefined)),
+      ...(keysAvailable && { via }),
+      ...(address && !fetches && { address: address.trim() }),
+      ...((secret || drops) && !fetches && { secret }),
       who,
       people: who === "CHOSEN" ? [...people] : [],
       answers,
@@ -264,6 +287,7 @@ export function OutgoingForm({
                       const next = new Set(picked);
                       if (!next.delete(channel.id)) next.add(channel.id);
                       setPicked(next);
+                      setChoseAgain(true);
                     }}
                   />
                   <ChannelName state={state} id={channel.id} />
@@ -285,9 +309,18 @@ export function OutgoingForm({
           ) : (
             <Hint>It listens only in the channels you choose.</Hint>
           )}
+          {shut.length > 0 && (
+            <Hint>
+              It gets nothing from {listed(shut.map((channel) => channel.name))}{" "}
+              yet, which became private later. You can allow that on its page.
+            </Hint>
+          )}
         </div>
       </fieldset>
-      {!webhook && (
+      {keysAvailable && (
+        <ServiceWay value={via} webhook={webhook} onChange={setVia} />
+      )}
+      {!webhook && !fetches && (
         // Its address is only known once the other end is set up.
         <div className="mb-4">
           <OutgoingGuide
@@ -302,53 +335,59 @@ export function OutgoingForm({
           />
         </div>
       )}
-      <SecretField
-        label="Address"
-        makes={false}
-        longest={MAX_ADDRESS}
-        hint={
-          host ? (
-            <>
-              Goes to <b>{host}</b>. Once saved, only that much of it is shown.
-            </>
-          ) : webhook ? (
-            `It goes to ${webhook.host}, and can't be shown again. Leave this empty to keep it.`
-          ) : (
-            "Where the messages go: the web address of your service, often called a webhook URL there. It is kept like a password: nobody sees it here again."
-          )
-        }
-        value={address}
-        problem={address || tried ? badAddress : null}
-        onChange={setAddress}
-      />
-      <SecretField
-        label="Secret (optional)"
-        what="secret"
-        makes
-        hint={
-          kept
-            ? "One is set, and can't be shown again. Leave this empty to keep it."
-            : drops && !secret
-              ? "The one that is set goes away when you save."
-              : "A password that only this chat and your service know. With it, each message is signed, so the service can check that it comes from here. Enter the same one there. Not every service can check it: the guide above says which."
-        }
-        value={secret}
-        problem={badSecret}
-        onChange={setSecret}
-      />
-      {webhook?.hasSecret && !secret && (
-        <GhostButton
-          className="-mt-2 mb-4 -ml-3 px-3! py-1.5! pointer-coarse:min-h-11"
-          onClick={() => setDrops(!drops)}
-        >
-          {drops ? "Keep the secret" : "Take the secret away"}
-        </GhostButton>
+      {!fetches && (
+        <>
+          <SecretField
+            label="Address"
+            makes={false}
+            longest={MAX_ADDRESS}
+            hint={
+              host ? (
+                <>
+                  Goes to <b>{host}</b>. Once saved, only that much of it is
+                  shown.
+                </>
+              ) : webhook?.host ? (
+                `It goes to ${webhook.host}, and can't be shown again. Leave this empty to keep it.`
+              ) : (
+                "Where the messages go: the web address of your service, often called a webhook URL there. It is kept like a password: nobody sees it here again."
+              )
+            }
+            value={address}
+            problem={address || tried ? badAddress : null}
+            onChange={setAddress}
+          />
+          <SecretField
+            label="Secret (optional)"
+            what="secret"
+            makes
+            hint={
+              kept
+                ? "One is set, and can't be shown again. Leave this empty to keep it."
+                : drops && !secret
+                  ? "The one that is set goes away when you save."
+                  : "A password that only this chat and your service know. With it, each message is signed, so the service can check that it comes from here. Enter the same one there. Not every service can check it: the guide above says which."
+            }
+            value={secret}
+            problem={badSecret}
+            onChange={setSecret}
+          />
+          {webhook?.hasSecret && !secret && (
+            <GhostButton
+              className="-mt-2 mb-4 -ml-3 px-3! py-1.5! pointer-coarse:min-h-11"
+              onClick={() => setDrops(!drops)}
+            >
+              {drops ? "Keep the secret" : "Take the secret away"}
+            </GhostButton>
+          )}
+        </>
       )}
       <fieldset className="mb-4 text-[14px]" aria-describedby={`${ids}-who`}>
         <legend className={LEGEND}>Who may ask it</legend>
         <div id={`${ids}-who`}>
           <Notice warns>
-            Whoever may ask it gives orders to what is behind the address.
+            Whoever may ask it gives orders to{" "}
+            {fetches ? "your program" : "what is behind the address"}.
           </Notice>
           {!provesPeople && (
             <Notice>
@@ -408,7 +447,7 @@ export function OutgoingForm({
         >
           <Switch label="Answers" checked={answers} onChange={setAnswers} />
         </Setting>
-        {answers && !hasPublicAddress && <NoAnswers />}
+        {answers && !hasPublicAddress && !fetches && <NoAnswers />}
       </div>
       <div className="flex flex-wrap gap-2">
         <PrimaryButton

@@ -11,6 +11,12 @@ import {
   type ServiceKeysDB,
   setUpServiceKeys,
 } from "./service-bots/keys-store.js";
+import {
+  forgetOldUses,
+  type KeyUsesDB,
+  removeUsesOf,
+  setUpKeyUses,
+} from "./service-bots/uses-store.js";
 import { webhookAuthor } from "./webhook-author.js";
 import {
   forgetOldRequests,
@@ -29,7 +35,7 @@ export type OutgoingResult = (typeof OUTGOING_RESULTS)[number];
 export const OUTGOING_VIAS = ["PUSH", "PULL"] as const;
 export type OutgoingVia = (typeof OUTGOING_VIAS)[number];
 
-export interface OutgoingDB extends WriteRequestsDB, ServiceKeysDB {
+export interface OutgoingDB extends WriteRequestsDB, ServiceKeysDB, KeyUsesDB {
   outgoing_webhooks: {
     id: string;
     server_id: string;
@@ -260,6 +266,7 @@ export async function setUpOutgoing(db: Db): Promise<void> {
       .execute();
   }
   await setUpServiceKeys(db);
+  await setUpKeyUses(db);
   await setUpWriteRequests(db);
 }
 
@@ -321,6 +328,7 @@ export async function removeOutgoing(db: Db, id: string): Promise<void> {
     .execute();
   await db.deleteFrom("outgoing_talks").where("webhook_id", "=", id).execute();
   await removeKeysOf(db, id);
+  await removeUsesOf(db, id);
   await removeRequestsOf(db, webhookAuthor(id));
 }
 
@@ -441,6 +449,20 @@ export function outgoingDeliveriesOf(
     .orderBy("at", "desc")
     .orderBy("id", "desc")
     .limit(MAX_DELIVERIES)
+    .execute();
+}
+
+/** What is over, and the chat has still to hear of. */
+export function untoldOf(
+  db: Db,
+  webhookId: string,
+): Promise<OutgoingDeliveryRow[]> {
+  return db
+    .selectFrom("outgoing_deliveries")
+    .selectAll()
+    .where("webhook_id", "=", webhookId)
+    .where("result", "!=", "WAITING")
+    .where("next_at", "is not", null)
     .execute();
 }
 
@@ -725,5 +747,6 @@ export async function forgetOldOutgoing(db: Db, now: number): Promise<void> {
     )
     .execute();
   await forgetLostKeys(db);
+  await forgetOldUses(db, before(KEEP_DELIVERIES_MS), MAX_DELIVERIES);
   await forgetOldRequests(db, now);
 }
