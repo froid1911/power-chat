@@ -632,6 +632,17 @@ describe("what doesn't get here", () => {
     expect((await hooks.policyFor(id))?.verify).toEqual(verify);
   });
 
+  it("leaves nothing behind when its address is made up", async () => {
+    const { hooks, make } = await setUp();
+    const { id } = await make();
+    for (let i = 0; i < 20; i++) {
+      expect(await hooks.policyFor(`made-up-${i}`)).toBeUndefined();
+    }
+    await hooks.policyFor(id);
+    const { known } = hooks as unknown as { known: Map<string, unknown> };
+    expect([...known.keys()]).toEqual([id]);
+  });
+
   it("is told to come back while the archive isn't ready", async () => {
     const world = await setUp();
     const { id, url } = await world.make();

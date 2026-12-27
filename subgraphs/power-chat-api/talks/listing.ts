@@ -86,7 +86,6 @@ export class TalkList {
     const people = this.deps.callers.checksIdentity()
       ? [...new Set(shown.flatMap((c) => c.participants.map((p) => p.id)))]
       : [];
-    const profiles = await this.deps.names.book.known(people);
     void this.deps.names.book.refresh(people).catch(() => undefined);
     return shown.map((c) => ({
       id: c.id,

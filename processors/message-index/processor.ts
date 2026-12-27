@@ -519,7 +519,12 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
     post: PostInput,
   ): Promise<MessageRow | undefined> {
     const key = await this.bucketKey(documentId);
-    if (!key) return undefined;
+    if (!key) {
+      console.error(
+        `[power-chat] left out of the message index: message ${post.id}, for its bucket ${documentId} isn't in it`,
+      );
+      return undefined;
+    }
     return {
       message_id: post.id,
       document_id: documentId,
@@ -659,8 +664,14 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
     if (!this.deleteDocument) return;
     try {
       await this.deleteDocument(documentId);
-    } catch {
+    } catch (error) {
       // Already deleted, or deleted by someone else first.
+      if (/not found|does not exist|deleted/i.test(String(error))) return;
+      // Its rows are gone, so nothing finds it again: say which one it is.
+      console.error(
+        `[power-chat] document ${documentId} of a deleted chat is still there:`,
+        error,
+      );
     }
   }
 
