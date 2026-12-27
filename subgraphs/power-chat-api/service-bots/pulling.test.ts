@@ -4,7 +4,8 @@
  * that stops before and after every write.
  */
 import { describe, expect, it, vi } from "vitest";
-import { ANN, CLEO, failure, setUp } from "../outgoing-stand-in.js";
+import type { OutgoingDeps } from "../outgoing.js";
+import { ANN, BOB, CLEO, failure, setUp } from "../outgoing-stand-in.js";
 import { EXAMPLES } from "../outgoing-examples.js";
 import { atEveryWrite } from "../stand-in-db.js";
 import {
@@ -444,6 +445,35 @@ it("is a pushed one again once 1.18 gave it an address", async () => {
   expect(await world.call(TAKE, { wait: 0 })).toMatchObject({
     ...{ status: 409, body: { code: "NOT_PULLED" } },
   });
+});
+
+it("is over in time in a chat that can't be read, and holds up no other", async () => {
+  const world = await withKey();
+  for (const word of ["one", "two", "three"]) {
+    const pulled = { via: "PULL", address: null, secret: null };
+    await world.make({ word, name: word, who: "EVERYONE", ...pulled });
+  }
+  // As many as are looked at in a round.
+  for (const word of ["fleet", "one", "two", "three"]) {
+    for (const as of [ANN, ANN, BOB, BOB, CLEO]) {
+      await world.post(`@${word} go`, { as });
+    }
+  }
+  await world.make({ word: "sent", name: "Sent", who: "EVERYONE" });
+  await world.later(13 * 60_000);
+  world.to.answers.push(503);
+  const { id } = await world.post("@sent go", { as: CLEO });
+  const { deps } = world.current.api.outgoing as unknown as {
+    deps: OutgoingDeps;
+  };
+  const find = deps.find.bind(deps);
+  vi.spyOn(deps, "find").mockImplementation((one) =>
+    one === id ? find(one) : Promise.reject(new Error("can't be read")),
+  );
+  await world.later(3 * 60_000);
+  await world.later(60_000);
+  await world.later(60_000);
+  expect(world.to.bodies()).toHaveLength(2);
 });
 
 it("tries only five of one service in a round, so that others go on", async () => {

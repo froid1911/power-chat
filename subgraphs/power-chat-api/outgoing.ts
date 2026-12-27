@@ -1215,7 +1215,9 @@ export class Outgoing {
     delivery: OutgoingDeliveryRow,
   ): Promise<void> {
     const late = delivery.tries === 0 ? NOT_PICKED_UP : NEVER_CONFIRMED;
-    const why = await this.whyNot(row, delivery);
+    // It is over even if the chat can't be read right now. Otherwise it would
+    // be the first that is due in each round, and hold up all other chats.
+    const why = await this.whyNot(row, delivery).catch(() => null);
     await this.endPulled(row, delivery, why ?? late);
   }
 
