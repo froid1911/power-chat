@@ -42,6 +42,14 @@ const KNOWN: Record<string, KnownType> = {
     keptOut: ["fits"],
   },
   "grant-management/source": { name: "Sources", one: "Source" },
+  "issueyard/workspace": {
+    name: "Workspace and members",
+    one: "Workspace",
+  },
+  "issueyard/project": { name: "Projects", one: "Project" },
+  "issueyard/issue": { name: "Issues", one: "Issue" },
+  "issueyard/plan": { name: "Plans", one: "Plan" },
+  "issueyard/initiative": { name: "Initiatives", one: "Initiative" },
 };
 
 /** What a bot can read of a vault, as people call it. */
@@ -87,14 +95,16 @@ const CLOSED = [
   // Accounts, tokens, folders of somebody's computer, and who is in a group.
   /^atelier\/(?:bank-account|invoice|folder-sync)$/,
   /^speckle\//,
+  // Somebody's own, of which Issueyard tells a bot nothing.
+  /^issueyard\/(?:view|dashboard|account)$/,
   /^powerhouse\/reactor-group$/,
 ];
 
 /**
- * Bank details, tax numbers, salaries, private addresses: only open while an
- * app is here that takes them out.
+ * Bank details, tax numbers, salaries, private addresses, keys of agents: only
+ * open while an app is here that takes them out.
  */
-const FULL_OF_SECRETS = [/^powerhouse\/invoice$/, /^atelier\//];
+const FULL_OF_SECRETS = [/^powerhouse\/invoice$/, /^atelier\//, /^issueyard\//];
 
 const APPS: Record<string, string> = {
   "knowledge-vault": "Knowledge vault",
@@ -132,15 +142,16 @@ const asName = (name: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-/** What an app is called for people. */
+/** What an app is called for people; `own` is what it calls itself. */
 export function appNameOf(
   editor: string | null,
   types: Iterable<string>,
   kind: AppKind,
+  own?: string,
 ): string {
   if (kind === "VAULT") return APPS["knowledge-vault"];
   if (editor) {
-    return Object.hasOwn(APPS, editor) ? APPS[editor] : asName(editor);
+    return Object.hasOwn(APPS, editor) ? APPS[editor] : own || asName(editor);
   }
   const all = [...types];
   const known = BY_TYPE.find(([is]) => all.some((type) => is.test(type)));

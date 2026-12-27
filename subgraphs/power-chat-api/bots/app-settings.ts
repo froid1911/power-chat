@@ -63,7 +63,8 @@ function typesFor(
   isOn: (type: string) => boolean,
 ) {
   // An app without any documents yet can be connected all the same.
-  const all = new Set([...knownTypesOf(editor), ...counts.keys()]);
+  const own = ownOf(here, { editor })?.types.filter(isKnownType) ?? [];
+  const all = new Set([...knownTypesOf(editor), ...own, ...counts.keys()]);
   return [...all]
     .filter((type) => !isClosedType(type, isCleaned(here, type)))
     .map((type) => ({
@@ -201,7 +202,12 @@ export class AppSettings {
     return {
       driveId,
       name: line.name,
-      appName: appNameOf(drive?.editor ?? null, counts.keys(), kind),
+      appName: appNameOf(
+        drive?.editor ?? null,
+        counts.keys(),
+        kind,
+        drive ? ownOf(here, drive)?.name : undefined,
+      ),
       kind,
       open,
       // Even what a topic is called is for those who can open the vault.
@@ -349,6 +355,7 @@ export class AppSettings {
             editor,
             counts.keys(),
             vault ? "VAULT" : "RECORDS",
+            own?.name,
           ),
           kind: vault ? ("VAULT" as const) : ("RECORDS" as const),
           known:
