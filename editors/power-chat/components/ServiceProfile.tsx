@@ -38,9 +38,11 @@ export function ServiceProfile({
   const quietIn = channels
     .filter((c) => bot.quietChannelIds?.includes(c.id))
     .map((c) => `#${c.name}`);
-  const reading = channels
-    .filter((c) => bot.readsAlongIn?.includes(c.id))
-    .map((c) => `#${c.name}`);
+  const placesIn = (ids: readonly string[] = []) =>
+    channels.filter((c) => ids.includes(c.id)).map((c) => `#${c.name}`);
+  const reading = placesIn(bot.readsAlongIn);
+  const arriving = placesIn(bot.arrivesIn);
+  const passing = placesIn(bot.passesOnIn);
   const rows: Array<[string, string | null]> = [
     ["Run by", mine ? "You" : bot.ownerName],
     [
@@ -95,6 +97,16 @@ export function ServiceProfile({
             ? "Where it reads along, it also gets all else that people write."
             : "It doesn't read along in any channel that you see."}
         </p>
+        {arriving.length > 0 && (
+          <p>
+            It has an address of its own: what others send there appears in{" "}
+            {arriving.join(", ")} as its message
+            {passing.length > 0
+              ? ", and goes to its service, too"
+              : ", and doesn't go to its service"}
+            . Anybody who has that address may have written it.
+          </p>
+        )}
         <dl className="space-y-1.5">
           {rows.map(([label, value]) => (
             <div key={label} className="flex justify-between gap-4">

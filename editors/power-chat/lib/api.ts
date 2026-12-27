@@ -978,7 +978,7 @@ const MEETING_VAULT =
   "driveId driveName setBy allowed runs workflowId ownWorkflowId choices { id name }";
 const WEBHOOK =
   "id name color picture channelId url signature signatureHeader hasSecret mentions standing madeBy madeByName createdAt lastAt lastResult";
-const DELIVERY = "id at result reason kind bytes count messageId";
+export const DELIVERY = "id at result reason kind bytes count messageId";
 const BOT =
   "id memberId name color picture purpose instructions examples owner ownerName standing createdAt lastAt ai { provider keyHint keySetByName keySetAt keyExpiresAt keyLimitUsd keyPage } model modelName strictPrivacy makesPictures channels { channelId listening since quiet } askers askerIds directAskers directAskerIds monthlyLimitUsd dailyLimitUsd questionsPerPerson spentMonthUsd spentTodayUsd questionsToday";
 /** Beside the `ai` above, which a server from before computers knows too. */

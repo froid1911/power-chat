@@ -13,6 +13,8 @@ import {
   FETCH_FILE,
   FETCH_PROGRAM,
 } from "../../../editors/power-chat/lib/fetch-program.js";
+import { GATHER_MS } from "../events/gathering.js";
+import { standInScope } from "../events/stand-in.js";
 import { ANN } from "../outgoing-stand-in.js";
 import { callOn, withKey, type WithKey } from "./stand-in.js";
 
@@ -226,6 +228,36 @@ it("takes what the bot reads along for no order", async () => {
     ...{ serverId: "team", userId: ANN, webhookId: world.id },
   });
   expect(events).toMatchObject([{ result: "SENT", messageId: id }]);
+  expect(said()).not.toContain("working");
+  expect(calls.filter(({ path }) => path === "messages")).toEqual([]);
+});
+
+it("takes what arrives at the bot's own address for no order, too", async () => {
+  const { scope, send } = standInScope();
+  const world = await withKey({}, { hooks: scope });
+  const arriving = COUNTED.replace(
+    "async function arrived(message, channel) {}",
+    'async function arrived({ text, saidBy }) { console.log(saidBy + ": " + text); }',
+  );
+  const { start, said, calls } = await computer(world, node, arriving);
+  await world.post("The channel has a place for messages now");
+  const by = { serverId: "team", userId: ANN, webhookId: world.id };
+  const { ownAddress } = await world.ask<{ ownAddress: { url: string } }>(
+    "powerChatPutOutgoingAddress",
+    ANN,
+    { ...by, channelId: world.general, isPrivate: false },
+  );
+  await world.ask("powerChatPassOnOutgoingWebhook", ANN, {
+    ...{ ...by, on: true, isPrivate: false },
+  });
+  await world.settled();
+  start();
+  await send(ownAddress.url, { content: "The disk is full" });
+  await world.later(GATHER_MS + 1000);
+  await vi.waitFor(
+    () => expect(said()).toContain("stranger: The disk is full"),
+    20_000,
+  );
   expect(said()).not.toContain("working");
   expect(calls.filter(({ path }) => path === "messages")).toEqual([]);
 });

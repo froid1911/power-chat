@@ -293,6 +293,12 @@ function ServiceRow({
               Reads along {placesOf(service.readsAlongIn, state).toLowerCase()}
             </span>
           )}
+          {service.ownAddress && (
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              Has an address of its own
+              {service.ownAddress.passesOn && ", which its service gets, too"}
+            </span>
+          )}
         </Facts>
         <Aside>
           {lastAt ? (

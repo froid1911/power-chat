@@ -385,7 +385,7 @@ it("has no keys for services on 1.18.7, and all else as before", async () => {
   expect(await old.services.directory("s1")).toEqual(all);
   expect(asked).toHaveLength(3);
   expect(asked.join()).not.toMatch(
-    /keysAvailable|callsAt|isPulled|turnedPrivate/,
+    /keysAvailable|callsAt|isPulled|turnedPrivate|ownAddress|arrivesIn/,
   );
   // One that doesn't tell what it has is asked once in vain.
   const shy = new ChatApi("https://no-keys-shy.example/graphql", "0xme");

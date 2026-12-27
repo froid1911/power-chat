@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ANSWER_CURL,
+  EXAMPLE_ARRIVED,
   EXAMPLE_BODY,
   EXAMPLE_MESSAGE,
   forOtherSide,
@@ -38,6 +39,8 @@ const inDocs: Situation = {
 it("shows the server's own example of a message", () => {
   expect(EXAMPLE_MESSAGE).toEqual(EXAMPLES.message);
   expect(JSON.parse(EXAMPLE_BODY)).toEqual(EXAMPLES.message);
+  expect(EXAMPLE_ARRIVED).toEqual(EXAMPLES.trigger);
+  expect(docs).toContain(JSON.stringify(EXAMPLES.trigger, null, 2));
 });
 
 it("names only fields that a message has", () => {
@@ -118,6 +121,9 @@ it("has a command whose answer the server takes", async () => {
 const READING = PROGRAM.replace(
   "async function overheard(message, channel) {}",
   'async function overheard({ text }, { name }) { console.log(name + ": " + text); }',
+).replace(
+  "async function arrived(message, channel) {}",
+  'async function arrived({ text, saidBy }) { console.log(saidBy + ": " + text); }',
 );
 
 const hasBun = spawnSync("bun", ["--version"]).status === 0;
@@ -246,16 +252,27 @@ describe.each([
     },
   );
 
-  it.skipIf(!can)("has a place for what a bot reads along", async () => {
-    const { address, said } = await run("", READING);
-    const body = JSON.stringify(EXAMPLES.channel_message);
-    const { status } = await fetch(address, { method: "POST", body });
-    expect(status).toBe(200);
-    const [{ text }] = EXAMPLES.channel_message.messages;
-    await vi.waitFor(() => expect(said()).toContain(`general: ${text}`));
-    // It was no order.
-    expect(said()).not.toContain("Done,");
-  });
+  it.skipIf(!can)(
+    "has a place for what a bot reads along, and for what arrives",
+    async () => {
+      const { address, said } = await run("", READING);
+      const body = JSON.stringify(EXAMPLES.channel_message);
+      const { status } = await fetch(address, { method: "POST", body });
+      expect(status).toBe(200);
+      const [{ text }] = EXAMPLES.channel_message.messages;
+      await vi.waitFor(() => expect(said()).toContain(`general: ${text}`));
+      // And one for what others send to its own address.
+      const arrived = JSON.stringify(EXAMPLES.trigger);
+      const taken = await fetch(address, { method: "POST", body: arrived });
+      expect(taken.status).toBe(200);
+      const [news] = EXAMPLES.trigger.messages;
+      await vi.waitFor(() =>
+        expect(said()).toContain(`stranger: ${news.text}`),
+      );
+      // It was no order.
+      expect(said()).not.toContain("Done,");
+    },
+  );
 
   it.skipIf(!can)("needs no secret, and stays up whatever comes", async () => {
     const { address, said } = await run("");

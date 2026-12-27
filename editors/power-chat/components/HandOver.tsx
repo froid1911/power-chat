@@ -26,7 +26,10 @@ function what(webhook: OutgoingWebhook, isForMe: boolean): string {
   const reads = webhook.readsAlongIn?.length
     ? ` It no longer reads along anywhere, until ${isForMe ? "you let" : "they let"} it.`
     : "";
-  return whatElse(webhook, isForMe, makes) + reads;
+  const address = webhook.ownAddress
+    ? ` The address of its own that others send to ends, and ${makes} a new one.`
+    : "";
+  return whatElse(webhook, isForMe, makes) + reads + address;
 }
 
 function whatElse(

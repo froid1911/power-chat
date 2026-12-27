@@ -695,7 +695,7 @@ Such a bot sends messages from the chat to a service: a tool that starts AI agen
 
 the service gets "fix the login test in power-chat", who wrote it and where, and an address to answer at. The message gets a 📨 once the service has taken it. Answers come as replies to the message, with the bot's name and picture. Whoever replies to an answer, or to the first message, goes on with the talk without writing the word again. Administrators add them with **Add bot → Your own service**, up to 10 in a chat. Whoever makes one can change it later; every other administrator can give it a picture, pause it or delete it.
 
-**What goes out, and what doesn't.** Only a message that starts with the word, followed by a space or a new line, or a reply inside such a talk. Only new messages that people write, in the channels chosen for the bot: text and announcement channels, private ones too. Never from voice rooms, groups or direct messages, never an edit, and never what a bot or a webhook writes, so two services can't keep each other busy. Files aren't sent along. If the message replies to another one, the text of that one goes with it. What isn't written to the bot stays in the chat, unless its owner lets it read along there.
+**What goes out, and what doesn't.** Only a message that starts with the word, followed by a space or a new line, or a reply inside such a talk. Only new messages that people write, in the channels chosen for the bot: text and announcement channels, private ones too. Never from voice rooms, groups or direct messages, never an edit, and never what a bot or a webhook writes, so two services can't keep each other busy. Files aren't sent along. If the message replies to another one, the text of that one goes with it. What isn't written to the bot stays in the chat, unless its owner lets it read along there. Only what others send to [an address of its own](#your-own-service-answers) can go to it besides.
 
 **Reading along.** The owner of a bot can let it read along in single channels, on its page under **Reading along**. It then gets every message that people write there from that moment on, with who wrote it, whether it is meant for the bot or not. It is off everywhere at first.
 
@@ -705,6 +705,15 @@ the service gets "fix the login test in power-chat", who wrote it and where, and
 - **It ends by itself** when another administrator runs the bot, when its owner is no longer an administrator, when the channel becomes private or the bot is taken out of it, and when somebody tells the bot to be quiet there. Only its owner can switch it on again. While the bot is paused it reads nothing; afterwards it goes on, with a new note. If its messages are to go to another host, the channel is told that first, too.
 - **It is no order.** Nothing is answered, no 📨 appears, and the chat isn't told when one doesn't arrive: the bot's page lists what became of the last ones, without their text. Each is tried once, and orders go first.
 - Whoever may ask the bot has nothing to do with it: it gets what everybody writes there, guests too. It needs a Switchboard that checks who is writing (`AUTH_ENABLED`).
+
+**An address of its own.** The owner of a bot can give it an address that others send to: GitHub, Grafana, a script, or anything else that knows an [incoming webhook](#webhooks). What arrives appears in one channel of the bot as its message, in the same forms and with the same limits as there. That is all, until the owner also switches on that it goes to the service.
+
+- **Always a new address.** A webhook that is there already can't be taken: others know its address. Only the owner sees it, renews it, chooses the channel and switches the rest on. Other administrators see that there is one, where it leads and what became of the last things that came. It ends when the bot gets another owner, who makes one of their own.
+- **What the service gets** is no order: it comes as `trigger`, begins no talk and has no address to answer at. The server waits half a minute and sends what came by then together, up to 10 messages, at most 6 times an hour. What is more waits its turn, for an hour; the next one says how many were left out. Each is tried once, and is over after 15 minutes.
+- **Strangers may have written it:** whoever gets hold of the address, and whoever can write something that the sender passes on, such as the title of an issue. The body says so with `"saidBy": "stranger"`, also where somebody replies to such a message with an order. Don't switch it on for an agent that has full access to a computer. An agent's own work may come back as an event, too, such as its own push: that is why there is a limit.
+- **Everybody in the channel knows.** A note says that it begins, where it goes and who runs the service, and another one that it ended. The bot's card says that it has an address, and whether its service gets what arrives.
+- **Nothing old goes out.** What arrived before it was switched on doesn't, and what still waits ends when it is switched off, when the address is renewed or gets another channel, and when the bot is handed over, paused, or closed to the channel. While the bot is paused, or the channel is closed to it, the address takes nothing: its sender gets `403`. After a pause it goes on by itself, with a new note. In another channel it is off until the owner switches it on there.
+- A signature can't be asked for: whoever has the address can write. It needs a Switchboard that checks who is writing (`AUTH_ENABLED`). The service can't change these messages, and names in them notify nobody.
 
 **Whose messages.** Only those of whoever made the bot, unless they choose otherwise: some people, or everyone who can write in the channel. The first two count only for people who signed in with Renown. On a Switchboard that doesn't check who is writing (without `AUTH_ENABLED`), only "everyone" can be chosen. **Whoever may use it can give your service orders.** If that is an agent on your computer, let in only people whom you would let sit at it.
 
@@ -784,9 +793,11 @@ _In your service_
 
 6. **Only if the bot reads along in a channel:** each message that people write there comes, too, with the `event` `channel_message`. Nobody asks for anything with it: it has no `text` and no `answerUrl` of its own, and what was written is in `messages`. It is sent once, without a second try. Skip it if you don't need it.
 
-7. **Do nothing twice.** The same message can come again, when your `200` got lost. It then has the same `delivery`. Remember the ones you had, and answer a second one with `200`, too.
+7. **Only if the bot has an address of its own,** and what arrives there goes to your service: it comes with the `event` `trigger`, up to ten in `messages`, without `text` and `answerUrl`. Anybody who has that address may have written it, which `saidBy` says: `stranger`. So don't let an agent take it as an order. It is sent once, too, and at most 6 times an hour.
 
-8. **Check the signature.** The header `x-hub-signature-256` is `sha256=` and the HMAC-SHA256 of the body in hex, with the secret as the key. GitHub signs in the same way, so many tools know it. Take the body exactly as it came, before it is read as JSON. If yours is another one, answer with `401`.
+8. **Do nothing twice.** The same message can come again, when your `200` got lost. It then has the same `delivery`. Remember the ones you had, and answer a second one with `200`, too.
+
+9. **Check the signature.** The header `x-hub-signature-256` is `sha256=` and the HMAC-SHA256 of the body in hex, with the secret as the key. GitHub signs in the same way, so many tools know it. Take the body exactly as it came, before it is read as JSON. If yours is another one, answer with `401`.
 
 _Then try it_
 
@@ -831,6 +842,9 @@ The address has to be reachable from this Switchboard over `https`, on port 443 
    // Only for a bot that reads along in a channel: it gets all that people write
    // there. Nobody asked it anything, and nothing is answered.
    async function overheard(message, channel) {}
+   // Only for a bot with an address of its own, and if what others send there
+   // goes on to you. Anybody may have written it: it is news, and no order.
+   async function arrived(message, channel) {}
    // ===== END OF YOUR OWN CODE =====
 
    function isGenuine(raw, signature = "") {
@@ -885,9 +899,11 @@ The address has to be reachable from this Switchboard over `https`, on port 443 
      } catch {
        return 400;
      }
-     if (message?.event === "channel_message") {
+     const others = { channel_message: overheard, trigger: arrived };
+     const other = others[message?.event];
+     if (other) {
        for (const one of message.messages) {
-         void overheard(one, message.channel).catch(console.error);
+         void other(one, message.channel).catch(console.error);
        }
        return 200;
      }
@@ -914,7 +930,9 @@ The address has to be reachable from this Switchboard over `https`, on port 443 
 
 3. Only if you let the bot **read along** in a channel: what people write there comes to `overheard`, each message once. Leave it empty, and nothing happens with them.
 
-4. Start it with the same secret as here:
+4. Only if the bot has **an address of its own**, and what arrives there goes to your service: each message comes to `arrived`, once. Anybody who has that address may have written it, so take it as news and not as an order. Leave it empty, and nothing happens with them.
+
+5. Start it with the same secret as here:
 
    ```sh
    SECRET='the same as here' node bot.mjs
@@ -922,9 +940,9 @@ The address has to be reachable from this Switchboard over `https`, on port 443 
 
    With Bun, write `bun` in place of `node`. In PowerShell on Windows, it is `$env:SECRET='the same as here'; node bot.mjs`. Keep the secret out of the file: whoever gets a copy of the program would have it.
 
-5. It listens on port 3000. On a server, have your web server pass an `https` address on to it. Take that address, and enter it in Power Chat as the address.
+6. It listens on port 3000. On a server, have your web server pass an `https` address on to it. Take that address, and enter it in Power Chat as the address.
 
-6. Add the bot, and send a test from its page to see that it arrives. Then write **@fleet** and what you want in one of its channels. It says "On it." first, and then the result.
+7. Add the bot, and send a test from its page to see that it arrives. Then write **@fleet** and what you want in one of its channels. It says "On it." first, and then the result.
 
 If it runs on the same machine as the Switchboard, it needs no web server: whoever runs the Switchboard adds `localhost:3000` to `POWER_CHAT_WEBHOOK_HOSTS`, and the address is `http://localhost:3000`.
 
@@ -996,7 +1014,43 @@ Where a bot reads along, a message comes with `"event": "channel_message"`. Ther
 }
 ```
 
-The `id` of the author is always the same for one person, so that the service can tell two of one name apart. It is made for this bot alone: it isn't the person's address, which comes only with an order that they give the bot themselves.
+What arrives at a bot's own address and goes on to its service has the `event` `trigger`. `saidBy` is always `stranger` and there is no author, whatever the text says. `leftOut` is how many more had come and waited for longer than an hour:
+
+```json
+{
+  "version": 1,
+  "event": "trigger",
+  "delivery": "9b74c9897bac770ffc029102a200c5de",
+  "bot": {
+    "id": "bot-1",
+    "name": "Fleet"
+  },
+  "chat": {
+    "id": "chat-1",
+    "name": "Our team"
+  },
+  "channel": {
+    "id": "channel-1",
+    "name": "general"
+  },
+  "sentAt": "2026-12-27T10:00:00.120Z",
+  "expiresAt": "2026-12-27T10:15:00.120Z",
+  "messages": [
+    {
+      "id": "message-7",
+      "url": "https://chat.example/d/our-team?channel=channel-1&message=message-7",
+      "sentAt": "2026-12-27T09:59:58.000Z",
+      "text": "**[FIRING]** The disk of db-1 is full",
+      "saidBy": "stranger",
+      "author": null,
+      "inReplyTo": null
+    }
+  ],
+  "leftOut": 0
+}
+```
+
+The `id` of the author of what is read along is always the same for one person, so that the service can tell two of one name apart. It is made for this bot alone: it isn't the person's address, which comes only with an order that they give the bot themselves.
 
 **Answering.** Send a text to `answerUrl`:
 
@@ -1006,13 +1060,14 @@ curl --data-binary 'The test is fixed.' "$ANSWER_URL"
 
 It takes what an [incoming webhook](#webhooks) takes: plain text, `{"text": "…"}`, and the forms of Discord and Slack, of the same size. The address is good for this one message, for 7 days and 30 answers, and for nothing else. Whoever has it can use it, so don't pass it on. A name with an @ in an answer notifies nobody. An answer is refused with `403` and the reason if the message was deleted, the person who asked was banned or has left the chat, the bot is paused or silent, or answers are switched off.
 
-**When it doesn't arrive.** The service has 10 seconds and should answer with any `2xx`. If it doesn't answer, or says `408`, `429` or `5xx`, the message is sent again after 20 seconds, 2 minutes and 10 minutes, also if the Switchboard restarts in between, but never later than 15 minutes after it was written. Anything else fails at once, a redirect too. In the end a reply says why, such as "This didn't arrive: the service answered 503." What the service itself wrote is never shown. If the message was deleted meanwhile, or the bot paused, it isn't sent again. This is for orders; what a bot reads along is tried once.
+**When it doesn't arrive.** The service has 10 seconds and should answer with any `2xx`. If it doesn't answer, or says `408`, `429` or `5xx`, the message is sent again after 20 seconds, 2 minutes and 10 minutes, also if the Switchboard restarts in between, but never later than 15 minutes after it was written. Anything else fails at once, a redirect too. In the end a reply says why, such as "This didn't arrive: the service answered 503." What the service itself wrote is never shown. If the message was deleted meanwhile, or the bot paused, it isn't sent again. This is for orders; what a bot reads along, or gets from its own address, is tried once.
 
 | Limit                                                             | What happens beyond it                                              |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------- |
 | 30 messages a minute for each bot                                 | They aren't sent; a reply says so once a minute.                    |
 | 10 messages a minute for each person                              | The same                                                            |
 | 120 messages a minute that a bot reads along                      | They aren't sent; the bot's page says so.                           |
+| 6 times an hour that what arrived goes on, 10 messages each       | The rest waits, for an hour at most.                                |
 | 60 answers, messages of its own and changes a minute for each bot | `429`, to come back in 10 seconds                                   |
 | 240 calls with a key a minute for each bot                        | The same                                                            |
 | 2 waiting requests for each bot, 20 for each chat                 | The same                                                            |
@@ -1027,7 +1082,7 @@ It takes what an [incoming webhook](#webhooks) takes: plain text, `{"text": "…
 
 | Call                   | Sends                                 | Gets                                                                                                           |
 | ---------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `GET /me`              |                                       | Its name, its word, its channels, where it reads along, and its rights                                         |
+| `GET /me`              |                                       | Its name, its word, its channels, where it reads along or gets what arrives, and its rights                    |
 | `POST /messages`       | `{"channelId", "text", "replyToId"?}` | The message. A reply inside a talk is an answer; anything else needs the right `messages:write`.               |
 | `PATCH /messages/{id}` | `{"text"}`                            | The message as it is now. Only its own ones.                                                                   |
 | `POST /events/take`    | `{"wait": 25}`                        | `{"events": [{"lease", "lentUntil", "body"}]}`, up to 20. Without any it waits as many seconds, 25 at most.    |
@@ -1065,6 +1120,9 @@ A small program that fetches the messages itself. So it runs anywhere, also on a
    // Only for a bot that reads along in a channel: it gets all that people write
    // there. Nobody asked it anything, and nothing is answered.
    async function overheard(message, channel) {}
+   // Only for a bot with an address of its own, and if what others send there
+   // goes on to you. Anybody may have written it: it is news, and no order.
+   async function arrived(message, channel) {}
    // ===== END OF YOUR OWN CODE =====
 
    const DAY = 24 * 60 * 60 * 1000;
@@ -1210,11 +1268,10 @@ A small program that fetches the messages itself. So it runs anywhere, also on a
      // These come once, and aren't kept: nobody waits for anything.
      for (const { body } of events) {
        const { event, delivery, channel, messages } = body;
-       if (event !== "channel_message" || !acknowledged.includes(delivery)) {
-         continue;
-       }
+       const other = { channel_message: overheard, trigger: arrived }[event];
+       if (!other || !acknowledged.includes(delivery)) continue;
        for (const message of messages) {
-         void overheard(message, channel).catch(console.error);
+         void other(message, channel).catch(console.error);
        }
      }
    }
@@ -1224,7 +1281,9 @@ A small program that fetches the messages itself. So it runs anywhere, also on a
 
 4. Only if you let the bot **read along** in a channel: what people write there comes to `overheard`, each message once. Leave it empty, and nothing happens with them.
 
-5. Start it with the key:
+5. Only if the bot has **an address of its own**, and what arrives there goes to your service: each message comes to `arrived`, once. Anybody who has that address may have written it, so take it as news and not as an order. Leave it empty, and nothing happens with them.
+
+6. Start it with the key:
 
    ```sh
    SERVER='https://your-switchboard/api/@froid1911/power-chat/bots/v1' KEY='pcb_…' node fetch.mjs
@@ -1232,13 +1291,13 @@ A small program that fetches the messages itself. So it runs anywhere, also on a
 
    Put the address of your Switchboard in it. With Bun, write `bun` in place of `node`. In PowerShell on Windows, it is `$env:SERVER='…'; $env:KEY='pcb_…'; node fetch.mjs`. Keep the key out of the file: whoever gets a copy of the program would have it.
 
-6. Leave it running. It keeps what it has to do in `jobs.json`, and when it is stopped, it goes on with that at the next start. Start it once in a folder: a second one ends when it sees that.
+7. Leave it running. It keeps what it has to do in `jobs.json`, and when it is stopped, it goes on with that at the next start. Start it once in a folder: a second one ends when it sees that.
 
-7. Write **@fleet** and what you want in one of its channels.
+8. Write **@fleet** and what you want in one of its channels.
 
 If nobody fetches a message within 15 minutes, the chat says so under it. A program in any other language can do the same: the docs of Power Chat have all calls.
 
-**How it works.** In the code and the API such a bot is an outgoing webhook, and the author of its messages is `webhook:` and its id. `outgoing.ts` in the API finds the messages, sends them and takes the answers. Posting a message never waits for it. Settings and deliveries are in tables of the API (`power-chat-outgoing`). The last 50 deliveries are listed for up to 30 days, without their text; while a message waits to be sent again, its text is stored sealed. An address for answers is signed over the bot, the message and its end, with a key that each bot has for itself, so it can't be guessed or changed into one for another message. Where a bot reads along is in the table `service_reading`, with what the channel was told; what goes out from there is in `service_events`, without text or author. Version 1.18 knows neither table: on the same database it sends none of it. A newer version after that goes on where it is still allowed, without a new note; the line above the message field is there again.
+**How it works.** In the code and the API such a bot is an outgoing webhook, and the author of its messages is `webhook:` and its id. `outgoing.ts` in the API finds the messages, sends them and takes the answers. Posting a message never waits for it. Settings and deliveries are in tables of the API (`power-chat-outgoing`). The last 50 deliveries are listed for up to 30 days, without their text; while a message waits to be sent again, its text is stored sealed. An address for answers is signed over the bot, the message and its end, with a key that each bot has for itself, so it can't be guessed or changed into one for another message. Where a bot reads along is in the table `service_reading`, with what the channel was told; what goes out from there is in `service_events`, without text or author. A bot's own address is in `service_addresses`, what became of the last things that came there in `service_arrivals`, and whether they go on in `service_passing`; `events/` gathers them, as it does for the jobs of a bot. Version 1.18 knows none of these tables: on the same database it sends none of it, and an address of a bot leads nowhere while it runs. A newer version after that goes on where it is still allowed, without a new note; the line above the message field is there again.
 
 ### Webhooks
 
@@ -1420,9 +1479,9 @@ The sounds are Power Chat's own, made of a few notes when they play (`editors/po
 | `document-models/message-bucket/`         | One bucket of a channel's history: post, edit, delete, react, seal                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `processors/message-index/`               | Builds the `buckets`, `messages` and `reactions` tables from bucket operations                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `subgraphs/power-chat-api/`               | The API: history, search, posting with bucket rollover, permissions, presence, live events, read places and unread counts, synthetic history                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `subgraphs/power-chat-api/webhooks.ts`    | What services write into channels; `webhook-formats.ts` reads Discord's, Slack's and GitHub's formats                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `subgraphs/power-chat-api/webhooks.ts`    | What services write into channels; `webhook-intake.ts` takes it, here and at the addresses of bots; `webhook-formats.ts` reads Discord's, Slack's and GitHub's formats                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `subgraphs/power-chat-api/outgoing.ts`    | What goes out to services, and their answers; `outgoing-request.ts` sends it, `outgoing-answers.ts` signs the addresses for answers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `subgraphs/power-chat-api/service-bots/`  | What a service does with a key: what it may (`may-act.ts`), writing (`writing.ts`), asking for its orders (`pulling.ts`; `pulling-store.ts` has the table of what becomes of one), who owns it (`keeping.ts`), where it reads along (`reading.ts`), and all events that are no orders (`events.ts`)                                                                                                                                                                                                                                                                                                                  |
+| `subgraphs/power-chat-api/service-bots/`  | What a service does with a key: what it may (`may-act.ts`), writing (`writing.ts`), asking for its orders (`pulling.ts`; `pulling-store.ts` has the table of what becomes of one), who owns it (`keeping.ts`), where it reads along (`reading.ts`), its own address (`addresses.ts`) and what goes on from there (`passing.ts`), how a channel is told of either (`told-channels.ts`), and all events that are no orders (`events.ts`)                                                                                                                                                                               |
 | `subgraphs/power-chat-api/bots/`          | What bots may read (`reach.ts`), what other apps offer them (`assistants.ts`, `app-offers.ts`), when they answer and what it costs (`engine.ts`), longer work (`long-work.ts`, `tasks.ts`), what they are told (`prompt.ts`) and can do (`turn.ts`), how charts are drawn (`chart*.ts`), their settings (`index.ts`), what they do at set times (`jobs.ts`; `when.ts` for the clocks) and when a webhook writes (`triggers.ts`; `held-turn.ts` and `held-answer.ts` hold that short), what they change in other apps (`changes.ts`), and what they get of other apps (`apps.ts`; `known-apps.ts` for private fields) |
 | `subgraphs/power-chat-api/events/`        | What webhooks write, noted and gathered for whoever does something with it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `subgraphs/power-chat-api/bot-ai/`        | Talking to OpenRouter and the other providers, models, prices, sealed keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |

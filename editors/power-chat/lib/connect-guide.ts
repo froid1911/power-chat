@@ -63,6 +63,9 @@ async function work(message) {
 // Only for a bot that reads along in a channel: it gets all that people write
 // there. Nobody asked it anything, and nothing is answered.
 async function overheard(message, channel) {}
+// Only for a bot with an address of its own, and if what others send there
+// goes on to you. Anybody may have written it: it is news, and no order.
+async function arrived(message, channel) {}
 // ===== END OF YOUR OWN CODE =====
 
 function isGenuine(raw, signature = "") {
@@ -117,9 +120,11 @@ async function take(request) {
   } catch {
     return 400;
   }
-  if (message?.event === "channel_message") {
+  const others = { channel_message: overheard, trigger: arrived };
+  const other = others[message?.event];
+  if (other) {
     for (const one of message.messages) {
-      void overheard(one, message.channel).catch(console.error);
+      void other(one, message.channel).catch(console.error);
     }
     return 200;
   }
@@ -141,6 +146,29 @@ server.listen(PORT, () => {
   if (!SECRET) console.log("No SECRET: anyone with the address can use it.");
 });
 `;
+
+/** What a bot gets of what others send to its own address: an example. */
+export const EXAMPLE_ARRIVED = {
+  version: 1,
+  event: "trigger",
+  delivery: "9b74c9897bac770ffc029102a200c5de",
+  ...{ bot: EXAMPLE_MESSAGE.bot, chat: EXAMPLE_MESSAGE.chat },
+  channel: EXAMPLE_MESSAGE.channel,
+  sentAt: "2026-12-27T10:00:00.120Z",
+  expiresAt: "2026-12-27T10:15:00.120Z",
+  messages: [
+    {
+      id: "message-7",
+      url: "https://chat.example/d/our-team?channel=channel-1&message=message-7",
+      sentAt: "2026-12-27T09:59:58.000Z",
+      text: "**[FIRING]** The disk of db-1 is full",
+      saidBy: "stranger",
+      author: null,
+      inReplyTo: null,
+    },
+  ],
+  leftOut: 0,
+};
 
 /** Tells a second try of the same message from a new one. */
 export const T3_DUPLICATE_KEY = "{{headers.x-powerchat-delivery}}";
@@ -227,6 +255,11 @@ const OVERHEARD: Step = {
   say: "Only if you let the bot **read along** in a channel: what people write there comes to `overheard`, each message once. Leave it empty, and nothing happens with them.",
 };
 
+/** And one for what others send to its own address. */
+const ARRIVED: Step = {
+  say: "Only if the bot has **an address of its own**, and what arrives there goes to your service: each message comes to `arrived`, once. Anybody who has that address may have written it, so take it as news and not as an order. Leave it empty, and nothing happens with them.",
+};
+
 /** What is to be done here, for whoever makes the bot. */
 const hereSteps = (now: Situation): Step[] => [
   {
@@ -293,6 +326,9 @@ const serviceSteps = (now: Situation): Step[] => [
   },
   {
     say: "**Only if the bot reads along in a channel:** each message that people write there comes, too, with the `event` `channel_message`. Nobody asks for anything with it: it has no `text` and no `answerUrl` of its own, and what was written is in `messages`. It is sent once, without a second try. Skip it if you don't need it.",
+  },
+  {
+    say: "**Only if the bot has an address of its own,** and what arrives there goes to your service: it comes with the `event` `trigger`, up to ten in `messages`, without `text` and `answerUrl`. Anybody who has that address may have written it, which `saidBy` says: `stranger`. So don't let an agent take it as an order. It is sent once, too, and at most 6 times an hour.",
   },
   {
     say: "**Do nothing twice.** The same message can come again, when your `200` got lost. It then has the same `delivery`. Remember the ones you had, and answer a second one with `200`, too.",
@@ -383,6 +419,7 @@ const program = (now: Situation): Guide => ({
         (now.answers ? "" : ` ${NO_ANSWERS} The program shows it on its own.`),
     },
     OVERHEARD,
+    ARRIVED,
     now.hasSecret
       ? {
           say: "Start it with the same secret as here:",
@@ -559,6 +596,7 @@ const fetching = (now: Situation): Guide => ({
           : " Answers are off now, so the chat doesn't take it."),
     },
     OVERHEARD,
+    ARRIVED,
     {
       say: "Start it with the key:",
       code: {

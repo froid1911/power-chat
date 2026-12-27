@@ -6,7 +6,9 @@
 import {
   type ChatApi,
   ChatApiError,
+  DELIVERY,
   isUnknownThere,
+  type WebhookDelivery,
   type WebhookStanding,
 } from "./api.js";
 import type { Directory } from "./bot-directory.js";
@@ -76,6 +78,18 @@ export type OutgoingWebhook = {
   mark?: string;
   /** Where its owner lets it read along, also while it is paused. */
   readsAlongIn?: string[];
+  /** At which it takes what others send; null for none. */
+  ownAddress?: OwnAddress | null;
+};
+/** An address of its own that a bot has: what arrives there is its message. */
+export type OwnAddress = {
+  /** Where that appears. */
+  channelId: string;
+  /** See `ChatApi.webhookUrl`; null for whoever doesn't run the bot. */
+  url: string | null;
+  /** Whether it also goes to the service. */
+  passesOn: boolean;
+  madeAt: string;
 };
 /** What is left out stays as it is. */
 export type OutgoingInput = Partial<
@@ -101,15 +115,19 @@ export type OutgoingInput = Partial<
     secret: string;
   }
 >;
-/** Something it got without being asked to: a message that it read along. */
+/**
+ * Something it got without being asked to: a message that it read along, or
+ * what arrived at its own address, which can be several.
+ */
 export type OutgoingEvent = {
   id: string;
+  event: string;
   at: string;
   result: OutgoingResult;
   status: number | null;
   reason: string | null;
   channelId: string;
-  messageId: string;
+  messageId: string | null;
 };
 export type OutgoingDelivery = {
   id: string;
@@ -168,9 +186,10 @@ const LISTED =
   "kind id name color picture handle purpose owner ownerName awake awayWhy mayAsk channelIds textsGoTo who examples directMessages quietChannelIds apps modelName";
 const KEY = "id hint madeAt lastUsedAt";
 /** Of a webhook, and of the settings, from a server that has keys. */
-const WITH_KEYS = ` via scopes keys { ${KEY} } isAsking quietChannelIds turnedPrivateIds offeredTo offeredToName hasOwner mark readsAlongIn`;
+const WITH_KEYS = ` via scopes keys { ${KEY} } isAsking quietChannelIds turnedPrivateIds offeredTo offeredToName hasOwner mark readsAlongIn ownAddress { channelId url passesOn madeAt }`;
 const KEYS_THERE = " keysAvailable callsAt";
-const LISTED_NEWER = " isPulled turnedPrivateIds readsAlongIn";
+const LISTED_NEWER =
+  " isPulled turnedPrivateIds readsAlongIn arrivesIn passesOnIn";
 const HERE = "id name color picture word host who mayUse ownerName";
 /** Asked for where the server has it. */
 const PURPOSE = " purpose";
@@ -438,14 +457,94 @@ export class ServicesApi {
     });
   }
 
-  /** What it read along lately, the newest first, without what it said. */
+  /**
+   * Gives it an address of its own, or has what arrives there appear in
+   * another channel. `isPrivate` is as above.
+   */
+  putAddress(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+    channelId: string,
+    isPrivate: boolean,
+  ): Promise<OutgoingWebhook> {
+    return this.ownAddress(
+      "powerChatPutOutgoingAddress",
+      { serverId, userId, webhookId },
+      { channelId, isPrivate },
+    );
+  }
+
+  /** The old address is dead at once. */
+  renewAddress(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+  ): Promise<OutgoingWebhook> {
+    const of = { serverId, userId, webhookId };
+    return this.ownAddress("powerChatRenewOutgoingAddress", of);
+  }
+
+  removeAddress(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+  ): Promise<OutgoingWebhook> {
+    const of = { serverId, userId, webhookId };
+    return this.ownAddress("powerChatDeleteOutgoingAddress", of);
+  }
+
+  /** Has what arrives there go to its service, too, or ends that. */
+  passOn(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+    how: { on: boolean; isPrivate: boolean },
+  ): Promise<OutgoingWebhook> {
+    const of = { serverId, userId, webhookId };
+    return this.ownAddress("powerChatPassOnOutgoingWebhook", of, how);
+  }
+
+  private ownAddress(
+    name: string,
+    of: { serverId: string; userId: string; webhookId: string },
+    more: Record<string, string | boolean> = {},
+  ): Promise<OutgoingWebhook> {
+    const kinds = Object.entries(more).map(
+      ([key, value]) =>
+        `,$${key}:${typeof value === "boolean" ? "Boolean" : "String"}!`,
+    );
+    const given = Object.keys(more).map((key) => `,${key}:$${key}`);
+    return this.withFields(async (fields) => {
+      const { now } = await this.chat.call<{ now: OutgoingWebhook }>(
+        `mutation($serverId:String!,$userId:String!,$webhookId:String!${kinds.join("")}){ now: ${name}(serverId:$serverId,userId:$userId,webhookId:$webhookId${given.join("")}){ ${fields} } }`,
+        { ...of, ...more },
+      );
+      return now;
+    });
+  }
+
+  /** What arrived there lately, the newest first, without what it said. */
+  async arrivals(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+  ): Promise<WebhookDelivery[]> {
+    const { arrived } = await this.chat.call<{ arrived: WebhookDelivery[] }>(
+      `query($serverId:String!,$userId:String!,$webhookId:String!){ arrived: powerChatOutgoingArrivals(serverId:$serverId,userId:$userId,webhookId:$webhookId){ ${DELIVERY} } }`,
+      { serverId, userId, webhookId },
+    );
+    return arrived;
+  }
+
+  /** What it got beside its orders lately, the newest first, without a text. */
   async events(
     serverId: string,
     userId: string,
     webhookId: string,
   ): Promise<OutgoingEvent[]> {
     const { events } = await this.chat.call<{ events: OutgoingEvent[] }>(
-      `query($serverId:String!,$userId:String!,$webhookId:String!){ events: powerChatOutgoingEvents(serverId:$serverId,userId:$userId,webhookId:$webhookId){ id at result status reason channelId messageId } }`,
+      `query($serverId:String!,$userId:String!,$webhookId:String!){ events: powerChatOutgoingEvents(serverId:$serverId,userId:$userId,webhookId:$webhookId){ id event at result status reason channelId messageId } }`,
       { serverId, userId, webhookId },
     );
     return events;

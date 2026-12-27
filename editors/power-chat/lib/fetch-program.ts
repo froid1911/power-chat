@@ -26,6 +26,9 @@ async function work(message) {
 // Only for a bot that reads along in a channel: it gets all that people write
 // there. Nobody asked it anything, and nothing is answered.
 async function overheard(message, channel) {}
+// Only for a bot with an address of its own, and if what others send there
+// goes on to you. Anybody may have written it: it is news, and no order.
+async function arrived(message, channel) {}
 // ===== END OF YOUR OWN CODE =====
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -171,11 +174,10 @@ for (;;) {
   // These come once, and aren't kept: nobody waits for anything.
   for (const { body } of events) {
     const { event, delivery, channel, messages } = body;
-    if (event !== "channel_message" || !acknowledged.includes(delivery)) {
-      continue;
-    }
+    const other = { channel_message: overheard, trigger: arrived }[event];
+    if (!other || !acknowledged.includes(delivery)) continue;
     for (const message of messages) {
-      void overheard(message, channel).catch(console.error);
+      void other(message, channel).catch(console.error);
     }
   }
 }

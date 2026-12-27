@@ -1,11 +1,9 @@
 /** One webhook: its address, a test, what came lately, and ending it. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Webhook, WebhookDelivery } from "../lib/api.js";
-import { useClock24h } from "../lib/clock.js";
-import { stamp } from "../lib/format.js";
 import { pollWhileSeen } from "../lib/poll.js";
-import { resultText, testText, wentWrong } from "../lib/webhooks.js";
-import { CopyButton } from "./CopyButton.js";
+import { testText } from "../lib/webhooks.js";
+import { AddressBox, Arrivals } from "./AddressBox.js";
 import { ChevronIcon } from "./icons.js";
 import {
   Confirm,
@@ -186,30 +184,7 @@ export function WebhookDetails({
               ? "For the service, and for nobody else: whoever has it can write into the channel."
               : "For the service, and for nobody else."}
         </Note>
-        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--pc-line)] bg-[var(--pc-rail)] py-1.5 pr-1.5 pl-3">
-          <code
-            className={`min-w-0 flex-1 basis-48 font-[family-name:var(--pc-mono)] text-[13px] [font-variant-ligatures:none] ${shown ? "break-all" : "truncate text-[var(--pc-text-2)]"}`}
-          >
-            {shown ? (
-              address
-            ) : (
-              <>
-                <span aria-hidden="true">{new URL(address).host}/••••••••</span>
-                <span className="sr-only">Hidden</span>
-              </>
-            )}
-          </code>
-          <span className="ml-auto flex items-center">
-            <GhostButton
-              className="px-3! py-1.5!"
-              aria-label={shown ? "Hide the address" : "Show the address"}
-              onClick={() => setShown(!shown)}
-            >
-              {shown ? "Hide" : "Show"}
-            </GhostButton>
-            <CopyButton text={address} describe="Copy the address" />
-          </span>
-        </div>
+        <AddressBox address={address} shown={shown} onShow={setShown} />
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <PrimaryButton disabled={busy} onClick={test}>
             Send a test
@@ -245,7 +220,7 @@ export function WebhookDetails({
         ) : deliveries.length === 0 ? (
           <Note>Nothing came yet.</Note>
         ) : (
-          <Deliveries deliveries={deliveries} />
+          <Arrivals deliveries={deliveries} />
         )}
       </section>
 
@@ -267,44 +242,5 @@ export function WebhookDetails({
         />
       </section>
     </div>
-  );
-}
-
-function Deliveries({ deliveries }: { deliveries: WebhookDelivery[] }) {
-  const is24h = useClock24h();
-  return (
-    <ul className="divide-y divide-[var(--pc-line)] rounded-xl border border-[var(--pc-line)]">
-      {deliveries.map((delivery) => (
-        <li key={delivery.id} className="px-3 py-2 text-[13.5px]">
-          <span className="flex items-baseline gap-x-3 max-md:flex-wrap!">
-            <span
-              className={`shrink-0 font-medium ${wentWrong(delivery.result) ? "text-[var(--pc-danger)]" : ""}`}
-            >
-              {resultText(delivery.result)}
-            </span>
-            {delivery.kind && (
-              <span
-                title={delivery.kind}
-                className="min-w-0 truncate text-[var(--pc-text-2)] max-md:order-last! max-md:basis-full!"
-              >
-                {delivery.kind}
-              </span>
-            )}
-            <time
-              dateTime={delivery.at}
-              className="ml-auto shrink-0 text-[12.5px] text-[var(--pc-text-3)]"
-            >
-              {stamp(delivery.at, is24h)}
-            </time>
-          </span>
-          {(delivery.reason || delivery.count > 1) && (
-            <span className="block text-[12.5px] break-words text-[var(--pc-text-2)]">
-              {delivery.reason}
-              {delivery.count > 1 && ` It came ${delivery.count} times.`}
-            </span>
-          )}
-        </li>
-      ))}
-    </ul>
   );
 }

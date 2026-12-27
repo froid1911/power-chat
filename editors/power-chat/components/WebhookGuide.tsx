@@ -23,7 +23,13 @@ function Way({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function GitHub({ signed }: { signed: boolean }) {
+function GitHub({
+  signed,
+  mayBeSigned,
+}: {
+  signed: boolean;
+  mayBeSigned: boolean;
+}) {
   return (
     <Way title="GitHub">
       <Steps>
@@ -38,7 +44,9 @@ function GitHub({ signed }: { signed: boolean }) {
         <li>
           {signed
             ? "Secret is the same one as here."
-            : "Leave the secret empty. Better, choose GitHub here under Change: then nobody else can write, even with the address."}
+            : !mayBeSigned
+              ? "Leave the secret empty."
+              : "Leave the secret empty. Better, choose GitHub here under Change: then nobody else can write, even with the address."}
         </li>
         <li>
           Choose the events one by one, such as pushes, issues, pull requests
@@ -53,14 +61,17 @@ export function WebhookGuide({
   webhook,
   address,
   shown,
-  first,
+  first = false,
+  mayBeSigned = true,
 }: {
-  webhook: Webhook;
+  webhook: Pick<Webhook, "signature" | "signatureHeader">;
   address: string;
   /** Whether the address may be seen on the screen. */
   shown: boolean;
   /** Open to begin with: the webhook was just made. */
-  first: boolean;
+  first?: boolean;
+  /** Whether one that is signed can be chosen instead. */
+  mayBeSigned?: boolean;
 }) {
   const { signature, signatureHeader } = webhook;
   const curl = curlLine(webhook, address);
@@ -78,7 +89,7 @@ export function WebhookGuide({
       </summary>
       <div className="mt-2 space-y-4">
         {(signature === "GITHUB" || signature === "NONE") && (
-          <GitHub signed={signature === "GITHUB"} />
+          <GitHub signed={signature === "GITHUB"} mayBeSigned={mayBeSigned} />
         )}
         {signature === "NONE" && (
           <Way title="Grafana and others that know Discord or Slack">

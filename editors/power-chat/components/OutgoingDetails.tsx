@@ -25,6 +25,7 @@ import { Notice } from "./bot-parts.js";
 import { ChevronIcon } from "./icons.js";
 import { HandOver, Offered, TakeOver } from "./HandOver.js";
 import { NoAnswers } from "./OutgoingForm.js";
+import { OwnAddress } from "./OwnAddress.js";
 import { OutgoingGuide } from "./OutgoingGuide.js";
 import { ReadingAlong } from "./ReadingAlong.js";
 import { ServiceChannels } from "./ServiceChannels.js";
@@ -43,6 +44,8 @@ import { ChannelName, Doing } from "./webhook-parts.js";
 const AGAIN_MS = 5000;
 /** The rest would only be more of the same. */
 const MOST_EVENTS = 10;
+/** What arrived at its own address, as the server calls it. */
+const ARRIVED = "trigger";
 
 export function OutgoingDetails({
   state,
@@ -265,19 +268,24 @@ export function OutgoingDetails({
       {canRead && isMine && (
         <ReadingAlong {...shared} state={state} provesPeople={provesPeople} />
       )}
-      {events.length > 0 && (
-        <section>
-          <Heading>Last messages it read along</Heading>
-          <Note>Each is tried once. The chat is told nothing of it.</Note>
-          <Deliveries
-            state={state}
-            deliveries={events.slice(0, MOST_EVENTS).map((event) => ({
-              ...event,
-              ...{ tries: 1, authorName: null },
-            }))}
-          />
-        </section>
+      <Events
+        title="Last messages it read along"
+        events={events.filter(({ event }) => event !== ARRIVED)}
+        state={state}
+      />
+
+      {webhook.ownAddress !== undefined && (isMine || webhook.ownAddress) && (
+        <OwnAddress
+          {...{ ...shared, state, provesPeople, owner }}
+          address={webhook.ownAddress}
+          run={run}
+        />
       )}
+      <Events
+        title="Last things its service got of that"
+        events={events.filter(({ event }) => event === ARRIVED)}
+        state={state}
+      />
 
       {isMine && keysAvailable && <HandOver {...shared} state={state} />}
 
@@ -291,6 +299,32 @@ export function OutgoingDetails({
         onConfirm={onDelete}
       />
     </div>
+  );
+}
+
+/** What it got beside its orders. */
+function Events({
+  title,
+  events,
+  state,
+}: {
+  title: string;
+  events: readonly OutgoingEvent[];
+  state: ServerState;
+}) {
+  if (events.length === 0) return null;
+  return (
+    <section>
+      <Heading>{title}</Heading>
+      <Note>Each is tried once. The chat is told nothing of it.</Note>
+      <Deliveries
+        state={state}
+        deliveries={events.slice(0, MOST_EVENTS).map((event) => ({
+          ...event,
+          ...{ tries: 1, authorName: null },
+        }))}
+      />
+    </section>
   );
 }
 

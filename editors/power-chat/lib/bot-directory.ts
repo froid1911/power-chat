@@ -55,6 +55,10 @@ export type ServiceBot = AnyBot & {
   turnedPrivateIds?: string[];
   /** Where it gets all that people write, and not only what is meant for it. */
   readsAlongIn?: string[];
+  /** Where what others send to its own address appears as its message. */
+  arrivesIn?: string[];
+  /** Those of them from which that also goes to its service. */
+  passesOnIn?: string[];
   /** The chat doesn't list it for the person looking: only its messages do. */
   isUnlisted?: true;
   /** As above, and which services listen couldn't be read yet: this one may. */
@@ -236,6 +240,14 @@ const inSettings = (
   textsGoTo: service.host,
   who: service.who,
   readsAlongIn: service.standing === "ON" ? service.readsAlongIn : [],
+  arrivesIn:
+    service.standing === "ON" && service.ownAddress
+      ? [service.ownAddress.channelId]
+      : [],
+  passesOnIn:
+    service.standing === "ON" && service.ownAddress?.passesOn
+      ? [service.ownAddress.channelId]
+      : [],
 });
 
 // ── finding one ───────────────────────────────────────────────────────────

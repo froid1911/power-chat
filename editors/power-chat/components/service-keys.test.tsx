@@ -88,7 +88,7 @@ const page = (of: OutgoingWebhook, more?: Partial<OutgoingSettings>) =>
     <OutgoingDetails
       state={state}
       me={{ id: TOM, name: "Tom", color: "#fff", signedIn: true }}
-      api={{} as unknown as ChatApi}
+      api={{ webhookUrl: ({ url }) => url } as ChatApi}
       serverId="s1"
       driveId={null}
       run={() => Promise.resolve(true)}
@@ -301,6 +301,71 @@ describe("reading along", () => {
   });
 });
 
+describe("an address of its own", () => {
+  const url = "https://chat.example/webhooks/token-1";
+  const own = {
+    ...{ channelId: "general", url, passesOn: false },
+    madeAt: "2026-12-27T10:00:00.000Z",
+  };
+  const pushes = { via: "PUSH" as const, host: "hooks.example" };
+  it("is offered to its owner, and an older server knows nothing of it", () => {
+    const text = page(bot({ ...pushes, ownAddress: null }));
+    expect(text).toContain("An address of its own");
+    expect(text).toContain("Make an address");
+    expect(page(before())).not.toContain("An address of its own");
+    expect(page(bot({ ...theirs, ownAddress: null }))).not.toContain(
+      "An address of its own",
+    );
+    const unsure = page(bot({ ownAddress: null }), { provesPeople: false });
+    expect(unsure).toContain("so no bot can have an address of its own here");
+    expect(unsure).not.toContain("Make an address");
+  });
+  it("is hidden until its owner wants to see it, and can be renewed", () => {
+    const text = page(bot({ ...pushes, ownAddress: own }));
+    expect(text).not.toContain("token-1");
+    for (const what of [
+      "Doesn't go to its service",
+      "Let it go to the service",
+      "New address",
+      "Take it away",
+      "What the service gets",
+      "What arrived lately",
+      '"saidBy": "stranger"',
+    ]) {
+      expect(text.replaceAll("&quot;", '"')).toContain(what);
+    }
+    // There is nothing to sign with here.
+    expect(text).not.toContain("choose GitHub here under Change");
+  });
+  it("shows other administrators what it does, and nothing to press", () => {
+    const text = page(
+      bot({ ...theirs, ownAddress: { ...own, url: null, passesOn: true } }),
+    );
+    expect(text).toContain("Goes to its service, too");
+    expect(text).toContain("Only Ana sees the address");
+    for (const what of ["New address", "Take it away", "Copy", "Stop"]) {
+      expect(text).not.toContain(what);
+    }
+  });
+  it("says when nothing goes there: while paused, or closed to it", () => {
+    const on = { ...pushes, ownAddress: { ...own, passesOn: true } };
+    const paused = page(
+      bot({ ...on, paused: true, standing: "PAUSED" as const }),
+    );
+    expect(paused).toContain("Takes nothing while paused");
+    expect(paused).toContain("Goes to its service once it isn't paused");
+    expect(page(bot({ ...on, quietChannelIds: ["general"] }))).toContain(
+      "Closed to it now",
+    );
+  });
+  it("ends with another owner, which both are told", () => {
+    const offered = { ...theirs, offeredTo: TOM, ownAddress: own };
+    expect(page(bot(offered))).toContain(
+      "The address of its own that others send to ends, and you make a new one.",
+    );
+  });
+});
+
 describe("for members", () => {
   const fleet = (more: Partial<ServiceBot> = {}): ServiceBot => ({
     ...{ kind: "SERVICE", id: "webhook:o1", name: "Fleet", handle: "fleet" },
@@ -375,6 +440,26 @@ describe("for members", () => {
     expect(card(reads)).not.toContain("doesn't read along");
     expect(card(fleet())).toContain(
       "It doesn't read along in any channel that you see.",
+    );
+  });
+  it("sees on its card where others can write through it", () => {
+    const card = (of: ServiceBot) =>
+      words(
+        <ServiceProfile
+          bot={of}
+          state={state}
+          meId={TOM}
+          onAsk={null}
+          quiet={null}
+        />,
+      );
+    expect(card(fleet())).not.toContain("address of its own");
+    const arrives = { arrivesIn: ["general"], passesOnIn: [] };
+    expect(card(fleet(arrives))).toContain(
+      "appears in #general as its message, and doesn't go to its service.",
+    );
+    expect(card(fleet({ ...arrives, passesOnIn: ["general"] }))).toContain(
+      "and goes to its service, too. Anybody who has that address may have written it.",
     );
   });
   it("offers none in a channel that is closed to it, and says why", () => {

@@ -1,6 +1,7 @@
 /** A bot's own address: what comes in there, where it goes, and who decides. */
 import { describe, expect, it, vi } from "vitest";
 import { ChatServer } from "../../../document-models/chat-server/index.js";
+import { EVENTS_NAMESPACE, type EventsDB } from "../events/event-store.js";
 import { GATHER_MS } from "../events/gathering.js";
 import { github, standInScope } from "../events/stand-in.js";
 import type { TriggerBody } from "../outgoing-bodies.js";
@@ -156,6 +157,9 @@ describe("its address", () => {
     expect(world.to.got).toEqual([]);
     expect(await world.events()).toEqual([]);
     expect(world.notes()).toEqual([]);
+    // Nothing is even noted down for it.
+    const noted = await world.store.createNamespace<EventsDB>(EVENTS_NAMESPACE);
+    expect(await noted.selectFrom("events").selectAll().execute()).toEqual([]);
   });
 
   it("is seen by nobody but its owner, once they signed in", async () => {
@@ -219,6 +223,28 @@ describe("its address", () => {
     expect(world.arrived()).toEqual([]);
   });
 
+  it("is dead for good, also when its first owner gets the bot back", async () => {
+    const world = await office();
+    await world.put();
+    const old = await world.url();
+    await world.handOver();
+    await world.callAs("powerChatHandOverOutgoingWebhook", { toId: ANN }, BOB);
+    await world.accept(ANN);
+    expect(await world.shown()).toBeNull();
+    expect((await world.comeIn("From before", old)).status).toBe(404);
+  });
+
+  it("ends when somebody takes over a bot whose owner is gone", async () => {
+    const world = await passing();
+    const old = await world.url();
+    world.inChat(actions.unassignRole({ memberId: ANN, roleId: "admin" }));
+    await world.callAs("powerChatTakeOverOutgoingWebhook", {}, BOB);
+    const db = await world.db();
+    const left = db.selectFrom("service_addresses").selectAll().execute();
+    expect(await left).toEqual([]);
+    expect((await world.comeIn("From before", old)).status).toBe(404);
+  });
+
   it.each([
     ["it is paused", (w: Office) => w.change(w.id, { paused: true })],
     [
@@ -259,6 +285,9 @@ describe("its address", () => {
     await world.put();
     Object.assign(api.authorizationService.config, { policy: "OPEN" });
     expect(await failure(world.renew())).toBe("NEEDS_SIGN_IN");
+    await expect(world.renew()).rejects.toThrow(
+      "This server doesn't check who is writing",
+    );
   });
 
   it("mentions nobody, whatever its owner allows the service", async () => {
@@ -266,9 +295,9 @@ describe("its address", () => {
       scopes: ["messages:write", "messages:mention"],
     });
     await world.put();
-    await world.comeIn("@everyone wake up");
-    const [message] = world.messages().filter(({ id }) => id.startsWith("wh-"));
-    expect(JSON.stringify(message)).not.toContain("<@");
+    await world.comeIn("@Cleo wake up");
+    // Something without a width stands behind the @.
+    expect(world.arrived()).toEqual(["@\u200bCleo wake up"]);
   });
 
   it("isn't changed by the service, which didn't write what came in", async () => {
@@ -426,13 +455,82 @@ describe("what goes on to the service", () => {
     }
   });
 
+  it.each(["renewed", "taken away", "switched off"])(
+    "isn't what was put in the line in the very moment it was %s",
+    async (what) => {
+      const world = await passing({
+        ...{ via: "PULL", address: null, secret: null },
+      });
+      await world.comeIn("Waits");
+      await world.gathered();
+      if (what === "renewed") {
+        await world.renew();
+        await world.pass();
+      } else if (what === "switched off") await world.pass(false);
+      else await world.callAs("powerChatDeleteOutgoingAddress");
+      const db = await world.db();
+      // As if it had been noted right after what waits was ended.
+      const again = { result: "WAITING", reason: null } as const;
+      await db.updateTable("service_events").set(again).execute();
+      expect(await world.take()).toEqual([]);
+    },
+  );
+
   it("isn't sent when the bot has another owner than the address, whatever the tables say", async () => {
     const world = await passing();
     await world.comeIn("Waits");
     const db = await world.db();
+    const url = await world.url();
     await db.updateTable("outgoing_webhooks").set({ made_by: BOB }).execute();
     await world.gathered();
     expect(world.to.got).toEqual([]);
+    expect((await world.comeIn("More", url)).status).toBe(403);
+    expect(await world.shown(BOB)).toBeNull();
+  });
+
+  it("is forgotten when it is switched off, and not only held back", async () => {
+    const world = await passing();
+    await world.comeIn("Waits");
+    await world.pass(false);
+    await world.gathered();
+    expect(await world.events()).toEqual([]);
+    const { gathering } = world.current.api;
+    vi.spyOn(gathering, "batch").mockRejectedValue(new Error("nothing is"));
+    await world.gathered();
+    expect(world.to.got).toEqual([]);
+  });
+
+  it.each([
+    [
+      "became private",
+      (w: Office) =>
+        actions.setChannelPrivacy({ channelId: w.general, private: true }),
+    ],
+    [
+      "lost the administrator who runs it",
+      () => actions.unassignRole({ memberId: ANN, roleId: "admin" }),
+    ],
+  ])("isn't sent once the chat %s, whoever was told of that", async (_, of) => {
+    const world = await passing();
+    await world.comeIn("Waits");
+    // The server hears of it only when it looks.
+    world.inChat(of(world));
+    vi.spyOn(world.current.api.outgoing.passing, "look").mockResolvedValue();
+    await world.gathered();
+    expect(world.to.got).toEqual([]);
+  });
+
+  it("is late 15 minutes after it was gathered, whenever the server is back", async () => {
+    const world = await passing();
+    await world.comeIn("The disk is full");
+    const stops = vi
+      .spyOn(world.current.api.outgoing.passing, "follow")
+      .mockResolvedValue("LATER");
+    await world.gathered();
+    stops.mockRestore();
+    await world.later(16 * MINUTE);
+    expect(world.to.got).toEqual([]);
+    expect(await world.events()).toMatchObject([{ result: "FAILED" }]);
   });
 
   it("stays switched on for a pause, and goes on after it by itself", async () => {
@@ -510,6 +608,10 @@ describe("what goes on to the service", () => {
     await world.gathered();
     const all = JSON.stringify(world.to.bodies());
     expect(all).toContain("Who sent this?");
+    // Nor does a reply to it become an order.
+    expect(world.to.bodies().map(({ event }) => event as string)).toEqual([
+      "channel_message",
+    ]);
     expect(all).not.toContain("From a stranger");
   });
 
@@ -676,5 +778,16 @@ describe("a chat without such an address", () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5000);
     await world.current.api.gathering.look();
     expect(again.asked).toEqual([]);
+  });
+
+  it("is looked at every minute without a question for it", async () => {
+    const world = await office();
+    const { passing: of, reading } = world.current.api.outgoing;
+    const asked = vi.spyOn(of, "readAgain");
+    const other = vi.spyOn(reading, "readAgain");
+    await world.later(2 * MINUTE);
+    await world.later(2 * MINUTE);
+    expect(other).toHaveBeenCalled();
+    expect(asked).not.toHaveBeenCalled();
   });
 });
