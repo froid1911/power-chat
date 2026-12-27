@@ -62,10 +62,11 @@
   }
 
   /* On a phone an open chat has the whole screen; Connect's apps come with the
-     chat's menu, in a bar under it. Up to 6.3.16 Connect has that bar itself.
-     Since then it has a row above the page, whose list of apps opens under
-     our menu, or for who chose that a dock, which folds up while the messages
-     scroll. Nothing Connect offers says how its apps show, so this goes by
+     chat's menu, in a bar under it. Connect has that bar itself, and hiding it
+     is allowed (6.3.18). For who chose that it has a row above the page
+     instead, whose list of apps would open away from our menu; in 6.3.17
+     everybody had that row, or a dock which folds up while messages scroll.
+     Nothing Connect offers says how those show, so this goes by
      data-connect-sidebar, data-phone and the <nav> in it. Should they change,
      Connect's own look is what shows. `!important`, as Connect's utilities are
      in a later layer. */

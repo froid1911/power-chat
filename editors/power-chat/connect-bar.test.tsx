@@ -31,7 +31,7 @@ const sidebar = elements(
       onClickSettings={undefined}
       onLogin={undefined}
       onDisconnect={undefined}
-      // From 6.3.17 on: the row above the page on a phone.
+      // From 6.3.17 on some have it as a row above the page on a phone.
       {...{ phone: "top", phoneTitle: "Team chat" }}
     >
       <a href="/d/calendar">Calendar</a>
