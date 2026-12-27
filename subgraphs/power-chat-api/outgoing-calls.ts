@@ -11,6 +11,7 @@ import type { OutgoingBy } from "./outgoing.js";
 import { visibleChannelIds } from "./permissions.js";
 import {
   PowerChatNewOutgoingKey,
+  PowerChatOutgoingKeyUse,
   PowerChatOutgoingDelivery,
   PowerChatOutgoingHere,
   PowerChatOutgoingInput,
@@ -62,6 +63,19 @@ export const outgoingCalls = (
     resolve: async ({ args, request, subgraph }) => {
       const { serverId } = await keeper(subgraph, request, args);
       return subgraph.outgoing.deliveries(serverId, args.webhookId);
+    },
+  }),
+
+  schema.query("powerChatOutgoingKeyUses", {
+    description:
+      "The last messages that a bot's program wrote or changed with a key, the newest first. Not what it answered over the addresses for answers. For the chat's administrators.",
+    args: one,
+    type: ph.list(ph.ref(PowerChatOutgoingKeyUse, { required: true }), {
+      required: true,
+    }),
+    resolve: async ({ args, request, subgraph }) => {
+      const { serverId } = await keeper(subgraph, request, args);
+      return subgraph.outgoing.keyUses(serverId, args.webhookId);
     },
   }),
 
@@ -156,20 +170,25 @@ export const outgoingCalls = (
 
   schema.mutation("powerChatRevokeOutgoingKey", {
     description:
-      "Takes a key away: from now on it is good for nothing. False when it was gone already. For whoever runs the bot.",
-    args: { ...one, keyId: ph.String({ required: true }) },
+      "Takes a key away: from now on it is good for nothing. With `endAnswers`, neither is any address for answers that the bot has got, and what waits ends with a note: for a key that somebody else may have. False when it was gone already. For whoever runs the bot.",
+    args: {
+      ...one,
+      keyId: ph.String({ required: true }),
+      endAnswers: ph.Boolean(),
+    },
     type: ph.Boolean({ required: true }),
     resolve: async ({ args, request, subgraph }) =>
       subgraph.outgoing.keeping.revokeKey(
         await keeper(subgraph, request, args),
         args.webhookId,
         args.keyId,
+        args.endAnswers ?? false,
       ),
   }),
 
   schema.mutation("powerChatHandOverOutgoingWebhook", {
     description:
-      "Offers a bot to another administrator, who becomes its owner by accepting; without `toId`, takes the offer back. A change of the bot takes it back, too. For whoever runs the bot.",
+      "Offers a bot to another administrator, who becomes its owner by accepting; without `toId`, takes the offer back. A change of the bot takes it back, too. For whoever runs the bot, and without `toId` also for whom it is offered to, who declines it.",
     args: { ...one, toId: ph.String() },
     type: ph.ref(PowerChatOutgoingWebhook, { required: true }),
     resolve: async ({ args, request, subgraph }) => {

@@ -47,6 +47,7 @@ import {
 import {
   ASLEEP,
   channelsOf,
+  closedIn,
   hasOwner,
   messageBy,
   NOT_ON,
@@ -79,6 +80,7 @@ import {
   serversWithOutgoing,
   talkOf,
   type TalkRow,
+  untoldOf,
   WayChanged,
 } from "./outgoing-store.js";
 import {
@@ -220,6 +222,10 @@ const WAY_CHANGED = {
   sure: "Where its messages go was changed meanwhile. Send it again.",
   unclear: `${UNCLEAR}: where its messages go was changed meanwhile.`,
 };
+const BOT_DELETED = {
+  sure: "This bot was deleted.",
+  unclear: `${UNCLEAR}: this bot was deleted meanwhile.`,
+};
 /** Why nothing is told of an order: there is nothing left to tell it under. */
 const CHAT_DELETED = "This chat was deleted.";
 const MESSAGE_DELETED = "The message was deleted.";
@@ -244,6 +250,8 @@ export class Outgoing {
   private readonly all = new Pace(FOR_ALL, A_MINUTE);
   private readonly each = new Pace(FOR_ONE, A_MINUTE);
   private readonly told = new Pace(1, A_MINUTE);
+  /** Where an order was told that the bot takes none in its channel. */
+  private readonly toldIn = new Pace(1, A_MINUTE);
   private readonly answering: Answering;
   private readonly pulls = new OpenPulls();
   /** What its programs do with a key: see service-bots/. */
@@ -309,6 +317,7 @@ export class Outgoing {
     this.started = false;
     this.pulls.stop();
     await within(LAST_WAIT_MS, this.settled()).catch(() => undefined);
+    await within(LAST_WAIT_MS, this.byKey.uses.save()).catch(() => undefined);
   }
 
   /** When nothing is under way any more. */
@@ -525,11 +534,29 @@ export class Outgoing {
     return checked;
   }
 
+  /** Ends what waits first, and says so: afterwards nobody could any more. */
   async remove(serverId: string, webhookId: string): Promise<void> {
-    await this.changing(serverId, async (db) => {
-      const { id } = await this.own(db, serverId, webhookId);
-      await removeOutgoing(db, id);
-    });
+    const db = await this.deps.db();
+    const row = await this.own(db, serverId, webhookId);
+    const now = this.deps.now();
+    await this.changing(serverId, (db) =>
+      changeWay(db, row.id, { paused: true }, BOT_DELETED, now),
+    );
+    const telling = await untoldOf(db, row.id);
+    await Promise.all(
+      telling.map((delivery) =>
+        this.tell(db, row, delivery).catch((error: unknown) =>
+          this.deps.warn(`couldn't say what ended: ${reasonOf(error)}`),
+        ),
+      ),
+    );
+    await this.changing(serverId, (db) => removeOutgoing(db, row.id));
+  }
+
+  /** What its programs wrote and changed with a key, the newest first. */
+  async keyUses(serverId: string, webhookId: string) {
+    const { id } = await this.own(await this.deps.db(), serverId, webhookId);
+    return this.byKey.uses.of(id);
   }
 
   async deliveries(serverId: string, webhookId: string) {
@@ -619,6 +646,18 @@ export class Outgoing {
         state,
       );
       if (standing !== "ON" && !isKeeper) continue;
+      const closed = closedIn(row, state);
+      const open = channelIds.filter((id) => !closed.includes(id));
+      const away =
+        standing !== "ON"
+          ? ASLEEP[standing]
+          : isPulled(row) && !this.keeping.isOffered
+            ? "This server doesn't check who is writing, so its program gets nothing."
+            : channelIds.length === 0 || open.length > 0
+              ? null
+              : channelIds.some((id) => quietIn(row).includes(id))
+                ? "It was told to be quiet."
+                : "Its channel became private, and whoever runs it has to allow it there again.";
       found.push({
         id: webhookAuthor(row.id),
         name: row.name,
@@ -628,15 +667,24 @@ export class Outgoing {
         purpose: row.purpose ?? "",
         owner: row.made_by,
         ownerName: makerOf(row, state),
-        awake: standing === "ON",
-        awayWhy: standing === "ON" ? null : ASLEEP[standing],
+        awake: away === null,
+        awayWhy: away,
         mayAsk:
           maySend(row, actor, proved) &&
-          channelIds.some((id) => canPostIn(state, actor, id)),
+          open.some((id) => canPostIn(state, actor, id)),
         channelIds,
-        textsGoTo: channelIds.length > 0 ? row.host || null : null,
+        // An app of before says "goes to a program, which Ana runs" with it.
+        textsGoTo:
+          channelIds.length === 0
+            ? null
+            : isPulled(row)
+              ? "a program"
+              : row.host || null,
         isPulled: isPulled(row),
         quietChannelIds: channelIds.filter((id) => quietIn(row).includes(id)),
+        turnedPrivateIds: channelIds.filter(
+          (id) => isPulled(row) && turnedPrivate(row, state).includes(id),
+        ),
         who: row.who,
       });
     }
@@ -895,8 +943,11 @@ export class Outgoing {
     const delivery = this.deliveryOf(row, order);
     const why = await this.whyNot(row, delivery, true);
     if (why !== null) {
-      // As always: only what somebody waited for is told of.
-      if (isAgain) await this.endWith(db, row, delivery, why);
+      // As always: only what somebody waited for is told of. But that a bot
+      // that works elsewhere takes nothing here, nobody could guess.
+      if (isAgain || (await this.isToldClosed(row, delivery))) {
+        await this.endWith(db, row, delivery, why);
+      }
       return { ended: why };
     }
     const tooFast = this.tooFast(row, authorId);
@@ -965,6 +1016,23 @@ export class Outgoing {
       );
     }
     return "DONE";
+  }
+
+  /**
+   * Whether an order gets a note because its channel is closed to the bot,
+   * which its author may ask elsewhere: one in a minute for each channel.
+   */
+  private async isToldClosed(
+    row: OutgoingRow,
+    { channel_id, author_id, proved }: OutgoingDeliveryRow,
+  ): Promise<boolean> {
+    const state = await this.deps.chat(row.server_id);
+    if (!state || !canPostIn(state, author_id, channel_id)) return false;
+    if (!maySend(row, author_id, proved)) return false;
+    const off = await offIn(this.deps, row, state, channel_id);
+    if (off?.code !== "QUIET" && off?.code !== "TURNED_PRIVATE") return false;
+    const place = `${row.server_id}\n${channel_id}`;
+    return this.toldIn.allows(place, this.deps.now());
   }
 
   /** Says under an order that it never went out, and why. */
@@ -1165,6 +1233,7 @@ export class Outgoing {
 
   /** Sends and tells what is due, of this server or of one that stopped. */
   async sendDue(): Promise<void> {
+    void this.byKey.uses.save();
     try {
       const db = await this.deps.db();
       const now = this.deps.now();

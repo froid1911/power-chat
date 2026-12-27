@@ -253,6 +253,21 @@ export const PowerChatNewOutgoingKey = ph.object("PowerChatNewOutgoingKey", {
   },
 });
 
+export const PowerChatOutgoingKeyUse = ph.object("PowerChatOutgoingKeyUse", {
+  description:
+    "A message that a bot's program wrote or changed with a key. Never what is in it.",
+  fields: {
+    messageId: ph.String({ required: true }),
+    channelId: ph.String({ required: true }),
+    /** The last letters of the key that was used last for it. */
+    hint: ph.String({ required: true }),
+    /** Null for an answer that came over its address, and was changed. */
+    writtenAt: ph.String(),
+    /** The last time. */
+    changedAt: ph.String(),
+  },
+});
+
 export const PowerChatOutgoingWebhook = ph.object("PowerChatOutgoingWebhook", {
   description:
     "Sends messages that start with its word to a service. For the chat's administrators; only whoever made it changes it.",
@@ -873,6 +888,10 @@ export const PowerChatListedBot = ph.object("PowerChatListedBot", {
     /** Only for SERVICE: whom it takes messages of. */
     who: ph.ref(PowerChatOutgoingWho),
     quietChannelIds: ph.list(ph.String({ required: true }), {
+      required: true,
+    }),
+    /** Only for SERVICE: closed until its owner allows them again. */
+    turnedPrivateIds: ph.list(ph.String({ required: true }), {
       required: true,
     }),
     /** This and the rest: only for AI, as in PowerChatBotFace. */

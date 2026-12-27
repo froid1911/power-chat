@@ -48,6 +48,12 @@ const ANOTHER_OWNER = {
     "It isn't clear whether this arrived: somebody else runs this bot now.",
 };
 
+const ANSWERS_ENDED = {
+  sure: "Its addresses for answers were ended meanwhile. Send it again.",
+  unclear:
+    "It isn't clear whether this arrived: its addresses for answers were ended meanwhile.",
+};
+
 const notYours = () =>
   refused("Only whoever runs this bot can do that.", "NOT_YOURS");
 
@@ -113,12 +119,26 @@ export class Keeping {
     return { key: shownKey(row), secret: key };
   }
 
-  async revokeKey(by: OutgoingBy, webhookId: string, keyId: string) {
+  /**
+   * Takes a key away. With `endsAnswers`, for one that somebody else may have,
+   * also every address to answer at that is out there, as at a hand-over: what
+   * waits has such an address in it, and ends with a note.
+   */
+  async revokeKey(
+    by: OutgoingBy,
+    webhookId: string,
+    keyId: string,
+    endsAnswers = false,
+  ) {
     this.assertProved(by);
     let isGone = false;
     await this.parts.changing(by.serverId, async (db) => {
       await this.owned(db, by, webhookId);
       isGone = await removeKey(db, webhookId, keyId);
+      if (!endsAnswers) return;
+      const change = this.newAnswers(webhookId);
+      const now = this.deps.now();
+      await changeWay(db, webhookId, change, ANSWERS_ENDED, now);
     });
     return isGone;
   }
@@ -156,13 +176,18 @@ export class Keeping {
 
   // ── another owner ───────────────────────────────────────────────────────
 
-  /** Offers it to an administrator; null takes the offer back. */
+  /**
+   * Offers it to an administrator. Null takes the offer back, and whoever it
+   * is offered to declines it with that.
+   */
   async offer(by: OutgoingBy, webhookId: string, to: string | null) {
     this.assertProved(by);
     const { serverId, state, actor } = by;
     const person = to?.trim().toLowerCase() ?? null;
     await this.parts.changing(serverId, async (db) => {
-      await this.owned(db, by, webhookId);
+      const row = await this.parts.own(db, serverId, webhookId);
+      const declines = person === null && row.offered_to === actor;
+      if (row.made_by !== actor && !declines) throw notYours();
       if (person !== null) {
         const isKeeper =
           isMember(state, person) && can(state, person, "ADMINISTRATOR");
