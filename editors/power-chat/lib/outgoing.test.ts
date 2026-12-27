@@ -89,6 +89,15 @@ it("says how a test went, with the reason or at least the answer", () => {
   expect(
     outgoingTestText({ ...delivery, result: "SENT" }, "hooks.example"),
   ).toBe("The test arrived at hooks.example.");
+  // One that answers was reached: "didn't arrive" would send people looking
+  // for a wrong address.
+  const refused = outgoingTestText(
+    { ...delivery, status: 400, reason: "The service answered 400." },
+    "hooks.example",
+  );
+  expect(refused).toContain("reached hooks.example");
+  expect(refused).toContain("400");
+  expect(refused).not.toContain("didn't arrive");
 });
 
 it("tells a test from a message, though both name a channel", () => {

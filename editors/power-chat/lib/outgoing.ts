@@ -90,9 +90,13 @@ export function outgoingTestText(
   delivery: OutgoingDelivery,
   host: string,
 ): string {
-  return delivery.result === "SENT"
-    ? `The test arrived at ${host}.`
-    : `The test didn't arrive. ${reasonOf(delivery) ?? "The server gave no reason."}`;
+  if (delivery.result === "SENT") return `The test arrived at ${host}.`;
+  const { status } = delivery;
+  // It was there and said no: that is for whoever wrote the service.
+  if (status !== null && status >= 400 && status < 500) {
+    return `The test reached ${host}, but the service refused it with ${status}. It has to answer with 200 or another 2xx, also to a test.`;
+  }
+  return `The test didn't arrive. ${reasonOf(delivery) ?? "The server gave no reason."}`;
 }
 
 // ── changing one ──────────────────────────────────────────────────────────
