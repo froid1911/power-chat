@@ -5,7 +5,7 @@
  */
 import type { ChatApi, ChatEvent, Talk, TalkCall } from "./api.js";
 import { isBanned } from "./bans.js";
-import { isBot } from "./bots.js";
+import { isBot } from "./bot-ids.js";
 import { callTag } from "./call-note.js";
 import type { Channel, ServerState } from "./server.js";
 import { createOwnReads, noNotices, type Notices, notices } from "./notices.js";

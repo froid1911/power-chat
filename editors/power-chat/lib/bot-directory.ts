@@ -5,7 +5,7 @@
  * and the settings has to know that.
  */
 import type { BotFace, ChatApi } from "./api.js";
-import { isBot } from "./bots.js";
+import { isBot } from "./bot-ids.js";
 import { mentionHandle } from "./mentions.js";
 import type {
   OutgoingHere,

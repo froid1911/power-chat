@@ -3,7 +3,6 @@
  * profiles. The names are the Power Chat API's, which sees to it that nobody
  * has someone else's; the pictures the browser gets from Renown itself.
  */
-import { useRenown, useRenownUrl } from "@powerhousedao/reactor-browser";
 import {
   createContext,
   type ReactNode,
@@ -17,10 +16,11 @@ import {
 import type { ChatApi, OwnProfile, Profile } from "./api.js";
 import type { AiBots, BotBook, KnownBots } from "./bot-book.js";
 import type { KnownBot } from "./bot-directory.js";
-import { isBot } from "./bots.js";
+import { isBot } from "./bot-ids.js";
 import { type Details, freshDetails, knownDetails } from "./details.js";
 import { type Pictures, picturesAt } from "./pictures.js";
 import type { KnownWebhooks, WebhookFaces } from "./webhook-faces.js";
+import { useRenownBase } from "./use-renown-base.js";
 import { isWebhook } from "./webhooks.js";
 
 /** How often an open window looks for changes made at Renown. */
@@ -311,17 +311,6 @@ export function useOwnProfile(
     };
   }, [api, address]);
   return found && found.address === address ? found.own : undefined;
-}
-
-/** The Renown that Connect uses. */
-/** The Renown that Connect uses. */
-export function useRenownBase(): string | null {
-  const renown = useRenown();
-  const configured = useRenownUrl();
-  const base =
-    (renown && typeof renown === "object" ? renown.baseUrl : undefined) ??
-    configured;
-  return base ? base.replace(/\/+$/, "") : null;
 }
 
 /** Where people edit their name and picture. */

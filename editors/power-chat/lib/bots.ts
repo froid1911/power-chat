@@ -14,18 +14,12 @@ import type {
   BotResult,
   BotStanding,
 } from "./api.js";
+import { isBot } from "./bot-ids.js";
 import { AVATAR_COLORS } from "./identity.js";
 import { meansAll, meansThem } from "./mentions.js";
 import { mentionsIn } from "./message-text.js";
 
-const PREFIX = "bot:";
-
-/** Whether a member or a message's author is a bot, and no person. */
-export const isBot = (memberId: string): boolean => memberId.startsWith(PREFIX);
-
-/** Its id in the settings, from the one it has as a member. */
-export const botIdOf = (memberId: string): string =>
-  memberId.slice(PREFIX.length);
+export { botIdOf, isBot } from "./bot-ids.js";
 
 /** A chat's members without its bots. */
 export const peopleAmong = <T extends { id: string }>(

@@ -19,11 +19,11 @@ import { AVATAR_COLORS, useMe } from "./identity.js";
 import { createOwnReads, noNotices, type Notices, notices } from "./notices.js";
 import { picturesAt } from "./pictures.js";
 import { pollWhileSeen } from "./poll.js";
-import { useRenownBase } from "./profiles.js";
 import { channelTag } from "./push.js";
 import { shortId } from "./server.js";
 import { badgeDrive, talkStore } from "./talks.js";
 import { useUnlock } from "./unlock.js";
+import { useRenownBase } from "./use-renown-base.js";
 import { useTalks } from "./use-talks.js";
 import { usePushRenewal, usePushSignOut } from "./push-browser.js";
 

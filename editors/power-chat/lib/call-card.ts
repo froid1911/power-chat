@@ -6,7 +6,7 @@
 import { useEffect } from "react";
 import { useCallReady } from "./call-ready.js";
 import { type CallPlace, calls, type Incoming } from "./calls.js";
-import { initials } from "./format.js";
+import { initials } from "./initials.js";
 import { useUpToDate } from "./update.js";
 
 const CARD =

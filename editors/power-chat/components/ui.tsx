@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { useBack } from "../lib/back.js";
 import { isBot } from "../lib/bots.js";
-import { initials } from "../lib/format.js";
+import { initials } from "../lib/initials.js";
 import { useBot, usePicture } from "../lib/profiles.js";
 import { isPicture, isWebhook } from "../lib/webhooks.js";
 import { CloseIcon } from "./icons.js";
