@@ -187,14 +187,16 @@ it("puts in the middle what can't fill the width", () => {
   expect(svg.set).toMatchObject({ display: "block", "margin-left": "auto" });
 });
 
-it("leaves a bar as long as it is, in a page with the chat's parts", () => {
-  const page = (className: string) => {
-    const bar = box("div", {});
-    const main = { ...box("main", {}, words(), bar), className };
-    fit(box("body", {}, main));
-    return bar.set;
+it("leaves a bar as long as it is, and widens what only had room around it", () => {
+  const part = (width: string, look: Look, ...inside: string[]) => {
+    const made = box("div", look, ...inside);
+    Object.assign(made.style as object, { width });
+    fit(box("body", {}, "Won", made));
+    return made.set;
   };
-  expect(page("pc-page")).not.toHaveProperty("width");
-  // All others stay as they always were.
-  expect(page("page")).toHaveProperty("width", "auto");
+  const colour = { backgroundColor: "rgb(140, 120, 240)" };
+  expect(part("", colour)).not.toHaveProperty("width");
+  expect(part("51%", colour, "51 %")).not.toHaveProperty("width");
+  expect(part("90%", {}, "Words")).toHaveProperty("width", "auto");
+  expect(part("100%", colour, "Words")).toHaveProperty("width", "auto");
 });

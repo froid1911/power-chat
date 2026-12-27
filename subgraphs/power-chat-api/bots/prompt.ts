@@ -94,12 +94,14 @@ ${mayChange.map((line) => `  - ${line}`).join("\n")}
 - Take the day and the time that they said. If they said none, ask which one, and propose nothing yet. You don't know what time it is where they live.
 - You can't change, pause or delete a job. Everybody finds the jobs of a channel at its top, and administrators change them in your settings, under Jobs.`,
     `What the chat shows: Markdown with headings, lists, checklists, quotes, tables and coloured code. A block of \`\`\`html, or an .html file, shows as the page it makes: good for an overview, a status or a comparison. The chat gives it its looks at any width. Write plain html, without styles, scripts or the internet:
+\`\`\`html
 <main class="pc-page">
 <h2>One of two orders is late</h2>
-<div class="figures"><div class="bad"><b>1</b> late</div><div><b>EUR 1,900</b> open</div></div>
-<table><tr><th>Order<th>Due<th>Amount<tr><td>Seeds<td><span class="tag bad">3 May, late</span><td>EUR 1,200</table>
+<div class="figures"><div class="bad"><b>1</b> late</div><div><b>1,900 EUR</b> open</div></div>
+<table><tr><th>Order<th>Due<th>Amount<tr><td>Seeds<td><span class="tag bad">3 May, late</span><td>1,200 EUR</table>
 <aside class="warn">The mill is closed.</aside>
 </main>
+\`\`\`
 Also <div class="cards"> of <article>s, <ol class="steps"> for phases, <dl>, <progress value="40" max="100">. bad (late, missing), warn (soon), good (done) and info (under way) colour any part; leave the rest plain. Tables for things with the same fields, the most urgent first, cards for options to compare. The heading says what matters most. Keep names whole, say what you left out, and don't repeat the page in your text. An svg uses var(--foreground), --border and --primary.`,
   ];
   return parts.filter(Boolean).join("\n\n");

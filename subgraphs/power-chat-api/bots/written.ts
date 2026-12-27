@@ -64,6 +64,20 @@ function withoutLinks(
   return { file: { ...file, bytes }, docs: made.docs };
 }
 
+const BARE_PAGE =
+  /^[ \t]*<main\b[^<>]*\bpc-page\b[^<>]*>[\s\S]*?<\/main>[ \t]*$/im;
+
+/** A page that the AI forgot to put into a block would be shown as code. */
+export function pageInBlock(said: string): string {
+  const page = BARE_PAGE.exec(said);
+  if (!page) return said;
+  const before = said.slice(0, page.index);
+  const isInBlock = (before.match(/^[ \t]*```/gm) ?? []).length % 2 === 1;
+  if (isInBlock) return said;
+  const after = said.slice(page.index + page[0].length);
+  return `${before.trimEnd()}\n\n\`\`\`html\n${page[0].trim()}\n\`\`\`\n\n${after.trimStart()}`.trim();
+}
+
 const PAGE = /```html[ \t]*\n([\s\S]*?)(?:\n```|$)/i;
 const DOC_MARK = /\[\[\s*d\d+(?:\s*[,;]\s*d\d+)*\s*\]\]/g;
 
@@ -116,7 +130,8 @@ export function writtenAs(of: {
   /** Beside the answer, as a note is: only with the charts that it names. */
   isBeside?: boolean;
 }): Written {
-  const { said, files: given, charts = [], cited, named, ends } = of;
+  const { files: given, charts = [], cited, named, ends } = of;
+  const said = pageInBlock(of.said);
   const { taken = [], isBeside = false } = of;
   const docs = new Set<AppDoc>();
   const files = given.map((file) => {

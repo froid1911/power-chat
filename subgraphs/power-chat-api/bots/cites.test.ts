@@ -13,7 +13,7 @@ import {
   withoutAppLinks,
   withStands,
 } from "./cites.js";
-import { writtenAs } from "./written.js";
+import { pageInBlock, writtenAs } from "./written.js";
 
 const doc = (id: string, more: Partial<AppDoc> = {}): AppDoc => ({
   documentId: `doc-${id}`,
@@ -284,4 +284,17 @@ it("leaves a page that fits where it is", () => {
   const { content, files } = write("```html\n<p style='margin:0'>Hi</p>\n```");
   expect(content).toContain("<p style='margin:0'>Hi</p>");
   expect(files).toEqual([]);
+});
+
+it("puts a page into the block that the AI forgot", () => {
+  const page = '<main class="pc-page">\n<h2>Late</h2>\n</main>';
+  const block = `\`\`\`html\n${page}\n\`\`\``;
+  expect(pageInBlock(page)).toBe(block);
+  expect(pageInBlock(`One is late.\n${page}\nAsk Mara.`)).toBe(
+    `One is late.\n\n${block}\n\nAsk Mara.`,
+  );
+  // What is in one already stays, and so does what only speaks of it.
+  expect(pageInBlock(block)).toBe(block);
+  const said = 'Begin with `<main class="pc-page">`.';
+  expect(pageInBlock(said)).toBe(said);
 });
