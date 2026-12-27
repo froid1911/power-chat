@@ -14,6 +14,7 @@ vi.mock("../lib/chat.js", () => ({ useChat: () => ({ api: {} }) }));
 const { FileBox } = await import("./FileBox.js");
 const { FileControls } = await import("./FileControls.js");
 const { FileMenu } = await import("./FileMenu.js");
+const { PageStage } = await import("./FileRun.js");
 const { CodeBlock } = await import("./CodeBlock.js");
 const { OpenFile } = await import("../lib/file-bytes.js");
 const { MessageFiles } = await import("./MessageFiles.js");
@@ -55,6 +56,31 @@ describe("how wide a file is in a message", () => {
     for (const one of [file("a.pdf"), file("a.docx"), file("a.zip")])
       expect(drawn(one), one.fileName).toContain("w-[360px]");
     expect(drawn(file("a.png", "image/png"))).toContain("width:400px");
+  });
+});
+
+describe("a page that is opened large", () => {
+  it("has no white behind a dark page, which would flash before it is drawn", () => {
+    const wants = { scripts: false, internet: false, base: false };
+    const stage = (dark: boolean) =>
+      renderToStaticMarkup(
+        <PageStage
+          page={{
+            html: "<p>Hi</p>",
+            raw: "<p>Hi</p>",
+            dark,
+            wants,
+            empty: false,
+            is: "page",
+          }}
+          name="a.html"
+          zoom={1}
+        />,
+      );
+    expect(stage(true)).not.toContain("bg-white");
+    expect(stage(true)).toContain("color-scheme:dark");
+    // All others are black on white, as in any browser.
+    expect(stage(false).match(/bg-white/g)).toHaveLength(2);
   });
 });
 
