@@ -13,7 +13,7 @@ import {
   PUSH_MS,
   RING_MS,
 } from "./calls.js";
-import { PowerChatApiSubgraph } from "./index.js";
+import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import type { PushPayload } from "./push-send.js";
 import type { Subscription } from "./push-store.js";
 

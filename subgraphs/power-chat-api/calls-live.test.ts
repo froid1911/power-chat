@@ -4,7 +4,7 @@ import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
 import { FIND_MS } from "./calls.js";
-import { PowerChatApiSubgraph } from "./index.js";
+import { PowerChatApiSubgraph } from "./stand-in-api.js";
 
 const ANN = `0x${"a".repeat(40)}`;
 const BOB = `0x${"b".repeat(40)}`;

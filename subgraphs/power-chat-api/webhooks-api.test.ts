@@ -12,7 +12,7 @@ import { up } from "../../processors/message-index/migrations.js";
 import { MessageIndex } from "../../processors/message-index/processor.js";
 import type { DB } from "../../processors/message-index/schema.js";
 import { setServerWriter } from "../../processors/message-index/server-writer.js";
-import { PowerChatApiSubgraph } from "./index.js";
+import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import { Door } from "./moderation.js";
 import {
   PROFILES_NAMESPACE,

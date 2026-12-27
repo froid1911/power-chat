@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatServerV1 } from "../../document-models/chat-server/index.js";
 import { ChatApi } from "../../editors/power-chat/lib/api.js";
 import { type ChatEvent, publish } from "./bus.js";
-import { PowerChatApiSubgraph } from "./index.js";
+import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import {
   NO_PREVIEW,
   pictureKey,

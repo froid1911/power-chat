@@ -19,7 +19,7 @@ import {
   type ConversationState,
   setBlocked,
 } from "./conversations.js";
-import { PowerChatApiSubgraph } from "./index.js";
+import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import { addBan } from "./moderation.js";
 import { MAX_PINS, PINS_NAMESPACE, type PinsDB, setUpPins } from "./pins.js";
 

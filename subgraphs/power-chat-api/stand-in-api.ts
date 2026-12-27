@@ -1,0 +1,137 @@
+/**
+ * The subgraph for tests that put something else in the place of a part of it.
+ *
+ * The chat is made of parts, each of which is handed what it needs. A test
+ * would rather have one object: call any method on it, and say what a single
+ * method or field is to be, wherever that lies. So here every method of every
+ * part can be reached on the subgraph itself, and what a test defines there is
+ * what the parts work with.
+ *
+ *     const api = Object.create(PowerChatApiSubgraph.prototype);
+ *     Object.defineProperty(api, "loadServer", { value: async () => loaded });
+ *
+ * Only tests import this.
+ */
+import { Tables } from "./core/tables.js";
+import { Callers } from "./access/callers.js";
+import { PowerChatApiSubgraph as Real } from "./index.js";
+
+/** Each part's name on the subgraph, its class, and its fields that tests use. */
+const PARTS = {
+  tables: [
+    Tables,
+    "readsDb",
+    "moderationDb",
+    "profilesDb",
+    "personalDb",
+    "catchingUpDb",
+    "catchingUp",
+    "voiceDb",
+    "recordingDb",
+    "pushDb",
+  ],
+  callers: [Callers],
+  // <list>
+} as const;
+
+type Parts = typeof PARTS;
+type Of<Name extends keyof Parts> = InstanceType<Parts[Name][0]>;
+/** Every method of every part, on one object. */
+type Flat = {
+  [Name in keyof Parts]: (part: Pick<Of<Name>, keyof Of<Name>>) => void;
+}[keyof Parts] extends (part: infer All) => void
+  ? All
+  : never;
+
+type Named = Record<PropertyKey, unknown>;
+
+/** Has a part work with what the test defined on the subgraph. */
+function linked<T>(host: object, part: T): T {
+  const target = part as Named;
+  const inherited = Object.getOwnPropertyDescriptors(
+    Object.getPrototypeOf(part) as object,
+  );
+  const fields = Object.getOwnPropertyDescriptors(target);
+  for (const name of new Set([
+    ...Object.keys(inherited),
+    ...Object.keys(fields),
+  ])) {
+    if (name === "constructor" || name === "deps") continue;
+    let isField = name in fields;
+    let value: unknown = fields[name]?.value;
+    Object.defineProperty(target, name, {
+      configurable: true,
+      get() {
+        if (Object.hasOwn(host, name)) {
+          const given = (host as Named)[name];
+          return typeof given === "function"
+            ? (given.bind(host) as unknown)
+            : given;
+        }
+        if (isField) return value;
+        const { get, value: method } = inherited[name];
+        return get ? (get.call(target) as unknown) : (method as unknown);
+      },
+      set(next: unknown) {
+        isField = true;
+        value = next;
+      },
+    });
+  }
+  return part;
+}
+
+class StandIn extends Real {
+  protected override part<T>(name: string, make: () => T): T {
+    return super.part(name, () => linked(this, make()));
+  }
+}
+
+for (const [prop, [{ prototype }, ...fields]] of Object.entries(PARTS)) {
+  const methods = Object.getOwnPropertyDescriptors(prototype) as Record<
+    string,
+    PropertyDescriptor
+  >;
+  for (const name of [...Object.keys(methods), ...(fields as string[])]) {
+    if (name === "constructor") continue;
+    const method = methods[name]?.value as
+      | ((...args: unknown[]) => unknown)
+      | undefined;
+    Object.defineProperty(
+      StandIn.prototype,
+      name,
+      method
+        ? {
+            configurable: true,
+            writable: true,
+            value(this: Record<string, unknown>, ...args: unknown[]) {
+              return method.apply(this[prop], args);
+            },
+          }
+        : {
+            configurable: true,
+            get(this: Record<string, Named>) {
+              return this[prop][name];
+            },
+            set(this: object, value: unknown) {
+              Object.defineProperty(this, name, {
+                configurable: true,
+                writable: true,
+                value,
+              });
+            },
+          },
+    );
+  }
+}
+
+export type PowerChatApiSubgraph = StandIn & Flat;
+export const PowerChatApiSubgraph = StandIn as unknown as Omit<
+  typeof Real,
+  "prototype"
+> &
+  (new (
+    ...args: ConstructorParameters<typeof Real>
+  ) => PowerChatApiSubgraph) & {
+    prototype: PowerChatApiSubgraph;
+  };

@@ -1,7 +1,7 @@
 import type { Context } from "@powerhousedao/reactor-api";
 import { describe, expect, it } from "vitest";
 import { ActiveWindows } from "./active.js";
-import { PowerChatApiSubgraph } from "./index.js";
+import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import { knownPushHost, muteUntil, parseSubscription } from "./push-input.js";
 
 const P256DH = "B".repeat(87);

@@ -3,7 +3,7 @@ import type { Context, SubgraphArgs } from "@powerhousedao/reactor-api";
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatServer } from "../../document-models/chat-server/index.js";
-import { PowerChatApiSubgraph } from "./index.js";
+import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import { addDue, leftDue } from "./push-due.js";
 import type { PushAnswer, PushPayload } from "./push-send.js";
 import type { PushService } from "./push-service.js";

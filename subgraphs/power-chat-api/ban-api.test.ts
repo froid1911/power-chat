@@ -16,7 +16,7 @@ import {
   setUpPersonal,
 } from "./conversations.js";
 import type { DriveLevel } from "./drive-access.js";
-import { PowerChatApiSubgraph } from "./index.js";
+import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import {
   addBan,
   bansOf,

@@ -32,7 +32,7 @@ import type { Task } from "./bots/kinds.js";
 import { pageOf, searchOf } from "./bots/reading.js";
 import { type ChatEvent, subscribe } from "./bus.js";
 import { CONVERSATION_TYPE } from "./conversations.js";
-import { PowerChatApiSubgraph } from "./index.js";
+import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import { administrators, Door } from "./moderation.js";
 import {
   PROFILES_NAMESPACE,

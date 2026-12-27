@@ -14,7 +14,7 @@ import { MessageIndex } from "../../processors/message-index/processor.js";
 import type { DB } from "../../processors/message-index/schema.js";
 import { setServerWriter } from "../../processors/message-index/server-writer.js";
 import { KeyBox } from "./bot-ai/index.js";
-import { PowerChatApiSubgraph } from "./index.js";
+import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import { Door } from "./moderation.js";
 import { OUTGOING_NEEDS_KEY } from "./outgoing.js";
 import { OUTGOING_NAMESPACE, type OutgoingDB } from "./outgoing-store.js";

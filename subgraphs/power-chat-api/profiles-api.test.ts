@@ -3,7 +3,7 @@ import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing
 import { describe, expect, it, vi } from "vitest";
 import { ChatServer } from "../../document-models/chat-server/index.js";
 import { setServerWriter } from "../../processors/message-index/server-writer.js";
-import { PowerChatApiSubgraph } from "./index.js";
+import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import { ProfileBook } from "./profile-book.js";
 import {
   formerNames,

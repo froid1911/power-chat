@@ -1,6 +1,6 @@
 import type { Context } from "@powerhousedao/reactor-api";
 import { describe, expect, it } from "vitest";
-import { PowerChatApiSubgraph } from "./index.js";
+import { PowerChatApiSubgraph } from "./stand-in-api.js";
 
 const ADDRESS = "0x" + "Ab".repeat(20);
 // A stand-in subgraph with only what `actor` reads: the host's policy.

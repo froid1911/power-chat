@@ -3,7 +3,7 @@ import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatServerV1 } from "../../document-models/chat-server/index.js";
-import { PowerChatApiSubgraph } from "./index.js";
+import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import type { ServerState } from "./permissions.js";
 import {
   allRooms,
