@@ -180,6 +180,16 @@ it("asks before it sends a video that nobody can read or write anew", async () =
   }
 });
 
+it("takes no video for cut off whose sound goes on after its pictures", async () => {
+  for (const kind of ["mp4", "mkv"] as const) {
+    const file = await film({ kind, extraSound: 3 });
+    expect((await work(job(file))).as).toBe("ready");
+  }
+  const whole = await film({ kind: "mkv", seconds: 20, extraSound: 3 });
+  const cut = new File([whole.slice(0, whole.size / 2)], "cut.mkv");
+  expect(await work(job(cut))).toEqual({ as: "asks" });
+});
+
 it("says how large it is when it doesn't fit", async () => {
   const file = await film();
   const outcome = await work(job(file, 1000));

@@ -68,8 +68,12 @@ async function factsOf(
   if (!video) return null;
   const duration = await input.computeDuration([video]);
   const claimed = await input.getDurationFromMetadata([video]);
-  // Cut off: only what is left could be sent, and nobody would know.
-  if (claimed !== null && claimed > duration + Math.max(0.5, duration * 0.02))
+  const isLess = (there: number) =>
+    claimed !== null && claimed > there + Math.max(0.5, there * 0.02);
+  // Cut off: only what is left could be sent, and nobody would know. WebM and
+  // Matroska claim one length for all, and the sound may be the longest.
+  const isForAll = [WEBM, MATROSKA].includes(await input.getFormat());
+  if (isLess(duration) && !(isForAll && !isLess(await input.computeDuration())))
     throw new Error("A part of this video is missing.");
   return {
     bytes,
