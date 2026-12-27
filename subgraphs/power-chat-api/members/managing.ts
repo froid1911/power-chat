@@ -17,10 +17,9 @@ import { administrators } from "../moderation.js";
 import type { Servers } from "../places/servers.js";
 import type { VoiceRooms } from "../rooms/voice-rooms.js";
 import {
-  CHANNEL_ACCESS_TYPES,
+  channelsTouched,
   checkedAction,
   type ManageAction,
-  MEMBERSHIP_TYPES,
   parseManageActions,
 } from "./manage-rules.js";
 import type { Names } from "./names.js";
@@ -30,7 +29,7 @@ import { nameFromRenown } from "./naming.js";
 export type ManagingDeps = {
   readonly callers: Pick<Callers, "actor" | "checksIdentity">;
   readonly servers: Pick<Servers, "loadServer" | "upgradeServer">;
-  readonly grants: Pick<ChannelGrants, "mirrorChannel">;
+  readonly grants: Pick<ChannelGrants, "followChange" | "noteChange">;
   readonly access: Pick<
     Access,
     "assertCanUseServer" | "assertVouchedFor" | "requireMember"
@@ -121,30 +120,18 @@ export class Managing {
         { extensions: { code: "LAST_ADMIN" } },
       );
     }
+    await this.deps.grants.noteChange(
+      serverId,
+      channelsTouched(parsed, document.state.global),
+    );
     const handle = await write.execute(serverId, "main", built);
     const { job } = await handle.readable;
     const failed = outcomesOf(job).find((o) => o.kind !== "applied");
     // Who may see which private channel may have changed: mirror it
     // onto those channels' bucket documents. Also when an action failed after
     // all: the others count.
-    const touched = new Set<string>();
-    let everyone = false;
-    for (const { type, input } of parsed) {
-      if (CHANNEL_ACCESS_TYPES.has(type)) touched.add(String(input.channelId));
-      if (MEMBERSHIP_TYPES.has(type)) everyone = true;
-    }
-    if (everyone) {
-      const { state: after } = await this.deps.servers.loadServer(
-        read,
-        serverId,
-      );
-      for (const channel of after.channels) {
-        if (channel.private) touched.add(channel.id);
-      }
-    }
-    for (const channelId of touched) {
-      await this.deps.grants.mirrorChannel(read, serverId, channelId, actor);
-    }
+    const touched = channelsTouched(parsed, document.state.global);
+    await this.deps.grants.followChange(read, serverId, touched, actor);
     serverUpdated(serverId);
     for (const { type, input } of parsed) {
       if (type !== "REMOVE_MEMBER") continue;

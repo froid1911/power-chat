@@ -147,8 +147,7 @@ function setUp() {
     content: string,
   ) => {
     const it = message(serverId, content);
-    const { state } = await api.loadServer({} as never, serverId);
-    api.notifyOf(it as never, state);
+    api.notifyOf(it as never, await api.loadServer({} as never, serverId));
     await settle();
   };
   const phone = (serverId: string, more: object = {}) => ({
@@ -203,6 +202,17 @@ afterEach(async () => {
   delete holder[CACHE];
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+it("drops a push when the same message id now points to another chat or channel", async () => {
+  const on = await start();
+  await saveSubscription(on.db, s.phone("s1"), joinedAt);
+  await s.post(on, "s1", "@Bob first");
+  await s.post(on, "s1", "@Bob second");
+  s.message("s2", "@Bob private", "m1").channelId = "s1-general";
+  s.message("s1", "@Bob private", "m2").channelId = "secret";
+  await pass(8000);
+  expect(s.sent).toEqual([]);
 });
 
 it("holds back what is new in the chat someone uses, and not in another", async () => {
@@ -464,4 +474,21 @@ it("takes no address again that has ended, and says so", async () => {
   // What another chat's notification found out counts as well.
   await endSubscription(on.db, `${PHONE}-2`, new Date().toISOString());
   expect(await subscribe(`${PHONE}-2`)).toBe(false);
+});
+
+it("asks once for all the devices that a message goes to", async () => {
+  const on = await start();
+  for (let i = 0; i < 8; i++) {
+    const endpoint = `${PHONE}-${i}`;
+    await saveSubscription(on.db, s.phone("s1", { endpoint }), joinedAt);
+  }
+  const select = vi.spyOn(on.db, "selectFrom");
+  await s.post(on, "s1", "@Bob hello");
+  await pass(8000);
+  expect(new Set(s.sent.map(({ to }) => to)).size).toBe(8);
+  const times = (table: string) =>
+    select.mock.calls.filter(([name]) => (name as unknown) === table).length;
+  // Whom to tell, and once more as it goes out.
+  expect(times("push_subscriptions")).toBe(2);
+  expect(times("push_preferences")).toBe(2);
 });

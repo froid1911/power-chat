@@ -1,0 +1,170 @@
+import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
+import { CompiledQuery, sql } from "kysely";
+import { expect, it, vi } from "vitest";
+import { up } from "../../../processors/message-index/migrations.js";
+import { MessageIndex } from "../../../processors/message-index/processor.js";
+import type { DB } from "../../../processors/message-index/schema.js";
+import {
+  READS_NAMESPACE,
+  type ReadsDB,
+  setUpReads,
+  unreadFor,
+} from "../reads.js";
+import { History, type HistoryDeps } from "./history.js";
+
+const request = { clients: {} } as Parameters<History["search"]>[0];
+
+/** A server "s1" whose channel "general" may be seen, and "secret" may not. */
+async function setUp() {
+  const db = createTestRelationalDb();
+  const store = await db.createNamespace<DB>(MessageIndex.getNamespace("x"));
+  await up(store);
+  // Plain SQL isn't sent to the namespace by itself.
+  const { rows } = await sql<{ schema: string }>`select table_schema as schema
+    from information_schema.tables where table_name = 'messages'`.execute(
+    store,
+  );
+  const messages = `"${rows[0].schema}".messages`;
+  const post = (
+    serverId: string,
+    channelId: string,
+    from: number,
+    to: number,
+  ) =>
+    sql`insert into ${sql.raw(messages)} (message_id, document_id, server_id, channel_id,
+        author_id, author_name, content, created_at, deleted)
+      select ${channelId} || n, ${`bucket-${serverId}`}, ${serverId},
+        ${channelId}, '0xbob', 'Bob', 'needle', lpad(n::text, 8, '0'), false
+      from generate_series(${sql.lit(from)}, ${sql.lit(to)}) n`.execute(store);
+  const visible = new Set(["general"]);
+  const history = new History({
+    tables: {
+      index: () => store,
+      catchingUp: () => Promise.resolve(false),
+    },
+    callers: { actor: () => "0xme" },
+    access: {
+      assertCanUseServer: () => Promise.resolve(),
+      viewOf: () => Promise.resolve({ visible }),
+    },
+    finding: {
+      toDtos: (rows: Array<{ message_id: string }>) =>
+        Promise.resolve(rows.map((row) => ({ id: row.message_id }))),
+    },
+  } as unknown as HistoryDeps);
+  return { db, store, messages, visible, post, history };
+}
+
+it("says how many messages were found, up to 10,000, and gives the newest", async () => {
+  const { post, history } = await setUp();
+  const search = () =>
+    history.search(request, { serverId: "s1", query: "needle", limit: 2 });
+
+  await post("s1", "secret", 1, 5);
+  expect(await search()).toMatchObject({ messages: [], total: 0 });
+
+  await post("s1", "general", 1, 10_000);
+  expect(await search()).toMatchObject({
+    messages: [{ id: "general10000" }, { id: "general9999" }],
+    total: 10_000,
+    totalCapped: false,
+  });
+
+  await post("s1", "general", 10_001, 10_001);
+  expect(await search()).toMatchObject({ total: 10_000, totalCapped: true });
+});
+
+it("counts reactions and sealed buckets only in visible channels of this server", async () => {
+  const { store, history, visible } = await setUp();
+  for (const [serverId, channelId, times] of [
+    ["s1", "general", 2],
+    ["s1", "secret", 4],
+    ["s2", "general", 3],
+  ] as const) {
+    await store
+      .insertInto("buckets")
+      .values({
+        document_id: `bucket-${serverId}-${channelId}`,
+        server_id: serverId,
+        channel_id: channelId,
+        sequence: 0,
+        capacity: 500,
+        message_count: 1,
+        sealed: true,
+        opened_at: "2026-12-21T10:00:00.000Z",
+        sealed_at: null,
+      })
+      .execute();
+    for (let n = 0; n < times; n++) {
+      await store
+        .insertInto("reactions")
+        .values({
+          message_id: `m-${serverId}-${channelId}`,
+          emoji: "👍",
+          user_id: `0x${n}`,
+          document_id: `bucket-${serverId}-${channelId}`,
+        })
+        .execute();
+    }
+  }
+  expect(await history.stats(request, { serverId: "s1" })).toMatchObject({
+    reactions: 2,
+    sealedBuckets: 1,
+  });
+  visible.clear();
+  expect(await history.stats(request, { serverId: "s1" })).toMatchObject({
+    reactions: 0,
+    sealedBuckets: 0,
+  });
+});
+
+it("explains the unread joins and newest search results with their indexes", async () => {
+  const { db, store, messages, post, visible, history } = await setUp();
+  const reads = await db.createNamespace<ReadsDB>(READS_NAMESPACE);
+  await setUpReads(reads);
+  visible.add("random");
+  // Most rows match the search, few are replies or name someone.
+  await post("s1", "general", 1, 5000);
+  await store
+    .updateTable("messages")
+    .set({ author_id: "0xme" })
+    .where("message_id", "=", "general1")
+    .execute();
+  await store
+    .updateTable("messages")
+    .set({ content: "@Ann needle", reply_to_id: "general1" })
+    .where("message_id", "=", "general5000")
+    .execute();
+  await sql`analyze ${sql.raw(messages)}`.execute(store);
+  // Capture the actual statements, including the values table, parent join,
+  // full-text predicate and limit. Keep the driver's parameter bindings.
+  const queries = vi.spyOn(store.getExecutor(), "executeQuery");
+  await unreadFor(store, reads, {
+    serverId: "s1",
+    userId: "0xme",
+    who: { name: "Ann" },
+    channelIds: [...visible],
+    now: "00000001",
+  });
+  await history.search(request, { serverId: "s1", query: "needle", limit: 40 });
+  const statements = queries.mock.calls.map(([query]) => query);
+  queries.mockRestore();
+  await store.transaction().execute(async (trx) => {
+    for (const [part, index] of [
+      ["reply_to_id", "messages_replies"],
+      ["like '%@%'", "messages_naming"],
+      ["order by", "messages_server_time"],
+    ]) {
+      // For a prefix the test planner prefers a GIN scan and a sort.
+      // Check that it can also serve the newest matches in index order.
+      if (part === "order by")
+        await sql`set local enable_sort = off`.execute(trx);
+      const query = statements.find((q) => q.sql.includes(part));
+      if (!query) throw new Error(`Missing query for ${index}`);
+      const { rows } = await trx.executeQuery(
+        CompiledQuery.raw("explain " + query.sql, [...query.parameters]),
+      );
+      expect(JSON.stringify(rows)).toContain(index);
+    }
+  });
+});

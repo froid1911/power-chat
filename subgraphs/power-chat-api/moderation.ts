@@ -8,6 +8,7 @@ import {
   namespaceSchemaOf,
 } from "@powerhousedao/shared/processors";
 import { sql } from "kysely";
+import { RENOWN_ADDRESS } from "./access/addresses.js";
 import { isBotMember } from "./bots/author.js";
 import type { DriveLevel } from "./drive-access.js";
 import { LastKnown } from "./last-known.js";
@@ -34,6 +35,11 @@ export interface ModerationDB {
   };
   /** Only for servers that keep guests out. */
   members_only: { server_id: string };
+  /**
+   * Channels whose access is being changed, or couldn't all be brought in line
+   * with it yet: see access/channel-grants.ts. A row lasts a moment.
+   */
+  grants_due: { server_id: string; channel_id: string };
 }
 
 export async function setUpModeration(
@@ -61,6 +67,55 @@ export async function setUpModeration(
     .ifNotExists()
     .addColumn("server_id", "varchar(255)", (col) => col.primaryKey())
     .execute();
+  await db.schema
+    .createTable("grants_due")
+    .ifNotExists()
+    .addColumn("server_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("channel_id", "varchar(255)", (col) => col.notNull())
+    .addPrimaryKeyConstraint("grants_due_pk", ["server_id", "channel_id"])
+    .execute();
+}
+
+/** Writes down whose grants are about to be out of line, in case of a restart. */
+export async function noteGrantsDue(
+  db: IRelationalDb<ModerationDB>,
+  serverId: string,
+  channelIds: Iterable<string>,
+): Promise<void> {
+  const rows = [...channelIds].map((channelId) => ({
+    server_id: serverId,
+    channel_id: channelId,
+  }));
+  if (rows.length === 0) return;
+  await db
+    .insertInto("grants_due")
+    .values(rows)
+    .onConflict((oc) => oc.columns(["server_id", "channel_id"]).doNothing())
+    .execute();
+}
+
+/** The channel's grants are in line. */
+export async function endGrantsDue(
+  db: IRelationalDb<ModerationDB>,
+  serverId: string,
+  channelId: string,
+): Promise<void> {
+  await db
+    .deleteFrom("grants_due")
+    .where("server_id", "=", serverId)
+    .where("channel_id", "=", channelId)
+    .execute();
+}
+
+/** What was left when the Switchboard stopped. */
+export async function grantsDue(
+  db: IRelationalDb<ModerationDB>,
+): Promise<Array<{ serverId: string; channelId: string }>> {
+  const rows = await db.selectFrom("grants_due").selectAll().execute();
+  return rows.map((row) => ({
+    serverId: row.server_id,
+    channelId: row.channel_id,
+  }));
 }
 
 /** What a member had in the chat, so that lifting a ban gives it back. */
@@ -313,13 +368,11 @@ export function administrators(state: ServerState): string[] {
     .map((member) => member.id);
 }
 
-const WALLET = /^0x[0-9a-f]{40}$/i;
-
 /**
  * Whether a caller nobody vouches for may manage a server. Anyone can claim a
  * guest's id, so not where an administrator has a wallet. Where all of them
  * are guests, someone has to, or nobody could.
  */
 export function guestsManage(state: ServerState): boolean {
-  return !administrators(state).some((id) => WALLET.test(id));
+  return !administrators(state).some((id) => RENOWN_ADDRESS.test(id));
 }

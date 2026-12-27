@@ -42,7 +42,6 @@ export class ArchiveDrive {
     const id = await this.resolveArchive(clients);
     // Once per process, so an archive someone else made gets both too.
     if (cache().archiveTended !== id) {
-      cache().archiveTended = id;
       // Raw reads of the archive would bypass private channels: only
       // Switchboard reads it, so it is protected where permissions exist.
       try {
@@ -50,6 +49,7 @@ export class ArchiveDrive {
           id,
           true,
         );
+        cache().archiveTended = id;
       } catch (error) {
         console.warn(
           `[power-chat] couldn't protect the archive drive: ${(error as Error).message}`,

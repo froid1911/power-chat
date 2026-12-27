@@ -96,10 +96,10 @@ export class Unread {
       args.channelId,
       viewer,
     );
-    const at =
-      args.at && !Number.isNaN(Date.parse(args.at)) && args.at.length <= 32
-        ? args.at
-        : now();
+    // A clock that is ahead must not mark as read what isn't written yet.
+    const until = now();
+    const said = args.at && args.at.length <= 32 ? Date.parse(args.at) : NaN;
+    const at = said <= Date.parse(until) ? new Date(said).toISOString() : until;
     await markRead(await this.deps.tables.reads(), {
       serverId: args.serverId,
       channelId: args.channelId,

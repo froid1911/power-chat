@@ -6,7 +6,7 @@
 import type { Subgraph } from "@powerhousedao/reactor-api";
 import { publish } from "../bus.js";
 import { conversationsOf } from "../conversations.js";
-import { cache, channelKey, online } from "../core/cache.js";
+import { cache, channelKey, online, withLock } from "../core/cache.js";
 import { isMissingTable } from "../core/documents.js";
 import { changed, serverUpdated } from "../core/events.js";
 import type { Tables } from "../core/tables.js";
@@ -100,10 +100,9 @@ export class Standing {
       const rest = await this.theirs(userId);
       const some = async () => {
         for (let next = rest.pop(); next; next = rest.pop()) {
-          await this.deps.grants.mirrorConversation(
-            read,
-            next.id,
-            "power-chat",
+          const { id } = next;
+          await withLock(`server:${id}`, () =>
+            this.deps.grants.mirrorConversation(read, id, "power-chat"),
           );
           changed({
             kind: "CONVERSATION_UPDATED",

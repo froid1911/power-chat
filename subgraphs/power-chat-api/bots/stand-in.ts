@@ -125,6 +125,8 @@ export async function standIn() {
     beforePost: () => Promise.resolve(),
     canPost: true,
     gone: false,
+    /** How often the chat was read. */
+    chatReads: 0,
   };
   const change = (list: readonly Action[]) => {
     document = list.reduce(applied, document);
@@ -217,7 +219,10 @@ export async function standIn() {
           costUsd: 0.04,
         }),
     },
-    chat: () => Promise.resolve(world.gone ? null : state()),
+    chat: () => {
+      world.chatReads++;
+      return Promise.resolve(world.gone ? null : state());
+    },
     conversation: (id) => Promise.resolve(conversations.get(id) ?? null),
     changeGroup: (id, actor, change) => {
       const group = conversations.get(id);

@@ -270,15 +270,22 @@ export class History {
     const CAP = 10_000;
     const [rows, counted] = await Promise.all([
       base.selectAll().orderBy("created_at", "desc").limit(limit).execute(),
-      base
-        .select("message_id")
-        .limit(CAP + 1)
-        .execute(),
+      this.deps.tables
+        .index()
+        .selectFrom(
+          base
+            .select("message_id")
+            .limit(CAP + 1)
+            .as("found"),
+        )
+        .select((eb) => eb.fn.countAll<number>().as("count"))
+        .executeTakeFirst(),
     ]);
+    const found = Number(counted?.count ?? 0);
     return {
       messages: await this.deps.finding.toDtos(rows),
-      total: Math.min(counted.length, CAP),
-      totalCapped: counted.length > CAP,
+      total: Math.min(found, CAP),
+      totalCapped: found > CAP,
       tookMs: ms(start),
     };
   }
@@ -304,6 +311,7 @@ export class History {
       this.deps.callers.actor(request, args.viewerId ?? ""),
     );
     const start = performance.now();
+    const ids = [...visible];
     const [perChannel, sealed, reactions, recent] = await Promise.all([
       this.deps.tables
         .index()
@@ -321,12 +329,16 @@ export class History {
         .selectFrom("buckets")
         .select((eb) => eb.fn.countAll<number>().as("count"))
         .where("server_id", "=", args.serverId)
+        .where((eb) => (ids.length ? eb("channel_id", "in", ids) : eb.or([])))
         .where("sealed", "=", true)
         .executeTakeFirst(),
       this.deps.tables
         .index()
-        .selectFrom("reactions")
+        .selectFrom("reactions as r")
+        .innerJoin("buckets as b", "b.document_id", "r.document_id")
         .select((eb) => eb.fn.countAll<number>().as("count"))
+        .where("b.server_id", "=", args.serverId)
+        .where((eb) => (ids.length ? eb("b.channel_id", "in", ids) : eb.or([])))
         .executeTakeFirst(),
       (args.channelId
         ? this.deps.tables

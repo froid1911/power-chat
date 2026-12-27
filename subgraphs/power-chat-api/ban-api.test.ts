@@ -4,10 +4,12 @@ import { compileSubgraph, createSubgraphEntryBuilders } from "document-model";
 import type { GraphQLResolveInfo } from "graphql";
 import { describe, expect, it, vi } from "vitest";
 import { ChatServer } from "../../document-models/chat-server/index.js";
+import { Conversation } from "../../document-models/conversation/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import { up } from "../../processors/message-index/migrations.js";
 import { MessageIndex } from "../../processors/message-index/processor.js";
 import type { DB } from "../../processors/message-index/schema.js";
+import { withLock } from "./core/cache.js";
 import { type ChatEvent, publish, subscribe } from "./bus.js";
 import {
   asServer,
@@ -22,6 +24,7 @@ import {
   addBan,
   bansOf,
   Door,
+  grantsDue,
   guestsAllowed,
   MODERATION_NAMESPACE,
   type ModerationDB,
@@ -1017,6 +1020,22 @@ describe("lifting a ban", () => {
     await api.assertNotBlocked(world.conversations.direct, BOB);
   });
 
+  it("says so when not all of it could be given back", async () => {
+    const world = await setUp();
+    const { api, as } = world;
+    await ban(world);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(world.grants, "grantPermission").mockRejectedValueOnce(
+      new Error("no database"),
+    );
+    await expect(
+      api.unban(as(ANN).clients, "team", ANN, CLEO),
+    ).rejects.toMatchObject({ extensions: { code: "NOT_ALL_GIVEN_BACK" } });
+    expect(world.state().members.some((m) => m.id === CLEO)).toBe(true);
+    // The ban is over all the same.
+    expect(await bansOf(world.moderation, "team")).toEqual([]);
+  });
+
   it("doesn't lower access someone gave them meanwhile", async () => {
     const world = await setUp();
     await ban(world);
@@ -1044,12 +1063,52 @@ describe("lifting a ban", () => {
     expect(world.onDrive()[CLEO]).toBe("ADMIN");
   });
 
+  it("says so when they couldn't be made a member again", async () => {
+    const world = await setUp();
+    // He has no role whose return would fail as well.
+    await ban(world, DAN);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const result = { actions: [{ kind: "rejected", message: "full" }] };
+    world.execute.mockResolvedValueOnce({
+      readable: Promise.resolve({ job: { result } }),
+    } as never);
+    await expect(
+      world.api.unban(world.as(ANN).clients, "team", ANN, DAN),
+    ).rejects.toMatchObject(says("NOT_ALL_GIVEN_BACK"));
+  });
+
+  it("restores channel access after a failed role and reports the partial unban", async () => {
+    const world = await setUp();
+    await ban(world);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const apply = world.api.applyManageLocked.bind(world.api);
+    const tried: string[] = [];
+    Object.defineProperty(world.api, "applyManageLocked", {
+      value: async (...args: Parameters<typeof apply>) => {
+        const type = args[3][0].type;
+        tried.push(type);
+        if (type === "ASSIGN_ROLE") throw new Error("role gone");
+        await apply(...args);
+      },
+    });
+    await expect(
+      world.api.unban(world.as(ANN).clients, "team", ANN, CLEO),
+    ).rejects.toMatchObject(says("NOT_ALL_GIVEN_BACK"));
+    expect(tried).toContain("SET_CHANNEL_ACCESS");
+    expect(
+      world.state().channels.find((c) => c.id === "inner")?.access,
+    ).toContainEqual({ memberId: CLEO, level: "WRITE" });
+  });
+
   it("gives back the member without the roles its lifter may not give", async () => {
     const world = await setUp();
     const { api, as } = world;
     await ban(world);
     // Bob manages the server, but no roles and not that channel.
-    await api.unban(as(BOB).clients, "team", BOB, CLEO);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(
+      api.unban(as(BOB).clients, "team", BOB, CLEO),
+    ).rejects.toMatchObject(says("NOT_ALL_GIVEN_BACK"));
     expect(world.state().members.find((m) => m.id === CLEO)).toMatchObject({
       name: "Cleo",
       joinedAt,
@@ -1704,6 +1763,94 @@ describe("a chat that names its channel like another chat's", () => {
     ]);
     return { world, manage, bucket };
   };
+
+  it("revokes a removed private channel's grants even after a restart", async () => {
+    const { world } = await twice();
+    const { api, moderation } = world;
+    // Lose the process just after the server write.
+    Object.defineProperty(api, "followChange", {
+      value: () => Promise.resolve(),
+    });
+    await api.applyManage(world.as(ANN).clients, "team", ANN, [
+      { type: "REMOVE_CHANNEL", input: { id: "inner", channelId: "other" } },
+    ]);
+    expect(world.state().channels.some((c) => c.id === "inner")).toBe(false);
+    expect(await grantsDue(moderation)).toEqual([
+      { serverId: "team", channelId: "inner" },
+    ]);
+    await api.catchUp();
+    await api.retryMirrors();
+    expect(world.onDocument("team-bucket")).toEqual({});
+    expect(await grantsDue(moderation)).toEqual([]);
+  });
+
+  it("notes a departure before writing and retries the conversation document with its buckets", async () => {
+    const { world, bucket } = await twice();
+    const { api, moderation, execute, conversations, grants } = world;
+    await world.raw
+      .insertInto("buckets")
+      .values({ ...bucket("group-bucket", "group", 0), channel_id: "group" })
+      .execute();
+    for (const id of ["group", "group-bucket"])
+      world.listOf(id).set(CLEO, "READ");
+    const due = [{ serverId: "group", channelId: "group" }];
+    execute.mockImplementationOnce(async () => {
+      expect(await grantsDue(moderation)).toEqual(due);
+      conversations.group.participants =
+        conversations.group.participants.filter((p) => p.id !== CLEO);
+      return { readable: Promise.resolve({ job: { operations: [] } }) };
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    grants.revokePermission.mockRejectedValueOnce(new Error("busy"));
+    await api.changeConversation(world.as(ANN).clients, "group", ANN, () =>
+      Promise.resolve([Conversation.actions.removeParticipant({ id: CLEO })]),
+    );
+    expect(world.onDocument("group")[CLEO]).toBe("READ");
+    expect(world.onDocument("group-bucket")[CLEO]).toBeUndefined();
+    expect(await grantsDue(moderation)).toEqual(due);
+    await api.retryMirrors();
+    expect(world.onDocument("group")[CLEO]).toBeUndefined();
+    expect(await grantsDue(moderation)).toEqual([]);
+  });
+
+  it("notes who may read a new conversation before it is written", async () => {
+    const world = await setUp();
+    const { api, moderation, execute } = world;
+    const { clients } = world.as(ANN);
+    const made = {
+      read: { ...clients.read, newDocument: () => Promise.resolve({}) },
+      write: {
+        execute,
+        create: () =>
+          Promise.resolve({ documentId: "new", written: Promise.resolve() }),
+      },
+    } as unknown as typeof clients;
+    Object.defineProperty(api, "archiveDriveId", {
+      value: () => Promise.resolve("archive"),
+    });
+    // The process ends with the write.
+    execute.mockRejectedValueOnce(new Error("gone"));
+    await expect(
+      api.startConversation(made, "team", ANN, [BOB, DAN], null),
+    ).rejects.toThrow("gone");
+    expect(await grantsDue(moderation)).toEqual([
+      { serverId: "new", channelId: "new" },
+    ]);
+  });
+
+  it("clears no note of a conversation that is being changed, when a ban ends", async () => {
+    const { api, moderation } = (await twice()).world;
+    const due = [{ serverId: "group", channelId: "group" }];
+    let mirrored = Promise.resolve();
+    await withLock("server:group", async () => {
+      await api.noteChange("group", new Set(["group"]));
+      mirrored = api.mirrorTheirs(CLEO);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(await grantsDue(moderation)).toEqual(due);
+    });
+    await mirrored;
+    expect(await grantsDue(moderation)).toEqual([]);
+  });
 
   it("changes nothing about who may read the other one", async () => {
     const { world, manage } = await twice();

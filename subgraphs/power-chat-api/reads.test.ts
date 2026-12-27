@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import { describe, expect, it } from "vitest";
 import { up } from "../../processors/message-index/migrations.js";
@@ -77,7 +78,7 @@ async function setUp() {
     });
   const read = (channelId: string, minute: number, userId = ME) =>
     markRead(reads, { serverId: "s1", channelId, userId, at: at(minute) });
-  return { index, reads, post, unread, read };
+  return { store, index, reads, post, unread, read };
 }
 
 it("knows who has opened a server themselves", async () => {
@@ -111,6 +112,35 @@ it("knows it of who wrote there as well, from their last message on", async () =
 });
 
 describe("unread messages and mentions", () => {
+  it("counts mentions and replies past 5000 without starving another channel", async () => {
+    const { store, post, unread } = await setUp();
+    await unread(1);
+    const parent = await post("general", 2, "here", { author: ME });
+    await store
+      .insertInto("messages")
+      .columns([
+        "message_id",
+        "document_id",
+        "server_id",
+        "channel_id",
+        "author_id",
+        "author_name",
+        "content",
+        "created_at",
+        "deleted",
+        "reply_to_id",
+      ])
+      .expression(sql`select 'busy-' || n, 'bucket-1', 's1', 'general', '0xbob', 'Bob',
+        case when n <= 5001 then '@Frank' else 'reply' end, ${at(3)}, false,
+        case when n >= 5001 then ${parent} end from generate_series(1,10001) n`)
+      .execute();
+    await post("random", 4, "@Frank");
+    expect(await unread(5)).toEqual([
+      { channelId: "general", unread: 10001, mentions: 10001 },
+      { channelId: "random", unread: 1, mentions: 1 },
+    ]);
+  });
+
   it("counts nothing from before the person was first seen in the server", async () => {
     const { post, unread } = await setUp();
     await post("general", 1, "@Frank are you there?");

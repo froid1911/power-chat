@@ -235,7 +235,9 @@ export class BotHost {
             },
             conversation,
           );
-        if (posted && !isQuiet) this.deps.telling.notifyOf(stored, state);
+        if (posted && !isQuiet) {
+          this.deps.telling.notifyOf(stored, { state, conversation });
+        }
       },
       edit: async (id, content) => {
         const clients = this.deps.ownWriter.unasked();

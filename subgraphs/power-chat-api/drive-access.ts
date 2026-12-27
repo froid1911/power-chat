@@ -6,6 +6,8 @@
  * the drive's owner, and whoever runs the Switchboard (`ADMINS`).
  */
 
+import { RENOWN_ADDRESS } from "./access/addresses.js";
+
 export type DriveLevel = "READ" | "WRITE" | "ADMIN";
 
 /** What the drive's own list says about one person. */
@@ -36,8 +38,6 @@ export type Grants = {
   revokePermission(documentId: string, userAddress: string): Promise<void>;
 };
 
-const WALLET = /^0x[0-9a-f]{40}$/i;
-
 /** Where someone stands on a drive. A guest holds nothing: grants go to wallets. */
 export async function standingOn(
   grants: Grants,
@@ -46,7 +46,7 @@ export async function standingOn(
   person: string,
 ): Promise<DriveStanding> {
   const open = !(await grants.isDocumentProtected(driveId));
-  if (!WALLET.test(person)) {
+  if (!RENOWN_ADDRESS.test(person)) {
     return { level: null, owner: false, runsSwitchboard: false, open };
   }
   const address = person.toLowerCase();

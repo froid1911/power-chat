@@ -4,7 +4,9 @@
  */
 import type { Context } from "@powerhousedao/reactor-api";
 import type { PHDocument } from "document-model";
+import type { Selectable } from "kysely";
 import type { ChatServer } from "../../../document-models/chat-server/index.js";
+import type { MessagesTable } from "../../../processors/message-index/schema.js";
 import type { AttachmentDto } from "../attachments.js";
 import type { ConversationState } from "../conversations.js";
 import type { ServerState } from "../permissions.js";
@@ -90,21 +92,7 @@ export type MessageDto = {
   attachments: AttachmentDto[];
 };
 
-export type MessageRow = {
-  message_id: string;
-  document_id: string;
-  server_id: string;
-  channel_id: string;
-  author_id: string;
-  author_name: string;
-  author_color: string | null;
-  content: string;
-  created_at: string;
-  edited_at: string | null;
-  deleted: boolean;
-  reply_to_id: string | null;
-  attachments: string | null;
-};
+export type MessageRow = Selectable<MessagesTable>;
 
 export type OpenBucket = {
   bucketId: string;

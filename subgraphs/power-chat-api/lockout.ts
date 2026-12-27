@@ -258,16 +258,6 @@ export function claimedIn(args: unknown): string {
   return "";
 }
 
-/** The chat, conversation or drive a call is about, as far as its arguments say. */
-const WHERE = ["serverId", "conversationId", "driveId"] as const;
-export function placesIn(args: unknown): string[] {
-  const given = (args ?? {}) as Record<string, unknown>;
-  return WHERE.flatMap((name) => {
-    const value = given[name];
-    return typeof value === "string" && value ? [value] : [];
-  });
-}
-
 // ── the door in front of every call ───────────────────────────────────────
 
 /**
