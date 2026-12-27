@@ -169,7 +169,10 @@ export class MessageStore {
     if (m.replyToId) {
       const recent = cache().recent.get(m.replyToId);
       const sibling = state.messages.find((c) => c.id === m.replyToId);
-      if (recent?.channelId === state.channelId) {
+      if (
+        recent?.serverId === state.serverId &&
+        recent.channelId === state.channelId
+      ) {
         reply = replyOf(recent);
       } else if (sibling) {
         reply = {

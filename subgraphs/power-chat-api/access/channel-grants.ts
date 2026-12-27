@@ -41,7 +41,7 @@ export class ChannelGrants {
   ): Promise<void> {
     // One at a time, each with the members as they are by then: a slow one
     // must not give back what a later one took away.
-    return withLock(`grants:${channelId}`, () =>
+    return withLock(`grants:${channelKey(serverId, channelId)}`, () =>
       this.mirrorChannelLocked(read, serverId, channelId, grantedBy, bucketIds),
     );
   }

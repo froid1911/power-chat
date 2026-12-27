@@ -24,11 +24,12 @@ export const isBefore = (one: Placed, other: Placed): boolean =>
 /** The ids of a page, those nearest to where it begins. */
 export async function pageOf(
   index: Index,
-  { channelId, since, before, after, limit }: PageOf,
+  { serverId, channelId, since, before, after, limit }: PageOf,
 ): Promise<string[]> {
   let query = index
     .selectFrom("messages")
     .select("message_id")
+    .where("server_id", "=", serverId)
     .where("channel_id", "=", channelId)
     .where("deleted", "=", false);
   if (since) query = query.where("created_at", ">", since);

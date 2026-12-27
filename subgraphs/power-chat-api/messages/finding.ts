@@ -4,7 +4,7 @@
  */
 import { GraphQLError } from "graphql";
 import { attachmentsOf } from "../attachments.js";
-import { cache } from "../core/cache.js";
+import { cache, channelKey } from "../core/cache.js";
 import type { Tables } from "../core/tables.js";
 import type { MessageDto, MessageRow, ReplyDto } from "../core/types.js";
 import { quoted, replyOf } from "./quoting.js";
@@ -39,6 +39,7 @@ export class Finding {
             .selectFrom("messages")
             .select([
               "message_id",
+              "server_id",
               "channel_id",
               "author_id",
               "author_name",
@@ -61,7 +62,7 @@ export class Finding {
     const replies = new Map<string, ReplyDto>();
     const replyChannels = new Map<string, string>();
     for (const r of replyRows) {
-      replyChannels.set(r.message_id, r.channel_id);
+      replyChannels.set(r.message_id, channelKey(r.server_id, r.channel_id));
       replies.set(r.message_id, {
         id: r.message_id,
         authorId: r.author_id,
@@ -75,14 +76,16 @@ export class Finding {
     for (const id of replyIds) {
       const recent = cache().recent.get(id);
       if (!replies.has(id) && recent) {
-        replyChannels.set(id, recent.channelId);
+        replyChannels.set(id, channelKey(recent.serverId, recent.channelId));
         replies.set(id, replyOf(recent));
       }
     }
     // Quote only from the same channel, so no reply carries a private
     // channel's text into another one.
     const quote = (row: MessageRow) =>
-      row.reply_to_id && replyChannels.get(row.reply_to_id) === row.channel_id
+      row.reply_to_id &&
+      replyChannels.get(row.reply_to_id) ===
+        channelKey(row.server_id, row.channel_id)
         ? (replies.get(row.reply_to_id) ?? null)
         : null;
     return rows.map((row) => ({

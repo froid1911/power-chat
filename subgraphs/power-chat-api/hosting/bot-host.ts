@@ -153,7 +153,10 @@ export class BotHost {
         );
         // The last ones may not be in the index yet.
         const recent = [...cache().recent.values()].filter(
-          (m) => m.channelId === of.channelId && isOnPage(of, m),
+          (m) =>
+            m.serverId === of.serverId &&
+            m.channelId === of.channelId &&
+            isOnPage(of, m),
         );
         const ids = new Set([...listed, ...recent.map((m) => m.id)]);
         const messages = (await this.deps.finding.messagesNow([...ids]))

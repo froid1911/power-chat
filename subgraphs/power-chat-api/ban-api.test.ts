@@ -1798,4 +1798,31 @@ describe("a chat that names its channel like another chat's", () => {
       expect(await world.api.channelTotal(serverId, "inner")).toBe(1);
     }
   });
+
+  it("quotes nothing from the other one", async () => {
+    const { world } = await twice();
+    const message = (id: string, server_id: string, reply: string | null) => ({
+      message_id: id,
+      document_id: `${server_id}-bucket`,
+      server_id,
+      channel_id: "inner",
+      author_id: CLEO,
+      author_name: "Somebody",
+      content: `words of ${server_id}`,
+      created_at: joinedAt,
+      reply_to_id: reply,
+    });
+    await world.raw
+      .insertInto("messages")
+      .values([
+        message("said", "team", null),
+        message("answer", "team", "said"),
+        message("copy", "eves", "said"),
+      ] as never)
+      .execute();
+    const quoted = async (id: string) =>
+      (await world.api.findMessage(id))?.reply?.content ?? null;
+    expect(await quoted("answer")).toBe("words of team");
+    expect(await quoted("copy")).toBeNull();
+  });
 });
