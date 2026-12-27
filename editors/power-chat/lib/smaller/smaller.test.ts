@@ -348,6 +348,14 @@ describe("before it is sent", () => {
     const html = tray(next.change);
     expect(html).toContain("Too large.");
     expect(html).toContain("Ask for more.");
+    const all = { small: null, hd: null };
+    const about = { ...next.change, originalTooLarge: true, about: all };
+    expect(
+      tray({ ...about, sizes: ["small", "hd", "original"] }),
+    ).not.toContain("<select");
+    expect(
+      tray({ ...about, sizes: ["small", "original"], about: {} }),
+    ).toContain("<select");
   });
 
   it("holds the message back until every file is ready", () => {

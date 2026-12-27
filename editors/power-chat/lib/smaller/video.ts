@@ -151,18 +151,17 @@ async function copied(
     : await input.getAudioTracks();
   const primary = await tracksOf(input);
   const pumps: Array<{
-    packets: AsyncGenerator<EncodedPacket, void>;
+    packets: { next: () => Promise<IteratorResult<EncodedPacket, unknown>> };
     add: (packet: EncodedPacket) => Promise<void>;
   }> = [];
 
   if (made) {
     const { packets, config, rotation, flip } = made.pictures;
     const source = new EncodedVideoPacketSource("avc");
+    const each = packets.values();
     output.addVideoTrack(source, { rotation, flip });
     pumps.push({
-      packets: (async function* () {
-        yield* packets;
-      })(),
+      packets: { next: () => Promise.resolve(each.next()) },
       add: (packet) => source.add(packet, { decoderConfig: config }),
     });
   }
@@ -219,16 +218,16 @@ async function copied(
   // Side by side, as a player reads them.
   const waiting: Array<(typeof pumps)[number] & { next: EncodedPacket }> = [];
   for (const pump of pumps) {
-    const { value } = await pump.packets.next();
-    if (value) waiting.push({ ...pump, next: value });
+    const { value, done } = await pump.packets.next();
+    if (!done) waiting.push({ ...pump, next: value });
   }
   while (waiting.length > 0) {
     const first = waiting.reduce((a, b) =>
       a.next.timestamp <= b.next.timestamp ? a : b,
     );
     await first.add(first.next);
-    const { value } = await first.packets.next();
-    if (value) first.next = value;
+    const { value, done } = await first.packets.next();
+    if (!done) first.next = value;
     else waiting.splice(waiting.indexOf(first), 1);
   }
   await output.finalize();
@@ -364,9 +363,9 @@ const soundOf = (file: File, wanted: Sound, signal?: AbortSignal) =>
       throw new Error("This browser can't read all of it.");
     const stop = () => void conversion.cancel();
     signal?.addEventListener("abort", stop);
-    let isStuck = false;
+    const sound = { isStuck: false };
     const giveUp = () => {
-      isStuck = true;
+      sound.isStuck = true;
       stop();
     };
     let timer = setTimeout(giveUp, STUCK_MS);
@@ -378,7 +377,7 @@ const soundOf = (file: File, wanted: Sound, signal?: AbortSignal) =>
       signal?.throwIfAborted();
       await conversion.execute();
     } catch (error) {
-      if (!isStuck || !isAac) throw error;
+      if (!sound.isStuck || !isAac) throw error;
       return null;
     } finally {
       clearTimeout(timer);
@@ -568,7 +567,10 @@ export async function makeVideo(job: Job, watch: Watch): Promise<VideoOutcome> {
         });
         plan = next.do === "encode" ? next : { ...plan, room: plan.room * 0.9 };
         made = await attempt(plan);
-        if (!made) return no();
+        if (!made) {
+          const { duration } = facts;
+          return no({ made: limit * 1.01, fits: duration * 0.9, duration });
+        }
       }
       if (made.size < file.size * 0.95) {
         await check(made, file);

@@ -30,9 +30,10 @@ import { picturesOf, withoutCard } from "./without-card.js";
 const KEY_EVERY = { still: 30, moving: 5 };
 const keyEvery = (isStill: boolean) =>
   isStill ? KEY_EVERY.still : KEY_EVERY.moving;
-/** Samples of so many seconds, from so many places. */
+/** Samples of so many seconds, from so many places: a quarter of it at most. */
 const CLIPS = 6;
 const CLIP_SECONDS = 4;
+const SAMPLED = 0.25;
 
 const swaps = (rotation: number) => rotation % 180 !== 0;
 
@@ -140,6 +141,18 @@ async function goesAsIs(sample: VideoSample): Promise<boolean> {
   return scales;
 }
 
+/** Draws a frame in the size of a step, upright. */
+const draw = async (
+  sample: VideoSample,
+  { width, height }: Step,
+): Promise<VideoSample> => {
+  const { timestamp, duration } = sample;
+  const drawn = await sample.transform({ width, height, fit: "fill" });
+  drawn.setTimestamp(timestamp);
+  drawn.setDuration(duration);
+  return drawn;
+};
+
 /** One encoder. What it writes goes to `onPacket`. */
 async function start(
   step: Step,
@@ -152,36 +165,23 @@ async function start(
     isStill,
     how.asIs && swaps(how.rotation),
   );
-  let failed: unknown;
+  const state: { error?: Error } = {};
   const encoder = new VideoEncoder({
     output: (chunk, meta) =>
       onPacket(EncodedPacket.fromEncodedChunk(chunk), meta),
     error: (error) => {
-      failed = error;
+      state.error = error;
     },
   });
   encoder.configure(config);
   let rate = step.rate;
   return {
     async take(sample: VideoSample, keyFrame: boolean) {
-      if (failed) throw failed;
-      const { timestamp, duration } = sample;
-      const drawn = how.asIs
-        ? sample
-        : await sample.transform({
-            width: step.width,
-            height: step.height,
-            fit: "fill",
-          });
-      if (drawn !== sample) {
-        drawn.setTimestamp(timestamp);
-        drawn.setDuration(duration);
-      }
-      const frame = drawn.toVideoFrame();
-      if (drawn !== sample) drawn.close();
+      if (state.error) throw state.error;
+      const frame = sample.toVideoFrame();
       encoder.encode(frame, { keyFrame });
       frame.close();
-      while (encoder.encodeQueueSize > 4 && !failed)
+      while (encoder.encodeQueueSize > 4 && encoder.state === "configured")
         await new Promise((resolve) => {
           encoder.addEventListener("dequeue", resolve, { once: true });
           setTimeout(resolve, 200);
@@ -194,9 +194,9 @@ async function start(
       encoder.configure({ ...config, bitrate: rate });
     },
     async finish() {
-      if (!failed) await encoder.flush();
+      if (!state.error) await encoder.flush();
       this.close();
-      if (failed) throw failed;
+      if (state.error) throw state.error;
     },
     close() {
       if (encoder.state !== "closed") encoder.close();
@@ -244,7 +244,7 @@ export async function* thinned<
 
 /** Bytes of each span of seconds in the original; that reads no pictures. */
 async function weights(track: InputVideoTrack, from: number, span: number) {
-  const spans: number[] = [];
+  const spans: Array<number | undefined> = [];
   const sink = new EncodedPacketSink(track);
   for await (const packet of sink.packets(undefined, undefined, {
     metadataOnly: true,
@@ -256,7 +256,11 @@ async function weights(track: InputVideoTrack, from: number, span: number) {
 }
 
 const places = (duration: number) => {
-  const seconds = Math.min(CLIP_SECONDS, duration / CLIPS);
+  const seconds = Math.min(
+    CLIP_SECONDS,
+    duration / CLIPS,
+    Math.max(1, (duration * SAMPLED) / CLIPS),
+  );
   return Array.from({ length: CLIPS }, (_, i) => ({
     at: (duration * (i + 0.5)) / CLIPS - seconds / 2,
     seconds,
@@ -335,12 +339,16 @@ export async function measure(
         start0 + seconds,
       );
       let isFirst = true;
+      let asIs = false;
       for await (const sample of samples) {
+        // Several ways have the same frame; drawing it takes the most time.
+        const drawn = new Map<number, VideoSample>();
         try {
           signal?.throwIfAborted();
           if (isFirst) {
             isFirst = false;
-            const how = { asIs: await goesAsIs(sample), rotation };
+            asIs = await goesAsIs(sample);
+            const how = { asIs, rotation };
             for (const [step, own] of clips) {
               const clip = {
                 seconds,
@@ -361,11 +369,15 @@ export async function measure(
               (sample.timestamp - start0) * (way.step.fps ?? 1000) + 1e-3,
             );
             if (slot <= way.slot && way.slot >= 0) continue;
-            await way.encoder.take(sample, way.slot < 0);
+            const { width } = way.step;
+            if (!asIs && !drawn.has(width))
+              drawn.set(width, await draw(sample, way.step));
+            await way.encoder.take(drawn.get(width) ?? sample, way.slot < 0);
             way.slot = Math.max(0, slot);
           }
         } finally {
           sample.close();
+          for (const each of drawn.values()) each.close();
         }
       }
       for (const { encoder } of ways) await encoder.finish();
@@ -416,7 +428,7 @@ export async function encodePictures(
   const packets: EncodedPacket[] = [];
   let bytes = 0;
   let config: VideoDecoderConfig | undefined;
-  let isAnother = false;
+  const stream = { isAnother: false };
   const onPacket = (
     packet: EncodedPacket,
     meta?: EncodedVideoChunkMetadata,
@@ -424,7 +436,7 @@ export async function encodePictures(
     const now = meta?.decoderConfig;
     if (now && !config) config = now;
     else if (now && !sameBytes(now.description, config?.description))
-      isAnother = true;
+      stream.isAnother = true;
     packets.push(packet);
     bytes += packet.byteLength;
   };
@@ -439,7 +451,8 @@ export async function encodePictures(
     for await (const sample of thinned(samples, step.fps)) {
       try {
         signal?.throwIfAborted();
-        if (isAnother) throw new Error("The encoder began another stream.");
+        if (stream.isAnother)
+          throw new Error("The encoder began another stream.");
         sample.setTimestamp(Math.max(0, sample.timestamp - from));
         const at = sample.timestamp;
         const begin = (rate: number) =>
@@ -467,7 +480,15 @@ export async function encodePictures(
           asIs = await goesAsIs(sample);
           encoder = await begin(rate);
         }
-        await encoder.take(sample, isKey);
+        if (asIs) await encoder.take(sample, isKey);
+        else {
+          const drawn = await draw(sample, step);
+          try {
+            await encoder.take(drawn, isKey);
+          } finally {
+            drawn.close();
+          }
+        }
         onPart(Math.min(1, at / duration));
       } finally {
         sample.close();
@@ -478,7 +499,8 @@ export async function encodePictures(
   } finally {
     encoder?.close();
   }
-  if (!config || isAnother) throw new Error("The encoder wrote nothing whole.");
+  if (!config || stream.isAnother)
+    throw new Error("The encoder wrote nothing whole.");
   return {
     packets,
     config,
