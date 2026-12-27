@@ -215,6 +215,7 @@ const CLOSED_MEANWHILE =
 
 const DOING: Record<string, string> = {
   read_messages: "reads older messages",
+  catch_up: "reads what was missed",
   search_messages: "searches the messages",
   open_file: "looks at a file",
   react: "reacts",
@@ -1771,6 +1772,7 @@ export class Engine {
         find: (ids) => deps.find(ids),
         page: (of) => deps.page(of),
         search: (what) => deps.search(what),
+        times: (what) => deps.times(what),
         now: () => deps.now(),
         owner: row.owner,
       },
@@ -1840,6 +1842,7 @@ export class Engine {
       find: (ids) => deps.find(ids),
       page: (of) => deps.page(of),
       search: (what) => deps.search(what),
+      times: (what) => deps.times(what),
       bytesOf: (message, file) => deps.bytesOf(message, file),
       react:
         place &&
@@ -2543,7 +2546,7 @@ export class Engine {
       };
       const { text: said } = result;
       const { content, files } = await this.written(job, said, turn.files);
-      if (!(await turn.door.stillOpen())) {
+      if (!(await turn.maySayNow()) || !(await turn.door.stillOpen())) {
         const reason = "Something it had read was closed before it answered.";
         await this.closeRun(run, { result: "FAILED", reason });
         return { ...sum, failed: CLOSED_MEANWHILE };

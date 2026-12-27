@@ -9,6 +9,7 @@ import type { BotDeps, BotMessage, MemberChange } from "./deps.js";
 import { type BotInput, Bots, type By } from "./index.js";
 import type { JobEnd, Task, Work } from "./kinds.js";
 import type { ReadFile, ReadMessage } from "./message.js";
+import { isWithin } from "./reach.js";
 import { isBefore, isOnPage } from "./reading.js";
 import { standInApps } from "./stand-in-apps.js";
 import { BOTS_NAMESPACE, type BotsDB, setUpBots } from "./store.js";
@@ -292,6 +293,16 @@ export async function standIn() {
         messages.filter((m) =>
           words.every((word) => m.content.toLowerCase().includes(word)),
         ),
+      ),
+    times: ({ serverId, channels, authorId, since, before }) =>
+      Promise.resolve(
+        messages
+          .filter((m) => m.authorId === authorId)
+          .filter((m) => m.createdAt > since && m.createdAt < before)
+          .filter((m) => isWithin(channels, serverId, m))
+          .map((m) => m.createdAt)
+          .sort()
+          .reverse(),
       ),
     bytesOf: (_, { id }) => {
       const bytes = files.get(id);

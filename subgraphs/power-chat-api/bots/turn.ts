@@ -17,6 +17,7 @@ import { hasArrived, isWebhookAuthor } from "../webhook-author.js";
 import type { ServerState } from "../permissions.js";
 import type { BotTool, Part, PictureResult } from "../bot-ai/types.js";
 import type { AppDoor, AppsDeps, DoorMemory } from "./apps.js";
+import { catchUp } from "./catching.js";
 import { AppTools } from "./app-tools.js";
 import { isBotMember, isHeldId } from "./author.js";
 import {
@@ -66,7 +67,7 @@ export type PageOf = {
   /** Nothing older than this; null for all. */
   since: string | null;
   limit: number;
-  before?: ReadMessage;
+  before?: Pick<ReadMessage, "createdAt" | "id">;
   after?: ReadMessage;
 };
 
@@ -92,6 +93,14 @@ export type TurnDeps = {
   find(ids: string[]): Promise<ReadMessage[]>;
   /** A part of a channel or a conversation, the oldest first. */
   page(of: PageOf): Promise<ReadMessage[]>;
+  /** When the asker wrote, newest first. */
+  times(what: {
+    serverId: string;
+    channels: Reach;
+    authorId: string;
+    since: string;
+    before: string;
+  }): Promise<string[]>;
   /** The best first. */
   search(what: {
     serverId: string;
@@ -256,8 +265,17 @@ export class Turn {
     );
   }
 
+  /** The same, by what may be read at this moment. */
+  async maySayNow(): Promise<boolean> {
+    return this.mayStillRead((await this.deps.reach()).reach);
+  }
+
   memory(): Memory {
-    const oldest = new Map(this.before.map((at) => [at.channelId, at]));
+    const oldest = new Map<string, Memory["channels"][number]>();
+    for (const at of this.before) {
+      const known = oldest.get(at.channelId);
+      if (!known || at.since < known.since) oldest.set(at.channelId, at);
+    }
     for (const { serverId, channelId, createdAt } of this.seen.values()) {
       const known = oldest.get(channelId);
       if (known && known.since <= createdAt) continue;
@@ -337,7 +355,9 @@ export class Turn {
       const replyTo = message.replyToId && this.known.get(message.replyToId);
       return JSON.stringify({
         id,
-        ...(withChannel && channel ? { channel: `#${channel.name}` } : {}),
+        ...(withChannel
+          ? { channel: channel ? `#${channel.name}` : "this conversation" }
+          : {}),
         from: this.fromOf(message),
         at: shortTime(message.createdAt),
         ...(replyTo ? { replyTo } : {}),
@@ -565,6 +585,21 @@ export class Turn {
         run: (args) => this.readMessages(args),
       },
       {
+        name: "catch_up",
+        description:
+          "Reads what was missed here, or across readable channels when asked directly. Omit since to find the last visit.",
+        parameters: schema({
+          channel,
+          everywhere: { type: "boolean", description: "Read all channels" },
+          since: {
+            type: "string",
+            description:
+              "Only for a time they named, as a UTC day or moment like 2026-12-25 or 2026-12-25T18:00Z",
+          },
+        }),
+        run: (args) => this.catchUp(args),
+      },
+      {
         name: "search_messages",
         description:
           "Finds messages with these words: those that have all of them, the newest first, then those that have some. Words match from their beginning. People say things in their own words: try others too, or read the channel, before you say that it isn't there.",
@@ -714,6 +749,36 @@ export class Turn {
       messages = await page(from ? { before: from } : {});
     }
     return found(await this.note(messages, reach, state));
+  }
+
+  private async catchUp(args: unknown) {
+    const { state, reach } = await this.deps.reach();
+    const named = textIn(args, "channel");
+    const { place } = this.of;
+    const only = named
+      ? this.channelNamed(named, state, reach)
+      : asked(args).everywhere === true || place?.kind === "DIRECT"
+        ? null
+        : place?.id;
+    if (only && !reach.has(only))
+      throw new Error("There is no such channel that you can read");
+    const channels = only ? new Map([[only, reach.get(only) ?? null]]) : reach;
+    return catchUp(
+      {
+        deps: this.deps,
+        of: this.of,
+        channels,
+        serverOf: (id) => this.serverOf(id),
+        mayRead: (m) => this.mayRead(m, reach),
+        remember: (channelId, since) => {
+          const serverId = this.serverOf(channelId);
+          this.before.push({ serverId, channelId, since });
+        },
+        note: (messages) =>
+          this.note(messages, reach, state, channels.size > 1),
+      },
+      args,
+    );
   }
 
   protected async searchMessages(args: unknown) {
