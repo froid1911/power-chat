@@ -11,6 +11,7 @@ import type { Answering } from "../outgoing-answering.js";
 import { quietIn, turnedPrivate, channelsOf } from "../outgoing-standing.js";
 import { isPulled, type OutgoingRow } from "../outgoing-store.js";
 import { Pace } from "../voice.js";
+import { visible } from "../webhook-formats.js";
 import { comeBack, json, reasonOf } from "../webhooks.js";
 import { BAD_KEY, keyIn } from "../write-requests.js";
 import { hashIn } from "./keys.js";
@@ -101,11 +102,14 @@ export class ServiceBots {
         return refusal(invalid("replyToId is no id of a message."));
       }
       if (typeof text !== "string") return refusal(invalid("text is missing."));
-      const bad = badText(text);
+      const shown = visible(text);
+      const bad = badText(shown);
       if (bad) return refusal(bad);
       const key = keyIn(call.headers);
       if (key === undefined) return refusal(invalid(BAD_KEY));
-      return this.writing.post(who, { channelId, text, replyToId, key });
+      return this.writing.post(who, {
+        ...{ channelId, text: shown, replyToId, key },
+      });
     });
   }
 
@@ -114,8 +118,9 @@ export class ServiceBots {
       const { text } = call.body;
       if (typeof text !== "string") return refusal(invalid("text is missing."));
       if (!isId(messageId)) return refusal(NOT_ITS);
-      const bad = badText(text);
-      return bad ? refusal(bad) : this.writing.edit(who, messageId, text);
+      const shown = visible(text);
+      const bad = badText(shown);
+      return bad ? refusal(bad) : this.writing.edit(who, messageId, shown);
     });
   }
 

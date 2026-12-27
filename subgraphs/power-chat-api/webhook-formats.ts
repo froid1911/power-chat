@@ -71,7 +71,8 @@ const HIDDEN =
   // eslint-disable-next-line no-control-regex
   /[\u0000-\u0008\u000B-\u001F\u007F\u200B\u202A-\u202E\u2066-\u2069\uE000-\uF8FF]/g;
 const MARKS = /[*_~`[\]<>|]/g;
-const visible = (text: string) =>
+/** A text without them. */
+export const visible = (text: string) =>
   text.replace(/\r\n?/g, "\n").replace(HIDDEN, "");
 
 /** An address in someone's words: not the . or ) after it. */

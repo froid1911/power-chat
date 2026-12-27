@@ -90,6 +90,15 @@ describe("a message by itself", () => {
       expect(reply).toMatchObject({ status: 400 });
     }
   });
+
+  it("has nothing in it that hides or turns text, as an answer has none", async () => {
+    const world = await withKey();
+    const said = await world.say({ text: "a\u0000b\u202Ec\nd" });
+    expect(said.body.text).toBe("abc\nd");
+    const changed = await edit(world, idOf(said), "x\u0000\u2066y");
+    expect(changed.body.text).toBe("xy");
+    expect(await world.say({ text: "\u202E" })).toMatchObject({ status: 400 });
+  });
 });
 
 describe("an answer with a key", () => {
