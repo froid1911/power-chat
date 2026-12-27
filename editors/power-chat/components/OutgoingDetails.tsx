@@ -25,7 +25,8 @@ import {
   type PageProps,
 } from "./settings-parts.js";
 import { GhostButton, PrimaryButton } from "./ui.js";
-import { ChannelName, Doing, WebhookAvatar } from "./webhook-parts.js";
+import { WebhookHead } from "./WebhookHead.js";
+import { ChannelName, Doing } from "./webhook-parts.js";
 
 const AGAIN_MS = 5000;
 
@@ -112,37 +113,26 @@ export function OutgoingDetails({
         >
           <ChevronIcon size={16} className="rotate-90" /> All webhooks
         </GhostButton>
-        <div className="flex items-start gap-3">
-          <WebhookAvatar webhook={webhook} size={48} />
-          <div className="min-w-0 flex-1">
-            <h3
-              ref={heading}
-              tabIndex={-1}
-              className="text-[16px] leading-tight font-semibold break-words outline-none!"
-            >
-              {webhook.name}
-            </h3>
-            <div className="mt-0.5 text-[13px] text-[var(--pc-text-2)]">
-              <Doing {...OUTGOING_STANDINGS[standing]} />
-            </div>
-          </div>
-          {isMine && (
-            <GhostButton
-              className="px-3! py-1.5! pointer-coarse:min-h-11"
-              aria-label={`Change ${webhook.name}`}
-              disabled={busy}
-              onClick={onEdit}
-            >
-              Change
-            </GhostButton>
-          )}
-        </div>
+        <WebhookHead
+          webhook={webhook}
+          heading={heading}
+          busy={busy}
+          onPicture={(picture) => {
+            setSaid(null);
+            void change(() =>
+              api.saveOutgoingWebhook(serverId, me.id, id, { picture }),
+            );
+          }}
+          onEdit={isMine ? onEdit : undefined}
+        >
+          <Doing {...OUTGOING_STANDINGS[standing]} />
+        </WebhookHead>
         {!isMine && (
           <div className="mt-3">
             <Notice>
               {owner} made it, and the address leads to a service of theirs. So
-              only they can change it, send a test, or let it go on after a
-              pause. You can pause it or delete it.
+              only they can change what it does, send a test, or let it go on
+              after a pause. You can give it a picture, pause it or delete it.
             </Notice>
           </div>
         )}

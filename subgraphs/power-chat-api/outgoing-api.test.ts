@@ -567,6 +567,32 @@ describe("whose messages go out", () => {
 });
 
 describe("whose webhook it is", () => {
+  it("every administrator chooses its picture, and nothing else with it", async () => {
+    const { make, change, ask } = await setUp();
+    const { id } = await make();
+    const picture =
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    expect(await change(id, { picture }, BOB)).toMatchObject({
+      ...{ picture, madeBy: ANN, isMine: false, standing: "ON" },
+    });
+    expect(await failure(change(id, { picture: null, word: "x1" }, BOB))).toBe(
+      "NOT_YOURS",
+    );
+    expect(await failure(change(id, { picture: "no picture" }, BOB))).toBe(
+      "INVALID_PICTURE",
+    );
+    expect(await failure(change(id, { picture: null }, CLEO))).toBe(
+      "FORBIDDEN",
+    );
+    const list = { serverId: "team", userId: ANN };
+    expect(await ask("powerChatOutgoingWebhooks", ANN, list)).toMatchObject({
+      webhooks: [{ picture }],
+    });
+    // Together with a pause, and away again.
+    expect(
+      await change(id, { picture: null, paused: true }, BOB),
+    ).toMatchObject({ picture: null, paused: true });
+  });
   it("only its owner changes and tests it; others pause and delete it", async () => {
     const { to, make, change, ask, post, current } = await setUp();
     const { id } = await make();

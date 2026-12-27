@@ -16,7 +16,8 @@ import {
 } from "./settings-parts.js";
 import { GhostButton, PrimaryButton } from "./ui.js";
 import { WebhookGuide } from "./WebhookGuide.js";
-import { ChannelName, Standing, WebhookAvatar } from "./webhook-parts.js";
+import { WebhookHead } from "./WebhookHead.js";
+import { ChannelName, Standing } from "./webhook-parts.js";
 
 const AGAIN_MS = 5000;
 
@@ -117,30 +118,32 @@ export function WebhookDetails({
         >
           <ChevronIcon size={16} className="rotate-90" /> All webhooks
         </GhostButton>
-        <div className="flex items-start gap-3">
-          <WebhookAvatar webhook={webhook} size={48} />
-          <div className="min-w-0 flex-1">
-            <h3
-              ref={heading}
-              tabIndex={-1}
-              className="text-[16px] leading-tight font-semibold break-words outline-none!"
-            >
-              {webhook.name}
-            </h3>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-[13px] text-[var(--pc-text-2)]">
-              <ChannelName state={state} id={webhook.channelId} />
-              <Standing webhook={webhook} />
-            </div>
-          </div>
-          <GhostButton
-            className="px-3! py-1.5!"
-            aria-label={`Change ${webhook.name}`}
-            disabled={busy}
-            onClick={onEdit}
-          >
-            Change
-          </GhostButton>
-        </div>
+        <WebhookHead
+          webhook={webhook}
+          heading={heading}
+          busy={busy}
+          onPicture={(picture) => {
+            const {
+              name,
+              color,
+              channelId,
+              signature,
+              signatureHeader,
+              mentions,
+            } = webhook;
+            setSaid(null);
+            void change(() =>
+              api.saveWebhook(serverId, me.id, id, {
+                ...{ name, color, picture, channelId, mentions },
+                ...{ signature, signatureHeader, secret: null },
+              }),
+            );
+          }}
+          onEdit={onEdit}
+        >
+          <ChannelName state={state} id={webhook.channelId} />
+          <Standing webhook={webhook} />
+        </WebhookHead>
         <p className="mt-2 text-[12.5px] leading-[1.45] text-[var(--pc-text-2)]">
           {standing !== "MAKER_GONE" &&
             (mine
