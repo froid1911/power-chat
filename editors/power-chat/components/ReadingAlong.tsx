@@ -2,7 +2,7 @@
  * Where a bot reads along: it gets all that people write there. Only its owner
  * switches that on, and is told first what then goes to their service.
  */
-import { isFetched } from "../lib/outgoing.js";
+import { closedSince, isFetched } from "../lib/outgoing.js";
 import type { OutgoingWebhook } from "../lib/services-api.js";
 import type { ServerState } from "../lib/server.js";
 import { Notice } from "./bot-parts.js";
@@ -36,10 +36,7 @@ export function ReadingAlong({
       api.services.readAlong(serverId, me.id, id, channelId, { on, isPrivate }),
     );
   };
-  const closed = [
-    ...(webhook.quietChannelIds ?? []),
-    ...(webhook.turnedPrivateIds ?? []),
-  ];
+  const closed = [...(webhook.quietChannelIds ?? []), ...closedSince(webhook)];
   const goesTo = isFetched(webhook) ? "your program" : host;
   return (
     <section>

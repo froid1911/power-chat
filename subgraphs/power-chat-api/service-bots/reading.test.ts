@@ -197,6 +197,8 @@ describe("what it gets", () => {
     await world.post("another chat", { serverId: "others" });
     await world.post("here");
     expect(texts(got(world))).toEqual(["here"]);
+    // The others weren't even noted.
+    expect(await events(world)).toHaveLength(1);
   });
 
   it("quotes only what it could have read", async () => {
@@ -468,6 +470,17 @@ describe("it ends", () => {
     expect(texts(got(world))).toEqual(["after it"]);
   });
 
+  it("in a private channel only until its owner allows that anew", async () => {
+    const world = await push();
+    await read(world);
+    setPrivate(world);
+    await world.later(61_000);
+    expect(await rows(world)).toEqual([]);
+    await read(world, { isPrivate: true });
+    await world.post("among us");
+    expect(texts(got(world))).toEqual(["among us"]);
+  });
+
   it("before what waits goes out", async () => {
     const world = await withKey();
     await read(world);
@@ -548,6 +561,22 @@ describe("to an address", () => {
       expect(await events(world)).toMatchObject([{ result: "FAILED" }]);
     },
   );
+
+  it("goes out once where two servers find it at the same time", async () => {
+    const world = await push();
+    await read(world);
+    await world.post("once", { as: CLEO });
+    const db = await world.db();
+    const waits = { result: "WAITING", begun_at: null, status: null } as const;
+    await db.updateTable("service_events").set(waits).execute();
+    const both = [
+      await world.start(true, world.store),
+      await world.start(true, world.store),
+    ];
+    await Promise.all(both.map((api) => api.outgoing.sendDue()));
+    await Promise.all(both.map((api) => api.outgoing.settled()));
+    expect(texts(got(world))).toEqual(["once", "once"]);
+  });
 
   it("holds up no order and no other bot while it is slow", async () => {
     const world = await push();
@@ -635,8 +664,11 @@ describe("to a program that asks", () => {
     const world = await withKey();
     await read(world);
     const taking = world.take(20);
+    await new Promise((done) => setTimeout(done, 300));
+    const from = Date.now();
     await world.post("at once");
     expect(texts(beside(await taking))).toEqual(["at once"]);
+    expect(Date.now() - from).toBeLessThan(5000);
   });
 
   it("is up to 20 at once, the orders first", async () => {
@@ -651,22 +683,47 @@ describe("to a program that asks", () => {
   });
 });
 
+/** What is noted for those that read along, as if it had just been written. */
+const heard = (world: WithKey, message: Record<string, unknown>) =>
+  world.current.api.outgoing.reading.heard(
+    {
+      ...{ state: world.world.chats.get("team")!.state.global },
+      ...{ conversation: null, proved: true },
+      message: {
+        ...{ serverId: "team", channelId: world.general, content: "x" },
+        ...{ authorId: CLEO, replyToId: null, ...message },
+      } as never,
+    },
+    [],
+  );
+
+describe("whatever way it comes", () => {
+  it("is nothing that a bot or a webhook wrote", async () => {
+    const world = await withKey();
+    await read(world);
+    for (const authorId of ["bot:b1", "webhook:w1", `webhook:${world.id}`]) {
+      await heard(world, { id: `by-${authorId}`, authorId });
+    }
+    expect(await events(world)).toEqual([]);
+  });
+
+  it("is nothing that was written before", async () => {
+    const world = await withKey();
+    const { id } = await world.post("The old password", { as: CLEO });
+    await read(world);
+    await heard(world, { id });
+    expect(await world.take()).toEqual([]);
+    expect(await events(world)).toMatchObject([
+      { result: "FAILED", reason: expect.stringMatching(/before/) as string },
+    ]);
+  });
+});
+
 describe("the limit", () => {
   it("is 120 a minute, and the list says what became of the rest", async () => {
     const world = await withKey();
     await read(world);
-    const said = (n: number) =>
-      world.current.api.outgoing.reading.heard(
-        {
-          ...{ state: world.world.chats.get("team")!.state.global },
-          ...{ conversation: null, proved: true },
-          message: {
-            ...{ id: `m-${n}`, serverId: "team", channelId: world.general },
-            ...{ content: "x", authorId: CLEO, replyToId: null },
-          } as never,
-        },
-        [],
-      );
+    const said = (n: number) => heard(world, { id: `m-${n}` });
     for (let n = 0; n < 130; n++) await said(n);
     const db = await world.db();
     const count = async (result: "WAITING" | "FAILED") =>

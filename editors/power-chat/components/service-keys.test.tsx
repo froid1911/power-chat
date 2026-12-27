@@ -285,6 +285,13 @@ describe("reading along", () => {
     const quiet = page(reading({ quietChannelIds: ["general"] }));
     expect(quiet.match(/Let it read along/g)).toHaveLength(1);
     expect(quiet).toContain("Closed to it now");
+    // Orders go on to an address in a channel that became private, and its
+    // owner can switch this on there, too, now that they know.
+    const shut = { turnedPrivateIds: ["plans"], host: "hooks.example" };
+    const waysOn = (more: Partial<OutgoingWebhook>) =>
+      page(reading({ ...shut, ...more })).match(/Let it read along/g)?.length;
+    expect(waysOn({ via: "PUSH" })).toBe(2);
+    expect(waysOn({ via: "PULL" })).toBe(1);
   });
   it("ends with another owner, which both are told", () => {
     const offered = { ...theirs, offeredTo: TOM, readsAlongIn: ["general"] };
