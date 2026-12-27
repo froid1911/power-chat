@@ -1,45 +1,33 @@
 /** What a service gets for a message, and what became of sending it. */
 import { createHmac } from "node:crypto";
 import { MAX_MESSAGE_LENGTH } from "../../document-models/message-bucket/v1/modules/messages.js";
+import { BODY_VERSION, type OrderBody } from "./outgoing-bodies.js";
 import type { ServerState } from "./permissions.js";
 import { NotAllowed, postPublic, type Sending } from "./public-fetch.js";
 
 export const TRY_MS = 10_000;
 
-export type Told = {
-  event: "message" | "test";
-  delivery: string;
-  text: string;
-  author: { id: string; name: string };
+/** What an order's body is made of; the rest follows from the chat. */
+export type Told = Omit<OrderBody, "version" | "chat" | "channel"> & {
   serverId: string;
   state: ServerState;
   channelId: string;
-  message: { id: string; url: string | null; sentAt: string };
-  conversation: string;
-  isFollowUp: boolean;
-  inReplyTo: { text: string; author: string } | null;
-  answerUrl: string | null;
 };
 
 const short = (text: string) => text.slice(0, MAX_MESSAGE_LENGTH);
 
 export function bodyOf(told: Told): string {
-  const { event, delivery, text, author, serverId, state, channelId } = told;
-  const { message, conversation, isFollowUp, inReplyTo, answerUrl } = told;
+  const { serverId, state, channelId, text, inReplyTo, ...rest } = told;
   const channel = state.channels.find(({ id }) => id === channelId);
-  return JSON.stringify({
-    event,
-    delivery,
+  const body: OrderBody = {
+    version: BODY_VERSION,
+    ...rest,
     text: short(text),
-    author,
     chat: { id: serverId, name: state.name },
     channel: { id: channelId, name: channel?.name ?? "" },
-    message,
-    conversation,
-    isFollowUp,
     inReplyTo: inReplyTo && { ...inReplyTo, text: short(inReplyTo.text) },
-    answerUrl,
-  });
+  };
+  return JSON.stringify(body);
 }
 
 /** What follows the word, or undefined when the text doesn't start with it. */

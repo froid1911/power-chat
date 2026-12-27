@@ -1,383 +1,23 @@
-import type { Context } from "@powerhousedao/reactor-api";
-import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
-import type { PHDocument } from "document-model";
-import { compileSubgraph, createSubgraphEntryBuilders } from "document-model";
-import type { GraphQLResolveInfo } from "graphql";
 import { createHmac } from "node:crypto";
-import { createServer, type IncomingHttpHeaders } from "node:http";
-import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ChatServer } from "../../document-models/chat-server/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
-import { up } from "../../processors/message-index/migrations.js";
-import { MessageIndex } from "../../processors/message-index/processor.js";
-import type { DB } from "../../processors/message-index/schema.js";
-import { setServerWriter } from "../../processors/message-index/server-writer.js";
-import { KeyBox } from "./bot-ai/index.js";
-import { PowerChatApiSubgraph } from "./stand-in-api.js";
-import { Door } from "./moderation.js";
 import { OUTGOING_NEEDS_KEY } from "./outgoing.js";
-import { OUTGOING_NAMESPACE, type OutgoingDB } from "./outgoing-store.js";
 import {
-  PROFILES_NAMESPACE,
-  type ProfilesDB,
-  setUpProfiles,
-} from "./profile-store.js";
+  ANN,
+  BOB,
+  CLEO,
+  DAN,
+  failure,
+  GUEST,
+  joinedAt,
+  PATH,
+  SECRET,
+  setUp,
+  type World,
+} from "./outgoing-stand-in.js";
 
-const { actions, reducer, utils } = ChatServer;
-const wallet = (digit: string) => "0x" + digit.repeat(40);
-const [ANN, BOB, CLEO, DAN] = ["a", "b", "c", "d"].map(wallet);
-const GUEST = "guest-12345678";
-const joinedAt = "2026-12-22T10:00:00.000Z";
-const SECRET = "a secret of theirs";
-const PATH = "/hooks/token-nobody-may-see";
-
-/** Ann and Bob are administrators, Cleo and a guest are members, Dan isn't. */
-const chatOf = (general: string) =>
-  [
-    actions.addRole({
-      id: "admin",
-      name: "Admin",
-      color: "#fff",
-      permissions: ["ADMINISTRATOR"],
-      hoist: true,
-    }),
-    actions.addMember({ id: ANN, name: "Ann", joinedAt }),
-    actions.addMember({ id: BOB, name: "Bob", joinedAt }),
-    actions.addMember({ id: CLEO, name: "Cleo", joinedAt }),
-    actions.addMember({ id: GUEST, name: "Gus", joinedAt }),
-    actions.addMember({ id: "bot:1", name: "Robo", joinedAt }),
-    actions.assignRole({ memberId: ANN, roleId: "admin" }),
-    actions.assignRole({ memberId: BOB, roleId: "admin" }),
-    actions.addChannel({ id: general, name: "general", kind: "TEXT" }),
-    actions.addChannel({ id: `${general}-2`, name: "other", kind: "TEXT" }),
-    actions.addChannel({ id: `${general}-ops`, name: "ops", kind: "TEXT" }),
-    actions.setChannelPrivacy({ channelId: `${general}-ops`, private: true }),
-    actions.addChannel({ id: `${general}-v`, name: "talk", kind: "VOICE" }),
-  ].reduce((doc, action) => {
-    const next = reducer(doc, action);
-    expect(next.operations.global.at(-1)?.error).toBeUndefined();
-    return next;
-  }, utils.createDocument());
-
-const compiled = compileSubgraph<
-  PowerChatApiSubgraph,
-  Context,
-  GraphQLResolveInfo
->({
-  name: "power-chat-api",
-  entries: PowerChatApiSubgraph.getSchema(createSubgraphEntryBuilders()),
-});
-
-const cleanUp: Array<() => Promise<unknown> | void> = [];
-afterEach(async () => {
-  for (const task of cleanUp.splice(0).reverse()) await task();
-  vi.restoreAllMocks();
-  vi.unstubAllEnvs();
-});
-
-/** What the service reads in a delivery. */
-type Body = {
-  event: string;
-  text: string;
-  author: { id: string; name: string };
-  conversation: string;
-  isFollowUp: boolean;
-  inReplyTo: { text: string; author: string } | null;
-  message: { id: string; url: string | null };
-  answerUrl: string;
-};
-type Got = { url: string; headers: IncomingHttpHeaders; raw: Buffer };
-
-/** A service on this computer that answers as it is told. */
-async function service() {
-  const got: Got[] = [];
-  const answers: Array<number | "never" | { to: string }> = [];
-  const server = createServer((request, response) => {
-    const chunks: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => chunks.push(chunk));
-    request.on("end", () => {
-      got.push({
-        url: request.url ?? "",
-        headers: request.headers,
-        raw: Buffer.concat(chunks),
-      });
-      const answer = answers.shift() ?? 202;
-      if (answer === "never") request.socket.destroy();
-      else if (typeof answer === "number") {
-        response.writeHead(answer).end("the service's own secret words");
-      } else response.writeHead(302, { location: answer.to }).end();
-    });
-  });
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  cleanUp.push(() => {
-    server.closeAllConnections();
-    server.close();
-  });
-  const host = `127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const bodies = () => got.map(({ raw }) => JSON.parse(raw.toString()) as Body);
-  return { got, bodies, answers, host, address: `http://${host}${PATH}` };
-}
-
-let worlds = 0;
-async function setUp({
-  policy = "DOCUMENT_PERMISSIONS",
-  baseUrl = "https://chat.example/api/@froid1911/power-chat",
-} = {}) {
-  const to = await service();
-  vi.stubEnv("POWER_CHAT_WEBHOOK_HOSTS", to.host);
-  const general = `general-${++worlds}`;
-  const store = createTestRelationalDb();
-  const raw = await store.createNamespace<DB>(MessageIndex.getNamespace("x"));
-  await up(raw);
-  const profiles = await store.createNamespace<ProfilesDB>(PROFILES_NAMESPACE);
-  await setUpProfiles(profiles);
-
-  const documents = new Map<string, PHDocument>();
-  const jobs: unknown[] = [];
-  const done = (job: unknown) => ({
-    id: String(jobs.push(job) - 1),
-    status: "PENDING",
-  });
-  const writer = {
-    execute: vi.fn((id: string, _branch: string, list: never[]) => {
-      let doc = documents.get(id);
-      if (!doc) return Promise.reject(new Error(`Document not found: ${id}`));
-      const outcomes = list.map((action) => {
-        doc = MessageBucket.reducer(doc as never, action);
-        const error = doc.operations.global.at(-1)?.error;
-        return { kind: error ? "rejected" : "applied", message: error };
-      });
-      documents.set(id, doc);
-      return Promise.resolve(
-        done({ status: "READ_READY", result: { actions: outcomes } }),
-      );
-    }),
-    createInDrive: vi.fn((_driveId: string, document: PHDocument) => {
-      documents.set(document.header.id, document);
-      return Promise.resolve({
-        ...done({ status: "READ_READY", result: { actions: [] } }),
-        documentId: document.header.id,
-      });
-    }),
-  };
-  setServerWriter(writer as never);
-  const read = {
-    get: (id: string) => {
-      if (id === "drive") {
-        return Promise.resolve({ header: { id, slug: "our-team" } });
-      }
-      const document = documents.get(id) ?? world.chats.get(id);
-      return document
-        ? Promise.resolve(document)
-        : Promise.reject(new Error(`Document not found: ${id}`));
-    },
-    newDocument: () => Promise.resolve(MessageBucket.utils.createDocument()),
-    waitForJob: (id: string) => Promise.resolve(jobs[Number(id)]),
-    getJobStatus: (id: string) => Promise.resolve(jobs[Number(id)]),
-  };
-  const world = {
-    chats: new Map<string, ReturnType<typeof chatOf>>([
-      ["team", chatOf(general)],
-      ["others", chatOf(`${general}-others`)],
-    ]),
-    banned: new Set<string>(),
-    heardByBots: vi.fn(),
-  };
-  const loadServer = (_read: unknown, id: string) => {
-    const document = world.chats.get(id);
-    if (!document) {
-      return Promise.reject(new Error(`Document not found: ${id}`));
-    }
-    const state = document.state.global;
-    return Promise.resolve({
-      id,
-      state,
-      version: 2,
-      document,
-      conversation: null,
-    });
-  };
-  /** Another server beside it, or the same one after a restart. */
-  const start = (box = true, relationalDb = store) => {
-    const api = Object.create(
-      PowerChatApiSubgraph.prototype,
-    ) as PowerChatApiSubgraph;
-    for (const [key, value] of Object.entries({
-      authorizationService: {
-        config: { policy, admins: [] },
-        canRead: () => Promise.resolve(true),
-      },
-      relationalDb,
-      door: new Door(() =>
-        Promise.resolve({ banned: world.banned, guests: true }),
-      ),
-      index: () => MessageIndex.query("x", store),
-      profiles: () => Promise.resolve(profiles),
-      serverDriveId: () => Promise.resolve("drive"),
-      isConversation: () => Promise.resolve(false),
-      assertCanRead: () => Promise.resolve(),
-      cameIn: () => Promise.resolve(),
-      archiveDriveId: () => Promise.resolve("archive"),
-      mirrorChannel: () => Promise.resolve(),
-      catchingUp: { stored: () => undefined },
-      loadServer,
-      glance: (id: string) => loadServer(null, id),
-      clientsOf: () => ({ read }),
-      notifyOf: () => undefined,
-      lockouts: { shutOut: () => Promise.resolve(false) },
-      letIn: () => Promise.resolve(),
-      http: { baseUrl },
-      answersPath: "/answers",
-      bots: { heard: world.heardByBots },
-    })) {
-      Object.defineProperty(api, key, { value, writable: true });
-    }
-    api.outgoing.start(
-      box
-        ? KeyBox.from({ PH_WORKFLOWS_SECRETS_MASTER_KEY: "ab".repeat(32) })
-        : null,
-    );
-    cleanUp.push(() => api.outgoing.stop());
-    return api;
-  };
-  const current = { api: start() };
-
-  const clients = {
-    read,
-    write: {
-      execute: async (id: string, branch: string, list: never[]) => {
-        const { id: jobId } = await writer.execute(id, branch, list);
-        const job = { job: jobs[Number(jobId)] };
-        return {
-          jobId,
-          written: Promise.resolve(job),
-          readable: Promise.resolve(job),
-        };
-      },
-      create: async (document: PHDocument, driveId: string) => {
-        const made = await writer.createInDrive(driveId, document);
-        const job = Promise.resolve({ job: jobs[Number(made.id)] });
-        return { documentId: made.documentId, written: job, readable: job };
-      },
-      isDocumentIdTaken: () => Promise.resolve(true),
-    },
-  };
-  const ask = async <T = unknown>(
-    name: string,
-    address: string | undefined,
-    args: Record<string, unknown>,
-  ): Promise<T> => {
-    const binding = [...compiled.bindings.values()].find(
-      (one) => "fieldName" in one && one.fieldName === name,
-    );
-    if (binding?.kind !== "query" && binding?.kind !== "mutation") {
-      throw new Error(`no call ${name}`);
-    }
-    return (await binding.resolve({
-      parent: undefined,
-      args,
-      request: {
-        user: address ? { address } : undefined,
-        clients,
-      } as unknown as Context,
-      info: {} as GraphQLResolveInfo,
-      subgraph: current.api,
-    })) as T;
-  };
-  const input = {
-    name: "The fleet",
-    word: "fleet",
-    channelIds: [general],
-    address: to.address,
-    secret: SECRET,
-  };
-  const make = (more: Record<string, unknown> = {}, who = ANN) =>
-    ask<{ id: string }>("powerChatCreateOutgoingWebhook", who, {
-      serverId: "team",
-      userId: who,
-      input: { ...input, ...more },
-    });
-  const change = (id: string, more: Record<string, unknown>, who = ANN) =>
-    ask("powerChatUpdateOutgoingWebhook", who, {
-      serverId: "team",
-      userId: who,
-      webhookId: id,
-      input: more,
-    });
-  /** Posts as someone signed in, or only as someone who says who they are. */
-  const post = async (
-    content: string,
-    {
-      as = ANN,
-      signedIn = true,
-      ...more
-    }: {
-      as?: string;
-      signedIn?: boolean;
-      replyToId?: string;
-      channelId?: string;
-      serverId?: string;
-    } = {},
-  ) => {
-    const message = await ask("powerChatPost", signedIn ? as : undefined, {
-      serverId: "team",
-      channelId: general,
-      content,
-      authorId: as,
-      authorName: "Whoever",
-      ...more,
-    });
-    await current.api.outgoing.settled();
-    return message as { id: string };
-  };
-  const messages = () =>
-    [...documents.values()].flatMap(
-      (doc) =>
-        (doc as ReturnType<typeof MessageBucket.utils.createDocument>).state
-          .global.messages,
-    );
-  const db = () => store.createNamespace<OutgoingDB>(OUTGOING_NAMESPACE);
-  const deliveries = (webhookId: string) =>
-    ask<Array<Record<string, unknown>>>("powerChatOutgoingDeliveries", ANN, {
-      serverId: "team",
-      userId: ANN,
-      webhookId,
-    });
-  const answer = (url: string, text = "Done.", api = current.api) =>
-    api.outgoing.answer(url.split("/answers/")[1], {
-      raw: Buffer.from(text),
-      headers: {},
-      wait: false,
-    });
-  /** The clock goes on by so much, and the server looks what is due. */
-  let clock = 0;
-  const later = async (ms: number) => {
-    clock += ms;
-    const real = performance.timeOrigin + performance.now();
-    vi.spyOn(Date, "now").mockReturnValue(Math.round(real) + clock);
-    await current.api.outgoing.sendDue();
-    await current.api.outgoing.settled();
-  };
-  return {
-    ...{ to, general, store, world, documents, writer, current, start },
-    ...{ ask, input, make, change, post, messages, db, deliveries },
-    ...{ answer, later },
-  };
-}
-
-const failure = async (task: Promise<unknown>) => {
-  try {
-    await task;
-    return null;
-  } catch (error) {
-    const { extensions, message } = error as {
-      extensions?: { code?: string };
-      message: string;
-    };
-    return extensions?.code ?? message;
-  }
-};
+const { actions, reducer } = ChatServer;
 
 describe("what goes out", () => {
   it("is a message that starts with the word, as the contract says", async () => {
@@ -392,7 +32,11 @@ describe("what goes out", () => {
       "x-hub-signature-256": `sha256=${createHmac("sha256", SECRET).update(raw).digest("hex")}`,
     });
     const [body] = to.bodies();
+    const { sentAt, expiresAt } = body;
+    expect(Date.parse(expiresAt) - Date.parse(sentAt)).toBe(15 * 60_000);
     expect(body).toEqual({
+      ...{ version: 1, bot: { id, name: "The fleet" }, reason: "mention" },
+      ...{ sentAt, expiresAt },
       event: "message",
       delivery: headers["x-powerchat-delivery"],
       text: "fix the login test\nin power-chat",
@@ -636,6 +280,7 @@ describe("whose webhook it is", () => {
       "outgoing_webhooks",
       "outgoing_deliveries",
       "outgoing_talks",
+      "write_requests",
     ] as const) {
       expect(await db.selectFrom(table).selectAll().execute()).toEqual([]);
     }
@@ -745,7 +390,6 @@ describe("whose webhook it is", () => {
     ).toEqual([]);
   });
 });
-type World = Awaited<ReturnType<typeof setUp>>;
 
 describe("what people see of it", () => {
   it("is who listens in a channel that they see", async () => {

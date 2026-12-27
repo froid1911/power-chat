@@ -712,17 +712,17 @@ A test has `"event": "test"` and no address to answer at. `message.url` opens th
 curl --data-binary 'The test is fixed.' "$ANSWER_URL"
 ```
 
-It takes what an [incoming webhook](#webhooks) takes: plain text, `{"text": "…"}`, and the forms of Discord and Slack, of the same size. The address is good for this one message, for 7 days and 30 answers, and for nothing else. Whoever has it can use it, so don't pass it on. A name with an @ in an answer notifies nobody. An answer is refused with `403` and the reason once the message was deleted, the bot is paused or silent, or answers are switched off.
+It takes what an [incoming webhook](#webhooks) takes: plain text, `{"text": "…"}`, and the forms of Discord and Slack, of the same size. The address is good for this one message, for 7 days and 30 answers, and for nothing else. Whoever has it can use it, so don't pass it on. A name with an @ in an answer notifies nobody. An answer is refused with `403` and the reason if the message was deleted, the person who asked was banned or has left the chat, the bot is paused or silent, or answers are switched off.
 
 **When it doesn't arrive.** The service has 10 seconds and should answer with any `2xx`. If it doesn't answer, or says `408`, `429` or `5xx`, the message is sent again after 20 seconds, 2 minutes and 10 minutes, also if the Switchboard restarts in between, but never later than 15 minutes after it was written. Anything else fails at once, a redirect too. In the end a reply says why, such as "This didn't arrive: the service answered 503." What the service itself wrote is never shown. If the message was deleted meanwhile, or the bot paused, it isn't sent again.
 
-| Limit                                  | What happens beyond it                              |
-| -------------------------------------- | --------------------------------------------------- |
-| 30 messages a minute for each bot      | They aren't sent; a reply says so once a minute.    |
-| 10 messages a minute for each person   | The same                                            |
-| 60 answers a minute for each bot       | `429`, to come back in 10 seconds                   |
-| 30 answers to a message, within 7 days | `403`                                               |
-| 90 days for a talk                     | A reply to something older doesn't go out any more. |
+| Limit                                  | What happens beyond it                                              |
+| -------------------------------------- | ------------------------------------------------------------------- |
+| 30 messages a minute for each bot      | They aren't sent; a reply says so once a minute.                    |
+| 10 messages a minute for each person   | The same                                                            |
+| 60 answers a minute for each bot       | `429`, to come back in 10 seconds                                   |
+| 30 answers to a message, within 7 days | `403`, or `503` while it's unclear whether some answers were stored |
+| 90 days for a talk                     | A reply to something older doesn't go out any more.                 |
 
 **Which addresses it takes.** Only `https`, on port 443 or one above 1023, without a password in it, and only public ones: the name is looked up when it is entered and again each time something is sent, so an address that later leads into the server's own network is refused. What `POWER_CHAT_WEBHOOK_HOSTS` names is the one exception. The address often has a password or token in it, so it is stored sealed and never shown again, only its host. It isn't in a log, an error or the list of deliveries either.
 

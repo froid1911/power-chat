@@ -31,6 +31,7 @@ import {
   type WebhooksDB,
 } from "../webhook-store.js";
 import { Webhooks } from "../webhooks.js";
+import { NotStored } from "../write-requests.js";
 import type { ServerActs } from "./server-acts.js";
 
 /** What {@link HookHost} needs of the rest of the chat. */
@@ -162,7 +163,7 @@ export class HookHost {
       canPost: () => serverWriter() !== undefined,
       post: async ({ replyToId, ...message }) => {
         const clients = this.deps.ownWriter.unasked();
-        if (!clients) throw new Error("the archive drive isn't ready");
+        if (!clients) throw new NotStored("the archive drive isn't ready");
         if (
           message.mayBeThere &&
           (await this.deps.finding.findMessage(message.id))

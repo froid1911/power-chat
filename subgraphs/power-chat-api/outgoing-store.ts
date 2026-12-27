@@ -4,7 +4,14 @@
  * service. In the API's own namespace, as {@link file://./webhook-store.ts}
  * says why. Addresses and secrets are only in here sealed.
  */
-import type { IRelationalDb } from "@powerhousedao/shared/processors";
+import type { Kysely } from "kysely";
+import { webhookAuthor } from "./webhook-author.js";
+import {
+  forgetOldRequests,
+  removeRequestsOf,
+  setUpWriteRequests,
+  type WriteRequestsDB,
+} from "./write-requests-store.js";
 
 export const OUTGOING_NAMESPACE = "power-chat-outgoing";
 
@@ -13,7 +20,7 @@ export type Who = (typeof WHO)[number];
 export const OUTGOING_RESULTS = ["WAITING", "SENT", "FAILED"] as const;
 export type OutgoingResult = (typeof OUTGOING_RESULTS)[number];
 
-export interface OutgoingDB {
+export interface OutgoingDB extends WriteRequestsDB {
   outgoing_webhooks: {
     id: string;
     server_id: string;
@@ -39,6 +46,8 @@ export interface OutgoingDB {
     created_at: string;
     last_at: string | null;
     last_result: OutgoingResult | null;
+    /** What it is for, for people. */
+    purpose: string | null;
   };
   outgoing_deliveries: {
     /** What the service gets as x-powerchat-delivery, with each try. */
@@ -57,10 +66,18 @@ export interface OutgoingDB {
     proved: boolean;
     /** The message that the talk began with. */
     root_id: string | null;
-    /** While it waits: when it is due, or when its sender must have given up. */
+    /**
+     * While it waits: when it is due, or when its sender must have given up.
+     * Once it is over: when to say so in the chat, null when that is done.
+     */
     next_at: string | null;
     /** While it waits: what is sent. Sealed, for the address to answer at. */
     body_sealed: string | null;
+    /**
+     * The id of the note that says it didn't arrive. By chance, so that no
+     * member can write a message with it first. Null in rows of 1.18.6.
+     */
+    note_id: string | null;
   };
   outgoing_talks: {
     message_id: string;
@@ -71,10 +88,13 @@ export interface OutgoingDB {
     /** How many answers a person's message got. */
     answers: number;
     at: string;
+    /** An answer's: the person's message that it counts for. Null in old rows. */
+    counts_for: string | null;
   };
 }
 
-type Db = IRelationalDb<OutgoingDB>;
+/** The tables, or the same inside a transaction. */
+type Db = Kysely<OutgoingDB>;
 export type OutgoingRow = OutgoingDB["outgoing_webhooks"];
 export type OutgoingDeliveryRow = OutgoingDB["outgoing_deliveries"];
 export type TalkRow = OutgoingDB["outgoing_talks"];
@@ -157,6 +177,20 @@ export async function setUpOutgoing(db: Db): Promise<void> {
     .addColumn("answers", "integer", (col) => col.notNull())
     .addColumn("at", "varchar(32)", (col) => col.notNull())
     .execute();
+  // These came later: the tables may be there without them.
+  await db.schema
+    .alterTable("outgoing_webhooks")
+    .addColumn("purpose", "text", (col) => col.ifNotExists())
+    .execute();
+  await db.schema
+    .alterTable("outgoing_talks")
+    .addColumn("counts_for", "varchar(64)", (col) => col.ifNotExists())
+    .execute();
+  await db.schema
+    .alterTable("outgoing_deliveries")
+    .addColumn("note_id", "varchar(64)", (col) => col.ifNotExists())
+    .execute();
+  await setUpWriteRequests(db);
 }
 
 // ── webhooks ──────────────────────────────────────────────────────────────
@@ -208,6 +242,7 @@ export async function removeOutgoing(db: Db, id: string): Promise<void> {
     .where("webhook_id", "=", id)
     .execute();
   await db.deleteFrom("outgoing_talks").where("webhook_id", "=", id).execute();
+  await removeRequestsOf(db, webhookAuthor(id));
 }
 
 export async function serversWithOutgoing(db: Db): Promise<string[]> {
@@ -221,13 +256,26 @@ export async function serversWithOutgoing(db: Db): Promise<string[]> {
 
 // ── deliveries ────────────────────────────────────────────────────────────
 
-/** Writes a delivery down. Those that wait are never pushed off the list. */
+/**
+ * Writes a delivery down, false when it is there already. Those that wait, or
+ * that the chat has still to hear of, are never pushed off the list.
+ */
 export async function addDelivery(
   db: Db,
   row: OutgoingDeliveryRow,
-): Promise<void> {
-  await db.insertInto("outgoing_deliveries").values(row).execute();
-  await noteLast(db, row);
+): Promise<boolean> {
+  const added = await db.transaction().execute(async (trx) => {
+    const isNew = await trx
+      .insertInto("outgoing_deliveries")
+      .values(row)
+      .onConflict((oc) => oc.column("id").doNothing())
+      .returning("id")
+      .executeTakeFirst();
+    if (!isNew) return false;
+    await noteLast(trx, row);
+    return true;
+  });
+  if (!added) return false;
   const newest = await db
     .selectFrom("outgoing_deliveries")
     .select("id")
@@ -236,17 +284,19 @@ export async function addDelivery(
     .orderBy("id", "desc")
     .limit(MAX_DELIVERIES)
     .execute();
-  if (newest.length < MAX_DELIVERIES) return;
+  if (newest.length < MAX_DELIVERIES) return true;
   await db
     .deleteFrom("outgoing_deliveries")
     .where("webhook_id", "=", row.webhook_id)
     .where("result", "!=", "WAITING")
+    .where("next_at", "is", null)
     .where(
       "id",
       "not in",
       newest.map(({ id }) => id),
     )
     .execute();
+  return true;
 }
 
 const noteLast = (
@@ -278,7 +328,10 @@ export function outgoingDeliveriesOf(
     .execute();
 }
 
-/** Those that are due, the longest first. */
+/**
+ * Those that are due, the longest first: to be sent, or, when they are over,
+ * to be told of in the chat.
+ */
 export function dueDeliveries(
   db: Db,
   now: number,
@@ -287,7 +340,7 @@ export function dueDeliveries(
   return db
     .selectFrom("outgoing_deliveries")
     .selectAll()
-    .where("result", "=", "WAITING")
+    .where("result", "in", OUTGOING_RESULTS)
     .where("next_at", "<=", new Date(now).toISOString())
     .orderBy("next_at", "asc")
     .limit(most)
@@ -315,23 +368,61 @@ export function claimDelivery(
     .executeTakeFirst();
 }
 
-/** What a try came to. False when it is over already, or gone. */
+/**
+ * What a try came to. Undefined when it is over already, when it is gone, or
+ * when a later try has begun: this one took too long, and what it says
+ * doesn't count any more.
+ */
 export async function endTry(
   db: Db,
   row: OutgoingDeliveryRow,
   change: Pick<OutgoingDeliveryRow, "result" | "status" | "reason" | "next_at">,
-): Promise<boolean> {
+): Promise<OutgoingDeliveryRow | undefined> {
   const isOver = change.result !== "WAITING";
-  const changed = await db
+  return db.transaction().execute(async (trx) => {
+    const changed = await trx
+      .updateTable("outgoing_deliveries")
+      .set({ ...change, ...(isOver && { body_sealed: null }) })
+      .where("id", "=", row.id)
+      .where("result", "=", "WAITING")
+      .where("tries", "=", row.tries)
+      .returningAll()
+      .executeTakeFirst();
+    if (changed) await noteLast(trx, changed);
+    return changed;
+  });
+}
+
+/**
+ * Takes one that is over, to say so in the chat. Undefined when another
+ * server was faster. Should this one stop first, it is due again after `until`.
+ */
+export function claimTelling(
+  db: Db,
+  row: OutgoingDeliveryRow,
+  until: number,
+): Promise<OutgoingDeliveryRow | undefined> {
+  return db
     .updateTable("outgoing_deliveries")
-    .set({ ...change, ...(isOver && { body_sealed: null }) })
+    .set({ next_at: new Date(until).toISOString() })
     .where("id", "=", row.id)
-    .where("result", "=", "WAITING")
-    .returning("id")
+    .where("result", "!=", "WAITING")
+    .where("next_at", "=", row.next_at)
+    .returningAll()
     .executeTakeFirst();
-  if (!changed) return false;
-  await noteLast(db, { ...row, result: change.result });
-  return true;
+}
+
+/** The chat knows what became of it. */
+export async function endTelling(
+  db: Db,
+  { id }: OutgoingDeliveryRow,
+): Promise<void> {
+  await db
+    .updateTable("outgoing_deliveries")
+    .set({ next_at: null })
+    .where("id", "=", id)
+    .where("result", "!=", "WAITING")
+    .execute();
 }
 
 // ── talks ─────────────────────────────────────────────────────────────────
@@ -358,7 +449,7 @@ export async function addToTalk(db: Db, row: TalkRow): Promise<void> {
 /** Counts one more answer to a message; false when it had `most`. */
 export async function countAnswer(
   db: Db,
-  { message_id, webhook_id }: TalkRow,
+  { message_id, webhook_id }: Pick<TalkRow, "message_id" | "webhook_id">,
   most: number,
 ): Promise<boolean> {
   const counted = await db
@@ -372,10 +463,10 @@ export async function countAnswer(
   return counted !== undefined;
 }
 
-/** Takes the count back, for an answer that couldn't be stored. */
+/** Gives a place among the answers to a message back. */
 export async function uncountAnswer(
   db: Db,
-  { message_id }: TalkRow,
+  { message_id }: Pick<TalkRow, "message_id">,
 ): Promise<void> {
   await db
     .updateTable("outgoing_talks")
@@ -383,6 +474,20 @@ export async function uncountAnswer(
     .where("message_id", "=", message_id)
     .where("answers", ">", 0)
     .execute();
+}
+
+/** Takes an answer that surely wasn't stored out of the talk, and its count. */
+export async function removeAnswer(
+  db: Db,
+  answerId: string,
+  said: Pick<TalkRow, "message_id">,
+): Promise<void> {
+  await db
+    .deleteFrom("outgoing_talks")
+    .where("message_id", "=", answerId)
+    .where("kind", "=", "ANSWER")
+    .execute();
+  await uncountAnswer(db, said);
 }
 
 /** Forgets what is from long ago, and what belongs to webhooks that are gone. */
@@ -414,4 +519,5 @@ export async function forgetOldOutgoing(db: Db, now: number): Promise<void> {
       ]),
     )
     .execute();
+  await forgetOldRequests(db, now);
 }

@@ -1,7 +1,7 @@
 /** Checks what an administrator sets for a webhook that goes out. */
 import { nameKey } from "../../document-models/chat-server/v2/names.js";
 import { meansAll, meansThem } from "../../editors/power-chat/lib/mentions.js";
-import { refused } from "./bots/input.js";
+import { line, refused } from "./bots/input.js";
 import type { Named } from "./bots/text.js";
 import type { Who } from "./outgoing-store.js";
 import {
@@ -24,9 +24,11 @@ export type OutgoingInput = {
   people?: readonly string[] | null;
   answers?: boolean | null;
   paused?: boolean | null;
+  purpose?: string | null;
 };
 
 const MAX_ADDRESS = 2000;
+const MAX_PURPOSE = 80;
 const MAX_PEOPLE = 500;
 const PERSON = /^0x[0-9a-f]{40}$/;
 
@@ -97,6 +99,18 @@ export function checkedPeople(
     );
   }
   return ids;
+}
+
+/** What it is for, in one line, as long as an AI bot's. An empty one is none. */
+export function checkedPurpose(given: string): string | null {
+  const purpose = line(given);
+  if (purpose.length > MAX_PURPOSE) {
+    throw refused(
+      `Say in at most ${MAX_PURPOSE} characters what it is for.`,
+      "INVALID_PURPOSE",
+    );
+  }
+  return purpose || null;
 }
 
 /** An empty one is none. */
