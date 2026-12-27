@@ -114,6 +114,12 @@ it("has a command whose answer the server takes", async () => {
   expect(messages().at(-1)?.content).toBe("The test is **fixed**.");
 });
 
+/** It shows what it reads along. */
+const READING = PROGRAM.replace(
+  "async function overheard(message, channel) {}",
+  'async function overheard({ text }, { name }) { console.log(name + ": " + text); }',
+);
+
 const hasBun = spawnSync("bun", ["--version"]).status === 0;
 const node = /node[^/]*$/.test(process.execPath) ? process.execPath : "node";
 
@@ -122,10 +128,10 @@ describe.each([
   { by: "Bun", command: "bun", can: hasBun },
 ])("the program to copy, with $by", ({ command, can }) => {
   /** Runs exactly the text that is shown. */
-  async function run(secret = SECRET) {
+  async function run(secret = SECRET, text = PROGRAM) {
     const folder = mkdtempSync(join(tmpdir(), "connect-guide-"));
     cleanUp.push(() => rmSync(folder, { recursive: true, force: true }));
-    writeFileSync(join(folder, "bot.mjs"), PROGRAM);
+    writeFileSync(join(folder, "bot.mjs"), text);
     const child: ChildProcess = spawn(command, ["bot.mjs"], {
       cwd: folder,
       env: { PATH: process.env.PATH, PORT: "0", SECRET: secret },
@@ -239,6 +245,17 @@ describe.each([
       await vi.waitFor(() => expect(got).toHaveLength(4));
     },
   );
+
+  it.skipIf(!can)("has a place for what a bot reads along", async () => {
+    const { address, said } = await run("", READING);
+    const body = JSON.stringify(EXAMPLES.channel_message);
+    const { status } = await fetch(address, { method: "POST", body });
+    expect(status).toBe(200);
+    const [{ text }] = EXAMPLES.channel_message.messages;
+    await vi.waitFor(() => expect(said()).toContain(`general: ${text}`));
+    // It was no order.
+    expect(said()).not.toContain("Done,");
+  });
 
   it.skipIf(!can)("needs no secret, and stays up whatever comes", async () => {
     const { address, said } = await run("");

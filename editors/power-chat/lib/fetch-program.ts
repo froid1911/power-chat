@@ -23,6 +23,9 @@ if (!SERVER || !KEY) stop("SERVER and KEY are needed to start.");
 async function work(message) {
   return "Done, " + message.author.name + ". You wrote: " + message.text;
 }
+// Only for a bot that reads along in a channel: it gets all that people write
+// there. Nobody asked it anything, and nothing is answered.
+async function overheard(message, channel) {}
 // ===== END OF YOUR OWN CODE =====
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -165,5 +168,15 @@ for (;;) {
   for (const delivery of late) delete jobs[delivery];
   if (late.length > 0) await save();
   for (const delivery of fresh) if (jobs[delivery]) begin(delivery);
+  // These come once, and aren't kept: nobody waits for anything.
+  for (const { body } of events) {
+    const { event, delivery, channel, messages } = body;
+    if (event !== "channel_message" || !acknowledged.includes(delivery)) {
+      continue;
+    }
+    for (const message of messages) {
+      void overheard(message, channel).catch(console.error);
+    }
+  }
 }
 `;

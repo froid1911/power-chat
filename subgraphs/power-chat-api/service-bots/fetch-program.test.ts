@@ -208,6 +208,28 @@ it("does nothing twice when an order comes again", async () => {
   expect(calls.filter(({ path }) => path === "messages")).toHaveLength(2);
 });
 
+it("takes what the bot reads along for no order", async () => {
+  const world = await withKey();
+  const reading = COUNTED.replace(
+    "async function overheard(message, channel) {}",
+    'async function overheard({ text }, { name }) { console.log(name + ": " + text); }',
+  );
+  const { start, said, calls } = await computer(world, node, reading);
+  await world.ask("powerChatReadAlongOutgoingWebhook", ANN, {
+    ...{ serverId: "team", userId: ANN, webhookId: world.id },
+    ...{ channelId: world.general, on: true, isPrivate: false },
+  });
+  start();
+  const { id } = await world.post("Lunch?");
+  await vi.waitFor(() => expect(said()).toContain("general: Lunch?"), 20_000);
+  const events = await world.ask("powerChatOutgoingEvents", ANN, {
+    ...{ serverId: "team", userId: ANN, webhookId: world.id },
+  });
+  expect(events).toMatchObject([{ result: "SENT", messageId: id }]);
+  expect(said()).not.toContain("working");
+  expect(calls.filter(({ path }) => path === "messages")).toEqual([]);
+});
+
 it("takes a test and does nothing for it", async () => {
   const world = await withKey();
   const { start, said, calls } = await computer(world);

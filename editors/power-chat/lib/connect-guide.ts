@@ -60,6 +60,9 @@ const SECRET = process.env.SECRET ?? "";
 async function work(message) {
   return "Done, " + message.author.name + ". You wrote: " + message.text;
 }
+// Only for a bot that reads along in a channel: it gets all that people write
+// there. Nobody asked it anything, and nothing is answered.
+async function overheard(message, channel) {}
 // ===== END OF YOUR OWN CODE =====
 
 function isGenuine(raw, signature = "") {
@@ -113,6 +116,12 @@ async function take(request) {
     message = JSON.parse(raw.toString("utf8"));
   } catch {
     return 400;
+  }
+  if (message?.event === "channel_message") {
+    for (const one of message.messages) {
+      void overheard(one, message.channel).catch(console.error);
+    }
+    return 200;
   }
   // A test only wants to hear that it arrived.
   if (message?.event !== "message") return 200;
@@ -213,6 +222,11 @@ const REACHABLE =
 const unchecked = (who: string, { hasSecret }: Situation) =>
   `${who} ${hasSecret ? "So the secret you set protects nothing there" : "So leave the secret empty"}. Whoever knows the address can use it: treat it like a password.`;
 
+/** The program has a place for what a bot reads along. */
+const OVERHEARD: Step = {
+  say: "Only if you let the bot **read along** in a channel: what people write there comes to `overheard`, each message once. Leave it empty, and nothing happens with them.",
+};
+
 /** What is to be done here, for whoever makes the bot. */
 const hereSteps = (now: Situation): Step[] => [
   {
@@ -276,6 +290,9 @@ const serviceSteps = (now: Situation): Step[] => [
       },
   {
     say: "**Do nothing for a test.** Its `event` is `test`, and it has no `answerUrl`. Answer with `200`, and work only when `event` is `message`.",
+  },
+  {
+    say: "**Only if the bot reads along in a channel:** each message that people write there comes, too, with the `event` `channel_message`. Nobody asks for anything with it: it has no `text` and no `answerUrl` of its own, and what was written is in `messages`. It is sent once, without a second try. Skip it if you don't need it.",
   },
   {
     say: "**Do nothing twice.** The same message can come again, when your `200` got lost. It then has the same `delivery`. Remember the ones you had, and answer a second one with `200`, too.",
@@ -365,6 +382,7 @@ const program = (now: Situation): Guide => ({
         "Put your own code where it says so, in `work`. What it returns is the answer in the chat." +
         (now.answers ? "" : ` ${NO_ANSWERS} The program shows it on its own.`),
     },
+    OVERHEARD,
     now.hasSecret
       ? {
           say: "Start it with the same secret as here:",
@@ -540,6 +558,7 @@ const fetching = (now: Situation): Guide => ({
           ? ""
           : " Answers are off now, so the chat doesn't take it."),
     },
+    OVERHEARD,
     {
       say: "Start it with the key:",
       code: {
