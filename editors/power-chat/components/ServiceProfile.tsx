@@ -93,7 +93,7 @@ export function ServiceProfile({
           reply in such a talk, with the message they reply to.{" "}
           {reading.length > 0
             ? "Where it reads along, it also gets all else that people write."
-            : "It doesn't read along."}
+            : "It doesn't read along in any channel that you see."}
         </p>
         <dl className="space-y-1.5">
           {rows.map(([label, value]) => (

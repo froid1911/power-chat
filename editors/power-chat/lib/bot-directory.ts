@@ -346,6 +346,19 @@ export function readsAlongHint(
   bots: readonly KnownBot[],
   channelId: string,
   meId: string,
+  /** The last question for them failed: more may read along than are known. */
+  isUnsure = false,
+): string | null {
+  const known = whoReadsAlong(bots, channelId, meId);
+  if (!isUnsure) return known;
+  const unsure = "It can't be checked right now which bots read along here.";
+  return known ? `${known} ${unsure}` : unsure;
+}
+
+function whoReadsAlong(
+  bots: readonly KnownBot[],
+  channelId: string,
+  meId: string,
 ): string | null {
   const reading = bots.filter(
     (bot): bot is ServiceBot =>

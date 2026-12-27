@@ -60,14 +60,36 @@ it("stays the same until something changes, or without an answer", async () => {
   await book.look("s", seeing);
   const before = [book.known(), book.of("s")];
   await book.look("s");
+  expect(drawn).toHaveBeenCalledTimes(1);
   read.mockRejectedValueOnce(new Error("away"));
   await book.look("s");
   expect([book.known(), book.of("s")]).toEqual(before);
   expect(book.known()).toBe(before[0]);
-  expect(drawn).toHaveBeenCalledTimes(1);
   read.mockResolvedValueOnce(all());
   await book.look("s");
   expect(book.known().size).toBe(0);
+});
+
+it("says when it can't tell which services there are, until it can", async () => {
+  const read = vi.fn((): Promise<Directory> => Promise.resolve(all(fleet())));
+  const book = new BotBook(read);
+  const seen: boolean[] = [];
+  book.subscribe(() => seen.push(book.isUnsure("s")));
+  read.mockRejectedValueOnce(new Error("away"));
+  await book.look("s", seeing);
+  expect(book.isUnsure("s")).toBe(true);
+  await book.look("s");
+  expect(book.isUnsure("s")).toBe(false);
+  read.mockResolvedValueOnce({ bots: [fleet()], unread: ["SERVICE"] });
+  await book.look("s");
+  expect(seen).toEqual([true, false, false, true]);
+  // Those of an AI are another matter, and so is a server without services.
+  read.mockResolvedValueOnce({ bots: [fleet()], unread: ["AI"] });
+  await book.look("s");
+  expect(book.isUnsure("s")).toBe(false);
+  read.mockRejectedValueOnce(new Error("away"));
+  await book.look("s", { ...seeing, hasServices: false });
+  expect(book.isUnsure("s")).toBe(false);
 });
 
 it("believes the newer of two answers", async () => {
@@ -187,7 +209,8 @@ it("calls one unlisted once the services were read, and isn't among them", async
   book.subscribe(drawn);
   read.mockResolvedValue(all(ada()));
   await book.look("s");
-  expect(drawn).toHaveBeenCalledTimes(1);
+  // That it can tell them again, and what they are.
+  expect(drawn).toHaveBeenCalledTimes(2);
   expect(book.known().get("webhook:o1")).not.toHaveProperty("isUnread");
   // A failure later doesn't take back what was known.
   read.mockRejectedValue(new Error("away"));

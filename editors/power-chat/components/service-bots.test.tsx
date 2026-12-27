@@ -237,7 +237,9 @@ describe("its card", () => {
       "What you write to it goes to fleet.example.com , which Ana runs.",
     );
     expect(html).toContain("messages that begin with @fleet");
-    expect(html).toContain("It doesn&#x27;t read along.");
+    expect(html).toContain(
+      "It doesn&#x27;t read along in any channel that you see.",
+    );
     expect(html).toContain("Listens in #general");
   });
   it("tells whoever runs it so", async () => {

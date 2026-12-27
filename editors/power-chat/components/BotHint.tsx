@@ -1,6 +1,7 @@
 /**
- * Above the box: which bots read along in the channel, that what is written goes to somebody's service, or why the
- * bot that someone writes to won't answer here.
+ * Above the box: which bots read along in the channel, that what is written
+ * goes to somebody's service, or why the bot that someone writes to won't
+ * answer here.
  */
 import { useState } from "react";
 import type { BotFace, ChatMessage } from "../lib/api.js";
@@ -10,7 +11,7 @@ import {
   serviceHint,
 } from "../lib/bot-directory.js";
 import { botIdOf, isBot, botsMentioned, obstacleOf } from "../lib/bots.js";
-import { useBotsHere, useChat } from "../lib/chat.js";
+import { useBotsHere, useChat, useIsUnsureOfBots } from "../lib/chat.js";
 import { useBotFaces } from "../lib/profiles.js";
 import { webhookIdOf } from "../lib/webhooks.js";
 import { can, type Channel, type ServerState } from "../lib/server.js";
@@ -33,9 +34,10 @@ type Props = {
 export function BotHint(props: Props) {
   const { me } = useChat();
   const here = useBotsHere();
+  const isUnsure = useIsUnsureOfBots();
   // It is there before anybody writes, and stays: a note scrolls away.
   const reading =
-    props.channel && readsAlongHint(here, props.channel.id, me.id);
+    props.channel && readsAlongHint(here, props.channel.id, me.id, isUnsure);
   return (
     <>
       {reading && (

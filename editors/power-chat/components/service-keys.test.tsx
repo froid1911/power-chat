@@ -349,6 +349,12 @@ describe("for members", () => {
     );
     expect(line([reads, pushes], "plans")).toMatch(/^Scout reads along/);
     expect(line([fleet(), fleet({ readsAlongIn: [] })])).toBeNull();
+    // A line that is missing would say that nobody does.
+    const unsure = "It can't be checked right now which bots read along here.";
+    expect(readsAlongHint([], "general", TOM, true)).toBe(unsure);
+    expect(readsAlongHint([reads], "general", TOM, true)).toBe(
+      `${line([reads])} ${unsure}`,
+    );
     // It gets this one, although it isn't written to it.
     const inside = (of: ServiceBot) =>
       serviceHint("ask @fleet about it", null, [of], "general", TOM);
@@ -367,7 +373,9 @@ describe("for members", () => {
     expect(card(reads)).toContain("reads along in #general");
     expect(card(reads)).toContain("every message that people write there");
     expect(card(reads)).not.toContain("doesn't read along");
-    expect(card(fleet())).toContain("It doesn't read along.");
+    expect(card(fleet())).toContain(
+      "It doesn't read along in any channel that you see.",
+    );
   });
   it("offers none in a channel that is closed to it, and says why", () => {
     const quiet = fleet({ quietChannelIds: ["general"] });

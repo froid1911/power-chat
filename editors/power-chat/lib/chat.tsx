@@ -956,6 +956,12 @@ export function useBotsHere(): readonly KnownBot[] {
   return useSyncExternalStore(bots.subscribe, () => bots.of(serverId));
 }
 
+/** Whether it can't be told right now which services listen here. */
+export function useIsUnsureOfBots(): boolean {
+  const { bots, serverId } = useChat();
+  return useSyncExternalStore(bots.subscribe, () => bots.isUnsure(serverId));
+}
+
 /** Those that somebody's service answers for in a channel; none without one. */
 export function useServicesIn(channelId: string | null): ServiceBot[] {
   const here = useBotsHere();

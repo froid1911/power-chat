@@ -39,6 +39,8 @@ export class BotBook {
   private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
   /** The chats whose services were read once; what others have isn't known. */
   private readonly haveServices = new Set<string>();
+  /** The chats whose services couldn't be read when it asked last. */
+  private readonly unsure = new Set<string>();
 
   constructor(
     private readonly read: (
@@ -57,6 +59,11 @@ export class BotBook {
   /** The bots of one chat; the same list until one of them changes. */
   of(serverId: string): readonly KnownBot[] {
     return this.chats.get(serverId) ?? NONE;
+  }
+
+  /** Whether what it knows of a chat's services may be wrong by now. */
+  isUnsure(serverId: string): boolean {
+    return this.unsure.has(serverId);
   }
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -88,6 +95,12 @@ export class BotBook {
     if (this.asked.get(serverId) !== nth) return;
     if (!read || read.unread.length > 0) this.lookAgain(serverId);
     else this.failed.delete(serverId);
+    const wasUnsure = this.unsure.has(serverId);
+    if (seeing.hasServices && (!read || read.unread.includes("SERVICE")))
+      this.unsure.add(serverId);
+    else this.unsure.delete(serverId);
+    // What is known of the bots stays the same objects.
+    if (wasUnsure !== this.unsure.has(serverId)) this.notify();
     if (!read) return;
     const { bots, unread } = read;
     const isFirst =
@@ -160,6 +173,10 @@ export class BotBook {
         bot.kind === "AI" ? [[bot.id, bot] as const] : [],
       ),
     );
+    this.notify();
+  }
+
+  private notify(): void {
     for (const listener of [...this.listeners]) listener();
   }
 }
