@@ -237,6 +237,8 @@ export const PowerChatOutgoingWebhook = ph.object("PowerChatOutgoingWebhook", {
     picture: ph.String(),
     /** Without the @. */
     word: ph.String({ required: true }),
+    /** What it is for, in a line; null where nobody has said. */
+    purpose: ph.String(),
     /** Those of its channels that are still there. */
     channelIds: ph.list(ph.String({ required: true }), { required: true }),
     /** The address itself is never given out again. */
@@ -307,6 +309,8 @@ export const PowerChatOutgoingHere = ph.object("PowerChatOutgoingHere", {
     color: ph.String(),
     picture: ph.String(),
     word: ph.String({ required: true }),
+    /** What it is for, in a line; null where nobody has said. */
+    purpose: ph.String(),
     host: ph.String({ required: true }),
     who: ph.ref(PowerChatOutgoingWho, { required: true }),
     /** Whether the caller's messages go out. */
@@ -322,6 +326,8 @@ export const PowerChatOutgoingInput = ph.input("PowerChatOutgoingInput", {
     name: ph.String(),
     /** 2 to 24 letters from a to z, digits or -, without the @. */
     word: ph.String(),
+    /** What it is for, in a line. An empty one takes it away. */
+    purpose: ph.String(),
     color: ph.String(),
     /** A PNG, JPEG or WebP of at most 48 KB, as a data URL. */
     picture: ph.String(),
@@ -754,6 +760,66 @@ export const PowerChatBotFace = ph.object("PowerChatBotFace", {
     textsGoTo: ph.String(),
     /** The model that answers, such as "Claude Haiku 5.5". */
     modelName: ph.String(),
+  },
+});
+
+export const PowerChatBotKind = ph.enum("PowerChatBotKind", {
+  description:
+    "Who answers for a bot: an AI, or somebody's own service, to which an outgoing webhook takes its messages.",
+  values: ["AI", "SERVICE"],
+});
+
+export const PowerChatListedBot = ph.object("PowerChatListedBot", {
+  description:
+    "A bot as the caller may know it, whoever answers for it. What only one kind has is empty for the other.",
+  fields: {
+    kind: ph.ref(PowerChatBotKind, { required: true }),
+    /** As messages name their author: `bot:` or `webhook:`, and more. */
+    id: ph.String({ required: true }),
+    name: ph.String({ required: true }),
+    color: ph.String(),
+    /** A data URL. */
+    picture: ph.String(),
+    /** What calls it, without the @. */
+    handle: ph.String({ required: true }),
+    /** Empty where nobody has said. */
+    purpose: ph.String({ required: true }),
+    owner: ph.String({ required: true }),
+    ownerName: ph.String({ required: true }),
+    awake: ph.Boolean({ required: true }),
+    /** Why not, for people. */
+    awayWhy: ph.String(),
+    /** Whether the caller may ask it in one of these channels. */
+    mayAsk: ph.Boolean({ required: true }),
+    /** Where it listens, but only the channels that the caller sees. */
+    channelIds: ph.list(ph.String({ required: true }), { required: true }),
+    /**
+     * Such as "Anthropic, through OpenRouter", or the host of a service. A
+     * host is only for those who see one of its channels.
+     */
+    textsGoTo: ph.String(),
+    /** Only for SERVICE: whom it takes messages of. */
+    who: ph.ref(PowerChatOutgoingWho),
+    /** This and the rest: only for AI, as in PowerChatBotFace. */
+    examples: ph.list(ph.String({ required: true }), { required: true }),
+    directMessages: ph.Boolean({ required: true }),
+    quietChannelIds: ph.list(ph.String({ required: true }), {
+      required: true,
+    }),
+    apps: ph.list(ph.String({ required: true }), { required: true }),
+    modelName: ph.String(),
+  },
+});
+
+export const PowerChatBotDirectory = ph.object("PowerChatBotDirectory", {
+  fields: {
+    bots: ph.list(ph.ref(PowerChatListedBot, { required: true }), {
+      required: true,
+    }),
+    /** The kinds that couldn't be read just now, and so are missing. */
+    unread: ph.list(ph.ref(PowerChatBotKind, { required: true }), {
+      required: true,
+    }),
   },
 });
 

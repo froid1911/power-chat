@@ -19,6 +19,7 @@ import { isBotMember } from "./bots/author.js";
 import type { Keys } from "./bots/deps.js";
 import { listIn, refused } from "./bots/input.js";
 import type { ReadMessage } from "./bots/message.js";
+import { onceEach } from "./core/once.js";
 import { Answering, type AnswerRequest } from "./outgoing-answering.js";
 import {
   ANSWER_FOR_MS,
@@ -44,6 +45,7 @@ import {
   type Told,
 } from "./outgoing-request.js";
 import {
+  ASLEEP,
   channelsOf,
   messageBy,
   NOT_ON,
@@ -70,7 +72,12 @@ import {
   serversWithOutgoing,
   talkOf,
 } from "./outgoing-store.js";
-import { canPostIn, isMember, type ServerState } from "./permissions.js";
+import {
+  canPostIn,
+  isMember,
+  type ServerState,
+  visibleChannelIds,
+} from "./permissions.js";
 import type { Sending } from "./public-fetch.js";
 import { Pace } from "./voice.js";
 import { isWebhookAuthor, webhookAuthor } from "./webhook-author.js";
@@ -403,12 +410,59 @@ export class Outgoing {
         name: row.name,
         color: row.color,
         picture: row.picture,
+        purpose: row.purpose,
         word: row.word,
         host: row.host,
         who: row.who,
         mayUse:
           canPostIn(state, actor, channelId) && maySend(row, actor, proved),
         ownerName: makerOf(row, state),
+      });
+    }
+    return found;
+  }
+
+  /**
+   * The services of a chat as someone may know them: those that listen now
+   * where they can look, and of each only those channels. One that listens
+   * only elsewhere isn't told of at all: it would say that there is an
+   * elsewhere. `isKeeper` is for administrators, who are told of those that
+   * are asleep, too.
+   */
+  async knownTo(
+    { serverId, state, actor, proved }: OutgoingBy,
+    isKeeper: boolean,
+  ) {
+    if (!this.isOn) return [];
+    const visible = visibleChannelIds(state, actor);
+    const isOut = onceEach((id) => this.deps.isShutOut(serverId, id));
+    const found = [];
+    for (const row of await outgoingOf(await this.deps.db(), serverId)) {
+      const channelIds = channelsOf(row, state).filter((id) => visible.has(id));
+      if (channelIds.length === 0 && !isKeeper) continue;
+      const standing = await standingOf(
+        { isShutOut: (_, id) => isOut(id) },
+        row,
+        state,
+      );
+      if (standing !== "ON" && !isKeeper) continue;
+      found.push({
+        id: webhookAuthor(row.id),
+        name: row.name,
+        color: row.color,
+        picture: row.picture,
+        handle: row.word,
+        purpose: row.purpose ?? "",
+        owner: row.made_by,
+        ownerName: makerOf(row, state),
+        awake: standing === "ON",
+        awayWhy: standing === "ON" ? null : ASLEEP[standing],
+        mayAsk:
+          maySend(row, actor, proved) &&
+          channelIds.some((id) => canPostIn(state, actor, id)),
+        channelIds,
+        textsGoTo: channelIds.length > 0 ? row.host : null,
+        who: row.who,
       });
     }
     return found;
@@ -728,9 +782,22 @@ export class Outgoing {
       return "Its author may not use this webhook.";
     }
     const { message_id: messageId, root_id: rootId } = delivery;
-    for (const id of new Set([messageId, rootId])) {
-      const message = id ? await this.deps.find(id) : undefined;
-      if (!message || message.deleted) return "The message was deleted.";
+    const isThere = (message: ReadMessage | undefined) =>
+      message?.deleted === false &&
+      message.serverId === row.server_id &&
+      message.channelId === channelId;
+    const message = messageId ? await this.deps.find(messageId) : undefined;
+    if (!isThere(message)) return "The message was deleted.";
+    if (rootId !== messageId) {
+      const root = rootId ? await this.deps.find(rootId) : undefined;
+      if (!isThere(root)) return "The message was deleted.";
+    }
+    // Its text goes along.
+    const quotedId = message?.replyToId;
+    if (quotedId && quotedId !== rootId) {
+      if (!isThere(await this.deps.find(quotedId))) {
+        return "The message that it replies to was deleted.";
+      }
     }
     return null;
   }

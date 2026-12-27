@@ -48,6 +48,8 @@ const MAX_APPS = 20;
 const MAX_TOPICS = 200;
 const MAX_TOPIC = 200;
 const MOST_NAMED = 20;
+/** So long, what members are told of an app isn't read again. */
+const SHOWN_FOR_MS = 30_000;
 
 const noApp = () =>
   refused(
@@ -146,7 +148,46 @@ export class AppSettings {
   }
 
   /** The names of what bots read now, by bot. */
-  async namesOf(rows: readonly BotRow[]): Promise<Map<string, string[]>> {
+  namesOf(rows: readonly BotRow[]): Promise<Map<string, string[]>> {
+    return this.named(rows, (driveId, owner) => this.nameOf(driveId, owner));
+  }
+
+  /** The same for everybody who looks: no app is read for each of them. */
+  namesShown(rows: readonly BotRow[]): Promise<Map<string, string[]>> {
+    const now = this.deps.now();
+    for (const [key, { at }] of this.shownNames) {
+      if (now - at >= SHOWN_FOR_MS) this.shownNames.delete(key);
+    }
+    return this.named(rows, (driveId, owner) => {
+      const key = `${driveId}\n${owner}`;
+      const known = this.shownNames.get(key);
+      if (known) return known.name;
+      const asked = { at: now, name: this.nameOf(driveId, owner) };
+      this.shownNames.set(key, asked);
+      asked.name.catch(() => {
+        if (this.shownNames.get(key) === asked) this.shownNames.delete(key);
+      });
+      return asked.name;
+    });
+  }
+
+  private readonly shownNames = new Map<
+    string,
+    { at: number; name: Promise<string | null> }
+  >();
+
+  /** What an app is called; null for one that a bot's owner can't open. */
+  private async nameOf(driveId: string, owner: string): Promise<string | null> {
+    const drive = await this.apps.drive(driveId);
+    return drive && (await this.apps.mayRead(driveId, owner))
+      ? drive.name
+      : null;
+  }
+
+  private async named(
+    rows: readonly BotRow[],
+    nameOf: (driveId: string, owner: string) => Promise<string | null>,
+  ): Promise<Map<string, string[]>> {
     const lines = await appsOf(
       await this.deps.db(),
       rows.map(({ id }) => id),
@@ -154,15 +195,8 @@ export class AppSettings {
     const owners = new Map(rows.map(({ id, owner }) => [id, owner]));
     const names = await mapped(lines, async ({ bot_id, drive_id }) => {
       const owner = owners.get(bot_id);
-      const work = async () => {
-        const drive = await this.apps.drive(drive_id);
-        const isOpen =
-          drive &&
-          owner !== undefined &&
-          (await this.apps.mayRead(drive_id, owner));
-        return isOpen ? drive.name : null;
-      };
-      return this.orNothing(work(), null);
+      if (owner === undefined) return null;
+      return this.orNothing(nameOf(drive_id, owner), null);
     });
     const byBot = new Map<string, string[]>(rows.map(({ id }) => [id, []]));
     for (const [at, { bot_id }] of lines.entries()) {

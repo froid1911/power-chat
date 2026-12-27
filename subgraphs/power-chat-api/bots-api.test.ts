@@ -24,6 +24,7 @@ import {
   setServerAttachments,
 } from "../../processors/message-index/server-attachments.js";
 import { setServerWriter } from "../../processors/message-index/server-writer.js";
+import { KeyBox } from "./bot-ai/index.js";
 import { ASSISTANTS, type ChangeCtx } from "./bots/assistants.js";
 import { said, SETTINGS } from "./bots/stand-in.js";
 import { standInApps } from "./bots/stand-in-apps.js";
@@ -1551,5 +1552,267 @@ describe("a computer over the API", () => {
     expect(await w.ask("powerChatBots", ANN, w.admin)).toMatchObject([
       { ai: null, standing: "NO_AI" },
     ]);
+  });
+});
+
+describe("the directory of all bots", () => {
+  const EVE = wallet("e");
+  const GUEST = "guest-12345678";
+  type Directory = {
+    bots: Array<Record<string, unknown> & { id: string; channelIds: string[] }>;
+    unread: string[];
+  };
+
+  /**
+   * As above, with Bob an administrator, Eve, who may manage the chat but not
+   * its channels, and a guest. Fred listens in #general.
+   */
+  const inChat = async () => {
+    const world = await setUp();
+    const { team, documents, api, ask } = world;
+    const change = (...list: Array<Parameters<typeof reducer>[1]>) => {
+      for (const action of list) {
+        const next = reducer(documents.get(team) as never, action);
+        expect(next.operations.global.at(-1)?.error).toBeUndefined();
+        documents.set(team, next);
+      }
+    };
+    change(
+      actions.addMember({ id: EVE, name: "Eve", joinedAt }),
+      actions.addMember({ id: GUEST, name: "Gus", joinedAt }),
+      actions.addRole({
+        ...{ id: "helper", name: "Helper", color: "#ffffff", hoist: true },
+        permissions: ["MANAGE_SERVER", "MANAGE_ROLES"],
+      }),
+      actions.assignRole({ memberId: EVE, roleId: "helper" }),
+      actions.assignRole({ memberId: BOB, roleId: "admin" }),
+    );
+    vi.stubEnv("POWER_CHAT_WEBHOOK_HOSTS", "127.0.0.1:1001,127.0.0.1:1002");
+    onTestFinished(() => void vi.unstubAllEnvs());
+    api.outgoing.start(
+      KeyBox.from({ PH_WORKFLOWS_SECRETS_MASTER_KEY: "ab".repeat(32) }),
+    );
+    onTestFinished(() => api.outgoing.stop());
+    const botId = await world.make();
+    const service = (more: object = {}, id?: string) =>
+      ask<{ id: string }>(
+        id
+          ? "powerChatUpdateOutgoingWebhook"
+          : "powerChatCreateOutgoingWebhook",
+        ANN,
+        {
+          ...world.admin,
+          webhookId: id,
+          input: id
+            ? more
+            : {
+                ...{ name: "The fleet", word: "fleet", who: "EVERYONE" },
+                ...{
+                  purpose: "Starts agents",
+                  channelIds: [`${team}-general`],
+                },
+                ...{ address: "http://127.0.0.1:1001/hook", ...more },
+              },
+        },
+      );
+    const seen = (who: string) =>
+      ask<Directory>("powerChatBotDirectory", who === GUEST ? undefined : who, {
+        serverId: team,
+        viewerId: who,
+      });
+    const listen = (channelId: string) =>
+      ask("powerChatSetBotChannel", ANN, {
+        ...{ ...world.admin, botId, channelId },
+        ...{ listening: "MENTIONED", olderMessages: true },
+      });
+    return { ...world, botId, change, service, seen, listen };
+  };
+
+  it("tells a member the same of both kinds", async () => {
+    const { seen, service, team, botId } = await inChat();
+    const { id } = await service();
+    expect(await seen(CLEO)).toEqual({
+      bots: [
+        {
+          ...{ kind: "AI", id: `bot:${botId}`, name: "Fred", handle: "Fred" },
+          ...{ color: null, picture: null, purpose: "Knows the team" },
+          ...{ owner: ANN, ownerName: "Ann", awake: true, awayWhy: null },
+          ...{ mayAsk: true, channelIds: [`${team}-general`], who: null },
+          ...{ textsGoTo: expect.stringContaining("OpenRouter") as string },
+          ...{ examples: [], directMessages: true, quietChannelIds: [] },
+          ...{ apps: [], modelName: "Model" },
+        },
+        {
+          ...{ kind: "SERVICE", id: `webhook:${id}`, name: "The fleet" },
+          ...{ color: null, picture: null, purpose: "Starts agents" },
+          ...{ owner: ANN, ownerName: "Ann", awake: true, awayWhy: null },
+          ...{ mayAsk: true, channelIds: [`${team}-general`] },
+          ...{ who: "EVERYONE", handle: "fleet", textsGoTo: "127.0.0.1:1001" },
+          ...{ examples: [], directMessages: false, quietChannelIds: [] },
+          ...{ apps: [], modelName: null },
+        },
+      ],
+      unread: [],
+    });
+  });
+
+  it("says nothing of a private channel to whoever isn't in it", async () => {
+    const { seen, service, listen, change, team } = await inChat();
+    const { id } = await service();
+    const outside = [CLEO, EVE, GUEST];
+    const before = await Promise.all(outside.map(seen));
+    expect(before.map(({ bots }) => bots.length)).toEqual([2, 2, 2]);
+    // Both bots listen there as well, and one more service only there.
+    const ops = `${team}-ops`;
+    await listen(ops);
+    await service({ channelIds: [`${team}-general`, ops] }, id);
+    const { id: hidden } = await service({
+      ...{ name: "Night shift", word: "night", channelIds: [ops] },
+      address: "http://127.0.0.1:1002/hook",
+    });
+    // To the letter what it was: no name, id, host, and no number either.
+    expect(await Promise.all(outside.map(seen))).toEqual(before);
+    const { bots } = await seen(ANN);
+    expect(bots.map(({ channelIds }) => channelIds)).toEqual([
+      [`${team}-general`, ops],
+      [`${team}-general`, ops],
+      [ops],
+    ]);
+    expect(bots[2]).toMatchObject({
+      ...{ id: `webhook:${hidden}`, textsGoTo: "127.0.0.1:1002" },
+    });
+    // Let in, one sees all of it; out again, nothing.
+    const into = { channelId: ops, memberId: CLEO };
+    change(actions.setChannelAccess({ ...into, level: "READ" }));
+    const inside = await seen(CLEO);
+    expect(inside.bots.map((bot) => bot.id)).toEqual(bots.map(({ id }) => id));
+    // Who can only read there can't ask it.
+    expect(inside.bots[2].mayAsk).toBe(false);
+    change(actions.removeChannelAccess(into));
+    expect(await seen(CLEO)).toEqual(before[0]);
+  });
+
+  it("goes for administrators by the chat's own rule: channels yes, others' groups no", async () => {
+    const { seen, service, listen, ask, team } = await inChat();
+    await service({ channelIds: [`${team}-ops`] });
+    // On no list of #ops; an administrator sees every channel all the same.
+    const before = await seen(BOB);
+    expect(before.bots[1].channelIds).toEqual([`${team}-ops`]);
+    const group = await ask<string>("powerChatStartConversation", CLEO, {
+      ...{ serverId: team, actorId: CLEO, userIds: [ANN, EVE] },
+    });
+    await listen(group);
+    expect((await seen(CLEO)).bots[0].channelIds).toContain(group);
+    expect(await seen(BOB)).toEqual(before);
+    expect(JSON.stringify(await seen(GUEST))).not.toContain(group);
+    // Whoever leaves it doesn't see it there any more.
+    await ask("powerChatRemoveFromConversation", CLEO, {
+      ...{ conversationId: group, actorId: CLEO, userId: CLEO },
+    });
+    expect(JSON.stringify(await seen(CLEO))).not.toContain(group);
+  });
+
+  it("is for members alone: not for who is banned, or says they are another", async () => {
+    const { seen, service, ask, team, banned, api } = await inChat();
+    await service();
+    expect(await failure(seen(DAN))).toContain("haven't joined");
+    const asAnn = { serverId: team, viewerId: ANN };
+    expect(
+      await failure(ask("powerChatBotDirectory", undefined, asAnn)),
+    ).toContain("haven't joined");
+    // Signed in, it is the sign-in that counts.
+    expect(await ask("powerChatBotDirectory", CLEO, asAnn)).toEqual(
+      await seen(CLEO),
+    );
+    banned.add(CLEO).add(BOB);
+    api.door.forget(team);
+    for (const who of [CLEO, BOB]) {
+      expect(await failure(seen(who))).toBe("You're banned from this chat.");
+    }
+  });
+
+  it("tells only administrators of a service that is asleep", async () => {
+    const { seen, service, change, team } = await inChat();
+    const { id } = await service({ channelIds: [`${team}-ops`] });
+    await service({ paused: true }, id);
+    for (const who of [CLEO, EVE, GUEST]) {
+      expect((await seen(who)).bots).toHaveLength(1);
+    }
+    expect((await seen(BOB)).bots[1]).toMatchObject({
+      ...{ awake: false, awayWhy: "It is paused." },
+      ...{ channelIds: [`${team}-ops`], textsGoTo: "127.0.0.1:1001" },
+    });
+    // Nobody vouches for a guest, whatever role they have.
+    change(actions.assignRole({ memberId: GUEST, roleId: "admin" }));
+    expect((await seen(GUEST)).bots).toHaveLength(1);
+    // The host is for who sees one of its channels, and it has none left.
+    change(actions.removeChannel({ id: `${team}-ops` }));
+    await service({ paused: false }, id);
+    expect((await seen(BOB)).bots[1]).toMatchObject({
+      ...{ awake: false, awayWhy: "It has no channel any more." },
+      ...{ channelIds: [], textsGoTo: null, mayAsk: false },
+    });
+  });
+
+  it("says which kind it couldn't read, and fails without either", async () => {
+    const { seen, service, api } = await inChat();
+    await service();
+    vi.spyOn(console, "warn").mockReturnValue();
+    const away = () => Promise.reject(new Error("away"));
+    const services = vi.spyOn(api.outgoing, "knownTo").mockImplementation(away);
+    expect(await seen(CLEO)).toMatchObject({
+      ...{ bots: [{ kind: "AI" }], unread: ["SERVICE"] },
+    });
+    const ai = vi.spyOn(api.bots, "faces").mockImplementation(away);
+    expect(await failure(seen(CLEO))).toBe("away");
+    services.mockRestore();
+    expect(await seen(CLEO)).toMatchObject({
+      ...{ bots: [{ kind: "SERVICE" }], unread: ["AI"] },
+    });
+    ai.mockRestore();
+  });
+
+  it("costs the same with many bots as with one", async () => {
+    const world = await inChat();
+    const { seen, service, listen, ask, team, read, store, api, apps } = world;
+    await service();
+    const group = await ask<string>("powerChatStartConversation", CLEO, {
+      ...{ serverId: team, actorId: CLEO, userIds: [ANN, EVE] },
+    });
+    await listen(group);
+    apps.add({ id: "vault-1", name: "Team vault", editor: "knowledge-vault" });
+    const app = { ...world.admin, driveId: "vault-1" };
+    await ask("powerChatSetBotApp", ANN, { ...app, botId: world.botId });
+
+    const db = await store.createNamespace("any");
+    let base = Object.getPrototypeOf(db.getExecutor()) as object;
+    while (!Object.hasOwn(base, "executeQuery")) {
+      base = Object.getPrototypeOf(base) as object;
+    }
+    const queries = vi.spyOn(base as { executeQuery(): void }, "executeQuery");
+    onTestFinished(() => queries.mockRestore());
+    const documents = vi.spyOn(read, "get");
+    const drives = vi.spyOn(api.otherApps, "drive");
+    const rights = vi.spyOn(api, "isOutOf");
+    const cost = async () => {
+      const all = [queries, documents, drives, rights];
+      for (const spy of all) spy.mockClear();
+      const { bots } = await seen(CLEO);
+      const [asked, got, apps, owners] = all.map(
+        (spy) => spy.mock.calls.length,
+      );
+      return { bots: bots.length, asked, got, apps, owners };
+    };
+    // The chat's document alone; group and app were read for whoever came first.
+    const one = { bots: 2, asked: 6, got: 1, apps: 0, owners: 2 };
+    expect(await cost()).toEqual({ ...one, got: 2, apps: 1 });
+    expect(await cost()).toEqual(one);
+    for (let i = 0; i < 4; i++) {
+      const botId = await world.make({ name: `Bot ${i}` });
+      await ask("powerChatSetBotApp", ANN, { ...app, botId });
+      await service({ name: `Service ${i}`, word: `service-${i}` });
+    }
+    await cost();
+    expect(await cost()).toEqual({ ...one, bots: 10 });
   });
 });

@@ -44,6 +44,23 @@ export function assertFits(content: string, hasFiles: boolean, or = ""): void {
   });
 }
 
+/**
+ * Refuses to quote a message of another chat or channel, whoever writes: a
+ * private channel's text never shows up elsewhere. A GraphQLError, as it says
+ * for sure that nothing was stored (see write-requests.ts).
+ */
+export function assertQuotesHere(
+  reply: Pick<MessageDto, "serverId" | "channelId"> | undefined,
+  { serverId, channelId }: { serverId: string; channelId: string },
+): void {
+  if (!reply) return;
+  if (reply.serverId === serverId && reply.channelId === channelId) return;
+  throw new GraphQLError(
+    "You can only reply to a message in the same channel.",
+    { extensions: { code: "REPLY_IN_OTHER_CHANNEL" } },
+  );
+}
+
 /** Stores messages, and changes stored ones. */
 export class MessageStore {
   constructor(private readonly deps: MessageStoreDeps) {}
@@ -73,6 +90,7 @@ export class MessageStore {
     const { id, serverId, channelId, authorId, createdAt, reply } = given;
     const { authorName, authorColor, content, files = [] } = given;
     assertFits(content, files.length > 0, ", or files");
+    assertQuotesHere(reply, given);
     for (let attempt = 0; attempt < 3; attempt++) {
       const slot = await this.deps.buckets.reserveSlot(
         clients,

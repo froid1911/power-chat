@@ -392,6 +392,29 @@ describe("what links lead to", () => {
   });
 });
 
+describe("a link that a bot wrote", () => {
+  it("is looked up for no preview and for no picture", async () => {
+    const { host, lookUp, load } = await setUp(["m", "s/general", PAGE]);
+    const [message] = await host.findMessages(["m"]);
+    const by = (authorId: string) =>
+      Object.defineProperty(host, "findMessages", {
+        value: () => Promise.resolve([{ ...message, authorId }]),
+        configurable: true,
+      });
+    const picked = async () =>
+      (await host.serveLinkPicture("m", pictureKey(picture.url), BOB, ""))
+        .status;
+    by("bot:1");
+    expect((await host.previewsOf(["m"], BOB, ""))[0].previews).toEqual([]);
+    expect(await picked()).toBe(404);
+    // Not one address was looked at, by either way.
+    expect(lookUp.mock.calls.flatMap(([links]) => [...links])).toEqual([]);
+    expect(load).not.toHaveBeenCalled();
+    by(ANN);
+    expect(await picked()).toBe(200);
+  });
+});
+
 describe("a preview that is closed", () => {
   const other = "https://site.example/other";
 

@@ -9,6 +9,7 @@ import {
   isUnknownThere,
   type WebhookStanding,
 } from "./api.js";
+import type { Directory } from "./bot-directory.js";
 
 /** Who may have a message sent by one: its owner, some people, or all. */
 export type OutgoingWho = "OWNER" | "CHOSEN" | "EVERYONE";
@@ -102,6 +103,9 @@ const OUTGOING =
   "id name color picture word channelIds host hasSecret who people answers paused standing isMine madeBy madeByName createdAt lastAt lastResult";
 const OUTGOING_DELIVERY =
   "id at result status reason tries channelId messageId authorName";
+/** A bot of either kind. What only the other has is empty. */
+const LISTED =
+  "kind id name color picture handle purpose owner ownerName awake awayWhy mayAsk channelIds textsGoTo who examples directMessages quietChannelIds apps modelName";
 const HERE = "id name color picture word host who mayUse ownerName";
 /** Asked for where the server has it. */
 const PURPOSE = " purpose";
@@ -114,6 +118,21 @@ const isRefused = (error: unknown): boolean =>
 
 export class ServicesApi {
   constructor(private readonly chat: ChatApi) {}
+
+  /**
+   * All bots of a chat at once, of both kinds; null from an older server. That
+   * is found out once while the page is open.
+   */
+  async directory(serverId: string): Promise<Directory | null> {
+    return this.chat.withNewer("powerChatBotDirectory", async (name) => {
+      if (!name) return null;
+      const { all } = await this.chat.call<{ all: Directory }>(
+        `query($serverId:String!,$viewerId:String!){ all: ${name}(serverId:$serverId,viewerId:$viewerId){ bots { ${LISTED} } unread } }`,
+        { serverId, viewerId: this.chat.viewerId },
+      );
+      return all;
+    });
+  }
 
   /** All of a chat, for its administrators; null where there can't be any. */
   async settings(

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { BotFace, ChatApi } from "./api.js";
 import {
   askDirectory,
+  type Directory,
   type KnownBot,
   onlyFor,
   type Seeing,
@@ -76,6 +77,8 @@ function server({
   webhookFaces?: () => Promise<unknown[]>;
 } = {}) {
   const services = {
+    // As an older Switchboard, which can't tell all at once.
+    directory: vi.fn((): Promise<Directory | null> => Promise.resolve(null)),
     hereIn: vi.fn((_serverId: string, channelIds: string[]) =>
       Promise.resolve(
         new Map(channelIds.map((id) => [id, listening[id] ?? []])),
@@ -213,6 +216,46 @@ describe("which bots are here", () => {
     services.settings.mockRejectedValue(new Error("away"));
     expect(await unread(api, admin)).toEqual(["SERVICE"]);
     expect(await ask(api, admin)).toHaveLength(2);
+  });
+});
+
+describe("a server that tells all bots at once", () => {
+  const setUp = async (more: Partial<Directory> = {}) => {
+    const before = await ask(server().api, member);
+    const botFaces = vi.fn(() => Promise.resolve([face]));
+    const webhookFaces = vi.fn(() => Promise.resolve([]));
+    const { api, services } = server({ botFaces, webhookFaces });
+    const told = { bots: before, unread: [], ...more };
+    services.directory.mockResolvedValue(told);
+    const older = [
+      ...[botFaces, webhookFaces, services.hereIn, services.settings],
+    ];
+    return { api, services, before, older };
+  };
+
+  it("is asked that alone, and once", async () => {
+    const { api, services, before, older } = await setUp();
+    expect(await askDirectory(api, "s", admin)).toEqual({
+      bots: before,
+      unread: [],
+    });
+    expect(services.directory).toHaveBeenCalledTimes(1);
+    for (const call of older) expect(call).not.toHaveBeenCalled();
+  });
+
+  it("keeps what was known of a kind that it couldn't read", async () => {
+    const { api, before } = await setUp({ bots: [], unread: ["SERVICE"] });
+    expect(await askDirectory(api, "s", member, before)).toEqual({
+      bots: [before[1]],
+      unread: ["SERVICE"],
+    });
+  });
+
+  it("isn't asked the old way when it fails", async () => {
+    const { api, services, older } = await setUp();
+    services.directory.mockRejectedValue(new Error("away"));
+    await expect(askDirectory(api, "s", admin)).rejects.toThrow("away");
+    for (const call of older) expect(call).not.toHaveBeenCalled();
   });
 });
 

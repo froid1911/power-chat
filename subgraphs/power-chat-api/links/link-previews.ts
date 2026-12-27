@@ -56,6 +56,14 @@ const PREVIEW_WAIT_MS = 2500;
  */
 const PREVIEW_CHANGES_A_MINUTE = 60;
 
+/**
+ * Whether this server goes to a link that somebody wrote. Not to one of a bot,
+ * which may have made it up, or been talked into it: looking there would tell
+ * whoever runs that site what is in the address.
+ */
+const mayLookUp = (authorId: string, link: string): boolean =>
+  chatLinkIn(link) === null && !isBotMember(authorId);
+
 /** What {@link LinkPreviews} needs of the rest of the chat. */
 export type LinkPreviewsDeps = {
   readonly relationalDb: Subgraph["relationalDb"];
@@ -105,9 +113,7 @@ export class LinkPreviews {
       links: linksIn(content).filter(
         (link) =>
           !closed(id, link) &&
-          // A bot may have made it up, or been talked into it: looking there
-          // would tell whoever runs that site what is in the address.
-          (!isBotMember(authorId) || chatLinkIn(link) !== null),
+          (chatLinkIn(link) !== null || mayLookUp(authorId, link)),
       ),
     }));
     // A link into a chat leads to a message here, or to nothing one can see.
@@ -238,7 +244,7 @@ export class LinkPreviews {
       return missing();
     const web = new Map(
       linksIn(message.content)
-        .filter((link) => !chatLinkIn(link))
+        .filter((link) => mayLookUp(message.authorId, link))
         .map((link) => [link, message.authorId]),
     );
     const url = [...(await this.previews.of(web, PREVIEW_WAIT_MS)).values()]

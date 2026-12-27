@@ -86,6 +86,8 @@ export type BotDeps = Pick<TurnDeps, "find" | "page" | "search"> & {
   chat(serverId: string): Promise<ServerState | null>;
   /** The same for a conversation. */
   conversation(id: string): Promise<ConversationState | null>;
+  /** As it was a few seconds ago at most: for showing, not for rights. */
+  glance(id: string): Promise<ConversationState | null>;
   /** Whether a chat is certainly gone, and not only out of reach. */
   isGone(serverId: string): Promise<boolean>;
   /** Whether someone can't use a chat or a conversation, whatever its members say. */
