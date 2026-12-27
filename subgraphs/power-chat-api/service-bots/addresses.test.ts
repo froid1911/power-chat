@@ -286,12 +286,11 @@ describe("its address", () => {
       const world = await office();
       const { general, id } = world;
       const { db } = world;
-      await world.inChat(
+      world.inChat(
         actions.setChannelPrivacy({ channelId: general, private: true }),
       );
-      await (
-        await db()
-      )
+      const tables = await db();
+      await tables
         .updateTable("outgoing_webhooks")
         .set({ private_given: given })
         .where("id", "=", id)
@@ -307,7 +306,7 @@ describe("its address", () => {
     const world = await office();
     await world.put();
     expect((await world.listed(BOB))?.arrivesIn).toEqual([world.general]);
-    await world.inChat(
+    world.inChat(
       actions.setChannelPrivacy({ channelId: world.general, private: true }),
     );
     expect((await world.listed(BOB))?.arrivesIn).toEqual([]);
