@@ -117,13 +117,13 @@ export class Ringing {
       const note = await this.deps.finding.findMessage(call.id);
       if (!note) return;
       const read = this.deps.clientsOf(undefined).read;
-      const { state } = await this.deps.servers.loadServer(
+      const place = await this.deps.servers.loadServer(
         read,
         call.conversationId,
       );
       this.deps.telling.notifyOf(
         { ...note, content: callEnded("MISSED", 0) },
-        state,
+        place,
         [userId],
       );
     },

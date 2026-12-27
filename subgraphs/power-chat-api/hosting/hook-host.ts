@@ -118,7 +118,9 @@ export class HookHost {
             { ...message, createdAt: now() },
             null,
           );
-        if (posted) this.deps.telling.notifyOf(stored, state);
+        if (posted) {
+          this.deps.telling.notifyOf(stored, { state, conversation: null });
+        }
       },
       changed: serverUpdated,
       lock: withLock,
@@ -168,7 +170,7 @@ export class HookHost {
           (await this.deps.finding.findMessage(message.id))
         )
           return;
-        const { state } = await this.deps.servers.loadServer(
+        const place = await this.deps.servers.loadServer(
           clients.read,
           message.serverId,
         );
@@ -179,7 +181,7 @@ export class HookHost {
             { ...message, createdAt: now(), reply },
             null,
           );
-        if (posted) this.deps.telling.notifyOf(stored, state);
+        if (posted) this.deps.telling.notifyOf(stored, place);
       },
       react: (messageId, emoji, userId) =>
         this.deps.acts.reactAs(messageId, emoji, userId),

@@ -100,8 +100,22 @@ export class Devices {
     };
   }
 
+  private keys: ReturnType<typeof vapidKeys> | null = null;
+
+  /** The pair this server signs its pushes with: once made, it stays. */
+  private pushKeys(): ReturnType<typeof vapidKeys> {
+    this.keys ??= this.deps.tables
+      .pushes()
+      .then(vapidKeys)
+      .catch((error: unknown) => {
+        this.keys = null;
+        throw error;
+      });
+    return this.keys;
+  }
+
   readonly pushService = new PushService({
-    keys: async () => vapidKeys(await this.deps.tables.pushes()),
+    keys: () => this.pushKeys(),
     now: () => Date.now(),
     log: (text) => console.warn(`[power-chat] ${text}`),
   });
