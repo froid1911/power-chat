@@ -133,9 +133,23 @@ export async function withKey(
     await world.restart();
     return result;
   };
+  /** Accepts an offer as its page does, with the mark that stands there. */
+  const accept = async (who: string, seen?: string) => {
+    const by = { serverId: "team", userId: who };
+    const { webhooks } = await world.ask<{
+      webhooks: Array<{ id: string; mark: string }>;
+    }>("powerChatOutgoingWebhooks", who, by);
+    const mark = seen ?? webhooks.find((one) => one.id === id)?.mark;
+    return world.ask<Record<string, unknown>>(
+      "powerChatAcceptOutgoingWebhook",
+      who,
+      { ...by, webhookId: id, mark },
+    );
+  };
   return {
     ...{ ...world, id, secret: made.secret, keyId: made.key.id, warned },
     ...{ makeKey, call, take, ack, say, inChat, order, under, rows, during },
+    accept,
   };
 }
 

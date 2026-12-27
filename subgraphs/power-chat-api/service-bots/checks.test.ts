@@ -65,8 +65,7 @@ const CHANGES: Record<string, Change> = {
       const { ask } = world;
       const by = { ...team(world), userId: ANN, toId: BOB };
       await ask("powerChatHandOverOutgoingWebhook", ANN, by);
-      const to = { ...team(world), userId: BOB };
-      await ask("powerChatAcceptOutgoingWebhook", BOB, to);
+      await world.accept(BOB);
     },
     401,
     "BAD_KEY",

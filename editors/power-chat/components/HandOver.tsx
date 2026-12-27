@@ -52,7 +52,10 @@ export function Offered({
           disabled={busy}
           onClick={() =>
             void change(() =>
-              api.services.take(serverId, me.id, webhook.id, "OFFERED"),
+              api.services.take(serverId, me.id, webhook.id, {
+                // If it is another by now, the server says so.
+                seen: webhook.mark ?? "",
+              }),
             )
           }
         >

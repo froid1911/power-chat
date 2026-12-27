@@ -201,12 +201,12 @@ export const outgoingCalls = (
 
   schema.mutation("powerChatAcceptOutgoingWebhook", {
     description:
-      "Accepts a bot that its owner offers to the caller. Address, secret and settings stay; its keys go. What a program has still to pick up or to acknowledge ends, and the chat is told.",
-    args: one,
+      "Accepts a bot that its owner offers to the caller. Address, secret and settings stay; its keys go. What a program has still to pick up or to acknowledge ends, and the chat is told. `mark` is the one that the caller saw with its settings: it is refused if they changed since.",
+    args: { ...one, mark: ph.String({ required: true }) },
     type: ph.ref(PowerChatOutgoingWebhook, { required: true }),
     resolve: async ({ args, request, subgraph }) => {
       const by = await keeper(subgraph, request, args);
-      await subgraph.outgoing.keeping.accept(by, args.webhookId);
+      await subgraph.outgoing.keeping.accept(by, args.webhookId, args.mark);
       return subgraph.outgoing.show(by, args.webhookId);
     },
   }),

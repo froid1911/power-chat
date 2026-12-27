@@ -128,3 +128,20 @@ it("changes on an older server what it knows, in the end once", async () => {
   expect(await save(api)).toEqual({ id: "o1" });
   expect(done).toBe(1);
 });
+
+it("accepts a bot as it stood on the page, and takes one over without that", async () => {
+  const api = new ChatApi("https://accepts.example/graphql", "0xme");
+  const asked: Asked[] = [];
+  vi.stubGlobal("fetch", (_url: string, init: { body: string }) => {
+    const one = JSON.parse(init.body) as Asked;
+    if (one.query.includes("__type(")) return saysNoSchema();
+    asked.push(one);
+    return Promise.resolve(Response.json({ data: { now: { id: "o1" } } }));
+  });
+  await api.services.take("s1", "0xme", "o1", { seen: "as it was" });
+  await api.services.take("s1", "0xme", "o1", "OWNER_GONE");
+  expect(asked[0].query).toContain("webhookId:$webhookId,mark:$mark)");
+  expect(asked[0].variables).toMatchObject({ mark: "as it was" });
+  expect(asked[1].query).toContain("powerChatTakeOverOutgoingWebhook(");
+  expect(asked[1].variables).not.toHaveProperty("mark");
+});

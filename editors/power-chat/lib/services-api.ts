@@ -72,6 +72,8 @@ export type OutgoingWebhook = {
   offeredToName?: string | null;
   /** False: whoever runs it is no administrator any more. */
   hasOwner?: boolean;
+  /** Stands for its settings as they are here. */
+  mark?: string;
 };
 /** What is left out stays as it is. */
 export type OutgoingInput = Partial<
@@ -154,7 +156,7 @@ const LISTED =
   "kind id name color picture handle purpose owner ownerName awake awayWhy mayAsk channelIds textsGoTo who examples directMessages quietChannelIds apps modelName";
 const KEY = "id hint madeAt lastUsedAt";
 /** Of a webhook, and of the settings, from a server that has keys. */
-const WITH_KEYS = ` via scopes keys { ${KEY} } isAsking quietChannelIds turnedPrivateIds offeredTo offeredToName hasOwner`;
+const WITH_KEYS = ` via scopes keys { ${KEY} } isAsking quietChannelIds turnedPrivateIds offeredTo offeredToName hasOwner mark`;
 const KEYS_THERE = " keysAvailable callsAt";
 const LISTED_NEWER = " isPulled turnedPrivateIds";
 const HERE = "id name color picture word host who mayUse ownerName";
@@ -381,18 +383,24 @@ export class ServicesApi {
     });
   }
 
-  /** Runs it from now on: one that was offered, or one whose owner is gone. */
+  /**
+   * Runs it from now on: one that was offered, as whoever accepts it saw it,
+   * or one whose owner is gone.
+   */
   async take(
     serverId: string,
     userId: string,
     webhookId: string,
-    how: "OFFERED" | "OWNER_GONE",
+    how: { seen: string } | "OWNER_GONE",
   ): Promise<OutgoingWebhook> {
-    const name = how === "OFFERED" ? "Accept" : "TakeOver";
+    const [name, declared, given, mark] =
+      how === "OWNER_GONE"
+        ? ["TakeOver", "", "", {}]
+        : ["Accept", ",$mark:String!", ",mark:$mark", { mark: how.seen }];
     return this.withFields(async (fields) => {
       const { now } = await this.chat.call<{ now: OutgoingWebhook }>(
-        `mutation($serverId:String!,$userId:String!,$webhookId:String!){ now: powerChat${name}OutgoingWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId){ ${fields} } }`,
-        { serverId, userId, webhookId },
+        `mutation($serverId:String!,$userId:String!,$webhookId:String!${declared}){ now: powerChat${name}OutgoingWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId${given}){ ${fields} } }`,
+        { serverId, userId, webhookId, ...mark },
       );
       return now;
     });

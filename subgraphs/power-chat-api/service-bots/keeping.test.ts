@@ -9,7 +9,7 @@ type Shown = Record<string, unknown>;
 
 const act = (
   world: WithKey,
-  name: "Accept" | "HandOver" | "TakeOver",
+  name: "HandOver" | "TakeOver",
   who: string,
   more = {},
 ) =>
@@ -39,8 +39,8 @@ describe("handing over", () => {
     expect(await act(world, "HandOver", ANN, { toId: BOB })).toMatchObject({
       ...{ offeredTo: BOB, offeredToName: "Bob", madeBy: ANN },
     });
-    expect(await failure(act(world, "Accept", ANN))).toBe("NOT_OFFERED");
-    const mine = await act(world, "Accept", BOB);
+    expect(await failure(world.accept(ANN))).toBe("NOT_OFFERED");
+    const mine = await world.accept(BOB);
     expect(mine).toMatchObject({
       ...{ id: world.id, madeBy: BOB, madeByName: "Bob", isMine: true },
       ...{ offeredTo: null, keys: [], host: world.to.host, hasSecret: true },
@@ -67,7 +67,7 @@ describe("handing over", () => {
     const [{ body }] = await world.take();
     const waits = await world.order("two");
     await act(world, "HandOver", ANN, { toId: BOB });
-    await act(world, "Accept", BOB);
+    await world.accept(BOB);
     expect(await world.answer(body.answerUrl!, "Still me")).toMatchObject({
       status: 404,
     });
@@ -93,14 +93,54 @@ describe("handing over", () => {
     const offer = () => act(world, "HandOver", ANN, { toId: BOB });
     await offer();
     await act(world, "HandOver", ANN);
-    expect(await failure(act(world, "Accept", BOB))).toBe("NOT_OFFERED");
+    expect(await failure(world.accept(BOB))).toBe("NOT_OFFERED");
     await offer();
     await world.change(world.id, { via: "PUSH", address: world.to.address });
-    expect(await failure(act(world, "Accept", BOB))).toBe("NOT_OFFERED");
+    expect(await failure(world.accept(BOB))).toBe("NOT_OFFERED");
     // Whoever offered it has to be somebody who still could.
     await offer();
     world.inChat(actions.unassignRole({ memberId: ANN, roleId: "admin" }));
-    expect(await failure(act(world, "Accept", BOB))).toBe("NOT_OFFERED");
+    expect(await failure(world.accept(BOB))).toBe("NOT_OFFERED");
+  });
+
+  it.each<[string, (world: WithKey) => object, string]>([
+    [
+      "another address",
+      ({ to }) => ({ address: `http://${to.host}/elsewhere` }),
+      "its messages go to 127",
+    ],
+    [
+      "a program instead",
+      () => ({ via: "PULL" }),
+      "a program of its owner fetches",
+    ],
+    [
+      "more channels",
+      ({ general }) => ({ channelIds: [general, `${general}-2`] }),
+      "changed since",
+    ],
+    ["other people", () => ({ who: "OWNER" }), "changed since"],
+    ["fewer rights", () => ({ scopes: [] }), "changed since"],
+  ])("is refused for %s than whoever accepts saw", async (_, more, why) => {
+    const world = await withKey({ via: "PUSH" });
+    const offer = () => act(world, "HandOver", ANN, { toId: BOB });
+    const { mark: seen } = await offer();
+    await world.change(world.id, { ...more(world) });
+    await offer();
+    await expect(world.accept(BOB, seen as string)).rejects.toMatchObject({
+      message: expect.stringContaining(why) as string,
+      extensions: { code: "CHANGED_SINCE" },
+    });
+    expect(await world.accept(BOB)).toMatchObject({ madeBy: BOB });
+  });
+
+  it("goes on when it only was paused or got another picture", async () => {
+    const world = await withKey();
+    const { mark: seen } = await act(world, "HandOver", ANN, { toId: BOB });
+    await world.order();
+    await world.change(world.id, { paused: true }, BOB);
+    const accepted = await world.accept(BOB, seen as string);
+    expect(accepted).toMatchObject({ madeBy: BOB, paused: true });
   });
 
   it("needs a sign-in on both sides", async () => {

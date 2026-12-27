@@ -91,7 +91,7 @@ import {
 } from "./permissions.js";
 import type { Sending } from "./public-fetch.js";
 import { ServiceBots } from "./service-bots/index.js";
-import { Keeping, shownKey } from "./service-bots/keeping.js";
+import { Keeping, markOf, shownKey } from "./service-bots/keeping.js";
 import { keysOf, type ServiceKeyRow } from "./service-bots/keys-store.js";
 import { OpenPulls } from "./service-bots/open-pulls.js";
 import { CANT_OPEN } from "./service-bots/pulling.js";
@@ -886,6 +886,7 @@ export class Outgoing {
       offeredTo: to,
       offeredToName: state.members.find(({ id }) => id === to)?.name ?? null,
       hasOwner: await hasOwner(outs, row, state),
+      mark: markOf(row),
     };
   }
 

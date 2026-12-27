@@ -6,6 +6,7 @@
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { generateId } from "document-model";
+import { createHash } from "node:crypto";
 import type { Keys } from "../bots/deps.js";
 import { refused } from "../bots/input.js";
 import { atLeast, can, channelLevel, isMember } from "../permissions.js";
@@ -56,6 +57,24 @@ const ANSWERS_ENDED = {
 
 const notYours = () =>
   refused("Only whoever runs this bot can do that.", "NOT_YOURS");
+
+/**
+ * Stands for what a service is set to do and where its messages go. Whoever
+ * accepts one sends back the mark that they saw. It isn't told that its
+ * picture is another one now, or that it was paused: that leads nowhere.
+ */
+export const markOf = (row: OutgoingRow): string =>
+  createHash("sha256")
+    .update(
+      JSON.stringify([
+        ...[row.made_by, row.name, row.word, row.purpose],
+        ...[row.channel_ids, row.private_given, row.via, row.host],
+        // Sealed anew whenever they are set, and what stays is kept as it is.
+        ...[row.address_sealed, row.secret_sealed],
+        ...[row.who, row.people, row.answers, row.scopes],
+      ]),
+    )
+    .digest("base64url");
 
 export const shownKey = (row: ServiceKeyRow) => ({
   id: row.id,
@@ -206,9 +225,10 @@ export class Keeping {
    * Accepts it. Address and secret stay, which the new owner agrees to; the
    * keys go, as whoever ran it before may still have them. For one that is
    * pulled, so do the addresses to answer at, and what their program may
-   * have begun with ends: the new owner's would do it once more.
+   * have begun with ends: the new owner's would do it once more. `mark` is of
+   * what they saw: the old owner could change it and offer it again meanwhile.
    */
-  async accept(by: OutgoingBy, webhookId: string): Promise<void> {
+  async accept(by: OutgoingBy, webhookId: string, mark: string): Promise<void> {
     this.assertProved(by);
     const { serverId, state, actor } = by;
     await this.parts.changing(serverId, async (db) => {
@@ -216,6 +236,15 @@ export class Keeping {
       const isOffered = row.offered_to === actor;
       if (!isOffered || !(await hasOwner(this.deps, row, state))) {
         throw refused("This bot isn't offered to you.", "NOT_OFFERED");
+      }
+      if (mark !== markOf(row)) {
+        const goes = isPulled(row)
+          ? "a program of its owner fetches its messages"
+          : `its messages go to ${row.host || "no address"}`;
+        throw refused(
+          `This bot was changed since you opened it. As it is now, ${goes}. Look at its page again before you accept it.`,
+          "CHANGED_SINCE",
+        );
       }
       if (!isPulled(row)) {
         await db.transaction().execute(async (trx) => {

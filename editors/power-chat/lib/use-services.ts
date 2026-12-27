@@ -66,7 +66,11 @@ export function useServices({
     then?: (now: OutgoingWebhook) => void,
   ) =>
     run(async () => {
-      const now = await ask(work);
+      const now = await ask(work).catch((error: unknown) => {
+        // Often it is refused because somebody else changed it meanwhile.
+        void load().catch(() => undefined);
+        throw error;
+      });
       take(now);
       then?.(now);
     });

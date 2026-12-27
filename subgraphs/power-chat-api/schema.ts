@@ -326,6 +326,8 @@ export const PowerChatOutgoingWebhook = ph.object("PowerChatOutgoingWebhook", {
     offeredToName: ph.String(),
     /** False: another administrator can take it over. */
     hasOwner: ph.Boolean({ required: true }),
+    /** Stands for its settings as they are here, for whoever accepts it. */
+    mark: ph.String({ required: true }),
   },
 });
 
