@@ -30,7 +30,9 @@ import {
   removeAnswer,
   talkOf,
   type TalkRow,
+  uncountAnswer,
 } from "./outgoing-store.js";
+import { isMember } from "./permissions.js";
 import { Pace } from "./voice.js";
 import { webhookAuthor } from "./webhook-author.js";
 import { readDelivery } from "./webhook-formats.js";
@@ -68,6 +70,9 @@ export type AnswerRequest = {
 };
 
 const GONE = "The message that this answers was deleted.";
+const ASKER_GONE = "Whoever asked this isn't in the chat any more.";
+const FULL = `A message can be answered ${MAX_ANSWERS} times, and it was.`;
+const MAY_BE_FULL = `A message can be answered ${MAX_ANSWERS} times, and it isn't known yet whether it was. Send it again later.`;
 
 export class Answering {
   private readonly pace = new Pace(ANSWERS_A_MINUTE, A_MINUTE);
@@ -182,14 +187,27 @@ export class Answering {
     const answered = await this.deps.find(messageId);
     const said = answered && (await this.saidBefore(db, talk, answered));
     if (!said) return GONE;
-    for (const id of new Set([messageId, said.message_id, talk.root_id])) {
-      const message = await this.deps.find(id);
-      if (!message || message.deleted) return GONE;
+    const asking = await this.deps.find(said.message_id);
+    const root = await this.deps.find(talk.root_id);
+    if (!asking || !root) return GONE;
+    if (answered.deleted || asking.deleted || root.deleted) return GONE;
+    // Somebody who is out is out: nothing is done for them any more.
+    if (
+      !isMember(state, asking.authorId) ||
+      (await this.deps.isShutOut(row.server_id, asking.authorId))
+    ) {
+      return ASKER_GONE;
     }
     const { channelId } = answered;
     const standing = await standingOf(this.deps, row, state, channelId);
     if (standing !== "ON") return NOT_ON[standing];
     const people = await this.deps.people(row.server_id, state);
+    const mayBeSoon =
+      said.answers >= MAX_ANSWERS &&
+      (await this.writes.freePlaces(
+        { writer: webhookAuthor(row.id), counts_for: said.message_id },
+        (trx) => uncountAnswer(trx, said),
+      ));
     return {
       message: {
         ...messageBy(row, state, channelId),
@@ -198,8 +216,9 @@ export class Answering {
       countsFor: said.message_id,
       together: async (trx, id) => {
         if (!(await countAnswer(trx, said, MAX_ANSWERS))) {
-          const why = `A message can be answered ${MAX_ANSWERS} times, and it was.`;
-          return json(403, { message: why });
+          return mayBeSoon
+            ? json(503, { message: MAY_BE_FULL }, comeBack())
+            : json(403, { message: FULL });
         }
         // Before it is there: somebody may reply to it at once.
         await addToTalk(trx, {

@@ -11,7 +11,6 @@
  */
 import type { WebhookReply } from "@powerhousedao/shared/processors";
 import { generateId } from "document-model";
-import { GraphQLError } from "graphql";
 import type { Kysely, Transaction } from "kysely";
 import { createHash, randomUUID } from "node:crypto";
 import type { Keys } from "./bots/deps.js";
@@ -21,9 +20,12 @@ import {
   finishRequest,
   KEYLESS,
   keylessLike,
+  leavePlace,
   noteBucket,
+  placesInDoubt,
   removeRequest,
   requestOf,
+  takePlace,
   type WriteRequestRow,
 } from "./write-requests-store.js";
 import {
@@ -41,10 +43,18 @@ export class NotStored extends Error {}
 
 /**
  * Whether a write surely failed. The documents' own refusals come as
- * GraphQL errors. Anything else is an error on the way, and says nothing.
+ * GraphQL errors, by name: Switchboard makes them with a class of its own,
+ * which isn't the one that a package brings. Anything else is an error on the
+ * way, and says nothing.
  */
 const surelyFailed = (error: unknown) =>
-  error instanceof NotStored || error instanceof GraphQLError;
+  error instanceof NotStored ||
+  (error instanceof Error && error.name === "GraphQLError");
+
+/** Refused because it is there: another server was faster with the same. */
+const isThere = (error: unknown, messageId: string) =>
+  surelyFailed(error) &&
+  (error as Error).message.includes(`Message ${messageId} exists`);
 
 /** Without a key, the same thing within this time after a doubt is a retry. */
 const SAME_AGAIN_MS = 10 * 60_000;
@@ -80,7 +90,8 @@ export type Writing = {
   countsFor: string | null;
   /**
    * What is noted in one go with the request, for a message with this id. A
-   * reply says why not, and then nothing at all is noted.
+   * reply says why not, and then nothing at all is noted. Done once more for
+   * one that had to give its place back.
    */
   together?: (db: Db, messageId: string) => Promise<WebhookReply | null>;
   /** Takes that back, in one go too, when the write surely failed. */
@@ -225,8 +236,8 @@ export class WriteRequests {
       reply_sealed: null,
       at: new Date(this.deps.now()).toISOString(),
     };
-    if (!before) {
-      const why = await this.noted(db, row, writing);
+    if (!before || before.counts_for !== writing.countsFor) {
+      const why = await this.noted(db, row, writing, before !== undefined);
       if (why) return why;
     }
     const message = {
@@ -241,6 +252,9 @@ export class WriteRequests {
       };
       await within(WRITING_MS, writing.post(message, into));
     } catch (error) {
+      if (isThere(error, row.message_id)) {
+        return this.done(db, row, replyFor(message));
+      }
       this.deps.warn(`couldn't store a message: ${reasonOf(error)}`);
       // An earlier try may have written it, whatever this one says.
       const isGone =
@@ -251,15 +265,22 @@ export class WriteRequests {
     return this.done(db, row, replyFor(message));
   }
 
-  /** Notes a new request and what belongs to it, all of it or nothing. */
+  /**
+   * Notes a request, or one from before that has no place any more, and what
+   * belongs to it: all of it or nothing.
+   */
   private async noted(
     db: Db,
     row: WriteRequestRow,
-    { together }: Writing,
+    { together, countsFor }: Writing,
+    isBack: boolean,
   ): Promise<WebhookReply | null> {
     const inOne = async (trx: Transaction<OutgoingDB>) => {
+      const isMine = isBack
+        ? countsFor !== null && (await takePlace(trx, row, countsFor))
+        : await addRequest(trx, row);
       // Only another server on the same database can have been faster.
-      if (!(await addRequest(trx, row))) return stillWriting();
+      if (!isMine) return stillWriting();
       const why = await together?.(trx, row.message_id);
       if (why) throw new Refused(why);
       return null;
@@ -270,6 +291,29 @@ export class WriteRequests {
       if (error instanceof Refused) return error.reply;
       throw error;
     }
+  }
+
+  /**
+   * Gives back the places of those that aren't there. Their requests stay,
+   * with the ids of their messages: whoever asks again takes a place again,
+   * and nothing comes twice. True when some may still be on their way.
+   */
+  async freePlaces(
+    of: { writer: string; counts_for: string },
+    giveBack: (db: Db) => Promise<void>,
+  ): Promise<boolean> {
+    const db = await this.deps.db();
+    let mayBeSoon = false;
+    for (const row of await placesInDoubt(db, of)) {
+      if (this.underWay.has(`${row.writer}\n${row.request_key}`)) continue;
+      if (this.deps.now() < Date.parse(row.at) + WRITING_MS) mayBeSoon = true;
+      else if (!(await this.deps.find(row.message_id))) {
+        await db.transaction().execute(async (trx) => {
+          if (await leavePlace(trx, row)) await giveBack(trx);
+        });
+      }
+    }
+    return mayBeSoon;
   }
 
   /** False when that failed too: then the request stays, and is a doubt. */

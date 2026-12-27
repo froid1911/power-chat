@@ -318,6 +318,7 @@ export async function setUp({
     }: {
       as?: string;
       signedIn?: boolean;
+      id?: string;
       replyToId?: string;
       channelId?: string;
       serverId?: string;

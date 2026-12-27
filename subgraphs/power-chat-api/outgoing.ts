@@ -469,6 +469,7 @@ export class Outgoing {
       root_id: null,
       next_at: null,
       body_sealed: null,
+      note_id: null,
     };
     await addDelivery(db, done);
     return shownDelivery(done);
@@ -621,6 +622,7 @@ export class Outgoing {
       root_id: rootId,
       next_at: this.at(this.deps.now() + TRY_ENDS_MS),
       body_sealed: null,
+      note_id: `out-${randomUUID()}`,
     };
     if ((await this.whyNot(row, delivery)) !== null) return;
     const tooFast = this.tooFast(row, authorId);
@@ -773,6 +775,10 @@ export class Outgoing {
         this.aside("sending a message once more", async () => {
           const row = await outgoingById(db, seen.webhook_id);
           if (seen.result !== "WAITING") {
+            // Days later, it would only puzzle whoever reads it.
+            if (now > Date.parse(seen.at) + TELL_FOR_MS) {
+              return endTelling(db, seen);
+            }
             const next = now + this.untilNextTelling(seen, now);
             const over = await claimTelling(db, seen, next);
             if (row && over) await this.tell(db, row, over);
@@ -832,21 +838,20 @@ export class Outgoing {
     if (ended) await this.tell(db, row, ended);
   }
 
-  /** A 📨 or a note. Each can be made twice and is there once. */
+  /**
+   * A 📨 or a note. Each can be made twice and is there once. When it fails,
+   * it is due again.
+   */
   private async tell(
     db: IRelationalDb<OutgoingDB>,
     row: OutgoingRow,
     delivery: OutgoingDeliveryRow,
   ): Promise<void> {
-    const { result, tries, reason, at } = delivery;
+    const { result, tries, reason } = delivery;
     if (result === "SENT") await this.showTaken(row, delivery);
     else {
       const what = tries === 0 ? "This wasn't sent" : "This didn't arrive";
-      try {
-        await this.note(row, delivery, `${what}: ${small(reason ?? "")}`);
-      } catch (error) {
-        if (this.deps.now() <= Date.parse(at) + TELL_FOR_MS) throw error;
-      }
+      await this.note(row, delivery, `${what}: ${small(reason ?? "")}`);
     }
     await endTelling(db, delivery);
   }
@@ -905,27 +910,29 @@ export class Outgoing {
     row: OutgoingRow,
     { message_id: messageId }: OutgoingDeliveryRow,
   ): Promise<void> {
-    if (!messageId) return;
-    await this.deps
-      .react(messageId, TOOK, webhookAuthor(row.id))
-      .catch((error: unknown) =>
-        this.deps.warn(`a webhook couldn't react: ${reasonOf(error)}`),
-      );
+    const message = messageId && (await this.deps.find(messageId));
+    if (!message || message.deleted) return;
+    await within(
+      WRITING_MS,
+      this.deps.react(message.id, TOOK, webhookAuthor(row.id)),
+    );
   }
 
   /** Says under a message what became of it. Not a part of the talk. */
   private async note(
     row: OutgoingRow,
-    { id, message_id: messageId, channel_id: channelId }: OutgoingDeliveryRow,
+    delivery: OutgoingDeliveryRow,
     content: string,
   ): Promise<void> {
+    const { message_id: messageId, channel_id: channelId } = delivery;
     const state = await this.deps.chat(row.server_id);
     if (!state || !messageId) return;
     await within(
       WRITING_MS,
       this.deps.post({
         ...messageBy(row, state, channelId),
-        id: `out-${id}`,
+        // One that 1.18.6 began has an id by chance itself.
+        id: delivery.note_id ?? `out-${delivery.id}`,
         content,
         mayBeThere: true,
         replyToId: messageId,

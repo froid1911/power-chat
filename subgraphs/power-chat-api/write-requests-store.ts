@@ -18,7 +18,10 @@ export interface WriteRequestsDB {
     message_id: string;
     /** The document it was written to, once that is noted before the write. */
     bucket_id: string | null;
-    /** The person's message whose answers it counts for. */
+    /**
+     * The person's message among whose answers it has a place. Null for one
+     * that had to give it back, because its message wasn't there.
+     */
     counts_for: string | null;
     /**
      * WRITING from before the write until it is known to be there. One that
@@ -123,6 +126,53 @@ export async function noteBucket(
     .set({ bucket_id: bucketId })
     .where((eb) => eb.and(one(row)))
     .execute();
+}
+
+/** Those that have a place among the answers to a message, and may be lost. */
+export function placesInDoubt(
+  db: Db,
+  { writer, counts_for }: Pick<WriteRequestRow, "writer" | "counts_for">,
+): Promise<WriteRequestRow[]> {
+  return db
+    .selectFrom("write_requests")
+    .selectAll()
+    .where("writer", "=", writer)
+    .where("state", "=", "WRITING")
+    .where("counts_for", "=", counts_for)
+    .execute();
+}
+
+/** Notes that it has no place any more. False when that changed meanwhile. */
+export async function leavePlace(
+  db: Db,
+  row: WriteRequestRow,
+): Promise<boolean> {
+  const left = await db
+    .updateTable("write_requests")
+    .set({ counts_for: null })
+    .where((eb) => eb.and(one(row)))
+    .where("state", "=", "WRITING")
+    .where("counts_for", "=", row.counts_for)
+    .returning("request_key")
+    .executeTakeFirst();
+  return left !== undefined;
+}
+
+/** Notes that it has one again. False when another server was faster. */
+export async function takePlace(
+  db: Db,
+  row: WriteRequestRow,
+  countsFor: string,
+): Promise<boolean> {
+  const took = await db
+    .updateTable("write_requests")
+    .set({ counts_for: countsFor })
+    .where((eb) => eb.and(one(row)))
+    .where("state", "=", "WRITING")
+    .where("counts_for", "is", null)
+    .returning("request_key")
+    .executeTakeFirst();
+  return took !== undefined;
 }
 
 export async function finishRequest(

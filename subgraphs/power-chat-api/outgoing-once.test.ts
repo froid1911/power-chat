@@ -2,8 +2,9 @@
  * An order and its answer come once, also when a try is late, when a sender
  * asks twice, and when the server stops at any point in between.
  */
-import { GraphQLError } from "graphql";
+import { rejectionGraphQLError } from "@powerhousedao/reactor-api";
 import { describe, expect, it, vi } from "vitest";
+import { ChatServer } from "../../document-models/chat-server/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import { KeyBox } from "./bot-ai/index.js";
 import { answerToken, forAnswers } from "./outgoing-answers.js";
@@ -11,6 +12,7 @@ import { ANN, BOB, CLEO, setUp, type World } from "./outgoing-stand-in.js";
 import { Power } from "./stand-in-db.js";
 import { NotStored } from "./write-requests.js";
 
+const { actions, reducer } = ChatServer;
 const KEY = { "idempotency-key": "answer-1" };
 const box = KeyBox.from({ PH_WORKFLOWS_SECRETS_MASTER_KEY: "ab".repeat(32) })!;
 
@@ -197,6 +199,34 @@ describe("an answer with a key", () => {
     expect(await talkAt(world, order.id)).toMatchObject({ answers: 3 });
   });
 
+  it("isn't taken back when another server was faster with the same", async () => {
+    const { world, url, order } = await asked();
+    const [one, two] = [world.current.api, world.start()];
+    const ask = (api: typeof one) =>
+      api.outgoing.answer(url.split("/answers/")[1], {
+        ...{ raw: Buffer.from("Done."), headers: KEY, wait: false },
+      });
+    const write = world.writer.execute.getMockImplementation()!;
+    let goOn = () => {};
+    const gate = new Promise<void>((resolve) => (goOn = resolve));
+    world.writer.execute.mockImplementationOnce(async (...args) => {
+      await gate;
+      return write(...args);
+    });
+    const slow = ask(one);
+    await vi.waitFor(() =>
+      expect(world.writer.execute).toHaveBeenCalledTimes(3),
+    );
+    expect((await ask(two)).status).toBe(200);
+    goOn();
+    // The documents refuse its message, because it is there.
+    expect((await slow).status).toBe(200);
+    expect((await ask(one)).status).toBe(200);
+    expect(under(world, order.id)).toHaveLength(1);
+    expect(await requests(world)).toMatchObject([{ state: "DONE" }]);
+    expect(await talkAt(world, order.id)).toMatchObject({ answers: 1 });
+  });
+
   it("needs a key that is one", async () => {
     const { world, url } = await asked();
     for (const key of ["", " ", "a b", "é", "x".repeat(256)]) {
@@ -275,7 +305,13 @@ describe("a write that nobody knows of", () => {
   });
 
   it.each([
-    ["the documents refuse it", new GraphQLError("The channel is too busy")],
+    // As Switchboard makes it: with a class that isn't the one of a package.
+    [
+      "the documents refuse it",
+      rejectionGraphQLError({
+        ...{ kind: "rejected", message: "A message needs some text." },
+      } as never),
+    ],
     ["it says so", new NotStored("the archive isn't ready")],
   ])("gives its place back when %s, and only then", async (_why, error) => {
     const { world, url, order } = await asked();
@@ -325,6 +361,47 @@ describe("a write that nobody knows of", () => {
     await world.change(id, { paused: true });
     expect((await world.answer(url, "Done.", KEY)).status).toBe(200);
     expect(under(world, order.id)).toHaveLength(1);
+  });
+});
+
+describe("an answer to somebody who is out by now", () => {
+  it.each([
+    [
+      "banned",
+      ({ world, current }: World) => {
+        world.banned.add(CLEO);
+        current.api.door.forget("team");
+      },
+    ],
+    [
+      "removed",
+      ({ world }: World) => {
+        const team = world.chats.get("team")!;
+        const removed = actions.removeMember({ id: CLEO });
+        world.chats.set("team", reducer(team, removed));
+      },
+    ],
+  ])("is refused, and the service is told: %s", async (_how, happens) => {
+    const world = await setUp();
+    const { id } = await world.make({ who: "EVERYONE" });
+    const hers = await world.post("@fleet fix it", { as: CLEO });
+    const mine = await world.post("@fleet fix that", { as: BOB });
+    const [toHer, toMe] = world.to.bodies().map(({ answerUrl }) => answerUrl);
+    expect((await world.answer(toHer, "On it")).status).toBe(200);
+    const onIt = under(world, hers.id)[0];
+    happens(world);
+    const next = await addressFor(world, id, onIt.id);
+    for (const url of [toHer, next]) {
+      const refused = await world.answer(url, "Done.");
+      expect(refused.status).toBe(403);
+      expect(reasonIn(refused)).toBe(
+        "Whoever asked this isn't in the chat any more.",
+      );
+    }
+    expect(under(world, onIt.id)).toEqual([]);
+    expect(await talkAt(world, hers.id)).toMatchObject({ answers: 1 });
+    expect((await world.answer(toMe, "Done.")).status).toBe(200);
+    expect(under(world, mine.id)).toHaveLength(1);
   });
 });
 
@@ -381,6 +458,58 @@ describe("the thirty answers", () => {
     const taken = all.filter(({ status }) => status === 200);
     const refused = all.filter(({ status }) => status === 403);
     expect([taken.length, refused.length]).toEqual([3, 5]);
+    expect(under(world, order.id)).toHaveLength(3);
+  });
+
+  it("don't go to those that were never stored", async () => {
+    const { world, url, order } = await asked();
+    vi.spyOn(console, "warn").mockReturnValue();
+    const deps = world.current.api.outgoing["deps"];
+    const real = deps.post;
+    const post = vi.spyOn(deps, "post");
+    // One arrives although its sender was told that nobody knows.
+    post.mockImplementationOnce(async (...args) => {
+      await real(...args);
+      throw new Error("it took too long");
+    });
+    await world.answer(url, "0", { "idempotency-key": "0" });
+    for (let i = 1; i < 30; i++) {
+      post.mockRejectedValueOnce(new Error("the archive drive isn't ready"));
+      const lost = await world.answer(url, `${i}`, {
+        "idempotency-key": `${i}`,
+      });
+      expect(lost.status).toBe(503);
+    }
+    // They may still be on their way: no final no.
+    const soon = await world.answer(url, "Done.");
+    expect(soon).toMatchObject({
+      status: 503,
+      headers: { "retry-after": "10" },
+    });
+    expect(reasonIn(soon)).toMatch(/isn't known yet/);
+    await world.later(61_000);
+    expect((await world.answer(url, "Done.")).status).toBe(200);
+    expect(await talkAt(world, order.id)).toMatchObject({ answers: 2 });
+    // One that lost its place comes once, and has a place again.
+    for (let i = 0; i < 2; i++) {
+      const { status } = await world.answer(url, "7", {
+        "idempotency-key": "7",
+      });
+      expect(status).toBe(200);
+    }
+    expect(await talkAt(world, order.id)).toMatchObject({ answers: 3 });
+    const texts = under(world, order.id).map(({ content }) => content);
+    expect(texts).toEqual(["0", "Done.", "7"]);
+    // And none when they are all taken by others meanwhile.
+    await (
+      await world.db()
+    )
+      .updateTable("outgoing_talks")
+      .set({ answers: 30 })
+      .where("message_id", "=", order.id)
+      .execute();
+    const late = await world.answer(url, "8", { "idempotency-key": "8" });
+    expect(late.status).toBe(403);
     expect(under(world, order.id)).toHaveLength(3);
   });
 
@@ -526,6 +655,52 @@ describe("a server that stops before or after any write", () => {
       expect(waiting).toEqual([]);
     },
   );
+
+  it("shows the 📨 later when that failed", async () => {
+    const { world } = await asked();
+    const warned = vi.spyOn(console, "warn").mockReturnValue();
+    const react = vi.spyOn(world.current.api.outgoing["deps"], "react");
+    react.mockRejectedValueOnce(new Error("the archive drive isn't ready"));
+    const { id } = await world.post("@fleet go");
+    expect(warned).toHaveBeenCalledOnce();
+    for (let i = 0; i < 3; i++) await world.later(61_000);
+    const { reactions } = world.messages().find((one) => one.id === id)!;
+    expect(reactions).toMatchObject([{ emoji: "📨" }]);
+    expect(react).toHaveBeenCalledTimes(2);
+    expect(world.to.got).toHaveLength(2);
+  });
+
+  it("says nothing days later when nobody looked meanwhile", async () => {
+    const { world, id } = await asked();
+    vi.spyOn(console, "warn").mockReturnValue();
+    const post = vi.spyOn(world.current.api.outgoing["deps"], "post");
+    post.mockRejectedValueOnce(new Error("no documents"));
+    world.to.answers.push(404);
+    const order = await world.post("@fleet hi");
+    await world.later(5 * 24 * 60 * 60_000);
+    await world.later(61 * 60_000);
+    expect(under(world, order.id)).toEqual([]);
+    expect(post).toHaveBeenCalledOnce();
+    expect((await world.deliveries(id))[0]).toMatchObject({ result: "FAILED" });
+  });
+
+  it("writes its note whatever ids the members take", async () => {
+    const { world, id } = await asked();
+    world.to.answers.push(503);
+    const order = await world.post("@fleet deploy it");
+    // All that a member can know: the webhook, the message and the delivery.
+    const [{ id: delivery }] = await world.deliveries(id);
+    for (const known of [delivery, order.id, id]) {
+      const taken = `out-${known as string}`;
+      const hers = await world.post("Nothing to see", { as: CLEO, id: taken });
+      expect(hers.id).toBe(taken);
+    }
+    world.to.answers.push(404);
+    await world.later(21_000);
+    expect(under(world, order.id).map(({ content }) => content)).toEqual([
+      "This didn't arrive: the service answered 404.",
+    ]);
+  });
 
   it("doesn't tell of a message that can't be told of for ever", async () => {
     const { world, id } = await asked();

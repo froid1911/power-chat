@@ -73,6 +73,11 @@ export interface OutgoingDB extends WriteRequestsDB {
     next_at: string | null;
     /** While it waits: what is sent. Sealed, for the address to answer at. */
     body_sealed: string | null;
+    /**
+     * The id of the note that says it didn't arrive. By chance, so that no
+     * member can write a message with it first. Null in rows of 1.18.6.
+     */
+    note_id: string | null;
   };
   outgoing_talks: {
     message_id: string;
@@ -180,6 +185,10 @@ export async function setUpOutgoing(db: Db): Promise<void> {
   await db.schema
     .alterTable("outgoing_talks")
     .addColumn("counts_for", "varchar(64)", (col) => col.ifNotExists())
+    .execute();
+  await db.schema
+    .alterTable("outgoing_deliveries")
+    .addColumn("note_id", "varchar(64)", (col) => col.ifNotExists())
     .execute();
   await setUpWriteRequests(db);
 }
@@ -454,23 +463,31 @@ export async function countAnswer(
   return counted !== undefined;
 }
 
-/** Takes an answer that surely wasn't stored out of the talk, and its count. */
-export async function removeAnswer(
+/** Gives a place among the answers to a message back. */
+export async function uncountAnswer(
   db: Db,
-  answerId: string,
   { message_id }: Pick<TalkRow, "message_id">,
 ): Promise<void> {
-  await db
-    .deleteFrom("outgoing_talks")
-    .where("message_id", "=", answerId)
-    .where("kind", "=", "ANSWER")
-    .execute();
   await db
     .updateTable("outgoing_talks")
     .set((eb) => ({ answers: eb("answers", "-", 1) }))
     .where("message_id", "=", message_id)
     .where("answers", ">", 0)
     .execute();
+}
+
+/** Takes an answer that surely wasn't stored out of the talk, and its count. */
+export async function removeAnswer(
+  db: Db,
+  answerId: string,
+  said: Pick<TalkRow, "message_id">,
+): Promise<void> {
+  await db
+    .deleteFrom("outgoing_talks")
+    .where("message_id", "=", answerId)
+    .where("kind", "=", "ANSWER")
+    .execute();
+  await uncountAnswer(db, said);
 }
 
 /** Forgets what is from long ago, and what belongs to webhooks that are gone. */

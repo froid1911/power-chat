@@ -4,6 +4,7 @@ import {
   addDelivery,
   addOutgoing,
   claimDelivery,
+  claimTelling,
   dueDeliveries,
   endTelling,
   endTry,
@@ -28,6 +29,7 @@ const iso = (ms: number) => new Date(AT + ms).toISOString();
 const OLD: {
   webhook: Omit<OutgoingRow, "purpose">;
   talk: Omit<TalkRow, "counts_for">;
+  delivery: Omit<OutgoingDeliveryRow, "note_id">;
 } = {
   webhook: {
     ...{ id: "w1", server_id: "team", name: "Fleet", color: null },
@@ -36,6 +38,12 @@ const OLD: {
     ...{ who: "OWNER", people: "[]", answers: true, paused: false },
     ...{ made_by: ANN, made_by_name: "Ann", created_at: iso(0) },
     ...{ last_at: null, last_result: null },
+  },
+  delivery: {
+    ...{ id: "d1", webhook_id: "w1", at: iso(0), result: "WAITING" },
+    ...{ status: null, reason: null, tries: 1, channel_id: "c" },
+    ...{ message_id: "m1", author_id: ANN, author_name: "Ann", proved: true },
+    ...{ root_id: "m1", next_at: iso(60_000), body_sealed: "sealed" },
   },
   talk: {
     ...{ message_id: "m1", webhook_id: "w1", root_id: "m1", kind: "SAID" },
@@ -47,7 +55,7 @@ const delivery = (id: string, at = 0): OutgoingDeliveryRow => ({
   ...{ id, webhook_id: "w1", at: iso(at), result: "WAITING", status: null },
   ...{ reason: null, tries: 1, channel_id: "c", message_id: "m1" },
   ...{ author_id: ANN, author_name: "Ann", proved: true, root_id: "m1" },
-  ...{ next_at: iso(60_000), body_sealed: "sealed" },
+  ...{ next_at: iso(60_000), body_sealed: "sealed", note_id: "out-1" },
 });
 
 async function database() {
@@ -63,16 +71,17 @@ it("adds what is new to the tables of 1.18.6, and keeps their rows", async () =>
   for (const [table, column] of [
     ["outgoing_webhooks", "purpose"],
     ["outgoing_talks", "counts_for"],
+    ["outgoing_deliveries", "note_id"],
   ] as const) {
     await db.schema.alterTable(table).dropColumn(column).execute();
   }
   await db.insertInto("outgoing_webhooks").values(OLD.webhook).execute();
   await db.insertInto("outgoing_talks").values(OLD.talk).execute();
-  await addDelivery(db, delivery("d1"));
+  await db.insertInto("outgoing_deliveries").values(OLD.delivery).execute();
   await setUpOutgoing(db);
   await setUpOutgoing(db);
   expect(await outgoingById(db, "w1")).toMatchObject({
-    ...{ name: "Fleet", purpose: null, last_result: "WAITING" },
+    ...{ name: "Fleet", purpose: null },
   });
   expect(await talkOf(db, "m1")).toMatchObject({
     ...{ answers: 2, counts_for: null },
@@ -80,7 +89,9 @@ it("adds what is new to the tables of 1.18.6, and keeps their rows", async () =>
   expect(await db.selectFrom("write_requests").selectAll().execute()).toEqual(
     [],
   );
-  expect(await dueDeliveries(db, AT + 60_000, 9)).toHaveLength(1);
+  expect(await dueDeliveries(db, AT + 60_000, 9)).toMatchObject([
+    { id: "d1", note_id: null },
+  ]);
 });
 
 it("takes the rows that 1.18.6 writes into the new tables", async () => {
@@ -88,6 +99,7 @@ it("takes the rows that 1.18.6 writes into the new tables", async () => {
   await setUpOutgoing(db);
   await db.insertInto("outgoing_webhooks").values(OLD.webhook).execute();
   await db.insertInto("outgoing_talks").values(OLD.talk).execute();
+  await db.insertInto("outgoing_deliveries").values(OLD.delivery).execute();
   expect(await outgoingById(db, "w1")).toMatchObject({ purpose: null });
   expect(await talkOf(db, "m1")).toMatchObject({ counts_for: null });
 });
@@ -112,6 +124,23 @@ it("leaves nothing to do for 1.18.6 in what is over", async () => {
   expect(await dueDeliveries(db, AT + 1, 9)).toHaveLength(1);
   await endTelling(db, ended!);
   expect(await dueDeliveries(db, AT + 60_000, 9)).toEqual([]);
+});
+
+it("lets one server tell the chat, and another one when that stopped", async () => {
+  const db = await database();
+  await setUpOutgoing(db);
+  await addOutgoing(db, { ...OLD.webhook, purpose: null });
+  await addDelivery(db, { ...delivery("d1"), result: "FAILED" });
+  const [seen] = await dueDeliveries(db, AT + 60_000, 9);
+  const mine = await claimTelling(db, seen, AT + 120_000);
+  expect(mine).toMatchObject({ next_at: iso(120_000) });
+  // Another server saw it due as well, and comes later.
+  expect(await claimTelling(db, seen, AT + 120_001)).toBeUndefined();
+  expect(await dueDeliveries(db, AT + 60_000, 9)).toEqual([]);
+  const [again] = await dueDeliveries(db, AT + 120_000, 9);
+  await endTelling(db, mine!);
+  // The first one was only slow: it is told.
+  expect(await claimTelling(db, again, AT + 180_000)).toBeUndefined();
 });
 
 it("ends a try only for the one who made it", async () => {
