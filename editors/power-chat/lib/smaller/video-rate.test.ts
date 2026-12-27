@@ -57,6 +57,7 @@ it("keeps the last picture of each slot, with its own time, and lets go of other
   const at = (times: number[]) =>
     (async function* () {
       for (const timestamp of times) {
+        await Promise.resolve();
         open.add(timestamp);
         yield { timestamp, close: () => void open.delete(timestamp) };
       }

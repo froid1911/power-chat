@@ -162,23 +162,23 @@ async function start(
     isStill,
     how.asIs && swaps(how.rotation),
   );
-  let failed: unknown;
+  const state: { error?: Error } = {};
   const encoder = new VideoEncoder({
     output: (chunk, meta) =>
       onPacket(EncodedPacket.fromEncodedChunk(chunk), meta),
     error: (error) => {
-      failed = error;
+      state.error = error;
     },
   });
   encoder.configure(config);
   let rate = step.rate;
   return {
     async take(sample: VideoSample, keyFrame: boolean) {
-      if (failed) throw failed;
+      if (state.error) throw state.error;
       const frame = sample.toVideoFrame();
       encoder.encode(frame, { keyFrame });
       frame.close();
-      while (encoder.encodeQueueSize > 4 && !failed)
+      while (encoder.encodeQueueSize > 4 && encoder.state === "configured")
         await new Promise((resolve) => {
           encoder.addEventListener("dequeue", resolve, { once: true });
           setTimeout(resolve, 200);
@@ -191,9 +191,9 @@ async function start(
       encoder.configure({ ...config, bitrate: rate });
     },
     async finish() {
-      if (!failed) await encoder.flush();
+      if (!state.error) await encoder.flush();
       this.close();
-      if (failed) throw failed;
+      if (state.error) throw state.error;
     },
     close() {
       if (encoder.state !== "closed") encoder.close();
@@ -241,7 +241,7 @@ export async function* thinned<
 
 /** Bytes of each span of seconds in the original; that reads no pictures. */
 async function weights(track: InputVideoTrack, from: number, span: number) {
-  const spans: number[] = [];
+  const spans: Array<number | undefined> = [];
   const sink = new EncodedPacketSink(track);
   for await (const packet of sink.packets(undefined, undefined, {
     metadataOnly: true,
@@ -425,7 +425,7 @@ export async function encodePictures(
   const packets: EncodedPacket[] = [];
   let bytes = 0;
   let config: VideoDecoderConfig | undefined;
-  let isAnother = false;
+  const stream = { isAnother: false };
   const onPacket = (
     packet: EncodedPacket,
     meta?: EncodedVideoChunkMetadata,
@@ -433,7 +433,7 @@ export async function encodePictures(
     const now = meta?.decoderConfig;
     if (now && !config) config = now;
     else if (now && !sameBytes(now.description, config?.description))
-      isAnother = true;
+      stream.isAnother = true;
     packets.push(packet);
     bytes += packet.byteLength;
   };
@@ -448,7 +448,8 @@ export async function encodePictures(
     for await (const sample of thinned(samples, step.fps)) {
       try {
         signal?.throwIfAborted();
-        if (isAnother) throw new Error("The encoder began another stream.");
+        if (stream.isAnother)
+          throw new Error("The encoder began another stream.");
         sample.setTimestamp(Math.max(0, sample.timestamp - from));
         const at = sample.timestamp;
         const begin = (rate: number) =>
@@ -495,7 +496,8 @@ export async function encodePictures(
   } finally {
     encoder?.close();
   }
-  if (!config || isAnother) throw new Error("The encoder wrote nothing whole.");
+  if (!config || stream.isAnother)
+    throw new Error("The encoder wrote nothing whole.");
   return {
     packets,
     config,

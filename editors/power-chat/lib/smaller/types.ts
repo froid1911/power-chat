@@ -24,9 +24,9 @@ export type Measured = {
   /** Little moves in it, as on a screen. */
   isStill: boolean;
   /** Bytes that its pictures take, by frame and pictures a second. */
-  natural: Record<string, number>;
+  natural: Partial<Record<string, number>>;
   /** The same as small as the encoder can make them, for the last ways. */
-  least: Record<string, number>;
+  least: Partial<Record<string, number>>;
 };
 
 export type Outcome =
