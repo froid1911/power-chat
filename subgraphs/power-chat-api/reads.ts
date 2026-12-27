@@ -13,12 +13,10 @@ import type {
   IRelationalQueryBuilder,
 } from "@powerhousedao/shared/processors";
 import type { ExpressionBuilder } from "kysely";
-import {
-  mentions,
-  type Mentioned,
-} from "../../editors/power-chat/lib/mentions.js";
+import type { Mentioned } from "../../editors/power-chat/lib/mentions.js";
 import type { DB } from "../../processors/message-index/schema.js";
 import { BOT_CARD, isBotMember } from "./bots/author.js";
+import { mentionsOf } from "./mentioned.js";
 import { isWebhookAuthor } from "./webhook-author.js";
 
 export const READS_NAMESPACE = "power-chat-reads";
@@ -295,8 +293,9 @@ export async function unreadFor(
     if (!ids) mentioned.set(channelId, (ids = new Set()));
     ids.add(messageId);
   };
+  const isMeant = mentionsOf(who);
   for (const { message_id, channel_id, content } of named) {
-    if (mentions(content, who)) note(channel_id, message_id);
+    if (isMeant(content)) note(channel_id, message_id);
   }
   for (const { message_id, channel_id } of replies)
     note(channel_id, message_id);
