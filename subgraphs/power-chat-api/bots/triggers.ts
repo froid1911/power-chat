@@ -430,6 +430,7 @@ export class Triggers implements Follower {
         if (!changed || changed.includes(what)) return;
         const all = JSON.stringify([...changed, what]);
         await changeTrigger(db, id, { changed: all });
+        this.deps.changed(row.server_id);
       });
     }
   }

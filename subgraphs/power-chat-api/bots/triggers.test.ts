@@ -125,8 +125,10 @@ describe("setting it up", () => {
   });
 
   it("changes one, for whoever changed it last", async () => {
-    const { save, one, as, comeIn, later, runs, botId, given } = await setUp();
+    const { save, one, as, comeIn, later, runs, botId, given, eventsDb } =
+      await setUp();
     const { id } = await save();
+    await comeIn("hook1", "For what it did before");
     await save({ id, task: "Only say how bad it is." }, as("olga"));
     expect(await one()).toMatchObject({ madeBy: "olga", id });
     await comeIn("hook1", "web-1 is down");
@@ -134,6 +136,10 @@ describe("setting it up", () => {
     expect(await runs(botId)).toMatchObject([{ askerId: "olga" }]);
     expect(given()).toContain("Only say how bad it is.");
     expect(given()).not.toContain("what to do first");
+    // As for one that goes on: nothing old.
+    expect(
+      await eventsDb.selectFrom("events").selectAll().execute(),
+    ).toHaveLength(1);
   });
 
   it("can't touch another chat's", async () => {
@@ -395,7 +401,7 @@ describe("limits", () => {
   });
 
   it("spends no more than its own money in a day", async () => {
-    const { save, comeIn, later, asked, world, one } = await setUp();
+    const { save, comeIn, later, asked, world, one, eventsDb } = await setUp();
     await save({ dailyLimitUsd: 0.1 });
     const given: number[] = [];
     world.think = ({ maxCostUsd }) => {
@@ -410,7 +416,17 @@ describe("limits", () => {
     // What the AI hears it may spend is what is left of it.
     expect(given[0]).toBeCloseTo(0.1 / 1.25);
     expect(given[1]).toBeCloseTo(0.04 / 1.25);
-    expect(await one()).toMatchObject({ spentTodayUsd: 0.12, state: "ON" });
+    // What came since waits. It isn't refused, so nothing is lost by it.
+    expect(await one()).toMatchObject({
+      ...{ spentTodayUsd: 0.12, state: "ON", lastResult: "ANSWERED" },
+    });
+    expect(
+      await eventsDb
+        .selectFrom("events")
+        .selectAll()
+        .where("batch_id", "is", null)
+        .execute(),
+    ).toHaveLength(2);
     // The next day it goes on, without what is too old by then.
     await later(14 * AN_HOUR_MS);
     expect(asked).toHaveLength(2);
