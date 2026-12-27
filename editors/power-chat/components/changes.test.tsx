@@ -99,6 +99,10 @@ describe("the card", () => {
     expect(card(change({ careful: true }))).toContain(
       "Look closely: this can't simply be undone.",
     );
+    // Afterwards there is nothing left to look at before saying yes.
+    expect(
+      card(change({ ...decided, careful: true, state: "DONE" })),
+    ).not.toContain("Look closely");
   });
 
   it("tells the others who can decide", () => {
@@ -137,7 +141,13 @@ describe("the card", () => {
     expect(no).toContain("Nothing was changed.");
     expect(no).toContain("Declined by Ann");
     const why = "The note was changed meanwhile, so nothing happened.";
-    expect(after({ state: "FAILED", result: why })).toContain(why);
+    const failed = after({ state: "FAILED", result: why });
+    expect(failed).toContain(why);
+    expect(failed).not.toContain(">!</span>");
+    // Done, but the app couldn't go on: a sign of its own.
+    expect(after({ state: "FAILED", result: why, documents })).toContain(
+      ">!</span>",
+    );
     expect(after({ state: "UNKNOWN" })).toContain("nobody knows whether");
     expect(after({ state: "EXPIRED" })).toContain("Nobody decided in time");
     // Its time is over, and the server hasn't said so yet.

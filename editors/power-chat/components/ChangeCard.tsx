@@ -200,7 +200,7 @@ function Foot({ change, titleId }: { change: BotChange; titleId: string }) {
   const small = "text-[12.5px] leading-[1.45] text-[var(--pc-text-2)]";
   return (
     <div className="mt-2.5 border-t border-[var(--pc-line)] pt-2.5">
-      {careful && (isOpen || state === "RUNNING" || state === "DONE") && (
+      {careful && isOpen && (
         <p className="text-[13.5px] leading-5 font-medium text-[var(--pc-danger)]">
           Look closely: this can't simply be undone.
         </p>
@@ -280,13 +280,15 @@ function Sign({ change }: { change: BotChange }) {
         <span className="pc-typing-dot" />
       </span>
     );
-  if (state === "UNKNOWN")
+  // It was done, as its documents show, and the app couldn't go on after it.
+  const isHalf = state === "FAILED" && change.documents.length > 0;
+  if (state === "UNKNOWN" || isHalf)
     return (
       <span
         aria-hidden="true"
         className="w-4 shrink-0 text-center font-bold text-[var(--pc-amber)]"
       >
-        ?
+        {isHalf ? "!" : "?"}
       </span>
     );
   const [Icon, color] =
