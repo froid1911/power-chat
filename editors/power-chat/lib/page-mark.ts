@@ -6,7 +6,7 @@
  */
 import { useLayoutEffect } from "react";
 
-type Mark = "data-power-chat" | "data-power-chat-full";
+type Mark = "data-power-chat" | "data-power-chat-full" | "data-power-chat-nav";
 
 export function usePageMark(mark: Mark, on = true): void {
   useLayoutEffect(() => {

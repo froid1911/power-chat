@@ -61,14 +61,74 @@
     height: 100dvh !important;
   }
 
-  /* On a phone Connect puts its bar of apps under the page. An open chat takes
-     that room; the bar comes with the chat's menu. */
+  /* On a phone an open chat has the whole screen; Connect's apps come with the
+     chat's menu, in a bar under it. Up to 6.3.16 Connect has that bar itself.
+     Since then it has a row above the page, whose list of apps opens under
+     our menu, or for who chose that a dock, which folds up while the messages
+     scroll. Nothing Connect offers says how its apps show, so this goes by
+     data-connect-sidebar, data-phone and the <nav> in it. Should they change,
+     Connect's own look is what shows. `!important`, as Connect's utilities are
+     in a later layer. */
   @media (width < 40rem) {
     [data-power-chat-full] [data-connect-sidebar] {
       display: none !important;
     }
     [data-power-chat-full] [data-connect-sidebar] ~ * .pc-root {
       padding-bottom: env(safe-area-inset-bottom);
+    }
+    /* With its row above, Connect keeps the edges of the screen free itself:
+       the upper one in the row, the lower one under the page. */
+    [data-power-chat-full] [data-connect-sidebar][data-phone="top"] ~ * {
+      margin-bottom: calc(-1 * env(safe-area-inset-bottom));
+    }
+    :is([data-power-chat-full], [data-power-chat-nav])
+      [data-connect-sidebar][data-phone="top"]
+      ~ * {
+      padding-top: env(safe-area-inset-top);
+    }
+
+    /* Over the menu, and under the dialogs. */
+    [data-power-chat-nav] [data-connect-sidebar][data-phone] {
+      z-index: 45 !important;
+    }
+    [data-power-chat-nav] [data-connect-sidebar][data-phone="top"] {
+      order: 1;
+      padding-top: 0 !important;
+      border-width: 1px 0 0 !important;
+    }
+    [data-power-chat-nav] [data-connect-sidebar][data-phone] {
+      /* The name of the open app, what the dock folds up to. */
+      > :has(> button[aria-expanded]):not(:last-child),
+      > button {
+        display: none !important;
+      }
+      /* The way home, which goes when the dock folds up. */
+      &[data-slim] > :first-child {
+        display: flex !important;
+      }
+      > :has(> nav) {
+        position: static !important;
+        display: block !important;
+        flex: 1 1 0% !important;
+        min-width: 0;
+        padding: 0 !important;
+        overflow: auto hidden !important;
+        border-radius: 0 !important;
+        box-shadow: none !important;
+      }
+      > * > nav {
+        display: flex !important;
+        flex-direction: row !important;
+        width: max-content;
+      }
+    }
+    [data-power-chat-nav]
+      [data-connect-sidebar][data-phone="top"]
+      > *
+      > nav
+      > * {
+      width: 4.25rem;
+      flex: none;
     }
   }
 
