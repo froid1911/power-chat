@@ -45,9 +45,6 @@ export type ChannelUnread = {
   mentions: number;
 };
 
-/** At most this many messages per call are read to find mentions. */
-const MENTION_SCAN = 5000;
-
 /** Creates the tables that keep read positions, if they aren't there. */
 export async function setUpReads(db: IRelationalDb<ReadsDB>): Promise<void> {
   await db.schema
@@ -251,6 +248,8 @@ export async function unreadFor(
     and m.deleted = false
     and m.author_id != ${userId})`;
 
+  // Count every candidate. A shared limit lets one busy channel hide the
+  // rest. Transfer and memory grow with unread @ messages and replies.
   const [counts, named, replies] = await Promise.all([
     index
       .selectFrom(read)
@@ -269,7 +268,6 @@ export async function unreadFor(
       .select(["m.message_id", "m.channel_id", "m.content"])
       // As the index "messages_naming" has it.
       .where(sql<boolean>`m.content like '%@%'`)
-      .limit(MENTION_SCAN)
       .execute(),
     index
       .selectFrom(read)
@@ -281,7 +279,6 @@ export async function unreadFor(
       .where("p.author_id", "=", userId)
       // The card of a task is no answer yet, and calls nobody.
       .where("m.message_id", "not like", `${BOT_CARD}%`)
-      .limit(MENTION_SCAN)
       .execute(),
   ]);
 

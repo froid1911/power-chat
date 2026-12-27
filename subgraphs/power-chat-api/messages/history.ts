@@ -311,6 +311,7 @@ export class History {
       this.deps.callers.actor(request, args.viewerId ?? ""),
     );
     const start = performance.now();
+    const ids = [...visible];
     const [perChannel, sealed, reactions, recent] = await Promise.all([
       this.deps.tables
         .index()
@@ -328,6 +329,7 @@ export class History {
         .selectFrom("buckets")
         .select((eb) => eb.fn.countAll<number>().as("count"))
         .where("server_id", "=", args.serverId)
+        .where((eb) => (ids.length ? eb("channel_id", "in", ids) : eb.or([])))
         .where("sealed", "=", true)
         .executeTakeFirst(),
       this.deps.tables
@@ -336,6 +338,7 @@ export class History {
         .innerJoin("buckets as b", "b.document_id", "r.document_id")
         .select((eb) => eb.fn.countAll<number>().as("count"))
         .where("b.server_id", "=", args.serverId)
+        .where((eb) => (ids.length ? eb("b.channel_id", "in", ids) : eb.or([])))
         .executeTakeFirst(),
       (args.channelId
         ? this.deps.tables
