@@ -326,7 +326,10 @@ export function FileBox({
           }
           style={
             !start
-              ? { height: roomFor(file, fold) }
+              ? waits || error
+                ? // A sentence may need more room than a small file.
+                  { display: "grid", minHeight: roomFor(file, fold) }
+                : { height: roomFor(file, fold) }
               : !open
                 ? { maxHeight: more ? fold : undefined }
                 : shownPage
@@ -346,7 +349,7 @@ export function FileBox({
             <FileStart shown={start.shown} open={open} wrap={wrap} />
           ) : (
             <div
-              className={`flex h-full flex-col items-center justify-center px-6 text-center text-[13.5px] text-[var(--pc-text-2)] ${loads ? "pc-shimmer" : ""}`}
+              className={`flex h-full min-w-0 flex-col items-center justify-center px-6 text-center text-[13.5px] text-[var(--pc-text-2)] ${loads ? "pc-shimmer" : ""}`}
             >
               {(waits || error) && (
                 <p className="max-w-full truncate font-medium text-[var(--pc-text)]">
