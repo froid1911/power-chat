@@ -214,7 +214,7 @@ export function Composer({
               <span className="font-semibold text-[var(--pc-text)]">
                 {nameOf(replyTo.authorId, replyTo.authorName)}
               </span>{" "}
-              <AuthorBadge authorId={replyTo.authorId} />
+              <AuthorBadge authorId={replyTo.authorId} messageId={replyTo.id} />
             </span>
             <button
               type="button"

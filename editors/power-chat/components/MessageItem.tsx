@@ -374,7 +374,10 @@ export const MessageItem = memo(function MessageItem({
             >
               {replyName}
             </span>
-            <AuthorBadge authorId={message.reply.authorId} />
+            <AuthorBadge
+              authorId={message.reply.authorId}
+              messageId={message.reply.id}
+            />
             <span className="truncate">
               {message.reply.deleted
                 ? "Original message was deleted"
@@ -402,7 +405,7 @@ export const MessageItem = memo(function MessageItem({
             >
               {authorName}
             </PersonButton>
-            <AuthorBadge authorId={message.authorId} />
+            <AuthorBadge authorId={message.authorId} messageId={message.id} />
             <time
               dateTime={message.createdAt}
               title={fullTime(message.createdAt, is24h)}

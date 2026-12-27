@@ -118,7 +118,10 @@ export function SearchPanel({
                     <span className="truncate text-[14px] font-semibold">
                       {nameOf(message.authorId, message.authorName)}
                     </span>
-                    <AuthorBadge authorId={message.authorId} />
+                    <AuthorBadge
+                      authorId={message.authorId}
+                      messageId={message.id}
+                    />
                     <span className="shrink-0 text-[11.5px] text-[var(--pc-text-3)]">
                       {stamp(message.createdAt, is24h)}
                     </span>

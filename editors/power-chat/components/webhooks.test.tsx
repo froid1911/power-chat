@@ -29,6 +29,7 @@ vi.stubGlobal("localStorage", {
 
 const { MessageItem } = await import("./MessageItem.js");
 const { ShowProfile } = await import("./ProfileCard.js");
+const { isSameSender } = await import("../lib/webhooks.js");
 const { WebhookForm } = await import("./WebhookForm.js");
 const { WebhookGuide } = await import("./WebhookGuide.js");
 const { WebhookDetails } = await import("./WebhookDetails.js");
@@ -95,6 +96,32 @@ describe("a message from a webhook", () => {
     };
     const html = inChat(message({ replyToId: "m0", reply }));
     expect(html).toContain(">Webhook</span>");
+  });
+});
+
+describe("what others sent to a bot's own address", () => {
+  const arrived = {
+    id: "wh-bot-1",
+    authorId: "webhook:o1",
+    authorName: "Fleet",
+  };
+  it("is told from what the bot wrote, also where it is quoted", () => {
+    expect(inChat(message(arrived))).toContain(">Incoming</span>");
+    const wrote = inChat(message({ ...arrived, id: "m2" }));
+    expect(wrote).not.toContain(">Incoming</span>");
+    const reply = {
+      ...{ ...arrived, authorColor: null, content: "The disk is full" },
+      ...{ deleted: false, attachmentCount: 0 },
+    };
+    const quoted = inChat(message({ replyToId: reply.id, reply }));
+    expect(quoted).toContain(">Incoming</span>");
+  });
+  it("never stands under the name above what the bot wrote", () => {
+    const own = { ...arrived, id: "m2" };
+    expect(isSameSender(own, arrived)).toBe(false);
+    expect(isSameSender(arrived, own)).toBe(false);
+    expect(isSameSender(arrived, { ...arrived, id: "wh-bot-2" })).toBe(true);
+    expect(isSameSender(own, { ...own, authorName: "Ship" })).toBe(false);
   });
 });
 

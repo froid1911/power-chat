@@ -297,7 +297,7 @@ function PinEntry({
         <div className="min-w-0 flex-1">
           <div className={`flex items-baseline gap-2 ${onUnpin ? "pr-7" : ""}`}>
             <span className="truncate text-[14px] font-semibold">{name}</span>
-            <AuthorBadge authorId={message.authorId} />
+            <AuthorBadge authorId={message.authorId} messageId={message.id} />
             <time
               dateTime={message.createdAt}
               className="shrink-0 text-[11.5px] text-[var(--pc-text-3)]"

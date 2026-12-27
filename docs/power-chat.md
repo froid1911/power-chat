@@ -455,7 +455,7 @@ What a ban can't close, which the dialog says beforehand where it applies: whoev
 
 People write to a bot with an @, and it answers in the chat. What thinks behind it is either an AI, or a service of your own: a program that gets the messages and writes back. For the people in the chat that makes no difference in how they use it: both have the badge **Bot**, stand under **Bots** in the member list, and have a card that says who runs the bot and who gets to read what one writes to it. With a service, a line above the box says so, too, while one writes: "This goes to fleet.example.com, which Ana runs."
 
-The third kind isn't a bot. An incoming webhook only writes: a service puts its news into a channel, and nobody can ask it anything. Its badge says **Webhook**.
+The third kind isn't a bot. An incoming webhook only writes: a service puts its news into a channel, and nobody can ask it anything. Its badge says **Webhook**. What others send to an address of its own that a bot has (below) appears with that bot's name and picture, so its badge says **Incoming**: the bot didn't write it.
 
 | You want                                                               | Take                                                                 |
 | ---------------------------------------------------------------------- | -------------------------------------------------------------------- |

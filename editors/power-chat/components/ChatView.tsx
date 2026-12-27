@@ -49,7 +49,7 @@ import {
 } from "../lib/server.js";
 import { useNarrow, useRoomy } from "../lib/narrow.js";
 import { picturesAround, type Viewed } from "../lib/viewed.js";
-import { isWebhook } from "../lib/webhooks.js";
+import { isSameSender } from "../lib/webhooks.js";
 import { useWide } from "../lib/wide.js";
 import { BotHint } from "./BotHint.js";
 import { waitingAt } from "./BotsWaiting.js";
@@ -964,10 +964,7 @@ export function ChatView({
                   const grouped =
                     !!previous &&
                     !newDay &&
-                    previous.authorId === message.authorId &&
-                    // A webhook has the name it had then: a new one shows.
-                    (previous.authorName === message.authorName ||
-                      !isWebhook(message.authorId)) &&
+                    isSameSender(previous, message) &&
                     !message.replyToId &&
                     Date.parse(message.createdAt) -
                       Date.parse(previous.createdAt) <
@@ -1074,7 +1071,10 @@ export function ChatView({
                 <span className="min-w-0 break-words">
                   {nameOf(confirmDelete.authorId, confirmDelete.authorName)}
                 </span>
-                <AuthorBadge authorId={confirmDelete.authorId} />
+                <AuthorBadge
+                  authorId={confirmDelete.authorId}
+                  messageId={confirmDelete.id}
+                />
               </div>
               <div className="pc-message-text line-clamp-4 text-[14px] text-[var(--pc-text-2)]">
                 {plainText(confirmDelete.content)}

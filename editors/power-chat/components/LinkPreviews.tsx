@@ -537,7 +537,7 @@ function LinkedMessage(props: {
           size={20}
         />
         <span className="truncate text-[13.5px] font-semibold">{name}</span>
-        <AuthorBadge authorId={message.authorId} />
+        <AuthorBadge authorId={message.authorId} messageId={message.id} />
         <time
           dateTime={message.createdAt}
           className="shrink-0 text-[12px] text-[var(--pc-text-3)]"

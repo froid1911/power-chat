@@ -5,7 +5,7 @@ import { useBack } from "../lib/back.js";
 import { isBot } from "../lib/bots.js";
 import { initials } from "../lib/initials.js";
 import { useBot, usePicture } from "../lib/profiles.js";
-import { isPicture, isWebhook } from "../lib/webhooks.js";
+import { hasArrived, isPicture, isWebhook } from "../lib/webhooks.js";
 import { CloseIcon } from "./icons.js";
 
 /** Anyone may write a color into a document: nothing else gets into a style. */
@@ -79,14 +79,30 @@ export function Avatar({
 
 /**
  * Beside the name of whoever is no person: a bot, whether an AI or somebody's
- * service answers for it, or a webhook, through which a program writes.
+ * service answers for it, or a webhook, through which a program writes. With
+ * the id of a message, also what others sent to a bot's own address: that has
+ * the bot's name and picture, and isn't from it.
  */
-export function AuthorBadge({ authorId }: { authorId: string }) {
+export function AuthorBadge({
+  authorId,
+  messageId = "",
+}: {
+  authorId: string;
+  messageId?: string;
+}) {
   const bot = useBot(authorId);
   if (!bot && !isWebhook(authorId) && !isBot(authorId)) return null;
+  const isIncoming = hasArrived(messageId);
   return (
-    <span className="inline-block shrink-0 self-center rounded bg-[var(--pc-raised)] px-1.5 text-[10.5px] leading-[16px] font-semibold text-[var(--pc-text-2)]">
-      {bot || isBot(authorId) ? "Bot" : "Webhook"}
+    <span
+      title={
+        isIncoming
+          ? "Sent to this bot's address from outside. The bot didn't write it."
+          : undefined
+      }
+      className="inline-block shrink-0 self-center rounded bg-[var(--pc-raised)] px-1.5 text-[10.5px] leading-[16px] font-semibold text-[var(--pc-text-2)]"
+    >
+      {isIncoming ? "Incoming" : bot || isBot(authorId) ? "Bot" : "Webhook"}
     </span>
   );
 }

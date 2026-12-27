@@ -275,7 +275,7 @@ export function PictureViewer({
           <div className="min-w-0 flex-1 px-1">
             <p className="flex items-baseline gap-2 text-[15px] leading-tight font-semibold">
               <span className="truncate">{author}</span>
-              <AuthorBadge authorId={message.authorId} />
+              <AuthorBadge authorId={message.authorId} messageId={message.id} />
             </p>
             <p className="flex text-[12.5px] whitespace-pre text-white/70">
               <time

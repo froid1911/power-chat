@@ -29,6 +29,14 @@ export const webhookIdOf = (authorId: string): string =>
 export const hasArrived = (messageId: string): boolean =>
   messageId.startsWith("wh-bot-");
 
+type SentBy = { id: string; authorId: string; authorName: string };
+/** Whether one name above two messages is right for both. */
+export const isSameSender = (one: SentBy, next: SentBy): boolean =>
+  one.authorId === next.authorId &&
+  // A webhook has the name it had then: a new one shows.
+  (one.authorName === next.authorName || !isWebhook(next.authorId)) &&
+  hasArrived(one.id) === hasArrived(next.id);
+
 /** At most this many in one chat, as the server has it. */
 export const MAX_WEBHOOKS = 25;
 export const MAX_NAME = 60;
