@@ -1,6 +1,6 @@
-/** One outgoing webhook: what it does, a test, what it sent, and ending it. */
+/** One bot that a service answers for: what it does, a test, what it sent, and ending it. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { OutgoingDelivery, OutgoingWebhook } from "../lib/api.js";
+import type { OutgoingDelivery, OutgoingWebhook } from "../lib/services-api.js";
 import { useClock24h } from "../lib/clock.js";
 import { stamp } from "../lib/format.js";
 import {
@@ -61,7 +61,7 @@ export function OutgoingDetails({
     null,
   );
   const load = useCallback(
-    () => api.outgoingDeliveries(serverId, me.id, id).then(setDeliveries),
+    () => api.services.deliveries(serverId, me.id, id).then(setDeliveries),
     [api, serverId, me.id, id],
   );
   useEffect(() => {
@@ -81,22 +81,22 @@ export function OutgoingDetails({
     webhook.madeByName;
   const pause = (paused: boolean) => {
     setSaid(null);
-    void change(() =>
-      api.saveOutgoingWebhook(serverId, me.id, id, { paused }),
-    ).then((ok) => {
-      if (!ok) return;
-      setSaid({
-        text: paused ? "Paused. Nothing is sent now." : "It listens again.",
-        wrong: false,
-      });
-      // Where only its owner can go on with it, the button is gone.
-      if (paused && !isMine) heading.current?.focus();
-    });
+    void change(() => api.services.save(serverId, me.id, id, { paused })).then(
+      (ok) => {
+        if (!ok) return;
+        setSaid({
+          text: paused ? "Paused. Nothing is sent now." : "It listens again.",
+          wrong: false,
+        });
+        // Where only its owner can go on with it, the button is gone.
+        if (paused && !isMine) heading.current?.focus();
+      },
+    );
   };
   const test = () => {
     setSaid(null);
     void run(async () => {
-      const delivery = await api.testOutgoingWebhook(serverId, me.id, id);
+      const delivery = await api.services.test(serverId, me.id, id);
       setSaid({
         text: outgoingTestText(delivery, host),
         wrong: delivery.result !== "SENT",
@@ -111,7 +111,7 @@ export function OutgoingDetails({
           className="mb-2 -ml-2 flex items-center gap-1 px-2! py-1! pointer-coarse:min-h-11"
           onClick={onBack}
         >
-          <ChevronIcon size={16} className="rotate-90" /> All webhooks
+          <ChevronIcon size={16} className="rotate-90" /> All bots
         </GhostButton>
         <WebhookHead
           webhook={webhook}
@@ -120,7 +120,7 @@ export function OutgoingDetails({
           onPicture={(picture) => {
             setSaid(null);
             void change(() =>
-              api.saveOutgoingWebhook(serverId, me.id, id, { picture }),
+              api.services.save(serverId, me.id, id, { picture }),
             );
           }}
           onEdit={isMine ? onEdit : undefined}
@@ -130,9 +130,10 @@ export function OutgoingDetails({
         {!isMine && (
           <div className="mt-3">
             <Notice>
-              {owner} made it, and the address leads to a service of theirs. So
+              {owner} runs it, and the address leads to a service of theirs. So
               only they can change what it does, send a test, or let it go on
-              after a pause. You can give it a picture, pause it or delete it.
+              after a pause. You can give it a picture
+              {standing === "ON" && ", pause it"} or delete it.
             </Notice>
           </div>
         )}
@@ -196,7 +197,7 @@ export function OutgoingDetails({
         label="Delete"
         describe={`Delete ${webhook.name}`}
         className="pointer-coarse:min-h-11"
-        confirm="Delete the webhook"
+        confirm="Delete the bot"
         busy={busy}
         question="Nothing is sent any more, and the service can't answer what it got. This can't be undone. The answers it wrote stay."
         onConfirm={onDelete}
@@ -208,6 +209,7 @@ export function OutgoingDetails({
 function Facts({
   state,
   webhook: {
+    purpose,
     word,
     host,
     hasSecret,
@@ -234,8 +236,10 @@ function Facts({
       ),
   ];
   const rows = {
-    Sends: `Messages that start with @${word}, and replies to them and to the answers`,
-    To: `${host}, ${hasSecret ? "signed with a secret" : "without a signature"}`,
+    ...(purpose && { "What it is for": purpose }),
+    "Run by": isMine ? "You" : owner,
+    Gets: `Messages that begin with @${word}, and replies to them and to its answers`,
+    "Goes to": `${host}, ${hasSecret ? "signed with a secret" : "without a signature"}`,
     "Listens in":
       channelIds.length === 0 ? (
         "No channel"
@@ -246,7 +250,7 @@ function Facts({
           ))}
         </span>
       ),
-    "Who may use it":
+    "Who may ask it":
       who === "EVERYONE"
         ? WHO.EVERYONE
         : who === "OWNER"
@@ -265,7 +269,7 @@ function Facts({
         ))}
       </dl>
       <Note>
-        Whoever may use it gives orders to what is behind the address. It stops
+        Whoever may ask it gives orders to what is behind the address. It stops
         when {isMine ? "you are" : `${owner} is`} no longer an administrator. A
         📨 on a message says that it arrived there, not that somebody works on
         it.

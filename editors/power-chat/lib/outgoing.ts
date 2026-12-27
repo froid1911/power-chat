@@ -5,46 +5,16 @@
  */
 import type {
   OutgoingDelivery,
-  OutgoingHere,
   OutgoingInput,
   OutgoingResult,
   OutgoingWebhook,
   OutgoingWho,
-} from "./api.js";
-import { meansAll, mentionHandle } from "./mentions.js";
-import type { ServerState } from "./server.js";
+} from "./services-api.js";
 import { STANDINGS } from "./webhooks.js";
 
 /** At most this many in one chat, as the server has it. */
 export const MAX_OUTGOING = 10;
-export const MAX_WORD = 24;
 export const MAX_ADDRESS = 2048;
-const MIN_WORD = 2;
-
-// ── its word ──────────────────────────────────────────────────────────────
-
-/** What of something typed can stand behind the @. */
-export const wordOf = (typed: string): string =>
-  typed
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, "")
-    .slice(0, MAX_WORD);
-
-/** Why a word can't be taken, or null. */
-export function wordProblem(
-  word: string,
-  { members, roles }: Pick<ServerState, "members" | "roles">,
-  others: ReadonlyArray<Pick<OutgoingWebhook, "word" | "name">>,
-): string | null {
-  if (word.length < MIN_WORD)
-    return `Use at least ${MIN_WORD} letters or digits.`;
-  if (meansAll(word)) return `@${word} is for calling people.`;
-  const taken =
-    [...members, ...roles].find(
-      ({ name }) => mentionHandle(name).toLowerCase() === word,
-    ) ?? others.find((other) => other.word === word);
-  return taken ? `@${word} already means ${taken.name} here.` : null;
-}
 
 // ── where it sends ────────────────────────────────────────────────────────
 
@@ -88,34 +58,6 @@ export function whoText({
   return isMine
     ? `You and ${others} you chose`
     : `${owner} and ${others} they chose`;
-}
-
-/** What members read about one that listens in their channel. */
-export function listensText({
-  word,
-  host,
-  ownerName,
-  who,
-}: Pick<OutgoingHere, "word" | "host" | "ownerName" | "who">): string {
-  const only =
-    who === "OWNER"
-      ? ` Only ${ownerName} may use it.`
-      : who === "CHOSEN"
-        ? ` Only ${ownerName} and people they chose may use it.`
-        : "";
-  return `Messages that start with @${word} go to ${host}, set up by ${ownerName}.${only}`;
-}
-
-/** Those that an @word at the start of a message could mean. */
-export function suggestOutgoing(
-  here: readonly OutgoingHere[],
-  query: string,
-): OutgoingHere[] {
-  const q = query.toLowerCase();
-  return here.filter(
-    ({ mayUse, word, name }) =>
-      mayUse && (word.startsWith(q) || name.toLowerCase().startsWith(q)),
-  );
 }
 
 // ── how it is doing ───────────────────────────────────────────────────────

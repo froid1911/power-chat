@@ -33,17 +33,17 @@ import {
   type BotTask,
   type ChatStats,
   type MessagePage,
-  type OutgoingHere,
   type PresenceUser,
 } from "./api.js";
-import { type BotFaces, botFacesFor } from "./bot-faces.js";
+import { type BotBook, botBookFor } from "./bot-book.js";
+import { type KnownBot, type ServiceBot, servicesIn } from "./bot-directory.js";
 import { BotRooms, type Room } from "./bot-rooms.js";
 import { BotChanges } from "./bot-changes.js";
 import { BotTasks, type Tasks } from "./bot-tasks.js";
 import { JobBook, zoneHere } from "./bot-jobs.js";
 import { BotWorks, type Work } from "./bot-work.js";
 import type { Me } from "./identity.js";
-import { OutgoingBook } from "./outgoing-here.js";
+import { can, type ServerState, visibleChannels } from "./server.js";
 import { type Previews, previewsFor } from "./previews.js";
 import { facesFor } from "./webhook-faces.js";
 
@@ -81,10 +81,8 @@ type ChatContextValue = {
   changes: BotChanges;
   /** What they do by themselves here. */
   jobs: JobBook;
-  /** Asks again how the bots look; not where there are none. */
-  bots: BotFaces;
-  /** Which outgoing webhooks listen in its channels. */
-  outgoing: OutgoingBook;
+  /** Which bots there are, whoever answers for them. */
+  bots: BotBook;
 };
 
 /** One outbox for the page: messages go out whichever channel is open. */
@@ -268,35 +266,8 @@ export function ChatProvider({
       }
     });
   }, [faces, hasWebhooks, serverId, hub]);
-  const outgoing = useMemo(
-    () =>
-      new OutgoingBook((channelId) =>
-        viewerApi.outgoingHere(serverId, channelId),
-      ),
-    [viewerApi, serverId],
-  );
-  useEffect(() => {
-    const off = hub.on((event) => {
-      if (event.kind === "SERVER_UPDATED")
-        outgoing.lookSoon(Math.random() * 1500);
-    });
-    return () => {
-      off();
-      outgoing.stop();
-    };
-  }, [hub, outgoing]);
-  const bots = useMemo(() => botFacesFor(viewerApi), [viewerApi]);
+  const bots = useMemo(() => botBookFor(viewerApi), [viewerApi]);
   const hasBots = !!features?.bots;
-  // In a conversation, those of the chat it was opened from are known.
-  const hasOwnBots = hasBots && !events;
-  useEffect(() => {
-    if (!hasOwnBots) return;
-    void bots.look(serverId);
-    return hub.on((event) => {
-      if (event.kind === "SERVER_UPDATED")
-        bots.lookSoon(serverId, Math.random() * 1500);
-    });
-  }, [bots, hasOwnBots, serverId, hub]);
   // One per mount, as the hub.
   const works = useMemo(() => new BotWorks(), []);
   useEffect(() => hub.on((event) => works.hear(event)), [hub, works]);
@@ -374,8 +345,8 @@ export function ChatProvider({
     if (!connected || !broke.current) return;
     broke.current = false;
     if (hasWebhooks) faces.lookSoon(serverId);
-    if (hasOwnBots) bots.lookSoon(serverId);
-    outgoing.lookSoon();
+    // A conversation has none of its own: those of its chat are known.
+    if (!events) bots.lookSoon(serverId);
     tasks.refresh();
     changes.refresh();
     rooms.refresh();
@@ -384,8 +355,7 @@ export function ChatProvider({
     faces,
     hasWebhooks,
     bots,
-    hasOwnBots,
-    outgoing,
+    events,
     serverId,
     tasks,
     changes,
@@ -407,7 +377,6 @@ export function ChatProvider({
       changes,
       jobs,
       bots,
-      outgoing,
     }),
     [
       viewerApi,
@@ -424,7 +393,6 @@ export function ChatProvider({
       changes,
       jobs,
       bots,
-      outgoing,
     ],
   );
   const onServerChange = useCallback(
@@ -947,25 +915,66 @@ export function useTyping(channelId: string | null): string[] {
   return [...typing.values()].map((v) => v.name);
 }
 
-const NOBODY_LISTENS: readonly OutgoingHere[] = [];
+// ── bots ──────────────────────────────────────────────────────────────────
 
-/** The outgoing webhooks that listen in a channel; none without one. */
-export function useOutgoingHere(
-  channelId: string | null,
-): readonly OutgoingHere[] {
-  const { outgoing, features } = useChat();
-  const id = features?.outgoingWebhooks ? channelId : null;
-  const watch = useCallback(
-    (changed: () => void) =>
-      id === null ? () => undefined : outgoing.watch(id, changed),
-    [outgoing, id],
-  );
-  return useSyncExternalStore(watch, () =>
-    id === null ? NOBODY_LISTENS : outgoing.of(id),
+/**
+ * Keeps what is known of the chat's bots up to date while it is open. For the
+ * screen that shows the chat, which knows what its reader can see.
+ */
+export function useBotUpkeep(state: ServerState): void {
+  const { bots, features, serverId, me, hub } = useChat();
+  // As one string, which stays the same when nothing about it changed.
+  const seen = visibleChannels(state, me.id, false)
+    .map((c) => c.id)
+    .join("\n");
+  const isAdmin = can(state, me.id, "ADMINISTRATOR");
+  const hasAi = !!features?.bots;
+  const hasServices = !!features?.outgoingWebhooks;
+  useEffect(() => {
+    if (!hasAi && !hasServices) return;
+    void bots.look(serverId, {
+      channelIds: seen ? seen.split("\n") : [],
+      isAdmin,
+      hasAi,
+      hasServices,
+    });
+  }, [bots, serverId, seen, isAdmin, hasAi, hasServices]);
+  useEffect(
+    () =>
+      hub.on((event) => {
+        // Not everyone at the same moment.
+        if (event.kind === "SERVER_UPDATED")
+          bots.lookSoon(serverId, Math.random() * 1500);
+      }),
+    [bots, serverId, hub],
   );
 }
 
-// ── bots ──────────────────────────────────────────────────────────────────
+/** The bots of the open chat, whoever answers for them. */
+export function useBotsHere(): readonly KnownBot[] {
+  const { bots, serverId } = useChat();
+  return useSyncExternalStore(bots.subscribe, () => bots.of(serverId));
+}
+
+/** Those that somebody's service answers for in a channel; none without one. */
+export function useServicesIn(channelId: string | null): ServiceBot[] {
+  const here = useBotsHere();
+  return useMemo(
+    () => (channelId === null ? [] : servicesIn(here, channelId)),
+    [here, channelId],
+  );
+}
+
+/** Learns from messages on show who of their authors is a service. */
+export function useMeetsBots(
+  messages: Parameters<BotBook["meet"]>[0] | undefined,
+): void {
+  const { bots } = useChat();
+  // Before they are painted, so that no badge changes in front of the reader.
+  useLayoutEffect(() => {
+    if (messages) bots.meet(messages);
+  }, [bots, messages]);
+}
 
 /** What bots are doing in a channel, or in the whole chat without one. */
 export function useBotWork(channelId: string | null): Work {

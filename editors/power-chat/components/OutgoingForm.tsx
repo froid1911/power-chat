@@ -1,23 +1,16 @@
-/** Making an outgoing webhook, or changing one's own. */
+/** Making a bot that one's own service answers for, or changing it. */
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import type {
   OutgoingInput,
   OutgoingSettings,
   OutgoingWebhook,
   OutgoingWho,
-} from "../lib/api.js";
-import { peopleAmong } from "../lib/bot-faces.js";
+} from "../lib/services-api.js";
+import { freeWord, MAX_WORD, wordOf, wordProblem } from "../lib/bot-names.js";
+import { MAX_PURPOSE, peopleAmong } from "../lib/bots.js";
 import { AVATAR_COLORS } from "../lib/identity.js";
 import { nameProblem, shortWallet } from "../lib/names.js";
-import {
-  addressProblem,
-  hostIn,
-  MAX_ADDRESS,
-  MAX_WORD,
-  WHO,
-  wordOf,
-  wordProblem,
-} from "../lib/outgoing.js";
+import { addressProblem, hostIn, MAX_ADDRESS, WHO } from "../lib/outgoing.js";
 import { type ServerState, visibleChannels } from "../lib/server.js";
 import { useUnsaved } from "../lib/unsaved.js";
 import { channelChoices, MAX_NAME, secretProblem } from "../lib/webhooks.js";
@@ -38,7 +31,7 @@ const CHOICE = "flex items-center gap-2.5 py-1 pointer-coarse:min-h-11";
 export function OutgoingForm({
   state,
   meId,
-  settings: { webhooks, provesPeople, hasPublicAddress },
+  settings: { webhooks, provesPeople, hasPublicAddress, keepsPurpose },
   webhook,
   busy,
   onSave,
@@ -54,6 +47,7 @@ export function OutgoingForm({
   onCancel: () => void;
 }) {
   const [name, setName] = useState(webhook?.name ?? "");
+  const [purpose, setPurpose] = useState(webhook?.purpose ?? "");
   const [picture, setPicture] = useState(webhook?.picture ?? null);
   const [color, setColor] = useState(webhook?.color ?? AVATAR_COLORS[4]);
   /** Null as long as it follows the name. */
@@ -99,16 +93,14 @@ export function OutgoingForm({
   const badName = name.trim()
     ? nameProblem(state.members, null, name)
     : "Give it a name.";
-  const badWord = wordProblem(
-    word,
-    state,
-    webhooks.filter((other) => other.id !== webhook?.id),
-  );
+  const otherWords = webhooks.filter((other) => other.id !== webhook?.id);
+  const badWord = wordProblem(word, state, otherWords);
+  const freeOne = badWord && freeWord(word, state, otherWords);
   const badAddress = webhook && !address ? null : addressProblem(address);
   const badSecret = secret ? secretProblem(secret) : null;
   const badWho =
     who === null
-      ? "Choose who may use it."
+      ? "Choose who may ask it."
       : who === "CHOSEN" && people.size === 0
         ? "Choose at least one person."
         : null;
@@ -133,6 +125,7 @@ export function OutgoingForm({
     onSave({
       name: name.trim(),
       word,
+      ...(keepsPurpose && { purpose: purpose.trim() }),
       color,
       picture,
       channelIds: chosen.map((channel) => channel.id),
@@ -150,7 +143,7 @@ export function OutgoingForm({
         tabIndex={-1}
         className="mb-3 text-[15px] font-semibold outline-none!"
       >
-        {webhook ? "Change the outgoing webhook" : "A new outgoing webhook"}
+        {webhook ? "Change the bot" : "A new bot that your service answers for"}
       </h3>
       <Field label="Name">
         <input
@@ -181,7 +174,25 @@ export function OutgoingForm({
         </span>
         <Swatches value={color} onChange={setColor} />
       </div>
-      <Field label="Word">
+      {keepsPurpose && (
+        <>
+          <Field label="What it is for">
+            <input
+              className={inputClass}
+              value={purpose}
+              maxLength={MAX_PURPOSE}
+              placeholder="Starts agents that work on our code"
+              autoComplete="off"
+              aria-describedby={`${ids}-purpose`}
+              onChange={(e) => setPurpose(e.target.value)}
+            />
+          </Field>
+          <Hint id={`${ids}-purpose`}>
+            One line. Everyone sees it on the bot's card.
+          </Hint>
+        </>
+      )}
+      <Field label="Called with">
         <span className="relative block">
           <span
             aria-hidden="true"
@@ -204,11 +215,21 @@ export function OutgoingForm({
         </span>
       </Field>
       {(word || tried > 0) && badWord ? (
-        <Problem id={`${ids}-word`}>{badWord}</Problem>
+        <>
+          <Problem id={`${ids}-word`}>{badWord}</Problem>
+          {freeOne && (
+            <GhostButton
+              className="-mt-3 mb-4 -ml-3 px-3! py-1.5! text-[var(--pc-amber)]! pointer-coarse:min-h-11"
+              onClick={() => setTyped(freeOne)}
+            >
+              Take @{freeOne}
+            </GhostButton>
+          )}
+        </>
       ) : (
         <Hint id={`${ids}-word`}>
-          Messages that start with @{word || "fleet"} are sent, and so are
-          replies to them and to the answers. Letters from a to z, digits and
+          Your service gets the messages that begin with @{word || "fleet"}, and
+          replies to them and to its answers. Letters from a to z, digits and
           dashes.
         </Hint>
       )}
@@ -255,7 +276,7 @@ export function OutgoingForm({
               there leaves this chat. People with access see that it listens.
             </Hint>
           ) : (
-            <Hint>It listens only there.</Hint>
+            <Hint>It listens only in the channels you choose.</Hint>
           )}
         </div>
       </fieldset>
@@ -282,7 +303,7 @@ export function OutgoingForm({
           ) : webhook ? (
             `It goes to ${webhook.host}, and can't be shown again. Leave this empty to keep it.`
           ) : (
-            "The one that the service gives you. It is kept like a password: nobody sees it here again."
+            "The one that your service gives you, there often called a webhook URL. It is kept like a password: nobody sees it here again."
           )
         }
         value={address}
@@ -313,10 +334,10 @@ export function OutgoingForm({
         </GhostButton>
       )}
       <fieldset className="mb-4 text-[14px]" aria-describedby={`${ids}-who`}>
-        <legend className={LEGEND}>Who may use it</legend>
+        <legend className={LEGEND}>Who may ask it</legend>
         <div id={`${ids}-who`}>
           <Notice warns>
-            Whoever may use it gives orders to what is behind the address.
+            Whoever may ask it gives orders to what is behind the address.
           </Notice>
           {!provesPeople && (
             <Notice>
@@ -384,7 +405,7 @@ export function OutgoingForm({
           className="pointer-coarse:min-h-11"
           disabled={busy}
         >
-          {busy ? "Saving…" : webhook ? "Save changes" : "Make the webhook"}
+          {busy ? "Saving…" : webhook ? "Save changes" : "Add the bot"}
         </PrimaryButton>
         <GhostButton className="pointer-coarse:min-h-11" onClick={onCancel}>
           Cancel

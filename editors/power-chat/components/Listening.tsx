@@ -1,37 +1,43 @@
-/** The outgoing webhooks of a channel, for the people in it: who listens. */
-import type { OutgoingHere } from "../lib/api.js";
-import { listensText } from "../lib/outgoing.js";
-import { authorIdOf } from "../lib/webhooks.js";
-import { AuthorBadge } from "./ui.js";
-import { WebhookAvatar } from "./webhook-parts.js";
+/** The bots of a channel, for whoever looks at who can see it. */
+import { type KnownBot, onlyFor, placeOf } from "../lib/bot-directory.js";
+import { PersonButton } from "./ProfileCard.js";
+import { AuthorBadge, Avatar } from "./ui.js";
 
 export function Listening({
-  webhooks,
-  className,
-  heading,
+  bots,
+  meId,
 }: {
-  webhooks: readonly OutgoingHere[];
-  className: string;
-  /** How the headings beside it look. */
-  heading: string;
+  bots: readonly KnownBot[];
+  meId: string;
 }) {
-  if (webhooks.length === 0) return null;
+  if (bots.length === 0) return null;
   return (
-    <section className={className}>
-      <h3 className={heading}>Webhooks, {webhooks.length}</h3>
+    <section className="mt-4">
+      <h3 className="mb-1.5 text-[13px] font-medium text-[var(--pc-text-2)]">
+        Bots here, {bots.length}
+      </h3>
       <ul>
-        {webhooks.map((webhook) => (
-          <li key={webhook.id} className="flex items-start gap-3 py-1.5">
-            <WebhookAvatar webhook={webhook} size={32} />
+        {bots.map((bot) => (
+          <li key={bot.id} className="flex items-start gap-3 py-1.5">
+            <Avatar
+              userId={bot.id}
+              name={bot.name}
+              color={bot.color}
+              picture={bot.picture}
+              size={32}
+            />
             <div className="min-w-0">
               <p className="flex items-center gap-1.5">
-                <span className="min-w-0 truncate text-[14.5px] font-medium">
-                  {webhook.name}
-                </span>
-                <AuthorBadge authorId={authorIdOf(webhook.id)} />
+                <PersonButton
+                  person={bot}
+                  className="min-w-0 truncate text-[14.5px] font-medium hover:underline"
+                >
+                  {bot.name}
+                </PersonButton>
+                <AuthorBadge authorId={bot.id} />
               </p>
               <p className="text-[12.5px] leading-[1.45] [overflow-wrap:anywhere] text-[var(--pc-text-2)]">
-                {listensText(webhook)}
+                {hears(bot, meId)}
               </p>
             </div>
           </li>
@@ -39,4 +45,18 @@ export function Listening({
       </ul>
     </section>
   );
+}
+
+/** What of the channel it gets, and where that goes. */
+function hears(bot: KnownBot, meId: string): string {
+  if (bot.kind === "SERVICE")
+    return [
+      `Messages that begin with @${bot.handle} go to ${placeOf(bot, meId)}.`,
+      !bot.mayAsk && onlyFor(bot),
+    ]
+      .filter(Boolean)
+      .join(" ");
+  return bot.textsGoTo
+    ? `It reads this channel. Texts go to ${bot.textsGoTo}.`
+    : "It reads this channel.";
 }

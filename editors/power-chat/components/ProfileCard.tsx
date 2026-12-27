@@ -20,7 +20,7 @@ import { shortWallet } from "../lib/names.js";
 import { useNarrow } from "../lib/narrow.js";
 import { placeCard, type Side } from "../lib/place.js";
 import {
-  useBotFaces,
+  useBot,
   useDetails,
   useNames,
   useRenownPage,
@@ -37,6 +37,7 @@ import {
   SpeakerIcon,
   VideoIcon,
 } from "./icons.js";
+import { ServiceProfile } from "./ServiceProfile.js";
 import { RoleChip } from "./settings-parts.js";
 import { AuthorBadge, Avatar, PrimaryButton, tintOf } from "./ui.js";
 
@@ -51,8 +52,8 @@ export const ShowProfile = createContext<
 >(null);
 
 /**
- * Someone's picture or name. Clicked, it shows their profile. A webhook has
- * none, nor can anyone write to it or call it.
+ * Someone's picture or name. Clicked, it shows their profile. A webhook that
+ * only writes has none, nor can anyone write to it or call it.
  */
 export function PersonButton({
   person,
@@ -64,7 +65,8 @@ export function PersonButton({
   side?: Side;
 }) {
   const show = useContext(ShowProfile);
-  if (!show || isWebhook(person.id)) {
+  const bot = useBot(person.id);
+  if (!show || (isWebhook(person.id) && !bot)) {
     const { className, style } = props;
     return (
       <span className={className} style={style}>
@@ -94,6 +96,7 @@ export function ProfileCard({
   onMessage,
   onCall,
   onAsk,
+  onCallService,
   quiet,
   onEdit,
   onClose,
@@ -112,6 +115,8 @@ export function ProfileCard({
   onCall: ((video: boolean) => void) | null;
   /** For a bot: puts a question to it into the box. Null without a box. */
   onAsk: ((question: string) => void) | null;
+  /** For a service: puts its word into the box, where it would get it. */
+  onCallService: (() => void) | null;
   /** For a bot, in the channel that is open; null where that can't change. */
   quiet: { on: boolean; change: (quiet: boolean) => void } | null;
   onEdit: () => void;
@@ -125,8 +130,10 @@ export function ProfileCard({
   const name = nameOf(person.id, member?.name ?? person.name);
   const color = member?.avatarColor ?? person.color;
   const own = person.id === me.id;
-  const bot = isBot(person.id);
-  const face = useBotFaces().get(person.id);
+  const known = useBot(person.id);
+  const service = known?.kind === "SERVICE" ? known : undefined;
+  const face = known?.kind === "AI" ? known : undefined;
+  const bot = isBot(person.id) || !!service;
   const guest = shortWallet(person.id) === null;
   // Where nobody is checked, guests write to each other like everyone.
   const unsure = guest && checksIdentity;
@@ -231,7 +238,7 @@ export function ProfileCard({
             name={name}
             color={color}
             size={88}
-            status={live || own || face?.awake ? "online" : "offline"}
+            status={live || own || known?.awake ? "online" : "offline"}
           />
         </div>
         <h2
@@ -245,7 +252,15 @@ export function ProfileCard({
             </span>
           )}
         </h2>
-        {bot && (
+        {service && (
+          <ServiceProfile
+            bot={service}
+            state={state}
+            meId={me.id}
+            onAsk={onCallService}
+          />
+        )}
+        {bot && !service && (
           <BotProfile
             face={face}
             state={state}

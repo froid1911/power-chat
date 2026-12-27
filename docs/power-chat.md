@@ -428,144 +428,34 @@ What a ban can't close, which the dialog says beforehand where it applies: whoev
 
 **Guests** can be kept out on a Switchboard that checks identity. An open one can't tell guests apart, so the switch is off there.
 
-## Webhooks
-
-A webhook is an address through which a service writes into one channel: GitHub when something is pushed, Grafana when an alarm goes off, a script when a backup is done. The chat's administrators make them in the server settings, up to 25 in a chat. Each has a name, a color and a picture, and its messages carry those, whatever name the service sends along. It writes into a text or announcement channel, private ones too, but never into a voice room, a direct message or a group.
-
-**Whoever has the address can write there**, so treat it like a password. If it got out, give the webhook a new one; the old one leads nowhere from then on. Better still, choose a signature: then a delivery also needs the secret that only you and the service know. The settings never show a secret again.
-
-**GitHub.** In the repository, open **Settings → Webhooks → Add webhook**. Paste the address, choose `application/json`, and enter a secret. Enter the same one in Power Chat, with the signature **GitHub**. Then pick the events: pushes, pull requests and their reviews, issues, comments, releases and workflow runs. Shown are the ones people want to hear of: a pull request that was opened, closed, merged, reopened or is ready for review, an issue that was opened, closed or reopened, a workflow run that failed. The list of deliveries says why others weren't. GitHub doesn't send a failed delivery again by itself; **Redeliver** on its page does, and never writes a message twice.
-
-**Grafana.** Add a contact point with the integration **Discord** and paste the address as its webhook URL. Leave the signature off. Other services that can write to Discord or Slack work the same way. Paste the address as it is, without `/slack` or `/github` behind it.
-
-**A script.** Anything that can send a request will do:
-
-```sh
-curl -d 'The backup is done' https://chat.example/webhooks/…
-
-# With the signature "Token", the secret goes along in a header
-curl -H 'X-Webhook-Token: the-secret' -d 'The backup is done' https://chat.example/webhooks/…
-
-# As JSON, in Markdown
-curl -H 'content-type: application/json' -d '{"text": "**Backup** done"}' https://chat.example/webhooks/…
-```
-
-With the signature **HMAC**, a header (`X-Signature`, unless you name another) holds the HMAC-SHA256 of the body with the secret, in hex. **Stripe** checks deliveries as Stripe signs them, but its events have no form of their own yet: without a `text` or `content` in them they are refused.
-
-**Mentions.** A name with an @ in a webhook's message notifies nobody unless that is switched on for the webhook. Until then, an invisible character behind the @ keeps `@everyone`, `@here` and members' names from counting.
-
-**When it is silent.** A webhook writes for the administrator who made it. If they leave, are banned or lose the role, it stops until another administrator takes it over. It also stops while it is paused, and when its channel is deleted. The last 50 deliveries are listed for up to 30 days, each with the reason if it wrote nothing. What was in a delivery is kept nowhere but in its message.
-
-| Limit                                    | What the service is told                                                                   |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------ |
-| 4,000 characters in a message            | Nothing; the rest is cut off, with "…" at the end.                                         |
-| 256 KB for a delivery                    | `413`                                                                                      |
-| 60 messages a minute for each webhook    | `429`, to come back in 10 seconds                                                          |
-| 20 waiting to be written, over all chats | `429`, to come back in 10 seconds                                                          |
-| Not `POST`                               | `405`                                                                                      |
-| Nothing readable in it                   | `400`, with the reason                                                                     |
-| Signature missing or wrong               | `401`; it shows up in the list of deliveries about 10 seconds later                        |
-| Paused, or silent for another reason     | `403`, with the reason                                                                     |
-| Unknown address, or an old one           | `404`                                                                                      |
-| The Switchboard can't store it right now | `503`, to come back in 10 seconds. The same delivery never writes twice if it is GitHub's. |
-
-**What stays out.** Files in a delivery aren't taken over; pictures appear as links. Buttons and menus from Slack, and editing or deleting a message through the address, don't exist. Discord's `allowed_mentions` isn't read: the switch in the settings decides. Such a webhook only writes. The ones below send messages to a service, which can answer them; to read more than that, a service would need an account.
-
-**How it works.** Switchboard's own webhook service holds the addresses and checks the signatures; `webhooks.ts` in the API does the rest, and `webhook-formats.ts` turns what comes into Markdown. Settings, secrets and the list of deliveries are in tables of the API (`power-chat-webhooks`), not in documents, because everyone who can open the drive can read those. Whoever runs the Switchboard can read them. A message's author is `webhook:` and the webhook's id, which nobody can claim to be. Behind a proxy, set `PUBLIC_URL`; without it the server only knows the path of an address, and the app puts its own idea of the server's origin in front.
-
-## Webhooks that go out
-
-A webhook that goes out sends messages from the chat to a service: a tool that starts AI agents, a build server, a script of your own. It has a word, such as `fleet`. When somebody writes
-
-```
-@fleet fix the login test in power-chat
-```
-
-the service gets "fix the login test in power-chat", who wrote it and where, and an address to answer at. The message gets a 📨 once the service has taken it. Answers come as replies to the message, with the webhook's name and picture. Whoever replies to an answer, or to the first message, goes on with the talk without writing the word again. Administrators make them in the server settings, up to 10 in a chat. Whoever makes one can change it later; every other administrator can give it a picture, pause it or delete it.
-
-**What goes out, and what doesn't.** Only a message that starts with the word, followed by a space or a new line, or a reply inside such a talk. Only new messages that people write, in the channels chosen for the webhook: text and announcement channels, private ones too. Never from voice rooms, groups or direct messages, never an edit, and never what a bot or a webhook writes, so two services can't keep each other busy. Files aren't sent along.
-
-**Whose messages.** Only those of whoever made the webhook, unless they choose otherwise: some people, or everyone who can write in the channel. The first two count only for people who signed in with Renown. On a Switchboard that doesn't check who is writing (without `AUTH_ENABLED`), only "everyone" can be chosen. **Whoever may use it can give your service orders.** If that is an agent on your computer, let in only people whom you would let sit at it.
-
-**It belongs to whoever made it**, because the address leads to a machine of theirs. Only they change it, test it, or switch it on again. Other administrators see its name, its host and what became of its messages, and can pause or delete it. Nobody can take it over. It is silent when its owner leaves, is banned or is no longer an administrator.
-
-**Example: t3code.** Steer the agents on your computer from a channel.
-
-1. In t3code, open **Settings → Scheduled tasks** and make a task with the schedule **On webhook**.
-2. Write what the agent should do with a message:
-
-   ```
-   {{body.author.name}} writes in our chat: {{body.text}}
-   They answer this: {{body.inReplyTo.text}}
-   Do what they ask. When you are done or have a question, send a short text with
-   curl --data-binary "your text" to this address: {{body.answerUrl}}
-   ```
-
-3. Switch on **Require signature**, enter a secret of 8 characters or more, and leave the header as it is (`x-hub-signature-256`, with `sha256=` in front).
-4. As **Duplicate request key**, enter `{{headers.x-powerchat-delivery}}`. If Power Chat sends a message again because the first answer got lost, it runs only once.
-5. Under **Filters**, add `body.event` equals `message`. Without it, a test from Power Chat starts an agent, too.
-6. Choose **New thread each run** to start a thread for each message, replies too. Choose **One thread, continuing the conversation** to have everything in one thread that remembers what was said.
-7. Save the task and copy its address. In Power Chat, open the server settings, make a webhook that goes out, and enter the address, the same secret, a word and the channels. Then send a test.
-
-A task made on this page of t3code always runs with full access to the computer. So whoever may use the webhook can do there what you can: keep it at **Only me** unless you trust the others that far. The 📨 says that t3code took the message, not that an agent works on it. If nothing comes back, look at the task in t3code.
-
-T3 Connect gives the task an address on the internet, which works as it is. If t3code runs on the same machine or in the same network as the Switchboard, its address is private, and whoever runs the Switchboard has to allow it: `POWER_CHAT_WEBHOOK_HOSTS=localhost:3773`. For answers, the agent has to reach the Switchboard at its `PUBLIC_URL`.
-
-| Setting on Switchboard            | Default | What it does                                                                                                                                                                               |
-| --------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `PH_WORKFLOWS_SECRETS_MASTER_KEY` | none    | Keeps addresses and secrets sealed, as it does for the [bots](#bots). On a server, there are no webhooks that go out without it.                                                           |
-| `PUBLIC_URL`                      | none    | The Switchboard's own address. Without it, a service gets no address to answer at. On one computer, `http://localhost:4001` is fine.                                                       |
-| `POWER_CHAT_WEBHOOK_HOSTS`        | none    | Hosts that may be private and without `https`, each with its port: `localhost:3773,box.lan:3773`. **Every administrator of every chat on this Switchboard can send to them**, so name few. |
-
-**What a service gets.** A `POST` with `content-type: application/json`, `x-powerchat-delivery`, which is the same each time a message is sent again, and, if there is a secret, `x-hub-signature-256`, made as GitHub makes it:
-
-```json
-{
-  "event": "message",
-  "delivery": "0b8f…",
-  "text": "fix the login test in power-chat",
-  "author": { "id": "0x…", "name": "Tom" },
-  "chat": { "id": "…", "name": "Our team" },
-  "channel": { "id": "…", "name": "general" },
-  "message": {
-    "id": "…",
-    "url": "https://…",
-    "sentAt": "2026-12-26T10:00:00.000Z"
-  },
-  "conversation": "the id of the message that the talk began with",
-  "isFollowUp": false,
-  "inReplyTo": { "text": "…", "author": "…" },
-  "answerUrl": "https://…/answers/…"
-}
-```
-
-A test has `"event": "test"` and no address to answer at. `message.url` opens the message if Connect has the same address as the Switchboard.
-
-**Answering.** Send a text to `answerUrl`:
-
-```sh
-curl --data-binary 'The test is fixed.' "$ANSWER_URL"
-```
-
-It takes what other webhooks take: plain text, `{"text": "…"}`, and the forms of Discord and Slack, of the same size. The address is good for this one message, for 7 days and 30 answers, and for nothing else. Whoever has it can use it, so don't pass it on. A name with an @ in an answer notifies nobody. An answer is refused with `403` and the reason once the message was deleted, the webhook is silent, or answers are switched off.
-
-**When it doesn't arrive.** The service has 10 seconds and should answer with any `2xx`. If it doesn't answer, or says `408`, `429` or `5xx`, the message is sent again after 20 seconds, 2 minutes and 10 minutes, also if the Switchboard restarts in between, but never later than 15 minutes after it was written. Anything else fails at once, a redirect too. In the end a reply says why, such as "This didn't arrive: the service answered 503." What the service itself wrote is never shown. If the message was deleted meanwhile, or the webhook paused, it isn't sent again.
-
-| Limit                                  | What happens beyond it                              |
-| -------------------------------------- | --------------------------------------------------- |
-| 30 messages a minute for each webhook  | They aren't sent; a reply says so once a minute.    |
-| 10 messages a minute for each person   | The same                                            |
-| 60 answers a minute for each webhook   | `429`, to come back in 10 seconds                   |
-| 30 answers to a message, within 7 days | `403`                                               |
-| 90 days for a talk                     | A reply to something older doesn't go out any more. |
-
-**Which addresses it takes.** Only `https`, on port 443 or one above 1023, without a password in it, and only public ones: the name is looked up when it is entered and again each time something is sent, so an address that later leads into the server's own network is refused. What `POWER_CHAT_WEBHOOK_HOSTS` names is the one exception. The address often has a password or token in it, so it is stored sealed and never shown again, only its host. It isn't in a log, an error or the list of deliveries either.
-
-**How it works.** `outgoing.ts` in the API finds the messages, sends them and takes the answers. Posting a message never waits for it. Settings and deliveries are in tables of the API (`power-chat-outgoing`). The last 50 deliveries are listed for up to 30 days, without their text; while a message waits to be sent again, its text is stored sealed. An address for answers is signed over the webhook, the message and its end, with a key that each webhook has for itself, so it can't be guessed or changed into one for another message.
-
 ## Bots
 
-A bot is a member of the chat that an AI writes for. Mention it, reply to it or write to it directly, and it answers, with what it finds in the channels it may read. It can react, attach files it wrote, and draw a picture, but only when it is asked for one: the server compares the words. The chat's administrators make bots in the server settings, up to 20 in a chat.
+People write to a bot with an @, and it answers in the chat. What thinks behind it is either an AI, or a service of your own: a program that gets the messages and writes back. For the people in the chat that makes no difference in how they use it: both have the badge **Bot**, stand under **Bots** in the member list, and have a card that says who runs the bot and who gets to read what one writes to it. With a service, a line above the box says so, too, while one writes: "This goes to fleet.example.com, which Ana runs."
+
+The third kind isn't a bot. An incoming webhook only writes: a service puts its news into a channel, and nobody can ask it anything. Its badge says **Webhook**.
+
+| You want                                                               | Take                                                                 |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| questions answered from what was written here, or from your other apps | [a bot with an AI](#an-ai-answers)                                   |
+| to give orders to a program of yours, such as an agent on a computer   | [a bot that your own service answers for](#your-own-service-answers) |
+| news from a service in a channel: pushes, alarms, backups              | [an incoming webhook](#webhooks)                                     |
+
+|                             | An AI                                     | Your own service                                              | An incoming webhook |
+| --------------------------- | ----------------------------------------- | ------------------------------------------------------------- | ------------------- |
+| **Called with**             | its name, anywhere in a message           | its word, at the start of a message                           | not at all          |
+| **Gets from the chat**      | what it may read in its channels          | messages that begin with its word, and replies in such a talk | nothing             |
+| **That goes to**            | the company whose AI it is, or a computer | the address of whoever runs it                                | nobody              |
+| **Direct messages, groups** | where administrators allow it             | no                                                            | no                  |
+| **Who may change it**       | administrators                            | whoever made it                                               | administrators      |
+| **In one chat**             | up to 20                                  | up to 10                                                      | up to 25            |
+
+Administrators add bots in the server settings, under **Bots & webhooks → Bots**. **Add bot** asks first who answers. All bots are in one list, and **Pause all** stops them together. If a service of somebody else is among them, it asks first, because **Let all work again** is only for those with an AI: a service goes on when whoever runs it resumes it, since the address leads to a program of theirs.
+
+A service's word can't be what somebody here is called, a bot included, and the form offers another. If you give an AI's bot a name that a service hears already, the form says so: a message that begins with it goes to the service, even when somebody means the bot.
+
+### An AI answers
+
+Such a bot is a member of the chat that an AI writes for. Mention it, reply to it or write to it directly, and it answers, with what it finds in the channels it may read. It can react, attach files it wrote, and draw a picture, but only when it is asked for one: the server compares the words. The chat's administrators make bots in the server settings, up to 20 in a chat.
 
 **The AI.** Each bot has a key of its own: by signing in with OpenRouter, or an API key from OpenRouter, OpenAI, Anthropic, Google or xAI. The administrator picks the model. What a bot reads goes to that company, and members see which one it is. With **strict privacy**, only providers that keep nothing of it are used, and a model that nobody offers that way can't be chosen.
 
@@ -748,6 +638,141 @@ Before `run`, Power Chat calls `plan` again with the same `args`. If title, line
 
 In the API: `powerChatSetBotAppChanges` allows them, `powerChatBotChange` reads a card, null for who doesn't see its channel, `powerChatDecideBotChange` says yes or no, and the event `BOT_CHANGE` tells everybody in the channel, each with their own view of it. In a message a card is the link `[title](<?change=id>)`.
 
+### Your own service answers
+
+Such a bot sends messages from the chat to a service: a tool that starts AI agents, a build server, a script of your own. You may know that as an outgoing webhook. It has a word, such as `fleet`. When somebody writes
+
+```
+@fleet fix the login test in power-chat
+```
+
+the service gets "fix the login test in power-chat", who wrote it and where, and an address to answer at. The message gets a 📨 once the service has taken it. Answers come as replies to the message, with the bot's name and picture. Whoever replies to an answer, or to the first message, goes on with the talk without writing the word again. Administrators add them with **Add bot → Your own service**, up to 10 in a chat. Whoever makes one can change it later; every other administrator can give it a picture, pause it or delete it.
+
+**What goes out, and what doesn't.** Only a message that starts with the word, followed by a space or a new line, or a reply inside such a talk. Only new messages that people write, in the channels chosen for the bot: text and announcement channels, private ones too. Never from voice rooms, groups or direct messages, never an edit, and never what a bot or a webhook writes, so two services can't keep each other busy. Files aren't sent along. If the message replies to another one, the text of that one goes with it. The bot doesn't read along: what isn't written to it stays in the chat.
+
+**Whose messages.** Only those of whoever made the bot, unless they choose otherwise: some people, or everyone who can write in the channel. The first two count only for people who signed in with Renown. On a Switchboard that doesn't check who is writing (without `AUTH_ENABLED`), only "everyone" can be chosen. **Whoever may use it can give your service orders.** If that is an agent on your computer, let in only people whom you would let sit at it.
+
+**It belongs to whoever made it**, because the address leads to a machine of theirs. Only they change it, test it, or switch it on again. Other administrators see its name, its host and what became of its messages, and can pause or delete it. Nobody can take it over. It is silent when its owner leaves, is banned or is no longer an administrator.
+
+**Example: t3code.** Steer the agents on your computer from a channel.
+
+1. In t3code, open **Settings → Scheduled tasks** and make a task with the schedule **On webhook**.
+2. Write what the agent should do with a message:
+
+   ```
+   {{body.author.name}} writes in our chat: {{body.text}}
+   They answer this: {{body.inReplyTo.text}}
+   Do what they ask. When you are done or have a question, send a short text with
+   curl --data-binary "your text" to this address: {{body.answerUrl}}
+   ```
+
+3. Switch on **Require signature**, enter a secret of 8 characters or more, and leave the header as it is (`x-hub-signature-256`, with `sha256=` in front).
+4. As **Duplicate request key**, enter `{{headers.x-powerchat-delivery}}`. If Power Chat sends a message again because the first answer got lost, it runs only once.
+5. Under **Filters**, add `body.event` equals `message`. Without it, a test from Power Chat starts an agent, too.
+6. Choose **New thread each run** to start a thread for each message, replies too. Choose **One thread, continuing the conversation** to have everything in one thread that remembers what was said.
+7. Save the task and copy its address. In Power Chat, open the server settings, choose **Add bot → Your own service**, and enter the address, the same secret, a word and the channels. Then send a test.
+
+A task made on this page of t3code always runs with full access to the computer. So whoever may ask the bot can do there what you can: keep it at **Only me** unless you trust the others that far. The 📨 says that t3code took the message, not that an agent works on it. If nothing comes back, look at the task in t3code.
+
+T3 Connect gives the task an address on the internet, which works as it is. If t3code runs on the same machine or in the same network as the Switchboard, its address is private, and whoever runs the Switchboard has to allow it: `POWER_CHAT_WEBHOOK_HOSTS=localhost:3773`. For answers, the agent has to reach the Switchboard at its `PUBLIC_URL`.
+
+| Setting on Switchboard            | Default | What it does                                                                                                                                                                               |
+| --------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PH_WORKFLOWS_SECRETS_MASTER_KEY` | none    | Keeps addresses and secrets sealed, as it does for the [keys of bots](#an-ai-answers). On a server, no service can answer for a bot without it.                                            |
+| `PUBLIC_URL`                      | none    | The Switchboard's own address. Without it, a service gets no address to answer at. On one computer, `http://localhost:4001` is fine.                                                       |
+| `POWER_CHAT_WEBHOOK_HOSTS`        | none    | Hosts that may be private and without `https`, each with its port: `localhost:3773,box.lan:3773`. **Every administrator of every chat on this Switchboard can send to them**, so name few. |
+
+**What a service gets.** A `POST` with `content-type: application/json`, `x-powerchat-delivery`, which is the same each time a message is sent again, and, if there is a secret, `x-hub-signature-256`, made as GitHub makes it:
+
+```json
+{
+  "event": "message",
+  "delivery": "0b8f…",
+  "text": "fix the login test in power-chat",
+  "author": { "id": "0x…", "name": "Tom" },
+  "chat": { "id": "…", "name": "Our team" },
+  "channel": { "id": "…", "name": "general" },
+  "message": {
+    "id": "…",
+    "url": "https://…",
+    "sentAt": "2026-12-26T10:00:00.000Z"
+  },
+  "conversation": "the id of the message that the talk began with",
+  "isFollowUp": false,
+  "inReplyTo": { "text": "…", "author": "…" },
+  "answerUrl": "https://…/answers/…"
+}
+```
+
+A test has `"event": "test"` and no address to answer at. `message.url` opens the message if Connect has the same address as the Switchboard.
+
+**Answering.** Send a text to `answerUrl`:
+
+```sh
+curl --data-binary 'The test is fixed.' "$ANSWER_URL"
+```
+
+It takes what an [incoming webhook](#webhooks) takes: plain text, `{"text": "…"}`, and the forms of Discord and Slack, of the same size. The address is good for this one message, for 7 days and 30 answers, and for nothing else. Whoever has it can use it, so don't pass it on. A name with an @ in an answer notifies nobody. An answer is refused with `403` and the reason once the message was deleted, the bot is paused or silent, or answers are switched off.
+
+**When it doesn't arrive.** The service has 10 seconds and should answer with any `2xx`. If it doesn't answer, or says `408`, `429` or `5xx`, the message is sent again after 20 seconds, 2 minutes and 10 minutes, also if the Switchboard restarts in between, but never later than 15 minutes after it was written. Anything else fails at once, a redirect too. In the end a reply says why, such as "This didn't arrive: the service answered 503." What the service itself wrote is never shown. If the message was deleted meanwhile, or the bot paused, it isn't sent again.
+
+| Limit                                  | What happens beyond it                              |
+| -------------------------------------- | --------------------------------------------------- |
+| 30 messages a minute for each bot      | They aren't sent; a reply says so once a minute.    |
+| 10 messages a minute for each person   | The same                                            |
+| 60 answers a minute for each bot       | `429`, to come back in 10 seconds                   |
+| 30 answers to a message, within 7 days | `403`                                               |
+| 90 days for a talk                     | A reply to something older doesn't go out any more. |
+
+**Which addresses it takes.** Only `https`, on port 443 or one above 1023, without a password in it, and only public ones: the name is looked up when it is entered and again each time something is sent, so an address that later leads into the server's own network is refused. What `POWER_CHAT_WEBHOOK_HOSTS` names is the one exception. The address often has a password or token in it, so it is stored sealed and never shown again, only its host. It isn't in a log, an error or the list of deliveries either.
+
+**How it works.** In the code and the API such a bot is an outgoing webhook, and the author of its messages is `webhook:` and its id. `outgoing.ts` in the API finds the messages, sends them and takes the answers. Posting a message never waits for it. Settings and deliveries are in tables of the API (`power-chat-outgoing`). The last 50 deliveries are listed for up to 30 days, without their text; while a message waits to be sent again, its text is stored sealed. An address for answers is signed over the bot, the message and its end, with a key that each bot has for itself, so it can't be guessed or changed into one for another message.
+
+### Webhooks
+
+A webhook, or incoming webhook, is an address through which a service writes into one channel: GitHub when something is pushed, Grafana when an alarm goes off, a script when a backup is done. The chat's administrators make them in the server settings, up to 25 in a chat. Each has a name, a color and a picture, and its messages carry those, whatever name the service sends along. It writes into a text or announcement channel, private ones too, but never into a voice room, a direct message or a group.
+
+**Whoever has the address can write there**, so treat it like a password. If it got out, give the webhook a new one; the old one leads nowhere from then on. Better still, choose a signature: then a delivery also needs the secret that only you and the service know. The settings never show a secret again.
+
+**GitHub.** In the repository, open **Settings → Webhooks → Add webhook**. Paste the address, choose `application/json`, and enter a secret. Enter the same one in Power Chat, with the signature **GitHub**. Then pick the events: pushes, pull requests and their reviews, issues, comments, releases and workflow runs. Shown are the ones people want to hear of: a pull request that was opened, closed, merged, reopened or is ready for review, an issue that was opened, closed or reopened, a workflow run that failed. The list of deliveries says why others weren't. GitHub doesn't send a failed delivery again by itself; **Redeliver** on its page does, and never writes a message twice.
+
+**Grafana.** Add a contact point with the integration **Discord** and paste the address as its webhook URL. Leave the signature off. Other services that can write to Discord or Slack work the same way. Paste the address as it is, without `/slack` or `/github` behind it.
+
+**A script.** Anything that can send a request will do:
+
+```sh
+curl -d 'The backup is done' https://chat.example/webhooks/…
+
+# With the signature "Token", the secret goes along in a header
+curl -H 'X-Webhook-Token: the-secret' -d 'The backup is done' https://chat.example/webhooks/…
+
+# As JSON, in Markdown
+curl -H 'content-type: application/json' -d '{"text": "**Backup** done"}' https://chat.example/webhooks/…
+```
+
+With the signature **HMAC**, a header (`X-Signature`, unless you name another) holds the HMAC-SHA256 of the body with the secret, in hex. **Stripe** checks deliveries as Stripe signs them, but its events have no form of their own yet: without a `text` or `content` in them they are refused.
+
+**Mentions.** A name with an @ in a webhook's message notifies nobody unless that is switched on for the webhook. Until then, an invisible character behind the @ keeps `@everyone`, `@here` and members' names from counting.
+
+**When it is silent.** A webhook writes for the administrator who made it. If they leave, are banned or lose the role, it stops until another administrator takes it over. It also stops while it is paused, and when its channel is deleted. The last 50 deliveries are listed for up to 30 days, each with the reason if it wrote nothing. What was in a delivery is kept nowhere but in its message.
+
+| Limit                                    | What the service is told                                                                   |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 4,000 characters in a message            | Nothing; the rest is cut off, with "…" at the end.                                         |
+| 256 KB for a delivery                    | `413`                                                                                      |
+| 60 messages a minute for each webhook    | `429`, to come back in 10 seconds                                                          |
+| 20 waiting to be written, over all chats | `429`, to come back in 10 seconds                                                          |
+| Not `POST`                               | `405`                                                                                      |
+| Nothing readable in it                   | `400`, with the reason                                                                     |
+| Signature missing or wrong               | `401`; it shows up in the list of deliveries about 10 seconds later                        |
+| Paused, or silent for another reason     | `403`, with the reason                                                                     |
+| Unknown address, or an old one           | `404`                                                                                      |
+| The Switchboard can't store it right now | `503`, to come back in 10 seconds. The same delivery never writes twice if it is GitHub's. |
+
+**What stays out.** Files in a delivery aren't taken over; pictures appear as links. Buttons and menus from Slack, and editing or deleting a message through the address, don't exist. Discord's `allowed_mentions` isn't read: the switch in the settings decides. A webhook only writes. For a service that gets messages and answers them, take [a bot](#your-own-service-answers).
+
+**How it works.** Switchboard's own webhook service holds the addresses and checks the signatures; `webhooks.ts` in the API does the rest, and `webhook-formats.ts` turns what comes into Markdown. Settings, secrets and the list of deliveries are in tables of the API (`power-chat-webhooks`), not in documents, because everyone who can open the drive can read those. Whoever runs the Switchboard can read them. A message's author is `webhook:` and the webhook's id, which nobody can claim to be. Behind a proxy, set `PUBLIC_URL`; without it the server only knows the path of an address, and the app puts its own idea of the server's origin in front.
+
 ## Voice rooms
 
 Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livekit.io) server: set `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET`, and restart it. One's own server or LiveKit Cloud both work. Without the three, the app hides voice channels, the mic and the headphones; the channels stay in the server and show up once voice is there. On Vetra, the environment's **LiveKit** add-on sets all three.
@@ -875,18 +900,19 @@ The sounds are Power Chat's own, made of a few notes when they play (`editors/po
 
 ## Where the code is
 
-| Path                                   | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `document-models/chat-server/`         | Servers: profile, categories, channels, roles, members                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `document-models/message-bucket/`      | One bucket of a channel's history: post, edit, delete, react, seal                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `processors/message-index/`            | Builds the `buckets`, `messages` and `reactions` tables from bucket operations                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `subgraphs/power-chat-api/`            | The API: history, search, posting with bucket rollover, permissions, presence, live events, read places and unread counts, synthetic history                                                                                                                                                                                                                                                                                                                                                                          |
-| `subgraphs/power-chat-api/webhooks.ts` | What services write into channels; `webhook-formats.ts` reads Discord's, Slack's and GitHub's formats                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `subgraphs/power-chat-api/outgoing.ts` | What goes out to services, and their answers; `outgoing-request.ts` sends it, `outgoing-answers.ts` signs the addresses for answers                                                                                                                                                                                                                                                                                                                                                                                   |
-| `subgraphs/power-chat-api/bots/`       | What bots may read (`reach.ts`), what other apps offer them (`assistants.ts`, `app-offers.ts`), when they answer and what it costs (`engine.ts`), longer work (`long-work.ts`, `tasks.ts`), what they are told (`prompt.ts`) and can do (`turn.ts`), how charts are drawn (`chart*.ts`), their settings (`index.ts`), what they do at set times (`jobs.ts`; `when.ts` for the clocks), what they change in other apps (`changes.ts`), and what they get of other apps (`apps.ts`; `known-apps.ts` for private fields) |
-| `subgraphs/power-chat-api/bot-ai/`     | Talking to OpenRouter and the other providers, models, prices, sealed keys                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `subgraphs/power-chat-api/computers/`  | People's own computers, which lend bots an AI: linking, their routes, the line to each of them                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `pieces/meetings/`                     | The workflow piece that brings recorded meetings to a knowledge vault                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `editors/power-chat/`                  | The drive app: the chat UI                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `editors/power-chat/lib/readers/`      | Reads files into plain data in a worker (`file-worker.ts`); the `File*.tsx` components draw it                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `hosts/switchboard/host.js`            | Declares the Power Chat and Power Chat Archive drives                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Path                                      | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `document-models/chat-server/`            | Servers: profile, categories, channels, roles, members                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `document-models/message-bucket/`         | One bucket of a channel's history: post, edit, delete, react, seal                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `processors/message-index/`               | Builds the `buckets`, `messages` and `reactions` tables from bucket operations                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `subgraphs/power-chat-api/`               | The API: history, search, posting with bucket rollover, permissions, presence, live events, read places and unread counts, synthetic history                                                                                                                                                                                                                                                                                                                                                                          |
+| `subgraphs/power-chat-api/webhooks.ts`    | What services write into channels; `webhook-formats.ts` reads Discord's, Slack's and GitHub's formats                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `subgraphs/power-chat-api/outgoing.ts`    | What goes out to services, and their answers; `outgoing-request.ts` sends it, `outgoing-answers.ts` signs the addresses for answers                                                                                                                                                                                                                                                                                                                                                                                   |
+| `subgraphs/power-chat-api/bots/`          | What bots may read (`reach.ts`), what other apps offer them (`assistants.ts`, `app-offers.ts`), when they answer and what it costs (`engine.ts`), longer work (`long-work.ts`, `tasks.ts`), what they are told (`prompt.ts`) and can do (`turn.ts`), how charts are drawn (`chart*.ts`), their settings (`index.ts`), what they do at set times (`jobs.ts`; `when.ts` for the clocks), what they change in other apps (`changes.ts`), and what they get of other apps (`apps.ts`; `known-apps.ts` for private fields) |
+| `subgraphs/power-chat-api/bot-ai/`        | Talking to OpenRouter and the other providers, models, prices, sealed keys                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `subgraphs/power-chat-api/computers/`     | People's own computers, which lend bots an AI: linking, their routes, the line to each of them                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `pieces/meetings/`                        | The workflow piece that brings recorded meetings to a knowledge vault                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `editors/power-chat/`                     | The drive app: the chat UI                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `editors/power-chat/lib/bot-directory.ts` | Which bots are here, of both kinds, as the person looking may know it; `bot-book.ts` keeps it                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `editors/power-chat/lib/readers/`         | Reads files into plain data in a worker (`file-worker.ts`); the `File*.tsx` components draw it                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `hosts/switchboard/host.js`               | Declares the Power Chat and Power Chat Archive drives                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |

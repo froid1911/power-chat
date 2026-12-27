@@ -4,7 +4,7 @@ import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { useBack } from "../lib/back.js";
 import { isBot } from "../lib/bots.js";
 import { initials } from "../lib/format.js";
-import { usePicture } from "../lib/profiles.js";
+import { useBot, usePicture } from "../lib/profiles.js";
 import { isPicture, isWebhook } from "../lib/webhooks.js";
 import { CloseIcon } from "./icons.js";
 
@@ -77,12 +77,16 @@ export function Avatar({
   );
 }
 
-/** Beside the name of a webhook or a bot: no person wrote this. */
+/**
+ * Beside the name of whoever is no person: a bot, whether an AI or somebody's
+ * service answers for it, or a webhook, through which a program writes.
+ */
 export function AuthorBadge({ authorId }: { authorId: string }) {
-  if (!isWebhook(authorId) && !isBot(authorId)) return null;
+  const bot = useBot(authorId);
+  if (!bot && !isWebhook(authorId) && !isBot(authorId)) return null;
   return (
     <span className="inline-block shrink-0 self-center rounded bg-[var(--pc-raised)] px-1.5 text-[10.5px] leading-[16px] font-semibold text-[var(--pc-text-2)]">
-      {isBot(authorId) ? "Bot" : "Webhook"}
+      {bot || isBot(authorId) ? "Bot" : "Webhook"}
     </span>
   );
 }

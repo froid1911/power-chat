@@ -1,4 +1,5 @@
 /** One bot: what it is, where it works, its AI, its limits, and a try. */
+import type { Called } from "../lib/bot-names.js";
 import { useEffect, useRef, useState } from "react";
 import { computerTrouble, openStep } from "../lib/bots.js";
 import { useRoomy } from "../lib/narrow.js";
@@ -49,6 +50,7 @@ export function BotPage({
   hasJobs = false,
   linksComputers,
   reload,
+  services = [],
   ...props
 }: BotPageProps & {
   tab: BotTab;
@@ -59,6 +61,8 @@ export function BotPage({
   linksComputers: boolean;
   /** Asks for all bots again. */
   reload: () => void;
+  /** The services here, whose words its name could be taken for. */
+  services?: readonly Called[];
   /** Whether the bots of this Switchboard can read other apps. */
   readsApps: boolean;
   /** Whether they can have standing jobs. */
@@ -225,7 +229,9 @@ export function BotPage({
             </div>
           )}
           <div role="tabpanel" aria-label={BOT_TABS[tab]}>
-            {tab === "about" && <BotAbout {...props} onDelete={onDelete} />}
+            {tab === "about" && (
+              <BotAbout {...props} services={services} onDelete={onDelete} />
+            )}
             {tab === "channels" && <BotChannels {...props} />}
             {tab === "apps" && <BotApps {...props} />}
             {tab === "ai" && (

@@ -11,10 +11,11 @@ import {
   tidy,
 } from "../lib/bots.js";
 import { longDay } from "../lib/bots.js";
+import { type Called, freeName, takenBy } from "../lib/bot-names.js";
 import { AVATAR_COLORS } from "../lib/identity.js";
 import { nameProblem } from "../lib/names.js";
 import type { ServerState } from "../lib/server.js";
-import type { BotPageProps } from "./bot-parts.js";
+import { type BotPageProps, Notice } from "./bot-parts.js";
 import { Swatches } from "./Dialogs.js";
 import { Confirm, Note, useHeld } from "./settings-parts.js";
 import { Field, GhostButton, inputClass, PrimaryButton } from "./ui.js";
@@ -33,12 +34,15 @@ export function aboutProblem(
 
 export function AboutFields({
   state,
+  services,
   ownId,
   about,
   tried,
   onChange,
 }: {
   state: ServerState;
+  /** The services here: each hears what begins with its word. */
+  services: readonly Called[];
   /** Its member id; null while it is made. */
   ownId: string | null;
   about: About;
@@ -53,6 +57,8 @@ export function AboutFields({
   }, [tried]);
   const problem =
     about.name.trim() || tried ? aboutProblem(state, ownId, about) : null;
+  const heard = problem ? undefined : takenBy(about.name, services);
+  const free = heard && freeName(about.name, state, services);
   const left = MAX_INSTRUCTIONS - about.instructions.length;
   // One empty field more than there are questions, up to the most.
   const examples = [...about.examples, ""].slice(0, MAX_EXAMPLES);
@@ -75,6 +81,25 @@ export function AboutFields({
         <Problem id={`${ids}-name`}>{problem}</Problem>
       ) : (
         <Hint id={`${ids}-name`}>People ask it by this name, with an @.</Hint>
+      )}
+      {heard && (
+        <div role="status" className="-mt-1 mb-4">
+          <Notice warns>
+            @{heard.word} already calls {heard.name}, which a service answers
+            for. A message that begins with @{heard.word} goes to that service,
+            even when somebody means this bot.
+            {free && (
+              <span className="mt-1 -ml-2 block">
+                <GhostButton
+                  className="px-2! py-1! text-[var(--pc-amber)]! pointer-coarse:min-h-11"
+                  onClick={() => onChange({ name: free })}
+                >
+                  Call it {free}
+                </GhostButton>
+              </span>
+            )}
+          </Notice>
+        </div>
       )}
       <PictureField
         name={about.name}
@@ -154,11 +179,15 @@ export function AboutFields({
 
 export function BotAbout({
   state,
+  services,
   bot,
   busy,
   save,
   onDelete,
-}: BotPageProps & { onDelete: () => void }) {
+}: BotPageProps & {
+  services: readonly Called[];
+  onDelete: () => void;
+}) {
   /** Only what is changed here: the rest shows as it is now. */
   const [changes, setChanges] = useState<Partial<About>>({});
   const [tried, setTried] = useState(0);
@@ -188,6 +217,7 @@ export function BotAbout({
       <form onSubmit={submit} className="max-w-lg">
         <AboutFields
           state={state}
+          services={services}
           ownId={bot.memberId}
           about={about}
           tried={tried}

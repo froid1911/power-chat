@@ -249,7 +249,7 @@ export function ServerSettings({
             )}
             {page === "roles" && <Roles {...props} />}
             {page === "webhooks" &&
-              (features?.bots ? (
+              (features && (features.bots || features.outgoingWebhooks) ? (
                 <BotsAndWebhooks {...props} features={features} back={back} />
               ) : (
                 <WebhookSettings {...props} />
@@ -288,12 +288,16 @@ function BotsAndWebhooks({
         <BotSettings
           {...props}
           back={back}
+          hasAi={features.bots === true}
           keepsKeys={features.botKeys !== false}
           readsApps={features.botApps === true}
           hasJobs={features.botJobs === true}
         />
       ) : (
-        <WebhookSettings {...props} />
+        <WebhookSettings
+          {...props}
+          onBots={features.outgoingWebhooks ? () => setTab("bots") : undefined}
+        />
       )}
     </>
   );

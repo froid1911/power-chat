@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { SearchResult } from "../lib/api.js";
-import { useChat } from "../lib/chat.js";
+import { useChat, useMeetsBots } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
 import { number, stamp } from "../lib/format.js";
 import { plainText } from "../lib/message-text.js";
@@ -43,6 +43,7 @@ export function SearchPanel({
   const is24h = useClock24h();
   const [result, setResult] = useState<SearchResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useMeetsBots(result?.messages);
   const words = query
     .split(/\s+/)
     .filter((w) => w && !w.toLowerCase().startsWith("from:"))

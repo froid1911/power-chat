@@ -15,7 +15,7 @@ import { type CallPlace, calls, isIn } from "../lib/calls.js";
 import { ChatProvider, useChatEvents } from "../lib/chat.js";
 import type { Me } from "../lib/identity.js";
 import { useNarrow } from "../lib/narrow.js";
-import { peopleAmong } from "../lib/bot-faces.js";
+import { peopleAmong } from "../lib/bots.js";
 import { isBot } from "../lib/bots.js";
 import { useBotFaces } from "../lib/profiles.js";
 import { type ServerState, shortId } from "../lib/server.js";

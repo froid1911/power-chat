@@ -1,7 +1,4 @@
-/**
- * The webhooks of a chat: those over which services write into its channels,
- * and those that send messages to a service.
- */
+/** The webhooks of a chat, over which services write into its channels. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Webhook } from "../lib/api.js";
 import { useClock24h } from "../lib/clock.js";
@@ -9,8 +6,7 @@ import { stamp } from "../lib/format.js";
 import { pollWhileSeen } from "../lib/poll.js";
 import type { ServerState } from "../lib/server.js";
 import { MAX_WEBHOOKS, resultText, wentWrong } from "../lib/webhooks.js";
-import { OutgoingSettings, type OutgoingView } from "./OutgoingSettings.js";
-import { Heading, Note, type PageProps } from "./settings-parts.js";
+import { Note, type PageProps } from "./settings-parts.js";
 import { GhostButton, PrimaryButton } from "./ui.js";
 import { WebhookDetails } from "./WebhookDetails.js";
 import { WebhookForm } from "./WebhookForm.js";
@@ -36,48 +32,14 @@ type View =
 
 const LIST = { at: "list" } as const;
 
-/** Both parts, or the page of one webhook in their place. */
-export function WebhookSettings(props: PageProps) {
-  const [incoming, setIncoming] = useState<View>(LIST);
-  const [outgoing, setOutgoing] = useState<OutgoingView>(LIST);
-  // Opened in one part, the other forgets where the keyboard was.
-  const viewIncoming = useCallback((next: View) => {
-    setIncoming(next);
-    setOutgoing(LIST);
-  }, []);
-  const viewOutgoing = useCallback((next: OutgoingView) => {
-    setOutgoing(next);
-    setIncoming(LIST);
-  }, []);
-  return (
-    <>
-      <Incoming
-        {...props}
-        view={incoming}
-        aside={outgoing.at !== "list"}
-        onView={viewIncoming}
-      />
-      <OutgoingSettings
-        {...props}
-        view={outgoing}
-        aside={incoming.at !== "list"}
-        onView={viewOutgoing}
-      />
-    </>
-  );
-}
-
-function Incoming({
-  view,
-  aside,
-  onView: setView,
+export function WebhookSettings({
+  onBots,
   ...props
 }: PageProps & {
-  view: View;
-  /** The page of an outgoing one is open instead. */
-  aside: boolean;
-  onView: (view: View) => void;
+  /** To the bots, where a service gets messages; left out without them. */
+  onBots?: () => void;
 }) {
+  const [chosen, setView] = useState<View>(LIST);
   const { state, me, api, serverId, run, busy } = props;
   const [webhooks, setWebhooks] = useState<Webhook[] | null>(null);
   /** Counts what is changed here: a slower answer can't undo it. */
@@ -126,12 +88,11 @@ function Incoming({
     });
 
   const open =
-    "id" in view ? webhooks?.find((webhook) => webhook.id === view.id) : null;
-  const vanished = !!webhooks && "id" in view && !open ? view.id : null;
-  useEffect(() => {
-    if (vanished) setView({ at: "list", from: vanished, vanished: true });
-  }, [vanished, setView]);
-  if (aside) return null;
+    "id" in chosen ? webhooks?.find(({ id }) => id === chosen.id) : null;
+  const view: View =
+    webhooks && "id" in chosen && !open
+      ? { at: "list", from: chosen.id, vanished: true }
+      : chosen;
   if (!webhooks) {
     return busy ? (
       <Note>Loading…</Note>
@@ -178,8 +139,7 @@ function Incoming({
   }
   if (view.at !== "list") return null;
   return (
-    <section className="mb-8">
-      <Heading>Coming in</Heading>
+    <section>
       <WebhookList
         state={state}
         webhooks={webhooks}
@@ -189,6 +149,20 @@ function Incoming({
         onOpen={(id) => setView({ at: "one", id })}
         onNew={() => setView({ at: "new" })}
       />
+      {onBots && (
+        <div className="mt-6 border-t border-[var(--pc-line)] pt-4">
+          <p className="mb-1 text-[13px] leading-5 text-[var(--pc-text-2)]">
+            A service that gets messages from the chat and answers them is a bot
+            now. It was called an outgoing webhook.
+          </p>
+          <GhostButton
+            className="-ml-2 px-2! py-1! pointer-coarse:min-h-11"
+            onClick={onBots}
+          >
+            Go to the bots
+          </GhostButton>
+        </div>
+      )}
     </section>
   );
 }

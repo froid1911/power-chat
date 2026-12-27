@@ -15,7 +15,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ChatApi, OwnProfile, Profile } from "./api.js";
-import type { BotFaces, Faces } from "./bot-faces.js";
+import type { AiBots, BotBook, KnownBots } from "./bot-book.js";
+import type { KnownBot } from "./bot-directory.js";
 import { isBot } from "./bots.js";
 import { type Details, freshDetails, knownDetails } from "./details.js";
 import { type Pictures, picturesAt } from "./pictures.js";
@@ -34,7 +35,7 @@ type Profiles = {
   /** The pictures of webhooks, which aren't people. */
   faces: WebhookFaces | null;
   /** The bots; null outside a chat. */
-  bots: BotFaces | null;
+  bots: BotBook | null;
 };
 
 const NOBODY: Profiles = {
@@ -66,7 +67,7 @@ export function ProfilesProvider({
   /** Calls back when the server's members may have changed. */
   onServerChange: (listener: () => void) => () => void;
   faces: WebhookFaces;
-  bots: BotFaces;
+  bots: BotBook;
   children: ReactNode;
 }) {
   const [found, setFound] = useState<{
@@ -192,16 +193,33 @@ export function usePicture(
   );
 }
 
-const NO_BOTS: Faces = new Map();
+const NO_BOTS = new Map<string, never>();
 const nobody = () => NO_BOTS;
 const never = () => () => {};
 
-/** The bots that are known, by member id. */
-export function useBotFaces(): Faces {
+/** Every bot that is known, whoever answers for it, by the id it writes with. */
+export function useBots(): KnownBots {
   const { bots } = useContext(ProfilesContext);
-  return useSyncExternalStore(
+  return useSyncExternalStore<KnownBots>(
     bots?.subscribe ?? never,
     bots?.known ?? nobody,
+    nobody,
+  );
+}
+
+/** One of them; undefined for anyone else, and until it is known. */
+export function useBot(id: string): KnownBot | undefined {
+  const { bots } = useContext(ProfilesContext);
+  const now = () => bots?.known().get(id);
+  return useSyncExternalStore(bots?.subscribe ?? never, now, now);
+}
+
+/** Those of them that an AI answers for, by member id. */
+export function useBotFaces(): AiBots {
+  const { bots } = useContext(ProfilesContext);
+  return useSyncExternalStore<AiBots>(
+    bots?.subscribe ?? never,
+    bots?.knownAi ?? nobody,
     nobody,
   );
 }

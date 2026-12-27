@@ -2,16 +2,24 @@
  * Pinned messages: the button in a chat's header with the list it opens, and
  * the mark on a message that is pinned. On a phone the list fills the screen.
  */
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { ChatMessage, Pin } from "../lib/api.js";
 import { useBack } from "../lib/back.js";
+import { useMeetsBots } from "../lib/chat.js";
 import { gifOf, isImage } from "../lib/files.js";
 import { isEmojiOnly, renderMessage, stamp } from "../lib/format.js";
 import type { Mentioned } from "../lib/mentions.js";
 import { useNarrow } from "../lib/narrow.js";
 import { namesOf, type PinBook } from "../lib/pins.js";
-import { useNames } from "../lib/profiles.js";
+import { useBot, useNames } from "../lib/profiles.js";
 import { isBot } from "../lib/bots.js";
 import { isWebhook } from "../lib/webhooks.js";
 import { CloseIcon, FileIcon, PinIcon } from "./icons.js";
@@ -151,9 +159,14 @@ function PinList({
     all[next].focus();
   };
 
-  const loaded = pins.flatMap(({ message, ...pin }) =>
-    message ? [{ ...pin, message }] : [],
+  const loaded = useMemo(
+    () =>
+      pins.flatMap(({ message, ...pin }) =>
+        message ? [{ ...pin, message }] : [],
+      ),
+    [pins],
   );
+  useMeetsBots(useMemo(() => loaded.map(({ message }) => message), [loaded]));
   const waiting = loaded.length < pins.length;
 
   return (
@@ -255,6 +268,8 @@ function PinEntry({
 }) {
   const { message } = pin;
   const nameOf = useNames();
+  const isKnownBot = !!useBot(message.authorId);
+  const bot = isKnownBot || isBot(message.authorId);
   const name = nameOf(message.authorId, message.authorName);
   const at = stamp(message.createdAt, is24h);
   const gif = gifOf(message.content);
@@ -267,7 +282,7 @@ function PinEntry({
       <button
         type="button"
         data-pin
-        aria-label={`Go to the message from ${name}${isWebhook(message.authorId) ? " (webhook)" : isBot(message.authorId) ? " (bot)" : ""}, ${at}`}
+        aria-label={`Go to the message from ${name}${bot ? " (bot)" : isWebhook(message.authorId) ? " (webhook)" : ""}, ${at}`}
         // Pressed with a key, a button is clicked without a pointer.
         onClick={(e) => onJump(e.detail === 0)}
         className="absolute inset-0 rounded-lg"

@@ -1,0 +1,415 @@
+/**
+ * Which bots are here, as the person looking may know it. For people there is
+ * one kind of thing, the bot, whoever does its thinking: an AI, or somebody's
+ * own service. The server has two stores for them, and nobody but this file
+ * and the settings has to know that.
+ */
+import type { BotFace, ChatApi } from "./api.js";
+import { isBot } from "./bots.js";
+import { mentionHandle } from "./mentions.js";
+import type {
+  OutgoingHere,
+  OutgoingWebhook,
+  OutgoingWho,
+} from "./services-api.js";
+import { authorIdOf, isWebhook } from "./webhooks.js";
+
+/** What everybody may know of a bot, whoever answers for it. */
+type AnyBot = {
+  /** As messages name their author. */
+  id: string;
+  name: string;
+  color: string | null;
+  /** A data URL. */
+  picture: string | null;
+  /** What calls it, without the @; null where that isn't known. */
+  handle: string | null;
+  /** What it is for, in a line; empty where nobody has said. */
+  purpose: string;
+  /** The member who runs it, and what they are called; null where not told. */
+  owner: string | null;
+  ownerName: string | null;
+  /** Whether it answers now, and if not, why. */
+  awake: boolean;
+  awayWhy: string | null;
+  /** Whether the person looking may ask it, in its channels. */
+  mayAsk: boolean;
+  /** Where it listens: only those that the person looking can see. */
+  channelIds: string[];
+  /**
+   * Who gets to read what is written to it: "Anthropic, through OpenRouter",
+   * or the host of a service. Null where the person looking isn't told.
+   */
+  textsGoTo: string | null;
+};
+export type AiBot = BotFace & { kind: "AI"; handle: string };
+export type ServiceBot = AnyBot & {
+  kind: "SERVICE";
+  /** Whom it takes messages of; null where that isn't known. */
+  who: OutgoingWho | null;
+  /** The chat doesn't list it for the person looking: only its messages do. */
+  isUnlisted?: true;
+  /** As above, and which services listen couldn't be read yet: this one may. */
+  isUnread?: true;
+};
+export type KnownBot = AiBot | ServiceBot;
+
+/** What the asking came to. */
+export type Directory = {
+  bots: KnownBot[];
+  /** The kinds that couldn't be read, or not all of them: ask again. */
+  unread: ReadonlyArray<KnownBot["kind"]>;
+};
+
+/** What the asking needs to know of whoever looks. */
+export type Seeing = {
+  /** The channels they can see. */
+  channelIds: readonly string[];
+  isAdmin: boolean;
+  /** Which kinds of bots this Switchboard has. */
+  hasAi: boolean;
+  hasServices: boolean;
+};
+
+// ── asking ────────────────────────────────────────────────────────────────
+
+/**
+ * All bots of a chat. Where one of the two kinds can't be read, what was known
+ * of it stays, and the answer says so; it fails when neither can.
+ *
+ * Put together from the calls that a Switchboard has today. One that can tell
+ * all of it at once (powerChatBotDirectory) is asked in here, and gives a
+ * `KnownBot` for each: nothing else has to change.
+ */
+export async function askDirectory(
+  api: ChatApi,
+  serverId: string,
+  seeing: Seeing,
+  before: readonly KnownBot[] = [],
+): Promise<Directory> {
+  const [ai, services] = await Promise.allSettled([
+    seeing.hasAi ? aiBots(api, serverId) : [],
+    seeing.hasServices ? serviceBots(api, serverId, seeing) : NO_SERVICES,
+  ]);
+  if (ai.status === "rejected" && services.status === "rejected")
+    throw ai.reason;
+  const kept = (kind: KnownBot["kind"]) =>
+    before.filter((bot) => bot.kind === kind);
+  const hasRead = services.status === "fulfilled";
+  return {
+    bots: [
+      ...(ai.status === "fulfilled" ? ai.value : kept("AI")),
+      ...(hasRead ? services.value.bots : kept("SERVICE")),
+    ],
+    unread: [
+      ...(ai.status === "fulfilled" ? [] : ["AI" as const]),
+      ...(hasRead && services.value.isWhole ? [] : ["SERVICE" as const]),
+    ],
+  };
+}
+
+async function aiBots(api: ChatApi, serverId: string): Promise<AiBot[]> {
+  const faces = await api.botFaces(serverId);
+  return faces.map((face) => ({
+    ...face,
+    kind: "AI",
+    handle: mentionHandle(face.name),
+  }));
+}
+
+type Services = {
+  bots: ServiceBot[];
+  /** Whether those that are asleep are in it, for whoever is told of them. */
+  isWhole: boolean;
+};
+const NO_SERVICES: Services = { bots: [], isWhole: true };
+
+async function serviceBots(
+  api: ChatApi,
+  serverId: string,
+  { channelIds, isAdmin }: Seeing,
+): Promise<Services> {
+  // Most chats have none, and are spared the question for each channel.
+  const faces = await api.webhookFaces(serverId);
+  if (faces.length === 0) return NO_SERVICES;
+  const [here, all] = await Promise.all([
+    api.services.hereIn(serverId, channelIds),
+    // Members aren't told of one that is asleep; administrators are.
+    isAdmin
+      ? api.services
+          .settings(serverId, api.viewerId ?? "")
+          .then((settings) => settings?.webhooks ?? [])
+          .catch(() => null)
+      : [],
+  ]);
+  const found = listening(here);
+  for (const service of all ?? []) {
+    const id = authorIdOf(service.id);
+    found.set(id, inSettings(service, found.get(id)));
+  }
+  return { bots: [...found.values()], isWhole: all !== null };
+}
+
+/** What members see of those that listen, put together over the channels. */
+function listening(
+  here: ReadonlyMap<string, readonly OutgoingHere[]>,
+): Map<string, ServiceBot> {
+  const found = new Map<string, ServiceBot>();
+  for (const [channelId, services] of here) {
+    for (const service of services) {
+      const id = authorIdOf(service.id);
+      const known = found.get(id);
+      if (known) {
+        known.channelIds.push(channelId);
+        known.mayAsk ||= service.mayUse;
+        continue;
+      }
+      found.set(id, {
+        kind: "SERVICE",
+        id,
+        name: service.name,
+        color: service.color,
+        picture: service.picture,
+        handle: service.word,
+        purpose: service.purpose ?? "",
+        owner: null,
+        ownerName: service.ownerName,
+        // The server lists only those that listen now.
+        awake: true,
+        awayWhy: null,
+        mayAsk: service.mayUse,
+        channelIds: [channelId],
+        textsGoTo: service.host,
+        who: service.who,
+      });
+    }
+  }
+  return found;
+}
+
+const ASLEEP: Record<OutgoingWebhook["standing"], string | null> = {
+  ON: null,
+  PAUSED: "It is paused.",
+  MAKER_GONE: "Whoever runs it is no longer an administrator.",
+  CHANNEL_GONE: "It has no channel any more.",
+};
+
+const inSettings = (
+  service: OutgoingWebhook,
+  seen: ServiceBot | undefined,
+): ServiceBot => ({
+  kind: "SERVICE",
+  id: authorIdOf(service.id),
+  name: service.name,
+  color: service.color,
+  picture: service.picture,
+  handle: service.word,
+  purpose: service.purpose ?? "",
+  owner: service.madeBy,
+  ownerName: service.madeByName,
+  awake: service.standing === "ON",
+  // A newer server may have a reason that isn't known here.
+  awayWhy: ASLEEP[service.standing] ?? null,
+  mayAsk: seen?.mayAsk ?? (service.isMine || service.who === "EVERYONE"),
+  channelIds: service.channelIds,
+  textsGoTo: service.host,
+  who: service.who,
+});
+
+// ── finding one ───────────────────────────────────────────────────────────
+
+/** The bots that somebody's own service answers for, in one channel. */
+export const servicesIn = (
+  bots: readonly KnownBot[],
+  channelId: string,
+): ServiceBot[] =>
+  bots.filter(
+    (bot): bot is ServiceBot =>
+      bot.kind === "SERVICE" && bot.awake && bot.channelIds.includes(channelId),
+  );
+
+/** Whether an author is a bot, of either kind. */
+export const isAnyBot = (
+  authorId: string,
+  known: ReadonlyMap<string, KnownBot>,
+): boolean => isBot(authorId) || known.has(authorId);
+
+/** Someone who wrote or reacted, with what gives a service away. */
+type Said = {
+  authorId: string;
+  authorName: string;
+  authorColor: string | null;
+  reply?: { id: string; authorId: string } | null;
+  reactions?: ReadonlyArray<{ userIds: readonly string[] }>;
+};
+
+/**
+ * The services among those who wrote these. A member isn't told of one that
+ * is paused, or listens where they can't look, and it still is a bot: only a
+ * service answers a message or reacts to one. What just comes in from a
+ * webhook does neither.
+ */
+export function servicesAmong(
+  messages: readonly Said[],
+): Array<{ id: string; name: string | null; color: string | null }> {
+  return messages.flatMap((message) => [
+    ...(message.reply && isWebhook(message.authorId)
+      ? [
+          {
+            id: message.authorId,
+            name: message.authorName,
+            color: message.authorColor,
+          },
+        ]
+      : []),
+    ...(message.reactions ?? [])
+      .flatMap(({ userIds }) => userIds.filter(isWebhook))
+      .map((id) => ({ id, name: null, color: null })),
+  ]);
+}
+
+/** One that is known only by what it wrote. */
+export const unlisted = (
+  id: string,
+  name: string,
+  color: string | null,
+): ServiceBot => ({
+  kind: "SERVICE",
+  id,
+  name,
+  color,
+  picture: null,
+  handle: null,
+  purpose: "",
+  owner: null,
+  ownerName: null,
+  awake: false,
+  awayWhy: null,
+  mayAsk: false,
+  channelIds: [],
+  textsGoTo: null,
+  who: null,
+  isUnlisted: true,
+});
+
+// ── in words ──────────────────────────────────────────────────────────────
+
+/** "which Ana runs", "which you run"; empty where that isn't told. */
+const runBy = (bot: ServiceBot, meId: string): string =>
+  bot.owner === meId
+    ? ", which you run"
+    : bot.ownerName
+      ? `, which ${bot.ownerName} runs`
+      : "";
+
+/** "fleet.example.com, which Ana runs" */
+export const placeOf = (bot: ServiceBot, meId: string): string =>
+  `${bot.textsGoTo ?? "a service outside this chat"}${runBy(bot, meId)}`;
+
+/** Whom it takes messages of, for somebody it doesn't take any of. */
+export function onlyFor({ who, name, ownerName }: ServiceBot): string {
+  const owner = ownerName ?? "whoever runs it";
+  return who === "CHOSEN"
+    ? `Only ${owner} and people they chose may ask ${name}.`
+    : who === "OWNER"
+      ? `Only ${owner} may ask ${name}.`
+      : `You can't ask ${name} here.`;
+}
+
+/** The word that a message starts with, as the server reads it. */
+const wordAtStart = (text: string): string | null =>
+  /^\s*@([a-z0-9-]+)(?=\s|$)/i.exec(text)?.[1].toLowerCase() ?? null;
+
+/** A message that somebody replies to, with what tells whose talk it is in. */
+type RepliedTo = Said & { id: string; content: string };
+
+/**
+ * The service that a reply goes to without its word: to what it answered, or
+ * to the message that the talk with it began with.
+ */
+function talksWith(
+  message: RepliedTo,
+  services: readonly ServiceBot[],
+): ServiceBot | undefined {
+  // The server's own notes, under a service's name, are no part of a talk.
+  if (message.id.startsWith("out-")) return undefined;
+  const word = wordAtStart(message.content);
+  return services.find(
+    ({ id, handle }) =>
+      message.authorId === id ||
+      (handle !== null &&
+        handle === word &&
+        message.reply?.authorId !== id &&
+        message.reactions?.some(({ userIds }) => userIds.includes(id))),
+  );
+}
+
+/** Something to know while one writes. */
+export type ServiceHint = {
+  text: string;
+  /** The message leaves this chat; otherwise it doesn't get to the service. */
+  leaves: boolean;
+};
+
+/**
+ * What to tell whoever writes this in a channel, where a service gets it, or
+ * won't although it looks like that. Null where no service is meant.
+ */
+export function serviceHint(
+  text: string,
+  replyTo: RepliedTo | null,
+  bots: readonly KnownBot[],
+  channelId: string,
+  meId: string,
+): ServiceHint | null {
+  const services = bots.filter((bot) => bot.kind === "SERVICE");
+  if (services.length === 0) return null;
+  const stays = (text: string) => ({ text, leaves: false });
+  const word = wordAtStart(text);
+  const meant =
+    services.find(({ handle }) => handle !== null && handle === word) ??
+    (replyTo ? talksWith(replyTo, services) : undefined);
+  if (meant) {
+    const { name, awake, awayWhy, channelIds, mayAsk } = meant;
+    if (awake && !channelIds.includes(channelId))
+      return stays(`${name} doesn't listen in this channel.`);
+    if (!awake)
+      return stays(
+        [`${name} can't answer now.`, awayWhy].filter(Boolean).join(" "),
+      );
+    if (!mayAsk) return stays(onlyFor(meant));
+    const along =
+      replyTo && replyTo.authorId !== meant.id
+        ? " So does the message you reply to."
+        : "";
+    return {
+      text: `This goes to ${placeOf(meant, meId)}.${along}`,
+      leaves: true,
+    };
+  }
+  const inside = new Set(
+    [...text.matchAll(/(?<=\s)@([a-z0-9-]+)(?=[\s.,!?;:]|$)/gi)].map((m) =>
+      m[1].toLowerCase(),
+    ),
+  );
+  const named = servicesIn(services, channelId).find(
+    ({ handle, mayAsk }) => mayAsk && handle !== null && inside.has(handle),
+  );
+  return named
+    ? stays(
+        `${named.name} only gets messages that begin with @${named.handle}.`,
+      )
+    : null;
+}
+
+/** Those that an @word at the start of a message could mean. */
+export function suggestServices(
+  here: readonly ServiceBot[],
+  query: string,
+): ServiceBot[] {
+  const q = query.toLowerCase();
+  return here.filter(
+    ({ mayAsk, handle, name }) =>
+      mayAsk && (handle?.startsWith(q) || name.toLowerCase().startsWith(q)),
+  );
+}

@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import type { BotInput } from "../lib/api.js";
+import type { Called } from "../lib/bot-names.js";
 import {
   type About,
   inputOf,
@@ -81,12 +82,15 @@ export function BotSetup({
   keepsKeys,
   linksComputers,
   reload,
+  services,
   bot,
   change,
   save,
   ...page
 }: PageProps &
   Pick<BotPageProps, "change" | "save"> & {
+    /** The services here, whose words its name could be taken for. */
+    services: readonly Called[];
     /** Null until the first step is done. */
     bot: BotPageProps["bot"] | null;
     step: Step;
@@ -155,6 +159,7 @@ export function BotSetup({
         <First
           key={bot?.id ?? "new"}
           {...page}
+          services={services}
           bot={bot}
           save={save}
           onMake={onMake}
@@ -205,6 +210,7 @@ export function BotSetup({
 
 function First({
   state,
+  services,
   serverId,
   busy,
   bot,
@@ -213,6 +219,7 @@ function First({
   onNext,
 }: PageProps &
   Pick<BotPageProps, "save"> & {
+    services: readonly Called[];
     bot: BotPageProps["bot"] | null;
     onMake: (input: BotInput) => Promise<boolean>;
     onNext: () => void;
@@ -301,6 +308,7 @@ function First({
       )}
       <AboutFields
         state={state}
+        services={services}
         ownId={bot?.memberId ?? null}
         about={about}
         tried={tried}

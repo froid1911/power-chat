@@ -1,4 +1,4 @@
-import { peopleAmong } from "./bot-faces.js";
+import { peopleAmong } from "./bots.js";
 import type { DriveAccess } from "./api.js";
 import {
   type AccessLevel,

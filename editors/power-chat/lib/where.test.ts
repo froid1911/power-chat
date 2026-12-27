@@ -491,10 +491,9 @@ it("doesn't count a voice room as read", () => {
   expect(showing(here, [], lounge, false).readId).toBeNull();
 });
 
-const APP = readFileSync(
-  new URL("../components/App.tsx", import.meta.url),
-  "utf-8",
-);
+const read = (file: string) =>
+  readFileSync(new URL(`../components/${file}`, import.meta.url), "utf-8");
+const APP = read("App.tsx") + read("ServerScreen.tsx");
 
 it("is what the app goes by, which can't be opened in a test", () => {
   // Without these, the chat opens in the channel again and nothing fails.

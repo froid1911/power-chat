@@ -1,14 +1,19 @@
-/** Above the box: why a bot that someone writes to won't answer here. */
+/**
+ * Above the box: that what is written goes to somebody's service, or why the
+ * bot that someone writes to won't answer here.
+ */
 import { useState } from "react";
-import type { BotFace } from "../lib/api.js";
+import type { BotFace, ChatMessage } from "../lib/api.js";
+import { serviceHint } from "../lib/bot-directory.js";
 import { botIdOf, isBot, botsMentioned, obstacleOf } from "../lib/bots.js";
-import { useChat } from "../lib/chat.js";
+import { useBotsHere, useChat } from "../lib/chat.js";
 import { useBotFaces } from "../lib/profiles.js";
 import { can, type Channel, type ServerState } from "../lib/server.js";
+import { ShareIcon } from "./icons.js";
 
 export function BotHint({
   text,
-  replyToId,
+  replyTo,
   state,
   channel,
   groupId,
@@ -17,8 +22,8 @@ export function BotHint({
 }: {
   /** What is being written. */
   text: string;
-  /** Whose message it replies to. */
-  replyToId: string | null;
+  /** The message it replies to. */
+  replyTo: ChatMessage | null;
   state: ServerState;
   /** Null in a direct conversation and in a group. */
   channel: Channel | null;
@@ -27,7 +32,24 @@ export function BotHint({
   talkWith: string | null;
   notify: (text: string) => void;
 }) {
+  const { me } = useChat();
   const faces = useBotFaces();
+  const here = useBotsHere();
+  // It goes to somebody's program: that comes before all else.
+  const hint = channel && serviceHint(text, replyTo, here, channel.id, me.id);
+  if (hint)
+    return (
+      <div role="status" className={LINE}>
+        {hint.leaves && (
+          <ShareIcon size={15} className="shrink-0 text-[var(--pc-amber)]" />
+        )}
+        <span
+          className={`min-w-0 flex-1 py-1 [overflow-wrap:anywhere] ${hint.leaves ? "text-[var(--pc-text)]" : ""}`}
+        >
+          {hint.text}
+        </span>
+      </div>
+    );
   if (faces.size === 0) return null;
   const ids =
     talkWith !== null
@@ -35,7 +57,7 @@ export function BotHint({
         ? [talkWith]
         : []
       : [
-          ...(replyToId && isBot(replyToId) ? [replyToId] : []),
+          ...(replyTo && isBot(replyTo.authorId) ? [replyTo.authorId] : []),
           ...botsMentioned(text, state.members).map((bot) => bot.id),
         ];
   for (const id of ids) {
@@ -58,6 +80,8 @@ export function BotHint({
   return null;
 }
 
+const LINE =
+  "mb-1.5 flex flex-wrap items-center gap-x-2 rounded-xl bg-[#231e33] px-4 py-1.5 text-[13px] text-[var(--pc-text-2)]";
 const ACT =
   "shrink-0 rounded-md px-2 py-1 font-semibold text-[var(--pc-amber)] hover:bg-[var(--pc-hover)] disabled:opacity-50 pointer-coarse:min-h-11! pointer-coarse:px-3!";
 
@@ -99,10 +123,7 @@ function Hint({
       ),
     );
   return (
-    <div
-      role="status"
-      className="mb-1.5 flex flex-wrap items-center gap-x-2 rounded-xl bg-[#231e33] px-4 py-1.5 text-[13px] text-[var(--pc-text-2)]"
-    >
+    <div role="status" className={LINE}>
       <span className="min-w-0 py-1 [overflow-wrap:anywhere]">
         {asking
           ? `${channel?.name} is private. What people write there from now on then goes to ${face.textsGoTo ?? "the company whose AI it uses"}.`

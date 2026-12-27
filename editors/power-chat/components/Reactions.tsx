@@ -12,7 +12,7 @@ import { isBot } from "../lib/bots.js";
 import type { ChatMessage } from "../lib/api.js";
 import { reactedWith } from "../lib/format.js";
 import { placeTip } from "../lib/place.js";
-import { useNames, useWebhookFaces } from "../lib/profiles.js";
+import { useBots, useNames, useWebhookFaces } from "../lib/profiles.js";
 import { shortWallet } from "../lib/names.js";
 import { isWebhook } from "../lib/webhooks.js";
 import { type Person, PersonButton } from "./ProfileCard.js";
@@ -30,19 +30,24 @@ function usePeople(meId: string): (reaction: Reaction) => Person[] {
   const known = useContext(KnownPeople);
   const nameOf = useNames();
   const webhooks = useWebhookFaces();
+  const bots = useBots();
   return ({ userIds }) => {
     const mine = userIds.includes(meId);
     const others = userIds.filter((id) => id !== meId);
     return [...(mine ? [meId] : []), ...others].map((id) => {
-      const person = webhooks.get(id) ?? known(id);
+      const bot = bots.get(id);
+      // One that only reacted so far isn't known by name.
+      const person = bot?.name ? bot : (webhooks.get(id) ?? known(id));
       const name =
         person?.name ??
         shortWallet(id) ??
         (isBot(id)
           ? "a bot that left"
-          : isWebhook(id)
-            ? "a webhook"
-            : "a guest");
+          : bots.has(id)
+            ? "a bot"
+            : isWebhook(id)
+              ? "a webhook"
+              : "a guest");
       return { id, name: nameOf(id, name), color: person?.color };
     });
   };

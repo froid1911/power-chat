@@ -3,8 +3,8 @@
  * or private, and a private one lists who may read, post or manage it.
  */
 import { useState } from "react";
-import type { OutgoingHere } from "../lib/api.js";
-import { peopleAmong } from "../lib/bot-faces.js";
+import type { KnownBot } from "../lib/bot-directory.js";
+import { peopleAmong } from "../lib/bots.js";
 import { isBot } from "../lib/bots.js";
 import {
   can,
@@ -107,15 +107,15 @@ export function ChannelAccessDialog({
   state,
   channel,
   meId,
-  outgoing = [],
+  bots,
   onManage,
   onClose,
 }: {
   state: ServerState;
   channel: Channel;
   meId: string;
-  /** The webhooks that listen in it. */
-  outgoing?: readonly OutgoingHere[];
+  /** Those of the chat, whoever answers for them. */
+  bots: readonly KnownBot[];
   onManage: (actions: Action[]) => Promise<void>;
   onClose: () => void;
 }) {
@@ -128,6 +128,10 @@ export function ChannelAccessDialog({
   const access = channel.access ?? [];
   const managesAll = can(state, meId, "MANAGE_CHANNELS");
   const listed = new Set(access.map((a) => a.memberId));
+  // A private channel has an entry for those that are members.
+  const listening = bots.filter(
+    ({ id, channelIds }) => channelIds.includes(channel.id) && !listed.has(id),
+  );
   const byId = new Map(state.members.map((m) => [m.id, m]));
   const candidates = peopleAmong(state.members)
     .filter((m) => !listed.has(m.id) && matches(m, query))
@@ -359,11 +363,7 @@ export function ChannelAccessDialog({
         </>
       )}
 
-      <Listening
-        webhooks={outgoing}
-        className="mt-4"
-        heading="mb-1.5 text-[13px] font-medium text-[var(--pc-text-2)]"
-      />
+      <Listening bots={listening} meId={meId} />
 
       {error && (
         <p className="mt-3 text-[13px] text-[var(--pc-danger)]">{error}</p>

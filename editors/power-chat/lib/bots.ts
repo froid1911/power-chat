@@ -27,6 +27,11 @@ export const isBot = (memberId: string): boolean => memberId.startsWith(PREFIX);
 export const botIdOf = (memberId: string): string =>
   memberId.slice(PREFIX.length);
 
+/** A chat's members without its bots. */
+export const peopleAmong = <T extends { id: string }>(
+  members: readonly T[],
+): T[] => members.filter((member) => !isBot(member.id));
+
 /** At most this many in one chat, as the server has it. */
 export const MAX_BOTS = 20;
 export const MAX_BOT_NAME = 60;

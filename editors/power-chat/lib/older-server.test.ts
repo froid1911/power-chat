@@ -15,11 +15,27 @@ const settings = {
   mutedChannels: [],
 };
 let asked: string[] = [];
-/** Answers as Switchboard does where it doesn't know a field. */
-const serve = (unknown: string | null, data: object) => {
+/**
+ * Answers as Switchboard does where it doesn't know a field. With `schema`, it
+ * tells what is in each type; without, it can't be asked that.
+ */
+const serve = (
+  unknown: string | null,
+  data: object,
+  schema: Record<string, string[]> | null = null,
+) => {
   asked = [];
   vi.stubGlobal("fetch", (_url: string, init: { body: string }) => {
-    const { query } = JSON.parse(init.body) as { query: string };
+    const { query, variables } = JSON.parse(init.body) as {
+      query: string;
+      variables: Record<string, string>;
+    };
+    if (query.includes("__type(")) {
+      const fields = schema?.[variables.type]?.map((name) => ({ name }));
+      return Promise.resolve(
+        Response.json({ data: { __type: fields ? { fields } : null } }),
+      );
+    }
     asked.push(query);
     const refused = unknown !== null && query.includes(unknown);
     const message = `Cannot query field "${unknown}" on type "Some".`;
@@ -252,12 +268,32 @@ it("has webhooks that come in, and none that go out", async () => {
   serve("outgoingWebhooks", { powerChatFeatures: { webhooks: true } });
   expect(await api.features()).toEqual({ webhooks: true });
   serve("powerChatOutgoingWebhooks", {});
-  expect(await api.outgoingWebhooks("s1", "0xme")).toBeNull();
+  expect(await api.services.settings("s1", "0xme")).toBeNull();
   // Anything else that goes wrong is said.
   vi.stubGlobal("fetch", () =>
     Promise.resolve(Response.json({ errors: [{ message: "Not now." }] })),
   );
-  await expect(api.outgoingWebhooks("s1", "0xme")).rejects.toThrow("Not now.");
+  await expect(api.services.settings("s1", "0xme")).rejects.toThrow("Not now.");
+});
+
+it("doesn't keep what a service is for, which it is asked once", async () => {
+  const old = new ChatApi("https://no-purpose.example/graphql", "0xme");
+  serve("purpose", {
+    powerChatOutgoingWebhooks: { webhooks: [] },
+    c0: [],
+    c1: [],
+  });
+  expect((await old.services.settings("s1", "0xme"))?.keepsPurpose).toBe(false);
+  expect(asked).toHaveLength(2);
+  // All channels in one request, and nothing asked in vain a second time.
+  const here = await old.services.hereIn("s1", ["general", "plans"]);
+  expect([...here.keys()]).toEqual(["general", "plans"]);
+  expect(asked).toHaveLength(3);
+  const newer = new ChatApi("https://purpose.example/graphql", "0xme");
+  serve(null, { powerChatOutgoingWebhooks: { webhooks: [] } });
+  expect((await newer.services.settings("s1", "0xme"))?.keepsPurpose).toBe(
+    true,
+  );
 });
 
 it("has bots and no computers, which it is asked about once", async () => {
@@ -280,4 +316,37 @@ it("has bots and no computers, which it is asked about once", async () => {
     true,
     true,
   ]);
+});
+
+it("is asked for nothing in vain where its schema says what it has", async () => {
+  const old = new ChatApi("https://says-no.example/graphql", "0xme");
+  const data = {
+    powerChatOutgoingWebhooks: { webhooks: [] },
+    powerChatBots: [],
+    c0: [],
+  };
+  const settings = () => old.services.settings("s1", "0xme");
+  serve("purpose", data, {
+    PowerChatOutgoingWebhook: ["id", "name"],
+    PowerChatOutgoingHere: ["id", "name"],
+  });
+  expect((await settings())?.keepsPurpose).toBe(false);
+  await old.services.hereIn("s1", ["general"]);
+  expect(asked).toHaveLength(2);
+  serve("computer", data, { PowerChatBotAi: ["provider"] });
+  await old.bots("s1", "0xme");
+  expect(old.linksComputers).toBe(false);
+  expect(asked).toHaveLength(1);
+
+  const newer = new ChatApi("https://says-yes.example/graphql", "0xme");
+  serve(null, data, {
+    PowerChatOutgoingWebhook: ["id", "purpose"],
+    PowerChatBotAi: ["provider", "computer"],
+  });
+  expect((await newer.services.settings("s1", "0xme"))?.keepsPurpose).toBe(
+    true,
+  );
+  await newer.bots("s1", "0xme");
+  expect(newer.linksComputers).toBe(true);
+  expect(asked).toHaveLength(2);
 });
