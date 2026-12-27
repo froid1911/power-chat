@@ -17,6 +17,7 @@ import { Callers } from "./access/callers.js";
 import { Servers } from "./places/servers.js";
 import { ArchiveDrive } from "./places/archive-drive.js";
 import { OwnWriter } from "./core/own-writer.js";
+import { Finding } from "./messages/finding.js";
 import { PowerChatApiSubgraph as Real } from "./index.js";
 
 /** Each part's name on the subgraph, its class, and its fields that tests use. */
@@ -37,6 +38,7 @@ const PARTS = {
   servers: [Servers],
   archive: [ArchiveDrive],
   ownWriter: [OwnWriter],
+  finding: [Finding],
   // <list>
 } as const;
 

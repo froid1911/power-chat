@@ -24,10 +24,6 @@ import {
   ChatServer,
   chatServerUpgradeManifest,
 } from "../../document-models/chat-server/index.js";
-import {
-  nameKey,
-  RESERVED_NAME_KEYS,
-} from "../../document-models/chat-server/v2/names.js";
 import { Conversation } from "../../document-models/conversation/index.js";
 import { Meeting } from "../../document-models/meeting/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
@@ -40,7 +36,6 @@ import {
   isCallNote,
 } from "../../editors/power-chat/lib/call-note.js";
 import { chatLinkIn, linksIn } from "../../editors/power-chat/lib/links-in.js";
-import { plainText } from "../../editors/power-chat/lib/message-text.js";
 import { TEST_TAG } from "../../editors/power-chat/lib/push.js";
 import {
   ARCHIVE_DRIVE_SLUG,
@@ -58,7 +53,6 @@ import {
 import {
   type AttachmentDto,
   AttachmentInputError,
-  attachmentsOf,
   blockedFileTypes,
   CallBudget,
   fileHeaders,
@@ -77,7 +71,6 @@ import { appsOn } from "./bots/app-source.js";
 import type { AppsDeps } from "./bots/apps.js";
 import { botIdOf } from "./bots/author.js";
 import { type ChangesBy, noChange } from "./bots/changes.js";
-import { citesAsText } from "./bots/cites.js";
 import {
   type BotDeps,
   Bots,
@@ -165,6 +158,10 @@ import {
   Lockouts,
   routesBehindTheDoor,
 } from "./lockout.js";
+import { nameFromRenown, nameRefusal } from "./members/naming.js";
+import { decodeCursor, encodeCursor } from "./messages/cursors.js";
+import { Finding } from "./messages/finding.js";
+import { quoted, replyOf } from "./messages/quoting.js";
 import {
   addBan,
   administrators,
@@ -419,54 +416,6 @@ const TEST_TTL_SECONDS = 5 * 60;
 const RESUME_PUSHES_AFTER_MS = 20_000;
 const MAX_SEED_PER_CALL = 25_000;
 
-/** A member's id as people can check it: a short wallet address, or "a guest". */
-function shortMemberId(id: string): string {
-  return /^0x[0-9a-f]{40}$/i.test(id)
-    ? `${id.slice(0, 6)}…${id.slice(-4)}`
-    : "a guest";
-}
-
-/**
- * Why a member can't take a name in a server, read as the Chat Server model
- * reads names; undefined when the name is free for them. A blank name is
- * left to the model, which refuses it.
- */
-function nameRefusal(
-  state: ServerState,
-  memberId: string,
-  name: string,
-): string | undefined {
-  if (!name) return undefined;
-  const key = nameKey(name);
-  if (RESERVED_NAME_KEYS.has(key)) {
-    return `“${name}” is reserved for @mentions. Pick another name.`;
-  }
-  const holder = state.members.find(
-    (member) => member.id !== memberId && nameKey(member.name) === key,
-  );
-  return holder
-    ? `“${name}” is already taken in this server by ${shortMemberId(holder.id)}. Pick another name.`
-    : undefined;
-}
-
-/** Where a page of history begins or ends. */
-function encodeCursor(row: { created_at: string; message_id: string }): string {
-  return `${row.created_at}|${row.message_id}`;
-}
-function decodeCursor(cursor: string): [string, string] {
-  const at = cursor.indexOf("|");
-  if (at < 1) throw new GraphQLError("The cursor is not valid.");
-  return [cursor.slice(0, at), cursor.slice(at + 1)];
-}
-
-const nameFromRenown = () =>
-  new GraphQLError(
-    "This name comes from Renown. It can only be changed there.",
-    {
-      extensions: { code: "NAME_FROM_RENOWN" },
-    },
-  );
-
 const notInCall = () =>
   new GraphQLError("Join the room first.", {
     extensions: { code: "NOT_IN_CALL" },
@@ -532,6 +481,16 @@ export class PowerChatApiSubgraph extends Subgraph {
       () =>
         new OwnWriter({
           clientsOf: (request) => this.clientsOf(request),
+        }),
+    );
+  }
+
+  get finding(): Finding {
+    return this.part(
+      "finding",
+      () =>
+        new Finding({
+          tables: this.tables,
         }),
     );
   }
@@ -2019,7 +1978,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       ),
     // Its message in the conversation tells them, once they leave the chat.
     missed: async (call, userId) => {
-      const note = await this.findMessage(call.id);
+      const note = await this.finding.findMessage(call.id);
       if (!note) return;
       const read = this.clientsOf(undefined).read;
       const { state } = await this.servers.loadServer(
@@ -3041,7 +3000,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         const task = await this.bots.taskRow(message.ask.taskId);
         return task?.ask_id === message.id ? message : null;
       }
-      const found = await this.findMessage(message.id);
+      const found = await this.finding.findMessage(message.id);
       if (found?.deleted) return null;
       // A call's note says how it went for everyone, not for someone alone.
       if (!found || isCallNote(message.id)) return message;
@@ -3072,7 +3031,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     for (const { messageId, userIds } of await leftDue(db, startedAt)) {
       try {
         // The index may not have it yet: then the next start tells it.
-        const message = await this.findMessage(messageId);
+        const message = await this.finding.findMessage(messageId);
         if (!message) continue;
         const { state } = await this.servers.loadServer(read, message.serverId);
         this.notifyOf(message, state, userIds);
@@ -3118,7 +3077,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     if (!device || device.length > 1024) return false;
     // What it reported a moment ago may no longer be so.
     if (!inFront) activeWindows().end(windowId);
-    const message = await this.findMessage(messageId);
+    const message = await this.finding.findMessage(messageId);
     if (!message || message.deleted) return false;
     if (told().isQuiet(messageId)) return false;
     const { serverId, channelId } = message;
@@ -3336,136 +3295,6 @@ export class PowerChatApiSubgraph extends Subgraph {
       mentions: channels.reduce((sum, c) => sum + c.mentions, 0),
       level: mutes.level,
     };
-  }
-
-  async toDtos(rows: MessageRow[]): Promise<MessageDto[]> {
-    if (rows.length === 0) return [];
-    const ids = rows.map((row) => row.message_id);
-    const replyIds = [
-      ...new Set(
-        rows.map((r) => r.reply_to_id).filter((id): id is string => !!id),
-      ),
-    ];
-    const [reactionRows, replyRows] = await Promise.all([
-      this.tables
-        .index()
-        .selectFrom("reactions")
-        .select(["message_id", "emoji", "user_id"])
-        .where("message_id", "in", ids)
-        .execute(),
-      replyIds.length
-        ? this.tables
-            .index()
-            .selectFrom("messages")
-            .select([
-              "message_id",
-              "channel_id",
-              "author_id",
-              "author_name",
-              "author_color",
-              "content",
-              "deleted",
-              "attachments",
-            ])
-            .where("message_id", "in", replyIds)
-            .execute()
-        : Promise.resolve([]),
-    ]);
-    const reactions = new Map<string, Map<string, string[]>>();
-    for (const r of reactionRows) {
-      const byEmoji =
-        reactions.get(r.message_id) ?? new Map<string, string[]>();
-      byEmoji.set(r.emoji, [...(byEmoji.get(r.emoji) ?? []), r.user_id]);
-      reactions.set(r.message_id, byEmoji);
-    }
-    const replies = new Map<string, ReplyDto>();
-    const replyChannels = new Map<string, string>();
-    for (const r of replyRows) {
-      replyChannels.set(r.message_id, r.channel_id);
-      replies.set(r.message_id, {
-        id: r.message_id,
-        authorId: r.author_id,
-        authorName: r.author_name,
-        authorColor: r.author_color,
-        content: quoted(r.content),
-        deleted: r.deleted,
-        attachmentCount: attachmentsOf(r.attachments).length,
-      });
-    }
-    for (const id of replyIds) {
-      const recent = cache().recent.get(id);
-      if (!replies.has(id) && recent) {
-        replyChannels.set(id, recent.channelId);
-        replies.set(id, replyOf(recent));
-      }
-    }
-    // Quote only from the same channel, so no reply carries a private
-    // channel's text into another one.
-    const quote = (row: MessageRow) =>
-      row.reply_to_id && replyChannels.get(row.reply_to_id) === row.channel_id
-        ? (replies.get(row.reply_to_id) ?? null)
-        : null;
-    return rows.map((row) => ({
-      id: row.message_id,
-      serverId: row.server_id,
-      channelId: row.channel_id,
-      bucketId: row.document_id,
-      authorId: row.author_id,
-      authorName: row.author_name,
-      authorColor: row.author_color,
-      content: row.content,
-      createdAt: row.created_at,
-      editedAt: row.edited_at,
-      deleted: row.deleted,
-      replyToId: row.reply_to_id,
-      reply: quote(row),
-      attachments: row.deleted ? [] : attachmentsOf(row.attachments),
-      reactions: [
-        ...(
-          reactions.get(row.message_id) ?? new Map<string, string[]>()
-        ).entries(),
-      ].map(([emoji, userIds]) => ({ emoji, count: userIds.length, userIds })),
-    }));
-  }
-
-  async channelTotal(channelId: string): Promise<number> {
-    const row = await this.tables
-      .index()
-      .selectFrom("buckets")
-      .select((eb) => eb.fn.sum<number>("message_count").as("total"))
-      .where("channel_id", "=", channelId)
-      .executeTakeFirst();
-    return Number(row?.total ?? 0);
-  }
-
-  async findMessage(messageId: string): Promise<MessageDto | undefined> {
-    return (await this.findMessages([messageId]))[0];
-  }
-
-  /** The messages with these ids, in their order; missing ones are left out. */
-  async findMessages(messageIds: string[]): Promise<MessageDto[]> {
-    const { recent } = cache();
-    const found = new Map<string, MessageDto>();
-    for (const id of messageIds) {
-      const message = recent.get(id);
-      if (!message) continue;
-      // It quotes what it answers as that was then. Changed or deleted since,
-      // that is here too, for longer than the answer to it.
-      const answered = message.reply && recent.get(message.reply.id);
-      const reply = answered ? replyOf(answered) : message.reply;
-      found.set(id, { ...message, reply });
-    }
-    const others = messageIds.filter((id) => !found.has(id));
-    if (others.length > 0) {
-      const rows = await this.tables
-        .index()
-        .selectFrom("messages")
-        .selectAll()
-        .where("message_id", "in", others)
-        .execute();
-      for (const dto of await this.toDtos(rows)) found.set(dto.id, dto);
-    }
-    return messageIds.flatMap((id) => found.get(id) ?? []);
   }
 
   /**
@@ -3831,7 +3660,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   ) {
     const mayRead = this.readerOf(address, claimed);
     const readable = async (ids: readonly string[]) => {
-      const messages = await this.findMessages([...new Set(ids)]);
+      const messages = await this.finding.findMessages([...new Set(ids)]);
       const may = await Promise.all(
         messages.map((message) => mayRead(message).catch(() => false)),
       );
@@ -3916,7 +3745,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         { extensions: { code: "TOO_MANY_PREVIEWS" } },
       );
     }
-    const message = await this.findMessage(messageId);
+    const message = await this.finding.findMessage(messageId);
     // A chat that can't be loaded is one that can't be read.
     const mayRead = (of: MessageDto) =>
       this.readerOf(address, claimed)(of).catch(() => false);
@@ -3981,7 +3810,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   ): Promise<Response> {
     const missing = () =>
       Response.json({ error: "No such picture." }, { status: 404 });
-    const message = await this.findMessage(messageId);
+    const message = await this.finding.findMessage(messageId);
     if (!message || !looksUpLinks()) return missing();
     if (!(await this.readerOf(address, claimed)(message))) return missing();
     const web = new Map(
@@ -4011,32 +3840,8 @@ export class PowerChatApiSubgraph extends Subgraph {
 
   readonly pins = new Pins<MessageDto>(
     () => this.relationalDb.createNamespace<PinsDB>(PINS_NAMESPACE),
-    (ids) => this.messagesNow(ids),
+    (ids) => this.finding.messagesNow(ids),
   );
-
-  /**
-   * The messages with these ids as they are now. The index may lag behind
-   * what was changed here a moment ago, and what is remembered here knows
-   * nothing of a change made in the document itself: so both are asked, and
-   * a message that is deleted in one of them is deleted.
-   */
-  async messagesNow(messageIds: string[]): Promise<MessageDto[]> {
-    if (messageIds.length === 0) return [];
-    const rows = await this.tables
-      .index()
-      .selectFrom("messages")
-      .selectAll()
-      .where("message_id", "in", messageIds)
-      .execute();
-    const listed = new Map((await this.toDtos(rows)).map((m) => [m.id, m]));
-    return messageIds.flatMap((id) => {
-      const known = cache().recent.get(id);
-      const row = listed.get(id);
-      if (!known || !row) return known ?? row ?? [];
-      if (known.deleted || row.deleted) return { ...row, deleted: true };
-      return (row.editedAt ?? "") > (known.editedAt ?? "") ? row : known;
-    });
-  }
 
   /** What is pinned in a channel, for someone who may read it. */
   async pinsIn(
@@ -4093,7 +3898,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         { extensions: { code: "TOO_MANY_PINS" } },
       );
     }
-    const [message] = await this.messagesNow([messageId]);
+    const [message] = await this.finding.messagesNow([messageId]);
     if (
       message?.serverId !== serverId ||
       message.deleted ||
@@ -4245,7 +4050,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           },
         ),
       canPost: () => serverWriter() !== undefined,
-      find: (ids) => this.messagesNow(ids),
+      find: (ids) => this.finding.messagesNow(ids),
       page: async (of) => {
         const listed = await pageOf(this.tables.index(), of).catch(
           (error: unknown) => {
@@ -4259,7 +4064,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           (m) => m.channelId === of.channelId && isOnPage(of, m),
         );
         const ids = new Set([...listed, ...recent.map((m) => m.id)]);
-        const messages = (await this.messagesNow([...ids]))
+        const messages = (await this.finding.messagesNow([...ids]))
           .filter((m) => !m.deleted)
           .sort((a, b) => (isBefore(a, b) ? -1 : 1));
         return of.after
@@ -4267,12 +4072,12 @@ export class PowerChatApiSubgraph extends Subgraph {
           : messages.slice(-of.limit);
       },
       search: async (what) =>
-        this.messagesNow(await searchOf(this.tables.index(), what)),
+        this.finding.messagesNow(await searchOf(this.tables.index(), what)),
       bytesOf: async (message, file) => {
         const client = serverAttachments();
-        const whole = (await this.findMessage(message.id))?.attachments.find(
-          ({ id }) => id === file.id,
-        );
+        const whole = (
+          await this.finding.findMessage(message.id)
+        )?.attachments.find(({ id }) => id === file.id);
         if (!client || !whole) throw new Error("The file isn't there");
         const scanner = clamavConfig();
         if (scanner) {
@@ -4309,7 +4114,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         const clients = this.ownWriter.unasked();
         if (!clients) throw new Error("the archive drive isn't ready");
         // Before a restart it had arrived already.
-        if (await this.findMessage(message.id)) return;
+        if (await this.finding.findMessage(message.id)) return;
         const { state, conversation } = await this.servers.loadServer(
           clients.read,
           message.serverId,
@@ -4321,7 +4126,9 @@ export class PowerChatApiSubgraph extends Subgraph {
           {
             ...message,
             createdAt: now(),
-            reply: replyTo ? await this.findMessage(replyTo.id) : undefined,
+            reply: replyTo
+              ? await this.finding.findMessage(replyTo.id)
+              : undefined,
             files: files.map(({ ref, ...file }) => ({
               ...file,
               file: ref as `attachment://v${number}:${string}`,
@@ -4334,7 +4141,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       },
       edit: async (id, content) => {
         const clients = this.ownWriter.unasked();
-        const message = await this.findMessage(id);
+        const message = await this.finding.findMessage(id);
         if (!clients) throw new Error("the archive drive isn't ready");
         if (!message || message.deleted || message.content === content) return;
         const editedAt = now();
@@ -4625,7 +4432,8 @@ export class PowerChatApiSubgraph extends Subgraph {
         const clients = this.ownWriter.unasked();
         if (!clients) throw new Error("the archive drive isn't ready");
         // Sent again, though it had arrived.
-        if (message.mayBeThere && (await this.findMessage(message.id))) return;
+        if (message.mayBeThere && (await this.finding.findMessage(message.id)))
+          return;
         const { message: stored, posted } = await this.storeMessage(
           clients,
           { ...message, createdAt: now() },
@@ -4668,17 +4476,18 @@ export class PowerChatApiSubgraph extends Subgraph {
       isShutOut: (serverId, userId) => this.isOutOf(serverId, userId),
       people: (serverId, state) => this.withFormerNames(serverId, state),
       formerNames: (serverId, state) => this.namesBefore(serverId, state),
-      find: (messageId) => this.findMessage(messageId),
+      find: (messageId) => this.finding.findMessage(messageId),
       canPost: () => serverWriter() !== undefined,
       post: async ({ replyToId, ...message }) => {
         const clients = this.ownWriter.unasked();
         if (!clients) throw new Error("the archive drive isn't ready");
-        if (message.mayBeThere && (await this.findMessage(message.id))) return;
+        if (message.mayBeThere && (await this.finding.findMessage(message.id)))
+          return;
         const { state } = await this.servers.loadServer(
           clients.read,
           message.serverId,
         );
-        const reply = await this.findMessage(replyToId);
+        const reply = await this.finding.findMessage(replyToId);
         const { message: stored, posted } = await this.storeMessage(
           clients,
           { ...message, createdAt: now(), reply },
@@ -4755,7 +4564,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   /** Has a bot or a webhook react to a message. */
   private async reactAs(messageId: string, emoji: string, userId: string) {
     const clients = this.ownWriter.unasked();
-    const message = await this.findMessage(messageId);
+    const message = await this.finding.findMessage(messageId);
     if (!clients || !message) throw new Error("The message is gone");
     await this.applyToMessage(
       clients,
@@ -4807,7 +4616,7 @@ export class PowerChatApiSubgraph extends Subgraph {
    * that one goes by the task's card.
    */
   private async fileAt(messageId: string, fileId: string) {
-    const message = await this.findMessage(messageId);
+    const message = await this.finding.findMessage(messageId);
     if (!message || message.deleted) return null;
     const file = message.attachments.find((a) => a.id === fileId);
     if (file) return { at: message, file, documentId: message.bucketId };
@@ -4981,20 +4790,6 @@ export class PowerChatApiSubgraph extends Subgraph {
     if (!visible.has(channelId)) {
       throw new ForbiddenError("to read this channel");
     }
-  }
-
-  /** A message of this server, or an error: a server's rights never reach another's messages. */
-  async findMessageIn(
-    serverId: string,
-    messageId: string,
-  ): Promise<MessageDto> {
-    const message = await this.findMessage(messageId);
-    if (!message || message.serverId !== serverId) {
-      throw new GraphQLError("No message of this server has this id.", {
-        extensions: { code: "MESSAGE_NOT_FOUND" },
-      });
-    }
-    return message;
   }
 
   async createBucket(
@@ -5665,8 +5460,8 @@ export class PowerChatApiSubgraph extends Subgraph {
       throw new GraphQLError("No channel of this server has this id.");
     }
     const [messages, totalInChannel, catchingUp] = await Promise.all([
-      this.toDtos(rows),
-      this.channelTotal(args.channelId),
+      this.finding.toDtos(rows),
+      this.finding.channelTotal(args.channelId),
       // Older pages lack nothing.
       !args.before && !hasNewer
         ? this.tables.catchingUp.inChannel(args.channelId)
@@ -5751,8 +5546,8 @@ export class PowerChatApiSubgraph extends Subgraph {
       ...newer.slice(0, half),
     ];
     const [messages, totalInChannel] = await Promise.all([
-      this.toDtos(rows),
-      this.channelTotal(target.channel_id),
+      this.finding.toDtos(rows),
+      this.finding.channelTotal(target.channel_id),
     ]);
     return {
       messages,
@@ -5833,7 +5628,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         .execute(),
     ]);
     return {
-      messages: await this.toDtos(rows),
+      messages: await this.finding.toDtos(rows),
       total: Math.min(counted.length, CAP),
       totalCapped: counted.length > CAP,
       tookMs: ms(start),
@@ -5981,7 +5776,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       if (isBotMessageId(args.id)) {
         throw new GraphQLError("Only a bot can write with such an id.");
       }
-      const known = await this.findMessage(args.id);
+      const known = await this.finding.findMessage(args.id);
       // Sent again because the answer got lost: it arrived before.
       if (
         known &&
@@ -5994,7 +5789,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       if (known) throw new GraphQLError("A message with this id exists.");
     }
     const reply = args.replyToId
-      ? await this.findMessageIn(args.serverId, args.replyToId)
+      ? await this.finding.findMessageIn(args.serverId, args.replyToId)
       : undefined;
     // A reply quotes its message, so it stays in that message's
     // channel: a private channel's text never shows up elsewhere.
@@ -6076,7 +5871,10 @@ export class PowerChatApiSubgraph extends Subgraph {
     await this.requireMember(read, args.serverId, actor);
     const { conversation } = await this.servers.loadServer(read, args.serverId);
     await this.assertNotBlocked(conversation, actor);
-    const message = await this.findMessageIn(args.serverId, args.messageId);
+    const message = await this.finding.findMessageIn(
+      args.serverId,
+      args.messageId,
+    );
     if (message.authorId !== actor) {
       throw new ForbiddenError("to edit someone else's message");
     }
@@ -6118,7 +5916,10 @@ export class PowerChatApiSubgraph extends Subgraph {
       args.serverId,
       actor,
     );
-    const message = await this.findMessageIn(args.serverId, args.messageId);
+    const message = await this.finding.findMessageIn(
+      args.serverId,
+      args.messageId,
+    );
     const level = channelLevel(
       state,
       actor,
@@ -6174,7 +5975,10 @@ export class PowerChatApiSubgraph extends Subgraph {
     await this.requireMember(read, args.serverId, actor, "ADD_REACTIONS");
     const { conversation } = await this.servers.loadServer(read, args.serverId);
     await this.assertNotBlocked(conversation, actor);
-    const message = await this.findMessageIn(args.serverId, args.messageId);
+    const message = await this.finding.findMessageIn(
+      args.serverId,
+      args.messageId,
+    );
     await this.assertCanReadChannel(
       read,
       args.serverId,
@@ -9776,22 +9580,6 @@ function assertMayActOn(
   if (!outranks(state, actor, target)) {
     throw new ForbiddenError("to act on someone with more permissions");
   }
-}
-
-/** What a reply shows of the message it answers: words, cut short. */
-const quoted = (content: string): string =>
-  plainText(citesAsText(content)).slice(0, 200);
-
-function replyOf(message: MessageDto): ReplyDto {
-  return {
-    id: message.id,
-    authorId: message.authorId,
-    authorName: message.authorName,
-    authorColor: message.authorColor,
-    content: quoted(message.content),
-    deleted: message.deleted,
-    attachmentCount: message.attachments.length,
-  };
 }
 
 async function runPool(
