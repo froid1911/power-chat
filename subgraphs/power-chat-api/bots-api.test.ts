@@ -1646,6 +1646,7 @@ describe("the directory of all bots", () => {
           ...{ textsGoTo: expect.stringContaining("OpenRouter") as string },
           ...{ examples: [], directMessages: true, quietChannelIds: [] },
           ...{ apps: [], modelName: "Model", isPulled: false },
+          turnedPrivateIds: [],
         },
         {
           ...{ kind: "SERVICE", id: `webhook:${id}`, name: "The fleet" },
@@ -1655,6 +1656,7 @@ describe("the directory of all bots", () => {
           ...{ who: "EVERYONE", handle: "fleet", textsGoTo: "127.0.0.1:1001" },
           ...{ examples: [], directMessages: false, quietChannelIds: [] },
           ...{ apps: [], modelName: null, isPulled: false },
+          turnedPrivateIds: [],
         },
       ],
       unread: [],

@@ -26,6 +26,8 @@ export type PageProps = {
   run: (work: () => Promise<void>) => Promise<boolean>;
   manage: (actions: Action[]) => Promise<void>;
   busy: boolean;
+  /** Leaves the settings for a message. */
+  openMessage?: (channelId: string, messageId: string) => void;
 };
 
 export const countOf = (count: number, what: string) =>

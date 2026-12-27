@@ -18,6 +18,9 @@ export const isWebhook = (authorId: string): boolean =>
   authorId.startsWith(PREFIX);
 
 export const authorIdOf = (webhookId: string): string => PREFIX + webhookId;
+/** The bare id, as the calls take it. */
+export const webhookIdOf = (authorId: string): string =>
+  authorId.slice(PREFIX.length);
 
 /** At most this many in one chat, as the server has it. */
 export const MAX_WEBHOOKS = 25;

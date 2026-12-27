@@ -1,8 +1,9 @@
 import { expect, it } from "vitest";
-import type { OutgoingWebhook } from "./services-api.js";
+import type { OutgoingDelivery, OutgoingWebhook } from "./services-api.js";
 import {
   addressProblem,
   changedIn,
+  chosenChannels,
   hostIn,
   deliveryPlace,
   outgoingTestText,
@@ -67,6 +68,42 @@ it("sends only what was changed", () => {
   expect(
     changedIn(before, { address: "https://a.example", secret: "" }),
   ).toEqual({ address: "https://a.example", secret: "" });
+});
+
+it("sends the channels only when they were chosen anew", () => {
+  const before = {
+    ...{ via: "PULL", channelIds: ["general", "plans", "ops"] },
+    turnedPrivateIds: ["plans"],
+  } as unknown as OutgoingWebhook;
+  const places = [
+    { id: "plans", private: true },
+    { id: "general", private: false },
+    { id: "ops", private: true },
+  ];
+  // The same ones in another order: sending them would allow the private one.
+  const same = chosenChannels(places, before, true);
+  expect(changedIn(before, { ...same, name: "New" })).toEqual({ name: "New" });
+  // With another one gone, the one that became private stays closed.
+  const fewer = chosenChannels(places.slice(0, 2), before, true);
+  expect(changedIn(before, fewer)).toEqual({
+    ...{ channelIds: ["plans", "general"], privateIds: [] },
+  });
+  // Allowed on its page, it is said, and what was known stays.
+  expect(chosenChannels(places, before, true, "plans").privateIds).toEqual([
+    "plans",
+    "ops",
+  ]);
+  // One without a key goes on as before, and an older server isn't told.
+  const plain = { ...before, via: "PUSH" as const, keys: [] };
+  expect(chosenChannels(places, plain, true).privateIds).toHaveLength(2);
+  expect(chosenChannels(places, plain, false)).not.toHaveProperty("privateIds");
+});
+
+it("says that a test waits for a program that fetches", () => {
+  const delivery = { result: "WAITING", status: null, reason: null };
+  expect(outgoingTestText(delivery as OutgoingDelivery, "")).toContain(
+    "waits for your program",
+  );
 });
 
 it("says how a test went, with the reason or at least the answer", () => {

@@ -9,7 +9,7 @@ import type { WebhookReply } from "@powerhousedao/shared/processors";
 import type { OutgoingDeps } from "../outgoing.js";
 import type { Answering } from "../outgoing-answering.js";
 import { quietIn, turnedPrivate, channelsOf } from "../outgoing-standing.js";
-import { isPulled, type OutgoingRow } from "../outgoing-store.js";
+import { isPulled } from "../outgoing-store.js";
 import { Pace } from "../voice.js";
 import { visible } from "../webhook-formats.js";
 import { comeBack, json, reasonOf } from "../webhooks.js";
@@ -21,11 +21,13 @@ import type { OpenPulls } from "./open-pulls.js";
 import { MOST_WAIT_S, Pulling, type PullingParts } from "./pulling.js";
 import type { Lease } from "./pulling-store.js";
 import { scopesOf } from "./scopes.js";
+import { KeyUses } from "./uses.js";
 import {
   badText,
   NOT_ITS,
   refusal,
   ServiceWriting,
+  type Noting,
   type Who,
 } from "./writing.js";
 
@@ -54,6 +56,8 @@ export type Call = {
 export class ServiceBots {
   private readonly writing: ServiceWriting;
   private readonly pulling: Pulling;
+  /** What was written with keys lately. */
+  readonly uses: KeyUses;
   private readonly pace = new Pace(CALLS_A_MINUTE, A_MINUTE);
 
   constructor(
@@ -65,6 +69,7 @@ export class ServiceBots {
   ) {
     this.writing = new ServiceWriting(deps, answering);
     this.pulling = new Pulling(deps, parts);
+    this.uses = new KeyUses(deps);
   }
 
   // ── the calls ───────────────────────────────────────────────────────────
@@ -93,7 +98,7 @@ export class ServiceBots {
   }
 
   post(call: Call): Promise<WebhookReply> {
-    return this.with(call, async (who) => {
+    return this.with(call, async (who, note) => {
       const { channelId, text, replyToId = null } = call.body;
       if (!isId(channelId)) {
         return refusal(invalid("channelId is missing."));
@@ -108,19 +113,20 @@ export class ServiceBots {
       const key = keyIn(call.headers);
       if (key === undefined) return refusal(invalid(BAD_KEY));
       return this.writing.post(who, {
-        ...{ channelId, text: shown, replyToId, key },
+        ...{ channelId, text: shown, replyToId, key, note },
       });
     });
   }
 
   edit(call: Call, messageId: string): Promise<WebhookReply> {
-    return this.with(call, async (who) => {
+    return this.with(call, async (who, note) => {
       const { text } = call.body;
       if (typeof text !== "string") return refusal(invalid("text is missing."));
       if (!isId(messageId)) return refusal(NOT_ITS);
       const shown = visible(text);
       const bad = badText(shown);
-      return bad ? refusal(bad) : this.writing.edit(who, messageId, shown);
+      if (bad) return refusal(bad);
+      return this.writing.edit(who, messageId, shown, note);
     });
   }
 
@@ -159,19 +165,25 @@ export class ServiceBots {
    */
   private async with(
     { headers }: Call,
-    task: (who: Who) => Promise<WebhookReply>,
+    task: (who: Who, note: Noting) => Promise<WebhookReply>,
   ): Promise<WebhookReply> {
     const hash = hashIn(headers.authorization);
     if (hash === null) return refusal(UNKNOWN_KEY, ASK_FOR_KEY);
     let isCounted = false;
+    let use: KeyUse | undefined;
+    const note: Noting = (what, message) => {
+      if (use) this.uses.note(use, what, message);
+    };
     const who = async () => {
-      const row = await this.caller(hash);
+      const found = await this.caller(hash);
+      if (!isNo(found)) use = found;
+      const row = isNo(found) ? found : found.row;
       if (isCounted || isNo(row)) return row;
       isCounted = true;
       return this.pace.allows(row.id, this.deps.now()) ? row : TOO_FAST;
     };
     try {
-      const { headers: said, ...reply } = await task(who);
+      const { headers: said, ...reply } = await task(who, note);
       const more =
         reply.status === 401
           ? ASK_FOR_KEY
@@ -185,12 +197,12 @@ export class ServiceBots {
     }
   }
 
-  private async caller(hash: string): Promise<OutgoingRow | No> {
+  private async caller(hash: string): Promise<KeyUse | No> {
     if (!this.isOn()) return OFF;
     const use = await serviceByKey(await this.deps.db(), hash);
     if (!use) return UNKNOWN_KEY;
     await this.noteUse(use);
-    return use.row;
+    return use;
   }
 
   /** Not at each call: that would be a write for each. */

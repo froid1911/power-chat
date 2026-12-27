@@ -14,6 +14,8 @@ import {
 } from "../lib/server.js";
 import type { Talk } from "../lib/api.js";
 import { otherIn } from "../lib/talks.js";
+import { listensIn } from "../lib/bot-directory.js";
+import { webhookIdOf } from "../lib/webhooks.js";
 import { ProfileCard, type ShownProfile } from "./ProfileCard.js";
 
 export function PersonCard({
@@ -55,12 +57,16 @@ export function PersonCard({
   const { id, name } = card.person;
   const member = state.members.find((m) => m.id === id);
   const face = useBotFaces().get(id);
+  const known = bots.known().get(id);
+  const service = known?.kind === "SERVICE" ? known : undefined;
+  // An older server has no such call for a service.
+  const silenced = face ?? (service?.isPulled === undefined ? null : service);
   // A bot's card can silence it in the channel that is open. Whoever writes
   // there may; to let it answer again is for administrators.
   const quiet = (() => {
-    if (!face || !channel) return null;
-    const on = face.quietChannelIds.includes(channel.id);
-    if (!face.channelIds.includes(channel.id)) return null;
+    if (!silenced || !channel) return null;
+    const on = !!silenced.quietChannelIds?.includes(channel.id);
+    if (!silenced.channelIds.includes(channel.id)) return null;
     if (
       !(on
         ? can(state, me.id, "ADMINISTRATOR")
@@ -70,28 +76,28 @@ export function PersonCard({
     return {
       on,
       change: (quiet: boolean) =>
-        void api
-          .quietBot(serverId, botIdOf(face.id), channel.id, quiet)
+        void (
+          face
+            ? api.quietBot(serverId, botIdOf(face.id), channel.id, quiet)
+            : api.services.quiet(serverId, webhookIdOf(id), channel.id, quiet)
+        )
           .then(() => bots.look(serverId))
           .catch((e: Error) => toast(e.message)),
     };
   })();
-  const service = bots.known().get(id);
   /** Where the box is, it would get what one writes there now. */
   const hearsHere =
-    service?.kind === "SERVICE" &&
-    service.awake &&
-    service.mayAsk &&
+    service?.mayAsk &&
     !!channel &&
-    service.channelIds.includes(channel.id) &&
+    listensIn(service, channel.id) &&
     canPostIn(state, me.id, channel) &&
     prompts.ready();
-  const known = directWith(id);
+  const direct = directWith(id);
   /** Opens the direct conversation with them; null for someone who left. */
-  const openDirect = known
+  const openDirect = direct
     ? async () => {
-        onTalk(known.id);
-        return known.id;
+        onTalk(direct.id);
+        return direct.id;
       }
     : member
       ? () => onStartTalk(id)

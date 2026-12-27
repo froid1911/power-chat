@@ -1,20 +1,23 @@
 /** What the card of a bot says that somebody's own service answers for. */
-import { onlyFor, type ServiceBot } from "../lib/bot-directory.js";
+import { onlyFor, placeOf, type ServiceBot } from "../lib/bot-directory.js";
 import type { ServerState } from "../lib/server.js";
 import { ShareIcon } from "./icons.js";
-import { PrimaryButton } from "./ui.js";
+import { GhostButton, PrimaryButton } from "./ui.js";
 
 export function ServiceProfile({
   bot,
   state,
   meId,
   onAsk,
+  quiet,
 }: {
   bot: ServiceBot;
   state: ServerState;
   meId: string;
   /** Puts its word into the box; null where it wouldn't get it. */
   onAsk: (() => void) | null;
+  /** In the channel that is open; null where that can't be changed. */
+  quiet: { on: boolean; change: (quiet: boolean) => void } | null;
 }) {
   if (bot.isUnread)
     return (
@@ -32,6 +35,9 @@ export function ServiceProfile({
     );
   const mine = bot.owner === meId;
   const channels = state.channels.filter((c) => bot.channelIds.includes(c.id));
+  const quietIn = channels
+    .filter((c) => bot.quietChannelIds?.includes(c.id))
+    .map((c) => `#${c.name}`);
   const rows: Array<[string, string | null]> = [
     ["Run by", mine ? "You" : bot.ownerName],
     [
@@ -52,8 +58,16 @@ export function ServiceProfile({
           className="mt-0.5 shrink-0 text-[var(--pc-amber)]"
         />
         <p className="min-w-0 [overflow-wrap:anywhere]">
-          What you write to it goes to <strong>{bot.textsGoTo}</strong>, which{" "}
-          {mine ? "you run" : `${bot.ownerName} runs`}.
+          What you write to it goes to{" "}
+          {bot.isPulled ? (
+            <strong>{placeOf(bot, meId)}</strong>
+          ) : (
+            <>
+              <strong>{bot.textsGoTo}</strong>, which{" "}
+              {mine ? "you run" : `${bot.ownerName} runs`}
+            </>
+          )}
+          .
         </p>
       </div>
       <div className="mt-3 space-y-3 rounded-xl bg-[var(--pc-chat)] p-3 text-[13.5px]">
@@ -61,6 +75,9 @@ export function ServiceProfile({
           <p>{`It can't answer now. ${bot.awayWhy ?? ""}`.trim()}</p>
         )}
         {bot.awake && !bot.mayAsk && <p>{onlyFor(bot)}</p>}
+        {bot.awake && !!quietIn.length && (
+          <p>It was told to be quiet in {quietIn.join(", ")}.</p>
+        )}
         <p>
           It gets messages that begin with <b>@{bot.handle}</b> and what people
           reply in such a talk, with the message they reply to. It doesn't read
@@ -89,6 +106,14 @@ export function ServiceProfile({
             Ask it in a channel where it listens. It takes no direct messages.
           </p>
         )
+      )}
+      {quiet && (
+        <GhostButton
+          className="mt-2 w-full bg-[var(--pc-raised)] text-[var(--pc-text)] pointer-coarse:min-h-11"
+          onClick={() => quiet.change(!quiet.on)}
+        >
+          {quiet.on ? "Let it answer here again" : "Quiet in this channel"}
+        </GhostButton>
       )}
     </>
   );

@@ -53,7 +53,7 @@ it("names only fields that a message has", () => {
 });
 
 it("is in the docs, word for word", () => {
-  for (const id of ["any", "program"] as const) {
+  for (const id of ["any", "program", "fetching"] as const) {
     expect(docs).toContain(markdownOf(GUIDES[id].guide(inDocs)));
   }
 });

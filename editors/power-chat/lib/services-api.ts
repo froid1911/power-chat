@@ -13,6 +13,19 @@ import type { Directory } from "./bot-directory.js";
 
 /** Who may have a message sent by one: its owner, some people, or all. */
 export type OutgoingWho = "OWNER" | "CHOSEN" | "EVERYONE";
+/** Its messages are sent to an address, or its program fetches them. */
+export type OutgoingVia = "PUSH" | "PULL";
+/** What a program may do with a key, beside fetching and answering. */
+export type OutgoingScope = "messages:write" | "messages:mention";
+/** Never the key itself. */
+export type OutgoingKey = {
+  id: string;
+  /** Its last letters. */
+  hint: string;
+  madeAt: string;
+  /** To a few minutes; null for never. */
+  lastUsedAt: string | null;
+};
 export type OutgoingResult = "WAITING" | "SENT" | "FAILED";
 /** Sends the messages that start with its word to a service. */
 export type OutgoingWebhook = {
@@ -43,6 +56,22 @@ export type OutgoingWebhook = {
   createdAt: string;
   lastAt: string | null;
   lastResult: OutgoingResult | null;
+  // An older server has none of these.
+  via?: OutgoingVia;
+  scopes?: OutgoingScope[];
+  /** At most two. */
+  keys?: OutgoingKey[];
+  /** Whether its program asked for messages just now. */
+  isAsking?: boolean;
+  /** Where somebody told it to be quiet. */
+  quietChannelIds?: string[];
+  /** Those that became private since its owner chose them. */
+  turnedPrivateIds?: string[];
+  /** The administrator who may accept it from its owner. */
+  offeredTo?: string | null;
+  offeredToName?: string | null;
+  /** False: whoever runs it is no administrator any more. */
+  hasOwner?: boolean;
 };
 /** What is left out stays as it is. */
 export type OutgoingInput = Partial<
@@ -58,7 +87,11 @@ export type OutgoingInput = Partial<
     | "people"
     | "answers"
     | "paused"
+    | "via"
+    | "scopes"
   > & {
+    /** With `channelIds`: those among them that the owner saw to be private. */
+    privateIds: string[];
     address: string;
     /** Empty takes it away. */
     secret: string;
@@ -77,6 +110,15 @@ export type OutgoingDelivery = {
   messageId: string | null;
   authorName: string | null;
 };
+/** A message that its program wrote or changed with a key. */
+export type OutgoingKeyUse = {
+  messageId: string;
+  channelId: string;
+  /** Of the key that was used last for it. */
+  hint: string;
+  writtenAt: string | null;
+  changedAt: string | null;
+};
 export type OutgoingSettings = {
   webhooks: OutgoingWebhook[];
   available: boolean;
@@ -88,6 +130,10 @@ export type OutgoingSettings = {
   hasPublicAddress: boolean;
   /** Whether it keeps what each is for; an older server doesn't. */
   keepsPurpose?: boolean;
+  /** Whether keys can be made here; undefined from an older server. */
+  keysAvailable?: boolean;
+  /** Where programs call with a key; null when the server doesn't know. */
+  callsAt?: string | null;
 };
 /** One that listens in a channel, as its members see it. */
 export type OutgoingHere = Pick<
@@ -106,10 +152,17 @@ const OUTGOING_DELIVERY =
 /** A bot of either kind. What only the other has is empty. */
 const LISTED =
   "kind id name color picture handle purpose owner ownerName awake awayWhy mayAsk channelIds textsGoTo who examples directMessages quietChannelIds apps modelName";
+const KEY = "id hint madeAt lastUsedAt";
+/** Of a webhook, and of the settings, from a server that has keys. */
+const WITH_KEYS = ` via scopes keys { ${KEY} } isAsking quietChannelIds turnedPrivateIds offeredTo offeredToName hasOwner`;
+const KEYS_THERE = " keysAvailable callsAt";
+const LISTED_NEWER = " isPulled turnedPrivateIds";
 const HERE = "id name color picture word host who mayUse ownerName";
 /** Asked for where the server has it. */
 const PURPOSE = " purpose";
 const ON_SERVICE: [string, string] = ["PowerChatOutgoingWebhook", "purpose"];
+const KEYS_ON_SERVICE: [string, string] = ["PowerChatOutgoingWebhook", "via"];
+const ON_BOT: [string, string] = ["PowerChatListedBot", "turnedPrivateIds"];
 const ON_LISTED: [string, string] = ["PowerChatOutgoingHere", "purpose"];
 
 /** The server answered, and said no. */
@@ -126,11 +179,17 @@ export class ServicesApi {
   async directory(serverId: string): Promise<Directory | null> {
     return this.chat.withNewer("powerChatBotDirectory", async (name) => {
       if (!name) return null;
-      const { all } = await this.chat.call<{ all: Directory }>(
-        `query($serverId:String!,$viewerId:String!){ all: ${name}(serverId:$serverId,viewerId:$viewerId){ bots { ${LISTED} } unread } }`,
-        { serverId, viewerId: this.chat.viewerId },
+      return this.chat.withNewer(
+        LISTED_NEWER,
+        async (newer) => {
+          const { all } = await this.chat.call<{ all: Directory }>(
+            `query($serverId:String!,$viewerId:String!){ all: ${name}(serverId:$serverId,viewerId:$viewerId){ bots { ${LISTED}${newer} } unread } }`,
+            { serverId, viewerId: this.chat.viewerId },
+          );
+          return all;
+        },
+        ON_BOT,
       );
-      return all;
     });
   }
 
@@ -140,26 +199,39 @@ export class ServicesApi {
     userId: string,
   ): Promise<OutgoingSettings | null> {
     try {
-      return await this.chat.withNewer(
-        PURPOSE,
-        async (purpose) => {
-          const data = await this.chat.call<{
-            powerChatOutgoingWebhooks: OutgoingSettings;
-          }>(
-            `query($serverId:String!,$userId:String!){ powerChatOutgoingWebhooks(serverId:$serverId,userId:$userId){ webhooks { ${OUTGOING}${purpose} } available whyNot provesPeople hasPublicAddress } }`,
-            { serverId, userId },
-          );
-          return {
-            ...data.powerChatOutgoingWebhooks,
-            keepsPurpose: purpose !== "",
-          };
-        },
-        ON_SERVICE,
-      );
+      return await this.withFields(async (fields, purpose) => {
+        const more = fields.includes(WITH_KEYS) ? KEYS_THERE : "";
+        const data = await this.chat.call<{
+          powerChatOutgoingWebhooks: OutgoingSettings;
+        }>(
+          `query($serverId:String!,$userId:String!){ powerChatOutgoingWebhooks(serverId:$serverId,userId:$userId){ webhooks { ${fields} } available whyNot provesPeople hasPublicAddress${more} } }`,
+          { serverId, userId },
+        );
+        return {
+          ...data.powerChatOutgoingWebhooks,
+          keepsPurpose: purpose !== "",
+        };
+      });
     } catch (error) {
       if (isUnknownThere(error)) return null;
       throw error;
     }
+  }
+
+  /** Asks for a webhook with all the fields that this server has. */
+  private withFields<T>(
+    ask: (fields: string, purpose: string) => Promise<T>,
+  ): Promise<T> {
+    return this.chat.withNewer(
+      PURPOSE,
+      (purpose) =>
+        this.chat.withNewer(
+          WITH_KEYS,
+          (keys) => ask(`${OUTGOING}${purpose}${keys}`, purpose),
+          KEYS_ON_SERVICE,
+        ),
+      ON_SERVICE,
+    );
   }
 
   /** What one sent lately, the newest first. */
@@ -235,19 +307,107 @@ export class ServicesApi {
     webhookId: string | null,
     input: OutgoingInput,
   ): Promise<OutgoingWebhook> {
-    return this.chat.withNewer(
-      PURPOSE,
-      async (purpose) => {
-        const fields = `${OUTGOING}${purpose}`;
-        const data = await this.chat.call<{ saved: OutgoingWebhook }>(
-          webhookId === null
-            ? `mutation($serverId:String!,$userId:String!,$input:PowerChatOutgoingInput!){ saved: powerChatCreateOutgoingWebhook(serverId:$serverId,userId:$userId,input:$input){ ${fields} } }`
-            : `mutation($serverId:String!,$userId:String!,$webhookId:String!,$input:PowerChatOutgoingInput!){ saved: powerChatUpdateOutgoingWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId,input:$input){ ${fields} } }`,
-          { serverId, userId, ...(webhookId !== null && { webhookId }), input },
-        );
-        return data.saved;
-      },
-      ON_SERVICE,
+    return this.withFields(async (fields) => {
+      const data = await this.chat.call<{ saved: OutgoingWebhook }>(
+        webhookId === null
+          ? `mutation($serverId:String!,$userId:String!,$input:PowerChatOutgoingInput!){ saved: powerChatCreateOutgoingWebhook(serverId:$serverId,userId:$userId,input:$input){ ${fields} } }`
+          : `mutation($serverId:String!,$userId:String!,$webhookId:String!,$input:PowerChatOutgoingInput!){ saved: powerChatUpdateOutgoingWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId,input:$input){ ${fields} } }`,
+        { serverId, userId, ...(webhookId !== null && { webhookId }), input },
+      );
+      return data.saved;
+    });
+  }
+
+  // ── with a key, and other owners: only a server with keys has these ─────
+
+  /** Makes a key. This is the only time that the server tells it. */
+  async makeKey(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+  ): Promise<{ key: OutgoingKey; secret: string }> {
+    const { made } = await this.chat.call<{
+      made: { key: OutgoingKey; secret: string };
+    }>(
+      `mutation($serverId:String!,$userId:String!,$webhookId:String!){ made: powerChatMakeOutgoingKey(serverId:$serverId,userId:$userId,webhookId:$webhookId){ key { ${KEY} } secret } }`,
+      { serverId, userId, webhookId },
+    );
+    return made;
+  }
+
+  /** `endAnswers`: also the addresses for answers that are out there. */
+  async revokeKey(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+    keyId: string,
+    endAnswers: boolean,
+  ): Promise<void> {
+    await this.chat.call(
+      `mutation($serverId:String!,$userId:String!,$webhookId:String!,$keyId:String!,$endAnswers:Boolean){ powerChatRevokeOutgoingKey(serverId:$serverId,userId:$userId,webhookId:$webhookId,keyId:$keyId,endAnswers:$endAnswers) }`,
+      { serverId, userId, webhookId, keyId, endAnswers },
+    );
+  }
+
+  /** What its program wrote and changed with keys lately, the newest first. */
+  async keyUses(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+  ): Promise<OutgoingKeyUse[]> {
+    const { uses } = await this.chat.call<{ uses: OutgoingKeyUse[] }>(
+      `query($serverId:String!,$userId:String!,$webhookId:String!){ uses: powerChatOutgoingKeyUses(serverId:$serverId,userId:$userId,webhookId:$webhookId){ messageId channelId hint writtenAt changedAt } }`,
+      { serverId, userId, webhookId },
+    );
+    return uses;
+  }
+
+  /**
+   * Offers it to an administrator. Null takes the offer back, or declines it
+   * for whom it is offered to.
+   */
+  async offer(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+    toId: string | null,
+  ): Promise<OutgoingWebhook> {
+    return this.withFields(async (fields) => {
+      const { now } = await this.chat.call<{ now: OutgoingWebhook }>(
+        `mutation($serverId:String!,$userId:String!,$webhookId:String!,$toId:String){ now: powerChatHandOverOutgoingWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId,toId:$toId){ ${fields} } }`,
+        { serverId, userId, webhookId, toId },
+      );
+      return now;
+    });
+  }
+
+  /** Runs it from now on: one that was offered, or one whose owner is gone. */
+  async take(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+    how: "OFFERED" | "OWNER_GONE",
+  ): Promise<OutgoingWebhook> {
+    const name = how === "OFFERED" ? "Accept" : "TakeOver";
+    return this.withFields(async (fields) => {
+      const { now } = await this.chat.call<{ now: OutgoingWebhook }>(
+        `mutation($serverId:String!,$userId:String!,$webhookId:String!){ now: powerChat${name}OutgoingWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId){ ${fields} } }`,
+        { serverId, userId, webhookId },
+      );
+      return now;
+    });
+  }
+
+  /** Has it be quiet in a channel, or answer there again. */
+  async quiet(
+    serverId: string,
+    webhookId: string,
+    channelId: string,
+    quiet: boolean,
+  ): Promise<void> {
+    await this.chat.call(
+      `mutation($serverId:String!,$userId:String!,$webhookId:String!,$channelId:String!,$quiet:Boolean!){ powerChatQuietOutgoingWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId,channelId:$channelId,quiet:$quiet) }`,
+      { serverId, userId: this.chat.viewerId, webhookId, channelId, quiet },
     );
   }
 

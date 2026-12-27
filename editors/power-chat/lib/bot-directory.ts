@@ -47,6 +47,12 @@ export type ServiceBot = AnyBot & {
   kind: "SERVICE";
   /** Whom it takes messages of; null where that isn't known. */
   who: OutgoingWho | null;
+  /** Its owner's program fetches its messages; undefined from an older server. */
+  isPulled?: boolean;
+  /** Where it was told to be quiet. */
+  quietChannelIds?: string[];
+  /** Those that became private: closed until its owner allows them. */
+  turnedPrivateIds?: string[];
   /** The chat doesn't list it for the person looking: only its messages do. */
   isUnlisted?: true;
   /** As above, and which services listen couldn't be read yet: this one may. */
@@ -231,6 +237,13 @@ const inSettings = (
 
 // ── finding one ───────────────────────────────────────────────────────────
 
+/** Whether it takes messages in a channel, as far as that goes for all. */
+export const listensIn = (bot: ServiceBot, channelId: string): boolean =>
+  bot.awake &&
+  bot.channelIds.includes(channelId) &&
+  !bot.quietChannelIds?.includes(channelId) &&
+  !bot.turnedPrivateIds?.includes(channelId);
+
 /** The bots that somebody's own service answers for, in one channel. */
 export const servicesIn = (
   bots: readonly KnownBot[],
@@ -238,7 +251,7 @@ export const servicesIn = (
 ): ServiceBot[] =>
   bots.filter(
     (bot): bot is ServiceBot =>
-      bot.kind === "SERVICE" && bot.awake && bot.channelIds.includes(channelId),
+      bot.kind === "SERVICE" && listensIn(bot, channelId),
   );
 
 /** Whether an author is a bot, of either kind. */
@@ -317,7 +330,9 @@ const runBy = (bot: ServiceBot, meId: string): string =>
 
 /** "fleet.example.com, which Ana runs" */
 export const placeOf = (bot: ServiceBot, meId: string): string =>
-  `${bot.textsGoTo ?? "a service outside this chat"}${runBy(bot, meId)}`;
+  bot.isPulled
+    ? `a program${runBy(bot, meId).replace(", which", " that")}`
+    : `${bot.textsGoTo ?? "a service outside this chat"}${runBy(bot, meId)}`;
 
 /** Whom it takes messages of, for somebody it doesn't take any of. */
 export function onlyFor({ who, name, ownerName }: ServiceBot): string {
@@ -362,6 +377,8 @@ export type ServiceHint = {
   text: string;
   /** The message leaves this chat; otherwise it doesn't get to the service. */
   leaves: boolean;
+  /** The bot that is quiet here, which administrators can change. */
+  quiet?: ServiceBot;
 };
 
 /**
@@ -384,6 +401,17 @@ export function serviceHint(
     (replyTo ? talksWith(replyTo, services) : undefined);
   if (meant) {
     const { name, awake, awayWhy, channelIds, mayAsk } = meant;
+    if (meant.quietChannelIds?.includes(channelId))
+      return { ...stays(`${name} is quiet in this channel.`), quiet: meant };
+    if (meant.turnedPrivateIds?.includes(channelId)) {
+      const owner =
+        meant.owner === meId
+          ? "until you allow it on its page in the settings"
+          : `until ${meant.ownerName ?? "whoever runs it"} allows it`;
+      return stays(
+        `This channel became private, and ${name} gets nothing here ${owner}.`,
+      );
+    }
     if (awake && !channelIds.includes(channelId))
       return stays(`${name} doesn't listen in this channel.`);
     if (!awake)

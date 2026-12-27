@@ -103,6 +103,7 @@ describe("the list", () => {
     draw(
       <BotList
         state={state}
+        meId={TOM}
         bots={bots}
         services={services}
         mayAdd={{ ai: true, service: true }}

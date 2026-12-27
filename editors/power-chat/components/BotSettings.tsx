@@ -177,6 +177,7 @@ export function BotSettings({
       )}
       <BotList
         state={state}
+        meId={props.me.id}
         bots={bots}
         services={listed}
         mayAdd={{

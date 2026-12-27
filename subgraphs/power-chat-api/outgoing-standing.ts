@@ -30,7 +30,7 @@ export const ASLEEP: Record<Exclude<Standing, "ON">, string> = {
 const OFF_HERE = {
   QUIET: "It was told to be quiet in this channel.",
   TURNED_PRIVATE:
-    "This channel became private. Whoever runs this webhook has to choose it again.",
+    "This channel became private. Whoever runs this bot has to allow it here again.",
 };
 
 /** Why it doesn't work: a code for programs, and a sentence. */
@@ -58,9 +58,22 @@ export function turnedPrivate(row: OutgoingRow, state: ServerState): string[] {
   );
 }
 
+/** Where it takes no orders, although it is one of its channels. */
+export const closedIn = (row: OutgoingRow, state: ServerState): string[] => [
+  ...quietIn(row),
+  ...(isPulled(row) ? turnedPrivate(row, state) : []),
+];
+
 /** What {@link OutgoingRow.private_given} is for channels chosen now. */
-export const privateAmong = (ids: readonly string[], state: ServerState) =>
-  JSON.stringify(ids.filter((id) => channelFor(state, id)?.private));
+export const privateAmong = (
+  ids: readonly string[],
+  state: ServerState,
+  /** Those that whoever chose them knew to be private; left out, all. */
+  known: readonly string[] = ids,
+) =>
+  JSON.stringify(
+    ids.filter((id) => channelFor(state, id)?.private && known.includes(id)),
+  );
 
 /** Whether whoever made it may still run one here. */
 export const hasOwner = async (

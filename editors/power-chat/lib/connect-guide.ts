@@ -8,6 +8,8 @@
  * to be typed or read exactly so.
  */
 
+import { FETCH_FILE, FETCH_PROGRAM } from "./fetch-program.js";
+
 // ── what is copied ────────────────────────────────────────────────────────
 
 /** A message as a service gets it: the server's own example. */
@@ -179,6 +181,10 @@ export type Situation = {
    * docs, or by whoever runs the service and doesn't see this chat.
    */
   at: "form" | "page" | "docs" | "other";
+  /** Its program fetches the messages with a key: there is no address. */
+  fetches?: boolean;
+  /** Where that program calls; null when the server doesn't know. */
+  callsAt?: string | null;
 };
 
 const PUT_IN: Record<Situation["at"], string> = {
@@ -509,6 +515,54 @@ const t3code = (now: Situation): Guide => ({
   after: REACHABLE,
 });
 
+const CALLS_AT = "/api/@froid1911/power-chat/bots/v1";
+
+/** For a bot without an address. */
+const fetching = (now: Situation): Guide => ({
+  before:
+    "A small program that fetches the messages itself. So it runs anywhere, also on a laptop: it needs no address, only the internet. You only add what it is for.",
+  steps: [
+    {
+      say: `Make a key ${now.at === "docs" ? "on the bot's page, under **Keys**," : "under **Keys** on this page"} and copy it.`,
+    },
+    {
+      say: `Save this as \`${FETCH_FILE}\`. It needs nothing but Node 22 or newer, or Bun.`,
+      code: { text: FETCH_PROGRAM, what: "the program", language: "js" },
+    },
+    {
+      say:
+        "Put your own code where it says so, in `work`. What it returns is the answer in the chat." +
+        (now.answers
+          ? ""
+          : " Answers are off now, so the chat doesn't take it."),
+    },
+    {
+      say: "Start it with the key:",
+      code: {
+        text: `SERVER='${now.callsAt ?? `https://your-switchboard${CALLS_AT}`}' KEY='pcb_…' node ${FETCH_FILE}`,
+        what: "the command that starts it",
+        language: "sh",
+      },
+      more: `${now.callsAt ? "" : "Put the address of your Switchboard in it. "}With Bun, write \`bun\` in place of \`node\`. On Windows, write both into the lines with \`SERVER\` and \`KEY\` in the program, and start it with \`node ${FETCH_FILE}\`.`,
+    },
+    {
+      say: "Leave it running. It keeps what it has to do in `jobs.json`, and when it is stopped, it goes on with that at the next start.",
+    },
+    {
+      say: `Write **@${now.word}** and what you want in one of its channels.`,
+    },
+  ],
+  after:
+    "If nobody fetches a message within 15 minutes, the chat says so under it. A program in any other language can do the same: the docs of Power Chat have all calls.",
+});
+
+type Kind = {
+  label: string;
+  guide: (now: Situation) => Guide;
+  /** For a bot without an address. The others are for one that has one. */
+  fetches?: true;
+};
+
 /**
  * What can be connected, in this order. One more kind of service is one more
  * line here, whether it has an address or not.
@@ -520,10 +574,21 @@ export const GUIDES = {
   make: { label: "Make", guide: make },
   zapier: { label: "Zapier", guide: zapier },
   t3code: { label: "t3code", guide: t3code },
-} satisfies Record<string, { label: string; guide: (now: Situation) => Guide }>;
+  fetching: {
+    label: "A program that fetches",
+    guide: fetching,
+    fetches: true,
+  },
+} satisfies Record<string, Kind>;
 
 export type GuideId = keyof typeof GUIDES;
 export const GUIDE_IDS = Object.keys(GUIDES) as GuideId[];
+/** Those for this bot. */
+export const guidesFor = ({ fetches = false }: Situation): GuideId[] =>
+  GUIDE_IDS.filter((id) => {
+    const kind: Kind = GUIDES[id];
+    return !!kind.fetches === fetches;
+  });
 
 /** The words in parts, for whoever shows them. */
 export const partsOf = (
