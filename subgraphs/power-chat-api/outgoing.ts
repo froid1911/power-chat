@@ -140,6 +140,8 @@ export type OutgoingDeps = Pick<
   chat(serverId: string): Promise<ServerState | null>;
   /** Whether someone can't use a chat, whatever its members say. */
   isShutOut(serverId: string, userId: string): Promise<boolean>;
+  /** A chat's AI bots, also those that were taken out and may come back. */
+  botsIn(serverId: string): Promise<Array<{ id: string; name: string }>>;
   /** A message, also from the document it was written to if that is known. */
   find(
     messageId: string,
@@ -415,6 +417,24 @@ export class Outgoing {
     }));
   }
 
+  /** What a chat's services listen for, or only those that hear a channel. */
+  async words(
+    serverId: string,
+    hearing?: { channelId: string; state: ServerState },
+  ): Promise<string[]> {
+    if (hearing && !this.box) return [];
+    const rows = await outgoingOf(await this.deps.db(), serverId);
+    if (!hearing) return rows.map(({ word }) => word);
+    const { channelId, state } = hearing;
+    const found: string[] = [];
+    for (const row of rows) {
+      if (!listIn(row.channel_ids).includes(channelId)) continue;
+      const standing = await standingOf(this.deps, row, state, channelId);
+      if (standing === "ON") found.push(row.word);
+    }
+    return found;
+  }
+
   /** Who listens in a channel, for someone who sees it. */
   async here(by: OutgoingBy, channelId: string) {
     if (!this.isOn) return [];
@@ -534,7 +554,10 @@ export class Outgoing {
     { serverId, state }: OutgoingBy,
     others: readonly OutgoingRow[],
   ) {
-    const people = await this.deps.people(serverId, state);
+    const people = [
+      ...(await this.deps.people(serverId, state)),
+      ...(await this.deps.botsIn(serverId)),
+    ];
     const word = checkedWord(given, people, state.roles);
     if (others.some((other) => other.word === word)) {
       throw refused(

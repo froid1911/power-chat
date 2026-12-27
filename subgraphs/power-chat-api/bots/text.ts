@@ -26,17 +26,20 @@ const othersThan = (person: Named, people: readonly Named[]) =>
  * Whether a message speaks to a bot by name. More careful than what notifies
  * people, because every answer costs something: @everyone and @here are
  * nobody, and the beginning of a name counts only while it is nobody else's.
+ * `taken` are words that a service listens for: those mean it, and no bot.
  */
 export function speaksTo(
   content: string,
   bot: Named,
   people: readonly Named[],
+  taken: readonly string[] = [],
 ): boolean {
   const others = othersThan(bot, people);
   return mentionsIn(content).some((handle) => {
     if (meansAll(handle)) return false;
     if (!meansThem(handle, { ...bot, others })) return false;
     const said = handle.toLowerCase();
+    if (taken.includes(said)) return false;
     return (
       said === mentionHandle(bot.name).toLowerCase() ||
       !others.some((name) => mentionHandle(name).toLowerCase().startsWith(said))

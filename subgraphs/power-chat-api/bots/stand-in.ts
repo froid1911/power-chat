@@ -124,6 +124,8 @@ export async function standIn() {
     },
     beforePost: () => Promise.resolve(),
     canPost: true,
+    /** What services listen for: none is there, unless a test has some. */
+    wordsIn: (() => Promise.resolve([])) as BotDeps["wordsIn"],
     gone: false,
     /** How often the chat was read. */
     chatReads: 0,
@@ -244,6 +246,7 @@ export async function standIn() {
     people: () =>
       Promise.resolve(state().members.map(({ id, name }) => ({ id, name }))),
     formerNames: () => Promise.resolve(new Map()),
+    wordsIn: (serverId, hearing) => world.wordsIn(serverId, hearing),
     change: (_, changes) => {
       change(changes.flatMap(asActions));
       return Promise.resolve();

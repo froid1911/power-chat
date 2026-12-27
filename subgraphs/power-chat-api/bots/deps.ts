@@ -101,6 +101,14 @@ export type BotDeps = Pick<TurnDeps, "find" | "page" | "search"> & {
     serverId: string,
     state: ServerState,
   ): Promise<ReadonlyMap<string, readonly string[]>>;
+  /**
+   * The words that outgoing webhooks listen for: all of a chat's, or those
+   * that mean one in a channel right now. There, such a word is no bot's name.
+   */
+  wordsIn(
+    serverId: string,
+    hearing?: { channelId: string; state: ServerState },
+  ): Promise<readonly string[]>;
   /** Puts a bot into a group, or takes it out, in the name of someone in it. */
   changeGroup(
     groupId: string,

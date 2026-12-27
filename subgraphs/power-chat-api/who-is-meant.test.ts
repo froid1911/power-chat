@@ -3,9 +3,10 @@
  * to a service may be carried out by a coding agent with full access to
  * somebody's computer, so what is in here changes on purpose or not at all.
  */
+import { ChatServer } from "../../document-models/chat-server/index.js";
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import { expect, it, onTestFinished } from "vitest";
-import { standIn } from "./bots/stand-in.js";
+import { SETTINGS, standIn } from "./bots/stand-in.js";
 import { Outgoing } from "./outgoing.js";
 import { Hearing } from "./spoken/hearing.js";
 import {
@@ -45,6 +46,7 @@ async function team(bots = ["Fred", "Frida"]) {
     people: async (...of) =>
       (await all.deps.people(...of)).map(({ id, name }) => ({ id, name })),
     formerNames: () => Promise.resolve([]),
+    botsIn: (serverId) => all.bots.namesIn(serverId),
     find: async (id) => (await all.deps.find([id])).at(0),
     talkBegunBy: (id) => hearing.talkBegunBy(id),
     post: ({ replyToId, ...message }) => {
@@ -79,7 +81,6 @@ async function team(bots = ["Fred", "Frida"]) {
     );
     words.set(id, word);
   }
-  // After the services: a word that means a bot can't be taken any more.
   const channels = ["general-id", "help-id"];
   for (const name of bots) {
     await all.make(
@@ -87,6 +88,14 @@ async function team(bots = ["Fred", "Frida"]) {
       channels.map((id) => [id, "MENTIONED", true]),
     );
   }
+
+  // From here on, one name means one. The bots above are from before.
+  /** How often it was asked who has a word. */
+  let asked = 0;
+  all.world.wordsIn = (...of) => {
+    if (of[1]) asked++;
+    return outgoing.words(...of);
+  };
 
   /** As a post does it, and whom it reached: bots by name, services by word. */
   const say = async (
@@ -137,7 +146,20 @@ async function team(bots = ["Fred", "Frida"]) {
     expect(status).toBe(200);
     return all.messages.at(-1)!.id;
   };
-  return { all, to, say, answer };
+  const listen = (word: string) =>
+    outgoing.create(
+      { serverId: "team", state: all.state(), actor: "ann", proved: true },
+      {
+        ...{ name: `The ${word}`, word, channelIds: ["general-id"] },
+        ...{ address: to.address, who: "EVERYONE" },
+      },
+    );
+  const pause = (word: string) => {
+    const [id] = [...words].find(([, one]) => one === word)!;
+    const by = { serverId: "team", state: all.state(), actor: "ann" };
+    return outgoing.update({ ...by, proved: true }, id, { paused: true });
+  };
+  return { all, to, say, answer, listen, pause, askedForWords: () => asked };
 }
 
 it("is for whom the table says", async () => {
@@ -270,16 +292,87 @@ it("is for the bot alone in a conversation with it", async () => {
   expect(reached).toEqual(["Fred"]);
 });
 
-/** What 1.3 of the plan changes: until then, one name reaches two. */
-it("is for a service and for a bot whose name its word begins", async () => {
-  const { say } = await team(["Fleet", "Builder"]);
-  expect((await say("@fleet do it")).reached).toEqual([
-    "Fleet",
-    "fleet: do it (new)",
-  ]);
+/** As they were before one name meant one: see 1.3 of the plan. */
+it("is for the service when a bot has the name that its word means", async () => {
+  const { all, say, askedForWords } = await team(["Fleet", "Builder", "Fred"]);
+  const table = [
+    ["@fleet do it", ["fleet: do it (new)"]],
+    ["Thanks to @fleet", []],
+    ["Thanks to @Fleet.", []],
+    ["@build do it", ["build: do it (new)"]],
+    // All else counts as always.
+    ["@Builder do it", ["Builder"]],
+    ["@bui do it", ["Builder"]],
+    ["@fleet ask @Fred", ["Fred", "fleet: ask @Fred (new)"]],
+  ] as const;
+  const found: unknown[] = [];
+  for (const [text] of table) found.push([text, (await say(text)).reached]);
+  expect(found).toEqual(table);
+
+  // Where the service doesn't listen, its word is the bot's name.
+  const id = all.state().members.find(({ name }) => name === "Fleet")!.id;
+  const botId = id.slice("bot:".length);
+  await all.bots.setChannel(
+    all.by("ann"),
+    botId,
+    "help-id",
+    "MENTIONED",
+    false,
+  );
+  const inHelp = await say("@fleet do it", { channel: "help-id" });
+  expect(inHelp.reached).toEqual(["Fleet"]);
+  // An answer to what the bot said is for the bot, and an order for both.
+  const { id: said } = all.posts.at(-1)!;
+  const more = { channel: "help-id", replyTo: said };
+  expect((await say("Thanks to @fleet", more)).reached).toEqual(["Fleet"]);
+  const talk = all.talk("cleo", botId);
+  const direct = await say("@fleet do it", { channel: talk });
+  expect(direct.reached).toEqual(["Fleet"]);
+
+  // Only what would wake a bot has the words asked for.
+  const before = askedForWords();
+  await say("Lunch?");
+  await say("Lunch, @Dan?");
+  await say("@nobody lunch?");
+  expect(askedForWords()).toBe(before);
+});
+
+it("is for a bot whose name is the word of a paused service", async () => {
+  const { say, pause } = await team(["Fleet"]);
+  await pause("fleet");
   expect((await say("Thanks to @fleet")).reached).toEqual(["Fleet"]);
-  expect((await say("@build do it")).reached).toEqual([
-    "Builder",
-    "build: do it (new)",
-  ]);
+});
+
+it("doesn't let a bot take a name that a word means, nor a word the name of a bot", async () => {
+  const { all, listen } = await team([]);
+  const by = all.by("ann");
+  const taken = { extensions: { code: "NAME_TAKEN" } };
+  for (const name of ["Fleet", "fleet", "Fleet Two", "BUILDER", "Ops"]) {
+    await expect(all.make({ name })).rejects.toMatchObject(taken);
+  }
+  const id = await all.make({ name: "Fred" });
+  const settings = { ...SETTINGS, model: "maker/model" };
+  await expect(
+    all.bots.save(by, id, { ...settings, name: "Fleet" }),
+  ).rejects.toMatchObject(taken);
+
+  // One that was taken out of the chat can come back, and has its name still.
+  const { removeMember } = ChatServer.actions;
+  all.change([removeMember({ id: `bot:${id}` })]);
+  expect(all.state().members.map(({ name }) => name)).not.toContain("Fred");
+  for (const word of ["fred", "fre"]) {
+    await expect(listen(word)).rejects.toMatchObject({
+      extensions: { code: "WORD_TAKEN" },
+    });
+  }
+  await listen("freddy");
+});
+
+it("lets a bot that has such a name from before change all else", async () => {
+  const { all } = await team(["Fleet"]);
+  const id = all.state().members.find(({ name }) => name === "Fleet")!.id;
+  const settings = { ...SETTINGS, name: "Fleet", model: "maker/model" };
+  await all.bots.save(all.by("ann"), id.slice("bot:".length), {
+    ...{ ...settings, purpose: "Knows ships" },
+  });
 });

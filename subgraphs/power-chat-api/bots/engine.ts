@@ -517,13 +517,20 @@ export class Engine {
       people = await this.deps.people(message.serverId, state);
     }
     // Where several people read along, it is for whom it mentions or answers.
+    const { content, serverId, channelId } = message;
     const meant: Array<Meant<BotTodo>> = [];
+    let taken: readonly string[] | undefined;
     for (const row of rows) {
       const memberId = botMember(row.id);
       const bot = people.find(({ id }) => id === memberId);
       if (!bot) continue;
-      if (answers !== memberId && !speaksTo(message.content, bot, people)) {
-        continue;
+      if (answers !== memberId) {
+        if (!speaksTo(content, bot, people)) continue;
+        // Asked for only now, when it matters. Services hear chats alone.
+        taken ??= conversation
+          ? []
+          : await this.deps.wordsIn(serverId, { channelId, state });
+        if (!speaksTo(content, bot, people, taken)) continue;
       }
       meant.push(await this.meantFor(row, message, where));
     }

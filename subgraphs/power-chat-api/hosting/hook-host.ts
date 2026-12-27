@@ -25,6 +25,7 @@ import {
 } from "../outgoing-store.js";
 import { Outgoing } from "../outgoing.js";
 import type { Servers } from "../places/servers.js";
+import type { Bots } from "../bots/index.js";
 import type { Hearing } from "../spoken/hearing.js";
 import type { Whereabouts } from "../spoken/whereabouts.js";
 import {
@@ -59,6 +60,7 @@ export type HookHostDeps = {
   readonly telling: Pick<Telling, "notifyOf">;
   readonly acts: Pick<ServerActs, "reactAs">;
   readonly whereabouts: Pick<Whereabouts, "findSurely" | "into">;
+  readonly bots: () => Pick<Bots, "namesIn">;
   readonly hearing: () => Pick<Hearing, "talkBegunBy">;
   readonly answersPath: () => string | null;
 };
@@ -165,6 +167,7 @@ export class HookHost {
         this.deps.names.withFormerNames(serverId, state),
       formerNames: (serverId, state) =>
         this.deps.names.namesBefore(serverId, state),
+      botsIn: (serverId) => this.deps.bots().namesIn(serverId),
       find: (messageId, bucketId) =>
         this.deps.whereabouts.findSurely(messageId, bucketId),
       talkBegunBy: (messageId) => this.deps.hearing().talkBegunBy(messageId),

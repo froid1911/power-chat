@@ -267,7 +267,12 @@ export async function setUp({
       answersPath: "/answers",
       ...(botAi
         ? { botAi, otherApps: standInApps().deps, ...FOR_BOTS }
-        : { bots: { meant: world.askedOfBots } }),
+        : {
+            bots: {
+              meant: world.askedOfBots,
+              namesIn: () => Promise.resolve([]),
+            },
+          }),
     })) {
       Object.defineProperty(api, key, { value, writable: true });
     }
