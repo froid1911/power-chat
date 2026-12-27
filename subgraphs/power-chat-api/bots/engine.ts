@@ -29,7 +29,12 @@ import {
   isCardId,
   isHeldId,
 } from "./author.js";
-import { askPrivately, shortName, withMarksAtIds } from "./cites.js";
+import {
+  askPrivately,
+  harmlessName,
+  shortName,
+  withMarksAtIds,
+} from "./cites.js";
 import {
   type BotDeps,
   type BotMessage,
@@ -2190,7 +2195,10 @@ export class Engine {
             message.channelId,
           message: message.id,
         });
-        return `?${search.toString()}`;
+        return {
+          to: `?${search.toString()}`,
+          by: harmlessName(message.authorName, 60),
+        };
       },
       named,
       ends: [

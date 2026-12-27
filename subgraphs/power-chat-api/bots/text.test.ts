@@ -61,7 +61,8 @@ describe("mentions", () => {
 });
 
 describe("references", () => {
-  const cited = (id: string) => (id === "m1" ? "?channel=c&message=x" : null);
+  const cited = (id: string) =>
+    id === "m1" ? { to: "?channel=c&message=x", by: "Tom" } : null;
   it.each([
     ["[Tom, Mon](message:m1)", "[Tom, Mon](<?channel=c&message=x>)"],
     ["[Tom](<message:m1>)", "[Tom](<?channel=c&message=x>)"],
@@ -70,6 +71,13 @@ describe("references", () => {
       "[Tom, Mon 26 Dec, 03:53](message:m1)",
       "[Tom, Mon 26 Dec](<?channel=c&message=x>)",
     ],
+    // The id says nothing to those who read it.
+    [
+      "It is done [m1](message:m1).",
+      "It is done [Tom](<?channel=c&message=x>).",
+    ],
+    ["[M1](message:m2)", ""],
+    ["[m1 screws](message:m1)", "[m1 screws](<?channel=c&message=x>)"],
     ["[Tom](message:m2) said", "Tom said"],
     ["[Tom](message:)", "Tom"],
     ["He said so (message:m1, message:m2).", "He said so."],

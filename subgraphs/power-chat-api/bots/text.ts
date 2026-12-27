@@ -67,12 +67,14 @@ export function isMereThanks(content: string): boolean {
   return said === "" || !/[\p{L}\p{N}]/u.test(said) || THANKS.test(said);
 }
 
-/** Where a reference may lead: to a message, by the address the app opens. */
-export type Cited = (reference: string) => string | null;
+/** Where a reference may lead: to a message, by the address the app opens, and who wrote it. */
+export type Cited = (reference: string) => { to: string; by: string } | null;
 
 const REFERENCE =
   /\[([^\]\n]*)\]\(\s*<?\s*message:\s*([^)>\s]*)\s*>?[^)\n]*\)/g;
 const BARE = /\s?[([]\s*(?:message:\s*[\w-]+[,;\s]*)+[)\]]|<?message:m\d+>?/g;
+/** An id is for the AI alone: it sometimes writes `[m12](message:m12)`. */
+const ONLY_ID = /^\s*(?:message:?\s*)?m\d+\s*$/i;
 /** It knows only UTC, and the message itself shows the reader's own time. */
 const HOUR = /,?\s*(?:at\s+)?\b\d{1,2}:\d{2}(?:\s*UTC)?$/;
 const CHAT_LINK =
@@ -93,9 +95,9 @@ const messageAt = (address: string): string | null =>
  */
 export function withReferences(text: string, cited: Cited): string {
   const linked = (words: string, id: string | null) => {
-    const said = words.replace(HOUR, "");
-    const to = id && cited(id);
-    return to ? `[${said || "message"}](<${to}>)` : said;
+    const said = ONLY_ID.test(words) ? "" : words.replace(HOUR, "");
+    const found = id ? cited(id) : null;
+    return found ? `[${said || found.by || "message"}](<${found.to}>)` : said;
   };
   return text
     .replace(CHAT_LINK, (_, words: string, address: string) =>
