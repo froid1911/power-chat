@@ -1647,6 +1647,7 @@ describe("the directory of all bots", () => {
           ...{ examples: [], directMessages: true, quietChannelIds: [] },
           ...{ apps: [], modelName: "Model", isPulled: false },
           ...{ turnedPrivateIds: [], readsAlongIn: [] },
+          ...{ arrivesIn: [], passesOnIn: [] },
         },
         {
           ...{ kind: "SERVICE", id: `webhook:${id}`, name: "The fleet" },
@@ -1657,6 +1658,7 @@ describe("the directory of all bots", () => {
           ...{ examples: [], directMessages: false, quietChannelIds: [] },
           ...{ apps: [], modelName: null, isPulled: false },
           ...{ turnedPrivateIds: [], readsAlongIn: [] },
+          ...{ arrivesIn: [], passesOnIn: [] },
         },
       ],
       unread: [],
@@ -1811,7 +1813,7 @@ describe("the directory of all bots", () => {
       return { bots: bots.length, asked, got, apps, owners };
     };
     // The chat's document alone; group and app were read for whoever came first.
-    const one = { bots: 2, asked: 7, got: 1, apps: 0, owners: 2 };
+    const one = { bots: 2, asked: 9, got: 1, apps: 0, owners: 2 };
     expect(await cost()).toEqual({ ...one, got: 2, apps: 1 });
     expect(await cost()).toEqual(one);
     for (let i = 0; i < 4; i++) {
