@@ -113,6 +113,22 @@ describe("the directory", () => {
     });
   });
 
+  it("opens only the private channels that their owner saw to be private", async () => {
+    const world = await withKey();
+    const other = `${world.general}-2`;
+    const both = [world.general, other];
+    await world.change(world.id, { channelIds: both });
+    for (const channelId of both) close(world, channelId);
+    const closed = async (privateIds?: string[]) => {
+      await world.change(world.id, { channelIds: both, privateIds });
+      return (await listed(world, ANN))?.turnedPrivateIds;
+    };
+    expect(await closed([])).toEqual(both);
+    expect(await closed([other])).toEqual([world.general]);
+    // As before, for an app that doesn't say it.
+    expect(await closed()).toEqual([]);
+  });
+
   it("knows no closed channel of one with an address", async () => {
     const world = await withKey({ via: "PUSH" });
     close(world);

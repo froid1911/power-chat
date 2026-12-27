@@ -410,6 +410,11 @@ export const PowerChatOutgoingInput = ph.input("PowerChatOutgoingInput", {
     /** A PNG, JPEG or WebP of at most 48 KB, as a data URL. */
     picture: ph.String(),
     channelIds: ph.list(ph.String({ required: true })),
+    /**
+     * With `channelIds`: those of them that the owner saw to be private. The
+     * others stay closed to its program if they are. Left out: all of them.
+     */
+    privateIds: ph.list(ph.String({ required: true })),
     address: ph.String(),
     /** An empty one takes it away. */
     secret: ph.String(),

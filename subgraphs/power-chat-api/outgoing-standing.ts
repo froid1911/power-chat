@@ -65,8 +65,15 @@ export const closedIn = (row: OutgoingRow, state: ServerState): string[] => [
 ];
 
 /** What {@link OutgoingRow.private_given} is for channels chosen now. */
-export const privateAmong = (ids: readonly string[], state: ServerState) =>
-  JSON.stringify(ids.filter((id) => channelFor(state, id)?.private));
+export const privateAmong = (
+  ids: readonly string[],
+  state: ServerState,
+  /** Those that whoever chose them knew to be private; left out, all. */
+  known: readonly string[] = ids,
+) =>
+  JSON.stringify(
+    ids.filter((id) => channelFor(state, id)?.private && known.includes(id)),
+  );
 
 /** Whether whoever made it may still run one here. */
 export const hasOwner = async (

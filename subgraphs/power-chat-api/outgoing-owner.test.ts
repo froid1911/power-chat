@@ -35,6 +35,7 @@ const SETTINGS: Record<string, [value: unknown, isAllowed: boolean]> = {
   purpose: ["Mine now", false],
   via: ["PULL", false],
   scopes: [["messages:write"], false],
+  privateIds: [["general"], false],
 };
 
 /** The other calls about one webhook, and whether another administrator may. */

@@ -403,7 +403,11 @@ export class Outgoing {
         via: isPull ? "PULL" : "PUSH",
         scopes: JSON.stringify(scopes ?? []),
         quiet_in: null,
-        private_given: privateAmong(channelIds, state),
+        private_given: privateAmong(
+          channelIds,
+          state,
+          input.privateIds ?? undefined,
+        ),
         offered_to: null,
       });
     });
@@ -463,7 +467,11 @@ export class Outgoing {
         ...face,
         ...(channelIds && {
           channel_ids: JSON.stringify(channelIds),
-          private_given: privateAmong(channelIds, state),
+          private_given: privateAmong(
+            channelIds,
+            state,
+            input.privateIds ?? undefined,
+          ),
         }),
         ...(newSecret !== undefined && {
           secret_sealed:

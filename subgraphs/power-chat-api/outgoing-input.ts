@@ -18,6 +18,7 @@ export type OutgoingInput = {
   color?: string | null;
   picture?: string | null;
   channelIds?: readonly string[] | null;
+  privateIds?: readonly string[] | null;
   address?: string | null;
   secret?: string | null;
   who?: Who | null;
