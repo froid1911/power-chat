@@ -49,7 +49,7 @@ import {
   SendIcon,
 } from "./icons.js";
 import { MessageFiles, OpenPicture } from "./MessageFiles.js";
-import { PictureViewer } from "./PictureViewer.js";
+import { PictureViewer } from "./parts.js";
 import { AskOptions, Bar, Facts, StopTask } from "./task-parts.js";
 import { Avatar, GhostButton, IconButton } from "./ui.js";
 

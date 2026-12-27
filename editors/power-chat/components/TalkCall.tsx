@@ -17,7 +17,7 @@ import type { Channel } from "../lib/server.js";
 import { voice, type VoiceState } from "../lib/voice.js";
 import { PhoneIcon, PhoneOffIcon } from "./icons.js";
 import { RouteButton } from "./RouteButton.js";
-import { VoiceStage } from "./VoiceStage.js";
+import { VoiceStage } from "./parts.js";
 
 /** Should news of someone in the call get lost. */
 const AGAIN_MS = 10_000;

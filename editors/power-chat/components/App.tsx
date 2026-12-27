@@ -20,7 +20,7 @@ import {
 } from "../lib/identity.js";
 import { useOwnProfile, useRenownEditUrl } from "../lib/profiles.js";
 
-import { ProfileDialog } from "./Dialogs.js";
+import { ProfileDialog } from "./parts.js";
 import { PowerChatMark } from "./icons.js";
 import { PrimaryButton } from "./ui.js";
 import { SignedOut } from "./SignedOut.js";

@@ -55,7 +55,6 @@ import { isWebhook } from "../lib/webhooks.js";
 import { useWide } from "../lib/wide.js";
 import { BotHint } from "./BotHint.js";
 import { waitingAt } from "./BotsWaiting.js";
-import { BotTaskRoom } from "./BotTaskRoom.js";
 import { BotWorkLine } from "./BotWorkLine.js";
 import { ChannelIcon } from "./ChannelSidebar.js";
 import { Composer } from "./Composer.js";
@@ -74,7 +73,7 @@ import {
 import { ChannelJobs } from "./JobsButton.js";
 import { OpenPicture } from "./MessageFiles.js";
 import { MessageItem, type MessageActions } from "./MessageItem.js";
-import { PictureViewer } from "./PictureViewer.js";
+import { BotTaskRoom, PictureViewer } from "./parts.js";
 import { PinnedMessages } from "./Pins.js";
 import { KnownPeople } from "./Reactions.js";
 import {

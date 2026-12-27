@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useBackInHand } from "../lib/back.js";
-import { EMOJI_GROUPS } from "./emoji-data.js";
+import type { EmojiGroup } from "./emoji-data.js";
 
 /** The reactions offered before someone has used any. */
 export const QUICK_REACTIONS = ["🔥", "👍", "😂", "🚀"];
@@ -70,11 +70,46 @@ export function useQuickReactions(count = 4): string[] {
 
 // ── the picker ─────────────────────────────────────────────────────────────
 
-const NAMES = new Map<string, string>();
-for (const group of EMOJI_GROUPS) {
-  for (const [emoji, words] of group.emojis) {
-    NAMES.set(emoji, words.split(" ")[0]);
-  }
+/** Every emoji, which is a lot to load: it comes with the first picker. */
+type Emoji = { groups: EmojiGroup[]; names: Map<string, string> };
+const NONE_YET: Emoji = { groups: [], names: new Map() };
+let all: Emoji | null = null;
+let loading: Promise<Emoji> | null = null;
+
+export const loadEmoji = (): Promise<Emoji> =>
+  (loading ??= import("./emoji-data.js").then(
+    ({ EMOJI_GROUPS: groups }) =>
+      (all = {
+        groups,
+        names: new Map(
+          groups.flatMap(({ emojis }) =>
+            emojis.map(([emoji, words]) => [emoji, words.split(" ")[0]]),
+          ),
+        ),
+      }),
+    (error: unknown) => {
+      // The next picker tries again.
+      loading = null;
+      throw error;
+    },
+  ));
+
+function useEmoji() {
+  const [state, setState] = useState<"loading" | "there" | "failed">(
+    all ? "there" : "loading",
+  );
+  useEffect(() => {
+    if (all) return;
+    let gone = false;
+    loadEmoji().then(
+      () => !gone && setState("there"),
+      () => !gone && setState("failed"),
+    );
+    return () => {
+      gone = true;
+    };
+  }, []);
+  return { ...(all ?? NONE_YET), state: all ? "there" : state };
 }
 
 /** Where a picker opens: beside an element, or at a point such as a long-press. */
@@ -135,6 +170,7 @@ export function EmojiPicker({
   const ref = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const used = useRecentEmoji();
+  const { groups, names, state } = useEmoji();
   useBackInHand(true, onClose);
 
   useLayoutEffect(() => {
@@ -169,19 +205,19 @@ export function EmojiPicker({
     const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
     if (terms.length === 0) return null;
     const found: string[] = [];
-    for (const group of EMOJI_GROUPS) {
+    for (const group of groups) {
       for (const [emoji, words] of group.emojis) {
         if (matches(words, terms)) found.push(emoji);
       }
     }
     return found;
-  }, [query]);
+  }, [query, groups]);
 
   const sections = [
     ...(used.length > 0
       ? [{ id: "recent", label: "Recently used", emojis: used }]
       : []),
-    ...EMOJI_GROUPS.map((g) => ({
+    ...groups.map((g) => ({
       id: g.id,
       label: g.label,
       emojis: g.emojis.map(([emoji]) => emoji),
@@ -221,7 +257,7 @@ export function EmojiPicker({
     <button
       key={key}
       type="button"
-      aria-label={NAMES.get(emoji)?.replace(/_/g, " ") ?? emoji}
+      aria-label={names.get(emoji)?.replace(/_/g, " ") ?? emoji}
       onClick={() => pick(emoji)}
       onMouseEnter={() => setHover(emoji)}
       onFocus={() => setHover(emoji)}
@@ -285,7 +321,7 @@ export function EmojiPicker({
           onScroll={onScroll}
           className="pc-scroll relative min-w-0 flex-1 overflow-y-auto px-1.5 pb-2"
         >
-          {results ? (
+          {results && state === "there" ? (
             results.length > 0 ? (
               <>
                 <p className="sticky top-0 bg-[var(--pc-side)] px-1 pb-1 pt-2 text-[12px] font-semibold text-[var(--pc-text-3)]">
@@ -303,16 +339,26 @@ export function EmojiPicker({
               </p>
             )
           ) : (
-            sections.map((s) => (
-              <section key={s.id} data-section={s.id}>
-                <p className="sticky top-0 z-[1] bg-[var(--pc-side)] px-1 pb-1 pt-2 text-[12px] font-semibold text-[var(--pc-text-3)]">
-                  {s.label}
+            <>
+              {!results &&
+                sections.map((s) => (
+                  <section key={s.id} data-section={s.id}>
+                    <p className="sticky top-0 z-[1] bg-[var(--pc-side)] px-1 pb-1 pt-2 text-[12px] font-semibold text-[var(--pc-text-3)]">
+                      {s.label}
+                    </p>
+                    <div className="grid grid-cols-9">
+                      {s.emojis.map((emoji) => cell(emoji, `${s.id}-${emoji}`))}
+                    </div>
+                  </section>
+                ))}
+              {state !== "there" && (
+                <p className="px-2 py-6 text-center text-sm text-[var(--pc-text-3)]">
+                  {state === "failed"
+                    ? "The emoji couldn’t be loaded. Look at your connection, and open this again."
+                    : "Loading…"}
                 </p>
-                <div className="grid grid-cols-9">
-                  {s.emojis.map((emoji) => cell(emoji, `${s.id}-${emoji}`))}
-                </div>
-              </section>
-            ))
+              )}
+            </>
           )}
         </div>
       </div>
@@ -321,7 +367,7 @@ export function EmojiPicker({
           <>
             <span className="text-[24px] leading-none">{shown}</span>
             <span className="truncate text-[13.5px] font-medium text-[var(--pc-text-2)]">
-              :{NAMES.get(shown) ?? "emoji"}:
+              :{names.get(shown) ?? "emoji"}:
             </span>
           </>
         ) : (

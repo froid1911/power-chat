@@ -66,27 +66,28 @@ import {
   type Channel,
   type ServerState,
 } from "../lib/server.js";
-import { ChannelAccessDialog } from "./ChannelAccessDialog.js";
 import { ChannelSidebar } from "./ChannelSidebar.js";
 import { ChatView } from "./ChatView.js";
 import {
+  ChannelAccessDialog,
   CreateChannelDialog,
+  NotificationSettings,
   ProfileDialog,
   RenownProfileDialog,
-} from "./Dialogs.js";
+  ScaleLab,
+  ServerSettings,
+  VoiceStage,
+  warmParts,
+} from "./parts.js";
 import { FileHost } from "./FileHost.js";
 import { MemberList } from "./MemberList.js";
 import { NotificationAsk } from "./NotificationAsk.js";
-import { NotificationSettings } from "./NotificationSettings.js";
-import { ScaleLab } from "./ScaleLab.js";
 import { SearchPanel } from "./SearchPanel.js";
 import { Returning } from "./Returning.js";
-import { VoiceStage } from "./VoiceStage.js";
 import { KeptOut } from "./KeptOut.js";
 import { PersonCard } from "./PersonCard.js";
 import { ShowProfile, type ShownProfile } from "./ProfileCard.js";
 import { StartTalkDialog, TalkList, TalkView } from "./Talks.js";
-import { ServerSettings } from "./ServerSettings.js";
 import { useDoor } from "../lib/use-door.js";
 import { useMembership } from "../lib/use-membership.js";
 import { useReadMarks } from "../lib/use-read-marks.js";
@@ -116,6 +117,7 @@ export function ServerScreen({
 }) {
   const { api, me, serverId, features } = useChat();
   useCourier(api, me.id);
+  useEffect(warmParts, []);
   // Where this person was in this chat last time, and is now.
   const [here, way] = useWhere(serverId, me.id);
   const [membersOpen, setMembersOpen] = useStored("power-chat:members", true);
