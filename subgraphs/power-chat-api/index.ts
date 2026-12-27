@@ -9,12 +9,11 @@
  * documents.
  */
 import {
-  ForbiddenError,
-  rejectionGraphQLError,
-  Subgraph,
   type Context,
+  ForbiddenError,
   type SchemaBuilder,
   type ScopedRouteHandle,
+  Subgraph,
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { setDriveIcon } from "@powerhousedao/shared/document-drive";
@@ -22,7 +21,6 @@ import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { generateId, ph, type PHDocument } from "document-model";
 import { GraphQLError } from "graphql";
 import { sql } from "kysely";
-import { createHash } from "node:crypto";
 import {
   ChatServer,
   chatServerUpgradeManifest,
@@ -32,49 +30,8 @@ import {
   RESERVED_NAME_KEYS,
 } from "../../document-models/chat-server/v2/names.js";
 import { Conversation } from "../../document-models/conversation/index.js";
-import { chatLinkIn, linksIn } from "../../editors/power-chat/lib/links-in.js";
-import { plainText } from "../../editors/power-chat/lib/message-text.js";
-import {
-  type Looked,
-  looksUpLinks,
-  makePreview,
-  NO_PREVIEW,
-  pictureHeaders,
-  pictureKey,
-  Pictures,
-  type Preview,
-  Previews,
-  PREVIEWS_NAMESPACE,
-  type PreviewsDB,
-  setUpPreviews,
-} from "./previews.js";
-import { ProfileBook } from "./profile-book.js";
-import { fetchPublic } from "./public-fetch.js";
-import {
-  formerNames,
-  PROFILES_NAMESPACE,
-  type ProfilesDB,
-  rememberName,
-  setUpProfiles,
-} from "./profile-store.js";
-import {
-  addressName,
-  freeName,
-  RenownSource,
-  renownUrl,
-  shownName,
-  TakenNames,
-} from "./renown.js";
 import { Meeting } from "../../document-models/meeting/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
-import {
-  ARCHIVE_DRIVE_NAME,
-  ARCHIVE_DRIVE_SLUG,
-  BUCKET_CAPACITY,
-} from "../../processors/message-index/config.js";
-import { MessageIndex } from "../../processors/message-index/index.js";
-import { serverAttachments } from "../../processors/message-index/server-attachments.js";
-import { serverWriter } from "../../processors/message-index/server-writer.js";
 import {
   archiveIconToSet,
   driveIconToSet,
@@ -86,24 +43,146 @@ import {
   callNoteId,
   isCallNote,
 } from "../../editors/power-chat/lib/call-note.js";
+import { chatLinkIn, linksIn } from "../../editors/power-chat/lib/links-in.js";
+import { plainText } from "../../editors/power-chat/lib/message-text.js";
 import { TEST_TAG } from "../../editors/power-chat/lib/push.js";
 import {
+  ARCHIVE_DRIVE_NAME,
+  ARCHIVE_DRIVE_SLUG,
+  BUCKET_CAPACITY,
+} from "../../processors/message-index/config.js";
+import { MessageIndex } from "../../processors/message-index/index.js";
+import { serverAttachments } from "../../processors/message-index/server-attachments.js";
+import { serverWriter } from "../../processors/message-index/server-writer.js";
+import { RENOWN_ADDRESS } from "./access/addresses.js";
+import {
+  ArchiveDeletedError,
+  type ArchiveDeps,
+  type ArchiveReads,
+  isArchiveDeleted,
+  isDeletedError,
+  openArchive,
+} from "./archive.js";
+import {
+  type AttachmentDto,
   AttachmentInputError,
   attachmentsOf,
-  plainName,
   blockedFileTypes,
   CallBudget,
   fileHeaders,
   gifCallsPerHour,
+  type GifDto,
   gifsOf,
-  normalizeGifQuery,
   MAX_ATTACHMENTS,
   maxFileBytes,
+  normalizeGifQuery,
   parseAttachments,
-  type AttachmentDto,
-  type GifDto,
+  plainName,
 } from "./attachments.js";
-import { ActiveWindows, BACKGROUND_SILENCE_MS } from "./active.js";
+import * as botAi from "./bot-ai/index.js";
+import { KeyBox } from "./bot-ai/index.js";
+import { appsOn } from "./bots/app-source.js";
+import type { AppsDeps } from "./bots/apps.js";
+import { botIdOf } from "./bots/author.js";
+import { type ChangesBy, noChange } from "./bots/changes.js";
+import { citesAsText } from "./bots/cites.js";
+import {
+  type BotDeps,
+  Bots,
+  type By,
+  isBotMember,
+  isBotMessageId,
+  type MemberChange,
+} from "./bots/index.js";
+import { isNoJob, type JobsBy, noJob } from "./bots/jobs.js";
+import type { Task } from "./bots/kinds.js";
+import { isBefore, isOnPage, pageOf, searchOf } from "./bots/reading.js";
+import { BOTS_NAMESPACE, type BotsDB, setUpBots } from "./bots/store.js";
+import { OPEN } from "./bots/task-store.js";
+import { type ChatEvent, publish, subscribe } from "./bus.js";
+import { type Call, CallBook, CallPush } from "./calls.js";
+import {
+  CATCHING_UP_NAMESPACE,
+  CatchingUp,
+  type CatchingUpDB,
+  setUpCatchingUp,
+} from "./catching-up.js";
+import { computerRoutes } from "./computers/routes.js";
+import {
+  asServer,
+  blocksOf,
+  callChannelOf,
+  closeConversation,
+  closedBy,
+  CONVERSATION_TYPE,
+  CONVERSATIONS_NAMESPACE,
+  conversationsOf,
+  type ConversationState,
+  directBetween,
+  directPair,
+  isListed,
+  keepDirectPair,
+  keepValue,
+  keptValue,
+  MAX_IN_CONVERSATION,
+  openConversation,
+  openedBy,
+  type PersonalDB,
+  setBlocked,
+  setUpPersonal,
+  titleOf,
+} from "./conversations.js";
+import {
+  activeWindows,
+  cache,
+  chimingDevices,
+  deviceKey,
+  livePresence,
+  online,
+  openWindows,
+  placeKey,
+  remember,
+  told,
+  withLock,
+} from "./core/cache.js";
+import {
+  driveName,
+  isMarkedDeleted,
+  isMissingTable,
+  isNotThere,
+  once,
+  type Outcome,
+  outcomesOf,
+  rejection,
+} from "./core/documents.js";
+import { changed, serverUpdated } from "./core/events.js";
+import { ms, now } from "./core/time.js";
+import type {
+  Changing,
+  Clients,
+  LoadedServer,
+  MessageDto,
+  MessageRow,
+  OpenBucket,
+  ReadClient,
+  Reads,
+  ReplyDto,
+  Storing,
+} from "./core/types.js";
+import {
+  driveRefusal,
+  type DriveStanding,
+  effectOn,
+  type Grants,
+  standingOn,
+} from "./drive-access.js";
+import {
+  banned,
+  behindTheDoor,
+  claimedIn,
+  Lockouts,
+  routesBehindTheDoor,
+} from "./lockout.js";
 import {
   addBan,
   administrators,
@@ -124,87 +203,7 @@ import {
   refusalFor,
   setUpModeration,
 } from "./moderation.js";
-import {
-  type DriveStanding,
-  driveRefusal,
-  effectOn,
-  type Grants,
-  standingOn,
-} from "./drive-access.js";
-import {
-  banned,
-  behindTheDoor,
-  claimedIn,
-  Lockouts,
-  routesBehindTheDoor,
-} from "./lockout.js";
-import { type Presence, PresenceBook } from "./presence.js";
-import { type PinPlace, Pins, PINS_NAMESPACE, type PinsDB } from "./pins.js";
-import { publish, subscribe, type ChatEvent } from "./bus.js";
-import * as botAi from "./bot-ai/index.js";
-import { computerRoutes } from "./computers/routes.js";
-import { KeyBox } from "./bot-ai/index.js";
-import type { AppsDeps } from "./bots/apps.js";
-import { appsOn } from "./bots/app-source.js";
 import { asUser, mutateHere } from "./mutate-here.js";
-import { citesAsText } from "./bots/cites.js";
-import {
-  type BotDeps,
-  Bots,
-  type By,
-  isBotMember,
-  isBotMessageId,
-  type MemberChange,
-} from "./bots/index.js";
-import { botIdOf } from "./bots/author.js";
-import { type ChangesBy, noChange } from "./bots/changes.js";
-import { isNoJob, type JobsBy, noJob } from "./bots/jobs.js";
-import { isBefore, isOnPage, pageOf, searchOf } from "./bots/reading.js";
-import type { Task } from "./bots/kinds.js";
-import { BOTS_NAMESPACE, type BotsDB, setUpBots } from "./bots/store.js";
-import { OPEN } from "./bots/task-store.js";
-import { type Call, CallBook, CallPush } from "./calls.js";
-import {
-  ArchiveDeletedError,
-  type ArchiveDeps,
-  type ArchiveReads,
-  isArchiveDeleted,
-  isDeletedError,
-  openArchive,
-} from "./archive.js";
-import {
-  asServer,
-  blocksOf,
-  callChannelOf,
-  closeConversation,
-  closedBy,
-  directPair,
-  keepDirectPair,
-  keepValue,
-  keptValue,
-  openConversation,
-  openedBy,
-  CONVERSATION_TYPE,
-  CONVERSATIONS_NAMESPACE,
-  conversationsOf,
-  type ConversationState,
-  directBetween,
-  isListed,
-  MAX_IN_CONVERSATION,
-  type PersonalDB,
-  setBlocked,
-  setUpPersonal,
-  titleOf,
-} from "./conversations.js";
-import {
-  CatchingUp,
-  CATCHING_UP_NAMESPACE,
-  type CatchingUpDB,
-  setUpCatchingUp,
-} from "./catching-up.js";
-import { muteUntil, parseSubscription } from "./push-input.js";
-import { addDue, endDue, leftDue } from "./push-due.js";
-import { Outgoing } from "./outgoing.js";
 import { outgoingCalls } from "./outgoing-calls.js";
 import { hostsNamed, isKnownAddress, withoutAt } from "./outgoing-place.js";
 import {
@@ -212,8 +211,46 @@ import {
   type OutgoingDB,
   setUpOutgoing,
 } from "./outgoing-store.js";
+import { Outgoing } from "./outgoing.js";
+import {
+  atLeast,
+  can,
+  canPostIn,
+  channelLevel,
+  isMember,
+  type Permission,
+  planBucketAccess,
+  type ServerState,
+  visibleChannelIds,
+} from "./permissions.js";
+import { type PinPlace, Pins, PINS_NAMESPACE, type PinsDB } from "./pins.js";
+import type { Presence } from "./presence.js";
+import {
+  type Looked,
+  looksUpLinks,
+  makePreview,
+  NO_PREVIEW,
+  pictureHeaders,
+  pictureKey,
+  Pictures,
+  type Preview,
+  Previews,
+  PREVIEWS_NAMESPACE,
+  type PreviewsDB,
+  setUpPreviews,
+} from "./previews.js";
+import { ProfileBook } from "./profile-book.js";
+import {
+  formerNames,
+  PROFILES_NAMESPACE,
+  type ProfilesDB,
+  rememberName,
+  setUpProfiles,
+} from "./profile-store.js";
+import { fetchPublic } from "./public-fetch.js";
+import { addDue, endDue, leftDue } from "./push-due.js";
+import { muteUntil, parseSubscription } from "./push-input.js";
 import { isGone, type Posted, PushSender } from "./push-send.js";
-import { ToldBook } from "./told.js";
 import { PushService, serviceOf } from "./push-service.js";
 import {
   devicesOf,
@@ -231,112 +268,20 @@ import {
   setUpPush,
   subscriptionsFor,
   vapidKeys,
-  type Subscription,
 } from "./push-store.js";
-import {
-  clamavConfig,
-  scanBytes,
-  type ClamavConfig,
-  type ScanResult,
-} from "./scan.js";
-import {
-  atLeast,
-  can,
-  canPostIn,
-  channelLevel,
-  visibleChannelIds,
-  isMember,
-  planBucketAccess,
-  type Permission,
-  type ServerState,
-} from "./permissions.js";
-import {
-  PowerChatBot,
-  PowerChatBotAskers,
-  PowerChatComputer,
-  PowerChatComputerCode,
-  PowerChatBotDirectAskers,
-  PowerChatBotFace,
-  PowerChatBotListening,
-  PowerChatBotApp,
-  PowerChatBotAppChangeInput,
-  PowerChatBotChange,
-  PowerChatBotAppChoice,
-  PowerChatBotModel,
-  PowerChatBotProvider,
-  PowerChatBotRun,
-  PowerChatBotTrial,
-  PowerChatBotJob,
-  PowerChatBotJobWhenInput,
-  PowerChatBotWork,
-  PowerChatBotRoom,
-  PowerChatBotTask,
-  PowerChatConversation,
-  PowerChatConversationCall,
-  PowerChatEvent,
-  PowerChatFeatures,
-  PowerChatGifResult,
-  PowerChatMessage,
-  PowerChatLinkPicture,
-  PowerChatLinkPreview,
-  PowerChatMessageLinks,
-  PowerChatMessagePage,
-  PowerChatBanEffect,
-  PowerChatModeration,
-  PowerChatMeetingLine,
-  PowerChatNameKind,
-  PowerChatOwnProfile,
-  PowerChatPin,
-  PowerChatPresenceUser,
-  PowerChatProfiles,
-  PowerChatRecording,
-  PowerChatRecordings,
-  PowerChatMeetingForVault,
-  PowerChatMeetingText,
-  PowerChatMeetingVault,
-  PowerChatSearchResult,
-  PowerChatSeedResult,
-  PowerChatStats,
-  PowerChatPushSettings,
-  PowerChatPushTest,
-  PowerChatUnread,
-  PowerChatVoicePass,
-  PowerChatWebhook,
-  PowerChatWebhookDelivery,
-  PowerChatWebhookFace,
-  PowerChatWebhookSignature,
-} from "./schema.js";
 import {
   firstSeen,
   markRead,
+  noteWriters,
+  placesOf,
   READS_NAMESPACE,
   type ReadsDB,
   setUpReads,
   unreadFor,
-  noteWriters,
-  placesOf,
   unreadInEach,
   visitsWith,
 } from "./reads.js";
-import {
-  answer,
-  answersOf,
-  answersOfAll,
-  deleteRecording,
-  dropOrphans,
-  keepDays,
-  linesOf,
-  record as takeRecordings,
-  recordingById,
-  type RecordingDeps,
-  runningIn,
-  soundOf,
-  startRecording,
-  stopRecording,
-  tidy,
-  transcribe as transcribeRecordings,
-  tryAgain,
-} from "./recording.js";
+import { liveKitRecorder } from "./recorder.js";
 import {
   RECORDING_NAMESPACE,
   type RecordingDB,
@@ -346,15 +291,110 @@ import {
   setUpRecording,
   type VaultRow,
 } from "./recording-store.js";
+import {
+  answer,
+  answersOf,
+  answersOfAll,
+  deleteRecording,
+  dropOrphans,
+  keepDays,
+  linesOf,
+  recordingById,
+  type RecordingDeps,
+  runningIn,
+  soundOf,
+  startRecording,
+  stopRecording,
+  record as takeRecordings,
+  tidy,
+  transcribe as transcribeRecordings,
+  tryAgain,
+} from "./recording.js";
+import {
+  addressName,
+  freeName,
+  RenownSource,
+  renownUrl,
+  shownName,
+  TakenNames,
+} from "./renown.js";
 import { runPage } from "./run-page.js";
+import {
+  clamavConfig,
+  type ClamavConfig,
+  scanBytes,
+  type ScanResult,
+} from "./scan.js";
+import {
+  PowerChatBanEffect,
+  PowerChatBot,
+  PowerChatBotApp,
+  PowerChatBotAppChangeInput,
+  PowerChatBotAppChoice,
+  PowerChatBotAskers,
+  PowerChatBotChange,
+  PowerChatBotDirectAskers,
+  PowerChatBotFace,
+  PowerChatBotJob,
+  PowerChatBotJobWhenInput,
+  PowerChatBotListening,
+  PowerChatBotModel,
+  PowerChatBotProvider,
+  PowerChatBotRoom,
+  PowerChatBotRun,
+  PowerChatBotTask,
+  PowerChatBotTrial,
+  PowerChatBotWork,
+  PowerChatComputer,
+  PowerChatComputerCode,
+  PowerChatConversation,
+  PowerChatConversationCall,
+  PowerChatEvent,
+  PowerChatFeatures,
+  PowerChatGifResult,
+  PowerChatMeetingForVault,
+  PowerChatMeetingLine,
+  PowerChatMeetingText,
+  PowerChatMeetingVault,
+  PowerChatMessage,
+  PowerChatMessageLinks,
+  PowerChatMessagePage,
+  PowerChatModeration,
+  PowerChatNameKind,
+  PowerChatOwnProfile,
+  PowerChatPin,
+  PowerChatPresenceUser,
+  PowerChatProfiles,
+  PowerChatPushSettings,
+  PowerChatPushTest,
+  PowerChatRecording,
+  PowerChatRecordings,
+  PowerChatSearchResult,
+  PowerChatSeedResult,
+  PowerChatStats,
+  PowerChatUnread,
+  PowerChatVoicePass,
+  PowerChatWebhook,
+  PowerChatWebhookDelivery,
+  PowerChatWebhookFace,
+  PowerChatWebhookSignature,
+} from "./schema.js";
+import { CAST, generateMessages } from "./seed-content.js";
+import { objectStorage, storageConfig } from "./storage.js";
 import { summarizedBy, summarizer, summaryConfig } from "./summary.js";
+import { serverTemplate } from "./template.js";
+import {
+  transcribedBy,
+  transcriber,
+  transcriptionConfig,
+} from "./transcribe.js";
 import {
   meetingsFor,
+  noteWorkflow,
+  runs,
   sendOf,
   sendToVault,
   setVault,
-  noteWorkflow,
-  runs,
   shownVault,
   tellVault,
   tendVault,
@@ -363,15 +403,6 @@ import {
   vaultOf,
   workflowOf,
 } from "./vault.js";
-import { liveKitRecorder } from "./recorder.js";
-import { objectStorage, storageConfig } from "./storage.js";
-import {
-  transcribedBy,
-  transcriber,
-  transcriptionConfig,
-} from "./transcribe.js";
-import { CAST, generateMessages } from "./seed-content.js";
-import { serverTemplate } from "./template.js";
 import {
   allRooms,
   callOf,
@@ -390,8 +421,8 @@ import {
   VOICE_NAMESPACE,
   voiceConfig,
   type VoiceDB,
-  type VoiceRight,
   voiceRight,
+  type VoiceRight,
   type VoiceServer,
 } from "./voice.js";
 import { isWebhookAuthor } from "./webhook-author.js";
@@ -401,100 +432,7 @@ import {
   type WebhooksDB,
 } from "./webhook-store.js";
 import { MAX_TAKEN_IN, Webhooks } from "./webhooks.js";
-
-type Clients = Context["clients"];
-type ReadClient = Clients["read"];
-/** What it takes to read a server. */
-type Reads = Pick<ReadClient, "get">;
-type LoadedServer = {
-  id: string;
-  state: ServerState;
-  version: number;
-  /** Only a chat server's: a conversation is changed by its own calls. */
-  document: ChatServerDocument | null;
-  conversation: ConversationState | null;
-};
-/** What it takes to change a document, in a request or without one. */
-type Changing = {
-  read: ReadClient;
-  write: {
-    execute(
-      id: string,
-      branch: string,
-      actions: Parameters<Clients["write"]["execute"]>[2],
-    ): Promise<{ readable: Promise<{ job: unknown }> }>;
-  };
-};
-/** What it takes to store a message, for which a bucket may have to be made. */
-type Storing = {
-  read: ReadClient;
-  write: {
-    execute(...args: Parameters<Changing["write"]["execute"]>): Promise<{
-      jobId: string;
-      written: Promise<unknown>;
-      readable: Promise<{ job: unknown }>;
-    }>;
-    create(
-      document: PHDocument,
-      driveId?: string,
-    ): Promise<{
-      documentId: string;
-      written: Promise<unknown>;
-      readable: Promise<unknown>;
-    }>;
-    isDocumentIdTaken(id: string): Promise<boolean>;
-  };
-};
-type ChatServerDocument = ReturnType<typeof ChatServer.utils.createDocument>;
 type BucketAction = Parameters<Clients["write"]["execute"]>[2][number];
-
-type MessageDto = {
-  id: string;
-  serverId: string;
-  channelId: string;
-  bucketId: string;
-  authorId: string;
-  authorName: string;
-  authorColor: string | null;
-  content: string;
-  createdAt: string;
-  editedAt: string | null;
-  deleted: boolean;
-  replyToId: string | null;
-  reply: ReplyDto | null;
-  reactions: Array<{ emoji: string; count: number; userIds: string[] }>;
-  attachments: AttachmentDto[];
-};
-type ReplyDto = {
-  id: string;
-  authorId: string;
-  authorName: string;
-  authorColor: string | null;
-  content: string;
-  deleted: boolean;
-  attachmentCount: number;
-};
-type MessageRow = {
-  message_id: string;
-  document_id: string;
-  server_id: string;
-  channel_id: string;
-  author_id: string;
-  author_name: string;
-  author_color: string | null;
-  content: string;
-  created_at: string;
-  edited_at: string | null;
-  deleted: boolean;
-  reply_to_id: string | null;
-  attachments: string | null;
-};
-type OpenBucket = {
-  bucketId: string;
-  sequence: number;
-  count: number;
-  capacity: number;
-};
 /** A preview as the app gets it: its picture by a path on this Switchboard. */
 type ShownPreview = Omit<Preview, "picture"> & {
   link: string;
@@ -503,49 +441,6 @@ type ShownPreview = Omit<Preview, "picture"> & {
     | null;
   message: MessageDto | null;
 };
-
-type ChatCache = {
-  /** The archive this process protected and gave its icon. */
-  archiveTended?: string;
-  serverDrives?: Map<string, string>;
-  gifs?: Map<string, { at: number; gifs: GifDto[] }>;
-  gifBudget?: CallBudget;
-  scans?: Map<string, Promise<ScanResult>>;
-  open: Map<string, OpenBucket>;
-  recent: Map<string, MessageDto>;
-  locks: Map<string, Promise<unknown>>;
-  online?: PresenceBook;
-  floors: Map<string, { minMs: number; minSequence: number }>;
-  active?: ActiveWindows;
-  chiming?: ActiveWindows;
-  opened?: ActiveWindows;
-  told?: ToldBook;
-  callReactions?: Pace;
-  /** Calls in conversations, by conversation. */
-  calls?: Map<string, Call>;
-  /** Whose app has asked for calls: it isn't from before there were any. */
-  callAskers?: Set<string>;
-  callStarts?: Pace;
-  pushTests?: Pace;
-  /** Which ids are conversations; the rest are chat servers. */
-  conversationIds?: Map<string, boolean>;
-  conversationStarts?: Pace;
-  /** Previews closed or put back, by who did it. */
-  previewChanges?: Pace;
-  /** Messages pinned or unpinned, by who did it. */
-  pinChanges?: Pace;
-  /** Documents found in the archive drive. */
-  archived?: Set<string>;
-  /** Servers and conversations as the live events of everyone see them. */
-  glances?: Map<string, { at: number; server: Promise<LoadedServer> }>;
-  /** Buckets made just now, which the index may not list yet. */
-  newBuckets?: Map<string, Set<string>>;
-  /** Channels whose grants couldn't all be brought in line. */
-  mirrorAgain?: Map<string, { serverId: string; channelId: string }>;
-};
-
-const CACHE_KEY = Symbol.for("power-chat.cache");
-const RECENT_LIMIT = 5000;
 /** Messages whose links one request may ask about. */
 const MAX_PREVIEWED = 100;
 /** How long such a request waits for sites that answer slowly. */
@@ -568,74 +463,6 @@ const TEST_TTL_SECONDS = 5 * 60;
  */
 const RESUME_PUSHES_AFTER_MS = 20_000;
 const MAX_SEED_PER_CALL = 25_000;
-
-function cache(): ChatCache {
-  const holder = globalThis as { [CACHE_KEY]?: ChatCache };
-  holder[CACHE_KEY] ??= {
-    open: new Map(),
-    recent: new Map(),
-    locks: new Map(),
-    floors: new Map(),
-  };
-  return holder[CACHE_KEY];
-}
-
-/** Who is using which chat, by {@link placeKey}; kept across a code reload. */
-function activeWindows(): ActiveWindows {
-  return (cache().active ??= new ActiveWindows());
-}
-
-/** Devices on which an open window plays its own sound, by {@link deviceKey}. */
-function chimingDevices(): ActiveWindows {
-  return (cache().chiming ??= new ActiveWindows(BACKGROUND_SILENCE_MS));
-}
-
-/** Windows that have a chat open, in use or not, by {@link placeKey}. */
-function openWindows(): ActiveWindows {
-  return (cache().opened ??= new ActiveWindows(BACKGROUND_SILENCE_MS));
-}
-
-/** What told whom of a message, on which device. */
-function told(): ToldBook {
-  return (cache().told ??= new ToldBook());
-}
-
-/** Someone in a server's chat, or with "" in any: they see their conversations. */
-const placeKey = (userId: string, serverId: string) => `${userId}\n${serverId}`;
-/** Someone can only speak for a device they are signed in on. */
-const deviceKey = (userId: string, serverId: string, endpoint: string) =>
-  [userId, serverId, endpoint].join("\n");
-
-function remember(message: MessageDto): void {
-  const recent = cache().recent;
-  recent.delete(message.id);
-  recent.set(message.id, message);
-  if (recent.size > RECENT_LIMIT) {
-    const oldest = recent.keys().next().value;
-    if (oldest !== undefined) recent.delete(oldest);
-  }
-}
-
-/** Runs `task` after every earlier task with the same key. */
-async function withLock<T>(key: string, task: () => Promise<T>): Promise<T> {
-  const locks = cache().locks;
-  const previous = locks.get(key) ?? Promise.resolve();
-  const run = previous.then(task, task);
-  const settled = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  locks.set(key, settled);
-  try {
-    return await run;
-  } finally {
-    if (locks.get(key) === settled) locks.delete(key);
-  }
-}
-
-const now = () => new Date().toISOString();
-const driveName = ({ header }: PHDocument) =>
-  (header.name || header.slug || header.id).slice(0, 255);
 
 /** A member's id as people can check it: a short wallet address, or "a guest". */
 function shortMemberId(id: string): string {
@@ -666,9 +493,8 @@ function nameRefusal(
     ? `“${name}” is already taken in this server by ${shortMemberId(holder.id)}. Pick another name.`
     : undefined;
 }
-const ms = (start: number) =>
-  Math.round((performance.now() - start) * 100) / 100;
 
+/** Where a page of history begins or ends. */
 function encodeCursor(row: { created_at: string; message_id: string }): string {
   return `${row.created_at}|${row.message_id}`;
 }
@@ -676,15 +502,6 @@ function decodeCursor(cursor: string): [string, string] {
   const at = cursor.indexOf("|");
   if (at < 1) throw new GraphQLError("The cursor is not valid.");
   return [cursor.slice(0, at), cursor.slice(at + 1)];
-}
-
-/** Who acts: the signed-in caller when Switchboard knows one, else the client's id. */
-const RENOWN_ADDRESS = /^0x[0-9a-f]{40}$/i;
-
-function rejection(outcome: unknown): Error {
-  return rejectionGraphQLError(
-    outcome as Parameters<typeof rejectionGraphQLError>[0],
-  );
 }
 
 const nameFromRenown = () =>
@@ -700,14 +517,19 @@ const notInCall = () =>
     extensions: { code: "NOT_IN_CALL" },
   });
 
-type Outcome = { kind: string; message?: string };
-function outcomesOf(job: unknown): Outcome[] {
-  const result = (job as { result?: { actions?: Outcome[] } }).result;
-  return result?.actions ?? [];
-}
-
 export class PowerChatApiSubgraph extends Subgraph {
   static override readonly subgraphName = "power-chat-api";
+
+  private parts: Map<string, unknown> | undefined;
+
+  /** A part of the chat, made when it is first asked for. */
+  protected part<T>(name: string, make: () => T): T {
+    const parts = (this.parts ??= new Map<string, unknown>());
+    if (!parts.has(name)) parts.set(name, make());
+    return parts.get(name) as T;
+  }
+
+  // <parts>
 
   // ── reads from the index ────────────────────────────────────────────────
 
@@ -760,7 +582,6 @@ export class PowerChatApiSubgraph extends Subgraph {
     return { banned: new Set(bans.map((ban) => ban.userId)), guests };
   });
 
-  /** Whether this Switchboard knows who is calling. */
   // ── Renown profiles ─────────────────────────────────────────────────────
 
   private profilesDb: Promise<IRelationalDb<ProfilesDB>> | null = null;
@@ -1061,6 +882,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     };
   }
 
+  /** Whether this Switchboard knows who is calling. */
   checksIdentity(): boolean {
     return this.authorizationService.config.policy !== "OPEN";
   }
@@ -2946,6 +2768,11 @@ export class PowerChatApiSubgraph extends Subgraph {
     }, 3000);
     course.timer.unref();
   }
+  /** Leaves the courses where they are, for the next process to go on. */
+  stopTending(): void {
+    for (const { timer } of this.courses.values()) clearTimeout(timer);
+  }
+
   private closed = false;
 
   /** Someone's rights over the recordings of a channel they can see. */
@@ -3979,32 +3806,16 @@ export class PowerChatApiSubgraph extends Subgraph {
   private runPath: string | null = null;
   private answersPath: string | null = null;
 
-  override async onSetup(): Promise<void> {
-    await super.onSetup();
-    clearInterval(this.voiceTimer);
-    this.voiceTimer = setInterval(() => {
-      void this.checkVoice();
-      void this.retryMirrors();
-      this.tendRecordings();
-    }, CHECK_EVERY_MS);
-    this.voiceTimer.unref();
-    clearInterval(this.callTimer);
-    this.callTimer = setInterval(() => this.calls.tick(), 1000);
-    this.callTimer.unref();
-    this.closed = false;
-    clearTimeout(this.resumeTimer);
-    const startedAt = now();
-    this.resumeTimer = setTimeout(() => {
-      void this.resumePushes(startedAt).catch((error: Error) =>
-        console.warn(`[power-chat] couldn't go on notifying: ${error.message}`),
-      );
-    }, RESUME_PUSHES_AFTER_MS);
-    this.resumeTimer.unref();
-    void this.catchUpWithBans();
-    // Every route below asks first whether a ban keeps its caller out.
-    const http = routesBehindTheDoor(this.http, (address, claimed) =>
+  /** Every route asks first whether a ban keeps its caller out. */
+  private behindTheDoor() {
+    return routesBehindTheDoor(this.http, (address, claimed) =>
       this.lockouts.shutOut(this.actorFor(address, claimed)),
     );
+  }
+
+  /** What browsers fetch: recordings, files, the pictures of links, pages. */
+  openForPeople(): void {
+    const http = this.behindTheDoor();
     try {
       const route = http.get(
         "recordings/:recordingId/:line",
@@ -4095,6 +3906,71 @@ export class PowerChatApiSubgraph extends Subgraph {
         `[power-chat] web pages can't run: ${(error as Error).message}`,
       );
     }
+  }
+
+  /** Where services send their answers to messages. */
+  openForAnswers(): void {
+    const http = this.behindTheDoor();
+    try {
+      // Public: a service has no token here. The address is all it needs.
+      const route = http.post(
+        "answers/:token",
+        { auth: "public", body: "raw", maxBodyBytes: MAX_TAKEN_IN },
+        (request, ctx) => this.takeAnswer(request, ctx),
+      );
+      this.routes.push(route);
+      this.answersPath = "/answers";
+    } catch (error) {
+      console.warn(
+        `[power-chat] services can't answer messages: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  /** What an owner's computer calls to be linked and to get its work. */
+  openForComputers(): void {
+    const http = this.behindTheDoor();
+    try {
+      for (const { method, path, options, handler } of computerRoutes(
+        () => this.bots.computers,
+      )) {
+        this.routes.push(http[method](path, options, handler));
+      }
+    } catch (error) {
+      console.warn(
+        `[power-chat] nobody can link a computer: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  /** Takes every route away again. */
+  close(): void {
+    for (const route of this.routes.splice(0)) route.dispose();
+  }
+
+  override async onSetup(): Promise<void> {
+    await super.onSetup();
+    clearInterval(this.voiceTimer);
+    this.voiceTimer = setInterval(() => {
+      void this.checkVoice();
+      void this.retryMirrors();
+      this.tendRecordings();
+    }, CHECK_EVERY_MS);
+    this.voiceTimer.unref();
+    clearInterval(this.callTimer);
+    this.callTimer = setInterval(() => this.calls.tick(), 1000);
+    this.callTimer.unref();
+    this.closed = false;
+    clearTimeout(this.resumeTimer);
+    const startedAt = now();
+    this.resumeTimer = setTimeout(() => {
+      void this.resumePushes(startedAt).catch((error: Error) =>
+        console.warn(`[power-chat] couldn't go on notifying: ${error.message}`),
+      );
+    }, RESUME_PUSHES_AFTER_MS);
+    this.resumeTimer.unref();
+    void this.catchUpWithBans();
+    this.openForPeople();
     try {
       await this.webhooks.start(this.http.webhooks);
     } catch (error) {
@@ -4110,32 +3986,9 @@ export class PowerChatApiSubgraph extends Subgraph {
         `[power-chat] bots' keys can't be kept: ${(error as Error).message}`,
       );
     }
-    try {
-      // Public: a service has no token here. The address is all it needs.
-      const route = http.post(
-        "answers/:token",
-        { auth: "public", body: "raw", maxBodyBytes: MAX_TAKEN_IN },
-        (request, ctx) => this.takeAnswer(request, ctx),
-      );
-      this.routes.push(route);
-      this.answersPath = "/answers";
-    } catch (error) {
-      console.warn(
-        `[power-chat] services can't answer messages: ${(error as Error).message}`,
-      );
-    }
+    this.openForAnswers();
     this.outgoing.start(box);
-    try {
-      for (const { method, path, options, handler } of computerRoutes(
-        () => this.bots.computers,
-      )) {
-        this.routes.push(http[method](path, options, handler));
-      }
-    } catch (error) {
-      console.warn(
-        `[power-chat] nobody can link a computer: ${(error as Error).message}`,
-      );
-    }
+    this.openForComputers();
     try {
       await this.bots.start(box);
     } catch (error) {
@@ -4151,8 +4004,8 @@ export class PowerChatApiSubgraph extends Subgraph {
     clearTimeout(this.resumeTimer);
     this.closed = true;
     this.catchingUp.stop();
-    for (const { timer } of this.courses.values()) clearTimeout(timer);
-    for (const route of this.routes.splice(0)) route.dispose();
+    this.stopTending();
+    this.close();
     await this.webhooks.stop();
     await this.outgoing.stop();
     await this.bots.stop();
@@ -6135,6 +5988,1153 @@ export class PowerChatApiSubgraph extends Subgraph {
     return updated;
   }
 
+  /** A page of a channel, as the caller may see it. */
+  async page(
+    request: Context,
+    args: {
+      serverId: string;
+      channelId: string;
+      before?: string | null | undefined;
+      after?: string | null | undefined;
+      limit?: number | null | undefined;
+      viewerId?: string | null | undefined;
+    },
+  ) {
+    await this.assertCanUseServer(
+      args.serverId,
+      request,
+      this.actor(request, args.viewerId ?? ""),
+      "ANY",
+    );
+    await this.assertCanReadChannel(
+      request.clients.read,
+      args.serverId,
+      args.channelId,
+      this.actor(request, args.viewerId ?? ""),
+    );
+    const start = performance.now();
+    const limit = Math.min(Math.max(args.limit ?? 50, 1), 200);
+    let query = this.index()
+      .selectFrom("messages")
+      .selectAll()
+      .where("channel_id", "=", args.channelId);
+    let rows: MessageRow[];
+    let hasMore = false;
+    let hasNewer = false;
+    if (args.after) {
+      const [at, id] = decodeCursor(args.after);
+      query = query.where((eb) =>
+        eb(eb.refTuple("created_at", "message_id"), ">", eb.tuple(at, id)),
+      );
+      rows = await query
+        .orderBy("created_at", "asc")
+        .orderBy("message_id", "asc")
+        .limit(limit + 1)
+        .execute();
+      hasNewer = rows.length > limit;
+      rows = rows.slice(0, limit);
+      hasMore = true;
+    } else {
+      if (args.before) {
+        const [at, id] = decodeCursor(args.before);
+        query = query.where((eb) =>
+          eb(eb.refTuple("created_at", "message_id"), "<", eb.tuple(at, id)),
+        );
+      }
+      rows = await query
+        .orderBy("created_at", "desc")
+        .orderBy("message_id", "desc")
+        .limit(limit + 1)
+        .execute();
+      // Nothing written yet, or everything lost: not the same.
+      if (
+        rows.length === 0 &&
+        !args.before &&
+        (await isArchiveDeleted(this.archiveReads(request.clients.read)))
+      ) {
+        throw new ArchiveDeletedError(ARCHIVE_DRIVE_SLUG);
+      }
+      hasMore = rows.length > limit;
+      rows = rows.slice(0, limit).reverse();
+    }
+    // A channel's rows all belong to one server; checking them here keeps
+    // the query on the (channel, time, id) index.
+    if (rows.some((row) => row.server_id !== args.serverId)) {
+      throw new GraphQLError("No channel of this server has this id.");
+    }
+    const [messages, totalInChannel, catchingUp] = await Promise.all([
+      this.toDtos(rows),
+      this.channelTotal(args.channelId),
+      // Older pages lack nothing.
+      !args.before && !hasNewer
+        ? this.catchingUp.inChannel(args.channelId)
+        : false,
+    ]);
+    return {
+      messages,
+      hasMore,
+      hasNewer,
+      cursor: rows[0] ? encodeCursor(rows[0]) : null,
+      totalInChannel,
+      tookMs: ms(start),
+      catchingUp,
+    };
+  }
+
+  /** The page of a channel that a message stands on. */
+  async around(
+    request: Context,
+    args: {
+      serverId: string;
+      messageId: string;
+      limit?: number | null | undefined;
+      viewerId?: string | null | undefined;
+    },
+  ) {
+    await this.assertCanUseServer(
+      args.serverId,
+      request,
+      this.actor(request, args.viewerId ?? ""),
+      "ANY",
+    );
+    const start = performance.now();
+    const half = Math.min(Math.max(args.limit ?? 25, 1), 100);
+    const target = await this.index()
+      .selectFrom("messages")
+      .selectAll()
+      .where("message_id", "=", args.messageId)
+      .executeTakeFirst();
+    if (!target || target.server_id !== args.serverId) {
+      throw new GraphQLError("No message of this server has this id.", {
+        extensions: { code: "MESSAGE_NOT_FOUND" },
+      });
+    }
+    await this.assertCanReadChannel(
+      request.clients.read,
+      args.serverId,
+      target.channel_id,
+      this.actor(request, args.viewerId ?? ""),
+    );
+    const tuple = [target.created_at, target.message_id] as const;
+    const [older, newer] = await Promise.all([
+      this.index()
+        .selectFrom("messages")
+        .selectAll()
+        .where("channel_id", "=", target.channel_id)
+        .where((eb) =>
+          eb(eb.refTuple("created_at", "message_id"), "<", eb.tuple(...tuple)),
+        )
+        .orderBy("created_at", "desc")
+        .orderBy("message_id", "desc")
+        .limit(half + 1)
+        .execute(),
+      this.index()
+        .selectFrom("messages")
+        .selectAll()
+        .where("channel_id", "=", target.channel_id)
+        .where((eb) =>
+          eb(eb.refTuple("created_at", "message_id"), ">", eb.tuple(...tuple)),
+        )
+        .orderBy("created_at", "asc")
+        .orderBy("message_id", "asc")
+        .limit(half + 1)
+        .execute(),
+    ]);
+    const rows = [
+      ...older.slice(0, half).reverse(),
+      target,
+      ...newer.slice(0, half),
+    ];
+    const [messages, totalInChannel] = await Promise.all([
+      this.toDtos(rows),
+      this.channelTotal(target.channel_id),
+    ]);
+    return {
+      messages,
+      hasMore: older.length > half,
+      hasNewer: newer.length > half,
+      cursor: rows[0] ? encodeCursor(rows[0]) : null,
+      totalInChannel,
+      tookMs: ms(start),
+      catchingUp: null,
+    };
+  }
+
+  /** Messages with these words, in what the caller may read. */
+  async search(
+    request: Context,
+    args: {
+      serverId: string;
+      query: string;
+      channelId?: string | null | undefined;
+      limit?: number | null | undefined;
+      viewerId?: string | null | undefined;
+    },
+  ) {
+    await this.assertCanUseServer(
+      args.serverId,
+      request,
+      this.actor(request, args.viewerId ?? ""),
+      "ANY",
+    );
+    const start = performance.now();
+    const limit = Math.min(Math.max(args.limit ?? 25, 1), 100);
+    let from: string | undefined;
+    const words: string[] = [];
+    for (const token of args.query.trim().split(/\s+/)) {
+      if (token.toLowerCase().startsWith("from:")) {
+        from = token.slice(5);
+        continue;
+      }
+      const word = token.replace(/[^\p{L}\p{N}_]/gu, "");
+      if (word) words.push(word.toLowerCase());
+    }
+    // Only what they may see is searched.
+    const { visible } = await this.viewOf(
+      request.clients.read,
+      args.serverId,
+      this.actor(request, args.viewerId ?? ""),
+    );
+    const channelIds = args.channelId
+      ? [args.channelId].filter((id) => visible.has(id))
+      : [...visible];
+    if ((words.length === 0 && !from) || channelIds.length === 0) {
+      return {
+        messages: [],
+        total: 0,
+        totalCapped: false,
+        tookMs: ms(start),
+      };
+    }
+    let base = this.index()
+      .selectFrom("messages")
+      .where("server_id", "=", args.serverId)
+      .where("channel_id", "in", channelIds)
+      .where("deleted", "=", false);
+    if (from) base = base.where("author_name", "ilike", `${from}%`);
+    if (words.length) {
+      const tsquery = words.map((w) => `${w}:*`).join(" & ");
+      base = base.where(
+        sql<boolean>`to_tsvector('simple', content) @@ to_tsquery('simple', ${tsquery})`,
+      );
+    }
+    const CAP = 10_000;
+    const [rows, counted] = await Promise.all([
+      base.selectAll().orderBy("created_at", "desc").limit(limit).execute(),
+      base
+        .select("message_id")
+        .limit(CAP + 1)
+        .execute(),
+    ]);
+    return {
+      messages: await this.toDtos(rows),
+      total: Math.min(counted.length, CAP),
+      totalCapped: counted.length > CAP,
+      tookMs: ms(start),
+    };
+  }
+
+  /** How much a server holds, for its overview. */
+  async stats(
+    request: Context,
+    args: {
+      serverId: string;
+      channelId?: string | null | undefined;
+      viewerId?: string | null | undefined;
+    },
+  ) {
+    await this.assertCanUseServer(
+      args.serverId,
+      request,
+      this.actor(request, args.viewerId ?? ""),
+      "ANY",
+    );
+    const { visible } = await this.viewOf(
+      request.clients.read,
+      args.serverId,
+      this.actor(request, args.viewerId ?? ""),
+    );
+    const start = performance.now();
+    const [perChannel, sealed, reactions, recent] = await Promise.all([
+      this.index()
+        .selectFrom("buckets")
+        .select((eb) => [
+          "channel_id",
+          eb.fn.countAll<number>().as("buckets"),
+          eb.fn.sum<number>("message_count").as("messages"),
+        ])
+        .where("server_id", "=", args.serverId)
+        .groupBy("channel_id")
+        .execute(),
+      this.index()
+        .selectFrom("buckets")
+        .select((eb) => eb.fn.countAll<number>().as("count"))
+        .where("server_id", "=", args.serverId)
+        .where("sealed", "=", true)
+        .executeTakeFirst(),
+      this.index()
+        .selectFrom("reactions")
+        .select((eb) => eb.fn.countAll<number>().as("count"))
+        .executeTakeFirst(),
+      (args.channelId
+        ? this.index()
+            .selectFrom("buckets")
+            .selectAll()
+            .where("server_id", "=", args.serverId)
+            .where("channel_id", "=", args.channelId)
+            .orderBy("sequence", "desc")
+            .limit(72)
+        : this.index()
+            .selectFrom("buckets")
+            .selectAll()
+            .where("server_id", "=", args.serverId)
+            .orderBy("opened_at", "desc")
+            .orderBy("sequence", "desc")
+            .limit(160)
+      ).execute(),
+    ]);
+    const channels = perChannel
+      .filter((row) => visible.has(row.channel_id))
+      .map((row) => ({
+        channelId: row.channel_id,
+        buckets: Number(row.buckets),
+        messages: Number(row.messages ?? 0),
+      }));
+    return {
+      serverId: args.serverId,
+      messages: channels.reduce((sum, c) => sum + c.messages, 0),
+      buckets: channels.reduce((sum, c) => sum + c.buckets, 0),
+      sealedBuckets: Number(sealed?.count ?? 0),
+      reactions: Number(reactions?.count ?? 0),
+      bucketCapacity: BUCKET_CAPACITY,
+      channels,
+      recentBuckets: recent
+        .filter((b) => visible.has(b.channel_id))
+        .map((b) => ({
+          id: b.document_id,
+          channelId: b.channel_id,
+          sequence: b.sequence,
+          messageCount: b.message_count,
+          capacity: b.capacity,
+          sealed: b.sealed,
+        })),
+      tookMs: ms(start),
+    };
+  }
+
+  /** Takes a message, stores it, and tells whoever is to hear of it. */
+  async post(
+    request: Context,
+    args: {
+      serverId: string;
+      channelId: string;
+      content: string;
+      authorId: string;
+      authorName: string;
+      authorColor?: string | null | undefined;
+      replyToId?: string | null | undefined;
+      id?: string | null | undefined;
+      attachments?: string | null | undefined;
+    },
+  ) {
+    await this.assertCanUseServer(
+      args.serverId,
+      request,
+      this.actor(request, args.authorId),
+      "ANY",
+    );
+    const clients = request.clients;
+    const actor = this.actor(request, args.authorId);
+    const { state, conversation } = await this.loadServer(
+      clients.read,
+      args.serverId,
+    );
+    if (!isMember(state, actor)) {
+      throw new ForbiddenError("to post on a server you haven't joined");
+    }
+    if (!canPostIn(state, actor, args.channelId)) {
+      throw new ForbiddenError("to post in this channel");
+    }
+    await this.assertNotBlocked(conversation, actor);
+    const channel = state.channels.find((c) => c.id === args.channelId);
+    const member = state.members.find((m) => m.id === actor);
+    if (args.id !== null && args.id !== undefined) {
+      if (!/^[\w-]{8,64}$/.test(args.id)) {
+        throw new GraphQLError(
+          "A message id has 8 to 64 letters, digits, - or _.",
+        );
+      }
+      if (isCallNote(args.id)) {
+        throw new GraphQLError("Only a call can have such an id.");
+      }
+      if (isBotMessageId(args.id)) {
+        throw new GraphQLError("Only a bot can write with such an id.");
+      }
+      const known = await this.findMessage(args.id);
+      // Sent again because the answer got lost: it arrived before.
+      if (
+        known &&
+        known.authorId === actor &&
+        known.serverId === args.serverId &&
+        known.channelId === args.channelId
+      ) {
+        return known;
+      }
+      if (known) throw new GraphQLError("A message with this id exists.");
+    }
+    const reply = args.replyToId
+      ? await this.findMessageIn(args.serverId, args.replyToId)
+      : undefined;
+    // A reply quotes its message, so it stays in that message's
+    // channel: a private channel's text never shows up elsewhere.
+    if (reply && reply.channelId !== args.channelId) {
+      throw new GraphQLError(
+        "You can only reply to a message in the same channel.",
+        { extensions: { code: "REPLY_IN_OTHER_CHANNEL" } },
+      );
+    }
+    let files: ReturnType<typeof parseAttachments>;
+    try {
+      files = parseAttachments(args.attachments);
+    } catch (error) {
+      if (error instanceof AttachmentInputError) {
+        throw new GraphQLError(error.message, {
+          extensions: { code: "INVALID_ATTACHMENT" },
+        });
+      }
+      throw error;
+    }
+    const id = args.id ?? generateId();
+    const createdAt = now();
+    const shown = member
+      ? null
+      : await this.shownAs(request, args.serverId, actor, {
+          name: args.authorName,
+        });
+    const authorName = member?.name ?? shown?.name ?? args.authorName;
+    const authorColor = member?.avatarColor ?? args.authorColor ?? null;
+    const { message, posted } = await this.storeMessage(
+      clients,
+      {
+        id,
+        serverId: args.serverId,
+        channelId: args.channelId,
+        channelName: channel?.name ?? "channel",
+        authorId: actor,
+        authorName,
+        authorColor,
+        content: args.content,
+        createdAt,
+        reply,
+        files,
+        // One with an id of the app's own may have been sent twice.
+        mayBeThere: !!args.id,
+      },
+      conversation,
+    );
+    if (posted) {
+      this.notifyOf(message, state);
+      this.bots.heard(message, state, conversation);
+      this.outgoing.heard(
+        message,
+        conversation !== null,
+        this.vouched(request),
+      );
+    }
+    return message;
+  }
+
+  /** Writes the caller's own message anew. */
+  async edit(
+    request: Context,
+    args: {
+      serverId: string;
+      messageId: string;
+      content: string;
+      actorId: string;
+    },
+  ) {
+    const read = once(request.clients.read);
+    await this.assertCanUseServer(
+      args.serverId,
+      request,
+      this.actor(request, args.actorId),
+      "ANY",
+    );
+    const actor = this.actor(request, args.actorId);
+    await this.requireMember(read, args.serverId, actor);
+    const { conversation } = await this.loadServer(read, args.serverId);
+    await this.assertNotBlocked(conversation, actor);
+    const message = await this.findMessageIn(args.serverId, args.messageId);
+    if (message.authorId !== actor) {
+      throw new ForbiddenError("to edit someone else's message");
+    }
+    if (isCallNote(message.id)) {
+      throw new ForbiddenError("to edit what became of a call");
+    }
+    await this.assertCanReadChannel(
+      read,
+      args.serverId,
+      message.channelId,
+      actor,
+    );
+    return this.applyToMessage(
+      request.clients,
+      message,
+      MessageBucket.actions.editMessage({
+        id: message.id,
+        content: args.content,
+        editedAt: now(),
+      }),
+      "MESSAGE_UPDATED",
+    );
+  }
+
+  /** Deletes a message, and what hangs on it. */
+  async remove(
+    request: Context,
+    args: { serverId: string; messageId: string; actorId: string },
+  ) {
+    await this.assertCanUseServer(
+      args.serverId,
+      request,
+      this.actor(request, args.actorId),
+      "ANY",
+    );
+    const actor = this.actor(request, args.actorId);
+    const state = await this.requireMember(
+      request.clients.read,
+      args.serverId,
+      actor,
+    );
+    const message = await this.findMessageIn(args.serverId, args.messageId);
+    const level = channelLevel(
+      state,
+      actor,
+      state.channels.find((c) => c.id === message.channelId),
+    );
+    const moderates = can(state, actor, "MANAGE_MESSAGES") || level === "ADMIN";
+    if (
+      message.authorId === actor
+        ? !atLeast(level, "READ") && !moderates
+        : !moderates
+    ) {
+      throw new ForbiddenError("to delete this message");
+    }
+    const deleted = await this.applyToMessage(
+      request.clients,
+      message,
+      MessageBucket.actions.deleteMessage({
+        id: message.id,
+        deletedAt: now(),
+      }),
+      "MESSAGE_DELETED",
+    );
+    await this.forgetPreviewsOf(message.id);
+    // Its pin is left out from now on; the row is only tidied up.
+    await this.pins.remove(message.id).catch(() => undefined);
+    await this.bots
+      .messageGone(message.id)
+      .catch((error: Error) =>
+        console.warn(`[power-chat] couldn't end a task: ${error.message}`),
+      );
+    return deleted;
+  }
+
+  /** Adds a reaction, or takes it back. */
+  async react(
+    request: Context,
+    args: {
+      serverId: string;
+      messageId: string;
+      emoji: string;
+      userId: string;
+      add: boolean;
+    },
+  ) {
+    const read = once(request.clients.read);
+    await this.assertCanUseServer(
+      args.serverId,
+      request,
+      this.actor(request, args.userId),
+      "ANY",
+    );
+    const actor = this.actor(request, args.userId);
+    await this.requireMember(read, args.serverId, actor, "ADD_REACTIONS");
+    const { conversation } = await this.loadServer(read, args.serverId);
+    await this.assertNotBlocked(conversation, actor);
+    const message = await this.findMessageIn(args.serverId, args.messageId);
+    await this.assertCanReadChannel(
+      read,
+      args.serverId,
+      message.channelId,
+      actor,
+    );
+    if (args.add && !isEmoji(args.emoji)) {
+      throw new GraphQLError("A reaction is one emoji.", {
+        extensions: { code: "NOT_AN_EMOJI" },
+      });
+    }
+    const input = {
+      messageId: message.id,
+      emoji: args.emoji,
+      userId: actor,
+    };
+    return this.applyToMessage(
+      request.clients,
+      message,
+      args.add
+        ? MessageBucket.actions.addReaction(input)
+        : MessageBucket.actions.removeReaction(input),
+      "MESSAGE_UPDATED",
+    );
+  }
+
+  /** Tells the others that the caller is writing. */
+  async typing(
+    request: Context,
+    args: {
+      serverId: string;
+      channelId: string;
+      userId: string;
+      userName: string;
+    },
+  ) {
+    const read = once(request.clients.read);
+    await this.assertCanUseServer(
+      args.serverId,
+      request,
+      this.actor(request, args.userId),
+      "ANY",
+    );
+    const { state, conversation } = await this.loadServer(read, args.serverId);
+    if (!canPostIn(state, this.actor(request, args.userId), args.channelId)) {
+      return false;
+    }
+    const blocked = await this.assertNotBlocked(
+      conversation,
+      this.actor(request, args.userId),
+    ).then(
+      () => false,
+      () => true,
+    );
+    if (blocked) return false;
+    const shown = await this.shownAs(
+      request,
+      args.serverId,
+      this.actor(request, args.userId),
+      { name: args.userName },
+      read,
+    );
+    publish({
+      kind: "TYPING",
+      serverId: args.serverId,
+      channelId: args.channelId,
+      user: {
+        userId: this.actor(request, args.userId),
+        userName: shown.name,
+        avatarColor: null,
+        voiceChannelId: null,
+        muted: false,
+        lastSeen: now(),
+      },
+      at: now(),
+    });
+    return true;
+  }
+
+  /** Notes that the caller is here, and where; the others are told of a change. */
+  async heartbeat(
+    request: Context,
+    args: {
+      serverId: string;
+      userId: string;
+      userName: string;
+      avatarColor?: string | null | undefined;
+      voiceChannelId?: string | null | undefined;
+      muted?: boolean | null | undefined;
+      hand?: boolean | null | undefined;
+      leaving?: boolean | null | undefined;
+      windowId?: string | null | undefined;
+      active?: boolean | null | undefined;
+      chimes?: string | null | undefined;
+    },
+  ) {
+    const read = once(request.clients.read);
+    // Checks take their time: a report overtaken by a later one of the
+    // same window, such as that it left, no longer counts.
+    const windowId = args.windowId?.slice(0, 64) ?? "";
+    const latest = online().arrived(windowId);
+    await this.assertCanUseServer(
+      args.serverId,
+      request,
+      this.actor(request, args.userId),
+      "ANY",
+    );
+    const people = online();
+    const userId = this.actor(request, args.userId);
+    if (latest() && args.windowId && args.windowId.length <= 64 && userId) {
+      const active = !!args.active && !args.leaving;
+      // In this server's chat, and so with their conversations in view.
+      for (const place of [args.serverId, ""]) {
+        activeWindows().note(
+          placeKey(userId, place),
+          args.windowId,
+          active,
+          Date.now(),
+        );
+        openWindows().note(
+          placeKey(userId, place),
+          args.windowId,
+          !args.leaving,
+          Date.now(),
+        );
+      }
+      if (active) {
+        const { serverId } = args;
+        publish({ kind: "IN_USE", serverId, at: now(), only: userId });
+      }
+      // Sound turned off, or the window is going: forget it first.
+      chimingDevices().end(args.windowId);
+      if (args.chimes && args.chimes.length <= 1024 && !args.leaving) {
+        // For this server's channels, and for conversations.
+        for (const place of [args.serverId, ""]) {
+          chimingDevices().note(
+            deviceKey(userId, place, args.chimes),
+            args.windowId,
+            true,
+            Date.now(),
+          );
+        }
+      }
+    }
+    // Nobody shows up in a voice room they may not enter.
+    const inVoice =
+      args.voiceChannelId && !args.leaving
+        ? await this.mayShowInVoice(
+            request,
+            args.serverId,
+            args.voiceChannelId,
+            userId,
+          )
+        : false;
+    const shown = args.leaving
+      ? null
+      : await this.shownAs(
+          request,
+          args.serverId,
+          userId,
+          {
+            name: args.userName,
+            color: args.avatarColor,
+          },
+          read,
+        );
+    const before = people.of(args.serverId, userId, Date.now());
+    if (!latest()) {
+      return this.presenceFor(read, args.serverId, userId);
+    }
+    if (args.leaving) {
+      people.leave(args.serverId, userId, windowId);
+    } else {
+      const beat = {
+        userId,
+        userName: shown?.name ?? args.userName,
+        avatarColor: shown?.color ?? null,
+        voiceChannelId: inVoice ? (args.voiceChannelId ?? null) : null,
+        muted: args.muted ?? false,
+        hand: args.hand ?? false,
+        windowId,
+      };
+      people.beat(args.serverId, beat, Date.now());
+    }
+    const inCall =
+      inVoice && args.voiceChannelId === callChannelOf(args.serverId);
+    if (inCall || args.leaving) {
+      this.calls.reported(
+        args.serverId,
+        userId,
+        windowId,
+        inCall
+          ? (await this.glance(args.serverId)).conversation?.kind === "DIRECT"
+          : undefined,
+      );
+    }
+    const after = people.of(args.serverId, userId, Date.now());
+    const list = () => this.presenceFor(read, args.serverId, userId);
+    if (!before && !after) return list();
+    if (
+      !before ||
+      !after ||
+      before.voiceChannelId !== after.voiceChannelId ||
+      before.muted !== after.muted ||
+      before.handSince !== after.handSince ||
+      before.userName !== after.userName
+    ) {
+      publish({
+        kind: "PRESENCE",
+        serverId: args.serverId,
+        user: after ?? { ...before, voiceChannelId: null, lastSeen: "" },
+        at: now(),
+      });
+    }
+    return list();
+  }
+
+  /** Makes a chat server of a drive, once. */
+  async ensureServer(
+    request: Context,
+    args: {
+      driveId: string;
+      ownerId: string;
+      ownerName: string;
+      ownerColor?: string | null | undefined;
+    },
+  ) {
+    const drive = await this.assertCanWrite(args.driveId, request);
+    const { read, write } = request.clients;
+    const driveId = await read.resolveIdOrSlug(drive.fetchIdentifier);
+    const owner = this.actor(request, args.ownerId);
+    if (!owner) throw new ForbiddenError("to come as someone else");
+    // One lock per drive, so two people opening a new drive at once
+    // still get one server.
+    return withLock(`drive:${driveId}`, async () => {
+      const driveDoc = await read.get(driveId);
+      // Every open gives the drive the app's tile, unless someone chose
+      // one, and makes sure the archive for its history exists.
+      await this.giveIcon(request.clients, driveDoc, driveIconToSet);
+      await this.archiveDriveId(request.clients).catch((error: Error) => {
+        // Without its archive, chat can store nothing: say so now
+        // rather than on the first message.
+        if (error instanceof ArchiveDeletedError) throw error;
+        console.warn(
+          `[power-chat] couldn't set up the archive drive: ${error.message}`,
+        );
+        throw new GraphQLError(
+          `Power Chat couldn't set up its archive drive (${ARCHIVE_DRIVE_SLUG}): ${error.message}`,
+          { extensions: { code: "ARCHIVE_UNAVAILABLE" } },
+        );
+      });
+      const existing = await read.find({
+        parentId: driveId,
+        type: "powerchat/chat-server",
+      });
+      const first = existing.results
+        .slice()
+        .sort((a, b) =>
+          a.header.createdAtUtcIso.localeCompare(b.header.createdAtUtcIso),
+        )[0];
+      if (first) return first.header.id;
+
+      const driveState = driveDoc.state as { global?: { name?: string } };
+      const name = driveDoc.header.name || driveState.global?.name || "Chat";
+      const document = await read.newDocument("powerchat/chat-server", {
+        name,
+      });
+      const added = await write.drives.addFile(drive.fetchIdentifier, document);
+      await added.readable;
+      const setup = await write.execute(
+        added.documentId,
+        "main",
+        serverTemplate(name, {
+          id: owner,
+          name: await this.nameToJoin(request, owner, args.ownerName).then(
+            (pick) => pick({ members: [] }),
+          ),
+          color: args.ownerColor,
+        }),
+      );
+      await setup.readable;
+      return added.documentId;
+    });
+  }
+
+  /** Has the caller join a server, or brings their name there up to date. */
+  async join(
+    request: Context,
+    args: {
+      serverId: string;
+      userId: string;
+      userName: string;
+      avatarColor?: string | null | undefined;
+      update?: boolean | null | undefined;
+    },
+  ) {
+    await this.assertCanUseServer(
+      args.serverId,
+      request,
+      this.actor(request, args.userId),
+    );
+    const { read, write } = request.clients;
+    const actor = this.actor(request, args.userId);
+    if (!actor) throw new ForbiddenError("to join as someone else");
+    // Open apps ask this often, only to learn that nothing changed.
+    if (args.update === false) {
+      const { state } = await this.loadServer(read, args.serverId);
+      if (isMember(state, actor)) return true;
+    }
+    const nameToJoin = await this.nameToJoin(
+      request,
+      actor,
+      args.userName,
+      args.serverId,
+    );
+    await withLock(`server:${args.serverId}`, async () => {
+      // They may have been banned while waiting.
+      await this.assertCanUseServer(args.serverId, request, actor);
+      const { state, version } = await this.loadServer(read, args.serverId);
+      const known = state.members.find((m) => m.id === actor);
+      if (known && !args.update) {
+        // Nothing to do; a member's profile is the same on all devices.
+        if (
+          args.update === false ||
+          (known.name === args.userName &&
+            (known.avatarColor ?? null) === (args.avatarColor ?? null))
+        ) {
+          return;
+        }
+        // Before 1.4.2, each open device wrote its own over the others'.
+        throw new GraphQLError(
+          "Power Chat was updated. Reload this page to go on.",
+          { extensions: { code: "RELOAD_REQUIRED" } },
+        );
+      }
+      if (known && this.vouched(request)) {
+        const profile = (await this.book.known([actor])).get(actor);
+        if (profile?.name) throw nameFromRenown();
+      }
+      if (
+        known?.name === args.userName &&
+        (known.avatarColor ?? null) === (args.avatarColor ?? null)
+      ) {
+        return;
+      }
+      const name = known ? args.userName : nameToJoin(state);
+      // Said before writing, with who holds the name; the model refuses
+      // it too, should two people take it at once.
+      const refusal = nameRefusal(state, actor, name.trim());
+      if (refusal) {
+        throw new GraphQLError(refusal, {
+          extensions: { code: "NAME_TAKEN" },
+        });
+      }
+      await this.upgradeServer(write, args.serverId, version);
+      const action = isMember(state, actor)
+        ? ChatServer.actions.updateMember({
+            id: actor,
+            name,
+            avatarColor: args.avatarColor ?? undefined,
+          })
+        : ChatServer.actions.addMember({
+            id: actor,
+            name,
+            avatarColor: args.avatarColor ?? null,
+            joinedAt: now(),
+          });
+      const handle = await write.execute(args.serverId, "main", [action]);
+      const { job } = await handle.readable;
+      const outcome = outcomesOf(job)[0];
+      if (outcome && outcome.kind !== "applied") throw rejection(outcome);
+      if (!known) await this.welcomed(actor);
+      if (known && known.name !== name && this.vouched(request)) {
+        await rememberName(
+          await this.profiles(),
+          args.serverId,
+          actor,
+          known.name,
+          Date.now(),
+        );
+      }
+      serverUpdated(args.serverId);
+    });
+    await this.renameInConversations(request.clients, args.serverId, actor);
+    return true;
+  }
+
+  /** Changes a server's settings, channels, roles and members. */
+  async manage(
+    request: Context,
+    args: { serverId: string; actorId: string; actions: string },
+  ) {
+    await this.assertCanUseServer(
+      args.serverId,
+      request,
+      this.actor(request, args.actorId),
+    );
+    const actor = this.actor(request, args.actorId);
+    const state = await this.requireMember(
+      request.clients.read,
+      args.serverId,
+      actor,
+    );
+    const parsed = parseManageActions(args.actions);
+    this.assertVouchedFor(request, state);
+    const restyled = parsed
+      .filter(({ type }) => type === "UPDATE_MEMBER")
+      .map(({ input }) => String(input.id));
+    if (restyled.length > 0 && this.checksIdentity()) {
+      const known = await this.book.known(restyled);
+      if ([...known.values()].some((p) => p.name)) throw nameFromRenown();
+    }
+    await this.applyManage(request.clients, args.serverId, actor, parsed);
+    return true;
+  }
+
+  /** Who is banned from a server, and what guests may do there. */
+  async overview(
+    request: Context,
+    args: { serverId: string; actorId: string },
+  ) {
+    const { actor } = await this.moderator(
+      request,
+      args.serverId,
+      args.actorId,
+    );
+    const db = await this.moderation();
+    const bans = await bansOf(db, args.serverId);
+    const { read } = request.clients;
+    const onDrive = await Promise.all(
+      bans.map((ban) => this.onDrive(read, args.serverId, actor, ban.userId)),
+    );
+    const otherWays = await Promise.all(
+      bans.map(async (ban, i) => {
+        const target = onDrive[i]?.target;
+        // Where the drive itself lets them in, that is what is said.
+        return target && !target.open && effectOn(target) === "NONE"
+          ? this.anotherWayIn(args.serverId, ban.userId)
+          : false;
+      }),
+    );
+    return {
+      bans: bans.map((ban, i) => {
+        const still = onDrive[i] && effectOn(onDrive[i].target);
+        return {
+          ...ban,
+          // What a ban from before 1.17.0 left them, or someone gave
+          // them since.
+          driveAccess: still === "TAKEN" ? onDrive[i]?.target.level : null,
+          driveStays:
+            still === "STAYS_OWNER" || still === "STAYS_SWITCHBOARD"
+              ? still
+              : null,
+          otherWay: otherWays[i],
+          givesBack: ban.driveLevel,
+        };
+      }),
+      guests: await guestsAllowed(db, args.serverId),
+      checksIdentity: this.checksIdentity(),
+    };
+  }
+
+  /** Notes how far the caller has read. */
+  async markSeen(
+    request: Context,
+    args: {
+      serverId: string;
+      channelId: string;
+      at?: string | null | undefined;
+      viewerId?: string | null | undefined;
+    },
+  ) {
+    await this.assertCanUseServer(
+      args.serverId,
+      request,
+      this.actor(request, args.viewerId ?? ""),
+      "ANY",
+    );
+    const viewer = this.actor(request, args.viewerId ?? "");
+    if (!viewer) return false;
+    await this.assertCanReadChannel(
+      request.clients.read,
+      args.serverId,
+      args.channelId,
+      viewer,
+    );
+    const at =
+      args.at && !Number.isNaN(Date.parse(args.at)) && args.at.length <= 32
+        ? args.at
+        : now();
+    await markRead(await this.reads(), {
+      serverId: args.serverId,
+      channelId: args.channelId,
+      userId: viewer,
+      at,
+    });
+    const { serverId, channelId } = args;
+    publish({ kind: "READ", serverId, channelId, at, only: viewer });
+    return true;
+  }
+
+  /** Fills a server with messages, to try it out. */
+  async seed(
+    request: Context,
+    args: { serverId: string; count: number; actorId: string },
+  ) {
+    await this.assertCanUseServer(
+      args.serverId,
+      request,
+      this.actor(request, args.actorId),
+    );
+    const start = performance.now();
+    const clients = request.clients;
+    const actor = this.actor(request, args.actorId);
+    const { state } = await this.loadServer(clients.read, args.serverId);
+    if (!can(state, actor, "MANAGE_SERVER")) {
+      throw new ForbiddenError("to seed history without MANAGE_SERVER");
+    }
+    await this.ensureCast(clients, args.serverId, state);
+    const channels = state.channels.filter((c) => c.kind !== "VOICE");
+    if (channels.length === 0) {
+      return { written: 0, buckets: 0, tookMs: ms(start) };
+    }
+    const total = Math.min(Math.max(args.count, 0), MAX_SEED_PER_CALL);
+    // Seed the template's channels only, so channels people add stay
+    // theirs; a server without them gets every text channel seeded.
+    const known = channels.map((c) => SEED_WEIGHTS[c.name] ?? 0);
+    const weights = known.some((w) => w > 0) ? known : channels.map(() => 1);
+    const weightSum = weights.reduce((a, b) => a + b, 0);
+    const plan = channels.map((channel, i) => ({
+      channel,
+      count: Math.floor((total * weights[i]) / weightSum),
+    }));
+    // Rounding leftovers go to the busiest channel, never to one
+    // that gets no history.
+    const leftover = total - plan.reduce((sum, p) => sum + p.count, 0);
+    const busiest = weights.indexOf(Math.max(...weights));
+    plan[busiest].count += leftover;
+    let buckets = 0;
+    const jobs: Array<() => Promise<void>> = [];
+    for (const { channel, count } of plan) {
+      if (count <= 0) continue;
+      const floor = await this.channelFloor(channel.id);
+      const messages = generateMessages(
+        channel.name,
+        count,
+        floor.minMs - 60_000,
+        generateId,
+      );
+      const chunks: (typeof messages)[] = [];
+      for (let end = messages.length; end > 0; end -= BUCKET_CAPACITY) {
+        chunks.push(messages.slice(Math.max(0, end - BUCKET_CAPACITY), end));
+      }
+      let sequence = floor.minSequence;
+      for (const chunk of chunks) {
+        sequence -= 1;
+        const seq = sequence;
+        buckets += 1;
+        jobs.push(() =>
+          this.writeSealedBucket(clients, args.serverId, channel, seq, chunk),
+        );
+      }
+      cache().floors.set(channel.id, {
+        minMs: Date.parse(messages[0].createdAt),
+        minSequence: sequence,
+      });
+    }
+    await runPool(jobs, 2);
+    return { written: total, buckets, tookMs: ms(start) };
+  }
+
   // ── schema ──────────────────────────────────────────────────────────────
 
   static override getSchema(
@@ -6158,98 +7158,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           }),
         },
         type: ph.ref(PowerChatMessagePage, { required: true }),
-        resolve: async ({ args, request, subgraph }) => {
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.viewerId ?? ""),
-            "ANY",
-          );
-          await subgraph.assertCanReadChannel(
-            request.clients.read,
-            args.serverId,
-            args.channelId,
-            subgraph.actor(request, args.viewerId ?? ""),
-          );
-          const start = performance.now();
-          const limit = Math.min(Math.max(args.limit ?? 50, 1), 200);
-          let query = subgraph
-            .index()
-            .selectFrom("messages")
-            .selectAll()
-            .where("channel_id", "=", args.channelId);
-          let rows: MessageRow[];
-          let hasMore = false;
-          let hasNewer = false;
-          if (args.after) {
-            const [at, id] = decodeCursor(args.after);
-            query = query.where((eb) =>
-              eb(
-                eb.refTuple("created_at", "message_id"),
-                ">",
-                eb.tuple(at, id),
-              ),
-            );
-            rows = await query
-              .orderBy("created_at", "asc")
-              .orderBy("message_id", "asc")
-              .limit(limit + 1)
-              .execute();
-            hasNewer = rows.length > limit;
-            rows = rows.slice(0, limit);
-            hasMore = true;
-          } else {
-            if (args.before) {
-              const [at, id] = decodeCursor(args.before);
-              query = query.where((eb) =>
-                eb(
-                  eb.refTuple("created_at", "message_id"),
-                  "<",
-                  eb.tuple(at, id),
-                ),
-              );
-            }
-            rows = await query
-              .orderBy("created_at", "desc")
-              .orderBy("message_id", "desc")
-              .limit(limit + 1)
-              .execute();
-            // Nothing written yet, or everything lost: not the same.
-            if (
-              rows.length === 0 &&
-              !args.before &&
-              (await isArchiveDeleted(
-                subgraph.archiveReads(request.clients.read),
-              ))
-            ) {
-              throw new ArchiveDeletedError(ARCHIVE_DRIVE_SLUG);
-            }
-            hasMore = rows.length > limit;
-            rows = rows.slice(0, limit).reverse();
-          }
-          // A channel's rows all belong to one server; checking them here keeps
-          // the query on the (channel, time, id) index.
-          if (rows.some((row) => row.server_id !== args.serverId)) {
-            throw new GraphQLError("No channel of this server has this id.");
-          }
-          const [messages, totalInChannel, catchingUp] = await Promise.all([
-            subgraph.toDtos(rows),
-            subgraph.channelTotal(args.channelId),
-            // Older pages lack nothing.
-            !args.before && !hasNewer
-              ? subgraph.catchingUp.inChannel(args.channelId)
-              : false,
-          ]);
-          return {
-            messages,
-            hasMore,
-            hasNewer,
-            cursor: rows[0] ? encodeCursor(rows[0]) : null,
-            totalInChannel,
-            tookMs: ms(start),
-            catchingUp,
-          };
-        },
+        resolve: ({ args, request, subgraph }) => subgraph.page(request, args),
       }),
 
       schema.query("powerChatAround", {
@@ -6264,86 +7173,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           }),
         },
         type: ph.ref(PowerChatMessagePage, { required: true }),
-        resolve: async ({ args, request, subgraph }) => {
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.viewerId ?? ""),
-            "ANY",
-          );
-          const start = performance.now();
-          const half = Math.min(Math.max(args.limit ?? 25, 1), 100);
-          const target = await subgraph
-            .index()
-            .selectFrom("messages")
-            .selectAll()
-            .where("message_id", "=", args.messageId)
-            .executeTakeFirst();
-          if (!target || target.server_id !== args.serverId) {
-            throw new GraphQLError("No message of this server has this id.", {
-              extensions: { code: "MESSAGE_NOT_FOUND" },
-            });
-          }
-          await subgraph.assertCanReadChannel(
-            request.clients.read,
-            args.serverId,
-            target.channel_id,
-            subgraph.actor(request, args.viewerId ?? ""),
-          );
-          const tuple = [target.created_at, target.message_id] as const;
-          const [older, newer] = await Promise.all([
-            subgraph
-              .index()
-              .selectFrom("messages")
-              .selectAll()
-              .where("channel_id", "=", target.channel_id)
-              .where((eb) =>
-                eb(
-                  eb.refTuple("created_at", "message_id"),
-                  "<",
-                  eb.tuple(...tuple),
-                ),
-              )
-              .orderBy("created_at", "desc")
-              .orderBy("message_id", "desc")
-              .limit(half + 1)
-              .execute(),
-            subgraph
-              .index()
-              .selectFrom("messages")
-              .selectAll()
-              .where("channel_id", "=", target.channel_id)
-              .where((eb) =>
-                eb(
-                  eb.refTuple("created_at", "message_id"),
-                  ">",
-                  eb.tuple(...tuple),
-                ),
-              )
-              .orderBy("created_at", "asc")
-              .orderBy("message_id", "asc")
-              .limit(half + 1)
-              .execute(),
-          ]);
-          const rows = [
-            ...older.slice(0, half).reverse(),
-            target,
-            ...newer.slice(0, half),
-          ];
-          const [messages, totalInChannel] = await Promise.all([
-            subgraph.toDtos(rows),
-            subgraph.channelTotal(target.channel_id),
-          ]);
-          return {
-            messages,
-            hasMore: older.length > half,
-            hasNewer: newer.length > half,
-            cursor: rows[0] ? encodeCursor(rows[0]) : null,
-            totalInChannel,
-            tookMs: ms(start),
-            catchingUp: null,
-          };
-        },
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.around(request, args),
       }),
 
       schema.query("powerChatSearch", {
@@ -6360,74 +7191,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           }),
         },
         type: ph.ref(PowerChatSearchResult, { required: true }),
-        resolve: async ({ args, request, subgraph }) => {
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.viewerId ?? ""),
-            "ANY",
-          );
-          const start = performance.now();
-          const limit = Math.min(Math.max(args.limit ?? 25, 1), 100);
-          let from: string | undefined;
-          const words: string[] = [];
-          for (const token of args.query.trim().split(/\s+/)) {
-            if (token.toLowerCase().startsWith("from:")) {
-              from = token.slice(5);
-              continue;
-            }
-            const word = token.replace(/[^\p{L}\p{N}_]/gu, "");
-            if (word) words.push(word.toLowerCase());
-          }
-          // Only what they may see is searched.
-          const { visible } = await subgraph.viewOf(
-            request.clients.read,
-            args.serverId,
-            subgraph.actor(request, args.viewerId ?? ""),
-          );
-          const channelIds = args.channelId
-            ? [args.channelId].filter((id) => visible.has(id))
-            : [...visible];
-          if ((words.length === 0 && !from) || channelIds.length === 0) {
-            return {
-              messages: [],
-              total: 0,
-              totalCapped: false,
-              tookMs: ms(start),
-            };
-          }
-          let base = subgraph
-            .index()
-            .selectFrom("messages")
-            .where("server_id", "=", args.serverId)
-            .where("channel_id", "in", channelIds)
-            .where("deleted", "=", false);
-          if (from) base = base.where("author_name", "ilike", `${from}%`);
-          if (words.length) {
-            const tsquery = words.map((w) => `${w}:*`).join(" & ");
-            base = base.where(
-              sql<boolean>`to_tsvector('simple', content) @@ to_tsquery('simple', ${tsquery})`,
-            );
-          }
-          const CAP = 10_000;
-          const [rows, counted] = await Promise.all([
-            base
-              .selectAll()
-              .orderBy("created_at", "desc")
-              .limit(limit)
-              .execute(),
-            base
-              .select("message_id")
-              .limit(CAP + 1)
-              .execute(),
-          ]);
-          return {
-            messages: await subgraph.toDtos(rows),
-            total: Math.min(counted.length, CAP),
-            totalCapped: counted.length > CAP,
-            tookMs: ms(start),
-          };
-        },
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.search(request, args),
       }),
 
       schema.query("powerChatStats", {
@@ -6441,90 +7206,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           }),
         },
         type: ph.ref(PowerChatStats, { required: true }),
-        resolve: async ({ args, request, subgraph }) => {
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.viewerId ?? ""),
-            "ANY",
-          );
-          const { visible } = await subgraph.viewOf(
-            request.clients.read,
-            args.serverId,
-            subgraph.actor(request, args.viewerId ?? ""),
-          );
-          const start = performance.now();
-          const [perChannel, sealed, reactions, recent] = await Promise.all([
-            subgraph
-              .index()
-              .selectFrom("buckets")
-              .select((eb) => [
-                "channel_id",
-                eb.fn.countAll<number>().as("buckets"),
-                eb.fn.sum<number>("message_count").as("messages"),
-              ])
-              .where("server_id", "=", args.serverId)
-              .groupBy("channel_id")
-              .execute(),
-            subgraph
-              .index()
-              .selectFrom("buckets")
-              .select((eb) => eb.fn.countAll<number>().as("count"))
-              .where("server_id", "=", args.serverId)
-              .where("sealed", "=", true)
-              .executeTakeFirst(),
-            subgraph
-              .index()
-              .selectFrom("reactions")
-              .select((eb) => eb.fn.countAll<number>().as("count"))
-              .executeTakeFirst(),
-            (args.channelId
-              ? subgraph
-                  .index()
-                  .selectFrom("buckets")
-                  .selectAll()
-                  .where("server_id", "=", args.serverId)
-                  .where("channel_id", "=", args.channelId)
-                  .orderBy("sequence", "desc")
-                  .limit(72)
-              : subgraph
-                  .index()
-                  .selectFrom("buckets")
-                  .selectAll()
-                  .where("server_id", "=", args.serverId)
-                  .orderBy("opened_at", "desc")
-                  .orderBy("sequence", "desc")
-                  .limit(160)
-            ).execute(),
-          ]);
-          const channels = perChannel
-            .filter((row) => visible.has(row.channel_id))
-            .map((row) => ({
-              channelId: row.channel_id,
-              buckets: Number(row.buckets),
-              messages: Number(row.messages ?? 0),
-            }));
-          return {
-            serverId: args.serverId,
-            messages: channels.reduce((sum, c) => sum + c.messages, 0),
-            buckets: channels.reduce((sum, c) => sum + c.buckets, 0),
-            sealedBuckets: Number(sealed?.count ?? 0),
-            reactions: Number(reactions?.count ?? 0),
-            bucketCapacity: BUCKET_CAPACITY,
-            channels,
-            recentBuckets: recent
-              .filter((b) => visible.has(b.channel_id))
-              .map((b) => ({
-                id: b.document_id,
-                channelId: b.channel_id,
-                sequence: b.sequence,
-                messageCount: b.message_count,
-                capacity: b.capacity,
-                sealed: b.sealed,
-              })),
-            tookMs: ms(start),
-          };
-        },
+        resolve: ({ args, request, subgraph }) => subgraph.stats(request, args),
       }),
 
       schema.query("powerChatPreviews", {
@@ -7947,37 +8629,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           }),
         },
         type: ph.Boolean({ required: true }),
-        resolve: async ({ args, request, subgraph }) => {
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.viewerId ?? ""),
-            "ANY",
-          );
-          const viewer = subgraph.actor(request, args.viewerId ?? "");
-          if (!viewer) return false;
-          await subgraph.assertCanReadChannel(
-            request.clients.read,
-            args.serverId,
-            args.channelId,
-            viewer,
-          );
-          const at =
-            args.at &&
-            !Number.isNaN(Date.parse(args.at)) &&
-            args.at.length <= 32
-              ? args.at
-              : now();
-          await markRead(await subgraph.reads(), {
-            serverId: args.serverId,
-            channelId: args.channelId,
-            userId: viewer,
-            at,
-          });
-          const { serverId, channelId } = args;
-          publish({ kind: "READ", serverId, channelId, at, only: viewer });
-          return true;
-        },
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.markSeen(request, args),
       }),
 
       schema.query("powerChatPresence", {
@@ -8018,72 +8671,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           ownerColor: ph.String(),
         },
         type: ph.String({ required: true }),
-        resolve: async ({ args, request, subgraph }) => {
-          const drive = await subgraph.assertCanWrite(args.driveId, request);
-          const { read, write } = request.clients;
-          const driveId = await read.resolveIdOrSlug(drive.fetchIdentifier);
-          const owner = subgraph.actor(request, args.ownerId);
-          if (!owner) throw new ForbiddenError("to come as someone else");
-          // One lock per drive, so two people opening a new drive at once
-          // still get one server.
-          return withLock(`drive:${driveId}`, async () => {
-            const driveDoc = await read.get(driveId);
-            // Every open gives the drive the app's tile, unless someone chose
-            // one, and makes sure the archive for its history exists.
-            await subgraph.giveIcon(request.clients, driveDoc, driveIconToSet);
-            await subgraph
-              .archiveDriveId(request.clients)
-              .catch((error: Error) => {
-                // Without its archive, chat can store nothing: say so now
-                // rather than on the first message.
-                if (error instanceof ArchiveDeletedError) throw error;
-                console.warn(
-                  `[power-chat] couldn't set up the archive drive: ${error.message}`,
-                );
-                throw new GraphQLError(
-                  `Power Chat couldn't set up its archive drive (${ARCHIVE_DRIVE_SLUG}): ${error.message}`,
-                  { extensions: { code: "ARCHIVE_UNAVAILABLE" } },
-                );
-              });
-            const existing = await read.find({
-              parentId: driveId,
-              type: "powerchat/chat-server",
-            });
-            const first = existing.results
-              .slice()
-              .sort((a, b) =>
-                a.header.createdAtUtcIso.localeCompare(
-                  b.header.createdAtUtcIso,
-                ),
-              )[0];
-            if (first) return first.header.id;
-
-            const driveState = driveDoc.state as { global?: { name?: string } };
-            const name =
-              driveDoc.header.name || driveState.global?.name || "Chat";
-            const document = await read.newDocument("powerchat/chat-server", {
-              name,
-            });
-            const added = await write.drives.addFile(
-              drive.fetchIdentifier,
-              document,
-            );
-            await added.readable;
-            const setup = await write.execute(
-              added.documentId,
-              "main",
-              serverTemplate(name, {
-                id: owner,
-                name: await subgraph
-                  .nameToJoin(request, owner, args.ownerName)
-                  .then((pick) => pick({ members: [] })),
-                color: args.ownerColor,
-              }),
-            );
-            await setup.readable;
-            return added.documentId;
-          });
-        },
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.ensureServer(request, args),
       }),
 
       schema.mutation("powerChatJoin", {
@@ -8099,104 +8688,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           }),
         },
         type: ph.Boolean({ required: true }),
-        resolve: async ({ args, request, subgraph }) => {
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.userId),
-          );
-          const { read, write } = request.clients;
-          const actor = subgraph.actor(request, args.userId);
-          if (!actor) throw new ForbiddenError("to join as someone else");
-          // Open apps ask this often, only to learn that nothing changed.
-          if (args.update === false) {
-            const { state } = await subgraph.loadServer(read, args.serverId);
-            if (isMember(state, actor)) return true;
-          }
-          const nameToJoin = await subgraph.nameToJoin(
-            request,
-            actor,
-            args.userName,
-            args.serverId,
-          );
-          await withLock(`server:${args.serverId}`, async () => {
-            // They may have been banned while waiting.
-            await subgraph.assertCanUseServer(args.serverId, request, actor);
-            const { state, version } = await subgraph.loadServer(
-              read,
-              args.serverId,
-            );
-            const known = state.members.find((m) => m.id === actor);
-            if (known && !args.update) {
-              // Nothing to do; a member's profile is the same on all devices.
-              if (
-                args.update === false ||
-                (known.name === args.userName &&
-                  (known.avatarColor ?? null) === (args.avatarColor ?? null))
-              ) {
-                return;
-              }
-              // Before 1.4.2, each open device wrote its own over the others'.
-              throw new GraphQLError(
-                "Power Chat was updated. Reload this page to go on.",
-                { extensions: { code: "RELOAD_REQUIRED" } },
-              );
-            }
-            if (known && subgraph.vouched(request)) {
-              const profile = (await subgraph.book.known([actor])).get(actor);
-              if (profile?.name) throw nameFromRenown();
-            }
-            if (
-              known?.name === args.userName &&
-              (known.avatarColor ?? null) === (args.avatarColor ?? null)
-            ) {
-              return;
-            }
-            const name = known ? args.userName : nameToJoin(state);
-            // Said before writing, with who holds the name; the model refuses
-            // it too, should two people take it at once.
-            const refusal = nameRefusal(state, actor, name.trim());
-            if (refusal) {
-              throw new GraphQLError(refusal, {
-                extensions: { code: "NAME_TAKEN" },
-              });
-            }
-            await subgraph.upgradeServer(write, args.serverId, version);
-            const action = isMember(state, actor)
-              ? ChatServer.actions.updateMember({
-                  id: actor,
-                  name,
-                  avatarColor: args.avatarColor ?? undefined,
-                })
-              : ChatServer.actions.addMember({
-                  id: actor,
-                  name,
-                  avatarColor: args.avatarColor ?? null,
-                  joinedAt: now(),
-                });
-            const handle = await write.execute(args.serverId, "main", [action]);
-            const { job } = await handle.readable;
-            const outcome = outcomesOf(job)[0];
-            if (outcome && outcome.kind !== "applied") throw rejection(outcome);
-            if (!known) await subgraph.welcomed(actor);
-            if (known && known.name !== name && subgraph.vouched(request)) {
-              await rememberName(
-                await subgraph.profiles(),
-                args.serverId,
-                actor,
-                known.name,
-                Date.now(),
-              );
-            }
-            serverUpdated(args.serverId);
-          });
-          await subgraph.renameInConversations(
-            request.clients,
-            args.serverId,
-            actor,
-          );
-          return true;
-        },
+        resolve: ({ args, request, subgraph }) => subgraph.join(request, args),
       }),
 
       schema.mutation("powerChatChooseName", {
@@ -8235,35 +8727,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           actions: ph.String({ required: true }),
         },
         type: ph.Boolean({ required: true }),
-        resolve: async ({ args, request, subgraph }) => {
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.actorId),
-          );
-          const actor = subgraph.actor(request, args.actorId);
-          const state = await subgraph.requireMember(
-            request.clients.read,
-            args.serverId,
-            actor,
-          );
-          const parsed = parseManageActions(args.actions);
-          subgraph.assertVouchedFor(request, state);
-          const restyled = parsed
-            .filter(({ type }) => type === "UPDATE_MEMBER")
-            .map(({ input }) => String(input.id));
-          if (restyled.length > 0 && subgraph.checksIdentity()) {
-            const known = await subgraph.book.known(restyled);
-            if ([...known.values()].some((p) => p.name)) throw nameFromRenown();
-          }
-          await subgraph.applyManage(
-            request.clients,
-            args.serverId,
-            actor,
-            parsed,
-          );
-          return true;
-        },
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.manage(request, args),
       }),
 
       schema.query("powerChatModeration", {
@@ -8274,50 +8739,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           actorId: ph.String({ required: true }),
         },
         type: ph.ref(PowerChatModeration, { required: true }),
-        resolve: async ({ args, request, subgraph }) => {
-          const { actor } = await subgraph.moderator(
-            request,
-            args.serverId,
-            args.actorId,
-          );
-          const db = await subgraph.moderation();
-          const bans = await bansOf(db, args.serverId);
-          const { read } = request.clients;
-          const onDrive = await Promise.all(
-            bans.map((ban) =>
-              subgraph.onDrive(read, args.serverId, actor, ban.userId),
-            ),
-          );
-          const otherWays = await Promise.all(
-            bans.map(async (ban, i) => {
-              const target = onDrive[i]?.target;
-              // Where the drive itself lets them in, that is what is said.
-              return target && !target.open && effectOn(target) === "NONE"
-                ? subgraph.anotherWayIn(args.serverId, ban.userId)
-                : false;
-            }),
-          );
-          return {
-            bans: bans.map((ban, i) => {
-              const still = onDrive[i] && effectOn(onDrive[i].target);
-              return {
-                ...ban,
-                // What a ban from before 1.17.0 left them, or someone gave
-                // them since.
-                driveAccess:
-                  still === "TAKEN" ? onDrive[i]?.target.level : null,
-                driveStays:
-                  still === "STAYS_OWNER" || still === "STAYS_SWITCHBOARD"
-                    ? still
-                    : null,
-                otherWay: otherWays[i],
-                givesBack: ban.driveLevel,
-              };
-            }),
-            guests: await guestsAllowed(db, args.serverId),
-            checksIdentity: subgraph.checksIdentity(),
-          };
-        },
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.overview(request, args),
       }),
 
       schema.query("powerChatBanEffect", {
@@ -8478,113 +8901,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           }),
         },
         type: ph.ref(PowerChatMessage, { required: true }),
-        resolve: async ({ args, request, subgraph }) => {
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.authorId),
-            "ANY",
-          );
-          const clients = request.clients;
-          const actor = subgraph.actor(request, args.authorId);
-          const { state, conversation } = await subgraph.loadServer(
-            clients.read,
-            args.serverId,
-          );
-          if (!isMember(state, actor)) {
-            throw new ForbiddenError("to post on a server you haven't joined");
-          }
-          if (!canPostIn(state, actor, args.channelId)) {
-            throw new ForbiddenError("to post in this channel");
-          }
-          await subgraph.assertNotBlocked(conversation, actor);
-          const channel = state.channels.find((c) => c.id === args.channelId);
-          const member = state.members.find((m) => m.id === actor);
-          if (args.id !== null && args.id !== undefined) {
-            if (!/^[\w-]{8,64}$/.test(args.id)) {
-              throw new GraphQLError(
-                "A message id has 8 to 64 letters, digits, - or _.",
-              );
-            }
-            if (isCallNote(args.id)) {
-              throw new GraphQLError("Only a call can have such an id.");
-            }
-            if (isBotMessageId(args.id)) {
-              throw new GraphQLError("Only a bot can write with such an id.");
-            }
-            const known = await subgraph.findMessage(args.id);
-            // Sent again because the answer got lost: it arrived before.
-            if (
-              known &&
-              known.authorId === actor &&
-              known.serverId === args.serverId &&
-              known.channelId === args.channelId
-            ) {
-              return known;
-            }
-            if (known) throw new GraphQLError("A message with this id exists.");
-          }
-          const reply = args.replyToId
-            ? await subgraph.findMessageIn(args.serverId, args.replyToId)
-            : undefined;
-          // A reply quotes its message, so it stays in that message's
-          // channel: a private channel's text never shows up elsewhere.
-          if (reply && reply.channelId !== args.channelId) {
-            throw new GraphQLError(
-              "You can only reply to a message in the same channel.",
-              { extensions: { code: "REPLY_IN_OTHER_CHANNEL" } },
-            );
-          }
-          let files: ReturnType<typeof parseAttachments>;
-          try {
-            files = parseAttachments(args.attachments);
-          } catch (error) {
-            if (error instanceof AttachmentInputError) {
-              throw new GraphQLError(error.message, {
-                extensions: { code: "INVALID_ATTACHMENT" },
-              });
-            }
-            throw error;
-          }
-          const id = args.id ?? generateId();
-          const createdAt = now();
-          const shown = member
-            ? null
-            : await subgraph.shownAs(request, args.serverId, actor, {
-                name: args.authorName,
-              });
-          const authorName = member?.name ?? shown?.name ?? args.authorName;
-          const authorColor = member?.avatarColor ?? args.authorColor ?? null;
-          const { message, posted } = await subgraph.storeMessage(
-            clients,
-            {
-              id,
-              serverId: args.serverId,
-              channelId: args.channelId,
-              channelName: channel?.name ?? "channel",
-              authorId: actor,
-              authorName,
-              authorColor,
-              content: args.content,
-              createdAt,
-              reply,
-              files,
-              // One with an id of the app's own may have been sent twice.
-              mayBeThere: !!args.id,
-            },
-            conversation,
-          );
-          if (posted) {
-            subgraph.notifyOf(message, state);
-            subgraph.bots.heard(message, state, conversation);
-            subgraph.outgoing.heard(
-              message,
-              conversation !== null,
-              subgraph.vouched(request),
-            );
-          }
-          return message;
-        },
+        resolve: ({ args, request, subgraph }) => subgraph.post(request, args),
       }),
 
       schema.mutation("powerChatEdit", {
@@ -8595,48 +8912,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           actorId: ph.String({ required: true }),
         },
         type: ph.ref(PowerChatMessage, { required: true }),
-        resolve: async ({ args, request, subgraph }) => {
-          const read = once(request.clients.read);
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.actorId),
-            "ANY",
-          );
-          const actor = subgraph.actor(request, args.actorId);
-          await subgraph.requireMember(read, args.serverId, actor);
-          const { conversation } = await subgraph.loadServer(
-            read,
-            args.serverId,
-          );
-          await subgraph.assertNotBlocked(conversation, actor);
-          const message = await subgraph.findMessageIn(
-            args.serverId,
-            args.messageId,
-          );
-          if (message.authorId !== actor) {
-            throw new ForbiddenError("to edit someone else's message");
-          }
-          if (isCallNote(message.id)) {
-            throw new ForbiddenError("to edit what became of a call");
-          }
-          await subgraph.assertCanReadChannel(
-            read,
-            args.serverId,
-            message.channelId,
-            actor,
-          );
-          return subgraph.applyToMessage(
-            request.clients,
-            message,
-            MessageBucket.actions.editMessage({
-              id: message.id,
-              content: args.content,
-              editedAt: now(),
-            }),
-            "MESSAGE_UPDATED",
-          );
-        },
+        resolve: ({ args, request, subgraph }) => subgraph.edit(request, args),
       }),
 
       schema.mutation("powerChatDelete", {
@@ -8646,58 +8922,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           actorId: ph.String({ required: true }),
         },
         type: ph.ref(PowerChatMessage, { required: true }),
-        resolve: async ({ args, request, subgraph }) => {
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.actorId),
-            "ANY",
-          );
-          const actor = subgraph.actor(request, args.actorId);
-          const state = await subgraph.requireMember(
-            request.clients.read,
-            args.serverId,
-            actor,
-          );
-          const message = await subgraph.findMessageIn(
-            args.serverId,
-            args.messageId,
-          );
-          const level = channelLevel(
-            state,
-            actor,
-            state.channels.find((c) => c.id === message.channelId),
-          );
-          const moderates =
-            can(state, actor, "MANAGE_MESSAGES") || level === "ADMIN";
-          if (
-            message.authorId === actor
-              ? !atLeast(level, "READ") && !moderates
-              : !moderates
-          ) {
-            throw new ForbiddenError("to delete this message");
-          }
-          const deleted = await subgraph.applyToMessage(
-            request.clients,
-            message,
-            MessageBucket.actions.deleteMessage({
-              id: message.id,
-              deletedAt: now(),
-            }),
-            "MESSAGE_DELETED",
-          );
-          await subgraph.forgetPreviewsOf(message.id);
-          // Its pin is left out from now on; the row is only tidied up.
-          await subgraph.pins.remove(message.id).catch(() => undefined);
-          await subgraph.bots
-            .messageGone(message.id)
-            .catch((error: Error) =>
-              console.warn(
-                `[power-chat] couldn't end a task: ${error.message}`,
-              ),
-            );
-          return deleted;
-        },
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.remove(request, args),
       }),
 
       schema.mutation("powerChatReact", {
@@ -8709,55 +8935,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           add: ph.Boolean({ required: true }),
         },
         type: ph.ref(PowerChatMessage, { required: true }),
-        resolve: async ({ args, request, subgraph }) => {
-          const read = once(request.clients.read);
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.userId),
-            "ANY",
-          );
-          const actor = subgraph.actor(request, args.userId);
-          await subgraph.requireMember(
-            read,
-            args.serverId,
-            actor,
-            "ADD_REACTIONS",
-          );
-          const { conversation } = await subgraph.loadServer(
-            read,
-            args.serverId,
-          );
-          await subgraph.assertNotBlocked(conversation, actor);
-          const message = await subgraph.findMessageIn(
-            args.serverId,
-            args.messageId,
-          );
-          await subgraph.assertCanReadChannel(
-            read,
-            args.serverId,
-            message.channelId,
-            actor,
-          );
-          if (args.add && !isEmoji(args.emoji)) {
-            throw new GraphQLError("A reaction is one emoji.", {
-              extensions: { code: "NOT_AN_EMOJI" },
-            });
-          }
-          const input = {
-            messageId: message.id,
-            emoji: args.emoji,
-            userId: actor,
-          };
-          return subgraph.applyToMessage(
-            request.clients,
-            message,
-            args.add
-              ? MessageBucket.actions.addReaction(input)
-              : MessageBucket.actions.removeReaction(input),
-            "MESSAGE_UPDATED",
-          );
-        },
+        resolve: ({ args, request, subgraph }) => subgraph.react(request, args),
       }),
 
       schema.mutation("powerChatTyping", {
@@ -8770,60 +8948,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           userName: ph.String({ required: true }),
         },
         type: ph.Boolean({ required: true }),
-        resolve: async ({ args, request, subgraph }) => {
-          const read = once(request.clients.read);
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.userId),
-            "ANY",
-          );
-          const { state, conversation } = await subgraph.loadServer(
-            read,
-            args.serverId,
-          );
-          if (
-            !canPostIn(
-              state,
-              subgraph.actor(request, args.userId),
-              args.channelId,
-            )
-          ) {
-            return false;
-          }
-          const blocked = await subgraph
-            .assertNotBlocked(
-              conversation,
-              subgraph.actor(request, args.userId),
-            )
-            .then(
-              () => false,
-              () => true,
-            );
-          if (blocked) return false;
-          const shown = await subgraph.shownAs(
-            request,
-            args.serverId,
-            subgraph.actor(request, args.userId),
-            { name: args.userName },
-            read,
-          );
-          publish({
-            kind: "TYPING",
-            serverId: args.serverId,
-            channelId: args.channelId,
-            user: {
-              userId: subgraph.actor(request, args.userId),
-              userName: shown.name,
-              avatarColor: null,
-              voiceChannelId: null,
-              muted: false,
-              lastSeen: now(),
-            },
-            at: now(),
-          });
-          return true;
-        },
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.typing(request, args),
       }),
 
       schema.mutation("powerChatHeartbeat", {
@@ -8855,133 +8981,8 @@ export class PowerChatApiSubgraph extends Subgraph {
         type: ph.list(ph.ref(PowerChatPresenceUser, { required: true }), {
           required: true,
         }),
-        resolve: async ({ args, request, subgraph }) => {
-          const read = once(request.clients.read);
-          // Checks take their time: a report overtaken by a later one of the
-          // same window, such as that it left, no longer counts.
-          const windowId = args.windowId?.slice(0, 64) ?? "";
-          const latest = online().arrived(windowId);
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.userId),
-            "ANY",
-          );
-          const people = online();
-          const userId = subgraph.actor(request, args.userId);
-          if (
-            latest() &&
-            args.windowId &&
-            args.windowId.length <= 64 &&
-            userId
-          ) {
-            const active = !!args.active && !args.leaving;
-            // In this server's chat, and so with their conversations in view.
-            for (const place of [args.serverId, ""]) {
-              activeWindows().note(
-                placeKey(userId, place),
-                args.windowId,
-                active,
-                Date.now(),
-              );
-              openWindows().note(
-                placeKey(userId, place),
-                args.windowId,
-                !args.leaving,
-                Date.now(),
-              );
-            }
-            if (active) {
-              const { serverId } = args;
-              publish({ kind: "IN_USE", serverId, at: now(), only: userId });
-            }
-            // Sound turned off, or the window is going: forget it first.
-            chimingDevices().end(args.windowId);
-            if (args.chimes && args.chimes.length <= 1024 && !args.leaving) {
-              // For this server's channels, and for conversations.
-              for (const place of [args.serverId, ""]) {
-                chimingDevices().note(
-                  deviceKey(userId, place, args.chimes),
-                  args.windowId,
-                  true,
-                  Date.now(),
-                );
-              }
-            }
-          }
-          // Nobody shows up in a voice room they may not enter.
-          const inVoice =
-            args.voiceChannelId && !args.leaving
-              ? await subgraph.mayShowInVoice(
-                  request,
-                  args.serverId,
-                  args.voiceChannelId,
-                  userId,
-                )
-              : false;
-          const shown = args.leaving
-            ? null
-            : await subgraph.shownAs(
-                request,
-                args.serverId,
-                userId,
-                {
-                  name: args.userName,
-                  color: args.avatarColor,
-                },
-                read,
-              );
-          const before = people.of(args.serverId, userId, Date.now());
-          if (!latest()) {
-            return subgraph.presenceFor(read, args.serverId, userId);
-          }
-          if (args.leaving) {
-            people.leave(args.serverId, userId, windowId);
-          } else {
-            const beat = {
-              userId,
-              userName: shown?.name ?? args.userName,
-              avatarColor: shown?.color ?? null,
-              voiceChannelId: inVoice ? (args.voiceChannelId ?? null) : null,
-              muted: args.muted ?? false,
-              hand: args.hand ?? false,
-              windowId,
-            };
-            people.beat(args.serverId, beat, Date.now());
-          }
-          const inCall =
-            inVoice && args.voiceChannelId === callChannelOf(args.serverId);
-          if (inCall || args.leaving) {
-            subgraph.calls.reported(
-              args.serverId,
-              userId,
-              windowId,
-              inCall
-                ? (await subgraph.glance(args.serverId)).conversation?.kind ===
-                    "DIRECT"
-                : undefined,
-            );
-          }
-          const after = people.of(args.serverId, userId, Date.now());
-          const list = () => subgraph.presenceFor(read, args.serverId, userId);
-          if (!before && !after) return list();
-          if (
-            !before ||
-            !after ||
-            before.voiceChannelId !== after.voiceChannelId ||
-            before.muted !== after.muted ||
-            before.handSince !== after.handSince ||
-            before.userName !== after.userName
-          ) {
-            publish({
-              kind: "PRESENCE",
-              serverId: args.serverId,
-              user: after ?? { ...before, voiceChannelId: null, lastSeen: "" },
-              at: now(),
-            });
-          }
-          return list();
-        },
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.heartbeat(request, args),
       }),
 
       schema.mutation("powerChatCallReact", {
@@ -9314,84 +9315,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           actorId: ph.String({ required: true }),
         },
         type: ph.ref(PowerChatSeedResult, { required: true }),
-        resolve: async ({ args, request, subgraph }) => {
-          await subgraph.assertCanUseServer(
-            args.serverId,
-            request,
-            subgraph.actor(request, args.actorId),
-          );
-          const start = performance.now();
-          const clients = request.clients;
-          const actor = subgraph.actor(request, args.actorId);
-          const { state } = await subgraph.loadServer(
-            clients.read,
-            args.serverId,
-          );
-          if (!can(state, actor, "MANAGE_SERVER")) {
-            throw new ForbiddenError("to seed history without MANAGE_SERVER");
-          }
-          await subgraph.ensureCast(clients, args.serverId, state);
-          const channels = state.channels.filter((c) => c.kind !== "VOICE");
-          if (channels.length === 0) {
-            return { written: 0, buckets: 0, tookMs: ms(start) };
-          }
-          const total = Math.min(Math.max(args.count, 0), MAX_SEED_PER_CALL);
-          // Seed the template's channels only, so channels people add stay
-          // theirs; a server without them gets every text channel seeded.
-          const known = channels.map((c) => SEED_WEIGHTS[c.name] ?? 0);
-          const weights = known.some((w) => w > 0)
-            ? known
-            : channels.map(() => 1);
-          const weightSum = weights.reduce((a, b) => a + b, 0);
-          const plan = channels.map((channel, i) => ({
-            channel,
-            count: Math.floor((total * weights[i]) / weightSum),
-          }));
-          // Rounding leftovers go to the busiest channel, never to one
-          // that gets no history.
-          const leftover = total - plan.reduce((sum, p) => sum + p.count, 0);
-          const busiest = weights.indexOf(Math.max(...weights));
-          plan[busiest].count += leftover;
-          let buckets = 0;
-          const jobs: Array<() => Promise<void>> = [];
-          for (const { channel, count } of plan) {
-            if (count <= 0) continue;
-            const floor = await subgraph.channelFloor(channel.id);
-            const messages = generateMessages(
-              channel.name,
-              count,
-              floor.minMs - 60_000,
-              generateId,
-            );
-            const chunks: (typeof messages)[] = [];
-            for (let end = messages.length; end > 0; end -= BUCKET_CAPACITY) {
-              chunks.push(
-                messages.slice(Math.max(0, end - BUCKET_CAPACITY), end),
-              );
-            }
-            let sequence = floor.minSequence;
-            for (const chunk of chunks) {
-              sequence -= 1;
-              const seq = sequence;
-              buckets += 1;
-              jobs.push(() =>
-                subgraph.writeSealedBucket(
-                  clients,
-                  args.serverId,
-                  channel,
-                  seq,
-                  chunk,
-                ),
-              );
-            }
-            cache().floors.set(channel.id, {
-              minMs: Date.parse(messages[0].createdAt),
-              minSequence: sequence,
-            });
-          }
-          await runPool(jobs, 2);
-          return { written: total, buckets, tookMs: ms(start) };
-        },
+        resolve: ({ args, request, subgraph }) => subgraph.seed(request, args),
       }),
 
       schema.query("powerChatConversationsCatchingUp", {
@@ -10208,24 +10132,6 @@ function assertNoBotIn(conversation: ConversationState | null): void {
   });
 }
 
-/** Some Switchboards still give out a document that was deleted. */
-function isMarkedDeleted(document: PHDocument | null): boolean {
-  const { document: about } = (document?.state ?? {}) as {
-    document?: { isDeleted?: boolean };
-  };
-  return about?.isDeleted === true;
-}
-
-/** The index's tables come with the archive drive, on the first message. */
-/** Whether a read failed because there is no such document. */
-function isNotThere(error: unknown): boolean {
-  return /not found|does not exist|no document/i.test(String(error));
-}
-
-function isMissingTable(error: unknown): boolean {
-  return /does not exist|no such table/i.test((error as Error).message);
-}
-
 /** Nobody changes or removes a member who may do more than they may. */
 function assertMayActOn(
   state: ServerState,
@@ -10245,28 +10151,6 @@ function assertMayActOn(
   }
 }
 
-/** Tells open clients to read the server document again. */
-/** Tells of a change to a server or conversation, which is then read anew. */
-function changed(event: ChatEvent): void {
-  cache().glances?.delete(event.serverId);
-  publish(event);
-}
-
-/** Reads each document once, for the checks of one request. */
-function once(read: Reads): Reads {
-  const seen = new Map<string, ReturnType<Reads["get"]>>();
-  const get = (id: string) => {
-    const document = seen.get(id) ?? read.get(id);
-    seen.set(id, document);
-    return document;
-  };
-  return { get: get as Reads["get"] };
-}
-
-function serverUpdated(serverId: string): void {
-  changed({ kind: "SERVER_UPDATED", serverId, at: now() });
-}
-
 /** What a reply shows of the message it answers: words, cut short. */
 const quoted = (content: string): string =>
   plainText(citesAsText(content)).slice(0, 200);
@@ -10281,15 +10165,6 @@ function replyOf(message: MessageDto): ReplyDto {
     deleted: message.deleted,
     attachmentCount: message.attachments.length,
   };
-}
-
-/** Who is online; on the cache, so a code reload keeps it. */
-function online(): PresenceBook {
-  return (cache().online ??= new PresenceBook());
-}
-
-function livePresence(serverId: string): Presence[] {
-  return online().live(serverId, Date.now());
 }
 
 async function runPool(

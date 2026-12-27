@@ -1,5 +1,5 @@
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   asServer,
@@ -163,14 +163,30 @@ const TAKE_CONVERSATIONS = [
 ];
 
 it("is taken by the calls that say so, and by no other", () => {
-  const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
-  const calls = source
-    .split(/schema\.(?:query|mutation|subscription)\(/)
-    .slice(1)
-    .map((text) => ({
-      name: /^\s*"(\w+)"/.exec(text)?.[1] ?? "",
-      any: text.includes('"ANY"'),
-    }));
+  const folder = new URL("./", import.meta.url);
+  const sources = readdirSync(folder, { recursive: true, encoding: "utf8" })
+    .filter((path) => /(?<!\.test)\.ts$/.test(path))
+    .map((path) => readFileSync(new URL(path, folder), "utf8"));
+  // What a call leaves to a method of the same arguments is part of the call.
+  const left = (text: string) =>
+    [...text.matchAll(/subgraph(?:\.\w+)?\.(\w+)\(request, args\)/g)]
+      .flatMap(([, method]) =>
+        sources.map((source) =>
+          new RegExp(`\\n  (?:async )?${method}\\([\\s\\S]*?\\n  }\\n`).exec(
+            source,
+          ),
+        ),
+      )
+      .join("");
+  const calls = sources.flatMap((source) =>
+    source
+      .split(/schema\.(?:query|mutation|subscription)\(/)
+      .slice(1)
+      .map((text) => ({
+        name: /^\s*"(\w+)"/.exec(text)?.[1] ?? "",
+        any: (text + left(text)).includes('"ANY"'),
+      })),
+  );
   expect(calls.length).toBeGreaterThan(35);
   expect(
     calls
