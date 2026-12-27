@@ -461,6 +461,21 @@ describe("limits", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it("waits while the bot has too much to do, and loses nothing", async () => {
+    const { save, comeIn, later, asked, one, bots } = await setUp();
+    await save();
+    const engine = Reflect.get(bots, "engine") as { waiting: unknown };
+    const { waiting } = engine;
+    engine.waiting = { length: 1000 };
+    await comeIn("hook1", "web-1 is down");
+    await later();
+    expect(await one()).toMatchObject({ lastResult: null });
+    engine.waiting = waiting;
+    await later(1000);
+    expect(asked).toHaveLength(1);
+    expect(await one()).toMatchObject({ lastResult: "ANSWERED" });
+  });
+
   it("pauses it after three failures in a row, and says so once", async () => {
     const { save, comeIn, later, asked, world, one, posts, bots, as } =
       await setUp();

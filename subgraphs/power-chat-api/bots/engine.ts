@@ -997,7 +997,8 @@ export class Engine {
       batch_id: work.batchId,
     };
     const refused = await this.takeUp(row, run);
-    if (refused) return { refused: refused.reason };
+    // Its limits, or too much to do: that passes, so what came in waits.
+    if (refused) return "LATER";
     this.next();
     return "STARTED";
   }

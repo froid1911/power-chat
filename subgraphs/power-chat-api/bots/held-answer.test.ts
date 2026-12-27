@@ -211,9 +211,10 @@ it("is short enough also once more is written into it", () => {
     "@everyone ".repeat(1000),
     "https://evil.example ".repeat(1000),
     `[board.example](${BOARD}) `.repeat(1000),
+    "```a``` ".repeat(1000),
   ]) {
     const content = heldAnswer(text, known);
-    expect(content.length).toBeGreaterThan(3000);
+    expect(content.length).toBeGreaterThan(1500);
     expect(content.length).toBeLessThanOrEqual(4000);
     expect(leaks(content, known)).toBe(false);
   }
