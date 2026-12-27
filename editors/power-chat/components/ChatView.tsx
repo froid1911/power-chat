@@ -29,6 +29,7 @@ import {
 import { useClock24h } from "../lib/clock.js";
 import { count, dayKey, dayLabel, MeansSomeone } from "../lib/format.js";
 import { followsEnd, watchSizes } from "../lib/keep-place.js";
+import { emptyOnceGone } from "../lib/let-go.js";
 import { linkTo } from "../lib/links.js";
 import { whomNamesMean } from "../lib/mentions.js";
 import { forCopying, plainText } from "../lib/message-text.js";
@@ -334,6 +335,13 @@ export function ChatView({
     clearHighlight,
     onScroll,
   ]);
+
+  useLayoutEffect(() => {
+    const box = scrollRef.current;
+    return () => {
+      if (box) emptyOnceGone(box);
+    };
+  }, []);
 
   useEffect(() => {
     const box = scrollRef.current;
