@@ -372,6 +372,59 @@ describe("the page a notification opens", () => {
   });
 });
 
+describe("an open page", () => {
+  const on = () =>
+    s.device.turnOn(s.api, { ...target, publicKey: KEY, hideText: true });
+
+  it("may notify where they are on and allowed, of conversations too", async () => {
+    expect(s.device.fromPage(s.api, "s1", ME)).toBeNull();
+    await on();
+    expect(s.device.fromPage(s.api, "s1", ME)).toEqual({ hideText: true });
+    expect(s.device.fromPage(s.api, null, ME)).toEqual({ hideText: true });
+    expect(s.device.fromPage(s.api, "s2", ME)).toBeNull();
+    expect(s.device.fromPage(s.api, "s1", "0xother")).toBeNull();
+    s.browser.allows.mockReturnValue(false);
+    expect(s.device.fromPage(s.api, "s1", ME)).toBeNull();
+  });
+
+  it("may where the browser has no push service, until they turn it off", async () => {
+    s.browser.subscribe.mockRejectedValueOnce(new Error("push service error"));
+    await expect(on()).rejects.toThrow(/push service/);
+    expect(s.device.here(s.api, "s1")).toBe("open-only");
+    expect(s.open().fromPage(s.api, "s1", ME)).toEqual({ hideText: true });
+    await s.device.turnOff(s.api, "s1");
+    expect(s.device.here(s.api, "s1")).toBe("off");
+    expect(s.device.fromPage(s.api, "s1", ME)).toBeNull();
+  });
+
+  it("needs that no more once push works, nor for someone else", async () => {
+    s.browser.subscribe.mockRejectedValueOnce(new Error("push service error"));
+    await expect(on()).rejects.toThrow();
+    await on();
+    expect(s.device.here(s.api, "s1")).toBe("on");
+    await s.device.turnOff(s.api, "s1");
+    expect(s.device.fromPage(s.api, "s1", ME)).toBeNull();
+    s.browser.subscribe.mockRejectedValueOnce(new Error("push service error"));
+    await expect(on()).rejects.toThrow();
+    await s.device.keepOnly("0xother");
+    expect(s.device.here(s.api, "s1")).toBe("off");
+  });
+
+  it("may not after they refused", async () => {
+    s.browser.subscribe.mockRejectedValueOnce(new Error("not given"));
+    s.browser.allows.mockReturnValue(false);
+    await expect(on()).rejects.toThrow();
+    s.browser.allows.mockReturnValue(true);
+    expect(s.device.here(s.api, "s1")).toBe("off");
+  });
+
+  it("goes by the same name in every tab", () => {
+    const name = s.device.name();
+    expect(name).toMatch(/^browser:/);
+    expect(s.open().name()).toBe(name);
+  });
+});
+
 it("says how long a mute lasts", () => {
   const now = new Date(2026, 11, 22, 10, 0);
   expect(muteLabel("forever", true, now)).toBe(

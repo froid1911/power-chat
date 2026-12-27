@@ -272,9 +272,12 @@ export function createChimer(deps: {
     );
   };
   return {
-    /** `serverId`: null for a conversation, which every window hears of. */
-    chime(serverId: string | null): void {
-      if (soundsThere(serverId)) return;
+    /**
+     * `serverId`: null for a conversation, which every window hears of.
+     * `isLeft`: the server says that they have left the other window.
+     */
+    chime(serverId: string | null, isLeft = false): void {
+      if (!isLeft && soundsThere(serverId)) return;
       setTimeout(() => {
         void deps.hold(AT_MOST_EVERY_MS).then((mine) => {
           if (mine) deps.play();

@@ -303,13 +303,24 @@ The app and the badge share one request per server, asked again every 30 seconds
 
 ## Push notifications
 
-The bell in a channel's header, and on a phone also next to your name under the channel list, turns on notifications for this device. They arrive when you aren't using Power Chat: in another tab, with Connect closed, and on a phone. Clicking one opens its channel. They need Connect 6.3.4 or later, built with offline support (the default); in Vetra's development Connect they aren't available.
+The bell in a channel's header, and on a phone also next to your name under the channel list, turns on notifications for this device. Clicking one opens its channel at the message. They need Connect 6.3.4 or later, built with offline support (the default); in Vetra's development Connect they aren't available.
 
-They are off on every device until someone turns them on. So whoever hasn't decided is asked, once, in a bar under the channel's header: all messages, only mentions and replies, or not now. On an iPhone in the browser it says how to put Power Chat on the Home Screen, and someone whose browser took its permission back is offered to turn them on again. The browser's own question comes only after a click. Nobody is asked who is alone in the chat, has muted it, or wants no notifications; without an answer the bar goes away after three visits.
+**Where a message shows** that you want to hear of, on the device you are at:
+
+| Power Chat is                                              | What you get                                                                              |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| in front of you, at that channel                           | nothing: you see it arrive                                                                |
+| in front of you, elsewhere in the chat                     | a note at the top right for 7 seconds, and its sound; one for each channel, three at most |
+| in another tab, behind another window or minimized         | a system notification at once, from the open page itself                                  |
+| asleep (the browser froze or discarded the tab), or closed | a push notification, 5 seconds later                                                      |
+
+Each message is told once on a computer, however many tabs are open. The page asks the server before it tells (`powerChatMayTell`), and whichever comes first, a page or a push, is the one. So a page that says nothing, since it sleeps or lost its connection, holds no push back. If the server doesn't answer within 1.5 seconds, the page tells anyway. On phones and tablets the push does it all, since pages there may not. A notification of the page goes when the page is closed.
+
+They are off on every device until someone turns them on. So whoever hasn't decided is asked, once, in a bar under the channel's header: all messages, only mentions and replies, or not now. On an iPhone in the browser it says how to put Power Chat on the Home Screen, and someone whose browser took its permission back is offered to turn them on again. The browser's own question comes only after a click. Nobody is asked who is alone in the chat, has muted it, or wants no notifications; without an answer the bar goes away after three visits. Where they were on and the browser now blocks them, the bar says so with the steps to allow them, and the bell is crossed out while they are off in this browser.
 
 - **What you hear about** is set per server: all messages, only mentions (@you, @everyone, @here and replies to you; the default), or nothing. So by default nobody is told of an ordinary message in a channel. Direct messages and groups always notify you, whatever is chosen here, unless you mute the conversation.
 - **Not getting any?** The bell's dialog says whether they are on in this browser and what is in the way, and **Send a test notification** sends one to this device the usual way and looks whether it arrives. If it arrives but you see nothing, the device holds it back: Do Not Disturb or Focus, or the browser's own switch in the device's notification settings.
-- **Mute** a server or a channel for 1 hour, 8 hours, or until you turn it back on. It applies on all your devices. A muted channel shows no unread mark, in the app and on the drive's badge, but still counts mentions.
+- **Mute** a server or a channel for 1 hour, 8 hours, or until you turn it back on. It applies on all your devices, to notes and sounds too. A muted channel shows no unread mark, in the app and on the drive's badge, but still counts mentions.
 - **Signed-in people only.** Subscriptions belong to the wallet in the request's Renown token. Guests get none. Signing out ends them on that device, and so does a sign-in that runs out (after seven days); they come back by themselves when the same wallet signs in there again, and end for good when another one does, or with "Go on as a guest".
 - **On iPhone and iPad** they need iOS 16.4 or later and Connect on the Home Screen. This hasn't been tested on a real device yet.
 - **On Android,** the phone may show the browser's logo as the small icon; the drive's icon is the larger picture.
@@ -317,10 +328,11 @@ They are off on every device until someone turns them on. So whoever hasn't deci
 **With several devices,** you aren't told twice of what you have seen:
 
 - While you use a chat on one, none of them gets its notifications, nor those of direct messages, and the others play no sound for them. The message waits instead: if you stop, by closing it, leaving, or two minutes without touching it, and haven't read it, you are notified then. Using one chat doesn't hold back another's.
-- While it is open somewhere, but not in use, it plays its sound there first. The other devices are notified 25 seconds later, or within 10 seconds once it is closed there, if the message is still unread.
+- While it is open somewhere, but not in use, it tells you there first. The other devices are notified 25 seconds later, or within 10 seconds once it is closed there, if the message is still unread. If no page told you, they don't wait.
+- A window only counts as in use after a second in front, so a pointer that passes over it, where the focus follows the mouse, neither reads a channel nor holds anything back.
 - Read on one, a message's notification goes away on the others. That takes Connect being open there, if only in the background: its push worker can show a notification but not take one down, so on a phone with Connect closed it goes when you next open Connect.
 
-After a message is posted, the API waits 5 seconds. It then leaves out whoever has read the message, may no longer read the channel or has muted it, keeps it for whoever is using the chat, and sends the rest. However long a message waited, it goes out as it is by then: with its text after an edit, and not at all once it is deleted. On each device a channel has one notification, which updates in place with the number of new messages: mentions always make a sound, other messages at most every 30 seconds. What arrives on a device within 3 seconds, as when you leave the chat with news in many channels, makes one sound together. The text travels encrypted through the browser maker's push service (Google, Mozilla, Apple or Microsoft); "Hide who wrote and what" leaves it out altogether.
+After a message is posted, the API waits 5 seconds. It then leaves out whoever has read the message, may no longer read the channel or has muted it, keeps it for whoever is using the chat, and sends the rest. However long a message waited, it goes out as it is by then: with its text after an edit, and not at all once it is deleted. On each device a channel has one notification, which updates in place with the number of new messages: each update makes itself heard again, at most every 10 seconds. What arrives on a device within 3 seconds, as when you leave the chat with news in many channels, makes one sound together. The text travels encrypted through the browser maker's push service (Google, Mozilla, Apple or Microsoft); "Hide who wrote and what" leaves it out altogether.
 
 **What can go wrong on the way** is mended where possible:
 
@@ -330,6 +342,10 @@ After a message is posted, the API waits 5 seconds. It then leaves out whoever h
 - **Switchboard restarts:** who is still to be notified is kept in the database for up to 12 hours, for each channel of the newest message and the newest that mentions them, and followed up 20 seconds after the start.
 
 There is nothing to configure. The API makes its signing keys on first use and keeps them with the subscriptions in its own tables (`power-chat-push`). If those tables are lost, each browser subscribes again the next time Connect opens with the chat's drive in it.
+
+**What a package can't change:** Connect's push worker shows and opens notifications, and it has its own rules. A click on a push opens the Connect window used last, which may not be the one with the chat; a click on a page's own notification always goes to its tab. And which messages were told is kept in memory, so one that arrives just before a restart of Switchboard may be told twice.
+
+**Without a push service.** If the browser allows notifications but its push service fails, they still work while Power Chat is open in a tab, and the settings say so, with **Try again**.
 
 Switching on can fail in the browser, before the API hears of it, and a browser only says "Registration failed - push service error". Under the switch the settings then say what is wrong and what to do, in the steps of the browser and system at hand (`lib/push-problem.ts`), and never in another browser's: a test goes through all of them. Brave on a computer keeps its push service off until "Use Google services for push messaging" is on in `brave://settings/privacy` and Brave was relaunched; Opera 118 to 128 has a fault of its own; a private window never allows notifications; a firewall, a VPN or a DNS filter can stand between the browser and its push service, which then never answers. An error nobody has seen keeps its text. Where notifications were blocked before, the same place says how to allow them again: each browser, a phone's own settings and an installed app's window without an address bar keep that somewhere else. Vivaldi and other browsers that only say "Chromium" are called "your browser".
 

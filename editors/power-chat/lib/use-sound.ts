@@ -149,9 +149,9 @@ const subscribe = (listener: () => void) => {
   };
 };
 /** Whether this window would really make a sound for a message. */
+export const canChime = (): boolean =>
+  ready && soundSettings.get().on && !isPutAway();
+
 export function useCanChime(): boolean {
-  return useSyncExternalStore(
-    subscribe,
-    () => ready && soundSettings.get().on && !isPutAway(),
-  );
+  return useSyncExternalStore(subscribe, canChime);
 }

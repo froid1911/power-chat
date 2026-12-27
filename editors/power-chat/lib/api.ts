@@ -1426,6 +1426,23 @@ export class ChatApi {
     return data.powerChatPushSubscribe;
   }
 
+  /**
+   * Whether this page may tell the viewer of a message now: of a browser's
+   * pages and its push, only one does.
+   */
+  async mayTell(args: {
+    messageId: string;
+    device: string;
+    windowId: string;
+    inFront: boolean;
+  }): Promise<boolean> {
+    const data = await this.call<{ powerChatMayTell: boolean }>(
+      `mutation($messageId:String!,$device:String!,$windowId:String!,$inFront:Boolean){ powerChatMayTell(messageId:$messageId,device:$device,windowId:$windowId,inFront:$inFront) }`,
+      args,
+    );
+    return data.powerChatMayTell;
+  }
+
   /** Sends this browser a notification, to see whether it arrives. */
   async pushTest(
     serverId: string,
