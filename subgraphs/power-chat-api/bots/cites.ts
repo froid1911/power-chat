@@ -37,10 +37,12 @@ export const harmlessName = (name: string, most?: number) =>
 // ── what the AI writes ────────────────────────────────────────────────────
 
 const MARK = String.raw`\[\[\s*d\d+(?:\s*[,;]\s*d\d+)*\s*\]\]`;
+/** What it writes where there is nothing to name; other words stay. */
+const EMPTY_MARK = String.raw`\[\[\s*(?:none|null|n/?a|no (?:source|record|document|match|result)s?|[-–—?]*)\s*\]\]`;
 const LINKED = String.raw`\[(?<words>(?:\\.|[^\]\\\n])*)\]\(\s*<?\s*doc:\s*(?<id>[\w-]*)[^)\n]*\)`;
 const CITED = new RegExp(
-  String.raw`(?<blank>[ \t]*)(?:(?<mark>${MARK})|${LINKED})`,
-  "g",
+  String.raw`(?<blank>[ \t]*)(?:(?<mark>${MARK}|${EMPTY_MARK})|${LINKED})`,
+  "gi",
 );
 /** A link or a mark that was cut in two with the text that it was in. */
 const CUT_MARK = /[ \t]*\[(?:\[[^\]\n]*\]?|[^\]\n]*\]\([^)\n]*|[d\d,; ]*)?…?$/;
