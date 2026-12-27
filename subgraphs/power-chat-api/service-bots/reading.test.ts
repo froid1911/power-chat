@@ -116,7 +116,10 @@ describe("what it gets", () => {
       messages: [
         {
           ...{ id, text: "The deploy is done", saidBy: "member" },
-          author: { id: CLEO, name: "Cleo" },
+          author: {
+            id: expect.stringMatching(/^person-[0-9a-f]{32}$/) as string,
+            name: "Cleo",
+          },
           inReplyTo: null,
         },
       ],
@@ -143,6 +146,28 @@ describe("what it gets", () => {
       { result: "SENT", messageId: id, event: "channel_message" },
     ]);
     expect(JSON.stringify(await events(world))).not.toMatch(/deploy|Cleo/);
+  });
+
+  it("tells people apart without the addresses of their wallets", async () => {
+    const world = await push();
+    const other = await service();
+    vi.stubEnv("POWER_CHAT_WEBHOOK_HOSTS", `${world.to.host},${other.host}`);
+    await world.restart();
+    const { id: second } = await world.make({
+      ...{ name: "Scout", word: "scout", address: other.address },
+    });
+    await read(world);
+    await read(world, { webhookId: second });
+    for (const as of [CLEO, BOB, CLEO]) await world.post("Hello", { as });
+    const ids = got(world).map(({ messages: [{ author }] }) => author.id);
+    expect(ids[0]).toBe(ids[2]);
+    expect(new Set([...ids, CLEO, BOB]).size).toBe(4);
+    for (const body of [...world.to.bodies(), ...other.bodies()]) {
+      expect(JSON.stringify(body)).not.toContain(CLEO);
+      expect(JSON.stringify(body)).not.toContain(BOB);
+    }
+    const theirs = other.bodies() as unknown as ChannelMessageBody[];
+    expect(ids).not.toContain(theirs[0].messages[0].author.id);
   });
 
   it("is an order as an order, and only that", async () => {
@@ -226,7 +251,7 @@ describe("what it gets", () => {
     await read(world);
     await world.post("Hi", { as: GUEST, signedIn: false });
     expect(got(world)).toMatchObject([
-      { messages: [{ author: { id: GUEST, name: "Gus" } }] },
+      { messages: [{ author: { name: "Gus" } }] },
     ]);
   });
 });

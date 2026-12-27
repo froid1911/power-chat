@@ -63,6 +63,8 @@ export type ReadingParts = {
   changing(serverId: string, change: (db: Db) => Promise<void>): Promise<void>;
   note(events: readonly NewEvent[]): Promise<() => void>;
   aside(what: string, task: () => Promise<void>): void;
+  /** What a service calls a person; null when its key can't be opened. */
+  aliasFor(row: OutgoingRow, userId: string): string | null;
 };
 
 const MOST_A_MINUTE = 120;
@@ -85,6 +87,8 @@ const WHY: Record<WhyNot, string> = {
   TURNED_PRIVATE: "this channel became private.",
   DELETED: "it was deleted.",
 };
+const CANT_OPEN =
+  "This server can't open the bot's settings any more. Whoever runs it has to enter its address again.";
 const NOT_THERE = "It doesn't read along there any more.";
 const ENDED = {
   sure: NOT_THERE,
@@ -434,6 +438,8 @@ export class ReadingAlong {
     ) {
       return { ended: "Its author is no longer in this channel." };
     }
+    const alias = this.parts.aliasFor(row, authorId);
+    if (alias === null) return { ended: CANT_OPEN };
     const quoted = replyToId ? await this.deps.find(replyToId) : undefined;
     const mayQuote =
       quoted !== undefined &&
@@ -459,7 +465,7 @@ export class ReadingAlong {
           sentAt: message.createdAt,
           text: short(message.content),
           saidBy: "member",
-          author: { id: authorId, name: message.authorName },
+          author: { id: alias, name: message.authorName },
           inReplyTo: mayQuote
             ? { text: short(quoted.content), author: quoted.authorName }
             : null,

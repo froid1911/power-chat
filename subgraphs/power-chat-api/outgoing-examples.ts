@@ -1,8 +1,7 @@
 /**
  * One body of each event, as a service gets it. Programs of other people were
  * written for these shapes: a field may be added here, and none may change or
- * go. `trigger` and `channel_message` aren't sent yet; their shapes are fixed
- * all the same.
+ * go. `trigger` isn't sent yet; its shape is fixed all the same.
  */
 import type {
   ChannelMessageBody,
@@ -104,7 +103,7 @@ const channel_message = {
       sentAt: "2026-12-27T10:00:00.000Z",
       text: "The deploy is done",
       saidBy: "member",
-      author: message.author,
+      author: { id: "person-0cc175b9c0f1b6a831c399e269772661", name: "Tom" },
       inReplyTo: null,
     },
   ],

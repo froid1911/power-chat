@@ -61,6 +61,7 @@ export type TriggerBody = Every<"trigger"> & {
 /** A person wrote where the service may listen, and it is no order to it. */
 export type ChannelMessageBody = Every<"channel_message"> & {
   messages: [
+    /** `id` isn't the one of an order's author: see aliasOf. */
     Entry & { saidBy: "member"; author: { id: string; name: string } },
   ];
 };

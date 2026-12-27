@@ -15,6 +15,14 @@ export const newAnswerKey = () => randomBytes(32).toString("hex");
 export const forAnswers = (webhookId: string) =>
   `outgoing:${webhookId}:answers`;
 
+/**
+ * What a service that reads along calls a person: always the same, so that it
+ * can tell two of one name apart, and nothing that says who that is elsewhere,
+ * as the address of a wallet would. Another service gets another one.
+ */
+export const aliasOf = (key: string, userId: string) =>
+  `person-${createHmac("sha256", key).update(`person\n${userId}`).digest("hex").slice(0, 32)}`;
+
 const macOf = (key: string, { webhookId, messageId, until }: AnswerTo) =>
   createHmac("sha256", key)
     .update(`answer\n${webhookId}\n${messageId}\n${until}`)

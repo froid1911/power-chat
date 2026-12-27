@@ -699,8 +699,8 @@ the service gets "fix the login test in power-chat", who wrote it and where, and
 
 **Reading along.** The owner of a bot can let it read along in single channels, on its page under **Reading along**. It then gets every message that people write there from that moment on, with who wrote it, whether it is meant for the bot or not. It is off everywhere at first.
 
-- **Everybody in the channel knows.** A note in the channel says that it begins, where the messages go and who runs the service, and another one that it ended. As long as it goes on, a line above the message field says so to everyone, and so do the list of members and the bot's card.
-- **What goes out:** the text of new messages in that channel, and of the message that one replies to if that was written since the bot reads along, or if it is the bot's own. Not what was written before, no files, nothing from other channels, and nothing that bots and webhooks write, so two bots never wake each other. An order to the bot comes only as an order. An order to another bot is a message like any other.
+- **Everybody in the channel knows.** A note in the channel says that it begins, where the messages go and who runs the service, and another one that it ended. As long as it goes on, a line above the message field says so to everyone, and so do the list of members and the bot's card. If the app can't find out which bots read along, that line says so.
+- **What goes out:** the text of new messages in that channel, with the name of who wrote it but not their address, and of the message that one replies to if that was written since the bot reads along, or if it is the bot's own. Not what was written before, no files, nothing from other channels, and nothing that bots and webhooks write, so two bots never wake each other. An order to the bot comes only as an order. An order to another bot is a message like any other.
 - **The service keeps what it got.** It isn't told when a message is changed or deleted later. What is deleted before it went out doesn't go out.
 - **It ends by itself** when another administrator runs the bot, when its owner is no longer an administrator, when the channel becomes private or the bot is taken out of it, and when somebody tells the bot to be quiet there. Only its owner can switch it on again. While the bot is paused it reads nothing; afterwards it goes on, with a new note. If its messages are to go to another host, the channel is told that first, too.
 - **It is no order.** Nothing is answered, no 📨 appears, and the chat isn't told when one doesn't arrive: the bot's page lists what became of the last ones, without their text. Each is tried once, and orders go first.
@@ -987,7 +987,7 @@ Where a bot reads along, a message comes with `"event": "channel_message"`. Ther
       "text": "The deploy is done",
       "saidBy": "member",
       "author": {
-        "id": "0x1111111111111111111111111111111111111111",
+        "id": "person-0cc175b9c0f1b6a831c399e269772661",
         "name": "Tom"
       },
       "inReplyTo": null
@@ -995,6 +995,8 @@ Where a bot reads along, a message comes with `"event": "channel_message"`. Ther
   ]
 }
 ```
+
+The `id` of the author is always the same for one person, so that the service can tell two of one name apart. It is made for this bot alone: it isn't the person's address, which comes only with an order that they give the bot themselves.
 
 **Answering.** Send a text to `answerUrl`:
 
@@ -1236,7 +1238,7 @@ A small program that fetches the messages itself. So it runs anywhere, also on a
 
 If nobody fetches a message within 15 minutes, the chat says so under it. A program in any other language can do the same: the docs of Power Chat have all calls.
 
-**How it works.** In the code and the API such a bot is an outgoing webhook, and the author of its messages is `webhook:` and its id. `outgoing.ts` in the API finds the messages, sends them and takes the answers. Posting a message never waits for it. Settings and deliveries are in tables of the API (`power-chat-outgoing`). The last 50 deliveries are listed for up to 30 days, without their text; while a message waits to be sent again, its text is stored sealed. An address for answers is signed over the bot, the message and its end, with a key that each bot has for itself, so it can't be guessed or changed into one for another message. Where a bot reads along is in the table `service_reading`, with what the channel was told; what goes out from there is in `service_events`, without text or author. Version 1.18 knows neither table: on the same database it sends none of it.
+**How it works.** In the code and the API such a bot is an outgoing webhook, and the author of its messages is `webhook:` and its id. `outgoing.ts` in the API finds the messages, sends them and takes the answers. Posting a message never waits for it. Settings and deliveries are in tables of the API (`power-chat-outgoing`). The last 50 deliveries are listed for up to 30 days, without their text; while a message waits to be sent again, its text is stored sealed. An address for answers is signed over the bot, the message and its end, with a key that each bot has for itself, so it can't be guessed or changed into one for another message. Where a bot reads along is in the table `service_reading`, with what the channel was told; what goes out from there is in `service_events`, without text or author. Version 1.18 knows neither table: on the same database it sends none of it. A newer version after that goes on where it is still allowed, without a new note; the line above the message field is there again.
 
 ### Webhooks
 

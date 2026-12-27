@@ -24,6 +24,7 @@ import { Answering, type AnswerRequest } from "./outgoing-answering.js";
 import {
   ANSWER_FOR_MS,
   answerToken,
+  aliasOf,
   forAnswers,
   newAnswerKey,
 } from "./outgoing-answers.js";
@@ -287,6 +288,14 @@ export class Outgoing {
       changing: (serverId, change) => this.changing(serverId, change),
       note: (events) => this.events.note(events),
       aside: (what, task) => void this.aside(what, task),
+      aliasFor: (row, userId) => {
+        try {
+          const key = this.box?.open(row.answers_sealed, forAnswers(row.id));
+          return key ? aliasOf(key, userId) : null;
+        } catch {
+          return null;
+        }
+      },
     });
     // One more kind of event is one more line here.
     const kinds = { channel_message: this.reading.kind };
