@@ -313,7 +313,7 @@ export class Outgoing {
       end: (row, delivery, why) => this.endPulled(row, delivery, why),
       has: (row, deliveries) => {
         for (const delivery of deliveries) {
-          this.aside("showing that a service has a message", async () =>
+          void this.aside("showing that a service has a message", async () =>
             this.tell(await this.deps.db(), row, delivery),
           );
         }
@@ -1148,7 +1148,7 @@ export class Outgoing {
       next_at: this.at(this.deps.now() + TRY_ENDS_MS),
     };
     if (!(await addDelivery(db, failed))) return;
-    this.aside("telling of a message that wasn't sent", () =>
+    void this.aside("telling of a message that wasn't sent", () =>
       this.tell(db, row, failed),
     );
   }

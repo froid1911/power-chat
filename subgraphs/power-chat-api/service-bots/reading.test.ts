@@ -52,8 +52,8 @@ const texts = (bodies: readonly ChannelMessageBody[]) =>
 /** What a program took, but for the orders among it. */
 const beside = (lent: readonly Lent[]) =>
   lent
-    .map(({ body }) => body as unknown as ChannelMessageBody)
-    .filter(({ event }) => event === "channel_message");
+    .filter(({ body }) => (body.event as string) === "channel_message")
+    .map(({ body }) => body as unknown as ChannelMessageBody);
 const events = (world: WithKey, webhookId = world.id) =>
   world.ask<Event[]>(
     "powerChatOutgoingEvents",
@@ -854,13 +854,14 @@ describe("a server that stops", () => {
       expect(
         world.messages().filter(({ content }) => content === "one"),
       ).toHaveLength(1);
-      const [event, ...more] = await events(world);
-      expect(more).toEqual([]);
+      const noted = await events(world);
+      expect(noted.length).toBeLessThanOrEqual(1);
       const came = texts(got(world));
       expect(came.length).toBeLessThanOrEqual(1);
       // Not at all only where it was begun with, or never noted.
-      if (came.length === 0) expect(event?.result ?? "FAILED").toBe("FAILED");
-      else expect(came).toEqual(["one"]);
+      if (came.length === 0) {
+        expect(noted.filter(({ result }) => result !== "FAILED")).toEqual([]);
+      } else expect(came).toEqual(["one"]);
       expect(world.under(id)).toEqual([]);
     });
   }, 240_000);

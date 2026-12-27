@@ -99,12 +99,11 @@ export function readingIn(
 
 /** Switches one on that isn't there, or whose end is still to be told. */
 export async function beginReading(db: Db, row: ReadingRow): Promise<void> {
-  const { webhook_id, channel_id, ...rest } = row;
   await db
     .insertInto("service_reading")
     .values(row)
     .onConflict((oc) =>
-      oc.columns(["webhook_id", "channel_id"]).doUpdateSet(rest),
+      oc.columns(["webhook_id", "channel_id"]).doUpdateSet(row),
     )
     .execute();
 }
