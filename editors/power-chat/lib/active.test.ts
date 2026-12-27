@@ -42,9 +42,37 @@ it("ends at once when the window loses focus or is hidden", () => {
   expect(seen).toEqual([true, false]);
   page.focused = true;
   win.dispatchEvent(new Event("focus"));
+  vi.advanceTimersByTime(1000);
   page.hidden = true;
   page.dispatchEvent(new Event("visibilitychange"));
   expect(seen).toEqual([true, false, true, false]);
+});
+
+it("isn't in use when the mouse only crosses it", () => {
+  const { seen } = watch();
+  page.focused = false;
+  win.dispatchEvent(new Event("blur"));
+  // Where the focus follows the mouse, it passes by on its way elsewhere.
+  const enter = () => {
+    page.focused = true;
+    win.dispatchEvent(new Event("focus"));
+    win.dispatchEvent(new Event("pointermove"));
+  };
+  enter();
+  vi.advanceTimersByTime(600);
+  page.focused = false;
+  win.dispatchEvent(new Event("blur"));
+  vi.advanceTimersByTime(5000);
+  expect(seen).toEqual([true, false]);
+  // It stays, or they do something there.
+  enter();
+  vi.advanceTimersByTime(1000);
+  expect(seen).toEqual([true, false, true]);
+  page.focused = false;
+  win.dispatchEvent(new Event("blur"));
+  enter();
+  win.dispatchEvent(new Event("pointerdown"));
+  expect(seen).toEqual([true, false, true, false, true]);
 });
 
 it("isn't active when opened in the background, and stops when told", () => {

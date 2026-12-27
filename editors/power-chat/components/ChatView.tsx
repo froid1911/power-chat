@@ -105,6 +105,7 @@ export function ChatView({
   onOpenAccess,
   onOpenNav,
   silenced,
+  offHere = false,
   onOpenNotifications,
   notice,
   talk,
@@ -129,6 +130,8 @@ export function ChatView({
   onOpenNav?: () => void;
   /** This channel, or its server, is muted for the person looking. */
   silenced: boolean;
+  /** Notifications are off in this browser, or it blocks them. */
+  offHere?: boolean;
   onOpenNotifications: () => void;
   /** Something to tell or ask, under the header. */
   notice?: ReactNode;
@@ -811,11 +814,21 @@ export function ChatView({
           {!talk && (
             <>
               <IconButton
-                label={silenced ? "Notifications (muted)" : "Notifications"}
+                label={
+                  silenced
+                    ? "Notifications (muted)"
+                    : offHere
+                      ? "Notifications (off in this browser)"
+                      : "Notifications"
+                }
                 onClick={onOpenNotifications}
                 data-notifications-bell
               >
-                {silenced ? <BellOffIcon size={20} /> : <BellIcon size={20} />}
+                {silenced || offHere ? (
+                  <BellOffIcon size={20} />
+                ) : (
+                  <BellIcon size={20} />
+                )}
               </IconButton>
               {pinned}
               <IconButton

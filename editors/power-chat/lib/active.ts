@@ -6,7 +6,15 @@
 import { useEffect, useState } from "react";
 
 const IDLE_MS = 2 * 60_000;
-const INPUT = ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"];
+/**
+ * Where the focus follows the mouse, as in many Linux desktops, a pointer on
+ * its way elsewhere gives it to every window it crosses. Nobody has read what
+ * such a window shows. So only one that keeps the focus for this long is in
+ * use, unless they click, type or scroll in it.
+ */
+const PASSING_MS = 1_000;
+/** What they do on purpose; a mouse also moves on its way elsewhere. */
+const DEEDS = ["pointerdown", "keydown", "wheel", "touchstart"];
 
 type PageLike = EventTarget & { hidden: boolean; hasFocus(): boolean };
 
@@ -16,6 +24,10 @@ type PageLike = EventTarget & { hidden: boolean; hasFocus(): boolean };
  */
 export const isHandheld = (): boolean =>
   window.matchMedia("(pointer: coarse)").matches;
+
+/** Whether this window is the one before them, idle or not. */
+export const isInFront = (): boolean =>
+  !document.hidden && (isHandheld() || document.hasFocus());
 
 /** Reports the state now and whenever it changes, until told to stop. */
 export function watchActivity(
@@ -27,35 +39,52 @@ export function watchActivity(
   let last: boolean | null = null;
   let lastInput = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Until then the focus may only be passing. */
+  let settledAt = 0;
 
   const check = () => {
     clearTimeout(timer);
-    const left = lastInput + IDLE_MS - Date.now();
+    const now = Date.now();
     const inFront = !page.hidden && (handheld || page.hasFocus());
+    const passing = inFront && !last ? settledAt - now : 0;
+    if (passing > 0) {
+      timer = setTimeout(check, passing);
+      return;
+    }
+    const left = lastInput + IDLE_MS - now;
     const active = inFront && left > 0;
     if (active) timer = setTimeout(check, left);
     if (active === last) return;
     last = active;
     onChange(active);
   };
-  const onInput = () => {
+  const onMove = () => {
     lastInput = Date.now();
     // Every mouse move comes by here: only a change needs a closer look.
     if (!last) check();
   };
+  const onDeed = () => {
+    settledAt = 0;
+    onMove();
+  };
   const onFocus = () => {
     lastInput = Date.now();
+    if (!last) settledAt = Math.max(settledAt, lastInput + PASSING_MS);
     check();
   };
 
   const onShown = () => {
     // Whoever brings it back looks at it.
-    if (page.hidden) check();
-    else onFocus();
+    if (!page.hidden) {
+      lastInput = Date.now();
+      settledAt = 0;
+    }
+    check();
   };
 
-  for (const type of INPUT) {
-    win.addEventListener(type, onInput, { passive: true });
+  win.addEventListener("pointermove", onMove, { passive: true });
+  for (const type of DEEDS) {
+    win.addEventListener(type, onDeed, { passive: true });
   }
   win.addEventListener("focus", onFocus);
   win.addEventListener("blur", check);
@@ -63,7 +92,8 @@ export function watchActivity(
   check();
   return () => {
     clearTimeout(timer);
-    for (const type of INPUT) win.removeEventListener(type, onInput);
+    win.removeEventListener("pointermove", onMove);
+    for (const type of DEEDS) win.removeEventListener(type, onDeed);
     win.removeEventListener("focus", onFocus);
     win.removeEventListener("blur", check);
     page.removeEventListener("visibilitychange", onShown);

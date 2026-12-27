@@ -43,11 +43,11 @@ describe("the chime", () => {
   afterEach(() => vi.useRealTimers());
   /** The turn several tabs share, as the browser's locks give it. */
   const turns = () => {
-    let taken = false;
-    return (ms: number) => {
-      if (taken) return Promise.resolve(false);
-      taken = true;
-      setTimeout(() => (taken = false), ms);
+    const taken = new Set<string>();
+    return (turn: string, ms: number) => {
+      if (taken.has(turn)) return Promise.resolve(false);
+      taken.add(turn);
+      setTimeout(() => taken.delete(turn), ms);
       return Promise.resolve(true);
     };
   };
@@ -56,14 +56,14 @@ describe("the chime", () => {
     const hold = turns();
     const play = vi.fn();
     const tabs = [1, 2, 3].map(() => createChimer({ hold, play }));
-    for (const tab of tabs) tab.chime("s");
+    for (const tab of tabs) tab.chime("s", "m1");
     await vi.advanceTimersByTimeAsync(1_000);
     expect(play).toHaveBeenCalledTimes(1);
-    tabs[1].chime("s");
+    tabs[1].chime("s", "m2");
     await vi.advanceTimersByTimeAsync(1_000);
     expect(play).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(3_000);
-    tabs[1].chime("s");
+    tabs[1].chime("s", "m3");
     await vi.advanceTimersByTimeAsync(1_000);
     expect(play).toHaveBeenCalledTimes(2);
   });
@@ -71,18 +71,29 @@ describe("the chime", () => {
   it("stays quiet when another tab shows the message", async () => {
     const hold = turns();
     const play = vi.fn();
-    createChimer({ hold, play }).chime("s");
-    createChimer({ hold, play }).hush();
+    createChimer({ hold, play }).chime("s", "m1");
+    createChimer({ hold, play }).hush("m1");
     await vi.advanceTimersByTimeAsync(1_000);
     expect(play).not.toHaveBeenCalled();
+  });
+
+  it("plays for another channel, however busy the open one is", async () => {
+    const play = vi.fn();
+    const chimer = createChimer({ hold: turns(), play });
+    chimer.hush("open 1");
+    chimer.chime("s", "elsewhere");
+    chimer.hush("open 2");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(play).toHaveBeenCalledTimes(1);
   });
 
   it("stays quiet while the chat is used on another device", async () => {
     const play = vi.fn();
     const chimer = createChimer({ hold: () => Promise.resolve(true), play });
+    let at = 0;
     const sounds = async (serverId: string | null) => {
       play.mockClear();
-      chimer.chime(serverId);
+      chimer.chime(serverId, `m${++at}`);
       await vi.advanceTimersByTimeAsync(1_000);
       return play.mock.calls.length > 0;
     };

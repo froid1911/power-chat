@@ -17,6 +17,7 @@ import {
   useSoundSettings,
 } from "../lib/use-sound.js";
 import { arrivesWhen } from "../lib/push-problem.js";
+import { OPEN_ONLY } from "./NotificationAsk.js";
 import {
   explainsPushError,
   PushBlocked,
@@ -67,6 +68,7 @@ export function NotificationSettings({
 }) {
   const { here, problem } = usePushHere(api, serverId, address);
   const isOn = here === "on";
+  const isOpenOnly = here === "open-only";
   const [hideText, setHideText] = useState(
     () => pushDevice.get(api, serverId)?.hideText ?? false,
   );
@@ -132,8 +134,10 @@ export function NotificationSettings({
           <span className="text-[15px] font-medium">On this device</span>
           <Switch
             label="Notifications on this device"
-            checked={isOn}
-            disabled={busy || !settings || (!isOn && support !== "ready")}
+            checked={isOn || isOpenOnly}
+            disabled={
+              busy || !settings || (!isOn && !isOpenOnly && support !== "ready")
+            }
             onChange={(on) => {
               // Whoever decides here isn't asked in the chat.
               pushAsk.answered(address, serverId, "turn-on");
@@ -148,12 +152,23 @@ export function NotificationSettings({
               ? INSTALL_FIRST
               : here === "not-allowed"
                 ? "They were on, but your browser no longer allows them. Turn them on again to be asked."
-                : arrivesWhen(pushEnvNow())}
+                : isOpenOnly
+                  ? `This browser couldn't reach its push service. ${OPEN_ONLY}`
+                  : arrivesWhen(pushEnvNow())}
           </p>
         ) : (
           !explainsPushError(wrong) && <PushBlocked support={support} />
         )}
         <PushProblem error={wrong} onRetry={() => turnOn(hideText)} />
+        {isOpenOnly && !explainsPushError(wrong) && (
+          <GhostButton
+            className="mt-2"
+            disabled={busy || !settings}
+            onClick={() => turnOn(hideText)}
+          >
+            Try again
+          </GhostButton>
+        )}
         {isOn && problem && !explainsPushError(wrong) && (
           <p
             role="alert"
@@ -177,7 +192,7 @@ export function NotificationSettings({
             disabled={busy}
             onChange={(hide) => {
               setHideText(hide);
-              if (isOn) turnOn(hide);
+              if (isOn || isOpenOnly) turnOn(hide);
             }}
           />
         </div>
@@ -217,7 +232,8 @@ export function NotificationSettings({
             ))}
             <p className="mt-2 text-[13.5px] leading-5 text-[var(--pc-text-2)]">
               Direct messages always notify you, unless you mute the
-              conversation.
+              conversation. While you use Power Chat, what is new elsewhere in
+              it makes a sound and is marked in the list, and nothing pops up.
             </p>
           </fieldset>
           <MuteRow
@@ -269,8 +285,8 @@ function SoundSection({ hasVoice }: { hasVoice: boolean }) {
         />
       </div>
       <p className="mt-1 text-[13.5px] leading-5 text-[var(--pc-text-2)]">
-        Plays while Power Chat is open in a tab. Once it is closed, you hear
-        your system's own notification sound.
+        Plays while Power Chat is open in a tab. Turned off, or once Power Chat
+        is closed, you hear your system's own notification sound.
       </p>
       {on && (
         <div

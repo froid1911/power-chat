@@ -46,8 +46,14 @@ export type PushEntry = {
   signedOut?: true;
 };
 
-/** Notifications here: on, off, or on but the browser lets none through. */
-export type PushHere = "on" | "off" | "not-allowed";
+/**
+ * Notifications here: on; off; on, but the browser lets none through; or only
+ * from an open page, where the browser's push service can't be had.
+ */
+export type PushHere = "on" | "off" | "not-allowed" | "open-only";
+
+/** What an open page may show by itself. */
+export type OpenOnly = { address: string; hideText: boolean };
 
 export type PushTarget = {
   serverId: string;
@@ -57,6 +63,10 @@ export type PushTarget = {
 };
 
 const STORAGE_KEY = "power-chat:push";
+/** Chats whose notifications come from an open page only. */
+const OPEN_KEY = "power-chat:push-open-only";
+/** Stands for this browser where it has no address. */
+const DEVICE_KEY = "power-chat:device";
 /** The longest that a renewal waits for the one before it. */
 const TURN_MS = 30_000;
 
@@ -84,6 +94,24 @@ export function createPushDevice(deps: {
   const change = (key: string, entry: PushEntry | null) => {
     const { [key]: _old, ...entries } = read();
     write(entry ? { ...entries, [key]: entry } : entries);
+  };
+  const readOpen = (): Record<string, OpenOnly> => {
+    try {
+      return JSON.parse(storage.getItem(OPEN_KEY) ?? "{}") as Record<
+        string,
+        OpenOnly
+      >;
+    } catch {
+      return {};
+    }
+  };
+  const changeOpen = (key: string, entry: OpenOnly | null) => {
+    const { [key]: old, ...others } = readOpen();
+    if (!entry && !old) return;
+    storage.setItem(
+      OPEN_KEY,
+      JSON.stringify(entry ? { ...others, [key]: entry } : others),
+    );
   };
   const live = () =>
     Object.entries(read()).filter(([, entry]) => !entry.signedOut);
@@ -138,6 +166,12 @@ export function createPushDevice(deps: {
       }
     } catch (error) {
       if (!isUsed(publicKey)) await browser.unsubscribe(publicKey);
+      // They want them, and allowed them. What an open page shows needs no
+      // push service.
+      const key = keyOf(api, serverId);
+      if (browser.allows() && !read()[key]) {
+        changeOpen(key, { address, hideText });
+      }
       throw error;
     }
     if (!isWanted()) {
@@ -145,6 +179,7 @@ export function createPushDevice(deps: {
       return;
     }
     change(keyOf(api, serverId), { publicKey, address, hideText, drivePath });
+    changeOpen(keyOf(api, serverId), null);
   };
 
   /** One after another: all chats here share the browser's one address. */
@@ -186,13 +221,50 @@ export function createPushDevice(deps: {
     get,
 
     here(api: Pick<PushApi, "graphqlBase">, serverId: string): PushHere {
-      if (!get(api, serverId)) return "off";
+      if (!get(api, serverId)) {
+        const isOpenOnly = !!readOpen()[keyOf(api, serverId)];
+        return isOpenOnly && browser.allows() ? "open-only" : "off";
+      }
       return browser.support() === "ready" && browser.allows()
         ? "on"
         : "not-allowed";
     },
 
     turnOn,
+
+    /**
+     * How an open page may notify someone of a message in a server, or, as
+     * any chat's notifications tell of them, in a conversation (null). Null
+     * where they are off, or the browser allows none.
+     */
+    fromPage(
+      api: Pick<PushApi, "graphqlBase">,
+      serverId: string | null,
+      address: string,
+    ): { hideText: boolean } | null {
+      if (!browser.allows()) return null;
+      const isMeant = ([key, entry]: [string, OpenOnly]) =>
+        entry.address === address &&
+        (serverId === null
+          ? key.startsWith(`${api.graphqlBase}|`)
+          : key === keyOf(api, serverId));
+      const entries = [...live(), ...Object.entries(readOpen())].filter(
+        isMeant,
+      );
+      if (entries.length === 0) return null;
+      // Hidden for one chat: hidden in conversations too.
+      return { hideText: entries.some(([, entry]) => entry.hideText) };
+    },
+
+    /** What this browser goes by where it has no address. */
+    name(): string {
+      let name = storage.getItem(DEVICE_KEY);
+      if (!name) {
+        name = `browser:${crypto.randomUUID()}`;
+        storage.setItem(DEVICE_KEY, name);
+      }
+      return name;
+    },
 
     /** This browser's address for a server's notifications, if it has one. */
     async endpoint(api: PushApi, serverId: string): Promise<string | null> {
@@ -215,6 +287,7 @@ export function createPushDevice(deps: {
     async turnOff(api: PushApi, serverId: string): Promise<void> {
       const key = keyOf(api, serverId);
       const entry = read()[key];
+      changeOpen(key, null);
       if (!entry) return;
       const endpoint = (await browser.current(entry.publicKey))?.endpoint;
       change(key, null);
@@ -258,6 +331,9 @@ export function createPushDevice(deps: {
 
     /** Ends for good what someone else, or null for anyone, had on here. */
     async keepOnly(address: string | null): Promise<void> {
+      for (const [key, entry] of Object.entries(readOpen())) {
+        if (entry.address !== address) changeOpen(key, null);
+      }
       const entries = Object.entries(read());
       const kept = entries.filter(([, entry]) => entry.address === address);
       if (kept.length === entries.length) return;
