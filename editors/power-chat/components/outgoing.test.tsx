@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatApi } from "../lib/api.js";
+import type { GuideId, Situation } from "../lib/connect-guide.js";
 import type { OutgoingSettings, OutgoingWebhook } from "../lib/services-api.js";
 import type { ServerState } from "../lib/server.js";
 
@@ -27,6 +28,7 @@ vi.stubGlobal("localStorage", {
   setItem: (key: string, value: string) => void kept.set(key, value),
 });
 
+const { GUIDE_IDS, GUIDES } = await import("../lib/connect-guide.js");
 const { OutgoingForm } = await import("./OutgoingForm.js");
 const { OutgoingDetails } = await import("./OutgoingDetails.js");
 const { OutgoingGuide } = await import("./OutgoingGuide.js");
@@ -111,6 +113,8 @@ describe("the form", () => {
         settings={settings(more)}
         webhook={of}
         busy={false}
+        guide="any"
+        onGuide={nothing}
         onSave={nothing}
         onCancel={nothing}
       />,
@@ -180,6 +184,8 @@ describe("its page", () => {
         webhook={of}
         hasPublicAddress={hasPublicAddress}
         made={false}
+        guide="any"
+        onGuide={nothing}
         change={() => Promise.resolve(true)}
         onEdit={nothing}
         onDelete={nothing}
@@ -191,7 +197,7 @@ describe("its page", () => {
     for (const label of ["Change", "Send a test", "Pause", "Delete"])
       expect(html).toContain(`>${label}</button>`);
     expect(html).toContain("the service may act on it");
-    expect(html).toContain("How to connect t3code");
+    expect(html).toContain("How to connect your service");
     expect(page(webhook({ standing: "PAUSED" }))).toContain(">Resume<");
   });
   it("has a picture that every administrator can choose", () => {
@@ -234,7 +240,7 @@ describe("its page", () => {
   });
 });
 
-it("explains t3code before there is an address, too", () => {
+it("explains how to connect before there is an address, too", () => {
   const html = draw(
     <OutgoingForm
       state={state}
@@ -242,41 +248,87 @@ it("explains t3code before there is an address, too", () => {
       settings={settings()}
       webhook={null}
       busy={false}
+      guide="any"
+      onGuide={nothing}
       onSave={nothing}
       onCancel={nothing}
     />,
   );
-  expect(html).toContain("How to connect t3code");
+  expect(html).toContain("How to connect your service");
   expect(html).toContain("paste it below as the address");
 });
 
-it("explains t3code with what is to be copied there", () => {
-  const guide = (hasSecret: boolean, answers: boolean) =>
-    words(
-      draw(
-        <OutgoingGuide
-          word="fleet"
-          then="paste it"
-          {...{ hasSecret, answers }}
-        />,
-      ),
+describe("the guide for connecting a service", () => {
+  const page = (guide: GuideId, more: Partial<Situation> = {}) =>
+    draw(
+      <OutgoingGuide
+        now={{
+          ...{ word: "fleet", hasSecret: true, answers: true, at: "form" },
+          ...more,
+        }}
+        guide={guide}
+        onGuide={nothing}
+      />,
     );
-  const text = guide(true, true);
-  for (const said of [
-    "Scheduled tasks",
-    "On webhook",
-    "{{body.author.name}} asks from Power Chat: {{body.text}}",
-    "{{body.answerUrl}}",
-    "{{headers.x-powerchat-delivery}}",
-    "Require signature",
-    "Under Filters add one: body.event equals message",
-    "x-hub-signature-256",
-    "New thread each run",
-    "One thread",
-  ])
-    expect(text).toContain(said);
-  expect(guide(false, false)).toContain("Better with a secret");
-  expect(guide(false, false)).not.toContain("{{body.answerUrl}}");
+  const read = (...of: Parameters<typeof page>) => words(page(...of));
+
+  it("asks first what is to be connected, as tabs for the keyboard, too", () => {
+    const html = page("n8n");
+    expect(html).toContain("What do you want to connect?");
+    const tabs = [...html.matchAll(/<button[^>]*role="tab"[^>]*>([^<]*)/g)];
+    expect(tabs.map(([, label]) => label)).toEqual(
+      Object.values(GUIDES).map(({ label }) => label),
+    );
+    const chosen = tabs.filter(([tab]) => tab.includes('aria-selected="true"'));
+    expect(chosen.map(([, label]) => label)).toEqual(["n8n"]);
+    expect(tabs.filter(([tab]) => tab.includes('tabindex="0"'))).toEqual(
+      chosen,
+    );
+    expect(html).toContain(
+      `aria-labelledby="${/id="([^"]*)"/.exec(chosen[0][0])?.[1]}"`,
+    );
+  });
+  it("explains t3code with what is to be copied there", () => {
+    const text = read("t3code");
+    for (const said of [
+      "Scheduled tasks",
+      "On webhook",
+      "{{body.author.name}} asks from Power Chat: {{body.text}}",
+      "{{body.answerUrl}}",
+      "{{headers.x-powerchat-delivery}}",
+      "Require signature",
+      "body.event equals message",
+      "x-hub-signature-256",
+      "New thread each run",
+      "One thread",
+    ])
+      expect(text).toContain(said);
+    const without = read("t3code", { hasSecret: false, answers: false });
+    expect(without).toContain("Better with a secret");
+    expect(without).not.toContain("{{body.answerUrl}}");
+  });
+  it("fits every kind of service to what is filled in", () => {
+    for (const guide of GUIDE_IDS) {
+      expect(read(guide, { word: "shop" })).toContain("@shop");
+      expect(read(guide)).toContain("paste it below as the address");
+      expect(read(guide, { at: "page" })).toContain("under Change");
+      const [some, none] = [true, false].map((answers) =>
+        read(guide, { answers }),
+      );
+      expect(some).not.toMatch(/answers are off or/);
+      expect(none).toMatch(/answers are off or/);
+      expect(read(guide, { hasSecret: false })).not.toBe(some);
+    }
+  });
+  it("says on each button what it copies", () => {
+    const buttons = GUIDE_IDS.flatMap((guide) => [
+      ...page(guide).matchAll(
+        /<button[^>]*aria-label="(Copy [^"]+)"[^>]*>([^<]*)/g,
+      ),
+    ]);
+    expect(buttons.map(([, , label]) => label)).toContain("Copy the program");
+    for (const [, name, label] of buttons) expect(label).toBe(name);
+  });
 });
 
 it("draws the word like a mention, wherever the message goes on", () => {
