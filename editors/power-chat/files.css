@@ -2,6 +2,9 @@
    them are in the components; the colours come from .pc-root in style.css. */
 @layer external-packages {
   /* Two fingers zoom the file, never the app. */
+  .pc-file-cover {
+    animation: pc-viewer-in 140ms ease-out;
+  }
   .pc-file-dialog {
     touch-action: pan-x pan-y;
     animation: pc-viewer-in 140ms ease-out;
@@ -11,6 +14,16 @@
      them Chromium takes minutes, in which the whole page stands still. */
   [data-file-inside] {
     font-variant-ligatures: none;
+  }
+
+  /* Folded in a message, it fades into whatever is behind it. */
+  [data-folded] {
+    mask-image: linear-gradient(#000 calc(100% - 72px), transparent);
+  }
+
+  /* In a message a file has no frame, so it begins where the words above do. */
+  [data-file-inside] {
+    --pc-edge: 0px;
   }
 
   /* ── Code ── */
@@ -82,14 +95,19 @@
   }
   .pc-code:not([data-wrap]) .pc-code-part {
     width: max-content;
-    min-width: max(100%, calc(var(--pc-longest) + var(--pc-digits) + 52px));
+    min-width: max(
+      100%,
+      calc(
+        var(--pc-longest) + var(--pc-digits) + 20px + 2 * var(--pc-edge, 16px)
+      )
+    );
   }
   .pc-code-numbers {
     position: sticky;
     left: 0;
     flex: none;
-    width: calc(var(--pc-digits) + 28px);
-    padding: 0 12px 0 16px;
+    width: calc(var(--pc-digits) + 12px + var(--pc-edge, 16px));
+    padding: 0 12px 0 var(--pc-edge, 16px);
     background: var(--pc-side);
     color: var(--pc-text-3);
     text-align: right;
@@ -98,10 +116,15 @@
   .pc-code-lines {
     flex: 1 1 auto;
     min-width: 0;
-    padding: 0 16px 0 4px;
+    padding: 0 var(--pc-edge, 16px) 0 4px;
+  }
+  /* Nothing behind them would match the message, so they go along sideways. */
+  [data-file-inside] .pc-code-numbers {
+    position: static;
+    background: none;
   }
   .pc-code[data-wrap] .pc-code-lines {
-    padding-left: 16px;
+    padding-left: var(--pc-edge, 16px);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
@@ -113,6 +136,9 @@
     font-size: 15px;
     line-height: 1.55;
     overflow-wrap: anywhere;
+  }
+  [data-file-inside] > :is(.pc-doc, .pc-code) {
+    padding: 2px 0;
   }
   .pc-doc > :first-child {
     margin-top: 0;

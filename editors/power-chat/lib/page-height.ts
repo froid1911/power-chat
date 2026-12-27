@@ -3,8 +3,6 @@
  * frame is closed to the chat, so a few lines of ours in there say it.
  */
 
-/** Until a page has said how high it is, and where it is folded. */
-export const FOLDED = 480;
 /** The rest of a higher one scrolls in its frame. */
 const MOST = 10_000;
 const LEAST = 24;
@@ -82,13 +80,24 @@ const WITHIN_MS = 10_000;
 /**
  * Follows the height that a page says. One that sizes itself by its frame
  * would grow with it for ever, and one that keeps moving would shake all
- * messages below it: those stay as they are at some point.
+ * messages below it: those stay as they are at some point, until they get
+ * another width. That is never the page's doing.
  */
-export function follower(): (said: number, now: number) => number {
+export function follower(): (
+  said: number,
+  now: number,
+  width: number,
+) => number {
   const changes: number[] = [];
   let height = 0;
   let rests = false;
-  return (said, now) => {
+  let last = 0;
+  return (said, now, width) => {
+    if (width !== last) {
+      last = width;
+      rests = false;
+      changes.length = 0;
+    }
     const next = Math.min(MOST, Math.max(LEAST, Math.ceil(said)));
     if (rests || next === height) return height;
     while (changes.length > 0 && now - changes[0] > WITHIN_MS) changes.shift();

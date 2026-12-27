@@ -11,8 +11,8 @@ import { TextView } from "./FileText.js";
 const ENOUGH = 40_000;
 /** Folded, no more of it can be seen. */
 const FEW_BLOCKS = 24;
-const FEW_LINES = 24;
-const FEW_ROWS = 14;
+const FEW_LINES = 30;
+const FEW_ROWS = 20;
 /** Unfolded, a table has so many rows; a large one draws only what one sees. */
 const MOST_ROWS = 200;
 

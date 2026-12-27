@@ -1,8 +1,8 @@
 /**
  * The chat's colours for web pages that ask for them. The names are those that
  * assistants already use for pages in a conversation (T3 Code, shadcn/ui), so
- * such a page looks at home here too. All others are black on white, as in any
- * browser.
+ * such a page looks at home here too, and so does one that names no colour at
+ * all. Others are as their author sees them in any browser.
  */
 const COLOURS: Record<string, string> = {
   background: "#28223a",
@@ -52,6 +52,9 @@ const ALL = { ...COLOURS, ...OTHERS };
 
 const NAMES = Object.keys(ALL).join("|");
 const ASKS = new RegExp(String.raw`var\(\s*--(?:${NAMES})\s*[,)]`);
+/** It names a colour, or shows something that has some. */
+const COLOURED =
+  /colou?r|background|fill|stroke|gradient|shadow|#[\da-f]{3,8}\b|\b(?:rgb|hsl)a?\(|<(?:svg|canvas|img|script|link)\b/i;
 /** It brings colours of its own under these names. */
 const BRINGS = /--(?:background|foreground)\s*:/;
 
@@ -63,4 +66,11 @@ const STYLE = `<style>:root{color-scheme:dark;${Object.entries(ALL)
 
 /** What goes in front of a page's own styles, which have the last word. */
 export const themeFor = (html: string): string =>
-  ASKS.test(html) && !BRINGS.test(html) ? STYLE : "";
+  (ASKS.test(html) && !BRINGS.test(html)) || !COLOURED.test(html) ? STYLE : "";
+
+/** A page for a dark window: it says so, or has the chat's colours. */
+export const isDark = (html: string): boolean =>
+  themeFor(html) !== "" ||
+  /(?<!prefers-)color-scheme(?:\s*:|["']?\s+content=["']?)\s*(?:only\s+)?dark/i.test(
+    html,
+  );

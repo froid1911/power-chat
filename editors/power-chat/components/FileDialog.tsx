@@ -202,7 +202,7 @@ export function FileDialog({
   return (
     <div
       ref={root}
-      className="pc-file-dialog fixed inset-0 z-[60] bg-[#0d0a14]/75 md:p-6!"
+      className="pc-file-dialog fixed inset-0 z-[60] md:p-6!"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) leaveFrom(0);
       }}
