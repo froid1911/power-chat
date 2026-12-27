@@ -49,7 +49,7 @@ export function BotHint({
         >
           {hint.text}
         </span>
-        {hint.quiet && channel && (
+        {hint.quiet && (
           <LetAnswer
             service={hint.quiet}
             channel={channel}

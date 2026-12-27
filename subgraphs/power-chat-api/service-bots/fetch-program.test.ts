@@ -57,8 +57,8 @@ async function door(world: WithKey) {
         ...{ signal: gone.signal },
         ...(sent && { headers: { "idempotency-key": sent } }),
       });
-      const isEmpty =
-        path === "events/take" && !(reply.body.events as [])?.length;
+      const { events } = reply.body as { events?: unknown[] };
+      const isEmpty = path === "events/take" && !events?.length;
       if (isAt("after") && !isEmpty) return now.kill();
       if (response.destroyed) return;
       const retry = reply.headers.get("retry-after");

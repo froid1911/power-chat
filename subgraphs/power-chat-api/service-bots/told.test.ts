@@ -48,7 +48,7 @@ describe("an order in a channel that is closed to the bot", () => {
     ["may not hear it since it is private", close, /has to allow it here/],
   ])("says so once a minute where it %s", async (_what, shut, why) => {
     const world = await withKey();
-    await shut(world);
+    shut(world);
     const first = await world.order("one", { as: ANN });
     expect(world.under(first.id)).toMatchObject([
       { content: expect.stringMatching(why) as string },
@@ -315,7 +315,7 @@ describe("what was done with a key", () => {
       ])
       .execute();
     await world.current.api.outgoing.tidy();
-    const kept = await db.selectFrom("service_key_uses").select("message_id");
+    const kept = db.selectFrom("service_key_uses").select("message_id");
     const ids = (await kept.execute()).map(({ message_id }) => message_id);
     expect(ids).toHaveLength(50);
     expect(ids).not.toContain("m55");

@@ -79,14 +79,17 @@ export function OutgoingDetails({
   );
   const [uses, setUses] = useState<OutgoingKeyUse[] | null>(null);
   const hasKeys = webhook.keys !== undefined;
-  const load = useCallback(async () => {
-    const [deliveries, uses] = await Promise.all([
-      api.services.deliveries(serverId, me.id, id),
-      hasKeys ? api.services.keyUses(serverId, me.id, id) : null,
-    ]);
-    setDeliveries(deliveries);
-    setUses(uses);
-  }, [api, serverId, me.id, id, hasKeys]);
+  const load = useCallback(
+    () =>
+      Promise.all([
+        api.services.deliveries(serverId, me.id, id),
+        hasKeys ? api.services.keyUses(serverId, me.id, id) : null,
+      ]).then(([deliveries, uses]) => {
+        setDeliveries(deliveries);
+        setUses(uses);
+      }),
+    [api, serverId, me.id, id, hasKeys],
+  );
   useEffect(() => {
     // Through `run`, so that the reason shows.
     load().catch((e: Error) => run(() => Promise.reject(e)));
