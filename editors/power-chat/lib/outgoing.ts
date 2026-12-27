@@ -174,10 +174,17 @@ export function changedIn(
 
 /** Where a delivery came from. A test names a channel, too, but no message. */
 export function deliveryPlace(
-  { channelId, messageId }: Pick<OutgoingDelivery, "channelId" | "messageId">,
+  {
+    channelId,
+    messageId,
+    event,
+  }: Pick<OutgoingDelivery, "channelId" | "messageId"> & {
+    /** Of what it got beside its orders, which can be several messages. */
+    event?: string;
+  },
   channels: ReadonlyArray<{ id: string; name: string }>,
 ): string {
-  if (messageId === null) return "a test";
+  if (messageId === null && !event) return "a test";
   const channel = channels.find(({ id }) => id === channelId);
   return channel ? `in #${channel.name}` : "in a channel that is gone";
 }

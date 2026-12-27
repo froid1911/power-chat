@@ -429,7 +429,7 @@ function Deliveries({
   deliveries,
 }: {
   state: ServerState;
-  deliveries: OutgoingDelivery[];
+  deliveries: Array<OutgoingDelivery & { event?: string }>;
 }) {
   const is24h = useClock24h();
   return (

@@ -143,4 +143,7 @@ it("tells a test from a message, though both name a channel", () => {
   expect(place("c1", null)).toBe("a test");
   expect(place("c1", "m1")).toBe("in #general");
   expect(place("c2", "m1")).toBe("in a channel that is gone");
+  // What arrived at its own address can be several messages, and names none.
+  const arrived = { channelId: "c1", messageId: null, event: "trigger" };
+  expect(deliveryPlace(arrived, channels)).toBe("in #general");
 });

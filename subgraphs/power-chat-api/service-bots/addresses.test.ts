@@ -64,7 +64,7 @@ async function office({
   const gathered = () => later(GATHER_MS + 1000);
   const got = () =>
     (to.bodies() as unknown as TriggerBody[]).filter(
-      ({ event }) => event === "trigger",
+      ({ event }) => (event as string) === "trigger",
     );
   const texts = () => got().map((one) => one.messages.map(({ text }) => text));
   const arrived = () =>
@@ -124,8 +124,8 @@ describe("its address", () => {
     const { ownAddress } = await world.put();
     expect(ownAddress).toMatchObject({
       ...{ channelId: world.general, passesOn: false },
-      url: expect.stringMatching(/^https:\/\/chat\.example\/webhooks\//),
     });
+    expect(ownAddress?.url).toMatch(/^https:\/\/chat\.example\/webhooks\//);
     expect((await world.comeIn("The disk is full")).status).toBeLessThan(300);
     const [message] = world
       .messages()
@@ -272,7 +272,7 @@ describe("its address", () => {
     const world = await office();
     await world.put();
     const url = await world.url();
-    await change(world);
+    await Promise.resolve(change(world));
     expect((await world.comeIn("The disk is full", url)).status).toBe(403);
     expect(world.arrived()).toEqual([]);
   });
