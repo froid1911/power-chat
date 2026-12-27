@@ -78,6 +78,11 @@ export type ChangeCtx = AssistantCtx & {
 };
 /** What `run` of a change gives back. */
 export type ChangeDone = AssistantAnswer & {
+  /**
+   * Where the card leads people then, such as into a call: `at` is what
+   * follows the address of the app's drive in Connect, `?…` or `#…`.
+   */
+  links?: ReadonlyArray<{ label: string; at: string }>;
   /** Where the app goes on by itself after it: what `follow` needs, as JSON. */
   follow?: unknown;
 };

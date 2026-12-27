@@ -6,6 +6,7 @@ import {
   type AssistantChange,
   ASSISTANTS,
   type ChangeCtx,
+  type ChangeDone,
 } from "./assistants.js";
 import type { ChangeMode } from "./change-modes.js";
 import { Changes } from "./changes.js";
@@ -43,6 +44,8 @@ async function setUp(modes: Modes = { add_note: "ASK" }) {
     revision: 1,
     plans: 0,
     run: null as ((ctx: ChangeCtx) => Promise<void>) | null,
+    /** Where the app leads on to afterwards. */
+    links: null as unknown,
   };
   const change = (
     name: string,
@@ -70,6 +73,7 @@ async function setUp(modes: Modes = { add_note: "ASK" }) {
           { id: "note-lease", title: "The lease" },
           { id: "note-nowhere", title: "Not there" },
         ],
+        links: app.links as ChangeDone["links"],
       };
     },
   });
@@ -228,6 +232,29 @@ describe("a change that a bot proposes", () => {
     expect(w.told[0]).toMatch(/Nothing is changed before somebody says yes/);
     expect(w.asked[0].system).toMatch(/Never say that something was changed/);
     expect(w.asked[0].system).toContain('  - In "Team vault": Do add_note\n');
+  });
+
+  it("leads on into the app, and nowhere else", async () => {
+    const w = await setUp();
+    w.app.links = [
+      { label: "Join the call", at: "?meet=room-1" },
+      { label: "Elsewhere", at: "https://bad.example/?meet=room-1" },
+      { label: "Another app", at: "/d/other?meet=room-1" },
+      { label: "", at: "#nameless" },
+      { label: "In pieces", at: "?a=\nb" },
+      { label: "The meeting", at: "#/meeting/1" },
+      { label: "Third", at: "?a=3" },
+      { label: "One too many", at: "?a=4" },
+      "rubbish",
+    ];
+    const done = await w.decide(await w.proposed("dan"), "cleo");
+    const there = { driveId: "vault-1", kind: "" };
+    expect(done.documents).toEqual([
+      { id: "?meet=room-1", title: "Join the call", ...there },
+      { id: "#/meeting/1", title: "The meeting", ...there },
+      { id: "?a=3", title: "Third", ...there },
+      expect.objectContaining({ id: "note-lease" }),
+    ]);
   });
 
   it("happens in the owner's name once somebody who may says yes", async () => {

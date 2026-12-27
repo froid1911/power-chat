@@ -146,6 +146,23 @@ describe("the card", () => {
     );
   });
 
+  it("leads into a call that came of it, before the documents", () => {
+    const documents = [
+      {
+        id: "?meet=room-1",
+        title: "Join the call",
+        driveId: "vault1",
+        kind: "",
+      },
+      { id: "n1", title: "Three talks", driveId: "vault1", kind: "bai/source" },
+    ];
+    const html = card(change({ ...decided, state: "DONE", documents }));
+    expect(html).toMatch(
+      /<a href="\/d\/vault1[^"]*\?meet=room-1"[^>]*>Join the call<\/a>/,
+    );
+    expect(html).toMatch(/<a href="\/d\/vault1\/n1"[^>]*>.*Three talks/);
+  });
+
   it("shows six of many, and says how many more there are", () => {
     const lines = Array.from({ length: 10 }, (_, i) => ({
       ...{ label: `Field ${i}`, before: null, after: "x" },

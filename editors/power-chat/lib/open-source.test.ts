@@ -228,6 +228,26 @@ it("adds a drive that is missing, and says so", async () => {
   ]);
 });
 
+it("opens a page that the app names, and waits for no document", async () => {
+  const page = (at: string) => ({
+    ...{ driveId: "d1", documentId: "", kind: null },
+    at,
+  });
+  expect(await placeFound(page("?meet=room-1&on=2"))).toEqual({
+    search: { meet: "room-1", on: "2" },
+  });
+  expect(await placeFound(page("#/meeting/1"))).toEqual({
+    hash: "#/meeting/1",
+  });
+  const bring = () =>
+    bringSource(page("?meet=room-1"), URL_OF_IT, "Calendar", () => {});
+  expect(await bring()).toBeNull();
+  connect.drives = [{ header: { id: "d1" } }];
+  expect(await bring()).toBeNull();
+  expect(connect.added).toHaveLength(1);
+  expect(connect.waited).toEqual([]);
+});
+
 it("waits for the document, which comes after its drive", async () => {
   await bringSource(NOTE, URL_OF_IT, "Team vault", () => {});
   expect(connect.waited).toEqual([["read", "n1", { timeoutMs: 30_000 }]]);

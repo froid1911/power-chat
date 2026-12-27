@@ -73,6 +73,7 @@ const FOLLOW_LOOK_MS = 60_000;
 const MOST_FOLLOW = 4_000;
 const MOST_RESULT = 500;
 const MOST_DOCUMENTS = 50;
+const MOST_LINKS = 3;
 
 /** Who looks at a change or decides it, in the place that it belongs to. */
 export type ChangesBy = {
@@ -81,6 +82,11 @@ export type ChangesBy = {
   actor: string;
 };
 
+/**
+ * A document of the app. Where it isn't one but a page of the app, its kind is
+ * empty and its id is what follows the address of the drive: an older chat on
+ * either side knows no other field.
+ */
 type Shown = { id: string; title: string; driveId: string; kind: string };
 /** All that it takes to do it, as it was found a moment ago. */
 type Able = {
@@ -758,7 +764,7 @@ export class Changes {
     row: BotChangeRow,
     got: unknown,
   ): Promise<{ text: string; documents: string }> {
-    const { text, documents } = (got ?? {}) as Record<string, unknown>;
+    const { text, documents, links } = (got ?? {}) as Record<string, unknown>;
     const said = resultFrom(text);
     const types = await this.deps.apps
       .documentsIn(row.drive_id)
@@ -778,7 +784,8 @@ export class Changes {
           ]
         : [];
     });
-    return { text: said || "Done.", documents: JSON.stringify(shown) };
+    const all = [...linksFrom(links, row.drive_id), ...shown];
+    return { text: said || "Done.", documents: JSON.stringify(all) };
   }
 
   /** It is over, unless it isn't in one of these states any more. */
@@ -799,6 +806,18 @@ export class Changes {
 }
 
 /** A sentence of an app, as a card shows it. */
+/** Only within the app: it says what follows its own address, and nothing before. */
+const linksFrom = (links: unknown, driveId: string): Shown[] =>
+  (Array.isArray(links) ? (links as unknown[]) : [])
+    .flatMap((one): Shown[] => {
+      const { label, at } = (one ?? {}) as Record<string, unknown>;
+      const title = resultFrom(label).slice(0, 40);
+      return title && typeof at === "string" && /^[?#][!-~]{1,250}$/.test(at)
+        ? [{ id: at, title, driveId, kind: "" }]
+        : [];
+    })
+    .slice(0, MOST_LINKS);
+
 const resultFrom = (text: unknown): string =>
   typeof text === "string"
     ? text

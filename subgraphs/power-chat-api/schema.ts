@@ -1078,7 +1078,10 @@ export const PowerChatBotDocument = ph.object("PowerChatBotDocument", {
     id: ph.String({ required: true }),
     title: ph.String({ required: true }),
     driveId: ph.String({ required: true }),
-    /** Its document type. */
+    /**
+     * Its document type. Empty for a page of the app, such as a call: `id` is
+     * then what follows the address of its drive, `?…` or `#…`.
+     */
     kind: ph.String({ required: true }),
   },
 });

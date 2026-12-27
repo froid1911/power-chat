@@ -10,6 +10,8 @@ export type Source = {
   documentId: string;
   /** Its document type; only the list at the end says it. */
   kind: string | null;
+  /** A page of its app instead: what follows the address of the drive. */
+  at?: string;
 };
 
 /** What `[1](<?drive=…&document=…>)` leads to; null for any other link. */
