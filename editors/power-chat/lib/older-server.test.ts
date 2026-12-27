@@ -350,3 +350,18 @@ it("is asked for nothing in vain where its schema says what it has", async () =>
   expect(newer.linksComputers).toBe(true);
   expect(asked).toHaveLength(2);
 });
+
+it("can't list all bots at once, which it is asked a single time", async () => {
+  const older = new ChatApi("https://no-directory.example/graphql", "0xme");
+  serve("powerChatBotDirectory", {});
+  expect(await older.services.directory("s1")).toBeNull();
+  expect(await older.services.directory("s2")).toBeNull();
+  expect(asked).toHaveLength(1);
+  // A newer one is asked for each chat, and believed.
+  const newer = new ChatApi("https://directory.example/graphql", "0xme");
+  const all = { bots: [], unread: [] };
+  serve(null, { all });
+  expect(await newer.services.directory("s1")).toEqual(all);
+  expect(await newer.services.directory("s1")).toEqual(all);
+  expect(asked).toHaveLength(2);
+});

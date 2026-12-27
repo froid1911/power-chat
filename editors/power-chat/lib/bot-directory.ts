@@ -76,16 +76,29 @@ export type Seeing = {
 /**
  * All bots of a chat. Where one of the two kinds can't be read, what was known
  * of it stays, and the answer says so; it fails when neither can.
- *
- * Put together from the calls that a Switchboard has today. One that can tell
- * all of it at once (powerChatBotDirectory) is asked in here, and gives a
- * `KnownBot` for each: nothing else has to change.
  */
 export async function askDirectory(
   api: ChatApi,
   serverId: string,
   seeing: Seeing,
   before: readonly KnownBot[] = [],
+): Promise<Directory> {
+  if (!seeing.hasAi && !seeing.hasServices) return { bots: [], unread: [] };
+  const told = await api.services.directory(serverId);
+  if (!told) return putTogether(api, serverId, seeing, before);
+  const of = (kind: KnownBot["kind"]) =>
+    (told.unread.includes(kind) ? before : told.bots).filter(
+      (bot) => bot.kind === kind,
+    );
+  return { bots: [...of("AI"), ...of("SERVICE")], unread: told.unread };
+}
+
+/** The same from the calls of an older server, which can't tell it at once. */
+async function putTogether(
+  api: ChatApi,
+  serverId: string,
+  seeing: Seeing,
+  before: readonly KnownBot[],
 ): Promise<Directory> {
   const [ai, services] = await Promise.allSettled([
     seeing.hasAi ? aiBots(api, serverId) : [],

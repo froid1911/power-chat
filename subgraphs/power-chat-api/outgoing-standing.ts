@@ -19,6 +19,13 @@ export const NOT_ON: Record<Exclude<Standing, "ON">, string> = {
   CHANNEL_GONE: "This webhook has no such channel any more.",
 };
 
+/** The same as people read it beside the bot that it is for them. */
+export const ASLEEP: Record<Exclude<Standing, "ON">, string> = {
+  PAUSED: "It is paused.",
+  MAKER_GONE: "Whoever runs it is no longer an administrator.",
+  CHANNEL_GONE: "It has no channel any more.",
+};
+
 /** Its channels that are still there. */
 export const channelsOf = (row: OutgoingRow, state: ServerState): string[] =>
   listIn(row.channel_ids).filter((id) => channelFor(state, id));

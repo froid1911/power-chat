@@ -12,6 +12,7 @@ import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { generateId } from "document-model";
 import type { BotModel, BotProvider, KeyProvider } from "../bot-ai/types.js";
 import { Computers, type Lent } from "../computers/index.js";
+import { onceEach } from "../core/once.js";
 import { modelsOf } from "../computers/offers.js";
 import { ownersOnly, widens } from "../computers/rules.js";
 import {
@@ -400,22 +401,28 @@ export class Bots {
       isMember(state, botMember(id)),
     );
     const ids = rows.map(({ id }) => id);
+    // Every open app asks this: nothing here is read anew for each bot.
     const [channels, usage, apps, lent] = await Promise.all([
       channelsOf(db, ids),
       usageOf(db, ids, this.deps.now()),
-      this.apps.namesOf(rows),
+      this.apps.namesShown(rows),
       this.computers.lentTo(rows),
     ]);
     const visible = visibleChannelIds(state, actor);
-    const groups = await this.groupsOf(channels, state);
+    const groups = await this.groupsOf(channels, state, (id) =>
+      this.deps.glance(id),
+    );
+    const isOut = onceEach((id) => this.deps.isShutOut(serverId, id));
     return Promise.all(
       rows.map(async (row) => {
         const memberId = botMember(row.id);
-        const standing = await this.standing(
+        const standing = standingOf(
           row,
           state,
+          await isOut(row.owner),
           usage.get(row.id) ?? NOTHING_USED,
           lent.get(row.id),
+          this.deps.now(),
         );
         const ownerName = nameOf(state, row.owner) || row.owner_name;
         const seesItself = visibleChannelIds(state, memberId);
@@ -759,14 +766,14 @@ export class Bots {
   private async groupsOf(
     places: readonly BotChannelRow[],
     { channels }: ServerState,
+    read = (id: string) => this.deps.conversation(id),
   ): Promise<Map<string, ConversationState | null>> {
     const ids = new Set(places.map((place) => place.channel_id));
     for (const { id } of channels) ids.delete(id);
     return new Map(
       await Promise.all(
         [...ids].map(async (id) => {
-          const group = await this.deps.conversation(id).catch(() => null);
-          return [id, group] as const;
+          return [id, await read(id).catch(() => null)] as const;
         }),
       ),
     );

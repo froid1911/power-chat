@@ -70,3 +70,11 @@ it("asks for the purpose of a service everywhere, and may set it", async () => {
   expect(sent).toHaveLength(4);
   for (const query of sent) expect(query).toMatch(/\bpurpose\b/);
 });
+
+it("asks for all bots at once", async () => {
+  const { wrong, sent } = check();
+  const { services } = new ChatApi("https://new.example/graphql", "0xme");
+  await services.directory("s1");
+  expect(wrong).toEqual([]);
+  expect(sent).toHaveLength(1);
+});

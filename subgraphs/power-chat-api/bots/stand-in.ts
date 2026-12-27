@@ -224,6 +224,7 @@ export async function standIn() {
       return Promise.resolve(world.gone ? null : state());
     },
     conversation: (id) => Promise.resolve(conversations.get(id) ?? null),
+    glance: (id) => Promise.resolve(conversations.get(id) ?? null),
     changeGroup: (id, actor, change) => {
       const group = conversations.get(id);
       if (!group?.participants.some((one) => one.id === actor)) {

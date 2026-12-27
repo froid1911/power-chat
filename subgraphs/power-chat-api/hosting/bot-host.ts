@@ -41,7 +41,7 @@ export type BotHostDeps = {
   readonly tables: Pick<Tables, "index" | "profiles">;
   readonly servers: Pick<
     Servers,
-    "chatNow" | "isChatGone" | "isThere" | "loadServer"
+    "chatNow" | "glance" | "isChatGone" | "isThere" | "loadServer"
   >;
   readonly ownWriter: Pick<OwnWriter, "ready" | "unasked">;
   readonly finding: Pick<Finding, "findMessage" | "messagesNow">;
@@ -92,6 +92,7 @@ export class BotHost {
           return null;
         }
       },
+      glance: async (id) => (await this.deps.servers.glance(id)).conversation,
       isGone: (serverId) => this.deps.servers.isChatGone(serverId),
       isShutOut: (placeId, userId) => this.deps.access.isOutOf(placeId, userId),
       isBanned: async (serverId, userId) =>
