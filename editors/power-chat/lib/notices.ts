@@ -1,10 +1,93 @@
 /**
  * The notifications that this device shows. Connect's push worker puts them
- * up, and can't take them down again; any open page of Connect can.
+ * up, and can't take them down again; any open page of Connect can. And an
+ * open page puts up its own: those lead back to its own tab.
  */
+import { resolveUrlPathname } from "@powerhousedao/reactor-browser";
+
 export type Notice = Pick<Notification, "tag" | "close">;
 
-async function shown(): Promise<Notice[]> {
+/** Those of this page, by tag. No other page can see them. */
+const own = new Map<string, Notification>();
+/** A click on one of them would lead nowhere without the page. */
+const takeOwnDown = () => {
+  for (const notice of own.values()) notice.close();
+  own.clear();
+};
+
+/** The drive's icon, as the push worker shows it, or Connect's. */
+async function iconOf(driveId: string | null): Promise<string> {
+  try {
+    const kept =
+      driveId &&
+      (await caches.match(
+        resolveUrlPathname(`push/icons/${encodeURIComponent(driveId)}`),
+      ));
+    if (kept) return await kept.text();
+  } catch {
+    // None is kept here.
+  }
+  return resolveUrlPathname("pwa-192x192.png");
+}
+
+/**
+ * Shows a notification from this page, in place of an earlier one with its
+ * tag. False where the browser doesn't let a page do that.
+ */
+export async function putUp(notice: {
+  tag: string;
+  title: string;
+  body: string;
+  silent: boolean;
+  driveId: string | null;
+  onOpen: () => void;
+}): Promise<boolean> {
+  const { tag, title, body, silent, onOpen } = notice;
+  if (
+    typeof Notification === "undefined" ||
+    Notification.permission !== "granted"
+  ) {
+    return false;
+  }
+  const icon = await iconOf(notice.driveId);
+  // One that a push brought isn't replaced by its tag.
+  for (const old of await fromWorkers().catch(() => [])) {
+    if (old.tag === tag) old.close();
+  }
+  let made: Notification;
+  try {
+    const options: NotificationOptions & { renotify: boolean } = {
+      tag,
+      body,
+      icon,
+      silent,
+      // Else it would replace the last one without a sign.
+      renotify: true,
+    };
+    made = new Notification(title, options);
+  } catch {
+    // Android: only a worker may.
+    return false;
+  }
+  own.set(tag, made);
+  window.addEventListener("pagehide", takeOwnDown);
+  made.addEventListener("click", () => {
+    window.focus();
+    made.close();
+    onOpen();
+  });
+  made.addEventListener("close", () => {
+    if (own.get(tag) === made) own.delete(tag);
+  });
+  return true;
+}
+
+const shown = async (): Promise<Notice[]> => [
+  ...own.values(),
+  ...(await fromWorkers()),
+];
+
+async function fromWorkers(): Promise<Notice[]> {
   if (
     typeof Notification === "undefined" ||
     Notification.permission !== "granted" ||

@@ -27,9 +27,14 @@ describe("what is asked about notifications", () => {
   });
   it("is whether to go on, when the browser stopped them", () => {
     expect(ask({ here: "not-allowed" })).toBe("again");
+    // Then only its own settings can change it.
+    expect(ask({ here: "not-allowed", support: "denied" })).toBe("blocked");
   });
   it("is nothing where it can't work, or where nobody wants or needs it", () => {
     expect(ask({ support: "denied" })).toBeNull();
+    expect(
+      ask({ here: "open-only", settings: { ...usual, chosen: true } }),
+    ).toBeNull();
     expect(ask({ support: "unsupported" })).toBeNull();
     expect(ask({ alone: true })).toBeNull();
     expect(ask({ settings: { ...usual, mutedUntil: "forever" } })).toBeNull();

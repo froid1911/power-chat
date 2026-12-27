@@ -256,11 +256,11 @@ const IN_USE_FOR_MS = 20_000;
 
 export function createChimer(deps: {
   /**
-   * Takes the turn all tabs share, for so long; false while another has it.
+   * Takes a turn all tabs share, for so long; false while another has it.
    * It must be the browser's lock: tabs see each other's storage too late,
    * and two would play.
    */
-  hold: (ms: number) => Promise<boolean>;
+  hold: (turn: string, ms: number) => Promise<boolean>;
   play: () => void;
 }) {
   /** The chats in windows in use elsewhere, and until when that holds. */
@@ -272,18 +272,25 @@ export function createChimer(deps: {
     );
   };
   return {
-    /** `serverId`: null for a conversation, which every window hears of. */
-    chime(serverId: string | null): void {
-      if (soundsThere(serverId)) return;
+    /**
+     * `serverId`: null for a conversation, which every window hears of.
+     * `isLeft`: the server says that they have left the other window.
+     */
+    chime(serverId: string | null, messageId: string, isLeft = false): void {
+      if (!isLeft && soundsThere(serverId)) return;
       setTimeout(() => {
-        void deps.hold(AT_MOST_EVERY_MS).then((mine) => {
-          if (mine) deps.play();
-        });
+        void (async () => {
+          if (!(await deps.hold(messageId, SHOWN_FOR_MS))) return;
+          if (await deps.hold("chime", AT_MOST_EVERY_MS)) deps.play();
+        })();
       }, LISTEN_FIRST_MS);
     },
-    /** This tab shows the message: no tab needs to play anything. */
-    hush(): void {
-      void deps.hold(SHOWN_FOR_MS);
+    /**
+     * This tab shows the message: no tab needs to play anything for it. One
+     * in another channel, at the same moment, makes its sound all the same.
+     */
+    hush(messageId: string): void {
+      void deps.hold(messageId, SHOWN_FOR_MS);
     },
     /** They are using this chat in another window, such as on their phone. */
     usedElsewhere(serverId: string): void {

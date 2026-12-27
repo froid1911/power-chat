@@ -34,10 +34,12 @@ function world() {
     levels: { bob: "MENTIONS", cleo: "MENTIONS" } as Record<string, Level>,
     active: new Set<string>(),
     devices: {} as Record<string, string[]>,
-    /** Devices with an open chat that plays its sound. */
-    chiming: new Set<string>(),
-    /** People who hear it on a device that gets no notifications. */
-    hearing: new Set<string>(),
+    /** People with the chat open somewhere, in use or not. */
+    open: new Set<string>(),
+    /** What open pages told of: "bobs-laptop m1". */
+    told: new Set<string>(),
+    /** What pushes tell of, in the same form. */
+    pushed: new Set<string>(),
     read: {} as Record<string, string>,
     deleted: new Set<string>(),
     /** What messages say since they were edited. */
@@ -87,10 +89,19 @@ function world() {
     levels: (_server, _channel, ids) =>
       Promise.resolve(new Map(ids.map((id) => [id, w.levels[id] ?? "ALL"]))),
     isActive: (id) => w.active.has(id),
-    isChiming: (device) => w.chiming.has(nameOf(device)),
-    isHeard: ({ userId: id }) =>
-      w.hearing.has(id) ||
-      (w.devices[id] ?? [id]).some((device) => w.chiming.has(device)),
+    isOpen: ({ userId }) => w.open.has(userId),
+    isTold: (_userId, message, endpoint) =>
+      [...w.told].some((it) =>
+        endpoint === undefined
+          ? it.endsWith(` ${message.id}`)
+          : it === `${nameOf({ endpoint })} ${message.id}`,
+      ),
+    pushing: (device, messages, isOn) => {
+      for (const { id } of messages) {
+        if (isOn) w.pushed.add(`${nameOf(device)} ${id}`);
+        else w.pushed.delete(`${nameOf(device)} ${id}`);
+      }
+    },
     lastRead: (id) => Promise.resolve(w.read[id] ?? null),
     current: (message) =>
       Promise.resolve(
@@ -254,34 +265,79 @@ describe("someone with several devices", () => {
     expect(to().sort()).toEqual(["desk", "phone"]);
   });
 
-  it("isn't told by the others what they looked at where it is open", async () => {
+  it("gets no push where its open page has told them", async () => {
     const { w, post, to } = withTwo();
-    w.chiming.add("desk");
+    w.open.add("bob");
+    w.told.add("desk m1");
     void post("lunch?");
-    await w.pass(5000);
-    expect(to()).toEqual(["desk"]);
-    await w.pass(10_000);
+    await w.pass(15_000);
     w.read.bob = iso(0);
     await w.pass(60_000);
-    expect(to()).toEqual(["desk"]);
+    expect(to()).toEqual([]);
   });
 
   it("hears of it on the others when they don't look", async () => {
     const { w, post } = withTwo();
-    w.chiming.add("desk");
+    w.open.add("bob");
+    w.told.add("desk m1");
     void post("@Bob lunch?");
     await w.pass(29_000);
-    expect(w.sent.map((s) => s.to)).toEqual(["desk"]);
+    expect(w.sent).toEqual([]);
     await w.pass(1000);
-    expect(w.sent[1]).toMatchObject({ to: "phone", at: 30_000 });
-    // The desk had made the sound; the phone hasn't.
-    expect(w.sent.map((s) => s.payload.silent)).toEqual([true, false]);
+    expect(w.sent).toHaveLength(1);
+    expect(w.sent[0]).toMatchObject({ to: "phone", at: 30_000 });
+    expect(w.sent[0].payload.silent).toBe(false);
+  });
+
+  it("isn't kept waiting by an open page that said nothing", async () => {
+    const { w, post } = withTwo();
+    // Such as one that the browser has frozen, or without a connection.
+    w.open.add("bob");
+    void post("lunch?");
+    await w.pass(5000);
+    expect(
+      w.sent.map(({ to, at, payload }) => [to, at, payload.silent]),
+    ).toEqual([
+      ["desk", 5000, false],
+      ["phone", 5000, false],
+    ]);
+    expect([...w.pushed]).toEqual(["desk m1", "phone m1"]);
+  });
+
+  it("hears of a message once on a device, however many it was told of", async () => {
+    const { w, post } = withTwo();
+    w.open.add("bob");
+    w.told.add("desk m1");
+    void post("first");
+    await w.pass(2000);
+    // The page went to sleep.
+    void post("second");
+    await w.pass(60_000);
+    const at = (device: string) =>
+      w.sent.filter((s) => s.to === device).map((s) => s.payload);
+    expect(at("desk").map(({ title, body }) => [title, body])).toEqual([
+      ["#general: 2 new messages", "Ann: second"],
+    ]);
+    expect(at("phone")).toHaveLength(1);
+  });
+
+  it("lets a page tell of what the push service refused", async () => {
+    const { w, post } = withTwo();
+    w.devices.bob = ["desk"];
+    w.answers = [503];
+    void post("lunch?");
+    await w.pass(6000);
+    expect(w.pushed.size).toBe(0);
+    w.told.add("desk m1");
+    await w.pass(60_000);
+    expect(w.sent).toHaveLength(1);
   });
 
   it("has time to look where the chat is open without notifications", async () => {
     const { w, post, to } = withTwo();
     w.devices.bob = ["phone"];
-    w.hearing.add("bob");
+    w.open.add("bob");
+    w.told.add("another m1").add("another m2");
     void post("lunch?");
     await w.pass(20_000);
     expect(to()).toEqual([]);
@@ -297,20 +353,21 @@ describe("someone with several devices", () => {
 
   it("hears of it soon on the others once the open chat is closed", async () => {
     const { w, post } = withTwo();
-    w.hearing.add("bob");
+    w.open.add("bob");
+    w.told.add("another m1").add("another m2");
     w.devices.bob = ["phone"];
     void post("lunch?");
     await w.pass(7000);
-    w.hearing.clear();
+    w.open.clear();
     await w.pass(10_000);
     expect(w.sent.map(({ at }) => at)).toEqual([15_000]);
     // A reload is no reason to ring everywhere.
-    w.hearing.add("bob");
+    w.open.add("bob");
     void post("@Bob dinner?");
     await w.pass(7000);
-    w.hearing.clear();
+    w.open.clear();
     await w.pass(4000);
-    w.hearing.add("bob");
+    w.open.add("bob");
     await w.pass(18_000);
     expect(w.sent).toHaveLength(1);
     await w.pass(1000);
@@ -319,36 +376,38 @@ describe("someone with several devices", () => {
 
   it("isn't told of a message that was deleted meanwhile", async () => {
     const { w, post, to } = withTwo();
-    w.chiming.add("desk");
+    w.open.add("bob");
+    w.told.add("desk m1");
     void post("oops");
     await w.pass(10_000);
     w.deleted.add("m1");
     await w.pass(60_000);
-    expect(to()).toEqual(["desk"]);
+    expect(to()).toEqual([]);
   });
 
   it("isn't shown an older message after a newer one", async () => {
     const { w, post } = withTwo();
     w.devices.bob = ["phone"];
-    w.hearing.add("bob");
+    w.open.add("bob");
+    w.told.add("another m1").add("another m4");
     void post("first");
     await w.pass(10_000);
     // The window that was open is closed: the next one needs no more time.
-    w.hearing.clear();
+    w.open.clear();
     void post("second");
     await w.pass(60_000);
     void post("third");
     await w.pass(60_000);
     expect(w.sent.map(({ at, payload }) => [at, payload.title])).toEqual([
-      [15_000, "Ann in #general"],
+      [15_000, "#general: 2 new messages"],
       [75_000, "#general: 3 new messages"],
     ]);
-    expect(w.sent[0].payload.body).toBe("second");
+    expect(w.sent[0].payload.body).toBe("Ann: second");
     // But of an older one that mentions them.
-    w.hearing.add("bob");
+    w.open.add("bob");
     void post("@Bob you too?");
     await w.pass(10_000);
-    w.hearing.clear();
+    w.open.clear();
     void post("fourth");
     await w.pass(60_000);
     expect(w.sent.slice(2).map(({ payload }) => payload.body)).toEqual([
@@ -359,7 +418,9 @@ describe("someone with several devices", () => {
 
   it("gets every device's own count and pace", async () => {
     const { w, post } = withTwo();
-    w.chiming.add("desk");
+    w.open.add("bob");
+    // The desk is told by its page until that goes to sleep.
+    w.told.add("desk m1").add("desk m2");
     for (let i = 0; i < 4; i++) {
       void post(`message ${i}`);
       await w.pass(3000);
@@ -645,7 +706,7 @@ describe("what a notification says", () => {
     expect(payload).toMatchObject({
       tag: "s1:c1",
       icon: "drive-1",
-      path: "/d/chat?channel=c1",
+      path: "/d/chat?channel=c1&message=m1",
       silent: false,
     });
   });
@@ -674,16 +735,6 @@ describe("what a notification says", () => {
     }
   });
 
-  it("is silent on a device where the open chat plays its own sound", async () => {
-    const { w, post } = world();
-    w.chiming.add("bob");
-    void post("@Bob and @Cleo");
-    await w.pass(5000);
-    expect(
-      Object.fromEntries(w.sent.map((s) => [s.to, s.payload.silent])),
-    ).toEqual({ bob: true, cleo: false });
-  });
-
   it("keeps the text to itself when asked to", async () => {
     const { w, post } = world();
     w.hideText = true;
@@ -695,7 +746,7 @@ describe("what a notification says", () => {
 });
 
 describe("a busy channel", () => {
-  it("gets one notification, then one quiet update with the count", async () => {
+  it("gets one notification, then one update with the count", async () => {
     const { w, post } = world();
     w.levels = { bob: "ALL", cleo: "NOTHING" };
     for (let i = 0; i < 5; i++) {
@@ -708,23 +759,40 @@ describe("a busy channel", () => {
     expect(w.sent[1].payload).toMatchObject({
       title: "#general: 5 new messages",
       body: "Ann: message 4",
-      silent: true,
+      // Silent, it would replace the first without a sign.
+      silent: false,
     });
     expect(w.sent[1].at - w.sent[0].at).toBe(10_000);
   });
 
-  it("sounds for a mention at once, and for others after 30 seconds", async () => {
+  it("tells of a mention at once, and of others every 10 seconds", async () => {
     const { w, post } = world();
     w.levels = { bob: "ALL", cleo: "NOTHING" };
     void post("one");
     await w.pass(6000);
     void post("@Bob two");
-    await w.pass(5000);
-    expect(w.sent.map((s) => s.payload.silent)).toEqual([false, false]);
-    await w.pass(30_000);
     void post("three");
+    await w.pass(20_000);
+    expect(w.sent.map((s) => [s.at, s.payload.silent])).toEqual([
+      [5000, false],
+      [11_000, false],
+      [21_000, false],
+    ]);
+  });
+
+  it("lets nobody miss the message after one they have read", async () => {
+    const { w, post } = world();
+    w.levels = { bob: "ALL", cleo: "NOTHING" };
+    void post("one");
+    await w.pass(8000);
+    w.read.bob = iso(8000);
+    await w.pass(4000);
+    void post("two");
     await w.pass(5000);
-    expect(w.sent.at(-1)?.payload.silent).toBe(false);
+    expect(w.sent.map((s) => [s.at, s.payload.silent])).toEqual([
+      [5000, false],
+      [17_000, false],
+    ]);
   });
 
   it("starts counting again once it was read", async () => {
@@ -1009,7 +1077,7 @@ describe("a message in a conversation", () => {
     ).toMatchObject({
       title: "Ann",
       body: "the plan",
-      path: "/d/chat?dm=c9",
+      path: "/d/chat?dm=c9&message=m1",
     });
     expect(
       await show({ conversation: "GROUP", channelName: "Launch" }),

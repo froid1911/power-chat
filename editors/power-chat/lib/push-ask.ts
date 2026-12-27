@@ -12,6 +12,8 @@ export type Question =
   | "install"
   /** They were on here, and the browser no longer lets them through. */
   | "again"
+  /** The same, and only the browser's own settings can change it. */
+  | "blocked"
   /** They are on here, but nobody chose yet what they tell of. */
   | "what-about";
 
@@ -91,6 +93,7 @@ export function questionFor(about: {
   if (settings?.mutedUntil) return null;
   if (settings?.chosen && settings.level === "NOTHING") return null;
   if (support === "install-first") return "install";
+  if (support === "denied" && here === "not-allowed") return "blocked";
   if (support !== "ready") return null;
   if (here === "off") return "turn-on";
   if (here === "not-allowed") return "again";

@@ -74,8 +74,15 @@ import {
 import { AskAlone, withoutMention } from "../lib/private-question.js";
 import { placeWatch, rememberPlace } from "../lib/return-place.js";
 import { wantsSound } from "../lib/sound.js";
-import { chimer, playRoomSound, soundSettings } from "../lib/use-sound.js";
-import { usePushRenewal, usePushSignOut } from "../lib/push-browser.js";
+import { chimer, playRoomSound } from "../lib/use-sound.js";
+import { newsOf, useNews } from "../lib/use-news.js";
+import type { News } from "../lib/news.js";
+import {
+  pushDevice,
+  usePushHere,
+  usePushRenewal,
+  usePushSignOut,
+} from "../lib/push-browser.js";
 import { unreadStore, useUnread } from "../lib/unread.js";
 import {
   keep,
@@ -501,6 +508,7 @@ function ServerScreen({
   );
   const drivePath = drivePathOf(window.location.pathname);
   usePushRenewal(api, serverId, address, pushDrive, drivePath);
+  const { here: pushHere } = usePushHere(api, serverId, address);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [lastPageMs, setLastPageMs] = useState<number | null>(null);
   const joining = useRef(false);
@@ -720,6 +728,18 @@ function ServerScreen({
   useEffect(() => {
     if (active) chimer.usedHere();
   }, [active]);
+  // What is new where they don't look: a sound, or a notification.
+  const openNews = (news: News) => {
+    // This chat's, also once this tab shows something else of Connect.
+    if (!drivePath) return;
+    links.open({
+      drivePath,
+      kind: news.place === "channel" ? "channel" : "dm",
+      id: news.channelId,
+      messageId: news.messageId,
+    });
+  };
+  const tellNews = useNews({ api, address, driveId, open: openNews });
   // A message in one that isn't open makes its sound, as a mention does.
   useEffect(() => {
     if (!canTalk) return;
@@ -734,15 +754,26 @@ function ServerScreen({
       if (isCallNote(event.message.id)) return;
       const open = event.serverId === talkId && !document.hidden;
       if (open && (active || document.hasFocus())) {
-        chimer.hush();
-        return;
+        chimer.hush(event.message.id);
+        if (active) return;
       }
-      const muted = talkStore
-        .get(api)
-        ?.find((t) => t.id === event.serverId)?.muted;
-      if (soundSettings.get().on && !muted) chimer.chime(null);
+      const known = talkStore.get(api)?.find((t) => t.id === event.serverId);
+      if (known?.muted) return;
+      tellNews(
+        newsOf(event.message, {
+          serverId: event.serverId,
+          channelId: event.serverId,
+          // One that isn't listed yet is new, and mostly between two.
+          place: known?.kind === "GROUP" ? "group" : "direct",
+          name: known ? talkTitle(known, me.id) : event.message.authorName,
+          mention: false,
+          // The list has counted it already.
+          count: Math.max(1, known?.unread ?? 1),
+        }),
+        event.serverId === talkId,
+      );
     });
-  }, [api, canTalk, me.id, talkId, active]);
+  }, [api, canTalk, me.id, talkId, active, tellNews]);
 
   const [accessChannelId, setAccessChannelId] = useState<string | null>(null);
   const accessChannel = state.channels.find((c) => c.id === accessChannelId);
@@ -943,20 +974,26 @@ function ServerScreen({
         others: state.members.filter((m) => m.id !== me.id).map((m) => m.name),
       }) || event.message.reply?.authorId === me.id;
     const shown = channelId === openChannelId && !document.hidden;
-    if (shown && (active || document.hasFocus())) {
-      chimer.hush();
-    } else if (
-      soundSettings.get().on &&
-      wantsSound({
-        level: counts?.level ?? "MENTIONS",
-        muted:
-          counts?.channels.find((c) => c.channelId === channelId)?.muted ??
-          false,
-        mention,
-        reading: false,
-      })
-    ) {
-      chimer.chime(serverId);
+    if (shown && (active || document.hasFocus())) chimer.hush(event.message.id);
+    const count = counts?.channels.find((c) => c.channelId === channelId);
+    const isWanted = wantsSound({
+      level: counts?.level ?? "MENTIONS",
+      muted: count?.muted ?? false,
+      mention,
+      reading: shown && active,
+    });
+    if (isWanted) {
+      tellNews(
+        newsOf(event.message, {
+          serverId,
+          channelId,
+          place: "channel",
+          name: state.channels.find((c) => c.id === channelId)?.name ?? "",
+          mention,
+          count: (count?.unread ?? 0) + 1,
+        }),
+        channelId === openChannelId,
+      );
     }
     if (shown && active) readSoon(channelId, event.message.createdAt);
     else bump(channelId, mention);
@@ -1300,6 +1337,9 @@ function ServerScreen({
               false
             }
             onOpenNotifications={() => setNotifyOpen(true)}
+            offHere={
+              !!address && (pushHere === "off" || pushHere === "not-allowed")
+            }
             notice={
               address && (
                 <NotificationAsk

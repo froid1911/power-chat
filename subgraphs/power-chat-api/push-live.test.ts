@@ -225,6 +225,87 @@ it("holds back what is new in the chat someone uses, and not in another", async 
   ]);
 });
 
+const LAPTOP = "https://fcm.googleapis.com/fcm/send/bobs-laptop";
+/** Bob's open page asks whether it may tell him. */
+const mayTell = (
+  on: Awaited<ReturnType<typeof start>>,
+  messageId: string,
+  more: object = {},
+) =>
+  on.ask("powerChatMayTell", BOB, {
+    messageId,
+    device: LAPTOP,
+    windowId: "w1",
+    inFront: false,
+    ...more,
+  });
+
+it("leaves a message to the page that told of it, and lets the phone wait", async () => {
+  const on = await start();
+  await saveSubscription(on.db, s.phone("s1"), joinedAt);
+  await saveSubscription(on.db, s.phone("s1", { endpoint: LAPTOP }), joinedAt);
+  // He used this window until he went to another tab.
+  await on.beat("s1");
+  await s.post(on, "s1", "@Bob hello");
+  expect(await mayTell(on, "m1")).toBe(true);
+  // Another tab of the same browser hears of it as well.
+  expect(await mayTell(on, "m1", { windowId: "w2" })).toBe(false);
+  for (let i = 0; i < 2; i++) {
+    await on.beat("s1", { active: false, chimes: LAPTOP });
+    await pass(14_000);
+  }
+  expect(s.sent).toEqual([]);
+  await pass(4000);
+  expect(s.sent.map(({ to }) => to)).toEqual([PHONE]);
+});
+
+it("holds nothing back for an open page that doesn't answer", async () => {
+  const on = await start();
+  await saveSubscription(on.db, s.phone("s1"), joinedAt);
+  await saveSubscription(on.db, s.phone("s1", { endpoint: LAPTOP }), joinedAt);
+  await on.beat("s1", { active: false, chimes: LAPTOP });
+  await s.post(on, "s1", "@Bob hello");
+  await pass(6000);
+  expect(s.sent.map(({ to, silent }) => [to, silent]).sort()).toEqual([
+    [LAPTOP, false],
+    [PHONE, false],
+  ]);
+  // Back, it is too late: the push has told him.
+  expect(await mayTell(on, "m1")).toBe(false);
+});
+
+it("has no page tell of what he read, sees elsewhere, or isn't to hear of", async () => {
+  const on = await start();
+  const first = s.message("s1", "@Bob hello");
+  await on.ask("powerChatMarkRead", BOB, {
+    serverId: "s1",
+    channelId: "s1-general",
+    at: first.createdAt,
+  });
+  expect(await mayTell(on, "m1")).toBe(false);
+  await pass(1000);
+  s.message("s1", "@Bob again");
+  s.message("talk", "and to you");
+  s.message("s2", "@Bob in another chat");
+  // He uses the chat on his phone, and has his conversations there too.
+  await on.beat("s1", { windowId: "phone" });
+  expect(await mayTell(on, "m2")).toBe(false);
+  expect(await mayTell(on, "m3")).toBe(false);
+  expect(await mayTell(on, "m4")).toBe(true);
+  // A window in front shows it, whatever else is open.
+  expect(await mayTell(on, "m2", { inFront: true })).toBe(true);
+  s.message("s2", "gone");
+  s.recent.set("m5", { ...s.recent.get("m5"), deleted: true });
+  expect(await mayTell(on, "m5")).toBe(false);
+  await expect(
+    on.api.resolvers.Mutation.powerChatMayTell(
+      {},
+      { messageId: "m4", device: "x", windowId: "w1" },
+      { clients: { read: {} } },
+    ),
+  ).rejects.toThrow(/Sign in/);
+});
+
 it("believes no late report of a window that has closed", async () => {
   const on = await start(true);
   await saveSubscription(on.db, s.phone("s1"), joinedAt);

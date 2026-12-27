@@ -212,6 +212,7 @@ import {
   setUpOutgoing,
 } from "./outgoing-store.js";
 import { isGone, type Posted, PushSender } from "./push-send.js";
+import { ToldBook } from "./told.js";
 import { PushService, serviceOf } from "./push-service.js";
 import {
   devicesOf,
@@ -514,6 +515,8 @@ type ChatCache = {
   floors: Map<string, { minMs: number; minSequence: number }>;
   active?: ActiveWindows;
   chiming?: ActiveWindows;
+  opened?: ActiveWindows;
+  told?: ToldBook;
   callReactions?: Pace;
   /** Calls in conversations, by conversation. */
   calls?: Map<string, Call>;
@@ -584,8 +587,16 @@ function chimingDevices(): ActiveWindows {
   return (cache().chiming ??= new ActiveWindows(BACKGROUND_SILENCE_MS));
 }
 
-/** Stands for whichever of a person's devices it is. */
-const SOME_DEVICE = "";
+/** Windows that have a chat open, in use or not, by {@link placeKey}. */
+function openWindows(): ActiveWindows {
+  return (cache().opened ??= new ActiveWindows(BACKGROUND_SILENCE_MS));
+}
+
+/** What told whom of a message, on which device. */
+function told(): ToldBook {
+  return (cache().told ??= new ToldBook());
+}
+
 /** Someone in a server's chat, or with "" in any: they see their conversations. */
 const placeKey = (userId: string, serverId: string) => `${userId}\n${serverId}`;
 /** Someone can only speak for a device they are signed in on. */
@@ -3375,27 +3386,15 @@ export class PowerChatApiSubgraph extends Subgraph {
         placeKey(userId, conversation ? "" : serverId),
         Date.now(),
       ),
-    isChiming: ({ userId, serverId, endpoint }) =>
-      chimingDevices().isActive(
-        deviceKey(userId, serverId, endpoint),
-        Date.now(),
-      ),
-    isHeard: ({ userId, serverId }) =>
-      chimingDevices().isActive(
-        deviceKey(userId, serverId, SOME_DEVICE),
-        Date.now(),
-      ),
-    lastRead: async (userId, channelId) => {
-      const row = await (
-        await this.reads()
-      )
-        .selectFrom("channel_reads")
-        .select("last_read_at")
-        .where("user_id", "=", userId)
-        .where("channel_id", "=", channelId)
-        .executeTakeFirst();
-      return row?.last_read_at ?? null;
+    isOpen: ({ userId, serverId }) =>
+      openWindows().isActive(placeKey(userId, serverId), Date.now()),
+    isTold: (userId, { id }, endpoint) => told().isTold(userId, id, endpoint),
+    pushing: ({ userId, endpoint }, messages, isOn) => {
+      for (const { id } of messages) {
+        told().byPush(userId, id, endpoint, Date.now(), isOn);
+      }
     },
+    lastRead: (userId, channelId) => this.lastRead(userId, channelId),
     current: async (message) => {
       if (message.ask) {
         const task = await this.bots.taskRow(message.ask.taskId);
@@ -3441,6 +3440,54 @@ export class PowerChatApiSubgraph extends Subgraph {
         );
       }
     }
+  }
+
+  /** Up to when someone has read a channel. */
+  private async lastRead(
+    userId: string,
+    channelId: string,
+  ): Promise<string | null> {
+    const row = await (
+      await this.reads()
+    )
+      .selectFrom("channel_reads")
+      .select("last_read_at")
+      .where("user_id", "=", userId)
+      .where("channel_id", "=", channelId)
+      .executeTakeFirst();
+    return row?.last_read_at ?? null;
+  }
+
+  /**
+   * Whether an open page may tell its person of a message now. Of all their
+   * pages in one browser and the push that would come there, only one does.
+   */
+  async mayTell(
+    userId: string,
+    page: {
+      messageId: string;
+      device: string;
+      windowId: string;
+      inFront: boolean;
+    },
+  ): Promise<boolean> {
+    const { messageId, device, windowId, inFront } = page;
+    if (!device || device.length > 1024) return false;
+    // What it reported a moment ago may no longer be so.
+    if (!inFront) activeWindows().end(windowId);
+    const message = await this.findMessage(messageId);
+    if (!message || message.deleted) return false;
+    if (told().isQuiet(messageId)) return false;
+    const { serverId, channelId } = message;
+    const read = this.clientsOf(undefined).read;
+    const isTalk = await this.isConversation(read, serverId);
+    const at = placeKey(userId, isTalk ? "" : serverId);
+    const lastRead = (await this.lastRead(userId, channelId)) ?? "";
+    if (message.createdAt <= lastRead) return false;
+    // They use it in another window, which tells them. Whatever they leave
+    // unread there is pushed once they stop.
+    if (!inFront && activeWindows().isActive(at, Date.now())) return false;
+    return told().byPage(userId, messageId, device, Date.now());
   }
 
   /** Sends one of the caller's devices a notification, to see that it works. */
@@ -4020,6 +4067,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         { auth: "public", body: "none" },
         (_request, ctx) => {
           activeWindows().end(ctx.params.windowId);
+          openWindows().end(ctx.params.windowId);
           chimingDevices().end(ctx.params.windowId);
           online().end(ctx.params.windowId);
           this.calls.closed(ctx.params.windowId);
@@ -4635,6 +4683,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           clients.read,
           message.serverId,
         );
+        // Before anyone's page hears of it.
+        if (isQuiet) told().hush(message.id);
         const { message: stored, posted } = await this.storeMessage(
           clients,
           {
@@ -7670,6 +7720,32 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
       }),
 
+      schema.mutation("powerChatMayTell", {
+        description:
+          "An open page asks before it tells the signed-in caller of a new message, with a notification, a note in the app or a sound. True for the first page of a browser, whose push is left out then; false when the message was read, was told of there already, or shows in a window that the caller uses.",
+        args: {
+          messageId: ph.String({ required: true }),
+          device: ph.String({
+            required: true,
+            description:
+              "This browser's push endpoint, or any text that stands for it without one.",
+          }),
+          windowId: ph.String({ required: true }),
+          inFront: ph.Boolean({
+            description:
+              "Whether the window is in front of the caller. Otherwise it is no longer taken for in use.",
+          }),
+        },
+        type: ph.Boolean({ required: true }),
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.mayTell(subgraph.pushUser(request), {
+            messageId: args.messageId,
+            device: args.device,
+            windowId: args.windowId,
+            inFront: !!args.inFront,
+          }),
+      }),
+
       schema.mutation("powerChatPushTest", {
         description:
           "Sends one of the signed-in caller's own devices a notification, to see whether it arrives there.",
@@ -8677,7 +8753,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           }),
           chimes: ph.String({
             description:
-              "Sent while this window plays a sound for new messages: this browser's push endpoint, whose notifications are silent then, or any other text without one. The caller's other devices are notified later then.",
+              "Sent while this window makes its own sounds: this browser's push endpoint, which gets no notification of a call that rings here, or any other text without one.",
           }),
         },
         type: ph.list(ph.ref(PowerChatPresenceUser, { required: true }), {
@@ -8712,6 +8788,12 @@ export class PowerChatApiSubgraph extends Subgraph {
                 active,
                 Date.now(),
               );
+              openWindows().note(
+                placeKey(userId, place),
+                args.windowId,
+                !args.leaving,
+                Date.now(),
+              );
             }
             if (active) {
               const { serverId } = args;
@@ -8722,14 +8804,12 @@ export class PowerChatApiSubgraph extends Subgraph {
             if (args.chimes && args.chimes.length <= 1024 && !args.leaving) {
               // For this server's channels, and for conversations.
               for (const place of [args.serverId, ""]) {
-                for (const device of [args.chimes, SOME_DEVICE]) {
-                  chimingDevices().note(
-                    deviceKey(userId, place, device),
-                    args.windowId,
-                    true,
-                    Date.now(),
-                  );
-                }
+                chimingDevices().note(
+                  deviceKey(userId, place, args.chimes),
+                  args.windowId,
+                  true,
+                  Date.now(),
+                );
               }
             }
           }

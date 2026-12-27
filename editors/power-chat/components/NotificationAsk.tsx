@@ -21,7 +21,8 @@ import {
   usePushHere,
 } from "../lib/push-browser.js";
 import { BellIcon, CloseIcon } from "./icons.js";
-import { adviceOn, PushSteps, PushWaiting } from "./PushProblem.js";
+import { explainSupport } from "../lib/push-problem.js";
+import { adviceOn, pushEnvNow, PushSteps, PushWaiting } from "./PushProblem.js";
 import { TestNotification } from "./TestNotification.js";
 import { GhostButton, IconButton, PrimaryButton } from "./ui.js";
 
@@ -49,6 +50,11 @@ const textsOf = (
       return {
         title: "Notifications have stopped on this device",
         text: "Your browser no longer allows them. Turn them on again to be asked.",
+      };
+    case "blocked":
+      return {
+        title: "Your browser blocks notifications here",
+        text: "They are on for this chat, but none can show in this browser until you allow them again.",
       };
     case "what-about":
       return {
@@ -124,7 +130,9 @@ export function NotificationAsk({
   }, [address, serverId, key, visit]);
   // Whatever breaks next is news again.
   useEffect(() => {
-    if (here === "on") pushAsk.forget(address, serverId, "again");
+    if (here !== "on") return;
+    pushAsk.forget(address, serverId, "again");
+    pushAsk.forget(address, serverId, "blocked");
   }, [address, serverId, here]);
 
   if (!settings || !asked || closed) return null;
@@ -183,14 +191,22 @@ export function NotificationAsk({
         onClose={isDenied ? decline : close}
       >
         {advice && <PushSteps advice={advice} />}
+        {here === "open-only" && (
+          <p className="mt-2 text-[13.5px] leading-5">{OPEN_ONLY}</p>
+        )}
       </Bar>
     );
   }
   const { title, text } = textsOf(asked, settings);
   return (
     <Bar title={title} text={text} closing="Not now" onClose={decline}>
+      {asked === "blocked" && (
+        <div className="mb-2.5">
+          <PushSteps advice={explainSupport("denied", pushEnvNow())} />
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
-        {asked === "install" ? (
+        {asked === "install" || asked === "blocked" ? (
           <GhostButton onClick={decline} className={OUTLINED}>
             Got it
           </GhostButton>
@@ -217,6 +233,9 @@ export function NotificationAsk({
     </Bar>
   );
 }
+
+export const OPEN_ONLY =
+  "Until it can, they come only while Power Chat is open in a tab of this browser, also behind others.";
 
 const OUTLINED = "border border-white/15 text-[var(--pc-text)]!";
 

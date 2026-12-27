@@ -7,24 +7,30 @@
  * is still to be told isn't: see push-due.ts.
  */
 import { mentions } from "../../editors/power-chat/lib/mentions.js";
-import { plainText } from "../../editors/power-chat/lib/message-text.js";
-import { citesAsText } from "./bots/cites.js";
+import {
+  noticeText,
+  noticeWords,
+  shorten,
+} from "../../editors/power-chat/lib/notice-words.js";
 import { channelTag } from "../../editors/power-chat/lib/push.js";
 import type { Level, Subscription } from "./push-store.js";
 
 /** Time to read a message, or delete it, before anyone is notified. */
 const READING_TIME_MS = 5_000;
 /**
- * And this much more, before another device of someone rings whose chat is
- * open somewhere: its sound has told them there, and they may be looking.
+ * And this much more, before another device of someone rings whom an open page
+ * has told already: they may be looking.
  */
 const LOOKING_TIME_MS = 25_000;
 /** Notifications within this time come together: one sound is enough. */
 const TOGETHER_MS = 3_000;
-/** At most one update of a channel's notification in this time. */
+/**
+ * At most one update of a channel's notification in this time, unless it
+ * mentions someone. Each is heard and pops up again: Connect's push worker
+ * replaces a silent one without a sign, and the last message of a few would
+ * wait unseen.
+ */
 const UPDATE_EVERY_MS = 10_000;
-/** Messages that aren't mentions make a sound at most this often. */
-const SOUND_EVERY_MS = 30_000;
 /** How often to look whether someone still uses the chat. */
 const LOOK_AGAIN_MS = 5_000;
 /** The pauses after which a push that wasn't taken is sent again. */
@@ -43,7 +49,6 @@ const MAX_PAUSE_MS = 15 * 60_000;
  * morning would show what they have long read on their phone.
  */
 const TTL_SECONDS = { personal: 12 * 60 * 60, other: 4 * 60 * 60 };
-const MAX_TEXT = 140;
 const MAX_PARALLEL = 20;
 /** A channel's state is forgotten once it is this old. */
 const FORGET_AFTER_MS = 6 * 60 * 60 * 1000;
@@ -108,10 +113,15 @@ export type PushDeps = {
    * them this message.
    */
   isActive(userId: string, message: Posted): boolean;
-  /** Whether the chat is open on this device and plays a sound itself. */
-  isChiming(device: Subscription): boolean;
-  /** Whether it is on any device of theirs, also one without notifications. */
-  isHeard(device: Subscription): boolean;
+  /** Whether the chat is open anywhere for this device's person. */
+  isOpen(device: Subscription): boolean;
+  /**
+   * Whether an open page has told someone of a message: on the device with
+   * this address, or without one on any.
+   */
+  isTold(userId: string, message: Posted, endpoint?: string): boolean;
+  /** A push is about to tell a device of these, or was refused. */
+  pushing(device: Subscription, messages: Posted[], isOn: boolean): void;
   /** Up to when someone has read the channel. */
   lastRead(userId: string, channelId: string): Promise<string | null>;
   /** A message as it is now, or null once it is deleted. */
@@ -141,7 +151,6 @@ type Thread = {
   /** The same of the newest one it showed, or is about to. */
   newest: string;
   sentAt: number;
-  soundAt: number;
   /** The next update, once the pause since the last one is over. */
   update: Promise<void> | null;
   /** Its person uses the chat. They are told of what they left unread. */
@@ -269,32 +278,36 @@ export class PushSender {
     return hearers;
   }
 
-  /** Tells one device, after one where the chat is open had its time. */
+  /** Tells one device, after a page that told of it had its time. */
   private async reach(
     device: Subscription,
     message: Posted,
     mentioned: boolean,
   ): Promise<void> {
     const { deps } = this;
-    if (deps.isHeard(device) && !deps.isChiming(device)) {
+    const { userId, endpoint } = device;
+    // It counts from now on, also in what is shown of a later one meanwhile.
+    const thread = this.threadOf(device, message);
+    thread.times = [...thread.times, message.createdAt]
+      .sort()
+      .slice(-MAX_COUNTED);
+    if (
+      deps.isTold(userId, message) &&
+      !deps.isTold(userId, message, endpoint)
+    ) {
       const until = deps.now() + LOOKING_TIME_MS;
       // Closed there, it needs no more time. Two looks: it may only reload.
       for (let looks = 0; looks < 2 && deps.now() < until;) {
         await deps.wait(LOOK_AGAIN_MS);
-        looks = deps.isHeard(device) ? 0 : looks + 1;
+        looks = deps.isOpen(device) ? 0 : looks + 1;
       }
       if (!(await deps.current(message))) return;
     }
-    await this.notify(device, message, mentioned);
+    await this.notify(device, thread, message, mentioned);
   }
 
-  /** Shows the message on a device now, or with the channel's next update. */
-  private notify(
-    device: Subscription,
-    message: Posted,
-    mentioned: boolean,
-  ): Promise<void> {
-    const { deps } = this;
+  /** A device's notification of a message's channel. */
+  private threadOf(device: Subscription, message: Posted): Thread {
     const key = `${device.endpoint}\n${message.serverId}\n${message.channelId}`;
     let thread = this.threads.get(key);
     if (!thread) {
@@ -302,7 +315,6 @@ export class PushSender {
         times: [],
         newest: "",
         sentAt: -Infinity,
-        soundAt: -Infinity,
         update: null,
         held: null,
         telling: null,
@@ -312,8 +324,17 @@ export class PushSender {
       };
       this.threads.set(key, thread);
     }
+    return thread;
+  }
+
+  /** Shows the message on a device now, or with the channel's next update. */
+  private notify(
+    device: Subscription,
+    thread: Thread,
+    message: Posted,
+    mentioned: boolean,
+  ): Promise<void> {
     const { createdAt } = message;
-    thread.times = [...thread.times, createdAt].sort().slice(-MAX_COUNTED);
     // This one waited while the chat was open elsewhere, and a later one came
     // first: that stays on the screen, and this only counts.
     if (!mentioned && !thread.held && createdAt < thread.newest) {
@@ -433,35 +454,38 @@ export class PushSender {
     thread: Thread,
   ): Promise<number> {
     const { deps } = this;
-    const { unsent, soundAt } = thread;
+    const { unsent } = thread;
     if (unsent.length === 0) return 0;
     thread.unsent = [];
     const { serverId, channelId } = unsent[0].message;
     const read = (await deps.lastRead(userId, channelId)) ?? "";
     thread.times = thread.times.filter((time) => time > read);
-    const unread = await this.wanted(
+    const wanted = await this.wanted(
       userId,
       unsent.filter(({ message }) => message.createdAt > read),
     );
-    // The newest that is meant for them, else the newest.
-    const news = unread.findLast(isMention) ?? unread.at(-1);
-    if (!news) return 0;
-    const { message, mentioned } = news;
-    if (!(await deps.canSee(userId, message))) return 0;
+    if (wanted.length === 0) return 0;
+    if (!(await deps.canSee(userId, wanted[0].message))) return 0;
     // Asked for again: it may have changed since, such as by signing out.
     const device = (await deps.subscriptions(serverId)).find(
       (s) => s.userId === userId && s.endpoint === endpoint,
     );
     if (!device) return 0;
+    // Its open page was first. Asked last, for that may just have happened.
+    const unread = wanted.filter(
+      ({ message }) => !deps.isTold(userId, message, endpoint),
+    );
+    // The newest that is meant for them, else the newest.
+    const news = unread.findLast(isMention) ?? unread.at(-1);
+    if (!news) return 0;
+    const { message, mentioned } = news;
     const now = deps.now();
-    const isQuiet =
-      deps.isChiming(device) ||
-      // Such as when they leave the chat with news in many channels.
-      now - (this.rang.get(endpoint) ?? -Infinity) < TOGETHER_MS ||
-      (!mentioned && now - soundAt < SOUND_EVERY_MS);
+    // Such as when they leave the chat with news in many channels.
+    const isQuiet = now - (this.rang.get(endpoint) ?? -Infinity) < TOGETHER_MS;
     thread.sentAt = now;
-    if (mentioned || now - soundAt >= SOUND_EVERY_MS) thread.soundAt = now;
     if (!isQuiet) this.rang.set(endpoint, now);
+    const told = unread.map((it) => it.message);
+    deps.pushing(device, told, true);
     const count = mentioned ? 1 : thread.times.length;
     const personal = mentioned || message.conversation !== undefined;
     const answer = await this.limited(() =>
@@ -477,8 +501,9 @@ export class PushSender {
       return 0;
     }
 
-    // Nobody heard anything yet.
-    thread.soundAt = soundAt;
+    // Nobody heard anything yet, and an open page may tell of it.
+    if (!isQuiet) this.rang.delete(endpoint);
+    deps.pushing(device, told, false);
     thread.gone = isGone(answer) ? thread.gone + 1 : 0;
     if (thread.gone === GONE_AFTER) {
       thread.unsent = [];
@@ -582,51 +607,37 @@ function payloadOf(
   count: number,
   silent: boolean,
 ): PushPayload {
-  const { conversation } = message;
-  const channel = conversation
-    ? message.channelName
-    : `#${message.channelName}`;
-  const text =
-    plainText(citesAsText(message.content)).trim() ||
-    (message.hasFiles ? "Sent a file" : "");
-  const at = message.ask
-    ? `&message=${encodeURIComponent(message.ask.cardId)}`
-    : "";
-  const query = `${conversation ? "dm" : "channel"}=${encodeURIComponent(message.channelId)}${at}`;
-  return {
-    ...(device.hideText
+  const { conversation, ask, authorName, channelId } = message;
+  const text = noticeText(message.content, message.hasFiles);
+  // At the message, or the card that a bot's question stands in.
+  const query = new URLSearchParams({
+    [conversation ? "dm" : "channel"]: channelId,
+    message: ask?.cardId ?? message.id,
+  });
+  const words =
+    ask && !device.hideText
       ? {
-          title: conversation ? "New message" : `New message in ${channel}`,
-          body: "",
+          title: shorten(`${authorName} needs you: ${ask.title}`),
+          body: shorten(text),
         }
-      : message.ask
-        ? {
-            title: shorten(
-              `${message.authorName} needs you: ${message.ask.title}`,
-            ),
-            body: shorten(text),
-          }
-        : count > 1
-          ? {
-              title: `${conversation === "DIRECT" ? message.authorName : channel}: ${count} new messages`,
-              body: shorten(`${message.authorName}: ${text}`),
-            }
-          : {
-              title:
-                conversation === "DIRECT"
-                  ? message.authorName
-                  : `${message.authorName} in ${channel}`,
-              body: shorten(text),
-            }),
-    tag: channelTag(message.serverId, message.channelId),
-    path: `${device.drivePath}?${query}`,
+      : noticeWords({
+          place:
+            conversation === "DIRECT"
+              ? "direct"
+              : conversation
+                ? "group"
+                : "channel",
+          name: message.channelName,
+          author: authorName,
+          text,
+          count,
+          hideText: device.hideText,
+        });
+  return {
+    ...words,
+    tag: channelTag(message.serverId, channelId),
+    path: `${device.drivePath}?${query.toString()}`,
     icon: device.iconDriveId ?? message.driveId,
     silent,
   };
-}
-
-function shorten(text: string): string {
-  const characters = [...text];
-  if (characters.length <= MAX_TEXT) return text;
-  return `${characters.slice(0, MAX_TEXT - 1).join("")}…`;
 }
