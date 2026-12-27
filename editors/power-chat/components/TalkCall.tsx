@@ -15,7 +15,7 @@ import { useNames } from "../lib/profiles.js";
 import { clock } from "../lib/recordings.js";
 import type { Channel } from "../lib/server.js";
 import { voice, type VoiceState } from "../lib/voice.js";
-import { PhoneIcon, PhoneOffIcon } from "./icons.js";
+import { PhoneIcon, PhoneMissedIcon, PhoneOffIcon } from "./icons.js";
 import { RouteButton } from "./RouteButton.js";
 import { VoiceStage } from "./parts.js";
 
@@ -317,7 +317,7 @@ export function CallNote({
             unanswered ? "text-[var(--pc-danger)]" : "text-[var(--pc-teal)]"
           }
         >
-          {unanswered ? <PhoneOffIcon size={18} /> : <PhoneIcon size={18} />}
+          {unanswered ? <PhoneMissedIcon size={18} /> : <PhoneIcon size={18} />}
         </span>
         <span className="min-w-0 truncate pr-1 text-[14.5px] font-medium">
           {/* For whoever called, nobody missed anything. */}
