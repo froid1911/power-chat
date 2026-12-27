@@ -18,6 +18,9 @@ import { Servers } from "./places/servers.js";
 import { ArchiveDrive } from "./places/archive-drive.js";
 import { OwnWriter } from "./core/own-writer.js";
 import { Finding } from "./messages/finding.js";
+import { ChannelGrants } from "./access/channel-grants.js";
+import { Access } from "./access/access.js";
+import { Entrance } from "./access/entrance.js";
 import { PowerChatApiSubgraph as Real } from "./index.js";
 
 /** Each part's name on the subgraph, its class, and its fields that tests use. */
@@ -39,6 +42,9 @@ const PARTS = {
   archive: [ArchiveDrive],
   ownWriter: [OwnWriter],
   finding: [Finding],
+  grants: [ChannelGrants],
+  access: [Access],
+  entrance: [Entrance],
   // <list>
 } as const;
 

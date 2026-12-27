@@ -1,0 +1,145 @@
+/**
+ * Who may open the documents that a channel's messages lie in: the grants on
+ * its buckets follow the channel's members, its roles and the bans.
+ */
+import type { Subgraph } from "@powerhousedao/reactor-api";
+import { cache, withLock } from "../core/cache.js";
+import { isMissingTable } from "../core/documents.js";
+import type { Tables } from "../core/tables.js";
+import type { ReadClient } from "../core/types.js";
+import type { Lockouts } from "../lockout.js";
+import { planBucketAccess } from "../permissions.js";
+import type { Servers } from "../places/servers.js";
+
+/** What {@link ChannelGrants} needs of the rest of the chat. */
+export type ChannelGrantsDeps = {
+  readonly clientsOf: Subgraph["clientsOf"];
+  readonly documentPermissionService: Subgraph["documentPermissionService"];
+  readonly tables: Pick<Tables, "index">;
+  readonly servers: Pick<Servers, "isConversation" | "loadServer">;
+  readonly lockouts: Pick<Lockouts, "shutOutAmong">;
+};
+
+/** Brings the grants on a channel's buckets in line with who may read it. */
+export class ChannelGrants {
+  constructor(private readonly deps: ChannelGrantsDeps) {}
+
+  /**
+   * Mirrors a private channel's access list onto its bucket documents, on a
+   * Switchboard with document permissions: each bucket is protected, and the
+   * members who may see the channel get READ, so the reactor itself (sync,
+   * Connect, the document API) serves those messages to them alone. Nobody
+   * gets WRITE: every message still goes through this API. A channel that
+   * turns public loses its grants; the archive's protection covers it.
+   */
+  mirrorChannel(
+    read: ReadClient,
+    serverId: string,
+    channelId: string,
+    grantedBy: string,
+    bucketIds?: string[],
+  ): Promise<void> {
+    // One at a time, each with the members as they are by then: a slow one
+    // must not give back what a later one took away.
+    return withLock(`grants:${channelId}`, () =>
+      this.mirrorChannelLocked(read, serverId, channelId, grantedBy, bucketIds),
+    );
+  }
+
+  private async mirrorChannelLocked(
+    read: ReadClient,
+    serverId: string,
+    channelId: string,
+    grantedBy: string,
+    bucketIds?: string[],
+  ): Promise<void> {
+    const service = this.deps.documentPermissionService;
+    if (!service) return;
+    const loaded = await this.deps.servers.loadServer(read, serverId);
+    let { state } = loaded;
+    if (loaded.conversation) {
+      // Whom a ban shuts out of a conversation doesn't read its documents
+      // past the API either, until the ban is lifted.
+      const out = await this.deps.lockouts.shutOutAmong(
+        state.members.map((m) => m.id),
+      );
+      const members = state.members.filter((m) => !out.has(m.id));
+      state = { ...state, members };
+    }
+    const channel = state.channels.find((c) => c.id === channelId);
+    let buckets = bucketIds;
+    if (!buckets) {
+      const listed = (
+        await this.deps.tables
+          .index()
+          .selectFrom("buckets")
+          .select("document_id")
+          .where("channel_id", "=", channelId)
+          .execute()
+          .catch((error: unknown) => {
+            if (isMissingTable(error)) return [];
+            throw error;
+          })
+      ).map((b) => b.document_id);
+      const fresh = cache().newBuckets?.get(channelId);
+      buckets = [...new Set([...listed, ...(fresh ?? [])])];
+      for (const id of listed) fresh?.delete(id);
+    }
+    const again = (cache().mirrorAgain ??= new Map<
+      string,
+      { serverId: string; channelId: string }
+    >());
+    let failed = false;
+    for (const bucketId of buckets) {
+      try {
+        const current = await service.getDocumentPermissions(bucketId);
+        const plan = planBucketAccess(state, channel, current);
+        if (plan.protect) await service.setDocumentProtection(bucketId, true);
+        for (const address of plan.revoke) {
+          await service.revokePermission(bucketId, address);
+        }
+        for (const address of plan.grant) {
+          await service.grantPermission(bucketId, address, "READ", grantedBy);
+        }
+        if (!plan.protect) {
+          await service.setDocumentProtection(bucketId, false);
+        }
+      } catch (error) {
+        failed = true;
+        console.warn(
+          `[power-chat] couldn't set the permissions of bucket ${bucketId}, trying again soon: ${(error as Error).message}`,
+        );
+      }
+    }
+    if (failed) again.set(channelId, { serverId, channelId });
+    else if (!bucketIds) again.delete(channelId);
+  }
+
+  /** Lets the people in a conversation, and nobody else, read its documents. */
+  async mirrorConversation(
+    read: ReadClient,
+    id: string,
+    actor: string,
+  ): Promise<void> {
+    await this.mirrorChannel(read, id, id, actor, [id]);
+    await this.mirrorChannel(read, id, id, actor);
+  }
+
+  /** Brings grants in line that couldn't be before. */
+  async retryMirrors(): Promise<void> {
+    const read = this.deps.clientsOf(undefined).read;
+    for (const { serverId, channelId } of cache().mirrorAgain?.values() ?? []) {
+      try {
+        if (await this.deps.servers.isConversation(read, serverId)) {
+          await this.mirrorConversation(read, serverId, "power-chat");
+        } else {
+          await this.mirrorChannel(read, serverId, channelId, "power-chat");
+        }
+      } catch (error) {
+        console.warn(
+          `[power-chat] couldn't set permissions: ${(error as Error).message}`,
+        );
+      }
+    }
+  }
+}
