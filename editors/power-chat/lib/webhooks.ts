@@ -22,6 +22,13 @@ export const authorIdOf = (webhookId: string): string => PREFIX + webhookId;
 export const webhookIdOf = (authorId: string): string =>
   authorId.slice(PREFIX.length);
 
+/**
+ * Whether others sent it to the address of its own that a bot has. It has the
+ * bot's name and picture, but its service didn't write it.
+ */
+export const hasArrived = (messageId: string): boolean =>
+  messageId.startsWith("wh-bot-");
+
 /** At most this many in one chat, as the server has it. */
 export const MAX_WEBHOOKS = 25;
 export const MAX_NAME = 60;

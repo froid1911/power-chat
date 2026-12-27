@@ -296,6 +296,8 @@ describe("what it says to whoever writes", () => {
     expect(await hint("thanks", answer)).toBe(GOES);
     // The note that something didn't arrive is no answer of the service.
     expect(await hint("oh", { ...answer, id: "out-1" })).toBeNull();
+    // Nor is what others sent to its address: a reply to that is no order.
+    expect(await hint("oh", { ...answer, id: "wh-bot-1" })).toBeNull();
     const taken = [{ userIds: ["webhook:o1"] }];
     const first = said({ content: "@fleet fix it", reactions: taken });
     expect(await hint("and this", first)).toContain(GOES);

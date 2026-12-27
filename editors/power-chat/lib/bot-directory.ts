@@ -11,7 +11,7 @@ import type {
   OutgoingWebhook,
   OutgoingWho,
 } from "./services-api.js";
-import { authorIdOf, isWebhook } from "./webhooks.js";
+import { authorIdOf, hasArrived, isWebhook } from "./webhooks.js";
 
 /** What everybody may know of a bot, whoever answers for it. */
 type AnyBot = {
@@ -402,8 +402,9 @@ function talksWith(
   message: RepliedTo,
   services: readonly ServiceBot[],
 ): ServiceBot | undefined {
-  // The server's own notes, under a service's name, are no part of a talk.
-  if (message.id.startsWith("out-")) return undefined;
+  // The server's own notes, under a service's name, are no part of a talk, nor
+  // is what others sent to its address.
+  if (message.id.startsWith("out-") || hasArrived(message.id)) return undefined;
   const word = wordAtStart(message.content);
   return services.find(
     ({ id, handle }) =>
