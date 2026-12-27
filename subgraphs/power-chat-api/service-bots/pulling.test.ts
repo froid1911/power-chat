@@ -135,6 +135,23 @@ describe("an order", () => {
     expect(await world.ack(lent)).toMatchObject({ status: 409 });
   });
 
+  it("that was lent is never said not to have arrived", async () => {
+    const world = await withKey();
+    const { id } = await world.order();
+    const lent = await world.take();
+    await world.later(61_000);
+    expect(await world.ack(lent)).toMatchObject({ status: 409 });
+    await world.ask("powerChatQuietOutgoingWebhook", CLEO, {
+      ...{ serverId: "team", userId: CLEO, webhookId: world.id },
+      ...{ channelId: world.general, quiet: true },
+    });
+    expect(await world.take()).toEqual([]);
+    await world.settled();
+    expect(notes(world, id)).toEqual([
+      "It isn't clear whether this arrived: it was told to be quiet in this channel.",
+    ]);
+  });
+
   it.each([
     ["an address", { via: "PUSH" }],
     ["nothing", {}],

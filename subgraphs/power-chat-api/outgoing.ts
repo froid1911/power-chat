@@ -92,6 +92,7 @@ import { ServiceBots } from "./service-bots/index.js";
 import { Keeping, shownKey } from "./service-bots/keeping.js";
 import { keysOf, type ServiceKeyRow } from "./service-bots/keys-store.js";
 import { OpenPulls } from "./service-bots/open-pulls.js";
+import { CANT_OPEN } from "./service-bots/pulling.js";
 import { checkedScopes, scopesOf } from "./service-bots/scopes.js";
 import type {
   Carried,
@@ -1233,7 +1234,15 @@ export class Outgoing {
     const db = await this.deps.db();
     const isGone = reason === CHAT_DELETED || reason === MESSAGE_DELETED;
     if (!isGone) {
-      const why = { status: null, reason };
+      // Its program had it, and may have done it.
+      const isUnsure =
+        delivery.lease !== null &&
+        reason !== CANT_OPEN &&
+        !reason.startsWith(UNCLEAR);
+      const why = {
+        status: null,
+        reason: isUnsure ? `${UNCLEAR}: ${small(reason)}` : reason,
+      };
       return this.over(db, row, delivery, "FAILED", why);
     }
     const end = { status: null, reason, next_at: null };
