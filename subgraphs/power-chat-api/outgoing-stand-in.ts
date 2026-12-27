@@ -265,12 +265,15 @@ export async function setUp({
       letIn: () => Promise.resolve(),
       http: { baseUrl },
       answersPath: "/answers",
+      serviceBotsPath: "/bots/v1",
       ...(botAi
         ? { botAi, otherApps: standInApps().deps, ...FOR_BOTS }
         : {
             bots: {
               meant: world.askedOfBots,
               namesIn: () => Promise.resolve([]),
+              faces: () => Promise.resolve([]),
+              messageGone: () => Promise.resolve(),
             },
           }),
     })) {

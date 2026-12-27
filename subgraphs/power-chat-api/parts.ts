@@ -713,6 +713,7 @@ export abstract class ChatParts extends Subgraph implements ChatApi {
           servers: this.servers,
           ownWriter: this.ownWriter,
           finding: this.finding,
+          whereabouts: this.whereabouts,
           messages: this.messages,
           talks: this.talks,
         }),
@@ -766,6 +767,7 @@ export abstract class ChatParts extends Subgraph implements ChatApi {
           whereabouts: this.whereabouts,
           hearing: () => this.hearing,
           answersPath: () => this.paths.answersPath,
+          callsPath: () => this.paths.serviceBotsPath,
         }),
     );
   }

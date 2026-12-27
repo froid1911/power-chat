@@ -3,7 +3,7 @@ import { nameKey } from "../../document-models/chat-server/v2/names.js";
 import { meansAll, meansThem } from "../../editors/power-chat/lib/mentions.js";
 import { line, refused } from "./bots/input.js";
 import type { Named } from "./bots/text.js";
-import type { Who } from "./outgoing-store.js";
+import type { OutgoingVia, Who } from "./outgoing-store.js";
 import {
   isMember,
   type ServerState,
@@ -25,6 +25,8 @@ export type OutgoingInput = {
   answers?: boolean | null;
   paused?: boolean | null;
   purpose?: string | null;
+  via?: OutgoingVia | null;
+  scopes?: readonly string[] | null;
 };
 
 const MAX_ADDRESS = 2000;

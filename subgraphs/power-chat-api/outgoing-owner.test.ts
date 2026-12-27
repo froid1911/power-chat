@@ -33,7 +33,19 @@ const SETTINGS: Record<string, [value: unknown, isAllowed: boolean]> = {
   answers: [false, false],
   paused: [true, true],
   purpose: ["Mine now", false],
+  via: ["PULL", false],
+  scopes: [["messages:write"], false],
 };
+
+/** The other calls about one webhook, and whether another administrator may. */
+const OTHERS: Array<[call: string, more: object, why: string]> = [
+  ["powerChatTestOutgoingWebhook", {}, "NOT_YOURS"],
+  ["powerChatMakeOutgoingKey", {}, "NOT_YOURS"],
+  ["powerChatRevokeOutgoingKey", { keyId: "key-1" }, "NOT_YOURS"],
+  ["powerChatHandOverOutgoingWebhook", { toId: BOB }, "NOT_YOURS"],
+  ["powerChatAcceptOutgoingWebhook", {}, "NOT_OFFERED"],
+  ["powerChatTakeOverOutgoingWebhook", {}, "HAS_OWNER"],
+];
 
 const rowOf = async ({ db }: World, id: string) =>
   (await db())
@@ -48,12 +60,16 @@ it("knows every call and every setting there is", () => {
       ? [one.fieldName]
       : [],
   );
-  expect(calls.sort()).toEqual([
-    "powerChatCreateOutgoingWebhook",
-    "powerChatDeleteOutgoingWebhook",
-    "powerChatTestOutgoingWebhook",
-    "powerChatUpdateOutgoingWebhook",
-  ]);
+  expect(calls.sort()).toEqual(
+    [
+      "powerChatCreateOutgoingWebhook",
+      "powerChatDeleteOutgoingWebhook",
+      // Any member may use it: see service-bots/keeping.test.ts.
+      "powerChatQuietOutgoingWebhook",
+      "powerChatUpdateOutgoingWebhook",
+      ...OTHERS.map(([name]) => name),
+    ].sort(),
+  );
   const settings = Object.keys(PowerChatOutgoingInput.fields);
   // Known to the store already, and to the schema next.
   expect([...new Set([...settings, "purpose"])].sort()).toEqual(
@@ -77,7 +93,7 @@ it("lets nobody change anything who is no administrator, or only says so", async
     for (const [name, args] of [
       ["powerChatCreateOutgoingWebhook", { input: { ...input, word: "x1" } }],
       ["powerChatDeleteOutgoingWebhook", {}],
-      ["powerChatTestOutgoingWebhook", {}],
+      ...OTHERS.map(([name, more]) => [name, more] as const),
       ...Object.entries(SETTINGS).map(
         ([setting, [value]]) =>
           [
@@ -114,9 +130,10 @@ it("lets another administrator pause, delete and give it a picture, and no more"
         expect([setting, why]).toEqual([setting, "NOT_YOURS"]);
       }
     }
-    expect(await failure(ask("powerChatTestOutgoingWebhook", BOB, call))).toBe(
-      "NOT_YOURS",
-    );
+    for (const [name, more, why] of OTHERS) {
+      const said = await failure(ask(name, BOB, { ...call, ...more }));
+      expect([name, said]).toEqual([name, why]);
+    }
   }
   expect(await rowOf(world, id)).toEqual(before);
   expect(to.got).toEqual([]);

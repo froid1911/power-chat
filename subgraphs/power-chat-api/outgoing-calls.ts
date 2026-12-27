@@ -10,6 +10,7 @@ import type { PowerChatApiSubgraph } from "./index.js";
 import type { OutgoingBy } from "./outgoing.js";
 import { visibleChannelIds } from "./permissions.js";
 import {
+  PowerChatNewOutgoingKey,
   PowerChatOutgoingDelivery,
   PowerChatOutgoingHere,
   PowerChatOutgoingInput,
@@ -139,5 +140,89 @@ export const outgoingCalls = (
         await keeper(subgraph, request, args),
         args.webhookId,
       ),
+  }),
+
+  schema.mutation("powerChatMakeOutgoingKey", {
+    description:
+      "Makes a key for a bot's program and shows it, this once. A bot has two at most, so that one can take the other's place. For whoever runs the bot.",
+    args: one,
+    type: ph.ref(PowerChatNewOutgoingKey, { required: true }),
+    resolve: async ({ args, request, subgraph }) =>
+      subgraph.outgoing.keeping.makeKey(
+        await keeper(subgraph, request, args),
+        args.webhookId,
+      ),
+  }),
+
+  schema.mutation("powerChatRevokeOutgoingKey", {
+    description:
+      "Takes a key away: from now on it is good for nothing. False when it was gone already. For whoever runs the bot.",
+    args: { ...one, keyId: ph.String({ required: true }) },
+    type: ph.Boolean({ required: true }),
+    resolve: async ({ args, request, subgraph }) =>
+      subgraph.outgoing.keeping.revokeKey(
+        await keeper(subgraph, request, args),
+        args.webhookId,
+        args.keyId,
+      ),
+  }),
+
+  schema.mutation("powerChatHandOverOutgoingWebhook", {
+    description:
+      "Offers a bot to another administrator, who becomes its owner by accepting; without `toId`, takes the offer back. A change of the bot takes it back, too. For whoever runs the bot.",
+    args: { ...one, toId: ph.String() },
+    type: ph.ref(PowerChatOutgoingWebhook, { required: true }),
+    resolve: async ({ args, request, subgraph }) => {
+      const by = await keeper(subgraph, request, args);
+      const { webhookId, toId } = args;
+      await subgraph.outgoing.keeping.offer(by, webhookId, toId ?? null);
+      return subgraph.outgoing.show(by, webhookId);
+    },
+  }),
+
+  schema.mutation("powerChatAcceptOutgoingWebhook", {
+    description:
+      "Accepts a bot that its owner offers to the caller. Address, secret and settings stay; its keys go.",
+    args: one,
+    type: ph.ref(PowerChatOutgoingWebhook, { required: true }),
+    resolve: async ({ args, request, subgraph }) => {
+      const by = await keeper(subgraph, request, args);
+      await subgraph.outgoing.keeping.accept(by, args.webhookId);
+      return subgraph.outgoing.show(by, args.webhookId);
+    },
+  }),
+
+  schema.mutation("powerChatTakeOverOutgoingWebhook", {
+    description:
+      "Takes over a bot whose owner is no administrator any more. Its address, secret, keys and scopes are wiped, and it is paused. For the chat's administrators.",
+    args: one,
+    type: ph.ref(PowerChatOutgoingWebhook, { required: true }),
+    resolve: async ({ args, request, subgraph }) => {
+      const by = await keeper(subgraph, request, args);
+      await subgraph.outgoing.keeping.takeOver(by, args.webhookId);
+      return subgraph.outgoing.show(by, args.webhookId);
+    },
+  }),
+
+  schema.mutation("powerChatQuietOutgoingWebhook", {
+    description:
+      "Has a bot of a service hear and write nothing in a channel, for whoever may write there, or again, for the chat's administrators. As powerChatQuietBot does for one of an AI.",
+    args: {
+      ...one,
+      channelId: ph.String({ required: true }),
+      quiet: ph.Boolean({ required: true }),
+    },
+    type: ph.Boolean({ required: true }),
+    resolve: async ({ args, request, subgraph }) => {
+      const { serverId, webhookId, channelId, quiet } = args;
+      if (!quiet) await keeper(subgraph, request, args);
+      const actor = subgraph.actor(request, args.userId);
+      await subgraph.assertCanUseServer(serverId, request, actor);
+      const { read } = request.clients;
+      const state = await subgraph.requireMember(read, serverId, actor);
+      const by = { serverId, state, actor };
+      await subgraph.outgoing.keeping.quiet(by, webhookId, channelId, quiet);
+      return true;
+    },
   }),
 ];

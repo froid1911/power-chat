@@ -17,6 +17,7 @@ import type { Finding } from "../messages/finding.js";
 import type { MessageStore } from "../messages/storing.js";
 import type { Servers } from "../places/servers.js";
 import { rememberName } from "../profile-store.js";
+import type { Whereabouts } from "../spoken/whereabouts.js";
 import type { Talks } from "../talks/talks.js";
 
 /** What {@link ServerActs} needs of the rest of the chat. */
@@ -25,6 +26,7 @@ export type ServerActsDeps = {
   readonly servers: Pick<Servers, "loadServer">;
   readonly ownWriter: Pick<OwnWriter, "ready" | "unasked">;
   readonly finding: Pick<Finding, "findMessage">;
+  readonly whereabouts: Pick<Whereabouts, "findSurely">;
   readonly messages: Pick<MessageStore, "applyToMessage">;
   readonly talks: Pick<Talks, "renameInConversations">;
 };
@@ -107,6 +109,21 @@ export class ServerActs {
     for (const { id } of former) {
       await this.deps.talks.renameInConversations(clients, serverId, id);
     }
+  }
+
+  /** Writes a service's message anew. It is theirs: that was checked. */
+  async rewrite(messageId: string, content: string): Promise<void> {
+    const clients = this.deps.ownWriter.ready();
+    const message = await this.deps.whereabouts.findSurely(messageId);
+    if (!message) throw new Error("The message is gone");
+    await this.deps.messages.applyToMessage(
+      clients,
+      message,
+      MessageBucket.actions.editMessage({
+        ...{ id: messageId, content, editedAt: now() },
+      }),
+      "MESSAGE_UPDATED",
+    );
   }
 
   /** Has a bot or a webhook react to a message. */

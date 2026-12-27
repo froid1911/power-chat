@@ -47,14 +47,20 @@ import {
 import {
   ASLEEP,
   channelsOf,
+  hasOwner,
   messageBy,
   NOT_ON,
+  offIn,
+  privateAmong,
+  quietIn,
   standingOf,
+  turnedPrivate,
 } from "./outgoing-standing.js";
 import {
   addDelivery,
   addOutgoing,
   changeOutgoing,
+  changeWay,
   claimDelivery,
   claimTelling,
   dueDeliveries,
@@ -62,6 +68,7 @@ import {
   endTry,
   forgetOldOutgoing,
   isDelivery,
+  isPulled,
   type OutgoingDB,
   outgoingById,
   outgoingDeliveriesOf,
@@ -72,6 +79,7 @@ import {
   serversWithOutgoing,
   talkOf,
   type TalkRow,
+  WayChanged,
 } from "./outgoing-store.js";
 import {
   canPostIn,
@@ -80,6 +88,11 @@ import {
   visibleChannelIds,
 } from "./permissions.js";
 import type { Sending } from "./public-fetch.js";
+import { ServiceBots } from "./service-bots/index.js";
+import { Keeping, shownKey } from "./service-bots/keeping.js";
+import { keysOf, type ServiceKeyRow } from "./service-bots/keys-store.js";
+import { OpenPulls } from "./service-bots/open-pulls.js";
+import { checkedScopes, scopesOf } from "./service-bots/scopes.js";
 import type {
   Carried,
   Meant,
@@ -159,17 +172,24 @@ export type OutgoingDeps = Pick<
     messageId: string,
   ): Promise<{ who: string; todo: OrderTodo } | undefined>;
   /**
-   * Stores a reply and tells everyone, unless its id is there already. For an
-   * answer, `into` says where an earlier try may have written it, and notes
-   * where this one goes. Whatever it throws, the reply may be there, unless
-   * that is a GraphQL error or a NotStored.
+   * Stores a message and tells everyone, unless its id is there already. For
+   * one of the service, `into` says where an earlier try may have written it,
+   * and notes where this one goes. Whatever it throws, the message may be
+   * there, unless that is a GraphQL error or a NotStored.
    */
-  post(message: NewMessage & { replyToId: string }, into?: Into): Promise<void>;
+  post(
+    message: NewMessage & { replyToId: string | null },
+    into?: Into,
+  ): Promise<void>;
+  /** Writes a message anew. Whose it is was checked already. */
+  edit(messageId: string, content: string): Promise<void>;
   react(messageId: string, emoji: string, memberId: string): Promise<void>;
   /** Whether this Switchboard knows who is writing. */
   provesPeople(): boolean;
   /** Where services answer, without the token; null when nobody knows. */
   answersAt(): string | null;
+  /** Where they call with a key; null when nobody knows. */
+  callsAt(): string | null;
   /** A message's address in the app; null when nobody knows. */
   linkTo(message: ReadMessage): Promise<string | null>;
   named: Sending["named"];
@@ -190,6 +210,18 @@ const NEVER_SENT: Record<Why, string> = {
   LATE: "the server was stopped, and then it was too late. Send it again.",
   CHANGED: "it was changed before it could go out. Send it again.",
 };
+
+/** What a note begins with when nobody can say more. */
+const UNCLEAR = "It isn't clear whether this arrived";
+const NOT_PICKED_UP = "Nobody picked it up within 15 minutes.";
+const NEVER_CONFIRMED = `${UNCLEAR}: it was picked up, and then nobody said that they have it.`;
+const WAY_CHANGED = {
+  sure: "Where its messages go was changed meanwhile. Send it again.",
+  unclear: `${UNCLEAR}: where its messages go was changed meanwhile.`,
+};
+/** Why nothing is told of an order: there is nothing left to tell it under. */
+const CHAT_DELETED = "This chat was deleted.";
+const MESSAGE_DELETED = "The message was deleted.";
 
 const notFound = () =>
   refused("This chat has no such webhook any more.", "WEBHOOK_NOT_FOUND");
@@ -212,12 +244,44 @@ export class Outgoing {
   private readonly each = new Pace(FOR_ONE, A_MINUTE);
   private readonly told = new Pace(1, A_MINUTE);
   private readonly answering: Answering;
+  private readonly pulls = new OpenPulls();
+  /** What its programs do with a key: see service-bots/. */
+  readonly byKey: ServiceBots;
+  /** Who runs a service, and its keys. */
+  readonly keeping: Keeping;
   private readonly underWay = new Set<Promise<void>>();
   private lookTimer: ReturnType<typeof setInterval> | undefined;
   private tidyTimer: ReturnType<typeof setInterval> | undefined;
 
   constructor(private readonly deps: OutgoingDeps) {
     this.answering = new Answering(deps, () => (this.isOn ? this.box : null));
+    this.keeping = new Keeping(deps, {
+      assertOn: () => this.assertOn(),
+      own: (db, serverId, webhookId) => this.own(db, serverId, webhookId),
+      changing: (serverId, change) => this.changing(serverId, change),
+    });
+    this.byKey = new ServiceBots(deps, () => this.isOn, this.answering, {
+      pulls: this.pulls,
+      freshSince: () => this.deps.now() - TOO_LATE_MS,
+      whyNot: (row, delivery, state) =>
+        this.whyNot(row, delivery, false, state),
+      bodyOf: ({ id, body_sealed: body }) => {
+        try {
+          const text = body && this.box?.open(body, forBody(id));
+          return text ? (JSON.parse(text) as object) : null;
+        } catch {
+          return null;
+        }
+      },
+      end: (row, delivery, why) => this.endPulled(row, delivery, why),
+      has: (row, deliveries) => {
+        for (const delivery of deliveries) {
+          this.aside("showing that a service has a message", async () =>
+            this.tell(await this.deps.db(), row, delivery),
+          );
+        }
+      },
+    });
   }
 
   /** Whether messages can go out here. */
@@ -242,6 +306,7 @@ export class Outgoing {
     clearInterval(this.lookTimer);
     clearInterval(this.tidyTimer);
     this.started = false;
+    this.pulls.stop();
     await within(LAST_WAIT_MS, this.settled()).catch(() => undefined);
   }
 
@@ -253,15 +318,23 @@ export class Outgoing {
   // ── the settings ────────────────────────────────────────────────────────
 
   async list({ serverId, state, actor }: OutgoingBy) {
-    const rows = await outgoingOf(await this.deps.db(), serverId);
+    const db = await this.deps.db();
+    const rows = await outgoingOf(db, serverId);
+    const keys = await keysOf(
+      db,
+      rows.map(({ id }) => id),
+    );
+    const isOut = onceEach((id) => this.deps.isShutOut(serverId, id));
     return {
       webhooks: await Promise.all(
-        rows.map((row) => this.shown(row, state, actor)),
+        rows.map((row) => this.shown(row, state, actor, keys, isOut)),
       ),
       available: this.isOn,
       whyNot: this.isOn ? null : OUTGOING_NEEDS_KEY,
       provesPeople: this.deps.provesPeople(),
       hasPublicAddress: this.deps.answersAt() !== null,
+      keysAvailable: this.isOn && this.keeping.isOffered,
+      callsAt: this.deps.callsAt(),
     };
   }
 
@@ -269,19 +342,18 @@ export class Outgoing {
     const box = this.assertOn();
     this.assertSignedIn(by);
     const { serverId, state, actor } = by;
-    const { name, word, channelIds, address } = input;
+    const { name, word, address } = input;
     if (!given(name)) throw refused("Give it a name.", "INVALID_NAME");
     if (!given(word)) throw refused("Give it a word.", "INVALID_WORD");
-    if (!given(address)) {
-      throw refused("Paste the address of the service.", "INVALID_ADDRESS");
-    }
+    const isPull = input.via === "PULL";
+    if (!isPull && !given(address)) throw noAddress();
+    if (isPull && given(address)) throw needsNoAddress();
+    const scopes = this.checkedByKey(by, input);
     const id = generateId();
     // Before the lock: a name server may take its time.
-    const reached = await checkedAddress(
-      address,
-      this.deps.named,
-      this.deps.lookUp,
-    );
+    const reached = given(address)
+      ? await checkedAddress(address, this.deps.named, this.deps.lookUp)
+      : null;
     const secret = checkedSecret(input.secret ?? "");
     const who = input.who ?? "OWNER";
     this.assertCanProve(who);
@@ -293,6 +365,7 @@ export class Outgoing {
           "TOO_MANY_WEBHOOKS",
         );
       }
+      const channelIds = checkedChannels(input.channelIds ?? [], state, actor);
       await addOutgoing(db, {
         id,
         server_id: serverId,
@@ -300,11 +373,11 @@ export class Outgoing {
         color: checkedColor(input.color),
         picture: checkedPicture(input.picture),
         word: await this.checkedWord(word, by, others),
-        channel_ids: JSON.stringify(
-          checkedChannels(channelIds ?? [], state, actor),
-        ),
-        address_sealed: box.seal(reached.address, forAddress(id)),
-        host: reached.host,
+        channel_ids: JSON.stringify(channelIds),
+        address_sealed: reached
+          ? box.seal(reached.address, forAddress(id))
+          : "",
+        host: reached?.host ?? "",
         secret_sealed: secret && box.seal(secret, forSecret(id)),
         answers_sealed: box.seal(newAnswerKey(), forAnswers(id)),
         who,
@@ -317,6 +390,11 @@ export class Outgoing {
         last_at: null,
         last_result: null,
         purpose: checkedPurpose(input.purpose ?? ""),
+        via: isPull ? "PULL" : "PUSH",
+        scopes: JSON.stringify(scopes ?? []),
+        quiet_in: null,
+        private_given: privateAmong(channelIds, state),
+        offered_to: null,
       });
     });
     return this.show(by, id);
@@ -342,6 +420,8 @@ export class Outgoing {
       this.assertSignedIn(by);
     }
     const { address, secret, who } = input;
+    if (given(address) && input.via === "PULL") throw needsNoAddress();
+    const scopes = this.checkedByKey(by, input);
     const reached = given(address)
       ? await checkedAddress(address, this.deps.named, this.deps.lookUp)
       : null;
@@ -360,24 +440,20 @@ export class Outgoing {
       const others = (await outgoingOf(db, serverId)).filter(
         ({ id }) => id !== webhookId,
       );
-      const { name, word, color, channelIds, people } = input;
+      const { name, word, color, people } = input;
       const newSecret = given(secret) ? checkedSecret(secret) : undefined;
-      await changeOutgoing(db, webhookId, {
+      const channelIds =
+        given(input.channelIds) &&
+        checkedChannels(input.channelIds, state, actor);
+      const way = this.newWay(before, input, reached);
+      const change = {
         ...(given(name) && { name: await this.checkedName(name, by) }),
         ...(given(word) && { word: await this.checkedWord(word, by, others) }),
         ...(color !== undefined && { color: checkedColor(color) }),
         ...face,
-        ...(given(channelIds) && {
-          channel_ids: JSON.stringify(
-            checkedChannels(channelIds, state, actor),
-          ),
-        }),
-        ...(reached && {
-          address_sealed: this.assertOn().seal(
-            reached.address,
-            forAddress(webhookId),
-          ),
-          host: reached.host,
+        ...(channelIds && {
+          channel_ids: JSON.stringify(channelIds),
+          private_given: privateAmong(channelIds, state),
         }),
         ...(newSecret !== undefined && {
           secret_sealed:
@@ -394,9 +470,58 @@ export class Outgoing {
         ...(input.purpose !== undefined && {
           purpose: checkedPurpose(input.purpose ?? ""),
         }),
-      });
+        ...(scopes && { scopes: JSON.stringify(scopes) }),
+        // Whoever it is offered to has seen it as it was.
+        ...(Object.values(rest).some(given) && { offered_to: null }),
+      };
+      if (!way) return changeOutgoing(db, webhookId, change);
+      const all = { ...change, ...way };
+      return changeWay(db, webhookId, all, WAY_CHANGED, this.deps.now());
     });
     return this.show(by, webhookId);
+  }
+
+  /**
+   * What changes when its orders go another way from now on, to an address or
+   * to a program that asks for them. Undefined when they go the same way.
+   */
+  private newWay(
+    before: OutgoingRow,
+    { via, paused }: OutgoingInput,
+    reached: { address: string; host: string } | null,
+  ) {
+    const wasPulled = isPulled(before);
+    if (via === "PULL") {
+      if (wasPulled) return undefined;
+      const none = { address_sealed: "", host: "", secret_sealed: null };
+      return { via: "PULL" as const, ...none };
+    }
+    if (!reached) {
+      const wakes = paused === false && before.address_sealed === "";
+      if (wasPulled ? via === "PUSH" : wakes) throw noAddress();
+      return undefined;
+    }
+    if (wasPulled && via !== "PUSH") throw needsNoAddress();
+    const box = this.assertOn();
+    const bound = forAddress(before.id);
+    try {
+      const old = box.open(before.address_sealed, bound);
+      if (!wasPulled && old === reached.address) return undefined;
+    } catch {
+      // None, or sealed with a key that this server had before.
+    }
+    return {
+      via: "PUSH" as const,
+      address_sealed: box.seal(reached.address, bound),
+      host: reached.host,
+    };
+  }
+
+  /** The scopes, if there are any given; and who may set what needs a key. */
+  private checkedByKey(by: OutgoingBy, { scopes, via }: OutgoingInput) {
+    const checked = given(scopes) ? checkedScopes(scopes) : undefined;
+    if (via === "PULL" || checked?.length) this.keeping.assertProved(by);
+    return checked;
   }
 
   async remove(serverId: string, webhookId: string): Promise<void> {
@@ -450,8 +575,7 @@ export class Outgoing {
     const found = [];
     for (const row of rows) {
       if (!listIn(row.channel_ids).includes(channelId)) continue;
-      if ((await standingOf(this.deps, row, state, channelId)) !== "ON")
-        continue;
+      if (await offIn(this.deps, row, state, channelId)) continue;
       found.push({
         id: row.id,
         name: row.name,
@@ -460,6 +584,7 @@ export class Outgoing {
         purpose: row.purpose,
         word: row.word,
         host: row.host,
+        via: viaOf(row),
         who: row.who,
         mayUse:
           canPostIn(state, actor, channelId) && maySend(row, actor, proved),
@@ -508,7 +633,9 @@ export class Outgoing {
           maySend(row, actor, proved) &&
           channelIds.some((id) => canPostIn(state, actor, id)),
         channelIds,
-        textsGoTo: channelIds.length > 0 ? row.host : null,
+        textsGoTo: channelIds.length > 0 ? row.host || null : null,
+        isPulled: isPulled(row),
+        quietChannelIds: channelIds.filter((id) => quietIn(row).includes(id)),
         who: row.who,
       });
     }
@@ -533,35 +660,40 @@ export class Outgoing {
     const channelId = channelsOf(row, state)[0] ?? "";
     const name = state.members.find((m) => m.id === actor)?.name ?? "";
     const standing = await standingOf(this.deps, row, state);
+    const told: Told = {
+      event: "test",
+      delivery,
+      bot: { id: row.id, name: row.name },
+      reason: "mention",
+      sentAt: at,
+      expiresAt: this.lastMoment({ at }),
+      text: "A test from Power Chat",
+      author: { id: actor, name },
+      serverId,
+      state,
+      channelId,
+      message: { id: delivery, url: null, sentAt: at },
+      conversation: delivery,
+      isFollowUp: false,
+      inReplyTo: null,
+      answerUrl: null,
+    };
+    // Its program gets it when it asks, and the list says so then.
+    const waits = standing === "ON" && isPulled(row);
     const outcome: Outcome =
-      standing === "ON"
-        ? await this.sendTo(box, row, {
-            event: "test",
-            delivery,
-            bot: { id: row.id, name: row.name },
-            reason: "mention",
-            sentAt: at,
-            expiresAt: this.lastMoment({ at }),
-            text: "A test from Power Chat",
-            author: { id: actor, name },
-            serverId,
-            state,
-            channelId,
-            message: { id: delivery, url: null, sentAt: at },
-            conversation: delivery,
-            isFollowUp: false,
-            inReplyTo: null,
-            answerUrl: null,
-          })
-        : { is: "refused", status: null, why: NOT_ON[standing] };
+      standing !== "ON"
+        ? { is: "refused", status: null, why: NOT_ON[standing] }
+        : waits
+          ? { is: "again", status: null, why: "" }
+          : await this.sendTo(box, row, told);
     const done: OutgoingDeliveryRow = {
       id: delivery,
       webhook_id: row.id,
       at: this.at(),
-      result: outcome.is === "taken" ? "SENT" : "FAILED",
+      result: waits ? "WAITING" : outcome.is === "taken" ? "SENT" : "FAILED",
       status: outcome.status,
-      reason: outcome.is === "taken" ? null : capital(outcome.why),
-      tries: standing === "ON" ? 1 : 0,
+      reason: waits || outcome.is === "taken" ? null : capital(outcome.why),
+      tries: standing === "ON" && !waits ? 1 : 0,
       channel_id: channelId,
       message_id: null,
       author_id: actor,
@@ -569,10 +701,12 @@ export class Outgoing {
       proved: by.proved,
       root_id: null,
       next_at: null,
-      body_sealed: null,
+      body_sealed: waits ? box.seal(bodyOf(told), forBody(delivery)) : null,
       note_id: null,
+      ...{ event: "test", lent_until: null, lease: null, acked_at: null },
     };
-    await addDelivery(db, done);
+    await addDelivery(db, done, undefined, waits ? row : undefined);
+    if (waits) this.pulls.ring({ bot: row.id });
     return shownDelivery(done);
   }
 
@@ -631,6 +765,8 @@ export class Outgoing {
       change(await this.deps.db()),
     );
     this.deps.changed(serverId);
+    // Whoever waits may have lost what they wait with.
+    this.pulls.ring({ chat: serverId });
   }
 
   /** A webhook of this chat. Another chat's is as unknown as a made-up one. */
@@ -644,12 +780,21 @@ export class Outgoing {
     return row;
   }
 
-  private async show({ serverId, state, actor }: OutgoingBy, id: string) {
-    const row = await this.own(await this.deps.db(), serverId, id);
-    return this.shown(row, state, actor);
+  async show({ serverId, state, actor }: OutgoingBy, id: string) {
+    const db = await this.deps.db();
+    const row = await this.own(db, serverId, id);
+    return this.shown(row, state, actor, await keysOf(db, [id]));
   }
 
-  private async shown(row: OutgoingRow, state: ServerState, actor: string) {
+  private async shown(
+    row: OutgoingRow,
+    state: ServerState,
+    actor: string,
+    keys: readonly ServiceKeyRow[],
+    isOut = onceEach((id) => this.deps.isShutOut(row.server_id, id)),
+  ) {
+    const { offered_to: to } = row;
+    const outs = { isShutOut: (_: string, id: string) => isOut(id) };
     return {
       id: row.id,
       name: row.name,
@@ -664,13 +809,24 @@ export class Outgoing {
       people: listIn(row.people),
       answers: row.answers,
       paused: row.paused,
-      standing: await standingOf(this.deps, row, state),
+      standing: await standingOf(outs, row, state),
       isMine: row.made_by === actor,
       madeBy: row.made_by,
       madeByName: makerOf(row, state),
       createdAt: row.created_at,
       lastAt: row.last_at,
       lastResult: row.last_result,
+      via: viaOf(row),
+      scopes: scopesOf(row),
+      keys: keys.filter((key) => key.webhook_id === row.id).map(shownKey),
+      isAsking: this.pulls.isAsking(row.id, this.deps.now()),
+      quietChannelIds: channelsOf(row, state).filter((id) =>
+        quietIn(row).includes(id),
+      ),
+      turnedPrivateIds: turnedPrivate(row, state),
+      offeredTo: to,
+      offeredToName: state.members.find(({ id }) => id === to)?.name ?? null,
+      hasOwner: await hasOwner(outs, row, state),
     };
   }
 
@@ -784,17 +940,25 @@ export class Outgoing {
       ...delivery,
       body_sealed: this.box.seal(body, forBody(delivery.id)),
     };
-    // In one go: whoever finds the one knows that the other is there.
-    const isNew = await addDelivery(db, written, {
+    const talk = {
       message_id: messageId,
       webhook_id: row.id,
       root_id: rootId,
-      kind: "SAID",
+      kind: "SAID" as const,
       answers: 0,
       at: this.at(),
       counts_for: null,
-    });
-    if (isNew) {
+    };
+    let isNew: boolean;
+    try {
+      // In one go: whoever finds the one knows that the other is there.
+      isNew = await addDelivery(db, written, talk, row);
+    } catch (error) {
+      if (error instanceof WayChanged) return "LATER";
+      throw error;
+    }
+    if (isNew && isPulled(row)) this.pulls.ring({ bot: row.id });
+    else if (isNew) {
       this.aside("sending a message to a webhook", () =>
         this.send(db, row, written),
       );
@@ -814,6 +978,7 @@ export class Outgoing {
     row: OutgoingRow,
     { message, todo, proved }: Order<OrderTodo>,
   ): OutgoingDeliveryRow {
+    const waits = isPulled(row);
     return {
       id: deliveryIdOf(row.id, "message", message.id),
       webhook_id: row.id,
@@ -822,16 +987,17 @@ export class Outgoing {
       result: "WAITING",
       status: null,
       reason: null,
-      tries: 1,
+      tries: waits ? 0 : 1,
       channel_id: message.channelId,
       message_id: message.id,
       author_id: message.authorId,
       author_name: message.authorName,
       proved,
       root_id: todo.rootId,
-      next_at: this.at(this.deps.now() + TRY_ENDS_MS),
+      next_at: waits ? null : this.at(this.deps.now() + TRY_ENDS_MS),
       body_sealed: null,
       note_id: `out-${randomUUID()}`,
+      ...{ event: "message", lent_until: null, lease: null, acked_at: null },
     };
   }
 
@@ -845,6 +1011,7 @@ export class Outgoing {
     const failed: OutgoingDeliveryRow = {
       ...delivery,
       ...{ result: "FAILED", tries: 0, reason: capital(why) },
+      next_at: this.at(this.deps.now() + TRY_ENDS_MS),
     };
     if (!(await addDelivery(db, failed))) return;
     this.aside("telling of a message that wasn't sent", () =>
@@ -920,14 +1087,24 @@ export class Outgoing {
     row: OutgoingRow,
     delivery: OutgoingDeliveryRow,
     isNew = false,
+    known?: ServerState,
   ): Promise<string | null> {
     const { channel_id: channelId, author_id: authorId } = delivery;
-    const state = await this.deps.chat(row.server_id);
-    if (!state) return "This chat was deleted.";
-    const standing = await standingOf(this.deps, row, state, channelId);
-    if (standing !== "ON") return NOT_ON[standing];
+    const state = known ?? (await this.deps.chat(row.server_id));
+    if (!state) return CHAT_DELETED;
+    if (isPulled(row) && !this.keeping.isOffered) {
+      return "This server doesn't check who is writing, so nobody can pick it up.";
+    }
+    if (delivery.event === "test") {
+      const standing = await standingOf(this.deps, row, state);
+      if (standing !== "ON") return NOT_ON[standing];
+      return row.made_by === authorId ? null : "Somebody else runs it now.";
+    }
+    const off = await offIn(this.deps, row, state, channelId);
+    if (off) return off.why;
     if (
       !isMember(state, authorId) ||
+      !visibleChannelIds(state, authorId).has(channelId) ||
       !maySend(row, authorId, delivery.proved) ||
       (await this.deps.isShutOut(row.server_id, authorId))
     ) {
@@ -939,12 +1116,12 @@ export class Outgoing {
       message.serverId === row.server_id &&
       message.channelId === channelId;
     const message = messageId ? await this.deps.find(messageId) : undefined;
-    if (!isThere(message)) return "The message was deleted.";
+    if (!isThere(message)) return MESSAGE_DELETED;
     const mayGo = (other: ReadMessage | undefined) =>
       isThere(other) || (isNew && !other);
     if (rootId !== messageId) {
       const root = rootId ? await this.deps.find(rootId) : undefined;
-      if (!mayGo(root)) return "The message was deleted.";
+      if (!mayGo(root)) return MESSAGE_DELETED;
     }
     // Its text goes along.
     const quotedId = message?.replyToId;
@@ -995,6 +1172,12 @@ export class Outgoing {
       for (const seen of due) {
         this.aside("sending a message once more", async () => {
           const row = await outgoingById(db, seen.webhook_id);
+          if (seen.result === "WAITING" && seen.next_at === null) {
+            if (row) return this.notPulled(row, seen);
+            const why = { status: null, reason: null, next_at: null };
+            await endTry(db, seen, { result: "FAILED", ...why });
+            return;
+          }
           if (seen.result !== "WAITING") {
             // Days later, it would only puzzle whoever reads it.
             if (now > Date.parse(seen.at) + TELL_FOR_MS) {
@@ -1005,8 +1188,10 @@ export class Outgoing {
             if (row && over) await this.tell(db, row, over);
             return;
           }
-          const mine = await claimDelivery(db, seen, now + TRY_ENDS_MS);
-          if (!row || !mine) return;
+          const claimed = await claimDelivery(db, seen, now + TRY_ENDS_MS);
+          if (!row || !claimed) return;
+          const { status, reason } = seen;
+          const mine = { ...claimed, status, reason };
           const why = await this.whyNot(row, mine);
           if (why === null) return this.send(db, row, mine);
           const end = { status: mine.status, reason: why, next_at: null };
@@ -1022,6 +1207,35 @@ export class Outgoing {
       }
       this.isLost = true;
     }
+  }
+
+  /** Nobody asked for it in time, or nobody said that they have it. */
+  private async notPulled(
+    row: OutgoingRow,
+    delivery: OutgoingDeliveryRow,
+  ): Promise<void> {
+    const late = delivery.tries === 0 ? NOT_PICKED_UP : NEVER_CONFIRMED;
+    const why = await this.whyNot(row, delivery);
+    await this.endPulled(row, delivery, why ?? late);
+  }
+
+  /**
+   * Ends an order that waited to be pulled. Somebody waited for it, so the
+   * chat is told, unless there is nothing left to say it under.
+   */
+  private async endPulled(
+    row: OutgoingRow,
+    delivery: OutgoingDeliveryRow,
+    reason: string,
+  ): Promise<void> {
+    const db = await this.deps.db();
+    const isGone = reason === CHAT_DELETED || reason === MESSAGE_DELETED;
+    if (!isGone) {
+      const why = { status: null, reason };
+      return this.over(db, row, delivery, "FAILED", why);
+    }
+    const end = { status: null, reason, next_at: null };
+    await endTry(db, delivery, { result: "FAILED", ...end });
   }
 
   /** One try, which is counted already. */
@@ -1072,7 +1286,9 @@ export class Outgoing {
     if (result === "SENT") await this.showTaken(row, delivery);
     else {
       const what = tries === 0 ? "This wasn't sent" : "This didn't arrive";
-      await this.note(row, delivery, `${what}: ${small(reason ?? "")}`);
+      const why = reason ?? "";
+      const text = why.startsWith(UNCLEAR) ? why : `${what}: ${small(why)}`;
+      await this.note(row, delivery, text);
     }
     await endTelling(db, delivery);
   }
@@ -1148,6 +1364,9 @@ export class Outgoing {
     const { message_id: messageId, channel_id: channelId } = delivery;
     const state = await this.deps.chat(row.server_id);
     if (!state || !messageId) return;
+    // Nobody could read it, or it would stand under nothing.
+    if (!state.channels.some(({ id }) => id === channelId)) return;
+    if ((await this.deps.find(messageId))?.deleted) return;
     await within(
       WRITING_MS,
       this.deps.post({
@@ -1195,6 +1414,17 @@ function maySend(row: OutgoingRow, userId: string, proved: boolean): boolean {
   return row.who === "CHOSEN" && listIn(row.people).includes(userId);
 }
 
+const viaOf = (row: OutgoingRow) =>
+  isPulled(row) ? ("PULL" as const) : ("PUSH" as const);
+
+const noAddress = () =>
+  refused("Paste the address of the service.", "INVALID_ADDRESS");
+const needsNoAddress = () =>
+  refused(
+    "A bot whose program picks its messages up has no address.",
+    "INVALID_ADDRESS",
+  );
+
 const makerOf = (row: OutgoingRow, state: ServerState) =>
   state.members.find((m) => m.id === row.made_by)?.name ?? row.made_by_name;
 
@@ -1208,4 +1438,7 @@ const shownDelivery = (row: OutgoingDeliveryRow) => ({
   channelId: row.channel_id || null,
   messageId: row.message_id,
   authorName: row.author_name,
+  event: row.event,
+  lentUntil: row.result === "WAITING" ? row.lent_until : null,
+  acknowledgedAt: row.acked_at,
 });

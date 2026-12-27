@@ -28,11 +28,20 @@ import { addRequest } from "./write-requests-store.js";
 const AT = Date.parse("2026-12-27T10:00:00.000Z");
 const iso = (ms: number) => new Date(AT + ms).toISOString();
 
+/** What the keys and pulling brought. */
+const LATER = {
+  webhook: ["via", "scopes", "quiet_in", "private_given", "offered_to"],
+  delivery: ["event", "lent_until", "lease", "acked_at"],
+} as const;
+
 /** Rows as 1.18.6 writes them: it knows nothing of what came later. */
 const OLD: {
-  webhook: Omit<OutgoingRow, "purpose">;
+  webhook: Omit<OutgoingRow, "purpose" | (typeof LATER.webhook)[number]>;
   talk: Omit<TalkRow, "counts_for">;
-  delivery: Omit<OutgoingDeliveryRow, "note_id">;
+  delivery: Omit<
+    OutgoingDeliveryRow,
+    "note_id" | (typeof LATER.delivery)[number]
+  >;
 } = {
   webhook: {
     ...{ id: "w1", server_id: "team", name: "Fleet", color: null },
@@ -54,11 +63,17 @@ const OLD: {
   },
 };
 
+const webhook = (more: Partial<OutgoingRow> = {}): OutgoingRow => ({
+  ...{ ...OLD.webhook, purpose: null, via: "PUSH", scopes: "[]" },
+  ...{ quiet_in: null, private_given: null, offered_to: null, ...more },
+});
+
 const delivery = (id: string, at = 0): OutgoingDeliveryRow => ({
   ...{ id, webhook_id: "w1", at: iso(at), result: "WAITING", status: null },
   ...{ reason: null, tries: 1, channel_id: "c", message_id: "m1" },
   ...{ author_id: ANN, author_name: "Ann", proved: true, root_id: "m1" },
   ...{ next_at: iso(60_000), body_sealed: "sealed", note_id: "out-1" },
+  ...{ event: "message", lent_until: null, lease: null, acked_at: null },
 });
 
 async function database() {
@@ -71,20 +86,29 @@ it("adds what is new to the tables of 1.18.6, and keeps their rows", async () =>
   const db = await database();
   await setUpOutgoing(db);
   await db.schema.dropTable("write_requests").execute();
+  await db.schema.dropTable("service_keys").execute();
   for (const [table, column] of [
+    ...LATER.webhook.map((name) => ["outgoing_webhooks", name] as const),
+    ...LATER.delivery.map((name) => ["outgoing_deliveries", name] as const),
     ["outgoing_webhooks", "purpose"],
     ["outgoing_talks", "counts_for"],
     ["outgoing_deliveries", "note_id"],
   ] as const) {
     await db.schema.alterTable(table).dropColumn(column).execute();
   }
-  await db.insertInto("outgoing_webhooks").values(OLD.webhook).execute();
+  await db
+    .insertInto("outgoing_webhooks")
+    .values(OLD.webhook as OutgoingRow)
+    .execute();
   await db.insertInto("outgoing_talks").values(OLD.talk).execute();
-  await db.insertInto("outgoing_deliveries").values(OLD.delivery).execute();
+  await db
+    .insertInto("outgoing_deliveries")
+    .values(OLD.delivery as OutgoingDeliveryRow)
+    .execute();
   await setUpOutgoing(db);
   await setUpOutgoing(db);
   expect(await outgoingById(db, "w1")).toMatchObject({
-    ...{ name: "Fleet", purpose: null },
+    ...{ name: "Fleet", purpose: null, via: "PUSH", scopes: "[]" },
   });
   expect(await talkOf(db, "m1")).toMatchObject({
     ...{ answers: 2, counts_for: null },
@@ -93,24 +117,32 @@ it("adds what is new to the tables of 1.18.6, and keeps their rows", async () =>
     [],
   );
   expect(await dueDeliveries(db, AT + 60_000, 9)).toMatchObject([
-    { id: "d1", note_id: null },
+    { id: "d1", note_id: null, event: "message", lease: null },
   ]);
 });
 
 it("takes the rows that 1.18.6 writes into the new tables", async () => {
   const db = await database();
   await setUpOutgoing(db);
-  await db.insertInto("outgoing_webhooks").values(OLD.webhook).execute();
+  await db
+    .insertInto("outgoing_webhooks")
+    .values(OLD.webhook as OutgoingRow)
+    .execute();
   await db.insertInto("outgoing_talks").values(OLD.talk).execute();
-  await db.insertInto("outgoing_deliveries").values(OLD.delivery).execute();
-  expect(await outgoingById(db, "w1")).toMatchObject({ purpose: null });
+  await db
+    .insertInto("outgoing_deliveries")
+    .values(OLD.delivery as OutgoingDeliveryRow)
+    .execute();
+  expect(await outgoingById(db, "w1")).toMatchObject({
+    ...{ purpose: null, via: "PUSH", scopes: "[]" },
+  });
   expect(await talkOf(db, "m1")).toMatchObject({ counts_for: null });
 });
 
 it("leaves nothing to do for 1.18.6 in what is over", async () => {
   const db = await database();
   await setUpOutgoing(db);
-  await addOutgoing(db, { ...OLD.webhook, purpose: null });
+  await addOutgoing(db, webhook());
   await addDelivery(db, delivery("d1"));
   const ended = await endTry(db, delivery("d1"), {
     ...{ result: "FAILED", status: 404, reason: "No.", next_at: iso(1) },
@@ -132,7 +164,7 @@ it("leaves nothing to do for 1.18.6 in what is over", async () => {
 it("lets one server tell the chat, and another one when that stopped", async () => {
   const db = await database();
   await setUpOutgoing(db);
-  await addOutgoing(db, { ...OLD.webhook, purpose: null });
+  await addOutgoing(db, webhook());
   await addDelivery(db, { ...delivery("d1"), result: "FAILED" });
   const [seen] = await dueDeliveries(db, AT + 60_000, 9);
   const mine = await claimTelling(db, seen, AT + 120_000);
@@ -149,7 +181,7 @@ it("lets one server tell the chat, and another one when that stopped", async () 
 it("ends a try only for the one who made it", async () => {
   const db = await database();
   await setUpOutgoing(db);
-  await addOutgoing(db, { ...OLD.webhook, purpose: null });
+  await addOutgoing(db, webhook());
   const first = delivery("d1");
   expect(await addDelivery(db, first)).toBe(true);
   expect(await addDelivery(db, { ...first, author_name: "Bob" })).toBe(false);
@@ -173,7 +205,7 @@ it("ends a try only for the one who made it", async () => {
 it("keeps on the list what waits, is untold, or was said a short while ago", async () => {
   const db = await database();
   await setUpOutgoing(db);
-  await addOutgoing(db, { ...OLD.webhook, purpose: null });
+  await addOutgoing(db, webhook());
   await addDelivery(db, delivery("waits"));
   const over = { result: "SENT", status: 202, reason: null } as const;
   await addDelivery(db, { ...delivery("untold"), ...over });
@@ -198,7 +230,7 @@ it("keeps on the list what waits, is untold, or was said a short while ago", asy
 it("forgets a request once its key or its address is over", async () => {
   const db = await database();
   await setUpOutgoing(db);
-  await addOutgoing(db, { ...OLD.webhook, purpose: null });
+  await addOutgoing(db, webhook());
   const HOUR = 60 * 60_000;
   const request = (request_key: string, state: "WRITING" | "DONE") => ({
     ...{ writer: "webhook:w1", request_key, state, fingerprint: "f" },
