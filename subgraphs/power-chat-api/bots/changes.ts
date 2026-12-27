@@ -128,7 +128,7 @@ const NOT_FOLLOWED = { follow: null, follow_at: null } as const;
 const STANDS: Record<ChangeState, string> = {
   PROPOSED: "nobody has said yes yet, so nothing was changed",
   RUNNING: "it is being done right now",
-  DONE: "done",
+  DONE: "somebody said yes, and it is done",
   DECLINED: "somebody said no, so nothing was changed",
   FAILED: "it didn't work",
   UNKNOWN: "it was interrupted, and nobody knows whether it was done",

@@ -380,7 +380,7 @@ describe("a change that a bot proposes", () => {
     await w.decide(id);
     await w.ask("general-id", "cleo", "@Fred and now?");
     expect(last()).toMatch(
-      /Add the note “Oak”.{0,6}: done\. Its card says: .{0,6}It is in the vault, Cleo\./,
+      /Add the note “Oak”.{0,6}: somebody said yes, and it is done\. Its card says: .{0,6}It is in the vault, Cleo\./,
     );
     expect(last()).not.toContain("?change=");
   });
