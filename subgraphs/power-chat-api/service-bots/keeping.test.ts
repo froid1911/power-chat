@@ -61,6 +61,33 @@ describe("handing over", () => {
     });
   });
 
+  it("leaves whoever ran one that is pulled nothing to write with", async () => {
+    const world = await withKey();
+    const begun = await world.order();
+    const [{ body }] = await world.take();
+    const waits = await world.order("two");
+    await act(world, "HandOver", ANN, { toId: BOB });
+    await act(world, "Accept", BOB);
+    expect(await world.answer(body.answerUrl!, "Still me")).toMatchObject({
+      status: 404,
+    });
+    // Two programs would do the same: theirs, and the new owner's.
+    const { secret: key } = await world.makeKey(world.id, BOB);
+    expect(await world.take(0, { key })).toEqual([]);
+    await world.later(1000);
+    const notes = [begun, waits].map(({ id }) =>
+      world.under(id).map(({ content }) => content),
+    );
+    expect(notes).toEqual([
+      ["It isn't clear whether this arrived: somebody else runs this bot now."],
+      ["This wasn't sent: somebody else runs it now."],
+    ]);
+    await world.order("three");
+    expect(await world.take(0, { key })).toMatchObject([
+      { body: { text: "three" } },
+    ]);
+  });
+
   it("ends when it is taken back, or when the bot is changed", async () => {
     const world = await withKey();
     const offer = () => act(world, "HandOver", ANN, { toId: BOB });

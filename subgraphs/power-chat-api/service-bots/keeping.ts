@@ -20,6 +20,7 @@ import {
 import {
   changeOutgoing,
   changeWay,
+  isPulled,
   type OutgoingDB,
   type OutgoingRow,
 } from "../outgoing-store.js";
@@ -178,7 +179,9 @@ export class Keeping {
 
   /**
    * Accepts it. Address and secret stay, which the new owner agrees to; the
-   * keys go, as whoever ran it before may still have them.
+   * keys go, as whoever ran it before may still have them. For one that is
+   * pulled, so do the addresses to answer at, and what their program may
+   * have begun with ends: the new owner's would do it once more.
    */
   async accept(by: OutgoingBy, webhookId: string): Promise<void> {
     this.assertProved(by);
@@ -189,16 +192,23 @@ export class Keeping {
       if (!isOffered || !(await hasOwner(this.deps, row, state))) {
         throw refused("This bot isn't offered to you.", "NOT_OFFERED");
       }
-      await db.transaction().execute(async (trx) => {
-        await changeOutgoing(trx, webhookId, this.ownedBy(by));
-        await removeKeysOf(trx, webhookId);
-      });
+      if (!isPulled(row)) {
+        await db.transaction().execute(async (trx) => {
+          await changeOutgoing(trx, webhookId, this.ownedBy(by));
+          await removeKeysOf(trx, webhookId);
+        });
+        return;
+      }
+      const change = { ...this.ownedBy(by), ...this.newAnswers(webhookId) };
+      await removeKeysOf(db, webhookId);
+      const now = this.deps.now();
+      await changeWay(db, webhookId, change, ANOTHER_OWNER, now);
     });
   }
 
   /** For one whose owner is gone. It is paused until its new one is ready. */
   async takeOver(by: OutgoingBy, webhookId: string): Promise<void> {
-    const box = this.parts.assertOn();
+    this.parts.assertOn();
     this.assertProved(by);
     const { serverId, state } = by;
     await this.parts.changing(serverId, async (db) => {
@@ -214,13 +224,20 @@ export class Keeping {
       const wiped = {
         ...this.ownedBy(by),
         ...{ address_sealed: "", host: "", secret_sealed: null },
-        // Whoever ran it has addresses to answer at, too.
-        answers_sealed: box.seal(newAnswerKey(), forAnswers(webhookId)),
+        ...this.newAnswers(webhookId),
         ...{ scopes: "[]", paused: true },
       };
       const now = this.deps.now();
       await changeWay(db, webhookId, wiped, ANOTHER_OWNER, now);
     });
+  }
+
+  /** Whoever ran it has addresses to answer at, too: they end with this. */
+  private newAnswers(webhookId: string) {
+    const box = this.parts.assertOn();
+    return {
+      answers_sealed: box.seal(newAnswerKey(), forAnswers(webhookId)),
+    };
   }
 
   private ownedBy({ state, actor }: OutgoingBy) {

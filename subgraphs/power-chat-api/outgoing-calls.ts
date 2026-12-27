@@ -182,7 +182,7 @@ export const outgoingCalls = (
 
   schema.mutation("powerChatAcceptOutgoingWebhook", {
     description:
-      "Accepts a bot that its owner offers to the caller. Address, secret and settings stay; its keys go.",
+      "Accepts a bot that its owner offers to the caller. Address, secret and settings stay; its keys go. What a program has still to pick up or to acknowledge ends, and the chat is told.",
     args: one,
     type: ph.ref(PowerChatOutgoingWebhook, { required: true }),
     resolve: async ({ args, request, subgraph }) => {
