@@ -6,7 +6,7 @@
 import type { Subgraph } from "@powerhousedao/reactor-api";
 import { publish } from "../bus.js";
 import { conversationsOf } from "../conversations.js";
-import { cache, online } from "../core/cache.js";
+import { cache, channelKey, online } from "../core/cache.js";
 import { isMissingTable } from "../core/documents.js";
 import { changed, serverUpdated } from "../core/events.js";
 import type { Tables } from "../core/tables.js";
@@ -197,7 +197,7 @@ export class Standing {
       this.deps.lockouts.forget();
       for (const userId of new Set(bans.map((ban) => ban.userId))) {
         for (const { id } of await this.theirs(userId)) {
-          again.set(id, { serverId: id, channelId: id });
+          again.set(channelKey(id, id), { serverId: id, channelId: id });
         }
       }
     } catch (error) {

@@ -8,7 +8,7 @@ import { isDeletedError } from "../archive.js";
 import { type parseAttachments, plainName } from "../attachments.js";
 import { type ChatEvent, publish } from "../bus.js";
 import type { ConversationState } from "../conversations.js";
-import { cache, remember } from "../core/cache.js";
+import { cache, channelKey, remember } from "../core/cache.js";
 import { type Outcome, outcomesOf, rejection } from "../core/documents.js";
 import type { Tables } from "../core/tables.js";
 import { now } from "../core/time.js";
@@ -90,7 +90,7 @@ export class MessageStore {
         slot.count = Math.max(0, slot.count - 1);
         if (!isDeletedError(error)) throw error;
         // Deleted meanwhile: see where messages go now, if anywhere.
-        cache().open.delete(channelId);
+        cache().open.delete(channelKey(serverId, channelId));
         cache().archived?.delete(slot.bucketId);
         continue;
       }
@@ -169,7 +169,10 @@ export class MessageStore {
     if (m.replyToId) {
       const recent = cache().recent.get(m.replyToId);
       const sibling = state.messages.find((c) => c.id === m.replyToId);
-      if (recent?.channelId === state.channelId) {
+      if (
+        recent?.serverId === state.serverId &&
+        recent.channelId === state.channelId
+      ) {
         reply = replyOf(recent);
       } else if (sibling) {
         reply = {

@@ -6,7 +6,7 @@ import { MessageBucket } from "../../../document-models/message-bucket/index.js"
 import { BUCKET_CAPACITY } from "../../../processors/message-index/config.js";
 import type { Access } from "../access/access.js";
 import type { Callers } from "../access/callers.js";
-import { cache } from "../core/cache.js";
+import { cache, channelKey } from "../core/cache.js";
 import { serverUpdated } from "../core/events.js";
 import type { Tables } from "../core/tables.js";
 import { ms, now } from "../core/time.js";
@@ -79,7 +79,7 @@ export class Seeding {
     const jobs: Array<() => Promise<void>> = [];
     for (const { channel, count } of plan) {
       if (count <= 0) continue;
-      const floor = await this.channelFloor(channel.id);
+      const floor = await this.channelFloor(args.serverId, channel.id);
       const messages = generateMessages(
         channel.name,
         count,
@@ -99,7 +99,7 @@ export class Seeding {
           this.writeSealedBucket(clients, args.serverId, channel, seq, chunk),
         );
       }
-      cache().floors.set(channel.id, {
+      cache().floors.set(channelKey(args.serverId, channel.id), {
         minMs: Date.parse(messages[0].createdAt),
         minSequence: sequence,
       });
@@ -132,15 +132,17 @@ export class Seeding {
 
   /** The oldest message time and lowest bucket sequence of a channel. */
   async channelFloor(
+    serverId: string,
     channelId: string,
   ): Promise<{ minMs: number; minSequence: number }> {
-    const known = cache().floors.get(channelId);
+    const known = cache().floors.get(channelKey(serverId, channelId));
     if (known) return known;
     const [oldest, lowest] = await Promise.all([
       this.deps.tables
         .index()
         .selectFrom("messages")
         .select("created_at")
+        .where("server_id", "=", serverId)
         .where("channel_id", "=", channelId)
         .orderBy("created_at", "asc")
         .limit(1)
@@ -149,6 +151,7 @@ export class Seeding {
         .index()
         .selectFrom("buckets")
         .select("sequence")
+        .where("server_id", "=", serverId)
         .where("channel_id", "=", channelId)
         .orderBy("sequence", "asc")
         .limit(1)

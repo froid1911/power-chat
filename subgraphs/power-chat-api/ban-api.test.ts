@@ -4,6 +4,7 @@ import { compileSubgraph, createSubgraphEntryBuilders } from "document-model";
 import type { GraphQLResolveInfo } from "graphql";
 import { describe, expect, it, vi } from "vitest";
 import { ChatServer } from "../../document-models/chat-server/index.js";
+import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import { up } from "../../processors/message-index/migrations.js";
 import { MessageIndex } from "../../processors/message-index/processor.js";
 import type { DB } from "../../processors/message-index/schema.js";
@@ -1668,5 +1669,160 @@ describe("a ban from before the update", () => {
       api.closeDrive(as(BOB).clients, "team", BOB, CLEO),
     ).rejects.toMatchObject({ extensions: { code: "DRIVE_ABOVE" } });
     expect(world.onDrive()[CLEO]).toBe("WRITE");
+  });
+});
+
+// ── one channel id in two chats ───────────────────────────────────────────
+
+describe("a chat that names its channel like another chat's", () => {
+  /** Eve's own chat has a channel "inner" too; the team's holds a message. */
+  const twice = async () => {
+    const world = await setUp();
+    await world.addChat("eves", EVE, []);
+    const bucket = (id: string, server_id: string, sequence: number) => ({
+      document_id: id,
+      server_id,
+      channel_id: "inner",
+      sequence,
+      capacity: 100,
+      message_count: 1,
+      opened_at: joinedAt,
+    });
+    await world.raw
+      .insertInto("buckets")
+      .values(bucket("team-bucket", "team", 4))
+      .execute();
+    world.listOf("team-bucket").set(CLEO, "READ");
+    const manage = (actions: unknown[]) =>
+      call(world, "powerChatManage", EVE, {
+        serverId: "eves",
+        actorId: EVE,
+        actions: JSON.stringify(actions),
+      });
+    await manage([
+      { type: "ADD_CHANNEL", input: { id: "inner", name: "x", kind: "TEXT" } },
+    ]);
+    return { world, manage, bucket };
+  };
+
+  it("changes nothing about who may read the other one", async () => {
+    const { world, manage } = await twice();
+    await manage([
+      {
+        type: "SET_CHANNEL_PRIVACY",
+        input: { channelId: "inner", private: true },
+      },
+    ]);
+    expect(world.onDocument("team-bucket")).toEqual({ [CLEO]: "READ" });
+  });
+
+  it("keeps its messages apart from the other one's", async () => {
+    const { world } = await twice();
+    const { api } = world;
+    const made: string[] = [];
+    Object.defineProperty(api, "createBucket", {
+      value: async (_clients: unknown, serverId: string) => {
+        made.push(serverId);
+        return `${serverId}-new-${made.length}`;
+      },
+    });
+    Object.defineProperty(api, "isArchived", { value: async () => true });
+    const clients = {
+      read: {
+        get: async (id: string) =>
+          id === "team-bucket"
+            ? [
+                MessageBucket.actions.initBucket({
+                  serverId: "team",
+                  channelId: "inner",
+                  sequence: 4,
+                  capacity: 100,
+                  openedAt: joinedAt,
+                }),
+              ].reduce(
+                (doc, action) => MessageBucket.reducer(doc, action),
+                MessageBucket.utils.createDocument(),
+              )
+            : Promise.reject(new Error("not found")),
+      },
+      write: { execute: async () => ({ written: Promise.resolve() }) },
+    } as unknown as Parameters<typeof api.reserveSlot>[0];
+    const slot = (serverId: string) =>
+      api.reserveSlot(clients, serverId, "inner", "inner");
+    // Whichever writes first, each goes on in its own.
+    expect((await slot("team")).bucketId).toBe("team-bucket");
+    expect((await slot("eves")).bucketId).toBe("eves-new-1");
+    expect((await slot("team")).bucketId).toBe("team-bucket");
+    expect(made).toEqual(["eves"]);
+  });
+
+  it("reads only its own, and doesn't keep the others from reading", async () => {
+    const { world, bucket } = await twice();
+    Object.defineProperty(world.api, "catchingUp", {
+      value: { inChannel: async () => false },
+    });
+    await world.raw
+      .insertInto("buckets")
+      .values(bucket("eves-bucket", "eves", 0))
+      .execute();
+    for (const [server_id, user] of [
+      ["team", CLEO],
+      ["eves", EVE],
+    ]) {
+      await world.raw
+        .insertInto("messages")
+        .values({
+          message_id: `${server_id}-message`,
+          document_id: `${server_id}-bucket`,
+          server_id,
+          channel_id: "inner",
+          author_id: user,
+          author_name: "Somebody",
+          content: "hello",
+          created_at: joinedAt,
+        } as never)
+        .execute();
+    }
+    for (const [serverId, viewerId] of [
+      ["team", CLEO],
+      ["eves", EVE],
+    ]) {
+      const page = (await call(world, "powerChatMessages", viewerId, {
+        serverId,
+        channelId: "inner",
+        viewerId,
+      })) as { messages: Array<{ id: string }>; total?: number };
+      expect(page.messages.map(({ id }) => id)).toEqual([
+        `${serverId}-message`,
+      ]);
+      expect(await world.api.channelTotal(serverId, "inner")).toBe(1);
+    }
+  });
+
+  it("quotes nothing from the other one", async () => {
+    const { world } = await twice();
+    const message = (id: string, server_id: string, reply: string | null) => ({
+      message_id: id,
+      document_id: `${server_id}-bucket`,
+      server_id,
+      channel_id: "inner",
+      author_id: CLEO,
+      author_name: "Somebody",
+      content: `words of ${server_id}`,
+      created_at: joinedAt,
+      reply_to_id: reply,
+    });
+    await world.raw
+      .insertInto("messages")
+      .values([
+        message("said", "team", null),
+        message("answer", "team", "said"),
+        message("copy", "eves", "said"),
+      ] as never)
+      .execute();
+    const quoted = async (id: string) =>
+      (await world.api.findMessage(id))?.reply?.content ?? null;
+    expect(await quoted("answer")).toBe("words of team");
+    expect(await quoted("copy")).toBeNull();
   });
 });

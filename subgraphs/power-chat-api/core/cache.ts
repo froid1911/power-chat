@@ -57,6 +57,14 @@ export const CACHE_KEY = Symbol.for("power-chat.cache");
 
 export const RECENT_LIMIT = 5000;
 
+/**
+ * A channel's name in what is kept by channel. Its id alone doesn't say which:
+ * whoever makes a chat chooses the ids of its channels, and may choose those
+ * of another chat.
+ */
+export const channelKey = (serverId: string, channelId: string): string =>
+  `${serverId}/${channelId}`;
+
 /** What this process remembers; the same after a reload of the code. */
 export function cache(): ChatCache {
   const holder = globalThis as { [CACHE_KEY]?: ChatCache };

@@ -62,6 +62,7 @@ export class History {
       .index()
       .selectFrom("messages")
       .selectAll()
+      .where("server_id", "=", args.serverId)
       .where("channel_id", "=", args.channelId);
     let rows: MessageRow[];
     let hasMore = false;
@@ -104,14 +105,9 @@ export class History {
       hasMore = rows.length > limit;
       rows = rows.slice(0, limit).reverse();
     }
-    // A channel's rows all belong to one server; checking them here keeps
-    // the query on the (channel, time, id) index.
-    if (rows.some((row) => row.server_id !== args.serverId)) {
-      throw new GraphQLError("No channel of this server has this id.");
-    }
     const [messages, totalInChannel, catchingUp] = await Promise.all([
       this.deps.finding.toDtos(rows),
-      this.deps.finding.channelTotal(args.channelId),
+      this.deps.finding.channelTotal(args.serverId, args.channelId),
       // Older pages lack nothing.
       !args.before && !hasNewer
         ? this.deps.tables.catchingUp.inChannel(args.channelId)
@@ -169,6 +165,7 @@ export class History {
         .index()
         .selectFrom("messages")
         .selectAll()
+        .where("server_id", "=", args.serverId)
         .where("channel_id", "=", target.channel_id)
         .where((eb) =>
           eb(eb.refTuple("created_at", "message_id"), "<", eb.tuple(...tuple)),
@@ -181,6 +178,7 @@ export class History {
         .index()
         .selectFrom("messages")
         .selectAll()
+        .where("server_id", "=", args.serverId)
         .where("channel_id", "=", target.channel_id)
         .where((eb) =>
           eb(eb.refTuple("created_at", "message_id"), ">", eb.tuple(...tuple)),
@@ -197,7 +195,7 @@ export class History {
     ];
     const [messages, totalInChannel] = await Promise.all([
       this.deps.finding.toDtos(rows),
-      this.deps.finding.channelTotal(target.channel_id),
+      this.deps.finding.channelTotal(args.serverId, target.channel_id),
     ]);
     return {
       messages,
