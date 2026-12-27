@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MessageIndex } from "../../../processors/message-index/index.js";
 import { up } from "../../../processors/message-index/migrations.js";
 import type { DB } from "../../../processors/message-index/schema.js";
-import { CACHE_KEY } from "../core/cache.js";
+import { Buckets } from "../messages/buckets.js";
+import { cache, CACHE_KEY, channelKey, withLock } from "../core/cache.js";
 import {
   grantsDue,
   MODERATION_NAMESPACE,
@@ -54,6 +55,10 @@ async function setUp() {
   /** Which buckets she may read, and what the next questions meet. */
   const open = new Set<string>();
   const failures: string[] = [];
+  const tables = {
+    index: () => index,
+    moderation: () => Promise.resolve(moderation),
+  };
   const next = () =>
     new ChannelGrants({
       clientsOf: () => ({ read: {} }),
@@ -62,10 +67,7 @@ async function setUp() {
         setDocumentProtection: () => Promise.resolve(),
         grantPermission: (id: string) => Promise.resolve(open.add(id)),
       },
-      tables: {
-        index: () => index,
-        moderation: () => Promise.resolve(moderation),
-      },
+      tables,
       servers: {
         isConversation: () => Promise.resolve(false),
         loadServer: () => {
@@ -77,7 +79,14 @@ async function setUp() {
         },
       },
     } as never);
-  return { due: () => grantsDue(moderation), open, failures, next };
+  return {
+    tables,
+    index,
+    due: () => grantsDue(moderation),
+    open,
+    failures,
+    next,
+  };
 }
 
 const both = new Set(["a", "b"]);
@@ -104,5 +113,70 @@ it("goes on with the other channels when one fails, and tries that again", async
   expect(await s.due()).toEqual([{ serverId: "s1", channelId: "a" }]);
   await grants.retryMirrors();
   expect([...s.open]).toEqual(["bucket-b", "bucket-a"]);
+  expect(await s.due()).toEqual([]);
+});
+
+it("keeps grants due until the bucket index can be read", async () => {
+  const s = await setUp();
+  const grants = s.next();
+  await grants.noteChange("s1", both);
+  await s.index.schema.alterTable("buckets").renameTo("offline").execute();
+  await grants.followChange({} as never, "s1", both, "ann");
+  expect(await s.due()).toHaveLength(2);
+  await s.index.schema.alterTable("offline").renameTo("buckets").execute();
+  vi.spyOn(s.tables, "index").mockImplementationOnce(() => {
+    throw new Error("busy");
+  });
+  await grants.retryMirrors();
+  expect(await s.due()).toHaveLength(1);
+  await grants.retryMirrors();
+  expect(s.open).toEqual(new Set(["bucket-a", "bucket-b"]));
+  expect(await s.due()).toEqual([]);
+});
+
+it("retries the startup lookup after a database failure", async () => {
+  const s = await setUp();
+  await s.next().noteChange("s1", both);
+  vi.spyOn(s.tables, "moderation").mockRejectedValueOnce(new Error("busy"));
+  const grants = s.next();
+  await grants.catchUp();
+  await grants.retryMirrors();
+  expect(s.open.size).toBe(2);
+  expect(await s.due()).toEqual([]);
+});
+
+it("forgets the new buckets of every channel that the index lists by now", async () => {
+  const { tables, next } = await setUp();
+  const buckets = new Buckets({ tables, grants: next() } as never);
+  vi.spyOn(buckets, "createBucket").mockResolvedValue("new");
+  cache().newBuckets = new Map([
+    [channelKey("s1", "a"), new Set(["bucket-a", "waiting"])],
+    [channelKey("s1", "b"), new Set(["bucket-b"])],
+  ]);
+  const clients = {
+    read: {},
+    write: { execute: () => Promise.resolve({ written: Promise.resolve() }) },
+  };
+  await buckets.reserveSlot(clients as never, "s1", "c", "C");
+  expect(cache().newBuckets).toEqual(
+    new Map([
+      [channelKey("s1", "a"), new Set(["waiting"])],
+      [channelKey("s1", "c"), new Set(["new"])],
+    ]),
+  );
+});
+
+it("leaves the note of a change alone that is about to be written", async () => {
+  const s = await setUp();
+  const grants = s.next();
+  await grants.noteChange("s1", both);
+  await grants.catchUp();
+  let retried = Promise.resolve();
+  await withLock("server:s1", async () => {
+    retried = grants.retryMirrors();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await s.due()).toHaveLength(2);
+  });
+  await retried;
   expect(await s.due()).toEqual([]);
 });

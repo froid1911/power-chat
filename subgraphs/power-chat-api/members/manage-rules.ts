@@ -37,6 +37,8 @@ export function channelsTouched(
 ): Set<string> {
   const touched = new Set<string>();
   for (const { type, input } of changes) {
+    // A removed channel is absent from the new state. Its buckets still exist.
+    if (type === "REMOVE_CHANNEL") touched.add(String(input.id));
     if (CHANNEL_ACCESS_TYPES.has(type)) touched.add(String(input.channelId));
   }
   if (changes.some(({ type }) => MEMBERSHIP_TYPES.has(type))) {

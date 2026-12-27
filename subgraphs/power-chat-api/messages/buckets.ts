@@ -57,6 +57,24 @@ export class Buckets {
     return created.documentId;
   }
 
+  /** What the index lists by now is no longer kept here, of any channel. */
+  private async forgetListed(): Promise<void> {
+    const fresh = cache().newBuckets;
+    const ids = [...(fresh?.values() ?? [])].flatMap((set) => [...set]);
+    if (!fresh || ids.length === 0) return;
+    const listed = await this.deps.tables
+      .index()
+      .selectFrom("buckets")
+      .select(["document_id", "server_id", "channel_id"])
+      .where("document_id", "in", ids)
+      .execute();
+    for (const { document_id, server_id, channel_id } of listed) {
+      const key = channelKey(server_id, channel_id);
+      fresh.get(key)?.delete(document_id);
+      if (fresh.get(key)?.size === 0) fresh.delete(key);
+    }
+  }
+
   /** The bucket the next message of a channel goes to, opening one when needed. */
   async reserveSlot(
     clients: Storing,
@@ -131,6 +149,8 @@ export class Buckets {
         }),
       ]);
       await opening.written;
+      // Once per bucket, and no reason to refuse a message.
+      await this.forgetListed().catch(() => undefined);
       // Known here until the index lists it: someone may leave meanwhile.
       const newBuckets = (cache().newBuckets ??= new Map<
         string,

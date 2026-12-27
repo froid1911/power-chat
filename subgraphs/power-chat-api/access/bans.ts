@@ -4,6 +4,7 @@ import { GraphQLError } from "graphql";
 import { ChatServer } from "../../../document-models/chat-server/index.js";
 import { isBotMember } from "../bots/index.js";
 import { withLock } from "../core/cache.js";
+import { outcomesOf, rejection } from "../core/documents.js";
 import { serverUpdated } from "../core/events.js";
 import type { Tables } from "../core/tables.js";
 import { now } from "../core/time.js";
@@ -291,7 +292,7 @@ export class Bans {
       await liftBan(db, serverId, userId);
       this.deps.door.forget(serverId);
       this.deps.lockouts.forget();
-      let isAll = true;
+      const failures: unknown[] = [];
       try {
         // Not over a grant someone gave them since.
         if (drive && ban.driveLevel && !drive.target.level) {
@@ -302,17 +303,23 @@ export class Bans {
             actor,
           );
         }
+      } catch (error) {
+        failures.push(error);
+      }
+      try {
         if (ban.member) {
           await this.takeBack(clients, serverId, actor, userId, ban.member);
         }
       } catch (error) {
-        isAll = false;
+        failures.push(error);
+      }
+      for (const error of failures) {
         console.warn(
           `[power-chat] couldn't give back all a ban took: ${(error as Error).message}`,
         );
       }
       await this.deps.standing.standingChanged(serverId, userId, false);
-      return isAll;
+      return failures.length === 0;
     });
     await this.deps.standing.mirrorTheirs(userId);
     if (!gaveBack) {
@@ -351,7 +358,9 @@ export class Bans {
         joinedAt: kept.joinedAt,
       }),
     ]);
-    await handle.readable;
+    const { job } = await handle.readable;
+    const failed = outcomesOf(job).find((o) => o.kind !== "applied");
+    if (failed) throw rejection(failed);
     const again: ManageAction[] = [
       ...kept.roleIds.map((roleId) => ({
         type: "ASSIGN_ROLE",
@@ -362,11 +371,18 @@ export class Bans {
         input: { channelId, memberId: userId, level },
       })),
     ];
+    const failures: unknown[] = [];
     for (const action of again) {
-      await this.deps.managing
-        .applyManageLocked(clients, serverId, actor, [action])
-        .catch(() => undefined);
+      try {
+        await this.deps.managing.applyManageLocked(clients, serverId, actor, [
+          action,
+        ]);
+      } catch (error) {
+        failures.push(error);
+      }
     }
+    if (failures.length)
+      throw new Error(failures.map((e) => (e as Error).message).join(" "));
   }
 
   /** Takes away the access to the drive that a banned person still has. */

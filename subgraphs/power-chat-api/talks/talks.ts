@@ -41,7 +41,7 @@ export type TalksDeps = {
   readonly callers: Pick<Callers, "actor" | "checksIdentity">;
   readonly servers: Pick<Servers, "documentOrNull" | "loadServer">;
   readonly archive: Pick<ArchiveDrive, "archiveDriveId">;
-  readonly grants: Pick<ChannelGrants, "mirrorConversation">;
+  readonly grants: Pick<ChannelGrants, "mirrorConversation" | "noteChange">;
   readonly access: Pick<Access, "requireMember">;
   readonly voice: Pick<VoiceRooms, "checkVoice">;
   readonly lockouts: Pick<Lockouts, "shutOutAmong">;
@@ -206,17 +206,21 @@ export class Talks {
       const created = await clients.write.create(document, archive);
       await created.written;
       const id = created.documentId;
-      const handle = await clients.write.execute(id, "main", [
-        Conversation.actions.startConversation({
-          kind: direct ? "DIRECT" : "GROUP",
-          name,
-          createdBy: actor,
-          participants,
-        }),
-      ]);
-      const { job } = await handle.readable;
-      const failed = outcomesOf(job).find((o) => o.kind !== "applied");
-      if (failed) throw rejection(failed);
+      await withLock(`server:${id}`, async () => {
+        await this.deps.grants.noteChange(id, new Set([id]));
+        const handle = await clients.write.execute(id, "main", [
+          Conversation.actions.startConversation({
+            kind: direct ? "DIRECT" : "GROUP",
+            name,
+            createdBy: actor,
+            participants,
+          }),
+        ]);
+        const { job } = await handle.readable;
+        const failed = outcomesOf(job).find((o) => o.kind !== "applied");
+        if (failed) throw rejection(failed);
+        await this.deps.grants.mirrorConversation(clients.read, id, actor);
+      });
       cache().conversationIds?.set(id, true);
       this.deps.tables.catchingUp.stored({
         id,
@@ -226,7 +230,6 @@ export class Talks {
       });
       if (direct) await keepDirectPair(personal, key, id, gone);
       await openConversation(personal, actor, id);
-      await this.deps.grants.mirrorConversation(clients.read, id, actor);
       await this.cameNow(
         id,
         participants.map((p) => p.id),
@@ -302,6 +305,14 @@ export class Talks {
       }
       const actions = await change(conversation);
       if (actions.length === 0) return;
+      if (
+        actions.some(
+          ({ type }) =>
+            type === "ADD_PARTICIPANT" || type === "REMOVE_PARTICIPANT",
+        )
+      ) {
+        await this.deps.grants.noteChange(id, new Set([id]));
+      }
       const handle = await clients.write.execute(id, "main", actions);
       const { job } = await handle.readable;
       const failed = outcomesOf(job).find((o) => o.kind !== "applied");

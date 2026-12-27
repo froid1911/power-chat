@@ -17,7 +17,7 @@ export type ChannelGrantsDeps = {
   readonly clientsOf: Subgraph["clientsOf"];
   readonly documentPermissionService: Subgraph["documentPermissionService"];
   readonly tables: Pick<Tables, "index" | "moderation">;
-  readonly servers: Pick<Servers, "isConversation" | "loadServer">;
+  readonly servers: Pick<Servers, "loadServer">;
   readonly lockouts: Pick<Lockouts, "shutOutAmong">;
 };
 
@@ -68,26 +68,39 @@ export class ChannelGrants {
       state = { ...state, members };
     }
     const channel = state.channels.find((c) => c.id === channelId);
+    let failed = false;
     let buckets = bucketIds;
     if (!buckets) {
-      const listed = (
-        await this.deps.tables
+      const key = channelKey(serverId, channelId);
+      // One pass and one outcome for the conversation and all its buckets.
+      const ids = new Set(loaded.conversation ? [serverId] : []);
+      // A simultaneous cache cleanup may discover these before our query does.
+      for (const id of cache().newBuckets?.get(key) ?? []) ids.add(id);
+      try {
+        const listed = await this.deps.tables
           .index()
           .selectFrom("buckets")
           .select("document_id")
           .where("server_id", "=", serverId)
           .where("channel_id", "=", channelId)
-          .execute()
-          .catch((error: unknown) => {
-            if (isMissingTable(error)) return [];
-            throw error;
-          })
-      ).map((b) => b.document_id);
-      const fresh = cache().newBuckets?.get(channelKey(serverId, channelId));
-      buckets = [...new Set([...listed, ...(fresh ?? [])])];
-      for (const id of listed) fresh?.delete(id);
+          .execute();
+        const fresh = cache().newBuckets?.get(key);
+        for (const { document_id } of listed) {
+          ids.add(document_id);
+          fresh?.delete(document_id);
+        }
+        if (fresh?.size === 0) cache().newBuckets?.delete(key);
+      } catch (error) {
+        // The archive may not exist yet. Still protect every known document,
+        // but don't clear the note until we can account for all the buckets.
+        failed = true;
+        if (!isMissingTable(error))
+          console.warn(
+            `[power-chat] couldn't list buckets: ${(error as Error).message}`,
+          );
+      }
+      buckets = [...ids];
     }
-    let failed = false;
     for (const bucketId of buckets) {
       try {
         const current = await service.getDocumentPermissions(bucketId);
@@ -111,12 +124,12 @@ export class ChannelGrants {
     }
     if (failed) this.tryAgain(serverId, channelId);
     else if (!bucketIds) {
-      cache().mirrorAgain?.delete(channelKey(serverId, channelId));
       await endGrantsDue(
         await this.deps.tables.moderation(),
         serverId,
         channelId,
       );
+      cache().mirrorAgain?.delete(channelKey(serverId, channelId));
     }
   }
 
@@ -169,15 +182,19 @@ export class ChannelGrants {
     again.set(channelKey(serverId, channelId), { serverId, channelId });
   }
 
+  private lookupFailed = false;
+
   /** After a start: what the last one left undone is tried again. */
   async catchUp(): Promise<void> {
     if (!this.deps.documentPermissionService) return;
     try {
       const left = await grantsDue(await this.deps.tables.moderation());
+      this.lookupFailed = false;
       for (const { serverId, channelId } of left) {
         this.tryAgain(serverId, channelId);
       }
     } catch (error) {
+      this.lookupFailed = true;
       console.warn(
         `[power-chat] couldn't look up which permissions are left to set: ${(error as Error).message}`,
       );
@@ -190,20 +207,19 @@ export class ChannelGrants {
     id: string,
     actor: string,
   ): Promise<void> {
-    await this.mirrorChannel(read, id, id, actor, [id]);
-    await this.mirrorChannel(read, id, id, actor);
+    await this.followChange(read, id, new Set([id]), actor);
   }
 
   /** Brings grants in line that couldn't be before. */
   async retryMirrors(): Promise<void> {
+    if (this.lookupFailed) await this.catchUp();
     const read = this.deps.clientsOf(undefined).read;
     for (const { serverId, channelId } of cache().mirrorAgain?.values() ?? []) {
       try {
-        if (await this.deps.servers.isConversation(read, serverId)) {
-          await this.mirrorConversation(read, serverId, "power-chat");
-        } else {
-          await this.mirrorChannel(read, serverId, channelId, "power-chat");
-        }
+        // A retry mustn't clear a new note between the note and the write.
+        await withLock(`server:${serverId}`, () =>
+          this.mirrorChannel(read, serverId, channelId, "power-chat"),
+        );
       } catch (error) {
         console.warn(
           `[power-chat] couldn't set permissions: ${(error as Error).message}`,
