@@ -2,13 +2,12 @@
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import type { ChatApi, ChatMessage } from "../lib/api.js";
 import type {
-  ChatApi,
-  ChatMessage,
   OutgoingHere,
   OutgoingSettings,
   OutgoingWebhook,
-} from "../lib/api.js";
+} from "../lib/services-api.js";
 import type { ServerState } from "../lib/server.js";
 
 // Drawn once, as on a server: a store is what it is now.

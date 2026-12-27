@@ -1,5 +1,5 @@
 /** Whom an @word could mean, shown above the composer while typing it. */
-import type { OutgoingHere } from "../lib/api.js";
+import type { OutgoingHere } from "../lib/services-api.js";
 import { mentionHandle, suggestMembers } from "../lib/mentions.js";
 import { suggestOutgoing } from "../lib/outgoing.js";
 import { authorIdOf } from "../lib/webhooks.js";

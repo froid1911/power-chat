@@ -5,7 +5,7 @@ import type {
   OutgoingSettings,
   OutgoingWebhook,
   OutgoingWho,
-} from "../lib/api.js";
+} from "../lib/services-api.js";
 import { peopleAmong } from "../lib/bot-faces.js";
 import { AVATAR_COLORS } from "../lib/identity.js";
 import { nameProblem, shortWallet } from "../lib/names.js";

@@ -5,7 +5,8 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Attachment, ChatMessage, Gif, OutgoingHere } from "../lib/api.js";
+import type { Attachment, ChatMessage, Gif } from "../lib/api.js";
+import type { OutgoingHere } from "../lib/services-api.js";
 import { pageName } from "../lib/code-block.js";
 import { drafts } from "../lib/drafts.js";
 import { after, prompts } from "../lib/prompts.js";

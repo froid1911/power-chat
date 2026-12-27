@@ -1,5 +1,6 @@
 import { isBot } from "../lib/bots.js";
-import type { OutgoingHere, PresenceUser } from "../lib/api.js";
+import type { PresenceUser } from "../lib/api.js";
+import type { OutgoingHere } from "../lib/services-api.js";
 import {
   channelLevel,
   topRole,

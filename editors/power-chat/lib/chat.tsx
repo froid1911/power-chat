@@ -33,9 +33,9 @@ import {
   type BotTask,
   type ChatStats,
   type MessagePage,
-  type OutgoingHere,
   type PresenceUser,
 } from "./api.js";
+import type { OutgoingHere } from "./services-api.js";
 import { type BotFaces, botFacesFor } from "./bot-faces.js";
 import { BotRooms, type Room } from "./bot-rooms.js";
 import { BotChanges } from "./bot-changes.js";
@@ -271,7 +271,7 @@ export function ChatProvider({
   const outgoing = useMemo(
     () =>
       new OutgoingBook((channelId) =>
-        viewerApi.outgoingHere(serverId, channelId),
+        viewerApi.services.here(serverId, channelId),
       ),
     [viewerApi, serverId],
   );

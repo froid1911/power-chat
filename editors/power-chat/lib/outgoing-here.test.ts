@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { OutgoingHere } from "./api.js";
+import type { OutgoingHere } from "./services-api.js";
 import { OutgoingBook } from "./outgoing-here.js";
 
 const fleet = { id: "o1", word: "fleet" } as OutgoingHere;

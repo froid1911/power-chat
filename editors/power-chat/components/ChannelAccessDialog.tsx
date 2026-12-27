@@ -3,7 +3,7 @@
  * or private, and a private one lists who may read, post or manage it.
  */
 import { useState } from "react";
-import type { OutgoingHere } from "../lib/api.js";
+import type { OutgoingHere } from "../lib/services-api.js";
 import { peopleAmong } from "../lib/bot-faces.js";
 import { isBot } from "../lib/bots.js";
 import {

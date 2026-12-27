@@ -1,6 +1,6 @@
 /** One outgoing webhook: what it does, a test, what it sent, and ending it. */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { OutgoingDelivery, OutgoingWebhook } from "../lib/api.js";
+import type { OutgoingDelivery, OutgoingWebhook } from "../lib/services-api.js";
 import { useClock24h } from "../lib/clock.js";
 import { stamp } from "../lib/format.js";
 import {
@@ -61,7 +61,7 @@ export function OutgoingDetails({
     null,
   );
   const load = useCallback(
-    () => api.outgoingDeliveries(serverId, me.id, id).then(setDeliveries),
+    () => api.services.deliveries(serverId, me.id, id).then(setDeliveries),
     [api, serverId, me.id, id],
   );
   useEffect(() => {
@@ -81,22 +81,22 @@ export function OutgoingDetails({
     webhook.madeByName;
   const pause = (paused: boolean) => {
     setSaid(null);
-    void change(() =>
-      api.saveOutgoingWebhook(serverId, me.id, id, { paused }),
-    ).then((ok) => {
-      if (!ok) return;
-      setSaid({
-        text: paused ? "Paused. Nothing is sent now." : "It listens again.",
-        wrong: false,
-      });
-      // Where only its owner can go on with it, the button is gone.
-      if (paused && !isMine) heading.current?.focus();
-    });
+    void change(() => api.services.save(serverId, me.id, id, { paused })).then(
+      (ok) => {
+        if (!ok) return;
+        setSaid({
+          text: paused ? "Paused. Nothing is sent now." : "It listens again.",
+          wrong: false,
+        });
+        // Where only its owner can go on with it, the button is gone.
+        if (paused && !isMine) heading.current?.focus();
+      },
+    );
   };
   const test = () => {
     setSaid(null);
     void run(async () => {
-      const delivery = await api.testOutgoingWebhook(serverId, me.id, id);
+      const delivery = await api.services.test(serverId, me.id, id);
       setSaid({
         text: outgoingTestText(delivery, host),
         wrong: delivery.result !== "SENT",
@@ -120,7 +120,7 @@ export function OutgoingDetails({
           onPicture={(picture) => {
             setSaid(null);
             void change(() =>
-              api.saveOutgoingWebhook(serverId, me.id, id, { picture }),
+              api.services.save(serverId, me.id, id, { picture }),
             );
           }}
           onEdit={isMine ? onEdit : undefined}

@@ -1,5 +1,5 @@
 /** The outgoing webhooks of a channel, for the people in it: who listens. */
-import type { OutgoingHere } from "../lib/api.js";
+import type { OutgoingHere } from "../lib/services-api.js";
 import { listensText } from "../lib/outgoing.js";
 import { authorIdOf } from "../lib/webhooks.js";
 import { AuthorBadge } from "./ui.js";

@@ -10,7 +10,7 @@ import type {
   OutgoingResult,
   OutgoingWebhook,
   OutgoingWho,
-} from "./api.js";
+} from "./services-api.js";
 import { meansAll, mentionHandle } from "./mentions.js";
 import type { ServerState } from "./server.js";
 import { STANDINGS } from "./webhooks.js";

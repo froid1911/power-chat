@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import type { OutgoingHere, OutgoingWebhook } from "./api.js";
+import type { OutgoingHere, OutgoingWebhook } from "./services-api.js";
 import {
   addressProblem,
   changedIn,

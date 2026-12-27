@@ -252,12 +252,12 @@ it("has webhooks that come in, and none that go out", async () => {
   serve("outgoingWebhooks", { powerChatFeatures: { webhooks: true } });
   expect(await api.features()).toEqual({ webhooks: true });
   serve("powerChatOutgoingWebhooks", {});
-  expect(await api.outgoingWebhooks("s1", "0xme")).toBeNull();
+  expect(await api.services.settings("s1", "0xme")).toBeNull();
   // Anything else that goes wrong is said.
   vi.stubGlobal("fetch", () =>
     Promise.resolve(Response.json({ errors: [{ message: "Not now." }] })),
   );
-  await expect(api.outgoingWebhooks("s1", "0xme")).rejects.toThrow("Not now.");
+  await expect(api.services.settings("s1", "0xme")).rejects.toThrow("Not now.");
 });
 
 it("has bots and no computers, which it is asked about once", async () => {

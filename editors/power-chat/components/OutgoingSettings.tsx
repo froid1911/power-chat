@@ -1,9 +1,9 @@
 /** The outgoing webhooks of a chat, which send messages to a service. */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 import type {
   OutgoingSettings as Settings,
   OutgoingWebhook,
-} from "../lib/api.js";
+} from "../lib/services-api.js";
 import { useClock24h } from "../lib/clock.js";
 import { stamp } from "../lib/format.js";
 import {
@@ -13,7 +13,7 @@ import {
   OUTGOING_STANDINGS,
   whoText,
 } from "../lib/outgoing.js";
-import { pollWhileSeen } from "../lib/poll.js";
+import { useServices } from "../lib/use-services.js";
 import type { ServerState } from "../lib/server.js";
 import { Notice } from "./bot-parts.js";
 import { OutgoingDetails } from "./OutgoingDetails.js";
@@ -21,9 +21,6 @@ import { OutgoingForm } from "./OutgoingForm.js";
 import { Heading, Note, type PageProps } from "./settings-parts.js";
 import { GhostButton, PrimaryButton } from "./ui.js";
 import { ChannelName, Doing, focusIt, WebhookAvatar } from "./webhook-parts.js";
-
-/** To notice what is sent, and what another administrator changes. */
-const AGAIN_MS = 5000;
 
 export type OutgoingView =
   /**
@@ -46,60 +43,8 @@ export function OutgoingSettings({
   aside: boolean;
   onView: (view: OutgoingView) => void;
 }) {
-  const { state, me, api, serverId, run, busy } = props;
-  /** Null from a server that has none of them. */
-  const [settings, setSettings] = useState<Settings | null>();
-  const [failed, setFailed] = useState<string | null>(null);
-  /** Counts what is changed here: a slower answer can't undo it. */
-  const changes = useRef(0);
-  const load = useCallback(async () => {
-    const before = changes.current;
-    const now = await api.outgoingWebhooks(serverId, me.id);
-    if (before === changes.current) setSettings(now);
-  }, [api, serverId, me.id]);
-  const loadFirst = useCallback(() => {
-    load().then(
-      () => setFailed(null),
-      (e: Error) => setFailed(e.message),
-    );
-  }, [load]);
-  useEffect(loadFirst, [loadFirst]);
-  const there = !!settings;
-  useEffect(() => {
-    if (!there) return;
-    const timer = pollWhileSeen(
-      () => void load().catch(() => undefined),
-      AGAIN_MS,
-    );
-    return () => clearInterval(timer);
-  }, [there, load]);
-
-  const put = (among: (all: OutgoingWebhook[]) => OutgoingWebhook[]) =>
-    setSettings((now) => now && { ...now, webhooks: among(now.webhooks) });
-  /** Changes one of them; what the server answers is what shows. */
-  const change = (
-    work: () => Promise<OutgoingWebhook>,
-    then?: (now: OutgoingWebhook) => void,
-  ) =>
-    run(async () => {
-      changes.current++;
-      const now = await work().finally(() => changes.current++);
-      put((all) =>
-        all.some((w) => w.id === now.id)
-          ? all.map((w) => (w.id === now.id ? now : w))
-          : [...all, now],
-      );
-      then?.(now);
-    });
-  const remove = (id: string) =>
-    run(async () => {
-      changes.current++;
-      await api
-        .deleteOutgoingWebhook(serverId, me.id, id)
-        .finally(() => changes.current++);
-      put((all) => all.filter((w) => w.id !== id));
-      setView({ at: "list", from: id });
-    });
+  const { state, me, api, serverId, busy } = props;
+  const { settings, failed, loadFirst, change, remove } = useServices(props);
 
   const open =
     "id" in view ? settings?.webhooks.find((w) => w.id === view.id) : undefined;
@@ -122,7 +67,7 @@ export function OutgoingSettings({
         onSave={(input) =>
           void change(
             () =>
-              api.saveOutgoingWebhook(
+              api.services.save(
                 serverId,
                 me.id,
                 id,
@@ -145,7 +90,9 @@ export function OutgoingSettings({
         made={!!view.made}
         change={change}
         onEdit={() => setView({ at: "change", id: open.id })}
-        onDelete={() => void remove(open.id)}
+        onDelete={() =>
+          void remove(open.id, () => setView({ at: "list", from: open.id }))
+        }
         onBack={() => setView({ at: "list", from: open.id })}
       />
     );

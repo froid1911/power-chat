@@ -2,7 +2,7 @@
  * Which outgoing webhooks listen in the channels that are open. A channel is
  * asked when it opens, and again when something about its chat changed.
  */
-import type { OutgoingHere } from "./api.js";
+import type { OutgoingHere } from "./services-api.js";
 
 /** Several changes at once are one question. */
 const GATHER_MS = 300;
