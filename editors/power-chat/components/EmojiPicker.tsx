@@ -119,13 +119,15 @@ const WIDTH = 372;
 const HEIGHT = 404;
 const GAP = 8;
 
-/** Where a popover of this size goes: below its anchor if it fits, else above, inside the window. */
+/** Where a popover goes: below its anchor if it fits, else above, inside the window. It is smaller where the window is. */
 export function placePopover(
   anchor: PickerAnchor,
   align: "left" | "right",
-  width: number,
-  height: number,
+  mostWide: number,
+  mostHigh: number,
 ) {
+  const width = Math.min(mostWide, window.innerWidth - 2 * GAP);
+  const height = Math.min(mostHigh, window.innerHeight - 2 * GAP);
   const rect =
     anchor instanceof HTMLElement
       ? anchor.getBoundingClientRect()
@@ -141,6 +143,8 @@ export function placePopover(
   return {
     top,
     left: Math.min(Math.max(GAP, left), window.innerWidth - width - GAP),
+    width,
+    height,
   };
 }
 
@@ -275,7 +279,7 @@ export function EmojiPicker({
       role="dialog"
       aria-label="Pick an emoji"
       className="pc-panel-in fixed z-50 flex flex-col overflow-hidden rounded-xl border border-[var(--pc-line)] bg-[var(--pc-side)] shadow-[0_16px_48px_rgba(0,0,0,0.45)]"
-      style={{ top: pos.top, left: pos.left, width: WIDTH, height: HEIGHT }}
+      style={pos}
     >
       <div className="border-b border-[var(--pc-line)] p-2.5">
         <input

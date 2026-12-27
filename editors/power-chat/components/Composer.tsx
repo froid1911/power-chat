@@ -8,6 +8,7 @@ import {
 import type { Attachment, ChatMessage, Gif } from "../lib/api.js";
 import type { ServiceBot } from "../lib/bot-directory.js";
 import { pageName } from "../lib/code-block.js";
+import { useNarrow } from "../lib/narrow.js";
 import { drafts } from "../lib/drafts.js";
 import { after, prompts } from "../lib/prompts.js";
 import { useEmoticons } from "../lib/use-emoticons.js";
@@ -17,6 +18,7 @@ import { activeMention, insertMention } from "../lib/mentions.js";
 import type { Uploads } from "../lib/uploads.js";
 import { CloseIcon, PlusCircleIcon, SendIcon, SmileIcon } from "./icons.js";
 import { AuthorBadge } from "./ui.js";
+import { ComposerMore, GifBadge } from "./ComposerMore.js";
 import { EmojiPicker } from "./EmojiPicker.js";
 import { GifPicker } from "./GifPicker.js";
 import { DropField } from "./DropField.js";
@@ -94,6 +96,10 @@ export function Composer({
   const [picking, setPicking] = useState<HTMLElement | null>(null);
   // The GIF button while its picker is open.
   const [pickingGif, setPickingGif] = useState<HTMLElement | null>(null);
+  const [focused, setFocused] = useState(false);
+  // On a phone, whether the list with the other buttons is open.
+  const [more, setMore] = useState(false);
+  const narrow = useNarrow();
   const fileInput = useRef<HTMLInputElement>(null);
   const pendingCaret = useRef<number | null>(null);
   const files = uploads?.items ?? [];
@@ -179,6 +185,19 @@ export function Composer({
     emoticons.done();
   };
 
+  const withFiles = uploads?.enabled ?? false;
+  const withGifs = gifs && onSendGif !== undefined;
+  const chooseFiles = () => fileInput.current?.click();
+  // While somebody writes on a phone, the words get the room of the buttons.
+  // A picker that opened there has to keep its place, though the field lost
+  // the focus to it. Emoji alone take no more room than the list would.
+  const writing =
+    focused ||
+    text !== "" ||
+    more ||
+    [picking, pickingGif].some((at) => at?.dataset.more !== undefined);
+  const folded = narrow && writing && (withFiles || withGifs);
+
   const typingLine =
     typingNames.length === 0
       ? null
@@ -254,18 +273,30 @@ export function Composer({
             disabledReason ? "opacity-60" : ""
           }`}
         >
-          {uploads?.enabled && (
+          {folded && (
+            <ComposerMore
+              open={more}
+              disabled={!!disabledReason}
+              onOpen={setMore}
+              onFiles={withFiles ? chooseFiles : undefined}
+              onGif={withGifs ? setPickingGif : undefined}
+              onEmoji={setPicking}
+            />
+          )}
+          {uploads && withFiles && (
             <>
-              <button
-                type="button"
-                aria-label="Attach files"
-                title="Attach files"
-                disabled={!!disabledReason}
-                onClick={() => fileInput.current?.click()}
-                className="rounded-md p-1 text-[var(--pc-text-2)] transition hover:text-[var(--pc-text)]"
-              >
-                <PlusCircleIcon size={22} />
-              </button>
+              {!folded && (
+                <button
+                  type="button"
+                  aria-label="Attach files"
+                  title="Attach files"
+                  disabled={!!disabledReason}
+                  onClick={chooseFiles}
+                  className="rounded-md p-1 text-[var(--pc-text-2)] transition hover:text-[var(--pc-text)]"
+                >
+                  <PlusCircleIcon size={22} />
+                </button>
+              )}
               <input
                 ref={fileInput}
                 type="file"
@@ -293,6 +324,8 @@ export function Composer({
             aria-activedescendant={
               showing ? mentionOptionId(current) : undefined
             }
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
             onSelect={(e) => track(e.currentTarget)}
             onPaste={(e) => {
               if (!uploads?.enabled) return;
@@ -356,7 +389,7 @@ export function Composer({
             }}
             placeholder={disabledReason ?? `Message ${channelName}`}
             aria-label={`Message ${channelName}`}
-            className="pc-scroll max-h-[240px] min-h-[26px] flex-1 resize-none bg-transparent py-[3px] text-[15px] leading-[1.45] outline-none placeholder:text-[var(--pc-text-3)] max-md:max-h-[140px]! max-md:text-base! max-md:leading-6!"
+            className="pc-scroll max-h-[240px] min-h-[26px] flex-1 resize-none bg-transparent py-[3px] text-[15px] leading-[1.45] outline-none placeholder:text-[var(--pc-text-3)] max-md:max-h-[168px]! max-md:text-base! max-md:leading-6!"
           />
           {text.length > MAX - 400 && (
             <span
@@ -367,22 +400,22 @@ export function Composer({
           )}
           {gifs && onSendGif && (
             <>
-              <button
-                type="button"
-                aria-label="Send a GIF"
-                title="Send a GIF"
-                disabled={!!disabledReason}
-                onClick={(e) => {
-                  const button = e.currentTarget;
-                  setPickingGif((open) => (open ? null : button));
-                }}
-                // As tall as the icon buttons beside it, the badge centred in it.
-                className="flex h-[30px] items-center rounded-md px-0.5 text-[var(--pc-text-2)] transition hover:text-[var(--pc-amber)]"
-              >
-                <span className="rounded-[5px] border-2 border-current px-1 text-[11px] leading-[15px] font-extrabold tracking-wide">
-                  GIF
-                </span>
-              </button>
+              {!folded && (
+                <button
+                  type="button"
+                  aria-label="Send a GIF"
+                  title="Send a GIF"
+                  disabled={!!disabledReason}
+                  onClick={(e) => {
+                    const button = e.currentTarget;
+                    setPickingGif((open) => (open ? null : button));
+                  }}
+                  // As tall as the icon buttons beside it, the badge centred in it.
+                  className="flex h-[30px] items-center rounded-md px-0.5 text-[var(--pc-text-2)] transition hover:text-[var(--pc-amber)]"
+                >
+                  <GifBadge />
+                </button>
+              )}
               {pickingGif && (
                 <GifPicker
                   anchor={pickingGif}
@@ -396,7 +429,7 @@ export function Composer({
               )}
             </>
           )}
-          <div className="relative flex">
+          {!folded && (
             <button
               type="button"
               aria-label="Insert emoji"
@@ -410,24 +443,26 @@ export function Composer({
             >
               <SmileIcon size={22} />
             </button>
-            {picking && (
-              <EmojiPicker
-                anchor={picking}
-                align="right"
-                onPick={(emoji) => {
-                  setText((t) => t + emoji);
-                  setPicking(null);
-                  ref.current?.focus();
-                }}
-                onClose={() => setPicking(null)}
-              />
-            )}
-          </div>
+          )}
+          {picking && (
+            <EmojiPicker
+              anchor={picking}
+              align="right"
+              onPick={(emoji) => {
+                setText((t) => t + emoji);
+                setPicking(null);
+                ref.current?.focus();
+              }}
+              onClose={() => setPicking(null)}
+            />
+          )}
           <button
             type="button"
             aria-label="Send message"
             title="Send"
             disabled={!canSend}
+            // The field keeps the focus, and a phone its keyboard, for the next one.
+            onMouseDown={(e) => e.preventDefault()}
             onClick={send}
             className="rounded-lg bg-[var(--pc-amber)] p-1.5 text-[var(--pc-amber-ink)] transition enabled:hover:brightness-110 disabled:bg-transparent disabled:text-[var(--pc-text-3)]"
           >

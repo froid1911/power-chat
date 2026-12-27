@@ -107,7 +107,7 @@ export function GifPicker({
       role="dialog"
       aria-label="Pick a GIF"
       className="pc-panel-in fixed z-50 flex flex-col overflow-hidden rounded-xl border border-[var(--pc-line)] bg-[var(--pc-side)] shadow-[0_16px_48px_rgba(0,0,0,0.45)]"
-      style={{ top: pos.top, left: pos.left, width: WIDTH, height: HEIGHT }}
+      style={pos}
     >
       <div className="border-b border-[var(--pc-line)] p-2.5">
         <input
