@@ -2,7 +2,7 @@
  * What people are told of a bot: that it takes nothing in a channel, what
  * became of an order, and what was done with its keys.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ChatServer } from "../../../document-models/chat-server/index.js";
 import {
   ANN,
@@ -270,6 +270,16 @@ describe("what was done with a key", () => {
     expect(
       await db.selectFrom("service_key_uses").selectAll().execute(),
     ).toEqual([]);
+  });
+
+  it("is written down about a second later, before any stop", async () => {
+    const world = await withKey();
+    await world.say({ text: "one" });
+    await world.say({ text: "two" });
+    const db = await world.db();
+    const rows = () => db.selectFrom("service_key_uses").selectAll().execute();
+    // Nobody reads it, no round comes, and the server isn't told to stop.
+    await vi.waitFor(async () => expect(await rows()).toHaveLength(2), 2_500);
   });
 
   it("costs no call a query, and all of them together one", async () => {

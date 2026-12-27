@@ -1,8 +1,9 @@
 /**
  * Takes note of what is written and changed with keys. No call waits for that
  * or costs a query more: it is kept in memory and written down for all bots
- * together, every few seconds and before it is read. A server that crashes
- * loses those few seconds.
+ * together, about a second after the first of them and before it is read. A
+ * server that stops loses that second, also when it is told to stop: a
+ * Switchboard is gone a few milliseconds later, before anything is written.
  */
 import type { OutgoingDeps } from "../outgoing.js";
 import { reasonOf } from "../webhooks.js";
@@ -15,9 +16,12 @@ const MOST = 50;
 const KEEP_MS = 30 * 24 * 60 * 60_000;
 /** While the database is away. */
 const MOST_IN_MEMORY = 1000;
+/** What comes within this time is written down in one go. */
+const SAVE_AFTER_MS = 1_000;
 
 export class KeyUses {
   private noted = new Map<string, KeyUseRow>();
+  private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly deps: Pick<OutgoingDeps, "db" | "now" | "warn">,
@@ -36,10 +40,18 @@ export class KeyUses {
       wrote_at: what === "WROTE" ? at : (before?.wrote_at ?? null),
       changed_at: what === "CHANGED" ? at : (before?.changed_at ?? null),
     });
+    if (this.timer) return;
+    this.timer = setTimeout(() => void this.save(), SAVE_AFTER_MS);
+    this.timer.unref();
   }
 
-  /** Writes down what there is. Never throws: what fails is tried again. */
+  /**
+   * Writes down what there is. Never throws: what fails is tried again with
+   * the next round of outgoing.ts, or before it is read.
+   */
   async save(): Promise<void> {
+    clearTimeout(this.timer);
+    this.timer = undefined;
     if (this.noted.size === 0) return;
     const saving = this.noted;
     this.noted = new Map();
