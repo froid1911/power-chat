@@ -3716,6 +3716,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             .selectFrom("messages")
             .select([
               "message_id",
+              "server_id",
               "channel_id",
               "author_id",
               "author_name",
@@ -3738,7 +3739,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     const replies = new Map<string, ReplyDto>();
     const replyChannels = new Map<string, string>();
     for (const r of replyRows) {
-      replyChannels.set(r.message_id, r.channel_id);
+      replyChannels.set(r.message_id, channelKey(r.server_id, r.channel_id));
       replies.set(r.message_id, {
         id: r.message_id,
         authorId: r.author_id,
@@ -3752,14 +3753,16 @@ export class PowerChatApiSubgraph extends Subgraph {
     for (const id of replyIds) {
       const recent = cache().recent.get(id);
       if (!replies.has(id) && recent) {
-        replyChannels.set(id, recent.channelId);
+        replyChannels.set(id, channelKey(recent.serverId, recent.channelId));
         replies.set(id, replyOf(recent));
       }
     }
     // Quote only from the same channel, so no reply carries a private
     // channel's text into another one.
     const quote = (row: MessageRow) =>
-      row.reply_to_id && replyChannels.get(row.reply_to_id) === row.channel_id
+      row.reply_to_id &&
+      replyChannels.get(row.reply_to_id) ===
+        channelKey(row.server_id, row.channel_id)
         ? (replies.get(row.reply_to_id) ?? null)
         : null;
     return rows.map((row) => ({
@@ -4634,7 +4637,10 @@ export class PowerChatApiSubgraph extends Subgraph {
         );
         // The last ones may not be in the index yet.
         const recent = [...cache().recent.values()].filter(
-          (m) => m.channelId === of.channelId && isOnPage(of, m),
+          (m) =>
+            m.serverId === of.serverId &&
+            m.channelId === of.channelId &&
+            isOnPage(of, m),
         );
         const ids = new Set([...listed, ...recent.map((m) => m.id)]);
         const messages = (await this.messagesNow([...ids]))
@@ -5809,7 +5815,10 @@ export class PowerChatApiSubgraph extends Subgraph {
     if (m.replyToId) {
       const recent = cache().recent.get(m.replyToId);
       const sibling = state.messages.find((c) => c.id === m.replyToId);
-      if (recent?.channelId === state.channelId) {
+      if (
+        recent?.serverId === state.serverId &&
+        recent.channelId === state.channelId
+      ) {
         reply = replyOf(recent);
       } else if (sibling) {
         reply = {
@@ -9707,7 +9716,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   ): Promise<void> {
     // One at a time, each with the members as they are by then: a slow one
     // must not give back what a later one took away.
-    return withLock(`grants:${channelId}`, () =>
+    return withLock(`grants:${channelKey(serverId, channelId)}`, () =>
       this.mirrorChannelLocked(read, serverId, channelId, grantedBy, bucketIds),
     );
   }
