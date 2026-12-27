@@ -11,6 +11,10 @@ export type AnswerTo = { webhookId: string; messageId: string; until: number };
 /** A webhook's own key for its addresses. */
 export const newAnswerKey = () => randomBytes(32).toString("hex");
 
+/** What the sealed key is bound to. */
+export const forAnswers = (webhookId: string) =>
+  `outgoing:${webhookId}:answers`;
+
 const macOf = (key: string, { webhookId, messageId, until }: AnswerTo) =>
   createHmac("sha256", key)
     .update(`answer\n${webhookId}\n${messageId}\n${until}`)

@@ -1,0 +1,182 @@
+/** The tables of 1.18.6 with this code, and those of this code with 1.18.6. */
+import { expect, it, onTestFinished } from "vitest";
+import {
+  addDelivery,
+  addOutgoing,
+  claimDelivery,
+  dueDeliveries,
+  endTelling,
+  endTry,
+  MAX_DELIVERIES,
+  OUTGOING_NAMESPACE,
+  outgoingById,
+  type OutgoingDB,
+  outgoingDeliveriesOf,
+  type OutgoingDeliveryRow,
+  type OutgoingRow,
+  setUpOutgoing,
+  talkOf,
+  type TalkRow,
+} from "./outgoing-store.js";
+import { ANN, setUp } from "./outgoing-stand-in.js";
+import { testDb } from "./stand-in-db.js";
+
+const AT = Date.parse("2026-12-27T10:00:00.000Z");
+const iso = (ms: number) => new Date(AT + ms).toISOString();
+
+/** Rows as 1.18.6 writes them: it knows nothing of what came later. */
+const OLD: {
+  webhook: Omit<OutgoingRow, "purpose">;
+  talk: Omit<TalkRow, "counts_for">;
+} = {
+  webhook: {
+    ...{ id: "w1", server_id: "team", name: "Fleet", color: null },
+    ...{ picture: null, word: "fleet", channel_ids: "[]", host: "a.example" },
+    ...{ address_sealed: "a", secret_sealed: null, answers_sealed: "k" },
+    ...{ who: "OWNER", people: "[]", answers: true, paused: false },
+    ...{ made_by: ANN, made_by_name: "Ann", created_at: iso(0) },
+    ...{ last_at: null, last_result: null },
+  },
+  talk: {
+    ...{ message_id: "m1", webhook_id: "w1", root_id: "m1", kind: "SAID" },
+    ...{ answers: 2, at: iso(0) },
+  },
+};
+
+const delivery = (id: string, at = 0): OutgoingDeliveryRow => ({
+  ...{ id, webhook_id: "w1", at: iso(at), result: "WAITING", status: null },
+  ...{ reason: null, tries: 1, channel_id: "c", message_id: "m1" },
+  ...{ author_id: ANN, author_name: "Ann", proved: true, root_id: "m1" },
+  ...{ next_at: iso(60_000), body_sealed: "sealed" },
+});
+
+async function database() {
+  const { store, close } = await testDb();
+  onTestFinished(async () => void (await close()));
+  return store.createNamespace<OutgoingDB>(OUTGOING_NAMESPACE);
+}
+
+it("adds what is new to the tables of 1.18.6, and keeps their rows", async () => {
+  const db = await database();
+  await setUpOutgoing(db);
+  await db.schema.dropTable("write_requests").execute();
+  for (const [table, column] of [
+    ["outgoing_webhooks", "purpose"],
+    ["outgoing_talks", "counts_for"],
+  ] as const) {
+    await db.schema.alterTable(table).dropColumn(column).execute();
+  }
+  await db.insertInto("outgoing_webhooks").values(OLD.webhook).execute();
+  await db.insertInto("outgoing_talks").values(OLD.talk).execute();
+  await addDelivery(db, delivery("d1"));
+  await setUpOutgoing(db);
+  await setUpOutgoing(db);
+  expect(await outgoingById(db, "w1")).toMatchObject({
+    ...{ name: "Fleet", purpose: null, last_result: "WAITING" },
+  });
+  expect(await talkOf(db, "m1")).toMatchObject({
+    ...{ answers: 2, counts_for: null },
+  });
+  expect(await db.selectFrom("write_requests").selectAll().execute()).toEqual(
+    [],
+  );
+  expect(await dueDeliveries(db, AT + 60_000, 9)).toHaveLength(1);
+});
+
+it("takes the rows that 1.18.6 writes into the new tables", async () => {
+  const db = await database();
+  await setUpOutgoing(db);
+  await db.insertInto("outgoing_webhooks").values(OLD.webhook).execute();
+  await db.insertInto("outgoing_talks").values(OLD.talk).execute();
+  expect(await outgoingById(db, "w1")).toMatchObject({ purpose: null });
+  expect(await talkOf(db, "m1")).toMatchObject({ counts_for: null });
+});
+
+it("leaves nothing to do for 1.18.6 in what is over", async () => {
+  const db = await database();
+  await setUpOutgoing(db);
+  await addOutgoing(db, { ...OLD.webhook, purpose: null });
+  await addDelivery(db, delivery("d1"));
+  const ended = await endTry(db, delivery("d1"), {
+    ...{ result: "FAILED", status: 404, reason: "No.", next_at: iso(1) },
+  });
+  expect(ended).toMatchObject({ body_sealed: null });
+  // This is how it looks for what is due.
+  const due = await db
+    .selectFrom("outgoing_deliveries")
+    .select("id")
+    .where("result", "=", "WAITING")
+    .where("next_at", "<=", iso(60_000))
+    .execute();
+  expect(due).toEqual([]);
+  expect(await dueDeliveries(db, AT + 1, 9)).toHaveLength(1);
+  await endTelling(db, ended!);
+  expect(await dueDeliveries(db, AT + 60_000, 9)).toEqual([]);
+});
+
+it("ends a try only for the one who made it", async () => {
+  const db = await database();
+  await setUpOutgoing(db);
+  await addOutgoing(db, { ...OLD.webhook, purpose: null });
+  const first = delivery("d1");
+  expect(await addDelivery(db, first)).toBe(true);
+  expect(await addDelivery(db, { ...first, author_name: "Bob" })).toBe(false);
+  const second = (await claimDelivery(db, first, AT + 120_000))!;
+  expect(await claimDelivery(db, first, AT + 120_000)).toBeUndefined();
+  const failed = { status: 404, reason: "No.", next_at: null };
+  expect(
+    await endTry(db, first, { result: "FAILED", ...failed }),
+  ).toBeUndefined();
+  expect((await outgoingById(db, "w1"))?.last_result).toBe("WAITING");
+  const sent = { status: 202, reason: null, next_at: null };
+  expect(await endTry(db, second, { result: "SENT", ...sent })).toMatchObject({
+    ...{ result: "SENT", tries: 2, author_name: "Ann" },
+  });
+  expect(
+    await endTry(db, second, { result: "FAILED", ...failed }),
+  ).toBeUndefined();
+  expect((await outgoingById(db, "w1"))?.last_result).toBe("SENT");
+});
+
+it("keeps on the list what waits, and what the chat hasn't heard of", async () => {
+  const db = await database();
+  await setUpOutgoing(db);
+  await addOutgoing(db, { ...OLD.webhook, purpose: null });
+  await addDelivery(db, delivery("waits"));
+  const over = { result: "SENT", status: 202, reason: null } as const;
+  await addDelivery(db, { ...delivery("untold"), ...over });
+  await addDelivery(db, { ...delivery("told"), ...over, next_at: null });
+  for (let i = 1; i <= MAX_DELIVERIES; i++) {
+    const told = { ...delivery(`d${i}`, i), ...over, next_at: null };
+    await addDelivery(db, told);
+  }
+  const left = await db
+    .selectFrom("outgoing_deliveries")
+    .select("id")
+    .where("id", "in", ["waits", "untold", "told"])
+    .orderBy("id")
+    .execute();
+  expect(left).toEqual([{ id: "untold" }, { id: "waits" }]);
+  expect(await outgoingDeliveriesOf(db, "w1", AT)).toHaveLength(MAX_DELIVERIES);
+});
+
+it("knows what a webhook is for", async () => {
+  const { make, change, ask } = await setUp();
+  const { id } = await make({ purpose: "  Fixes\nwhat is broken " });
+  const seen = async () => {
+    const { webhooks } = await ask<{ webhooks: Array<{ purpose: unknown }> }>(
+      "powerChatOutgoingWebhooks",
+      ANN,
+      { serverId: "team", userId: ANN },
+    );
+    return webhooks[0].purpose;
+  };
+  expect(await seen()).toBe("Fixes what is broken");
+  await change(id, { name: "Fleet two" });
+  expect(await seen()).toBe("Fixes what is broken");
+  await expect(change(id, { purpose: "x".repeat(81) })).rejects.toThrow(
+    /at most 80/,
+  );
+  await change(id, { purpose: "" });
+  expect(await seen()).toBeNull();
+});

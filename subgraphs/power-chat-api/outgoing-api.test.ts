@@ -32,7 +32,11 @@ describe("what goes out", () => {
       "x-hub-signature-256": `sha256=${createHmac("sha256", SECRET).update(raw).digest("hex")}`,
     });
     const [body] = to.bodies();
+    const { sentAt, expiresAt } = body;
+    expect(Date.parse(expiresAt) - Date.parse(sentAt)).toBe(15 * 60_000);
     expect(body).toEqual({
+      ...{ version: 1, bot: { id, name: "The fleet" }, reason: "mention" },
+      ...{ sentAt, expiresAt },
       event: "message",
       delivery: headers["x-powerchat-delivery"],
       text: "fix the login test\nin power-chat",
@@ -276,6 +280,7 @@ describe("whose webhook it is", () => {
       "outgoing_webhooks",
       "outgoing_deliveries",
       "outgoing_talks",
+      "write_requests",
     ] as const) {
       expect(await db.selectFrom(table).selectAll().execute()).toEqual([]);
     }

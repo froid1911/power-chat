@@ -1,0 +1,238 @@
+/**
+ * What comes back from a service: its answers to a message, at the address
+ * that was made for it. Each is checked against the chat as it is then,
+ * counts for the message of a person, and comes once however often it is sent.
+ */
+import type {
+  IRelationalDb,
+  WebhookReply,
+} from "@powerhousedao/shared/processors";
+import type { Keys } from "./bots/deps.js";
+import type { ReadMessage } from "./bots/message.js";
+import type { OutgoingDeps } from "./outgoing.js";
+import {
+  type AnswerTo,
+  forAnswers,
+  isGenuine,
+  readToken,
+} from "./outgoing-answers.js";
+import {
+  messageBy,
+  NOT_ON,
+  standingOf,
+  writerOf,
+} from "./outgoing-standing.js";
+import {
+  addToTalk,
+  countAnswer,
+  type OutgoingDB,
+  outgoingById,
+  removeAnswer,
+  talkOf,
+  type TalkRow,
+} from "./outgoing-store.js";
+import { Pace } from "./voice.js";
+import { webhookAuthor } from "./webhook-author.js";
+import { readDelivery } from "./webhook-formats.js";
+import { asMessage } from "./webhook-mentions.js";
+import {
+  comeBack,
+  json,
+  MAX_BYTES,
+  NOT_STORED,
+  reasonOf,
+  taken,
+  tooMany,
+  WaitingLine,
+} from "./webhooks.js";
+import {
+  type Asked,
+  BAD_KEY,
+  fingerprintOf,
+  keyIn,
+  WriteRequests,
+  type Writing,
+  type Written,
+} from "./write-requests.js";
+
+const A_MINUTE = 60_000;
+const ANSWERS_A_MINUTE = 60;
+const MAX_WAITING = 20;
+/** Answers to one message of a person. */
+const MAX_ANSWERS = 30;
+
+export type AnswerRequest = {
+  raw: Buffer;
+  headers: Record<string, string>;
+  wait: boolean;
+};
+
+const GONE = "The message that this answers was deleted.";
+
+export class Answering {
+  private readonly pace = new Pace(ANSWERS_A_MINUTE, A_MINUTE);
+  private readonly line = new WaitingLine(MAX_WAITING);
+  private readonly writes: WriteRequests;
+
+  constructor(
+    private readonly deps: OutgoingDeps,
+    /** What opens the keys of the addresses; null while nothing is taken. */
+    private readonly box: () => Keys | null,
+  ) {
+    this.writes = new WriteRequests({
+      box,
+      db: () => deps.db(),
+      now: () => deps.now(),
+      find: (id) => deps.find(id),
+      warn: (text) => deps.warn(text),
+    });
+  }
+
+  private at(): string {
+    return new Date(this.deps.now()).toISOString();
+  }
+
+  /** Takes an answer to a message, or says why not. Never throws. */
+  async answer(token: string, request: AnswerRequest): Promise<WebhookReply> {
+    try {
+      return await this.takeAnswer(token, request);
+    } catch (error) {
+      this.deps.warn(`a service's answer failed: ${reasonOf(error)}`);
+      return json(503, { message: NOT_STORED }, comeBack());
+    }
+  }
+
+  private async takeAnswer(
+    token: string,
+    { raw, headers, wait }: AnswerRequest,
+  ): Promise<WebhookReply> {
+    // A wrong address learns nothing, not even which part of it is wrong.
+    const unknown = json(404, { message: "Unknown endpoint" });
+    const to = readToken(token);
+    const box = this.box();
+    if (!to || !box) return unknown;
+    const db = await this.deps.db();
+    const row = await outgoingById(db, to.webhookId);
+    if (!row) return unknown;
+    const key = box.open(row.answers_sealed, forAnswers(row.id));
+    if (!isGenuine(key, to)) return unknown;
+    const no = (message: string, status = 403) => json(status, { message });
+    if (this.deps.now() > to.until) {
+      return no("This address was good for 7 days, and they are over.");
+    }
+    if (raw.byteLength > MAX_BYTES) {
+      return no("The delivery is larger than 256 KB.", 413);
+    }
+    const reading = await readDelivery({ raw, headers });
+    if (reading.is === "refused") return no(reading.reason, 400);
+    if (reading.is === "ignored") {
+      return { status: 200, body: reading.reason };
+    }
+    const sent = keyIn(headers);
+    if (sent === undefined) return no(BAD_KEY, 400);
+    const said = await this.deps.find(to.messageId);
+    if (!said) return no(GONE);
+    const { answers, text } = reading;
+    const at = this.at();
+    const by = { ...writerOf(row), channelName: "", mayBeThere: true };
+    const asked: Asked = {
+      writer: webhookAuthor(row.id),
+      key: sent,
+      fingerprint: fingerprintOf({
+        ...{ route: "answers", text },
+        ...{ channelId: said.channelId, replyToId: said.id },
+      }),
+      replyFor: (message: Written) =>
+        taken(answers, wait, row.id, { ...by, ...message }, at),
+    };
+    return this.writes.once(asked, (write) => {
+      if (!this.deps.canPost()) {
+        return Promise.resolve(json(503, { message: NOT_STORED }, comeBack()));
+      }
+      if (this.line.isFull) {
+        const why = "Too many answers came at once. Send it again later.";
+        return Promise.resolve(tooMany(why));
+      }
+      if (!this.pace.allows(row.id, this.deps.now())) {
+        const why = `This webhook takes ${ANSWERS_A_MINUTE} answers a minute, and more came.`;
+        return Promise.resolve(tooMany(why));
+      }
+      return this.line.join(async () => {
+        const answer = await this.answerTo(to, text);
+        return typeof answer === "string" ? no(answer) : write(answer);
+      });
+    });
+  }
+
+  /** An answer as it is to be written, or why there is to be none. */
+  private async answerTo(
+    { webhookId, messageId }: Pick<AnswerTo, "webhookId" | "messageId">,
+    text: string,
+  ): Promise<Writing | string> {
+    // As it is by now, and not as it was when this began to wait.
+    const db = await this.deps.db();
+    const row = await outgoingById(db, webhookId);
+    if (!row) return "This webhook was deleted.";
+    const state = await this.deps.chat(row.server_id);
+    if (!state) return "This chat was deleted.";
+    if (!row.answers) return "Answers are switched off for this webhook.";
+    const talk = await talkOf(db, messageId);
+    // Another service's talk is none of its business, whatever it knows of it.
+    if (!talk || talk.webhook_id !== row.id) return GONE;
+    const answered = await this.deps.find(messageId);
+    const said = answered && (await this.saidBefore(db, talk, answered));
+    if (!said) return GONE;
+    for (const id of new Set([messageId, said.message_id, talk.root_id])) {
+      const message = await this.deps.find(id);
+      if (!message || message.deleted) return GONE;
+    }
+    const { channelId } = answered;
+    const standing = await standingOf(this.deps, row, state, channelId);
+    if (standing !== "ON") return NOT_ON[standing];
+    const people = await this.deps.people(row.server_id, state);
+    return {
+      message: {
+        ...messageBy(row, state, channelId),
+        content: asMessage(text, people, false),
+      },
+      countsFor: said.message_id,
+      together: async (trx, id) => {
+        if (!(await countAnswer(trx, said, MAX_ANSWERS))) {
+          const why = `A message can be answered ${MAX_ANSWERS} times, and it was.`;
+          return json(403, { message: why });
+        }
+        // Before it is there: somebody may reply to it at once.
+        await addToTalk(trx, {
+          message_id: id,
+          webhook_id: row.id,
+          root_id: talk.root_id,
+          kind: "ANSWER",
+          answers: 0,
+          at: this.at(),
+          counts_for: said.message_id,
+        });
+        return null;
+      },
+      apart: (trx, id) => removeAnswer(trx, id, said),
+      post: (message, into) =>
+        this.deps.post({ ...message, replyToId: messageId }, into),
+    };
+  }
+
+  /**
+   * What a person said that an answer to this counts for: this itself, or
+   * what the answer here was for. Older answers don't say, but they all reply
+   * to it.
+   */
+  private async saidBefore(
+    db: IRelationalDb<OutgoingDB>,
+    talk: TalkRow,
+    message: ReadMessage,
+  ): Promise<TalkRow | undefined> {
+    if (talk.kind === "SAID") return talk;
+    const id = talk.counts_for ?? message.replyToId;
+    const said = id ? await talkOf(db, id) : undefined;
+    const isIts = said?.kind === "SAID" && said.webhook_id === talk.webhook_id;
+    return isIts ? said : undefined;
+  }
+}

@@ -1,0 +1,99 @@
+/**
+ * A database for a test: one in memory, or, with the address of a real
+ * PostgreSQL in POWER_CHAT_TEST_POSTGRES, a new one there. The one in memory
+ * has a single connection, so nothing in it ever happens at the same time.
+ */
+import { getDbClient } from "@powerhousedao/reactor-api";
+import {
+  createRelationalDb,
+  type IRelationalDb,
+} from "@powerhousedao/shared/processors";
+import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
+import type { Kysely, KyselyPlugin } from "kysely";
+import { randomUUID } from "node:crypto";
+
+export const POSTGRES = process.env.POWER_CHAT_TEST_POSTGRES;
+
+type TestDb = { store: IRelationalDb; close: () => Promise<unknown> };
+
+export async function testDb(): Promise<TestDb> {
+  if (!POSTGRES) {
+    const store = createTestRelationalDb();
+    return { store, close: () => store.destroy() };
+  }
+  const name = `test_${randomUUID().replaceAll("-", "")}`;
+  const { knex: all } = getDbClient(POSTGRES);
+  await all.raw(`create database ${name}`);
+  const { db, knex } = getDbClient(
+    Object.assign(new URL(POSTGRES), { pathname: `/${name}` }).href,
+  );
+  return {
+    store: createRelationalDb(db as Kysely<unknown>),
+    close: async () => {
+      await knex.destroy();
+      await all.raw(`drop database ${name} with (force)`);
+    },
+  };
+}
+
+/**
+ * The power that a server runs on. Cut before or after the nth write, and
+ * nothing of that server reaches the database or the documents any more.
+ */
+export class Power {
+  private isOff = false;
+  private writes = 0;
+
+  constructor(
+    private readonly cut?: { at: number; when: "before" | "after" },
+  ) {}
+
+  /** Whether it got as far as the write where it was to stop. */
+  get wasCut(): boolean {
+    return this.isOff;
+  }
+
+  private assertOn(): void {
+    if (this.isOff) throw new Error("the power is off");
+  }
+
+  private off(when: "before" | "after"): void {
+    if (this.writes !== this.cut?.at || this.cut.when !== when) return;
+    this.isOff = true;
+    this.assertOn();
+  }
+
+  /** A write into the documents. */
+  async write<T>(task: () => T | Promise<T>): Promise<T> {
+    this.assertOn();
+    this.writes++;
+    this.off("before");
+    const result = await task();
+    this.off("after");
+    return result;
+  }
+
+  /** The same for each write into a database. */
+  on(store: IRelationalDb): IRelationalDb {
+    const writing = new WeakSet<object>();
+    const plugin: KyselyPlugin = {
+      transformQuery: ({ node, queryId }) => {
+        this.assertOn();
+        if (/^(?:Insert|Update|Delete)QueryNode$/.test(node.kind)) {
+          this.writes++;
+          this.off("before");
+          writing.add(queryId);
+        }
+        return node;
+      },
+      transformResult: ({ queryId, result }) => {
+        if (writing.has(queryId)) this.off("after");
+        this.assertOn();
+        return Promise.resolve(result);
+      },
+    };
+    const createNamespace = async (namespace: string) =>
+      (await store.createNamespace(namespace)).withPlugin(plugin);
+    return { createNamespace } as unknown as IRelationalDb;
+  }
+}

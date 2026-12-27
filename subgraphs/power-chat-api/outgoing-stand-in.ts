@@ -3,13 +3,12 @@
  * its outgoing webhooks lead to. For tests.
  */
 import type { Context } from "@powerhousedao/reactor-api";
-import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import type { PHDocument } from "document-model";
 import { compileSubgraph, createSubgraphEntryBuilders } from "document-model";
 import type { GraphQLResolveInfo } from "graphql";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, expect, type Mock, vi } from "vitest";
+import { afterEach, expect, vi } from "vitest";
 import { ChatServer } from "../../document-models/chat-server/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import { up } from "../../processors/message-index/migrations.js";
@@ -19,12 +18,14 @@ import { setServerWriter } from "../../processors/message-index/server-writer.js
 import { KeyBox } from "./bot-ai/index.js";
 import { PowerChatApiSubgraph } from "./index.js";
 import { Door } from "./moderation.js";
+import type { OrderBody } from "./outgoing-bodies.js";
 import { OUTGOING_NAMESPACE, type OutgoingDB } from "./outgoing-store.js";
 import {
   PROFILES_NAMESPACE,
   type ProfilesDB,
   setUpProfiles,
 } from "./profile-store.js";
+import { Power, testDb } from "./stand-in-db.js";
 
 const { actions, reducer, utils } = ChatServer;
 const wallet = (digit: string) => "0x" + digit.repeat(40);
@@ -78,37 +79,33 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-/** What the service reads in a delivery. */
-export type Body = {
-  event: string;
-  text: string;
-  author: { id: string; name: string };
-  conversation: string;
-  isFollowUp: boolean;
-  inReplyTo: { text: string; author: string } | null;
-  message: { id: string; url: string | null };
-  answerUrl: string;
-};
+/** What the service reads in a delivery. Every order here can be answered. */
+export type Body = OrderBody & { answerUrl: string };
 type Got = { url: string; headers: IncomingHttpHeaders; raw: Buffer };
 
 /** A service on this computer that answers as it is told. */
 export async function service() {
   const got: Got[] = [];
-  const answers: Array<number | "never" | { to: string }> = [];
+  type Answer = number | "never" | { to: string };
+  /** For the next ones, in their order. One that is awaited is late. */
+  const answers: Array<Answer | Promise<Answer>> = [];
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    const reply = async () => {
+      const answer = await (answers.shift() ?? 202);
+      if (answer === "never") request.socket.destroy();
+      else if (typeof answer === "number") {
+        response.writeHead(answer).end("the service's own secret words");
+      } else response.writeHead(302, { location: answer.to }).end();
+    };
     request.on("end", () => {
       got.push({
         url: request.url ?? "",
         headers: request.headers,
         raw: Buffer.concat(chunks),
       });
-      const answer = answers.shift() ?? 202;
-      if (answer === "never") request.socket.destroy();
-      else if (typeof answer === "number") {
-        response.writeHead(answer).end("the service's own secret words");
-      } else response.writeHead(302, { location: answer.to }).end();
+      void reply();
     });
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
@@ -129,8 +126,8 @@ export async function setUp({
   const to = await service();
   vi.stubEnv("POWER_CHAT_WEBHOOK_HOSTS", to.host);
   const general = `general-${++worlds}`;
-  const store = createTestRelationalDb();
-  cleanUp.push(() => store.destroy());
+  const { store, close } = await testDb();
+  cleanUp.push(close);
   const raw = await store.createNamespace<DB>(MessageIndex.getNamespace("x"));
   await up(raw);
   const profiles = await store.createNamespace<ProfilesDB>(PROFILES_NAMESPACE);
@@ -144,17 +141,17 @@ export async function setUp({
   });
   const writer = {
     execute: vi.fn((id: string, _branch: string, list: never[]) => {
-      let doc = documents.get(id);
-      if (!doc) return Promise.reject(new Error(`Document not found: ${id}`));
-      const outcomes = list.map((action) => {
-        doc = MessageBucket.reducer(doc as never, action);
-        const error = doc.operations.global.at(-1)?.error;
-        return { kind: error ? "rejected" : "applied", message: error };
+      return world.power.write(() => {
+        let doc = documents.get(id);
+        if (!doc) throw new Error(`Document not found: ${id}`);
+        const outcomes = list.map((action) => {
+          doc = MessageBucket.reducer(doc as never, action);
+          const error = doc.operations.global.at(-1)?.error;
+          return { kind: error ? "rejected" : "applied", message: error };
+        });
+        documents.set(id, doc);
+        return done({ status: "READ_READY", result: { actions: outcomes } });
       });
-      documents.set(id, doc);
-      return Promise.resolve(
-        done({ status: "READ_READY", result: { actions: outcomes } }),
-      );
     }),
     createInDrive: vi.fn((_driveId: string, document: PHDocument) => {
       documents.set(document.header.id, document);
@@ -185,7 +182,9 @@ export async function setUp({
       ["others", chatOf(`${general}-others`)],
     ]),
     banned: new Set<string>(),
-    heardByBots: vi.fn() as Mock<() => void>,
+    heardByBots: vi.fn<() => void>(),
+    /** What the newest server runs on. */
+    power: new Power(),
   };
   const loadServer = (_read: unknown, id: string) => {
     const document = world.chats.get(id);
@@ -202,7 +201,8 @@ export async function setUp({
     });
   };
   /** Another server beside it, or the same one after a restart. */
-  const start = (box = true, relationalDb = store) => {
+  const start = (box = true, relationalDb = store, power = new Power()) => {
+    world.power = power;
     const api = Object.create(
       PowerChatApiSubgraph.prototype,
     ) as PowerChatApiSubgraph;
@@ -211,7 +211,7 @@ export async function setUp({
         config: { policy, admins: [] },
         canRead: () => Promise.resolve(true),
       },
-      relationalDb,
+      relationalDb: power.on(relationalDb),
       door: new Door(() =>
         Promise.resolve({ banned: world.banned, guests: true }),
       ),
@@ -347,12 +347,23 @@ export async function setUp({
       userId: ANN,
       webhookId,
     });
-  const answer = (url: string, text = "Done.", api = current.api) =>
-    api.outgoing.answer(url.split("/answers/")[1], {
+  const answer = (
+    url: string,
+    text = "Done.",
+    headers: Record<string, string> = {},
+    wait = false,
+  ) =>
+    current.api.outgoing.answer(url.split("/answers/")[1], {
       raw: Buffer.from(text),
-      headers: {},
-      wait: false,
+      headers,
+      wait,
     });
+  /** Stops the server where its power went off, and starts it again. */
+  const restart = async (power?: Power) => {
+    await current.api.outgoing.settled();
+    await current.api.outgoing.stop();
+    current.api = start(true, store, power);
+  };
   /** The clock goes on by so much, and the server looks what is due. */
   let clock = 0;
   const later = async (ms: number) => {
@@ -365,7 +376,7 @@ export async function setUp({
   return {
     ...{ to, general, store, world, documents, writer, current, start },
     ...{ ask, input, make, change, post, messages, db, deliveries },
-    ...{ answer, later },
+    ...{ answer, later, restart },
   };
 }
 

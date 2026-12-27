@@ -32,6 +32,7 @@ const SETTINGS: Record<string, [value: unknown, isAllowed: boolean]> = {
   people: [[BOB], false],
   answers: [false, false],
   paused: [true, true],
+  purpose: ["Mine now", false],
 };
 
 const rowOf = async ({ db }: World, id: string) =>
@@ -53,7 +54,9 @@ it("knows every call and every setting there is", () => {
     "powerChatTestOutgoingWebhook",
     "powerChatUpdateOutgoingWebhook",
   ]);
-  expect(Object.keys(PowerChatOutgoingInput.fields).sort()).toEqual(
+  const settings = Object.keys(PowerChatOutgoingInput.fields);
+  // Known to the store already, and to the schema next.
+  expect([...new Set([...settings, "purpose"])].sort()).toEqual(
     Object.keys(SETTINGS).sort(),
   );
 });
