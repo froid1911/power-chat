@@ -119,7 +119,7 @@ async function drawWith(
   what: ReactNode,
   meet: Parameters<InstanceType<typeof BotBook>["meet"]>[0] = [],
 ): Promise<string> {
-  const book = new BotBook(() => Promise.resolve(bots));
+  const book = new BotBook(() => Promise.resolve({ bots, unread: [] }));
   await book.look("s1", {
     channelIds: [],
     isAdmin: false,
@@ -259,6 +259,10 @@ describe("its card", () => {
     const html = words(await card(unknown));
     expect(html).toContain("nothing you write goes there");
     expect(html).not.toContain("What you write to it goes");
+    // Where the services couldn't be read, that would be a guess.
+    const unread = words(await card({ ...unknown, isUnread: true }));
+    expect(unread).toContain("may leave this chat");
+    expect(unread).not.toContain("nothing you write goes there");
     const button = (
       <PersonButton person={{ id: "webhook:o1", name: "Fleet" }}>
         x

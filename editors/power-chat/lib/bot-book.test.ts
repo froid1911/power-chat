@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BotBook } from "./bot-book.js";
-import type { AiBot, KnownBot, Seeing, ServiceBot } from "./bot-directory.js";
+import type {
+  AiBot,
+  Directory,
+  KnownBot,
+  Seeing,
+  ServiceBot,
+} from "./bot-directory.js";
 
 const ada = (more: Partial<AiBot> = {}) =>
   ({ kind: "AI", id: "bot:1", name: "Ada", picture: null, ...more }) as AiBot;
@@ -21,11 +27,13 @@ const seeing: Seeing = {
   hasServices: true,
 };
 
+const all = (...bots: KnownBot[]): Directory => ({ bots, unread: [] });
+
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 it("has the bots of a chat, and those of an AI apart", async () => {
-  const book = new BotBook(() => Promise.resolve([ada(), fleet()]));
+  const book = new BotBook(() => Promise.resolve(all(ada(), fleet())));
   await book.look("s", seeing);
   expect(book.of("s").map((b) => b.id)).toEqual(["bot:1", "webhook:o1"]);
   expect([...book.known().keys()]).toEqual(["bot:1", "webhook:o1"]);
@@ -35,7 +43,7 @@ it("has the bots of a chat, and those of an AI apart", async () => {
 
 it("tells only pictures that load nothing from elsewhere", async () => {
   let picture = "https://elsewhere.example/x.png";
-  const book = new BotBook(() => Promise.resolve([ada({ picture })]));
+  const book = new BotBook(() => Promise.resolve(all(ada({ picture }))));
   expect(book.pictureOf("bot:1")).toBeUndefined();
   await book.look("s", seeing);
   expect(book.pictureOf("bot:1")).toBeNull();
@@ -45,7 +53,7 @@ it("tells only pictures that load nothing from elsewhere", async () => {
 });
 
 it("stays the same until something changes, or without an answer", async () => {
-  const read = vi.fn((): Promise<KnownBot[]> => Promise.resolve([ada()]));
+  const read = vi.fn((): Promise<Directory> => Promise.resolve(all(ada())));
   const book = new BotBook(read);
   const drawn = vi.fn();
   book.subscribe(drawn);
@@ -57,25 +65,25 @@ it("stays the same until something changes, or without an answer", async () => {
   expect([book.known(), book.of("s")]).toEqual(before);
   expect(book.known()).toBe(before[0]);
   expect(drawn).toHaveBeenCalledTimes(1);
-  read.mockResolvedValueOnce([]);
+  read.mockResolvedValueOnce(all());
   await book.look("s");
   expect(book.known().size).toBe(0);
 });
 
 it("believes the newer of two answers", async () => {
-  const waiting: Array<(bots: KnownBot[]) => void> = [];
+  const waiting: Array<(read: Directory) => void> = [];
   const book = new BotBook(
     () => new Promise((resolve) => void waiting.push(resolve)),
   );
   const both = [book.look("s", seeing), book.look("s")];
-  waiting[1]([ada({ name: "New" })]);
-  waiting[0]([ada({ name: "Old" })]);
+  waiting[1](all(ada({ name: "New" })));
+  waiting[0](all(ada({ name: "Old" })));
   await Promise.all(both);
   expect(book.known().get("bot:1")?.name).toBe("New");
 });
 
 it("asks again with what the reader could see the last time, once", async () => {
-  const read = vi.fn((): Promise<KnownBot[]> => Promise.resolve([ada()]));
+  const read = vi.fn((): Promise<Directory> => Promise.resolve(all(ada())));
   const book = new BotBook(read);
   // Nobody has said yet what they can see.
   await book.look("s");
@@ -89,7 +97,7 @@ it("asks again with what the reader could see the last time, once", async () => 
 });
 
 it("knows a service by its answers and reactions, until the chat lists it", async () => {
-  const book = new BotBook(() => Promise.resolve([fleet()]));
+  const book = new BotBook(() => Promise.resolve(all(fleet())));
   const said = {
     authorId: "webhook:o1",
     authorName: "Fleet",
@@ -118,12 +126,12 @@ it("knows a service by its answers and reactions, until the chat lists it", asyn
 });
 
 it("doesn't take a service that is gone for something else", async () => {
-  const read = vi.fn((): Promise<KnownBot[]> =>
-    Promise.resolve([ada(), fleet()]),
+  const read = vi.fn((): Promise<Directory> =>
+    Promise.resolve(all(ada(), fleet())),
   );
   const book = new BotBook(read);
   await book.look("s", seeing);
-  read.mockResolvedValueOnce([]);
+  read.mockResolvedValueOnce(all());
   await book.look("s");
   expect(book.of("s")).toEqual([]);
   expect([...book.known().values()]).toEqual([
@@ -138,4 +146,51 @@ it("doesn't take a service that is gone for something else", async () => {
       ownerName: null,
     }),
   ]);
+});
+
+const answered = {
+  authorId: "webhook:o1",
+  authorName: "Fleet",
+  authorColor: null,
+  reply: { id: "m1", authorId: "0x1" },
+};
+
+it("asks again by itself after a failure, and calls nothing unlisted before", async () => {
+  const part: Directory = { bots: [ada()], unread: ["SERVICE"] };
+  const read = vi.fn(() => Promise.resolve(part));
+  const book = new BotBook(read);
+  book.meet([answered]);
+  await book.look("s", seeing);
+  expect(book.known().get("webhook:o1")).toMatchObject({ isUnread: true });
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(read).toHaveBeenCalledTimes(2);
+  read.mockRejectedValueOnce(new Error("away"));
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(read).toHaveBeenCalledTimes(3);
+  // It answers now, and lists it.
+  read.mockResolvedValue(all(ada(), fleet()));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(book.known().get("webhook:o1")).toEqual(fleet());
+  expect(read).toHaveBeenCalledTimes(4);
+  await vi.advanceTimersByTimeAsync(60 * 60_000);
+  expect(read).toHaveBeenCalledTimes(4);
+});
+
+it("calls one unlisted once the services were read, and isn't among them", async () => {
+  const read = vi.fn((): Promise<Directory> =>
+    Promise.resolve({ bots: [ada()], unread: ["SERVICE"] }),
+  );
+  const book = new BotBook(read);
+  const drawn = vi.fn();
+  await book.look("s", seeing);
+  book.meet([answered]);
+  book.subscribe(drawn);
+  read.mockResolvedValue(all(ada()));
+  await book.look("s");
+  expect(drawn).toHaveBeenCalledTimes(1);
+  expect(book.known().get("webhook:o1")).not.toHaveProperty("isUnread");
+  // A failure later doesn't take back what was known.
+  read.mockRejectedValue(new Error("away"));
+  await book.look("s");
+  expect(book.known().get("webhook:o1")).not.toHaveProperty("isUnread");
 });

@@ -49,8 +49,17 @@ export type ServiceBot = AnyBot & {
   who: OutgoingWho | null;
   /** The chat doesn't list it for the person looking: only its messages do. */
   isUnlisted?: true;
+  /** As above, and which services listen couldn't be read yet: this one may. */
+  isUnread?: true;
 };
 export type KnownBot = AiBot | ServiceBot;
+
+/** What the asking came to. */
+export type Directory = {
+  bots: KnownBot[];
+  /** The kinds that couldn't be read, or not all of them: ask again. */
+  unread: ReadonlyArray<KnownBot["kind"]>;
+};
 
 /** What the asking needs to know of whoever looks. */
 export type Seeing = {
@@ -66,7 +75,7 @@ export type Seeing = {
 
 /**
  * All bots of a chat. Where one of the two kinds can't be read, what was known
- * of it stays; it fails when neither can.
+ * of it stays, and the answer says so; it fails when neither can.
  *
  * Put together from the calls that a Switchboard has today. One that can tell
  * all of it at once (powerChatBotDirectory) is asked in here, and gives a
@@ -77,19 +86,26 @@ export async function askDirectory(
   serverId: string,
   seeing: Seeing,
   before: readonly KnownBot[] = [],
-): Promise<KnownBot[]> {
+): Promise<Directory> {
   const [ai, services] = await Promise.allSettled([
     seeing.hasAi ? aiBots(api, serverId) : [],
-    seeing.hasServices ? serviceBots(api, serverId, seeing) : [],
+    seeing.hasServices ? serviceBots(api, serverId, seeing) : NO_SERVICES,
   ]);
   if (ai.status === "rejected" && services.status === "rejected")
     throw ai.reason;
   const kept = (kind: KnownBot["kind"]) =>
     before.filter((bot) => bot.kind === kind);
-  return [
-    ...(ai.status === "fulfilled" ? ai.value : kept("AI")),
-    ...(services.status === "fulfilled" ? services.value : kept("SERVICE")),
-  ];
+  const hasRead = services.status === "fulfilled";
+  return {
+    bots: [
+      ...(ai.status === "fulfilled" ? ai.value : kept("AI")),
+      ...(hasRead ? services.value.bots : kept("SERVICE")),
+    ],
+    unread: [
+      ...(ai.status === "fulfilled" ? [] : ["AI" as const]),
+      ...(hasRead && services.value.isWhole ? [] : ["SERVICE" as const]),
+    ],
+  };
 }
 
 async function aiBots(api: ChatApi, serverId: string): Promise<AiBot[]> {
@@ -101,14 +117,21 @@ async function aiBots(api: ChatApi, serverId: string): Promise<AiBot[]> {
   }));
 }
 
+type Services = {
+  bots: ServiceBot[];
+  /** Whether those that are asleep are in it, for whoever is told of them. */
+  isWhole: boolean;
+};
+const NO_SERVICES: Services = { bots: [], isWhole: true };
+
 async function serviceBots(
   api: ChatApi,
   serverId: string,
   { channelIds, isAdmin }: Seeing,
-): Promise<ServiceBot[]> {
+): Promise<Services> {
   // Most chats have none, and are spared the question for each channel.
   const faces = await api.webhookFaces(serverId);
-  if (faces.length === 0) return [];
+  if (faces.length === 0) return NO_SERVICES;
   const [here, all] = await Promise.all([
     api.services.hereIn(serverId, channelIds),
     // Members aren't told of one that is asleep; administrators are.
@@ -116,15 +139,15 @@ async function serviceBots(
       ? api.services
           .settings(serverId, api.viewerId ?? "")
           .then((settings) => settings?.webhooks ?? [])
-          .catch(() => [])
+          .catch(() => null)
       : [],
   ]);
   const found = listening(here);
-  for (const service of all) {
+  for (const service of all ?? []) {
     const id = authorIdOf(service.id);
     found.set(id, inSettings(service, found.get(id)));
   }
-  return [...found.values()];
+  return { bots: [...found.values()], isWhole: all !== null };
 }
 
 /** What members see of those that listen, put together over the channels. */

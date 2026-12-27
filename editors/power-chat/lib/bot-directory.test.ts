@@ -92,8 +92,8 @@ function server({
   } as unknown as ChatApi;
   return { api, services };
 }
-const ask = (api: ChatApi, seeing: Seeing, before?: KnownBot[]) =>
-  askDirectory(api, "s", seeing, before);
+const ask = async (api: ChatApi, seeing: Seeing, before?: KnownBot[]) =>
+  (await askDirectory(api, "s", seeing, before)).bots;
 
 describe("which bots are here", () => {
   it("has both kinds, with the same said about each", async () => {
@@ -197,6 +197,22 @@ describe("which bots are here", () => {
     await expect(
       ask(server({ botFaces: away, webhookFaces: away }).api, member, before),
     ).rejects.toThrow("away");
+  });
+
+  it("says which kind it couldn't read, or not all of", async () => {
+    const away = () => Promise.reject(new Error("away"));
+    const unread = async (api: ChatApi, seeing = member) =>
+      (await askDirectory(api, "s", seeing)).unread;
+    expect(await unread(server().api)).toEqual([]);
+    expect(await unread(server({ botFaces: away }).api)).toEqual(["AI"]);
+    expect(await unread(server({ webhookFaces: away }).api)).toEqual([
+      "SERVICE",
+    ]);
+    // Those that are paused are missing for an administrator.
+    const { api, services } = server();
+    services.settings.mockRejectedValue(new Error("away"));
+    expect(await unread(api, admin)).toEqual(["SERVICE"]);
+    expect(await ask(api, admin)).toHaveLength(2);
   });
 });
 
