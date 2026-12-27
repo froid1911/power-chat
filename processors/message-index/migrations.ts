@@ -69,6 +69,31 @@ export async function up(db: IRelationalDb<any>): Promise<void> {
     .expression(sql`to_tsvector('simple', content)`)
     .execute();
 
+  // What waits for someone: answers to them, and messages that may name them.
+  // Few messages are either, so these are small.
+  await db.schema
+    .createIndex("messages_replies")
+    .ifNotExists()
+    .on("messages")
+    .columns(["channel_id", "created_at"])
+    .where(sql.ref("reply_to_id"), "is not", null)
+    .execute();
+  await db.schema
+    .createIndex("messages_naming")
+    .ifNotExists()
+    .on("messages")
+    .columns(["channel_id", "created_at"])
+    .where(sql<boolean>`content like '%@%'`)
+    .execute();
+
+  // The newest matches of a search, without sorting all of them.
+  await db.schema
+    .createIndex("messages_server_time")
+    .ifNotExists()
+    .on("messages")
+    .columns(["server_id", "created_at"])
+    .execute();
+
   // Which drive each chat server lives in, so deleting a drive can delete
   // the server and its history.
   await db.schema
@@ -135,13 +160,4 @@ export async function up(db: IRelationalDb<any>): Promise<void> {
   await sql`alter table ${messages} add column if not exists attachments text`.execute(
     db,
   );
-}
-
-export async function down(db: IRelationalDb<any>): Promise<void> {
-  await db.schema.dropTable("participants").ifExists().execute();
-  await db.schema.dropTable("conversations").ifExists().execute();
-  await db.schema.dropTable("servers").ifExists().execute();
-  await db.schema.dropTable("reactions").ifExists().execute();
-  await db.schema.dropTable("messages").ifExists().execute();
-  await db.schema.dropTable("buckets").ifExists().execute();
 }
