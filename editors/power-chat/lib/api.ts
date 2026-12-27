@@ -1063,15 +1063,17 @@ const PUSH_SETTINGS =
 /** What an older Switchboard answers when it is asked for something new. */
 export const isUnknownThere = (error: unknown) =>
   /cannot query field/i.test((error as Error).message);
-/** The field it doesn't know. */
-const unknownIn = (error: unknown): string =>
-  /cannot query field "(\w+)"/i.exec((error as Error).message)?.[1] ?? "";
+/** The field it doesn't know; null for anything else that went wrong. */
+const unknownIn = (error: unknown): string | null =>
+  /cannot query field "(\w+)"/i.exec((error as Error).message)?.[1] ?? null;
 
 type Answer<T> = {
   data?: T;
   errors?: Array<{ message: string; extensions?: { code?: string } }>;
 };
 
+/** What a Switchboard's schema has in a type; asked again after a reload. */
+const fieldsAt = new Map<string, Promise<ReadonlySet<string> | null>>();
 /** Switchboards from before 1.17.0, without pins; asked again after a reload. */
 const withoutPins = new Set<string>();
 /** Those whose bots can read other apps; only they are asked about it. */
@@ -1210,21 +1212,55 @@ export class ChatApi {
     return json.data;
   }
 
-  /** Asks with newer fields, and without them where the server has none yet. */
+  /**
+   * Asks with newer fields, and without them where the server has none yet:
+   * its schema tells that without an error, by one field of a type. A server
+   * that says it doesn't know a field has done nothing yet. After any other
+   * failure it may have, and nothing is asked a second time.
+   */
   async withNewer<T>(
     fields: string,
     ask: (fields: string) => Promise<T>,
+    [type, field]: [type: string, field: string] | [] = [],
   ): Promise<T> {
     const key = `${this.graphqlBase} ${fields}`;
     if (withoutNewer.has(key)) return ask("");
+    const there = type ? await this.fieldsOf(type) : null;
+    if (field && there && !there.has(field)) return ask("");
     try {
       return await ask(fields);
     } catch (error) {
       // Another field may be the new one: whoever asked for that knows.
-      if (!fields.split(/\W+/).includes(unknownIn(error))) throw error;
+      const unknown = unknownIn(error);
+      if (unknown === null || !fields.split(/\W+/).includes(unknown))
+        throw error;
       withoutNewer.add(key);
       return ask("");
     }
+  }
+
+  /**
+   * What the server's schema has in a type, asked once while the page is open;
+   * null where that can't be told.
+   */
+  private fieldsOf(type: string): Promise<ReadonlySet<string> | null> {
+    const key = `${this.graphqlBase} ${type}`;
+    let fields = fieldsAt.get(key);
+    if (!fields) {
+      fields = this.call<{ __type: { fields: { name: string }[] } | null }>(
+        `query($type:String!){ __type(name:$type){ fields { name } } }`,
+        { type },
+      ).then(
+        ({ __type }) =>
+          __type ? new Set(__type.fields.map(({ name }) => name)) : null,
+        () => {
+          fieldsAt.delete(key);
+          return null;
+        },
+      );
+      fieldsAt.set(key, fields);
+    }
+    return fields;
   }
 
   /** Only whether the server takes this login, which the watch then knows. */
@@ -1509,7 +1545,7 @@ export class ChatApi {
       const features = await ask(NEWER_FEATURES).catch((error: unknown) => {
         if (!isUnknownThere(error)) throw error;
         // It has all that came before what it doesn't know.
-        const at = NEWER_FEATURES.indexOf(unknownIn(error));
+        const at = NEWER_FEATURES.indexOf(unknownIn(error) ?? "");
         return ask(NEWER_FEATURES.slice(0, Math.max(0, at)));
       });
       botsAt.set(this.graphqlBase, features.bots !== undefined);
@@ -2181,15 +2217,19 @@ export class ChatApi {
 
   /** All bots of a chat, for its administrators. */
   async bots(serverId: string, userId: string): Promise<Bot[]> {
-    return this.withNewer(BOT_COMPUTER, async (computer) => {
-      const data = await this.call<{ powerChatBots: Bot[] }>(
-        `query($serverId:String!,$userId:String!){ powerChatBots(serverId:$serverId,userId:$userId){ ${this.botFieldsWith(computer)} } }`,
-        { serverId, userId },
-      );
-      if (computer) withComputers.add(this.graphqlBase);
-      else withComputers.delete(this.graphqlBase);
-      return data.powerChatBots;
-    });
+    return this.withNewer(
+      BOT_COMPUTER,
+      async (computer) => {
+        const data = await this.call<{ powerChatBots: Bot[] }>(
+          `query($serverId:String!,$userId:String!){ powerChatBots(serverId:$serverId,userId:$userId){ ${this.botFieldsWith(computer)} } }`,
+          { serverId, userId },
+        );
+        if (computer) withComputers.add(this.graphqlBase);
+        else withComputers.delete(this.graphqlBase);
+        return data.powerChatBots;
+      },
+      ["PowerChatBotAi", "computer"],
+    );
   }
 
   /** What was asked of one lately, the newest first, 50 at a time. */

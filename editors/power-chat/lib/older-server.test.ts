@@ -15,11 +15,27 @@ const settings = {
   mutedChannels: [],
 };
 let asked: string[] = [];
-/** Answers as Switchboard does where it doesn't know a field. */
-const serve = (unknown: string | null, data: object) => {
+/**
+ * Answers as Switchboard does where it doesn't know a field. With `schema`, it
+ * tells what is in each type; without, it can't be asked that.
+ */
+const serve = (
+  unknown: string | null,
+  data: object,
+  schema: Record<string, string[]> | null = null,
+) => {
   asked = [];
   vi.stubGlobal("fetch", (_url: string, init: { body: string }) => {
-    const { query } = JSON.parse(init.body) as { query: string };
+    const { query, variables } = JSON.parse(init.body) as {
+      query: string;
+      variables: Record<string, string>;
+    };
+    if (query.includes("__type(")) {
+      const fields = schema?.[variables.type]?.map((name) => ({ name }));
+      return Promise.resolve(
+        Response.json({ data: { __type: fields ? { fields } : null } }),
+      );
+    }
     asked.push(query);
     const refused = unknown !== null && query.includes(unknown);
     const message = `Cannot query field "${unknown}" on type "Some".`;
@@ -300,4 +316,37 @@ it("has bots and no computers, which it is asked about once", async () => {
     true,
     true,
   ]);
+});
+
+it("is asked for nothing in vain where its schema says what it has", async () => {
+  const old = new ChatApi("https://says-no.example/graphql", "0xme");
+  const data = {
+    powerChatOutgoingWebhooks: { webhooks: [] },
+    powerChatBots: [],
+    c0: [],
+  };
+  const settings = () => old.services.settings("s1", "0xme");
+  serve("purpose", data, {
+    PowerChatOutgoingWebhook: ["id", "name"],
+    PowerChatOutgoingHere: ["id", "name"],
+  });
+  expect((await settings())?.keepsPurpose).toBe(false);
+  await old.services.hereIn("s1", ["general"]);
+  expect(asked).toHaveLength(2);
+  serve("computer", data, { PowerChatBotAi: ["provider"] });
+  await old.bots("s1", "0xme");
+  expect(old.linksComputers).toBe(false);
+  expect(asked).toHaveLength(1);
+
+  const newer = new ChatApi("https://says-yes.example/graphql", "0xme");
+  serve(null, data, {
+    PowerChatOutgoingWebhook: ["id", "purpose"],
+    PowerChatBotAi: ["provider", "computer"],
+  });
+  expect((await newer.services.settings("s1", "0xme"))?.keepsPurpose).toBe(
+    true,
+  );
+  await newer.bots("s1", "0xme");
+  expect(newer.linksComputers).toBe(true);
+  expect(asked).toHaveLength(2);
 });

@@ -105,6 +105,8 @@ const OUTGOING_DELIVERY =
 const HERE = "id name color picture word host who mayUse ownerName";
 /** Asked for where the server has it. */
 const PURPOSE = " purpose";
+const ON_SERVICE: [string, string] = ["PowerChatOutgoingWebhook", "purpose"];
+const ON_LISTED: [string, string] = ["PowerChatOutgoingHere", "purpose"];
 
 /** The server answered, and said no. */
 const isRefused = (error: unknown): boolean =>
@@ -119,18 +121,22 @@ export class ServicesApi {
     userId: string,
   ): Promise<OutgoingSettings | null> {
     try {
-      return await this.chat.withNewer(PURPOSE, async (purpose) => {
-        const data = await this.chat.call<{
-          powerChatOutgoingWebhooks: OutgoingSettings;
-        }>(
-          `query($serverId:String!,$userId:String!){ powerChatOutgoingWebhooks(serverId:$serverId,userId:$userId){ webhooks { ${OUTGOING}${purpose} } available whyNot provesPeople hasPublicAddress } }`,
-          { serverId, userId },
-        );
-        return {
-          ...data.powerChatOutgoingWebhooks,
-          keepsPurpose: purpose !== "",
-        };
-      });
+      return await this.chat.withNewer(
+        PURPOSE,
+        async (purpose) => {
+          const data = await this.chat.call<{
+            powerChatOutgoingWebhooks: OutgoingSettings;
+          }>(
+            `query($serverId:String!,$userId:String!){ powerChatOutgoingWebhooks(serverId:$serverId,userId:$userId){ webhooks { ${OUTGOING}${purpose} } available whyNot provesPeople hasPublicAddress } }`,
+            { serverId, userId },
+          );
+          return {
+            ...data.powerChatOutgoingWebhooks,
+            keepsPurpose: purpose !== "",
+          };
+        },
+        ON_SERVICE,
+      );
     } catch (error) {
       if (isUnknownThere(error)) return null;
       throw error;
@@ -181,22 +187,26 @@ export class ServicesApi {
     channelIds: readonly string[],
   ): Promise<Map<string, OutgoingHere[]>> {
     const names = channelIds.map((_, i) => `c${i}`);
-    return this.chat.withNewer(PURPOSE, async (purpose) => {
-      const data = await this.chat.call<Record<string, OutgoingHere[]>>(
-        `query($serverId:String!,$viewerId:String!,${names.map((c) => `$${c}:String!`).join()}){ ${names
-          .map(
-            (c) =>
-              `${c}:powerChatOutgoingHere(serverId:$serverId,channelId:$${c},viewerId:$viewerId){ ${HERE}${purpose} }`,
-          )
-          .join(" ")} }`,
-        {
-          serverId,
-          viewerId: this.chat.viewerId,
-          ...Object.fromEntries(channelIds.map((id, i) => [names[i], id])),
-        },
-      );
-      return new Map(channelIds.map((id, i) => [id, data[names[i]]]));
-    });
+    return this.chat.withNewer(
+      PURPOSE,
+      async (purpose) => {
+        const data = await this.chat.call<Record<string, OutgoingHere[]>>(
+          `query($serverId:String!,$viewerId:String!,${names.map((c) => `$${c}:String!`).join()}){ ${names
+            .map(
+              (c) =>
+                `${c}:powerChatOutgoingHere(serverId:$serverId,channelId:$${c},viewerId:$viewerId){ ${HERE}${purpose} }`,
+            )
+            .join(" ")} }`,
+          {
+            serverId,
+            viewerId: this.chat.viewerId,
+            ...Object.fromEntries(channelIds.map((id, i) => [names[i], id])),
+          },
+        );
+        return new Map(channelIds.map((id, i) => [id, data[names[i]]]));
+      },
+      ON_LISTED,
+    );
   }
 
   /** Makes one, or changes the one with that id. */
@@ -206,16 +216,20 @@ export class ServicesApi {
     webhookId: string | null,
     input: OutgoingInput,
   ): Promise<OutgoingWebhook> {
-    return this.chat.withNewer(PURPOSE, async (purpose) => {
-      const fields = `${OUTGOING}${purpose}`;
-      const data = await this.chat.call<{ saved: OutgoingWebhook }>(
-        webhookId === null
-          ? `mutation($serverId:String!,$userId:String!,$input:PowerChatOutgoingInput!){ saved: powerChatCreateOutgoingWebhook(serverId:$serverId,userId:$userId,input:$input){ ${fields} } }`
-          : `mutation($serverId:String!,$userId:String!,$webhookId:String!,$input:PowerChatOutgoingInput!){ saved: powerChatUpdateOutgoingWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId,input:$input){ ${fields} } }`,
-        { serverId, userId, ...(webhookId !== null && { webhookId }), input },
-      );
-      return data.saved;
-    });
+    return this.chat.withNewer(
+      PURPOSE,
+      async (purpose) => {
+        const fields = `${OUTGOING}${purpose}`;
+        const data = await this.chat.call<{ saved: OutgoingWebhook }>(
+          webhookId === null
+            ? `mutation($serverId:String!,$userId:String!,$input:PowerChatOutgoingInput!){ saved: powerChatCreateOutgoingWebhook(serverId:$serverId,userId:$userId,input:$input){ ${fields} } }`
+            : `mutation($serverId:String!,$userId:String!,$webhookId:String!,$input:PowerChatOutgoingInput!){ saved: powerChatUpdateOutgoingWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId,input:$input){ ${fields} } }`,
+          { serverId, userId, ...(webhookId !== null && { webhookId }), input },
+        );
+        return data.saved;
+      },
+      ON_SERVICE,
+    );
   }
 
   /** Has it send a test, and says how the first try went. */

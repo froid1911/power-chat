@@ -7,12 +7,15 @@ vi.mock("@powerhousedao/reactor-browser", () => ({
 afterEach(() => vi.unstubAllGlobals());
 
 const api = new ChatApi("https://services.example/graphql", "0xme");
-type Asked = { variables: Record<string, string> };
+type Asked = { variables: Record<string, string>; query: string };
+const saysNoSchema = () =>
+  Promise.resolve(Response.json({ data: { __type: null } }));
 /** Answers for each channel that was asked about, but for the closed one. */
 const serve = (closed: string | null) => {
   const asked: string[][] = [];
   vi.stubGlobal("fetch", (_url: string, init: { body: string }) => {
-    const { variables } = JSON.parse(init.body) as Asked;
+    const { variables, query } = JSON.parse(init.body) as Asked;
+    if (query.includes("__type(")) return saysNoSchema();
     const ids = Object.entries(variables).filter(([name]) => /^c\d/.test(name));
     asked.push(ids.map(([, id]) => id));
     const isRefused = ids.some(([, id]) => id === closed);
@@ -47,8 +50,81 @@ it("still has the others where one channel was closed meanwhile", async () => {
 });
 
 it("isn't taken for a refusal that nobody answers", async () => {
+  const api = new ChatApi("https://away.example/graphql", "0xme");
   const fetch = vi.fn(() => Promise.reject(new Error("offline")));
   vi.stubGlobal("fetch", fetch);
   await expect(api.services.hereIn("s1", ["a", "b"])).rejects.toThrow();
-  expect(fetch.mock.calls.length).toBeLessThan(3);
+  // Whether it knows the newest, and what there is.
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+/** Counts what is changed, and answers each change with this. */
+const changing = (answer: () => Promise<Response>) => {
+  const sent: string[] = [];
+  vi.stubGlobal("fetch", (_url: string, init: { body: string }) => {
+    const { query } = JSON.parse(init.body) as Asked;
+    if (query.includes("__type(")) return saysNoSchema();
+    if (!query.startsWith("mutation"))
+      return Promise.resolve(
+        Response.json({
+          data: {
+            powerChatOutgoingWebhooks: { webhooks: [] },
+            powerChatBotFaces: [],
+          },
+        }),
+      );
+    sent.push(query);
+    return answer();
+  });
+  return sent;
+};
+const save = (api: ChatApi) =>
+  api.services.save("s1", "0xme", null, { name: "Fleet", word: "fleet" });
+
+it("sends a refused change once, and still asks for the newest", async () => {
+  const api = new ChatApi("https://refuses.example/graphql", "0xme");
+  const sent = changing(() =>
+    Promise.resolve(
+      Response.json({
+        errors: [
+          {
+            message: "@fleet already means Fleet here. Pick another word.",
+            extensions: { code: "WORD_TAKEN" },
+          },
+        ],
+      }),
+    ),
+  );
+  await expect(save(api)).rejects.toThrow("already means");
+  expect(sent).toHaveLength(1);
+  expect((await api.services.settings("s1", "0xme"))?.keepsPurpose).toBe(true);
+});
+
+it("doesn't make a bot twice when the answer got lost on the way", async () => {
+  const api = new ChatApi("https://loses.example/graphql", "0xme");
+  const sent = changing(() => Promise.reject(new TypeError("Failed to fetch")));
+  await expect(save(api)).rejects.toThrow();
+  expect(sent).toHaveLength(1);
+});
+
+it("changes on an older server what it knows, in the end once", async () => {
+  const api = new ChatApi("https://older.example/graphql", "0xme");
+  let done = 0;
+  const sent = changing(() => {
+    if (sent.at(-1)?.includes("purpose"))
+      return Promise.resolve(
+        Response.json({
+          errors: [
+            {
+              message:
+                'Cannot query field "purpose" on type "PowerChatOutgoingWebhook".',
+            },
+          ],
+        }),
+      );
+    done++;
+    return Promise.resolve(Response.json({ data: { saved: { id: "o1" } } }));
+  });
+  expect(await save(api)).toEqual({ id: "o1" });
+  expect(done).toBe(1);
 });
