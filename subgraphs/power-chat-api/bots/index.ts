@@ -1556,4 +1556,5 @@ const shownRun = (run: BotRunRow) => ({
   model: run.model,
   messageId: run.message_id,
   task: run.task,
+  byWebhook: run.batch_id !== null,
 });

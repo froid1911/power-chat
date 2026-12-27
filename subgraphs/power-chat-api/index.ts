@@ -24,6 +24,7 @@ import { KeyBox } from "./bot-ai/index.js";
 import { botAppEntries } from "./bots-graphql/apps.js";
 import { botDirectoryEntries } from "./bots-graphql/directory.js";
 import { botJobEntries } from "./bots-graphql/jobs.js";
+import { botTriggerEntries } from "./bots-graphql/triggers.js";
 import { botKeyEntries } from "./bots-graphql/keys.js";
 import { botEntries } from "./bots-graphql/settings.js";
 import { botTaskEntries } from "./bots-graphql/tasks.js";
@@ -186,6 +187,7 @@ export class PowerChatApiSubgraph extends ChatParts {
       ...botDirectoryEntries(chat),
       ...botAppEntries(chat),
       ...botJobEntries(chat),
+      ...botTriggerEntries(chat),
       ...botTaskEntries(chat),
       ...botKeyEntries(chat),
       ...accessEntries(chat),
