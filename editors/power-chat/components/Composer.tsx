@@ -241,7 +241,9 @@ export function Composer({
                 {uploads.asking
                   ? "One file waits for your answer."
                   : uploads.making
-                    ? "You can send once the files are smaller, or choose Original."
+                    ? files.every((f) => f.originalTooLarge)
+                      ? "You can send once the files are smaller."
+                      : "You can send once the files are smaller, or choose Original."
                     : "Uploading… the message goes out once the files are up."}
               </p>
             )}

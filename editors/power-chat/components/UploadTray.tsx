@@ -10,12 +10,13 @@ const nameOf = (size: Size, item: PendingUpload): string => {
     return item.originalTooLarge ? "Original, too large" : "Original";
   if (!isVideo(item.type)) return "Smaller";
   const about = item.about?.[size];
+  // What was chosen says how it turned out by itself.
   const how =
-    about === null
-      ? ", too large"
-      : about && size !== item.chosen
-        ? `, about ${formatBytes(about)}`
-        : "";
+    size === item.chosen || about === undefined
+      ? ""
+      : about === null
+        ? ", too large"
+        : `, about ${formatBytes(about)}`;
   return `${{ hd: "HD, 1080p", small: "Small, 720p", smallest: "Smallest, 480p" }[size]}${how}`;
 };
 
