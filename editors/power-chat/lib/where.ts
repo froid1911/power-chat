@@ -109,7 +109,7 @@ export function createWhereabouts(storage: () => Stored) {
   };
 }
 
-export const whereabouts = createWhereabouts(() => localStorage);
+const whereabouts = createWhereabouts(() => localStorage);
 
 export type Here = Where & {
   /**

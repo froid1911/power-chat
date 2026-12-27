@@ -26,7 +26,7 @@ export type Outcome = { answer: unknown } | { why: string; again?: boolean };
 export type Work = { id: number; job: Job | TakeJob };
 export type Done = { id: number; outcome: Outcome } | "ready";
 
-export const COULD_NOT = "This file can't be shown.";
+const COULD_NOT = "This file can't be shown.";
 
 export async function work(job: Job | TakeJob): Promise<Outcome> {
   try {

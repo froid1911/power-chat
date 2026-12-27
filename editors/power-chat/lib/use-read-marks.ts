@@ -2,6 +2,9 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { Unread } from "./api.js";
 
+/** The least time between two marks for what the server counts as unread. */
+const AGAIN_MS = 5_000;
+
 /** Gives back what to call as a message shows in the open channel. */
 export function useReadMarks({
   counts,
@@ -23,11 +26,24 @@ export function useReadMarks({
   const openHasNews = !!counts?.channels.some(
     (c) => c.channelId === openChannelId && c.unread > 0,
   );
+  const markedAt = useRef(-Infinity);
   useEffect(() => {
-    if (openChannelId && active) markRead(openChannelId);
+    if (!openChannelId || !active) return;
+    markedAt.current = Date.now();
+    markRead(openChannelId);
   }, [openChannelId, active, markRead]);
   useEffect(() => {
-    if (openChannelId && openHasNews && active) markRead(openChannelId);
+    if (!openChannelId || !openHasNews || !active) return;
+    const mark = () => {
+      markedAt.current = Date.now();
+      markRead(openChannelId);
+    };
+    // Where the server counts it as unread all the same, such as a message
+    // from a clock that is ahead, asking at once would never end.
+    const wait = markedAt.current + AGAIN_MS - Date.now();
+    if (wait <= 0) return mark();
+    const timer = setTimeout(mark, wait);
+    return () => clearTimeout(timer);
   }, [openChannelId, openHasNews, active, markRead]);
 
   // Messages arriving in the open channel are read as they show, a moment

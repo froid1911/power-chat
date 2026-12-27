@@ -3,13 +3,13 @@
  * about it: under the switch in the settings, and in the bar in the chat.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { pushAttempts } from "../lib/push-attempts.js";
 import {
   type EnvHints,
   explainPushFailure,
   explainSupport,
   type PushAdvice,
   type PushEnv,
-  pushAttempts,
   pushEnvOf,
   pushFailureBehind,
   waitingHint,

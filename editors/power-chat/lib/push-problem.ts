@@ -4,6 +4,8 @@
  * error"; which setting that is depends on the browser and the system.
  */
 
+import type { PushAttempt, PushFailure } from "./push-attempts.js";
+
 export type PushBrowser =
   | "brave"
   | "chrome"
@@ -99,7 +101,7 @@ const NAMES: Record<PushBrowser, string> = {
   other: "Your browser",
 };
 /** How to call the browser in a sentence. On an iPhone all of them are Safari inside. */
-export const browserName = (env: PushEnv): string =>
+const browserName = (env: PushEnv): string =>
   env.system === "ios" && env.browser === "other"
     ? "Safari"
     : NAMES[env.browser];
@@ -162,16 +164,6 @@ function serviceOf(env: PushEnv): Service {
       };
   }
 }
-
-/** What the browser, Connect or the server threw. */
-export type PushFailure = {
-  name: string;
-  message: string;
-  /** What is behind it: Connect has one sentence for a worker that won't start. */
-  cause?: { name: string; message: string };
-  /** The device had no connection then. */
-  offline?: boolean;
-};
 
 export type PushAdvice = {
   kind:
@@ -594,68 +586,6 @@ export function waitingHint(seconds: number, env: PushEnv): string | null {
   }
   return `Still no answer. If no question is waiting for you, ${it} can't reach ${service.name}: a firewall, a VPN, a DNS filter or an ad blocker may be blocking ${service.hosts ?? "it"}. You can leave this open, or close it and try again later.`;
 }
-
-export type PushAttempt = {
-  /** The browser is being asked right now. */
-  pending: boolean;
-  /** When it was asked. */
-  since: number;
-  /** How the last try ended, if badly. */
-  failure: PushFailure | null;
-};
-
-function failureOf(error: unknown): PushFailure {
-  const offline = typeof navigator !== "undefined" &&
-    navigator.onLine === false && { offline: true };
-  if (!(error instanceof Error)) {
-    return { name: "Error", message: String(error), ...offline };
-  }
-  const { name, message, cause } = error;
-  return {
-    name,
-    message,
-    ...offline,
-    ...(cause instanceof Error && {
-      cause: { name: cause.name, message: cause.message },
-    }),
-  };
-}
-
-/** Remembers how the browser's part of switching on went. */
-export function createPushAttempts(now: () => number = Date.now) {
-  let state: PushAttempt = { pending: false, since: 0, failure: null };
-  const listeners = new Set<() => void>();
-  const set = (next: PushAttempt) => {
-    state = next;
-    for (const listener of listeners) listener();
-  };
-  return {
-    get: (): PushAttempt => state,
-    subscribe: (listener: () => void): (() => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    /** Wraps the browser's part, so that its failure is known as one. */
-    watch<A extends unknown[], T>(
-      step: (...args: A) => Promise<T>,
-    ): (...args: A) => Promise<T> {
-      return async (...args) => {
-        set({ pending: true, since: now(), failure: null });
-        try {
-          const result = await step(...args);
-          set({ pending: false, since: 0, failure: null });
-          return result;
-        } catch (error) {
-          set({ pending: false, since: 0, failure: failureOf(error) });
-          throw error;
-        }
-      };
-    },
-  };
-}
-export const pushAttempts = createPushAttempts();
 
 /**
  * The failure behind an error the settings are about to show, if it came from

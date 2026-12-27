@@ -73,7 +73,7 @@ const AROUND = 26;
 const SPARE_ROWS = 8;
 const SPARE_COLUMNS = 3;
 
-export function GridView({
+function GridView({
   sheet,
   size,
   children,

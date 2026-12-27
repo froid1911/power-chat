@@ -331,7 +331,7 @@ update.subscribe(render);
  * which it does after the server was updated, when the page is looked at
  * again, and now and then.
  */
-export function keepUpToDate(source: Source): () => void {
+function keepUpToDate(source: Source): () => void {
   const ask = () => void update.check(source);
   ask();
   let connected = talkStore.connected(source);

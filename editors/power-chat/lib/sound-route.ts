@@ -171,7 +171,7 @@ const inTime = (work: Promise<unknown>): Promise<unknown> =>
  * was measured. The echo guard hears the others' own tracks and isn't touched.
  * `onBroken` is told when it stops, as in a phone call: nobody hears it then.
  */
-export function createRelay(onBroken: () => void) {
+function createRelay(onBroken: () => void) {
   let context: AudioContext | null = null;
   let out: MediaStreamAudioDestinationNode | null = null;
   let element: HTMLAudioElement | null = null;

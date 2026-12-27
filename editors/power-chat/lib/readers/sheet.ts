@@ -34,7 +34,7 @@ export type Sheets = { is: "sheets"; sheets: Sheet[] };
 export type Limits = { rows: number; columns: number; letters: number };
 /** What is read of a table: enough to work through, not for a database. */
 export const MOST: Limits = { rows: 20_000, columns: 256, letters: 6_000_000 };
-export const LONGEST_CELL = 4_000;
+const LONGEST_CELL = 4_000;
 
 export const textIn = (cell: Cell): string =>
   typeof cell === "string" ? cell : cell[0];

@@ -32,7 +32,7 @@ import {
 } from "../lib/talks.js";
 import { useTalkCalls, useTalkEvents } from "../lib/use-talks.js";
 import { useVoice } from "../lib/voice.js";
-import { MemberChecklist } from "./ChannelAccessDialog.js";
+import { MemberChecklist } from "./MemberChecklist.js";
 import { ChatView } from "./ChatView.js";
 import {
   BellIcon,

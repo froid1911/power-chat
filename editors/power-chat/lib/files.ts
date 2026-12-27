@@ -106,21 +106,32 @@ export function filesLabel(files: Pick<Attachment, "fileName">[]): string {
 
 // ── loaded files ───────────────────────────────────────────────────────────
 
+/** Of what nobody looks at, the latest are kept, up to so many bytes. */
+const MAX_BYTES = 96 * 1024 * 1024;
 const MAX_URLS = 120;
-const urls = new Map<string, Promise<string>>();
+type Loaded = { url: Promise<string>; bytes: number };
+const urls = new Map<string, Loaded>();
 /** Files someone looks at right now, and in how many places. */
 const held = new Map<string, number>();
 
-function keep(ref: string, url: Promise<string>): Promise<string> {
-  urls.delete(ref);
-  urls.set(ref, url);
-  for (const [oldest, promise] of urls) {
-    if (urls.size <= MAX_URLS) break;
-    if (held.has(oldest)) continue;
-    urls.delete(oldest);
-    void promise.then((u) => URL.revokeObjectURL(u)).catch(() => undefined);
+/** Lets go of the oldest while there is too much, but of none on show. */
+function tidy(): void {
+  let bytes = 0;
+  for (const file of urls.values()) bytes += file.bytes;
+  for (const [ref, file] of urls) {
+    if (urls.size <= MAX_URLS && bytes <= MAX_BYTES) return;
+    if (held.has(ref)) continue;
+    urls.delete(ref);
+    bytes -= file.bytes;
+    void file.url.then((u) => URL.revokeObjectURL(u)).catch(() => undefined);
   }
-  return url;
+}
+
+function keep(ref: string, file: Loaded): Promise<string> {
+  urls.delete(ref);
+  urls.set(ref, file);
+  tidy();
+  return file.url;
 }
 
 /** Keeps a file's URL good until the returned call, whatever else loads. */
@@ -129,13 +140,16 @@ export function holdFile(ref: string): () => void {
   return () => {
     const others = (held.get(ref) ?? 1) - 1;
     if (others) held.set(ref, others);
-    else held.delete(ref);
+    else {
+      held.delete(ref);
+      tidy();
+    }
   };
 }
 
 /** Uses a local copy for a file just sent, so it shows before any download. */
 export function seedFileUrl(ref: string, objectUrl: string): void {
-  void keep(ref, Promise.resolve(objectUrl));
+  void keep(ref, { url: Promise.resolve(objectUrl), bytes: 0 });
 }
 
 /** The object URL of a file's bytes, loading them once per content. */
@@ -145,10 +159,16 @@ export function fileUrl(
 ): Promise<string> {
   const known = urls.get(ref);
   if (known) return keep(ref, known);
-  const loading = load().then((blob) => URL.createObjectURL(blob));
+  const file: Loaded = {
+    bytes: 0,
+    url: load().then((blob) => {
+      file.bytes = blob.size;
+      return URL.createObjectURL(blob);
+    }),
+  };
   // A failed load is forgotten, so the next look tries again.
-  loading.catch(() => urls.delete(ref));
-  return keep(ref, loading);
+  file.url.then(tidy, () => urls.delete(ref));
+  return keep(ref, file);
 }
 
 /** Hands a file to the browser as a download under its name. */

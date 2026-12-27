@@ -19,7 +19,7 @@ import {
 } from "./push.js";
 import { createPushAsk } from "./push-ask.js";
 import { createPushKeeper } from "./push-keeper.js";
-import { pushAttempts } from "./push-problem.js";
+import { pushAttempts } from "./push-attempts.js";
 import { testHere } from "./push-test.js";
 
 const storage = {

@@ -7,7 +7,7 @@
  */
 import { useEffect } from "react";
 
-export function createUnsaved() {
+function createUnsaved() {
   const held = new Set<object>();
   return {
     any: (): boolean => held.size > 0,

@@ -4,7 +4,7 @@
  */
 import { useSyncExternalStore } from "react";
 
-export const NARROW_QUERY = "(max-width: 767px)";
+const NARROW_QUERY = "(max-width: 767px)";
 /** Room for a panel beside a page of the settings. */
 const ROOMY_QUERY = "(min-width: 1080px)";
 

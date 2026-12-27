@@ -20,7 +20,7 @@
  */
 
 /** Others quieter than this don't count: it is the hiss of an open mic. */
-export const OTHERS_ON_DB = -50;
+const OTHERS_ON_DB = -50;
 /**
  * How long after a sound its echo may still arrive: speaker, room and mic.
  * Longer where the echo was measured to come later.
@@ -40,7 +40,7 @@ const MOST_DOWN_DB = -60;
 /** How far under what was played the echo that is still sent has to stay. */
 const ECHO_LEFT_DB = -30;
 /** How far above the loudest echo to expect one's own voice has to be. */
-export const MARGIN_DB = 9;
+const MARGIN_DB = 9;
 /**
  * Echo in the mic, relative to what was played; learned from here on. It
  * starts high, for a phone at full volume whose browser cancels little. With

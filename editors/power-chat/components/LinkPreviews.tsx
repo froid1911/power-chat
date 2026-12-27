@@ -30,7 +30,13 @@ import {
 } from "../lib/previews.js";
 import { useNames } from "../lib/profiles.js";
 import { CloseIcon, PlayIcon } from "./icons.js";
-import { GifEmbed, PlayCard, useFile, useSeen } from "./MessageFiles.js";
+import {
+  GifEmbed,
+  PlayCard,
+  useFile,
+  useNear,
+  useSeen,
+} from "./MessageFiles.js";
 import { Avatar, AuthorBadge } from "./ui.js";
 
 const BOX =
@@ -359,7 +365,7 @@ function LinkPicture({ path, className }: { path: string; className: string }) {
   return (
     <span
       ref={ref}
-      className={`block overflow-hidden bg-[var(--pc-raised)] ${state.url || state.failed ? "" : "pc-shimmer"} ${className}`}
+      className={`block overflow-hidden bg-[var(--pc-raised)] ${seen && !state.url && !state.failed ? "pc-shimmer" : ""} ${className}`}
     >
       {state.url && (
         <img
@@ -575,14 +581,14 @@ export function Shot({
   message: ChatMessage;
   file: ChatMessage["attachments"][number];
 }) {
-  const [ref, seen] = useSeen<HTMLDivElement>();
-  const { url, error } = useFile(message, file, seen);
+  const [ref, near] = useNear<HTMLDivElement>();
+  const { url, error } = useFile(message, file, near);
   const { width, height } = fitBox(file.width, file.height, 280, 180);
   return (
     <div
       ref={ref}
       style={{ width, maxWidth: "100%", aspectRatio: `${width}/${height}` }}
-      className={`mt-1.5 overflow-hidden rounded-md bg-[var(--pc-raised)] ${url || error ? "" : "pc-shimmer"}`}
+      className={`mt-1.5 overflow-hidden rounded-md bg-[var(--pc-raised)] ${near && !url && !error ? "pc-shimmer" : ""}`}
     >
       {url && (
         <img

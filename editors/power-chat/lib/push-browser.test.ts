@@ -38,7 +38,8 @@ it("tests one from before the drive's path was kept, with the open one", async (
 it("keeps why the browser gave no address", async () => {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
   const { pushDevice } = await import("./push-browser.js");
-  const { pushAttempts, pushFailureBehind } = await import("./push-problem.js");
+  const { pushAttempts } = await import("./push-attempts.js");
+  const { pushFailureBehind } = await import("./push-problem.js");
   const api = { graphqlBase: "http://x/graphql" } as Parameters<
     typeof pushDevice.turnOn
   >[0];

@@ -29,6 +29,7 @@ import {
 import { useClock24h } from "../lib/clock.js";
 import { count, dayKey, dayLabel, MeansSomeone } from "../lib/format.js";
 import { followsEnd, watchSizes } from "../lib/keep-place.js";
+import { emptyOnceGone } from "../lib/let-go.js";
 import { linkTo } from "../lib/links.js";
 import { whomNamesMean } from "../lib/mentions.js";
 import { forCopying, plainText } from "../lib/message-text.js";
@@ -55,7 +56,6 @@ import { isWebhook } from "../lib/webhooks.js";
 import { useWide } from "../lib/wide.js";
 import { BotHint } from "./BotHint.js";
 import { waitingAt } from "./BotsWaiting.js";
-import { BotTaskRoom } from "./BotTaskRoom.js";
 import { BotWorkLine } from "./BotWorkLine.js";
 import { ChannelIcon } from "./ChannelSidebar.js";
 import { Composer } from "./Composer.js";
@@ -74,7 +74,7 @@ import {
 import { ChannelJobs } from "./JobsButton.js";
 import { OpenPicture } from "./MessageFiles.js";
 import { MessageItem, type MessageActions } from "./MessageItem.js";
-import { PictureViewer } from "./PictureViewer.js";
+import { BotTaskRoom, PictureViewer } from "./parts.js";
 import { PinnedMessages } from "./Pins.js";
 import { KnownPeople } from "./Reactions.js";
 import {
@@ -335,6 +335,13 @@ export function ChatView({
     clearHighlight,
     onScroll,
   ]);
+
+  useLayoutEffect(() => {
+    const box = scrollRef.current;
+    return () => {
+      if (box) emptyOnceGone(box);
+    };
+  }, []);
 
   useEffect(() => {
     const box = scrollRef.current;

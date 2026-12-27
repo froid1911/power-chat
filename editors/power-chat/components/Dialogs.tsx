@@ -12,7 +12,7 @@ import { usePicture } from "../lib/profiles.js";
 import { peopleAmong } from "../lib/bots.js";
 import { type ServerState, shortId } from "../lib/server.js";
 import { useWide } from "../lib/wide.js";
-import { MemberChecklist } from "./ChannelAccessDialog.js";
+import { MemberChecklist } from "./MemberChecklist.js";
 import { LockIcon, PowerChatMark } from "./icons.js";
 import {
   Avatar,

@@ -4,7 +4,7 @@
  * somebody's name already would reach the wrong one.
  */
 import { nameKey } from "../../../document-models/chat-server/v2/names.js";
-import { isBot } from "./bots.js";
+import { isBot } from "./bot-ids.js";
 import { mentionHandle, meansAll, meansThem } from "./mentions.js";
 import { nameProblem } from "./names.js";
 import type { ServerState } from "./server.js";

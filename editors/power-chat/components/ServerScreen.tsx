@@ -33,6 +33,7 @@ import { prompts } from "../lib/prompts.js";
 import { useBotLogin } from "../lib/use-bot-login.js";
 import { nameProblem } from "../lib/names.js";
 import { useNarrow, useRoomy } from "../lib/narrow.js";
+import { usePageMark } from "../lib/page-mark.js";
 import { useSwipe } from "../lib/swipe.js";
 import { useActive } from "../lib/active.js";
 import {
@@ -66,27 +67,28 @@ import {
   type Channel,
   type ServerState,
 } from "../lib/server.js";
-import { ChannelAccessDialog } from "./ChannelAccessDialog.js";
 import { ChannelSidebar } from "./ChannelSidebar.js";
 import { ChatView } from "./ChatView.js";
 import {
+  ChannelAccessDialog,
   CreateChannelDialog,
+  NotificationSettings,
   ProfileDialog,
   RenownProfileDialog,
-} from "./Dialogs.js";
+  ScaleLab,
+  ServerSettings,
+  VoiceStage,
+  warmParts,
+} from "./parts.js";
 import { FileHost } from "./FileHost.js";
 import { MemberList } from "./MemberList.js";
 import { NotificationAsk } from "./NotificationAsk.js";
-import { NotificationSettings } from "./NotificationSettings.js";
-import { ScaleLab } from "./ScaleLab.js";
 import { SearchPanel } from "./SearchPanel.js";
 import { Returning } from "./Returning.js";
-import { VoiceStage } from "./VoiceStage.js";
 import { KeptOut } from "./KeptOut.js";
 import { PersonCard } from "./PersonCard.js";
 import { ShowProfile, type ShownProfile } from "./ProfileCard.js";
 import { StartTalkDialog, TalkList, TalkView } from "./Talks.js";
-import { ServerSettings } from "./ServerSettings.js";
 import { useDoor } from "../lib/use-door.js";
 import { useMembership } from "../lib/use-membership.js";
 import { useReadMarks } from "../lib/use-read-marks.js";
@@ -116,6 +118,7 @@ export function ServerScreen({
 }) {
   const { api, me, serverId, features } = useChat();
   useCourier(api, me.id);
+  useEffect(warmParts, []);
   // Where this person was in this chat last time, and is now.
   const [here, way] = useWhere(serverId, me.id);
   const [membersOpen, setMembersOpen] = useStored("power-chat:members", true);
@@ -683,20 +686,21 @@ export function ServerScreen({
     return () => document.removeEventListener("keydown", onKey);
   }, [drawerOpen, closeDrawers]);
 
+  // On a phone the chat then has the whole screen (see style.css). Without a
+  // channel there is no ☰ to bring Connect's bar of apps back, so it stays.
+  usePageMark(
+    "data-power-chat-full",
+    !refused && !navOpen && !!(talk || channel),
+  );
+
   if (refused) {
     return (
       <KeptOut why={refused} onSignIn={onSignIn} onRetry={() => knock(0)} />
     );
   }
 
-  // On a phone the chat then has the whole screen (see style.css). Without a
-  // channel there is no ☰ to bring Connect's bar of apps back, so it stays.
   const screen = (
-    <div
-      className="contents"
-      data-full-view={!navOpen && (talk || channel) ? "" : undefined}
-      {...swipe}
-    >
+    <div className="contents" {...swipe}>
       {/* On a phone the channel list slides in from the left, over the chat. */}
       <div
         className={`md:contents! max-md:absolute! max-md:inset-y-0! max-md:left-0! max-md:z-40! max-md:flex! max-md:w-[min(85vw,320px)]! max-md:shadow-2xl! max-md:transition-transform! max-md:duration-200! max-md:*:w-full! ${

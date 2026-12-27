@@ -17,6 +17,7 @@ import {
   fileUrl,
   fitBox,
   formatBytes,
+  holdFile,
   isAudio,
   isImage,
   isRisky,
@@ -32,6 +33,28 @@ export const OpenPicture = createContext<
   ((message: ChatMessage, file: Attachment, from: HTMLElement) => void) | null
 >(null);
 
+/** So far outside of what shows, a file loads: it is there when it comes. */
+const AHEAD_PX = 600;
+/** And so far, a picture lets go of its file again. */
+const FAR_PX = 4000;
+
+/**
+ * Watches whether an element is within `px` of what shows. A margin counts
+ * from the element that scrolls: from the window, it would end at the edge of
+ * the list, and nothing would load before it is seen.
+ */
+function watchNear(el: Element, px: number, tell: (near: boolean) => void) {
+  const observer = new IntersectionObserver(
+    (entries) => {
+      const last = entries.at(-1);
+      if (last) tell(last.isIntersecting);
+    },
+    { root: el.closest(".pc-scroll"), rootMargin: `${px}px 0px` },
+  );
+  observer.observe(el);
+  return () => observer.disconnect();
+}
+
 /** Whether an element is near the screen; once true, it stays true. */
 export function useSeen<T extends Element>() {
   const ref = useRef<T>(null);
@@ -39,16 +62,23 @@ export function useSeen<T extends Element>() {
   useEffect(() => {
     const el = ref.current;
     if (!el || seen) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) setSeen(true);
-      },
-      { rootMargin: "600px 0px" },
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
+    return watchNear(el, AHEAD_PX, (near) => near && setSeen(true));
   }, [seen]);
   return [ref, seen] as const;
+}
+
+/** The same, until the element is far away again. */
+export function useNear<T extends Element>() {
+  const ref = useRef<T>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    return watchNear(el, near ? FAR_PX : AHEAD_PX, (is) => {
+      if (is !== near) setNear(is);
+    });
+  }, [near]);
+  return [ref, near] as const;
 }
 
 /** The object URL of a file once it should load, with its state. */
@@ -68,6 +98,8 @@ export function useFile(
     if (!load || !features?.filesPath) return;
     let live = true;
     const path = features.filesPath;
+    // Its bytes stay while it shows, whatever else loads.
+    const letGo = holdFile(file.ref);
     fileUrl(file.ref, () => api.fetchFile(path, message.id, file.id))
       .then((url) => live && setState({ of, url }))
       .catch((e: Error) => {
@@ -80,6 +112,9 @@ export function useFile(
       });
     return () => {
       live = false;
+      letGo();
+      // The address may be gone when this shows again: it asks anew.
+      setState((state) => (state.url ? { of: state.of } : state));
     };
   }, [api, features, file, message.id, of, load]);
   // Whoever asks for another file now doesn't get the one before, while
@@ -88,7 +123,7 @@ export function useFile(
 }
 const NOTHING_YET = {};
 
-export function useDownload(
+function useDownload(
   message: ChatMessage,
   file: Attachment,
   /** Of a file that was written into the message. */
@@ -131,8 +166,8 @@ function Picture({
   size: { width: number; height?: number; aspectRatio?: number };
 }) {
   const open = useContext(OpenPicture);
-  const [ref, seen] = useSeen<HTMLButtonElement>();
-  const { url, error } = useFile(message, file, seen);
+  const [ref, near] = useNear<HTMLButtonElement>();
+  const { url, error } = useFile(message, file, near);
   return (
     <button
       ref={ref}
@@ -152,7 +187,7 @@ function Picture({
         />
       ) : (
         <span
-          className={`absolute inset-0 flex items-center justify-center text-[12.5px] text-[var(--pc-text-3)] ${error ? "" : "pc-shimmer"}`}
+          className={`absolute inset-0 flex items-center justify-center text-[12.5px] text-[var(--pc-text-3)] ${near && !error ? "pc-shimmer" : ""}`}
         >
           {error ?? ""}
         </span>

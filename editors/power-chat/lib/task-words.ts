@@ -69,7 +69,7 @@ export function progressOf(steps: BotTask["steps"]): {
 }
 
 /** "Step 2 of 4", or null where there is nothing to count yet. */
-export function stepOf(steps: BotTask["steps"]): string | null {
+function stepOf(steps: BotTask["steps"]): string | null {
   const { at, of } = progressOf(steps);
   return at > 0 ? `Step ${at} of ${of}` : null;
 }

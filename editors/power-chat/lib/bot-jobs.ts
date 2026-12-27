@@ -171,7 +171,7 @@ export const zoneHere = (): string =>
   new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 /** "16:00" as it is written here: 4:00 PM. */
-export const timeWritten = (time: string, is24h: boolean): string => {
+const timeWritten = (time: string, is24h: boolean): string => {
   const [hour, minute] = time.split(":").map(Number);
   return formatTime(new Date(2026, 0, 1, hour, minute), is24h);
 };

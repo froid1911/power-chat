@@ -13,7 +13,7 @@ import type {
   LinkPreview,
   MessageLinks,
 } from "./api.js";
-import { isBot } from "./bots.js";
+import { isBot } from "./bot-ids.js";
 import { isCallNote } from "./call-note.js";
 import { gifOf } from "./files.js";
 import { linksIn } from "./links-in.js";
