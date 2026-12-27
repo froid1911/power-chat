@@ -108,11 +108,12 @@ export class Finding {
     }));
   }
 
-  async channelTotal(channelId: string): Promise<number> {
+  async channelTotal(serverId: string, channelId: string): Promise<number> {
     const row = await this.deps.tables
       .index()
       .selectFrom("buckets")
       .select((eb) => eb.fn.sum<number>("message_count").as("total"))
+      .where("server_id", "=", serverId)
       .where("channel_id", "=", channelId)
       .executeTakeFirst();
     return Number(row?.total ?? 0);

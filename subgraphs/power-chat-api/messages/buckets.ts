@@ -10,7 +10,7 @@ import {
 } from "../../../processors/message-index/config.js";
 import type { ChannelGrants } from "../access/channel-grants.js";
 import { ArchiveDeletedError } from "../archive.js";
-import { cache, withLock } from "../core/cache.js";
+import { cache, channelKey, withLock } from "../core/cache.js";
 import type { Tables } from "../core/tables.js";
 import { now } from "../core/time.js";
 import type { OpenBucket, Storing } from "../core/types.js";
@@ -64,8 +64,9 @@ export class Buckets {
     channelId: string,
     channelName: string,
   ): Promise<OpenBucket> {
-    return withLock(`channel:${channelId}`, async () => {
-      const open = cache().open.get(channelId);
+    const key = channelKey(serverId, channelId);
+    return withLock(`channel:${key}`, async () => {
+      const open = cache().open.get(key);
       if (open && open.count < open.capacity) {
         open.count += 1;
         return open;
@@ -78,6 +79,7 @@ export class Buckets {
           .index()
           .selectFrom("buckets")
           .selectAll()
+          .where("server_id", "=", serverId)
           .where("channel_id", "=", channelId)
           .orderBy("sequence", "desc")
           .limit(1)
@@ -97,7 +99,7 @@ export class Buckets {
                 count: state.messages.length + 1,
                 capacity: state.capacity,
               };
-              cache().open.set(channelId, resumed);
+              cache().open.set(key, resumed);
               return resumed;
             }
           }
@@ -135,8 +137,8 @@ export class Buckets {
         Set<string>
       >());
       newBuckets.set(
-        channelId,
-        (newBuckets.get(channelId) ?? new Set<string>()).add(bucketId),
+        key,
+        (newBuckets.get(key) ?? new Set<string>()).add(bucketId),
       );
       // A private channel's new bucket is protected before any message lands.
       await this.deps.grants.mirrorChannel(
@@ -152,7 +154,7 @@ export class Buckets {
         count: 1,
         capacity: BUCKET_CAPACITY,
       };
-      cache().open.set(channelId, fresh);
+      cache().open.set(key, fresh);
       return fresh;
     });
   }

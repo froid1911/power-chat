@@ -3,7 +3,7 @@
  * its buckets follow the channel's members, its roles and the bans.
  */
 import type { Subgraph } from "@powerhousedao/reactor-api";
-import { cache, withLock } from "../core/cache.js";
+import { cache, channelKey, withLock } from "../core/cache.js";
 import { isMissingTable } from "../core/documents.js";
 import type { Tables } from "../core/tables.js";
 import type { ReadClient } from "../core/types.js";
@@ -74,6 +74,7 @@ export class ChannelGrants {
           .index()
           .selectFrom("buckets")
           .select("document_id")
+          .where("server_id", "=", serverId)
           .where("channel_id", "=", channelId)
           .execute()
           .catch((error: unknown) => {
@@ -81,7 +82,7 @@ export class ChannelGrants {
             throw error;
           })
       ).map((b) => b.document_id);
-      const fresh = cache().newBuckets?.get(channelId);
+      const fresh = cache().newBuckets?.get(channelKey(serverId, channelId));
       buckets = [...new Set([...listed, ...(fresh ?? [])])];
       for (const id of listed) fresh?.delete(id);
     }
@@ -111,8 +112,9 @@ export class ChannelGrants {
         );
       }
     }
-    if (failed) again.set(channelId, { serverId, channelId });
-    else if (!bucketIds) again.delete(channelId);
+    const key = channelKey(serverId, channelId);
+    if (failed) again.set(key, { serverId, channelId });
+    else if (!bucketIds) again.delete(key);
   }
 
   /** Lets the people in a conversation, and nobody else, read its documents. */
