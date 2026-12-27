@@ -106,6 +106,7 @@ describe("the list", () => {
         bots={bots}
         services={services}
         mayAdd={{ ai: true, service: true }}
+        whyNone={null}
         busy={false}
         gone="DELETED"
         onOpen={nothing}
@@ -145,6 +146,28 @@ describe("the list", () => {
     const services = words(list([], [service({ standing: "PAUSED" })]));
     expect(services).not.toContain("Let all work again");
     expect(services).toContain("No bot works now.");
+  });
+  it("lets the AI's bots go on, though a service works again already", () => {
+    const paused = bot({ standing: "PAUSED" });
+    const html = list([paused], [service({ isMine: true })]);
+    expect(button(html, "Let all work again")).toBeDefined();
+    expect(button(html, "Pause all")).toBeDefined();
+    expect(words(html)).toContain("that an AI answers for are paused");
+    // One of them works: those left were paused one by one.
+    expect(list([paused, bot({ id: "2" })], [])).not.toContain("Let all work");
+  });
+  it("says of one's own that one runs it, and of one without a channel so", () => {
+    const text = words(list([], [service({ isMine: true })]));
+    expect(text).toContain("Run by you. Only you may ask it.");
+    const gone = service({ standing: "CHANNEL_GONE", channelIds: [] });
+    expect(words(list([], [gone]))).not.toContain("In no channel yet");
+  });
+  it("says why there can be none of either", () => {
+    const more = { mayAdd: { ai: false, service: false }, whyNone: "No key." };
+    expect(words(list([], [], more))).toContain("No key.");
+    const one = words(list([], [service()], more));
+    expect(one).toContain("No key.");
+    expect(one).not.toContain("no more fit");
   });
   it("adds one as long as there is room for either kind", () => {
     const many = Array.from({ length: 10 }, (_, i) => service({ id: `o${i}` }));
@@ -234,7 +257,7 @@ describe("what calls a bot", () => {
         />,
       );
     expect(words(about("Fleet"))).toContain(
-      "@fleet already calls Fleet, which a service answers for.",
+      "@fleet already calls Fleet, which a service answers for. A message that begins with @fleet goes to that service, even when somebody means this bot.",
     );
     expect(button(about("Fleet"), "Call it AI Fleet")).toBeDefined();
     expect(words(about("Grace"))).not.toContain("a service answers for");

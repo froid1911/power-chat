@@ -16,6 +16,13 @@ export function ServiceProfile({
   /** Puts its word into the box; null where it wouldn't get it. */
   onAsk: (() => void) | null;
 }) {
+  if (bot.isUnread)
+    return (
+      <p className="mt-3 rounded-xl bg-[var(--pc-chat)] p-3 text-[13.5px]">
+        A service outside this chat answers for this bot. Where it listens can't
+        be told just now, so what you write to it may leave this chat.
+      </p>
+    );
   if (bot.isUnlisted)
     return (
       <p className="mt-3 rounded-xl bg-[var(--pc-chat)] p-3 text-[13.5px]">

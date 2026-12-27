@@ -6,6 +6,7 @@ import type { ChatApi } from "./api.js";
 import {
   type AiBot,
   askDirectory,
+  type Directory,
   type KnownBot,
   type Seeing,
   servicesAmong,
@@ -16,6 +17,8 @@ import { isPicture } from "./webhooks.js";
 
 /** Several changes at once are one question. */
 const GATHER_MS = 300;
+/** After a question that failed; the last one counts from then on. */
+const AGAIN_MS = [5_000, 20_000, 60_000, 5 * 60_000];
 
 export type KnownBots = ReadonlyMap<string, KnownBot>;
 export type AiBots = ReadonlyMap<string, AiBot>;
@@ -31,13 +34,18 @@ export class BotBook {
   private readonly listeners = new Set<() => void>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly asked = new Map<string, number>();
+  /** How often in a row a chat couldn't be read, and when it is asked again. */
+  private readonly failed = new Map<string, number>();
+  private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The chats whose services were read once; what others have isn't known. */
+  private readonly haveServices = new Set<string>();
 
   constructor(
     private readonly read: (
       serverId: string,
       seeing: Seeing,
       before: readonly KnownBot[],
-    ) => Promise<KnownBot[]>,
+    ) => Promise<Directory>,
   ) {}
 
   /** Every bot that is known; the same object until one of them changes. */
@@ -64,7 +72,8 @@ export class BotBook {
 
   /**
    * Asks for those of one chat, with what whoever looks can see there, or
-   * could the last time. Without an answer, what was known stays.
+   * could the last time. Without an answer, what was known stays, and it asks
+   * again by itself.
    */
   async look(serverId: string, now?: Seeing): Promise<void> {
     if (now) this.seeing.set(serverId, now);
@@ -73,15 +82,41 @@ export class BotBook {
     const nth = (this.asked.get(serverId) ?? 0) + 1;
     this.asked.set(serverId, nth);
     const before = this.of(serverId);
-    const bots = await this.read(serverId, seeing, before).catch(() => null);
+    clearTimeout(this.retries.get(serverId));
+    const read = await this.read(serverId, seeing, before).catch(() => null);
     // A newer question will say it better.
-    if (!bots || this.asked.get(serverId) !== nth) return;
-    if (JSON.stringify(before) === JSON.stringify(bots)) return;
+    if (this.asked.get(serverId) !== nth) return;
+    if (!read || read.unread.length > 0) this.lookAgain(serverId);
+    else this.failed.delete(serverId);
+    if (!read) return;
+    const { bots, unread } = read;
+    const isFirst =
+      !unread.includes("SERVICE") && !this.haveServices.has(serverId);
+    if (isFirst) this.haveServices.add(serverId);
+    if (JSON.stringify(before) === JSON.stringify(bots)) {
+      // Those met before are unlisted now, which wasn't known.
+      if (isFirst && this.met.size > 0) this.tell();
+      return;
+    }
     this.chats.set(serverId, bots);
     // Asleep or gone since, its old messages are still those of a bot.
     for (const { id, kind, name, color } of before)
       if (kind === "SERVICE") this.met.set(id, unlisted(id, name, color));
     this.tell();
+  }
+
+  /** After a question that failed: soon at first, then more seldom. */
+  private lookAgain(serverId: string): void {
+    const times = this.failed.get(serverId) ?? 0;
+    this.failed.set(serverId, times + 1);
+    clearTimeout(this.retries.get(serverId));
+    this.retries.set(
+      serverId,
+      setTimeout(
+        () => void this.look(serverId),
+        AGAIN_MS[Math.min(times, AGAIN_MS.length - 1)],
+      ),
+    );
   }
 
   /** Asks again, in a moment. */
@@ -110,8 +145,14 @@ export class BotBook {
   }
 
   private tell(): void {
+    const isRead =
+      this.haveServices.size > 0 &&
+      [...this.seeing.keys()].every((id) => this.haveServices.has(id));
     this.all = new Map<string, KnownBot>([
-      ...this.met,
+      ...[...this.met].map(
+        ([id, bot]) =>
+          [id, isRead ? bot : { ...bot, isUnread: true as const }] as const,
+      ),
       ...[...this.chats.values()].flat().map((bot) => [bot.id, bot] as const),
     ]);
     this.ai = new Map(

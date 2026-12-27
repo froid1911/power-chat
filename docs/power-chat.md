@@ -449,9 +449,9 @@ The third kind isn't a bot. An incoming webhook only writes: a service puts its 
 | **Who may change it**       | administrators                            | whoever made it                                               | administrators      |
 | **In one chat**             | up to 20                                  | up to 10                                                      | up to 25            |
 
-Administrators add bots in the server settings, under **Bots & webhooks → Bots**. **Add bot** asks first who answers. All bots are in one list, and **Pause all** stops them together. **Let all work again** is for those with an AI: a service only goes on when whoever runs it resumes it, because the address leads to a program of theirs.
+Administrators add bots in the server settings, under **Bots & webhooks → Bots**. **Add bot** asks first who answers. All bots are in one list, and **Pause all** stops them together. If a service of somebody else is among them, it asks first, because **Let all work again** is only for those with an AI: a service goes on when whoever runs it resumes it, since the address leads to a program of theirs.
 
-A service's word can't be what somebody here is called, a bot included, and the form offers another. If you give an AI's bot a name that a service hears already, the form says so: a message that begins with it would go to the service.
+A service's word can't be what somebody here is called, a bot included, and the form offers another. If you give an AI's bot a name that a service hears already, the form says so: a message that begins with it goes to the service, even when somebody means the bot.
 
 ### An AI answers
 

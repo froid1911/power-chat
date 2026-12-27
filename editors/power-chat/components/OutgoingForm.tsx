@@ -276,7 +276,7 @@ export function OutgoingForm({
               there leaves this chat. People with access see that it listens.
             </Hint>
           ) : (
-            <Hint>It listens only there.</Hint>
+            <Hint>It listens only in the channels you choose.</Hint>
           )}
         </div>
       </fieldset>

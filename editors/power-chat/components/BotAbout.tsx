@@ -86,8 +86,8 @@ export function AboutFields({
         <div role="status" className="-mt-1 mb-4">
           <Notice warns>
             @{heard.word} already calls {heard.name}, which a service answers
-            for. A message that begins with @{heard.word} goes there, and not to
-            this bot.
+            for. A message that begins with @{heard.word} goes to that service,
+            even when somebody means this bot.
             {free && (
               <span className="mt-1 -ml-2 block">
                 <GhostButton
