@@ -60,6 +60,8 @@ export type MadeFile = {
 };
 
 export type PageOf = {
+  /** The chat of the channel, or the conversation itself. */
+  serverId: string;
   channelId: string;
   /** Nothing older than this; null for all. */
   since: string | null;
@@ -283,6 +285,14 @@ export class Turn {
     return [...here.map(({ content }) => content), ...this.heard];
   }
 
+  /** Where a channel's messages belong: a conversation is a place of its own. */
+  private serverOf(channelId: string): string {
+    const { place, bot } = this.of;
+    return place && place.kind !== "CHANNEL" && place.id === channelId
+      ? place.id
+      : bot.server_id;
+  }
+
   /** Whether the bot may read this for the question at hand. */
   mayRead(
     message: Pick<
@@ -422,6 +432,7 @@ export class Turn {
     const older =
       place && (question || job)
         ? await this.deps.page({
+            serverId: this.serverOf(place.id),
             channelId: place.id,
             since: reach.get(place.id) ?? null,
             limit: LAST_MESSAGES,
@@ -664,7 +675,13 @@ export class Turn {
       throw new Error("There is no such channel that you can read");
     }
     const page = (more: Partial<PageOf>) =>
-      this.deps.page({ channelId, since, limit, ...more });
+      this.deps.page({
+        serverId: this.serverOf(channelId),
+        channelId,
+        since,
+        limit,
+        ...more,
+      });
     let messages: ReadMessage[];
     if (around && from) {
       const half = Math.max(1, Math.floor((limit - 1) / 2));

@@ -852,6 +852,8 @@ describe("what a bot finds in the index", () => {
       ["b1", "b", 1, "early apple", false],
       ["b2", "b", 5, "late apples", false],
       ["c1", "c", 1, "foreign apple", false],
+      // Another chat gave its channel the same id.
+      ["e1", "a", 6, "eves apple", false],
     ] as const;
     for (const [id, channel, minute, content, deleted] of rows) {
       await raw
@@ -859,7 +861,7 @@ describe("what a bot finds in the index", () => {
         .values({
           message_id: id,
           document_id: "bucket",
-          server_id: "s",
+          server_id: id === "e1" ? "eves" : "s",
           channel_id: channel,
           author_id: "x",
           author_name: id === "a1" ? "Ann_1" : "Annie",
@@ -875,7 +877,13 @@ describe("what a bot finds in the index", () => {
     }
     const index = MessageIndex.query<DB>("x", store);
     const page = (more: object) =>
-      pageOf(index, { channelId: "a", since: null, limit: 10, ...more });
+      pageOf(index, {
+        serverId: "s",
+        channelId: "a",
+        since: null,
+        limit: 10,
+        ...more,
+      });
     const message = (id: string, minute: number) =>
       ({ id, createdAt: at(minute) }) as never;
     expect(await page({})).toEqual(["a4", "a2", "a1"]);
