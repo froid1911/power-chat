@@ -671,9 +671,21 @@ the service gets "fix the login test in power-chat", who wrote it and where, and
 
 **Connecting a service.** The settings explain this for any service, a program of your own, n8n, Make, Zapier and t3code, with what is to be copied. The words and the program are in `editors/power-chat/lib/connect-guide.ts`, and a test holds this chapter to them.
 
-Whatever can take a web request can answer for this bot. This is all it has to do:
+Whatever can take a web request can answer for this bot. Both sides have something to do:
 
-1. **Have an address.** It begins with `https://` and takes a `POST`. Copy it, and enter it in Power Chat as the address.
+_Here in Power Chat_
+
+1. **Word and channels.** Only messages that begin with **@fleet** in the channels you choose go out, and replies in such a talk.
+
+2. **Address.** Get it from the service, or from whoever runs it, and enter it in Power Chat as the address.
+
+3. **Secret.** Enter the same one at the service, so that it can tell that a message comes from here.
+
+4. **Answers.** Leave them on, so that the service can reply in the chat.
+
+_In your service_
+
+1. **Have an address.** It begins with `https://` and takes a `POST`.
 
 2. **Say at once that it arrived.** Answer with `200`, or any other `2xx`, and do the work afterwards. If nothing comes within 10 seconds, or a `408`, `429` or `5xx`, the message is sent again, up to three times. Any other answer means that it failed, a redirect too.
 
@@ -733,7 +745,25 @@ Whatever can take a web request can answer for this bot. This is all it has to d
 
 7. **Check the signature.** The header `x-hub-signature-256` is `sha256=` and the HMAC-SHA256 of the body in hex, with the secret as the key. GitHub signs in the same way, so many tools know it. Take the body exactly as it came, before it is read as JSON. If yours is another one, answer with `401`.
 
-8. Add the bot, and send a test from its page to see that it arrives. Then write **@fleet** and what you want in one of its channels.
+_Then try it_
+
+1. Add the bot, and send a test from its page to see that it arrives. Then write **@fleet** and what you want in one of its channels.
+
+   The bot's page lists the last deliveries, each with what came of it.
+
+_If it doesn't work_
+
+1. **It can't be reached, or no answer came in time:** compare the address, and look whether the service is running.
+
+2. **`401` or `403`:** the secret isn't the same on both sides, or the address wants a sign-in of its own.
+
+3. **`404` or `410`:** the address is wrong or old, or the service isn't switched on.
+
+4. **Another `4xx`:** the service got the message and refused it. Whoever runs it finds the reason there.
+
+5. **`5xx`:** something went wrong inside the service.
+
+6. **It arrived, but nothing comes back:** the service has to send its answer to the `answerUrl` of that message, and answers have to be on here.
 
 The address has to be reachable from this Switchboard over `https`, on port 443 or one above 1023. For a service on the same machine or network, whoever runs the Switchboard names its host in `POWER_CHAT_WEBHOOK_HOSTS`; that one may also begin with `http`.
 

@@ -11,6 +11,7 @@ import {
   ANSWER_CURL,
   EXAMPLE_BODY,
   EXAMPLE_MESSAGE,
+  forOtherSide,
   GUIDE_IDS,
   GUIDES,
   markdownOf,
@@ -55,6 +56,50 @@ it("is in the docs, word for word", () => {
   for (const id of ["any", "program"] as const) {
     expect(docs).toContain(markdownOf(GUIDES[id].guide(inDocs)));
   }
+});
+
+it("says what each side has to do, and whose turn it is when it fails", () => {
+  const { steps } = GUIDES.any.guide(inDocs);
+  expect(steps.flatMap(({ part }) => part ?? [])).toEqual([
+    "Here in Power Chat",
+    "In your service",
+    "Then try it",
+    "If it doesn't work",
+  ]);
+  const said = steps.map(({ say }) => say).join("\n");
+  for (const what of ["Word and channels", "Address", "Secret", "Answers"]) {
+    expect(said).toContain(`**${what}`);
+  }
+  const from = steps.findIndex(({ part }) => part === "If it doesn't work");
+  const problems = steps
+    .slice(from)
+    .map(({ say }) => say)
+    .join("\n");
+  for (const status of ["401", "404", "4xx", "5xx"]) {
+    expect(problems).toContain(status);
+  }
+});
+
+it("copies all for the other side, who doesn't see this chat", () => {
+  const now = { ...inDocs, at: "form", word: "shop" } as const;
+  const button = GUIDES.any.guide(now).steps.find(({ copy }) => copy)?.copy;
+  const text = forOtherSide(now);
+  expect(button?.text).toBe(text);
+  expect(text).toContain("@shop");
+  expect(text).toContain(EXAMPLE_BODY.split("\n")[1]);
+  expect(text).toContain(ANSWER_CURL.split("\n")[0]);
+  expect(text).toContain(PROGRAM.trimEnd());
+  // What is only on these pages means nothing to them.
+  expect(text).not.toMatch(
+    /below|under \*\*Change|Here in Power Chat|Set one here/,
+  );
+  expect(text).toContain("ask whoever gave you this for it");
+  expect(forOtherSide({ ...now, hasSecret: false })).not.toContain(
+    "ask whoever gave you this for it",
+  );
+  expect(forOtherSide({ ...now, answers: false })).not.toContain(ANSWER_CURL);
+  // The docs have no button.
+  expect(GUIDES.any.guide(inDocs).steps.some(({ copy }) => copy)).toBe(false);
 });
 
 it("has a command whose answer the server takes", async () => {
