@@ -6,14 +6,14 @@
  * uploads.ts loads this once someone picks a file that may be one.
  */
 import { startFrom } from "../start-worker.js";
-import type { Job, Outcome, Said, Watch } from "./types.js";
+import type { ForPage, Job, Measured, Outcome, Said, Watch } from "./types.js";
 
 const START_MS = 20_000;
 /** Without a word for so long, it has got stuck. */
 const SILENT_MS = 90_000;
 const NOT_SMALLER = "Couldn't be made smaller";
 
-type Answer = Outcome | { as: "page" };
+type Answer = Outcome | ForPage;
 type WorkerLike = Pick<Worker, "terminate"> & {
   postMessage: (message: { id: number; job: Job }) => void;
   onmessage: ((event: MessageEvent<Said>) => void) | null;
@@ -23,7 +23,7 @@ type Module = {
   workerUrl: string;
   work: (job: Job, watch: Watch) => Promise<Answer>;
 };
-type Options = { signal: AbortSignal; onProgress: (part: number) => void };
+type Options = Required<Watch>;
 
 export class Stopped extends Error {}
 
@@ -33,6 +33,8 @@ export function createMaker(
 ) {
   /** What is being made, by kind; the next one waits for it. */
   const lanes = new Map<string, Promise<unknown>>();
+  /** What samples of a video said, for as long as someone holds the file. */
+  const known = new WeakMap<File, Measured>();
 
   const startWorker = (url: string, signal: AbortSignal) =>
     new Promise<WorkerLike | null>((resolve) => {
@@ -91,7 +93,8 @@ export function createMaker(
     if (isStopped()) return null;
     if (worker && answer?.as !== "page") return answer;
     // Where a worker doesn't start, or may not load all, the page does it.
-    const own = await work(job, options).catch(() => null);
+    const measured = (answer as ForPage | null)?.measured ?? job.measured;
+    const own = await work({ ...job, measured }, options).catch(() => null);
     return own?.as === "page" ? null : own;
   };
 
@@ -102,12 +105,14 @@ export function createMaker(
     isStopped();
     try {
       const outcome =
-        (await once(job, options)) ??
+        (await once({ ...job, measured: known.get(job.file) }, options)) ??
         // Too much for this device, most likely.
         (options.signal.aborted
           ? null
           : await once({ ...job, note: NOT_SMALLER }, options));
       isStopped();
+      if (outcome && "measured" in outcome && outcome.measured)
+        known.set(job.file, outcome.measured);
       return outcome ?? { as: "asks" };
     } catch (error) {
       isStopped();
@@ -122,13 +127,16 @@ export function createMaker(
     const isVideo =
       type.startsWith("video/") || /\.(mp4|m4v|mov|webm|mkv)$/i.test(name);
     const lane = isVideo ? "video" : "picture";
+    if (lanes.has(lane)) options.onProgress({ part: 0, doing: "waits" });
     const turn = (lanes.get(lane) ?? Promise.resolve()).then(() =>
       make(job, options),
     );
-    lanes.set(
-      lane,
-      turn.catch(() => undefined),
-    );
+    const ended = turn
+      .catch(() => undefined)
+      .then(() => {
+        if (lanes.get(lane) === ended) lanes.delete(lane);
+      });
+    lanes.set(lane, ended);
     return turn;
   };
 }

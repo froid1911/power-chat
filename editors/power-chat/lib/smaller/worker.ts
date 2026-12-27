@@ -7,8 +7,14 @@
  */
 import { makePicture } from "./picture.js";
 import { kindOf } from "./strip.js";
-import type { Job, Outcome, Said, Watch } from "./types.js";
-import { NOT_SMALLER, renamed, stillTooLarge, tooLarge } from "./words.js";
+import type { ForPage, Job, Outcome, Progress, Said, Watch } from "./types.js";
+import {
+  helpWith,
+  loweredTo,
+  NOT_SMALLER,
+  renamed,
+  tooLarge,
+} from "./words.js";
 
 export const workerUrl = import.meta.url;
 
@@ -27,22 +33,19 @@ const isText = (head: Uint8Array) =>
  * take the bundler's helpers along. A worker in Firefox may not load those
  * (Connect's rules), so video.ts has no words of its own.
  */
-async function video(
-  job: Job,
-  watch: Watch,
-): Promise<Outcome | { as: "page" }> {
+async function video(job: Job, watch: Watch): Promise<Outcome | ForPage> {
   const { file, limit } = job;
   const { makeVideo } = await import("./video.js");
   const made = await makeVideo(job, watch);
   if (made.as === "asks" || made.as === "page") return made;
-  const { sizes } = made;
+  const { sizes, about, measured } = made;
+  const more = { sizes, about, measured };
   if (made.as === "no")
     return {
       as: "no",
-      sizes,
-      why: made.made
-        ? stillTooLarge(file.size, made.made, limit, made.guessed)
-        : tooLarge(file.size, limit),
+      ...more,
+      why: tooLarge(file.size, limit),
+      help: helpWith(made, limit),
     };
   const { blob, isMp4 } = made;
   return {
@@ -51,15 +54,16 @@ async function video(
       // As the browser named it, so it is shown as it was before.
       type: isMp4 ? blob.type : file.type || blob.type,
     }),
-    sizes,
+    ...more,
     note: job.note ?? (made.failed ? NOT_SMALLER : undefined),
+    lowered: (made.lowered && loweredTo(made.lowered)) || undefined,
   };
 }
 
 export async function work(
   job: Job,
   watch: Watch = { onProgress: () => undefined },
-): Promise<Outcome | { as: "page" }> {
+): Promise<Outcome | ForPage> {
   const { file } = job;
   const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
   const kind = kindOf(head);
@@ -84,7 +88,7 @@ const scope = globalThis as unknown as Scope;
 
 if (scope.WorkerGlobalScope) {
   scope.addEventListener("message", ({ data: { id, job } }) => {
-    const onProgress = (progress: number) =>
+    const onProgress = (progress: Progress) =>
       scope.postMessage({ id, progress });
     work(job, { onProgress }).then(
       (outcome) => scope.postMessage({ id, outcome }),

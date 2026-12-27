@@ -8,32 +8,56 @@ import { CloseIcon, FileIcon } from "./icons.js";
 const nameOf = (size: Size, item: PendingUpload): string => {
   if (size === "original")
     return item.originalTooLarge ? "Original, too large" : "Original";
-  if (size === "hd") return "HD, 1080p";
-  return isVideo(item.type) ? "Small, 720p" : "Smaller";
+  if (!isVideo(item.type)) return "Smaller";
+  const about = item.about?.[size];
+  const how =
+    about === null
+      ? ", too large"
+      : about && size !== item.chosen
+        ? `, about ${formatBytes(about)}`
+        : "";
+  return `${{ hd: "HD, 1080p", small: "Small, 720p", smallest: "Smallest, 480p" }[size]}${how}`;
 };
+
+/** Plainly, and not more exactly than one can know. */
+export function leftIn(seconds: number): string {
+  if (seconds < 8) return "a few seconds left";
+  if (seconds < 55) return `about ${Math.ceil(seconds / 10) * 10} seconds left`;
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  return `about ${minutes} minute${minutes === 1 ? "" : "s"} left`;
+}
+
+function making({ chosen, progress, doing, left }: PendingUpload): string {
+  if (doing === "waits") return "Waits for the other video";
+  const part = progress > 0 ? `, ${percent(progress)}` : "";
+  if (doing === "looks") return `Trying how small it gets${part}`;
+  const what = chosen === "original" ? "Getting it ready" : "Making it smaller";
+  return `${what}${part}${left === undefined ? "" : `, ${leftIn(left)}`}`;
+}
 
 const percent = (part: number) => `${Math.round(part * 100)}%`;
 
 /** What is happening with a file, or its size. */
 export function stateOf(item: PendingUpload): string {
-  if (item.status === "making")
-    return `${item.chosen === "original" ? "Getting it ready" : "Making it smaller"}${item.progress > 0 ? `, ${percent(item.progress)}` : ""}`;
+  if (item.status === "making") return making(item);
   if (item.status === "uploading") return `Uploading ${percent(item.progress)}`;
-  return item.was
+  const size = item.was
     ? `${formatBytes(item.was)} → ${formatBytes(item.size)}`
     : formatBytes(item.size);
+  return item.lowered ? `${size}, ${item.lowered}` : size;
 }
 
 /** What a screen reader hears: once for each step, not for each percent. */
 function heard(item: PendingUpload): string {
   if (item.status === "making") return `${item.name}: making it smaller`;
   if (item.status === "asks") return `${item.name}: ${ASKS}`;
-  if (item.status === "error") return `${item.name}: ${item.error}`;
+  if (item.status === "error")
+    return `${item.name}: ${item.error}${item.help ? ` ${item.help}` : ""}`;
   if (item.status !== "done") return "";
   const size = item.was
     ? `${formatBytes(item.was)}, now ${formatBytes(item.size)}`
     : formatBytes(item.size);
-  return `${item.name} is ready, ${size}${item.note ? `. ${item.note}` : ""}`;
+  return `${item.name} is ready, ${size}${item.lowered ? `, ${item.lowered}` : ""}${item.note ? `. ${item.note}` : ""}`;
 }
 
 /** Says what changed last. */
@@ -82,7 +106,11 @@ function Choice({
         <option
           key={size}
           value={size}
-          disabled={size === "original" && item.originalTooLarge}
+          disabled={
+            size === "original"
+              ? item.originalTooLarge
+              : item.about?.[size] === null && size !== item.chosen
+          }
         >
           {nameOf(size, item)}
         </option>
@@ -90,6 +118,12 @@ function Choice({
     </select>
   );
 }
+
+/** What helps takes some lines more. */
+const widthOf = ({ status, help, chosen }: PendingUpload) => {
+  if (status === "error" && help) return "w-[260px]";
+  return chosen ? "w-[176px] max-md:w-[156px]!" : "w-[128px]";
+};
 
 export function UploadTray({
   items,
@@ -112,10 +146,7 @@ export function UploadTray({
         className="pc-scroll flex gap-2.5 overflow-x-auto px-3 pb-2 pt-3"
       >
         {items.map((item) => (
-          <li
-            key={item.key}
-            className={`relative shrink-0 ${item.chosen ? "w-[176px] max-md:w-[156px]!" : "w-[128px]"}`}
-          >
+          <li key={item.key} className={`relative shrink-0 ${widthOf(item)}`}>
             <div className="relative flex h-[104px] items-center justify-center overflow-hidden rounded-lg bg-[var(--pc-side)]">
               {item.previewUrl && isImage(item.type) ? (
                 <img
@@ -169,6 +200,11 @@ export function UploadTray({
             <p className="text-[11.5px] tabular-nums text-[var(--pc-text-3)]">
               {stateOf(item)}
             </p>
+            {item.status === "error" && item.help && (
+              <p className="text-[11.5px] text-[var(--pc-text-2)]">
+                {item.help}
+              </p>
+            )}
             {item.note && (
               <p className="text-[11.5px] text-[var(--pc-text-2)]">
                 {item.note}

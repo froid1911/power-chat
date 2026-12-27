@@ -4,6 +4,7 @@
  * with it the library, only for a video.
  */
 import {
+  AudioSample,
   BlobSource,
   BufferTarget,
   canEncodeAudio,
@@ -27,10 +28,21 @@ import {
   WebMOutputFormat,
 } from "mediabunny";
 import { descriptionWithoutWords, lengthSize, withoutWords } from "./nal.js";
-import type { Job, TooLarge, VideoOutcome, Watch } from "./types.js";
+import type { Job, Measured, TooLarge, VideoOutcome, Watch } from "./types.js";
 import {
+  encodePictures,
+  OverRoom,
+  looksStill,
+  measure,
+  type Pictures,
+} from "./video-encode.js";
+import {
+  aboutSizes,
   planVideo,
+  type Sound,
   sizesFor,
+  stepsFor,
+  surelyFits,
   type VideoFacts,
   type VideoPlan,
 } from "./video-plan.js";
@@ -125,20 +137,35 @@ export const repack = (blob: Blob, container?: Container) =>
 async function copied(
   input: Input,
   container?: Container,
+  /** What takes the place of its own pictures and sound. */
+  made?: { pictures: Pictures; sound?: Input; from: number },
 ): Promise<{ blob: Blob; container: Container }> {
   const into = container ?? (await containerOf(input));
   const output = new Output({
     format: formatOf(into),
     target: new BufferTarget(),
   });
-  const videos = await input.getVideoTracks();
-  const audios = await input.getAudioTracks();
+  const videos = made ? [] : await input.getVideoTracks();
+  const audios = made
+    ? [await (made.sound ?? input).getPrimaryAudioTrack()].filter((a) => !!a)
+    : await input.getAudioTracks();
   const primary = await tracksOf(input);
   const pumps: Array<{
     packets: AsyncGenerator<EncodedPacket, void>;
     add: (packet: EncodedPacket) => Promise<void>;
   }> = [];
 
+  if (made) {
+    const { packets, config, rotation, flip } = made.pictures;
+    const source = new EncodedVideoPacketSource("avc");
+    output.addVideoTrack(source, { rotation, flip });
+    pumps.push({
+      packets: (async function* () {
+        yield* packets;
+      })(),
+      add: (packet) => source.add(packet, { decoderConfig: config }),
+    });
+  }
   for (const track of videos) {
     const codec = await track.getCodec();
     if (track !== primary.video) continue;
@@ -173,9 +200,17 @@ async function copied(
     const source = new EncodedAudioPacketSource(codec);
     const decoderConfig = (await track.getDecoderConfig()) ?? undefined;
     output.addAudioTrack(source);
+    // Sound that is taken as it is begins where the pictures do.
+    const later = made && !made.sound ? made.from : 0;
     pumps.push({
       packets: new EncodedPacketSink(track).packets(),
-      add: (packet) => source.add(packet, { decoderConfig }),
+      add: async (packet) => {
+        const timestamp = packet.timestamp - later;
+        if (later > 0 && timestamp < 0) return;
+        await source.add(later ? packet.clone({ timestamp }) : packet, {
+          decoderConfig,
+        });
+      },
     });
   }
   if (pumps.length === 0) throw new Error("There is nothing in it.");
@@ -209,9 +244,11 @@ async function copied(
  * worker in Firefox may not load that; a page may.
  */
 class NeedsPage extends Error {}
+let isAacLoaded = false;
 async function loadAac(): Promise<void> {
   try {
     (await import("@mediabunny/aac-encoder")).registerAacEncoder();
+    isAacLoaded = true;
   } catch (error) {
     if ("WorkerGlobalScope" in globalThis) throw new NeedsPage();
     throw error;
@@ -257,75 +294,193 @@ async function compare(before: Input, after: Input): Promise<void> {
 }
 
 type Encode = Extract<VideoPlan, { do: "encode" }>;
-const encode = (file: File, plan: Encode, watch: Watch) =>
-  reading(file, (input) => encoded(input, plan, watch));
 
-async function encoded(
-  input: Input,
-  plan: Encode,
-  { onProgress, signal }: Watch,
-): Promise<Blob> {
-  const { audio } = await tracksOf(input);
-  let sound = plan.audio;
-  // What can't be read can still be taken as it is.
-  if (audio && sound && (await audio.getCodec()) === "aac")
-    if (!(await canDecode(audio))) sound = null;
-  const channels = Math.min(2, (await audio?.getNumberOfChannels()) ?? 2);
-  const sampleRate = Math.min(48_000, (await audio?.getSampleRate()) ?? 48_000);
-  if (
-    audio &&
-    (sound || (await audio.getCodec()) !== "aac") &&
-    !(await canEncodeAudio("aac", {
-      numberOfChannels: channels,
-      sampleRate,
-      quality: new Quality({ bitrate: sound ?? 128_000 }),
-    }))
-  )
-    await loadAac();
-  const output = new Output({
-    format: formatOf("mp4"),
-    target: new BufferTarget(),
+/** The first moment that is shown; what has a time before zero isn't. */
+const beginOf = async (input: Input) => {
+  const { video, audio } = await tracksOf(input);
+  return Math.max(
+    0,
+    await input.getFirstTimestamp([video, audio].filter((track) => !!track)),
+  );
+};
+
+/**
+ * Noise that nobody hears, 100 dB down. The AAC encoder that comes along never
+ * comes back from some sounds whose high tones are missing, as in what a
+ * browser tab played; with it there is a little of every tone.
+ */
+function withNoise(sample: AudioSample): AudioSample {
+  const { numberOfChannels, sampleRate, timestamp } = sample;
+  const format = { format: "f32", planeIndex: 0 } as const;
+  const data = new Float32Array(sample.allocationSize(format) / 4);
+  sample.copyTo(data, format);
+  for (let i = 0; i < data.length; i++) data[i] += (Math.random() - 0.5) * 2e-5;
+  return new AudioSample({
+    data,
+    format: "f32",
+    numberOfChannels,
+    sampleRate,
+    timestamp,
   });
-  const conversion = await Conversion.init({
-    input,
-    output,
-    tracks: "primary",
-    video: {
-      codec: "avc",
-      width: plan.width,
-      height: plan.height,
-      fit: "fill",
-      ...(plan.fps ? { frameRate: plan.fps } : {}),
-      quality: new Quality({ bitrate: plan.video }),
-      forceTranscode: true,
-    },
-    audio: sound
-      ? {
-          codec: "aac",
-          numberOfChannels: channels,
-          sampleRate,
-          quality: new Quality({ bitrate: sound }),
-          forceTranscode: true,
-        }
-      : { codec: "aac" },
-    // Sound may begin a moment before the picture.
-    copy: { shiftTolerance: 0.1 },
-    tags: {},
-    showWarnings: false,
-  });
-  if (!conversion.isValid || conversion.discardedTracks.length > 0)
-    throw new Error("This browser can't read all of it.");
-  conversion.onProgress = onProgress;
-  const stop = () => void conversion.cancel();
-  signal?.addEventListener("abort", stop);
-  try {
-    signal?.throwIfAborted();
-    await conversion.execute();
-  } finally {
-    signal?.removeEventListener("abort", stop);
-  }
-  return new Blob([output.target.buffer!], { type: TYPES.mp4 });
 }
+/** Milliseconds after which sound that gets no further is given up. */
+const STUCK_MS = 20_000;
+
+/** The sound anew, in a file of its own; null: it is taken as it is. */
+const soundOf = (file: File, wanted: Sound, signal?: AbortSignal) =>
+  reading(file, async (input): Promise<Blob | null> => {
+    const { audio } = await tracksOf(input);
+    if (!audio) return null;
+    const isAac = (await audio.getCodec()) === "aac";
+    // What can't be read can still be taken as it is.
+    if (isAac && (!wanted || !(await canDecode(audio)))) return null;
+    const numberOfChannels = wanted?.isMono
+      ? 1
+      : Math.min(2, await audio.getNumberOfChannels());
+    const sampleRate = Math.min(48_000, await audio.getSampleRate());
+    const quality = new Quality({ bitrate: wanted?.rate ?? 128_000 });
+    const config = { numberOfChannels, sampleRate, quality };
+    if (!isAacLoaded && !(await canEncodeAudio("aac", config))) await loadAac();
+    const output = new Output({
+      format: formatOf("mp4"),
+      target: new BufferTarget(),
+    });
+    const conversion = await Conversion.init({
+      input,
+      output,
+      tracks: "primary",
+      video: { discard: true },
+      audio: {
+        codec: "aac",
+        ...config,
+        forceTranscode: true,
+        ...(isAacLoaded ? { process: withNoise } : {}),
+      },
+      trim: { start: await beginOf(input) },
+      tags: {},
+      showWarnings: false,
+    });
+    if (!conversion.isValid)
+      throw new Error("This browser can't read all of it.");
+    const stop = () => void conversion.cancel();
+    signal?.addEventListener("abort", stop);
+    let isStuck = false;
+    const giveUp = () => {
+      isStuck = true;
+      stop();
+    };
+    let timer = setTimeout(giveUp, STUCK_MS);
+    conversion.onProgress = () => {
+      clearTimeout(timer);
+      timer = setTimeout(giveUp, STUCK_MS);
+    };
+    try {
+      signal?.throwIfAborted();
+      await conversion.execute();
+    } catch (error) {
+      if (!isStuck || !isAac) throw error;
+      return null;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
+    }
+    return new Blob([output.target.buffer!], { type: TYPES.mp4 });
+  });
+
+/** Tells how far it is, and from that how long it still takes. */
+function telling({ onProgress }: Watch) {
+  const began = performance.now();
+  return (part: number) => {
+    const seconds = (performance.now() - began) / 1000;
+    const isKnown = part > 0.01 && seconds > 2;
+    onProgress({
+      part,
+      ...(isKnown ? { left: (seconds / part) * (1 - part) } : {}),
+    });
+  };
+}
+
+async function encode(
+  file: File,
+  { duration }: VideoFacts,
+  plan: Encode,
+  isStill: boolean,
+  watch: Watch,
+): Promise<Blob> {
+  // One that fails ends the other.
+  const both = new AbortController();
+  const { signal } = both;
+  const stop = () => both.abort();
+  watch.signal?.addEventListener("abort", stop);
+  try {
+    watch.signal?.throwIfAborted();
+    const tell = telling(watch);
+    const pictures = reading(file, async (input) => {
+      const { video } = await tracksOf(input);
+      const from = await beginOf(input);
+      const end = (await input.computeDuration([video!])) - from;
+      return {
+        from,
+        pictures: await encodePictures(video!, from, end, plan, isStill, {
+          signal,
+          onPart: (part) => tell(part * 0.99),
+        }),
+      };
+    });
+    const [sound, made] = await Promise.all([
+      soundOf(file, plan.sound, signal),
+      pictures,
+    ]);
+    if (!(duration > 0)) throw new Error("It has no length.");
+    return await reading(file, async (input) => {
+      if (!sound) return (await copied(input, "mp4", made)).blob;
+      return reading(
+        sound,
+        async (other) =>
+          (await copied(input, "mp4", { ...made, sound: other })).blob,
+      );
+    });
+  } finally {
+    watch.signal?.removeEventListener("abort", stop);
+    stop();
+  }
+}
+
+const NOTHING: Measured = { isStill: false, natural: {}, least: {} };
+
+/** What samples of it say; nothing where that isn't needed. */
+const look = (
+  file: File,
+  facts: VideoFacts,
+  { size, limit }: Job,
+  hasHd: boolean,
+  watch: Watch,
+): Promise<Measured> =>
+  reading(file, async (input) => {
+    const { video } = await tracksOf(input);
+    const from = await beginOf(input);
+    const { signal } = watch;
+    const tell = (part: number) => watch.onProgress({ part, doing: "looks" });
+    tell(0);
+    const isStill = await looksStill(video!, from, facts.duration);
+    tell(0.2);
+    if (size === "original") return { ...NOTHING, isStill };
+    const [first] = stepsFor(facts, size, isStill);
+    if (surelyFits(facts, first, limit)) return { ...NOTHING, isStill };
+    const steps = stepsFor(facts, hasHd ? "hd" : "small", isStill);
+    const samples = await measure(
+      video!,
+      from,
+      facts.duration,
+      steps,
+      isStill,
+      {
+        signal,
+        onPart: (part) => tell(0.2 + part * 0.8),
+      },
+    );
+    return { isStill, ...samples };
+  });
 
 export async function makeVideo(job: Job, watch: Watch): Promise<VideoOutcome> {
   const { file, limit } = job;
@@ -354,39 +509,80 @@ export async function makeVideo(job: Job, watch: Watch): Promise<VideoOutcome> {
       quality: new Quality({ bitrate: 2_000_000 }),
     }).catch(() => false);
   const sizes = facts ? sizesFor(facts, canEncode) : [];
+  const willEncode = canEncode && job.size !== "original" && !job.note;
+  let failed = false;
+  let measured = NOTHING;
+  if (facts && willEncode && facts.duration > 0)
+    try {
+      const known = job.measured;
+      const { isStill } = known ?? measured;
+      const [first] = stepsFor(facts, job.size as "small", isStill);
+      const isKnown =
+        known && (first.id in known.natural || surelyFits(facts, first, limit));
+      measured = isKnown
+        ? known
+        : await look(file, facts, job, sizes.includes("hd"), watch);
+    } catch (error) {
+      watch.signal?.throwIfAborted();
+      console.warn("[power-chat] No samples of a video could be made:", error);
+    }
+  const isKnown = measured !== NOTHING;
+  const about =
+    facts && Object.keys(measured.natural).length > 0
+      ? aboutSizes(facts, measured.isStill, measured, limit)
+      : undefined;
+  const more = { sizes, about, measured: isKnown ? measured : undefined };
   const no = (why: TooLarge = {}): VideoOutcome => ({
     as: "no",
-    sizes,
+    ...more,
     ...why,
   });
 
-  let failed = false;
-  let plan: VideoPlan =
+  const planWith = (samples: Measured): VideoPlan =>
     facts && !job.note
-      ? planVideo(facts, job.size, limit, canEncode)
+      ? planVideo(facts, job.size, limit, canEncode, samples.isStill, samples)
       : { do: "repack" };
-  if (plan.do === "no") return no({ made: plan.made, guessed: plan.guessed });
+  let plan = planWith(measured);
+  if (plan.do === "no") {
+    const { made, guessed, fits } = plan;
+    return no({ made, guessed, fits, duration: facts?.duration });
+  }
 
   if (plan.do === "encode" && facts) {
     try {
-      let made = await encode(file, plan, watch);
-      if (made.size > limit) {
-        // The encoder took more than it was given: once more, with less.
-        plan = {
-          ...plan,
-          video: Math.round(plan.video * 0.9 * (limit / made.size)),
-        };
-        made = await encode(file, plan, watch);
+      const { isStill } = measured;
+      const attempt = (how: Encode) =>
+        encode(file, facts, how, isStill, watch).catch((error: unknown) => {
+          if (error instanceof OverRoom) return null;
+          throw error;
+        });
+      let made = await attempt(plan);
+      if (!made || made.size > limit) {
+        // The encoder took more than it was given: once more, the next way
+        // down, or with less where there is none.
+        const next = planWith({
+          ...measured,
+          natural: { ...measured.natural, [plan.step.id]: Infinity },
+        });
+        plan = next.do === "encode" ? next : { ...plan, room: plan.room * 0.9 };
+        made = await attempt(plan);
+        if (!made) return no();
       }
       if (made.size < file.size * 0.95) {
-        // The library writes the tracks' names, which can name the device.
-        made = (await repack(made, "mp4")).blob;
         await check(made, file);
         if (made.size > limit) return no({ made: made.size });
-        return { as: "ready", blob: made, isMp4: true, sizes, failed };
+        const { lowered } = plan;
+        return {
+          as: "ready",
+          blob: made,
+          isMp4: true,
+          ...more,
+          failed,
+          lowered,
+        };
       }
     } catch (error) {
-      if (error instanceof NeedsPage) return { as: "page" };
+      if (error instanceof NeedsPage) return { as: "page", measured };
       watch.signal?.throwIfAborted();
       console.warn("[power-chat] A video wasn't made smaller:", error);
       failed = true;
@@ -410,7 +606,7 @@ export async function makeVideo(job: Job, watch: Watch): Promise<VideoOutcome> {
       as: "ready",
       blob: packed.blob,
       isMp4: intoMp4,
-      sizes,
+      ...more,
       failed,
     };
   } catch (error) {
