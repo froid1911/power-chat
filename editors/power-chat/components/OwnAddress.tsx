@@ -202,6 +202,9 @@ function There(props: Props & { address: Own }) {
           {isMine && <PassOn {...props} isOpen={isOpen} />}
         </li>
       </ul>
+      {isMine && url === null && (
+        <Note>Sign in with Renown to see the address, or to change it.</Note>
+      )}
       {!isMine && (
         <Note>Only {owner} sees the address, and can change this.</Note>
       )}
