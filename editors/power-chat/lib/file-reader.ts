@@ -6,6 +6,7 @@
 import type { Done, Outcome, Work } from "./file-worker.js";
 import { loadPart } from "./load-part.js";
 import type { Job, Other, Shown, TakeJob } from "./readers/read.js";
+import { startFrom } from "./start-worker.js";
 
 /** A good file takes much less; only what is made to be slow gets here. */
 const MOST_MS = 15_000;
@@ -183,28 +184,10 @@ export function createFileReader(
   };
 }
 
-/**
- * A package's files come from another address, which only a worker of our own
- * may import. Connect's rules name that address for scripts, not for workers,
- * and Safari and Firefox count what a worker imports at its start as one.
- */
-function startFrom(url: string): Worker {
-  const code = `import(${JSON.stringify(url)}).catch((e) => setTimeout(() => { throw e; }));`;
-  const start = URL.createObjectURL(
-    new Blob([code], { type: "text/javascript" }),
-  );
-  const worker = new Worker(start, {
-    type: "module",
-    name: "power-chat-files",
-  });
-  // It has read the address by the time it says that it is ready.
-  setTimeout(() => URL.revokeObjectURL(start), START_MS);
-  return worker;
-}
-
 const reader = createFileReader(
   () => loadPart(() => import("./file-worker.js")),
-  startFrom as unknown as (url: string) => WorkerLike,
+  (url) =>
+    startFrom(url, "power-chat-files", START_MS) as unknown as WorkerLike,
 );
 
 /** Why a file isn't shown, where another try would come to the same. */
