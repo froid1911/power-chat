@@ -146,7 +146,7 @@ export function BotList({
                 <Confirm
                   label="Pause all"
                   className="pointer-coarse:min-h-11"
-                  question={`This also pauses ${listed(others.map(({ name, madeByName }) => `${name}, which ${madeByName} runs`))}. Only whoever runs such a bot can let it work again.`}
+                  question={`This also pauses ${byOwner(others)}. Only they can let those work again.`}
                   confirm="Pause all bots"
                   busy={busy}
                   onConfirm={() => pauseAll(true)}
@@ -260,7 +260,10 @@ function ServiceRow({
           </span>
         </span>
         <span className="block text-[13px] break-words text-[var(--pc-text-2)]">
-          {service.purpose || placesOf(service.channelIds, state)}
+          {service.purpose ||
+            (service.standing === "CHANNEL_GONE"
+              ? "In no channel"
+              : placesOf(service.channelIds, state))}
         </span>
         <Facts>
           <Doing {...OUTGOING_STANDINGS[service.standing]} />
@@ -290,11 +293,23 @@ function ServiceRow({
           )}
         </Aside>
         <Aside>
-          Run by {service.madeByName}. {mayAsk(service)}
+          Run by {service.isMine ? "you" : service.madeByName}.{" "}
+          {mayAsk(service)}
         </Aside>
       </span>
     </>
   );
+}
+
+/** "Fleet and Roamer, which Ana runs", for each who runs some. */
+function byOwner(services: readonly OutgoingWebhook[]): string {
+  const owners = [...new Set(services.map(({ madeBy }) => madeBy))];
+  return owners
+    .map((owner) => {
+      const theirs = services.filter(({ madeBy }) => madeBy === owner);
+      return `${listed(theirs.map(({ name }) => name))}, which ${theirs[0].madeByName} runs`;
+    })
+    .join("; ");
 }
 
 const mayAsk = (service: OutgoingWebhook) =>

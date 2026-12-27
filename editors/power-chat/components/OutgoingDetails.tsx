@@ -132,7 +132,8 @@ export function OutgoingDetails({
             <Notice>
               {owner} runs it, and the address leads to a service of theirs. So
               only they can change what it does, send a test, or let it go on
-              after a pause. You can give it a picture, pause it or delete it.
+              after a pause. You can give it a picture
+              {standing === "ON" && ", pause it"} or delete it.
             </Notice>
           </div>
         )}

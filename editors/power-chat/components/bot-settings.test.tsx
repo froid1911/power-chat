@@ -156,6 +156,12 @@ describe("the list", () => {
     // One of them works: those left were paused one by one.
     expect(list([paused, bot({ id: "2" })], [])).not.toContain("Let all work");
   });
+  it("says of one's own that one runs it, and of one without a channel so", () => {
+    const text = words(list([], [service({ isMine: true })]));
+    expect(text).toContain("Run by you. Only you may ask it.");
+    const gone = service({ standing: "CHANNEL_GONE", channelIds: [] });
+    expect(words(list([], [gone]))).not.toContain("In no channel yet");
+  });
   it("says why there can be none of either", () => {
     const more = { mayAdd: { ai: false, service: false }, whyNone: "No key." };
     expect(words(list([], [], more))).toContain("No key.");
