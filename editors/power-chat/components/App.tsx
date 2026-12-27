@@ -127,7 +127,6 @@ import {
 import { FileHost } from "./FileHost.js";
 import { PowerChatMark } from "./icons.js";
 import { MemberList } from "./MemberList.js";
-import { NewsNotes } from "./NewsNotes.js";
 import { NotificationAsk } from "./NotificationAsk.js";
 import { NotificationSettings } from "./NotificationSettings.js";
 import { ScaleLab } from "./ScaleLab.js";
@@ -729,7 +728,7 @@ function ServerScreen({
   useEffect(() => {
     if (active) chimer.usedHere();
   }, [active]);
-  // What is new where they don't look: a note in the app, or a notification.
+  // What is new where they don't look: a sound, or a notification.
   const openNews = (news: News) => {
     // This chat's, also once this tab shows something else of Connect.
     if (!drivePath) return;
@@ -740,16 +739,7 @@ function ServerScreen({
       messageId: news.messageId,
     });
   };
-  const {
-    notes,
-    tell: tellNews,
-    dismiss: dismissNews,
-  } = useNews({ api, address, driveId, open: openNews });
-  // Opened, it is no news any more.
-  const placeOpen = talkId ?? openChannelId;
-  useEffect(() => {
-    if (placeOpen) dismissNews(placeOpen);
-  }, [placeOpen, dismissNews]);
+  const tellNews = useNews({ api, address, driveId, open: openNews });
   // A message in one that isn't open makes its sound, as a mention does.
   useEffect(() => {
     if (!canTalk) return;
@@ -764,7 +754,7 @@ function ServerScreen({
       if (isCallNote(event.message.id)) return;
       const open = event.serverId === talkId && !document.hidden;
       if (open && (active || document.hasFocus())) {
-        chimer.hush();
+        chimer.hush(event.message.id);
         if (active) return;
       }
       const known = talkStore.get(api)?.find((t) => t.id === event.serverId);
@@ -984,7 +974,7 @@ function ServerScreen({
         others: state.members.filter((m) => m.id !== me.id).map((m) => m.name),
       }) || event.message.reply?.authorId === me.id;
     const shown = channelId === openChannelId && !document.hidden;
-    if (shown && (active || document.hasFocus())) chimer.hush();
+    if (shown && (active || document.hasFocus())) chimer.hush(event.message.id);
     const count = counts?.channels.find((c) => c.channelId === channelId);
     const isWanted = wantsSound({
       level: counts?.level ?? "MENTIONS",
@@ -1571,21 +1561,6 @@ function ServerScreen({
         />
       )}
 
-      <NewsNotes
-        notes={notes}
-        hideText={(news) =>
-          !!address &&
-          !!pushDevice.fromPage(
-            api,
-            news.place === "channel" ? news.serverId : null,
-            address,
-          )?.hideText
-        }
-        isUsed={active}
-        isInCall={!!talkInCall && talkInCall.id === talkId}
-        onOpen={openNews}
-        onDismiss={dismissNews}
-      />
       <div
         className="pointer-events-none absolute bottom-20 right-6 z-40 flex flex-col items-end gap-2"
         aria-live="polite"

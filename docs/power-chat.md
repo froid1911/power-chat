@@ -307,12 +307,14 @@ The bell in a channel's header, and on a phone also next to your name under the 
 
 **Where a message shows** that you want to hear of, on the device you are at:
 
-| Power Chat is                                              | What you get                                                                              |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| in front of you, at that channel                           | nothing: you see it arrive                                                                |
-| in front of you, elsewhere in the chat                     | a note at the top right for 7 seconds, and its sound; one for each channel, three at most |
-| in another tab, behind another window or minimized         | a system notification at once, from the open page itself                                  |
-| asleep (the browser froze or discarded the tab), or closed | a push notification, 5 seconds later                                                      |
+| Power Chat is                                              | What you get                                                |
+| ---------------------------------------------------------- | ----------------------------------------------------------- |
+| in front of you, at that channel                           | nothing: you see it arrive                                  |
+| in front of you, elsewhere in the chat                     | its sound at once and the mark in the list; nothing pops up |
+| in another tab, behind another window or minimized         | a system notification at once, from the open page itself    |
+| asleep (the browser froze or discarded the tab), or closed | a push notification, 5 seconds later                        |
+
+The sound comes at most every 3 seconds. It needs a click or a key press in the page since it was loaded, as browsers allow no sound before that. If the browser stopped the page's audio, such as while the computer slept, the next message wakes it.
 
 Each message is told once on a computer, however many tabs are open. The page asks the server before it tells (`powerChatMayTell`), and whichever comes first, a page or a push, is the one. So a page that says nothing, since it sleeps or lost its connection, holds no push back. If the server doesn't answer within 1.5 seconds, the page tells anyway. On phones and tablets the push does it all, since pages there may not. A notification of the page goes when the page is closed.
 
@@ -320,7 +322,7 @@ They are off on every device until someone turns them on. So whoever hasn't deci
 
 - **What you hear about** is set per server: all messages, only mentions (@you, @everyone, @here and replies to you; the default), or nothing. So by default nobody is told of an ordinary message in a channel. Direct messages and groups always notify you, whatever is chosen here, unless you mute the conversation.
 - **Not getting any?** The bell's dialog says whether they are on in this browser and what is in the way, and **Send a test notification** sends one to this device the usual way and looks whether it arrives. If it arrives but you see nothing, the device holds it back: Do Not Disturb or Focus, or the browser's own switch in the device's notification settings.
-- **Mute** a server or a channel for 1 hour, 8 hours, or until you turn it back on. It applies on all your devices, to notes and sounds too. A muted channel shows no unread mark, in the app and on the drive's badge, but still counts mentions.
+- **Mute** a server or a channel for 1 hour, 8 hours, or until you turn it back on. It applies on all your devices, to sounds too. A muted channel shows no unread mark, in the app and on the drive's badge, but still counts mentions.
 - **Signed-in people only.** Subscriptions belong to the wallet in the request's Renown token. Guests get none. Signing out ends them on that device, and so does a sign-in that runs out (after seven days); they come back by themselves when the same wallet signs in there again, and end for good when another one does, or with "Go on as a guest".
 - **On iPhone and iPad** they need iOS 16.4 or later and Connect on the Home Screen. This hasn't been tested on a real device yet.
 - **On Android,** the phone may show the browser's logo as the small icon; the drive's icon is the larger picture.

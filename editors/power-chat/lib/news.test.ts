@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { type News, tell, type TellDeps, withNews, without } from "./news.js";
+import { type News, tell, type TellDeps } from "./news.js";
 import { noticeText, noticeWords } from "./notice-words.js";
 
 const news = (more: Partial<News> = {}): News => ({
@@ -47,16 +47,15 @@ const deps: TellDeps = {
     return Promise.resolve(w.answer);
   },
   chime: (_news, isLeft) => void did.push(isLeft ? "chime anyway" : "chime"),
-  note: () => void did.push("note"),
   putUp: (_news, { silent }) =>
     void did.push(silent ? "silent notification" : "notification"),
 };
 
 describe("a message elsewhere in the chat", () => {
-  it("is a note in the app while the window is before them", async () => {
+  it("is only a sound while the window is before them", async () => {
     w.front = true;
     await tell(deps, news(), false);
-    expect(did).toEqual(["ask in front", "note", "chime"]);
+    expect(did).toEqual(["ask in front", "chime"]);
   });
 
   it("is a notification while it isn't, with one sound", async () => {
@@ -91,7 +90,7 @@ describe("a message elsewhere in the chat", () => {
     did = [];
     w.meanwhile = () => (w.front = true);
     await tell(deps, news(), false);
-    expect(did.slice(1)).toEqual(["note", "chime"]);
+    expect(did.slice(1)).toEqual(["chime"]);
   });
 
   it("is only heard where the browser allows no notifications", async () => {
@@ -109,16 +108,6 @@ describe("a message elsewhere in the chat", () => {
     await tell(deps, news(), false);
     expect(did).toEqual([]);
   });
-});
-
-it("keeps one note for each channel, and three at most", () => {
-  let notes: News[] = [];
-  for (const channelId of ["a", "b", "a", "c", "d"]) {
-    notes = withNews(notes, news({ channelId, messageId: `in ${channelId}` }));
-  }
-  expect(notes.map((n) => n.channelId)).toEqual(["d", "c", "a"]);
-  expect(without(notes, "c").map((n) => n.channelId)).toEqual(["d", "a"]);
-  expect(without(notes, "x")).toBe(notes);
 });
 
 it("says who, where and what, or none of it", () => {

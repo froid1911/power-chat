@@ -1,7 +1,7 @@
 /**
  * How an open window tells someone of a new message elsewhere in the chat:
- * by a note in the app while the window is before them, by a notification of
- * the system while it isn't.
+ * by a sound while the window is before them, as the list marks the channel
+ * there; by a notification of the system while it isn't.
  */
 
 export type News = {
@@ -38,7 +38,6 @@ export type TellDeps = {
    */
   ask: (news: News, inFront: boolean) => Promise<boolean>;
   chime: (news: News, isLeft: boolean) => void;
-  note: (news: News) => void;
   putUp: (news: News, how: { hideText: boolean; silent: boolean }) => void;
 };
 
@@ -60,22 +59,9 @@ export async function tell(
   const how = deps.fromPage(news);
   // Asking took a moment: they may have come or gone.
   if (deps.isInFront()) {
-    deps.note(news);
     deps.chime(news, false);
     return;
   }
   if (how) deps.putUp(news, { ...how, silent: deps.canChime() });
   deps.chime(news, true);
 }
-
-/** So many at once; whatever else is new keeps its mark in the list. */
-const MOST = 3;
-
-/** One note for each channel, the newest first. */
-export const withNews = (notes: News[], news: News): News[] =>
-  [news, ...without(notes, news.channelId)].slice(0, MOST);
-
-export const without = (notes: News[], channelId: string): News[] =>
-  notes.some((note) => note.channelId === channelId)
-    ? notes.filter((note) => note.channelId !== channelId)
-    : notes;

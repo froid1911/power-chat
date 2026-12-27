@@ -1,8 +1,8 @@
 /** Tells of new messages elsewhere in the chat, from this window. */
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { isHandheld, isInFront } from "./active.js";
 import type { ChatApi, ChatEvent } from "./api.js";
-import { type News, tell, type TellDeps, withNews, without } from "./news.js";
+import { type News, tell, type TellDeps } from "./news.js";
 import { noticeText, noticeWords } from "./notice-words.js";
 import { putUp } from "./notices.js";
 import { channelTag } from "./push.js";
@@ -41,7 +41,6 @@ export function useNews(about: {
   open: (news: News) => void;
 }) {
   const { api, address, driveId } = about;
-  const [notes, setNotes] = useState<News[]>([]);
   const open = useRef(about.open);
   useLayoutEffect(() => {
     open.current = about.open;
@@ -81,8 +80,8 @@ export function useNews(about: {
           .catch(() => true);
         return Promise.race([answer, late]);
       },
-      chime: (news, isLeft) => chimer.chime(chatOf(news), isLeft),
-      note: (news) => setNotes((now) => withNews(now, news)),
+      chime: (news, isLeft) =>
+        chimer.chime(chatOf(news), news.messageId, isLeft),
       putUp: (news, { hideText, silent }) => {
         const { place, name, author, text, serverId, channelId } = news;
         const count = news.mention ? 1 : news.count;
@@ -104,15 +103,8 @@ export function useNews(about: {
     };
   }, [api, address, driveId]);
 
-  return {
-    notes,
-    tell: useCallback(
-      (news: News, isOpen: boolean) => void tell(deps, news, isOpen),
-      [deps],
-    ),
-    dismiss: useCallback(
-      (channelId: string) => setNotes((now) => without(now, channelId)),
-      [],
-    ),
-  };
+  return useCallback(
+    (news: News, isOpen: boolean) => void tell(deps, news, isOpen),
+    [deps],
+  );
 }

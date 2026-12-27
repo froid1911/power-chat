@@ -233,7 +233,7 @@ export function NotificationSettings({
             <p className="mt-2 text-[13.5px] leading-5 text-[var(--pc-text-2)]">
               Direct messages always notify you, unless you mute the
               conversation. While you use Power Chat, what is new elsewhere in
-              it shows at the top right instead, on this device only.
+              it makes a sound and is marked in the list, and nothing pops up.
             </p>
           </fieldset>
           <MuteRow

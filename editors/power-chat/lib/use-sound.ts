@@ -34,13 +34,28 @@ function unlock(): void {
     context = new AudioContext();
     context.addEventListener("statechange", changed);
   }
-  if (context.state === "suspended") void context.resume().catch(() => {});
+  // Stopped by the browser, such as while the computer slept.
+  if (context.state !== "running") void context.resume().catch(() => {});
   changed();
+}
+/** How long a sound may be late, when the audio has to be woken for it. */
+const WAKE_MS = 1_000;
+async function wake(): Promise<AudioContext | null> {
+  unlock();
+  if (context && context.state !== "running") {
+    await Promise.race([
+      context.resume().catch(() => {}),
+      new Promise((late) => setTimeout(late, WAKE_MS)),
+    ]);
+  }
+  return context?.state === "running" ? context : null;
 }
 if (typeof window !== "undefined") {
   for (const type of ["pointerdown", "keydown"]) {
     window.addEventListener(type, unlock, { passive: true });
   }
+  // They clicked on the way here, before this was loaded.
+  if (navigator.userActivation?.hasBeenActive) unlock();
 }
 
 /** Plays a sound now, as the answer to a click in the settings. */
@@ -103,12 +118,12 @@ export function playUntil(name: CallSoundName): () => void {
   return playCallSound(context, name, RING_SECONDS);
 }
 
-/** Holds the lock for a while, if no tab has it. */
-function hold(ms: number): Promise<boolean> {
+/** Holds a lock for a while, if no tab has it. */
+function hold(turn: string, ms: number): Promise<boolean> {
   if (!("locks" in navigator)) return Promise.resolve(true);
   return new Promise((answer) => {
     void navigator.locks.request(
-      "power-chat:sound",
+      `power-chat:sound:${turn}`,
       { ifAvailable: true },
       (lock) => {
         answer(lock !== null);
@@ -122,9 +137,9 @@ function hold(ms: number): Promise<boolean> {
 export const chimer = createChimer({
   hold,
   play: () => {
-    if (context && ready && !isPutAway()) {
-      playSound(context, soundSettings.get().name);
-    }
+    const { on, name } = soundSettings.get();
+    if (!on || isPutAway()) return;
+    void wake().then((awake) => awake && playSound(awake, name));
   },
 });
 
