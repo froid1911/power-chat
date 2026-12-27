@@ -24,7 +24,7 @@ const { OutgoingDetails } = await import("./OutgoingDetails.js");
 const { OutgoingForm } = await import("./OutgoingForm.js");
 const { ServiceProfile } = await import("./ServiceProfile.js");
 const { KeyUses } = await import("./ServiceKeys.js");
-const { serviceHint, servicesIn, suggestServices } =
+const { readsAlongHint, serviceHint, servicesIn, suggestServices } =
   await import("../lib/bot-directory.js");
 
 const nothing = () => undefined;
@@ -257,6 +257,43 @@ it("has an offer first in the list, for whom it is", () => {
   expect(list(TOM)).toContain("Its program isn't asking for messages");
 });
 
+describe("reading along", () => {
+  const reading = (more: Partial<OutgoingWebhook> = {}) =>
+    bot({ readsAlongIn: [], ...more });
+  it("is offered to its owner for each of its channels, and off", () => {
+    const text = page(reading());
+    expect(text).toContain("Reading along");
+    expect(text.match(/Let it read along/g)).toHaveLength(2);
+    expect(text).not.toContain("Reads along in");
+    // Nobody else switches it on, and all administrators see where it is.
+    const seen = page(reading({ ...theirs, readsAlongIn: ["general"] }));
+    expect(seen).not.toContain("Let it read along");
+    expect(seen).toMatch(/Reads along in\s+general/);
+    // An older server knows nothing of it.
+    expect(page(before())).not.toContain("Reading along");
+  });
+  it("can be stopped where it is on, and waits while the bot is paused", () => {
+    const on = reading({ readsAlongIn: ["general"] });
+    expect(page(on)).toMatch(/general\s+Reads along\s+Stop/);
+    const paused = { ...on, paused: true, standing: "PAUSED" as const };
+    expect(page(paused)).toContain("Reads along once it isn't paused");
+  });
+  it("isn't offered where nobody can be sure who writes, or it is closed", () => {
+    const text = page(reading(), { provesPeople: false });
+    expect(text).toContain("no bot can read along here");
+    expect(text).not.toContain("Let it read along");
+    const quiet = page(reading({ quietChannelIds: ["general"] }));
+    expect(quiet.match(/Let it read along/g)).toHaveLength(1);
+    expect(quiet).toContain("Closed to it now");
+  });
+  it("ends with another owner, which both are told", () => {
+    const offered = { ...theirs, offeredTo: TOM, readsAlongIn: ["general"] };
+    expect(page(reading(offered))).toContain(
+      "It no longer reads along anywhere, until you let it.",
+    );
+  });
+});
+
 describe("for members", () => {
   const fleet = (more: Partial<ServiceBot> = {}): ServiceBot => ({
     ...{ kind: "SERVICE", id: "webhook:o1", name: "Fleet", handle: "fleet" },
@@ -287,6 +324,43 @@ describe("for members", () => {
     expect(card({ on: false, change: nothing })).toContain(
       "Quiet in this channel",
     );
+  });
+  it("sees at any time which bots read along, and who runs them", () => {
+    const reads = fleet({ readsAlongIn: ["general"] });
+    const pushes = fleet({
+      ...{ id: "webhook:o2", name: "Scout", handle: "scout", isPulled: false },
+      ...{ textsGoTo: "scout.example", readsAlongIn: ["general", "plans"] },
+    });
+    const line = (bots: ServiceBot[], channelId = "general", meId = TOM) =>
+      readsAlongHint(bots, channelId, meId);
+    expect(line([reads])).toBe(
+      "Fleet reads along: what people write here goes to a program that Ana runs.",
+    );
+    expect(line([reads], "general", ANA)).toContain("a program that you run.");
+    expect(line([reads, pushes])).toBe(
+      "2 bots read along, and get what people write here: Fleet (a program that Ana runs); Scout (scout.example, which Ana runs).",
+    );
+    expect(line([reads, pushes], "plans")).toMatch(/^Scout reads along/);
+    expect(line([fleet(), fleet({ readsAlongIn: [] })])).toBeNull();
+    // It gets this one, although it isn't written to it.
+    const inside = (of: ServiceBot) =>
+      serviceHint("ask @fleet about it", null, [of], "general", TOM);
+    expect(inside(fleet())?.text).toContain("only gets messages that begin");
+    expect(inside(reads)).toBeNull();
+    const card = (of: ServiceBot) =>
+      words(
+        <ServiceProfile
+          bot={of}
+          state={state}
+          meId={TOM}
+          onAsk={null}
+          quiet={null}
+        />,
+      );
+    expect(card(reads)).toContain("reads along in #general");
+    expect(card(reads)).toContain("every message that people write there");
+    expect(card(reads)).not.toContain("doesn't read along");
+    expect(card(fleet())).toContain("It doesn't read along.");
   });
   it("offers none in a channel that is closed to it, and says why", () => {
     const quiet = fleet({ quietChannelIds: ["general"] });

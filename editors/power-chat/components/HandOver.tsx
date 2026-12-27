@@ -23,6 +23,17 @@ type Props = Pick<PageProps, "me" | "api" | "serverId" | "busy"> & {
 /** What becomes of what the old owner has. `whose` is who accepts. */
 function what(webhook: OutgoingWebhook, isForMe: boolean): string {
   const makes = isForMe ? "you make" : "they make";
+  const reads = webhook.readsAlongIn?.length
+    ? ` It no longer reads along anywhere, until ${isForMe ? "you let" : "they let"} it.`
+    : "";
+  return whatElse(webhook, isForMe, makes) + reads;
+}
+
+function whatElse(
+  webhook: OutgoingWebhook,
+  isForMe: boolean,
+  makes: string,
+): string {
   return isFetched(webhook)
     ? `Its keys end, and so do the addresses for answers. Messages that still wait end with a note in the chat. It works again once ${makes} a key for a program of ${isForMe ? "your" : "their"} own.`
     : `Its messages go on to the same address, ${webhook.host || "which it doesn't have yet"}, ${webhook.hasSecret ? "with the same secret, " : ""}and what waits is still sent there. Answers to earlier messages still come in. Its keys end, so ${makes} new ones where they are needed.`;
@@ -98,7 +109,7 @@ export function TakeOver({
         className="bg-[var(--pc-raised)] text-[var(--pc-text)]! pointer-coarse:min-h-11"
         confirm="Take the bot over"
         busy={busy}
-        question="Its address, secret, keys and rights are wiped, and the addresses for answers end. Messages that still wait end with a note in the chat. Its name, its channels and what it wrote stay. It is paused until you have set it up."
+        question="Its address, secret, keys and rights are wiped, and the addresses for answers end. Messages that still wait end with a note in the chat. Its name, its channels and what it wrote stay. It no longer reads along anywhere, and it is paused until you have set it up."
         onConfirm={() =>
           void change(() =>
             api.services.take(serverId, me.id, webhook.id, "OWNER_GONE"),

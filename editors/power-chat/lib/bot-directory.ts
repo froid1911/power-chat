@@ -53,6 +53,8 @@ export type ServiceBot = AnyBot & {
   quietChannelIds?: string[];
   /** Those that became private: closed until its owner allows them. */
   turnedPrivateIds?: string[];
+  /** Where it gets all that people write, and not only what is meant for it. */
+  readsAlongIn?: string[];
   /** The chat doesn't list it for the person looking: only its messages do. */
   isUnlisted?: true;
   /** As above, and which services listen couldn't be read yet: this one may. */
@@ -233,6 +235,7 @@ const inSettings = (
   channelIds: service.channelIds,
   textsGoTo: service.host,
   who: service.who,
+  readsAlongIn: service.standing === "ON" ? service.readsAlongIn : [],
 });
 
 // ── finding one ───────────────────────────────────────────────────────────
@@ -333,6 +336,28 @@ export const placeOf = (bot: ServiceBot, meId: string): string =>
   bot.isPulled
     ? `a program${runBy(bot, meId).replace(", which", " that")}`
     : `${bot.textsGoTo ?? "a service outside this chat"}${runBy(bot, meId)}`;
+
+/** Whether it gets all that people write in a channel. */
+export const readsAlongIn = (bot: KnownBot, channelId: string): boolean =>
+  bot.kind === "SERVICE" && !!bot.readsAlongIn?.includes(channelId);
+
+/** What everyone in a channel has to know before they write; null for no one. */
+export function readsAlongHint(
+  bots: readonly KnownBot[],
+  channelId: string,
+  meId: string,
+): string | null {
+  const reading = bots.filter(
+    (bot): bot is ServiceBot =>
+      bot.kind === "SERVICE" && readsAlongIn(bot, channelId),
+  );
+  if (reading.length === 0) return null;
+  const [bot] = reading;
+  if (reading.length === 1)
+    return `${bot.name} reads along: what people write here goes to ${placeOf(bot, meId)}.`;
+  const all = reading.map((one) => `${one.name} (${placeOf(one, meId)})`);
+  return `${reading.length} bots read along, and get what people write here: ${all.join("; ")}.`;
+}
 
 /** Whom it takes messages of, for somebody it doesn't take any of. */
 export function onlyFor({ who, name, ownerName }: ServiceBot): string {
@@ -436,7 +461,8 @@ export function serviceHint(
   const named = servicesIn(services, channelId).find(
     ({ handle, mayAsk }) => mayAsk && handle !== null && inside.has(handle),
   );
-  return named
+  // It does get this one, too, as the line about reading along says.
+  return named && !readsAlongIn(named, channelId)
     ? stays(
         `${named.name} only gets messages that begin with @${named.handle}.`,
       )

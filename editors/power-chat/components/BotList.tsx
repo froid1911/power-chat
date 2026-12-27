@@ -288,6 +288,11 @@ function ServiceRow({
                 ? "Its program is asking for messages"
                 : "Its program isn't asking for messages"}
           </span>
+          {!!service.readsAlongIn?.length && (
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              Reads along {placesOf(service.readsAlongIn, state).toLowerCase()}
+            </span>
+          )}
         </Facts>
         <Aside>
           {lastAt ? (

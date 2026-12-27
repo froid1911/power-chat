@@ -166,6 +166,15 @@ describe("the member list", () => {
       bots,
       <MemberList state={state} presence={[]} channel={channel} bots={bots} />,
     );
+  it("says which of them read along in the channel that is open", async () => {
+    const reads = fleet({ readsAlongIn: ["general"] });
+    const open = (id: string) =>
+      ({ id, name: id }) as Parameters<typeof list>[1];
+    const READS = "Reads along here";
+    expect(words(await list([reads], open("general")))).toContain(READS);
+    expect(words(await list([reads], open("plans")))).not.toContain(READS);
+    expect(words(await list([fleet()], open("general")))).not.toContain(READS);
+  });
   it("has one heading for both kinds, in the order of their names", async () => {
     const html = words(await list([zoe, fleet()]));
     expect(html).toContain("Bots, 2");

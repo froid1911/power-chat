@@ -38,6 +38,9 @@ export function ServiceProfile({
   const quietIn = channels
     .filter((c) => bot.quietChannelIds?.includes(c.id))
     .map((c) => `#${c.name}`);
+  const reading = channels
+    .filter((c) => bot.readsAlongIn?.includes(c.id))
+    .map((c) => `#${c.name}`);
   const rows: Array<[string, string | null]> = [
     ["Run by", mine ? "You" : bot.ownerName],
     [
@@ -68,6 +71,13 @@ export function ServiceProfile({
             </>
           )}
           .
+          {reading.length > 0 && (
+            <>
+              {" "}
+              It <strong>reads along in {reading.join(", ")}</strong>: every
+              message that people write there goes to the same place.
+            </>
+          )}
         </p>
       </div>
       <div className="mt-3 space-y-3 rounded-xl bg-[var(--pc-chat)] p-3 text-[13.5px]">
@@ -80,8 +90,10 @@ export function ServiceProfile({
         )}
         <p>
           It gets messages that begin with <b>@{bot.handle}</b> and what people
-          reply in such a talk, with the message they reply to. It doesn't read
-          along.
+          reply in such a talk, with the message they reply to.{" "}
+          {reading.length > 0
+            ? "Where it reads along, it also gets all else that people write."
+            : "It doesn't read along."}
         </p>
         <dl className="space-y-1.5">
           {rows.map(([label, value]) => (

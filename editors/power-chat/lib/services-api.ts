@@ -74,6 +74,8 @@ export type OutgoingWebhook = {
   hasOwner?: boolean;
   /** Stands for its settings as they are here. */
   mark?: string;
+  /** Where its owner lets it read along, also while it is paused. */
+  readsAlongIn?: string[];
 };
 /** What is left out stays as it is. */
 export type OutgoingInput = Partial<
@@ -99,6 +101,16 @@ export type OutgoingInput = Partial<
     secret: string;
   }
 >;
+/** Something it got without being asked to: a message that it read along. */
+export type OutgoingEvent = {
+  id: string;
+  at: string;
+  result: OutgoingResult;
+  status: number | null;
+  reason: string | null;
+  channelId: string;
+  messageId: string;
+};
 export type OutgoingDelivery = {
   id: string;
   at: string;
@@ -156,9 +168,9 @@ const LISTED =
   "kind id name color picture handle purpose owner ownerName awake awayWhy mayAsk channelIds textsGoTo who examples directMessages quietChannelIds apps modelName";
 const KEY = "id hint madeAt lastUsedAt";
 /** Of a webhook, and of the settings, from a server that has keys. */
-const WITH_KEYS = ` via scopes keys { ${KEY} } isAsking quietChannelIds turnedPrivateIds offeredTo offeredToName hasOwner mark`;
+const WITH_KEYS = ` via scopes keys { ${KEY} } isAsking quietChannelIds turnedPrivateIds offeredTo offeredToName hasOwner mark readsAlongIn`;
 const KEYS_THERE = " keysAvailable callsAt";
-const LISTED_NEWER = " isPulled turnedPrivateIds";
+const LISTED_NEWER = " isPulled turnedPrivateIds readsAlongIn";
 const HERE = "id name color picture word host who mayUse ownerName";
 /** Asked for where the server has it. */
 const PURPOSE = " purpose";
@@ -404,6 +416,39 @@ export class ServicesApi {
       );
       return now;
     });
+  }
+
+  /**
+   * Lets it read along in a channel, or ends that. `isPrivate` is how its
+   * owner sees the channel: if that changed, the server says so.
+   */
+  async readAlong(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+    channelId: string,
+    { on, isPrivate }: { on: boolean; isPrivate: boolean },
+  ): Promise<OutgoingWebhook> {
+    return this.withFields(async (fields) => {
+      const { now } = await this.chat.call<{ now: OutgoingWebhook }>(
+        `mutation($serverId:String!,$userId:String!,$webhookId:String!,$channelId:String!,$on:Boolean!,$isPrivate:Boolean!){ now: powerChatReadAlongOutgoingWebhook(serverId:$serverId,userId:$userId,webhookId:$webhookId,channelId:$channelId,on:$on,isPrivate:$isPrivate){ ${fields} } }`,
+        { serverId, userId, webhookId, channelId, on, isPrivate },
+      );
+      return now;
+    });
+  }
+
+  /** What it read along lately, the newest first, without what it said. */
+  async events(
+    serverId: string,
+    userId: string,
+    webhookId: string,
+  ): Promise<OutgoingEvent[]> {
+    const { events } = await this.chat.call<{ events: OutgoingEvent[] }>(
+      `query($serverId:String!,$userId:String!,$webhookId:String!){ events: powerChatOutgoingEvents(serverId:$serverId,userId:$userId,webhookId:$webhookId){ id at result status reason channelId messageId } }`,
+      { serverId, userId, webhookId },
+    );
+    return events;
   }
 
   /** Has it be quiet in a channel, or answer there again. */

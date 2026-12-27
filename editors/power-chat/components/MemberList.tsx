@@ -4,6 +4,7 @@ import type { PresenceUser } from "../lib/api.js";
 import {
   type KnownBot,
   placeOf,
+  readsAlongIn,
   type ServiceBot,
 } from "../lib/bot-directory.js";
 import {
@@ -17,6 +18,8 @@ import { shortWallet } from "../lib/names.js";
 import { ShareIcon, SpeakerIcon } from "./icons.js";
 import { PersonButton } from "./ProfileCard.js";
 import { AuthorBadge, Avatar } from "./ui.js";
+
+const READS = "Reads along here";
 
 type Group = { label: string; color?: string; rows: Row[] };
 type Row =
@@ -89,7 +92,12 @@ export const MemberList = memo(function MemberList({
                 .map((row) => (
                   <li key={row.id}>
                     {row.is === "SERVICE" ? (
-                      <ServiceRow bot={row.bot} />
+                      <ServiceRow
+                        bot={row.bot}
+                        isReading={
+                          !!channel && readsAlongIn(row.bot, channel.id)
+                        }
+                      />
                     ) : (
                       <MemberRow
                         member={row.member}
@@ -155,7 +163,14 @@ const MemberRow = memo(function MemberRow({
   );
 });
 
-function ServiceRow({ bot }: { bot: ServiceBot }) {
+function ServiceRow({
+  bot,
+  isReading,
+}: {
+  bot: ServiceBot;
+  /** It gets all that people write in the channel that is open. */
+  isReading: boolean;
+}) {
   const goes = bot.isPulled
     ? `Goes to ${placeOf(bot, "")}`
     : bot.textsGoTo && `Goes to ${bot.textsGoTo}`;
@@ -163,10 +178,17 @@ function ServiceRow({ bot }: { bot: ServiceBot }) {
     <Someone
       person={bot}
       picture={bot.picture}
-      title={[bot.name, bot.purpose, goes].filter(Boolean).join(" · ")}
+      title={[bot.name, isReading && READS, bot.purpose, goes]
+        .filter(Boolean)
+        .join(" · ")}
       awake={bot.awake}
       isOn={bot.awake}
     >
+      {isReading && (
+        <span className="block truncate text-[12px] font-medium text-[var(--pc-amber)]">
+          {READS}
+        </span>
+      )}
       <span className="block truncate text-[12px] text-[var(--pc-text-3)] empty:hidden!">
         {bot.purpose}
       </span>

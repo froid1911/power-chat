@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   OutgoingDelivery,
+  OutgoingEvent,
   OutgoingKeyUse,
   OutgoingSettings,
   OutgoingWebhook,
@@ -25,6 +26,7 @@ import { ChevronIcon } from "./icons.js";
 import { HandOver, Offered, TakeOver } from "./HandOver.js";
 import { NoAnswers } from "./OutgoingForm.js";
 import { OutgoingGuide } from "./OutgoingGuide.js";
+import { ReadingAlong } from "./ReadingAlong.js";
 import { ServiceChannels } from "./ServiceChannels.js";
 import { askingText, KeyUses, ServiceKeys } from "./ServiceKeys.js";
 import {
@@ -39,6 +41,8 @@ import { WebhookHead } from "./WebhookHead.js";
 import { ChannelName, Doing } from "./webhook-parts.js";
 
 const AGAIN_MS = 5000;
+/** The rest would only be more of the same. */
+const MOST_EVENTS = 10;
 
 export function OutgoingDetails({
   state,
@@ -49,7 +53,7 @@ export function OutgoingDetails({
   busy,
   openMessage,
   webhook,
-  settings: { hasPublicAddress, keysAvailable = false, callsAt },
+  settings: { provesPeople, hasPublicAddress, keysAvailable = false, callsAt },
   made,
   guide,
   onGuide,
@@ -78,17 +82,21 @@ export function OutgoingDetails({
     null,
   );
   const [uses, setUses] = useState<OutgoingKeyUse[] | null>(null);
+  const [events, setEvents] = useState<OutgoingEvent[]>([]);
   const hasKeys = webhook.keys !== undefined;
+  const canRead = webhook.readsAlongIn !== undefined;
   const load = useCallback(
     () =>
       Promise.all([
         api.services.deliveries(serverId, me.id, id),
         hasKeys ? api.services.keyUses(serverId, me.id, id) : null,
-      ]).then(([deliveries, uses]) => {
+        canRead ? api.services.events(serverId, me.id, id) : [],
+      ]).then(([deliveries, uses, events]) => {
         setDeliveries(deliveries);
         setUses(uses);
+        setEvents(events);
       }),
-    [api, serverId, me.id, id, hasKeys],
+    [api, serverId, me.id, id, hasKeys, canRead],
   );
   useEffect(() => {
     // Through `run`, so that the reason shows.
@@ -254,6 +262,23 @@ export function OutgoingDetails({
         )}
       </section>
 
+      {canRead && isMine && (
+        <ReadingAlong {...shared} state={state} provesPeople={provesPeople} />
+      )}
+      {events.length > 0 && (
+        <section>
+          <Heading>Last messages it read along</Heading>
+          <Note>Each is tried once. The chat is told nothing of it.</Note>
+          <Deliveries
+            state={state}
+            deliveries={events.slice(0, MOST_EVENTS).map((event) => ({
+              ...event,
+              ...{ tries: 1, authorName: null },
+            }))}
+          />
+        </section>
+      )}
+
       {isMine && keysAvailable && <HandOver {...shared} state={state} />}
 
       <Confirm
@@ -289,6 +314,7 @@ function Facts({
     isMine,
     answers,
     madeBy,
+    readsAlongIn,
   } = webhook;
   const fetches = isFetched(webhook);
   const names = [
@@ -327,6 +353,15 @@ function Facts({
           ))}
         </span>
       ),
+    ...(!!readsAlongIn?.length && {
+      "Reads along in": (
+        <span className="flex flex-wrap gap-x-3">
+          {readsAlongIn.map((id) => (
+            <ChannelName key={id} state={state} id={id} />
+          ))}
+        </span>
+      ),
+    }),
     "Who may ask it":
       who === "EVERYONE"
         ? WHO.EVERYONE

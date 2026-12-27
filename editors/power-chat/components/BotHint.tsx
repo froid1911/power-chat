@@ -1,10 +1,14 @@
 /**
- * Above the box: that what is written goes to somebody's service, or why the
+ * Above the box: which bots read along in the channel, that what is written goes to somebody's service, or why the
  * bot that someone writes to won't answer here.
  */
 import { useState } from "react";
 import type { BotFace, ChatMessage } from "../lib/api.js";
-import { type ServiceBot, serviceHint } from "../lib/bot-directory.js";
+import {
+  readsAlongHint,
+  type ServiceBot,
+  serviceHint,
+} from "../lib/bot-directory.js";
 import { botIdOf, isBot, botsMentioned, obstacleOf } from "../lib/bots.js";
 import { useBotsHere, useChat } from "../lib/chat.js";
 import { useBotFaces } from "../lib/profiles.js";
@@ -12,15 +16,7 @@ import { webhookIdOf } from "../lib/webhooks.js";
 import { can, type Channel, type ServerState } from "../lib/server.js";
 import { ShareIcon } from "./icons.js";
 
-export function BotHint({
-  text,
-  replyTo,
-  state,
-  channel,
-  groupId,
-  talkWith,
-  notify,
-}: {
+type Props = {
   /** What is being written. */
   text: string;
   /** The message it replies to. */
@@ -32,7 +28,38 @@ export function BotHint({
   /** The other one in it. */
   talkWith: string | null;
   notify: (text: string) => void;
-}) {
+};
+
+export function BotHint(props: Props) {
+  const { me } = useChat();
+  const here = useBotsHere();
+  // It is there before anybody writes, and stays: a note scrolls away.
+  const reading =
+    props.channel && readsAlongHint(here, props.channel.id, me.id);
+  return (
+    <>
+      {reading && (
+        <div role="note" className={LINE}>
+          <ShareIcon size={15} className="shrink-0 text-[var(--pc-amber)]" />
+          <span className="min-w-0 flex-1 py-1 [overflow-wrap:anywhere]">
+            {reading}
+          </span>
+        </div>
+      )}
+      <WhileWriting {...props} />
+    </>
+  );
+}
+
+function WhileWriting({
+  text,
+  replyTo,
+  state,
+  channel,
+  groupId,
+  talkWith,
+  notify,
+}: Props) {
   const { me } = useChat();
   const faces = useBotFaces();
   const here = useBotsHere();
