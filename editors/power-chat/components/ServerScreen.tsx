@@ -2,7 +2,7 @@
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { generateId } from "document-model";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChatApiError, type PushSettings } from "../lib/api.js";
+import type { PushSettings } from "../lib/api.js";
 import {
   hearInTalk,
   useChat,
@@ -27,8 +27,7 @@ import {
   useTalks,
   useTalksCatchingUp,
 } from "../lib/use-talks.js";
-import { mentionHandle, mentions } from "../lib/mentions.js";
-import { botIdOf, isBot } from "../lib/bots.js";
+import { mentions } from "../lib/mentions.js";
 import { prompts } from "../lib/prompts.js";
 import { useBotLogin } from "../lib/use-bot-login.js";
 import { nameProblem } from "../lib/names.js";
@@ -52,9 +51,7 @@ import type { News } from "../lib/news.js";
 import { usePushHere, usePushRenewal } from "../lib/push-browser.js";
 import { unreadStore, useUnread } from "../lib/unread.js";
 import { mayTalk, showing, useReturn, useWhere } from "../lib/where.js";
-import { type Me } from "../lib/identity.js";
 import {
-  useBotFaces,
   useFormerNames,
   useOwnProfile,
   usePictures,
@@ -63,7 +60,6 @@ import {
 } from "../lib/profiles.js";
 import {
   can,
-  canPostIn,
   channelLevel,
   visibleChannels,
   type Channel,
@@ -85,14 +81,17 @@ import { ScaleLab } from "./ScaleLab.js";
 import { SearchPanel } from "./SearchPanel.js";
 import { Returning } from "./Returning.js";
 import { VoiceStage } from "./VoiceStage.js";
-import { KeptOut, type Refused } from "./KeptOut.js";
-import { ProfileCard, ShowProfile, type ShownProfile } from "./ProfileCard.js";
+import { KeptOut } from "./KeptOut.js";
+import { PersonCard } from "./PersonCard.js";
+import { ShowProfile, type ShownProfile } from "./ProfileCard.js";
 import { StartTalkDialog, TalkList, TalkView } from "./Talks.js";
 import { ServerSettings } from "./ServerSettings.js";
 import { useDoor } from "../lib/use-door.js";
+import { useMembership } from "../lib/use-membership.js";
+import { useReadMarks } from "../lib/use-read-marks.js";
+import { useToasts } from "../lib/use-toasts.js";
+import { Toasts } from "./Toasts.js";
 import { useStored } from "../lib/use-stored.js";
-
-type Toast = { id: number; text: string; good: boolean };
 
 export function ServerScreen({
   name,
@@ -114,7 +113,7 @@ export function ServerScreen({
   onSaveProfile: (name: string, color: string) => void;
   onSignIn: () => void;
 }) {
-  const { api, me, serverId, features, bots } = useChat();
+  const { api, me, serverId, features } = useChat();
   useCourier(api, me.id);
   // Where this person was in this chat last time, and is now.
   const [here, way] = useWhere(serverId, me.id);
@@ -157,9 +156,8 @@ export function ServerScreen({
   const drivePath = drivePathOf(window.location.pathname);
   usePushRenewal(api, serverId, address, pushDrive, drivePath);
   const { here: pushHere } = usePushHere(api, serverId, address);
-  const [toasts, setToasts] = useState<Toast[]>([]);
+  const { toasts, toast } = useToasts();
   const [lastPageMs, setLastPageMs] = useState<number | null>(null);
-  const joining = useRef(false);
 
   // Private channels you're not on are left out, as the API leaves them out.
   const hasVoice = features?.voice ?? false;
@@ -231,55 +229,8 @@ export function ServerScreen({
     [chatHere],
   );
 
-  // The open channel is read while someone uses the window: when it opens,
-  // and when they are back with something new in it. One that merely shows
-  // may stand on a desk where nobody is, and their phone would stay silent.
   const active = useActive();
-  // Counted for a muted channel too: it is read all the same.
-  const openHasNews = !!counts?.channels.some(
-    (c) => c.channelId === openChannelId && c.unread > 0,
-  );
-  useEffect(() => {
-    if (openChannelId && active) markRead(openChannelId);
-  }, [openChannelId, active, markRead]);
-  useEffect(() => {
-    if (openChannelId && openHasNews && active) markRead(openChannelId);
-  }, [openChannelId, openHasNews, active, markRead]);
-
-  // Messages arriving in the open channel are read as they show, a moment
-  // later, in one request for a burst.
-  const pendingRead = useRef<{
-    channelId: string;
-    at: string;
-    timer: ReturnType<typeof setTimeout>;
-  } | null>(null);
-  const readSoon = useCallback(
-    (channelId: string, at: string) => {
-      const pending = pendingRead.current;
-      if (pending) clearTimeout(pending.timer);
-      if (pending && pending.channelId !== channelId) {
-        markRead(pending.channelId, pending.at);
-      }
-      pendingRead.current = {
-        channelId,
-        at,
-        timer: setTimeout(() => {
-          pendingRead.current = null;
-          markRead(channelId, at);
-        }, 1500),
-      };
-    },
-    [markRead],
-  );
-  useEffect(
-    () => () => {
-      const pending = pendingRead.current;
-      if (!pending) return;
-      clearTimeout(pending.timer);
-      markRead(pending.channelId, pending.at);
-    },
-    [markRead],
-  );
+  const readSoon = useReadMarks({ counts, openChannelId, active, markRead });
 
   const [startingTalk, setStartingTalk] = useState(false);
   const [card, setCard] = useState<ShownProfile | null>(null);
@@ -306,45 +257,10 @@ export function ServerScreen({
     openTalk(id);
     return id;
   };
-  // A bot's card can silence it in the channel that is open. Whoever writes
-  // there may; to let it answer again is for administrators.
-  const cardFace = useBotFaces().get(card?.person.id ?? "");
-  const cardQuiet = (() => {
-    if (!cardFace || !channel || talk || waiting) return null;
-    const on = cardFace.quietChannelIds.includes(channel.id);
-    if (!cardFace.channelIds.includes(channel.id)) return null;
-    if (
-      !(on
-        ? can(state, me.id, "ADMINISTRATOR")
-        : canPostIn(state, me.id, channel))
-    )
-      return null;
-    return {
-      on,
-      change: (quiet: boolean) =>
-        void api
-          .quietBot(serverId, botIdOf(cardFace.id), channel.id, quiet)
-          .then(() => bots.look(serverId))
-          .catch((e: Error) => toast(e.message)),
-    };
-  })();
   const directWith = (userId: string | undefined) =>
     talks?.find(
       (t) => t.kind === "DIRECT" && otherIn(t, me.id)?.userId === userId,
     );
-  /** Opens the direct conversation with whom the card is about. */
-  const cardId = card?.person.id;
-  const cardTalk = directWith(cardId);
-  const openDirect = cardTalk
-    ? async () => {
-        openTalk(cardTalk.id);
-        return cardTalk.id;
-      }
-    : cardId && state.members.some((m) => m.id === cardId)
-      ? () => startTalk([cardId], null)
-      : // They left.
-        null;
-
   // Calls in them, which also ring while Connect shows another app.
   const pictures = usePictures();
   const voiceHere = canTalk && hasVoice;
@@ -509,14 +425,6 @@ export function ServerScreen({
     profileOpen && profile?.fromRenown ? me.id : null,
   );
 
-  const toast = useCallback((text: string, good = false) => {
-    const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev.slice(-2), { id, text, good }]);
-    setTimeout(
-      () => setToasts((prev) => prev.filter((t) => t.id !== id)),
-      4500,
-    );
-  }, []);
   /** Changes the address, without a step in the history. */
   const readdress = (change: (href: string) => string) => {
     router.history.replace(change(router.history.location.href));
@@ -537,72 +445,20 @@ export function ServerScreen({
     botReturned();
   };
 
-  /** Joins, or with `update` changes the profile of a member. */
-  const join = useCallback(
-    (
-      profile: Me,
-      update: boolean,
-      /** Told whether the server lets this person in. */
-      onDoor?: (refused: Refused | null) => void,
-    ) =>
-      api
-        .join(serverId, profile, update)
-        .then(() => {
-          onDoor?.(null);
-          onRefresh();
-        })
-        .catch((e: Error) => {
-          const code = e instanceof ChatApiError ? e.code : undefined;
-          if (onDoor && (code === "BANNED" || code === "MEMBERS_ONLY")) {
-            onDoor(code);
-          } else if (e instanceof ChatApiError && e.code === "NAME_TAKEN") {
-            setNameError(e.message.replace(/\s*Pick another name\.?$/, ""));
-            setProfileOpen(true);
-          } else toast(`Couldn't ${update ? "save" : "join"}: ${e.message}`);
-        }),
-    [api, serverId, onRefresh, toast],
-  );
-  // Join the first time this person opens the server. A member's profile is
-  // the server's: a device that differs takes it over and never writes its own.
   const isMember = state.members.some((m) => m.id === me.id);
-  // A member asks too, each time the server changed: they may be banned now,
-  // or guests no longer wanted.
-  const [refused, setRefused] = useState<Refused | null>(null);
-  const [knocks, setKnocks] = useState(0);
-  const knocking = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (knocking.current) clearTimeout(knocking.current);
-    },
-    [],
-  );
-  /** Not everyone at once, when a change reaches a full room. */
-  const knock = useCallback((within: number) => {
-    knocking.current ??= setTimeout(() => {
-      knocking.current = null;
-      setKnocks((n) => n + 1);
-    }, Math.random() * within);
+  const nameTaken = useCallback((why: string) => {
+    setNameError(why);
+    setProfileOpen(true);
   }, []);
-  const knocked = useRef(0);
-  useEffect(() => {
-    if (joining.current) return;
-    joining.current = true;
-    knocked.current = knocks;
-    const enter = isMember
-      ? api.join(serverId, me, false)
-      : join(me, false, setRefused);
-    void enter
-      .then(() => isMember && setRefused(null))
-      .catch((e: ChatApiError) => {
-        if (e.code === "BANNED" || e.code === "MEMBERS_ONLY")
-          setRefused(e.code);
-      })
-      .finally(() => {
-        joining.current = false;
-        // Something changed while asking.
-        setKnocks((n) => (n === knocked.current ? n : n + 1));
-      });
-  }, [api, serverId, me, isMember, join, knocks]);
+  const { join, refused, knock } = useMembership({
+    api,
+    serverId,
+    me,
+    isMember,
+    onRefresh,
+    onNameTaken: nameTaken,
+    toast,
+  });
 
   useChatEvents((event) => {
     if (event.kind === "SERVER_UPDATED") {
@@ -1036,53 +892,25 @@ export function ServerScreen({
         />
       )}
       {card && (
-        <ProfileCard
+        <PersonCard
           key={card.person.id}
-          profile={card}
+          card={card}
           state={state}
           presence={presence}
-          me={me}
           checksIdentity={checksIdentity}
-          canWrite={canTalk}
-          onClose={closeCard}
+          canTalk={canTalk}
+          talk={talk ?? null}
+          channel={talk || waiting ? undefined : channel}
+          callPlace={callPlace}
+          directWith={directWith}
+          onTalk={openTalk}
+          onStartTalk={(userId) => startTalk([userId], null)}
           onEdit={() => {
             closeCard();
             setProfileOpen(true);
           }}
-          onMessage={
-            openDirect &&
-            (() => {
-              closeCard();
-              void openDirect().catch((e: Error) => toast(e.message));
-            })
-          }
-          onAsk={
-            !isBot(card.person.id) || !prompts.ready()
-              ? null
-              : (question) => {
-                  const { id, name } = card.person;
-                  closeCard();
-                  const alone = talk && otherIn(talk, me.id)?.userId === id;
-                  const now = state.members.find((m) => m.id === id)?.name;
-                  prompts.put(
-                    alone
-                      ? question
-                      : `@${mentionHandle(now ?? name)} ${question}`,
-                  );
-                }
-          }
-          quiet={cardQuiet}
-          onCall={
-            openDirect && callPlace && !isBot(card.person.id)
-              ? (video) => {
-                  const title = card.person.name;
-                  closeCard();
-                  void openDirect()
-                    .then((id) => calls.call(callPlace, { id, title }, video))
-                    .catch((e: Error) => toast(e.message));
-                }
-              : null
-          }
+          onClose={closeCard}
+          toast={toast}
         />
       )}
       {addingChannel !== undefined && (
@@ -1209,23 +1037,7 @@ export function ServerScreen({
         />
       )}
 
-      <div
-        className="pointer-events-none absolute bottom-20 right-6 z-40 flex flex-col items-end gap-2"
-        aria-live="polite"
-      >
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`pc-panel-in pointer-events-auto max-w-sm rounded-lg border px-4 py-2.5 text-[14px] shadow-xl ${
-              t.good
-                ? "border-white/15 bg-[var(--pc-raised)]"
-                : "border-[var(--pc-danger)]/40 bg-[#2b1d2a]"
-            }`}
-          >
-            {t.text}
-          </div>
-        ))}
-      </div>
+      <Toasts toasts={toasts} />
     </div>
   );
   return (
