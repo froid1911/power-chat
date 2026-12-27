@@ -27,6 +27,9 @@ import { MessageStore } from "./messages/storing.js";
 import { Devices } from "./notices/devices.js";
 import { Telling } from "./notices/telling.js";
 import { Unread } from "./notices/unread.js";
+import { VoiceRooms } from "./rooms/voice-rooms.js";
+import { Ringing } from "./rooms/ringing.js";
+import { BeingHere } from "./rooms/being-here.js";
 import { PowerChatApiSubgraph as Real } from "./index.js";
 
 /** Each part's name on the subgraph, its class, and its fields that tests use. */
@@ -57,6 +60,9 @@ const PARTS = {
   devices: [Devices, "pushService"],
   telling: [Telling, "pushSender"],
   unread: [Unread],
+  voice: [VoiceRooms, "voiceCheck", "voiceCheckAgain"],
+  ringing: [Ringing, "calls", "callNotes", "callPush"],
+  here: [BeingHere],
   // <list>
 } as const;
 

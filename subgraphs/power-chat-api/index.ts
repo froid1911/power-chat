@@ -29,12 +29,7 @@ import { Meeting } from "../../document-models/meeting/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import { driveIconToSet } from "../../editors/power-chat/kit/app-icon.js";
 import { APP_VERSION } from "../../editors/power-chat/lib/app-version.js";
-import {
-  CALL_STARTED,
-  callEnded,
-  callNoteId,
-  isCallNote,
-} from "../../editors/power-chat/lib/call-note.js";
+import { isCallNote } from "../../editors/power-chat/lib/call-note.js";
 import { chatLinkIn, linksIn } from "../../editors/power-chat/lib/links-in.js";
 import {
   ARCHIVE_DRIVE_SLUG,
@@ -81,11 +76,9 @@ import { isBefore, isOnPage, pageOf, searchOf } from "./bots/reading.js";
 import { BOTS_NAMESPACE, type BotsDB, setUpBots } from "./bots/store.js";
 import { OPEN } from "./bots/task-store.js";
 import { type ChatEvent, publish, subscribe } from "./bus.js";
-import { type Call, CallBook, CallPush } from "./calls.js";
 import { computerRoutes } from "./computers/routes.js";
 import {
   blocksOf,
-  callChannelOf,
   closeConversation,
   closedBy,
   CONVERSATION_TYPE,
@@ -99,17 +92,13 @@ import {
   openConversation,
   openedBy,
   setBlocked,
-  titleOf,
 } from "./conversations.js";
 import {
   activeWindows,
   cache,
   chimingDevices,
-  deviceKey,
-  livePresence,
   online,
   openWindows,
-  placeKey,
   told,
   withLock,
 } from "./core/cache.js";
@@ -189,7 +178,6 @@ import {
 import { type PinPlace, Pins, PINS_NAMESPACE, type PinsDB } from "./pins.js";
 import { ArchiveDrive } from "./places/archive-drive.js";
 import { Servers } from "./places/servers.js";
-import type { Presence } from "./presence.js";
 import {
   type Looked,
   looksUpLinks,
@@ -208,9 +196,7 @@ import { formerNames, rememberName } from "./profile-store.js";
 import { fetchPublic } from "./public-fetch.js";
 import { muteUntil, parseSubscription } from "./push-input.js";
 import {
-  endSubscription,
   type Level,
-  levelFor,
   LEVELS,
   mutedAmong,
   removeSubscription,
@@ -247,6 +233,9 @@ import {
   tryAgain,
 } from "./recording.js";
 import { addressName } from "./renown.js";
+import { BeingHere } from "./rooms/being-here.js";
+import { Ringing } from "./rooms/ringing.js";
+import { VoiceRooms } from "./rooms/voice-rooms.js";
 import { runPage } from "./run-page.js";
 import {
   clamavConfig,
@@ -333,23 +322,13 @@ import {
   workflowOf,
 } from "./vault.js";
 import {
-  allRooms,
   callOf,
   CHECK_EVERY_MS,
-  checkRooms,
-  entryPass,
   isEmoji,
   liveKit,
-  MAX_IN_ROOM,
   Pace,
-  replaceRoom,
-  retiredRooms,
   roomOf,
-  setCall,
   voiceConfig,
-  voiceRight,
-  type VoiceRight,
-  type VoiceServer,
 } from "./voice.js";
 import {
   setUpWebhooks,
@@ -595,6 +574,57 @@ export class PowerChatApiSubgraph extends Subgraph {
     );
   }
 
+  get voice(): VoiceRooms {
+    return this.part(
+      "voice",
+      () =>
+        new VoiceRooms({
+          clientsOf: (request) => this.clientsOf(request),
+          authorizationService: this.authorizationService,
+          tables: this.tables,
+          callers: this.callers,
+          servers: this.servers,
+          access: this.access,
+          calls: () => this.ringing.calls,
+        }),
+    );
+  }
+
+  get ringing(): Ringing {
+    return this.part(
+      "ringing",
+      () =>
+        new Ringing({
+          clientsOf: (request) => this.clientsOf(request),
+          tables: this.tables,
+          servers: this.servers,
+          ownWriter: this.ownWriter,
+          finding: this.finding,
+          access: this.access,
+          entrance: this.entrance,
+          messages: this.messages,
+          devices: this.devices,
+          telling: this.telling,
+          lockouts: this.lockouts,
+        }),
+    );
+  }
+
+  get here(): BeingHere {
+    return this.part(
+      "here",
+      () =>
+        new BeingHere({
+          authorizationService: this.authorizationService,
+          callers: this.callers,
+          servers: this.servers,
+          access: this.access,
+          names: this.names,
+          ringing: this.ringing,
+        }),
+    );
+  }
+
   readonly door = new Door(async (serverId) => {
     const db = await this.tables.moderation();
     const [bans, guests] = await Promise.all([
@@ -672,7 +702,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           if (!(await this.lockouts.shutOut(userId, id))) continue;
           // A call they are in is over for them, and nobody is ringing them.
           online().gone(userId, id);
-          this.calls.gone(userId, id);
+          this.ringing.calls.gone(userId, id);
         }
       } catch (error) {
         // The ban counts all the same: every call asks at the door.
@@ -681,7 +711,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         );
       }
     }
-    void this.checkVoice();
+    void this.voice.checkVoice();
   }
 
   /** The conversations someone is in; none before the first chat. */
@@ -1075,7 +1105,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     await allowGuests(await this.tables.moderation(), serverId, allowed);
     this.door.forget(serverId);
     serverUpdated(serverId);
-    void this.checkVoice();
+    void this.voice.checkVoice();
   }
 
   /**
@@ -1330,7 +1360,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         at: now(),
       });
       // Someone in a call may have lost their place there.
-      void this.checkVoice();
+      void this.voice.checkVoice();
       if (failed) throw rejection(failed);
     });
   }
@@ -1503,439 +1533,10 @@ export class PowerChatApiSubgraph extends Subgraph {
     };
   }
   private voiceTimer: ReturnType<typeof setInterval> | undefined;
-  private voiceCheck: Promise<void> | null = null;
-  private voiceCheckAgain = false;
-
-  /**
-   * Who asks to talk. On a Switchboard that checks identity only a signed-in
-   * wallet: other members can see a guest's id and could take their place.
-   */
-  voiceUser(request: Context, claimed: string): string {
-    const checksIdentity = this.authorizationService.config.policy !== "OPEN";
-    if (checksIdentity && !request.user?.address) {
-      throw new GraphQLError("Sign in to join voice.", {
-        extensions: { code: "SIGN_IN" },
-      });
-    }
-    const userId = this.callers.actor(request, claimed);
-    if (!userId) throw new ForbiddenError("to join voice");
-    return userId;
-  }
-
-  /** Lets someone into a voice channel, and out of the one they were in. */
-  async joinVoice(
-    read: ReadClient,
-    serverId: string,
-    channelId: string,
-    person: {
-      id: string;
-      name: string;
-      /** The window that asks. */
-      windowId: string;
-      /** It was in the call and lost it, and nobody pressed Join. */
-      rejoin?: boolean;
-    },
-    server?: VoiceServer,
-  ): Promise<{ url: string; token: string; canTalk: boolean }> {
-    const config = voiceConfig();
-    if (!config) {
-      throw new GraphQLError("Voice isn't set up on this Switchboard.", {
-        extensions: { code: "VOICE_OFF" },
-      });
-    }
-    const { state, conversation } = await this.servers.loadServer(
-      read,
-      serverId,
-    );
-    assertNoBotIn(conversation);
-    await this.access.assertNotBlocked(conversation, person.id, "call");
-    const right = voiceRight(state, person.id, channelId);
-    if (right === "NONE") throw new ForbiddenError("to join this voice room");
-    const live = server ?? liveKit(config);
-    const db = await this.tables.voices();
-    const before = await callOf(db, person.id);
-    // A device that slept must not take the call back from the one in use.
-    if (person.rejoin && before && before.windowId !== person.windowId) {
-      throw new GraphQLError("You joined voice from another device or tab.", {
-        extensions: { code: "VOICE_ELSEWHERE" },
-      });
-    }
-    let room = await roomOf(db, serverId, channelId);
-    let full: boolean;
-    try {
-      for (;;) {
-        full =
-          (await live.open(room)) >= MAX_IN_ROOM &&
-          !(await live.people(room)).some((p) => p.identity === person.id);
-        // The channel may have got a new room meanwhile.
-        const now = await roomOf(db, serverId, channelId);
-        if (now === room) break;
-        room = now;
-      }
-    } catch (error) {
-      console.warn(
-        `[power-chat] the voice server failed: ${(error as Error).message}`,
-      );
-      throw new GraphQLError("The voice server can't be reached right now.", {
-        extensions: { code: "VOICE_DOWN" },
-      });
-    }
-    if (full) {
-      throw new GraphQLError("This room is full.", {
-        extensions: { code: "VOICE_FULL" },
-      });
-    }
-    await setCall(db, person.id, { room, windowId: person.windowId });
-    if (before && before.room !== room) {
-      await live.remove(before.room, person.id).catch(() => undefined);
-    }
-    if (conversation) {
-      this.calls.answer(serverId, person.id, true, person.windowId);
-    }
-    return {
-      url: config.url,
-      token: entryPass(config, person, room, right),
-      canTalk: right === "TALK",
-    };
-  }
-
-  /** Whether someone may be shown in a voice channel; not a guest who can't join. */
-  async mayShowInVoice(
-    request: Context,
-    serverId: string,
-    channelId: string,
-    userId: string,
-  ): Promise<boolean> {
-    const checksIdentity = this.authorizationService.config.policy !== "OPEN";
-    if (checksIdentity && !request.user?.address) return false;
-    const { state } = await this.servers.loadServer(
-      request.clients.read,
-      serverId,
-    );
-    return voiceRight(state, userId, channelId) !== "NONE";
-  }
-
-  /** Who is online, without the private voice channels the viewer can't see. */
-  async presenceFor(
-    read: Reads,
-    serverId: string,
-    viewer: string,
-  ): Promise<Presence[]> {
-    const people = livePresence(serverId);
-    if (!people.some((person) => person.voiceChannelId)) return people;
-    const { visible } = await this.access.viewOf(read, serverId, viewer);
-    return people.map((person) =>
-      person.voiceChannelId && !visible.has(person.voiceChannelId)
-        ? { ...person, voiceChannelId: null, handSince: null }
-        : person,
-    );
-  }
-
-  /** What someone in a call may do now: the drive first, then the channel. */
-  async voiceRightNow(
-    serverId: string,
-    channelId: string,
-    personId: string,
-  ): Promise<VoiceRight> {
-    const address = RENOWN_ADDRESS.test(personId) ? personId : undefined;
-    if (await this.access.barred(serverId, address, personId)) return "NONE";
-    const { state, conversation } = await this.servers.loadServer(
-      this.clientsOf(undefined).read,
-      serverId,
-    );
-    if (conversation?.kind === "DIRECT") {
-      const others = conversation.participants.map((p) => p.id);
-      const { byThem, ofThem } = await blocksOf(
-        await this.tables.personal(),
-        personId,
-      );
-      if (others.some((id) => byThem.has(id) || ofThem.has(id))) return "NONE";
-    }
-    return voiceRight(state, personId, channelId);
-  }
-
-  /**
-   * Puts out of the voice rooms who may no longer be there. One check runs at
-   * a time; asked for during one, another follows, since rights may have
-   * changed after the first one read them.
-   */
-  checkVoice(): Promise<void> {
-    const config = voiceConfig();
-    if (!config) return Promise.resolve();
-    if (this.voiceCheck) {
-      this.voiceCheckAgain = true;
-      return this.voiceCheck;
-    }
-    this.voiceCheck = (async () => {
-      do {
-        this.voiceCheckAgain = false;
-        const db = await this.tables.voices();
-        await checkRooms({
-          server: liveKit(config),
-          rooms: () => allRooms(db),
-          replace: (room) => replaceRoom(db, room),
-          retired: () => retiredRooms(db),
-          current: async (personId) => (await callOf(db, personId))?.room,
-          right: (serverId, channelId, personId) =>
-            this.voiceRightNow(serverId, channelId, personId),
-        });
-      } while (this.voiceCheckAgain);
-    })()
-      .catch((error: unknown) => {
-        console.warn(
-          `[power-chat] couldn't check the voice rooms: ${(error as Error).message}`,
-        );
-      })
-      .finally(() => {
-        this.voiceCheck = null;
-      });
-    return this.voiceCheck;
-  }
 
   // ── calls in conversations ──────────────────────────────────────────────
 
   private callTimer: ReturnType<typeof setInterval> | undefined;
-  /** What each call writes into its conversation, until it is over. */
-  private readonly callNotes = new Map<string, Promise<MessageDto | null>>();
-
-  private readonly callPush = new CallPush({
-    now: () => Date.now(),
-    wait: (ms) =>
-      new Promise((resolve) => {
-        setTimeout(resolve, ms).unref();
-      }),
-    sent: (call, userId, devices) => this.calls.notified(call, userId, devices),
-    names: async (call, userId) => {
-      const { conversation } = await this.servers.glance(call.conversationId);
-      const people = conversation?.participants ?? [];
-      return {
-        caller: people.find((p) => p.id === call.callerId)?.name ?? "Someone",
-        group:
-          conversation?.kind === "GROUP" ? titleOf(conversation, userId) : null,
-      };
-    },
-    devices: async (call, userId) =>
-      (await this.devices.devicesFor(call.conversationId)).filter(
-        (device) => device.userId === userId,
-      ),
-    isActive: (userId) =>
-      activeWindows().isActive(placeKey(userId, ""), Date.now()),
-    showsCalls: (userId) => this.calls.showsCalls(userId),
-    isChiming: ({ userId, serverId, endpoint }) =>
-      chimingDevices().isActive(
-        deviceKey(userId, serverId, endpoint),
-        Date.now(),
-      ),
-    // Its message in the conversation tells them, once they leave the chat.
-    missed: async (call, userId) => {
-      const note = await this.finding.findMessage(call.id);
-      if (!note) return;
-      const read = this.clientsOf(undefined).read;
-      const { state } = await this.servers.loadServer(
-        read,
-        call.conversationId,
-      );
-      this.telling.notifyOf(
-        { ...note, content: callEnded("MISSED", 0) },
-        state,
-        [userId],
-      );
-    },
-    send: async (device, payload, ttl) =>
-      (await this.devices.pushService.send(device, payload, ttl)).status,
-    remove: async (endpoint) =>
-      endSubscription(await this.tables.pushes(), endpoint, now()),
-  });
-
-  readonly calls = new CallBook(
-    {
-      now: () => Date.now(),
-      inside: (conversationId) =>
-        online()
-          .live(conversationId, Date.now())
-          .filter((p) => p.voiceChannelId === callChannelOf(conversationId))
-          .map((p) => p.userId),
-      inUse: (userId) =>
-        activeWindows().isActive(placeKey(userId, ""), Date.now()),
-      changed: (conversationId) =>
-        publish({ kind: "CALL", serverId: conversationId, at: now() }),
-      ring: (call, userId) => void this.callPush.ring(call, userId),
-      hush: (call, userId, why, here) =>
-        void this.callPush.hush(call, userId, why, here),
-      over: (call, outcome, lastedMs) =>
-        void this.noteEnd(call, callEnded(outcome, lastedMs)),
-    },
-    (cache().calls ??= new Map<string, Call>()),
-    (cache().callAskers ??= new Set<string>()),
-  );
-
-  /** Rings everyone else in a conversation whose call the caller is in. */
-  async ringOthers(
-    clients: Clients,
-    conversationId: string,
-    actor: string,
-    video: boolean,
-  ): Promise<void> {
-    const { conversation } = await this.servers.loadServer(
-      clients.read,
-      conversationId,
-    );
-    const caller = conversation?.participants.find((p) => p.id === actor);
-    if (!conversation || !caller) {
-      throw new GraphQLError(
-        "Only people in a direct message or a group can be called.",
-        { extensions: { code: "NOT_A_CONVERSATION" } },
-      );
-    }
-    assertNoBotIn(conversation);
-    await this.access.assertNotBlocked(conversation, actor, "call");
-    const db = await this.tables.voices();
-    const room = await roomOf(
-      db,
-      conversationId,
-      callChannelOf(conversationId),
-    );
-    if ((await callOf(db, actor))?.room !== room) {
-      throw new GraphQLError("Join the call before you call someone.", {
-        extensions: { code: "NOT_IN_CALL" },
-      });
-    }
-    const pace = (cache().callStarts ??= new Pace(12, 10 * 60_000));
-    if (!pace.allows(actor, Date.now())) {
-      throw new GraphQLError(
-        "You called many times in a few minutes. Try again a little later.",
-        { extensions: { code: "TOO_MANY_CALLS" } },
-      );
-    }
-    const others = await this.entrance.toRing(
-      conversation.participants.map((p) => p.id),
-      actor,
-    );
-    const [levels, { byThem, ofThem }] = await Promise.all([
-      levelFor(
-        await this.tables.pushes(),
-        conversationId,
-        conversationId,
-        others,
-        now(),
-        "ALL",
-      ),
-      blocksOf(await this.tables.personal(), actor),
-    ]);
-    const id = callNoteId(generateId());
-    const call = this.calls.start({
-      id,
-      conversationId,
-      direct: conversation.kind === "DIRECT",
-      callerId: actor,
-      video,
-      others: others.map((other) => ({
-        id: other,
-        quiet:
-          levels.get(other) === "NOTHING" ||
-          byThem.has(other) ||
-          ofThem.has(other),
-      })),
-    });
-    // It ran already: only rung again.
-    if (call.id !== id) return;
-    const noted = this.messages
-      .storeMessage(
-        clients,
-        {
-          id,
-          serverId: conversationId,
-          channelId: conversationId,
-          channelName: titleOf(conversation),
-          authorId: actor,
-          authorName: caller.name,
-          authorColor: caller.avatarColor ?? null,
-          content: CALL_STARTED,
-          createdAt: now(),
-        },
-        conversation,
-      )
-      .then(
-        ({ message }) => message,
-        (error: Error) => {
-          console.warn(`[power-chat] couldn't note a call: ${error.message}`);
-          return null;
-        },
-      );
-    this.callNotes.set(id, noted);
-    await noted;
-  }
-
-  /** Has the call's message say how it went. */
-  private async noteEnd(call: Call, content: string): Promise<void> {
-    try {
-      const note = await this.callNotes.get(call.id);
-      const clients = this.ownWriter.unasked();
-      if (!note || !clients) return;
-      await this.messages.applyToMessage(
-        clients,
-        note,
-        MessageBucket.actions.editMessage({
-          id: note.id,
-          content,
-          editedAt: now(),
-        }),
-        "MESSAGE_UPDATED",
-      );
-    } catch (error) {
-      console.warn(
-        `[power-chat] couldn't note how a call went: ${(error as Error).message}`,
-      );
-    } finally {
-      this.callNotes.delete(call.id);
-    }
-  }
-
-  /** The calls in the viewer's conversations, ringing or running. */
-  async callsOf(viewer: string, windowId?: string | null) {
-    // Only an app that shows calls asks, so one that rings for them shows now.
-    this.calls.shown(viewer, windowId?.slice(0, 64));
-    const calls = await Promise.all(
-      this.calls.all().map(async (call) => {
-        // One that can't be read hides none of the others.
-        const seen = await this.servers
-          .glance(call.conversationId)
-          .catch(() => null);
-        const conversation = seen?.conversation;
-        const people = conversation?.participants ?? [];
-        if (!conversation || !people.some((p) => p.id === viewer)) return [];
-        if (await this.lockouts.shutOut(viewer, call.conversationId)) return [];
-        const caller = people.find((p) => p.id === call.callerId);
-        return [
-          {
-            id: call.id,
-            conversationId: call.conversationId,
-            kind: conversation.kind ?? "GROUP",
-            title: titleOf(conversation, viewer),
-            callerId: call.callerId,
-            callerName: caller?.name ?? "Someone",
-            callerColor: caller?.avatarColor ?? null,
-            video: call.video,
-            startedAt: new Date(call.startedAt).toISOString(),
-            answeredAt:
-              call.answeredAt === null
-                ? null
-                : new Date(call.answeredAt).toISOString(),
-            // Whoever muted it doesn't hear it; the others aren't told so.
-            ringing: [...call.ringing]
-              .filter(([id, { quiet }]) => !quiet || id !== viewer)
-              .map(([id]) => id),
-            people: this.calls.people(call),
-            // For those in it: where the others are is not everyone's to know.
-            reach: this.calls.people(call).includes(viewer)
-              ? this.calls.reach(call)
-              : [],
-          },
-        ];
-      }),
-    );
-    return calls.flat();
-  }
   private courses = new Map<
     string,
     { again: boolean; busy: boolean; timer?: ReturnType<typeof setTimeout> }
@@ -1991,7 +1592,8 @@ export class PowerChatApiSubgraph extends Subgraph {
         return (await live.among([room])).length > 0 ? live.people(room) : [];
       },
       mayTalk: async (serverId, channelId, userId) =>
-        (await this.voiceRightNow(serverId, channelId, userId)) === "TALK",
+        (await this.voice.voiceRightNow(serverId, channelId, userId)) ===
+        "TALK",
       exists: async (serverId, channelId) => {
         const document = await this.servers.documentOrNull(serverId);
         if (!document) return false;
@@ -2136,7 +1738,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     serverId: string,
     userId: string,
   ): Promise<string> {
-    const actor = this.voiceUser(request, userId);
+    const actor = this.voice.voiceUser(request, userId);
     await this.access.assertCanUseServer(serverId, request, actor);
     const { state } = await this.servers.loadServer(
       request.clients.read,
@@ -2199,7 +1801,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     const refused = await sendToVault(
       await this.tables.recordings(),
       row,
-      this.voiceUser(request, args.userId),
+      this.voice.voiceUser(request, args.userId),
     );
     if (refused) {
       const why = {
@@ -2219,7 +1821,7 @@ export class PowerChatApiSubgraph extends Subgraph {
   async meetingsForVault(request: Context, userId: string) {
     const due = await meetingsFor(
       await this.vaultDeps(),
-      this.voiceUser(request, userId),
+      this.voice.voiceUser(request, userId),
     );
     // Also tries again what failed since.
     this.tendVaults();
@@ -2230,7 +1832,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     return textForVault(
       await this.vaultDeps(),
       recordingId,
-      this.voiceUser(request, userId),
+      this.voice.voiceUser(request, userId),
     );
   }
 
@@ -2466,7 +2068,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       agreed: boolean;
     },
   ): Promise<boolean> {
-    const userId = this.voiceUser(request, args.userId);
+    const userId = this.voice.voiceUser(request, args.userId);
     // In the order they were given: a yes takes longer to check than a no,
     // and must not come out of it as the last word.
     return withLock(`answer:${args.recordingId}:${userId}`, () =>
@@ -2521,7 +2123,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     request: Context,
     args: { serverId: string; recordingId: string; userId: string },
   ): Promise<RecordingRow> {
-    const userId = this.voiceUser(request, args.userId);
+    const userId = this.voice.voiceUser(request, args.userId);
     await this.access.assertCanUseServer(args.serverId, request, userId);
     const { row, mine } = await this.recordingFor(
       request.clients.read,
@@ -2741,7 +2343,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           openWindows().end(ctx.params.windowId);
           chimingDevices().end(ctx.params.windowId);
           online().end(ctx.params.windowId);
-          this.calls.closed(ctx.params.windowId);
+          this.ringing.calls.closed(ctx.params.windowId);
           return new Response(null, { status: 204 });
         },
       );
@@ -2843,13 +2445,13 @@ export class PowerChatApiSubgraph extends Subgraph {
     await super.onSetup();
     clearInterval(this.voiceTimer);
     this.voiceTimer = setInterval(() => {
-      void this.checkVoice();
+      void this.voice.checkVoice();
       void this.grants.retryMirrors();
       this.tendRecordings();
     }, CHECK_EVERY_MS);
     this.voiceTimer.unref();
     clearInterval(this.callTimer);
-    this.callTimer = setInterval(() => this.calls.tick(), 1000);
+    this.callTimer = setInterval(() => this.ringing.calls.tick(), 1000);
     this.callTimer.unref();
     this.closed = false;
     clearTimeout(this.resumeTimer);
@@ -4125,7 +3727,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         );
     }
     // Someone in a call may have lost their place there.
-    void this.checkVoice();
+    void this.voice.checkVoice();
     if (failed) throw rejection(failed);
   }
 
@@ -4878,206 +4480,6 @@ export class PowerChatApiSubgraph extends Subgraph {
         : MessageBucket.actions.removeReaction(input),
       "MESSAGE_UPDATED",
     );
-  }
-
-  /** Tells the others that the caller is writing. */
-  async typing(
-    request: Context,
-    args: {
-      serverId: string;
-      channelId: string;
-      userId: string;
-      userName: string;
-    },
-  ) {
-    const read = once(request.clients.read);
-    await this.access.assertCanUseServer(
-      args.serverId,
-      request,
-      this.callers.actor(request, args.userId),
-      "ANY",
-    );
-    const { state, conversation } = await this.servers.loadServer(
-      read,
-      args.serverId,
-    );
-    if (
-      !canPostIn(
-        state,
-        this.callers.actor(request, args.userId),
-        args.channelId,
-      )
-    ) {
-      return false;
-    }
-    const blocked = await this.access
-      .assertNotBlocked(conversation, this.callers.actor(request, args.userId))
-      .then(
-        () => false,
-        () => true,
-      );
-    if (blocked) return false;
-    const shown = await this.names.shownAs(
-      request,
-      args.serverId,
-      this.callers.actor(request, args.userId),
-      { name: args.userName },
-      read,
-    );
-    publish({
-      kind: "TYPING",
-      serverId: args.serverId,
-      channelId: args.channelId,
-      user: {
-        userId: this.callers.actor(request, args.userId),
-        userName: shown.name,
-        avatarColor: null,
-        voiceChannelId: null,
-        muted: false,
-        lastSeen: now(),
-      },
-      at: now(),
-    });
-    return true;
-  }
-
-  /** Notes that the caller is here, and where; the others are told of a change. */
-  async heartbeat(
-    request: Context,
-    args: {
-      serverId: string;
-      userId: string;
-      userName: string;
-      avatarColor?: string | null | undefined;
-      voiceChannelId?: string | null | undefined;
-      muted?: boolean | null | undefined;
-      hand?: boolean | null | undefined;
-      leaving?: boolean | null | undefined;
-      windowId?: string | null | undefined;
-      active?: boolean | null | undefined;
-      chimes?: string | null | undefined;
-    },
-  ) {
-    const read = once(request.clients.read);
-    // Checks take their time: a report overtaken by a later one of the
-    // same window, such as that it left, no longer counts.
-    const windowId = args.windowId?.slice(0, 64) ?? "";
-    const latest = online().arrived(windowId);
-    await this.access.assertCanUseServer(
-      args.serverId,
-      request,
-      this.callers.actor(request, args.userId),
-      "ANY",
-    );
-    const people = online();
-    const userId = this.callers.actor(request, args.userId);
-    if (latest() && args.windowId && args.windowId.length <= 64 && userId) {
-      const active = !!args.active && !args.leaving;
-      // In this server's chat, and so with their conversations in view.
-      for (const place of [args.serverId, ""]) {
-        activeWindows().note(
-          placeKey(userId, place),
-          args.windowId,
-          active,
-          Date.now(),
-        );
-        openWindows().note(
-          placeKey(userId, place),
-          args.windowId,
-          !args.leaving,
-          Date.now(),
-        );
-      }
-      if (active) {
-        const { serverId } = args;
-        publish({ kind: "IN_USE", serverId, at: now(), only: userId });
-      }
-      // Sound turned off, or the window is going: forget it first.
-      chimingDevices().end(args.windowId);
-      if (args.chimes && args.chimes.length <= 1024 && !args.leaving) {
-        // For this server's channels, and for conversations.
-        for (const place of [args.serverId, ""]) {
-          chimingDevices().note(
-            deviceKey(userId, place, args.chimes),
-            args.windowId,
-            true,
-            Date.now(),
-          );
-        }
-      }
-    }
-    // Nobody shows up in a voice room they may not enter.
-    const inVoice =
-      args.voiceChannelId && !args.leaving
-        ? await this.mayShowInVoice(
-            request,
-            args.serverId,
-            args.voiceChannelId,
-            userId,
-          )
-        : false;
-    const shown = args.leaving
-      ? null
-      : await this.names.shownAs(
-          request,
-          args.serverId,
-          userId,
-          {
-            name: args.userName,
-            color: args.avatarColor,
-          },
-          read,
-        );
-    const before = people.of(args.serverId, userId, Date.now());
-    if (!latest()) {
-      return this.presenceFor(read, args.serverId, userId);
-    }
-    if (args.leaving) {
-      people.leave(args.serverId, userId, windowId);
-    } else {
-      const beat = {
-        userId,
-        userName: shown?.name ?? args.userName,
-        avatarColor: shown?.color ?? null,
-        voiceChannelId: inVoice ? (args.voiceChannelId ?? null) : null,
-        muted: args.muted ?? false,
-        hand: args.hand ?? false,
-        windowId,
-      };
-      people.beat(args.serverId, beat, Date.now());
-    }
-    const inCall =
-      inVoice && args.voiceChannelId === callChannelOf(args.serverId);
-    if (inCall || args.leaving) {
-      this.calls.reported(
-        args.serverId,
-        userId,
-        windowId,
-        inCall
-          ? (await this.servers.glance(args.serverId)).conversation?.kind ===
-              "DIRECT"
-          : undefined,
-      );
-    }
-    const after = people.of(args.serverId, userId, Date.now());
-    const list = () => this.presenceFor(read, args.serverId, userId);
-    if (!before && !after) return list();
-    if (
-      !before ||
-      !after ||
-      before.voiceChannelId !== after.voiceChannelId ||
-      before.muted !== after.muted ||
-      before.handSince !== after.handSince ||
-      before.userName !== after.userName
-    ) {
-      publish({
-        kind: "PRESENCE",
-        serverId: args.serverId,
-        user: after ?? { ...before, voiceChannelId: null, lastSeen: "" },
-        at: now(),
-      });
-    }
-    return list();
   }
 
   /** Makes a chat server of a drive, once. */
@@ -6980,7 +6382,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             subgraph.callers.actor(request, args.viewerId ?? ""),
             "ANY",
           );
-          return subgraph.presenceFor(
+          return subgraph.here.presenceFor(
             request.clients.read,
             args.serverId,
             subgraph.callers.actor(request, args.viewerId ?? ""),
@@ -7281,7 +6683,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.typing(request, args),
+          subgraph.here.typing(request, args),
       }),
 
       schema.mutation("powerChatHeartbeat", {
@@ -7314,7 +6716,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.heartbeat(request, args),
+          subgraph.here.heartbeat(request, args),
       }),
 
       schema.mutation("powerChatCallReact", {
@@ -7335,7 +6737,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             "ANY",
           );
           if (!isEmoji(args.emoji)) return false;
-          const userId = subgraph.voiceUser(request, args.userId);
+          const userId = subgraph.voice.voiceUser(request, args.userId);
           // Only who may be there shows up there; see the heartbeat.
           const person = online().of(args.serverId, userId, Date.now());
           if (person?.voiceChannelId !== args.channelId) return false;
@@ -7440,7 +6842,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             request.clients,
             args.serverId,
             args.channelId,
-            subgraph.voiceUser(request, args.userId),
+            subgraph.voice.voiceUser(request, args.userId),
             args.windowId,
           );
         },
@@ -7620,7 +7022,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             subgraph.callers.actor(request, args.userId),
             "ANY",
           );
-          const id = subgraph.voiceUser(request, args.userId);
+          const id = subgraph.voice.voiceUser(request, args.userId);
           const shown = await subgraph.names.shownAs(
             request,
             args.serverId,
@@ -7629,7 +7031,7 @@ export class PowerChatApiSubgraph extends Subgraph {
               name: args.userName,
             },
           );
-          return subgraph.joinVoice(
+          return subgraph.voice.joinVoice(
             request.clients.read,
             args.serverId,
             args.channelId,
@@ -7697,7 +7099,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.callsOf(
+          subgraph.ringing.callsOf(
             subgraph.correspondent(request, args.viewerId),
             args.windowId,
           ),
@@ -7731,10 +7133,10 @@ export class PowerChatApiSubgraph extends Subgraph {
             subgraph.callers.actor(request, args.userId),
             "ANY",
           );
-          await subgraph.ringOthers(
+          await subgraph.ringing.ringOthers(
             request.clients,
             args.serverId,
-            subgraph.voiceUser(request, args.userId),
+            subgraph.voice.voiceUser(request, args.userId),
             args.video ?? false,
           );
           return true;
@@ -7768,9 +7170,9 @@ export class PowerChatApiSubgraph extends Subgraph {
             subgraph.callers.actor(request, args.userId),
             "ANY",
           );
-          return subgraph.calls.answer(
+          return subgraph.ringing.calls.answer(
             args.serverId,
-            subgraph.voiceUser(request, args.userId),
+            subgraph.voice.voiceUser(request, args.userId),
             args.accept,
             args.windowId.slice(0, 64),
             args.endpoint?.slice(0, 1024),
@@ -7948,7 +7350,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             now(),
           );
           // A call they are in ends too.
-          void subgraph.checkVoice();
+          void subgraph.voice.checkVoice();
           return true;
         },
       }),
@@ -8359,16 +7761,6 @@ function assertNotOfABot(type: string, input: Record<string, unknown>): void {
       { extensions: { code: "BOT" } },
     );
   }
-}
-
-/** Nobody calls a bot; in a group, the people call each other. */
-function assertNoBotIn(conversation: ConversationState | null): void {
-  if (conversation?.kind === "GROUP") return;
-  const bot = conversation?.participants.find(({ id }) => isBotMember(id));
-  if (!bot) return;
-  throw new GraphQLError(`${bot.name} is a bot and can't be called.`, {
-    extensions: { code: "BOT" },
-  });
 }
 
 /** Nobody changes or removes a member who may do more than they may. */
