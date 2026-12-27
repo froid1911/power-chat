@@ -1,6 +1,7 @@
 /** Reading documents, and what the reactor says of them and of a change. */
 import { rejectionGraphQLError } from "@powerhousedao/reactor-api";
 import type { PHDocument } from "document-model";
+import { GraphQLError } from "graphql";
 import type { Reads } from "./types.js";
 
 export const driveName = ({ header }: PHDocument) =>
@@ -49,3 +50,8 @@ export function once(read: Reads): Reads {
   };
   return { get: get as Reads["get"] };
 }
+
+export const notAChatServer = () =>
+  new GraphQLError("This is a conversation, not a chat server.", {
+    extensions: { code: "NOT_A_CHAT_SERVER" },
+  });
