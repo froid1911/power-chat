@@ -317,6 +317,10 @@ describe("before it is sent", () => {
     expect(making({ left: 58 })).toContain("about 1 minute left");
     expect(making({ left: 3 })).toContain("a few seconds left");
     expect(making({ doing: "looks" })).toContain("Trying how small it gets");
+    // Nobody has to wait for one size to choose another.
+    expect(making({ sizes: ["smallest", "small", "hd"] })).toContain(
+      "Smallest, 480p",
+    );
     expect(making({ doing: "waits" })).toContain("Waits for the other video");
   });
 
@@ -344,6 +348,14 @@ describe("before it is sent", () => {
     const html = tray(next.change);
     expect(html).toContain("Too large.");
     expect(html).toContain("Ask for more.");
+    const all = { small: null, hd: null };
+    const about = { ...next.change, originalTooLarge: true, about: all };
+    expect(
+      tray({ ...about, sizes: ["small", "hd", "original"] }),
+    ).not.toContain("<select");
+    expect(
+      tray({ ...about, sizes: ["small", "original"], about: {} }),
+    ).toContain("<select");
   });
 
   it("holds the message back until every file is ready", () => {

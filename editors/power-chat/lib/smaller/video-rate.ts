@@ -77,13 +77,19 @@ export function createBudget(
   let used = 0;
   let asked = Infinity;
   let isHeld = false;
+  let isIgnored = false;
   /** An encoder may take more than it is given, or less. */
   let over = 1;
   return {
+    /** The encoder took much more than it was asked to in the last span. */
+    get isIgnored() {
+      return isIgnored;
+    },
     /** Bits a second for this span, after `bytes` for all before it. */
     rateFor(index: number, bytes: number): number {
       const took = bytes - used;
       used = bytes;
+      isIgnored = isHeld && took > asked * 1.4;
       if (isHeld && asked > 0 && took > 0)
         over = Math.min(3, Math.max(0.7, (over + took / asked) / 2));
       const level = levelFor(wants.slice(index), room - bytes);

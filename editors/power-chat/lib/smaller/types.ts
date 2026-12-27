@@ -64,6 +64,9 @@ export type Progress = {
   doing?: "waits" | "looks";
   /** Seconds that are left, once that is known. */
   left?: number;
+  /** What it can be made, said once, so that nobody has to wait to choose. */
+  sizes?: Size[];
+  about?: About;
 };
 
 export type Said =

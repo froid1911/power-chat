@@ -30,9 +30,10 @@ import {
 const KEY_EVERY = { still: 30, moving: 5 };
 const keyEvery = (isStill: boolean) =>
   isStill ? KEY_EVERY.still : KEY_EVERY.moving;
-/** Samples of so many seconds, from so many places. */
+/** Samples of so many seconds, from so many places: a quarter of it at most. */
 const CLIPS = 6;
 const CLIP_SECONDS = 4;
+const SAMPLED = 0.25;
 
 const swaps = (rotation: number) => rotation % 180 !== 0;
 
@@ -137,6 +138,18 @@ async function goesAsIs(sample: VideoSample): Promise<boolean> {
   return scales;
 }
 
+/** Draws a frame in the size of a step, upright. */
+const draw = async (
+  sample: VideoSample,
+  { width, height }: Step,
+): Promise<VideoSample> => {
+  const { timestamp, duration } = sample;
+  const drawn = await sample.transform({ width, height, fit: "fill" });
+  drawn.setTimestamp(timestamp);
+  drawn.setDuration(duration);
+  return drawn;
+};
+
 /** One encoder. What it writes goes to `onPacket`. */
 async function start(
   step: Step,
@@ -162,20 +175,7 @@ async function start(
   return {
     async take(sample: VideoSample, keyFrame: boolean) {
       if (failed) throw failed;
-      const { timestamp, duration } = sample;
-      const drawn = how.asIs
-        ? sample
-        : await sample.transform({
-            width: step.width,
-            height: step.height,
-            fit: "fill",
-          });
-      if (drawn !== sample) {
-        drawn.setTimestamp(timestamp);
-        drawn.setDuration(duration);
-      }
-      const frame = drawn.toVideoFrame();
-      if (drawn !== sample) drawn.close();
+      const frame = sample.toVideoFrame();
       encoder.encode(frame, { keyFrame });
       frame.close();
       while (encoder.encodeQueueSize > 4 && !failed)
@@ -253,7 +253,11 @@ async function weights(track: InputVideoTrack, from: number, span: number) {
 }
 
 const places = (duration: number) => {
-  const seconds = Math.min(CLIP_SECONDS, duration / CLIPS);
+  const seconds = Math.min(
+    CLIP_SECONDS,
+    duration / CLIPS,
+    Math.max(1, (duration * SAMPLED) / CLIPS),
+  );
   return Array.from({ length: CLIPS }, (_, i) => ({
     at: (duration * (i + 0.5)) / CLIPS - seconds / 2,
     seconds,
@@ -332,12 +336,16 @@ export async function measure(
         start0 + seconds,
       );
       let isFirst = true;
+      let asIs = false;
       for await (const sample of samples) {
+        // Several ways have the same frame; drawing it takes the most time.
+        const drawn = new Map<number, VideoSample>();
         try {
           signal?.throwIfAborted();
           if (isFirst) {
             isFirst = false;
-            const how = { asIs: await goesAsIs(sample), rotation };
+            asIs = await goesAsIs(sample);
+            const how = { asIs, rotation };
             for (const [step, own] of clips) {
               const clip = {
                 seconds,
@@ -358,11 +366,15 @@ export async function measure(
               (sample.timestamp - start0) * (way.step.fps ?? 1000) + 1e-3,
             );
             if (slot <= way.slot && way.slot >= 0) continue;
-            await way.encoder.take(sample, way.slot < 0);
+            const { width } = way.step;
+            if (!asIs && !drawn.has(width))
+              drawn.set(width, await draw(sample, way.step));
+            await way.encoder.take(drawn.get(width) ?? sample, way.slot < 0);
             way.slot = Math.max(0, slot);
           }
         } finally {
           sample.close();
+          for (const each of drawn.values()) each.close();
         }
       }
       for (const { encoder } of ways) await encoder.finish();
@@ -427,6 +439,8 @@ export async function encodePictures(
   };
   let encoder: Awaited<ReturnType<typeof start>> | undefined;
   let asIs = false;
+  let mayRestart = false;
+  let rate = step.rate;
   let span = -1;
   let key = -Infinity;
   const samples = new VideoSampleSink(track).samples(from);
@@ -437,20 +451,40 @@ export async function encodePictures(
         if (isAnother) throw new Error("The encoder began another stream.");
         sample.setTimestamp(Math.max(0, sample.timestamp - from));
         const at = sample.timestamp;
-        if (!encoder) {
-          asIs = await goesAsIs(sample);
-          encoder = await start(step, isStill, { asIs, rotation }, onPacket);
-        }
+        const begin = (rate: number) =>
+          start({ ...step, rate }, isStill, { asIs, rotation }, onPacket);
         const now = Math.floor(at / seconds);
         if (now > span) {
           span = now;
           // The file may still fit by a hair, but not with much left to do.
           if (bytes > plan.room * 1.02) throw new OverRoom();
-          encoder.setRate(budget.rateFor(span, bytes));
+          rate = budget.rateFor(span, bytes);
+          mayRestart ||= budget.isIgnored;
+          encoder?.setRate(rate);
         }
         const isKey = at - key >= keyEvery(isStill) - 1e-3;
-        if (isKey) key = at;
-        await encoder.take(sample, isKey);
+        if (isKey) {
+          key = at;
+          // Firefox doesn't take another rate while it runs, only at a start.
+          if (encoder && mayRestart) {
+            await encoder.finish();
+            encoder = await begin(rate);
+            mayRestart = false;
+          }
+        }
+        if (!encoder) {
+          asIs = await goesAsIs(sample);
+          encoder = await begin(rate);
+        }
+        if (asIs) await encoder.take(sample, isKey);
+        else {
+          const drawn = await draw(sample, step);
+          try {
+            await encoder.take(drawn, isKey);
+          } finally {
+            drawn.close();
+          }
+        }
         onPart(Math.min(1, at / duration));
       } finally {
         sample.close();
