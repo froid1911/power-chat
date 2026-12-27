@@ -1645,7 +1645,7 @@ describe("the directory of all bots", () => {
           ...{ mayAsk: true, channelIds: [`${team}-general`], who: null },
           ...{ textsGoTo: expect.stringContaining("OpenRouter") as string },
           ...{ examples: [], directMessages: true, quietChannelIds: [] },
-          ...{ apps: [], modelName: "Model" },
+          ...{ apps: [], modelName: "Model", isPulled: false },
         },
         {
           ...{ kind: "SERVICE", id: `webhook:${id}`, name: "The fleet" },
@@ -1654,7 +1654,7 @@ describe("the directory of all bots", () => {
           ...{ mayAsk: true, channelIds: [`${team}-general`] },
           ...{ who: "EVERYONE", handle: "fleet", textsGoTo: "127.0.0.1:1001" },
           ...{ examples: [], directMessages: false, quietChannelIds: [] },
-          ...{ apps: [], modelName: null },
+          ...{ apps: [], modelName: null, isPulled: false },
         },
       ],
       unread: [],

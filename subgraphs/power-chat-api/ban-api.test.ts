@@ -423,6 +423,15 @@ const OPEN_TO_THE_BANNED: Record<string, string> = {
     "The frame in which a web page from a message runs. A frame carries no sign-in, and this one is the same for everyone: nothing of the chat is in it.",
   "POST answers/:token":
     "A service answers a message here, and has no sign-in: the route knows no caller. Whoever has the address, which only the service gets, can reply to that one message, as the webhook. A ban of the webhook's owner closes it.",
+  ...Object.fromEntries(
+    [
+      ...["GET me", "POST messages", "PATCH messages/:messageId"],
+      ...["POST events/take", "POST events/ack"],
+    ].map((route) => [
+      route.replace(" ", " bots/v1/"),
+      "A program of a service bot has a key and no sign-in. While the bot's owner is banned, the key is good for nothing: service-bots/checks.test.ts shows it for each of them.",
+    ]),
+  ),
   "GET computer":
     "The program for somebody's own computer. It is the same for everyone: nothing of any chat is in it.",
   "POST computers/claim":
@@ -591,6 +600,7 @@ describe("every call of the API", () => {
         baseUrl: "http://switchboard/power-chat-api",
         get: register("GET"),
         post: register("POST"),
+        patch: register("PATCH"),
       },
     });
     const catchUp = vi.spyOn(world.api, "catchUpWithBans");

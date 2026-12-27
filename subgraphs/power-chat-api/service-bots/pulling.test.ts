@@ -68,7 +68,7 @@ describe("an order", () => {
     const db = await world.db();
     const [row] = await world.rows();
     for (let i = 0; i < 60; i++) {
-      const at = new Date(Date.now() - LATE - 60_000 - i).toISOString();
+      const at = new Date(Date.now() + 60_000 + i).toISOString();
       const other = { ...row, id: `x${i}`, at, acked_at: null };
       await db.insertInto("outgoing_deliveries").values(other).execute();
     }
