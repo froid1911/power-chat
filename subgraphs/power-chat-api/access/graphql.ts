@@ -2,7 +2,7 @@
 import { ph } from "document-model";
 import type { Entries, Schema } from "../chat-api.js";
 import { PowerChatBanEffect, PowerChatModeration } from "../schema.js";
-import { RENOWN_ADDRESS } from "./addresses.js";
+import { personIn, RENOWN_ADDRESS } from "./addresses.js";
 
 export const accessEntries = (schema: Schema): Entries => [
   schema.query("powerChatBanned", {
@@ -77,9 +77,7 @@ export const accessEntries = (schema: Schema): Entries => [
       if (args.keepGuestsOut) {
         subgraph.bans.assertMayCloseToGuests(request, state);
       }
-      const userId = RENOWN_ADDRESS.test(args.userId)
-        ? args.userId.toLowerCase()
-        : args.userId.slice(0, 255);
+      const userId = personIn(args.userId);
       await subgraph.bans.ban(
         request.clients,
         args.serverId,
@@ -113,7 +111,7 @@ export const accessEntries = (schema: Schema): Entries => [
         request.clients,
         args.serverId,
         actor,
-        args.userId,
+        personIn(args.userId),
       );
       return true;
     },
@@ -139,7 +137,7 @@ export const accessEntries = (schema: Schema): Entries => [
         request.clients,
         args.serverId,
         actor,
-        args.userId,
+        personIn(args.userId),
       );
       return true;
     },

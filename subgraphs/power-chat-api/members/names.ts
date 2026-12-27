@@ -68,9 +68,9 @@ export class Names {
     claimed: { name: string; color?: string | null },
     read: Reads = request.clients.read,
   ): Promise<{ name: string; color: string | null }> {
-    const color = claimed.color ?? null;
+    const color = claimed.color?.slice(0, 32) ?? null;
     if (!this.deps.callers.vouched(request))
-      return { name: claimed.name, color };
+      return { name: claimed.name.slice(0, 255), color };
     const { state } = await this.deps.servers.loadServer(read, serverId);
     const member = state.members.find((m) => m.id === actor);
     return member

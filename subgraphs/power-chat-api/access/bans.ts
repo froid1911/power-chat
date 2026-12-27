@@ -257,6 +257,7 @@ export class Bans {
     actor: string,
     userId: string,
   ): Promise<void> {
+    let gaveBack = true;
     await withLock(`server:${serverId}`, async () => {
       const db = await this.deps.tables.moderation();
       const ban = (await bansOf(db, serverId)).find((b) => b.userId === userId);
@@ -305,6 +306,7 @@ export class Bans {
           await this.takeBack(clients, serverId, actor, userId, ban.member);
         }
       } catch (error) {
+        gaveBack = false;
         console.warn(
           `[power-chat] couldn't give back all a ban took: ${(error as Error).message}`,
         );
@@ -312,6 +314,12 @@ export class Bans {
       await this.deps.standing.standingChanged(serverId, userId, false);
     });
     await this.deps.standing.mirrorTheirs(userId);
+    if (!gaveBack) {
+      throw new GraphQLError(
+        "They are unbanned, but didn't get back everything the ban took. Look at their access to the drive, their roles and their private channels.",
+        { extensions: { code: "NOT_ALL_GIVEN_BACK" } },
+      );
+    }
   }
 
   /**

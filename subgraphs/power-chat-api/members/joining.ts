@@ -4,6 +4,7 @@ import {
   ForbiddenError,
   type Subgraph,
 } from "@powerhousedao/reactor-api";
+import type { PHDocument } from "document-model";
 import { GraphQLError } from "graphql";
 import { ChatServer } from "../../../document-models/chat-server/index.js";
 import { driveIconToSet } from "../../../editors/power-chat/kit/app-icon.js";
@@ -38,6 +39,16 @@ export type JoiningDeps = {
   readonly talks: Pick<Talks, "renameInConversations">;
   readonly standing: Pick<Standing, "welcomed">;
 };
+
+/** Whether a chat server was made and never filled: it always has @everyone. */
+function isBlank(document: PHDocument): boolean {
+  if (!ChatServer.utils.isDocumentOfType(document)) return false;
+  const { roles, channels, categories, members } = document.state.global;
+  return (
+    roles.length <= 1 &&
+    [channels, categories, members].every((list) => list.length === 0)
+  );
+}
 
 /** Makes servers, and lets people join them. */
 export class Joining {
@@ -92,27 +103,35 @@ export class Joining {
         .sort((a, b) =>
           a.header.createdAtUtcIso.localeCompare(b.header.createdAtUtcIso),
         )[0];
-      if (first) return first.header.id;
+      const template = async (serverId: string, name: string) => {
+        const setup = await write.execute(
+          serverId,
+          "main",
+          serverTemplate(name, {
+            id: owner,
+            name: await this.deps.names
+              .nameToJoin(request, owner, args.ownerName)
+              .then((pick) => pick({ members: [] })),
+            color: args.ownerColor,
+          }),
+        );
+        await setup.readable;
+      };
 
       const driveState = driveDoc.state as { global?: { name?: string } };
       const name = driveDoc.header.name || driveState.global?.name || "Chat";
+      if (first) {
+        // The process ended between making it and filling it: it has no roles,
+        // so nobody could ever add any.
+        if (isBlank(first)) await template(first.header.id, name);
+        return first.header.id;
+      }
       const document = await read.newDocument("powerchat/chat-server", {
         name,
       });
       const added = await write.drives.addFile(drive.fetchIdentifier, document);
       await added.readable;
-      const setup = await write.execute(
-        added.documentId,
-        "main",
-        serverTemplate(name, {
-          id: owner,
-          name: await this.deps.names
-            .nameToJoin(request, owner, args.ownerName)
-            .then((pick) => pick({ members: [] })),
-          color: args.ownerColor,
-        }),
-      );
-      await setup.readable;
+      await template(added.documentId, name);
       return added.documentId;
     });
   }

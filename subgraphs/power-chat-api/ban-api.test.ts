@@ -1017,6 +1017,21 @@ describe("lifting a ban", () => {
     await api.assertNotBlocked(world.conversations.direct, BOB);
   });
 
+  it("says so when not all of it could be given back", async () => {
+    const world = await setUp();
+    const { api, as } = world;
+    await ban(world);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(world.grants, "grantPermission").mockRejectedValueOnce(
+      new Error("no database"),
+    );
+    await expect(
+      api.unban(as(ANN).clients, "team", ANN, CLEO),
+    ).rejects.toMatchObject({ extensions: { code: "NOT_ALL_GIVEN_BACK" } });
+    // The ban is over all the same.
+    expect(await bansOf(world.moderation, "team")).toEqual([]);
+  });
+
   it("doesn't lower access someone gave them meanwhile", async () => {
     const world = await setUp();
     await ban(world);
