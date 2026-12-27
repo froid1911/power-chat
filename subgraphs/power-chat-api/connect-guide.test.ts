@@ -270,3 +270,15 @@ it("starts the program that fetches with its key outside the file", () => {
   expect(start?.more).toContain("$env:KEY='pcb_…'");
   expect(start?.more).not.toMatch(/write .* into the line/);
 });
+
+it.each([true, false])(
+  "starts the program at an address with its secret outside the file",
+  (hasSecret) => {
+    const { steps } = GUIDES.program.guide({ ...inDocs, hasSecret });
+    const start = steps.find(({ code }) => code?.language === "sh");
+    const said = `${start?.code?.text}\n${start?.more}`;
+    expect(said).toContain("SECRET='the same as here' node bot.mjs");
+    expect(said).toContain("$env:SECRET='the same as here'; node bot.mjs");
+    expect(said).not.toMatch(/write .* into the line/);
+  },
+);

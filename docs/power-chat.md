@@ -868,7 +868,7 @@ The address has to be reachable from this Switchboard over `https`, on port 443 
    SECRET='the same as here' node bot.mjs
    ```
 
-   With Bun, write `bun` in place of `node`. On Windows, write the secret into the line with `SECRET` in the program, and start it with `node bot.mjs`.
+   With Bun, write `bun` in place of `node`. In PowerShell on Windows, it is `$env:SECRET='the same as here'; node bot.mjs`. Keep the secret out of the file: whoever gets a copy of the program would have it.
 
 4. It listens on port 3000. On a server, have your web server pass an `https` address on to it. Take that address, and enter it in Power Chat as the address.
 

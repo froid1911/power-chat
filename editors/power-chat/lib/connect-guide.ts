@@ -348,6 +348,10 @@ export function forOtherSide(now: Situation): string {
   ].join("\n\n");
 }
 
+/** The secret stands beside the program, never in its file. */
+const START = `SECRET='the same as here' node ${FILE}`;
+const START_ON_WINDOWS = `$env:SECRET='the same as here'; node ${FILE}`;
+
 const program = (now: Situation): Guide => ({
   before:
     "A small program that does all of it: it checks the signature, takes tests, does nothing twice and answers. You only add what it is for.",
@@ -365,11 +369,11 @@ const program = (now: Situation): Guide => ({
       ? {
           say: "Start it with the same secret as here:",
           code: {
-            text: `SECRET='the same as here' node ${FILE}`,
+            text: START,
             what: "the command that starts it",
             language: "sh",
           },
-          more: `With Bun, write \`bun\` in place of \`node\`. On Windows, write the secret into the line with \`SECRET\` in the program, and start it with \`node ${FILE}\`.`,
+          more: `With Bun, write \`bun\` in place of \`node\`. In PowerShell on Windows, it is \`${START_ON_WINDOWS}\`. Keep the secret out of the file: whoever gets a copy of the program would have it.`,
         }
       : {
           say: "Start it:",
@@ -378,7 +382,7 @@ const program = (now: Situation): Guide => ({
             what: "the command that starts it",
             language: "sh",
           },
-          more: "With Bun, write `bun` in place of `node`. Better with a secret: without one, whoever knows the address can give orders. Set one here, and write the same one into the line with `SECRET` in the program.",
+          more: `With Bun, write \`bun\` in place of \`node\`. Better with a secret: without one, whoever knows the address can give orders. Set one here, and start the program with the same one: \`${START}\`, or in PowerShell on Windows \`${START_ON_WINDOWS}\`.`,
         },
     {
       say: `It listens on port ${PORT}. On a server, have your web server pass an \`https\` address on to it. Take that address, and ${putIn(now)}.`,
