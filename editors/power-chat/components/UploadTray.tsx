@@ -56,7 +56,7 @@ function Spoken({ items }: { items: PendingUpload[] }) {
   );
 }
 
-const ASKS = "Where and with what this was taken can't be removed.";
+const ASKS = "It may say where it was taken, and that can't be taken out.";
 
 function Choice({
   item,
@@ -114,7 +114,7 @@ export function UploadTray({
         {items.map((item) => (
           <li
             key={item.key}
-            className={`relative shrink-0 ${item.chosen ? "w-[176px]" : "w-[128px]"}`}
+            className={`relative shrink-0 ${item.chosen ? "w-[176px] max-md:w-[156px]!" : "w-[128px]"}`}
           >
             <div className="relative flex h-[104px] items-center justify-center overflow-hidden rounded-lg bg-[var(--pc-side)]">
               {item.previewUrl && isImage(item.type) ? (

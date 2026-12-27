@@ -155,6 +155,20 @@ describe("the page", () => {
     });
   });
 
+  it("does itself what a worker may not load, and can stop that too", async () => {
+    const { start } = workers((_, say) =>
+      say({ id: 0, outcome: { as: "page" } }),
+    );
+    const work = vi.fn(() => Promise.resolve(READY));
+    const own = options();
+    const make = createMaker(
+      () => Promise.resolve({ workerUrl: "w", work }),
+      start,
+    );
+    expect(await make(video, own)).toBe(READY);
+    expect(work).toHaveBeenCalledExactlyOnceWith(video, own);
+  });
+
   it("asks when this part of the app can't be loaded", async () => {
     const make = createMaker(
       () => Promise.reject(new Error("offline")),
@@ -323,6 +337,14 @@ describe("what loads when", () => {
     expect([...reached("../../editor.tsx", true).files].some(isOurs)).toBe(
       true,
     );
+  });
+
+  it("shares no module between what the worker loads at once and later", () => {
+    // It would be a part of its own, which Firefox doesn't load in a worker.
+    const own = reached("./worker.ts", false).files;
+    const video = reached("./video.ts", true).files;
+    expect(video.size).toBeGreaterThan(2);
+    expect([...video].filter((file) => own.has(file))).toEqual([]);
   });
 
   it("loads the library only for a video, and shares nothing with the chat", () => {

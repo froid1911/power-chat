@@ -2,8 +2,7 @@
  * What to do with a video of this size and rate: plain sums, apart from the
  * library that does it. Only video.ts loads this.
  */
-import type { Size } from "./types.js";
-import { stillTooLarge, tooLarge } from "./words.js";
+import type { Size, TooLarge } from "./types.js";
 
 export type VideoFacts = {
   bytes: number;
@@ -46,7 +45,7 @@ export type VideoPlan =
       /** Null: the sound is taken as it is. */
       audio: number | null;
     }
-  | { do: "no"; why: string };
+  | ({ do: "no" } & TooLarge);
 
 const even = (length: number) => Math.max(2, Math.round(length / 2) * 2);
 
@@ -82,9 +81,7 @@ export function planVideo(
 ): VideoPlan {
   const { bytes, duration, audio } = facts;
   const asIs: VideoPlan =
-    bytes <= limit * 1.02
-      ? { do: "repack" }
-      : { do: "no", why: tooLarge(bytes, limit) };
+    bytes <= limit * 1.02 ? { do: "repack" } : { do: "no" };
   if (size === "original" || !canEncode || !(duration > 0)) return asIs;
 
   const preset = PRESETS[size];
@@ -120,13 +117,9 @@ export function planVideo(
   if (video < Math.min(best, wanted * LEAST)) {
     if (bytes <= limit) return { do: "repack" };
     const least = ((wanted * LEAST + soundRate) * duration) / 8 / ROOM;
-    return {
-      do: "no",
-      why:
-        least < bytes
-          ? stillTooLarge(bytes, least, limit, true)
-          : tooLarge(bytes, limit),
-    };
+    return least < bytes
+      ? { do: "no", made: least, guessed: true }
+      : { do: "no" };
   }
   return {
     do: "encode",

@@ -6,6 +6,7 @@ import {
   sizesFor,
   type VideoFacts,
 } from "./video-plan.js";
+import { stillTooLarge } from "./words.js";
 
 const MB = 1024 * 1024;
 /** 20 seconds from a phone: 1080p, 17 MBit a second. */
@@ -91,20 +92,19 @@ it("lowers the rate a little to fit what the server takes", () => {
 });
 
 it("says both sizes when even the small one is too large", () => {
-  expect(plan({ duration: 120, bytes: 250 * MB })).toEqual({
-    do: "no",
-    why: "250 MB, and still about 16 MB made smaller. The most here is 8 MB.",
-  });
+  const plan120 = plan({ duration: 120, bytes: 250 * MB });
+  expect(plan120).toMatchObject({ do: "no", guessed: true });
+  if (plan120.do !== "no") return;
+  expect(stillTooLarge(250 * MB, plan120.made ?? 0, 8 * MB, true)).toBe(
+    "250 MB, and still about 16 MB made smaller. The most here is 8 MB.",
+  );
 });
 
 it("sends the original where the browser can't encode, if it fits", () => {
   expect(plan({ bytes: 6 * MB }, "small", 8 * MB, false)).toEqual({
     do: "repack",
   });
-  expect(plan({}, "small", 8 * MB, false)).toEqual({
-    do: "no",
-    why: "42 MB is too large. The most here is 8 MB.",
-  });
+  expect(plan({}, "small", 8 * MB, false)).toEqual({ do: "no" });
   expect(plan({}, "original")).toMatchObject({ do: "no" });
   expect(plan({ bytes: 6 * MB }, "original")).toEqual({ do: "repack" });
 });

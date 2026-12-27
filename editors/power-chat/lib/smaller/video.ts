@@ -27,14 +27,13 @@ import {
   WebMOutputFormat,
 } from "mediabunny";
 import { lengthSize, withoutWords } from "./nal.js";
-import type { Job, Outcome } from "./types.js";
+import type { Job, TooLarge, VideoOutcome, Watch } from "./types.js";
 import {
   planVideo,
   sizesFor,
   type VideoFacts,
   type VideoPlan,
 } from "./video-plan.js";
-import { NOT_SMALLER, renamed, stillTooLarge, tooLarge } from "./words.js";
 
 const FORMATS = [MP4, QTFF, WEBM, MATROSKA];
 /** Two files are as long as each other up to this, in seconds. */
@@ -198,6 +197,21 @@ async function copied(
   };
 }
 
+/**
+ * What writes AAC where the browser can't: Firefox, and every browser on
+ * Linux. The bundler has it import a helper, and under Connect's rules a
+ * worker in Firefox may not load that; a page may.
+ */
+class NeedsPage extends Error {}
+async function loadAac(): Promise<void> {
+  try {
+    (await import("@mediabunny/aac-encoder")).registerAacEncoder();
+  } catch (error) {
+    if ("WorkerGlobalScope" in globalThis) throw new NeedsPage();
+    throw error;
+  }
+}
+
 const canDecode = (track: { canDecode(): Promise<boolean> }) =>
   track.canDecode().catch(() => false);
 
@@ -237,13 +251,13 @@ async function compare(before: Input, after: Input): Promise<void> {
 }
 
 type Encode = Extract<VideoPlan, { do: "encode" }>;
-const encode = (file: File, plan: Encode, onProgress: (part: number) => void) =>
-  reading(file, (input) => encoded(input, plan, onProgress));
+const encode = (file: File, plan: Encode, watch: Watch) =>
+  reading(file, (input) => encoded(input, plan, watch));
 
 async function encoded(
   input: Input,
   plan: Encode,
-  onProgress: (part: number) => void,
+  { onProgress, signal }: Watch,
 ): Promise<Blob> {
   const { audio } = await tracksOf(input);
   let sound = plan.audio;
@@ -260,11 +274,8 @@ async function encoded(
       sampleRate,
       quality: new Quality({ bitrate: sound ?? 128_000 }),
     }))
-  ) {
-    // Firefox, and every browser on Linux, can't write AAC themselves.
-    const { registerAacEncoder } = await import("@mediabunny/aac-encoder");
-    registerAacEncoder();
-  }
+  )
+    await loadAac();
   const output = new Output({
     format: formatOf("mp4"),
     target: new BufferTarget(),
@@ -299,14 +310,18 @@ async function encoded(
   if (!conversion.isValid || conversion.discardedTracks.length > 0)
     throw new Error("This browser can't read all of it.");
   conversion.onProgress = onProgress;
-  await conversion.execute();
+  const stop = () => void conversion.cancel();
+  signal?.addEventListener("abort", stop);
+  try {
+    signal?.throwIfAborted();
+    await conversion.execute();
+  } finally {
+    signal?.removeEventListener("abort", stop);
+  }
   return new Blob([output.target.buffer!], { type: TYPES.mp4 });
 }
 
-export async function makeVideo(
-  job: Job,
-  onProgress: (part: number) => void,
-): Promise<Outcome> {
+export async function makeVideo(job: Job, watch: Watch): Promise<VideoOutcome> {
   const { file, limit } = job;
   let facts: VideoFacts | null;
   let isMov = false;
@@ -329,48 +344,47 @@ export async function makeVideo(
       quality: new Quality({ bitrate: 2_000_000 }),
     }).catch(() => false);
   const sizes = facts ? sizesFor(facts, canEncode) : [];
-  const no = (why: string): Outcome => ({ as: "no", why, sizes });
+  const no = (why: TooLarge = {}): VideoOutcome => ({
+    as: "no",
+    sizes,
+    ...why,
+  });
 
-  let note = job.note;
+  let failed = false;
   let plan: VideoPlan =
-    facts && !note
+    facts && !job.note
       ? planVideo(facts, job.size, limit, canEncode)
       : { do: "repack" };
-  if (plan.do === "no") return no(plan.why);
+  if (plan.do === "no") return no({ made: plan.made, guessed: plan.guessed });
 
   if (plan.do === "encode" && facts) {
     try {
-      let made = await encode(file, plan, onProgress);
+      let made = await encode(file, plan, watch);
       if (made.size > limit) {
         // The encoder took more than it was given: once more, with less.
         plan = {
           ...plan,
           video: Math.round(plan.video * 0.9 * (limit / made.size)),
         };
-        made = await encode(file, plan, onProgress);
+        made = await encode(file, plan, watch);
       }
       if (made.size < file.size * 0.95) {
         // The library writes the tracks' names, which can name the device.
         made = (await repack(made, "mp4")).blob;
         await check(made, file);
-        if (made.size > limit)
-          return no(stillTooLarge(file.size, made.size, limit));
-        return {
-          as: "ready",
-          file: new File([made], renamed(file.name, "mp4"), {
-            type: TYPES.mp4,
-          }),
-          sizes,
-        };
+        if (made.size > limit) return no({ made: made.size });
+        return { as: "ready", blob: made, isMp4: true, sizes, failed };
       }
     } catch (error) {
+      if (error instanceof NeedsPage) return { as: "page" };
+      watch.signal?.throwIfAborted();
       console.warn("[power-chat] A video wasn't made smaller:", error);
-      note = NOT_SMALLER;
+      failed = true;
     }
   }
 
   // More than this, and only smaller it could have been sent.
-  if (file.size > limit * 1.02) return no(tooLarge(file.size, limit));
+  if (file.size > limit * 1.02) return no();
   // What only plays on some devices as MOV plays on all as MP4.
   const intoMp4 =
     isMov &&
@@ -381,17 +395,13 @@ export async function makeVideo(
   try {
     const packed = await repack(file, intoMp4 ? "mp4" : undefined);
     await check(packed.blob, file);
-    if (packed.blob.size > limit) return no(tooLarge(packed.blob.size, limit));
+    if (packed.blob.size > limit) return no();
     return {
       as: "ready",
-      file: new File(
-        [packed.blob],
-        intoMp4 ? renamed(file.name, "mp4") : file.name,
-        // As the browser named it, so it is shown as it was before.
-        { type: intoMp4 ? TYPES.mp4 : file.type || TYPES[packed.container] },
-      ),
+      blob: packed.blob,
+      isMp4: intoMp4,
       sizes,
-      note,
+      failed,
     };
   } catch (error) {
     console.warn("[power-chat] A video can't be written anew:", error);

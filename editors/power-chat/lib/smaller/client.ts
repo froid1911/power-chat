@@ -6,13 +6,14 @@
  * uploads.ts loads this once someone picks a file that may be one.
  */
 import { startFrom } from "../start-worker.js";
-import type { Job, Outcome, Said } from "./types.js";
+import type { Job, Outcome, Said, Watch } from "./types.js";
 
 const START_MS = 20_000;
 /** Without a word for so long, it has got stuck. */
 const SILENT_MS = 90_000;
 const NOT_SMALLER = "Couldn't be made smaller";
 
+type Answer = Outcome | { as: "page" };
 type WorkerLike = Pick<Worker, "terminate"> & {
   postMessage: (message: { id: number; job: Job }) => void;
   onmessage: ((event: MessageEvent<Said>) => void) | null;
@@ -20,7 +21,7 @@ type WorkerLike = Pick<Worker, "terminate"> & {
 };
 type Module = {
   workerUrl: string;
-  work: (job: Job, onProgress: (part: number) => void) => Promise<Outcome>;
+  work: (job: Job, watch: Watch) => Promise<Answer>;
 };
 type Options = { signal: AbortSignal; onProgress: (part: number) => void };
 
@@ -57,8 +58,8 @@ export function createMaker(
 
   /** Null if the worker gave up. */
   const inWorker = (worker: WorkerLike, job: Job, options: Options) =>
-    new Promise<Outcome | null>((resolve) => {
-      const settle = (outcome: Outcome | null) => {
+    new Promise<Answer | null>((resolve) => {
+      const settle = (outcome: Answer | null) => {
         clearTimeout(timer);
         options.signal.removeEventListener("abort", stop);
         worker.terminate();
@@ -82,13 +83,16 @@ export function createMaker(
     });
 
   const once = async (job: Job, options: Options): Promise<Outcome | null> => {
+    const isStopped = () => options.signal.aborted;
     const { workerUrl, work } = await load();
-    if (options.signal.aborted) return null;
+    if (isStopped()) return null;
     const worker = await startWorker(workerUrl, options.signal);
-    if (worker) return inWorker(worker, job, options);
-    if (options.signal.aborted) return null;
-    // Where no worker starts, the page does it.
-    return work(job, options.onProgress).catch(() => null);
+    const answer = worker && (await inWorker(worker, job, options));
+    if (isStopped()) return null;
+    if (worker && answer?.as !== "page") return answer;
+    // Where a worker doesn't start, or may not load all, the page does it.
+    const own = await work(job, options).catch(() => null);
+    return own?.as === "page" ? null : own;
   };
 
   const make = async (job: Job, options: Options): Promise<Outcome> => {

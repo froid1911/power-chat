@@ -21,7 +21,8 @@ import {
 } from "mediabunny";
 import { expect, it } from "vitest";
 import { withoutWords } from "./nal.js";
-import { check, makeVideo, repack } from "./video.js";
+import { check, repack } from "./video.js";
+import { work } from "./worker.js";
 
 const latin = (text: string) =>
   Uint8Array.from(text, (letter) => letter.charCodeAt(0));
@@ -108,7 +109,6 @@ const job = (file: File, limit = 8_000_000) => ({
   limit,
   blocked: [],
 });
-const quiet = () => undefined;
 
 it.each(["mp4", "mov", "mkv"] as const)(
   "writes a video of kind %s anew without place, device and names",
@@ -149,7 +149,7 @@ it("doesn't take a result that is shorter, or has lost its sound", async () => {
 });
 
 it("sends the original without its place where nothing can be encoded", async () => {
-  const outcome = await makeVideo(job(await film({ kind: "mov" })), quiet);
+  const outcome = await work(job(await film({ kind: "mov" })));
   if (outcome.as !== "ready") throw new Error(outcome.as);
   expect(outcome.file.name).toBe("film.mp4");
   expect(outcome.file.type).toBe("video/mp4");
@@ -162,19 +162,23 @@ it("asks before it sends a video that nobody can read or write anew", async () =
   const cut = new File([whole.slice(0, whole.size / 2)], "cut.mp4", {
     type: "video/mp4",
   });
-  expect(await makeVideo(job(cut), quiet)).toEqual({ as: "asks" });
+  expect(await work(job(cut))).toEqual({ as: "asks" });
   // Its index is whole, and tells of pictures that aren't there any more.
   const front = (await repack(whole)).blob;
   const half = new File([front.slice(0, front.size * 0.7)], "half.mp4", {
     type: "video/mp4",
   });
-  expect(await makeVideo(job(half), quiet)).toEqual({ as: "asks" });
+  expect(await work(job(half))).toEqual({ as: "asks" });
 });
 
 it("says how large it is when it doesn't fit", async () => {
   const file = await film();
-  const outcome = await makeVideo(job(file, 1000), quiet);
-  expect(outcome).toMatchObject({ as: "no" });
+  const outcome = await work(job(file, 1000));
+  expect(outcome).toEqual({
+    as: "no",
+    sizes: [],
+    why: "3 KB is too large. The most here is 1 KB.",
+  });
 });
 
 it("keeps what a video needs, and takes only free words out", () => {

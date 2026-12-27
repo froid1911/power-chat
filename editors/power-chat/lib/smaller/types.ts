@@ -33,4 +33,34 @@ export type Outcome =
 export type Said =
   | "ready"
   | { id: number; progress: number }
-  | { id: number; outcome: Outcome };
+  /** "page": a worker may not load what this needs, but the page may. */
+  | { id: number; outcome: Outcome | { as: "page" } };
+
+/** How a job tells how far it is, and hears that nobody waits for it. */
+export type Watch = {
+  onProgress: (part: number) => void;
+  /** Only where the page does it itself: a worker is ended instead. */
+  signal?: AbortSignal;
+};
+
+/** What the part for videos answers; worker.ts puts it into words. */
+export type VideoOutcome =
+  | { as: "page" }
+  | { as: "asks" }
+  | {
+      as: "ready";
+      blob: Blob;
+      /** It has become an MP4. */
+      isMp4: boolean;
+      sizes: Size[];
+      /** It should have become smaller, and didn't. */
+      failed: boolean;
+    }
+  | ({ as: "no"; sizes: Size[] } & TooLarge);
+
+export type TooLarge = {
+  /** Bytes it would have when it is smaller; none, if it can't be made so. */
+  made?: number;
+  /** That was only worked out. */
+  guessed?: boolean;
+};
