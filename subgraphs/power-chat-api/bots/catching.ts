@@ -58,7 +58,7 @@ type Reading = {
 async function start(read: Reading, since: unknown, end: number) {
   const { of, deps, channels } = read;
   if (since !== undefined)
-    return { at: utc(since, end), why: "as asked for", inclusive: true };
+    return { at: utc(since, end), why: "as asked for", isNamed: true };
   if (of.job) {
     return of.job.last
       ? { at: Date.parse(of.job.last.at), why: "when this job last wrote" }
@@ -90,7 +90,7 @@ async function start(read: Reading, since: unknown, end: number) {
       // Recheck access before posting, even if only the time was used.
       for (const [id, from] of channels)
         if (!from || time > from) read.remember(id, time);
-      return { at, why: `${of.asker} was last here then` };
+      return { at, why: `${of.asker} was last here then`, isVisit: true };
     }
     later = at;
   }
@@ -162,10 +162,17 @@ export async function catchUp(read: Reading, args: unknown) {
   const { question, now } = read.of;
   const until = question?.createdAt ?? new Date(now).toISOString();
   const end = Date.parse(until);
-  const { at, why, inclusive } = await start(read, asked(args).since, end);
-  const header = `From ${new Date(at).toISOString()} (${ago(end - at)}, ${why}) to ${until} UTC.`;
-  // Pages exclude their lower bound. A named time includes that instant.
-  const from = new Date(inclusive ? at - 1 : at).toISOString();
+  const { at, why, isNamed, isVisit } = await start(
+    read,
+    asked(args).since,
+    end,
+  );
+  // Pages leave out the moment they begin at. A named one counts, and so does
+  // what somebody left with: it may hold a promise.
+  const from = new Date(isNamed || isVisit ? at - 1 : at).toISOString();
   const { kept, hasMore } = await history(read, from, until);
+  const left =
+    isVisit && !hasMore ? " What they left with is the first below." : "";
+  const header = `From ${new Date(at).toISOString()} (${ago(end - at)}, ${why}) to ${until} UTC.${left}`;
   return { text: fit(header, await read.note(kept), hasMore) };
 }

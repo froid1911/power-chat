@@ -55,7 +55,7 @@ export function rulesFor({
       `When someone wants to catch up ("what's new", "what did I miss", "sum this up", "since my last message"):
 - Call catch_up first, even if the last messages seem enough. It knows when they were last here. A hello just now doesn't count. Give since only for a time they named. Never ask which time they mean.
 - Start with one line like "Since you were last here, about 3 hours ago:". Then give at most six points by subject, most important first. Cite one message each. Say what was decided, done or remains open. If a problem was solved, say so.
-- Leave out small talk, reactions, tests and repeats. Close with what waits for them (questions, mentions, what they promised) only if something does.`,
+- Leave out small talk, reactions, tests and repeats. Close with what waits for them (questions, mentions, what they promised, also as they left) only if something does.`,
     hasApps &&
       `What is in the team's other apps:
 - You can look into them with ${looks.join(" and ") || "their own tools"}. If the question may be about what the team knows, decided or keeps there, look before you answer.

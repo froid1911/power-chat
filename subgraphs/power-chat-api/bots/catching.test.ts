@@ -30,7 +30,7 @@ async function ready() {
 it("looks past the hello and uses the asker's id, up to the question", async () => {
   const { write, read } = await ready();
   write(general, "cleo", "older", ago(4));
-  write(general, "cleo", "bye", ago(3));
+  write(general, "cleo", "I check the prices tonight. Bye", ago(3));
   for (let i = 0; i < 90; i++)
     write(general, "ann", `news ${i}`, ago(3 - (i + 1) / 31));
   write(general, "Cleo", "same name", ago(1));
@@ -48,7 +48,9 @@ it("looks past the hello and uses the asker's id, up to the question", async () 
     Array.from({ length: 90 }, (_, i) => `news ${i}`),
   );
   expect(answer).toContain("Hello hello");
-  expect(answer).not.toMatch(/older|bye|too late|whats new/);
+  // What they left with may hold a promise.
+  expect(answer).toMatch(/first below[^]*I check the prices tonight/);
+  expect(answer).not.toMatch(/older|too late|whats new/);
 });
 
 it("takes UTC days and moments, and refuses bad dates and future times", async () => {
@@ -196,6 +198,6 @@ it("uses the trial user's messages in all readable channels, including a gap of 
   await bots.tryOut(by("ann"), id, "News?", null);
   expect(answer).toContain(last.createdAt);
   expect(answer).toMatch(
-    /30 minutes ago.*Ann[^]*#help.*first[^]*#general.*after/,
+    /30 minutes ago.*Ann[^]*#help.*bye[^]*#help.*first[^]*#general.*after/,
   );
 });
