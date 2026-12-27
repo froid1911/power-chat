@@ -15,6 +15,8 @@ export type Kind =
   | "bmp"
   /** AVIF and HEIC: they can only be drawn anew. */
   | "heif"
+  /** A film in either: drawing it would leave one picture. */
+  | "heif-film"
   | "video";
 
 const text = (bytes: Uint8Array, at: number, length: number): string =>
@@ -31,7 +33,8 @@ export function kindOf(head: Uint8Array): Kind | null {
   const box = text(head, 4, 4);
   if (box === "ftyp") {
     const brand = text(head, 8, 4);
-    if (/^(avi[fs]|hei[cxms]|hev[cxms]|mif1|msf1)$/.test(brand)) return "heif";
+    if (/^(avif|hei[cxms]|mif1)$/.test(brand)) return "heif";
+    if (/^(avis|hev[cxms]|msf1)$/.test(brand)) return "heif-film";
     // Canon's raw pictures, and sounds, are written the same way.
     return /^(crx |M4[AB] )$/.test(brand) ? null : "video";
   }
@@ -108,7 +111,7 @@ const EXIF = "Exif\0\0";
 function stripJpeg(bytes: Bytes): Parts {
   const view = viewOf(bytes);
   const parts: Bytes[] = [];
-  let turn = 1;
+  let turn: number | undefined;
   let width = 0;
   let height = 0;
   let at = 2;
@@ -125,7 +128,8 @@ function stripJpeg(bytes: Bytes): Parts {
     if (end > bytes.length || end < at + 4) broken();
     const isApp = mark >= 0xe0 && mark <= 0xef;
     if (mark === 0xe1 && text(bytes, at + 4, 6) === EXIF)
-      turn = orientationIn(bytes.subarray(at + 10, end));
+      // Browsers go by the first of several.
+      turn ??= orientationIn(bytes.subarray(at + 10, end));
     const kept =
       mark === 0xe0
         ? /^JFIF\0/.test(text(bytes, at + 4, 5))
@@ -156,7 +160,7 @@ function stripJpeg(bytes: Bytes): Parts {
   }
   if (!width || at >= bytes.length) broken();
   const head = [new Uint8Array([0xff, 0xd8])];
-  if (turn !== 1) {
+  if (turn && turn !== 1) {
     const exif = join(letters(EXIF), onlyTurn(turn));
     const length = exif.length + 2;
     // JFIF's own block has to be the first.

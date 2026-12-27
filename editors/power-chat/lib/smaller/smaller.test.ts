@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { UploadTray } from "../../components/UploadTray.js";
 import { Composer } from "../../components/Composer.js";
 import {
@@ -35,6 +35,25 @@ describe("the worker", () => {
     // A JPEG that is broken, and nothing here can draw it.
     const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0, 4, 1, 2]);
     expect(await asOf(fileOf("a.jpg", "image/jpeg", jpeg))).toBe("asks");
+  });
+
+  it("asks about a film in AVIF, of which drawing would leave one picture", async () => {
+    const film = new TextEncoder().encode("\0\0\0\x18ftypavis\0\0\0\0avifmif1");
+    // A browser that can draw it.
+    vi.stubGlobal("createImageBitmap", () =>
+      Promise.resolve({ width: 9, height: 9, close: () => undefined }),
+    );
+    vi.stubGlobal(
+      "OffscreenCanvas",
+      class {
+        getContext = () => ({ drawImage: () => undefined });
+        convertToBlob = () =>
+          Promise.resolve(new Blob(["x"], { type: "image/webp" }));
+      },
+    );
+    onTestFinished(() => void vi.unstubAllGlobals());
+    expect(await asOf(fileOf("a.avif", "image/avif", film))).toBe("asks");
+    expect(await asOf(fileOf("a", "", film))).toBe("asks");
   });
 
   it("lets everything else go as it is", async () => {

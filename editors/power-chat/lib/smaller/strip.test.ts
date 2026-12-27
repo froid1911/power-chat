@@ -65,6 +65,24 @@ const jpeg = (turn: number, after: Parameters<typeof bytes> = []) =>
   );
 
 describe("a JPEG", () => {
+  it("stays turned as its first EXIF says, which is the one browsers read", () => {
+    const two = (first: number, second: number) =>
+      bytes(
+        [0xff, 0xd8],
+        segment(0xe1, "Exif\0\0", tiff(first)),
+        segment(0xe1, "Exif\0\0", tiff(second)),
+        FRAME,
+        SCAN,
+        [0xff, 0xd9],
+      );
+    const turnOf = (file: Bytes) => {
+      const at = textOf(file).indexOf("Exif\0\0");
+      return at < 0 ? 1 : orientationIn(file.slice(at + 6));
+    };
+    expect(turnOf(stripped("jpeg", two(6, 1)).file)).toBe(6);
+    expect(turnOf(stripped("jpeg", two(1, 6)).file)).toBe(1);
+  });
+
   it("loses every word about its place and device, and keeps its colours", () => {
     const { file, facts } = stripped("jpeg", jpeg(1));
     expect(textOf(file)).not.toContain("GPS");

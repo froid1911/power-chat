@@ -66,6 +66,7 @@ export async function work(
   if (kind === "video" && !file.type.startsWith("audio/")) {
     return video(job, watch);
   }
+  if (kind === "heif-film") return { as: "asks" };
   if (kind && kind !== "video") return makePicture(job, kind);
   const unknown = isMedia(file.type) || NAMES.test(file.name);
   return { as: unknown && !isText(head) ? "asks" : "other" };
