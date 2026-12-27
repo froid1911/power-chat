@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { isBot } from "../lib/bots.js";
 import type { PresenceUser } from "../lib/api.js";
 import type { KnownBot, ServiceBot } from "../lib/bot-directory.js";
@@ -19,7 +19,8 @@ type Row =
   | { is: "MEMBER"; id: string; name: string; member: Member }
   | { is: "SERVICE"; id: string; name: string; bot: ServiceBot };
 
-export function MemberList({
+/** Kept while nothing in it changes: it is long, and what is around it changes often. */
+export const MemberList = memo(function MemberList({
   state,
   presence,
   channel,
@@ -88,7 +89,8 @@ export function MemberList({
                     ) : (
                       <MemberRow
                         member={row.member}
-                        live={online.get(row.id)}
+                        isHere={online.has(row.id)}
+                        talksIn={online.get(row.id)?.voiceChannelId ?? null}
                         bot={known.get(row.id)}
                         state={state}
                       />
@@ -101,22 +103,26 @@ export function MemberList({
       })}
     </aside>
   );
-}
+});
 
-function MemberRow({
+/** Kept too: with every sign of life of one member, the others stay as they are. */
+const MemberRow = memo(function MemberRow({
   member,
-  live,
+  isHere,
+  talksIn,
   bot,
   state,
 }: {
   member: Member;
-  live: PresenceUser | undefined;
+  isHere: boolean;
+  /** The voice channel they are in. */
+  talksIn: string | null;
   /** What is known of it, if it is a bot. */
   bot: KnownBot | undefined;
   state: ServerState;
 }) {
-  const voice = live?.voiceChannelId
-    ? state.channels.find((c) => c.id === live.voiceChannelId)
+  const voice = talksIn
+    ? state.channels.find((c) => c.id === talksIn)
     : undefined;
   const about = isBot(member.id)
     ? (bot?.purpose ?? "")
@@ -127,8 +133,8 @@ function MemberRow({
       // Who a name belongs to: their wallet, or a guest.
       title={`${member.name}${about && ` · ${about}`}`}
       // One of an older server says nothing, and isn't asleep.
-      awake={isBot(member.id) ? (bot?.awake ?? true) : !!live}
-      isOn={!!live || !!bot?.awake}
+      awake={isBot(member.id) ? (bot?.awake ?? true) : isHere}
+      isOn={isHere || !!bot?.awake}
       nameColor={topRole(state, member)?.color}
     >
       <span
@@ -143,7 +149,7 @@ function MemberRow({
       )}
     </Someone>
   );
-}
+});
 
 function ServiceRow({ bot }: { bot: ServiceBot }) {
   const goes = bot.textsGoTo && `Goes to ${bot.textsGoTo}`;

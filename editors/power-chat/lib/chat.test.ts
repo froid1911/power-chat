@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ChatApi, ChatEvent, LinkPreview, MessageLinks } from "./api.js";
-import { hearInTalk } from "./chat.js";
+import { hearInTalk, unlessSame } from "./chat.js";
 import { previewsFor } from "./previews.js";
 
 beforeEach(() => vi.useFakeTimers());
@@ -39,4 +39,22 @@ it("takes a preview away in a conversation when it was closed elsewhere", async 
   } as ChatEvent);
   await vi.advanceTimersByTimeAsync(100);
   expect(previews.of("1")).toEqual([]);
+});
+
+it("keeps the list of who is here while nobody comes or goes", () => {
+  const ann = {
+    userId: "ann",
+    userName: "Ann",
+    avatarColor: null,
+    voiceChannelId: null,
+    muted: false,
+    handSince: null,
+    lastSeen: "2026-12-27T10:00:00Z",
+  };
+  const known = [ann];
+  const later = { ...ann, lastSeen: "2026-12-27T10:00:15Z" };
+  expect(unlessSame(known, [later])).toBe(known);
+  const calling = [{ ...later, voiceChannelId: "lounge" }];
+  expect(unlessSame(known, calling)).toBe(calling);
+  expect(unlessSame(known, [])).toEqual([]);
 });

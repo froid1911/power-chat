@@ -1056,6 +1056,19 @@ export function withPresence(
   return at < 0 ? [...people, person] : people.with(at, person);
 }
 
+/**
+ * The list known before, where nothing changed but when somebody was last
+ * heard of: that changes with every beat, and shows nowhere.
+ */
+export function unlessSame(
+  known: PresenceUser[],
+  now: PresenceUser[],
+): PresenceUser[] {
+  const shown = (people: PresenceUser[]) =>
+    JSON.stringify(people.map((p) => ({ ...p, lastSeen: "" })));
+  return shown(known) === shown(now) ? known : now;
+}
+
 /** Who is online. A call reports for itself; see voice.ts. */
 export function usePresence(): PresenceUser[] {
   const { api, me, serverId, features, connected } = useChat();
@@ -1095,9 +1108,10 @@ export function usePresence(): PresenceUser[] {
         .then((list) => {
           if (!alive) return;
           news.current = news.current.filter((n) => n.at >= asked);
-          setUsers(
-            news.current.map((n) => n.person).reduce(withPresence, list),
-          );
+          const now = news.current
+            .map((n) => n.person)
+            .reduce(withPresence, list);
+          setUsers((known) => unlessSame(known, now));
         })
         .catch(() => undefined);
     };
@@ -1161,7 +1175,7 @@ export function usePresence(): PresenceUser[] {
     const person = event.user;
     if (event.kind !== "PRESENCE" || !person) return;
     news.current.push({ at: Date.now(), person });
-    setUsers((people) => withPresence(people, person));
+    setUsers((people) => unlessSame(people, withPresence(people, person)));
   });
 
   return users;
