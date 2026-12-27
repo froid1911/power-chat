@@ -123,7 +123,7 @@ export function useFile(
 }
 const NOTHING_YET = {};
 
-export function useDownload(
+function useDownload(
   message: ChatMessage,
   file: Attachment,
   /** Of a file that was written into the message. */

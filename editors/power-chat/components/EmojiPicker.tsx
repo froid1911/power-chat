@@ -10,7 +10,7 @@ import { useBackInHand } from "../lib/back.js";
 import type { EmojiGroup } from "./emoji-data.js";
 
 /** The reactions offered before someone has used any. */
-export const QUICK_REACTIONS = ["🔥", "👍", "😂", "🚀"];
+const QUICK_REACTIONS = ["🔥", "👍", "😂", "🚀"];
 
 // ── recently used, shared by every picker and message toolbar ─────────────
 
@@ -51,7 +51,7 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-export function useRecentEmoji(): string[] {
+function useRecentEmoji(): string[] {
   return useSyncExternalStore(
     subscribe,
     () => recent,

@@ -178,7 +178,7 @@ export function micMessage(error: unknown): string {
 }
 
 /** What to tell someone whose camera didn't turn on. */
-export function cameraMessage(error: unknown): string {
+function cameraMessage(error: unknown): string {
   return micMessage(error)
     .replaceAll("microphone", "camera")
     .replace("then unmute", "then turn it on again")
@@ -186,7 +186,7 @@ export function cameraMessage(error: unknown): string {
 }
 
 /** Why a screen isn't shared; null for someone who changed their mind. */
-export function screenMessage(error: unknown): string | null {
+function screenMessage(error: unknown): string | null {
   const { name, message } = (error ?? {}) as {
     name?: string;
     message?: string;

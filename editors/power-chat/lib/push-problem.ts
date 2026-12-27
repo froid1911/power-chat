@@ -101,7 +101,7 @@ const NAMES: Record<PushBrowser, string> = {
   other: "Your browser",
 };
 /** How to call the browser in a sentence. On an iPhone all of them are Safari inside. */
-export const browserName = (env: PushEnv): string =>
+const browserName = (env: PushEnv): string =>
   env.system === "ios" && env.browser === "other"
     ? "Safari"
     : NAMES[env.browser];

@@ -964,7 +964,7 @@ const BOT_JOB =
   "id botId serverId channelId title task when { kind date days dayOfMonth time zone } nextAt lastAt lastResult lastWhy lastMessageId state pausedWhy running madeBy madeByName madeAt mayChange";
 const REPLY =
   "id authorId authorName authorColor content deleted attachmentCount";
-export const MESSAGE = `id serverId channelId bucketId authorId authorName authorColor content createdAt editedAt deleted replyToId reply { ${REPLY} } reactions { emoji count userIds } attachments { ${FILE} }`;
+const MESSAGE = `id serverId channelId bucketId authorId authorName authorColor content createdAt editedAt deleted replyToId reply { ${REPLY} } reactions { emoji count userIds } attachments { ${FILE} }`;
 const PAGE = `messages { ${MESSAGE} } hasMore hasNewer cursor totalInChannel tookMs catchingUp`;
 const PRESENCE =
   "userId userName avatarColor voiceChannelId muted handSince lastSeen";

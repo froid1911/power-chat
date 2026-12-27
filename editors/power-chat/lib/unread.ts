@@ -242,7 +242,7 @@ export function createUnreadStore(
 }
 
 /** How often a watched server is asked for its counts. */
-export const POLL_MS = 30_000;
+const POLL_MS = 30_000;
 
 /** The one store the app and the drive badge share. */
 export const unreadStore = createUnreadStore(POLL_MS, notices);
