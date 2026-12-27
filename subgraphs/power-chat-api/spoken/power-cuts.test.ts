@@ -143,3 +143,24 @@ describe("a message for nobody", () => {
     },
   );
 });
+
+describe("a reply that is faster than what it answers", () => {
+  it("goes on with the talk, after it", async () => {
+    const world = await office();
+    const { outgoing } = world.current.api;
+    vi.spyOn(outgoing, "carryOut").mockResolvedValueOnce("LATER");
+    const before = world.to.got.length;
+    const first = await world.post("@fleet fix it");
+    const { id } = await world.post("The red one", { replyToId: first.id });
+    expect(world.to.got).toHaveLength(before);
+    await world.later(6_000);
+    await world.later(61_000);
+    await world.later(61_000);
+    const talk = { conversation: first.id };
+    expect(world.to.bodies().slice(before)).toMatchObject([
+      { ...talk, text: "fix it", reason: "mention" },
+      { ...talk, text: "The red one", reason: "reply" },
+    ]);
+    expect(id).not.toBe(first.id);
+  });
+});

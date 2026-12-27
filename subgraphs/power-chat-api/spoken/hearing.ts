@@ -166,19 +166,14 @@ export class Hearing {
     let rows: Awaited<ReturnType<typeof spokenOf>>;
     let isNew = false;
     try {
-      let failed: Error | undefined;
-      rows = await this.notedBefore(message.id).catch((error: unknown) => {
-        failed = new Error(reasonOf(error));
-        return undefined;
-      });
+      // What is for nobody is stored even when nothing can be read or noted.
+      rows = await this.notedBefore(message.id).catch(() => undefined);
       if (!rows) {
         const meant = [
           ...(await this.deps.bots().meant(said)),
           ...(await this.deps.services().meant(said)),
         ];
-        // What is for nobody is stored even when nothing can be noted.
         if (meant.length === 0) return null;
-        if (failed) throw failed;
         const row = this.rowOf(said);
         const next_at = this.at(this.deps.now() + AT_WORK_MS);
         const to = meant.map(({ who, todo }): SpokenToRow => ({
@@ -187,7 +182,7 @@ export class Hearing {
         }));
         const db = await this.deps.db();
         isNew = await addSpoken(db, row, to);
-        // Sent twice at once: what was noted first counts.
+        // Noted already, say by the same post sent twice at once: that counts.
         rows = isNew ? { spoken: row, to } : await spokenOf(db, message.id);
       }
       if (!rows) throw new Error("the note is gone");

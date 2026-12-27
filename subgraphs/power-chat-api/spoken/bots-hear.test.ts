@@ -208,6 +208,34 @@ describe("a Stop that a server stopped at", () => {
   });
 });
 
+describe("a Stop while the bots take up what they were at", () => {
+  it("waits until they have it, and then ends it", async () => {
+    const { all, say, settled, restart, look } = await office();
+    const id = await all.make();
+    all.world.think = endless;
+    const old = all.post("general-id", "cleo", "@Fred one");
+    await vi.waitFor(() => expect(all.asked).toHaveLength(1));
+    await say("general-id", "cleo", "@Fred stop");
+    // Whether it was answered already takes long to find out.
+    const { find } = all.deps;
+    let goOn = () => {};
+    const gate = new Promise<void>((resolve) => (goOn = resolve));
+    all.deps.find = async (ids) => {
+      if (ids[0].startsWith("bot-")) await gate;
+      return find(ids);
+    };
+    await restart();
+    goOn();
+    all.deps.find = find;
+    await vi.waitFor(async () => {
+      await look();
+      const run = await runById(all.db, runIdOf(id, old.id));
+      expect(run?.result).toBe("STOPPED");
+    });
+    await settled();
+  });
+});
+
 describe("a reply to a task that a server stopped at", () => {
   /** A task whose bot asks something, or works on. */
   const atWork = async (isAsking: boolean) => {
@@ -275,6 +303,30 @@ describe("a reply to a task that a server stopped at", () => {
     expect(await w.entries("ADDED")).toMatchObject([{ text: "And in Rome" }]);
     expect(w.heard.join().match(/And in Rome/g)).toHaveLength(1);
     expect(await w.all.runs(w.id)).toHaveLength(1);
+  });
+
+  it.each([
+    ["an answer", true, "Euros"],
+    ["something added", false, "And in Rome"],
+  ])("isn't heard again when %s got there", async (_what, isAsking, text) => {
+    const w = await atWork(isAsking);
+    const { all } = w;
+    const message = await w.say("general-id", "cleo", text, {
+      replyTo: w.card,
+    });
+    // The server before did it, and stopped before it noted so.
+    const said = { message, state: all.state(), conversation: null };
+    const [one] = await all.bots.meant(said as never);
+    await all.bots.carryOut({ ...one, ...said, proved: true, isAgain: false });
+    if (isAsking) await all.bots.settled();
+    await w.restart();
+    await w.settled();
+    expect(await all.runs(w.id)).toHaveLength(1);
+    const kind = isAsking ? "ANSWERED" : "ADDED";
+    expect(await w.entries(kind)).toMatchObject([{ text }]);
+    expect(texts(all.posts).filter((one) => one === "All done")).toHaveLength(
+      1,
+    );
   });
 
   it("stops it", async () => {

@@ -227,6 +227,18 @@ describe("what was noted", () => {
     expect(await t.state()).toEqual(["OPEN"]);
   });
 
+  it("isn't ended twice when its app sends the message again", async () => {
+    const t = await table();
+    const message = t.message();
+    await t.note(message);
+    t.messages.set(message.id, message);
+    t.pass(16 * A_MINUTE);
+    await t.restart();
+    (await t.note(message))!.stored(message);
+    await t.hearing().settled();
+    expect(t.did).toEqual(["bot:fred LATE"]);
+  });
+
   it("is forgotten after the app gave up, and not before", async () => {
     const t = await table();
     await t.note(t.message());
