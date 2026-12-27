@@ -2,7 +2,7 @@
  * What services write, one after another in each chat: the messages of one
  * chat never wait for those of another.
  */
-import { WaitingLine } from "../webhooks.js";
+import { WaitingLine } from "../webhook-intake.js";
 
 const MAX_WAITING = 20;
 

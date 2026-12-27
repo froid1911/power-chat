@@ -12,7 +12,7 @@ import { quietIn, turnedPrivate, channelsOf } from "../outgoing-standing.js";
 import { isPulled } from "../outgoing-store.js";
 import { Pace } from "../voice.js";
 import { visible } from "../webhook-formats.js";
-import { comeBack, json, reasonOf } from "../webhooks.js";
+import { comeBack, json, reasonOf } from "../webhook-intake.js";
 import { BAD_KEY, keyIn } from "../write-requests.js";
 import { hashIn } from "./keys.js";
 import { type KeyUse, noteUse, serviceByKey } from "./keys-store.js";

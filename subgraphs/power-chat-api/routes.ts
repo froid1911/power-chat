@@ -20,7 +20,7 @@ import type { Recordings } from "./meetings/recordings.js";
 import type { Ringing } from "./rooms/ringing.js";
 import { runPage } from "./run-page.js";
 import { SERVICE_BOTS_PATH, serviceBotRoutes } from "./service-bots/routes.js";
-import { MAX_TAKEN_IN } from "./webhooks.js";
+import { MAX_TAKEN_IN } from "./webhook-intake.js";
 
 /** What {@link Routes} needs of the rest of the chat. */
 export type RoutesDeps = {

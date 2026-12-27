@@ -34,7 +34,7 @@ import type { Said } from "../spoken/todo.js";
 import { isWebhookAuthor, webhookAuthor } from "../webhook-author.js";
 import { channelFor } from "../webhook-input.js";
 import { asMessage } from "../webhook-mentions.js";
-import { reasonOf, within, WRITING_MS } from "../webhooks.js";
+import { reasonOf, within, WRITING_MS } from "../webhook-intake.js";
 import {
   EVENT_TOO_LATE_MS,
   type KindOfEvent,

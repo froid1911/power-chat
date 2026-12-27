@@ -118,10 +118,10 @@ import { type Into } from "./write-requests.js";
 import {
   type NewMessage,
   reasonOf,
-  type WebhookDeps,
   within,
   WRITING_MS,
-} from "./webhooks.js";
+} from "./webhook-intake.js";
+import { type WebhookDeps } from "./webhooks.js";
 
 /** The reaction that says a service took the message. */
 export const TOOK = "📨";

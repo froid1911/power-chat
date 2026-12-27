@@ -12,12 +12,8 @@ import {
   WEBHOOKS_NAMESPACE,
   type WebhooksDB,
 } from "./webhook-store.js";
-import {
-  Arrivals,
-  type NewMessage,
-  WaitingLine,
-  Webhooks,
-} from "./webhooks.js";
+import { Arrivals, type NewMessage, WaitingLine } from "./webhook-intake.js";
+import { Webhooks } from "./webhooks.js";
 
 type Family = Parameters<IWebhookScope["register"]>[0];
 

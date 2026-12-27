@@ -12,7 +12,7 @@ import {
   type OutgoingRow,
 } from "../outgoing-store.js";
 import type { ServerState } from "../permissions.js";
-import { json, tooMany } from "../webhooks.js";
+import { json, tooMany } from "../webhook-intake.js";
 import type { ServiceEvents } from "./events.js";
 import { isNo, mayAct, no } from "./may-act.js";
 import type { OpenPull, OpenPulls } from "./open-pulls.js";
