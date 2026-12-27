@@ -30,6 +30,13 @@ import { Unread } from "./notices/unread.js";
 import { VoiceRooms } from "./rooms/voice-rooms.js";
 import { Ringing } from "./rooms/ringing.js";
 import { BeingHere } from "./rooms/being-here.js";
+import { Talks } from "./talks/talks.js";
+import { TalkList } from "./talks/listing.js";
+import { DriveRights } from "./access/drive-rights.js";
+import { Standing } from "./access/standing.js";
+import { Managing } from "./members/managing.js";
+import { Bans } from "./access/bans.js";
+import { Joining } from "./members/joining.js";
 import { PowerChatApiSubgraph as Real } from "./index.js";
 
 /** Each part's name on the subgraph, its class, and its fields that tests use. */
@@ -63,6 +70,13 @@ const PARTS = {
   voice: [VoiceRooms, "voiceCheck", "voiceCheckAgain"],
   ringing: [Ringing, "calls", "callNotes", "callPush"],
   here: [BeingHere],
+  talks: [Talks],
+  talkList: [TalkList],
+  driveRights: [DriveRights],
+  standing: [Standing, "noted"],
+  managing: [Managing],
+  bans: [Bans],
+  joining: [Joining],
   // <list>
 } as const;
 

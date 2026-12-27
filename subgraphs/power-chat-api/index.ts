@@ -20,14 +20,10 @@ import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { generateId, ph, type PHDocument } from "document-model";
 import { GraphQLError } from "graphql";
 import { sql } from "kysely";
-import {
-  ChatServer,
-  chatServerUpgradeManifest,
-} from "../../document-models/chat-server/index.js";
+import { ChatServer } from "../../document-models/chat-server/index.js";
 import { Conversation } from "../../document-models/conversation/index.js";
 import { Meeting } from "../../document-models/meeting/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
-import { driveIconToSet } from "../../editors/power-chat/kit/app-icon.js";
 import { APP_VERSION } from "../../editors/power-chat/lib/app-version.js";
 import { isCallNote } from "../../editors/power-chat/lib/call-note.js";
 import { chatLinkIn, linksIn } from "../../editors/power-chat/lib/links-in.js";
@@ -39,9 +35,12 @@ import { serverAttachments } from "../../processors/message-index/server-attachm
 import { serverWriter } from "../../processors/message-index/server-writer.js";
 import { Access } from "./access/access.js";
 import { RENOWN_ADDRESS } from "./access/addresses.js";
+import { Bans } from "./access/bans.js";
 import { Callers } from "./access/callers.js";
 import { ChannelGrants } from "./access/channel-grants.js";
+import { DriveRights } from "./access/drive-rights.js";
 import { Entrance } from "./access/entrance.js";
+import { Standing } from "./access/standing.js";
 import { ArchiveDeletedError, isArchiveDeleted } from "./archive.js";
 import {
   type AttachmentDto,
@@ -77,22 +76,7 @@ import { BOTS_NAMESPACE, type BotsDB, setUpBots } from "./bots/store.js";
 import { OPEN } from "./bots/task-store.js";
 import { type ChatEvent, publish, subscribe } from "./bus.js";
 import { computerRoutes } from "./computers/routes.js";
-import {
-  blocksOf,
-  closeConversation,
-  closedBy,
-  CONVERSATION_TYPE,
-  conversationsOf,
-  type ConversationState,
-  directBetween,
-  directPair,
-  isListed,
-  keepDirectPair,
-  MAX_IN_CONVERSATION,
-  openConversation,
-  openedBy,
-  setBlocked,
-} from "./conversations.js";
+import { closeConversation, setBlocked } from "./conversations.js";
 import {
   activeWindows,
   cache,
@@ -106,7 +90,6 @@ import {
   driveName,
   isMarkedDeleted,
   isMissingTable,
-  notAChatServer,
   once,
   outcomesOf,
   rejection,
@@ -116,7 +99,6 @@ import { OwnWriter } from "./core/own-writer.js";
 import { Tables } from "./core/tables.js";
 import { ms, now } from "./core/time.js";
 import type {
-  Changing,
   Clients,
   LoadedServer,
   MessageDto,
@@ -124,35 +106,16 @@ import type {
   ReadClient,
   Reads,
 } from "./core/types.js";
-import {
-  driveRefusal,
-  type DriveStanding,
-  effectOn,
-  type Grants,
-  standingOn,
-} from "./drive-access.js";
 import { behindTheDoor, Lockouts, routesBehindTheDoor } from "./lockout.js";
+import { Joining } from "./members/joining.js";
+import { Managing } from "./members/managing.js";
 import { Names } from "./members/names.js";
-import { nameFromRenown, nameRefusal } from "./members/naming.js";
+import { nameRefusal } from "./members/naming.js";
 import { Buckets } from "./messages/buckets.js";
 import { decodeCursor, encodeCursor } from "./messages/cursors.js";
 import { Finding } from "./messages/finding.js";
 import { MessageStore } from "./messages/storing.js";
-import {
-  addBan,
-  administrators,
-  allowGuests,
-  bansOf,
-  Door,
-  everyBan,
-  guestsAllowed,
-  guestsManage,
-  type KeptMember,
-  keptOf,
-  liftBan,
-  noteDriveLevel,
-  outranks,
-} from "./moderation.js";
+import { bansOf, Door, everyBan, guestsAllowed } from "./moderation.js";
 import { asUser, mutateHere } from "./mutate-here.js";
 import { Devices } from "./notices/devices.js";
 import { Telling } from "./notices/telling.js";
@@ -171,7 +134,6 @@ import {
   canPostIn,
   channelLevel,
   isMember,
-  type Permission,
   type ServerState,
   visibleChannelIds,
 } from "./permissions.js";
@@ -198,19 +160,11 @@ import { muteUntil, parseSubscription } from "./push-input.js";
 import {
   type Level,
   LEVELS,
-  mutedAmong,
   removeSubscription,
   saveSubscription,
   setPreference,
 } from "./push-store.js";
-import {
-  firstSeen,
-  markRead,
-  noteWriters,
-  placesOf,
-  unreadInEach,
-  visitsWith,
-} from "./reads.js";
+import { visitsWith } from "./reads.js";
 import { liveKitRecorder } from "./recorder.js";
 import type { RecordingRow, SendRow, VaultRow } from "./recording-store.js";
 import {
@@ -232,7 +186,6 @@ import {
   transcribe as transcribeRecordings,
   tryAgain,
 } from "./recording.js";
-import { addressName } from "./renown.js";
 import { BeingHere } from "./rooms/being-here.js";
 import { Ringing } from "./rooms/ringing.js";
 import { VoiceRooms } from "./rooms/voice-rooms.js";
@@ -300,7 +253,8 @@ import {
 import { CAST, generateMessages } from "./seed-content.js";
 import { objectStorage, storageConfig } from "./storage.js";
 import { summarizedBy, summarizer, summaryConfig } from "./summary.js";
-import { serverTemplate } from "./template.js";
+import { TalkList } from "./talks/listing.js";
+import { Talks } from "./talks/talks.js";
 import {
   transcribedBy,
   transcriber,
@@ -470,7 +424,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           servers: this.servers,
           door: this.door,
           lockouts: this.lockouts,
-          cameIn: (userId, serverId) => this.cameIn(userId, serverId),
+          cameIn: (userId, serverId) => this.standing.cameIn(userId, serverId),
         }),
     );
   }
@@ -499,7 +453,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           servers: this.servers,
           ownWriter: this.ownWriter,
           renameInConversations: (clients, serverId, userId) =>
-            this.renameInConversations(clients, serverId, userId),
+            this.talks.renameInConversations(clients, serverId, userId),
         }),
     );
   }
@@ -625,6 +579,121 @@ export class PowerChatApiSubgraph extends Subgraph {
     );
   }
 
+  get talks(): Talks {
+    return this.part(
+      "talks",
+      () =>
+        new Talks({
+          tables: this.tables,
+          callers: this.callers,
+          servers: this.servers,
+          archive: this.archive,
+          grants: this.grants,
+          access: this.access,
+          voice: this.voice,
+          lockouts: this.lockouts,
+          bots: () => this.bots,
+        }),
+    );
+  }
+
+  get talkList(): TalkList {
+    return this.part(
+      "talkList",
+      () =>
+        new TalkList({
+          tables: this.tables,
+          callers: this.callers,
+          names: this.names,
+          lockouts: this.lockouts,
+        }),
+    );
+  }
+
+  get driveRights(): DriveRights {
+    return this.part(
+      "driveRights",
+      () =>
+        new DriveRights({
+          authorizationService: this.authorizationService,
+          documentPermissionService: this.documentPermissionService,
+          servers: this.servers,
+        }),
+    );
+  }
+
+  get standing(): Standing {
+    return this.part(
+      "standing",
+      () =>
+        new Standing({
+          clientsOf: (request) => this.clientsOf(request),
+          tables: this.tables,
+          grants: this.grants,
+          entrance: this.entrance,
+          voice: this.voice,
+          ringing: this.ringing,
+          door: this.door,
+          lockouts: this.lockouts,
+        }),
+    );
+  }
+
+  get managing(): Managing {
+    return this.part(
+      "managing",
+      () =>
+        new Managing({
+          callers: this.callers,
+          servers: this.servers,
+          grants: this.grants,
+          access: this.access,
+          names: this.names,
+          voice: this.voice,
+          bots: () => this.bots,
+        }),
+    );
+  }
+
+  get bans(): Bans {
+    return this.part(
+      "bans",
+      () =>
+        new Bans({
+          authorizationService: this.authorizationService,
+          tables: this.tables,
+          callers: this.callers,
+          servers: this.servers,
+          access: this.access,
+          entrance: this.entrance,
+          voice: this.voice,
+          driveRights: this.driveRights,
+          standing: this.standing,
+          managing: this.managing,
+          door: this.door,
+          lockouts: this.lockouts,
+        }),
+    );
+  }
+
+  get joining(): Joining {
+    return this.part(
+      "joining",
+      () =>
+        new Joining({
+          assertCanWrite: (id, request) => this.assertCanWrite(id, request),
+          tables: this.tables,
+          callers: this.callers,
+          servers: this.servers,
+          archive: this.archive,
+          access: this.access,
+          names: this.names,
+          talks: this.talks,
+          standing: this.standing,
+        }),
+    );
+  }
+
   readonly door = new Door(async (serverId) => {
     const db = await this.tables.moderation();
     const [bans, guests] = await Promise.all([
@@ -633,22 +702,6 @@ export class PowerChatApiSubgraph extends Subgraph {
     ]);
     return { banned: new Set(bans.map((ban) => ban.userId)), guests };
   });
-
-  /** {@link refreshNameOf}, which must not undo what it follows. */
-  async renameInConversations(
-    clients: Changing,
-    serverId: string,
-    userId: string,
-  ): Promise<void> {
-    await this.refreshNameOf(clients, serverId, userId).catch(
-      (error: Error) => {
-        if (isMissingTable(error)) return;
-        console.warn(
-          `[power-chat] couldn't rename someone in conversations: ${error.message}`,
-        );
-      },
-    );
-  }
 
   // ── what a ban closes ───────────────────────────────────────────────────
 
@@ -671,846 +724,6 @@ export class PowerChatApiSubgraph extends Subgraph {
         this.servers.isConversation(this.clientsOf(undefined).read, id),
     });
     return this.lockoutBook;
-  }
-
-  /**
-   * After a ban was set or lifted: what is open to them changes at once, in
-   * every window and on every device. Their own live lines hear of it and end,
-   * and so does what they were doing where the ban keeps them out, and only
-   * there: in another chat, and with its people, nothing happens.
-   */
-  private async standingChanged(
-    serverId: string,
-    userId: string,
-    isBanned: boolean,
-  ): Promise<void> {
-    this.door.forget(serverId);
-    this.lockouts.forget();
-    // Wherever they have Power Chat open, it asks again. Theirs before all
-    // else: many conversations take a moment.
-    publish({
-      kind: "CONVERSATION_UPDATED",
-      serverId: "",
-      only: userId,
-      at: now(),
-    });
-    serverUpdated(serverId);
-    if (isBanned) {
-      online().gone(userId, serverId);
-      try {
-        for (const { id } of await this.theirs(userId)) {
-          if (!(await this.lockouts.shutOut(userId, id))) continue;
-          // A call they are in is over for them, and nobody is ringing them.
-          online().gone(userId, id);
-          this.ringing.calls.gone(userId, id);
-        }
-      } catch (error) {
-        // The ban counts all the same: every call asks at the door.
-        console.warn(
-          `[power-chat] couldn't end a banned person's calls at once: ${(error as Error).message}`,
-        );
-      }
-    }
-    void this.voice.checkVoice();
-  }
-
-  /** The conversations someone is in; none before the first chat. */
-  private theirs(userId: string) {
-    return conversationsOf(this.tables.index(), userId).catch(
-      (error: unknown) => {
-        if (isMissingTable(error)) return [];
-        throw error;
-      },
-    );
-  }
-
-  /**
-   * Brings the documents of someone's conversations in line with their bans,
-   * and tells the others in them. With many it takes a while: never while
-   * others wait for a lock.
-   */
-  private async mirrorTheirs(userId: string): Promise<void> {
-    const read = this.clientsOf(undefined).read;
-    try {
-      const rest = await this.theirs(userId);
-      const some = async () => {
-        for (let next = rest.pop(); next; next = rest.pop()) {
-          await this.grants.mirrorConversation(read, next.id, "power-chat");
-          changed({
-            kind: "CONVERSATION_UPDATED",
-            serverId: next.id,
-            also: [userId],
-            at: now(),
-          });
-        }
-      };
-      await Promise.all(Array.from({ length: 6 }, some));
-    } catch (error) {
-      // The ban counts all the same: every call asks at the door.
-      console.warn(
-        `[power-chat] couldn't tell everyone of a ban at once: ${(error as Error).message}`,
-      );
-    }
-  }
-
-  /** Someone joined a chat. Banned from another, they have Power Chat again through this one. */
-  async welcomed(userId: string): Promise<void> {
-    if (!(await this.lockouts.bannedIn(userId))) return;
-    this.lockouts.forget();
-    void this.mirrorTheirs(userId);
-  }
-
-  /** Whoever wrote in a chat before {@link cameIn} noted everyone counts as well. */
-  private async noteWritersOf(serverId: string): Promise<void> {
-    try {
-      await noteWriters(
-        this.tables.index(),
-        await this.tables.reads(),
-        serverId,
-      );
-    } catch (error) {
-      console.warn(
-        `[power-chat] couldn't look up who wrote in a chat: ${(error as Error).message}`,
-      );
-    }
-  }
-
-  /** Who was noted in which chat, so that it is written once. */
-  private noted: Set<string> | undefined;
-
-  /**
-   * Notes that someone uses a chat, the first time they call the API there. A
-   * ban goes by it (see lockout.ts), so every call to a chat comes by here:
-   * an app that never joins, or never asks for unread counts, counts too.
-   */
-  private async cameIn(userId: string, serverId: string): Promise<void> {
-    const noted = (this.noted ??= new Set());
-    const key = `${serverId} ${userId}`;
-    if (!userId || noted.has(key)) return;
-    try {
-      const at = now();
-      const since = await firstSeen(
-        await this.tables.reads(),
-        userId,
-        serverId,
-        at,
-      );
-      if (noted.size > 50_000) noted.clear();
-      noted.add(key);
-      if (since !== at || !(await this.lockouts.bansAnyone(serverId))) return;
-      // Whoever is banned here is now out of their conversations with them.
-      this.lockouts.forget();
-      void this.mirrorTheirs(userId);
-    } catch (error) {
-      console.warn(
-        `[power-chat] couldn't note who uses a chat: ${(error as Error).message}`,
-      );
-    }
-  }
-
-  /**
-   * After a start: whoever was banned before 1.17.0 could still read their
-   * conversations' documents past the API. Those lists are the API's own and
-   * follow within a minute; access to the drive is the administrator's, who
-   * finds it in the list of bans.
-   */
-  async catchUpWithBans(): Promise<void> {
-    try {
-      const again = (cache().mirrorAgain ??= new Map<
-        string,
-        { serverId: string; channelId: string }
-      >());
-      const bans = await everyBan(await this.tables.moderation());
-      if (bans.length === 0) return;
-      for (const id of await this.entrance.chats())
-        await this.noteWritersOf(id);
-      this.lockouts.forget();
-      for (const userId of new Set(bans.map((ban) => ban.userId))) {
-        for (const { id } of await this.theirs(userId)) {
-          again.set(id, { serverId: id, channelId: id });
-        }
-      }
-    } catch (error) {
-      console.warn(
-        `[power-chat] couldn't look after earlier bans: ${(error as Error).message}`,
-      );
-    }
-  }
-
-  /** Where the actor and someone else stand on a chat's drive; null where no lists are kept. */
-  private async onDrive(
-    read: ReadClient,
-    serverId: string,
-    actor: string,
-    userId: string,
-  ): Promise<{
-    id: string;
-    grants: Grants;
-    actor: DriveStanding;
-    target: DriveStanding;
-  } | null> {
-    const grants = this.documentPermissionService as Grants | undefined;
-    if (!grants) return null;
-    const id = await this.servers.serverDriveId(read, serverId);
-    if (!id) return null;
-    const { admins } = this.authorizationService.config;
-    const [mine, theirs] = await Promise.all([
-      standingOn(grants, admins, id, actor),
-      standingOn(grants, admins, id, userId),
-    ]);
-    return { id, grants, actor: mine, target: theirs };
-  }
-
-  /**
-   * What banning someone would do, for the one who is about to: what becomes
-   * of their access to the drive, what stays open, and whether the caller may.
-   */
-  async banEffect(
-    read: ReadClient,
-    serverId: string,
-    actor: string,
-    userId: string,
-    state: ServerState,
-  ) {
-    const drive = await this.onDrive(read, serverId, actor, userId);
-    const name =
-      state.members.find((m) => m.id === userId)?.name ?? "This person";
-    const guests = await guestsAllowed(
-      await this.tables.moderation(),
-      serverId,
-    );
-    // Of a chat where the one who asks has never been, nothing is told.
-    const mine = await placesOf(await this.tables.reads(), actor);
-    const elsewhere = await Promise.all(
-      (await this.entrance.chats())
-        .filter((id) => id !== serverId && mine.has(id))
-        .map(async (id) => {
-          const chat = await this.servers.glance(id).catch(() => null);
-          return !!chat && isMember(chat.state, userId);
-        }),
-    );
-    return {
-      drive: drive
-        ? effectOn(drive.target)
-        : this.callers.checksIdentity() &&
-            this.authorizationService.config.admins.includes(
-              userId.toLowerCase(),
-            )
-          ? "STAYS_SWITCHBOARD"
-          : "NO_LISTS",
-      level: drive?.target.level ?? null,
-      refused: drive ? driveRefusal(drive.actor, drive.target, name) : null,
-      driveOpen: drive?.target.open ?? false,
-      guest: !RENOWN_ADDRESS.test(userId) && !isBotMember(userId),
-      guestsAllowed: guests,
-      checksIdentity: this.callers.checksIdentity(),
-      otherChats: elsewhere.filter(Boolean).length,
-    };
-  }
-
-  /** Takes someone's grant on the drive away; false when it couldn't be, also not at the third try. */
-  private async takeGrant(
-    drive: { id: string; grants: Grants },
-    userId: string,
-  ): Promise<boolean> {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await drive.grants.revokePermission(drive.id, userId);
-        return true;
-      } catch (error) {
-        if (attempt < 3) {
-          await new Promise((resolve) => setTimeout(resolve, 200 * attempt));
-          continue;
-        }
-        console.warn(
-          `[power-chat] couldn't take a banned person's access to drive ${drive.id}: ${(error as Error).message}`,
-        );
-        return false;
-      }
-    }
-  }
-
-  /**
-   * Whether a banned person can open the chat's document though its drive is
-   * closed to them: whoever may edit the drive can link the document to one
-   * of their own, and Switchboard goes by that as well. Null if it can't say.
-   */
-  async anotherWayIn(
-    serverId: string,
-    userId: string,
-  ): Promise<boolean | null> {
-    if (!RENOWN_ADDRESS.test(userId)) return false;
-    return this.authorizationService
-      .canRead(
-        serverId as Parameters<typeof this.authorizationService.canRead>[0],
-        userId.toLowerCase(),
-      )
-      .catch(() => null);
-  }
-
-  /** Takes away the access to the drive that a banned person still has. */
-  async closeDrive(
-    clients: Clients,
-    serverId: string,
-    actor: string,
-    userId: string,
-  ): Promise<void> {
-    await withLock(`server:${serverId}`, async () => {
-      const db = await this.tables.moderation();
-      const ban = (await bansOf(db, serverId)).find((b) => b.userId === userId);
-      if (!ban) throw new GraphQLError("They aren't banned from this chat.");
-      const drive = await this.onDrive(clients.read, serverId, actor, userId);
-      const level = drive?.target.level;
-      if (!drive || !level || effectOn(drive.target) !== "TAKEN") return;
-      const refusal = driveRefusal(
-        drive.actor,
-        drive.target,
-        ban.userName || "This person",
-      );
-      if (refusal) {
-        throw new GraphQLError(refusal, {
-          extensions: { code: "DRIVE_ABOVE" },
-        });
-      }
-      await noteDriveLevel(db, serverId, userId, level);
-      if (await this.takeGrant(drive, userId)) return;
-      throw new GraphQLError(
-        "Their access to the drive couldn't be taken away. Try again in a moment.",
-        { extensions: { code: "DRIVE_STAYS" } },
-      );
-    });
-    await this.mirrorTheirs(userId);
-  }
-
-  /** Lets a banned person in again, with what the ban took from them. */
-  async unban(
-    clients: Clients,
-    serverId: string,
-    actor: string,
-    userId: string,
-  ): Promise<void> {
-    await withLock(`server:${serverId}`, async () => {
-      const db = await this.tables.moderation();
-      const ban = (await bansOf(db, serverId)).find((b) => b.userId === userId);
-      if (!ban) return;
-      const drive = ban.driveLevel
-        ? await this.onDrive(clients.read, serverId, actor, userId)
-        : null;
-      if (drive && ban.driveLevel) {
-        // Nobody hands back more access than they have themselves.
-        const refusal = driveRefusal(
-          drive.actor,
-          {
-            level: ban.driveLevel,
-            owner: false,
-            runsSwitchboard: false,
-            open: drive.target.open,
-          },
-          ban.userName || "This person",
-          "unban",
-        );
-        if (refusal) {
-          throw new GraphQLError(refusal, {
-            extensions: { code: "DRIVE_ABOVE" },
-          });
-        }
-      }
-      await liftBan(db, serverId, userId);
-      this.door.forget(serverId);
-      this.lockouts.forget();
-      try {
-        // Not over a grant someone gave them since.
-        if (drive && ban.driveLevel && !drive.target.level) {
-          await drive.grants.grantPermission(
-            drive.id,
-            userId,
-            ban.driveLevel,
-            actor,
-          );
-        }
-        if (ban.member) {
-          await this.takeBack(clients, serverId, actor, userId, ban.member);
-        }
-      } catch (error) {
-        console.warn(
-          `[power-chat] couldn't give back all a ban took: ${(error as Error).message}`,
-        );
-      }
-      await this.standingChanged(serverId, userId, false);
-    });
-    await this.mirrorTheirs(userId);
-  }
-
-  /**
-   * Makes someone a member again as they were before a ban: name, roles and
-   * their place in private channels. Whoever lifts the ban gives back only
-   * what they may give anyone; a role or a channel that is gone stays gone.
-   */
-  private async takeBack(
-    clients: Clients,
-    serverId: string,
-    actor: string,
-    userId: string,
-    kept: KeptMember,
-  ): Promise<void> {
-    const { state } = await this.servers.loadServer(clients.read, serverId);
-    if (isMember(state, userId)) return;
-    const handle = await clients.write.execute(serverId, "main", [
-      ChatServer.actions.addMember({
-        id: userId,
-        // Someone may go by their name meanwhile.
-        name: nameRefusal(state, userId, kept.name)
-          ? addressName(state, userId)
-          : kept.name,
-        avatarColor: kept.avatarColor,
-        joinedAt: kept.joinedAt,
-      }),
-    ]);
-    await handle.readable;
-    const again: ManageAction[] = [
-      ...kept.roleIds.map((roleId) => ({
-        type: "ASSIGN_ROLE",
-        input: { memberId: userId, roleId },
-      })),
-      ...kept.access.map(({ channelId, level }) => ({
-        type: "SET_CHANNEL_ACCESS",
-        input: { channelId, memberId: userId, level },
-      })),
-    ];
-    for (const action of again) {
-      await this.applyManageLocked(clients, serverId, actor, [action]).catch(
-        () => undefined,
-      );
-    }
-  }
-
-  /** Whether guests may be kept out by this caller: not by a guest, nor where one is the only administrator. */
-  assertMayCloseToGuests(request: Context, state: ServerState): void {
-    if (guestsManage(state)) {
-      throw new GraphQLError(
-        "Every administrator here is a guest and would be locked out. Make someone who is signed in an administrator first.",
-        { extensions: { code: "ADMIN_IS_GUEST" } },
-      );
-    }
-    // Or they would lock themselves out with everyone else.
-    if (!request.user?.address) {
-      throw new GraphQLError("Sign in with Renown to change this.", {
-        extensions: { code: "SIGN_IN_REQUIRED" },
-      });
-    }
-  }
-
-  /** Lets guests into a chat, or keeps them out. */
-  async setGuests(serverId: string, allowed: boolean): Promise<void> {
-    await allowGuests(await this.tables.moderation(), serverId, allowed);
-    this.door.forget(serverId);
-    serverUpdated(serverId);
-    void this.voice.checkVoice();
-  }
-
-  /**
-   * Who asks for conversations. Where identity is checked, only a signed-in
-   * wallet: a guest's id is anyone's, and so would their messages be.
-   */
-  correspondent(request: Context, claimed: string): string {
-    const userId = this.callers.actor(request, claimed);
-    if (!userId || (this.callers.checksIdentity() && !request.user?.address)) {
-      throw new GraphQLError("Sign in to use direct messages.", {
-        extensions: { code: "SIGN_IN_REQUIRED" },
-      });
-    }
-    return userId;
-  }
-
-  /**
-   * The people to write to: members of a chat server the caller is in too,
-   * signed in where that is checked, and nobody who blocked them.
-   */
-  private async reachable(
-    read: ReadClient,
-    serverId: string,
-    actor: string,
-    userIds: readonly string[],
-    /** Who is in the conversation already. */
-    present: readonly string[] = [],
-  ): Promise<ServerState["members"]> {
-    const state = await this.access.requireMember(read, serverId, actor);
-    const isGroup = userIds.length > 1 || present.length > 0;
-    for (const id of new Set(userIds.map((userId) => userId.toLowerCase()))) {
-      if (!isBotMember(id) || !isMember(state, id)) continue;
-      const why = await this.bots.whyNotTalk(serverId, id, actor, isGroup);
-      if (why) {
-        throw new GraphQLError(why, {
-          extensions: { code: "NOT_DELIVERED" },
-        });
-      }
-    }
-    const { byThem, ofThem } = await blocksOf(
-      await this.tables.personal(),
-      actor,
-    );
-    const ids = [...new Set(userIds.map((id) => id.toLowerCase()))];
-    // Nobody starts a conversation that a ban closes to them, or adds
-    // someone who would get nothing of it.
-    const out = await this.lockouts.shutOutAmong([
-      ...new Set([actor, ...ids, ...present]),
-    ]);
-    if (out.has(actor)) {
-      // Not as banned: this chat may well have them, and the app would close it.
-      throw new GraphQLError(
-        "You were banned from a chat you shared with them, so you can't write to them.",
-        { extensions: { code: "NOT_DELIVERED" } },
-      );
-    }
-    if (ids.some((id) => out.has(id))) {
-      throw new GraphQLError(
-        "They are banned, so they can't be written to or added.",
-        { extensions: { code: "NOT_DELIVERED" } },
-      );
-    }
-    return ids
-      .filter((id) => id !== actor)
-      .map((id) => {
-        const member = state.members.find((m) => m.id.toLowerCase() === id);
-        if (!member) throw new GraphQLError("They aren't in this chat.");
-        if (
-          this.callers.checksIdentity() &&
-          !RENOWN_ADDRESS.test(member.id) &&
-          !isBotMember(member.id)
-        ) {
-          throw new GraphQLError(
-            `${member.name} is a guest. Only signed-in people can get direct messages.`,
-          );
-        }
-        if (byThem.has(member.id)) {
-          throw new GraphQLError(
-            `You blocked ${member.name}. Unblock them first.`,
-            { extensions: { code: "NOT_DELIVERED" } },
-          );
-        }
-        if (ofThem.has(member.id)) {
-          throw new GraphQLError(
-            `Messages to ${member.name} can't be delivered.`,
-            { extensions: { code: "NOT_DELIVERED" } },
-          );
-        }
-        return member;
-      });
-  }
-
-  /** A person's place in a conversation counts from when they came. */
-  private async cameNow(id: string, userIds: string[], at: string) {
-    const reads = await this.tables.reads();
-    for (const userId of userIds) {
-      if (isBotMember(userId)) continue;
-      await firstSeen(reads, userId, id, at);
-      // Also for someone who comes back: what was written meanwhile isn't new.
-      await markRead(reads, { serverId: id, channelId: id, userId, at });
-    }
-  }
-
-  /** Nobody pulls others into conversations without end. */
-  private assertPace(actor: string): void {
-    const starts = (cache().conversationStarts ??= new Pace(30, 3_600_000));
-    if (starts.allows(actor, Date.now())) return;
-    throw new GraphQLError(
-      "That's a lot of new conversations. Try again later.",
-    );
-  }
-
-  /** Starts a conversation, or finds the one two people have already. */
-  async startConversation(
-    clients: Clients,
-    serverId: string,
-    actor: string,
-    userIds: readonly string[],
-    name: string | null,
-  ): Promise<string> {
-    const others = await this.reachable(clients.read, serverId, actor, userIds);
-    if (others.length === 0) throw new GraphQLError("Pick someone else.");
-    if (others.length >= MAX_IN_CONVERSATION) {
-      throw new GraphQLError(
-        `A group has at most ${MAX_IN_CONVERSATION} people.`,
-      );
-    }
-    const direct = others.length === 1;
-    const key = [actor, ...others.map((m) => m.id)].sort().join(" ");
-    return withLock(direct ? `direct:${key}` : `group:${actor}`, async () => {
-      const personal = await this.tables.personal();
-      /** The one these two had, if it was deleted. */
-      let gone: string | null = null;
-      if (direct) {
-        const kept = await directPair(personal, key);
-        if (
-          kept !== null &&
-          (await this.servers.documentOrNull(kept)) === null
-        ) {
-          gone = kept;
-        }
-        const known =
-          kept !== gone ? kept : await this.findDirect(actor, others[0].id);
-        if (known) {
-          if (gone !== null) await keepDirectPair(personal, key, known, gone);
-          await openConversation(personal, actor, known);
-          return known;
-        }
-      }
-      this.assertPace(actor);
-      const { state } = await this.servers.loadServer(clients.read, serverId);
-      const at = now();
-      const participants = [
-        ...state.members.filter((m) => m.id === actor),
-        ...others,
-      ].map((m) => ({
-        id: m.id,
-        name: m.name,
-        avatarColor: m.avatarColor ?? null,
-        joinedAt: at,
-      }));
-      const archive = await this.archive.archiveDriveId(clients);
-      const document = await clients.read.newDocument(CONVERSATION_TYPE, {
-        name: direct ? "Direct conversation" : "Group",
-      });
-      const created = await clients.write.create(document, archive);
-      await created.written;
-      const id = created.documentId;
-      const handle = await clients.write.execute(id, "main", [
-        Conversation.actions.startConversation({
-          kind: direct ? "DIRECT" : "GROUP",
-          name,
-          createdBy: actor,
-          participants,
-        }),
-      ]);
-      const { job } = await handle.readable;
-      const failed = outcomesOf(job).find((o) => o.kind !== "applied");
-      if (failed) throw rejection(failed);
-      cache().conversationIds?.set(id, true);
-      this.tables.catchingUp.stored({
-        id,
-        channelId: id,
-        // The other one hears of it with the first message.
-        people: direct ? [actor] : participants.map((p) => p.id),
-      });
-      if (direct) await keepDirectPair(personal, key, id, gone);
-      await openConversation(personal, actor, id);
-      await this.grants.mirrorConversation(clients.read, id, actor);
-      await this.cameNow(
-        id,
-        participants.map((p) => p.id),
-        at,
-      );
-      await this.untilListed(id, actor);
-      changed({ kind: "CONVERSATION_UPDATED", serverId: id, at: now() });
-      return id;
-    });
-  }
-
-  private async findDirect(one: string, other: string): Promise<string | null> {
-    try {
-      return await directBetween(this.tables.index(), one, other);
-    } catch (error) {
-      if (isMissingTable(error)) return null;
-      throw error;
-    }
-  }
-
-  /** Waits for the index, or the next request may not find the conversation. */
-  private async untilListed(id: string, userId: string): Promise<void> {
-    for (let i = 0; i < 40; i++) {
-      const row = await this.tables
-        .index()
-        .selectFrom("participants")
-        .select("user_id")
-        .where("document_id", "=", id)
-        .where("user_id", "=", userId)
-        .executeTakeFirst()
-        .catch(() => undefined);
-      if (row) return;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-  }
-
-  /** Changes a conversation for someone in it; `change` checks the rest. */
-  async changeConversation(
-    clients: Changing,
-    id: string,
-    actor: string,
-    change: (
-      conversation: ConversationState,
-    ) => Promise<Parameters<typeof Conversation.reducer>[1][]>,
-  ): Promise<void> {
-    await withLock(`server:${id}`, async () => {
-      const { conversation } = await this.servers.loadServer(clients.read, id);
-      if (!conversation?.participants.some((p) => p.id === actor)) {
-        throw new ForbiddenError("to change this conversation");
-      }
-      const actions = await change(conversation);
-      if (actions.length === 0) return;
-      const handle = await clients.write.execute(id, "main", actions);
-      const { job } = await handle.readable;
-      const failed = outcomesOf(job).find((o) => o.kind !== "applied");
-      cache().glances?.delete(id);
-      await this.grants.mirrorConversation(clients.read, id, actor);
-      changed({
-        kind: "CONVERSATION_UPDATED",
-        serverId: id,
-        // Whoever left hears of it once more.
-        also: conversation.participants.map((p) => p.id),
-        at: now(),
-      });
-      // Someone in a call may have lost their place there.
-      void this.voice.checkVoice();
-      if (failed) throw rejection(failed);
-    });
-  }
-
-  /** Adds members of a chat server to a group; they may read all of it. */
-  async addToConversation(
-    clients: Clients,
-    id: string,
-    serverId: string,
-    actor: string,
-    userIds: readonly string[],
-  ): Promise<void> {
-    const { state } = await this.servers.loadServer(clients.read, id);
-    const people = await this.reachable(
-      clients.read,
-      serverId,
-      actor,
-      userIds,
-      state.members.map((member) => member.id),
-    );
-    this.assertPace(actor);
-    const at = now();
-    await this.changeConversation(clients, id, actor, ({ participants }) =>
-      Promise.resolve(
-        people
-          .filter((m) => !participants.some((p) => p.id === m.id))
-          .map((m) =>
-            Conversation.actions.addParticipant({
-              id: m.id,
-              name: m.name,
-              avatarColor: m.avatarColor ?? null,
-              joinedAt: at,
-            }),
-          ),
-      ),
-    );
-    await this.cameNow(
-      id,
-      people.map((m) => m.id),
-      at,
-    );
-  }
-
-  /** The caller's conversations as the app lists them. */
-  async listConversations(viewer: string) {
-    const [listed, closed, opened, blocks] = await Promise.all([
-      conversationsOf(this.tables.index(), viewer).catch((error: unknown) => {
-        // Before the first message there is no index, and no conversation.
-        if (isMissingTable(error)) return [];
-        throw error;
-      }),
-      this.tables.personal().then((db) => closedBy(db, viewer)),
-      this.tables.personal().then((db) => openedBy(db, viewer)),
-      this.tables.personal().then((db) => blocksOf(db, viewer)),
-    ]);
-    // Whom a ban shuts out of each: the viewer doesn't see it, the others
-    // see them marked.
-    const out = new Map(
-      await Promise.all(
-        listed.map(
-          async (c) =>
-            [
-              c.id,
-              await this.lockouts.shutOutAmong(c.participants.map((p) => p.id)),
-            ] as const,
-        ),
-      ),
-    );
-    const shown = listed.filter(
-      (c) =>
-        !out.get(c.id)?.has(viewer) &&
-        isListed(c, opened.has(c.id), closed.get(c.id)),
-    );
-    const time = Date.now();
-    const [unread, muted] = await Promise.all([
-      unreadInEach(
-        this.tables.index(),
-        await this.tables.reads(),
-        viewer,
-        shown
-          .filter((c) => c.lastMessageAt)
-          .map((c) => ({
-            id: c.id,
-            joinedAt:
-              c.participants.find((p) => p.id === viewer)?.joinedAt ?? now(),
-          })),
-      ),
-      mutedAmong(
-        await this.tables.pushes(),
-        viewer,
-        shown.map((c) => c.id),
-        now(),
-      ),
-    ]);
-    const people = this.callers.checksIdentity()
-      ? [...new Set(shown.flatMap((c) => c.participants.map((p) => p.id)))]
-      : [];
-    const profiles = await this.names.book.known(people);
-    void this.names.book.refresh(people).catch(() => undefined);
-    return shown.map((c) => ({
-      id: c.id,
-      kind: c.kind,
-      name: c.name,
-      createdBy: c.createdBy,
-      createdAt: c.createdAt,
-      lastMessageAt: c.lastMessageAt,
-      unread: unread.get(c.id) ?? 0,
-      muted: muted.has(c.id),
-      participants: c.participants.map((p) => ({
-        userId: p.id,
-        userName: p.name,
-        avatarColor: p.avatarColor,
-        online: online().anywhere(p.id, time),
-        blocked: blocks.byThem.has(p.id),
-        banned: out.get(c.id)?.has(p.id) ?? false,
-        picture: null,
-      })),
-    }));
-  }
-
-  /** Shows someone in their conversations by the name they just took. */
-  async refreshNameOf(
-    clients: Changing,
-    serverId: string,
-    userId: string,
-  ): Promise<void> {
-    const { state } = await this.servers.loadServer(clients.read, serverId);
-    const member = state.members.find((m) => m.id === userId);
-    if (!member) return;
-    const outdated = (
-      await conversationsOf(this.tables.index(), userId)
-    ).filter((c) =>
-      c.participants.some(
-        (p) =>
-          p.id === userId &&
-          (p.name !== member.name ||
-            p.avatarColor !== (member.avatarColor ?? null)),
-      ),
-    );
-    for (const { id } of outdated) {
-      await this.changeConversation(clients, id, userId, () =>
-        Promise.resolve([
-          Conversation.actions.updateParticipant({
-            id: userId,
-            name: member.name,
-            avatarColor: member.avatarColor ?? null,
-          }),
-        ]),
-      );
-    }
   }
 
   /** Lets through what happens in the viewer's conversations, and only that. */
@@ -2466,7 +1679,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         );
     }, RESUME_PUSHES_AFTER_MS);
     this.resumeTimer.unref();
-    void this.catchUpWithBans();
+    void this.standing.catchUpWithBans();
     this.openForPeople();
     try {
       await this.webhooks.start(this.http.webhooks);
@@ -2911,7 +2124,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         formerNames(await this.tables.profiles(), serverId, members),
       change: (serverId, changes) => this.changeForBots(serverId, changes),
       changeGroup: (groupId, actor, change) =>
-        this.changeConversation(
+        this.talks.changeConversation(
           this.ownWriter.ready(),
           groupId,
           actor,
@@ -3198,7 +2411,7 @@ export class PowerChatApiSubgraph extends Subgraph {
       }
     });
     for (const { id } of former) {
-      await this.renameInConversations(clients, serverId, id);
+      await this.talks.renameInConversations(clients, serverId, id);
     }
   }
 
@@ -3647,168 +2860,6 @@ export class PowerChatApiSubgraph extends Subgraph {
       if (oldest !== undefined) gifCache.delete(oldest);
     }
     return gifs;
-  }
-
-  /**
-   * Applies Chat Server actions for a member: all of them, or none. Each is
-   * checked against the server as the ones before it leave it, by running
-   * them through the model first. The reactor would go on after a refused
-   * one, and what follows was only allowed together with it. One change at a
-   * time for each server, or two could each rely on what the other undoes.
-   */
-  applyManage(
-    clients: Clients,
-    serverId: string,
-    actor: string,
-    parsed: ManageAction[],
-  ): Promise<void> {
-    return withLock(`server:${serverId}`, () =>
-      this.applyManageLocked(clients, serverId, actor, parsed),
-    );
-  }
-
-  private async applyManageLocked(
-    { read, write }: Clients,
-    serverId: string,
-    actor: string,
-    parsed: ManageAction[],
-  ): Promise<void> {
-    let { version, document } = await this.servers.loadServer(read, serverId);
-    if (version < chatServerUpgradeManifest.latestVersion) {
-      await this.servers.upgradeServer(write, serverId, version);
-      ({ document } = await this.servers.loadServer(read, serverId));
-    }
-    if (!document) throw notAChatServer();
-    const hadAdmin = administrators(document.state.global).length > 0;
-    const built: Parameters<typeof write.execute>[2] = [];
-    for (const { type, input } of parsed) {
-      const action = checkedAction(document.state.global, actor, type, input);
-      document = ChatServer.reducer(document, action);
-      const error = document.operations.global.at(-1)?.error;
-      if (error) throw new GraphQLError(error);
-      built.push(action);
-    }
-    if (hadAdmin && administrators(document.state.global).length === 0) {
-      throw new GraphQLError(
-        "Someone has to stay an administrator. Make another member one first.",
-        { extensions: { code: "LAST_ADMIN" } },
-      );
-    }
-    const handle = await write.execute(serverId, "main", built);
-    const { job } = await handle.readable;
-    const failed = outcomesOf(job).find((o) => o.kind !== "applied");
-    // Who may see which private channel may have changed: mirror it
-    // onto those channels' bucket documents. Also when an action failed after
-    // all: the others count.
-    const touched = new Set<string>();
-    let everyone = false;
-    for (const { type, input } of parsed) {
-      if (CHANNEL_ACCESS_TYPES.has(type)) touched.add(String(input.channelId));
-      if (MEMBERSHIP_TYPES.has(type)) everyone = true;
-    }
-    if (everyone) {
-      const { state: after } = await this.servers.loadServer(read, serverId);
-      for (const channel of after.channels) {
-        if (channel.private) touched.add(channel.id);
-      }
-    }
-    for (const channelId of touched) {
-      await this.grants.mirrorChannel(read, serverId, channelId, actor);
-    }
-    serverUpdated(serverId);
-    for (const { type, input } of parsed) {
-      if (type !== "REMOVE_MEMBER") continue;
-      await this.bots
-        .memberGone(serverId, String(input.id))
-        .catch((error: Error) =>
-          console.warn(
-            `[power-chat] couldn't end what a bot does: ${error.message}`,
-          ),
-        );
-    }
-    // Someone in a call may have lost their place there.
-    void this.voice.checkVoice();
-    if (failed) throw rejection(failed);
-  }
-
-  /**
-   * Keeps a person out: takes them off the members and takes their access to
-   * the chat's drive away, and remembers both for when the ban is lifted.
-   */
-  async ban(
-    clients: Clients,
-    serverId: string,
-    actor: string,
-    userId: string,
-    reason: string,
-  ): Promise<void> {
-    if (userId === actor) throw new GraphQLError("You can't ban yourself.");
-    await this.noteWritersOf(serverId);
-    let stillListed = false;
-    await withLock(`server:${serverId}`, async () => {
-      // Two may ban each other at once: only one of them still can.
-      const state = await this.access.requireMember(
-        clients.read,
-        serverId,
-        actor,
-        "MANAGE_SERVER",
-      );
-      const member = state.members.find((m) => m.id === userId);
-      assertMayActOn(state, actor, "REMOVE_MEMBER", { id: userId });
-      const db = await this.tables.moderation();
-      // Banned once more, what the first ban took still counts.
-      const before = (await bansOf(db, serverId)).find(
-        (b) => b.userId === userId,
-      );
-      const name = member?.name ?? before?.userName ?? "";
-      // Nobody takes away more access to the drive than they have themselves.
-      const drive = await this.onDrive(clients.read, serverId, actor, userId);
-      const refusal =
-        drive && driveRefusal(drive.actor, drive.target, name || "This person");
-      if (refusal) {
-        throw new GraphQLError(refusal, {
-          extensions: { code: "DRIVE_ABOVE" },
-        });
-      }
-      const taken =
-        drive && effectOn(drive.target) === "TAKEN" ? drive.target.level : null;
-      // Banned first: their open app would join again right away.
-      await addBan(db, serverId, {
-        userId,
-        userName: name,
-        reason: reason.trim().slice(0, 500) || null,
-        bannedBy: actor,
-        // Where else they were by then counts, so the first ban's time stays.
-        bannedAt: before?.bannedAt ?? now(),
-        driveLevel: taken ?? before?.driveLevel ?? null,
-        member: keptOf(state, userId) ?? before?.member ?? null,
-        old: before?.old,
-      });
-      this.door.forget(serverId);
-      this.lockouts.forget();
-      // The ban counts from here on, so each of the rest is done whatever
-      // becomes of the others. Should the access to the drive stay, the list
-      // of bans says so, which the app asks for right after this.
-      if (drive && taken) await this.takeGrant(drive, userId);
-      if (member) {
-        await this.applyManageLocked(clients, serverId, actor, [
-          { type: "REMOVE_MEMBER", input: { id: userId } },
-        ]).catch((error: Error) => {
-          console.warn(
-            `[power-chat] couldn't take a banned person off the members: ${error.message}`,
-          );
-          stillListed = true;
-        });
-      }
-      await this.standingChanged(serverId, userId, true);
-    });
-    await this.mirrorTheirs(userId);
-    if (stillListed) {
-      throw new GraphQLError(
-        `They are banned and can't use the chat any more, but couldn't be taken off its members. Ban them once more to try again.`,
-        { extensions: { code: "STILL_LISTED" } },
-      );
-    }
   }
 
   /** A bot's task, for whoever can read where it is. Null for all others. */
@@ -4480,256 +3531,6 @@ export class PowerChatApiSubgraph extends Subgraph {
         : MessageBucket.actions.removeReaction(input),
       "MESSAGE_UPDATED",
     );
-  }
-
-  /** Makes a chat server of a drive, once. */
-  async ensureServer(
-    request: Context,
-    args: {
-      driveId: string;
-      ownerId: string;
-      ownerName: string;
-      ownerColor?: string | null | undefined;
-    },
-  ) {
-    const drive = await this.assertCanWrite(args.driveId, request);
-    const { read, write } = request.clients;
-    const driveId = await read.resolveIdOrSlug(drive.fetchIdentifier);
-    const owner = this.callers.actor(request, args.ownerId);
-    if (!owner) throw new ForbiddenError("to come as someone else");
-    // One lock per drive, so two people opening a new drive at once
-    // still get one server.
-    return withLock(`drive:${driveId}`, async () => {
-      const driveDoc = await read.get(driveId);
-      // Every open gives the drive the app's tile, unless someone chose
-      // one, and makes sure the archive for its history exists.
-      await this.archive.giveIcon(request.clients, driveDoc, driveIconToSet);
-      await this.archive
-        .archiveDriveId(request.clients)
-        .catch((error: Error) => {
-          // Without its archive, chat can store nothing: say so now
-          // rather than on the first message.
-          if (error instanceof ArchiveDeletedError) throw error;
-          console.warn(
-            `[power-chat] couldn't set up the archive drive: ${error.message}`,
-          );
-          throw new GraphQLError(
-            `Power Chat couldn't set up its archive drive (${ARCHIVE_DRIVE_SLUG}): ${error.message}`,
-            { extensions: { code: "ARCHIVE_UNAVAILABLE" } },
-          );
-        });
-      const existing = await read.find({
-        parentId: driveId,
-        type: "powerchat/chat-server",
-      });
-      const first = existing.results
-        .slice()
-        .sort((a, b) =>
-          a.header.createdAtUtcIso.localeCompare(b.header.createdAtUtcIso),
-        )[0];
-      if (first) return first.header.id;
-
-      const driveState = driveDoc.state as { global?: { name?: string } };
-      const name = driveDoc.header.name || driveState.global?.name || "Chat";
-      const document = await read.newDocument("powerchat/chat-server", {
-        name,
-      });
-      const added = await write.drives.addFile(drive.fetchIdentifier, document);
-      await added.readable;
-      const setup = await write.execute(
-        added.documentId,
-        "main",
-        serverTemplate(name, {
-          id: owner,
-          name: await this.names
-            .nameToJoin(request, owner, args.ownerName)
-            .then((pick) => pick({ members: [] })),
-          color: args.ownerColor,
-        }),
-      );
-      await setup.readable;
-      return added.documentId;
-    });
-  }
-
-  /** Has the caller join a server, or brings their name there up to date. */
-  async join(
-    request: Context,
-    args: {
-      serverId: string;
-      userId: string;
-      userName: string;
-      avatarColor?: string | null | undefined;
-      update?: boolean | null | undefined;
-    },
-  ) {
-    await this.access.assertCanUseServer(
-      args.serverId,
-      request,
-      this.callers.actor(request, args.userId),
-    );
-    const { read, write } = request.clients;
-    const actor = this.callers.actor(request, args.userId);
-    if (!actor) throw new ForbiddenError("to join as someone else");
-    // Open apps ask this often, only to learn that nothing changed.
-    if (args.update === false) {
-      const { state } = await this.servers.loadServer(read, args.serverId);
-      if (isMember(state, actor)) return true;
-    }
-    const nameToJoin = await this.names.nameToJoin(
-      request,
-      actor,
-      args.userName,
-      args.serverId,
-    );
-    await withLock(`server:${args.serverId}`, async () => {
-      // They may have been banned while waiting.
-      await this.access.assertCanUseServer(args.serverId, request, actor);
-      const { state, version } = await this.servers.loadServer(
-        read,
-        args.serverId,
-      );
-      const known = state.members.find((m) => m.id === actor);
-      if (known && !args.update) {
-        // Nothing to do; a member's profile is the same on all devices.
-        if (
-          args.update === false ||
-          (known.name === args.userName &&
-            (known.avatarColor ?? null) === (args.avatarColor ?? null))
-        ) {
-          return;
-        }
-        // Before 1.4.2, each open device wrote its own over the others'.
-        throw new GraphQLError(
-          "Power Chat was updated. Reload this page to go on.",
-          { extensions: { code: "RELOAD_REQUIRED" } },
-        );
-      }
-      if (known && this.callers.vouched(request)) {
-        const profile = (await this.names.book.known([actor])).get(actor);
-        if (profile?.name) throw nameFromRenown();
-      }
-      if (
-        known?.name === args.userName &&
-        (known.avatarColor ?? null) === (args.avatarColor ?? null)
-      ) {
-        return;
-      }
-      const name = known ? args.userName : nameToJoin(state);
-      // Said before writing, with who holds the name; the model refuses
-      // it too, should two people take it at once.
-      const refusal = nameRefusal(state, actor, name.trim());
-      if (refusal) {
-        throw new GraphQLError(refusal, {
-          extensions: { code: "NAME_TAKEN" },
-        });
-      }
-      await this.servers.upgradeServer(write, args.serverId, version);
-      const action = isMember(state, actor)
-        ? ChatServer.actions.updateMember({
-            id: actor,
-            name,
-            avatarColor: args.avatarColor ?? undefined,
-          })
-        : ChatServer.actions.addMember({
-            id: actor,
-            name,
-            avatarColor: args.avatarColor ?? null,
-            joinedAt: now(),
-          });
-      const handle = await write.execute(args.serverId, "main", [action]);
-      const { job } = await handle.readable;
-      const outcome = outcomesOf(job)[0];
-      if (outcome && outcome.kind !== "applied") throw rejection(outcome);
-      if (!known) await this.welcomed(actor);
-      if (known && known.name !== name && this.callers.vouched(request)) {
-        await rememberName(
-          await this.tables.profiles(),
-          args.serverId,
-          actor,
-          known.name,
-          Date.now(),
-        );
-      }
-      serverUpdated(args.serverId);
-    });
-    await this.renameInConversations(request.clients, args.serverId, actor);
-    return true;
-  }
-
-  /** Changes a server's settings, channels, roles and members. */
-  async manage(
-    request: Context,
-    args: { serverId: string; actorId: string; actions: string },
-  ) {
-    await this.access.assertCanUseServer(
-      args.serverId,
-      request,
-      this.callers.actor(request, args.actorId),
-    );
-    const actor = this.callers.actor(request, args.actorId);
-    const state = await this.access.requireMember(
-      request.clients.read,
-      args.serverId,
-      actor,
-    );
-    const parsed = parseManageActions(args.actions);
-    this.access.assertVouchedFor(request, state);
-    const restyled = parsed
-      .filter(({ type }) => type === "UPDATE_MEMBER")
-      .map(({ input }) => String(input.id));
-    if (restyled.length > 0 && this.callers.checksIdentity()) {
-      const known = await this.names.book.known(restyled);
-      if ([...known.values()].some((p) => p.name)) throw nameFromRenown();
-    }
-    await this.applyManage(request.clients, args.serverId, actor, parsed);
-    return true;
-  }
-
-  /** Who is banned from a server, and what guests may do there. */
-  async overview(
-    request: Context,
-    args: { serverId: string; actorId: string },
-  ) {
-    const { actor } = await this.access.moderator(
-      request,
-      args.serverId,
-      args.actorId,
-    );
-    const db = await this.tables.moderation();
-    const bans = await bansOf(db, args.serverId);
-    const { read } = request.clients;
-    const onDrive = await Promise.all(
-      bans.map((ban) => this.onDrive(read, args.serverId, actor, ban.userId)),
-    );
-    const otherWays = await Promise.all(
-      bans.map(async (ban, i) => {
-        const target = onDrive[i]?.target;
-        // Where the drive itself lets them in, that is what is said.
-        return target && !target.open && effectOn(target) === "NONE"
-          ? this.anotherWayIn(args.serverId, ban.userId)
-          : false;
-      }),
-    );
-    return {
-      bans: bans.map((ban, i) => {
-        const still = onDrive[i] && effectOn(onDrive[i].target);
-        return {
-          ...ban,
-          // What a ban from before 1.17.0 left them, or someone gave
-          // them since.
-          driveAccess: still === "TAKEN" ? onDrive[i]?.target.level : null,
-          driveStays:
-            still === "STAYS_OWNER" || still === "STAYS_SWITCHBOARD"
-              ? still
-              : null,
-          otherWay: otherWays[i],
-          givesBack: ban.driveLevel,
-        };
-      }),
-      guests: await guestsAllowed(db, args.serverId),
-      checksIdentity: this.callers.checksIdentity(),
-    };
   }
 
   /** Fills a server with messages, to try it out. */
@@ -6401,7 +5202,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.String({ required: true }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.ensureServer(request, args),
+          subgraph.joining.ensureServer(request, args),
       }),
 
       schema.mutation("powerChatJoin", {
@@ -6417,7 +5218,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           }),
         },
         type: ph.Boolean({ required: true }),
-        resolve: ({ args, request, subgraph }) => subgraph.join(request, args),
+        resolve: ({ args, request, subgraph }) =>
+          subgraph.joining.join(request, args),
       }),
 
       schema.mutation("powerChatChooseName", {
@@ -6462,7 +5264,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.manage(request, args),
+          subgraph.managing.manage(request, args),
       }),
 
       schema.query("powerChatModeration", {
@@ -6474,7 +5276,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatModeration, { required: true }),
         resolve: ({ args, request, subgraph }) =>
-          subgraph.overview(request, args),
+          subgraph.bans.overview(request, args),
       }),
 
       schema.query("powerChatBanEffect", {
@@ -6492,7 +5294,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             args.serverId,
             args.actorId,
           );
-          return subgraph.banEffect(
+          return subgraph.bans.banEffect(
             request.clients.read,
             args.serverId,
             actor,
@@ -6526,12 +5328,12 @@ export class PowerChatApiSubgraph extends Subgraph {
           );
           // Both or neither: asked before anyone is banned.
           if (args.keepGuestsOut) {
-            subgraph.assertMayCloseToGuests(request, state);
+            subgraph.bans.assertMayCloseToGuests(request, state);
           }
           const userId = RENOWN_ADDRESS.test(args.userId)
             ? args.userId.toLowerCase()
             : args.userId.slice(0, 255);
-          await subgraph.ban(
+          await subgraph.bans.ban(
             request.clients,
             args.serverId,
             actor,
@@ -6539,7 +5341,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             args.reason ?? "",
           );
           if (args.keepGuestsOut) {
-            await subgraph.setGuests(args.serverId, false);
+            await subgraph.bans.setGuests(args.serverId, false);
           }
           return true;
         },
@@ -6560,7 +5362,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             args.serverId,
             args.actorId,
           );
-          await subgraph.closeDrive(
+          await subgraph.bans.closeDrive(
             request.clients,
             args.serverId,
             actor,
@@ -6586,7 +5388,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             args.actorId,
           );
           // Their open window tries the door again.
-          await subgraph.unban(
+          await subgraph.bans.unban(
             request.clients,
             args.serverId,
             actor,
@@ -6611,8 +5413,9 @@ export class PowerChatApiSubgraph extends Subgraph {
             args.serverId,
             args.actorId,
           );
-          if (!args.allowed) subgraph.assertMayCloseToGuests(request, state);
-          await subgraph.setGuests(args.serverId, args.allowed);
+          if (!args.allowed)
+            subgraph.bans.assertMayCloseToGuests(request, state);
+          await subgraph.bans.setGuests(args.serverId, args.allowed);
           return true;
         },
       }),
@@ -7066,7 +5869,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         type: ph.Boolean({ required: true }),
         resolve: ({ args, request, subgraph }) =>
           subgraph.tables.catchingUp.inConversationsOf(
-            subgraph.correspondent(request, args.viewerId),
+            subgraph.talks.correspondent(request, args.viewerId),
           ),
       }),
 
@@ -7080,8 +5883,8 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: async ({ args, request, subgraph }) => {
-          const viewer = subgraph.correspondent(request, args.viewerId);
-          return subgraph.listConversations(viewer);
+          const viewer = subgraph.talks.correspondent(request, args.viewerId);
+          return subgraph.talkList.listConversations(viewer);
         },
       }),
 
@@ -7100,7 +5903,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         }),
         resolve: ({ args, request, subgraph }) =>
           subgraph.ringing.callsOf(
-            subgraph.correspondent(request, args.viewerId),
+            subgraph.talks.correspondent(request, args.viewerId),
             args.windowId,
           ),
       }),
@@ -7194,13 +5997,13 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.String({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const actor = subgraph.correspondent(request, args.actorId);
+          const actor = subgraph.talks.correspondent(request, args.actorId);
           await subgraph.access.assertCanUseServer(
             args.serverId,
             request,
             actor,
           );
-          return subgraph.startConversation(
+          return subgraph.talks.startConversation(
             request.clients,
             args.serverId,
             actor,
@@ -7224,13 +6027,13 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const actor = subgraph.correspondent(request, args.actorId);
+          const actor = subgraph.talks.correspondent(request, args.actorId);
           await subgraph.access.assertCanUseServer(
             args.serverId,
             request,
             actor,
           );
-          await subgraph.addToConversation(
+          await subgraph.talks.addToConversation(
             request.clients,
             args.conversationId,
             args.serverId,
@@ -7251,13 +6054,13 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const actor = subgraph.correspondent(request, args.actorId);
+          const actor = subgraph.talks.correspondent(request, args.actorId);
           const isBot = isBotMember(args.userId);
           const userId = isBot
             ? args.userId
             : subgraph.callers.actorFor(undefined, args.userId) ||
               args.userId.toLowerCase();
-          await subgraph.changeConversation(
+          await subgraph.talks.changeConversation(
             request.clients,
             args.conversationId,
             actor,
@@ -7287,8 +6090,8 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const actor = subgraph.correspondent(request, args.actorId);
-          await subgraph.changeConversation(
+          const actor = subgraph.talks.correspondent(request, args.actorId);
+          await subgraph.talks.changeConversation(
             request.clients,
             args.conversationId,
             actor,
@@ -7310,7 +6113,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const actor = subgraph.correspondent(request, args.actorId);
+          const actor = subgraph.talks.correspondent(request, args.actorId);
           await subgraph.access.assertCanUseServer(
             args.conversationId,
             request,
@@ -7337,7 +6140,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const actor = subgraph.correspondent(request, args.actorId);
+          const actor = subgraph.talks.correspondent(request, args.actorId);
           const userId = args.userId.toLowerCase().slice(0, 255);
           if (userId === actor) {
             throw new GraphQLError("You can't block yourself.");
@@ -7361,7 +6164,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         args: { viewerId: ph.String({ required: true }) },
         type: ph.ref(PowerChatEvent, { required: true }),
         subscribe: ({ args, request, subgraph }) => {
-          const viewer = subgraph.correspondent(request, args.viewerId);
+          const viewer = subgraph.talks.correspondent(request, args.viewerId);
           return Promise.resolve(
             wrapEvents(
               "powerChatMyEvents",
@@ -7569,42 +6372,6 @@ const SEED_WEIGHTS: Record<string, number> = {
   announcements: 0.5,
 };
 
-/** Actions that change who is on a channel's access list. */
-const CHANNEL_ACCESS_TYPES = new Set([
-  "SET_CHANNEL_PRIVACY",
-  "SET_CHANNEL_ACCESS",
-  "REMOVE_CHANNEL_ACCESS",
-]);
-
-/** Actions that change who is an admin or a member, and so who sees private channels. */
-const MEMBERSHIP_TYPES = new Set([
-  "ASSIGN_ROLE",
-  "UNASSIGN_ROLE",
-  "UPDATE_ROLE",
-  "REMOVE_ROLE",
-  "REMOVE_MEMBER",
-]);
-
-const MANAGE_RULES: Record<string, Permission | "self" | "channel"> = {
-  SET_SERVER_PROFILE: "MANAGE_SERVER",
-  ADD_CATEGORY: "MANAGE_CHANNELS",
-  RENAME_CATEGORY: "MANAGE_CHANNELS",
-  REMOVE_CATEGORY: "MANAGE_CHANNELS",
-  ADD_CHANNEL: "MANAGE_CHANNELS",
-  UPDATE_CHANNEL: "channel",
-  REMOVE_CHANNEL: "channel",
-  SET_CHANNEL_PRIVACY: "channel",
-  SET_CHANNEL_ACCESS: "channel",
-  REMOVE_CHANNEL_ACCESS: "channel",
-  ADD_ROLE: "MANAGE_ROLES",
-  UPDATE_ROLE: "MANAGE_ROLES",
-  REMOVE_ROLE: "MANAGE_ROLES",
-  ASSIGN_ROLE: "MANAGE_ROLES",
-  UNASSIGN_ROLE: "MANAGE_ROLES",
-  UPDATE_MEMBER: "self",
-  REMOVE_MEMBER: "self",
-};
-
 /**
  * Wraps each bus event as `{ <subscription>: event }`, as GraphQL expects.
  * `return` reaches the bus at once, even before the first event, so a client
@@ -7634,152 +6401,6 @@ function wrapEvents<Field extends string>(
     },
   };
   return iterator;
-}
-
-type ManageAction = { type: string; input: Record<string, unknown> };
-
-/** Parses the `actions` argument of powerChatManage, or says what's wrong with it. */
-function parseManageActions(raw: string): ManageAction[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new GraphQLError("`actions` must be JSON.");
-  }
-  if (
-    !Array.isArray(parsed) ||
-    !parsed.every(
-      (a: unknown) =>
-        typeof a === "object" &&
-        a !== null &&
-        typeof (a as { type?: unknown }).type === "string" &&
-        typeof (a as { input?: unknown }).input === "object" &&
-        (a as { input?: unknown }).input !== null,
-    )
-  ) {
-    throw new GraphQLError("`actions` must be a list of { type, input }.");
-  }
-  return parsed as Array<{ type: string; input: Record<string, unknown> }>;
-}
-
-/**
- * Role changes can't hand out more than the actor holds: granting, assigning,
- * changing or removing a role needs every permission that role carries.
- */
-function assertNoEscalation(
-  state: ServerState,
-  actor: string,
-  type: string,
-  input: Record<string, unknown>,
-): void {
-  const needs: Permission[] = [];
-  if (
-    (type === "ADD_ROLE" || type === "UPDATE_ROLE") &&
-    Array.isArray(input.permissions)
-  ) {
-    needs.push(...(input.permissions as Permission[]));
-  }
-  const roleId =
-    type === "ASSIGN_ROLE" || type === "UNASSIGN_ROLE"
-      ? input.roleId
-      : type === "UPDATE_ROLE" || type === "REMOVE_ROLE"
-        ? input.id
-        : undefined;
-  if (typeof roleId === "string") {
-    const role = state.roles.find((r) => r.id === roleId);
-    if (role) needs.push(...role.permissions);
-  }
-  for (const permission of needs) {
-    if (!can(state, actor, permission)) {
-      throw new ForbiddenError(
-        `to hand out ${permission}, which you don't hold`,
-      );
-    }
-  }
-}
-
-/** One action, once the actor may take it in this state of the server. */
-function checkedAction(
-  state: ServerState,
-  actor: string,
-  type: string,
-  input: Record<string, unknown>,
-): Parameters<typeof ChatServer.reducer>[1] {
-  const rule = MANAGE_RULES[type];
-  if (!rule) throw new GraphQLError(`${type} can't be managed here.`);
-  if (rule === "channel") {
-    // Channel admins manage their channel; MANAGE_CHANNELS manages all. The
-    // id is the one the model goes by, whatever else the input holds.
-    const channelId = CHANNEL_ACCESS_TYPES.has(type)
-      ? input.channelId
-      : input.id;
-    const channel = state.channels.find((c) => c.id === channelId);
-    if (
-      !can(state, actor, "MANAGE_CHANNELS") &&
-      channelLevel(state, actor, channel) !== "ADMIN"
-    ) {
-      throw new ForbiddenError("to manage this channel");
-    }
-  }
-  const self = rule === "self" && input.id === actor;
-  if (rule !== "channel" && !self) {
-    const permission = rule === "self" ? "MANAGE_SERVER" : rule;
-    if (!can(state, actor, permission)) {
-      throw new ForbiddenError(`without the ${permission} permission`);
-    }
-  }
-  assertNoEscalation(state, actor, type, input);
-  assertMayActOn(state, actor, type, input);
-  assertNotOfABot(type, input);
-  const creatorName = type
-    .toLowerCase()
-    .replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
-  const creator = (
-    ChatServer.actions as unknown as Record<
-      string,
-      (input: unknown) => Parameters<typeof ChatServer.reducer>[1]
-    >
-  )[creatorName];
-  return creator(input);
-}
-
-/** What nobody does to a bot by hand: its settings do it, or nothing does. */
-function assertNotOfABot(type: string, input: Record<string, unknown>): void {
-  const target =
-    type === "ASSIGN_ROLE" || type === "UNASSIGN_ROLE"
-      ? input.memberId
-      : input.id;
-  if (typeof target !== "string" || !isBotMember(target)) return;
-  if (type === "UPDATE_MEMBER") {
-    throw new GraphQLError("A bot's name and color are in its settings.", {
-      extensions: { code: "BOT" },
-    });
-  }
-  if (type === "ASSIGN_ROLE") {
-    throw new GraphQLError(
-      "Bots have no roles. What one may do is in its settings.",
-      { extensions: { code: "BOT" } },
-    );
-  }
-}
-
-/** Nobody changes or removes a member who may do more than they may. */
-function assertMayActOn(
-  state: ServerState,
-  actor: string,
-  type: string,
-  input: Record<string, unknown>,
-): void {
-  const target =
-    type === "REMOVE_MEMBER" || type === "UPDATE_MEMBER"
-      ? input.id
-      : type === "ASSIGN_ROLE" || type === "UNASSIGN_ROLE"
-        ? input.memberId
-        : undefined;
-  if (typeof target !== "string" || target === actor) return;
-  if (!outranks(state, actor, target)) {
-    throw new ForbiddenError("to act on someone with more permissions");
-  }
 }
 
 async function runPool(
