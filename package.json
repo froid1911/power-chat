@@ -84,7 +84,7 @@
     "format:check": "oxfmt --check",
     "tsc": "ph-cli generate connect-routes && tsc && tsc -p hosts",
     "tsc:watch": "tsc --watch",
-    "check-circular-imports": "npx dpdm -T ./index.ts",
+    "check-circular-imports": "bunx dpdm -T ./index.ts",
     "generate": "ph-cli generate",
     "connect": "ph-cli run connect",
     "build": "ph-cli build",
@@ -168,9 +168,9 @@
     "@solana-program/system": "0.10.0",
     "@solana-program/token": "0.9.0",
     "@solana/kit": "5.5.1",
-    "date-fns": "$date-fns",
-    "rolldown": "$rolldown",
-    "vite": "$vite"
+    "date-fns": "4.3.0",
+    "rolldown": "1.2.19",
+    "vite": "8.3.8"
   },
   "trustedDependencies": [
     "@apollo/protobufjs",
