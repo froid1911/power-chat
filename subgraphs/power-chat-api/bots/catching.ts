@@ -1,0 +1,171 @@
+import type { ReadMessage } from "./message.js";
+import { SAID_BY_PEOPLE } from "./prompt.js";
+import type { Reach } from "./reach.js";
+import { isBefore } from "./reading.js";
+import { asked } from "./tool-input.js";
+import type { TurnDeps, TurnOf } from "./turn.js";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const MOST = 400;
+const ROOM = 60_000;
+const LEFT_OUT =
+  "There are older messages in that time, left out here: read_messages with before the first of these has them. Say that you went through the latest part.";
+
+function utc(value: unknown, end: number) {
+  const wrong = new Error(
+    "Give since as a UTC day or moment, like 2026-12-25 or 2026-12-25T18:00Z",
+  );
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d\d-\d\d(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?Z)?$/.test(
+      value,
+    )
+  )
+    throw wrong;
+  const time = Date.parse(value);
+  if (
+    !Number.isFinite(time) ||
+    new Date(time).toISOString().slice(0, 10) !== value.slice(0, 10)
+  )
+    throw wrong;
+  if (time > end) throw new Error("The time given for since is in the future");
+  return time;
+}
+
+function ago(ms: number) {
+  if (ms < MINUTE) return "just now";
+  if (ms < DAY) {
+    const unit = ms < HOUR ? "minute" : "hour";
+    const n = Math.round(ms / (ms < HOUR ? MINUTE : HOUR));
+    return `about ${n} ${unit}${n === 1 ? "" : "s"} ago`;
+  }
+  const days = Math.floor(ms / DAY);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+}
+
+type Reading = {
+  deps: TurnDeps;
+  of: TurnOf;
+  channels: Reach;
+  serverOf(id: string): string;
+  mayRead(message: ReadMessage): boolean;
+  remember(channelId: string, since: string): void;
+  note(messages: ReadMessage[]): Promise<string[]>;
+};
+
+async function start(read: Reading, since: unknown, end: number) {
+  const { of, deps, channels } = read;
+  if (since !== undefined)
+    return { at: utc(since, end), why: "as asked for", inclusive: true };
+  if (of.job) {
+    return of.job.last
+      ? { at: Date.parse(of.job.last.at), why: "when this job last wrote" }
+      : { at: end - DAY, why: "this job hasn't written before" };
+  }
+  // A group has its own server id.
+  const places = new Map<string, Map<string, string | null>>();
+  for (const [id, from] of channels) {
+    const server = read.serverOf(id);
+    const within = places.get(server) ?? new Map<string, string | null>();
+    within.set(id, from);
+    places.set(server, within);
+  }
+  const times: string[] = [];
+  for (const [serverId, within] of places) {
+    times.push(
+      ...(await deps.times({
+        serverId,
+        channels: within,
+        authorId: deps.changes.askerId,
+        before: new Date(end).toISOString(),
+      })),
+    );
+  }
+  let later = end;
+  for (const time of times.sort().reverse().slice(0, 500)) {
+    const at = Date.parse(time);
+    if (later - at >= 30 * MINUTE) {
+      // Recheck access before posting, even if only the time was used.
+      for (const [id, from] of channels)
+        if (!from || time > from) read.remember(id, time);
+      return { at, why: `${of.asker} was last here then` };
+    }
+    later = at;
+  }
+  return {
+    at: end - DAY,
+    why: `${of.asker} hasn't written here before this visit`,
+  };
+}
+
+const oldestFirst = (a: ReadMessage, b: ReadMessage) =>
+  isBefore(a, b) ? -1 : 1;
+
+/** The newest of all these channels, and whether there are older ones in that time. */
+async function history(read: Reading, from: string, end: string) {
+  const { channels, deps, of } = read;
+  const before = { id: of.question?.id ?? "\uffff", createdAt: end };
+  const pages = await Promise.all(
+    [...channels].map(async ([channelId, allowed]) => {
+      const since = allowed && allowed > from ? allowed : from;
+      const page = await deps.page({
+        serverId: read.serverOf(channelId),
+        channelId,
+        since,
+        before,
+        // One more tells whether there are older ones.
+        limit: MOST + 1,
+      });
+      return page.filter((m) => m.createdAt > since && read.mayRead(m));
+    }),
+  );
+  const all = pages.flat().sort(oldestFirst);
+  return {
+    kept: all.slice(-MOST),
+    hasMore: all.length > MOST,
+  };
+}
+
+function shorten(line: string, limit: number) {
+  if (line.length <= limit) return line;
+  const message = JSON.parse(line) as { text: string };
+  if (message.text.length <= limit) return line;
+  message.text = message.text.slice(0, limit - 1) + "…";
+  return JSON.stringify(message);
+}
+
+function fit(header: string, lines: string[], hasMore: boolean) {
+  if (lines.length === 0) return `${header}\nNo messages in that time.`;
+  const room = ROOM - header.length - SAID_BY_PEOPLE.length - LEFT_OUT.length;
+  let shown = lines;
+  for (const limit of [Infinity, 700, 300, 150]) {
+    shown = lines.map((line) => shorten(line, limit));
+    if (sizeOf(shown) <= room) break;
+  }
+  let size = sizeOf(shown);
+  let first = 0;
+  while (size > room) size -= shown[first++].length + 1;
+  return [
+    header,
+    ...(hasMore || first > 0 ? [LEFT_OUT] : []),
+    SAID_BY_PEOPLE,
+    ...shown.slice(first),
+  ].join("\n");
+}
+
+const sizeOf = (lines: readonly string[]) =>
+  lines.reduce((size, line) => size + line.length + 1, 0);
+
+export async function catchUp(read: Reading, args: unknown) {
+  const { question, now } = read.of;
+  const until = question?.createdAt ?? new Date(now).toISOString();
+  const end = Date.parse(until);
+  const { at, why, inclusive } = await start(read, asked(args).since, end);
+  const header = `From ${new Date(at).toISOString()} (${ago(end - at)}, ${why}) to ${until} UTC.`;
+  // Pages exclude their lower bound. A named time includes that instant.
+  const from = new Date(inclusive ? at - 1 : at).toISOString();
+  const { kept, hasMore } = await history(read, from, until);
+  return { text: fit(header, await read.note(kept), hasMore) };
+}

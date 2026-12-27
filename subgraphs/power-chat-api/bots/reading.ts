@@ -1,4 +1,4 @@
-/** What bots read of the message index: ids only, so that the API makes messages of them as it always does. */
+/** What bots read of the message index: ids only, so that the API makes messages of them as it always does, and times. */
 import type { IRelationalQueryBuilder } from "@powerhousedao/shared/processors";
 import { sql } from "kysely";
 import type { DB } from "../../../processors/message-index/schema.js";
@@ -55,6 +55,38 @@ export async function pageOf(
   return rows.map((row) => row.message_id);
 }
 
+type Times = Parameters<TurnDeps["times"]>[0];
+function readable(index: Index, serverId: string, channels: Times["channels"]) {
+  return index
+    .selectFrom("messages")
+    .where("server_id", "=", serverId)
+    .where("deleted", "=", false)
+    .where((eb) =>
+      eb.or(
+        [...channels].map(([id, since]) =>
+          since === null
+            ? eb("channel_id", "=", id)
+            : eb.and([eb("channel_id", "=", id), eb("created_at", ">", since)]),
+        ),
+      ),
+    );
+}
+
+/** When somebody wrote in these channels, the newest first. */
+export async function timesOf(
+  index: Index,
+  { serverId, channels, authorId, before }: Times,
+) {
+  const rows = await readable(index, serverId, channels)
+    .select("created_at")
+    .where("author_id", "=", authorId)
+    .where("created_at", "<", before)
+    .orderBy("created_at", "desc")
+    .limit(500)
+    .execute();
+  return rows.map((row) => row.created_at);
+}
+
 /** With fewer than these, what has only some of the words counts too. */
 const ENOUGH = 5;
 
@@ -67,20 +99,7 @@ export async function searchOf(
   index: Index,
   { serverId, channels, words, from, limit }: Parameters<TurnDeps["search"]>[0],
 ): Promise<string[]> {
-  let within = index
-    .selectFrom("messages")
-    .select("message_id")
-    .where("server_id", "=", serverId)
-    .where("deleted", "=", false)
-    .where((eb) =>
-      eb.or(
-        [...channels].map(([id, since]) =>
-          since === null
-            ? eb("channel_id", "=", id)
-            : eb.and([eb("channel_id", "=", id), eb("created_at", ">", since)]),
-        ),
-      ),
-    );
+  let within = readable(index, serverId, channels).select("message_id");
   if (from) {
     const name = from.replace(/[\\%_]/g, "\\$&");
     within = within.where("author_name", "ilike", `${name}%`);

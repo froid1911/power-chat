@@ -24,7 +24,10 @@ export type HeldEvent = {
 };
 
 /** All that it gets of the rest of the world. */
-export type HeldDeps = Pick<TurnDeps, "reach" | "find" | "page" | "search"> & {
+export type HeldDeps = Pick<
+  TurnDeps,
+  "reach" | "find" | "page" | "search" | "times"
+> & {
   now(): number;
   owner: string;
 };
@@ -71,6 +74,7 @@ function depsFor(deps: HeldDeps, channelId: string): TurnDeps {
     find: (ids) => deps.find(ids),
     page: (of) => deps.page(of),
     search: (what) => deps.search(what),
+    times: (what) => deps.times(what),
     bytesOf: none,
     react: null,
     jobs: null,

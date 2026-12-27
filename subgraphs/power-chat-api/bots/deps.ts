@@ -78,7 +78,7 @@ export type MemberChange =
       level: "READ" | "WRITE" | null;
     };
 
-export type BotDeps = Pick<TurnDeps, "find" | "page" | "search"> & {
+export type BotDeps = Pick<TurnDeps, "find" | "page" | "search" | "times"> & {
   /** Everything else on this Switchboard that bots can be let into. */
   apps: AppsDeps;
   db(): Promise<IRelationalDb<BotsDB>>;

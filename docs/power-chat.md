@@ -480,6 +480,8 @@ A service's word can't be what somebody here is called, a bot included, and the 
 
 Such a bot is a member of the chat that an AI writes for. Mention it, reply to it or write to it directly, and it answers, with what it finds in the channels it may read. It can react, attach files it wrote, and draw a picture, but only when it is asked for one: the server compares the words. The chat's administrators make bots in the server settings, up to 20 in a chat.
 
+Ask “What did I miss?” and the bot sums up what changed since you were last here, even if you just said hello. You can also name a time or ask for news from all the channels it can read for you.
+
 **The AI.** Each bot has a key of its own: by signing in with OpenRouter, or an API key from OpenRouter, OpenAI, Anthropic, Google or xAI. The administrator picks the model. What a bot reads goes to that company, and members see which one it is. With **strict privacy**, only providers that keep nothing of it are used, and a model that nobody offers that way can't be chosen.
 
 Instead of a key, whoever runs a bot can lend it their own ChatGPT plan, or a model that runs at their place: see "On somebody's own computer".

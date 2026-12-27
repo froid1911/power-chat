@@ -13,7 +13,13 @@ import type { Access } from "../access/access.js";
 import type { Callers } from "../access/callers.js";
 import * as botAi from "../bot-ai/index.js";
 import { type BotDeps, Bots } from "../bots/index.js";
-import { isBefore, isOnPage, pageOf, searchOf } from "../bots/reading.js";
+import {
+  isBefore,
+  isOnPage,
+  pageOf,
+  searchOf,
+  timesOf,
+} from "../bots/reading.js";
 import { BOTS_NAMESPACE, type BotsDB, setUpBots } from "../bots/store.js";
 import { publish } from "../bus.js";
 import { cache, told, withLock } from "../core/cache.js";
@@ -63,6 +69,12 @@ export type BotHostDeps = {
   readonly callers: Pick<Callers, "checksIdentity">;
   readonly hooks: () => Pick<HookHost, "webhooks" | "gathering">;
 };
+
+/** Before the first message there is no index. */
+function noneYet(error: unknown): string[] {
+  if (isMissingTable(error)) return [];
+  throw error;
+}
 
 /** Holds the chat's bots. */
 export class BotHost {
@@ -156,11 +168,7 @@ export class BotHost {
       find: (ids) => this.deps.whereabouts.allSurely(ids),
       page: async (of) => {
         const listed = await pageOf(this.deps.tables.index(), of).catch(
-          (error: unknown) => {
-            // Before the first message there is no index.
-            if (isMissingTable(error)) return [];
-            throw error;
-          },
+          noneYet,
         );
         // The last ones may not be in the index yet.
         const recent = [...cache().recent.values()].filter(
@@ -181,6 +189,7 @@ export class BotHost {
         this.deps.finding.messagesNow(
           await searchOf(this.deps.tables.index(), what),
         ),
+      times: (what) => timesOf(this.deps.tables.index(), what).catch(noneYet),
       bytesOf: async (message, file) => {
         const client = serverAttachments();
         const whole = (

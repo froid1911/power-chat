@@ -27,3 +27,21 @@ it("names only parts that there are", () => {
 it("doesn't grow without anybody noticing: it goes along with every question", () => {
   expect(about.length).toBeLessThan(1_160);
 });
+
+it("only tells a bot how to catch up if it can", () => {
+  const withTool = rulesFor({
+    bot: { name: "Pip", purpose: "", instructions: "", examples: "[]" },
+    chatName: "Farm",
+    tools: new Set(["catch_up"]),
+  });
+  for (const part of [
+    "catch_up first",
+    "hello",
+    "at most six",
+    "solved",
+    "promised",
+  ]) {
+    expect(withTool).toContain(part);
+    expect(rules).not.toContain(part);
+  }
+});
