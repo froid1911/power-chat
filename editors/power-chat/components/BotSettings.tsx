@@ -1,155 +1,183 @@
-/** The bots of a chat: the list, adding one, and each one's page. */
+/**
+ * The bots of a chat: the list, adding one, and each one's page. An AI or
+ * somebody's own service answers for them, and each kind has its own pages.
+ */
 import { useState } from "react";
-import type { BotInput } from "../lib/api.js";
 import type { BotReturn } from "../lib/bot-login.js";
-import { inputOf, openStep } from "../lib/bots.js";
+import { MAX_BOTS, openStep } from "../lib/bots.js";
+import { MAX_OUTGOING } from "../lib/outgoing.js";
 import { useAiBots } from "../lib/use-ai-bots.js";
-import { BotList } from "./BotList.js";
+import { useServices } from "../lib/use-services.js";
+import { AiPages, type AiView } from "./AiPages.js";
+import { BotList, type Gone } from "./BotList.js";
 import { useBotLoginEnd } from "./BotLogin.js";
-import { BotPage, type BotTab } from "./BotPage.js";
-import { BotSetup, type Step } from "./BotSetup.js";
+import { NewBot } from "./NewBot.js";
+import { ServicePages, type ServiceView } from "./ServicePages.js";
 import { Note, type PageProps } from "./settings-parts.js";
 import { GhostButton } from "./ui.js";
 
 type View =
   /** `from` is the bot that was open, or gone since. */
-  | { at: "list"; from?: string; /** It had one, now deleted. */ key?: boolean }
-  | { at: "setup"; id: string | null; step: Step }
-  | { at: "one"; id: string; tab: BotTab };
+  | { at: "list"; from?: string; gone?: Gone }
+  | { at: "choose" }
+  | AiView
+  | ServiceView;
 
+const LIST: View = { at: "list" };
 const viewOf = (id: string, settingUp: boolean): View =>
   settingUp ? { at: "setup", id, step: 2 } : { at: "one", id, tab: "ai" };
+const fits = (count: number, most: number): string | null =>
+  count < most ? null : `There are ${most}, and no more fit in one chat.`;
 
 export function BotSettings({
   back,
+  hasAi,
   keepsKeys,
   readsApps,
   hasJobs,
   ...props
 }: PageProps & {
   back: BotReturn | null;
+  /** Whether an AI can answer for a bot on this Switchboard. */
+  hasAi: boolean;
   keepsKeys: boolean;
   readsApps: boolean;
   hasJobs: boolean;
 }) {
-  const { state, me, api, serverId, run, busy } = props;
-  const {
-    bots,
-    failed,
-    loadFirst,
-    loadSoon,
-    change,
-    remove,
-    pauseAll,
-    finishLogin,
-  } = useAiBots(props);
+  const { state, run, busy } = props;
+  const ai = useAiBots({ ...props, isOn: hasAi });
+  const services = useServices(props);
+  const { bots } = ai;
   const [view, setView] = useState<View>(
-    back?.botId ? viewOf(back.botId, back.settingUp) : { at: "list" },
+    back?.botId ? viewOf(back.botId, back.settingUp) : LIST,
   );
   const said = useBotLoginEnd(back, async ({ state, code }) => {
     try {
-      const now = await finishLogin(state, code);
+      const now = await ai.finishLogin(state, code);
       setView((view) =>
         "id" in view && view.id === now.id
           ? view
           : viewOf(now.id, back?.settingUp ?? false),
       );
     } finally {
-      loadSoon();
+      ai.loadSoon();
     }
   });
-  if (!bots)
+  const again = (load: () => void) => (
+    <GhostButton className="pointer-coarse:min-h-11" onClick={load}>
+      Try again
+    </GhostButton>
+  );
+  if (!bots || (services.settings === undefined && services.failed === null))
     return (
       <>
         {said}
-        {failed && !busy ? (
-          <GhostButton className="pointer-coarse:min-h-11" onClick={loadFirst}>
-            Try again
-          </GhostButton>
-        ) : (
-          <Note>Loading…</Note>
-        )}
+        {ai.failed && !busy ? again(ai.loadFirst) : <Note>Loading…</Note>}
       </>
     );
-  const open =
-    "id" in view ? (bots.find((bot) => bot.id === view.id) ?? null) : null;
-  const save = (changes: Partial<BotInput>) =>
-    open
-      ? change(() =>
-          api.saveBot(serverId, me.id, open.id, inputOf(open, changes)),
-        )
-      : Promise.resolve(false);
-  if (view.at === "setup" && (open || !view.id))
+
+  const listed = services.settings?.webhooks ?? [];
+  const page =
+    view.at === "setup" || view.at === "one" ? (
+      <AiPages
+        {...props}
+        view={view}
+        bot={bots.find((bot) => bot.id === view.id) ?? null}
+        services={listed}
+        keepsKeys={keepsKeys}
+        readsApps={readsApps}
+        hasJobs={hasJobs}
+        loadSoon={ai.loadSoon}
+        change={ai.change}
+        remove={ai.remove}
+        onStep={(step) =>
+          setView((view) => (view.at === "setup" ? { ...view, step } : view))
+        }
+        onView={setView}
+      />
+    ) : services.settings && isOfService(view) ? (
+      <ServicePages
+        {...props}
+        view={view}
+        settings={services.settings}
+        change={services.change}
+        remove={services.remove}
+        onView={setView}
+        onList={(from, isDeleted) =>
+          setView({ at: "list", from, gone: isDeleted ? "DELETED" : undefined })
+        }
+      />
+    ) : null;
+  const hasPage =
+    (view.at === "setup" && view.id === null) ||
+    view.at === "service-new" ||
+    ("id" in view && [...bots, ...listed].some(({ id }) => id === view.id));
+  if (page && hasPage)
     return (
       <>
         {said}
-        <BotSetup
-          {...props}
-          bot={open}
-          step={open ? view.step : 1}
-          keepsKeys={keepsKeys}
-          linksComputers={api.linksComputers}
-          reload={loadSoon}
-          change={change}
-          save={save}
-          onMake={(input) =>
-            change(
-              () => api.saveBot(serverId, me.id, null, input),
-              (now) => setView({ at: "setup", id: now.id, step: 2 }),
-            )
-          }
-          onStep={(step) =>
-            // The first step has said already which bot it is.
-            setView((view) => (view.at === "setup" ? { ...view, step } : view))
-          }
-          onDone={() =>
-            open && setView({ at: "one", id: open.id, tab: "about" })
-          }
-          onBack={() => setView({ at: "list", from: open?.id })}
-        />
+        {page}
       </>
     );
-  if (view.at === "one" && open)
+
+  const newAi = () => setView({ at: "setup", id: null, step: 1 });
+  const newService = () => setView({ at: "service-new" });
+  if (view.at === "choose" && services.settings)
     return (
-      <>
-        {said}
-        <BotPage
-          key={open.id}
-          {...props}
-          bot={open}
-          tab={view.tab}
-          keepsKeys={keepsKeys}
-          linksComputers={api.linksComputers}
-          reload={loadSoon}
-          readsApps={readsApps}
-          hasJobs={hasJobs}
-          change={change}
-          save={save}
-          onTab={(tab) => setView({ at: "one", id: open.id, tab })}
-          onDelete={() =>
-            void remove(open.id, () =>
-              setView({
-                at: "list",
-                from: open.id,
-                key: !!open.ai && !open.ai.computer,
-              }),
-            )
-          }
-          onBack={() => setView({ at: "list", from: open.id })}
-        />
-      </>
+      <NewBot
+        whyNoAi={fits(bots.length, MAX_BOTS)}
+        whyNoService={
+          services.settings.available
+            ? fits(listed.length, MAX_OUTGOING)
+            : (services.settings.whyNot ??
+              "This Switchboard can't send messages to a service.")
+        }
+        onAi={newAi}
+        onService={newService}
+        onBack={() => setView(LIST)}
+      />
     );
+  const pauseAll = (paused: boolean) =>
+    void run(async () => {
+      // One that can't be paused keeps none of the others working.
+      const [theAi, notPaused] = await Promise.all([
+        ai.pauseAll(paused).then(
+          () => null,
+          (e: Error) => e,
+        ),
+        paused ? services.pauseAll() : [],
+      ]);
+      if (theAi) throw theAi;
+      if (notPaused.length > 0)
+        throw new Error(`Not paused: ${notPaused.join(" ")}`);
+    });
   return (
     <>
       {said}
+      {services.failed !== null && (
+        <div role="alert" className="mb-3 text-[13.5px]">
+          <p className="mb-1">
+            Bots that a service answers for aren't in the list.{" "}
+            {services.failed}
+          </p>
+          {again(services.loadFirst)}
+        </div>
+      )}
       <BotList
         state={state}
         bots={bots}
+        services={listed}
+        mayAdd={{ ai: hasAi, service: !!services.settings?.available }}
         busy={busy}
-        from={view.at === "list" ? view.from : (view.id ?? undefined)}
+        from={
+          "from" in view
+            ? view.from
+            : "id" in view
+              ? (view.id ?? undefined)
+              : undefined
+        }
         // Open here, and deleted by someone else meanwhile.
-        vanished={view.at !== "list"}
-        hadKey={view.at === "list" && !!view.key}
+        gone={view.at === "list" ? (view.gone ?? "BY_SOMEONE") : "BY_SOMEONE"}
         onOpen={(bot) =>
           setView(
             openStep(bot) === 2 && bot.standing === "NO_AI"
@@ -157,9 +185,22 @@ export function BotSettings({
               : { at: "one", id: bot.id, tab: "about" },
           )
         }
-        onNew={() => setView({ at: "setup", id: null, step: 1 })}
-        onPauseAll={(paused) => void run(() => pauseAll(paused))}
+        onOpenService={({ id }) => setView({ at: "service", id })}
+        onNew={
+          // An older server has one kind, and there is nothing to choose.
+          !services.settings
+            ? newAi
+            : hasAi
+              ? () => setView({ at: "choose" })
+              : newService
+        }
+        onPauseAll={pauseAll}
       />
     </>
   );
 }
+
+const isOfService = (view: View): view is ServiceView =>
+  view.at === "service" ||
+  view.at === "service-new" ||
+  view.at === "service-change";

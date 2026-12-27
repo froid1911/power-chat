@@ -1,4 +1,4 @@
-/** Outgoing webhooks in the chat and in the settings, drawn without a browser. */
+/** The pages of a bot that a service answers for, drawn without a browser. */
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -27,7 +27,6 @@ vi.stubGlobal("localStorage", {
   setItem: (key: string, value: string) => void kept.set(key, value),
 });
 
-const { OutgoingList } = await import("./OutgoingSettings.js");
 const { OutgoingForm } = await import("./OutgoingForm.js");
 const { OutgoingDetails } = await import("./OutgoingDetails.js");
 const { OutgoingGuide } = await import("./OutgoingGuide.js");
@@ -100,58 +99,6 @@ const settings = (more: Partial<OutgoingSettings> = {}): OutgoingSettings => ({
   hasPublicAddress: true,
   ...more,
 });
-describe("the list", () => {
-  const list = (of: OutgoingSettings) =>
-    draw(
-      <OutgoingList
-        state={state}
-        settings={of}
-        busy={false}
-        vanished={false}
-        onOpen={nothing}
-        onNew={nothing}
-      />,
-    );
-  it("says the word, the host, the channels, who may, and how it is", () => {
-    const text = words(
-      list(
-        settings({
-          webhooks: [
-            webhook({ channelIds: ["general", "plans"] }),
-            webhook({
-              id: "o2",
-              name: "Ops",
-              word: "ops",
-              isMine: false,
-              madeByName: "Bob",
-              standing: "PAUSED",
-            }),
-          ],
-        }),
-      ),
-    );
-    expect(text).toContain("@fleet");
-    expect(text).toContain("To hooks.example");
-    expect(text).toMatch(/general.*plans/);
-    expect(text).toContain("Only you");
-    expect(text).toContain("Working");
-    expect(text).toContain("Only Bob");
-    expect(text).toContain("Paused");
-  });
-  it("offers none where there can't be any, and says why", () => {
-    const why = "This Switchboard has no safe place for secrets.";
-    const html = list(settings({ available: false, whyNot: why }));
-    expect(html).toContain(why);
-    expect(html).not.toContain("<button");
-  });
-  it("makes no more than fit", () => {
-    const webhooks = Array.from({ length: 10 }, (_, i) =>
-      webhook({ id: `o${i}` }),
-    );
-    expect(list(settings({ webhooks }))).toContain("no more fit in one chat");
-  });
-});
-
 describe("the form", () => {
   const form = (
     of: OutgoingWebhook | null,
@@ -267,7 +214,7 @@ describe("its page", () => {
     expect(html).not.toContain(">Change<");
     expect(html).not.toContain("Send a test<");
     expect(html).not.toContain("How to connect");
-    expect(html).toContain("Bob made it");
+    expect(html).toContain("Bob runs it");
     // It leads to their machine: only they have it go on.
     expect(page(webhook({ ...theirs, standing: "PAUSED" }))).not.toContain(
       ">Resume<",

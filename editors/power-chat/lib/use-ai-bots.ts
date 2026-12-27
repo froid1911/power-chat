@@ -14,12 +14,15 @@ export function useAiBots({
   serverId,
   me,
   run,
+  isOn = true,
 }: {
   api: ChatApi;
   serverId: string;
   me: Me;
   /** Does something, and shows why it was refused; false then. */
   run: (work: () => Promise<void>) => Promise<boolean>;
+  /** Without them on this Switchboard there are none, and nothing is asked. */
+  isOn?: boolean;
 }) {
   const { connected } = useChat();
   const [bots, setBots] = useState<Bot[] | null>(null);
@@ -28,10 +31,10 @@ export function useAiBots({
   const changes = useRef(0);
   const load = useCallback(async () => {
     const before = changes.current;
-    const all = await api.bots(serverId, me.id);
+    const all = isOn ? await api.bots(serverId, me.id) : [];
     // Without any yet, those from a moment ago are better than none.
     setBots((now) => (before === changes.current || !now ? all : now));
-  }, [api, serverId, me.id]);
+  }, [api, serverId, me.id, isOn]);
   // Through `run`, so that the reason shows.
   const loadFirst = useCallback(() => {
     void run(load).then((ok) => setFailed(!ok));
@@ -95,8 +98,10 @@ export function useAiBots({
       setBots((all) => all?.filter((b) => b.id !== id) ?? null);
       then();
     });
-  const pauseAll = async (paused: boolean) =>
-    setBots(await ask(() => api.pauseAllBots(serverId, me.id, paused)));
+  const pauseAll = async (paused: boolean) => {
+    if (bots?.length)
+      setBots(await ask(() => api.pauseAllBots(serverId, me.id, paused)));
+  };
   /** The end of a sign-in with OpenRouter. Fails as the call does. */
   const finishLogin = async (state: string, code: string) => {
     const now = await ask(() =>

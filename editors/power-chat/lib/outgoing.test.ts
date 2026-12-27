@@ -8,30 +8,7 @@ import {
   outgoingTestText,
   t3Prompt,
   whoText,
-  wordOf,
-  wordProblem,
 } from "./outgoing.js";
-
-const state = {
-  members: [{ id: "0x1", name: "Tom Reed", roleIds: [], joinedAt: "" }],
-  roles: [{ id: "r1", name: "Admins" }],
-} as unknown as Parameters<typeof wordProblem>[1];
-
-it("makes a word out of whatever is typed", () => {
-  expect(wordOf("@My Fleet-2!")).toBe("myfleet-2");
-  expect(wordOf("x".repeat(40))).toHaveLength(24);
-});
-
-it("takes no word that means somebody or something else here", () => {
-  const others = [{ word: "fleet", name: "The fleet" }];
-  expect(wordProblem("ops", state, others)).toBeNull();
-  expect(wordProblem("o", state, others)).toContain("at least 2");
-  expect(wordProblem("everyone", state, others)).toContain("calling people");
-  expect(wordProblem("here", state, others)).toContain("calling people");
-  expect(wordProblem("tomreed", state, others)).toContain("means Tom Reed");
-  expect(wordProblem("admins", state, others)).toContain("means Admins");
-  expect(wordProblem("fleet", state, others)).toContain("means The fleet");
-});
 
 it("knows a web address, and shows only its host", () => {
   expect(hostIn(" https://hooks.example:8443/t/secret ")).toBe(

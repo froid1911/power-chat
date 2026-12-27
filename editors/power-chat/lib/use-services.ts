@@ -76,6 +76,25 @@ export function useServices({
       put((all) => all.filter((w) => w.id !== id));
       then();
     });
+  /** Pauses all that work. Says which weren't, and why. */
+  const pauseAll = async (): Promise<string[]> => {
+    const working =
+      settings?.webhooks.filter(({ standing }) => standing === "ON") ?? [];
+    const each = await Promise.all(
+      working.map(({ id, name }) =>
+        ask(() =>
+          api.services.save(serverId, me.id, id, { paused: true }),
+        ).then(
+          (now) => {
+            take(now);
+            return [];
+          },
+          (e: Error) => [`${name}. ${e.message}`],
+        ),
+      ),
+    );
+    return each.flat();
+  };
   return {
     /** Undefined until it is known, null where there can't be any. */
     settings,
@@ -84,5 +103,6 @@ export function useServices({
     loadFirst,
     change,
     remove,
+    pauseAll,
   };
 }
