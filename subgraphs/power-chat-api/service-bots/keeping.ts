@@ -25,6 +25,7 @@ import {
   type OutgoingDB,
   type OutgoingRow,
 } from "../outgoing-store.js";
+import { putAddress, putAddressIn } from "./addresses-store.js";
 import { MOST_KEYS, newKey } from "./keys.js";
 import {
   addKey,
@@ -223,7 +224,8 @@ export class Keeping {
 
   /**
    * Accepts it. Address and secret stay, which the new owner agrees to; the
-   * keys go, as whoever ran it before may still have them. For one that is
+   * keys go, and an address of its own does, as whoever ran it before may
+   * still have them. For one that is
    * pulled, so do the addresses to answer at, and what their program may
    * have begun with ends: the new owner's would do it once more. `mark` is of
    * what they saw: the old owner could change it and offer it again meanwhile.
@@ -250,11 +252,13 @@ export class Keeping {
         await db.transaction().execute(async (trx) => {
           await changeOutgoing(trx, webhookId, this.ownedBy(by));
           await removeKeysOf(trx, webhookId);
+          await putAddressIn(trx, webhookId, null, ANOTHER_OWNER);
         });
         return;
       }
       const change = { ...this.ownedBy(by), ...this.newAnswers(webhookId) };
       await removeKeysOf(db, webhookId);
+      await putAddress(db, webhookId, null, ANOTHER_OWNER);
       const now = this.deps.now();
       await changeWay(db, webhookId, change, ANOTHER_OWNER, now);
     });
@@ -275,6 +279,7 @@ export class Keeping {
       }
       // First, so that nothing of theirs works should this stop in between.
       await removeKeysOf(db, webhookId);
+      await putAddress(db, webhookId, null, ANOTHER_OWNER);
       const wiped = {
         ...this.ownedBy(by),
         ...{ address_sealed: "", host: "", secret_sealed: null },

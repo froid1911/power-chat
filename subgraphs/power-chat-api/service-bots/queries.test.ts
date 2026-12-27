@@ -37,7 +37,7 @@ it("is as many as written here", async () => {
       "ack again": "Select Update Select",
       "answer": "Select Select Select Select Select Select Insert Update Insert Update Delete",
       "edit": "Select Select Select",
-      "me": "Select Select",
+      "me": "Select Select Select",
       "take nothing": "Select Select Select",
       "take one": "Select Select Update Select",
       "the same again": "Select Select",

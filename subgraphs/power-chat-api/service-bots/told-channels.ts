@@ -13,7 +13,13 @@ import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { randomUUID } from "node:crypto";
 import { refused } from "../bots/input.js";
 import type { OutgoingBy, OutgoingDeps } from "../outgoing.js";
-import { channelsOf, messageBy, offIn, quietIn } from "../outgoing-standing.js";
+import {
+  channelsOf,
+  messageBy,
+  type Off,
+  offIn,
+  quietIn,
+} from "../outgoing-standing.js";
 import {
   isPulled,
   type OutgoingDB,
@@ -166,7 +172,7 @@ export abstract class ToldChannels {
       }
       this.parts.assertProved(by);
     }
-    const { serverId, state, actor } = by;
+    const { serverId, actor } = by;
     await this.parts.changing(serverId, async (db) => {
       const row = await this.parts.own(db, serverId, webhookId);
       if (row.made_by !== actor) {
@@ -180,24 +186,8 @@ export abstract class ToldChannels {
       }
       const isOn = before && before.state !== "STOPPING";
       if (isOn && before.by_id === actor) return;
-      const off = await offIn(this.deps, row, state, channelId, isPulled(row));
-      if (off && off.code !== "PAUSED") {
-        throw refused(off.why.replaceAll("webhook", "bot"), off.code);
-      }
-      const channel = channelFor(state, channelId);
-      // For a paused one, nobody has looked at its channels yet.
-      const isIts =
-        channelsOf(row, state).includes(channelId) &&
-        visibleChannelIds(state, actor).has(channelId);
-      if (!channel || !isIts) {
-        throw refused("This bot isn't in this channel.", "CHANNEL_GONE");
-      }
-      if (channel.private !== isPrivate) {
-        throw refused(
-          `This channel is ${channel.private ? "private" : "open to everyone"} now. Look at it again, and then switch it on.`,
-          "CHANGED_SINCE",
-        );
-      }
+      const how = { channelId, isPrivate };
+      const off = await assertItsChannel(this.deps, row, by, how);
       if (!isPulled(row) && !row.host) {
         throw refused("This bot has no address yet.", "INVALID_ADDRESS");
       }
@@ -383,3 +373,34 @@ export const turnedPrivate = (
   { channel_id, was_private }: ToldRow,
   state: ServerState,
 ): boolean => !!channelFor(state, channel_id)?.private && !was_private;
+
+/**
+ * Refuses what an owner sets for a channel that the bot isn't in, or that
+ * isn't as they saw it. A pause is no reason to, and is answered.
+ */
+export async function assertItsChannel(
+  deps: Pick<OutgoingDeps, "isShutOut">,
+  row: OutgoingRow,
+  { state, actor }: Pick<OutgoingBy, "state" | "actor">,
+  { channelId, isPrivate }: { channelId: string; isPrivate: boolean },
+): Promise<Off | null> {
+  const off = await offIn(deps, row, state, channelId);
+  if (off && off.code !== "PAUSED") {
+    throw refused(off.why.replaceAll("webhook", "bot"), off.code);
+  }
+  const channel = channelFor(state, channelId);
+  // For a paused one, nobody has looked at its channels yet.
+  const isIts =
+    channelsOf(row, state).includes(channelId) &&
+    visibleChannelIds(state, actor).has(channelId);
+  if (!channel || !isIts) {
+    throw refused("This bot isn't in this channel.", "CHANNEL_GONE");
+  }
+  if (channel.private !== isPrivate) {
+    throw refused(
+      `This channel is ${channel.private ? "private" : "open to everyone"} now. Look at it again, and then switch it on.`,
+      "CHANGED_SINCE",
+    );
+  }
+  return off;
+}

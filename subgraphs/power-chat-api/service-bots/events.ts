@@ -46,8 +46,11 @@ export type Ready =
 
 /** One kind of event that is no order. */
 export type KindOfEvent = {
-  /** For each service. What is more isn't noted, and the list says so. */
-  most: { count: number; withinMs: number; why: string };
+  /**
+   * For each service. What is more isn't noted, and the list says so. Left
+   * out, whoever notes them has counted.
+   */
+  most?: { count: number; withinMs: number; why: string };
   /** Asked right before it goes out, about things as they are then. */
   ready(row: OutgoingRow, event: ServiceEventRow): Promise<Ready>;
 };
@@ -73,6 +76,8 @@ export type NewEvent = {
   event: EventKind;
   subject: string;
   channelId: string;
+  /** When it came to be, for one that waited before; left out, now. */
+  at?: string;
 };
 
 const A_MINUTE = 60_000;
@@ -107,8 +112,8 @@ export class ServiceEvents {
   ) {
     this.names = Object.keys(kinds) as EventKind[];
     for (const name of this.names) {
-      const { count, withinMs } = kinds[name]!.most;
-      this.paces.set(name, new Pace(count, withinMs));
+      const { most } = kinds[name]!;
+      if (most) this.paces.set(name, new Pace(most.count, most.withinMs));
     }
   }
 
@@ -121,18 +126,18 @@ export class ServiceEvents {
   async note(events: readonly NewEvent[]): Promise<() => void> {
     const now = this.deps.now();
     const rows = events.flatMap((one) => {
-      const { webhookId, event, subject, channelId } = one;
+      const { webhookId, event, subject, channelId, at } = one;
       const row: ServiceEventRow = {
         id: deliveryIdOf(webhookId, event, subject),
         ...{ webhook_id: webhookId, event, subject, channel_id: channelId },
-        ...{ at: new Date(now).toISOString(), result: "WAITING" },
+        ...{ at: at ?? new Date(now).toISOString(), result: "WAITING" },
         ...{ begun_at: null, lease: null, acked_at: null },
         ...{ status: null, reason: null },
       };
-      if (this.paces.get(event)?.allows(webhookId, now)) return [row];
+      if (this.paces.get(event)?.allows(webhookId, now) ?? true) return [row];
       // One row for all that are too many within a minute.
       if (!this.told.allows(`${webhookId}\n${event}`, now)) return [];
-      const reason = this.kinds[event]?.most.why ?? null;
+      const reason = this.kinds[event]?.most?.why ?? null;
       return [{ ...row, result: "FAILED" as const, reason }];
     });
     if (rows.length === 0) return () => undefined;

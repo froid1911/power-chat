@@ -217,6 +217,7 @@ export class HookHost {
       find: (messageId, bucketId) =>
         this.deps.whereabouts.findSurely(messageId, bucketId),
       talkBegunBy: (messageId) => this.deps.hearing().talkBegunBy(messageId),
+      events: () => this.gathering,
       canPost: () => serverWriter() !== undefined,
       post: async ({ replyToId, ...message }, into) => {
         const clients = this.deps.ownWriter.unasked();

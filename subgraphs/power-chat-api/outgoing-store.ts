@@ -6,6 +6,12 @@
  */
 import { type Kysely, sql } from "kysely";
 import {
+  type AddressesDB,
+  forgetLostAddresses,
+  removeAddressesOf,
+  setUpAddresses,
+} from "./service-bots/addresses-store.js";
+import {
   endWaiting,
   forgetOldEvents,
   removeEventsOf,
@@ -49,7 +55,13 @@ export const OUTGOING_VIAS = ["PUSH", "PULL"] as const;
 export type OutgoingVia = (typeof OUTGOING_VIAS)[number];
 
 export interface OutgoingDB
-  extends WriteRequestsDB, ServiceKeysDB, KeyUsesDB, ServiceEventsDB, ToldDB {
+  extends
+    WriteRequestsDB,
+    ServiceKeysDB,
+    KeyUsesDB,
+    ServiceEventsDB,
+    ToldDB,
+    AddressesDB {
   outgoing_webhooks: {
     id: string;
     server_id: string;
@@ -284,6 +296,7 @@ export async function setUpOutgoing(db: Db): Promise<void> {
   await setUpServiceEvents(db);
   await setUpTold(db, "service_reading");
   await setUpTold(db, "service_passing");
+  await setUpAddresses(db);
   await setUpWriteRequests(db);
 }
 
@@ -348,6 +361,7 @@ export async function removeOutgoing(db: Db, id: string): Promise<void> {
   await removeUsesOf(db, id);
   await removeToldOf(db, "service_reading", id);
   await removeToldOf(db, "service_passing", id);
+  await removeAddressesOf(db, id);
   await removeEventsOf(db, id);
   await removeRequestsOf(db, webhookAuthor(id));
 }
@@ -770,6 +784,7 @@ export async function forgetOldOutgoing(db: Db, now: number): Promise<void> {
   await forgetLostKeys(db);
   await forgetLostTold(db, "service_reading");
   await forgetLostTold(db, "service_passing");
+  await forgetLostAddresses(db, now);
   await forgetOldEvents(db, now);
   await forgetOldUses(db, before(KEEP_DELIVERIES_MS), MAX_DELIVERIES);
   await forgetOldRequests(db, now);

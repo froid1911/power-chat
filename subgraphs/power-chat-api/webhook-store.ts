@@ -5,6 +5,7 @@
  * would find the secrets there. What a service sent is never kept here.
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
+import { type DeliveryRow, listIn, type Result } from "./delivery-list.js";
 
 export const WEBHOOKS_NAMESPACE = "power-chat-webhooks";
 
@@ -17,8 +18,6 @@ export const SIGNATURES = [
   "HMAC",
 ] as const;
 export type Signature = (typeof SIGNATURES)[number];
-export const RESULTS = ["TAKEN", "IGNORED", "REFUSED", "FAILED"] as const;
-export type Result = (typeof RESULTS)[number];
 
 export interface WebhooksDB {
   webhooks: {
@@ -41,30 +40,15 @@ export interface WebhooksDB {
     last_at: string | null;
     last_result: Result | null;
   };
-  webhook_deliveries: {
-    id: string;
-    webhook_id: string;
-    at: string;
-    result: Result;
-    reason: string | null;
-    kind: string | null;
-    bytes: number;
-    /** How many alike it stands for. */
-    count: number;
-    message_id: string | null;
-    /** The sender's own id of it, to know it when it comes again. */
-    delivery_key: string | null;
-  };
+  webhook_deliveries: DeliveryRow;
 }
 
 export type WebhookRow = WebhooksDB["webhooks"];
-export type DeliveryRow = WebhooksDB["webhook_deliveries"];
 /** What the settings change; the rest is the server's. */
 export type WebhookChange = Partial<Omit<WebhookRow, "id" | "server_id">>;
 
-/** So many of the newest deliveries are kept of each webhook. */
-export const MAX_DELIVERIES = 50;
-const KEEP_DELIVERIES_MS = 30 * 24 * 60 * 60 * 1000;
+const deliveriesIn = (db: IRelationalDb<WebhooksDB>) =>
+  listIn(db, "webhook_deliveries");
 
 export async function setUpWebhooks(
   db: IRelationalDb<WebhooksDB>,
@@ -95,26 +79,7 @@ export async function setUpWebhooks(
     .on("webhooks")
     .column("server_id")
     .execute();
-  await db.schema
-    .createTable("webhook_deliveries")
-    .ifNotExists()
-    .addColumn("id", "varchar(64)", (col) => col.primaryKey())
-    .addColumn("webhook_id", "varchar(64)", (col) => col.notNull())
-    .addColumn("at", "varchar(32)", (col) => col.notNull())
-    .addColumn("result", "varchar(16)", (col) => col.notNull())
-    .addColumn("reason", "text")
-    .addColumn("kind", "varchar(64)")
-    .addColumn("bytes", "integer", (col) => col.notNull())
-    .addColumn("count", "integer", (col) => col.notNull())
-    .addColumn("message_id", "varchar(64)")
-    .addColumn("delivery_key", "varchar(128)")
-    .execute();
-  await db.schema
-    .createIndex("webhook_deliveries_newest")
-    .ifNotExists()
-    .on("webhook_deliveries")
-    .columns(["webhook_id", "at"])
-    .execute();
+  await deliveriesIn(db).setUp();
 }
 
 /** A chat's webhooks, the oldest first. */
@@ -177,10 +142,7 @@ export async function removeWebhook(
   id: string,
 ): Promise<void> {
   await db.deleteFrom("webhooks").where("id", "=", id).execute();
-  await db
-    .deleteFrom("webhook_deliveries")
-    .where("webhook_id", "=", id)
-    .execute();
+  await deliveriesIn(db).forget(id);
 }
 
 /** Writes a delivery down, or how many alike it stands for by now. */
@@ -195,70 +157,29 @@ export async function noteDelivery(
     .executeTakeFirst();
   // Deleted meanwhile, and its deliveries with it.
   if (!known) return;
-  const { at, bytes, count } = row;
-  await db
-    .insertInto("webhook_deliveries")
-    .values(row)
-    .onConflict((oc) => oc.column("id").doUpdateSet({ at, bytes, count }))
-    .execute();
+  const { at } = row;
   if (!known.last_at || known.last_at <= at) {
     await changeWebhook(db, row.webhook_id, {
       last_at: at,
       last_result: row.result,
     });
   }
-  const newest = await db
-    .selectFrom("webhook_deliveries")
-    .select("id")
-    .where("webhook_id", "=", row.webhook_id)
-    .orderBy("at", "desc")
-    .orderBy("id", "desc")
-    .limit(MAX_DELIVERIES)
-    .execute();
-  if (newest.length < MAX_DELIVERIES) return;
-  await db
-    .deleteFrom("webhook_deliveries")
-    .where("webhook_id", "=", row.webhook_id)
-    .where(
-      "id",
-      "not in",
-      newest.map(({ id }) => id),
-    )
-    .execute();
+  await deliveriesIn(db).put(row);
 }
 
 /** A webhook's last deliveries, the newest first. */
-export function deliveriesOf(
+export const deliveriesOf = (
   db: IRelationalDb<WebhooksDB>,
   webhookId: string,
   now: number,
-): Promise<DeliveryRow[]> {
-  return db
-    .selectFrom("webhook_deliveries")
-    .selectAll()
-    .where("webhook_id", "=", webhookId)
-    .where("at", ">=", new Date(now - KEEP_DELIVERIES_MS).toISOString())
-    .orderBy("at", "desc")
-    .orderBy("id", "desc")
-    .limit(MAX_DELIVERIES)
-    .execute();
-}
+): Promise<DeliveryRow[]> => deliveriesIn(db).of(webhookId, now);
 
 /** Whether a delivery with this id of the sender's became a message already. */
-export async function wasTaken(
+export const wasTaken = (
   db: IRelationalDb<WebhooksDB>,
   webhookId: string,
   key: string,
-): Promise<boolean> {
-  const row = await db
-    .selectFrom("webhook_deliveries")
-    .select("id")
-    .where("webhook_id", "=", webhookId)
-    .where("delivery_key", "=", key)
-    .where("result", "=", "TAKEN")
-    .executeTakeFirst();
-  return row !== undefined;
-}
+): Promise<boolean> => deliveriesIn(db).wasTaken(webhookId, key);
 
 /** The chats that have webhooks. */
 export async function serversWithWebhooks(
@@ -277,13 +198,11 @@ export async function forgetOldDeliveries(
   db: IRelationalDb<WebhooksDB>,
   now: number,
 ): Promise<void> {
+  await deliveriesIn(db).forgetOld(now);
   await db
     .deleteFrom("webhook_deliveries")
-    .where((eb) =>
-      eb.or([
-        eb("at", "<", new Date(now - KEEP_DELIVERIES_MS).toISOString()),
-        eb("webhook_id", "not in", eb.selectFrom("webhooks").select("id")),
-      ]),
+    .where("webhook_id", "not in", (eb) =>
+      eb.selectFrom("webhooks").select("id"),
     )
     .execute();
 }

@@ -72,6 +72,8 @@ export type Coming = {
   authorId: string;
   /** Whether it may have been stored before, by the same id. */
   mayBeThere: boolean;
+  /** Through which of the bots' own addresses it came, if through one. */
+  address?: string;
 };
 
 export type Batch = {
@@ -96,13 +98,20 @@ export type Takes =
 export type Follower = {
   /** Which of its listeners a message is for. What this throws refuses it. */
   listenersTo(
-    message: Pick<Coming, "authorId" | "serverId" | "channelId">,
+    message: Pick<Coming, "authorId" | "serverId" | "channelId" | "address">,
   ): Promise<string[]>;
   /** Whether one takes a batch now, and how many it takes in an hour. */
   takes(listener: string): Promise<Takes>;
   /** Begins with a batch, once by its `outcomeId`. LATER: it is asked again. */
   follow(batch: Batch): Promise<"DONE" | "LATER">;
 };
+
+/** The same one while it can't do anything: what is for it waits. */
+export const resting = (one: Follower): Follower => ({
+  listenersTo: (message) => one.listenersTo(message),
+  takes: () => Promise.resolve({ now: "LATER" }),
+  follow: () => Promise.resolve("LATER"),
+});
 
 export type GatheringDeps = {
   db(): Promise<Db>;

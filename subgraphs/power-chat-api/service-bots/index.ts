@@ -19,6 +19,7 @@ import { type KeyUse, noteUse, serviceByKey } from "./keys-store.js";
 import { isNo, mayAct, type No, no } from "./may-act.js";
 import { MOST_WAIT_S, Pulling, type PullingParts } from "./pulling.js";
 import type { Lease } from "./pulling-store.js";
+import type { PassingOn } from "./passing.js";
 import type { ReadingAlong } from "./reading.js";
 import { scopesOf } from "./scopes.js";
 import { KeyUses } from "./uses.js";
@@ -67,6 +68,7 @@ export class ServiceBots {
     answering: Answering,
     private readonly parts: PullingParts & {
       readonly reading: Pick<ReadingAlong, "readAgain" | "onIn">;
+      readonly passing: Pick<PassingOn, "readAgain" | "onIn">;
     },
   ) {
     this.writing = new ServiceWriting(deps, answering);
@@ -86,12 +88,15 @@ export class ServiceBots {
       const { state } = may;
       await this.parts.reading.readAgain();
       const reads = await this.parts.reading.onIn(row, state);
+      await this.parts.passing.readAgain();
+      const passes = await this.parts.passing.onIn(row, state);
       const closed = [...quietIn(row), ...turnedPrivate(row, state)];
       const channels = channelsOf(row, state).map((id) => ({
         id,
         name: state.channels.find((one) => one.id === id)?.name ?? "",
         open: !closed.includes(id),
         readsAlong: reads.includes(id),
+        passesOn: passes.includes(id),
       }));
       return json(200, {
         ...{ id: row.id, name: row.name, word: row.word },

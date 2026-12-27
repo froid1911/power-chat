@@ -12,6 +12,7 @@ import type {
 import { generateId } from "document-model";
 import { GraphQLError } from "graphql";
 import { createHash } from "node:crypto";
+import type { DeliveryRow } from "./delivery-list.js";
 import { can, isMember, type ServerState } from "./permissions.js";
 import { webhookAuthor } from "./webhook-author.js";
 import {
@@ -31,7 +32,6 @@ import {
   addWebhook,
   changeWebhook,
   deliveriesOf,
-  type DeliveryRow,
   facesOf,
   forgetOldDeliveries,
   noteDelivery,

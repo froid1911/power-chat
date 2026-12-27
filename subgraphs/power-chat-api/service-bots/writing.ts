@@ -14,6 +14,7 @@ import { asMessage } from "../webhook-mentions.js";
 import { json, within, WRITING_MS } from "../webhook-intake.js";
 import { fingerprintOf, type Writing } from "../write-requests.js";
 import { bucketOf } from "../write-requests-store.js";
+import { hasArrived } from "./addresses.js";
 import { isNo, mayAct, type No, no } from "./may-act.js";
 import { mayMention } from "./scopes.js";
 
@@ -35,8 +36,9 @@ export type NewText = {
   note: Noting;
 };
 
-/** What the server itself says in a service's name. */
-const isNote = (messageId: string) => messageId.startsWith("out-");
+/** What the server itself says in its name, and what others sent it. */
+const isOfOthers = (messageId: string) =>
+  messageId.startsWith("out-") || hasArrived(messageId);
 
 const GONE = "What this replies to isn't in this channel, or was deleted.";
 export const NOT_ITS = no(404, "NOT_FOUND", "This bot has no such message.");
@@ -175,7 +177,7 @@ export class ServiceWriting {
 
   /** Whoever asks for another one learns nothing, not even that it is there. */
   private async itsOwn(row: OutgoingRow, id: string) {
-    if (isNote(id)) return undefined;
+    if (isOfOthers(id)) return undefined;
     const writer = webhookAuthor(row.id);
     const message =
       (await this.deps.find(id)) ??

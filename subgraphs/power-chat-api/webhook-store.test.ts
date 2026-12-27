@@ -1,12 +1,11 @@
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import { describe, expect, it } from "vitest";
+import { type DeliveryRow, MAX_DELIVERIES } from "./delivery-list.js";
 import {
   addWebhook,
   deliveriesOf,
-  type DeliveryRow,
   facesOf,
   forgetOldDeliveries,
-  MAX_DELIVERIES,
   noteDelivery,
   removeWebhook,
   serversWithWebhooks,

@@ -48,6 +48,18 @@ const OTHERS: Array<[call: string, more: object, why: string]> = [
     { channelId: "general", on: true, isPrivate: false },
     "NOT_YOURS",
   ],
+  [
+    "powerChatPutOutgoingAddress",
+    { channelId: "general", isPrivate: false },
+    "NOT_YOURS",
+  ],
+  ["powerChatRenewOutgoingAddress", {}, "NOT_YOURS"],
+  ["powerChatDeleteOutgoingAddress", {}, "NOT_YOURS"],
+  [
+    "powerChatPassOnOutgoingWebhook",
+    { on: true, isPrivate: false },
+    "NOT_YOURS",
+  ],
   ["powerChatHandOverOutgoingWebhook", { toId: BOB }, "NOT_YOURS"],
   ["powerChatAcceptOutgoingWebhook", {}, "NOT_OFFERED"],
   ["powerChatTakeOverOutgoingWebhook", {}, "HAS_OWNER"],

@@ -90,7 +90,16 @@ import {
   type ServerState,
   visibleChannelIds,
 } from "./permissions.js";
+import type { Gathering } from "./events/gathering.js";
 import type { Sending } from "./public-fetch.js";
+import {
+  addressesIn,
+  addressOf,
+  type AddressRow,
+} from "./service-bots/addresses-store.js";
+import { hasArrived, ServiceAddresses } from "./service-bots/addresses.js";
+import { PASSING, PassingOn } from "./service-bots/passing.js";
+import type { ToldParts } from "./service-bots/told-channels.js";
 import { ServiceEvents } from "./service-bots/events.js";
 import { ServiceBots } from "./service-bots/index.js";
 import { Keeping, markOf, shownKey } from "./service-bots/keeping.js";
@@ -190,6 +199,8 @@ export type OutgoingDeps = Pick<
   /** Writes a message anew. Whose it is was checked already. */
   edit(messageId: string, content: string): Promise<void>;
   react(messageId: string, emoji: string, memberId: string): Promise<void>;
+  /** What came in from outside and is to be followed by something. */
+  events(): Pick<Gathering, "batch" | "coming">;
   /** Whether this Switchboard knows who is writing. */
   provesPeople(): boolean;
   /** Where services answer, without the token; null when nobody knows. */
@@ -270,6 +281,10 @@ export class Outgoing {
   private readonly events: ServiceEvents;
   /** Which of them read along in a channel. */
   readonly reading: ReadingAlong;
+  /** The addresses of its own that a service has: what comes in there. */
+  readonly addresses: ServiceAddresses;
+  /** Whether that goes on to it. */
+  readonly passing: PassingOn;
   private readonly underWay = new Set<Promise<void>>();
   private lookTimer: ReturnType<typeof setInterval> | undefined;
   private tidyTimer: ReturnType<typeof setInterval> | undefined;
@@ -281,14 +296,25 @@ export class Outgoing {
       own: (db, serverId, webhookId) => this.own(db, serverId, webhookId),
       changing: (serverId, change) => this.changing(serverId, change),
     });
-    this.reading = new ReadingAlong(deps, {
+    const told: ToldParts = {
       isOn: () => this.isOn,
       assertOn: () => void this.assertOn(),
       assertProved: (by) => this.keeping.assertProved(by),
       own: (db, serverId, webhookId) => this.own(db, serverId, webhookId),
       changing: (serverId, change) => this.changing(serverId, change),
-      note: (events) => this.events.note(events),
       aside: (what, task) => void this.aside(what, task),
+    };
+    const note: ServiceEvents["note"] = (events) => this.events.note(events);
+    this.addresses = new ServiceAddresses(deps, {
+      ...told,
+      coming: (message) => deps.events().coming(message),
+    });
+    this.passing = new PassingOn(deps, {
+      ...{ ...told, note },
+      batch: (id) => deps.events().batch(PASSING, id),
+    });
+    this.reading = new ReadingAlong(deps, {
+      ...{ ...told, note },
       aliasFor: (row, userId) => {
         try {
           const key = this.box?.open(row.answers_sealed, forAnswers(row.id));
@@ -299,7 +325,10 @@ export class Outgoing {
       },
     });
     // One more kind of event is one more line here.
-    const kinds = { channel_message: this.reading.kind };
+    const kinds = {
+      channel_message: this.reading.kind,
+      trigger: this.passing.kind,
+    };
     this.events = new ServiceEvents(deps, kinds, {
       isOn: () => this.isOn,
       send: (row, what) => this.sendOnce(row, what),
@@ -308,7 +337,7 @@ export class Outgoing {
     });
     this.byKey = new ServiceBots(deps, () => this.isOn, this.answering, {
       pulls: this.pulls,
-      ...{ events: this.events, reading: this.reading },
+      ...{ events: this.events, reading: this.reading, passing: this.passing },
       freshSince: () => this.deps.now() - TOO_LATE_MS,
       whyNot: (row, delivery, state) =>
         this.whyNot(row, delivery, false, state),
@@ -354,6 +383,7 @@ export class Outgoing {
     clearInterval(this.tidyTimer);
     this.started = false;
     this.pulls.stop();
+    await within(LAST_WAIT_MS, this.addresses.stop()).catch(() => undefined);
     await within(LAST_WAIT_MS, this.settled()).catch(() => undefined);
     await within(LAST_WAIT_MS, this.byKey.uses.save()).catch(() => undefined);
   }
@@ -365,7 +395,8 @@ export class Outgoing {
 
   // ── the settings ────────────────────────────────────────────────────────
 
-  async list({ serverId, state, actor }: OutgoingBy) {
+  async list(by: OutgoingBy) {
+    const { serverId } = by;
     const db = await this.deps.db();
     const rows = await outgoingOf(db, serverId);
     const keys = await keysOf(
@@ -373,10 +404,10 @@ export class Outgoing {
       rows.map(({ id }) => id),
     );
     const isOut = onceEach((id) => this.deps.isShutOut(serverId, id));
-    if (rows.length > 0) await this.reading.readAgain();
+    const own = await this.addressesFor(rows, serverId);
     return {
       webhooks: await Promise.all(
-        rows.map((row) => this.shown(row, state, actor, keys, isOut)),
+        rows.map((row) => this.shown(row, by, keys, own, isOut)),
       ),
       available: this.isOn,
       whyNot: this.isOn ? null : OUTGOING_NEEDS_KEY,
@@ -587,6 +618,7 @@ export class Outgoing {
     const row = await this.own(db, serverId, webhookId);
     const now = this.deps.now();
     await this.reading.end(row);
+    await this.passing.end(row);
     await this.changing(serverId, (db) =>
       changeWay(db, row.id, { paused: true }, BOT_DELETED, now),
     );
@@ -599,6 +631,7 @@ export class Outgoing {
       ),
     );
     await this.changing(serverId, (db) => removeOutgoing(db, row.id));
+    await this.addresses.sweep();
   }
 
   /** What its programs wrote and changed with a key, the newest first. */
@@ -613,9 +646,17 @@ export class Outgoing {
     return (await this.events.of(id)).map((row) => ({
       ...{ id: row.id, event: row.event, at: row.at, result: row.result },
       ...{ status: row.status, reason: row.reason },
-      ...{ channelId: row.channel_id, messageId: row.subject },
+      channelId: row.channel_id,
+      // What came in at its address may be several.
+      messageId: row.event === "trigger" ? null : row.subject,
       acknowledgedAt: row.acked_at,
     }));
+  }
+
+  /** What came in at its own address, the newest first, without a text. */
+  async arrivals(serverId: string, webhookId: string) {
+    const { id } = await this.own(await this.deps.db(), serverId, webhookId);
+    return this.addresses.lately(id);
   }
 
   async deliveries(serverId: string, webhookId: string) {
@@ -659,7 +700,7 @@ export class Outgoing {
     if (!this.isOn) return [];
     const { serverId, state, actor, proved } = by;
     const rows = await outgoingOf(await this.deps.db(), serverId);
-    if (rows.length > 0) await this.reading.readAgain();
+    await this.addressesFor(rows, serverId);
     const found = [];
     for (const row of rows) {
       if (!listIn(row.channel_ids).includes(channelId)) continue;
@@ -678,6 +719,7 @@ export class Outgoing {
           canPostIn(state, actor, channelId) && maySend(row, actor, proved),
         ownerName: makerOf(row, state),
         readsAlong: (await this.reading.onIn(row, state)).includes(channelId),
+        passesOn: (await this.passing.onIn(row, state)).includes(channelId),
       });
     }
     return found;
@@ -699,7 +741,7 @@ export class Outgoing {
     const isOut = onceEach((id) => this.deps.isShutOut(serverId, id));
     const found = [];
     const rows = await outgoingOf(await this.deps.db(), serverId);
-    if (rows.length > 0) await this.reading.readAgain();
+    const own = await this.addressesFor(rows, serverId);
     for (const row of rows) {
       const channelIds = channelsOf(row, state).filter((id) => visible.has(id));
       if (channelIds.length === 0 && !isKeeper) continue;
@@ -711,6 +753,9 @@ export class Outgoing {
       if (standing !== "ON" && !isKeeper) continue;
       const closed = closedIn(row, state);
       const open = channelIds.filter((id) => !closed.includes(id));
+      const onAmong = async (what: ReadingAlong | PassingOn, of: OutgoingRow) =>
+        (await what.onIn(of, state)).filter((id) => open.includes(id));
+      const address = own.get(row.id);
       const away =
         standing !== "ON"
           ? ASLEEP[standing]
@@ -749,12 +794,14 @@ export class Outgoing {
           (id) => isPulled(row) && turnedPrivate(row, state).includes(id),
         ),
         who: row.who,
-        readsAlongIn:
-          away === null
-            ? (await this.reading.onIn(row, state)).filter((id) =>
-                open.includes(id),
-              )
-            : [],
+        readsAlongIn: away === null ? await onAmong(this.reading, row) : [],
+        arrivesIn: open.filter(
+          (id) =>
+            away === null &&
+            address?.channel_id === id &&
+            address.by_id === row.made_by,
+        ),
+        passesOnIn: away === null ? await onAmong(this.passing, row) : [],
       });
     }
     return found;
@@ -882,11 +929,25 @@ export class Outgoing {
     await this.deps.lock(`outgoing:${serverId}`, async () =>
       change(await this.deps.db()),
     );
+    this.addresses.changed();
     this.deps.changed(serverId);
     // Whoever waits may have lost what they wait with.
     this.pulls.ring({ chat: serverId });
-    // And who reads along may have changed with it.
+    // And what it gets beside its orders may have changed with it.
     this.reading.settleSoon(serverId);
+    this.passing.settleSoon(serverId);
+  }
+
+  /** The addresses of a chat's bots, and what is told of them, read anew. */
+  private async addressesFor(
+    rows: readonly OutgoingRow[],
+    serverId: string,
+  ): Promise<Map<string, AddressRow>> {
+    if (rows.length === 0) return new Map();
+    await this.reading.readAgain();
+    await this.passing.readAgain();
+    const found = await addressesIn(await this.deps.db(), serverId);
+    return new Map(found.map((one) => [one.webhook_id, one]));
   }
 
   /** A webhook of this chat. Another chat's is as unknown as a made-up one. */
@@ -900,20 +961,29 @@ export class Outgoing {
     return row;
   }
 
-  async show({ serverId, state, actor }: OutgoingBy, id: string) {
+  async show(by: OutgoingBy, id: string) {
     const db = await this.deps.db();
-    const row = await this.own(db, serverId, id);
-    return this.shown(row, state, actor, await keysOf(db, [id]));
+    const row = await this.own(db, by.serverId, id);
+    const address = await addressOf(db, id);
+    const own = new Map(address && [[id, address]]);
+    return this.shown(row, by, await keysOf(db, [id]), own);
   }
 
   private async shown(
     row: OutgoingRow,
-    state: ServerState,
-    actor: string,
+    by: OutgoingBy,
     keys: readonly ServiceKeyRow[],
+    addresses: ReadonlyMap<string, AddressRow>,
     isOut = onceEach((id) => this.deps.isShutOut(row.server_id, id)),
   ) {
+    const { state, actor } = by;
     const { offered_to: to } = row;
+    const ownAddress = await this.addresses.shown(
+      addresses.get(row.id),
+      row,
+      by,
+    );
+    const passes = await this.passing.wantedIn(row);
     const outs = { isShutOut: (_: string, id: string) => isOut(id) };
     const own = keys.filter((key) => key.webhook_id === row.id);
     return {
@@ -951,6 +1021,10 @@ export class Outgoing {
       hasOwner: await hasOwner(outs, row, state),
       mark: markOf(row),
       readsAlongIn: await this.reading.wantedIn(row),
+      ownAddress: ownAddress && {
+        ...ownAddress,
+        passesOn: passes.includes(ownAddress.channelId),
+      },
     };
   }
 
@@ -1060,7 +1134,10 @@ export class Outgoing {
       isFollowUp: rootId !== messageId,
       inReplyTo:
         answered && !answered.deleted
-          ? { text: answered.content, author: answered.authorName }
+          ? {
+              ...{ text: answered.content, author: answered.authorName },
+              ...(hasArrived(answered.id) && { saidBy: "stranger" as const }),
+            }
           : null,
       answerUrl: this.answerUrl(this.box, row, messageId),
     });
@@ -1347,7 +1424,10 @@ export class Outgoing {
       }
       // After the orders that are due, which go first.
       await this.events.look();
-      void this.aside("looking who reads along", () => this.reading.look());
+      void this.aside("looking what bots get beside their orders", async () => {
+        await this.reading.look();
+        await this.passing.look();
+      });
       this.isLost = false;
     } catch (error) {
       // Once, and not every few seconds until the database is back.
@@ -1555,12 +1635,14 @@ export class Outgoing {
     try {
       const db = await this.deps.db();
       await forgetOldOutgoing(db, this.deps.now());
+      await this.passing.settle();
       for (const serverId of await serversWithOutgoing(db)) {
         if (!(await this.deps.isGone(serverId))) continue;
         for (const { id } of await outgoingOf(db, serverId)) {
           await removeOutgoing(db, id);
         }
       }
+      await this.addresses.sweep();
     } catch (error) {
       this.deps.warn(
         `couldn't tidy up webhooks that go out: ${reasonOf(error)}`,

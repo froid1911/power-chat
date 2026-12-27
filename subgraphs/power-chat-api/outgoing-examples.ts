@@ -1,7 +1,7 @@
 /**
  * One body of each event, as a service gets it. Programs of other people were
  * written for these shapes: a field may be added here, and none may change or
- * go. `trigger` isn't sent yet; its shape is fixed all the same.
+ * go.
  */
 import type {
   ChannelMessageBody,
@@ -86,6 +86,7 @@ const trigger = {
       inReplyTo: null,
     },
   ],
+  leftOut: 0,
 } satisfies TriggerBody;
 
 const channel_message = {

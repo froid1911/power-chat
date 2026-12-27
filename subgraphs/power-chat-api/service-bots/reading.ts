@@ -13,6 +13,7 @@ import { isMember, visibleChannelIds } from "../permissions.js";
 import type { Said } from "../spoken/todo.js";
 import { isWebhookAuthor, webhookAuthor } from "../webhook-author.js";
 import { reasonOf } from "../webhook-intake.js";
+import { hasArrived } from "./addresses.js";
 import {
   EVENT_TOO_LATE_MS,
   type KindOfEvent,
@@ -157,6 +158,8 @@ export class ReadingAlong extends ToldChannels {
     const mayQuote =
       quoted !== undefined &&
       isHere(quoted) &&
+      // What others sent to its address is only passed on where that is on.
+      !hasArrived(quoted.id) &&
       (quoted.authorId === webhookAuthor(row.id) ||
         // Nothing older, and nothing of the others, comes in by a reply.
         (quoted.createdAt >= reading.since &&

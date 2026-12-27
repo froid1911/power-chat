@@ -8,21 +8,34 @@ type Family = Parameters<IWebhookScope["register"]>[0];
 
 export function standInScope() {
   /** They stay when a server stops, as in Switchboard's own table. */
-  const tokens = new Map<string, string>();
+  const tokens = new Map<string, { of: string; key: string }>();
   let made = 0;
-  let family: Family | undefined;
+  const families = new Map<string, Family>();
   const scope = {
     register: (spec: Family) => {
-      family = spec;
+      const of = spec.name;
+      families.set(of, spec);
+      const own = () => [...tokens].filter(([, one]) => one.of === of);
+      const find = (key: string) => own().find(([, one]) => one.key === key);
+      const shown = (token: string) => ({
+        url: `https://chat.example/webhooks/${token}`,
+        ...{ token, createdAt: "" },
+      });
       return Promise.resolve({
         endpointFor: (key: string) => {
-          const token = tokens.get(key) ?? `token-${++made}`;
-          tokens.set(key, token);
-          const url = `https://chat.example/webhooks/${token}`;
-          return Promise.resolve({ url, token, createdAt: "" });
+          const token = find(key)?.[0] ?? `token-${++made}`;
+          tokens.set(token, { of, key });
+          return Promise.resolve(shown(token));
         },
-        revoke: (key: string) => Promise.resolve(void tokens.delete(key)),
-        list: () => Promise.resolve([]),
+        revoke: (key: string) => {
+          const token = find(key)?.[0];
+          if (token) tokens.delete(token);
+          return Promise.resolve();
+        },
+        list: () =>
+          Promise.resolve(
+            own().map(([token, { key }]) => ({ key, ...shown(token) })),
+          ),
       });
     },
   } as unknown as IWebhookScope;
@@ -31,8 +44,8 @@ export function standInScope() {
     body: unknown,
     headers: Record<string, string> = {},
   ): Promise<WebhookReply> => {
-    const token = url.split("/").at(-1);
-    const key = [...tokens].find(([, one]) => one === token)?.[0];
+    const { of, key } = tokens.get(url.split("/").at(-1)!) ?? {};
+    const family = of ? families.get(of) : undefined;
     const policy = key && (await family?.policyFor?.(key));
     if (!key || !family || !policy) return { status: 404 };
     return family.onRequest({
@@ -40,7 +53,8 @@ export function standInScope() {
       raw: Buffer.from(typeof body === "string" ? body : JSON.stringify(body)),
     } as never);
   };
-  return { scope, send };
+  /** How many addresses Switchboard has. */
+  return { scope, send, count: () => tokens.size };
 }
 
 /** An alert as Grafana sends it to a Discord address, which this chat has. */

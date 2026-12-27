@@ -278,6 +278,8 @@ export async function setUp({
               namesIn: () => Promise.resolve([]),
               faces: () => Promise.resolve([]),
               messageGone: () => Promise.resolve(),
+              isOn: false,
+              triggers: { listenersTo: () => Promise.resolve([]) },
             },
           }),
     })) {
@@ -288,6 +290,7 @@ export async function setUp({
       : null;
     if (hooks) await api.webhooks.start(hooks);
     api.outgoing.start(keys);
+    if (hooks) await api.outgoing.addresses.start(hooks);
     if (botAi) await api.bots.start(keys).catch(() => undefined);
     if (hooks) api.gathering.start();
     await api.hearing.start();

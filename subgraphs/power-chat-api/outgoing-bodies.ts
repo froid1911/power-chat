@@ -41,21 +41,26 @@ export type OrderBody = Every<"message" | "test"> & {
   /** The message that the talk began with. */
   conversation: string;
   isFollowUp: boolean;
-  inReplyTo: { text: string; author: string } | null;
+  inReplyTo: Quoted | null;
   answerUrl: string | null;
 };
+
+/** `saidBy` only where it came in at a bot's own address: anybody may have. */
+export type Quoted = { text: string; author: string; saidBy?: "stranger" };
 
 type Entry = {
   id: string;
   url: string | null;
   sentAt: string;
   text: string;
-  inReplyTo: { text: string; author: string } | null;
+  inReplyTo: Quoted | null;
 };
 
 /** Something came in at the service's own address. Anybody may have said it. */
 export type TriggerBody = Every<"trigger"> & {
   messages: Array<Entry & { saidBy: "stranger"; author: null }>;
+  /** How many more came, and waited for longer than an hour. */
+  leftOut: number;
 };
 
 /** A person wrote where the service may listen, and it is no order to it. */

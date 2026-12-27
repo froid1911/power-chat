@@ -418,6 +418,7 @@ describe("what people see of it", () => {
         },
         ...{ who: "CHOSEN", mayUse: true, ownerName: "Ann" },
         readsAlong: false,
+        passesOn: false,
       },
     ]);
     expect(await here(BOB)).toMatchObject([{ mayUse: false }]);

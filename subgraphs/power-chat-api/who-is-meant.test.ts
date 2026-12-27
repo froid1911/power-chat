@@ -55,6 +55,10 @@ async function team(bots = ["Fred", "Frida"]) {
     },
     react: () => Promise.resolve(),
     provesPeople: () => true,
+    events: () => ({
+      batch: () => Promise.resolve(null),
+      coming: () => Promise.resolve(() => Promise.resolve()),
+    }),
     edit: () => Promise.resolve(),
     answersAt: () => "https://chat.example/answers",
     callsAt: () => null,

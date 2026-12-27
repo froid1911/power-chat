@@ -24,7 +24,7 @@ import { Pace } from "./voice.js";
 import { type Answers, type Reading, readDelivery } from "./webhook-formats.js";
 import { channelFor } from "./webhook-input.js";
 import { asMessage } from "./webhook-mentions.js";
-import type { DeliveryRow, Result } from "./webhook-store.js";
+import type { DeliveryRow, Result } from "./delivery-list.js";
 
 export const MAX_BYTES = 256 * 1024;
 /**

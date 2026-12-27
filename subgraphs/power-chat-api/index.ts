@@ -141,6 +141,13 @@ export class PowerChatApiSubgraph extends ChatParts {
     this.paths.openForAnswers();
     this.paths.openForServiceBots();
     this.outgoing.start(box);
+    try {
+      await this.outgoing.addresses.start(this.http.webhooks);
+    } catch (error) {
+      console.warn(
+        `[power-chat] bots can't have an address of their own: ${(error as Error).message}`,
+      );
+    }
     this.paths.openForComputers();
     try {
       await this.bots.start(box);
@@ -150,7 +157,7 @@ export class PowerChatApiSubgraph extends ChatParts {
       );
     }
     // What came in meanwhile is noted already.
-    if (this.bots.isOn) this.hookHost.gathering.start();
+    if (this.bots.isOn || this.outgoing.isOn) this.hookHost.gathering.start();
     await this.hearing.start();
   }
 
