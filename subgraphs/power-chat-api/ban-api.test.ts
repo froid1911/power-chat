@@ -1795,7 +1795,7 @@ describe("a chat that names its channel like another chat's", () => {
           author_name: "Somebody",
           content: "hello",
           created_at: joinedAt,
-        } as never)
+        })
         .execute();
     }
     for (const [serverId, viewerId] of [
