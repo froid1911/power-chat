@@ -95,6 +95,8 @@ async function setUp() {
     ...{ db, world, messages, batches, warnings, put, coming, comeIn, later },
     ...{ said, rows },
     look: () => gathering.look(),
+    /** Another server on the same database. */
+    second: open,
     restart: async () => {
       await gathering.stop();
       gathering = open();
@@ -146,6 +148,9 @@ describe("a batch", () => {
     await later(AN_HOUR_MS);
     await comeIn("new");
     world.takes = () => ({ now: "YES", anHour: 6 });
+    // The new one waits for its half minute, though older ones are there.
+    await later(1000);
+    expect(batches).toEqual([]);
     await later(GATHER_MS);
     expect(batches).toHaveLength(1);
     expect(batches[0]).toMatchObject({ leftOut: 2 });
@@ -182,6 +187,20 @@ describe("a batch", () => {
     ]);
     expect(batches[0].outcomeId).not.toBe(batches[1].outcomeId);
   });
+});
+
+it("is made by one of two servers that look at the same time", async () => {
+  const { comeIn, later, batches, second, look, db } = await setUp();
+  for (let i = 0; i < 3; i++) await comeIn();
+  await later(GATHER_MS - 5000);
+  const other = second();
+  const both = later(5000);
+  await Promise.all([both, other.look(), look()]);
+  await other.look();
+  const made = await db.selectFrom("event_batches").selectAll().execute();
+  expect(made).toHaveLength(1);
+  expect(new Set(batches.map(({ outcomeId }) => outcomeId)).size).toBe(1);
+  await other.stop();
 });
 
 describe("an event", () => {

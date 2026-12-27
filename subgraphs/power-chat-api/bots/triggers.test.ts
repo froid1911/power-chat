@@ -99,6 +99,16 @@ describe("setting it up", () => {
     expect(await codeOf(save())).toBe("none");
   });
 
+  it("notes nothing where nobody is proven to be who they say", async () => {
+    const { save, world, comeIn, eventsDb } = await setUp();
+    await save();
+    world.provesPeople = false;
+    await comeIn("hook1", "web-1 is down");
+    expect(await eventsDb.selectFrom("events").selectAll().execute()).toEqual(
+      [],
+    );
+  });
+
   it("needs a webhook of this chat, where the bot answers", async () => {
     const { save, makeHook } = await setUp();
     makeHook({ id: "theirs", serverId: "others" });

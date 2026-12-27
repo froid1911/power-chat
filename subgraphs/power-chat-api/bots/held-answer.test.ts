@@ -204,3 +204,17 @@ it("finds no way out in many mixed up", () => {
     expect(leaks(content, known), JSON.stringify(text)).toBe(false);
   }
 });
+
+it("is short enough also once more is written into it", () => {
+  // Each of these gets longer, one by one, by what keeps it harmless.
+  for (const text of [
+    "@everyone ".repeat(1000),
+    "https://evil.example ".repeat(1000),
+    `[board.example](${BOARD}) `.repeat(1000),
+  ]) {
+    const content = heldAnswer(text, known);
+    expect(content.length).toBeGreaterThan(3000);
+    expect(content.length).toBeLessThanOrEqual(4000);
+    expect(leaks(content, known)).toBe(false);
+  }
+});

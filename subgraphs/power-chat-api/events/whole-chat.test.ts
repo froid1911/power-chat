@@ -7,6 +7,7 @@ import { isHeldId } from "../bots/author.js";
 import { said } from "../bots/stand-in.js";
 import { ANN, BOB, CLEO, failure } from "../outgoing-stand-in.js";
 import { atEveryWrite, Power } from "../stand-in-db.js";
+import { EVENTS_NAMESPACE, type EventsDB, openBatches } from "./event-store.js";
 import { office, type Office } from "./office.js";
 import { github, grafana } from "./stand-in.js";
 
@@ -91,6 +92,7 @@ describe("a server that stops", () => {
       const { restart, later, send, hook, under, messages, save } = world;
       await save();
       let again = 0;
+      const db = await world.store.createNamespace<EventsDB>(EVENTS_NAMESPACE);
       const writes = await atEveryWrite(1, async (power, where) => {
         await later(2 * HOUR);
         await restart(power);
@@ -110,7 +112,7 @@ describe("a server that stops", () => {
         }
         await later(31_000);
         await later(61_000);
-        const check = () => {
+        const check = async () => {
           expect(title(), where).toHaveLength(1);
           const answers = under(title()[0].id);
           expect({
@@ -118,13 +120,15 @@ describe("a server that stops", () => {
             answers: answers.map(({ content }) => content),
             held: answers.every(({ id }) => isHeldId(id)),
           }).toEqual({ where, answers: ["Look at the disk."], held: true });
+          // None is left that would keep the next ones waiting.
+          expect(await openBatches(db), where).toEqual([]);
         };
-        check();
+        await check();
         // The service didn't hear that it is there, and sends it once more.
         await deliver();
         await later(31_000);
         await later(61_000);
-        check();
+        await check();
       });
       // The note, the message, that it is there, the batch, the run, the answer.
       expect(writes).toBeGreaterThan(9);
