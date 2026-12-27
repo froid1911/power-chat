@@ -48,6 +48,14 @@ import { Seeding } from "./messages/seeding.js";
 import { Tending } from "./meetings/tending.js";
 import { Recordings } from "./meetings/recordings.js";
 import { MeetingVaults } from "./meetings/vaults.js";
+import { LiveEvents } from "./live/live-events.js";
+import { OtherApps } from "./hosting/other-apps.js";
+import { ServerActs } from "./hosting/server-acts.js";
+import { BotHost } from "./hosting/bot-host.js";
+import { HookHost } from "./hosting/hook-host.js";
+import { BotCallers } from "./access/bot-callers.js";
+import { Routes } from "./routes.js";
+import { Features } from "./features.js";
 import { PowerChatApiSubgraph as Real } from "./index.js";
 
 /** Each part's name on the subgraph, its class, and its fields that tests use. */
@@ -99,6 +107,23 @@ const PARTS = {
   tending: [Tending, "courses", "orphansAt"],
   meetings: [Recordings],
   vaults: [MeetingVaults],
+  live: [LiveEvents],
+  apps: [OtherApps],
+  acts: [ServerActs],
+  botHost: [BotHost, "botBook", "botAi"],
+  hookHost: [HookHost, "webhookBook", "outgoingBook"],
+  botCallers: [BotCallers],
+  paths: [
+    Routes,
+    "routes",
+    "filesPath",
+    "picturesPath",
+    "leavePath",
+    "runPath",
+    "answersPath",
+    "recordingsPath",
+  ],
+  offers: [Features],
   // <list>
 } as const;
 

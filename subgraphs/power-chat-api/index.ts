@@ -12,85 +12,51 @@ import {
   type Context,
   ForbiddenError,
   type SchemaBuilder,
-  type ScopedRouteHandle,
   Subgraph,
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
-import type { IRelationalDb } from "@powerhousedao/shared/processors";
-import { generateId, ph } from "document-model";
+import { ph } from "document-model";
 import { GraphQLError } from "graphql";
-import { ChatServer } from "../../document-models/chat-server/index.js";
 import { Conversation } from "../../document-models/conversation/index.js";
-import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import { APP_VERSION } from "../../editors/power-chat/lib/app-version.js";
-import { ARCHIVE_DRIVE_SLUG } from "../../processors/message-index/config.js";
-import { serverAttachments } from "../../processors/message-index/server-attachments.js";
-import { serverWriter } from "../../processors/message-index/server-writer.js";
 import { Access } from "./access/access.js";
 import { RENOWN_ADDRESS } from "./access/addresses.js";
 import { Bans } from "./access/bans.js";
+import { BotCallers } from "./access/bot-callers.js";
 import { Callers } from "./access/callers.js";
 import { ChannelGrants } from "./access/channel-grants.js";
 import { DriveRights } from "./access/drive-rights.js";
 import { Entrance } from "./access/entrance.js";
 import { Standing } from "./access/standing.js";
-import {
-  blockedFileTypes,
-  MAX_ATTACHMENTS,
-  maxFileBytes,
-} from "./attachments.js";
-import * as botAi from "./bot-ai/index.js";
 import { KeyBox } from "./bot-ai/index.js";
-import { appsOn } from "./bots/app-source.js";
-import type { AppsDeps } from "./bots/apps.js";
 import { botIdOf } from "./bots/author.js";
-import { type ChangesBy, noChange } from "./bots/changes.js";
-import {
-  type BotDeps,
-  Bots,
-  type By,
-  isBotMember,
-  type MemberChange,
-} from "./bots/index.js";
-import { isNoJob, type JobsBy, noJob } from "./bots/jobs.js";
-import { isBefore, isOnPage, pageOf, searchOf } from "./bots/reading.js";
-import { BOTS_NAMESPACE, type BotsDB, setUpBots } from "./bots/store.js";
+import { noChange } from "./bots/changes.js";
+import { isBotMember } from "./bots/index.js";
+import { isNoJob } from "./bots/jobs.js";
 import { OPEN } from "./bots/task-store.js";
-import { type ChatEvent, publish, subscribe } from "./bus.js";
-import { computerRoutes } from "./computers/routes.js";
+import { publish, subscribe } from "./bus.js";
 import { closeConversation, setBlocked } from "./conversations.js";
-import {
-  activeWindows,
-  cache,
-  chimingDevices,
-  online,
-  openWindows,
-  told,
-  withLock,
-} from "./core/cache.js";
-import {
-  isMarkedDeleted,
-  isMissingTable,
-  once,
-  outcomesOf,
-  rejection,
-} from "./core/documents.js";
-import { serverUpdated } from "./core/events.js";
+import { cache, online } from "./core/cache.js";
+import { once } from "./core/documents.js";
 import { OwnWriter } from "./core/own-writer.js";
 import { Tables } from "./core/tables.js";
 import { now } from "./core/time.js";
-import type { LoadedServer } from "./core/types.js";
+import { Features } from "./features.js";
 import { Files } from "./files/files.js";
 import { Gifs } from "./files/gifs.js";
+import { BotHost } from "./hosting/bot-host.js";
+import { HookHost } from "./hosting/hook-host.js";
+import { OtherApps } from "./hosting/other-apps.js";
+import { ServerActs } from "./hosting/server-acts.js";
 import { LinkPreviews } from "./links/link-previews.js";
-import { behindTheDoor, Lockouts, routesBehindTheDoor } from "./lockout.js";
+import { LiveEvents, wrapEvents } from "./live/live-events.js";
+import { behindTheDoor, Lockouts } from "./lockout.js";
 import { Recordings } from "./meetings/recordings.js";
 import { Tending } from "./meetings/tending.js";
 import { MeetingVaults } from "./meetings/vaults.js";
 import { Joining } from "./members/joining.js";
 import { Managing } from "./members/managing.js";
 import { Names } from "./members/names.js";
-import { nameRefusal } from "./members/naming.js";
 import { Buckets } from "./messages/buckets.js";
 import { MessageChanges } from "./messages/changing.js";
 import { Finding } from "./messages/finding.js";
@@ -100,27 +66,13 @@ import { Posting } from "./messages/posting.js";
 import { Seeding } from "./messages/seeding.js";
 import { MessageStore } from "./messages/storing.js";
 import { bansOf, Door, everyBan, guestsAllowed } from "./moderation.js";
-import { asUser, mutateHere } from "./mutate-here.js";
 import { Devices } from "./notices/devices.js";
 import { Telling } from "./notices/telling.js";
 import { Unread } from "./notices/unread.js";
 import { outgoingCalls } from "./outgoing-calls.js";
-import { hostsNamed, isKnownAddress, withoutAt } from "./outgoing-place.js";
-import {
-  OUTGOING_NAMESPACE,
-  type OutgoingDB,
-  setUpOutgoing,
-} from "./outgoing-store.js";
-import { Outgoing } from "./outgoing.js";
-import {
-  canPostIn,
-  isMember,
-  type ServerState,
-  visibleChannelIds,
-} from "./permissions.js";
+import { isMember } from "./permissions.js";
 import { ArchiveDrive } from "./places/archive-drive.js";
 import { Servers } from "./places/servers.js";
-import { formerNames, rememberName } from "./profile-store.js";
 import { muteUntil, parseSubscription } from "./push-input.js";
 import {
   type Level,
@@ -133,7 +85,6 @@ import { visitsWith } from "./reads.js";
 import {
   answersOf,
   deleteRecording,
-  keepDays,
   linesOf,
   stopRecording,
   tryAgain,
@@ -141,8 +92,7 @@ import {
 import { BeingHere } from "./rooms/being-here.js";
 import { Ringing } from "./rooms/ringing.js";
 import { VoiceRooms } from "./rooms/voice-rooms.js";
-import { runPage } from "./run-page.js";
-import { clamavConfig } from "./scan.js";
+import { Routes } from "./routes.js";
 import {
   PowerChatBanEffect,
   PowerChatBot,
@@ -197,17 +147,9 @@ import {
   PowerChatWebhookFace,
   PowerChatWebhookSignature,
 } from "./schema.js";
-import { summarizedBy, summaryConfig } from "./summary.js";
 import { TalkList } from "./talks/listing.js";
 import { Talks } from "./talks/talks.js";
-import { transcribedBy, transcriptionConfig } from "./transcribe.js";
-import { CHECK_EVERY_MS, isEmoji, Pace, voiceConfig } from "./voice.js";
-import {
-  setUpWebhooks,
-  WEBHOOKS_NAMESPACE,
-  type WebhooksDB,
-} from "./webhook-store.js";
-import { MAX_TAKEN_IN, Webhooks } from "./webhooks.js";
+import { CHECK_EVERY_MS, isEmoji, Pace } from "./voice.js";
 /**
  * When notifications go on after a restart: open windows report every 15
  * seconds, so by then it is known again who uses the chat.
@@ -594,7 +536,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           callers: this.callers,
           finding: this.finding,
           access: this.access,
-          picturesPath: () => this.picturesPath,
+          picturesPath: () => this.paths.picturesPath,
         }),
     );
   }
@@ -741,6 +683,141 @@ export class PowerChatApiSubgraph extends Subgraph {
     );
   }
 
+  get live(): LiveEvents {
+    return this.part(
+      "live",
+      () =>
+        new LiveEvents({
+          clientsOf: (request) => this.clientsOf(request),
+          servers: this.servers,
+          access: this.access,
+          lockouts: this.lockouts,
+          bots: () => this.bots,
+        }),
+    );
+  }
+
+  get apps(): OtherApps {
+    return this.part(
+      "apps",
+      () =>
+        new OtherApps({
+          clientsOf: (request) => this.clientsOf(request),
+          authorizationService: this.authorizationService,
+          documentPermissionService: this.documentPermissionService,
+          relationalDb: this.relationalDb,
+          graphqlManager: this.graphqlManager,
+          reactorClient: this.reactorClient,
+        }),
+    );
+  }
+
+  get acts(): ServerActs {
+    return this.part(
+      "acts",
+      () =>
+        new ServerActs({
+          tables: this.tables,
+          servers: this.servers,
+          ownWriter: this.ownWriter,
+          finding: this.finding,
+          messages: this.messages,
+          talks: this.talks,
+        }),
+    );
+  }
+
+  get botHost(): BotHost {
+    return this.part(
+      "botHost",
+      () =>
+        new BotHost({
+          clientsOf: (request) => this.clientsOf(request),
+          relationalDb: this.relationalDb,
+          tables: this.tables,
+          servers: this.servers,
+          ownWriter: this.ownWriter,
+          finding: this.finding,
+          access: this.access,
+          names: this.names,
+          messages: this.messages,
+          telling: this.telling,
+          talks: this.talks,
+          files: this.files,
+          apps: this.apps,
+          acts: this.acts,
+          door: this.door,
+        }),
+    );
+  }
+
+  get hookHost(): HookHost {
+    return this.part(
+      "hookHost",
+      () =>
+        new HookHost({
+          clientsOf: (request) => this.clientsOf(request),
+          relationalDb: this.relationalDb,
+          http: this.http,
+          callers: this.callers,
+          servers: this.servers,
+          ownWriter: this.ownWriter,
+          finding: this.finding,
+          access: this.access,
+          names: this.names,
+          messages: this.messages,
+          telling: this.telling,
+          acts: this.acts,
+          answersPath: () => this.paths.answersPath,
+        }),
+    );
+  }
+
+  get botCallers(): BotCallers {
+    return this.part(
+      "botCallers",
+      () =>
+        new BotCallers({
+          callers: this.callers,
+          servers: this.servers,
+          access: this.access,
+          botHost: this.botHost,
+        }),
+    );
+  }
+
+  get paths(): Routes {
+    return this.part(
+      "paths",
+      () =>
+        new Routes({
+          http: this.http,
+          callers: this.callers,
+          ringing: this.ringing,
+          links: this.links,
+          files: this.files,
+          meetings: this.meetings,
+          botHost: this.botHost,
+          hookHost: this.hookHost,
+          lockouts: this.lockouts,
+        }),
+    );
+  }
+
+  get offers(): Features {
+    return this.part(
+      "offers",
+      () =>
+        new Features({
+          callers: this.callers,
+          meetings: this.meetings,
+          botHost: this.botHost,
+          hookHost: this.hookHost,
+          paths: this.paths,
+        }),
+    );
+  }
+
   readonly door = new Door(async (serverId) => {
     const db = await this.tables.moderation();
     const [bans, guests] = await Promise.all([
@@ -772,186 +849,29 @@ export class PowerChatApiSubgraph extends Subgraph {
     });
     return this.lockoutBook;
   }
-
-  /** Lets through what happens in the viewer's conversations, and only that. */
-  ownEvents(viewer: string): (event: ChatEvent) => Promise<ChatEvent | null> {
-    const read = this.clientsOf(undefined).read;
-    return async ({ also, only, ...event }) => {
-      if (only !== undefined) return only === viewer ? event : null;
-      try {
-        if (!(await this.servers.isConversation(read, event.serverId)))
-          return null;
-        const { conversation } = await this.servers.glance(event.serverId);
-        const isIn = conversation?.participants.some((p) => p.id === viewer);
-        if (!isIn && !also?.includes(viewer)) return null;
-        // Banned since the line opened: nothing more of this conversation.
-        const out = await this.lockouts.shutOut(viewer, event.serverId);
-        return out ? null : await this.withChange(event, viewer);
-      } catch {
-        return null;
-      }
-    };
-  }
   private voiceTimer: ReturnType<typeof setInterval> | undefined;
 
   // ── calls in conversations ──────────────────────────────────────────────
 
   private callTimer: ReturnType<typeof setInterval> | undefined;
-  private recordingsPath: string | null = null;
 
   private closed = false;
 
   private resumeTimer: ReturnType<typeof setTimeout> | undefined;
 
-  // ── files ───────────────────────────────────────────────────────────────
-
-  private routes: ScopedRouteHandle[] = [];
-  private filesPath: string | null = null;
-  private picturesPath: string | null = null;
-  private leavePath: string | null = null;
-  private runPath: string | null = null;
-  private answersPath: string | null = null;
-
-  /** Every route asks first whether a ban keeps its caller out. */
-  private behindTheDoor() {
-    return routesBehindTheDoor(this.http, (address, claimed) =>
-      this.lockouts.shutOut(this.callers.actorFor(address, claimed)),
-    );
+  /** The chat's bots; see bots/. */
+  get bots() {
+    return this.botHost.bots;
   }
 
-  /** What browsers fetch: recordings, files, the pictures of links, pages. */
-  openForPeople(): void {
-    const http = this.behindTheDoor();
-    try {
-      const route = http.get(
-        "recordings/:recordingId/:line",
-        { auth: "renown-optional", body: "none" },
-        (request, ctx) =>
-          this.meetings.serveLine(
-            ctx.params.recordingId,
-            ctx.params.line,
-            ctx.user?.address,
-            new URL(request.url).searchParams.get("viewer") ?? "",
-          ),
-      );
-      this.routes.push(route);
-      this.recordingsPath = `${new URL(this.http.baseUrl).pathname.replace(/\/$/, "")}/recordings`;
-    } catch (error) {
-      console.warn(
-        `[power-chat] recordings can't be played: ${(error as Error).message}`,
-      );
-    }
-    try {
-      const route = http.get(
-        "files/:messageId/:fileId",
-        { auth: "renown-optional", body: "none" },
-        (request, ctx) =>
-          this.files.serveFile(
-            ctx.params.messageId,
-            ctx.params.fileId,
-            ctx.user?.address,
-            new URL(request.url).searchParams.get("viewer") ?? "",
-          ),
-      );
-      this.routes.push(route);
-      this.filesPath = `${new URL(this.http.baseUrl).pathname.replace(/\/$/, "")}/files`;
-    } catch (error) {
-      console.warn(
-        `[power-chat] message files are unavailable: ${(error as Error).message}`,
-      );
-    }
-    try {
-      const route = http.get(
-        "previews/:messageId/:picture",
-        { auth: "renown-optional", body: "none" },
-        (request, ctx) =>
-          this.links.serveLinkPicture(
-            ctx.params.messageId,
-            ctx.params.picture,
-            ctx.user?.address,
-            new URL(request.url).searchParams.get("viewer") ?? "",
-          ),
-      );
-      this.routes.push(route);
-      this.picturesPath = `${new URL(this.http.baseUrl).pathname.replace(/\/$/, "")}/previews`;
-    } catch (error) {
-      console.warn(
-        `[power-chat] links are shown without pictures: ${(error as Error).message}`,
-      );
-    }
-    try {
-      // Public: a beacon carries no token. All it can do is end the activity
-      // of the window whose random id it knows, never start one.
-      const route = http.post(
-        "leave/:windowId",
-        { auth: "public", body: "none" },
-        (_request, ctx) => {
-          activeWindows().end(ctx.params.windowId);
-          openWindows().end(ctx.params.windowId);
-          chimingDevices().end(ctx.params.windowId);
-          online().end(ctx.params.windowId);
-          this.ringing.calls.closed(ctx.params.windowId);
-          return new Response(null, { status: 204 });
-        },
-      );
-      this.routes.push(route);
-      this.leavePath = `${new URL(this.http.baseUrl).pathname.replace(/\/$/, "")}/leave`;
-    } catch (error) {
-      console.warn(
-        `[power-chat] windows can't say they close: ${(error as Error).message}`,
-      );
-    }
-    try {
-      // Public: a frame carries no token. It is the same page for everyone,
-      // and nothing of the chat is in it.
-      const route = http.get("run", { auth: "public", body: "none" }, runPage);
-      this.routes.push(route);
-      this.runPath = `${new URL(this.http.baseUrl).pathname.replace(/\/$/, "")}/run`;
-    } catch (error) {
-      console.warn(
-        `[power-chat] web pages can't run: ${(error as Error).message}`,
-      );
-    }
+  /** Through which services write into channels; see webhooks.ts. */
+  get webhooks() {
+    return this.hookHost.webhooks;
   }
 
-  /** Where services send their answers to messages. */
-  openForAnswers(): void {
-    const http = this.behindTheDoor();
-    try {
-      // Public: a service has no token here. The address is all it needs.
-      const route = http.post(
-        "answers/:token",
-        { auth: "public", body: "raw", maxBodyBytes: MAX_TAKEN_IN },
-        (request, ctx) => this.takeAnswer(request, ctx),
-      );
-      this.routes.push(route);
-      this.answersPath = "/answers";
-    } catch (error) {
-      console.warn(
-        `[power-chat] services can't answer messages: ${(error as Error).message}`,
-      );
-    }
-  }
-
-  /** What an owner's computer calls to be linked and to get its work. */
-  openForComputers(): void {
-    const http = this.behindTheDoor();
-    try {
-      for (const { method, path, options, handler } of computerRoutes(
-        () => this.bots.computers,
-      )) {
-        this.routes.push(http[method](path, options, handler));
-      }
-    } catch (error) {
-      console.warn(
-        `[power-chat] nobody can link a computer: ${(error as Error).message}`,
-      );
-    }
-  }
-
-  /** Takes every route away again. */
-  close(): void {
-    for (const route of this.routes.splice(0)) route.dispose();
+  /** Through which messages go to services; see outgoing.ts. */
+  get outgoing() {
+    return this.hookHost.outgoing;
   }
 
   // What lockout.ts asks before every call; see behindTheDoor there.
@@ -1014,7 +934,7 @@ export class PowerChatApiSubgraph extends Subgraph {
     }, RESUME_PUSHES_AFTER_MS);
     this.resumeTimer.unref();
     void this.standing.catchUpWithBans();
-    this.openForPeople();
+    this.paths.openForPeople();
     try {
       await this.webhooks.start(this.http.webhooks);
     } catch (error) {
@@ -1030,9 +950,9 @@ export class PowerChatApiSubgraph extends Subgraph {
         `[power-chat] bots' keys can't be kept: ${(error as Error).message}`,
       );
     }
-    this.openForAnswers();
+    this.paths.openForAnswers();
     this.outgoing.start(box);
-    this.openForComputers();
+    this.paths.openForComputers();
     try {
       await this.bots.start(box);
     } catch (error) {
@@ -1049,685 +969,11 @@ export class PowerChatApiSubgraph extends Subgraph {
     this.closed = true;
     this.tables.catchingUp.stop();
     this.tending.stopTending();
-    this.close();
+    this.paths.close();
     await this.webhooks.stop();
     await this.outgoing.stop();
     await this.bots.stop();
     await super.onDisconnect();
-  }
-
-  /** What the app may offer here: files, and GIF search. */
-  features() {
-    const transcription = transcriptionConfig();
-    const summary = summaryConfig();
-    return {
-      files: this.filesPath !== null && serverAttachments() !== undefined,
-      filesPath: this.filesPath,
-      leavePath: this.leavePath,
-      runPath: this.runPath,
-      maxFileBytes: maxFileBytes(),
-      maxFiles: MAX_ATTACHMENTS,
-      blockedFileTypes: blockedFileTypes(),
-      virusScan: clamavConfig() !== null,
-      gifs: Boolean(process.env.GIPHY_API_KEY),
-      voice: voiceConfig() !== null,
-      recording: this.meetings.canRecord(),
-      recordingsPath: this.recordingsPath,
-      recordingDays: keepDays(),
-      transcribedBy: transcription && transcribedBy(transcription),
-      // An app from before 1.15.0 that is still open asks for names only
-      // when this is set. It finds no pictures there.
-      picturesPath: this.callers.checksIdentity() ? "/pictures" : null,
-      summarizedBy: summary && summarizedBy(summary),
-      checksIdentity: this.callers.checksIdentity(),
-      webhooks: this.webhooks.isOn,
-      outgoingWebhooks: this.outgoing.isOn,
-      bots: this.bots.isOn,
-      botKeys: this.bots.keepsKeys,
-      botApps: this.bots.isOn,
-      botJobs: this.bots.isOn,
-      botChanges: this.bots.isOn,
-      botTasks: this.bots.isOn,
-    };
-  }
-
-  // ── bots ────────────────────────────────────────────────────────────────
-
-  private botBook: Bots | undefined;
-
-  /** The chat's bots, their settings and their work: see bots/. */
-  get bots(): Bots {
-    if (this.botBook) return this.botBook;
-    let store: Promise<IRelationalDb<BotsDB>> | null = null;
-    const read = () => this.clientsOf(undefined).read;
-    this.botBook = new Bots({
-      apps: this.otherApps,
-      db: () => {
-        store ??= (async () => {
-          const db =
-            await this.relationalDb.createNamespace<BotsDB>(BOTS_NAMESPACE);
-          await setUpBots(db);
-          return db;
-        })().catch((error: unknown) => {
-          store = null;
-          throw error;
-        });
-        return store;
-      },
-      now: () => Date.now(),
-      ai: this.botAi,
-      chat: (serverId) => this.servers.chatNow(serverId),
-      conversation: async (id) => {
-        try {
-          return (await this.servers.loadServer(read(), id)).conversation;
-        } catch (error) {
-          if (await this.servers.isThere(id)) throw error;
-          return null;
-        }
-      },
-      isGone: (serverId) => this.servers.isChatGone(serverId),
-      isShutOut: (placeId, userId) => this.access.isOutOf(placeId, userId),
-      isBanned: async (serverId, userId) =>
-        (await this.door.rules(serverId)).banned.has(userId),
-      isBlocked: async (conversation, userId) => {
-        try {
-          await this.access.assertNotBlocked(conversation, userId);
-          return false;
-        } catch (error) {
-          const { extensions } = error as { extensions?: { code?: unknown } };
-          if (extensions?.code === "NOT_DELIVERED") return true;
-          throw error;
-        }
-      },
-      people: (serverId, state) => this.names.withFormerNames(serverId, state),
-      formerNames: async (serverId, { members }) =>
-        formerNames(await this.tables.profiles(), serverId, members),
-      change: (serverId, changes) => this.changeForBots(serverId, changes),
-      changeGroup: (groupId, actor, change) =>
-        this.talks.changeConversation(
-          this.ownWriter.ready(),
-          groupId,
-          actor,
-          (group) => {
-            const { id } = change;
-            const isIn = group.participants.some((one) => one.id === id);
-            const { actions } = Conversation;
-            if (change.is === "leave") {
-              return Promise.resolve(
-                isIn ? [actions.removeParticipant({ id })] : [],
-              );
-            }
-            const { name, color: avatarColor } = change;
-            return Promise.resolve(
-              isIn
-                ? []
-                : [
-                    actions.addParticipant({
-                      id,
-                      name,
-                      avatarColor,
-                      joinedAt: now(),
-                    }),
-                  ],
-            );
-          },
-        ),
-      canPost: () => serverWriter() !== undefined,
-      find: (ids) => this.finding.messagesNow(ids),
-      page: async (of) => {
-        const listed = await pageOf(this.tables.index(), of).catch(
-          (error: unknown) => {
-            // Before the first message there is no index.
-            if (isMissingTable(error)) return [];
-            throw error;
-          },
-        );
-        // The last ones may not be in the index yet.
-        const recent = [...cache().recent.values()].filter(
-          (m) => m.channelId === of.channelId && isOnPage(of, m),
-        );
-        const ids = new Set([...listed, ...recent.map((m) => m.id)]);
-        const messages = (await this.finding.messagesNow([...ids]))
-          .filter((m) => !m.deleted)
-          .sort((a, b) => (isBefore(a, b) ? -1 : 1));
-        return of.after
-          ? messages.slice(0, of.limit)
-          : messages.slice(-of.limit);
-      },
-      search: async (what) =>
-        this.finding.messagesNow(await searchOf(this.tables.index(), what)),
-      bytesOf: async (message, file) => {
-        const client = serverAttachments();
-        const whole = (
-          await this.finding.findMessage(message.id)
-        )?.attachments.find(({ id }) => id === file.id);
-        if (!client || !whole) throw new Error("The file isn't there");
-        const scanner = clamavConfig();
-        if (scanner) {
-          const { bucketId } = message;
-          const verdict = await this.files.verdictFor(
-            client,
-            bucketId,
-            whole,
-            scanner,
-          );
-          if (!verdict.clean) throw new Error("The file looks infected");
-        }
-        const { blob } = await client.downloadBlob({
-          documentId: message.bucketId,
-          ref: whole.ref as `attachment://v${number}:${string}`,
-        });
-        return new Uint8Array(await blob.arrayBuffer());
-      },
-      store: async (serverId, { fileName, mimeType, bytes, width, height }) => {
-        const client = serverAttachments();
-        if (!client) throw new Error("This Switchboard doesn't take files");
-        const file = new Blob([new Uint8Array(bytes)], { type: mimeType });
-        const preprocessed = await client.preprocess(file, {
-          fileName,
-          mimeType,
-          documentId: serverId,
-        });
-        await client.upload({ preprocessed });
-        const { ref, sizeBytes } = preprocessed;
-        const id = generateId();
-        return { id, ref, fileName, mimeType, sizeBytes, width, height };
-      },
-      post: async ({ replyTo, files, isQuiet = false, ...message }) => {
-        const clients = this.ownWriter.unasked();
-        if (!clients) throw new Error("the archive drive isn't ready");
-        // Before a restart it had arrived already.
-        if (await this.finding.findMessage(message.id)) return;
-        const { state, conversation } = await this.servers.loadServer(
-          clients.read,
-          message.serverId,
-        );
-        // Before anyone's page hears of it.
-        if (isQuiet) told().hush(message.id);
-        const { message: stored, posted } = await this.messages.storeMessage(
-          clients,
-          {
-            ...message,
-            createdAt: now(),
-            reply: replyTo
-              ? await this.finding.findMessage(replyTo.id)
-              : undefined,
-            files: files.map(({ ref, ...file }) => ({
-              ...file,
-              file: ref as `attachment://v${number}:${string}`,
-            })),
-            mayBeThere: true,
-          },
-          conversation,
-        );
-        if (posted && !isQuiet) this.telling.notifyOf(stored, state);
-      },
-      edit: async (id, content) => {
-        const clients = this.ownWriter.unasked();
-        const message = await this.finding.findMessage(id);
-        if (!clients) throw new Error("the archive drive isn't ready");
-        if (!message || message.deleted || message.content === content) return;
-        const editedAt = now();
-        await this.messages.applyToMessage(
-          clients,
-          message,
-          MessageBucket.actions.editMessage({ id, content, editedAt }),
-          "MESSAGE_UPDATED",
-        );
-      },
-      bytesOfStored: async (documentId, { ref }) => {
-        const client = serverAttachments();
-        if (!client) throw new Error("This Switchboard doesn't take files");
-        const { blob } = await client.downloadBlob({
-          documentId,
-          ref: ref as `attachment://v${number}:${string}`,
-        });
-        return new Uint8Array(await blob.arrayBuffer());
-      },
-      tellTask: (botTask) => {
-        const { serverId, channelId } = botTask;
-        publish({ kind: "BOT_TASK", serverId, channelId, botTask, at: now() });
-      },
-      needs: (task, botName) => this.telling.notifyOfAsk(task, botName),
-      react: ({ id }, emoji, userId) => this.reactAs(id, emoji, userId),
-      jobEnded: (end) => this.bots.jobEnded(end),
-      jobsChanged: (serverId, channelId) =>
-        publish({ kind: "BOT_JOB", serverId, channelId, at: now() }),
-      changeTold: (serverId, channelId, messageId, changeId) =>
-        publish({
-          kind: "BOT_CHANGE",
-          serverId,
-          channelId,
-          messageId,
-          changeId,
-          at: now(),
-        }),
-      tell: (botWork) => {
-        const { serverId, channelId } = botWork;
-        publish({ kind: "BOT_WORK", serverId, channelId, botWork, at: now() });
-      },
-      changed: serverUpdated,
-      lock: withLock,
-      warn: (text) => console.warn(`[power-chat] ${text}`),
-    });
-    return this.botBook;
-  }
-
-  /** The other apps on this Switchboard, for bots that are let into them. */
-  private get otherApps(): AppsDeps {
-    const { authorizationService: authorization } = this;
-    const read = this.clientsOf(undefined).read;
-    return appsOn({
-      read,
-      archiveId: () =>
-        read.resolveIdOrSlug(ARCHIVE_DRIVE_SLUG).catch(() => undefined),
-      canRead: (id, address) =>
-        authorization.canRead(
-          id as Parameters<typeof authorization.canRead>[0],
-          address,
-        ),
-      hasLists: authorization.config.policy === "DOCUMENT_PERMISSIONS",
-      isAdmin: (address) => authorization.isSupremeAdmin(address),
-      hasGrant: async (driveId, address) =>
-        !!(await this.documentPermissionService?.getUserPermission(
-          driveId,
-          address,
-        )),
-      ask: (subgraph, query, variables, address) =>
-        this.graphqlManager.executeSubgraph(subgraph, {
-          query,
-          variables,
-          ...(address && { user: asUser(address) }),
-        }),
-      canWrite: (id, address) =>
-        authorization.canWrite(
-          id as Parameters<typeof authorization.canWrite>[0],
-          address,
-        ),
-      change: (name, mutation, variables, address) =>
-        mutateHere(
-          this.graphqlManager.getSubgraphByName(name),
-          { mutation, variables },
-          {
-            user: asUser(address),
-            headers: {},
-            db: this.relationalDb,
-            // No request is running that could lend its own.
-            clients: { read, write: this.reactorClient.write },
-          },
-        ),
-    });
-  }
-
-  /** What bots think with; tests put another in its place. */
-  botAi: BotDeps["ai"] = botAi;
-
-  /** Has a bot join, leave or be renamed, as nobody but the server may. */
-  private async changeForBots(
-    serverId: string,
-    changes: readonly MemberChange[],
-  ): Promise<void> {
-    const clients = this.ownWriter.ready();
-    const former: Array<{ id: string; name: string }> = [];
-    await withLock(`server:${serverId}`, async () => {
-      const { state } = await this.servers.loadServer(clients.read, serverId);
-      type Built = Parameters<typeof clients.write.execute>[2];
-      const built = changes.flatMap((change): Built => {
-        const { actions } = ChatServer;
-        const { id } = change;
-        const known = state.members.find((m) => m.id === id);
-        switch (change.is) {
-          case "join":
-          case "rename": {
-            const { name, color } = change;
-            const refusal = nameRefusal(state, id, name);
-            if (refusal) {
-              throw new GraphQLError(refusal, {
-                extensions: { code: "NAME_TAKEN" },
-              });
-            }
-            if (known && known.name !== name) former.push(known);
-            if (known) {
-              const avatarColor = color ?? undefined;
-              return [actions.updateMember({ id, name, avatarColor })];
-            }
-            return change.is === "join"
-              ? [
-                  actions.addMember({
-                    id,
-                    name,
-                    avatarColor: color,
-                    joinedAt: now(),
-                  }),
-                ]
-              : [];
-          }
-          case "leave":
-            return known ? [actions.removeMember({ id })] : [];
-          case "access": {
-            const { channelId, level } = change;
-            return [
-              level === null
-                ? actions.removeChannelAccess({ channelId, memberId: id })
-                : actions.setChannelAccess({ channelId, memberId: id, level }),
-            ];
-          }
-        }
-      });
-      if (built.length === 0) return;
-      const handle = await clients.write.execute(serverId, "main", built);
-      const { job } = await handle.readable;
-      const failed = outcomesOf(job).find((o) => o.kind !== "applied");
-      serverUpdated(serverId);
-      if (failed) throw rejection(failed);
-      for (const { id, name } of former) {
-        await rememberName(
-          await this.tables.profiles(),
-          serverId,
-          id,
-          name,
-          Date.now(),
-        );
-      }
-    });
-    for (const { id } of former) {
-      await this.talks.renameInConversations(clients, serverId, id);
-    }
-  }
-
-  /** The caller of a call that only a chat's administrators may make. */
-  async botKeeper(
-    request: Context,
-    { serverId, userId }: { serverId: string; userId: string },
-  ): Promise<By> {
-    const { state, actor } = await this.access.moderator(
-      request,
-      serverId,
-      userId,
-      "ADMINISTRATOR",
-    );
-    return { serverId, state, actor };
-  }
-
-  /** Who does something with a standing job, in the place that it belongs to. */
-  async jobsCaller(
-    request: Context,
-    { id, userId }: { id: string; userId: string },
-  ): Promise<JobsBy> {
-    const serverId = await this.bots.jobs.placeOf(id);
-    if (serverId === null) throw noJob();
-    const by = await this.placeCaller(request, serverId, userId);
-    // One in a conversation of others is told like one that doesn't exist.
-    if (!by) throw noJob();
-    const vouch = (chat: ServerState) =>
-      this.access.assertVouchedFor(request, chat);
-    return { ...by, vouch };
-  }
-
-  /** The caller in a chat or a conversation; null if they aren't in it. */
-  private async placeCaller(
-    request: Context,
-    serverId: string,
-    userId: string,
-  ): Promise<ChangesBy | null> {
-    const actor = this.callers.actor(request, userId);
-    await this.access.assertCanUseServer(serverId, request, actor, "ANY");
-    const { state } = await this.access.viewOf(
-      request.clients.read,
-      serverId,
-      actor,
-    );
-    return isMember(state, actor) ? { serverId, state, actor } : null;
-  }
-
-  /** The same for a change that a bot proposed; null for whoever can't see it. */
-  async changesCaller(
-    request: Context,
-    { id, userId }: { id: string; userId: string },
-  ): Promise<ChangesBy | null> {
-    const serverId = await this.bots.changes.placeOf(id);
-    if (serverId === null) return null;
-    try {
-      return await this.placeCaller(request, serverId, userId);
-    } catch (error) {
-      // A card can be linked anywhere: elsewhere it says nothing.
-      if (error instanceof GraphQLError) return null;
-      throw error;
-    }
-  }
-
-  /** A BOT_CHANGE as one viewer may see it. */
-  private async withChange(
-    event: ChatEvent,
-    viewer: string,
-  ): Promise<ChatEvent> {
-    const { changeId, serverId } = event;
-    if (!changeId) return event;
-    const read = this.clientsOf(undefined).read;
-    const botChange = await this.access
-      .viewOf(read, serverId, viewer)
-      .then(({ state }) =>
-        this.bots.changes.one({ serverId, state, actor: viewer }, changeId),
-      )
-      // They can still ask for it.
-      .catch(() => null);
-    return { ...event, botChange };
-  }
-
-  // ── webhooks ────────────────────────────────────────────────────────────
-
-  private webhookBook: Webhooks | undefined;
-
-  /** Through which services write into channels: see webhooks.ts. */
-  get webhooks(): Webhooks {
-    if (this.webhookBook) return this.webhookBook;
-    let store: Promise<IRelationalDb<WebhooksDB>> | null = null;
-    this.webhookBook = new Webhooks({
-      db: () => {
-        store ??= (async () => {
-          const db =
-            await this.relationalDb.createNamespace<WebhooksDB>(
-              WEBHOOKS_NAMESPACE,
-            );
-          await setUpWebhooks(db);
-          return db;
-        })().catch((error: unknown) => {
-          store = null;
-          throw error;
-        });
-        return store;
-      },
-      now: () => Date.now(),
-      chat: async (serverId) => {
-        try {
-          const { state, document } = await this.servers.glance(serverId);
-          return isMarkedDeleted(document) ? null : state;
-        } catch (error) {
-          if (await this.servers.isThere(serverId)) throw error;
-          return null;
-        }
-      },
-      isGone: (serverId) => this.servers.isChatGone(serverId),
-      isKeptOut: async (serverId, userId) =>
-        (await this.access.refusal(
-          serverId,
-          RENOWN_ADDRESS.test(userId) ? userId : undefined,
-          userId,
-        )) !== null,
-      people: (serverId, state) => this.names.withFormerNames(serverId, state),
-      formerNames: (serverId, state) => this.names.namesBefore(serverId, state),
-      canPost: () => serverWriter() !== undefined,
-      post: async (message, state) => {
-        const clients = this.ownWriter.unasked();
-        if (!clients) throw new Error("the archive drive isn't ready");
-        // Sent again, though it had arrived.
-        if (message.mayBeThere && (await this.finding.findMessage(message.id)))
-          return;
-        const { message: stored, posted } = await this.messages.storeMessage(
-          clients,
-          { ...message, createdAt: now() },
-          null,
-        );
-        if (posted) this.telling.notifyOf(stored, state);
-      },
-      changed: serverUpdated,
-      lock: withLock,
-      warn: (text) => console.warn(`[power-chat] ${text}`),
-    });
-    return this.webhookBook;
-  }
-
-  private outgoingBook: Outgoing | undefined;
-
-  /** Through which messages go to services, and answers come: see outgoing.ts. */
-  get outgoing(): Outgoing {
-    if (this.outgoingBook) return this.outgoingBook;
-    let store: Promise<IRelationalDb<OutgoingDB>> | null = null;
-    const warn = (text: string) => console.warn(`[power-chat] ${text}`);
-    this.outgoingBook = new Outgoing({
-      db: () => {
-        store ??= (async () => {
-          const db =
-            await this.relationalDb.createNamespace<OutgoingDB>(
-              OUTGOING_NAMESPACE,
-            );
-          await setUpOutgoing(db);
-          return db;
-        })().catch((error: unknown) => {
-          store = null;
-          throw error;
-        });
-        return store;
-      },
-      now: () => Date.now(),
-      chat: (serverId) => this.servers.chatNow(serverId),
-      isGone: (serverId) => this.servers.isChatGone(serverId),
-      isShutOut: (serverId, userId) => this.access.isOutOf(serverId, userId),
-      people: (serverId, state) => this.names.withFormerNames(serverId, state),
-      formerNames: (serverId, state) => this.names.namesBefore(serverId, state),
-      find: (messageId) => this.finding.findMessage(messageId),
-      canPost: () => serverWriter() !== undefined,
-      post: async ({ replyToId, ...message }) => {
-        const clients = this.ownWriter.unasked();
-        if (!clients) throw new Error("the archive drive isn't ready");
-        if (message.mayBeThere && (await this.finding.findMessage(message.id)))
-          return;
-        const { state } = await this.servers.loadServer(
-          clients.read,
-          message.serverId,
-        );
-        const reply = await this.finding.findMessage(replyToId);
-        const { message: stored, posted } = await this.messages.storeMessage(
-          clients,
-          { ...message, createdAt: now(), reply },
-          null,
-        );
-        if (posted) this.telling.notifyOf(stored, state);
-      },
-      react: (messageId, emoji, userId) =>
-        this.reactAs(messageId, emoji, userId),
-      provesPeople: () => this.callers.checksIdentity(),
-      answersAt: () =>
-        this.answersPath && this.knowsAddress()
-          ? withoutAt(`${this.http.baseUrl}${this.answersPath}`)
-          : null,
-      linkTo: async ({ id, serverId, channelId }) => {
-        if (!this.knowsAddress()) return null;
-        const { read } = this.clientsOf(undefined);
-        const driveId = await this.servers.serverDriveId(read, serverId);
-        if (!driveId) return null;
-        const { slug } = (await read.get(driveId)).header;
-        const query = new URLSearchParams({ channel: channelId, message: id });
-        const { origin } = new URL(this.http.baseUrl);
-        return `${origin}/d/${encodeURIComponent(slug || driveId)}?${query}`;
-      },
-      named: hostsNamed(process.env, warn),
-      changed: serverUpdated,
-      lock: withLock,
-      warn,
-    });
-    return this.outgoingBook;
-  }
-
-  /** Whether others can reach the address this server has for itself. */
-  private knowsAddress(): boolean {
-    return isKnownAddress(this.http.baseUrl, process.env);
-  }
-
-  /** An answer of a service to a message, at the address made for that. */
-  private async takeAnswer(
-    request: Request,
-    { params, rawBody }: { params: Record<string, string>; rawBody?: Buffer },
-  ): Promise<Response> {
-    const wait = new URL(request.url).searchParams.get("wait") ?? "";
-    const reply = await this.outgoing.answer(params.token, {
-      raw: rawBody ?? Buffer.alloc(0),
-      headers: Object.fromEntries(request.headers),
-      wait: /^(?:true|1)$/i.test(wait),
-    });
-    return new Response(reply.body, {
-      status: reply.status,
-      headers: {
-        ...(reply.contentType && { "content-type": reply.contentType }),
-        ...reply.headers,
-      },
-    });
-  }
-
-  /** Has a bot or a webhook react to a message. */
-  private async reactAs(messageId: string, emoji: string, userId: string) {
-    const clients = this.ownWriter.unasked();
-    const message = await this.finding.findMessage(messageId);
-    if (!clients || !message) throw new Error("The message is gone");
-    await this.messages.applyToMessage(
-      clients,
-      message,
-      MessageBucket.actions.addReaction({ messageId, emoji, userId }),
-      "MESSAGE_UPDATED",
-    );
-  }
-
-  /** A bot's task, for whoever can read where it is. Null for all others. */
-  async taskFor(request: Context, taskId: string, claimed: string) {
-    const task = await this.bots.taskRow(taskId);
-    if (!task) return null;
-    const { place_id: placeId, channel_id: channelId } = task;
-    const { read } = request.clients;
-    const viewer = this.callers.actor(request, claimed);
-    try {
-      await this.access.assertCanUseServer(placeId, request, viewer, "ANY");
-      const { state, conversation } = await this.servers.loadServer(
-        read,
-        placeId,
-      );
-      const isTheirs =
-        isMember(state, viewer) &&
-        visibleChannelIds(state, viewer).has(channelId);
-      return isTheirs ? { task, state, conversation, viewer } : null;
-    } catch (error) {
-      // Not even that it is there.
-      const isRefusal =
-        error instanceof GraphQLError || error instanceof ForbiddenError;
-      if (isRefusal) return null;
-      throw error;
-    }
-  }
-
-  /** The same for whoever can write there, too. */
-  async writerFor(request: Context, taskId: string, claimed: string) {
-    const at = await this.taskFor(request, taskId, claimed);
-    if (!at) {
-      throw new GraphQLError("This task isn't there any more.", {
-        extensions: { code: "TASK_NOT_FOUND" },
-      });
-    }
-    const { state, viewer, conversation, task } = at;
-    if (!canPostIn(state, viewer, task.channel_id)) {
-      throw new ForbiddenError("to write in this channel");
-    }
-    await this.access.assertNotBlocked(conversation, viewer);
-    const name = state.members.find(({ id }) => id === viewer)?.name ?? "";
-    return { ...at, person: { id: viewer, name } };
   }
 
   // ── schema ──────────────────────────────────────────────────────────────
@@ -1915,7 +1161,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         description:
           "What this Switchboard offers Power Chat: message files and GIF search.",
         type: ph.ref(PowerChatFeatures, { required: true }),
-        resolve: ({ subgraph }) => subgraph.features(),
+        resolve: ({ subgraph }) => subgraph.offers.features(),
       }),
 
       schema.query("powerChatWebhooks", {
@@ -2137,7 +1383,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.list(by);
         },
       }),
@@ -2155,7 +1401,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.runs(by, args.botId, args.before ?? null);
         },
       }),
@@ -2173,7 +1419,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.models(by, args.provider, args.botId ?? null);
         },
       }),
@@ -2190,7 +1436,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.appsOf(by, args.botId);
         },
       }),
@@ -2207,7 +1453,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.appChoices(by, args.botId);
         },
       }),
@@ -2319,7 +1565,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         type: ph.ref(PowerChatBotJob),
         resolve: async ({ args, request, subgraph }) => {
           const { id, viewerId: userId, zone } = args;
-          const by = await subgraph
+          const by = await subgraph.botCallers
             .jobsCaller(request, { id, userId })
             .catch((error: unknown) => {
               if (isNoJob(error)) return null;
@@ -2344,7 +1590,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatBotJob, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           const botId = botIdOf(args.botId) ?? args.botId;
           return subgraph.bots.jobs.save(by, { ...args, botId });
         },
@@ -2365,7 +1611,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatBotJob, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.jobsCaller(request, args);
+          const by = await subgraph.botCallers.jobsCaller(request, args);
           return subgraph.bots.jobs.decide(by, args.id, args.yes, args.zone);
         },
       }),
@@ -2380,7 +1626,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatBotJob, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.jobsCaller(request, args);
+          const by = await subgraph.botCallers.jobsCaller(request, args);
           return subgraph.bots.jobs.pause(by, args.id, args.paused);
         },
       }),
@@ -2393,7 +1639,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatBotJob, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.jobsCaller(request, args);
+          const by = await subgraph.botCallers.jobsCaller(request, args);
           return subgraph.bots.jobs.runNow(by, args.id);
         },
       }),
@@ -2407,7 +1653,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph
+          const by = await subgraph.botCallers
             .jobsCaller(request, args)
             .catch((error: unknown) => {
               if (isNoJob(error)) return null;
@@ -2470,7 +1716,11 @@ export class PowerChatApiSubgraph extends Subgraph {
         type: ph.ref(PowerChatBotRoom),
         resolve: async ({ args, request, subgraph }) => {
           const { taskId, viewerId } = args;
-          const at = await subgraph.taskFor(request, taskId, viewerId);
+          const at = await subgraph.botCallers.taskFor(
+            request,
+            taskId,
+            viewerId,
+          );
           return at && subgraph.bots.room(at.task);
         },
       }),
@@ -2488,7 +1738,11 @@ export class PowerChatApiSubgraph extends Subgraph {
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
           const { taskId, userId, askId, option, text } = args;
-          const at = await subgraph.writerFor(request, taskId, userId);
+          const at = await subgraph.botCallers.writerFor(
+            request,
+            taskId,
+            userId,
+          );
           return subgraph.bots.answerAsk(
             at.task,
             at.person,
@@ -2513,7 +1767,11 @@ export class PowerChatApiSubgraph extends Subgraph {
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
           const { taskId, userId, text } = args;
-          const at = await subgraph.writerFor(request, taskId, userId);
+          const at = await subgraph.botCallers.writerFor(
+            request,
+            taskId,
+            userId,
+          );
           return subgraph.bots.addTo(at.task, at.person, text);
         },
       }),
@@ -2556,7 +1814,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatBot, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           const { serverId: _, userId: __, botId, ...input } = args;
           return subgraph.bots.save(by, botId ?? null, input);
         },
@@ -2575,7 +1833,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatBot, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.setChannel(
             by,
             args.botId,
@@ -2597,7 +1855,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatBot, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.removeChannel(by, args.botId, args.channelId);
         },
       }),
@@ -2617,7 +1875,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           const { driveId, topics, types } = args;
           return subgraph.bots.setApp(by, args.botId, {
             driveId,
@@ -2644,7 +1902,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           const { botId, driveId, changes } = args;
           return subgraph.bots.setAppChanges(by, botId, driveId, changes);
         },
@@ -2660,7 +1918,10 @@ export class PowerChatApiSubgraph extends Subgraph {
         type: ph.ref(PowerChatBotChange),
         resolve: async ({ args, request, subgraph }) => {
           const { id, viewerId: userId } = args;
-          const by = await subgraph.changesCaller(request, { id, userId });
+          const by = await subgraph.botCallers.changesCaller(request, {
+            id,
+            userId,
+          });
           return by && subgraph.bots.changes.one(by, id);
         },
       }),
@@ -2675,7 +1936,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatBotChange, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.changesCaller(request, args);
+          const by = await subgraph.botCallers.changesCaller(request, args);
           if (!by) throw noChange();
           return subgraph.bots.changes.decide(by, args.id, args.yes);
         },
@@ -2694,7 +1955,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.removeApp(by, args.botId, args.driveId);
         },
       }),
@@ -2711,7 +1972,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatBot, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.setKey(by, args.botId, args.provider, args.key);
         },
       }),
@@ -2726,7 +1987,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatBot, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.removeKey(by, args.botId);
         },
       }),
@@ -2742,7 +2003,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.computers.list(by);
         },
       }),
@@ -2757,7 +2018,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatComputerCode, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.linkComputer(by, args.botId);
         },
       }),
@@ -2773,7 +2034,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatComputer),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           const { computerId, allowed } = args;
           return subgraph.bots.computers.allow(by, computerId, allowed);
         },
@@ -2789,7 +2050,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           await subgraph.bots.computers.remove(by, args.computerId);
           return true;
         },
@@ -2807,7 +2068,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatBot, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           const { botId, computerId, offerId } = args;
           return subgraph.bots.setComputer(by, botId, computerId, offerId);
         },
@@ -2824,7 +2085,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.String({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.beginLogin(by, args.botId, args.returnTo);
         },
       }),
@@ -2840,7 +2101,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatBot, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.finishLogin(by, args.state, args.code);
         },
       }),
@@ -2857,7 +2118,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatBotTrial, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.tryOut(
             by,
             args.botId,
@@ -2878,7 +2139,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.ref(PowerChatBot, { required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.pause(by, args.botId, args.paused);
         },
       }),
@@ -2895,7 +2156,7 @@ export class PowerChatApiSubgraph extends Subgraph {
           required: true,
         }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           return subgraph.bots.pauseAll(by, args.paused);
         },
       }),
@@ -2910,7 +2171,7 @@ export class PowerChatApiSubgraph extends Subgraph {
         },
         type: ph.Boolean({ required: true }),
         resolve: async ({ args, request, subgraph }) => {
-          const by = await subgraph.botKeeper(request, args);
+          const by = await subgraph.botCallers.botKeeper(request, args);
           await subgraph.bots.remove(by, args.botId);
           return true;
         },
@@ -4307,7 +3568,7 @@ export class PowerChatApiSubgraph extends Subgraph {
             wrapEvents(
               "powerChatMyEvents",
               subscribe(null, viewer),
-              subgraph.ownEvents(viewer),
+              subgraph.live.ownEvents(viewer),
             ),
           );
         },
@@ -4335,90 +3596,10 @@ export class PowerChatApiSubgraph extends Subgraph {
           return wrapEvents(
             "powerChatEvents",
             subscribe(args.serverId, viewer),
-            subgraph.eventFilter(args.serverId, viewer),
+            subgraph.live.eventFilter(args.serverId, viewer),
           );
         },
       }),
     ];
   }
-
-  /**
-   * Decides, per subscriber, which live events they may see: none from a
-   * channel they can't see, and no voice seat in one. Goes by the server as
-   * it was a few seconds ago at most, and after its last change. Fails
-   * closed: when the server can't be read, they get nothing.
-   */
-  eventFilter(
-    serverId: string,
-    viewer: string,
-  ): (event: ChatEvent) => Promise<ChatEvent | null> {
-    const address = RENOWN_ADDRESS.test(viewer) ? viewer : undefined;
-    let last: { server: LoadedServer; visible: Set<string> | null } | undefined;
-    /** Null when they may see nothing at all. */
-    const visibleNow = async (): Promise<Set<string> | null> => {
-      const server = await this.servers.glance(serverId);
-      if (last?.server !== server) {
-        // They may have lost the drive, or left, since they opened the stream.
-        const barred = await this.access.barred(
-          serverId,
-          address,
-          viewer,
-          server,
-        );
-        last = {
-          server,
-          visible: barred ? null : visibleChannelIds(server.state, viewer),
-        };
-      }
-      return last.visible;
-    };
-    return async (event) => {
-      // Theirs come with their own events, whichever server they look at.
-      if (event.only !== undefined) return null;
-      if (event.kind === "SERVER_UPDATED") return event;
-      // Nothing when it can't be told what they may see.
-      const visible = await visibleNow().catch(() => null);
-      if (!visible) return null;
-      if (event.channelId && !visible.has(event.channelId)) return null;
-      const user = event.user as { voiceChannelId?: string | null } | undefined;
-      if (user?.voiceChannelId && !visible.has(user.voiceChannelId)) {
-        return {
-          ...event,
-          user: { ...user, voiceChannelId: null, handSince: null },
-        };
-      }
-      return this.withChange(event, viewer);
-    };
-  }
-}
-
-/**
- * Wraps each bus event as `{ <subscription>: event }`, as GraphQL expects.
- * `return` reaches the bus at once, even before the first event, so a client
- * that leaves early never leaves a listener behind.
- */
-function wrapEvents<Field extends string>(
-  field: Field,
-  events: AsyncIterableIterator<ChatEvent>,
-  filter: (event: ChatEvent) => Promise<ChatEvent | null>,
-) {
-  type Wrapped = Record<Field, never>;
-  const iterator = {
-    async next(): Promise<IteratorResult<Wrapped>> {
-      for (;;) {
-        const result = await events.next();
-        if (result.done) return { value: undefined, done: true };
-        const event = await filter(result.value);
-        if (event) return { value: { [field]: event } as Wrapped, done: false };
-      }
-    },
-    async return(): Promise<IteratorResult<Wrapped>> {
-      await events.return?.();
-      return { value: undefined, done: true };
-    },
-    [Symbol.asyncIterator]() {
-      return iterator;
-    },
-  };
-  return iterator;
 }
