@@ -403,6 +403,7 @@ export class Outgoing {
         name: row.name,
         color: row.color,
         picture: row.picture,
+        purpose: row.purpose,
         word: row.word,
         host: row.host,
         who: row.who,

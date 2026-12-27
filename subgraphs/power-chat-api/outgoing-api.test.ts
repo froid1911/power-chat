@@ -398,6 +398,7 @@ describe("what people see of it", () => {
       channelIds: [general, `${general}-ops`],
       who: "CHOSEN",
       people: [CLEO],
+      purpose: " Starts\nagents ",
     });
     const here = (viewer: string, channelId = general, signedIn = true) =>
       ask("powerChatOutgoingHere", signedIn ? viewer : undefined, {
@@ -408,7 +409,7 @@ describe("what people see of it", () => {
     expect(await here(CLEO)).toEqual([
       {
         ...{ id, name: "The fleet", color: null, picture: null },
-        ...{ word: "fleet", host: to.host },
+        ...{ word: "fleet", host: to.host, purpose: "Starts agents" },
         ...{ who: "CHOSEN", mayUse: true, ownerName: "Ann" },
       },
     ]);

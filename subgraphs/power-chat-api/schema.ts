@@ -237,6 +237,8 @@ export const PowerChatOutgoingWebhook = ph.object("PowerChatOutgoingWebhook", {
     picture: ph.String(),
     /** Without the @. */
     word: ph.String({ required: true }),
+    /** What it is for, in a line; null where nobody has said. */
+    purpose: ph.String(),
     /** Those of its channels that are still there. */
     channelIds: ph.list(ph.String({ required: true }), { required: true }),
     /** The address itself is never given out again. */
@@ -307,6 +309,8 @@ export const PowerChatOutgoingHere = ph.object("PowerChatOutgoingHere", {
     color: ph.String(),
     picture: ph.String(),
     word: ph.String({ required: true }),
+    /** What it is for, in a line; null where nobody has said. */
+    purpose: ph.String(),
     host: ph.String({ required: true }),
     who: ph.ref(PowerChatOutgoingWho, { required: true }),
     /** Whether the caller's messages go out. */
@@ -322,6 +326,8 @@ export const PowerChatOutgoingInput = ph.input("PowerChatOutgoingInput", {
     name: ph.String(),
     /** 2 to 24 letters from a to z, digits or -, without the @. */
     word: ph.String(),
+    /** What it is for, in a line. An empty one takes it away. */
+    purpose: ph.String(),
     color: ph.String(),
     /** A PNG, JPEG or WebP of at most 48 KB, as a data URL. */
     picture: ph.String(),
