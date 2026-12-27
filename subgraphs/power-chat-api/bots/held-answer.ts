@@ -91,10 +91,12 @@ function withKnownLinks(text: string, known: ReadonlySet<string>): string {
     made += broken(text.slice(last, match.index));
     const [whole] = match;
     last = match.index + whole.length;
-    const { words, in1, in2, quiet, bare } = match.groups ?? {};
+    /** Only one of its ways to be written is there. */
+    const groups: Partial<Record<string, string>> = match.groups ?? {};
+    const { words, in1, in2, quiet, bare } = groups;
     if (bare) {
       // Where an address ends in a sentence, the app knows.
-      const [link] = linksAmong(piecesOf(bare));
+      const link = linksAmong(piecesOf(bare)).at(0);
       const to = link?.to ?? "";
       made +=
         to && bare.startsWith(to) && known.has(to)
@@ -102,7 +104,7 @@ function withKnownLinks(text: string, known: ReadonlySet<string>): string {
           : broken(bare);
       continue;
     }
-    const to = in1 ?? in2 ?? quiet;
+    const to = in1 ?? in2 ?? quiet ?? "";
     if (!known.has(to)) made += broken(whole);
     else if (!words?.trim() || words.trim() === to) made += `<${to}>`;
     else if (showsAddress(words)) made += `${broken(words)} (<${to}>)`;

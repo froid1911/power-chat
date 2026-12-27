@@ -487,7 +487,7 @@ describe("limits", () => {
         reason: "BUSY" as const,
         message: "Overloaded: internal words of the company",
       });
-    world.think = () => fail() as never;
+    world.think = () => fail();
     const comes = async () => {
       await comeIn("hook1", "web-1 is down");
       await later();
@@ -498,7 +498,7 @@ describe("limits", () => {
     // One that works in between, and it counts anew.
     world.think = () => Promise.resolve(said("Hello!"));
     await comes();
-    world.think = () => fail() as never;
+    world.think = () => fail();
     for (let i = 0; i < 4; i++) await comes();
     expect(asked).toHaveLength(6);
     expect(await one()).toMatchObject({

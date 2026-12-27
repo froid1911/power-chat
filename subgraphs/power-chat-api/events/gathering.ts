@@ -291,7 +291,7 @@ export class Gathering {
     if (lately.some(({ state }) => state === "OPEN")) return;
     const from = this.at(now - TOO_OLD_MS);
     const waiting = await waitingFor(db, name, from, LOOKED_AT);
-    const [first] = waiting;
+    const first = waiting.at(0);
     if (!first || now - Date.parse(first.at) < GATHER_MS) return;
     const there = (await this.present(waiting)).slice(0, MOST_IN_A_BATCH);
     if (there.length === 0) return;
