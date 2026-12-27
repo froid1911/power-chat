@@ -180,11 +180,18 @@ export const RecordIcon = make(
     <circle cx="12" cy="12" r="4" fill="currentColor" stroke="none" />
   </>,
 );
-export const PhoneIcon = make(
-  <path d="M9.5 8a1 1 0 0 0 .2-1.1L8 3.6A1 1 0 0 0 6.8 3L3.8 4a1 1 0 0 0-.7 1A17.5 17.5 0 0 0 19 20.9a1 1 0 0 0 1-.7l1-3a1 1 0 0 0-.6-1.2l-3.3-1.7a1 1 0 0 0-1.1.2l-1.6 1.6a12.5 12.5 0 0 1-6.5-6.5z" />,
+const handset = (
+  <path d="M9.5 8a1 1 0 0 0 .2-1.1L8 3.6A1 1 0 0 0 6.8 3L3.8 4a1 1 0 0 0-.7 1A17.5 17.5 0 0 0 19 20.9a1 1 0 0 0 1-.7l1-3a1 1 0 0 0-.6-1.2l-3.3-1.7a1 1 0 0 0-1.1.2l-1.6 1.6a12.5 12.5 0 0 1-6.5-6.5z" />
+);
+export const PhoneIcon = make(handset);
+export const PhoneMissedIcon = make(
+  <>
+    {handset}
+    <path d="M15 3l6 6M21 3l-6 6" />
+  </>,
 );
 export const PhoneOffIcon = make(
-  <path d="M3 3l18 18M10.7 13.3A12 12 0 0 1 8 9.6L9.5 8a1 1 0 0 0 .2-1.1L8 3.6A1 1 0 0 0 6.8 3L3.8 4a1 1 0 0 0-.7 1A17 17 0 0 0 7 14.3M10.3 17.6a17 17 0 0 0 8.7 3.3 1 1 0 0 0 1-.7l1-3a1 1 0 0 0-.6-1.2l-3.3-1.6a1 1 0 0 0-1.1.2l-1.2 1.2" />,
+  <path d="M2 13c0-3.3 4.5-6 10-6s10 2.7 10 6v2.5a1.5 1.5 0 0 1-2 1.4l-3-1a1.5 1.5 0 0 1-1-1.4V12a13 13 0 0 0-8 0v2.5a1.5 1.5 0 0 1-1 1.4l-3 1a1.5 1.5 0 0 1-2-1.4z" />,
 );
 export const LayersIcon = make(
   <>
