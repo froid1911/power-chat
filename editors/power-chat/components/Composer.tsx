@@ -155,7 +155,8 @@ export function Composer({
   }, [disabledReason, chat]);
 
   const hasFiles = uploads?.ready ?? false;
-  const waiting = uploads?.uploading ?? false;
+  const waiting =
+    uploads && (uploads.uploading || uploads.making || uploads.asking);
   const canSend =
     !disabledReason &&
     !waiting &&
@@ -218,10 +219,19 @@ export function Composer({
         <div
           className={`bg-[var(--pc-input)] ${replyTo || asks ? "" : "rounded-t-xl"} border-b border-[var(--pc-line)]`}
         >
-          <UploadTray items={files} onRemove={uploads.remove} />
+          <UploadTray
+            items={files}
+            onRemove={uploads.remove}
+            onChoose={uploads.choose}
+            onSendAsIs={uploads.sendAsIs}
+          />
           {waiting && (
             <p className="px-3 pb-2 text-[12px] text-[var(--pc-text-3)]">
-              Uploading… the message goes out once the files are up.
+              {uploads.asking
+                ? "One file waits for your answer."
+                : uploads.making
+                  ? "You can send once the files are smaller, or choose Original."
+                  : "Uploading… the message goes out once the files are up."}
             </p>
           )}
         </div>

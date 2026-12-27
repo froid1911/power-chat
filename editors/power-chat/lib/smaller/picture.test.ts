@@ -1,0 +1,80 @@
+import { expect, it } from "vitest";
+import {
+  bestDrawing,
+  drawnSize,
+  drawsAnew,
+  type Facts,
+  isDrawn,
+  isWorthIt,
+} from "./picture.js";
+
+const facts = (change: Partial<Facts>): Facts => ({
+  kind: "jpeg",
+  bytes: 4_000_000,
+  width: 4000,
+  height: 3000,
+  moving: false,
+  ...change,
+});
+
+it("draws a photo at most 2048 pixels long, and never larger than it is", () => {
+  expect(drawnSize(4000, 3000)).toEqual({ width: 2048, height: 1536 });
+  expect(drawnSize(3000, 4000)).toEqual({ width: 1536, height: 2048 });
+  expect(drawnSize(800, 600)).toEqual({ width: 800, height: 600 });
+});
+
+it("leaves alone what moves, what is small, and what no phone could unfold", () => {
+  expect(drawsAnew(facts({}))).toBe(true);
+  expect(drawsAnew(facts({ kind: "gif" }))).toBe(false);
+  expect(drawsAnew(facts({ kind: "webp", moving: true }))).toBe(false);
+  expect(drawsAnew(facts({ width: 1600, height: 1200, bytes: 200_000 }))).toBe(
+    false,
+  );
+  expect(drawsAnew(facts({ width: 1600, height: 1200, bytes: 900_000 }))).toBe(
+    true,
+  );
+  expect(drawsAnew(facts({ width: 3000, height: 200, bytes: 90_000 }))).toBe(
+    true,
+  );
+  expect(drawsAnew(facts({ width: 16_000, height: 12_000 }))).toBe(false);
+});
+
+it("tells a screenshot from a photo by its even areas", () => {
+  const side = 40;
+  const pixels = (value: (x: number, y: number) => number) =>
+    new Uint8ClampedArray(
+      Array.from({ length: side * side }, (_, i) => {
+        const v = value(i % side, Math.floor(i / side));
+        return [v, v, v, 255];
+      }).flat(),
+    );
+  expect(
+    isDrawn(
+      pixels((x) => (x % 10 ? 250 : 20)),
+      side,
+    ),
+  ).toBe(true);
+  expect(
+    isDrawn(
+      pixels((x, y) => (x * 37 + y * 91) % 251),
+      side,
+    ),
+  ).toBe(false);
+});
+
+it("lets a screenshot keep its pixels unless they cost too much", () => {
+  const [small, large, less] = [
+    { size: 700_000 },
+    { size: 4_000_000 },
+    { size: 500_000 },
+  ];
+  expect(bestDrawing(small, less)).toBe(small);
+  expect(bestDrawing(large, less)).toBe(less);
+  expect(bestDrawing(large, { size: 3_500_000 })).toBe(large);
+  expect(bestDrawing(large, null)).toBe(large);
+});
+
+it("keeps the original unless the new file gains something", () => {
+  expect(isWorthIt({ size: 990 }, { size: 1000 })).toBe(false);
+  expect(isWorthIt({ size: 500 }, { size: 1000 })).toBe(true);
+});

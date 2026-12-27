@@ -1,7 +1,8 @@
 /**
  * Files waiting to be sent with the next message. Each uploads to Switchboard
  * as soon as it is added, so sending is instant; the message then carries
- * the files' references.
+ * the files' references. Pictures and videos are made smaller before that, and
+ * lose where they were taken (smaller/), whatever size someone chooses.
  */
 import { useAttachments } from "@powerhousedao/reactor-browser";
 import { generateId } from "document-model";
@@ -15,20 +16,40 @@ import {
   isVideo,
   seedFileUrl,
 } from "./files.js";
+import type { Outcome, Size } from "./smaller/types.js";
 
 export type PendingUpload = {
   key: string;
   name: string;
   size: number;
   type: string;
+  /** What it was before it was made smaller. */
+  was?: number;
   /** A local preview of an image or a video. */
   previewUrl: string | null;
-  status: "uploading" | "done" | "error";
+  /** While "asks", its place can't be taken out, and someone has to decide. */
+  status: "making" | "uploading" | "asks" | "done" | "error";
   /** 0 to 1. */
   progress: number;
   attachment?: Attachment;
   error?: string;
+  /** What was asked for, and what it can be, if there is a choice. */
+  chosen?: Size;
+  sizes?: Size[];
+  /** The original is too large to be sent. */
+  originalTooLarge?: boolean;
+  /** Why it isn't smaller. */
+  note?: string;
 };
+
+/**
+ * Whether a file may be a picture or a video: then smaller/ looks into it.
+ * Browsers name no type for some of them, such as HEIC on a PC.
+ */
+export const mayBeMedia = ({ type }: Pick<File, "type">): boolean =>
+  type === "" ||
+  type === "application/octet-stream" ||
+  /^(image|video)\/(?!svg)/.test(type);
 
 function imageSize(
   url: string,
@@ -42,6 +63,72 @@ function imageSize(
   });
 }
 
+/** Switchboard refuses a file without a media type. */
+const typed = (file: File): File =>
+  file.type
+    ? file
+    : new File([file], file.name, { type: "application/octet-stream" });
+
+const tooLarge = (file: File, limit: number) =>
+  `${formatBytes(file.size)} is too large. The most here is ${formatBytes(limit)}.`;
+
+/** What the tray shows after a file was looked into, and what goes up: nothing while `file` is null. */
+export function whatNext(
+  file: File,
+  outcome: Outcome,
+  limit: number,
+): { change: Partial<PendingUpload>; file: File | null } {
+  const no = (error: string, sizes?: Size[]) => ({
+    change: { status: "error" as const, error, sizes },
+    file: null,
+  });
+  if (outcome.as === "no") return no(outcome.why, outcome.sizes);
+  const ready = typed(outcome.as === "ready" ? outcome.file : file);
+  if (ready.size > limit) return no(tooLarge(ready, limit));
+  if (outcome.as === "asks")
+    return { change: { status: "asks", sizes: [] }, file: null };
+  if (outcome.as === "other")
+    return { change: { sizes: [], chosen: undefined }, file: ready };
+  return {
+    change: {
+      name: ready.name,
+      size: ready.size,
+      type: ready.type,
+      was: ready.size < file.size * 0.95 ? file.size : undefined,
+      sizes: outcome.sizes,
+      note: outcome.note,
+    },
+    file: ready,
+  };
+}
+
+/** Null once nobody waits for it. */
+async function smaller(
+  file: File,
+  size: Size,
+  features: ChatFeatures,
+  signal: AbortSignal,
+  onProgress: (part: number) => void,
+): Promise<Outcome | null> {
+  try {
+    const { makeSmaller } = await import("./smaller/client.js");
+    return await makeSmaller(
+      {
+        file,
+        size,
+        limit: features.maxFileBytes,
+        blocked: features.blockedFileTypes,
+      },
+      { signal, onProgress },
+    );
+  } catch (error) {
+    if (signal.aborted) return null;
+    // Without it nothing takes the place out, so nothing is sent unasked.
+    console.warn("[power-chat] A file wasn't looked into:", error);
+    return { as: "asks" };
+  }
+}
+
 export function useUploads(
   serverId: string,
   features: ChatFeatures | null,
@@ -50,6 +137,8 @@ export function useUploads(
   const client = useAttachments();
   const [items, setItems] = useState<PendingUpload[]>([]);
   const aborts = useRef(new Map<string, AbortController>());
+  /** The files as they were picked, for another size. */
+  const originals = useRef(new Map<string, File>());
   // Previews that became a sent message's local copy stay alive.
   const kept = useRef(new Set<string>());
   const count = useRef(0);
@@ -65,27 +154,43 @@ export function useUploads(
     );
   }, []);
 
-  const start = useCallback(
-    async (key: string, file: File, previewUrl: string | null) => {
+  /** Puts another picture in the tray, and lets go of the one before. */
+  const show = useCallback((key: string, file: File) => {
+    const previewUrl = URL.createObjectURL(file);
+    setItems((list) =>
+      list.map((item) => {
+        if (item.key !== key) return item;
+        if (item.previewUrl && !kept.current.has(item.previewUrl))
+          URL.revokeObjectURL(item.previewUrl);
+        return { ...item, previewUrl };
+      }),
+    );
+    return previewUrl;
+  }, []);
+
+  const upload = useCallback(
+    async (key: string, file: File, controller: AbortController) => {
       if (!client) return;
-      const controller = new AbortController();
-      aborts.current.set(key, controller);
       try {
-        const size =
-          previewUrl && isImage(file.type) ? await imageSize(previewUrl) : null;
+        const image = isImage(file.type);
+        const previewUrl = image || isVideo(file.type) ? show(key, file) : null;
+        const size = image && previewUrl ? await imageSize(previewUrl) : null;
         const prepared = await client.preprocess(file, {
           documentId: serverId,
         });
         await client.upload(
           { preprocessed: prepared, signal: controller.signal },
           {
-            onProgress: (p) =>
-              update(key, {
-                progress: p.total ? Math.min(1, p.loaded / p.total) : 0,
-              }),
+            onProgress: (p) => {
+              if (!controller.signal.aborted)
+                update(key, {
+                  progress: p.total ? Math.min(1, p.loaded / p.total) : 0,
+                });
+            },
           },
         );
-        if (previewUrl && isImage(file.type)) {
+        if (controller.signal.aborted) return;
+        if (image && previewUrl) {
           seedFileUrl(prepared.ref, previewUrl);
           kept.current.add(previewUrl);
         }
@@ -111,11 +216,47 @@ export function useUploads(
               ? "Too large for this Switchboard"
               : "Upload failed",
         });
-      } finally {
-        aborts.current.delete(key);
       }
     },
-    [client, serverId, update],
+    [client, serverId, show, update],
+  );
+
+  /** Makes a file ready and uploads it; what was being done for it stops. */
+  const start = useCallback(
+    async (key: string, file: File, chosen: Size, as?: "it is") => {
+      if (!features) return;
+      aborts.current.get(key)?.abort();
+      const controller = new AbortController();
+      const { signal } = controller;
+      aborts.current.set(key, controller);
+      const limit = features.maxFileBytes;
+      let ready = typed(file);
+      if (mayBeMedia(file) && as !== "it is") {
+        update(key, {
+          status: "making",
+          progress: 0,
+          chosen,
+          error: undefined,
+          note: undefined,
+          was: undefined,
+          attachment: undefined,
+        });
+        const outcome = await smaller(file, chosen, features, signal, (part) =>
+          update(key, { progress: part }),
+        );
+        if (signal.aborted || !outcome) return;
+        const next = whatNext(file, outcome, limit);
+        update(key, next.change);
+        if (!next.file) return;
+        ready = next.file;
+      } else if (ready.size > limit) {
+        update(key, { status: "error", error: tooLarge(file, limit) });
+        return;
+      }
+      update(key, { status: "uploading", progress: 0 });
+      await upload(key, ready, controller);
+    },
+    [features, update, upload],
   );
 
   const add = useCallback(
@@ -136,18 +277,14 @@ export function useUploads(
           onError(`.${extension} files can't be sent here.`);
           continue;
         }
-        if (original.size > features.maxFileBytes) {
+        const isTooLarge = original.size > features.maxFileBytes;
+        if (isTooLarge && !mayBeMedia(original)) {
           onError(
             `${original.name} is larger than ${formatBytes(features.maxFileBytes)}.`,
           );
           continue;
         }
-        // Switchboard refuses a file without a media type.
-        const file = original.type
-          ? original
-          : new File([original], original.name, {
-              type: "application/octet-stream",
-            });
+        const file = original;
         const previewUrl =
           isImage(file.type) || isVideo(file.type)
             ? URL.createObjectURL(file)
@@ -160,21 +297,43 @@ export function useUploads(
             size: file.size,
             type: file.type,
             previewUrl,
-            status: "uploading",
+            status: mayBeMedia(file) ? "making" : "uploading",
             progress: 0,
+            originalTooLarge: isTooLarge,
           },
         });
       }
       if (fresh.length === 0) return;
       setItems((list) => [...list, ...fresh.map((f) => f.item)]);
-      for (const { item, file } of fresh)
-        void start(item.key, file, item.previewUrl);
+      for (const { item, file } of fresh) {
+        originals.current.set(item.key, file);
+        void start(item.key, file, "small");
+      }
     },
     [client, features, onError, start],
   );
 
+  /** Makes it anew in another size. */
+  const choose = useCallback(
+    (key: string, size: Size) => {
+      const file = originals.current.get(key);
+      if (file) void start(key, file, size);
+    },
+    [start],
+  );
+
+  /** Sends it with its place: someone said so. */
+  const sendAsIs = useCallback(
+    (key: string) => {
+      const file = originals.current.get(key);
+      if (file) void start(key, file, "original", "it is");
+    },
+    [start],
+  );
+
   const remove = useCallback((key: string) => {
     aborts.current.get(key)?.abort();
+    originals.current.delete(key);
     setItems((list) => {
       const item = list.find((i) => i.key === key);
       if (item?.previewUrl && !kept.current.has(item.previewUrl)) {
@@ -192,6 +351,7 @@ export function useUploads(
         URL.revokeObjectURL(item.previewUrl);
       }
     }
+    originals.current.clear();
     setItems([]);
     return done;
   }, [items]);
@@ -209,9 +369,13 @@ export function useUploads(
     add,
     remove,
     take,
+    choose,
+    sendAsIs,
     /** Whether the Switchboard and Connect can take files. */
     enabled: Boolean(client && features?.files),
+    making: items.some((i) => i.status === "making"),
     uploading: items.some((i) => i.status === "uploading"),
+    asking: items.some((i) => i.status === "asks"),
     ready: items.some((i) => i.status === "done"),
   };
 }

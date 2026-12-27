@@ -1,0 +1,191 @@
+/**
+ * Writes videos with a place in them, without a browser: the pictures are no
+ * pictures, but the files are real. Encoding, and that the result plays, only
+ * a real browser shows.
+ */
+import {
+  BufferSource,
+  BufferTarget,
+  EncodedAudioPacketSource,
+  EncodedPacket,
+  EncodedPacketSink,
+  EncodedVideoPacketSource,
+  Input,
+  MATROSKA,
+  MkvOutputFormat,
+  MovOutputFormat,
+  MP4,
+  Mp4OutputFormat,
+  Output,
+  QTFF,
+} from "mediabunny";
+import { expect, it } from "vitest";
+import { withoutWords } from "./nal.js";
+import { check, makeVideo, repack } from "./video.js";
+
+const latin = (text: string) =>
+  Uint8Array.from(text, (letter) => letter.charCodeAt(0));
+const PLACE = "+48.8584+002.2945/";
+/** A picture, and before it "free words" in which some cars put the place. */
+const unit = (...bytes: number[]) => [0, 0, 0, bytes.length, ...bytes];
+const WORDS = unit(6, 5, PLACE.length, ...latin(PLACE), 0x80);
+const PICTURE = unit(0x65, 1, 2, 3, 4);
+
+const AVC = Uint8Array.from([
+  ...[1, 0x42, 0xc0, 0x1e, 0xff, 0xe1, 0, 9],
+  ...[0x67, 0x42, 0xc0, 0x1e, 0xd9, 0, 0xa0, 0x47, 0xc0],
+  ...[1, 0, 4, 0x68, 0xce, 0x3c, 0x80],
+]);
+
+const FORMATS = {
+  mp4: () => new Mp4OutputFormat({ fastStart: false }),
+  mov: () => new MovOutputFormat({ fastStart: false }),
+  mkv: () => new MkvOutputFormat(),
+};
+
+async function film({
+  kind = "mp4",
+  seconds = 4,
+  sound = true,
+  name = "film",
+}: {
+  kind?: keyof typeof FORMATS;
+  seconds?: number;
+  sound?: boolean;
+  name?: string;
+} = {}): Promise<File> {
+  const output = new Output({
+    format: FORMATS[kind](),
+    target: new BufferTarget(),
+  });
+  output.setMetadataTags({
+    title: PLACE,
+    comment: PLACE,
+    ...(kind === "mkv"
+      ? {}
+      : { raw: { "©xyz": PLACE, "©mod": "Pixel 9", "©mak": "Google" } }),
+  });
+  const video = new EncodedVideoPacketSource("avc");
+  const audio = new EncodedAudioPacketSource("aac");
+  output.addVideoTrack(video, { rotation: 90, name: "Pixel 9" });
+  if (sound) output.addAudioTrack(audio, { name: "Pixel 9" });
+  await output.start();
+  for (let i = 0; i < seconds * 10; i++) {
+    const data = Uint8Array.from([...WORDS, ...PICTURE]);
+    await video.add(new EncodedPacket(data, "key", i / 10, 0.1), {
+      decoderConfig: {
+        codec: "avc1.42c01e",
+        codedWidth: 640,
+        codedHeight: 360,
+        description: AVC,
+      },
+    });
+    if (sound)
+      await audio.add(new EncodedPacket(latin("sound"), "key", i / 10, 0.1), {
+        decoderConfig: {
+          codec: "mp4a.40.2",
+          numberOfChannels: 2,
+          sampleRate: 48_000,
+          description: Uint8Array.from([0x11, 0x90]),
+        },
+      });
+  }
+  await output.finalize();
+  const type = { mp4: "video/mp4", mov: "video/quicktime", mkv: "" }[kind];
+  return new File([output.target.buffer!], `${name}.${kind}`, { type });
+}
+
+const textOf = async (blob: Blob) =>
+  new TextDecoder("latin1").decode(await blob.arrayBuffer());
+const open = async (blob: Blob) =>
+  new Input({
+    formats: [MP4, QTFF, MATROSKA],
+    source: new BufferSource(await blob.arrayBuffer()),
+  });
+const job = (file: File, limit = 8_000_000) => ({
+  file,
+  size: "small" as const,
+  limit,
+  blocked: [],
+});
+const quiet = () => undefined;
+
+it.each(["mp4", "mov", "mkv"] as const)(
+  "writes a video of kind %s anew without place, device and names",
+  async (kind) => {
+    const file = await film({ kind });
+    expect(await textOf(file)).toContain("48.8584");
+    expect(await textOf(file)).toContain("Pixel 9");
+    const made = await repack(file);
+    expect(made.container).toBe(kind);
+    const text = await textOf(made.blob);
+    expect(text).not.toContain("48.8584");
+    expect(text).not.toContain("Pixel 9");
+    expect(text).not.toContain("Google");
+    await check(made.blob, file);
+
+    const input = await open(made.blob);
+    const video = (await input.getPrimaryVideoTrack())!;
+    expect(await video.getRotation()).toBe(90);
+    expect(await input.getPrimaryAudioTrack()).not.toBeNull();
+    const first = await new EncodedPacketSink(video).getFirstPacket();
+    expect([...first!.data]).toEqual(PICTURE);
+  },
+);
+
+it("puts the index at the front, so it plays while it loads", async () => {
+  const file = await film();
+  const before = await textOf(file);
+  expect(before.indexOf("moov")).toBeGreaterThan(before.indexOf("mdat"));
+  const after = await textOf((await repack(file)).blob);
+  expect(after.indexOf("moov")).toBeLessThan(after.indexOf("mdat"));
+});
+
+it("doesn't take a result that is shorter, or has lost its sound", async () => {
+  const file = await film();
+  await expect(check(await film({ seconds: 3 }), file)).rejects.toThrow();
+  await expect(check(await film({ sound: false }), file)).rejects.toThrow();
+  await expect(check(await film(), file)).resolves.toBeUndefined();
+});
+
+it("sends the original without its place where nothing can be encoded", async () => {
+  const outcome = await makeVideo(job(await film({ kind: "mov" })), quiet);
+  if (outcome.as !== "ready") throw new Error(outcome.as);
+  expect(outcome.file.name).toBe("film.mp4");
+  expect(outcome.file.type).toBe("video/mp4");
+  expect(outcome.sizes).toEqual([]);
+  expect(await textOf(outcome.file)).not.toContain("48.8584");
+});
+
+it("asks before it sends a video that nobody can read or write anew", async () => {
+  const whole = await film();
+  const cut = new File([whole.slice(0, whole.size / 2)], "cut.mp4", {
+    type: "video/mp4",
+  });
+  expect(await makeVideo(job(cut), quiet)).toEqual({ as: "asks" });
+  // Its index is whole, and tells of pictures that aren't there any more.
+  const front = (await repack(whole)).blob;
+  const half = new File([front.slice(0, front.size * 0.7)], "half.mp4", {
+    type: "video/mp4",
+  });
+  expect(await makeVideo(job(half), quiet)).toEqual({ as: "asks" });
+});
+
+it("says how large it is when it doesn't fit", async () => {
+  const file = await film();
+  const outcome = await makeVideo(job(file, 1000), quiet);
+  expect(outcome).toMatchObject({ as: "no" });
+});
+
+it("keeps what a video needs, and takes only free words out", () => {
+  const timing = unit(6, 1, 1, 9, 0x80);
+  const data = Uint8Array.from([...timing, ...WORDS, ...PICTURE]);
+  expect([...withoutWords(data, "avc", 4)]).toEqual([...timing, ...PICTURE]);
+  const same = Uint8Array.from(PICTURE);
+  expect(withoutWords(same, "avc", 4)).toBe(same);
+  // HEVC has a longer head, and other numbers.
+  const hevc = [...unit(0x4e, 1, 5, 2, 7, 7, 0x80), ...unit(0x26, 1, 9)];
+  expect([...withoutWords(Uint8Array.from(hevc), "hevc", 4)]).toEqual(
+    unit(0x26, 1, 9),
+  );
+});

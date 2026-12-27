@@ -1,83 +1,202 @@
 /** The files waiting to go with the next message, above the composer. */
+import { useEffect, useRef, useState } from "react";
 import { formatBytes, isImage, isVideo } from "../lib/files.js";
+import type { Size } from "../lib/smaller/types.js";
 import type { PendingUpload } from "../lib/uploads.js";
 import { CloseIcon, FileIcon } from "./icons.js";
+
+const nameOf = (size: Size, item: PendingUpload): string => {
+  if (size === "original")
+    return item.originalTooLarge ? "Original, too large" : "Original";
+  if (size === "hd") return "HD, 1080p";
+  return isVideo(item.type) ? "Small, 720p" : "Smaller";
+};
+
+const percent = (part: number) => `${Math.round(part * 100)}%`;
+
+/** What is happening with a file, or its size. */
+export function stateOf(item: PendingUpload): string {
+  if (item.status === "making")
+    return `${item.chosen === "original" ? "Getting it ready" : "Making it smaller"}${item.progress > 0 ? `, ${percent(item.progress)}` : ""}`;
+  if (item.status === "uploading") return `Uploading ${percent(item.progress)}`;
+  return item.was
+    ? `${formatBytes(item.was)} → ${formatBytes(item.size)}`
+    : formatBytes(item.size);
+}
+
+/** What a screen reader hears: once for each step, not for each percent. */
+function heard(item: PendingUpload): string {
+  if (item.status === "making") return `${item.name}: making it smaller`;
+  if (item.status === "asks") return `${item.name}: ${ASKS}`;
+  if (item.status === "error") return `${item.name}: ${item.error}`;
+  if (item.status !== "done") return "";
+  const size = item.was
+    ? `${formatBytes(item.was)}, now ${formatBytes(item.size)}`
+    : formatBytes(item.size);
+  return `${item.name} is ready, ${size}${item.note ? `. ${item.note}` : ""}`;
+}
+
+/** Says what changed last. */
+function Spoken({ items }: { items: PendingUpload[] }) {
+  const said = useRef(new Map<string, string>());
+  const [words, setWords] = useState("");
+  useEffect(() => {
+    const fresh = items.flatMap((item) => {
+      const now = heard(item);
+      if (!now || said.current.get(item.key) === now) return [];
+      said.current.set(item.key, now);
+      return [now];
+    });
+    if (fresh.length > 0) setWords(fresh.join(". "));
+  }, [items]);
+  return (
+    <p role="status" className="sr-only">
+      {words}
+    </p>
+  );
+}
+
+const ASKS = "Where and with what this was taken can't be removed.";
+
+function Choice({
+  item,
+  onChoose,
+}: {
+  item: PendingUpload;
+  onChoose: (key: string, size: Size) => void;
+}) {
+  // While it is made, what it can be isn't known yet; the original always is.
+  const sizes: Size[] =
+    item.sizes ??
+    (item.status === "making" ? [item.chosen ?? "small", "original"] : []);
+  const all = [...new Set(sizes)];
+  if (all.length < 2 || !item.chosen) return null;
+  return (
+    <select
+      aria-label={`Size of ${item.name}`}
+      value={item.chosen}
+      onChange={(e) => onChoose(item.key, e.target.value as Size)}
+      className="mt-1 w-full rounded-md border border-[var(--pc-line)] bg-[var(--pc-rail)] px-1.5 py-1 text-[12.5px] text-[var(--pc-text)] outline-none focus:border-[var(--pc-amber)] max-md:min-h-11! max-md:text-base!"
+    >
+      {all.map((size) => (
+        <option
+          key={size}
+          value={size}
+          disabled={size === "original" && item.originalTooLarge}
+        >
+          {nameOf(size, item)}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 export function UploadTray({
   items,
   onRemove,
+  onChoose,
+  onSendAsIs,
 }: {
   items: PendingUpload[];
   onRemove: (key: string) => void;
+  /** Another size for a picture or a video. */
+  onChoose: (key: string, size: Size) => void;
+  /** Sends a file though it may say where it was taken. */
+  onSendAsIs: (key: string) => void;
 }) {
   return (
-    <ul
-      aria-label="Files to send"
-      className="pc-scroll flex gap-2.5 overflow-x-auto px-3 pb-2 pt-3"
-    >
-      {items.map((item) => (
-        <li key={item.key} className="relative w-[128px] shrink-0">
-          <div className="relative flex h-[104px] items-center justify-center overflow-hidden rounded-lg bg-[var(--pc-side)]">
-            {item.previewUrl && isImage(item.type) ? (
-              <img
-                src={item.previewUrl}
-                alt=""
-                className="h-full w-full object-cover"
-              />
-            ) : item.previewUrl && isVideo(item.type) ? (
-              <video
-                src={item.previewUrl}
-                muted
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <span className="text-[var(--pc-text-3)]">
-                <FileIcon size={36} />
-              </span>
-            )}
-            {item.status === "uploading" && (
-              <span
-                className="absolute inset-x-2 bottom-2 h-1.5 overflow-hidden rounded-full bg-black/40"
-                role="progressbar"
-                aria-label={`Uploading ${item.name}`}
-                aria-valuenow={Math.round(item.progress * 100)}
-                aria-valuemin={0}
-                aria-valuemax={100}
-              >
-                <span
-                  className="block h-full rounded-full bg-[var(--pc-amber)] transition-[width]"
-                  style={{ width: `${Math.max(4, item.progress * 100)}%` }}
+    <>
+      <Spoken items={items} />
+      <ul
+        aria-label="Files to send"
+        className="pc-scroll flex gap-2.5 overflow-x-auto px-3 pb-2 pt-3"
+      >
+        {items.map((item) => (
+          <li
+            key={item.key}
+            className={`relative shrink-0 ${item.chosen ? "w-[176px]" : "w-[128px]"}`}
+          >
+            <div className="relative flex h-[104px] items-center justify-center overflow-hidden rounded-lg bg-[var(--pc-side)]">
+              {item.previewUrl && isImage(item.type) ? (
+                <img
+                  src={item.previewUrl}
+                  alt=""
+                  className="h-full w-full object-cover"
                 />
-              </span>
+              ) : item.previewUrl && isVideo(item.type) ? (
+                <video
+                  src={item.previewUrl}
+                  muted
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <span className="text-[var(--pc-text-3)]">
+                  <FileIcon size={36} />
+                </span>
+              )}
+              {(item.status === "uploading" || item.status === "making") && (
+                <span
+                  className="absolute inset-x-2 bottom-2 h-1.5 overflow-hidden rounded-full bg-black/40"
+                  role="progressbar"
+                  aria-label={`${item.status === "making" ? "Making smaller:" : "Uploading"} ${item.name}`}
+                  aria-valuenow={Math.round(item.progress * 100)}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <span
+                    className="block h-full rounded-full bg-[var(--pc-amber)] transition-[width]"
+                    style={{ width: `${Math.max(4, item.progress * 100)}%` }}
+                  />
+                </span>
+              )}
+              {item.status === "asks" && (
+                <span className="absolute inset-0 flex items-center justify-center bg-black/75 px-2.5 text-center text-[12.5px] font-medium text-white">
+                  {ASKS}
+                </span>
+              )}
+              {item.status === "error" && (
+                <span className="absolute inset-0 flex items-center justify-center bg-[#2a0a10]/80 px-2 text-center text-[12px] font-medium text-[#ffb3c0]">
+                  {item.error}
+                </span>
+              )}
+            </div>
+            <p
+              className="mt-1 truncate text-[12.5px] text-[var(--pc-text)]"
+              title={item.name}
+            >
+              {item.name}
+            </p>
+            <p className="text-[11.5px] tabular-nums text-[var(--pc-text-3)]">
+              {stateOf(item)}
+            </p>
+            {item.note && (
+              <p className="text-[11.5px] text-[var(--pc-text-2)]">
+                {item.note}
+              </p>
             )}
-            {item.status === "error" && (
-              <span className="absolute inset-0 flex items-center justify-center bg-[#2a0a10]/80 px-2 text-center text-[12px] font-medium text-[#ffb3c0]">
-                {item.error}
-              </span>
+            {item.status === "asks" ? (
+              <button
+                type="button"
+                onClick={() => onSendAsIs(item.key)}
+                className="mt-1 w-full rounded-md border border-[var(--pc-line)] px-1.5 py-1 text-[12.5px] font-medium text-[var(--pc-text)] hover:border-[var(--pc-amber)] max-md:min-h-11!"
+              >
+                Send it anyway
+              </button>
+            ) : (
+              <Choice item={item} onChoose={onChoose} />
             )}
-          </div>
-          <p
-            className="mt-1 truncate text-[12.5px] text-[var(--pc-text)]"
-            title={item.name}
-          >
-            {item.name}
-          </p>
-          <p className="text-[11.5px] text-[var(--pc-text-3)]">
-            {item.status === "uploading"
-              ? `Uploading ${Math.round(item.progress * 100)}%`
-              : formatBytes(item.size)}
-          </p>
-          <button
-            type="button"
-            onClick={() => onRemove(item.key)}
-            aria-label={`Remove ${item.name}`}
-            title="Remove"
-            className="absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full border border-[var(--pc-line)] bg-[var(--pc-side)] text-[var(--pc-text-2)] shadow hover:text-[var(--pc-danger)]"
-          >
-            <CloseIcon size={13} />
-          </button>
-        </li>
-      ))}
-    </ul>
+            <button
+              type="button"
+              onClick={() => onRemove(item.key)}
+              aria-label={`Remove ${item.name}`}
+              title="Remove"
+              className="absolute -right-1.5 -top-1.5 flex h-6 w-6 items-center justify-center rounded-full border border-[var(--pc-line)] bg-[var(--pc-side)] text-[var(--pc-text-2)] shadow hover:text-[var(--pc-danger)]"
+            >
+              <CloseIcon size={13} />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
