@@ -59,6 +59,19 @@ describe("files in the app", () => {
     await load("one more");
     expect(await good(shown)).toBe("gone");
   });
+
+  it("keeps few large ones", async () => {
+    const photo = new Uint8Array(40 * 1024 * 1024);
+    const load = (name: string) =>
+      fileUrl(name, () => Promise.resolve(new Blob([photo])));
+    const first = await load("photo 1");
+    const second = await load("photo 2");
+    await load("photo 3");
+    // The address is taken back a moment later.
+    await new Promise((resolve) => setTimeout(resolve));
+    await expect(fetch(first)).rejects.toThrow();
+    expect((await fetch(second)).ok).toBe(true);
+  });
 });
 
 describe("a file name in two parts", () => {
