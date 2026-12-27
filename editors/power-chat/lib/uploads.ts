@@ -142,8 +142,10 @@ export function useUploads(
   // Previews that became a sent message's local copy stay alive.
   const kept = useRef(new Set<string>());
   const count = useRef(0);
+  const latest = useRef(items);
   useEffect(() => {
     count.current = items.length;
+    latest.current = items;
   }, [items]);
   // Only this page has them, also those that are up and wait to be sent.
   useUnsaved(items.length > 0);
@@ -356,11 +358,16 @@ export function useUploads(
     return done;
   }, [items]);
 
-  // Leaving the channel cancels uploads in flight.
+  // Leaving the channel cancels uploads in flight, and lets go of previews: a
+  // smaller video lies in memory as long as its preview does.
   useEffect(() => {
     const running = aborts.current;
+    const sent = kept.current;
     return () => {
       for (const controller of running.values()) controller.abort();
+      for (const { previewUrl } of latest.current)
+        if (previewUrl && !sent.has(previewUrl))
+          URL.revokeObjectURL(previewUrl);
     };
   }, []);
 
