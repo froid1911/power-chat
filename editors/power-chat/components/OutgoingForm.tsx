@@ -8,6 +8,7 @@ import type {
 } from "../lib/services-api.js";
 import { freeWord, MAX_WORD, wordOf, wordProblem } from "../lib/bot-names.js";
 import { MAX_PURPOSE, peopleAmong } from "../lib/bots.js";
+import type { GuideId } from "../lib/connect-guide.js";
 import { AVATAR_COLORS } from "../lib/identity.js";
 import { nameProblem, shortWallet } from "../lib/names.js";
 import { addressProblem, hostIn, MAX_ADDRESS, WHO } from "../lib/outgoing.js";
@@ -34,6 +35,8 @@ export function OutgoingForm({
   settings: { webhooks, provesPeople, hasPublicAddress, keepsPurpose },
   webhook,
   busy,
+  guide,
+  onGuide,
   onSave,
   onCancel,
 }: {
@@ -43,6 +46,9 @@ export function OutgoingForm({
   /** Null for a new one. */
   webhook: OutgoingWebhook | null;
   busy: boolean;
+  /** Which way of connecting a service is explained. */
+  guide: GuideId;
+  onGuide: (guide: GuideId) => void;
   onSave: (input: OutgoingInput) => void;
   onCancel: () => void;
 }) {
@@ -181,14 +187,15 @@ export function OutgoingForm({
               className={inputClass}
               value={purpose}
               maxLength={MAX_PURPOSE}
-              placeholder="Starts agents that work on our code"
+              placeholder="Looks up orders in our shop"
               autoComplete="off"
               aria-describedby={`${ids}-purpose`}
               onChange={(e) => setPurpose(e.target.value)}
             />
           </Field>
           <Hint id={`${ids}-purpose`}>
-            One line. Everyone sees it on the bot's card.
+            What people can ask it, in one line. Everyone sees it on the bot's
+            card.
           </Hint>
         </>
       )}
@@ -284,10 +291,14 @@ export function OutgoingForm({
         // Its address is only known once the other end is set up.
         <div className="mb-4">
           <OutgoingGuide
-            word={word || "fleet"}
-            hasSecret={!!secret}
-            answers={answers && hasPublicAddress}
-            then="paste it below as the address"
+            now={{
+              word: word || "fleet",
+              hasSecret: !!secret && !badSecret,
+              answers: answers && hasPublicAddress,
+              at: "form",
+            }}
+            guide={guide}
+            onGuide={onGuide}
           />
         </div>
       )}
@@ -303,7 +314,7 @@ export function OutgoingForm({
           ) : webhook ? (
             `It goes to ${webhook.host}, and can't be shown again. Leave this empty to keep it.`
           ) : (
-            "The one that your service gives you, there often called a webhook URL. It is kept like a password: nobody sees it here again."
+            "Where the messages go: the web address of your service, often called a webhook URL there. It is kept like a password: nobody sees it here again."
           )
         }
         value={address}
@@ -319,7 +330,7 @@ export function OutgoingForm({
             ? "One is set, and can't be shown again. Leave this empty to keep it."
             : drops && !secret
               ? "The one that is set goes away when you save."
-              : "With one, each message is signed, and the service can tell that it comes from here. Enter the same one there."
+              : "A password that only this chat and your service know. With it, each message is signed, so the service can check that it comes from here. Enter the same one there. Not every service can check it: the guide above says which."
         }
         value={secret}
         problem={badSecret}
@@ -393,7 +404,7 @@ export function OutgoingForm({
       <div className="mb-5">
         <Setting
           title="Answers"
-          hint="The service gets an address with each message, over which it can reply to that message: up to 30 times within 7 days."
+          hint="What the service sends back appears as a reply to the message. It gets an address for that with each one, good for 30 answers within 7 days. Switch this off if it only has to do something."
         >
           <Switch label="Answers" checked={answers} onChange={setAnswers} />
         </Setting>

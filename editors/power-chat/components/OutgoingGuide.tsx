@@ -1,102 +1,154 @@
-/** How to have t3code take the messages of an outgoing webhook. */
-import type { ReactNode } from "react";
-import { T3_DUPLICATE_KEY, T3_FILTER, t3Prompt } from "../lib/outgoing.js";
+/** How to connect a service to a bot, for the kind of service one chooses. */
+import { type KeyboardEvent, useId } from "react";
+import {
+  GUIDE_IDS,
+  type GuideId,
+  GUIDES,
+  partsOf,
+  type Situation,
+  type Step,
+} from "../lib/connect-guide.js";
 import { CopyButton } from "./CopyButton.js";
 
-function Copied({ text, describe }: { text: string; describe: string }) {
-  return (
-    <div className="my-1.5 flex flex-wrap items-center gap-1 rounded-lg border border-[var(--pc-line)] bg-[var(--pc-rail)] py-1.5 pr-1.5 pl-3">
-      <code className="min-w-0 flex-1 basis-48 font-[family-name:var(--pc-mono)] text-[12.5px] whitespace-pre-wrap text-[var(--pc-text)] [font-variant-ligatures:none] [overflow-wrap:anywhere]">
-        {text}
+const CODE =
+  "font-[family-name:var(--pc-mono)] text-[12.5px] text-[var(--pc-text)] [font-variant-ligatures:none]";
+
+const STEPS: Partial<Record<string, number>> = {
+  ArrowRight: 1,
+  ArrowDown: 1,
+  ArrowLeft: -1,
+  ArrowUp: -1,
+};
+
+function Said({ text }: { text: string }) {
+  return partsOf(text).map((part, i) =>
+    part.is === "name" ? (
+      <b key={i} className="font-semibold text-[var(--pc-text)]">
+        {part.text}
+      </b>
+    ) : part.is === "code" ? (
+      <code key={i} className={`${CODE} [overflow-wrap:anywhere]`}>
+        {part.text}
       </code>
-      <CopyButton text={text} describe={describe} />
+    ) : (
+      part.text
+    ),
+  );
+}
+
+/** Long lines and long programs scroll in here, and not the page. */
+function Copied({ text, what }: NonNullable<Step["code"]>) {
+  const label = `Copy ${what}`;
+  return (
+    <div className="my-1.5 overflow-hidden rounded-lg border border-[var(--pc-line)] bg-[var(--pc-rail)]">
+      <pre
+        // Only what can take the focus scrolls with the keyboard.
+        tabIndex={0}
+        role="group"
+        aria-label={what}
+        className={`pc-scroll max-h-72 overflow-auto px-3 py-2 leading-[1.5] ${CODE} ${text.trimEnd().split("\n").length > 3 ? "whitespace-pre" : "whitespace-pre-wrap [overflow-wrap:anywhere]"}`}
+      >
+        {text}
+      </pre>
+      <div className="border-t border-[var(--pc-line)] px-1 py-0.5">
+        <CopyButton text={text} describe={label}>
+          {label}
+        </CopyButton>
+      </div>
     </div>
   );
 }
 
-const Named = ({ children }: { children: ReactNode }) => (
-  <b className="font-semibold text-[var(--pc-text)]">{children}</b>
-);
-
 export function OutgoingGuide({
-  word,
-  hasSecret,
-  answers,
+  now,
   first = false,
-  then,
+  guide,
+  onGuide,
 }: {
-  word: string;
-  hasSecret: boolean;
-  /** Whether answers can come back. */
-  answers: boolean;
-  /** Open to begin with: the webhook was just made. */
+  now: Situation;
+  /** Open to begin with: the bot was just made. */
   first?: boolean;
-  /** What to do with the URL that t3code shows. */
-  then: string;
+  guide: GuideId;
+  onGuide: (guide: GuideId) => void;
 }) {
+  const id = useId();
+  const tabOf = (one: GuideId) => `${id}-${one}`;
+  const { before, steps, after } = GUIDES[guide].guide(now);
+  const onKeyDown = (e: KeyboardEvent) => {
+    const { length } = GUIDE_IDS;
+    const by = STEPS[e.key];
+    const to =
+      e.key === "Home"
+        ? 0
+        : e.key === "End"
+          ? length - 1
+          : by && (GUIDE_IDS.indexOf(guide) + by + length) % length;
+    if (to === undefined) return;
+    e.preventDefault();
+    onGuide(GUIDE_IDS[to]);
+    document.getElementById(tabOf(GUIDE_IDS[to]))?.focus();
+  };
   return (
     <details open={first || undefined}>
       <summary className="cursor-pointer text-[15px] font-semibold pointer-coarse:py-3">
-        How to connect t3code
+        How to connect your service
       </summary>
-      <ol className="mt-2 list-decimal space-y-2 pl-5 text-[13.5px] leading-5 text-[var(--pc-text-2)]">
-        <li>
-          In t3code, open <Named>Settings</Named>, then{" "}
-          <Named>Scheduled tasks</Named>, and make a new task. As its schedule
-          choose <Named>On webhook</Named>.
-        </li>
-        <li>
-          Paste this as the prompt:
-          <Copied text={t3Prompt(answers)} describe="Copy the prompt" />
-          {!answers &&
-            "It asks for no answer, because answers are off or don't work here yet."}
-        </li>
-        <li>
-          Choose where it works: <Named>New thread each run</Named> gives each
-          message a thread of its own. <Named>One thread</Named>, continuing the
-          conversation, is for one agent that directs the others.
-        </li>
-        <li>
-          As <Named>Duplicate request key</Named> enter this, so that nothing
-          runs twice:
-          <Copied
-            text={T3_DUPLICATE_KEY}
-            describe="Copy the duplicate request key"
-          />
-        </li>
-        <li>
-          {hasSecret ? (
-            <>
-              Switch on <Named>Require signature</Named> and enter the same
-              secret as here. The header stays{" "}
-              <Named>x-hub-signature-256</Named>.
-            </>
-          ) : (
-            <>
-              Better with a secret: set one here, then switch on{" "}
-              <Named>Require signature</Named> there and enter the same one. The
-              header stays <Named>x-hub-signature-256</Named>.
-            </>
-          )}
-        </li>
-        <li>
-          Under <Named>Filters</Named> add one: <Named>{T3_FILTER.path}</Named>{" "}
-          equals <Named>{T3_FILTER.value}</Named>. Without it, a test from here
-          starts an agent, too.
-        </li>
-        <li>
-          Save the task. Only then t3code shows its URL: copy it, and {then}.
-        </li>
-        <li>
-          Send a test from here to see that it arrives. Then write{" "}
-          <Named>@{word}</Named> and what you want in one of its channels.
-        </li>
-      </ol>
-      <p className="mt-2 text-[12.5px] leading-[1.45] text-[var(--pc-text-2)]">
-        The URL has to be reachable from this Switchboard over https. For a
-        t3code on the same machine or network, whoever runs the Switchboard
-        names its host in POWER_CHAT_WEBHOOK_HOSTS.
+      <p id={`${id}-asks`} className="mt-2 text-[13.5px]">
+        What do you want to connect?
       </p>
+      <div
+        role="tablist"
+        aria-labelledby={`${id}-asks`}
+        className="mt-2 flex flex-wrap gap-2"
+        onKeyDown={onKeyDown}
+      >
+        {GUIDE_IDS.map((one) => (
+          <button
+            key={one}
+            id={tabOf(one)}
+            type="button"
+            role="tab"
+            aria-selected={one === guide}
+            aria-controls={`${id}-guide`}
+            tabIndex={one === guide ? 0 : -1}
+            onClick={() => onGuide(one)}
+            className={`rounded-lg border px-3 py-1.5 text-[14px] pointer-coarse:min-h-11 ${
+              one === guide
+                ? "border-[var(--pc-amber)] text-[var(--pc-text)]"
+                : "border-[var(--pc-line)] text-[var(--pc-text-2)] hover:text-[var(--pc-text)]"
+            }`}
+          >
+            {GUIDES[one].label}
+          </button>
+        ))}
+      </div>
+      <div
+        id={`${id}-guide`}
+        role="tabpanel"
+        aria-labelledby={tabOf(guide)}
+        className="mt-3 text-[13.5px] leading-5 text-[var(--pc-text-2)]"
+      >
+        {before && (
+          <p className="mb-2">
+            <Said text={before} />
+          </p>
+        )}
+        <ol className="list-decimal space-y-2 pl-5">
+          {steps.map(({ say, code, more }, i) => (
+            // Another guide's step has nothing in common with this one.
+            <li key={`${guide}-${i}`}>
+              <Said text={say} />
+              {code && <Copied {...code} />}
+              {more && <Said text={more} />}
+            </li>
+          ))}
+        </ol>
+        {after && (
+          <p className="mt-3 text-[12.5px] leading-[1.45]">
+            <Said text={after} />
+          </p>
+        )}
+      </div>
     </details>
   );
 }

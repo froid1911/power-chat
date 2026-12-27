@@ -3,7 +3,7 @@ import {
   T3_DUPLICATE_KEY,
   T3_FILTER,
   t3Prompt,
-} from "../../editors/power-chat/lib/outgoing.js";
+} from "../../editors/power-chat/lib/connect-guide.js";
 import { deliveryIdOf } from "./outgoing-bodies.js";
 import { EXAMPLES, OLD_MESSAGE } from "./outgoing-examples.js";
 import { ANN, setUp } from "./outgoing-stand-in.js";
