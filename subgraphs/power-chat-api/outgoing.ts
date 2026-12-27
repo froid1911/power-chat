@@ -677,9 +677,7 @@ export class Outgoing {
         mayUse:
           canPostIn(state, actor, channelId) && maySend(row, actor, proved),
         ownerName: makerOf(row, state),
-        readsAlong: (await this.reading.readsIn(row, state)).includes(
-          channelId,
-        ),
+        readsAlong: (await this.reading.onIn(row, state)).includes(channelId),
       });
     }
     return found;
@@ -753,7 +751,7 @@ export class Outgoing {
         who: row.who,
         readsAlongIn:
           away === null
-            ? (await this.reading.readsIn(row, state)).filter((id) =>
+            ? (await this.reading.onIn(row, state)).filter((id) =>
                 open.includes(id),
               )
             : [],

@@ -172,12 +172,12 @@ export async function endEvent(
     .execute();
 }
 
-/** Ends all that waits for a service, or only what is from one channel. */
+/** Ends all that waits for a service, or only one kind, or from one channel. */
 export async function endWaiting(
   db: Db,
   webhookId: string,
   why: { sure: string; unclear: string },
-  channelId?: string,
+  only: Partial<Pick<ServiceEventRow, "event" | "channel_id">> = {},
 ): Promise<void> {
   await db
     .updateTable("service_events")
@@ -192,9 +192,7 @@ export async function endWaiting(
     }))
     .where("webhook_id", "=", webhookId)
     .where("result", "=", "WAITING")
-    .$if(channelId !== undefined, (query) =>
-      query.where("channel_id", "=", channelId!),
-    )
+    .where((eb) => eb.and(only))
     .execute();
 }
 

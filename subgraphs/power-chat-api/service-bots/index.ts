@@ -66,7 +66,7 @@ export class ServiceBots {
     private readonly isOn: () => boolean,
     answering: Answering,
     private readonly parts: PullingParts & {
-      readonly reading: Pick<ReadingAlong, "readAgain" | "readsIn">;
+      readonly reading: Pick<ReadingAlong, "readAgain" | "onIn">;
     },
   ) {
     this.writing = new ServiceWriting(deps, answering);
@@ -85,7 +85,7 @@ export class ServiceBots {
       if (isNo(may)) return refusal(may);
       const { state } = may;
       await this.parts.reading.readAgain();
-      const reads = await this.parts.reading.readsIn(row, state);
+      const reads = await this.parts.reading.onIn(row, state);
       const closed = [...quietIn(row), ...turnedPrivate(row, state)];
       const channels = channelsOf(row, state).map((id) => ({
         id,

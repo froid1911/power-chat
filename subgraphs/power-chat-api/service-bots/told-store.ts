@@ -1,19 +1,20 @@
 /**
- * In which channels a service reads along, and what those channels were told
- * of it. A row is there only while its owner wants it, or while the channel
- * has still to hear that it ended.
+ * What a service gets from which channels beside its orders, and what those
+ * channels were told of it. A row is there only while its owner wants it, or
+ * while the channel has still to hear that it ended.
  *
- * | State    | It reads | Its note in the channel                          |
+ * | State    | It gets  | Its note in the channel                          |
  * |----------|----------|--------------------------------------------------|
- * | STARTING | no       | that it reads along has still to be written      |
- * | ON       | yes      | is there, and only what came after it is read    |
+ * | STARTING | no       | that it gets something has still to be written   |
+ * | ON       | yes      | is there, and only what came after it goes out   |
  * | STOPPING | no       | that it doesn't any more has still to be written |
  * | RESTING  | no       | says that it doesn't, until it can go on again   |
  *
- * So whenever a server stops, no channel is read that wasn't told so. 1.18
- * doesn't know this table, and reads nothing along.
+ * So whenever a server stops, nothing goes out from a channel that wasn't told
+ * so. 1.18 doesn't know these tables, and lets a service read nothing along.
  */
 import type { Kysely } from "kysely";
+import type { EventKind } from "../outgoing-bodies.js";
 import type { OutgoingDB } from "../outgoing-store.js";
 import { endWaiting } from "./events-store.js";
 
@@ -27,34 +28,48 @@ export type WhyNot =
   | "CHANNEL_GONE"
   | "QUIET"
   | "TURNED_PRIVATE"
-  | "DELETED";
+  | "DELETED"
+  | "NO_ADDRESS";
 
-export interface ReadingDB {
-  service_reading: {
-    webhook_id: string;
-    channel_id: string;
-    server_id: string;
-    state: "STARTING" | "ON" | "STOPPING" | "RESTING";
-    /** The owner who switched it on: it ends with another one. */
-    by_id: string;
-    /** Whether the channel was private then: it ends when it becomes so. */
-    was_private: boolean;
-    /** Where the channel was told that its messages go; empty: a program. */
-    goes_to: string;
-    /** While ON: only messages from then on are read. */
-    since: string | null;
-    /** Of the note that is to be written, by chance as all of them. */
-    note_id: string;
-    why: WhyNot | null;
-  };
+export type ToldRow = {
+  webhook_id: string;
+  channel_id: string;
+  server_id: string;
+  state: "STARTING" | "ON" | "STOPPING" | "RESTING";
+  /** The owner who switched it on: it ends with another one. */
+  by_id: string;
+  /** Whether the channel was private then: it ends when it becomes so. */
+  was_private: boolean;
+  /** Where the channel was told that it goes; empty: a program. */
+  goes_to: string;
+  /** While ON: only what comes from then on goes out. */
+  since: string | null;
+  /** Of the note that is to be written, by chance as all of them. */
+  note_id: string;
+  why: WhyNot | null;
+};
+
+export interface ToldDB {
+  /** All that people write in a channel: see reading.ts. */
+  service_reading: ToldRow;
+  /** What arrives at a bot's own address: see passing.ts. */
+  service_passing: ToldRow;
 }
+export type ToldTable = keyof ToldDB;
+
+/** What waits, for each table. */
+const EVENTS = {
+  service_reading: "channel_message",
+  service_passing: "trigger",
+} as const satisfies Record<ToldTable, EventKind>;
 
 type Db = Kysely<OutgoingDB>;
-export type ReadingRow = ReadingDB["service_reading"];
+/** They are alike, and a query is written for one. */
+const of = (table: ToldTable) => table as "service_reading";
 
-export async function setUpReading(db: Db): Promise<void> {
+export async function setUpTold(db: Db, table: ToldTable): Promise<void> {
   await db.schema
-    .createTable("service_reading")
+    .createTable(table)
     .ifNotExists()
     .addColumn("webhook_id", "varchar(64)", (col) => col.notNull())
     .addColumn("channel_id", "varchar(255)", (col) => col.notNull())
@@ -66,31 +81,29 @@ export async function setUpReading(db: Db): Promise<void> {
     .addColumn("since", "varchar(32)")
     .addColumn("note_id", "varchar(64)", (col) => col.notNull())
     .addColumn("why", "varchar(16)")
-    .addPrimaryKeyConstraint("service_reading_key", [
-      "webhook_id",
-      "channel_id",
-    ])
+    .addPrimaryKeyConstraint(`${table}_key`, ["webhook_id", "channel_id"])
     .execute();
 }
 
 /** All there is: a few rows for each chat that has any. */
-export function allReading(db: Db): Promise<ReadingRow[]> {
+export function allTold(db: Db, table: ToldTable): Promise<ToldRow[]> {
   return db
-    .selectFrom("service_reading")
+    .selectFrom(of(table))
     .selectAll()
     .orderBy("webhook_id")
     .orderBy("channel_id")
     .execute();
 }
 
-type Place = Pick<ReadingRow, "webhook_id" | "channel_id">;
+type Place = Pick<ToldRow, "webhook_id" | "channel_id">;
 
-export function readingIn(
+export function toldIn(
   db: Db,
+  table: ToldTable,
   { webhook_id, channel_id }: Place,
-): Promise<ReadingRow | undefined> {
+): Promise<ToldRow | undefined> {
   return db
-    .selectFrom("service_reading")
+    .selectFrom(of(table))
     .selectAll()
     .where("webhook_id", "=", webhook_id)
     .where("channel_id", "=", channel_id)
@@ -98,9 +111,13 @@ export function readingIn(
 }
 
 /** Switches one on that isn't there, or whose end is still to be told. */
-export async function beginReading(db: Db, row: ReadingRow): Promise<void> {
+export async function beginTold(
+  db: Db,
+  table: ToldTable,
+  row: ToldRow,
+): Promise<void> {
   await db
-    .insertInto("service_reading")
+    .insertInto(of(table))
     .values(row)
     .onConflict((oc) =>
       oc.columns(["webhook_id", "channel_id"]).doUpdateSet(row),
@@ -113,17 +130,18 @@ export async function beginReading(db: Db, row: ReadingRow): Promise<void> {
  * when it isn't in that state any more. Where it stops reading, what waits
  * from there ends in the same moment, whether the channel was told or not.
  */
-export async function moveReading(
+export async function moveTold(
   db: Db,
-  seen: ReadingRow,
-  to: Partial<Omit<ReadingRow, "webhook_id" | "channel_id">> | null,
+  table: ToldTable,
+  seen: ToldRow,
+  to: Partial<Omit<ToldRow, "webhook_id" | "channel_id">> | null,
   why?: { sure: string; unclear: string },
 ): Promise<boolean> {
   const { webhook_id, channel_id, state, note_id } = seen;
   return db.transaction().execute(async (trx) => {
     const moved = to
       ? await trx
-          .updateTable("service_reading")
+          .updateTable(of(table))
           .set(to)
           .where("webhook_id", "=", webhook_id)
           .where("channel_id", "=", channel_id)
@@ -132,32 +150,34 @@ export async function moveReading(
           .returning("state")
           .executeTakeFirst()
       : await trx
-          .deleteFrom("service_reading")
+          .deleteFrom(of(table))
           .where("webhook_id", "=", webhook_id)
           .where("channel_id", "=", channel_id)
           .where("state", "=", state)
           .where("note_id", "=", note_id)
           .returning("state")
           .executeTakeFirst();
-    if (moved && why) await endWaiting(trx, webhook_id, why, channel_id);
+    if (moved && why)
+      await endWaiting(trx, webhook_id, why, {
+        event: EVENTS[table],
+        channel_id,
+      });
     return moved !== undefined;
   });
 }
 
-export async function removeReadingOf(
+export async function removeToldOf(
   db: Db,
+  table: ToldTable,
   webhookId: string,
 ): Promise<void> {
-  await db
-    .deleteFrom("service_reading")
-    .where("webhook_id", "=", webhookId)
-    .execute();
+  await db.deleteFrom(of(table)).where("webhook_id", "=", webhookId).execute();
 }
 
 /** What belongs to services that are gone, such as those 1.18 deleted. */
-export async function forgetLostReading(db: Db): Promise<void> {
+export async function forgetLostTold(db: Db, table: ToldTable): Promise<void> {
   await db
-    .deleteFrom("service_reading")
+    .deleteFrom(of(table))
     .where("webhook_id", "not in", (eb) =>
       eb.selectFrom("outgoing_webhooks").select("id"),
     )
