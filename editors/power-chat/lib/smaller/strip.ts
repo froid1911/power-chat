@@ -38,13 +38,20 @@ export function kindOf(head: Uint8Array): Kind | null {
   return /^(moov|mdat|wide|free|skip)$/.test(box) ? "video" : null;
 }
 
-export type Stripped = {
+type Parts = {
   parts: Uint8Array<ArrayBuffer>[];
   /** As it is stored, before it is turned. */
   width: number;
   height: number;
   /** It has more than one frame. */
   moving: boolean;
+};
+export type Stripped = Omit<Parts, "parts"> & {
+  /**
+   * In one piece: Firefox knows a picture by the first piece of a file, and
+   * doesn't open one that begins with two bytes.
+   */
+  bytes: Uint8Array<ArrayBuffer>;
 };
 
 export class CannotStrip extends Error {}
@@ -98,7 +105,7 @@ function join(...parts: Uint8Array[]): Bytes {
 
 const EXIF = "Exif\0\0";
 
-function stripJpeg(bytes: Bytes): Stripped {
+function stripJpeg(bytes: Bytes): Parts {
   const view = viewOf(bytes);
   const parts: Bytes[] = [];
   let turn = 1;
@@ -183,7 +190,7 @@ const PNG_KEPT = new Set(
   ).split(" "),
 );
 
-function stripPng(bytes: Bytes): Stripped {
+function stripPng(bytes: Bytes): Parts {
   const view = viewOf(bytes);
   const parts: Bytes[] = [bytes.subarray(0, 8)];
   let moving = false;
@@ -226,7 +233,7 @@ const WEBP_KEPT = new Set([
   "ICCP",
 ]);
 
-function stripWebp(bytes: Bytes): Stripped {
+function stripWebp(bytes: Bytes): Parts {
   const view = viewOf(bytes);
   const chunks: Bytes[] = [];
   let width = 0;
@@ -285,7 +292,7 @@ function stripWebp(bytes: Bytes): Stripped {
   return { parts: [head, ...chunks], width, height, moving };
 }
 
-function stripGif(bytes: Bytes): Stripped {
+function stripGif(bytes: Bytes): Parts {
   const view = viewOf(bytes);
   /** Behind the small blocks that begin here. */
   const past = (from: number): number => {
@@ -329,25 +336,30 @@ function stripGif(bytes: Bytes): Stripped {
   };
 }
 
+function partsOf(kind: Kind, bytes: Bytes): Parts {
+  if (kind === "jpeg") return stripJpeg(bytes);
+  if (kind === "png") return stripPng(bytes);
+  if (kind === "webp") return stripWebp(bytes);
+  if (kind === "gif") return stripGif(bytes);
+  if (kind !== "bmp") return broken();
+  const view = viewOf(bytes);
+  return {
+    // There is no room in it for anything but the picture.
+    parts: [bytes],
+    width: Math.abs(view.getInt32(18, true)),
+    height: Math.abs(view.getInt32(22, true)),
+    moving: false,
+  };
+}
+
 /** The picture without what it says about its place and device. Throws if that can't be done. */
 export function strip(kind: Kind, bytes: Bytes): Stripped {
   try {
-    if (kind === "jpeg") return stripJpeg(bytes);
-    if (kind === "png") return stripPng(bytes);
-    if (kind === "webp") return stripWebp(bytes);
-    if (kind === "gif") return stripGif(bytes);
-    if (kind === "bmp") {
-      const view = viewOf(bytes);
-      return {
-        // There is no room in it for anything but the picture.
-        parts: [bytes],
-        width: Math.abs(view.getInt32(18, true)),
-        height: Math.abs(view.getInt32(22, true)),
-        moving: false,
-      };
-    }
+    const { parts, ...facts } = partsOf(kind, bytes);
+    return { ...facts, bytes: join(...parts) };
   } catch (error) {
     if (error instanceof CannotStrip) throw error;
+    // It ended too early.
+    return broken();
   }
-  return broken();
 }

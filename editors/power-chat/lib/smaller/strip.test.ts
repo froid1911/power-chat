@@ -16,8 +16,8 @@ const bytes = (...parts: Array<string | number[] | Uint8Array>): Bytes =>
   );
 const textOf = (all: Uint8Array) => String.fromCharCode(...all);
 const stripped = (kind: Parameters<typeof strip>[0], file: Bytes) => {
-  const { parts, ...facts } = strip(kind, file);
-  return { file: bytes(...parts), facts };
+  const { bytes: cleaned, ...facts } = strip(kind, file);
+  return { file: cleaned, facts };
 };
 
 const PLACE = "GPS 48.8584N 2.2945E Pixel 9";

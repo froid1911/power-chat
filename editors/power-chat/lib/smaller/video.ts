@@ -68,6 +68,10 @@ async function factsOf(
   const { video, audio } = await tracksOf(input);
   if (!video) return null;
   const duration = await input.computeDuration([video]);
+  const claimed = await input.getDurationFromMetadata([video]);
+  // Cut off: only what is left could be sent, and nobody would know.
+  if (claimed !== null && claimed > duration + Math.max(0.5, duration * 0.02))
+    throw new Error("A part of this video is missing.");
   return {
     bytes,
     duration,

@@ -5,6 +5,7 @@ import {
   drawsAnew,
   type Facts,
   isDrawn,
+  isLossless,
   isWorthIt,
 } from "./picture.js";
 
@@ -77,4 +78,20 @@ it("lets a screenshot keep its pixels unless they cost too much", () => {
 it("keeps the original unless the new file gains something", () => {
   expect(isWorthIt({ size: 990 }, { size: 1000 })).toBe(false);
   expect(isWorthIt({ size: 500 }, { size: 1000 })).toBe(true);
+});
+
+it("sees whether a WebP has lost anything, whatever stands before its pixels", () => {
+  const webp = (...parts: Array<[string, number]>) =>
+    Uint8Array.from([
+      ...new Uint8Array(12),
+      ...parts.flatMap(([name, length]) => [
+        ...new TextEncoder().encode(name),
+        ...[length & 255, length >> 8, 0, 0],
+        ...new Uint8Array(length + (length % 2)),
+      ]),
+    ]);
+  expect(isLossless(webp(["VP8X", 10], ["ICCP", 455], ["VP8L", 9]))).toBe(true);
+  expect(isLossless(webp(["VP8X", 10], ["ICCP", 456], ["VP8 ", 9]))).toBe(
+    false,
+  );
 });

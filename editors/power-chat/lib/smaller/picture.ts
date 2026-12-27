@@ -122,11 +122,24 @@ async function written(
   return jpeg.type === "image/jpeg" ? jpeg : null;
 }
 
+/** Whether a WebP has every pixel as it was: colours and such may stand before them. */
+export function isLossless(webp: Uint8Array<ArrayBuffer>): boolean {
+  const view = new DataView(webp.buffer, webp.byteOffset, webp.byteLength);
+  for (let at = 12; at + 8 <= webp.length;) {
+    const name = String.fromCharCode(...webp.subarray(at, at + 4));
+    if (name === "VP8L") return true;
+    if (name === "VP8 ") return false;
+    const length = view.getUint32(at + 4, true);
+    at += 8 + length + (length % 2);
+  }
+  return false;
+}
+
 /** The same pixels in WebP without a loss, where the browser can write that. */
 async function lossless(canvas: OffscreenCanvas): Promise<Blob | null> {
   const blob = await canvas.convertToBlob({ type: "image/webp", quality: 1 });
-  const head = new Uint8Array(await blob.slice(0, 256).arrayBuffer());
-  return String.fromCharCode(...head).includes("VP8L") ? blob : null;
+  if (blob.type !== "image/webp") return null;
+  return isLossless(new Uint8Array(await blob.arrayBuffer())) ? blob : null;
 }
 
 /** Looks at a few places in it, as large as they are. */
@@ -207,8 +220,8 @@ export async function makePicture(job: Job, kind: Kind): Promise<Outcome> {
   };
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const { parts, ...rest } = strip(kind, bytes);
-    clean = new Blob(parts, { type: file.type });
+    const { bytes: cleaned, ...rest } = strip(kind, bytes);
+    clean = new Blob([cleaned], { type: file.type });
     facts = { ...facts, ...rest };
     if (!(await opens(clean)) && (await opens(file))) clean = null;
   } catch {
