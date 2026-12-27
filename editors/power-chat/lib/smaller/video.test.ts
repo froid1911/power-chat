@@ -19,7 +19,7 @@ import {
   Output,
   QTFF,
 } from "mediabunny";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { descriptionWithoutWords, withoutWords } from "./nal.js";
 import { check, repack } from "./video.js";
 import { work } from "./worker.js";
@@ -50,6 +50,7 @@ async function film({
   sound = true,
   name = "film",
   extraSound = 0,
+  isClear = false,
 }: {
   kind?: keyof typeof FORMATS;
   seconds?: number;
@@ -57,6 +58,8 @@ async function film({
   name?: string;
   /** Seconds that the sound goes on after the pictures. */
   extraSound?: number;
+  /** One can see through it. */
+  isClear?: boolean;
 } = {}): Promise<File> {
   const output = new Output({
     format: FORMATS[kind](),
@@ -71,7 +74,11 @@ async function film({
   });
   const video = new EncodedVideoPacketSource("avc");
   const audio = new EncodedAudioPacketSource("aac");
-  output.addVideoTrack(video, { rotation: 90, name: "Pixel 9" });
+  output.addVideoTrack(video, {
+    rotation: 90,
+    name: "Pixel 9",
+    canBeTransparent: isClear,
+  });
   if (sound) output.addAudioTrack(audio, { name: "Pixel 9" });
   await output.start();
   for (let i = 0; i < seconds * 10; i++) {
@@ -188,6 +195,23 @@ it("takes no video for cut off whose sound goes on after its pictures", async ()
   const whole = await film({ kind: "mkv", seconds: 20, extraSound: 3 });
   const cut = new File([whole.slice(0, whole.size / 2)], "cut.mkv");
   expect(await work(job(cut))).toEqual({ as: "asks" });
+});
+
+it("leaves a video that one can see through as it is, if that can be sent", async () => {
+  vi.stubGlobal(
+    "VideoEncoder",
+    class {
+      static isConfigSupported = (config: unknown) =>
+        Promise.resolve({ supported: true, config });
+    },
+  );
+  onTestFinished(() => void vi.unstubAllGlobals());
+  const sizesOf = async (isClear: boolean) => {
+    const outcome = await work(job(await film({ kind: "mkv", isClear })));
+    return outcome.as === "ready" && outcome.sizes;
+  };
+  expect(await sizesOf(false)).toEqual(["small", "original"]);
+  expect(await sizesOf(true)).toEqual([]);
 });
 
 it("says how large it is when it doesn't fit", async () => {

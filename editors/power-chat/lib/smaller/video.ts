@@ -331,10 +331,12 @@ export async function makeVideo(job: Job, watch: Watch): Promise<VideoOutcome> {
   const { file, limit } = job;
   let facts: VideoFacts | null;
   let isMov = false;
+  let isClear = false;
   try {
-    [facts, isMov] = await reading(file, async (input) => [
+    [facts, isMov, isClear] = await reading(file, async (input) => [
       await factsOf(input, file.size),
       (await containerOf(input)) === "mov",
+      (await (await tracksOf(input)).video?.canBeTransparent()) ?? false,
     ]);
   } catch (error) {
     console.warn("[power-chat] A video can't be read:", error);
@@ -342,8 +344,10 @@ export async function makeVideo(job: Job, watch: Watch): Promise<VideoOutcome> {
   }
 
   const goesAsMp4 = !job.blocked.includes("mp4");
+  // H.264 would paint black what one can see through.
+  const keepsKind = isClear && file.size <= limit;
   let canEncode = false;
-  if (facts && goesAsMp4 && typeof VideoEncoder !== "undefined")
+  if (facts && goesAsMp4 && !keepsKind && typeof VideoEncoder !== "undefined")
     canEncode = await canEncodeVideo("avc", {
       width: 1280,
       height: 720,
