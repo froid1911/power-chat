@@ -694,6 +694,7 @@ export function ServerScreen({
     "data-power-chat-full",
     !refused && !navOpen && !!(talk || channel),
   );
+  usePageMark("data-power-chat-nav", !refused && narrow && navOpen);
 
   if (refused) {
     return (
