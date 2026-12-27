@@ -141,6 +141,11 @@ it("is for whom the table says", async () => {
     ["with a comma", ["@fleet, do it"], []],
     ["a longer word", ["@fleets do it"], []],
     ["later in the text", ["Thanks to @fleet for this"], []],
+    [
+      "later in a reply",
+      ["Thanks to @fleet for this", reply(lunch.message.id)],
+      [],
+    ],
     ["quoted", ["> @fleet do it"], []],
     ["as code", ["`@fleet do it`"], []],
     ["two words", ["@fleet @build do it"], ["fleet: @build do it (new)"]],
