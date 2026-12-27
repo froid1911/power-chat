@@ -823,6 +823,18 @@ describe("a chat without such an address", () => {
     expect(again.asked).toEqual([]);
   });
 
+  it("costs one question more in each list, and no second one", async () => {
+    const world = await office();
+    const asked = vi.spyOn(world.current.api.outgoing.passing, "readAgain");
+    await world.shown();
+    await world.listed();
+    expect(asked).not.toHaveBeenCalled();
+    await world.put();
+    asked.mockClear();
+    await world.listed();
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
   it("is looked at every minute without a question for it", async () => {
     const world = await office();
     const { passing: of, reading } = world.current.api.outgoing;

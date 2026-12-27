@@ -700,7 +700,7 @@ export class Outgoing {
     if (!this.isOn) return [];
     const { serverId, state, actor, proved } = by;
     const rows = await outgoingOf(await this.deps.db(), serverId);
-    await this.addressesFor(rows, serverId);
+    const own = await this.addressesFor(rows, serverId);
     const found = [];
     for (const row of rows) {
       if (!listIn(row.channel_ids).includes(channelId)) continue;
@@ -719,7 +719,9 @@ export class Outgoing {
           canPostIn(state, actor, channelId) && maySend(row, actor, proved),
         ownerName: makerOf(row, state),
         readsAlong: (await this.reading.onIn(row, state)).includes(channelId),
-        passesOn: (await this.passing.onIn(row, state)).includes(channelId),
+        passesOn:
+          own.has(row.id) &&
+          (await this.passing.onIn(row, state)).includes(channelId),
       });
     }
     return found;
@@ -802,7 +804,8 @@ export class Outgoing {
             address.by_id === row.made_by &&
             !turnedPrivate(row, state).includes(id),
         ),
-        passesOnIn: away === null ? await onAmong(this.passing, row) : [],
+        passesOnIn:
+          away === null && address ? await onAmong(this.passing, row) : [],
       });
     }
     return found;
@@ -946,8 +949,9 @@ export class Outgoing {
   ): Promise<Map<string, AddressRow>> {
     if (rows.length === 0) return new Map();
     await this.reading.readAgain();
-    await this.passing.readAgain();
     const found = await addressesIn(await this.deps.db(), serverId);
+    // Without an address nothing can go on to a service.
+    if (found.length > 0) await this.passing.readAgain();
     return new Map(found.map((one) => [one.webhook_id, one]));
   }
 
