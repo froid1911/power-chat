@@ -27,7 +27,7 @@ import {
   type OutgoingRow,
 } from "../outgoing-store.js";
 import type { ServerState } from "../permissions.js";
-import { webhookAuthor } from "../webhook-author.js";
+import { ARRIVED, webhookAuthor } from "../webhook-author.js";
 import {
   type Hook,
   Intake,
@@ -66,12 +66,6 @@ const ENDED = {
 };
 const NO_SIGN_IN =
   "This server doesn't check who is writing, so no bot can have an address of its own here.";
-
-/** So that its messages aren't taken for what the service itself wrote. */
-const ARRIVED = "wh-bot-";
-
-/** Whether anybody may have written it who knew the address of a bot. */
-export const hasArrived = (messageId: string) => messageId.startsWith(ARRIVED);
 
 export class ServiceAddresses extends Intake<AddressHook> {
   protected readonly family = "bot-addresses";

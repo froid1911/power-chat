@@ -13,7 +13,7 @@ import {
 } from "../attachments.js";
 import { isEmoji } from "../voice.js";
 import { pictureIn } from "../page.js";
-import { isWebhookAuthor } from "../webhook-author.js";
+import { hasArrived, isWebhookAuthor } from "../webhook-author.js";
 import type { ServerState } from "../permissions.js";
 import type { BotTool, Part, PictureResult } from "../bot-ai/types.js";
 import type { AppDoor, AppsDeps, DoorMemory } from "./apps.js";
@@ -400,7 +400,8 @@ export class Turn {
     }
   }
 
-  private fromOf({ authorId, authorName }: ReadMessage): string {
+  private fromOf({ id, authorId, authorName }: ReadMessage): string {
+    if (hasArrived(id)) return `${authorName} (sent to it by others)`;
     if (authorId === `bot:${this.of.bot.id}`) return `${authorName} (you)`;
     if (isBotMember(authorId)) return `${authorName} (a bot)`;
     return isWebhookAuthor(authorId) ? `${authorName} (a service)` : authorName;

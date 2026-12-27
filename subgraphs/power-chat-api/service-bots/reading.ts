@@ -11,9 +11,12 @@ import { placeIn, short } from "../outgoing-request.js";
 import type { OutgoingRow } from "../outgoing-store.js";
 import { isMember, visibleChannelIds } from "../permissions.js";
 import type { Said } from "../spoken/todo.js";
-import { isWebhookAuthor, webhookAuthor } from "../webhook-author.js";
+import {
+  hasArrived,
+  isWebhookAuthor,
+  webhookAuthor,
+} from "../webhook-author.js";
 import { reasonOf } from "../webhook-intake.js";
-import { hasArrived } from "./addresses.js";
 import {
   EVENT_TOO_LATE_MS,
   type KindOfEvent,

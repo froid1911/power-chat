@@ -97,7 +97,7 @@ import {
   addressOf,
   type AddressRow,
 } from "./service-bots/addresses-store.js";
-import { hasArrived, ServiceAddresses } from "./service-bots/addresses.js";
+import { ServiceAddresses } from "./service-bots/addresses.js";
 import { PASSING, PassingOn } from "./service-bots/passing.js";
 import type { ToldParts } from "./service-bots/told-channels.js";
 import { ServiceEvents } from "./service-bots/events.js";
@@ -118,6 +118,7 @@ import type {
 } from "./spoken/todo.js";
 import { Pace } from "./voice.js";
 import {
+  hasArrived,
   isWebhookAuthor,
   webhookAuthor,
   webhookIdOf,

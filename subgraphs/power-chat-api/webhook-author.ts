@@ -10,6 +10,11 @@ export const webhookIdOf = (author: string) => author.slice(AUTHOR.length);
 export const isWebhookAuthor = (id: string) =>
   id.trimStart().toLowerCase().startsWith(AUTHOR);
 
+/** So that they aren't taken for what the bot itself wrote. */
+export const ARRIVED = "wh-bot-";
+/** Whether others sent a message to the address of its own that a bot has. */
+export const hasArrived = (messageId: string) => messageId.startsWith(ARRIVED);
+
 /**
  * Whether a message id is one that only what webhooks write has: the notes and
  * answers of those that go out, and the messages of those that come in.

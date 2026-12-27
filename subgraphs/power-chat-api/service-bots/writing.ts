@@ -9,12 +9,11 @@ import type { Answering } from "../outgoing-answering.js";
 import { messageBy } from "../outgoing-standing.js";
 import { type OutgoingRow, talkOf } from "../outgoing-store.js";
 import type { ServerState } from "../permissions.js";
-import { webhookAuthor } from "../webhook-author.js";
+import { hasArrived, webhookAuthor } from "../webhook-author.js";
 import { asMessage } from "../webhook-mentions.js";
 import { json, within, WRITING_MS } from "../webhook-intake.js";
 import { fingerprintOf, type Writing } from "../write-requests.js";
 import { bucketOf } from "../write-requests-store.js";
-import { hasArrived } from "./addresses.js";
 import { isNo, mayAct, type No, no } from "./may-act.js";
 import { mayMention } from "./scopes.js";
 
