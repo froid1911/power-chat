@@ -43,7 +43,7 @@ const MOST_PICTURES = 2;
 const LAST_MESSAGES = 30;
 const MOST_A_PAGE = 50;
 const MOST_FOUND = 20;
-const MOST_IN_CHAIN = 8;
+export const MOST_IN_CHAIN = 8;
 const MOST_LINKED = 40;
 const MOST_LOOKED_AT = 4;
 const MOST_TEXT = 60_000;
@@ -193,8 +193,8 @@ export class Turn {
   private list: BotTool[] | null = null;
 
   constructor(
-    private readonly deps: TurnDeps,
-    private readonly of: TurnOf,
+    protected readonly deps: TurnDeps,
+    protected readonly of: TurnOf,
   ) {
     this.apps = new AppTools(
       deps.door,
@@ -310,7 +310,7 @@ export class Turn {
   }
 
   /** What may be read of these, as the AI gets it, each on a line. */
-  private async note(
+  protected async note(
     messages: readonly ReadMessage[],
     reach: Reach,
     state: ServerState,
@@ -429,16 +429,7 @@ export class Turn {
     const { bot, chatName, now, asker, place, question, text, job } = this.of;
     const { state, reach } = await this.deps.reach();
     await this.apps.offers.begin();
-    const older =
-      place && (question || job)
-        ? await this.deps.page({
-            serverId: this.serverOf(place.id),
-            channelId: place.id,
-            since: reach.get(place.id) ?? null,
-            limit: LAST_MESSAGES,
-            ...(question ? { before: question } : {}),
-          })
-        : [];
+    const older = question || job ? await this.lastBefore(question, reach) : [];
     const chain: ReadMessage[] = [];
     let next = question?.replyToId;
     while (next && chain.length < MOST_IN_CHAIN) {
@@ -486,6 +477,22 @@ export class Turn {
     };
   }
 
+  /** The last messages where it is asked, before one or before now. */
+  protected lastBefore(
+    before: ReadMessage | null,
+    reach: Reach,
+  ): Promise<ReadMessage[]> {
+    const { place } = this.of;
+    if (!place) return Promise.resolve([]);
+    return this.deps.page({
+      serverId: this.serverOf(place.id),
+      channelId: place.id,
+      since: reach.get(place.id) ?? null,
+      limit: LAST_MESSAGES,
+      ...(before ? { before } : {}),
+    });
+  }
+
   private async picturesOf(
     messages: readonly ReadMessage[],
     reach: Reach,
@@ -522,7 +529,7 @@ export class Turn {
     return this.list;
   }
 
-  private ownTools(): BotTool[] {
+  protected ownTools(): BotTool[] {
     const id = (what: string) => ({
       type: "string",
       description: `${what}, such as m12`,
@@ -656,7 +663,7 @@ export class Turn {
     return channel.id;
   }
 
-  private async readMessages(args: unknown) {
+  protected async readMessages(args: unknown) {
     const { state, reach } = await this.deps.reach();
     const [before, around] = ["before", "around"].map((n) => textIn(args, n));
     const named = textIn(args, "channel");
@@ -698,7 +705,7 @@ export class Turn {
     return found(await this.note(messages, reach, state));
   }
 
-  private async searchMessages(args: unknown) {
+  protected async searchMessages(args: unknown) {
     const { state, reach } = await this.deps.reach();
     const words = (textIn(args, "words") ?? "")
       .toLowerCase()
@@ -818,7 +825,7 @@ export class Turn {
     return { text: "Done." };
   }
 
-  private sayNothing(args: unknown) {
+  protected sayNothing(args: unknown) {
     const text = this.of.question?.content ?? this.of.text;
     if (this.jobs.proposals.length + this.changes.length > 0) {
       throw new Error("Say in a sentence what the card under it is for");

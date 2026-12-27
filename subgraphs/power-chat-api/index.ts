@@ -148,6 +148,8 @@ export class PowerChatApiSubgraph extends ChatParts {
         `[power-chat] there are no bots: ${(error as Error).message}`,
       );
     }
+    // What came in meanwhile is noted already.
+    if (this.bots.isOn) this.hookHost.gathering.start();
     await this.hearing.start();
   }
 
@@ -160,6 +162,7 @@ export class PowerChatApiSubgraph extends ChatParts {
     this.tending.stopTending();
     this.paths.close();
     await this.webhooks.stop();
+    await this.hookHost.gathering.stop();
     await this.hearing.stop();
     await this.outgoing.stop();
     await this.bots.stop();

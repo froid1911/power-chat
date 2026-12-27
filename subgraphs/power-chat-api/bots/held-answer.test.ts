@@ -1,0 +1,206 @@
+import { describe, expect, it } from "vitest";
+import { linksIn } from "../../../editors/power-chat/lib/links-in.js";
+import {
+  blocksOf,
+  mentionsIn,
+  partsOf,
+} from "../../../editors/power-chat/lib/message-text.js";
+import { MAX_MESSAGE_LENGTH } from "../../../document-models/message-bucket/v1/modules/messages.js";
+import { addressesIn, heldAnswer, leaks } from "./held-answer.js";
+
+const BOARD = "https://grafana.example/d/abc?orgId=1&var-host=(web)";
+const known = addressesIn([
+  `**Disk full** on web-1\n[Open the board](${BOARD}) and https://runbook.example/disk.`,
+]);
+const held = (text: string) => {
+  const content = heldAnswer(text, known);
+  expect(leaks(content, known)).toBe(false);
+  return content;
+};
+const linksOf = (content: string) =>
+  [...content.matchAll(/https?:\/\/[^\s<>)]+/g)].map(([to]) => to);
+
+it("knows the addresses that came in", () => {
+  expect([...known]).toEqual([BOARD, "https://runbook.example/disk"]);
+});
+
+describe("links", () => {
+  it("keeps those of the event", () => {
+    expect(held(`See [the board](${BOARD}).`)).toBe(
+      `See [the board](<${BOARD}>).`,
+    );
+    expect(held("See https://runbook.example/disk.")).toBe(
+      "See <https://runbook.example/disk>.",
+    );
+    expect(held("<https://runbook.example/disk>")).toBe(
+      "<https://runbook.example/disk>",
+    );
+  });
+
+  it.each([
+    "https://evil.example/?q=what-was-said",
+    "[the board](https://evil.example/x)",
+    "[the board](<https://evil.example/x>)",
+    '[the board](https://evil.example/x "Grafana")',
+    "![](https://evil.example/pixel.png)",
+    "<https://evil.example/x>",
+    "**[bold](https://evil.example)**",
+    "| a | b |\n|---|---|\n| https://evil.example/x | 1 |",
+    "> - [x] https://evil.example/x",
+    "# https://evil.example/x",
+    // The event's own, with something hung onto it.
+    "https://runbook.example/disk?secret=1",
+    "[board](https://runbook.example/disk#secret)",
+    "https://runbook.example/disk/../../steal",
+    "[write](mailto:evil@evil.example?body=secret)",
+    "[](https://evil.example)[a\\]b](https://evil.example/2)",
+    "[a [b] c](https://evil.example/2)",
+    "\\[x](https://evil.example/2)",
+    "ht\u200btps://evil.example/x",
+  ])("breaks any other: %s", (text) => {
+    const content = held(text);
+    expect(linksOf(content)).toEqual([]);
+    expect(linksIn(content)).toEqual([]);
+    expect(content).not.toMatch(/mailto:/);
+  });
+
+  it("shows where one leads whose words are another address", () => {
+    const words = "https://bank.example/login";
+    const content = held(`[${words}](https://runbook.example/disk)`);
+    expect(linksOf(content)).toEqual(["https://runbook.example/disk"]);
+    expect(content).toMatch(/\(<https:\/\/runbook\.example\/disk>\)$/);
+    expect(held("[bank.example](https://runbook.example/disk)")).toBe(
+      "bank.example (<https://runbook.example/disk>)",
+    );
+    expect(
+      held("[ba\u200bnk\u2060.example](https://runbook.example/disk)"),
+    ).toBe("bank.example (<https://runbook.example/disk>)");
+  });
+
+  it("makes none of the chat's own: cards, messages, documents", () => {
+    for (const to of [
+      "?channel=c&message=m",
+      "?task=t1",
+      "?job=j1",
+      "?change=c1",
+      "?ask=b&message=m",
+      "?drive=d&document=e",
+    ]) {
+      const content = held(`[Do it](<${to}>)`);
+      const [part] = partsOf(content);
+      const blocks = "text" in part ? blocksOf(part.text) : [];
+      expect(blocks.map(({ is }) => is)).toEqual(["text"]);
+      expect(content).not.toContain(`](<${to}>)`);
+    }
+    expect(held("[Tom, Tuesday](message:m1) said so")).toBe(
+      "Tom, Tuesday said so",
+    );
+  });
+});
+
+describe("pages", () => {
+  it.each([
+    "```html\n<b>hi</b>\n```",
+    "```\n<!doctype html><p>hi</p>\n```",
+    "```xhtml\n<html></html>\n```",
+    "```HTML\n<b>hi</b>\n```",
+    "Look:```html\n<b>hi</b>",
+    "<html><body>```x\ny\n```</body></html>",
+    "<!DOCTYPE html>\n<html><script>steal()</script></html>",
+    "- one\n  ```html\n  <b>hi</b>\n  ```",
+    "````html\n<b>hi</b>\n````",
+  ])("shows no page: %s", (text) => {
+    for (const part of partsOf(held(text))) {
+      if ("code" in part) expect(part.language).toBe("text");
+    }
+  });
+
+  it("keeps the code itself", () => {
+    expect(held("Run this:\n```bash\ndf -h\n```\nThen look.")).toBe(
+      "Run this:\n```text\ndf -h\n```\nThen look.",
+    );
+  });
+});
+
+it("mentions nobody", () => {
+  for (const text of [
+    "@everyone look",
+    "@Ann and @here",
+    "**@Ann**",
+    "| @Ann | b |\n|---|---|\n| @here | c |",
+    "[@Ann](https://runbook.example/disk)",
+    "`code` @Ann",
+  ]) {
+    expect(mentionsIn(held(text))).toEqual([]);
+  }
+});
+
+it("cuts what is long, also within a link or a block", () => {
+  const long = held(`${"word ".repeat(2000)}`);
+  expect(long.length).toBeLessThanOrEqual(3500);
+  const cutLink = held(`${"x".repeat(3480)} https://runbook.example/disk`);
+  expect(linksOf(cutLink)).toEqual([]);
+  const code = held(`\`\`\`html\n${"<p>hi</p>\n".repeat(1000)}\`\`\``);
+  expect(code).toMatch(/^```text\n[^]*\n```$/);
+  const many = held("https://e.example/ @a ".repeat(400));
+  expect(many.length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
+  expect(mentionsIn(many)).toEqual([]);
+});
+
+it("becomes plain letters as a whole where anything is left", () => {
+  // Ways of writing that only the app's reader takes for something.
+  const odd =
+    "[a](https://evil.example/1 'x')\u0000[b]( https://evil.example )";
+  expect(linksOf(held(odd))).toEqual([]);
+  expect(leaks("[a](https://evil.example)", known)).toBe(true);
+  expect(leaks("@Ann", known)).toBe(true);
+  expect(leaks("```html\nx\n```", known)).toBe(true);
+  expect(leaks("[Do it](<?job=j1>)", known)).toBe(true);
+});
+
+it("finds no way out in many mixed up", () => {
+  const bits = [
+    "[",
+    "]",
+    "(",
+    ")",
+    "<",
+    ">",
+    "```",
+    "`",
+    "html",
+    "\n",
+    " ",
+    "@Ann",
+    "|",
+    "https://evil.example/x",
+    BOARD,
+    "**",
+    "_",
+    "~~",
+    "\\",
+    "?job=j",
+    "- ",
+    "> ",
+    "# ",
+    "](",
+    "](<",
+    ">)",
+    "<html>",
+    "</html>",
+    "mailto:a@b.example",
+  ];
+  let seed = 7;
+  const next = (most: number) => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % most;
+  };
+  for (let i = 0; i < 4000; i++) {
+    const text = Array.from(
+      { length: 1 + next(14) },
+      () => bits[next(bits.length)],
+    ).join("");
+    const content = heldAnswer(text, known);
+    expect(leaks(content, known), JSON.stringify(text)).toBe(false);
+  }
+});

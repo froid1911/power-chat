@@ -16,6 +16,8 @@ import type {
 } from "../bot-ai/types.js";
 import type { AppsDeps } from "./apps.js";
 import type { AttachmentDto } from "../attachments.js";
+import type { Gathering } from "../events/gathering.js";
+import type { HookFacts } from "../webhooks.js";
 import type { JobEnd, Task, Work } from "./kinds.js";
 import type { ReadFile, ReadMessage } from "./message.js";
 import type { BotsDB } from "./store.js";
@@ -146,6 +148,17 @@ export type BotDeps = Pick<TurnDeps, "find" | "page" | "search"> & {
     messageId: string,
     id: string,
   ): void;
+  /** Whether it is checked here who is writing, by a sign-in. */
+  provesPeople(): boolean;
+  /** Whether services can write into channels here. */
+  hasWebhooks(): boolean;
+  /** An incoming webhook as it is right now; null once it is deleted. */
+  hook(webhookId: string): Promise<HookFacts | null>;
+  /** What came in through those. */
+  events(): Pick<
+    Gathering,
+    "batch" | "drop" | "forget" | "lately" | "listenerOf"
+  >;
   /** Tells open apps what a bot is doing. */
   tell(work: Work): void;
   changed(serverId: string): void;

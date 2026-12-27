@@ -26,6 +26,12 @@ import {
 import { Outgoing } from "../outgoing.js";
 import type { Servers } from "../places/servers.js";
 import type { Bots } from "../bots/index.js";
+import {
+  EVENTS_NAMESPACE,
+  type EventsDB,
+  setUpEvents,
+} from "../events/event-store.js";
+import { type Follower, Gathering } from "../events/gathering.js";
 import type { Hearing } from "../spoken/hearing.js";
 import type { Whereabouts } from "../spoken/whereabouts.js";
 import {
@@ -59,8 +65,10 @@ export type HookHostDeps = {
   readonly messages: Pick<MessageStore, "storeMessage">;
   readonly telling: Pick<Telling, "notifyOf">;
   readonly acts: Pick<ServerActs, "reactAs" | "rewrite">;
-  readonly whereabouts: Pick<Whereabouts, "findSurely" | "into">;
-  readonly bots: () => Pick<Bots, "namesIn">;
+  readonly whereabouts: Pick<Whereabouts, "allSurely" | "findSurely" | "into">;
+  readonly bots: () => Pick<Bots, "namesIn" | "hookChanging">;
+  /** What follows from what comes in, by the beginning of a listener's name. */
+  readonly followers: () => Readonly<Record<string, Follower>>;
   readonly hearing: () => Pick<Hearing, "talkBegunBy">;
   readonly answersPath: () => string | null;
   readonly callsPath: () => string | null;
@@ -123,13 +131,20 @@ export class HookHost {
         const { message: stored, posted } =
           await this.deps.messages.storeMessage(
             clients,
-            { ...message, createdAt: now() },
+            {
+              ...message,
+              createdAt: now(),
+              into: await this.deps.whereabouts.into(message.id),
+            },
             null,
           );
         if (posted) {
           this.deps.telling.notifyOf(stored, { state, conversation: null });
         }
       },
+      coming: (message) => this.gathering.coming(message),
+      changing: (webhookId, what) =>
+        this.deps.bots().hookChanging(webhookId, what),
       changed: serverUpdated,
       lock: withLock,
       warn: (text) => console.warn(`[power-chat] ${text}`),
@@ -138,6 +153,36 @@ export class HookHost {
   }
 
   private webhookBook: Webhooks | undefined;
+
+  /** Gathers what comes in through them, so that something can follow. */
+  get gathering(): Gathering {
+    if (this.gatheringBook) return this.gatheringBook;
+    let store: Promise<IRelationalDb<EventsDB>> | null = null;
+    this.gatheringBook = new Gathering({
+      db: () => {
+        store ??= (async () => {
+          const db =
+            await this.deps.relationalDb.createNamespace<EventsDB>(
+              EVENTS_NAMESPACE,
+            );
+          await setUpEvents(db);
+          return db;
+        })().catch((error: unknown) => {
+          store = null;
+          throw error;
+        });
+        return store;
+      },
+      now: () => Date.now(),
+      followers: this.deps.followers,
+      canPost: () => serverWriter() !== undefined,
+      find: (ids) => this.deps.whereabouts.allSurely(ids),
+      warn: (text) => console.warn(`[power-chat] ${text}`),
+    });
+    return this.gatheringBook;
+  }
+
+  private gatheringBook: Gathering | undefined;
 
   /** Through which messages go to services, and answers come: see outgoing.ts. */
   get outgoing(): Outgoing {
