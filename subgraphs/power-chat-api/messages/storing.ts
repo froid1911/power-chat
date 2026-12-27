@@ -31,8 +31,9 @@ export type MessageStoreDeps = {
 };
 
 /**
- * Refuses a text that the bucket would refuse, in the same words. There it is
- * too late: a refused operation is stored all the same, with all its text.
+ * Refuses a text that the bucket would refuse, with the same words and code.
+ * There it is too late: a refused operation is stored all the same, with all
+ * its text.
  */
 export function assertFits(content: string, hasFiles: boolean, or = ""): void {
   const { length } = content.trim();
@@ -40,8 +41,6 @@ export function assertFits(content: string, hasFiles: boolean, or = ""): void {
   throw rejection({
     kind: "rejected",
     message: `A message has 1 to ${MAX_MESSAGE_LENGTH} characters${or}.`,
-    code: "EMPTY_MESSAGE",
-    name: "EmptyMessage",
   });
 }
 

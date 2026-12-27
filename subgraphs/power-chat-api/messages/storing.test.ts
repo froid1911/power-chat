@@ -62,7 +62,7 @@ describe("a text that is too long, or none", () => {
     };
     await expect(
       store.storeMessage({} as never, given, null),
-    ).rejects.toMatchObject({ extensions: { code: "EMPTY_MESSAGE" } });
+    ).rejects.toMatchObject({ extensions: { code: "OPERATION_REJECTED" } });
     expect(reserveSlot).not.toHaveBeenCalled();
   });
 });
