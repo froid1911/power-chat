@@ -152,7 +152,13 @@ export class Telling {
         return task?.ask_id === message.id ? message : null;
       }
       const found = await this.asks.message(message.id, null);
-      if (found?.deleted) return null;
+      if (
+        found &&
+        (found.deleted ||
+          found.serverId !== message.serverId ||
+          found.channelId !== message.channelId)
+      )
+        return null;
       // A call's note says how it went for everyone, not for someone alone.
       if (!found || isCallNote(message.id)) return message;
       const hasFiles = found.attachments.length > 0;

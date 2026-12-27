@@ -561,7 +561,13 @@ export class Engine {
     const asks = await entriesById(await this.deps.db(), [askId]);
     const ask = asks.get(askId);
     if (!ask) return false;
-    if (!mayAnswer(task, ask, row, person.id, state)) return null;
+    // A posted message carries the chat as it was when sent. Check a right
+    // only the administrator has against the chat as it is now.
+    if (!mayAnswer(task, ask, row, person.id, null)) {
+      if (!state || task.place_id !== task.server_id) return null;
+      const current = await this.deps.chat(task.server_id);
+      if (!mayAnswer(task, ask, row, person.id, current)) return null;
+    }
     const text = words(ask)?.trim();
     return text ? this.tasks.answer(task, askId, person, text) : null;
   }
@@ -1949,11 +1955,12 @@ export class Engine {
     if (run.asker_id === userId) return true;
     const bot = await botById(await this.deps.db(), run.bot_id);
     if (bot?.owner === userId) return true;
+    if (!state || run.place_id !== run.server_id) return false;
+    const current = await this.deps.chat(run.server_id);
     return (
-      state !== null &&
-      run.place_id === run.server_id &&
-      can(state, userId, "MANAGE_MESSAGES") &&
-      visibleChannelIds(state, userId).has(run.channel_id)
+      current !== null &&
+      can(current, userId, "MANAGE_MESSAGES") &&
+      visibleChannelIds(current, userId).has(run.channel_id)
     );
   }
 

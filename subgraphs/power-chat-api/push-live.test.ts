@@ -204,6 +204,17 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+it("drops a push when the same message id now points to another chat or channel", async () => {
+  const on = await start();
+  await saveSubscription(on.db, s.phone("s1"), joinedAt);
+  await s.post(on, "s1", "@Bob first");
+  await s.post(on, "s1", "@Bob second");
+  s.message("s2", "@Bob private", "m1").channelId = "s1-general";
+  s.message("s1", "@Bob private", "m2").channelId = "secret";
+  await pass(8000);
+  expect(s.sent).toEqual([]);
+});
+
 it("holds back what is new in the chat someone uses, and not in another", async () => {
   const on = await start();
   for (const id of ["s1", "s2"]) {

@@ -1,3 +1,4 @@
+import { ChatServer } from "../../../document-models/chat-server/index.js";
 import { describe, expect, it } from "vitest";
 import {
   mentionsIn,
@@ -555,6 +556,18 @@ describe("a question to a person", () => {
     expect(await w.entries("ANSWERED")).toHaveLength(1);
     expect(w.asked).toHaveLength(2);
     expect(w.posts).toHaveLength(2);
+  });
+
+  it("checks administrator rights again before accepting a card answer", async () => {
+    const w = await begun([START_TASK, ASK, "Fine"]);
+    await w.bots.settled();
+    w.post(w.channel, "olga", "pounds", { replyTo: w.posts[0].id });
+    w.change([
+      ChatServer.actions.unassignRole({ memberId: "olga", roleId: "admin" }),
+    ]);
+    await w.bots.settled();
+    expect(await w.entries("ANSWERED")).toHaveLength(0);
+    expect((await w.task()).state).toBe("ASKING");
   });
 
   it("is answered by a reply to the card, by others only if anyone may", async () => {

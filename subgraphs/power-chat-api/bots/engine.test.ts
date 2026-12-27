@@ -380,6 +380,17 @@ describe("stopping", () => {
     }
   });
 
+  it("checks a moderator's rights again before stopping another person's run", async () => {
+    const { all, runId } = await working();
+    const before = all.world.chatReads;
+    all.post("general-id", "olga", "@Fred stop");
+    all.change([actions.unassignRole({ memberId: "olga", roleId: "admin" })]);
+    await until(() => expect(all.world.chatReads).toBeGreaterThan(before));
+    // The next command from the asker should still find a running job.
+    expect(await all.bots.stopRun(all.by("cleo"), runId)).toBe(true);
+    await all.bots.settled();
+  });
+
   it("works by writing it, and asks nothing new", async () => {
     for (const [place, text] of [
       ["general-id", "@Fred stop!"],
