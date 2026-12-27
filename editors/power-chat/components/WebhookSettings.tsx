@@ -152,8 +152,8 @@ export function WebhookSettings({
       {onBots && (
         <div className="mt-6 border-t border-[var(--pc-line)] pt-4">
           <p className="mb-1 text-[13px] leading-5 text-[var(--pc-text-2)]">
-            A service that gets messages from the chat and answers them is a
-            bot. Here it was called an outgoing webhook before.
+            A service that gets messages from the chat and answers them is a bot
+            now. It was called an outgoing webhook.
           </p>
           <GhostButton
             className="-ml-2 px-2! py-1! pointer-coarse:min-h-11"

@@ -16,13 +16,22 @@ export function ServiceProfile({
   /** Puts its word into the box; null where it wouldn't get it. */
   onAsk: (() => void) | null;
 }) {
+  if (bot.isUnlisted)
+    return (
+      <p className="mt-3 rounded-xl bg-[var(--pc-chat)] p-3 text-[13.5px]">
+        A service outside this chat answers for this bot. It listens in no
+        channel that you see now, so nothing you write goes there.
+      </p>
+    );
+  const mine = bot.owner === meId;
   const channels = state.channels.filter((c) => bot.channelIds.includes(c.id));
-  const by =
-    bot.owner === meId
-      ? "which you run"
-      : bot.ownerName
-        ? `which ${bot.ownerName} runs`
-        : "outside this chat";
+  const rows: Array<[string, string | null]> = [
+    ["Run by", mine ? "You" : bot.ownerName],
+    [
+      "Listens in",
+      channels.map((c) => `#${c.name}`).join(", ") || "No channel that you see",
+    ],
+  ];
   return (
     <>
       {bot.purpose && (
@@ -31,61 +40,39 @@ export function ServiceProfile({
         </p>
       )}
       <div className="mt-3 flex gap-2.5 rounded-xl border border-[var(--pc-line)] bg-[var(--pc-amber-glow)] p-3 text-[13.5px]">
-        <span className="mt-0.5 shrink-0 text-[var(--pc-amber)]">
-          <ShareIcon size={17} />
-        </span>
+        <ShareIcon
+          size={17}
+          className="mt-0.5 shrink-0 text-[var(--pc-amber)]"
+        />
         <p className="min-w-0 [overflow-wrap:anywhere]">
-          What you write to it goes to{" "}
-          {bot.textsGoTo ? <strong>{bot.textsGoTo}</strong> : "a service"}, {by}
-          .
+          What you write to it goes to <strong>{bot.textsGoTo}</strong>, which{" "}
+          {mine ? "you run" : `${bot.ownerName} runs`}.
         </p>
       </div>
       <div className="mt-3 space-y-3 rounded-xl bg-[var(--pc-chat)] p-3 text-[13.5px]">
-        {bot.isUnlisted ? (
-          <p>
-            It doesn't listen in any channel you see now, so nothing you write
-            goes there.
-          </p>
-        ) : (
-          !bot.awake && (
-            <p>{`It can't answer now. ${bot.awayWhy ?? ""}`.trim()}</p>
-          )
+        {!bot.awake && (
+          <p>{`It can't answer now. ${bot.awayWhy ?? ""}`.trim()}</p>
         )}
         {bot.awake && !bot.mayAsk && <p>{onlyFor(bot)}</p>}
-        {bot.handle && (
-          <p>
-            It gets messages that begin with <b>@{bot.handle}</b> and replies to
-            its answers, with the message that they reply to. It doesn't read
-            along.
-          </p>
-        )}
-        {!bot.isUnlisted && (
-          <dl className="space-y-1.5">
-            {(
-              [
-                ["Run by", bot.owner === meId ? "You" : bot.ownerName],
-                [
-                  "Listens in",
-                  channels.map((c) => `#${c.name}`).join(", ") ||
-                    "No channel that you see",
-                ],
-              ] as const
-            ).map(
-              ([label, value]) =>
-                value && (
-                  <div key={label} className="flex justify-between gap-4">
-                    <dt className="shrink-0 text-[var(--pc-text-3)]">
-                      {label}
-                    </dt>
-                    <dd className="min-w-0 text-right break-words">{value}</dd>
-                  </div>
-                ),
-            )}
-          </dl>
-        )}
+        <p>
+          It gets messages that begin with <b>@{bot.handle}</b> and what people
+          reply in such a talk, with the message they reply to. It doesn't read
+          along.
+        </p>
+        <dl className="space-y-1.5">
+          {rows.map(([label, value]) => (
+            <div key={label} className="flex justify-between gap-4">
+              <dt className="shrink-0 text-[var(--pc-text-3)]">{label}</dt>
+              <dd className="min-w-0 text-right break-words">{value}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
       {onAsk ? (
-        <PrimaryButton className="mt-3 w-full" onClick={onAsk}>
+        <PrimaryButton
+          className="mt-3 w-full pointer-coarse:min-h-11"
+          onClick={onAsk}
+        >
           Write @{bot.handle}
         </PrimaryButton>
       ) : (

@@ -321,6 +321,13 @@ function talksWith(
   );
 }
 
+/** Something to know while one writes. */
+export type ServiceHint = {
+  text: string;
+  /** The message leaves this chat; otherwise it doesn't get to the service. */
+  leaves: boolean;
+};
+
 /**
  * What to tell whoever writes this in a channel, where a service gets it, or
  * won't although it looks like that. Null where no service is meant.
@@ -331,25 +338,31 @@ export function serviceHint(
   bots: readonly KnownBot[],
   channelId: string,
   meId: string,
-): string | null {
+): ServiceHint | null {
   const services = bots.filter((bot) => bot.kind === "SERVICE");
   if (services.length === 0) return null;
+  const stays = (text: string) => ({ text, leaves: false });
   const word = wordAtStart(text);
   const meant =
     services.find(({ handle }) => handle !== null && handle === word) ??
     (replyTo ? talksWith(replyTo, services) : undefined);
   if (meant) {
     const { name, awake, awayWhy, channelIds, mayAsk } = meant;
-    if (meant.isUnlisted || (awake && !channelIds.includes(channelId)))
-      return `${name || "This bot"} doesn't listen in this channel now.`;
+    if (awake && !channelIds.includes(channelId))
+      return stays(`${name} doesn't listen in this channel.`);
     if (!awake)
-      return [`${name} can't answer now.`, awayWhy].filter(Boolean).join(" ");
-    if (!mayAsk) return onlyFor(meant);
+      return stays(
+        [`${name} can't answer now.`, awayWhy].filter(Boolean).join(" "),
+      );
+    if (!mayAsk) return stays(onlyFor(meant));
     const along =
       replyTo && replyTo.authorId !== meant.id
         ? " So does the message you reply to."
         : "";
-    return `This goes to ${placeOf(meant, meId)}.${along}`;
+    return {
+      text: `This goes to ${placeOf(meant, meId)}.${along}`,
+      leaves: true,
+    };
   }
   const inside = new Set(
     [...text.matchAll(/(?<=\s)@([a-z0-9-]+)(?=[\s.,!?;:]|$)/gi)].map((m) =>
@@ -360,7 +373,9 @@ export function serviceHint(
     ({ handle, mayAsk }) => mayAsk && handle !== null && inside.has(handle),
   );
   return named
-    ? `${named.name} only gets messages that begin with @${named.handle}.`
+    ? stays(
+        `${named.name} only gets messages that begin with @${named.handle}.`,
+      )
     : null;
 }
 

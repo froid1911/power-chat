@@ -42,6 +42,7 @@ const { AuthorBadge } = await import("./ui.js");
 const { ProfilesProvider } = await import("../lib/profiles.js");
 const { WebhookFaces } = await import("../lib/webhook-faces.js");
 const { BotBook } = await import("../lib/bot-book.js");
+const { unlisted } = await import("../lib/bot-directory.js");
 
 const nothing = () => undefined;
 /** What is read, without the tags in it. */
@@ -254,6 +255,10 @@ describe("its card", () => {
       authorColor: null,
       reply: { id: "m1", authorId: BOB },
     };
+    const unknown = unlisted("webhook:o1", "Fleet", null);
+    const html = words(await card(unknown));
+    expect(html).toContain("nothing you write goes there");
+    expect(html).not.toContain("What you write to it goes");
     const button = (
       <PersonButton person={{ id: "webhook:o1", name: "Fleet" }}>
         x

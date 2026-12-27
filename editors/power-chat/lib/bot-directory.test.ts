@@ -208,7 +208,9 @@ describe("what it says to whoever writes", () => {
     replyTo: Parameters<typeof serviceHint>[1] = null,
     known?: KnownBot[],
     channelId = "general",
-  ) => serviceHint(text, replyTo, known ?? (await bots()), channelId, "0x9");
+  ) =>
+    serviceHint(text, replyTo, known ?? (await bots()), channelId, "0x9")
+      ?.text ?? null;
   const said = (more: object = {}) => ({
     id: "m1",
     authorId: "0x1",
@@ -250,12 +252,19 @@ describe("what it says to whoever writes", () => {
     );
   });
 
+  it("marks only what leaves the chat", async () => {
+    const all = await bots();
+    const of = (text: string) => serviceHint(text, null, all, "general", "0x9");
+    expect(of("@fleet fix it")?.leaves).toBe(true);
+    expect(of("please @fleet, fix it")?.leaves).toBe(false);
+  });
+
   it("says why nothing goes there", async () => {
     expect(await hint("please @fleet, fix it")).toBe(
       "The fleet only gets messages that begin with @fleet.",
     );
     expect(await hint("@fleet x", null, undefined, "plans")).toBe(
-      "The fleet doesn't listen in this channel now.",
+      "The fleet doesn't listen in this channel.",
     );
     const closed = await bots({ who: "OWNER", mayUse: false });
     expect(await hint("@fleet fix it", null, closed)).toBe(

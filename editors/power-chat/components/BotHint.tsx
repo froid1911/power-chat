@@ -9,6 +9,7 @@ import { botIdOf, isBot, botsMentioned, obstacleOf } from "../lib/bots.js";
 import { useBotsHere, useChat } from "../lib/chat.js";
 import { useBotFaces } from "../lib/profiles.js";
 import { can, type Channel, type ServerState } from "../lib/server.js";
+import { ShareIcon } from "./icons.js";
 
 export function BotHint({
   text,
@@ -35,11 +36,18 @@ export function BotHint({
   const faces = useBotFaces();
   const here = useBotsHere();
   // It goes to somebody's program: that comes before all else.
-  const leaves = channel && serviceHint(text, replyTo, here, channel.id, me.id);
-  if (leaves)
+  const hint = channel && serviceHint(text, replyTo, here, channel.id, me.id);
+  if (hint)
     return (
       <div role="status" className={LINE}>
-        <span className="min-w-0 py-1 [overflow-wrap:anywhere]">{leaves}</span>
+        {hint.leaves && (
+          <ShareIcon size={15} className="shrink-0 text-[var(--pc-amber)]" />
+        )}
+        <span
+          className={`min-w-0 flex-1 py-1 [overflow-wrap:anywhere] ${hint.leaves ? "text-[var(--pc-text)]" : ""}`}
+        >
+          {hint.text}
+        </span>
       </div>
     );
   if (faces.size === 0) return null;

@@ -91,7 +91,7 @@ export function AboutFields({
             {free && (
               <span className="mt-1 -ml-2 block">
                 <GhostButton
-                  className="px-2! py-1! pointer-coarse:min-h-11"
+                  className="px-2! py-1! text-[var(--pc-amber)]! pointer-coarse:min-h-11"
                   onClick={() => onChange({ name: free })}
                 >
                   Call it {free}

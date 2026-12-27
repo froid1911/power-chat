@@ -219,7 +219,7 @@ export function OutgoingForm({
           <Problem id={`${ids}-word`}>{badWord}</Problem>
           {freeOne && (
             <GhostButton
-              className="-mt-3 mb-4 -ml-3 px-3! py-1.5! pointer-coarse:min-h-11"
+              className="-mt-3 mb-4 -ml-3 px-3! py-1.5! text-[var(--pc-amber)]! pointer-coarse:min-h-11"
               onClick={() => setTyped(freeOne)}
             >
               Take @{freeOne}
