@@ -665,6 +665,68 @@ describe("what can have changed before somebody says yes", () => {
   });
 });
 
+describe("an app that decides itself who may do a change", () => {
+  /** As Billing does: by role, and nobody may write to its drive. */
+  async function byRole(...roles: string[]) {
+    const w = await setUp();
+    const may = new Set(roles);
+    const asked: unknown[] = [];
+    const offer = w.offer();
+    registry.set("@test/vault", {
+      ...offer,
+      changes: offer.changes.map((change) => ({
+        ...change,
+        may: (who: string, todo: unknown) => {
+          asked.push(todo);
+          return Promise.resolve(may.has(who));
+        },
+      })),
+    });
+    w.vault.writers = new Set();
+    return { ...w, may, questions: asked };
+  }
+
+  const ONLY_THEY = /^Only somebody who .* may change this in .* can decide it/;
+
+  it("is asked instead of the right to write, for the owner and whoever decides", async () => {
+    const w = await byRole("ann", "cleo");
+    const id = await w.proposed();
+    expect(await w.see(id, "cleo")).toMatchObject({ mayDecide: true });
+    expect(await w.see(id, "dan")).toMatchObject({ mayDecide: false });
+    expect(await w.refusal(w.decide(id, "dan"))).toMatch(ONLY_THEY);
+    expect(w.ran).toEqual([]);
+    expect(await w.decide(id)).toMatchObject({ state: "DONE" });
+    // About exactly what would be done.
+    expect(w.questions.every((todo) => todo !== undefined)).toBe(true);
+  });
+
+  it("doesn't let the right to write count where the app says no", async () => {
+    const w = await byRole("ann");
+    w.vault.writers = new Set(["ann", "cleo"]);
+    const id = await w.proposed();
+    expect(await w.refusal(w.decide(id))).toMatch(ONLY_THEY);
+    expect(w.ran).toEqual([]);
+  });
+
+  it("proposes nothing that the owner may not do there", async () => {
+    const w = await byRole("cleo");
+    w.calls(["add_note", { title: "Oak", text: "An oak." }]);
+    await w.ask("general-id", "cleo", "@Fred write that down");
+    expect(w.idsIn()).toEqual([]);
+    expect(w.told[0]).toMatch(/responsible for you may not change that/);
+  });
+
+  it("does nothing once the owner lost the role", async () => {
+    const w = await byRole("ann", "cleo");
+    const id = await w.proposed();
+    w.may.delete("ann");
+    expect(await w.refusal(w.decide(id))).toMatch(
+      /^Ann, who answers for Fred, may not change this/,
+    );
+    expect(w.ran).toEqual([]);
+  });
+});
+
 describe("an app that goes on after a change", () => {
   type Said = { state: string; text: string };
   /** As Grant Management does: a page is read after its call was added. */

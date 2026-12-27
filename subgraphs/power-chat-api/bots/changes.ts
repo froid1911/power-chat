@@ -437,14 +437,6 @@ export class Changes {
     if (!(await apps.mayRead(row.drive_id, actor))) {
       return `You can't open ${app}, so you can't decide this.`;
     }
-    const touches = JSON.parse(row.touches) as string[];
-    const mayAll = (id: string) =>
-      allOf(touches, (at) => apps.mayWrite(at, id));
-    if (!(await mayAll(actor))) {
-      return isSignedIn(actor)
-        ? `You may not change this in ${app} yourself, so you can't decide it.`
-        : `Only somebody who is signed in and may change this in ${app} can decide it.`;
-    }
     const db = await this.deps.db();
     const bot = await botById(db, row.bot_id);
     if (!bot) return `${botName} was deleted.`;
@@ -466,6 +458,13 @@ export class Changes {
     const found = offers.changeIn(row.drive_id, row.name);
     if (!found) {
       return `${botName} may not change this in ${app} from here any more.`;
+    }
+    const { line, change } = found;
+    const mayAll = (id: string) => offers.mayDo(line, change, planOf(row), id);
+    if (!(await mayAll(actor))) {
+      return isSignedIn(actor)
+        ? `You may not change this in ${app} yourself, so you can't decide it.`
+        : `Only somebody who is signed in and may change this in ${app} can decide it.`;
     }
     if (!(await mayAll(bot.owner))) {
       return `${nameIn(chat, bot.owner) ?? bot.owner_name}, who answers for ${botName}, may not change this in ${app} any more.`;
@@ -613,7 +612,7 @@ export class Changes {
       }
       // Reading takes a while, and a right can end meanwhile.
       const mayStill = await allOf([row.owner, actor], (id) =>
-        allOf(planned.touches, (at) => apps.mayWrite(at, id)),
+        offers.mayDo(line, change, planned, id),
       );
       if (!mayStill) {
         return await failed(

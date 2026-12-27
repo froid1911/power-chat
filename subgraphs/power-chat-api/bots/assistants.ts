@@ -107,6 +107,12 @@ export type AssistantChange = {
   /** Reads only. What it throws is a sentence for people. */
   plan(args: Record<string, unknown>, ctx: AssistantCtx): Promise<ChangePlan>;
   run(todo: unknown, ctx: ChangeCtx): Promise<ChangeDone>;
+  /**
+   * Whether somebody may do just this, by rules of the app's own, such as
+   * roles. Asked for the bot's owner and for whoever decides, instead of
+   * whether they may write to what it touches; reads only.
+   */
+  may?(who: string, todo: unknown, ctx: AssistantCtx): Promise<boolean>;
   /** Asked again and again for a few minutes after `run`; reads only. */
   follow?(what: unknown, ctx: AssistantCtx): Promise<ChangeReached>;
 };
@@ -236,7 +242,7 @@ function toolFrom(given: unknown): AssistantTool | null {
 
 function changeFrom(given: unknown): AssistantChange | null {
   if (!isObject(given)) return null;
-  const { label, about, careful, plan, run, follow } = given;
+  const { label, about, careful, plan, run, may, follow } = given;
   const called = calledFrom(given);
   const isWhole =
     called !== null &&
@@ -247,6 +253,7 @@ function changeFrom(given: unknown): AssistantChange | null {
     typeof careful === "boolean" &&
     typeof plan === "function" &&
     typeof run === "function" &&
+    (may === undefined || typeof may === "function") &&
     (follow === undefined || typeof follow === "function");
   if (!isWhole) return null;
   const change = given as AssistantChange;
@@ -257,6 +264,7 @@ function changeFrom(given: unknown): AssistantChange | null {
     careful,
     plan: (args, ctx) => change.plan(args, ctx),
     run: (todo, ctx) => change.run(todo, ctx),
+    ...(may ? { may: (who, todo, ctx) => change.may!(who, todo, ctx) } : {}),
     ...(follow
       ? { follow: (what: unknown, ctx) => change.follow!(what, ctx) }
       : {}),

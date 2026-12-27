@@ -484,8 +484,7 @@ export class AppOffers {
         }
         const { askerId, asked: question, isTrial } = drafts.deps;
         const [owner] = await this.door.readers();
-        const mayAll = (id: string) =>
-          allOf(plan.touches, (at) => this.apps.mayWrite(at, id));
+        const mayAll = (id: string) => this.mayDo(now, change, plan, id);
         if (!(await mayAll(owner))) {
           throw told(
             `Whoever is responsible for you may not change that in ${now.name}, so you can't propose it. Say so.`,
@@ -549,6 +548,25 @@ export class AppOffers {
       if (plan.touches.every(isOpen)) return plan;
       throw new Error("it touches what isn't open here");
     });
+  }
+
+  /** Whether somebody may do what a plan says, as the app or the server sees it. */
+  mayDo(
+    line: AppLine,
+    change: AssistantChange,
+    { touches, todo }: Pick<ChangePlan, "touches" | "todo">,
+    id: string,
+  ): Promise<boolean> {
+    if (!change.may) return allOf(touches, (at) => this.apps.mayWrite(at, id));
+    const { signal } = new AbortController();
+    return this.inTime(
+      line,
+      signal,
+      PATIENCE_MS,
+      // Anything but a yes is a no.
+      async (ctx) =>
+        ((await change.may!(id.toLowerCase(), todo, ctx)) as unknown) === true,
+    );
   }
 
   /** A change that may be proposed in a drive now, with where it is. */
