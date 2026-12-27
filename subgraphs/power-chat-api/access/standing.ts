@@ -1,6 +1,7 @@
 /**
  * What follows from a ban, and from its end, in all that is open just now:
- * calls, voice rooms, live lines, and the grants on conversations.
+ * calls, voice rooms, live lines, and the grants on conversations. And who
+ * uses which chat, as a ban goes by it.
  */
 import type { Subgraph } from "@powerhousedao/reactor-api";
 import { publish } from "../bus.js";

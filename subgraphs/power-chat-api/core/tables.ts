@@ -1,7 +1,8 @@
 /**
  * The tables this package keeps, a namespace for each concern. Each is made
- * when it is first asked for, and asked for again if that failed. The bots',
- * the webhooks' and the previews' tables lie beside their code.
+ * when it is first asked for, and tried again if that failed. Some are made
+ * where they are used: the bots' and the webhooks' in hosting/, those of
+ * previews in links/, and pins in messages/pinning.ts.
  */
 import type { Subgraph } from "@powerhousedao/reactor-api";
 import type { IRelationalDb } from "@powerhousedao/shared/processors";

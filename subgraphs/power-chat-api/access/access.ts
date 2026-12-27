@@ -43,7 +43,7 @@ export type AccessDeps = {
   >;
   readonly door: Pick<Door, "rules">;
   readonly lockouts: Pick<Lockouts, "shutOut" | "shutOutWith">;
-  /** Someone was let into a server: a ban that is over may have left traces. */
+  /** Notes that someone uses a server: a ban goes by it. */
   readonly cameIn: (userId: string, serverId: string) => Promise<void>;
 };
 

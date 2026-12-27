@@ -1,6 +1,7 @@
 /**
- * The door in front of every GraphQL call: someone who is banned everywhere
- * they were is let into nothing. See lockout.ts, which keeps the book.
+ * The door in front of every GraphQL call: whether a ban keeps the caller out
+ * of the chat that the call names, or out of Power Chat as a whole. Who is
+ * banned where is kept in lockout.ts.
  */
 import type { Context, Subgraph } from "@powerhousedao/reactor-api";
 import { isBotMember } from "../bots/index.js";

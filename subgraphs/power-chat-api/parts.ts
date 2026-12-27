@@ -1,10 +1,11 @@
 /**
- * The parts of the chat, and what each is handed. A part gets the parts it
- * works with when it is made; one that comes later in that order, such as the
- * bots for a message's readers, is handed as a function.
+ * The parts of the chat, and what each of them is handed. A part is made when
+ * it is first asked for, together with the parts it works with. Where two need
+ * each other, one gets the other as a function, to ask for it later.
  *
- * To add a part: a class with its deps in the folder of its area, a getter
- * here, and, if GraphQL calls it, a line in chat-api.ts.
+ * To add a part: write a class with its deps in the folder of its area, give
+ * it a getter here, and, if GraphQL calls use it, a line in chat-api.ts. For
+ * tests, add it to the list in stand-in-api.ts too.
  */
 import { Subgraph } from "@powerhousedao/reactor-api";
 import { Access } from "./access/access.js";
