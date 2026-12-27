@@ -12,7 +12,7 @@ Each drive is one chat server, and Connect's drive list is the server list. To s
 
 ## Show it in five minutes
 
-1. **Chat.** Post in `#general`. Use `**bold**`, `` `code` ``, lists, tables and other Markdown, `:)`, `:fire:` and `@name` (type `@` to pick someone). Drop a picture or a file on the chat to send it, or press GIF for a GIF. Right-click a message (long-press on a touch screen) to react, reply, copy, edit or delete it. With the keyboard, Tab to the message list, pick a message with the arrow keys and press Enter. React with any of 1,570 emoji from the picker, which keeps your recent ones first; a reply to you is highlighted and counts as a mention. Rest the mouse on a reaction to see who it is from (hold it on a touch screen).
+1. **Chat.** Post in `#general`. Use `**bold**`, `` `code` ``, lists, tables and other Markdown, `:)`, `:fire:` and `@name` (type `@` to pick someone). Drop a picture or a file on the message field to send it, or press GIF for a GIF. Right-click a message (long-press on a touch screen) to react, reply, copy, edit or delete it. With the keyboard, Tab to the message list, pick a message with the arrow keys and press Enter. React with any of 1,570 emoji from the picker, which keeps your recent ones first; a reply to you is highlighted and counts as a mention. Rest the mouse on a reaction to see who it is from (hold it on a touch screen).
 2. **History.** Scroll up. Older pages load in a few milliseconds each, however many messages the channel holds. The amber strip under the channel header shows the channel's history as documents, and how long the last page took.
 3. **Search.** Type a word in the search box. It searches every message on the server; `from:ada` narrows it to one person. Select a result to jump to it in its channel.
 4. **Scale Lab.** Select the bolt in the header. It shows how many messages are stored, how many documents hold them, and the newest documents filling up. **Add 10,000 messages** writes synthetic history through the same path as real posts, so you can watch the numbers move.
@@ -96,7 +96,7 @@ What stays visible: the channel's name, topic and access list live in the chat s
 
 ## Files and GIFs
 
-**Files.** Attach up to 10 files to a message with the + button, by pasting, or by dropping them on the chat. Each file uploads to Switchboard's attachment storage as soon as it is added, with progress in the tray; the message goes out once they are up. Pictures and videos are made smaller first, see below. Pictures show in the chat at their own size and open over the whole screen on a click; video and audio play in place; what other files look like is below.
+**Files.** Attach up to 10 files to a message with the + button, by pasting, or by dropping them on the message field, which says so while you drag them. Each file uploads to Switchboard's attachment storage as soon as it is added, with progress in the tray; the message goes out once they are up. Pictures and videos are made smaller first, see below. Pictures show in the chat at their own size and open over the whole screen on a click; video and audio play in place; what other files look like is below.
 
 **Looking at a picture.** An opened picture zooms by itself: the page behind it stays as it is.
 

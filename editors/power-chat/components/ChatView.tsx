@@ -9,11 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type {
-  DragEvent as ReactDragEvent,
-  KeyboardEvent as ReactKeyboardEvent,
-  ReactNode,
-} from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import type { Attachment, ChatMessage, ChatStats } from "../lib/api.js";
 import { useBack } from "../lib/back.js";
 import {
@@ -36,6 +32,7 @@ import { forCopying, plainText } from "../lib/message-text.js";
 import { useBotFaces, useFormerNames, useNames } from "../lib/profiles.js";
 import { mayPin } from "../lib/pins.js";
 import { drivePathOf } from "../lib/push.js";
+import { useFilesOverWindow } from "../lib/file-drag.js";
 import { forgetPlace, placeLeft, placeWatch } from "../lib/return-place.js";
 import { withReaction } from "../lib/reactions.js";
 import { TaskDeskContext, useTaskDesk } from "../lib/task-desk.js";
@@ -157,10 +154,7 @@ export function ChatView({
   const { api, me, serverId, features, writer, works } = useChat();
   // Files for the next message, from the + button, a paste or a drop.
   const uploads = useUploads(serverId, features, notify);
-  const [dropping, setDropping] = useState(false);
-  const dragDepth = useRef(0);
-  const carriesFiles = (e: ReactDragEvent) =>
-    uploads.enabled && e.dataTransfer.types.includes("Files");
+  const filesOver = useFilesOverWindow();
   const outbox = useOutbox();
   const {
     state: view,
@@ -729,43 +723,7 @@ export function ChatView({
       aria-label={label}
       // What is written here stays, and nobody tabs into what is covered.
       inert={roomCovers || undefined}
-      onDragEnter={(e) => {
-        if (!carriesFiles(e)) return;
-        e.preventDefault();
-        dragDepth.current++;
-        setDropping(true);
-      }}
-      onDragOver={(e) => {
-        if (carriesFiles(e)) e.preventDefault();
-      }}
-      onDragLeave={(e) => {
-        if (!carriesFiles(e)) return;
-        dragDepth.current = Math.max(0, dragDepth.current - 1);
-        if (dragDepth.current === 0) setDropping(false);
-      }}
-      onDrop={(e) => {
-        if (!carriesFiles(e)) return;
-        e.preventDefault();
-        dragDepth.current = 0;
-        setDropping(false);
-        if (disabledReason) {
-          notify(disabledReason);
-          return;
-        }
-        uploads.add([...e.dataTransfer.files]);
-      }}
     >
-      {dropping && (
-        <div className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[var(--pc-amber)] bg-[#0d0a14]/80 text-center">
-          <p className="pc-display text-[22px] font-semibold">
-            Drop to send in {label}
-          </p>
-          <p className="mt-1 text-[14px] text-[var(--pc-text-2)]">
-            Up to {features?.maxFiles ?? 10} files, add a message before you
-            send
-          </p>
-        </div>
-      )}
       <header className="@container relative h-14 shrink-0 border-b border-black/25">
         <div className="flex h-full items-center gap-3 px-4 @max-[640px]:gap-1.5! @max-[640px]:px-2! @max-[360px]:gap-0.5!">
           {onOpenNav && (
@@ -1153,6 +1111,8 @@ export function ChatView({
         onCancelReply={() => setReplyTo(null)}
         onSend={send}
         uploads={uploads}
+        filesOver={filesOver}
+        mostFiles={features?.maxFiles}
         gifs={features?.gifs ?? false}
         onSendGif={(gif) => send(gif.url)}
         onTyping={() => {
