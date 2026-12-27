@@ -54,6 +54,8 @@ import { BeingHere } from "./rooms/being-here.js";
 import { Ringing } from "./rooms/ringing.js";
 import { VoiceRooms } from "./rooms/voice-rooms.js";
 import { Routes } from "./routes.js";
+import { Hearing } from "./spoken/hearing.js";
+import { Whereabouts } from "./spoken/whereabouts.js";
 import { TalkList } from "./talks/listing.js";
 import { Talks } from "./talks/talks.js";
 
@@ -313,8 +315,38 @@ export abstract class ChatParts extends Subgraph implements ChatApi {
           names: this.names,
           messages: this.messages,
           telling: this.telling,
+          hearing: () => this.hearing,
+        }),
+    );
+  }
+
+  /** Has bots and services hear what is said to them, each once. */
+  get hearing(): Hearing {
+    return this.part(
+      "hearing",
+      () =>
+        new Hearing({
+          db: () => this.tables.spoken(),
+          now: () => Date.now(),
           bots: () => this.bots,
-          outgoing: () => this.outgoing,
+          services: () => this.outgoing,
+          find: (id, bucketId) => this.whereabouts.findSurely(id, bucketId),
+          warn: (text) => console.warn(`[power-chat] ${text}`),
+        }),
+    );
+  }
+
+  /** Finds messages in the documents they were written to. */
+  get whereabouts(): Whereabouts {
+    return this.part(
+      "whereabouts",
+      () =>
+        new Whereabouts({
+          db: () => this.tables.spoken(),
+          now: () => Date.now(),
+          read: () => this.clientsOf(undefined).read,
+          finding: this.finding,
+          messages: this.messages,
         }),
     );
   }
@@ -706,6 +738,7 @@ export abstract class ChatParts extends Subgraph implements ChatApi {
           files: this.files,
           apps: this.apps,
           acts: this.acts,
+          whereabouts: this.whereabouts,
           door: this.door,
         }),
     );
@@ -728,6 +761,8 @@ export abstract class ChatParts extends Subgraph implements ChatApi {
           messages: this.messages,
           telling: this.telling,
           acts: this.acts,
+          whereabouts: this.whereabouts,
+          hearing: () => this.hearing,
           answersPath: () => this.paths.answersPath,
         }),
     );

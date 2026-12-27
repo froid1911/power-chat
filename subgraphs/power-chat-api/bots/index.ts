@@ -48,7 +48,14 @@ import type {
   TaskEntry,
   Work,
 } from "./kinds.js";
-import type { ReadMessage } from "./message.js";
+import type {
+  BotTodo,
+  Carried,
+  Meant,
+  Order,
+  Said,
+  Why,
+} from "../spoken/todo.js";
 import { answersIn } from "./reach.js";
 import {
   AWAY,
@@ -221,13 +228,18 @@ export class Bots {
 
   // ── what they hear ──────────────────────────────────────────────────────
 
-  /** A person posted a message. Returns at once. */
-  heard(
-    message: ReadMessage,
-    state: ServerState,
-    conversation: ConversationState | null,
-  ): void {
-    this.engine.heard(message, state, conversation);
+  /** Which bots a message is for, before it is stored. Changes nothing. */
+  meant(said: Said): Promise<Array<Meant<BotTodo>>> {
+    return this.engine.meant(said);
+  }
+  took(order: Order<BotTodo>): Promise<boolean> {
+    return this.engine.took(order);
+  }
+  carryOut(order: Order<BotTodo>): Promise<Carried> {
+    return this.engine.carryOut(order);
+  }
+  end(order: Order<BotTodo>, why: Why): Promise<void> {
+    return this.engine.end(order, why);
   }
 
   /**

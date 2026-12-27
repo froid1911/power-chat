@@ -2,6 +2,7 @@
 import { rejectionGraphQLError } from "@powerhousedao/reactor-api";
 import type { PHDocument } from "document-model";
 import { GraphQLError } from "graphql";
+import { isDeletedError } from "../archive.js";
 import type { Reads } from "./types.js";
 
 export const driveName = ({ header }: PHDocument) =>
@@ -34,6 +35,10 @@ export function isMarkedDeleted(document: PHDocument | null): boolean {
 export function isNotThere(error: unknown): boolean {
   return /not found|does not exist|no document/i.test(String(error));
 }
+
+/** The same, and also when it was there and was deleted. */
+export const isGone = (error: unknown): boolean =>
+  isDeletedError(error) || isNotThere(error);
 
 /** The index's tables come with the archive drive, on the first message. */
 export function isMissingTable(error: unknown): boolean {

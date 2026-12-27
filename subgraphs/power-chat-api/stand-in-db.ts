@@ -97,3 +97,18 @@ export class Power {
     return { createNamespace } as unknown as IRelationalDb;
   }
 }
+
+/** Goes on until a try got through without being stopped. */
+export async function atEveryWrite(
+  from: number,
+  task: (power: Power, where: string) => Promise<void>,
+): Promise<number> {
+  for (let at = from; ; at++) {
+    for (const when of ["before", "after"] as const) {
+      const power = new Power({ at, when });
+      await task(power, `${when} write ${at}`);
+      if (!power.wasCut) return at - from;
+    }
+    if (at > 30) throw new Error("it never got through");
+  }
+}

@@ -574,6 +574,24 @@ export const openRuns = (db: Db): Promise<BotRunRow[]> =>
     .orderBy("id", "asc")
     .execute();
 
+/** What a bot has open in a channel, by id; a task has that of its question. */
+export async function openIn(
+  db: Db,
+  { botId, channelId }: { botId: string; channelId: string },
+): Promise<string[]> {
+  const rows = await db
+    .selectFrom("bot_runs")
+    .select("id")
+    .where("bot_id", "=", botId)
+    .where("channel_id", "=", channelId)
+    .where("result", "in", ["WAITING", "RUNNING"])
+    .where("trial", "=", false)
+    .orderBy("at", "asc")
+    .orderBy("id", "asc")
+    .execute();
+  return rows.map(({ id }) => id);
+}
+
 /** Beginnings of the day and the month, in UTC. */
 export function periodOf(now: number): { day: string; month: string } {
   const iso = new Date(now).toISOString();

@@ -339,6 +339,13 @@ export async function standIn() {
   };
   const bots = new Bots(deps);
   await bots.start(keys);
+  /** What `post` told them, which they may still be hearing of. */
+  const heard = new Set<Promise<void>>();
+  const settled = bots.settled.bind(bots);
+  bots.settled = async () => {
+    while (heard.size > 0) await Promise.all(heard);
+    await settled();
+  };
   let isClosed = false;
   /** Each database takes much memory. */
   const close = async () => {
@@ -388,7 +395,14 @@ export async function standIn() {
     const heardBy = conversation
       ? { ...state(), members: conversation.participants as never }
       : state();
-    bots.heard(message, heardBy, conversation);
+    const said = { message, state: heardBy, conversation, proved: true };
+    const hearing = (async () => {
+      const again = { message, conversation, proved: true, isAgain: false };
+      for (const one of await bots.meant(said)) {
+        await bots.carryOut({ ...one, ...again });
+      }
+    })().finally(() => heard.delete(hearing));
+    heard.add(hearing);
     return message;
   };
   /** Posts, and waits until the bots are done. */

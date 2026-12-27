@@ -88,7 +88,7 @@ export class Answering {
       box,
       db: () => deps.db(),
       now: () => deps.now(),
-      find: (id) => deps.find(id),
+      find: (id, bucketId) => deps.find(id, bucketId),
       warn: (text) => deps.warn(text),
     });
   }

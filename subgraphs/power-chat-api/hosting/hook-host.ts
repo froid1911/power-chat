@@ -25,6 +25,8 @@ import {
 } from "../outgoing-store.js";
 import { Outgoing } from "../outgoing.js";
 import type { Servers } from "../places/servers.js";
+import type { Hearing } from "../spoken/hearing.js";
+import type { Whereabouts } from "../spoken/whereabouts.js";
 import {
   setUpWebhooks,
   WEBHOOKS_NAMESPACE,
@@ -56,6 +58,8 @@ export type HookHostDeps = {
   readonly messages: Pick<MessageStore, "storeMessage">;
   readonly telling: Pick<Telling, "notifyOf">;
   readonly acts: Pick<ServerActs, "reactAs">;
+  readonly whereabouts: Pick<Whereabouts, "findSurely" | "into">;
+  readonly hearing: () => Pick<Hearing, "talkBegunBy">;
   readonly answersPath: () => string | null;
 };
 
@@ -161,9 +165,11 @@ export class HookHost {
         this.deps.names.withFormerNames(serverId, state),
       formerNames: (serverId, state) =>
         this.deps.names.namesBefore(serverId, state),
-      find: (messageId) => this.deps.finding.findMessage(messageId),
+      find: (messageId, bucketId) =>
+        this.deps.whereabouts.findSurely(messageId, bucketId),
+      talkBegunBy: (messageId) => this.deps.hearing().talkBegunBy(messageId),
       canPost: () => serverWriter() !== undefined,
-      post: async ({ replyToId, ...message }) => {
+      post: async ({ replyToId, ...message }, into) => {
         const clients = this.deps.ownWriter.unasked();
         if (!clients) throw new NotStored("the archive drive isn't ready");
         if (
@@ -175,11 +181,16 @@ export class HookHost {
           clients.read,
           message.serverId,
         );
-        const reply = await this.deps.finding.findMessage(replyToId);
+        const reply = await this.deps.whereabouts.findSurely(replyToId);
         const { message: stored, posted } =
           await this.deps.messages.storeMessage(
             clients,
-            { ...message, createdAt: now(), reply },
+            {
+              ...message,
+              createdAt: now(),
+              reply,
+              into: into ?? (await this.deps.whereabouts.into(message.id)),
+            },
             null,
           );
         if (posted) this.deps.telling.notifyOf(stored, place);

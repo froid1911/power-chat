@@ -41,6 +41,8 @@ import { LinkPreviews } from "./links/link-previews.js";
 import { Pinning } from "./messages/pinning.js";
 import { Files } from "./files/files.js";
 import { Gifs } from "./files/gifs.js";
+import { Hearing } from "./spoken/hearing.js";
+import { Whereabouts } from "./spoken/whereabouts.js";
 import { Posting } from "./messages/posting.js";
 import { MessageChanges } from "./messages/changing.js";
 import { History } from "./messages/history.js";
@@ -100,6 +102,8 @@ const PARTS = {
   pinning: [Pinning, "pins"],
   files: [Files],
   gifs: [Gifs],
+  hearing: [Hearing],
+  whereabouts: [Whereabouts],
   posting: [Posting],
   changing: [MessageChanges],
   history: [History],

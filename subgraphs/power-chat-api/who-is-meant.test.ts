@@ -7,6 +7,12 @@ import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing
 import { expect, it, onTestFinished } from "vitest";
 import { standIn } from "./bots/stand-in.js";
 import { Outgoing } from "./outgoing.js";
+import { Hearing } from "./spoken/hearing.js";
+import {
+  setUpSpoken,
+  SPOKEN_NAMESPACE,
+  type SpokenDB,
+} from "./spoken/spoken-store.js";
 import { service } from "./outgoing-stand-in.js";
 import {
   OUTGOING_NAMESPACE,
@@ -21,13 +27,26 @@ async function team(bots = ["Fred", "Frida"]) {
   const store = createTestRelationalDb();
   const db = await store.createNamespace<OutgoingDB>(OUTGOING_NAMESPACE);
   await setUpOutgoing(db);
-  const outgoing = new Outgoing({
+  const heard = createTestRelationalDb();
+  const spoken = await heard.createNamespace<SpokenDB>(SPOKEN_NAMESPACE);
+  await setUpSpoken(spoken);
+  const hearing: Hearing = new Hearing({
+    db: () => Promise.resolve(spoken),
+    now: () => all.deps.now(),
+    bots: () => all.bots,
+    services: () => outgoing,
+    find: async (id) => (await all.deps.find([id])).at(0),
+    warn: (text) => all.deps.warn(text),
+  });
+  await hearing.start();
+  const outgoing: Outgoing = new Outgoing({
     ...all.deps,
     db: () => Promise.resolve(db),
     people: async (...of) =>
       (await all.deps.people(...of)).map(({ id, name }) => ({ id, name })),
     formerNames: () => Promise.resolve([]),
     find: async (id) => (await all.deps.find([id])).at(0),
+    talkBegunBy: (id) => hearing.talkBegunBy(id),
     post: ({ replyToId, ...message }) => {
       const replyTo = all.messages.find(({ id }) => id === replyToId);
       return all.deps.post({ ...message, replyTo } as never);
@@ -40,7 +59,9 @@ async function team(bots = ["Fred", "Frida"]) {
   });
   outgoing.start(all.keys);
   onTestFinished(async () => {
+    await hearing.stop();
     await outgoing.stop();
+    await heard.destroy();
     await store.destroy();
   });
   const words = new Map<string, string>();
@@ -78,9 +99,14 @@ async function team(bots = ["Fred", "Frida"]) {
   ) => {
     all.pass(61_000);
     const before = { posts: all.posts.length, got: to.got.length };
-    const message = all.post(channel, by, content, { replyTo });
-    const conversation = all.conversations.has(message.serverId);
-    outgoing.heard(message, conversation, true);
+    const message = all.write(channel, by, content, { replyTo });
+    const conversation = all.conversations.get(message.serverId) ?? null;
+    const state = conversation
+      ? { ...all.state(), members: conversation.participants as never }
+      : all.state();
+    const said = { message, state, conversation, proved: true };
+    (await hearing.note(said))?.stored(message);
+    await hearing.settled();
     await Promise.all([all.bots.settled(), outgoing.settled()]);
     const orders = to.bodies().slice(before.got);
     const answers = all.posts

@@ -3,7 +3,7 @@
  * its outgoing webhooks lead to. For tests.
  */
 import type { Context } from "@powerhousedao/reactor-api";
-import type { PHDocument } from "document-model";
+import type { Action, PHDocument } from "document-model";
 import { compileSubgraph, createSubgraphEntryBuilders } from "document-model";
 import type { GraphQLResolveInfo } from "graphql";
 import { createServer, type IncomingHttpHeaders } from "node:http";
@@ -16,6 +16,9 @@ import { MessageIndex } from "../../processors/message-index/processor.js";
 import type { DB } from "../../processors/message-index/schema.js";
 import { setServerWriter } from "../../processors/message-index/server-writer.js";
 import { KeyBox } from "./bot-ai/index.js";
+import type { BotDeps } from "./bots/index.js";
+import { standInApps } from "./bots/stand-in-apps.js";
+import { cache } from "./core/cache.js";
 import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import { Door } from "./moderation.js";
 import type { OrderBody } from "./outgoing-bodies.js";
@@ -118,10 +121,23 @@ export async function service() {
   return { got, bodies, answers, host, address: `http://${host}${PATH}` };
 }
 
+/** What the bots ask of the rest of the chat, where a test has some. */
+const FOR_BOTS = {
+  book: { known: () => Promise.resolve(new Map()) },
+  isArchived: () => Promise.resolve(true),
+  findDirect: () => Promise.resolve(null),
+};
+
 let worlds = 0;
 export async function setUp({
   policy = "DOCUMENT_PERMISSIONS",
   baseUrl = "https://chat.example/api/@froid1911/power-chat",
+  botAi,
+}: {
+  policy?: string;
+  baseUrl?: string;
+  /** What bots think with. Without it, the chat has none. */
+  botAi?: BotDeps["ai"];
 } = {}) {
   const to = await service();
   vi.stubEnv("POWER_CHAT_WEBHOOK_HOSTS", to.host);
@@ -140,8 +156,20 @@ export async function setUp({
     status: "PENDING",
   });
   const writer = {
-    execute: vi.fn((id: string, _branch: string, list: never[]) => {
+    execute: vi.fn((id: string, _branch: string, list: Action[]) => {
       return world.power.write(() => {
+        const chat = world.chats.get(id);
+        if (chat) {
+          const next = list.reduce(
+            (doc, action) => reducer(doc, action as never),
+            chat,
+          );
+          const error = next.operations.global.at(-1)?.error;
+          if (!error) world.chats.set(id, next);
+          const kind = error ? "rejected" : "applied";
+          const actions = [{ kind, message: error }];
+          return done({ status: "READ_READY", result: { actions } });
+        }
         let doc = documents.get(id);
         if (!doc) throw new Error(`Document not found: ${id}`);
         const outcomes = list.map((action) => {
@@ -182,7 +210,8 @@ export async function setUp({
       ["others", chatOf(`${general}-others`)],
     ]),
     banned: new Set<string>(),
-    heardByBots: vi.fn<() => void>(),
+    /** Whether a message is for a bot: for none, unless a test has some. */
+    askedOfBots: vi.fn<() => Promise<never[]>>(() => Promise.resolve([])),
     /** What the newest server runs on. */
     power: new Power(),
   };
@@ -201,7 +230,11 @@ export async function setUp({
     });
   };
   /** Another server beside it, or the same one after a restart. */
-  const start = (box = true, relationalDb = store, power = new Power()) => {
+  const start = async (
+    box = true,
+    relationalDb = store,
+    power = new Power(),
+  ) => {
     world.power = power;
     const api = Object.create(
       PowerChatApiSubgraph.prototype,
@@ -232,19 +265,32 @@ export async function setUp({
       letIn: () => Promise.resolve(),
       http: { baseUrl },
       answersPath: "/answers",
-      bots: { heard: world.heardByBots },
+      ...(botAi
+        ? { botAi, otherApps: standInApps().deps, ...FOR_BOTS }
+        : { bots: { meant: world.askedOfBots } }),
     })) {
       Object.defineProperty(api, key, { value, writable: true });
     }
-    api.outgoing.start(
-      box
-        ? KeyBox.from({ PH_WORKFLOWS_SECRETS_MASTER_KEY: "ab".repeat(32) })
-        : null,
-    );
-    cleanUp.push(() => api.outgoing.stop());
+    const keys = box
+      ? KeyBox.from({ PH_WORKFLOWS_SECRETS_MASTER_KEY: "ab".repeat(32) })
+      : null;
+    api.outgoing.start(keys);
+    if (botAi) await api.bots.start(keys).catch(() => undefined);
+    await api.hearing.start();
+    cleanUp.push(() => stop(api));
     return api;
   };
-  const current = { api: start() };
+  const settled = async ({ hearing, outgoing, bots } = current.api) => {
+    await hearing.settled();
+    await outgoing.settled();
+    if (botAi) await bots.settled();
+  };
+  const stop = async (api: PowerChatApiSubgraph) => {
+    await api.hearing.stop();
+    await api.outgoing.stop();
+    if (botAi) await api.bots.stop();
+  };
+  const current = { api: await start() };
 
   const clients = {
     read,
@@ -332,7 +378,7 @@ export async function setUp({
       authorName: "Whoever",
       ...more,
     });
-    await current.api.outgoing.settled();
+    await settled();
     return message as { id: string };
   };
   const messages = () =>
@@ -360,10 +406,17 @@ export async function setUp({
       wait,
     });
   /** Stops the server where its power went off, and starts it again. */
-  const restart = async (power?: Power) => {
-    await current.api.outgoing.settled();
-    await current.api.outgoing.stop();
-    current.api = start(true, store, power);
+  const restart = async (power?: Power, isCold = false) => {
+    await settled();
+    await stop(current.api);
+    // The index of this chat stays empty: from here on, only the documents
+    // know of a message, as when the index lags.
+    if (isCold) {
+      cache().recent.clear();
+      cache().open.clear();
+    }
+    current.api = await start(true, store, power);
+    await settled();
   };
   /** The clock goes on by so much, and the server looks what is due. */
   let clock = 0;
@@ -371,13 +424,15 @@ export async function setUp({
     clock += ms;
     const real = performance.timeOrigin + performance.now();
     vi.spyOn(Date, "now").mockReturnValue(Math.round(real) + clock);
+    await current.api.hearing.look();
+    await current.api.hearing.settled();
     await current.api.outgoing.sendDue();
-    await current.api.outgoing.settled();
+    await settled();
   };
   return {
     ...{ to, general, store, world, documents, writer, current, start },
     ...{ ask, input, make, change, post, messages, db, deliveries },
-    ...{ answer, later, restart },
+    ...{ answer, later, restart, settled },
   };
 }
 

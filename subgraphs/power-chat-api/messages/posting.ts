@@ -11,15 +11,17 @@ import { isCallNote } from "../../../editors/power-chat/lib/call-note.js";
 import type { Access } from "../access/access.js";
 import type { Callers } from "../access/callers.js";
 import { AttachmentInputError, parseAttachments } from "../attachments.js";
-import { type Bots, isBotMessageId } from "../bots/index.js";
+import { isBotMessageId } from "../bots/index.js";
 import { now } from "../core/time.js";
 import type { Names } from "../members/names.js";
 import type { Telling } from "../notices/telling.js";
-import type { Outgoing } from "../outgoing.js";
 import { canPostIn, isMember } from "../permissions.js";
 import type { Servers } from "../places/servers.js";
 import type { Finding } from "./finding.js";
-import type { MessageStore } from "./storing.js";
+import type { Hearing } from "../spoken/hearing.js";
+import { isHookMessageId } from "../webhook-author.js";
+import { replyOf } from "./quoting.js";
+import { assertFits, type MessageStore } from "./storing.js";
 
 /** What {@link Posting} needs of the rest of the chat. */
 export type PostingDeps = {
@@ -30,8 +32,7 @@ export type PostingDeps = {
   readonly names: Pick<Names, "shownAs">;
   readonly messages: Pick<MessageStore, "storeMessage">;
   readonly telling: Pick<Telling, "notifyOf">;
-  readonly bots: () => Pick<Bots, "heard">;
-  readonly outgoing: () => Pick<Outgoing, "heard">;
+  readonly hearing: () => Pick<Hearing, "note">;
 };
 
 /** Takes what people write. */
@@ -84,7 +85,7 @@ export class Posting {
       if (isCallNote(args.id)) {
         throw new GraphQLError("Only a call can have such an id.");
       }
-      if (isBotMessageId(args.id)) {
+      if (isBotMessageId(args.id) || isHookMessageId(args.id)) {
         throw new GraphQLError("Only a bot can write with such an id.");
       }
       const known = await this.deps.finding.findMessage(args.id);
@@ -122,7 +123,6 @@ export class Posting {
       throw error;
     }
     const id = args.id ?? generateId();
-    const createdAt = now();
     const shown = member
       ? null
       : await this.deps.names.shownAs(request, args.serverId, actor, {
@@ -130,6 +130,22 @@ export class Posting {
         });
     const authorName = member?.name ?? shown?.name ?? args.authorName;
     const authorColor = member?.avatarColor ?? args.authorColor ?? null;
+    assertFits(args.content, files.length > 0, ", or files");
+    // Before it is stored, so that nobody it is for can miss it from then on.
+    const heard = await this.deps.hearing().note({
+      message: {
+        ...{ id, serverId: args.serverId, channelId: args.channelId },
+        ...{ bucketId: "", authorId: actor, authorName, deleted: false },
+        content: args.content.trim(),
+        createdAt: now(),
+        replyToId: reply?.id ?? null,
+        reply: reply ? replyOf(reply) : null,
+        attachments: files.map(({ file: ref, ...file }) => ({ ...file, ref })),
+      },
+      state,
+      conversation,
+      proved: this.deps.callers.vouched(request),
+    });
     const { message, posted } = await this.deps.messages.storeMessage(
       clients,
       {
@@ -141,25 +157,17 @@ export class Posting {
         authorName,
         authorColor,
         content: args.content,
-        createdAt,
+        createdAt: now(),
         reply,
         files,
         // One with an id of the app's own may have been sent twice.
         mayBeThere: !!args.id,
+        into: heard?.into,
       },
       conversation,
     );
-    if (posted) {
-      this.deps.telling.notifyOf(message, place);
-      this.deps.bots().heard(message, state, conversation);
-      this.deps
-        .outgoing()
-        .heard(
-          message,
-          conversation !== null,
-          this.deps.callers.vouched(request),
-        );
-    }
+    if (posted) this.deps.telling.notifyOf(message, place);
+    heard?.stored(message);
     return message;
   }
 }

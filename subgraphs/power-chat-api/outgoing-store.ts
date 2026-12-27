@@ -101,6 +101,8 @@ export type TalkRow = OutgoingDB["outgoing_talks"];
 
 export const MAX_DELIVERIES = 50;
 const DAY = 24 * 60 * 60 * 1000;
+/** For so long an order may still be begun with. */
+const FRESH_MS = 15 * 60 * 1000;
 const KEEP_DELIVERIES_MS = 30 * DAY;
 const KEEP_TALKS_MS = 90 * DAY;
 
@@ -257,12 +259,15 @@ export async function serversWithOutgoing(db: Db): Promise<string[]> {
 // ── deliveries ────────────────────────────────────────────────────────────
 
 /**
- * Writes a delivery down, false when it is there already. Those that wait, or
- * that the chat has still to hear of, are never pushed off the list.
+ * Writes a delivery down, false when it is there already, and with it what
+ * was said in the talk. Those that wait, or that the chat has still to hear
+ * of, are never pushed off the list. Nor are those of a short while ago:
+ * they say that a message was sent, to whoever asks after a restart.
  */
 export async function addDelivery(
   db: Db,
   row: OutgoingDeliveryRow,
+  talk?: TalkRow,
 ): Promise<boolean> {
   const added = await db.transaction().execute(async (trx) => {
     const isNew = await trx
@@ -272,6 +277,7 @@ export async function addDelivery(
       .returning("id")
       .executeTakeFirst();
     if (!isNew) return false;
+    if (talk) await addToTalk(trx, talk);
     await noteLast(trx, row);
     return true;
   });
@@ -290,6 +296,7 @@ export async function addDelivery(
     .where("webhook_id", "=", row.webhook_id)
     .where("result", "!=", "WAITING")
     .where("next_at", "is", null)
+    .where("at", "<", new Date(Date.parse(row.at) - FRESH_MS).toISOString())
     .where(
       "id",
       "not in",
@@ -297,6 +304,15 @@ export async function addDelivery(
     )
     .execute();
   return true;
+}
+
+export async function isDelivery(db: Db, id: string): Promise<boolean> {
+  const row = await db
+    .selectFrom("outgoing_deliveries")
+    .select("id")
+    .where("id", "=", id)
+    .executeTakeFirst();
+  return row !== undefined;
 }
 
 const noteLast = (

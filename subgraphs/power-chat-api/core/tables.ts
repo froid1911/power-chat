@@ -36,6 +36,11 @@ import {
   type RecordingStore,
   setUpRecording,
 } from "../recording-store.js";
+import {
+  setUpSpoken,
+  SPOKEN_NAMESPACE,
+  type SpokenDB,
+} from "../spoken/spoken-store.js";
 import { setUpVoice, VOICE_NAMESPACE, type VoiceDB } from "../voice.js";
 
 /** What {@link Tables} needs of the rest of the chat. */
@@ -102,6 +107,15 @@ export class Tables {
         this.profilesDb = null;
       },
     ));
+  }
+
+  private spokenDb: Promise<IRelationalDb<SpokenDB>> | null = null;
+
+  /** What is noted before a message is written: see spoken/. */
+  spoken(): Promise<IRelationalDb<SpokenDB>> {
+    return (this.spokenDb ??= this.open(SPOKEN_NAMESPACE, setUpSpoken, () => {
+      this.spokenDb = null;
+    }));
   }
 
   private personalDb: Promise<IRelationalDb<PersonalDB>> | null = null;
