@@ -110,6 +110,8 @@ export type ChatFeatures = {
   botChanges?: boolean;
   /** Whether messages can go to a service; an older one doesn't say. */
   outgoingWebhooks?: boolean;
+  /** Whether bots can do something when a webhook writes. */
+  botTriggers?: boolean;
 };
 /** How a webhook makes sure that a message comes from its service. */
 export type WebhookSignature = "NONE" | "GITHUB" | "STRIPE" | "TOKEN" | "HMAC";
@@ -624,6 +626,8 @@ export type BotRun = {
   apps?: string[];
   /** Whether it was longer work, with a card. */
   task?: boolean;
+  /** Whether a webhook started it, and nobody asked. */
+  byWebhook?: boolean;
 };
 /** An answer that only the person trying it out sees. */
 export type BotTrial = {
@@ -879,6 +883,41 @@ export type BotJobInput = {
   when: JobWhen;
 };
 
+/** What a bot does whenever an incoming webhook writes. */
+export type BotTrigger = {
+  id: string;
+  /** With its `bot:`. */
+  botId: string;
+  webhookId: string;
+  /** Null once it is deleted. */
+  webhookName: string | null;
+  channelId: string;
+  /** Where the webhook writes now, if that is another channel. */
+  movesTo: string | null;
+  title: string;
+  task: string;
+  dailyLimitUsd: number;
+  spentTodayUsd: number;
+  runsAnHour: number;
+  state: "ON" | "PAUSED";
+  /** Why it stands still. */
+  pausedWhy: string | null;
+  running: boolean;
+  lastAt: string | null;
+  lastResult: BotResult | null;
+  lastWhy: string | null;
+  lastMessageId: string | null;
+  madeBy: string;
+  madeByName: string;
+};
+export type BotTriggerInput = {
+  botId: string;
+  webhookId: string;
+  title: string;
+  task: string;
+  dailyLimitUsd: number;
+};
+
 export type PresenceUser = {
   userId: string;
   userName: string;
@@ -962,6 +1001,8 @@ const BOT_CHANGE =
   "id botId serverId channelId messageId askerId askerName driveId appName label title lines { label before after } careful state at endsAt mayDecide whyNot decidedBy decidedByName decidedAt result documents { id title driveId kind }";
 const BOT_JOB =
   "id botId serverId channelId title task when { kind date days dayOfMonth time zone } nextAt lastAt lastResult lastWhy lastMessageId state pausedWhy running madeBy madeByName madeAt mayChange";
+const BOT_TRIGGER =
+  "id botId webhookId webhookName channelId movesTo title task dailyLimitUsd spentTodayUsd runsAnHour state pausedWhy running lastAt lastResult lastWhy lastMessageId madeBy madeByName";
 const REPLY =
   "id authorId authorName authorColor content deleted attachmentCount";
 const MESSAGE = `id serverId channelId bucketId authorId authorName authorColor content createdAt editedAt deleted replyToId reply { ${REPLY} } reactions { emoji count userIds } attachments { ${FILE} }`;
@@ -1080,6 +1121,8 @@ const withoutPins = new Set<string>();
 const withBotApps = new Set<string>();
 /** Those whose bots do longer work, likewise. */
 const withBotTasks = new Set<string>();
+/** Those whose bots do something when a webhook writes, likewise. */
+const withBotTriggers = new Set<string>();
 /** Those whose bots can change something in other apps, likewise. */
 const withBotChanges = new Set<string>();
 /** Those whose bots can think through somebody's own computer, likewise. */
@@ -1094,6 +1137,7 @@ const NEWER_FEATURES = [
   "botJobs",
   "botChanges",
   "outgoingWebhooks",
+  "botTriggers",
 ];
 /** Fields that a server turned out not to have; asked for again after a reload. */
 const withoutNewer = new Set<string>();
@@ -1557,6 +1601,8 @@ export class ChatApi {
       if (features.botChanges) withBotChanges.add(this.graphqlBase);
       else withBotChanges.delete(this.graphqlBase);
       changesAt.set(this.graphqlBase, features.botChanges !== undefined);
+      if (features.botTriggers) withBotTriggers.add(this.graphqlBase);
+      else withBotTriggers.delete(this.graphqlBase);
       return features;
     } catch (error) {
       if ((error as ChatApiError).code === "UNREACHABLE") throw error;
@@ -2240,7 +2286,7 @@ export class ChatApi {
     before: string | null = null,
   ): Promise<BotRun[]> {
     const data = await this.call<{ powerChatBotRuns: BotRun[] }>(
-      `query($serverId:String!,$userId:String!,$botId:String!,$before:String){ powerChatBotRuns(serverId:$serverId,userId:$userId,botId:$botId,before:$before){ id at askerId askerName channelId result reason steps read files costUsd seconds model messageId${this.readsApps ? " documents apps" : ""}${this.hasTasks ? " task" : ""} } }`,
+      `query($serverId:String!,$userId:String!,$botId:String!,$before:String){ powerChatBotRuns(serverId:$serverId,userId:$userId,botId:$botId,before:$before){ id at askerId askerName channelId result reason steps read files costUsd seconds model messageId${this.readsApps ? " documents apps" : ""}${this.hasTasks ? " task" : ""}${withBotTriggers.has(this.graphqlBase) ? " byWebhook" : ""} } }`,
       { serverId, userId, botId, before },
     );
     return data.powerChatBotRuns;
@@ -2348,6 +2394,47 @@ export class ChatApi {
     await this.call(
       `mutation($id:String!,$userId:String!){ powerChatDeleteBotJob(id:$id,userId:$userId) }`,
       { id, userId: this.viewerId },
+    );
+  }
+
+  /** What a bot does when a webhook writes. For administrators. */
+  async botTriggers(serverId: string, botId: string): Promise<BotTrigger[]> {
+    const data = await this.call<{ powerChatBotTriggers: BotTrigger[] }>(
+      `query($serverId:String!,$userId:String!,$botId:String){ powerChatBotTriggers(serverId:$serverId,userId:$userId,botId:$botId){ ${BOT_TRIGGER} } }`,
+      { serverId, userId: this.viewerId, botId },
+    );
+    return data.powerChatBotTriggers;
+  }
+
+  /** Adds one, or changes the one with that id. */
+  async saveBotTrigger(
+    serverId: string,
+    id: string | null,
+    input: BotTriggerInput,
+  ): Promise<BotTrigger> {
+    const data = await this.call<{ powerChatSaveBotTrigger: BotTrigger }>(
+      `mutation($serverId:String!,$userId:String!,$id:String,$botId:String!,$webhookId:String!,$title:String!,$task:String!,$dailyLimitUsd:Float!){ powerChatSaveBotTrigger(serverId:$serverId,userId:$userId,id:$id,botId:$botId,webhookId:$webhookId,title:$title,task:$task,dailyLimitUsd:$dailyLimitUsd){ ${BOT_TRIGGER} } }`,
+      { serverId, userId: this.viewerId, id, ...input },
+    );
+    return data.powerChatSaveBotTrigger;
+  }
+
+  async pauseBotTrigger(
+    serverId: string,
+    id: string,
+    paused: boolean,
+  ): Promise<BotTrigger> {
+    const data = await this.call<{ powerChatPauseBotTrigger: BotTrigger }>(
+      `mutation($serverId:String!,$userId:String!,$id:String!,$paused:Boolean!){ powerChatPauseBotTrigger(serverId:$serverId,userId:$userId,id:$id,paused:$paused){ ${BOT_TRIGGER} } }`,
+      { serverId, userId: this.viewerId, id, paused },
+    );
+    return data.powerChatPauseBotTrigger;
+  }
+
+  async deleteBotTrigger(serverId: string, id: string): Promise<void> {
+    await this.call(
+      `mutation($serverId:String!,$userId:String!,$id:String!){ powerChatDeleteBotTrigger(serverId:$serverId,userId:$userId,id:$id) }`,
+      { serverId, userId: this.viewerId, id },
     );
   }
 

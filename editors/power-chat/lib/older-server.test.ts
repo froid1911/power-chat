@@ -255,6 +255,22 @@ it("has bots that change nothing, and is asked nothing about it", async () => {
     expect(query).toMatch(/ changes { name label about careful mode }/);
 });
 
+it("has bots that no webhook starts, and is asked nothing about it", async () => {
+  const old = new ChatApi("https://no-triggers.example/graphql", "0xme");
+  const known = { webhooks: true, bots: true, outgoingWebhooks: true };
+  serve("botTriggers", { powerChatFeatures: known });
+  expect(await old.features()).toEqual(known);
+  serve(null, { powerChatBotRuns: [] });
+  await old.botRuns("s1", "0xme", "1");
+  expect(asked.join()).not.toContain("byWebhook");
+  // Updated since.
+  serve(null, { powerChatFeatures: { ...known, botTriggers: true } });
+  await old.features();
+  serve(null, { powerChatBotRuns: [] });
+  await old.botRuns("s1", "0xme", "1");
+  expect(asked[0]).toContain(" byWebhook }");
+});
+
 it("is asked for all changes on the screen in one request", async () => {
   serve(null, { c0: { id: "a" }, c1: null });
   expect(await api.botChanges(["a", "b"])).toEqual([{ id: "a" }]);
