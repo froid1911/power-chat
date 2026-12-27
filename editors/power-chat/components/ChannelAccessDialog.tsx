@@ -11,7 +11,6 @@ import {
   channelLevel,
   type AccessLevel,
   type Channel,
-  type Member,
   type ServerState,
 } from "../lib/server.js";
 import { CloseIcon, LockIcon } from "./icons.js";

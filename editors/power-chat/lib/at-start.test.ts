@@ -25,7 +25,7 @@ function reached(from: string, seen = new Set<string>()): Set<string> {
     IMPORT,
   )) {
     if (names && onlyTypes(names)) continue;
-    const path = join(dirname(from), (a ?? b).replace(/\.js$/, ""));
+    const path = join(dirname(from), (a || b).replace(/\.js$/, ""));
     const file = [`${path}.ts`, `${path}.tsx`].find((f) => existsSync(f));
     if (file) reached(file, seen);
   }
