@@ -881,7 +881,9 @@ It takes what an [incoming webhook](#webhooks) takes: plain text, `{"text": "…
 
 **Which addresses it takes.** Only `https`, on port 443 or one above 1023, without a password in it, and only public ones: the name is looked up when it is entered and again each time something is sent, so an address that later leads into the server's own network is refused. What `POWER_CHAT_WEBHOOK_HOSTS` names is the one exception. The address often has a password or token in it, so it is stored sealed and never shown again, only its host. It isn't in a log, an error or the list of deliveries either.
 
-**With a key.** A service can also call the chat by itself, at `/api/@froid1911/power-chat/bots/v1` on the Switchboard, with `Authorization: Bearer pcb_…`. Its owner makes the key, up to two at a time, and sees it once. It needs a Switchboard that checks who is writing (`AUTH_ENABLED`). With each call it is asked anew what the bot may do, and it never may more than its owner.
+**What waits is never lost in silence.** When a bot is deleted, handed over without an address, or gets its messages in another way, each order that still waits gets a reply that says so. Whoever writes to a bot where it was told to be quiet, or where the owner has yet to allow a private channel, gets one too, at most once a minute in a channel, and the @ menu doesn't offer the bot there.
+
+**With a key.** A service can also call the chat by itself, at `/api/@froid1911/power-chat/bots/v1` on the Switchboard, with `Authorization: Bearer pcb_…`. Its owner makes the key on the bot's page, under **Keys**, up to two at a time, and sees it once. The page says when each was last used. Whoever revokes one is asked whether somebody else may have it: then the addresses to answer at end with it, and what still waits ends with a note. What was written or changed with a key is listed there without its text, the last 50 for up to 30 days, with a link to the message. It needs a Switchboard that checks who is writing (`AUTH_ENABLED`). With each call it is asked anew what the bot may do, and it never may more than its owner.
 
 | Call                   | Sends                                 | Gets                                                                                                           |
 | ---------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
@@ -893,7 +895,171 @@ It takes what an [incoming webhook](#webhooks) takes: plain text, `{"text": "…
 
 With an `Idempotency-Key`, a message that is sent again is written once. Names with an @ notify nobody unless the bot has the right `messages:mention`. An error is `{"code", "message"}`.
 
-**Without an address.** A bot can keep its orders until its program asks for them, so the program needs no address that others can reach. The `body` is the one described above. An order is lent for 60 seconds. If its program doesn't say within them that it has it, it is lent again, so save it first, then acknowledge it, then work on it, and leave out a `delivery` that you have already. After 15 minutes it is over, and a reply says that nobody picked it up. A channel that became private after the owner chose it has to be chosen again before a key or a program gets anything from there.
+**Without an address.** With **It fetches them itself, with a key**, a bot keeps its orders until its program asks for them, so the program needs no address that others can reach. The bot's page says whether it is asking now. The `body` is the one described above. An order is lent for 60 seconds. If its program doesn't say within them that it has it, it is lent again, so save it first, then acknowledge it, then work on it, and leave out a `delivery` that you have already. After 15 minutes it is over, and a reply says that nobody picked it up. A channel that became private after the owner chose it is closed to a key and a program until the owner allows it on the bot's page.
+
+A small program that fetches the messages itself. So it runs anywhere, also on a laptop: it needs no address, only the internet. You only add what it is for.
+
+1. Make a key on the bot's page, under **Keys**, and copy it.
+
+2. Save this as `fetch.mjs`. It needs nothing but Node 22 or newer, or Bun.
+
+   ```js
+   // Answers for a bot in Power Chat, from any computer: it fetches the messages
+   // itself, so it needs no address. It needs Node 22 or newer, or Bun.
+   import { open, readFile, rename } from "node:fs/promises";
+   import { setTimeout as sleep } from "node:timers/promises";
+
+   // Both are on the bot's page in Power Chat.
+   const SERVER = process.env.SERVER ?? "";
+   const KEY = process.env.KEY ?? "";
+   /** What it has to do, and what it did lately. Keep it between two starts. */
+   const FILE = process.env.JOBS ?? "jobs.json";
+
+   // ===== YOUR OWN CODE GOES HERE =====
+   // It gets a message, and what it returns is the answer in the chat. If the
+   // program is stopped in the middle of it, it runs once more after the start.
+   async function work(message) {
+     return "Done, " + message.author.name + ". You wrote: " + message.text;
+   }
+   // ===== END OF YOUR OWN CODE =====
+
+   const DAY = 24 * 60 * 60 * 1000;
+   const jobs = JSON.parse(
+     await readFile(FILE, "utf8").catch((error) => {
+       if (error.code === "ENOENT") return "{}";
+       throw error;
+     }),
+   );
+
+   /** One after the other, and whole or not at all, wherever it is stopped. */
+   let saving = Promise.resolve();
+   function save() {
+     saving = saving.then(async () => {
+       for (const [delivery, { doneAt }] of Object.entries(jobs)) {
+         if (doneAt < Date.now() - DAY) delete jobs[delivery];
+       }
+       const file = await open(FILE + ".new", "w");
+       await file.writeFile(JSON.stringify(jobs));
+       await file.sync();
+       await file.close();
+       await rename(FILE + ".new", FILE);
+     });
+     return saving;
+   }
+
+   /** Asks the chat, and asks again while it can't be reached or is busy. */
+   async function call(path, body, headers = {}) {
+     for (;;) {
+       let wait = 5;
+       try {
+         const response = await fetch(SERVER + path, {
+           method: "POST",
+           headers: {
+             authorization: "Bearer " + KEY,
+             "content-type": "application/json",
+             ...headers,
+           },
+           body: JSON.stringify(body),
+           signal: AbortSignal.timeout(60_000),
+         });
+         const later = response.headers.get("retry-after");
+         if (!later && response.status < 500) return response;
+         wait = Number(later) || wait;
+         console.error("The chat is busy:", response.status);
+       } catch (error) {
+         console.error("The chat can't be reached:", error.message);
+       }
+       await sleep(wait * 1000);
+     }
+   }
+
+   async function finish(delivery) {
+     const job = jobs[delivery];
+     if (job.text === undefined) {
+       try {
+         job.text = String((await work(job.message)) || "Done.").slice(0, 4000);
+       } catch (error) {
+         console.error(error);
+         job.text = "That went wrong.";
+       }
+       await save();
+     }
+     const { channel, message } = job.message;
+     const answer = {
+       channelId: channel.id,
+       replyToId: message.id,
+       text: job.text,
+     };
+     // With the same key, it is written once, however often it is sent.
+     const response = await call("/messages", answer, {
+       "idempotency-key": delivery,
+     });
+     if (!response.ok) console.error("Not taken:", await response.text());
+     jobs[delivery] = { doneAt: Date.now() };
+     await save();
+   }
+
+   /** One job after the other, while new ones are fetched. */
+   let line = Promise.resolve();
+   const begin = (delivery) => (line = line.then(() => finish(delivery)));
+
+   // What was open when it stopped comes first.
+   for (const [delivery, { doneAt }] of Object.entries(jobs)) {
+     if (!doneAt) begin(delivery);
+   }
+
+   console.log("Asking for messages");
+   for (;;) {
+     // The chat answers as soon as there is something, or after 25 seconds.
+     const response = await call("/events/take", { wait: 25 });
+     if (!response.ok) {
+       console.error("Nothing to fetch:", await response.text());
+       // A key that is no good never will be. Anything else may change.
+       if (response.status === 401) process.exit(1);
+       await sleep(30_000);
+       continue;
+     }
+     const { events } = await response.json();
+     if (events.length === 0) continue;
+     const fresh = [];
+     for (const { body } of events) {
+       // A test has nothing to do, and what it has already isn't new.
+       if (body.event !== "message" || jobs[body.delivery]) continue;
+       jobs[body.delivery] = { message: body };
+       fresh.push(body.delivery);
+     }
+     // First saved, then "I have it", then done: so nothing gets lost.
+     if (fresh.length > 0) await save();
+     const reply = await call("/events/ack", {
+       events: events.map(({ lease, body }) => ({
+         lease,
+         delivery: body.delivery,
+       })),
+     });
+     const { acknowledged = [] } = await reply.json();
+     for (const delivery of fresh) {
+       if (acknowledged.includes(delivery)) begin(delivery);
+       // It was too late for this one. If it still counts, it comes again.
+       else delete jobs[delivery];
+     }
+   }
+   ```
+
+3. Put your own code where it says so, in `work`. What it returns is the answer in the chat.
+
+4. Start it with the key:
+
+   ```sh
+   SERVER='https://your-switchboard/api/@froid1911/power-chat/bots/v1' KEY='pcb_…' node fetch.mjs
+   ```
+
+   Put the address of your Switchboard in it. With Bun, write `bun` in place of `node`. On Windows, write both into the lines with `SERVER` and `KEY` in the program, and start it with `node fetch.mjs`.
+
+5. Leave it running. It keeps what it has to do in `jobs.json`, and when it is stopped, it goes on with that at the next start.
+
+6. Write **@fleet** and what you want in one of its channels.
+
+If nobody fetches a message within 15 minutes, the chat says so under it. A program in any other language can do the same: the docs of Power Chat have all calls.
 
 **How it works.** In the code and the API such a bot is an outgoing webhook, and the author of its messages is `webhook:` and its id. `outgoing.ts` in the API finds the messages, sends them and takes the answers. Posting a message never waits for it. Settings and deliveries are in tables of the API (`power-chat-outgoing`). The last 50 deliveries are listed for up to 30 days, without their text; while a message waits to be sent again, its text is stored sealed. An address for answers is signed over the bot, the message and its end, with a key that each bot has for itself, so it can't be guessed or changed into one for another message.
 

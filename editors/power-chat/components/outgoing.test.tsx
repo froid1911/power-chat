@@ -182,7 +182,7 @@ describe("its page", () => {
         manage={() => Promise.resolve()}
         busy={false}
         webhook={of}
-        hasPublicAddress={hasPublicAddress}
+        settings={settings({ hasPublicAddress })}
         made={false}
         guide="any"
         onGuide={nothing}
@@ -277,7 +277,9 @@ describe("the guide for connecting a service", () => {
     expect(html).toContain("What do you want to connect?");
     const tabs = [...html.matchAll(/<button[^>]*role="tab"[^>]*>([^<]*)/g)];
     expect(tabs.map(([, label]) => label)).toEqual(
-      Object.values(GUIDES).map(({ label }) => label),
+      Object.values(GUIDES)
+        .map(({ label }) => label)
+        .filter((label) => label !== "A program that fetches"),
     );
     const chosen = tabs.filter(([tab]) => tab.includes('aria-selected="true"'));
     expect(chosen.map(([, label]) => label)).toEqual(["n8n"]);
