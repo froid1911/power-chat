@@ -59,6 +59,17 @@ function Copied({ text, what }: NonNullable<Step["code"]>) {
   );
 }
 
+/** Each side has its own steps, which count from 1. */
+function inParts(steps: Step[]) {
+  const parts: Array<{ part?: string; steps: Step[] }> = [];
+  for (const step of steps) {
+    if (step.part || parts.length === 0)
+      parts.push({ part: step.part, steps: [] });
+    parts.at(-1)?.steps.push(step);
+  }
+  return parts;
+}
+
 export function OutgoingGuide({
   now,
   first = false,
@@ -141,16 +152,41 @@ export function OutgoingGuide({
             <Said text={before} />
           </p>
         )}
-        <ol className="list-decimal space-y-2 pl-5">
-          {steps.map(({ say, code, more }, i) => (
-            // Another guide's step has nothing in common with this one.
-            <li key={`${guide}-${i}`}>
-              <Said text={say} />
-              {code && <Copied {...code} />}
-              {more && <Said text={more} />}
-            </li>
-          ))}
-        </ol>
+        {inParts(steps).map(({ part, steps }) => (
+          <section key={part ?? guide} className="mt-4 first-of-type:mt-0">
+            {part && (
+              <h4 className="mb-1.5 text-[14px] font-semibold text-[var(--pc-text)]">
+                {part}
+              </h4>
+            )}
+            <ol className="list-decimal space-y-2 pl-5">
+              {steps.map(({ say, code, copy, more }, i) => (
+                // Another guide's step has nothing in common with this one.
+                <li key={`${guide}-${i}`}>
+                  <Said text={say} />
+                  {code && <Copied {...code} />}
+                  {copy && (
+                    <div className="my-1.5">
+                      <CopyButton
+                        text={copy.text}
+                        describe={copy.label}
+                        isRaised
+                      >
+                        {copy.label}
+                      </CopyButton>
+                    </div>
+                  )}
+                  {more && (
+                    <>
+                      {" "}
+                      <Said text={more} />
+                    </>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </section>
+        ))}
         {after && (
           <p className="mt-3 text-[12.5px] leading-[1.45]">
             <Said text={after} />

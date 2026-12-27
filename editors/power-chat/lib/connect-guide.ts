@@ -157,9 +157,13 @@ const n8nLater = (name: string) => `{{ $('Webhook').item.json.body.${name} }}`;
 // ── the guides ────────────────────────────────────────────────────────────
 
 export type Step = {
+  /** Begins a part of its own, with this above it: whose side it is. */
+  part?: string;
   say: string;
   /** To be copied; `what` ends "Copy …". */
   code?: { text: string; what: string; language?: string };
+  /** Only a button: a text that is too long to show here. */
+  copy?: { text: string; label: string };
   /** What is said below it. */
   more?: string;
 };
@@ -172,8 +176,11 @@ export type Situation = {
   hasSecret: boolean;
   /** Whether answers can come back. */
   answers: boolean;
-  /** Where this is read: beside the form for a new one, on its page, or in the docs. */
-  at: "form" | "page" | "docs";
+  /**
+   * Where this is read: beside the form for a new one, on its page, in the
+   * docs, or by whoever runs the service and doesn't see this chat.
+   */
+  at: "form" | "page" | "docs" | "other";
   /** Its program fetches the messages with a key: there is no address. */
   fetches?: boolean;
   /** Where that program calls; null when the server doesn't know. */
@@ -184,6 +191,7 @@ const PUT_IN: Record<Situation["at"], string> = {
   form: "paste it below as the address",
   page: "put it in here as the address, under **Change**",
   docs: "enter it in Power Chat as the address",
+  other: "send it to whoever gave you this",
 };
 const putIn = ({ at }: Situation) => PUT_IN[at];
 
@@ -205,53 +213,140 @@ const REACHABLE =
 const unchecked = (who: string, { hasSecret }: Situation) =>
   `${who} ${hasSecret ? "So the secret you set protects nothing there" : "So leave the secret empty"}. Whoever knows the address can use it: treat it like a password.`;
 
+/** What is to be done here, for whoever makes the bot. */
+const hereSteps = (now: Situation): Step[] => [
+  {
+    part: "Here in Power Chat",
+    say: `**Word and channels.** Only messages that begin with **@${now.word}** in the channels you choose go out, and replies in such a talk.`,
+  },
+  {
+    say: `**Address.** Get it from the service, or from whoever runs it, and ${putIn(now)}.`,
+  },
+  {
+    say: now.hasSecret
+      ? "**Secret.** Enter the same one at the service, so that it can tell that a message comes from here."
+      : "**Secret.** Better with one: without it, whoever knows the address can give orders. Set one here, and enter the same one at the service.",
+  },
+  {
+    say: now.answers
+      ? "**Answers.** Leave them on, so that the service can reply in the chat."
+      : `**Answers.** ${NO_ANSWERS}`,
+  },
+  ...(now.at === "docs"
+    ? []
+    : [
+        {
+          say: "**Somebody else runs the service?** Copy all that they need, for a colleague or for a coding agent. The secret isn't in it: pass that on by another way.",
+          copy: {
+            text: forOtherSide(now),
+            label: "Copy the instructions for the other side",
+          },
+        },
+      ]),
+];
+
+/** What a service has to do, whoever wrote it. */
+const serviceSteps = (now: Situation): Step[] => [
+  {
+    part: "In your service",
+    say: "**Have an address.** It begins with `https://` and takes a `POST`.",
+  },
+  {
+    say: "**Say at once that it arrived.** Answer with `200`, or any other `2xx`, and do the work afterwards. If nothing comes within 10 seconds, or a `408`, `429` or `5xx`, the message is sent again, up to three times. Any other answer means that it failed, a redirect too.",
+  },
+  {
+    say: `**Read the message.** It comes as JSON. \`text\` is what somebody wrote, without the @${now.word}, and \`author.name\` is who it was. In a reply, \`inReplyTo\` has what it replies to, and \`conversation\` is the same for the whole talk. Skip fields that you don't know: there may be more one day.`,
+    code: {
+      text: EXAMPLE_BODY,
+      what: "the example message",
+      language: "json",
+    },
+  },
+  now.answers
+    ? {
+        say: "**Answer.** Send a text as a `POST` to the `answerUrl` of the message. It appears as a reply to it. You can do so up to 30 times within 7 days, so say first that you are on it, and later what came of it.",
+        code: {
+          text: ANSWER_CURL,
+          what: "the command that answers",
+          language: "sh",
+        },
+      }
+    : {
+        say: `**Don't answer.** ${NO_ANSWERS} \`answerUrl\` is \`null\`.`,
+      },
+  {
+    say: "**Do nothing for a test.** Its `event` is `test`, and it has no `answerUrl`. Answer with `200`, and work only when `event` is `message`.",
+  },
+  {
+    say: "**Do nothing twice.** The same message can come again, when your `200` got lost. It then has the same `delivery`. Remember the ones you had, and answer a second one with `200`, too.",
+  },
+  {
+    say: `**Check the signature${now.hasSecret ? "" : ", if there is a secret"}.** The header \`x-hub-signature-256\` is \`sha256=\` and the HMAC-SHA256 of the body in hex, with the secret as the key. GitHub signs in the same way, so many tools know it. Take the body exactly as it came, before it is read as JSON. If yours is another one, answer with \`401\`.`,
+  },
+];
+
+const PROBLEMS: Step[] = [
+  {
+    part: "If it doesn't work",
+    say: "**It can't be reached, or no answer came in time:** compare the address, and look whether the service is running.",
+  },
+  {
+    say: "**`401` or `403`:** the secret isn't the same on both sides, or the address wants a sign-in of its own.",
+  },
+  {
+    say: "**`404` or `410`:** the address is wrong or old, or the service isn't switched on.",
+  },
+  {
+    say: "**Another `4xx`:** the service got the message and refused it. Whoever runs it finds the reason there.",
+  },
+  {
+    say: "**`5xx`:** something went wrong inside the service.",
+  },
+  {
+    say: "**It arrived, but nothing comes back:** the service has to send its answer to the `answerUrl` of that message, and answers have to be on here.",
+  },
+];
+
 const anyService = (now: Situation): Guide => ({
   before:
-    "Whatever can take a web request can answer for this bot. This is all it has to do:",
+    "Whatever can take a web request can answer for this bot. Both sides have something to do:",
   steps: [
+    ...hereSteps(now),
+    ...serviceSteps(now),
     {
-      say: `**Have an address.** It begins with \`https://\` and takes a \`POST\`. Copy it, and ${putIn(now)}.`,
+      ...tryIt(now),
+      part: "Then try it",
+      more: "The bot's page lists the last deliveries, each with what came of it.",
     },
-    {
-      say: "**Say at once that it arrived.** Answer with `200`, or any other `2xx`, and do the work afterwards. If nothing comes within 10 seconds, or a `408`, `429` or `5xx`, the message is sent again, up to three times. Any other answer means that it failed, a redirect too.",
-    },
-    {
-      say: `**Read the message.** It comes as JSON. \`text\` is what somebody wrote, without the @${now.word}, and \`author.name\` is who it was. In a reply, \`inReplyTo\` has what it replies to, and \`conversation\` is the same for the whole talk. Skip fields that you don't know: there may be more one day.`,
-      code: {
-        text: EXAMPLE_BODY,
-        what: "the example message",
-        language: "json",
-      },
-    },
-    now.answers
-      ? {
-          say: "**Answer.** Send a text as a `POST` to the `answerUrl` of the message. It appears as a reply to it. You can do so up to 30 times within 7 days, so say first that you are on it, and later what came of it.",
-          code: {
-            text: ANSWER_CURL,
-            what: "the command that answers",
-            language: "sh",
-          },
-        }
-      : {
-          say: `**Don't answer.** ${NO_ANSWERS} \`answerUrl\` is \`null\`.`,
-        },
-    {
-      say: "**Do nothing for a test.** Its `event` is `test`, and it has no `answerUrl`. Answer with `200`, and work only when `event` is `message`.",
-    },
-    {
-      say: "**Do nothing twice.** The same message can come again, when your `200` got lost. It then has the same `delivery`. Remember the ones you had, and answer a second one with `200`, too.",
-    },
-    {
-      say:
-        (now.hasSecret
-          ? "**Check the signature.**"
-          : "**Better with a secret.** Without one, whoever knows the address can give orders. Set one here and enter the same one at the service. Then check the signature:") +
-        " The header `x-hub-signature-256` is `sha256=` and the HMAC-SHA256 of the body in hex, with the secret as the key. GitHub signs in the same way, so many tools know it. Take the body exactly as it came, before it is read as JSON. If yours is another one, answer with `401`.",
-    },
-    tryIt(now),
+    ...PROBLEMS,
   ],
   after: REACHABLE,
 });
+
+/** All that whoever runs the service has to know. The secret is never known here. */
+export function forOtherSide(now: Situation): string {
+  const theirs = { ...now, at: "other" } as const;
+  const [first, ...more] = serviceSteps(theirs);
+  return [
+    "# Connect a service to our Power Chat",
+    `In our chat, people write **@${now.word}** and what they want. Power Chat sends that to your service as a web request${now.answers ? ", and what your service sends back appears as a reply in the chat" : ""}. This is what your service has to do:`,
+    markdownOf({
+      steps: [
+        { say: `${first.say} Then ${putIn(theirs)}.` },
+        ...more.map((step, i) =>
+          i < more.length - 1
+            ? step
+            : {
+                say: `${step.say} ${now.hasSecret ? "There is one: ask whoever gave you this for it." : "There is none yet. It is better with one: agree on it with whoever gave you this."}`,
+              },
+        ),
+      ],
+    }),
+    "## A program to start from",
+    "It does all of the above. It needs Node 22 or newer, or Bun, and nothing else.",
+    `\`\`\`js\n${PROGRAM.trimEnd()}\n\`\`\``,
+  ].join("\n\n");
+}
 
 const program = (now: Situation): Guide => ({
   before:
@@ -513,9 +608,14 @@ export const partsOf = (
 /** A guide as Markdown, as the docs have it. */
 export function markdownOf({ before, steps, after }: Guide): string {
   const indented = (text: string) => text.replace(/^(?=.)/gm, "   ");
-  const list = steps.map(({ say, code, more }, i) =>
-    [
-      `${i + 1}. ${say}`,
+  const isLoose = steps.some(({ code }) => code);
+  let number = 0;
+  let list = "";
+  for (const { part, say, code, more } of steps) {
+    if (part) number = 0;
+    number++;
+    const step = [
+      `${number}. ${say}`,
       code &&
         indented(
           `\`\`\`${code.language ?? ""}\n${code.text.trimEnd()}\n\`\`\``,
@@ -523,10 +623,9 @@ export function markdownOf({ before, steps, after }: Guide): string {
       more && indented(more),
     ]
       .filter(Boolean)
-      .join("\n\n"),
-  );
-  const isLoose = steps.some(({ code }) => code);
-  return [before, list.join(isLoose ? "\n\n" : "\n"), after]
-    .filter(Boolean)
-    .join("\n\n");
+      .join("\n\n");
+    if (list) list += part || isLoose ? "\n\n" : "\n";
+    list += part ? `_${part}_\n\n${step}` : step;
+  }
+  return [before, list, after].filter(Boolean).join("\n\n");
 }

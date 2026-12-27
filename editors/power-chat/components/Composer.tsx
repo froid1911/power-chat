@@ -19,6 +19,7 @@ import { CloseIcon, PlusCircleIcon, SendIcon, SmileIcon } from "./icons.js";
 import { AuthorBadge } from "./ui.js";
 import { EmojiPicker } from "./EmojiPicker.js";
 import { GifPicker } from "./GifPicker.js";
+import { DropField } from "./DropField.js";
 import { UploadTray } from "./UploadTray.js";
 import {
   candidatesFor,
@@ -43,6 +44,8 @@ export function Composer({
   recentAuthors = [],
   services = [],
   uploads,
+  filesOver = false,
+  mostFiles = 10,
   gifs = false,
   onSendGif,
   chat,
@@ -65,6 +68,10 @@ export function Composer({
   services?: readonly ServiceBot[];
   /** Files waiting to go with the next message, when files are on. */
   uploads?: Uploads;
+  /** Whether files are being dragged over the window. */
+  filesOver?: boolean;
+  /** So many go with one message. */
+  mostFiles?: number;
   /** Whether GIF search is on. */
   gifs?: boolean;
   onSendGif?: (gif: Gif) => void;
@@ -155,7 +162,8 @@ export function Composer({
   }, [disabledReason, chat]);
 
   const hasFiles = uploads?.ready ?? false;
-  const waiting = uploads?.uploading ?? false;
+  const waiting =
+    uploads && (uploads.uploading || uploads.making || uploads.asking);
   const canSend =
     !disabledReason &&
     !waiting &&
@@ -193,221 +201,237 @@ export function Composer({
       )}
       {above?.(text)}
       {asks}
-      {replyTo && (
-        <div
-          className={`flex items-center justify-between ${asks ? "" : "rounded-t-xl"} bg-[#231e33] px-4 py-2 text-[13.5px] text-[var(--pc-text-2)]`}
-        >
-          <span className="truncate">
-            Replying to{" "}
-            <span className="font-semibold text-[var(--pc-text)]">
-              {nameOf(replyTo.authorId, replyTo.authorName)}
-            </span>{" "}
-            <AuthorBadge authorId={replyTo.authorId} />
-          </span>
-          <button
-            type="button"
-            onClick={onCancelReply}
-            aria-label="Cancel reply"
-            className="rounded p-0.5 hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)]"
+      <div className="relative">
+        {filesOver && uploads?.enabled && !disabledReason && (
+          <DropField most={mostFiles} onFiles={uploads.add} />
+        )}
+        {replyTo && (
+          <div
+            className={`flex items-center justify-between ${asks ? "" : "rounded-t-xl"} bg-[#231e33] px-4 py-2 text-[13.5px] text-[var(--pc-text-2)]`}
           >
-            <CloseIcon size={16} />
-          </button>
-        </div>
-      )}
-      {files.length > 0 && uploads && (
-        <div
-          className={`bg-[var(--pc-input)] ${replyTo || asks ? "" : "rounded-t-xl"} border-b border-[var(--pc-line)]`}
-        >
-          <UploadTray items={files} onRemove={uploads.remove} />
-          {waiting && (
-            <p className="px-3 pb-2 text-[12px] text-[var(--pc-text-3)]">
-              Uploading… the message goes out once the files are up.
-            </p>
-          )}
-        </div>
-      )}
-      <div
-        className={`relative flex items-end gap-2 bg-[var(--pc-input)] px-3 py-2 ${asks || replyTo || files.length > 0 ? "rounded-b-xl" : "rounded-xl"} ${
-          disabledReason ? "opacity-60" : ""
-        }`}
-      >
-        {uploads?.enabled && (
-          <>
+            <span className="truncate">
+              Replying to{" "}
+              <span className="font-semibold text-[var(--pc-text)]">
+                {nameOf(replyTo.authorId, replyTo.authorName)}
+              </span>{" "}
+              <AuthorBadge authorId={replyTo.authorId} />
+            </span>
             <button
               type="button"
-              aria-label="Attach files"
-              title="Attach files"
-              disabled={!!disabledReason}
-              onClick={() => fileInput.current?.click()}
-              className="rounded-md p-1 text-[var(--pc-text-2)] transition hover:text-[var(--pc-text)]"
+              onClick={onCancelReply}
+              aria-label="Cancel reply"
+              className="rounded p-0.5 hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)]"
             >
-              <PlusCircleIcon size={22} />
+              <CloseIcon size={16} />
             </button>
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              hidden
-              tabIndex={-1}
-              onChange={(e) => {
-                uploads.add([...(e.target.files ?? [])]);
-                e.target.value = "";
-                ref.current?.focus();
-              }}
-            />
-          </>
+          </div>
         )}
-        <textarea
-          ref={ref}
-          value={text}
-          disabled={!!disabledReason}
-          rows={1}
-          maxLength={MAX + 200}
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={showing}
-          aria-controls={showing ? MENTION_LIST_ID : undefined}
-          aria-activedescendant={showing ? mentionOptionId(current) : undefined}
-          onSelect={(e) => track(e.currentTarget)}
-          onPaste={(e) => {
-            if (!uploads?.enabled) return;
-            const pasted = [...e.clipboardData.files];
-            const page = e.clipboardData.getData("text/plain");
-            // Longer than a message may be, a web page goes along as a file.
-            if (pasted.length === 0 && page.length > MAX && isWholePage(page))
-              pasted.push(
-                new File([page], pageName(page), { type: "text/html" }),
-              );
-            if (pasted.length > 0) {
-              e.preventDefault();
-              uploads.add(pasted);
+        {files.length > 0 && uploads && (
+          <div
+            className={`bg-[var(--pc-input)] ${replyTo || asks ? "" : "rounded-t-xl"} border-b border-[var(--pc-line)]`}
+          >
+            <UploadTray
+              items={files}
+              onRemove={uploads.remove}
+              onChoose={uploads.choose}
+              onSendAsIs={uploads.sendAsIs}
+            />
+            {waiting && (
+              <p className="px-3 pb-2 text-[12px] text-[var(--pc-text-3)]">
+                {uploads.asking
+                  ? "One file waits for your answer."
+                  : uploads.making
+                    ? "You can send once the files are smaller, or choose Original."
+                    : "Uploading… the message goes out once the files are up."}
+              </p>
+            )}
+          </div>
+        )}
+        <div
+          className={`relative flex items-end gap-2 bg-[var(--pc-input)] px-3 py-2 ${asks || replyTo || files.length > 0 ? "rounded-b-xl" : "rounded-xl"} ${
+            disabledReason ? "opacity-60" : ""
+          }`}
+        >
+          {uploads?.enabled && (
+            <>
+              <button
+                type="button"
+                aria-label="Attach files"
+                title="Attach files"
+                disabled={!!disabledReason}
+                onClick={() => fileInput.current?.click()}
+                className="rounded-md p-1 text-[var(--pc-text-2)] transition hover:text-[var(--pc-text)]"
+              >
+                <PlusCircleIcon size={22} />
+              </button>
+              <input
+                ref={fileInput}
+                type="file"
+                multiple
+                hidden
+                tabIndex={-1}
+                onChange={(e) => {
+                  uploads.add([...(e.target.files ?? [])]);
+                  e.target.value = "";
+                  ref.current?.focus();
+                }}
+              />
+            </>
+          )}
+          <textarea
+            ref={ref}
+            value={text}
+            disabled={!!disabledReason}
+            rows={1}
+            maxLength={MAX + 200}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={showing}
+            aria-controls={showing ? MENTION_LIST_ID : undefined}
+            aria-activedescendant={
+              showing ? mentionOptionId(current) : undefined
             }
-          }}
-          onChange={(e) => {
-            emoticons.onChange(e);
-            track(e.target);
-            setSelected(0);
-            const now = Date.now();
-            if (e.target.value && now - lastTyping.current > 3000) {
-              lastTyping.current = now;
-              onTyping();
-            }
-          }}
-          onKeyDown={(e) => {
-            emoticons.onKeyDown(e);
-            if (showing) {
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                e.preventDefault();
-                const step = e.key === "ArrowDown" ? 1 : -1;
-                setSelected(
-                  (current + step + suggestions.length) % suggestions.length,
+            onSelect={(e) => track(e.currentTarget)}
+            onPaste={(e) => {
+              if (!uploads?.enabled) return;
+              const pasted = [...e.clipboardData.files];
+              const page = e.clipboardData.getData("text/plain");
+              // Longer than a message may be, a web page goes along as a file.
+              if (pasted.length === 0 && page.length > MAX && isWholePage(page))
+                pasted.push(
+                  new File([page], pageName(page), { type: "text/html" }),
                 );
-                return;
+              if (pasted.length > 0) {
+                e.preventDefault();
+                uploads.add(pasted);
+              }
+            }}
+            onChange={(e) => {
+              emoticons.onChange(e);
+              track(e.target);
+              setSelected(0);
+              const now = Date.now();
+              if (e.target.value && now - lastTyping.current > 3000) {
+                lastTyping.current = now;
+                onTyping();
+              }
+            }}
+            onKeyDown={(e) => {
+              emoticons.onKeyDown(e);
+              if (showing) {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  const step = e.key === "ArrowDown" ? 1 : -1;
+                  setSelected(
+                    (current + step + suggestions.length) % suggestions.length,
+                  );
+                  return;
+                }
+                if (
+                  (e.key === "Enter" || e.key === "Tab") &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing
+                ) {
+                  e.preventDefault();
+                  choose(suggestions[current]);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setDismissed(mention?.start ?? null);
+                  return;
+                }
               }
               if (
-                (e.key === "Enter" || e.key === "Tab") &&
+                e.key === "Enter" &&
                 !e.shiftKey &&
                 !e.nativeEvent.isComposing
               ) {
                 e.preventDefault();
-                choose(suggestions[current]);
-                return;
+                send();
               }
-              if (e.key === "Escape") {
-                e.preventDefault();
-                setDismissed(mention?.start ?? null);
-                return;
-              }
-            }
-            if (
-              e.key === "Enter" &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing
-            ) {
-              e.preventDefault();
-              send();
-            }
-            if (e.key === "Escape" && replyTo) onCancelReply();
-          }}
-          placeholder={disabledReason ?? `Message ${channelName}`}
-          aria-label={`Message ${channelName}`}
-          className="pc-scroll max-h-[240px] min-h-[26px] flex-1 resize-none bg-transparent py-[3px] text-[15px] leading-[1.45] outline-none placeholder:text-[var(--pc-text-3)] max-md:max-h-[140px]! max-md:text-base! max-md:leading-6!"
-        />
-        {text.length > MAX - 400 && (
-          <span
-            className={`pb-1 text-[12px] tabular-nums ${text.length > MAX ? "text-[var(--pc-danger)]" : "text-[var(--pc-text-3)]"}`}
-          >
-            {MAX - text.length}
-          </span>
-        )}
-        {gifs && onSendGif && (
-          <>
+              if (e.key === "Escape" && replyTo) onCancelReply();
+            }}
+            placeholder={disabledReason ?? `Message ${channelName}`}
+            aria-label={`Message ${channelName}`}
+            className="pc-scroll max-h-[240px] min-h-[26px] flex-1 resize-none bg-transparent py-[3px] text-[15px] leading-[1.45] outline-none placeholder:text-[var(--pc-text-3)] max-md:max-h-[140px]! max-md:text-base! max-md:leading-6!"
+          />
+          {text.length > MAX - 400 && (
+            <span
+              className={`pb-1 text-[12px] tabular-nums ${text.length > MAX ? "text-[var(--pc-danger)]" : "text-[var(--pc-text-3)]"}`}
+            >
+              {MAX - text.length}
+            </span>
+          )}
+          {gifs && onSendGif && (
+            <>
+              <button
+                type="button"
+                aria-label="Send a GIF"
+                title="Send a GIF"
+                disabled={!!disabledReason}
+                onClick={(e) => {
+                  const button = e.currentTarget;
+                  setPickingGif((open) => (open ? null : button));
+                }}
+                // As tall as the icon buttons beside it, the badge centred in it.
+                className="flex h-[30px] items-center rounded-md px-0.5 text-[var(--pc-text-2)] transition hover:text-[var(--pc-amber)]"
+              >
+                <span className="rounded-[5px] border-2 border-current px-1 text-[11px] leading-[15px] font-extrabold tracking-wide">
+                  GIF
+                </span>
+              </button>
+              {pickingGif && (
+                <GifPicker
+                  anchor={pickingGif}
+                  onPick={(gif) => {
+                    setPickingGif(null);
+                    onSendGif(gif);
+                    ref.current?.focus();
+                  }}
+                  onClose={() => setPickingGif(null)}
+                />
+              )}
+            </>
+          )}
+          <div className="relative flex">
             <button
               type="button"
-              aria-label="Send a GIF"
-              title="Send a GIF"
+              aria-label="Insert emoji"
+              title="Insert emoji"
               disabled={!!disabledReason}
               onClick={(e) => {
                 const button = e.currentTarget;
-                setPickingGif((open) => (open ? null : button));
+                setPicking((open) => (open ? null : button));
               }}
-              // As tall as the icon buttons beside it, the badge centred in it.
-              className="flex h-[30px] items-center rounded-md px-0.5 text-[var(--pc-text-2)] transition hover:text-[var(--pc-amber)]"
+              className="rounded-md p-1 text-[var(--pc-text-2)] transition hover:text-[var(--pc-amber)]"
             >
-              <span className="rounded-[5px] border-2 border-current px-1 text-[11px] leading-[15px] font-extrabold tracking-wide">
-                GIF
-              </span>
+              <SmileIcon size={22} />
             </button>
-            {pickingGif && (
-              <GifPicker
-                anchor={pickingGif}
-                onPick={(gif) => {
-                  setPickingGif(null);
-                  onSendGif(gif);
+            {picking && (
+              <EmojiPicker
+                anchor={picking}
+                align="right"
+                onPick={(emoji) => {
+                  setText((t) => t + emoji);
+                  setPicking(null);
                   ref.current?.focus();
                 }}
-                onClose={() => setPickingGif(null)}
+                onClose={() => setPicking(null)}
               />
             )}
-          </>
-        )}
-        <div className="relative flex">
+          </div>
           <button
             type="button"
-            aria-label="Insert emoji"
-            title="Insert emoji"
-            disabled={!!disabledReason}
-            onClick={(e) => {
-              const button = e.currentTarget;
-              setPicking((open) => (open ? null : button));
-            }}
-            className="rounded-md p-1 text-[var(--pc-text-2)] transition hover:text-[var(--pc-amber)]"
+            aria-label="Send message"
+            title="Send"
+            disabled={!canSend}
+            onClick={send}
+            className="rounded-lg bg-[var(--pc-amber)] p-1.5 text-[var(--pc-amber-ink)] transition enabled:hover:brightness-110 disabled:bg-transparent disabled:text-[var(--pc-text-3)]"
           >
-            <SmileIcon size={22} />
+            <SendIcon size={18} />
           </button>
-          {picking && (
-            <EmojiPicker
-              anchor={picking}
-              align="right"
-              onPick={(emoji) => {
-                setText((t) => t + emoji);
-                setPicking(null);
-                ref.current?.focus();
-              }}
-              onClose={() => setPicking(null)}
-            />
-          )}
         </div>
-        <button
-          type="button"
-          aria-label="Send message"
-          title="Send"
-          disabled={!canSend}
-          onClick={send}
-          className="rounded-lg bg-[var(--pc-amber)] p-1.5 text-[var(--pc-amber-ink)] transition enabled:hover:brightness-110 disabled:bg-transparent disabled:text-[var(--pc-text-3)]"
-        >
-          <SendIcon size={18} />
-        </button>
       </div>
       <div className="relative flex min-h-6 items-center gap-1.5 px-1 text-[12.5px] text-[var(--pc-text-2)]">
         {(typingLine || works) && (

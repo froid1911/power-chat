@@ -12,7 +12,7 @@ Each drive is one chat server, and Connect's drive list is the server list. To s
 
 ## Show it in five minutes
 
-1. **Chat.** Post in `#general`. Use `**bold**`, `` `code` ``, lists, tables and other Markdown, `:)`, `:fire:` and `@name` (type `@` to pick someone). Drop a picture or a file on the chat to send it, or press GIF for a GIF. Right-click a message (long-press on a touch screen) to react, reply, copy, edit or delete it. With the keyboard, Tab to the message list, pick a message with the arrow keys and press Enter. React with any of 1,570 emoji from the picker, which keeps your recent ones first; a reply to you is highlighted and counts as a mention. Rest the mouse on a reaction to see who it is from (hold it on a touch screen).
+1. **Chat.** Post in `#general`. Use `**bold**`, `` `code` ``, lists, tables and other Markdown, `:)`, `:fire:` and `@name` (type `@` to pick someone). Drop a picture or a file on the message field to send it, or press GIF for a GIF. Right-click a message (long-press on a touch screen) to react, reply, copy, edit or delete it. With the keyboard, Tab to the message list, pick a message with the arrow keys and press Enter. React with any of 1,570 emoji from the picker, which keeps your recent ones first; a reply to you is highlighted and counts as a mention. Rest the mouse on a reaction to see who it is from (hold it on a touch screen).
 2. **History.** Scroll up. Older pages load in a few milliseconds each, however many messages the channel holds. The amber strip under the channel header shows the channel's history as documents, and how long the last page took.
 3. **Search.** Type a word in the search box. It searches every message on the server; `from:ada` narrows it to one person. Select a result to jump to it in its channel.
 4. **Scale Lab.** Select the bolt in the header. It shows how many messages are stored, how many documents hold them, and the newest documents filling up. **Add 10,000 messages** writes synthetic history through the same path as real posts, so you can watch the numbers move.
@@ -96,7 +96,7 @@ What stays visible: the channel's name, topic and access list live in the chat s
 
 ## Files and GIFs
 
-**Files.** Attach up to 10 files to a message with the + button, by pasting, or by dropping them on the chat. Each file uploads to Switchboard's attachment storage as soon as it is added, with progress in the tray; the message goes out once they are up. Pictures show in the chat at their own size and open over the whole screen on a click; video and audio play in place; what other files look like is below.
+**Files.** Attach up to 10 files to a message with the + button, by pasting, or by dropping them on the message field, which says so while you drag them. Each file uploads to Switchboard's attachment storage as soon as it is added, with progress in the tray; the message goes out once they are up. Pictures and videos are made smaller first, see below. Pictures show in the chat at their own size and open over the whole screen on a click; video and audio play in place; what other files look like is below.
 
 **Looking at a picture.** An opened picture zooms by itself: the page behind it stays as it is.
 
@@ -111,6 +111,21 @@ What stays visible: the channel's name, topic and access list live in the chat s
 | close it            | swipe down or up, go back, or ✕           | a click beside it, <kbd>Esc</kbd>, the browser's back button, or ✕       |
 
 The bars tell who sent it and when, its file name and size, and the words that came with it. The buttons download it, turn it by 90°, for the person looking only, and reply to its message; a phone also shares it with other apps, and a computer copies it, as a PNG. A file that asks before a download asks here too, and can't be shared. One can go through all pictures of the channel or conversation that the chat has loaded; to see older ones, scroll up in the chat first.
+
+**Smaller pictures and videos.** Before a picture or a video is sent, the sender's own browser makes it smaller; no server takes part. The tray shows how far it is and then both sizes, such as "42 MB → 6.8 MB", and lets the sender choose:
+
+| Choice               | What it does                                                                                                                                                                                             |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Smaller (pictures)   | At most 2048 pixels long, WebP at quality 0.82 (JPEG in Safari). A screenshot keeps all its pixels, without a loss, unless that takes more than 1 MB and a version with 2048 pixels far less             |
+| Small, 720p (videos) | H.264 and AAC in MP4, about 2 Mbit/s for a full frame, 128 kbit/s for the sound, at most 30 pictures a second. The rate goes down to 45% of that where the video would otherwise be too large to be sent |
+| HD, 1080p            | The same with 4.5 Mbit/s and 192 kbit/s, offered where the video has more than 720p                                                                                                                      |
+| Original             | Every pixel as it was, if the server takes a file of that size (`POWER_CHAT_MAX_FILE_MB`)                                                                                                                |
+
+- **Where and with what a picture or a video was taken never leaves the browser, in any of these sizes.** The original loses it too: a picture's EXIF (but for how it is turned), XMP and IPTC, a second picture or a short film behind a photo, a video's tags, the tracks of its place, and free words between its pictures. If that can't be done, as for raw pictures, TIFF, AVI or a broken video, the tray says so and nothing is uploaded until someone presses **Send it anyway**.
+- GIFs and other moving pictures, and what is small already, stay as they are, without such words. A film in AVIF asks before it is sent. SVG goes as it is, with whatever its text says. A video that is small already, or that one can see through, is only written anew.
+- Nothing is made larger, but AVIF and HEIC: they can only lose their place by being drawn anew. What doesn't get smaller goes as the original. A new video is opened once before it takes the place of the original: it has to show its first and last pictures, be as long, and have its sound.
+- A browser that can't write H.264 sends the original, if that fits.
+- It is done in a worker, one video at a time, and that worker ends with it. The file is read in parts. The code loads when someone picks a file: 9 KB for a picture, 210 KB more for a video, and 288 KB more where the browser can't write AAC itself (Firefox, and every browser on Linux). In Firefox, Connect's rules keep a worker from loading that last part, so the page does such a video itself.
 
 How it works: the app hashes and uploads the bytes with Connect's attachment client, then posts the message with each file's `attachment://` reference. Switchboard writes them into the bucket's `POST_MESSAGE` operation as `AttachmentRef` fields. Nobody downloads a file from the bucket directly: the Power Chat API serves it at `/api/@froid1911/power-chat/files/<message>/<file>`, after checking that the caller can read the chat's drive and see the message's channel, so a private channel's files stay with its members. Deleting a message stops serving its files.
 
@@ -656,9 +671,21 @@ the service gets "fix the login test in power-chat", who wrote it and where, and
 
 **Connecting a service.** The settings explain this for any service, a program of your own, n8n, Make, Zapier and t3code, with what is to be copied. The words and the program are in `editors/power-chat/lib/connect-guide.ts`, and a test holds this chapter to them.
 
-Whatever can take a web request can answer for this bot. This is all it has to do:
+Whatever can take a web request can answer for this bot. Both sides have something to do:
 
-1. **Have an address.** It begins with `https://` and takes a `POST`. Copy it, and enter it in Power Chat as the address.
+_Here in Power Chat_
+
+1. **Word and channels.** Only messages that begin with **@fleet** in the channels you choose go out, and replies in such a talk.
+
+2. **Address.** Get it from the service, or from whoever runs it, and enter it in Power Chat as the address.
+
+3. **Secret.** Enter the same one at the service, so that it can tell that a message comes from here.
+
+4. **Answers.** Leave them on, so that the service can reply in the chat.
+
+_In your service_
+
+1. **Have an address.** It begins with `https://` and takes a `POST`.
 
 2. **Say at once that it arrived.** Answer with `200`, or any other `2xx`, and do the work afterwards. If nothing comes within 10 seconds, or a `408`, `429` or `5xx`, the message is sent again, up to three times. Any other answer means that it failed, a redirect too.
 
@@ -718,7 +745,25 @@ Whatever can take a web request can answer for this bot. This is all it has to d
 
 7. **Check the signature.** The header `x-hub-signature-256` is `sha256=` and the HMAC-SHA256 of the body in hex, with the secret as the key. GitHub signs in the same way, so many tools know it. Take the body exactly as it came, before it is read as JSON. If yours is another one, answer with `401`.
 
-8. Add the bot, and send a test from its page to see that it arrives. Then write **@fleet** and what you want in one of its channels.
+_Then try it_
+
+1. Add the bot, and send a test from its page to see that it arrives. Then write **@fleet** and what you want in one of its channels.
+
+   The bot's page lists the last deliveries, each with what came of it.
+
+_If it doesn't work_
+
+1. **It can't be reached, or no answer came in time:** compare the address, and look whether the service is running.
+
+2. **`401` or `403`:** the secret isn't the same on both sides, or the address wants a sign-in of its own.
+
+3. **`404` or `410`:** the address is wrong or old, or the service isn't switched on.
+
+4. **Another `4xx`:** the service got the message and refused it. Whoever runs it finds the reason there.
+
+5. **`5xx`:** something went wrong inside the service.
+
+6. **It arrived, but nothing comes back:** the service has to send its answer to the `answerUrl` of that message, and answers have to be on here.
 
 The address has to be reachable from this Switchboard over `https`, on port 443 or one above 1023. For a service on the same machine or network, whoever runs the Switchboard names its host in `POWER_CHAT_WEBHOOK_HOSTS`; that one may also begin with `http`.
 
@@ -1250,5 +1295,6 @@ The sounds are Power Chat's own, made of a few notes when they play (`editors/po
 | `pieces/meetings/`                        | The workflow piece that brings recorded meetings to a knowledge vault                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `editors/power-chat/`                     | The drive app: the chat UI                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `editors/power-chat/lib/bot-directory.ts` | Which bots are here, of both kinds, as the person looking may know it; `bot-book.ts` keeps it                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `editors/power-chat/lib/smaller/`         | Makes pictures and videos smaller before they are sent, and takes out where they were taken: `client.ts` runs in the page, `worker.ts` and what it loads in a worker, `video.ts` with the library mediabunny                                                                                                                                                                                                                                                                                                          |
 | `editors/power-chat/lib/readers/`         | Reads files into plain data in a worker (`file-worker.ts`); the `File*.tsx` components draw it                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `hosts/switchboard/host.js`               | Declares the Power Chat and Power Chat Archive drives                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
