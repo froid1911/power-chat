@@ -14,6 +14,7 @@ import { ChangeCard } from "../components/ChangeCard.js";
 import { JobCard } from "../components/JobCard.js";
 import {
   PrivateOffer,
+  SourceLink,
   SourceList,
   SourceMark,
   WithSources,
@@ -23,6 +24,7 @@ import { formatTime } from "./clock.js";
 import { changeIn, JobCards, jobIn } from "./job-cards.js";
 import { ChatLinks, linkTo, readLink } from "./links.js";
 import { meansThem, type Mentioned } from "./mentions.js";
+import { SourceDoor, sourceAt } from "./open-source.js";
 import {
   type Align,
   type Block,
@@ -40,10 +42,19 @@ import {
 /** A link in a message. One into the chat says where it leads, and stays here. */
 function Link({ url, children }: { url: string; children?: ReactNode }) {
   const links = useContext(ChatLinks);
+  const door = useContext(SourceDoor);
   const link =
     links && readLink(url, window.location.origin, window.location.pathname);
   // A message of this chat, shown where no chat is open: only its words.
   if (!link && url.startsWith("?")) return <>{children}</>;
+  // A document of an app next to the chat opens as a source does.
+  const source = !link && door && sourceAt(url, window.location.origin);
+  if (source)
+    return (
+      <SourceLink source={source} app={null} title={children ? url : undefined}>
+        {children ?? url}
+      </SourceLink>
+    );
   if (!link) {
     return (
       <a

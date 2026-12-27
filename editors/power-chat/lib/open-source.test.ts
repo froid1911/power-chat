@@ -1,23 +1,52 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const connect = vi.hoisted(() => ({
-  drives: undefined as Array<{ header: { id: string } }> | undefined,
+  drives: undefined as
+    | Array<{ header: { id: string; slug?: string } }>
+    | undefined,
+  packages: [] as Array<{ editors: Array<{ documentTypes: string[] }> }>,
+  /** What is in a document, and the folder that it lies in. */
+  record: null as { kind: string; state: object; folder?: string } | null,
   add: null as (() => Promise<void>) | null,
   added: [] as unknown[],
   opened: [] as unknown[],
   /** The documents that arrive. */
   documents: [] as string[],
   waited: [] as unknown[],
+  listed: [] as string[],
 }));
 class Refused extends Error {}
-vi.mock("@powerhousedao/reactor-browser", () => ({
-  getPHStore: () => ({ drives: connect.drives }),
+vi.mock("@powerhousedao/reactor-browser", async (real) => ({
+  ...(await real<object>()),
+  getPHStore: () => ({
+    drives: connect.drives,
+    vetraPackageManager: { packages: connect.packages },
+    reactorClient: {
+      get: () =>
+        connect.record
+          ? Promise.resolve({
+              header: { documentType: connect.record.kind },
+              state: { global: connect.record.state },
+            })
+          : Promise.reject(new Error("Not found")),
+    },
+  }),
+  getDriveNode: () =>
+    Promise.resolve(
+      connect.record && { parentFolder: connect.record.folder ?? null },
+    ),
+  resolveUrlPathname: (path: string) => path,
+  getTargetHref: ({ driveSlug }: { driveSlug: string }) => `/d/${driveSlug}`,
   addRemoteDrive: (...args: unknown[]) => {
     connect.added.push(args);
     return connect.add?.() ?? Promise.resolve();
   },
+  untilDriveListed: (_store: unknown, driveId: string) => {
+    connect.listed.push(driveId);
+    return Promise.resolve();
+  },
   isDriveAuthError: (error: unknown) => error instanceof Refused,
-  openTarget: (target: unknown) => connect.opened.push(target),
+  openTarget: (...to: unknown[]) => connect.opened.push(to),
   getFullReactorClient: () => ({ read: "read" }),
   waitForDocumentReady: (...args: [unknown, string, unknown]) => {
     connect.waited.push(args);
@@ -26,7 +55,7 @@ vi.mock("@powerhousedao/reactor-browser", () => ({
       : Promise.reject(new Error("Timed out"));
   },
 }));
-const { bringSource, driveUrlOf, openSource } =
+const { bringSource, driveUrlOf, openPlace, placeFound, sourceAt } =
   await import("./open-source.js");
 
 const URL_OF_IT = "https://sb.example/d/d1";
@@ -37,15 +66,147 @@ beforeEach(() => {
   connect.added = [];
   connect.documents = ["n1"];
   connect.waited = [];
+  connect.listed = [];
+  connect.opened = [];
+  connect.packages = [];
+  connect.record = null;
 });
 
 it("knows where the Switchboard has a drive", () => {
   expect(driveUrlOf("https://sb.example/graphql", "d1")).toBe(URL_OF_IT);
 });
 
-it("opens a document of a drive", () => {
-  openSource(NOTE);
-  expect(connect.opened).toEqual([{ driveSlug: "d1", nodeSlug: "n1" }]);
+/** Clicks on a document of a drive, and says where that leads. */
+async function opened(kind: string | null, documentId = "n1") {
+  connect.opened = [];
+  const push = (to: string) => connect.opened.push(to);
+  const source = { driveId: "d1", documentId, kind };
+  openPlace("d1", await placeFound(source), { push });
+  return connect.opened[0];
+}
+const AS_NODE = [{ driveSlug: "d1", nodeSlug: "n1" }, undefined];
+const APP = [{ driveSlug: "d1", nodeSlug: undefined }, undefined];
+
+it("opens a document in its editor", async () => {
+  connect.packages = [{ editors: [{ documentTypes: ["bai/moc"] }] }];
+  expect(await opened("bai/moc")).toEqual(AS_NODE);
+});
+
+it("opens the app of a document that has no editor and no known place", async () => {
+  connect.packages = [{ editors: [{ documentTypes: ["bai/moc"] }] }];
+  expect(await opened("somebody/thing")).toEqual(APP);
+  // While no package is there, nobody can say that there is none.
+  connect.packages = [];
+  expect(await opened("somebody/thing")).toEqual(AS_NODE);
+});
+
+it("opens calls and sources of Grants on their screens", async () => {
+  connect.packages = [{ editors: [] }];
+  expect(await opened("grant-management/call")).toEqual([
+    { driveSlug: "d1", nodeSlug: undefined },
+    { search: { gm: "call", gmCall: "n1" } },
+  ]);
+  expect(await opened("grant-management/source")).toEqual([
+    { driveSlug: "d1", nodeSlug: undefined },
+    { search: { gm: "settings", gmSection: "sources" } },
+  ]);
+  for (const [kind, search] of [
+    ["application", { gm: "application", gmApp: "n1" }],
+    ["company", { gm: "company", gmCompany: "n1" }],
+  ])
+    expect(await opened(`grant-management/${kind as string}`)).toMatchObject([
+      {},
+      { search },
+    ]);
+});
+
+it("looks up what kind a document is where the link doesn't say it", async () => {
+  connect.record = { kind: "grant-management/call", state: {} };
+  expect(await opened(null)).toMatchObject([
+    {},
+    { search: { gm: "call", gmCall: "n1" } },
+  ]);
+  // Connect says that there is no such document.
+  connect.record = null;
+  expect(await opened(null)).toEqual(AS_NODE);
+});
+
+it("opens Atelier's documents where it shows them", async () => {
+  connect.packages = [{ editors: [] }];
+  const project = { state: { projectId: "p1" } };
+  const at = (kind: string, record: object = project) => {
+    connect.record = { kind, state: {}, ...record };
+    return opened(kind);
+  };
+  expect(await at("atelier/project")).toEqual(AS_NODE);
+  expect(await at("atelier/tender")).toEqual(AS_NODE);
+  const onProject = [{ driveSlug: "d1", nodeSlug: "p1" }, undefined];
+  expect(await at("atelier/ifc-model")).toEqual(onProject);
+  expect(await at("atelier/fee")).toEqual(onProject);
+  expect(await at("atelier/file", { folder: "f1" })).toBe(
+    "/d/d1#files?folder=f1&file=n1",
+  );
+  expect(await at("atelier/file")).toBe("/d/d1#files?file=n1");
+  for (const [kind, page] of [
+    ["bcf-board", "topics"],
+    ["construction-schedule", "schedule"],
+    ["construction-register", "construction"],
+    ["cost-schedule", "costs"],
+    ["release-register", "release"],
+  ])
+    expect(await at(`atelier/${kind}`)).toBe(`/d/d1#${page}?project=p1`);
+  expect(await at("atelier/site-note")).toBe(
+    "/d/d1#site-notes?project=p1&note=n1",
+  );
+  expect(await at("atelier/bcf-board", {})).toBe("/d/d1#projects");
+  expect(await at("atelier/contact")).toBe("/d/d1#contacts");
+  expect(await at("atelier/timesheet")).toBe("/d/d1#time");
+  expect(await at("atelier/office-finances")).toBe("/d/d1#finance");
+  expect(await at("atelier/office")).toEqual(APP);
+});
+
+it("opens Issueyard's documents on their pages", async () => {
+  connect.packages = [{ editors: [] }];
+  connect.drives = [{ header: { id: "d1", slug: "web team" } }];
+  const at = (kind: string, state: object = {}) => {
+    connect.record = { kind, state };
+    return opened(kind);
+  };
+  expect(await at("issueyard/issue")).toBe("/d/d1#/web%20team/issue/n1");
+  expect(await at("issueyard/initiative")).toBe(
+    "/d/d1#/web%20team/initiatives/n1",
+  );
+  expect(await at("issueyard/project", { key: "WEB" })).toBe(
+    "/d/d1#/web%20team/WEB",
+  );
+  expect(await at("issueyard/plan", { issueId: "i1", number: 2 })).toBe(
+    "/d/d1#/web%20team/issue/i1/plans/2",
+  );
+  expect(await at("issueyard/plan", { issueId: "i1", number: null })).toBe(
+    "/d/d1#/web%20team/issue/i1",
+  );
+  expect(await at("issueyard/workspace")).toEqual(APP);
+  // It can't be read here.
+  connect.record = null;
+  expect(await opened("issueyard/project")).toEqual(APP);
+});
+
+it("knows a plain address of a document in a drive that is here", () => {
+  const id = "9zw9VlmawCHoe0teJh5dZjeDjBdMEH0MZ-Uk_X2bA0k";
+  const at = (url: string) => sourceAt(url, "https://connect.example");
+  const url = `https://connect.example/d/grants/${id}`;
+  expect(at(url)).toBeNull();
+  connect.drives = [{ header: { id: "d1", slug: "grants" } }];
+  expect(at(url)).toEqual({ driveId: "d1", documentId: id, kind: null });
+  for (const other of [
+    `https://elsewhere.example/d/grants/${id}`,
+    `${url}?history`,
+    `${url}#leads`,
+    "https://connect.example/d/grants",
+    "https://connect.example/settings",
+    "grants",
+  ])
+    expect(at(other)).toBeNull();
 });
 
 it("adds nothing that is there, or may still be loading", async () => {
@@ -70,6 +231,8 @@ it("adds a drive that is missing, and says so", async () => {
 it("waits for the document, which comes after its drive", async () => {
   await bringSource(NOTE, URL_OF_IT, "Team vault", () => {});
   expect(connect.waited).toEqual([["read", "n1", { timeoutMs: 30_000 }]]);
+  // Before that, Connect would drop what is after a "#".
+  expect(connect.listed).toEqual(["d1"]);
   connect.documents = [];
   const late = await bringSource(NOTE, URL_OF_IT, "Team vault", () => {});
   expect(late?.problem).toContain("still on its way");

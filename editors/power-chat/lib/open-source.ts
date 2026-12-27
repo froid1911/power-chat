@@ -7,13 +7,21 @@
  */
 import {
   addRemoteDrive,
+  extractNodeIdFromSlug,
+  findDriveBySlug,
+  getDriveNode,
   getFullReactorClient,
   getPHStore,
+  getTargetHref,
   isDriveAuthError,
   openTarget,
+  resolveUrlPathname,
+  untilDriveListed,
   waitForDocumentReady,
 } from "@powerhousedao/reactor-browser";
+import type { RouterHistory } from "@tanstack/react-router";
 import { createContext } from "react";
+import { addressOf, type Facts, type Place, placeOf } from "./app-places.js";
 import type { Source } from "./citations.js";
 
 /** How the sources of an answer are followed, inside an open chat. */
@@ -32,8 +40,82 @@ export const driveUrlOf = (graphqlBase: string, driveId: string): string =>
 const isHere = (driveId: string): boolean =>
   getPHStore()?.drives?.some(({ header }) => header.id === driveId) ?? true;
 
-export const openSource = ({ driveId, documentId }: Source): void =>
-  openTarget({ driveSlug: driveId, nodeSlug: documentId });
+/** The source that a plain address of this Connect leads to, if it is one. */
+export function sourceAt(url: string, origin: string): Source | null {
+  if (!URL.canParse(url)) return null;
+  const { origin: from, pathname, search, hash } = new URL(url);
+  const drives = resolveUrlPathname("/d/");
+  // One with more to it says itself what it shows.
+  if (from !== origin || search || hash || !pathname.startsWith(drives))
+    return null;
+  const [driveSlug, nodeSlug, ...more] = pathname
+    .slice(drives.length)
+    .split("/")
+    .filter(Boolean);
+  if (!nodeSlug || more.length > 0) return null;
+  const drive = findDriveBySlug(getPHStore()?.drives, driveSlug);
+  const documentId = extractNodeIdFromSlug(nodeSlug);
+  return drive && documentId
+    ? { driveId: drive.header.id, documentId, kind: null }
+    : null;
+}
+
+/** Whether Connect can show a type by itself; while it can't tell, it may. */
+function hasEditor(kind: string): boolean {
+  const packages = getPHStore()?.vetraPackageManager?.packages ?? [];
+  return (
+    packages.length === 0 ||
+    packages.some(({ editors }) =>
+      editors.some(({ documentTypes }) => documentTypes.includes(kind)),
+    )
+  );
+}
+
+const placeWith = (
+  { driveId, documentId, kind }: Source,
+  facts: Facts | null,
+): Place | null => {
+  const drive = getPHStore()?.drives?.find(
+    ({ header }) => header.id === driveId,
+  );
+  const driveSlug = drive?.header.slug || driveId;
+  return placeOf(kind, { documentId, driveSlug, facts }, hasEditor);
+};
+
+/** Where a source is shown, as far as that is known without a look at it. */
+export const placeNow = (source: Source): Place | null =>
+  placeWith(source, null);
+
+/** Where a source is shown. */
+export async function placeFound(source: Source): Promise<Place> {
+  const known = placeNow(source);
+  if (known) return known;
+  const { driveId, documentId } = source;
+  const [document, node] = await Promise.all([
+    getPHStore()
+      ?.reactorClient?.get(documentId)
+      .catch(() => null),
+    getDriveNode(driveId, documentId).catch(() => null),
+  ]);
+  const { global } = (document?.state ?? {}) as { global?: Facts["state"] };
+  const facts = {
+    kind: document?.header.documentType ?? null,
+    folder: node?.parentFolder ?? null,
+    state: global ?? {},
+  };
+  return placeWith(source, facts) ?? {};
+}
+
+/** Opens a place in a drive. Connect's own way there knows no `#`. */
+export function openPlace(
+  driveSlug: string,
+  place: Place,
+  history: Pick<RouterHistory, "push">,
+): void {
+  const { nodeSlug, search, hash } = place;
+  if (hash) history.push(addressOf(getTargetHref({ driveSlug }), place));
+  else openTarget({ driveSlug, nodeSlug }, search && { search });
+}
 
 /** How long a document may take in a drive that was only just added. */
 const NEW_DRIVE_MS = 30_000;
@@ -79,9 +161,13 @@ export async function bringSource(
       problem: `${app} isn't in your Connect, and it couldn't be added now. Try again in a moment.`,
     };
   }
-  return (await arrives(documentId, NEW_DRIVE_MS))
-    ? null
-    : {
-        problem: `${app} is in your Connect now, but this document is still on its way. Try again in a moment.`,
-      };
+  if (!(await arrives(documentId, NEW_DRIVE_MS)))
+    return {
+      problem: `${app} is in your Connect now, but this document is still on its way. Try again in a moment.`,
+    };
+  // Until Connect knows its name, it corrects the address, and drops what is
+  // after the `#`.
+  const store = getPHStore();
+  if (store) await untilDriveListed(store, driveId, KNOWN_DRIVE_MS);
+  return null;
 }
