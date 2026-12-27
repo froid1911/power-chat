@@ -139,7 +139,7 @@ export function HandOver({
           accept, it is yours. If you change its settings, the offer ends.
         </Note>
         <GhostButton
-          className="bg-[var(--pc-raised)] text-[var(--pc-text)] pointer-coarse:min-h-11"
+          className="bg-[var(--pc-raised)] text-[var(--pc-text)]! pointer-coarse:min-h-11"
           disabled={busy}
           onClick={() => offer(null)}
         >

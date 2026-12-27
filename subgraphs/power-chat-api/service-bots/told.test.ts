@@ -173,6 +173,20 @@ describe("revoking a key", () => {
   });
 });
 
+it("has no program that asks once its last key is revoked", async () => {
+  const world = await withKey();
+  await world.take();
+  const isAsking = async () =>
+    (
+      await ask<{ webhooks: Array<{ isAsking: boolean }> }>(
+        ...([world, "powerChatOutgoingWebhooks", ANN] as const),
+      )
+    ).webhooks[0].isAsking;
+  expect(await isAsking()).toBe(true);
+  await ask(world, "powerChatRevokeOutgoingKey", ANN, { keyId: world.keyId });
+  expect(await isAsking()).toBe(false);
+});
+
 describe("deleting a bot", () => {
   it("says under each order that waits that it ended", async () => {
     const world = await withKey();

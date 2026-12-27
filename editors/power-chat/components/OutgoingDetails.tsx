@@ -129,6 +129,7 @@ export function OutgoingDetails({
       await load().catch(() => undefined);
     });
   };
+  const keys = isMine && keysAvailable && <ServiceKeys {...shared} />;
   return (
     <div className="space-y-5">
       <section>
@@ -215,6 +216,9 @@ export function OutgoingDetails({
         </p>
       </section>
 
+      {/* The first that its program needs, and what the guide begins with. */}
+      {fetches && keys}
+
       {isMine && (
         <OutgoingGuide
           now={{
@@ -230,7 +234,7 @@ export function OutgoingDetails({
         />
       )}
 
-      {isMine && keysAvailable && <ServiceKeys {...shared} />}
+      {!fetches && keys}
 
       {uses && (uses.length > 0 || !!webhook.keys?.length) && (
         <KeyUses uses={uses} state={state} onOpen={openMessage} />

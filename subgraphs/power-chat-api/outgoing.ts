@@ -852,6 +852,7 @@ export class Outgoing {
   ) {
     const { offered_to: to } = row;
     const outs = { isShutOut: (_: string, id: string) => isOut(id) };
+    const own = keys.filter((key) => key.webhook_id === row.id);
     return {
       id: row.id,
       name: row.name,
@@ -875,8 +876,9 @@ export class Outgoing {
       lastResult: row.last_result,
       via: viaOf(row),
       scopes: scopesOf(row),
-      keys: keys.filter((key) => key.webhook_id === row.id).map(shownKey),
-      isAsking: this.pulls.isAsking(row.id, this.deps.now()),
+      keys: own.map(shownKey),
+      // Without a key nobody asks any more, however short ago it was.
+      isAsking: own.length > 0 && this.pulls.isAsking(row.id, this.deps.now()),
       quietChannelIds: channelsOf(row, state).filter((id) =>
         quietIn(row).includes(id),
       ),

@@ -90,7 +90,7 @@ export function ServiceKeys({
       )}
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
         <GhostButton
-          className="bg-[var(--pc-raised)] text-[var(--pc-text)] pointer-coarse:min-h-11"
+          className="bg-[var(--pc-raised)] text-[var(--pc-text)]! pointer-coarse:min-h-11"
           disabled={busy || keys.length >= MOST_KEYS}
           onClick={make}
         >
@@ -118,6 +118,10 @@ export function ServiceKeys({
     </section>
   );
 }
+
+/** "today at 14:05" */
+const inSentence = (iso: string, is24h: boolean) =>
+  stamp(iso, is24h).replace(/^[TY]/, (first) => first.toLowerCase());
 
 function NewKey({ secret, onDone }: { secret: string; onDone: () => void }) {
   return (
@@ -163,8 +167,10 @@ function Key({
           pcb_…{hint}
         </code>
         <span className="block text-[12.5px] text-[var(--pc-text-2)]">
-          Made {stamp(madeAt, is24h)},{" "}
-          {lastUsedAt ? `last used ${stamp(lastUsedAt, is24h)}` : "never used"}
+          Made {inSentence(madeAt, is24h)},{" "}
+          {lastUsedAt
+            ? `last used ${inSentence(lastUsedAt, is24h)}`
+            : "never used"}
         </span>
       </span>
       <Confirm

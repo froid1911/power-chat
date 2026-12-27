@@ -90,7 +90,7 @@ export function ServiceChannels({
             writes nothing there.
           </p>
           <GhostButton
-            className={`mt-2 ${ACT}`}
+            className={`mt-2 border border-[var(--pc-line)] ${ACT}`}
             aria-label={`Let it answer in ${nameOf(channelId)} again`}
             disabled={busy}
             onClick={() => answerAgain(channelId)}
