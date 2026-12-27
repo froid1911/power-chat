@@ -824,6 +824,14 @@ describe("the limit", () => {
 });
 
 describe("posting", () => {
+  it("notes nothing on a server where nothing can go out", async () => {
+    const world = await push();
+    await read(world);
+    world.current.api.outgoing.start(null);
+    await world.post("nobody gets this", { as: CLEO });
+    expect(await events(world)).toEqual([]);
+  });
+
   it("doesn't fail when the message can't be noted", async () => {
     const world = await push();
     await read(world);

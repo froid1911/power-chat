@@ -55,6 +55,8 @@ type Db = IRelationalDb<OutgoingDB>;
 
 /** What Outgoing does for this. */
 export type ReadingParts = {
+  /** Whether anything goes out: not without its key, or while it stops. */
+  isOn(): boolean;
   /** Throws where nothing can go out at all. */
   assertOn(): void;
   /** Throws for whoever isn't signed in, and where nobody can be. */
@@ -382,6 +384,7 @@ export class ReadingAlong {
     meant: readonly string[],
   ): Promise<() => void> {
     const { authorId, serverId, channelId } = message;
+    if (!this.parts.isOn()) return nothing;
     if (conversation || !message.content.trim()) return nothing;
     if (isBotMember(authorId) || isWebhookAuthor(authorId)) return nothing;
     try {

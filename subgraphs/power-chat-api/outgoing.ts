@@ -282,6 +282,7 @@ export class Outgoing {
       changing: (serverId, change) => this.changing(serverId, change),
     });
     this.reading = new ReadingAlong(deps, {
+      isOn: () => this.isOn,
       assertOn: () => void this.assertOn(),
       assertProved: (by) => this.keeping.assertProved(by),
       own: (db, serverId, webhookId) => this.own(db, serverId, webhookId),
