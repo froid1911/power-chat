@@ -1323,10 +1323,8 @@ export function createVoice({
         const raw = pipeline?.read?.();
         const level = audio ? meter.read() : undefined;
         const stopped =
-          !track ||
-          track.isMuted ||
-          !!source?.muted ||
-          source?.readyState === "ended";
+          !track || track.isMuted || source?.readyState === "ended";
+        const held = !stopped && !!source?.muted;
         busy = true;
         try {
           const report = await track
@@ -1349,7 +1347,10 @@ export function createVoice({
             ...stats,
             now,
             hidden,
-            stopped: stopped || (!stats.idle && !!track?.isUpstreamPaused),
+            // LiveKit pauses what the system holds back, and goes on by itself.
+            stopped:
+              stopped || (!held && !stats.idle && !!track?.isUpstreamPaused),
+            held,
             raw: raw
               ? (raw.peak ?? (before.quiet !== undefined ? 0 : undefined))
               : level,
@@ -1390,8 +1391,13 @@ export function createVoice({
           }
           if (action === "restart") await restart(track);
           else await publishAgain(track);
-        } catch {
-          // A failed attempt still counts. The next reading decides what follows.
+        } catch (error) {
+          // A failed attempt still counts. The next reading decides what
+          // follows, but nobody is asked for permission again and again.
+          if ((error as Error | undefined)?.name === "NotAllowedError") {
+            watches[kind] = { tries: Infinity, step: Infinity, failed: true };
+            warning(kind, true);
+          }
         } finally {
           busy = false;
           if (pending || hidden !== !!page?.hidden) {
@@ -1740,12 +1746,19 @@ export function createVoice({
         const report = await track.getRTCStatsReport().catch(() => undefined);
         return report ? Array.from(report.values()) : [];
       };
-      const [audio, video] = await Promise.all([
+      const [incoming] = others.keys();
+      const [audio, video, coming] = await Promise.all([
         read(micTrack()),
         read(ownCamera(live)),
+        incoming?.getRTCStatsReport?.().catch(() => undefined),
       ]);
       if (room !== live) return "";
-      const result = connection(audio, video, first ? [] : previous);
+      const result = connection(
+        audio,
+        video,
+        first ? [] : previous,
+        coming ? Array.from(coming.values()) : [],
+      );
       previous = [...audio, ...video];
       return result;
     },

@@ -16,16 +16,38 @@ function sample() {
 }
 
 describe("outgoing media", () => {
-  it("tries each remedy once, waits, then clears on recovery", () => {
+  it("starts one that ended again for about a minute, and says so", () => {
     const read = sample();
+    const looks = Array.from({ length: 60 }, (_, i) =>
+      read(i * 2000, { stopped: true }),
+    );
+    const actions = looks.map((look) => look.action).filter(Boolean);
+    expect(actions).toEqual(Array(12).fill("restart"));
+    // The first try may be enough: only then is it said.
+    expect(looks[2].watch.failed).toBeFalsy();
+    expect(looks[5].watch.failed).toBe(true);
+    expect(read(130_000).watch.failed).toBe(false);
+    expect(read(132_000, { stopped: true }).action).toBe("restart");
+  });
+  it("leaves one alone that the phone holds back, and says so", () => {
+    const read = sample();
+    read(0, { raw: 1 });
     const actions = Array.from(
-      { length: 10 },
-      (_, i) => read(i * 2000, { stopped: true }).action,
+      { length: 20 },
+      (_, i) => read(2000 + i * 2000, { held: true, raw: 0 }).action,
     ).filter(Boolean);
-    // Another connection wouldn't help a device that gives nothing.
-    expect(actions).toEqual(["restart", "warn"]);
-    expect(read(20000).watch.failed).toBe(false);
-    expect(read(22000, { stopped: true }).action).toBe("restart");
+    expect(actions).toEqual(["warn"]);
+    expect(read(50_000, { raw: 1 }).watch.failed).toBe(false);
+  });
+  it("starts it again once when it stays away after coming back", () => {
+    const read = sample();
+    read(0, { hidden: true, held: true });
+    read(9000, { hidden: true, held: true });
+    expect(read(10_000, { held: true })).toMatchObject({ missed: true });
+    expect(read(12_000, { held: true }).action).toBeUndefined();
+    expect(read(14_000, { held: true }).action).toBe("restart");
+    expect(read(18_000, { held: true }).action).toBe("warn");
+    expect(read(22_000, { held: true }).action).toBeUndefined();
   });
   it("gives exact silence after sound just one quiet restart", () => {
     const read = sample();
@@ -34,7 +56,7 @@ describe("outgoing media", () => {
     expect(read(5999, { raw: 0 }).action).toBeUndefined();
     expect(read(6000, { raw: 0 }).action).toBe("restart");
     expect(read(20000, { raw: 0 }).action).toBeUndefined();
-    expect(read(22000, { raw: 0, stopped: true }).action).toBe("warn");
+    expect(read(22000, { raw: 0, stopped: true }).action).toBe("restart");
   });
   it("doesn't excuse a microphone that never worked", () => {
     const read = sample();
@@ -62,8 +84,9 @@ describe("outgoing media", () => {
     expect(read(20000, { hidden: true, raw: 0 }).action).toBeUndefined();
     expect(read(21000, { raw: 0 }).missed).toBe(true);
     expect(read(22499, { raw: 0 }).action).toBeUndefined();
-    expect(read(22500, { raw: 0 }).action).toBe("restart");
-    expect(read(26500, { raw: 0 }).action).toBe("warn");
+    expect(read(25000, { raw: 0 }).action).toBe("restart");
+    // It had given sound before: suppression may be all it is.
+    expect(read(29000, { raw: 0 }).action).toBeUndefined();
   });
   it("detects frozen capture and stalled senders, ignoring idle layers and absent stats", () => {
     for (const [inputs, action] of [

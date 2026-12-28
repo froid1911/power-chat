@@ -1762,14 +1762,27 @@ describe("watching a call", () => {
     await hide(false);
     expect(voice.get().notice).toContain("kept the microphone off");
     mic.restartTrack.mockRejectedValueOnce(new Error("gone"));
-    await vi.advanceTimersByTimeAsync(1499);
+    // The phone still holds it back: starting it again would end it.
+    await vi.advanceTimersByTimeAsync(3900);
     expect(mic.restartTrack).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(2100);
     expect(mic.restartTrack).toHaveBeenCalledTimes(2);
     source.muted = false;
     source.dispatchEvent(new Event("unmute"));
     await vi.advanceTimersByTimeAsync(6500);
     expect(voice.get().notice).toBeNull();
+    voice.leave();
+  });
+  it("doesn't ask again and again for a microphone that was refused", async () => {
+    const { voice, source, mic } = await start();
+    Object.assign(source, { readyState: "ended" });
+    mic.restartTrack.mockRejectedValue(
+      new DOMException("no", "NotAllowedError"),
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    // The device it had, then the default one.
+    expect(mic.restartTrack).toHaveBeenCalledTimes(2);
+    expect(voice.get().micWarning).toContain("Nobody can hear you");
     voice.leave();
   });
   it("leaves an idle camera alone, then republishes and reconnects only once", async () => {

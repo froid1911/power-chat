@@ -16,6 +16,8 @@ export function connection(
   sound: Sample[],
   picture: Sample[],
   previous: Sample[] = [],
+  /** What comes in: it goes the same way, also while nothing goes out. */
+  others: Sample[] = [],
 ) {
   const sent = (s: Sample) =>
     s.type === "outbound-rtp" &&
@@ -28,8 +30,12 @@ export function connection(
   const reports = all.filter((s) => s.type === "remote-inbound-rtp");
   const delay =
     reports.find((s) => s.roundTripTime !== undefined)?.roundTripTime ??
-    all.find((s) => s.type === "candidate-pair" && s.state === "succeeded")
-      ?.currentRoundTripTime;
+    [...all, ...others].find(
+      (s) =>
+        s.type === "candidate-pair" &&
+        s.state === "succeeded" &&
+        s.currentRoundTripTime !== undefined,
+    )?.currentRoundTripTime;
   const lost = reports.flatMap((s) =>
     s.fractionLost === undefined ? [] : [s.fractionLost],
   );
@@ -40,11 +46,11 @@ export function connection(
     frame
       ? `Sending video${frame.frameWidth ? ` at ${frame.frameWidth} × ${frame.frameHeight}` : ""}.`
       : "No picture going out.",
-    delay === undefined
-      ? "Round trip unknown."
-      : `Round trip to the server: ${Math.round(delay * 1000)} ms.`,
-    lost.length
-      ? `Loss: ${Math.round(Math.max(...lost) * 1000) / 10}%.`
-      : "Loss unknown.",
-  ].join(" ");
+    delay !== undefined &&
+      `To the server and back: ${Math.round(delay * 1000)} ms.`,
+    lost.length > 0 &&
+      `Lost on the way: ${Math.round(Math.max(...lost) * 1000) / 10}%.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

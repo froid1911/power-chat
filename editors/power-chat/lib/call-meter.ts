@@ -6,10 +6,8 @@ export function callMeter() {
   let peak: number | undefined;
   const draw = (level: number) => {
     const display =
-      globalThis.document?.querySelector?.<HTMLMeterElement>(
-        "[data-call-level]",
-      );
-    if (display) display.value = Math.min(1, level * 5);
+      globalThis.document?.querySelector?.<HTMLElement>("[data-call-level]");
+    display?.style.setProperty("--level", String(Math.min(1, level * 5)));
     const ring = level
       ? `0 0 0 ${Math.min(3, Math.sqrt(level) * 7)}px #3dd6c4`
       : "";

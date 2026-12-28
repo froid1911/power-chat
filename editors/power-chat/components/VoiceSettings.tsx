@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import {
+  type CSSProperties,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { audioCapture, available, type Device } from "../lib/call-devices.js";
 import { meter, testRecording, testSound } from "../lib/call-test.js";
 import { useAudioSettings } from "../lib/audio-settings.js";
@@ -181,7 +187,8 @@ function Microphone({ devices, refresh }: Devices) {
     : available(devices, "audioinput", options.microphone);
   const named = devices.some((d) => d.kind === "audioinput" && d.label);
   const checking = phase === "connected" && !muted && !deafened;
-  const active = !!asked && !checking;
+  // Once the browser allows it, the level moves as soon as one looks.
+  const active = (asked > 0 || named) && !checking;
   const live = checking && !!mic;
   useEffect(() => () => cancel.current?.(), [id, echo, gain, noise]);
   useEffect(() => {
@@ -234,12 +241,22 @@ function Microphone({ devices, refresh }: Devices) {
       {!android && <DeviceList kind="audioinput" devices={devices} />}
       {android && <Note>Choose your microphone under Speaker.</Note>}
       <div className="mb-3 flex items-center gap-3">
-        <meter
+        <div
+          role="meter"
           aria-label="Microphone level"
-          className="h-5 min-w-0 flex-1"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={live ? undefined : Math.round(level * 100)}
           data-call-level={live || undefined}
-          value={live ? 0 : level}
-        />
+          // In a call the level of what is sent is drawn; see call-meter.ts.
+          style={live ? {} : ({ "--level": level } as CSSProperties)}
+          className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-[var(--pc-rail)]"
+        >
+          <div
+            className="h-full origin-left rounded-full bg-[var(--pc-teal)]"
+            style={{ transform: "scaleX(var(--level, 0))" }}
+          />
+        </div>
         {stream || live || busy ? (
           <PrimaryButton
             onClick={() => {
@@ -264,7 +281,7 @@ function Microphone({ devices, refresh }: Devices) {
             disabled={checking || (active && !problem)}
             onClick={() => ask((n) => n + 1)}
           >
-            {named ? "Start meter" : "Allow the microphone"}
+            {named ? "Try again" : "Allow the microphone"}
           </PrimaryButton>
         )}
       </div>
@@ -276,9 +293,6 @@ function Microphone({ devices, refresh }: Devices) {
             "Test records 4 seconds and plays them back. Nobody else hears it."}
         </Note>
       </div>
-      {!!asked && !checking && stream && (
-        <GhostButton onClick={() => ask(0)}>Stop local check</GhostButton>
-      )}
       <Toggle
         label="Suppress background noise"
         on={noise}
