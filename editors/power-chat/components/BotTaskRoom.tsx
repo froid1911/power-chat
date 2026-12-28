@@ -23,6 +23,7 @@ import { useBotRoom, useBotTask, useChat } from "../lib/chat.js";
 import { usd } from "../lib/bots.js";
 import { useClock24h } from "../lib/clock.js";
 import { drafts } from "../lib/drafts.js";
+import { isSendKey } from "../lib/enter.js";
 import { inGallery } from "../lib/file-kinds.js";
 import { dayKey, renderMessage, shortTime, stamp } from "../lib/format.js";
 import { useKeepsFocus } from "../lib/keep-focus.js";
@@ -658,8 +659,7 @@ function Foot({
           aria-label={label}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
-              return;
+            if (!isSendKey(e)) return;
             e.preventDefault();
             void send();
           }}

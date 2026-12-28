@@ -10,6 +10,7 @@ import type { ServiceBot } from "../lib/bot-directory.js";
 import { pageName } from "../lib/code-block.js";
 import { useNarrow } from "../lib/narrow.js";
 import { drafts } from "../lib/drafts.js";
+import { isSendKey } from "../lib/enter.js";
 import { after, prompts } from "../lib/prompts.js";
 import { useEmoticons } from "../lib/use-emoticons.js";
 import { isWholePage } from "../lib/message-text.js";
@@ -377,11 +378,7 @@ export function Composer({
                   return;
                 }
               }
-              if (
-                e.key === "Enter" &&
-                !e.shiftKey &&
-                !e.nativeEvent.isComposing
-              ) {
+              if (isSendKey(e)) {
                 e.preventDefault();
                 send();
               }

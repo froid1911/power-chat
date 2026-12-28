@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { isHandheld } from "../lib/active.js";
+import { isSendKey } from "../lib/enter.js";
 import { useEmoticons } from "../lib/use-emoticons.js";
+import { GhostButton, PrimaryButton } from "./ui.js";
 
 /** A message's text while its author changes it. */
 export function MessageEditor({
@@ -15,6 +18,8 @@ export function MessageEditor({
   const [draft, setDraft] = useState(content);
   const ref = useRef<HTMLTextAreaElement>(null);
   const saving = useRef(false);
+  // A phone has neither Escape nor an Enter that saves.
+  const [touch] = useState(isHandheld);
   const emoticons = useEmoticons(ref, draft, setDraft);
 
   useEffect(() => {
@@ -43,7 +48,7 @@ export function MessageEditor({
         onChange={emoticons.onChange}
         onKeyDown={(e) => {
           emoticons.onKeyDown(e);
-          if (e.key === "Enter" && !e.shiftKey) {
+          if (isSendKey(e)) {
             e.preventDefault();
             void save();
           }
@@ -53,9 +58,16 @@ export function MessageEditor({
         aria-label="Edit message"
         className="w-full resize-none rounded-lg bg-[var(--pc-input)] px-3 py-2 text-[15px] outline-none"
       />
-      <p className="mt-1 text-[12px] text-[var(--pc-text-3)]">
-        Escape to cancel, Enter to save
-      </p>
+      {touch ? (
+        <div className="mt-1 flex justify-end gap-2">
+          <GhostButton onClick={onClose}>Cancel</GhostButton>
+          <PrimaryButton onClick={() => void save()}>Save</PrimaryButton>
+        </div>
+      ) : (
+        <p className="mt-1 text-[12px] text-[var(--pc-text-3)]">
+          Escape to cancel, Enter to save
+        </p>
+      )}
     </div>
   );
 }

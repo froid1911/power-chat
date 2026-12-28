@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { BotTrial as Answer, ChatMessage } from "../lib/api.js";
 import { usd } from "../lib/bots.js";
+import { isSendKey } from "../lib/enter.js";
 import { renderMessage } from "../lib/format.js";
 import { BotAvatar, type BotPageProps } from "./bot-parts.js";
 import { CodeBlock } from "./CodeBlock.js";
@@ -208,8 +209,7 @@ export function BotTrial({
           placeholder={`Ask ${bot.name}`}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing)
-              return;
+            if (!isSendKey(e)) return;
             e.preventDefault();
             ask(text);
           }}
