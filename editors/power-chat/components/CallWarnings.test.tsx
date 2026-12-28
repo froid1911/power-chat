@@ -21,3 +21,19 @@ it("offers a retry for each failed device and none for an absence notice or list
     renderToStaticMarkup(<CallWarnings call={{ ...call, canTalk: false }} />),
   ).not.toContain("Try again");
 });
+it("says what it means first, and then what to do", () => {
+  const html = renderToStaticMarkup(
+    <CallWarnings
+      stacked
+      call={
+        {
+          canTalk: true,
+          micProblem: "Nobody can hear you: allow the microphone.",
+        } as VoiceState
+      }
+    />,
+  );
+  expect(html).toMatch(
+    /<strong[^>]*>Nobody can hear you<\/strong><span[^>]*>Allow the microphone\.<\/span>.*Try again/,
+  );
+});

@@ -184,11 +184,18 @@ export function callWarnings(call: {
   cameraWarning: string | null;
   notice: string | null;
 }) {
-  const lines: { kind?: Medium; text: string }[] = [];
+  // What it means for them comes first, by itself: then what to do.
+  const line = (text: string, kind?: Medium) => {
+    const [, title, rest] = /^(Nobody can \w+ you): (.+)$/s.exec(text) ?? [];
+    return title
+      ? { kind, title, text: rest[0].toUpperCase() + rest.slice(1) }
+      : { kind, title: null, text };
+  };
+  const lines: ReturnType<typeof line>[] = [];
   const mic = call.micProblem ?? call.micWarning;
-  if (call.canTalk && mic) lines.push({ kind: "microphone", text: mic });
+  if (call.canTalk && mic) lines.push(line(mic, "microphone"));
   if (call.canTalk && call.cameraWarning)
-    lines.push({ kind: "camera", text: call.cameraWarning });
-  if (call.notice) lines.push({ text: call.notice });
+    lines.push(line(call.cameraWarning, "camera"));
+  if (call.notice) lines.push(line(call.notice));
   return lines;
 }

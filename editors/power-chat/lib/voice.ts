@@ -203,7 +203,7 @@ class Refused extends Error {
 export function micMessage(error: unknown): string {
   const name = (error as { name?: string } | null)?.name;
   if (name === "NotAllowedError" || name === "SecurityError") {
-    return "Nobody can hear you: the browser may not use the microphone. Allow it in the browser's settings for this page.";
+    return "Nobody can hear you: the browser blocks the microphone. Allow it with the icon beside the web address, then try again.";
   }
   if (name === "NotFoundError" || name === "OverconstrainedError") {
     return "No microphone was found. Connect one, then unmute.";

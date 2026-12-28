@@ -500,7 +500,7 @@ describe("a call", () => {
     expect(settings.get().muted).toBe(true);
     expect(voice.get()).toMatchObject({
       phase: "connected",
-      micProblem: expect.stringMatching(/may not use the microphone/) as string,
+      micProblem: expect.stringMatching(/blocks the microphone/) as string,
     });
     FakeRoom.micError = null;
     voice.retry("microphone");
@@ -1098,7 +1098,7 @@ describe("pictures in a call", () => {
       name: "NotAllowedError",
     });
     await voice.setCamera(true);
-    expect(voice.get().videoProblem).toMatch(/may not use the camera/);
+    expect(voice.get().videoProblem).toMatch(/blocks the camera/);
     expect(voice.get().cameraWarning).toContain("Nobody can see you");
     await voice.setScreen(true);
     expect(voice.get().videoProblem).toBeNull();
