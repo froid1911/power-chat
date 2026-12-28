@@ -4,6 +4,7 @@ import type { Work } from "../lib/bot-work.js";
 import { isBot } from "../lib/bots.js";
 import { isCallNote } from "../lib/call-note.js";
 import { gifOf } from "../lib/files.js";
+import { isForwardable } from "../lib/forward.js";
 import {
   fullTime,
   isEmojiOnly,
@@ -51,6 +52,7 @@ function quoteOf(reply: NonNullable<ChatMessage["reply"]>): string {
 
 export type MessageActions = {
   onReply: (message: ChatMessage) => void;
+  onForward?: (message: ChatMessage) => void;
   onReact: (message: ChatMessage, emoji: string, add: boolean) => void;
   /** Resolves to whether the server took it. */
   onEdit: (message: ChatMessage, content: string) => Promise<boolean>;
@@ -180,6 +182,7 @@ export const MessageItem = memo(function MessageItem({
   const gif = gifOf(message.content);
   const actionable =
     !message.deleted && !message.pending && !message.failed && !editing;
+  const canForward = Boolean(actions.onForward && isForwardable(message));
 
   /** Reacting with an emoji you already used takes it back, as a click on its pill does. */
   const toggle = (emoji: string) => {
@@ -529,6 +532,9 @@ export const MessageItem = memo(function MessageItem({
             onReact={toggle}
             onAddReaction={(anchor) => openPicker("toolbar", anchor, "right")}
             onReply={() => actions.onReply(message)}
+            onForward={
+              canForward ? () => actions.onForward!(message) : undefined
+            }
             onEdit={canEdit ? startEdit : undefined}
             onMore={(at) => {
               setPicker(null);
@@ -576,6 +582,7 @@ export const MessageItem = memo(function MessageItem({
               : undefined
           }
           onReply={() => actions.onReply(message)}
+          onForward={canForward ? () => actions.onForward!(message) : undefined}
           onCopy={
             message.content && !isWholePage(message.content)
               ? () => actions.onCopy(message)

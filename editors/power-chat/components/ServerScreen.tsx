@@ -2,7 +2,14 @@
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { generateId } from "document-model";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { PushSettings } from "../lib/api.js";
+import type { ChatMessage, PushSettings } from "../lib/api.js";
+import { useClock24h } from "../lib/clock.js";
+import { dateOf, shortTime } from "../lib/format.js";
+import {
+  type ForwardSource,
+  formatForwardedMessage,
+  partitionAttachments,
+} from "../lib/forward.js";
 import {
   hearInTalk,
   useChat,
@@ -55,6 +62,7 @@ import { unreadStore, useUnread } from "../lib/unread.js";
 import { mayTalk, showing, useReturn, useWhere } from "../lib/where.js";
 import {
   useFormerNames,
+  useNames,
   useOwnProfile,
   usePictures,
   useProfile,
@@ -81,6 +89,7 @@ import {
   warmParts,
 } from "./parts.js";
 import { FileHost } from "./FileHost.js";
+import { ForwardDialog } from "./ForwardDialog.js";
 import { MemberList } from "./MemberList.js";
 import { NotificationAsk } from "./NotificationAsk.js";
 import { SearchPanel } from "./SearchPanel.js";
@@ -237,6 +246,12 @@ export function ServerScreen({
   const readSoon = useReadMarks({ counts, openChannelId, active, markRead });
 
   const [startingTalk, setStartingTalk] = useState(false);
+  const [forwarding, setForwarding] = useState<{
+    message: ChatMessage;
+    source: ForwardSource;
+  } | null>(null);
+  const nameOf = useNames();
+  const is24h = useClock24h();
   const [card, setCard] = useState<ShownProfile | null>(null);
   const showProfile = useCallback(
     (next: ShownProfile) =>
@@ -584,6 +599,11 @@ export function ServerScreen({
         );
         return known ? `#${known.name}` : "A channel you can't see";
       },
+      canOpen: ({ drivePath, kind, id }: ChatLink) => {
+        if (kind === "dm") return Boolean(talks?.some((t) => t.id === id));
+        if (drivePath !== drivePathOf(window.location.pathname)) return true;
+        return visibleChannels(state, me.id, true).some((c) => c.id === id);
+      },
       open: (to: ChatLink) => {
         // A bot names every place a channel, also the conversation it is in.
         const link: ChatLink = talks?.some((t) => t.id === to.id)
@@ -772,6 +792,12 @@ export function ServerScreen({
           onToggleMute={toggleMute}
           taskId={taskId}
           onTask={openTask}
+          onForward={(message) =>
+            setForwarding({
+              message,
+              source: { kind: "dm", id: talk.id, talk },
+            })
+          }
         />
       ) : waiting ? (
         <Returning
@@ -839,6 +865,12 @@ export function ServerScreen({
             }}
             taskId={taskId}
             onTask={openTask}
+            onForward={(message) =>
+              setForwarding({
+                message,
+                source: { kind: "channel", id: channel.id, channel },
+              })
+            }
             notify={toast}
             onPageTime={setLastPageMs}
             onOpenAccess={(c) => setAccessChannelId(c.id)}
@@ -894,6 +926,65 @@ export function ServerScreen({
           onStart={async (userIds, title) => {
             await startTalk(userIds, title);
             setStartingTalk(false);
+          }}
+        />
+      )}
+      {forwarding && (
+        <ForwardDialog
+          message={forwarding.message}
+          source={forwarding.source}
+          server={state}
+          talks={talks ?? []}
+          meId={me.id}
+          canTalk={canTalk}
+          checksIdentity={checksIdentity}
+          features={features}
+          onClose={() => setForwarding(null)}
+          onSend={async (target, note) => {
+            const { message, source } = forwarding;
+            const { sendable, skipped } = partitionAttachments(
+              message.attachments,
+              features,
+            );
+            const sourceLink =
+              source.kind === "dm"
+                ? `?dm=${encodeURIComponent(source.id)}&message=${encodeURIComponent(message.id)}`
+                : `?channel=${encodeURIComponent(source.id)}&message=${encodeURIComponent(message.id)}`;
+            const when = `${dateOf(message.createdAt)}, ${shortTime(message.createdAt, is24h)}`;
+            const content = formatForwardedMessage({
+              message,
+              authorName: nameOf(message.authorId, message.authorName),
+              when,
+              sourceLink,
+              note,
+              skippedFilesCount: skipped.length,
+            });
+            const attachments = sendable.map((file) => ({
+              ...file,
+              id: generateId(),
+            }));
+            let targetServerId = serverId;
+            let targetChannelId = target.id;
+            if (target.kind === "talk") {
+              targetServerId = target.id;
+              targetChannelId = target.id;
+            } else if (target.kind === "person") {
+              const id = await api.startTalk(serverId, [target.id], null);
+              targetServerId = id;
+              targetChannelId = id;
+              void talkStore.refresh(api);
+            }
+            await api.post({
+              serverId: targetServerId,
+              channelId: targetChannelId,
+              content,
+              authorId: me.id,
+              authorName: me.name,
+              authorColor: me.color,
+              id: generateId(),
+              attachments,
+            });
+            toast(`Forwarded to ${target.label}`, true);
           }}
         />
       )}

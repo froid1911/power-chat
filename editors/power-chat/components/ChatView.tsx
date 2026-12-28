@@ -109,6 +109,7 @@ export function ChatView({
   talk,
   taskId,
   onTask,
+  onForward,
 }: {
   state: ServerState;
   channel: Channel;
@@ -149,6 +150,8 @@ export function ChatView({
   /** The longer work of a bot whose room is open. */
   taskId: string | null;
   onTask: (taskId: string | null) => void;
+  /** Opens the forward dialog for a message. */
+  onForward?: (message: ChatMessage) => void;
 }) {
   const label = talk ? channel.name : `#${channel.name}`;
   const { api, me, serverId, features, writer, works } = useChat();
@@ -580,6 +583,7 @@ export function ChatView({
   const actions: MessageActions = useMemo(
     () => ({
       onReply: (message) => setReplyTo(message),
+      onForward,
       onRetry: outbox.retry,
       onDiscard: outbox.discard,
       onReact: (message, emoji, add) => {
@@ -642,6 +646,7 @@ export function ChatView({
       isTalk,
       channel.id,
       setPin,
+      onForward,
     ],
   );
 

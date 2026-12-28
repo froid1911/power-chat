@@ -7,7 +7,13 @@
  */
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { useQuickReactions } from "./EmojiPicker.js";
-import { EditIcon, MoreIcon, ReplyIcon, SmileIcon } from "./icons.js";
+import {
+  EditIcon,
+  ForwardIcon,
+  MoreIcon,
+  ReplyIcon,
+  SmileIcon,
+} from "./icons.js";
 
 function Action({
   label,
@@ -37,6 +43,7 @@ export function MessageToolbar({
   onReact,
   onAddReaction,
   onReply,
+  onForward,
   onEdit,
   onMore,
 }: {
@@ -47,6 +54,8 @@ export function MessageToolbar({
   onReact: (emoji: string) => void;
   onAddReaction: (anchor: HTMLElement) => void;
   onReply: () => void;
+  /** Absent for messages that can't be forwarded. */
+  onForward?: () => void;
   /** Absent for someone else's message. */
   onEdit?: () => void;
   onMore: (at: { x: number; y: number }) => void;
@@ -88,6 +97,11 @@ export function MessageToolbar({
       <Action label="Reply" onClick={onReply}>
         <ReplyIcon size={15} />
       </Action>
+      {onForward && (
+        <Action label="Forward" onClick={onForward}>
+          <ForwardIcon size={15} />
+        </Action>
+      )}
       {onEdit && (
         <Action label="Edit" onClick={onEdit}>
           <EditIcon size={14} />
