@@ -178,10 +178,17 @@ it("keeps the whole text of an answer with ten sources", () => {
   expect(text).toContain("What was done here. [10]");
   expect(text).not.toContain("?drive=");
   expect(list.match(/\?drive=/g)).toHaveLength(10);
-  // And the AI reads its own numbers as what they stood for.
-  expect(asMarks(content, (_, id) => id.split("-").at(-1))).toContain(
-    "What was done here. [[d9]]",
+  // And the AI reads its own numbers as what they stood for, but not in code.
+  const idAt = (_: string, id: string) => id.split("-").at(-1);
+  const read = asMarks(
+    `${content}\n\n\`x[1]\` and\n\`\`\`\ny[2]\n\`\`\``,
+    idAt,
   );
+  expect(read).toContain("What was done here. [[d9]]");
+  expect(read).toContain("`x[1]` and\n```\ny[2]\n```");
+  // Where its numbers are links, one that isn't is only a number.
+  const short = write("RFC [1] says so [[d0]]", { named }).content;
+  expect(asMarks(short, idAt)).toBe("RFC [1] says so [[d0]]");
 });
 
 it("fits even when nearly all of it is links", () => {

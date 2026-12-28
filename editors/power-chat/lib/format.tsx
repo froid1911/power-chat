@@ -320,7 +320,15 @@ export function renderMessage(
   });
   if (sources.length === 0) return drawn;
   return [
-    <WithSources key="sources" sources={sources}>
+    <WithSources
+      key="sources"
+      sources={sources}
+      // More links to documents than its list has.
+      linked={
+        content.split("](<?drive=").length - 1 >
+        sources.reduce((all, { items }) => all + items.length, 0)
+      }
+    >
       {drawn}
     </WithSources>,
   ];

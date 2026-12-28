@@ -54,9 +54,12 @@ const keyOf = ({ driveId, documentId }: Source) => `${driveId}|${documentId}`;
 /** Around a message, so that its numbers know what they stand for. */
 export function WithSources({
   sources,
+  linked,
   children,
 }: {
   sources: Sources[];
+  /** Its numbers are links: any other in brackets is only a number. */
+  linked: boolean;
   children: ReactNode;
 }) {
   const named = new Map(
@@ -75,7 +78,7 @@ export function WithSources({
     ),
   );
   const byNumber = new Map(
-    sources.flatMap(({ items }) =>
+    (linked ? [] : sources).flatMap(({ items }) =>
       items.flatMap(({ number, to }) => {
         const source = sourceIn(to);
         return source ? [[number, source] as const] : [];

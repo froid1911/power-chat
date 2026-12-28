@@ -52,6 +52,10 @@ describe("an answer with sources", () => {
     const html = draw(bare.replace("four [2]", "four[7] `[2]`"));
     expect(html).toContain("or four[7] ");
     expect(html).toContain("[2]</code>");
+    // Where its numbers are links, one that isn't is only a number.
+    expect(draw(ANSWER.replace("or four", "RFC [2] or four"))).toContain(
+      "RFC [2] or four",
+    );
     // Without a list a number is only a number.
     expect(draw("See [1].")).not.toContain("pc-source");
   });

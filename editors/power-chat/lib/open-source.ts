@@ -55,6 +55,8 @@ export function sourceAt(url: string, origin: string): Source | null {
   const { origin: from, pathname, search, hash } = new URL(url);
   const drives = resolveUrlPathname("/d/");
   if (from !== origin || !pathname.startsWith(drives)) return null;
+  // Connect adds the drive that this names, but only as it starts.
+  if (new URLSearchParams(search).has("driveUrl")) return null;
   const [driveSlug = "", nodeSlug, ...more] = pathname
     .slice(drives.length)
     .split("/")

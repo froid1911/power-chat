@@ -319,6 +319,9 @@ export const placesIn = (text: string): Place[] =>
     .map(([, , address]) => placeIn(address))
     .filter((place) => place !== null && place !== "OFFER");
 
+/** A number that is no link, or code, whose numbers stand for nothing. */
+const BARE_NUMBER = /```[\s\S]*?(?:```|$)|`[^`\n]*`|\[(\d+)\](?!\()/g;
+
 /**
  * An earlier answer as the AI reads it: its numbers as the ids that they have
  * now, or the name of the app for a document that it can't have now. Without
@@ -340,14 +343,16 @@ export function asMarks(
       return "";
     })
     .replace(OFFER, "");
+  // Its numbers are links, or all of them only numbers.
+  const linked = placesIn(said).length > 0;
   const markFor = ({ driveId, documentId }: Place): string => {
     const id = idAt(driveId, documentId);
     const name = names.get(driveId);
     return id ? `[[${id}]]` : name ? `(from ${name})` : "";
   };
   return said
-    .replace(/\[(\d+)\](?!\()/g, (whole, number: string) => {
-      const place = listed.get(number);
+    .replace(BARE_NUMBER, (whole, number?: string) => {
+      const place = number && !linked ? listed.get(number) : undefined;
       return place ? markFor(place) : whole;
     })
     .replace(ANY_LINK, (whole, words: string, address: string) => {

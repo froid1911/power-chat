@@ -201,6 +201,7 @@ it("knows an address of a document or a page in a drive that is here", async () 
   for (const other of [
     `https://elsewhere.example/d/grants/${id}`,
     "https://connect.example/d/unknown#/unknown/issue/A-1",
+    "https://connect.example/d/grants?driveUrl=https%3A%2F%2Fsb.example%2Fd%2Fgrants",
     "https://connect.example/settings",
     "grants",
   ])
