@@ -74,6 +74,7 @@ import {
 } from "../lib/profiles.js";
 import {
   can,
+  atLeast,
   channelLevel,
   visibleChannels,
   type Channel,
@@ -813,6 +814,11 @@ export function ServerScreen({
       ) : channel ? (
         channel.kind === "VOICE" ? (
           <VoiceStage
+            mayTalk={
+              can(state, me.id, "CONNECT_VOICE") &&
+              (!channel.private ||
+                atLeast(channelLevel(state, me.id, channel), "WRITE"))
+            }
             channel={channel}
             me={me}
             members={state.members}

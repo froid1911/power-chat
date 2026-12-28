@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as backgrounds from "./background.js";
 import { createAudioSettings } from "./audio-settings.js";
 import { type CallTarget, createVoice, micMessage } from "./voice.js";
 import type { Route, RouteWay } from "./sound-route.js";
@@ -9,7 +10,18 @@ class FakeCamera {
   /** The cameras the phone has, and the ones that don't start. */
   static has = ["user", "environment"];
   static broken: string[] = [];
+  pauseUpstream = vi.fn(async () => {});
+  resumeUpstream = vi.fn(async () => {});
+  processor?: backgrounds.BackgroundProcessor;
+  getProcessor = () => this.processor;
+  setProcessor = vi.fn(async (effect: backgrounds.BackgroundProcessor) => {
+    this.processor = effect;
+  });
+  stopProcessor = vi.fn(async () => {
+    this.processor = undefined;
+  });
   facing = "user";
+  getSourceTrackSettings = () => ({ facingMode: this.facing });
   attach = vi.fn();
   detach = vi.fn(() => []);
   stop = vi.fn();
@@ -44,14 +56,31 @@ class FakeRoom {
     isMicrophoneEnabled: false,
     getTrackPublication: (source: string) =>
       this.localParticipant.trackPublications.get(source),
-    createTracks: vi.fn(() => {
+    createTracks: vi.fn((options?: { video?: object }) => {
+      if (options?.video) {
+        if (FakeRoom.cameraError) return Promise.reject(FakeRoom.cameraError);
+        const camera = new FakeCamera();
+        camera.facing =
+          (options.video as { facingMode?: string }).facingMode ?? "user";
+        return Promise.resolve([camera]);
+      }
       if (FakeRoom.micError) return Promise.reject(FakeRoom.micError);
       return Promise.resolve([{ mute: vi.fn(async () => {}), stop: vi.fn() }]);
     }),
-    publishTrack: vi.fn(async (track: { mute: { mock: { calls: [] } } }) => {
-      const muted = track.mute.mock.calls.length > 0;
-      this.localParticipant.trackPublications.set("microphone", { muted });
-    }),
+    publishTrack: vi.fn(
+      async (track: FakeCamera | { mute: { mock: { calls: [] } } }) => {
+        if (track instanceof FakeCamera) {
+          this.localParticipant.trackPublications.set("camera", {
+            ...picture("camera"),
+            videoTrack: track,
+          });
+          return;
+        }
+        const muted = track.mute.mock.calls.length > 0;
+        this.localParticipant.trackPublications.set("microphone", { muted });
+      },
+    ),
+    unpublishTrack: vi.fn(async () => this.publish("camera", false)),
     setCameraEnabled: vi.fn(
       async (on: boolean, options?: { facingMode: string }) => {
         this.publish("camera", on);
@@ -127,7 +156,13 @@ const DisconnectReason = {
   ROOM_DELETED: 5,
 };
 const load = vi.fn(
-  async () => ({ Room: FakeRoom, RoomEvent, DisconnectReason }) as never,
+  async () =>
+    ({
+      Room: FakeRoom,
+      RoomEvent,
+      DisconnectReason,
+      VideoQuality: { LOW: 0, HIGH: 2 },
+    }) as never,
 );
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
@@ -136,6 +171,7 @@ class FakeMic {
   isMuted = false;
   stopOnMute = true;
   restartTrack = vi.fn(async () => undefined);
+  applyConstraints = vi.fn(async () => undefined);
   stop = vi.fn();
   processor: FakePipeline | undefined;
   getProcessor = () => this.processor;
@@ -197,6 +233,7 @@ class FakeRelay {
   hear = (tracks: Iterable<unknown>) => void (this.heard = [...tracks]);
   wake = vi.fn(async () => undefined);
   mute = vi.fn();
+  volume = vi.fn();
   again = vi.fn();
   rest = vi.fn();
   close = vi.fn();
@@ -974,7 +1011,7 @@ describe("pictures in a call", () => {
     await voice.setCamera(true);
     await voice.setScreen(true);
     const { localParticipant } = FakeRoom.all[0];
-    expect(localParticipant.setCameraEnabled).not.toHaveBeenCalled();
+    expect(localParticipant.createTracks).not.toHaveBeenCalled();
     expect(localParticipant.setScreenShareEnabled).not.toHaveBeenCalled();
   });
 
@@ -1013,14 +1050,19 @@ describe("pictures in a call", () => {
     await voice.join(target());
     const { localParticipant } = FakeRoom.all[0];
     let allow = () => undefined as void;
-    localParticipant.setCameraEnabled.mockImplementationOnce(
-      () => new Promise<void>((resolve) => (allow = resolve)),
+    const camera = new FakeCamera();
+    localParticipant.createTracks.mockImplementationOnce(
+      () =>
+        new Promise<FakeCamera[]>(
+          (resolve) => (allow = () => resolve([camera])),
+        ),
     );
     const asking = voice.setCamera(true);
     voice.leave();
     allow();
     await asking;
-    expect(localParticipant.setCameraEnabled).toHaveBeenLastCalledWith(false);
+    expect(camera.stop).toHaveBeenCalled();
+    expect(localParticipant.publishTrack).not.toHaveBeenCalled();
   });
 
   it("say why they stay off, but not to who changed their mind", async () => {
@@ -1062,6 +1104,29 @@ describe("one shared screen at a time", () => {
       videoProblem: expect.stringMatching(/yours has ended/) as string,
     });
     expect(voice.get().videos.map((v) => v.userId)).toEqual(["zoe"]);
+  });
+
+  it("still gives way and knows whose screen it is with sound only", async () => {
+    const { options, voice, room } = await sharing();
+    options.set({ receive: "sound" });
+    await voice.setScreen(true);
+    vi.setSystemTime(Date.now() + 60_000);
+    const pub = {
+      source: "screen_share",
+      trackSid: "screen",
+      kind: "video",
+      isDesired: false,
+      isMuted: false,
+    };
+    room.remoteParticipants.set("ann", {
+      identity: "ann",
+      trackPublications: new Map([["s", pub]]),
+    });
+    room.emit("TrackPublished", pub);
+    await settle();
+    expect(voice.get().screen).toBe(false);
+    expect(voice.get().remoteScreens[0].userId).toBe("ann");
+    expect(voice.get().videos).toHaveLength(0);
   });
 
   it("lets one's own take the place of theirs", async () => {
@@ -1404,4 +1469,250 @@ it("tells apart why a microphone stays off", () => {
   expect(named("NotFoundError")).toMatch(/No microphone/);
   expect(named("NotReadableError")).toMatch(/Another app/);
   expect(named("Whatever")).toMatch(/Try unmuting again/);
+});
+
+describe("call settings", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+  it("uses the chosen microphone, falls back and returns without forgetting", async () => {
+    const devices = new FakeSpeakers(null, ["USB"]);
+    devices.list = async () => listed("audioinput", devices.labels);
+    const { voice, options, target } = setUp(false, devices);
+    options.set({ microphone: "id of USB", joinMic: true, joinCamera: true });
+    await voice.join(target());
+    await settle();
+    const [room] = FakeRoom.all;
+    expect(room.options.audioCaptureDefaults).toMatchObject({
+      deviceId: { exact: "id of USB" },
+    });
+    expect(room.localParticipant.isMicrophoneEnabled).toBe(true);
+    expect(voice.get().camera).toBe(true);
+    devices.labels = [];
+    devices.changed();
+    await settle();
+    expect(room.switchActiveDevice).toHaveBeenLastCalledWith(
+      "audioinput",
+      "default",
+      false,
+    );
+    devices.labels = ["USB"];
+    devices.changed();
+    await settle();
+    expect(room.switchActiveDevice).toHaveBeenLastCalledWith(
+      "audioinput",
+      "id of USB",
+      true,
+    );
+    options.set({ gain: false, echo: false, denoise: false });
+    await settle();
+    const pub = room.localParticipant.getTrackPublication("microphone") as {
+      audioTrack: FakeMic;
+    };
+    expect(pub.audioTrack.applyConstraints).toHaveBeenCalledWith({
+      echoCancellation: false,
+      autoGainControl: false,
+      noiseSuppression: false,
+    });
+    await voice.testMic(true);
+    expect(room.localParticipant.isMicrophoneEnabled).toBe(false);
+    await voice.testMic(false);
+    expect(room.localParticipant.isMicrophoneEnabled).toBe(true);
+  });
+  it("applies a background chosen during camera permission and guards restarts", async () => {
+    const { options, voice, target } = setUp();
+    const effect = {
+      works: () => true,
+      processedTrack: {},
+      init: vi.fn(),
+      use: vi.fn(),
+      restart: vi.fn(),
+    };
+    vi.spyOn(backgrounds, "backgroundsWork").mockReturnValue(true);
+    vi.spyOn(backgrounds, "createBackground").mockReturnValue(effect as never);
+    await voice.join(target());
+    const [room] = FakeRoom.all;
+    const pending = voice.setCamera(true);
+    options.set({ background: "blur-light" });
+    await pending;
+    await settle();
+    const track = room.camera;
+    expect(track.getProcessor()).toBe(effect);
+    effect.works = () => false;
+    await expect(track.processor!.restart({} as never)).rejects.toThrow();
+    await settle();
+    expect(track.stop).toHaveBeenCalled();
+    expect(voice.get().camera).toBe(false);
+  });
+  it("keeps a listener's devices closed with both join switches on", async () => {
+    const { options, api, voice, target } = setUp();
+    options.set({ joinCamera: true, joinMic: true });
+    api.joinVoice.mockResolvedValue({ url: "u", token: "t", canTalk: false });
+    await voice.join(target());
+    await settle();
+    const person = FakeRoom.all[0].localParticipant;
+    expect(person.createTracks).not.toHaveBeenCalled();
+    expect(person.isMicrophoneEnabled).toBe(false);
+  });
+  it("stops a late private preview without attaching or sending it", async () => {
+    const { voice } = setUp();
+    const camera = new FakeCamera();
+    load.mockResolvedValueOnce({
+      createLocalVideoTrack: async () => camera,
+    } as never);
+    const stop = voice.preview({} as HTMLVideoElement, vi.fn());
+    await Promise.resolve();
+    stop();
+    await settle();
+    expect(camera.stop).toHaveBeenCalled();
+    expect(camera.attach).not.toHaveBeenCalled();
+  });
+  it("keeps a saved Android route ahead of a microphone choice", async () => {
+    const devices = new FakeSpeakers("microphone", ANDROID);
+    const { options, voice, target } = setUp(true, devices);
+    options.set({
+      route: "id of Headset earpiece",
+      microphone: "id of Speakerphone",
+      joinMic: true,
+    });
+    await voice.join(target());
+    await settle();
+    expect(FakeRoom.all[0].options.audioCaptureDefaults).toMatchObject({
+      deviceId: { exact: "id of Headset earpiece" },
+    });
+    expect(voice.get().route?.kind).toBe("ear");
+  });
+  it("only sends processed video and stops on a broken background", async () => {
+    const { options, voice, target } = setUp();
+    const effect = {
+      works: () => true,
+      processedTrack: {},
+      init: vi.fn(),
+      use: vi.fn(),
+      restart: vi.fn(),
+    };
+    vi.spyOn(backgrounds, "backgroundsWork").mockReturnValue(true);
+    const create = vi
+      .spyOn(backgrounds, "createBackground")
+      .mockReturnValue(effect as never);
+    options.set({ background: "blur-light" });
+    await voice.join(target());
+    await voice.setCamera(true);
+    const [room] = FakeRoom.all;
+    expect(room.localParticipant.setCameraEnabled).not.toHaveBeenCalled();
+    expect(room.camera.setProcessor.mock.invocationCallOrder[0]).toBeLessThan(
+      room.localParticipant.publishTrack.mock.invocationCallOrder[0],
+    );
+    options.set({ background: "blur-strong" });
+    await settle();
+    expect(effect.use).toHaveBeenCalledWith("blur-strong");
+    create.mock.calls[0][1]();
+    await settle();
+    expect(voice.get().camera).toBe(false);
+    expect(voice.get().videoProblem).toMatch(/background/);
+    effect.works = () => false;
+    await voice.setCamera(true);
+    expect(room.localParticipant.publishTrack).toHaveBeenCalledTimes(1);
+  });
+  it("updates the speaker and screen speed during a call", async () => {
+    vi.stubGlobal("document", { body: { append: vi.fn() } });
+    const devices = new FakeSpeakers(null, ["Dock"]);
+    const { options, voice, target } = setUp(false, devices);
+    await voice.join(target());
+    await settle();
+    const [room] = FakeRoom.all;
+    const player = { style: {}, volume: 1, setSinkId: vi.fn(async () => {}) };
+    room.emit("TrackSubscribed", { kind: "audio", attach: () => player });
+    await voice.setScreen(true);
+    const screen = room.localParticipant.getTrackPublication(
+      "screen_share",
+    ) as ReturnType<typeof picture>;
+    const applyConstraints = vi.fn(async () => {});
+    const setParameters = vi.fn(async () => {});
+    Object.assign(screen.videoTrack.mediaStreamTrack, {
+      getConstraints: () => ({}),
+      applyConstraints,
+    });
+    Object.assign(screen.videoTrack, {
+      sender: { getParameters: () => ({ encodings: [{}] }), setParameters },
+    });
+    options.set({ smooth: true, volume: 0.35, speaker: "id of Dock" });
+    await settle();
+    expect(player.volume).toBe(0.35);
+    expect(player.setSinkId).toHaveBeenCalledWith("id of Dock");
+    expect(applyConstraints).toHaveBeenCalledWith({ frameRate: 30 });
+    expect(setParameters).toHaveBeenCalledWith({
+      encodings: [{ maxFramerate: 30 }],
+    });
+  });
+
+  it("changes picture size, limits new video and restores subscriptions", async () => {
+    const { options, voice, target } = setUp();
+    await voice.join(target());
+    await voice.setCamera(true);
+    const [room] = FakeRoom.all;
+    const pub = {
+      ...picture("camera"),
+      kind: "video",
+      isDesired: true,
+      setVideoQuality: vi.fn(),
+      setSubscribed: vi.fn((on: boolean) => {
+        pub.isDesired = on;
+      }),
+    };
+    room.remoteParticipants.set("them", {
+      identity: "them",
+      trackPublications: new Map([["c", pub]]),
+    });
+    options.set({ receive: "small", quality: "240" });
+    await settle();
+    expect(pub.setVideoQuality).toHaveBeenCalledWith(0);
+    expect(room.camera.restartTrack).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resolution: { width: 426, height: 240, frameRate: 30 },
+      }),
+    );
+    options.set({ receive: "sound" });
+    expect(pub.setSubscribed).toHaveBeenCalledWith(false);
+    expect(voice.get().videos).toHaveLength(1);
+    options.set({ receive: "auto" });
+    expect(pub.setSubscribed).toHaveBeenLastCalledWith(true);
+    expect(pub.setVideoQuality).toHaveBeenLastCalledWith(2);
+  });
+  it("only talks for an unmodified held space outside controls", async () => {
+    class Element {
+      constructor(readonly tag: string) {}
+      matches(selector: string) {
+        return selector.includes(this.tag);
+      }
+    }
+    vi.stubGlobal("HTMLElement", Element);
+    const win = new EventTarget();
+    vi.stubGlobal("window", win);
+    const { voice, options, settings, target } = setUp();
+    await voice.join(target());
+    const key = (tag: string, extra = {}) =>
+      voice.talkWhileHeld({
+        code: "Space",
+        composedPath: () => [new Element(tag)],
+        preventDefault: vi.fn(),
+        ...extra,
+      } as unknown as KeyboardEvent);
+    key("body");
+    expect(settings.get().muted).toBe(true);
+    options.set({ space: true });
+    key("input");
+    key("button");
+    key("body", { repeat: true });
+    key("body", { ctrlKey: true });
+    expect(settings.get().muted).toBe(true);
+    key("body");
+    expect(settings.get().muted).toBe(false);
+    win.dispatchEvent(Object.assign(new Event("keyup"), { code: "Space" }));
+    expect(settings.get().muted).toBe(true);
+    key("body");
+    win.dispatchEvent(new Event("blur"));
+    expect(settings.get().muted).toBe(true);
+  });
 });

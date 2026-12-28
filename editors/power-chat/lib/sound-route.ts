@@ -174,6 +174,7 @@ const inTime = (work: Promise<unknown>): Promise<unknown> =>
 function createRelay(onBroken: () => void) {
   let context: AudioContext | null = null;
   let out: MediaStreamAudioDestinationNode | null = null;
+  let volume: GainNode | null = null;
   let element: HTMLAudioElement | null = null;
   let resting = true;
   const heard = new Map<
@@ -200,7 +201,7 @@ function createRelay(onBroken: () => void) {
       heard.delete(track);
     }
     for (const track of now) {
-      if (heard.has(track) || !context || !out) continue;
+      if (heard.has(track) || !context || !volume) continue;
       const stream = new MediaStream([track]);
       // Some browsers let a track flow only once an element has it.
       const holder = new Audio();
@@ -208,7 +209,7 @@ function createRelay(onBroken: () => void) {
       holder.srcObject = stream;
       void holder.play().catch(() => undefined);
       const node = context.createMediaStreamSource(stream);
-      node.connect(out);
+      node.connect(volume);
       heard.set(track, { node, holder });
     }
   };
@@ -237,6 +238,8 @@ function createRelay(onBroken: () => void) {
       if (!context || !element) {
         context = new AudioContext({ latencyHint: "interactive" });
         out = context.createMediaStreamDestination();
+        volume = context.createGain();
+        volume.connect(out);
         element = new Audio();
         element.srcObject = out.stream;
         element.style.display = "none";
@@ -250,6 +253,9 @@ function createRelay(onBroken: () => void) {
       await Promise.all([start(), inTime(element.setSinkId(id))]);
     },
     hear,
+    volume(value: number) {
+      if (volume) volume.gain.value = value;
+    },
     mute(muted: boolean): void {
       if (element) element.muted = muted;
     },
@@ -278,7 +284,7 @@ function createRelay(onBroken: () => void) {
       element?.remove();
       document.removeEventListener("visibilitychange", looked);
       void context?.close().catch(() => undefined);
-      context = out = element = null;
+      context = out = volume = element = null;
     },
   };
 }

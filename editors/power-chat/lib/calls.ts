@@ -205,7 +205,7 @@ export function createCalls(deps: Deps) {
   };
   voice.subscribe(look);
 
-  /** Into the conversation's voice room, with the microphone on. */
+  /** Into the conversation's voice room, with the saved microphone setting. */
   const enter = async (place: CallPlace, to: CallTo, known: boolean) => {
     const { api, me, driveId } = place;
     const before = mine?.before ?? audio.get();
@@ -223,7 +223,7 @@ export function createCalls(deps: Deps) {
       leavePath,
     });
     // Not before: they may have been in another room, silent.
-    audio.set({ muted: false, deafened: false });
+    audio.set({ deafened: false });
     await joined;
     return isIn(voice.get(), to.id) && voice.get().phase === "connected";
   };

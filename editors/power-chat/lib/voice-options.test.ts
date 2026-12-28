@@ -13,11 +13,11 @@ const storage = (value: string | null = null) => ({
 
 describe("the microphone's options", () => {
   it("guard against echo on phones, and against noise on computers", () => {
-    expect(createVoiceOptions(true).get()).toEqual({
+    expect(createVoiceOptions(true).get()).toMatchObject({
       guard: true,
       denoise: false,
     });
-    expect(createVoiceOptions(false).get()).toEqual({
+    expect(createVoiceOptions(false).get()).toMatchObject({
       guard: false,
       denoise: true,
     });
@@ -58,5 +58,30 @@ describe("the microphone's options", () => {
     expect(isPhone(nav("Mozilla/5.0 (Macintosh)", 5))).toBe(true);
     expect(isPhone(nav("Mozilla/5.0 (Macintosh)"))).toBe(false);
     expect(isPhone(nav("Mozilla/5.0 (X11; Linux x86_64)", 10))).toBe(false);
+  });
+});
+
+it("keeps older choices without opening a device on join", () => {
+  const kept = storage('{"denoise":false,"joinMic":"false"}');
+  const options = createVoiceOptions(false, kept);
+  expect(options.get()).toMatchObject({
+    denoise: false,
+    noise: false,
+    echo: true,
+    gain: true,
+    mirror: true,
+    joinMic: false,
+    joinCamera: false,
+    volume: 1,
+    receive: "auto",
+    quality: "auto",
+    background: "none",
+  });
+  options.set({ microphone: "usb", volume: 0, joinCamera: true });
+  expect(createVoiceOptions(false, kept).get()).toMatchObject({
+    microphone: "usb",
+    volume: 0,
+    joinCamera: true,
+    denoise: false,
   });
 });

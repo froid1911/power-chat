@@ -1379,17 +1379,25 @@ Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livek
 
 **Losing access.** Every 30 seconds, and after each change to roles or channels, the API checks everyone in the rooms, drive access included. If someone may no longer be there, the channel gets a new LiveKit room, the others move over by themselves, and the old room closes. LiveKit can't cancel a pass, so removing the person alone wouldn't keep them out. Removing a member who can still open the drive isn't a ban: the app makes them a member again.
 
-**Camera and screen.** Whoever may talk may also turn on their camera or share a screen, a window or a tab, a tab with its sound. Someone else's screen comes to the front by itself; a click on any picture enlarges it or shows all again. One screen is shared at a time: the app asks before yours takes the place of someone else's, and theirs then ends. With more than nine pictures there are pages. Whoever speaks or raises a hand comes to the first one, in place of whoever has been silent longest. Everyone is heard, whatever page is open. Both are off in every new call. After a short break in the connection the camera comes back, a shared screen doesn't. Pictures are sent only as large as somebody shows them, and to nobody who doesn't have the room open. On a phone, the button beside the camera's switches between the front camera and the one on the back. Phones can't share their screen from a browser.
+**Camera and screen.** Whoever may talk may also turn on their camera or share a screen, a window or a tab, a tab with its sound. Someone else's screen comes to the front by itself; a click on any picture enlarges it or shows all again. One screen is shared at a time: the app asks before yours takes the place of someone else's, and theirs then ends. With more than nine pictures there are pages. Whoever speaks or raises a hand comes to the first one, in place of whoever has been silent longest. Everyone is heard, whatever page is open. Both are off by default in a new call. After a short break in the connection the camera comes back, a shared screen doesn't. Pictures are sent only as large as somebody shows them, and to nobody who doesn't have the room open. On a phone, the button beside the camera's switches between the front camera and the one on the back. Phones can't share their screen from a browser.
 
 **Reactions and raised hands.** The smiley shows an emoji to everyone in the room for a moment; nothing is stored. A raised hand shows on the tile and in the channel list, numbered in the order people raised it, with a soft sound for the others. Both work for listeners too. The hand goes down with a click, or when the call ends.
 
-**In the call.** The mic starts off, and the browser asks for it at the first unmute. A call belongs to the page: it goes on in other drives, with a small bar to mute, leave or go back. One person has one call, so joining on another device ends it on the first. If the connection drops, the app tries for about a minute to get back. The sound runs between the browsers and LiveKit, encrypted on the way; the LiveKit server itself could hear it. Switchboard never does.
+**In the call.** The mic starts off by default. The browser asks before it is first used. A call belongs to the page: it goes on in other drives, with a small bar to mute, leave or go back. One person has one call, so joining on another device ends it on the first. If the connection drops, the app tries for about a minute to get back. The sound runs between the browsers and LiveKit, encrypted on the way; the LiveKit server itself could hear it. Switchboard never does.
 
 LiveKit needs its UDP or TCP media port open to the internet, not only the web address; see [ports and firewall](https://docs.livekit.io/transport/self-hosting/ports-firewall/). In a local test with 20 people, 5 of them talking, it used about 140 MB of memory and a tenth of a core.
 
-### Echo and background noise
+### Call settings
 
-The gear in a voice room opens **Voice settings**, which hold for this device.
+The gear beside Join or in a call opens **Call settings**. Changes take effect at once and stay in this browser. Listeners see Speaker and General.
+
+- **Microphone** lets you choose an input, watch its level, test four seconds privately and adjust noise, echo and volume control. A missing microphone gives way to Default until it returns.
+- **Speaker** sets where you hear people and how loud they are. Play a test sound to check. On Android the sound route also chooses the microphone.
+- **Camera** previews your picture, selects a camera and sets the quality you send. Mirroring changes only your own view. A preview before turning on the camera is private.
+- **Background** offers blur and pictures where supported. If the effect fails the camera goes off. Choose **None** to send the plain picture.
+- **General** sets whether to join with the mic or camera on, what video to receive, screen sharing speed, holding Space to talk and room sounds. **Connection** checks what you send, the round trip and loss every two seconds while you look at it.
+
+### Echo and background noise
 
 **On phones and tablets: Echo guard**, on by default. A phone's loudspeaker plays the others into its microphone, and some phones' own echo cancellation removes too little of it. While the others sound, the guard turns the microphone down by at least 24 dB, and for 0.35 s after them. It lets a voice through that is 9 dB louder than the loudest echo to expect. That starts out as an echo 6 dB below what is played and is learned during the call, so with headphones a quiet voice is soon enough. In a test call with an echo 2 to 6 dB below the others' voices, 22 to 23 dB less of it came back. Talking over each other gets harder: a voice no louder than the others is partly held back, and on a phone whose echo is louder than a voice, only one side is heard at a time. Headphones remain the sure way.
 
@@ -1409,7 +1417,7 @@ Both run in this browser; no sound goes anywhere else for it, and RNNoise is par
 
 ### Ear speaker and loudspeaker
 
-On a phone, a button among the call's controls switches between **Loudspeaker** (green) and **Ear speaker** with one tap. It is also in the narrow bar above a conversation's messages, beside **Leave** in the channel list, and in the small bar outside the chat. With a headset connected it opens a list instead. The choice holds for the visit, in the next call too, until a headset is connected: that then gets the sound. The button is there only where the browser can do it, and never on a computer. If a switch fails, the app says so and the sound goes on as before.
+On a phone, a button among the call's controls switches between **Loudspeaker** (green) and **Ear speaker** with one tap. It is also in the narrow bar above a conversation's messages, beside **Leave** in the channel list, and in the small bar outside the chat. With a headset connected it opens a list instead. The choice stays in this browser, in the next call too, until a headset is connected: that then gets the sound. The button is there only where the browser can do it, and never on a computer. If a switch fails, the app says so and the sound goes on as before.
 
 | Phone                                                                   | What it can do                                                                                                                                                    |
 | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1422,7 +1430,7 @@ On a phone, a button among the call's controls switches between **Loudspeaker** 
 
 **On an iPhone the output decides** (`setSinkId`). While the ear speaker is chosen, the app mixes the others into one player of its own, for two reasons: WebKit [ignored the choice](https://bugs.webkit.org/show_bug.cgi?id=320087) for a call's own sound until July 2026, and it wants a tap for each player, also for people who join later. On the loudspeaker nothing is mixed, and everything plays as it always did. Echo cancellation should take the mixed sound out like any other, because WebKit plays both through the same unit; that was read in its source, not measured on a phone. An iPhone has one place for all sound, so videos in the chat follow the call.
 
-**When it doesn't work.** The last line of **Voice settings** on a phone names what the browser lists, how the app switches, and what the last failed switch said. The code is in `editors/power-chat/lib/sound-route.ts`. It was tested with imitated phones in Chromium and a real LiveKit server, not on real ones.
+**When it doesn't work.** The last line of **Call settings → Speaker** on a phone names what the browser lists, how the app switches, and what the last failed switch said. The code is in `editors/power-chat/lib/sound-route.ts`. It was tested with imitated phones in Chromium and a real LiveKit server, not on real ones.
 
 ## Recording a call
 

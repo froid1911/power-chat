@@ -6,7 +6,7 @@ import { useChat } from "../lib/chat.js";
 import { useRecordings } from "../lib/recordings.js";
 import type { Channel, Member } from "../lib/server.js";
 import { NO_SEATS, pageOf, PAGE_SIZE, seat } from "../lib/stage-pages.js";
-import { voiceOptions } from "../lib/voice-options.js";
+import { voiceOptions, useVoiceOptions } from "../lib/voice-options.js";
 import { type VideoFeed, voice, type VoiceState } from "../lib/voice.js";
 import { ChannelIcon } from "./ChannelIcon.js";
 import {
@@ -275,6 +275,7 @@ function ScreenQuestion({
 }
 
 export function VoiceStage({
+  mayTalk = true,
   channel,
   me,
   members,
@@ -297,6 +298,7 @@ export function VoiceStage({
   inTalk,
 }: {
   channel: Channel;
+  mayTalk?: boolean;
   me: Me;
   members: readonly Member[];
   presence: PresenceUser[];
@@ -327,6 +329,7 @@ export function VoiceStage({
   const { recordings, refresh } = useRecordings(inTalk ? null : channel.id);
   const [listed, setListed] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
+  const { mirror } = useVoiceOptions();
   const [starting, setStarting] = useState(false);
   const running = recordings.items.find((r) => r.state === "RECORDING");
   const say = (error: Error) => onError(error.message);
@@ -422,7 +425,9 @@ export function VoiceStage({
     wantedPage,
   );
   const [asksToShare, setAsksToShare] = useState(false);
-  const shownBy = screens.find((t) => !t.feed?.mine)?.person;
+  const shownBy = people.find((person) =>
+    call?.remoteScreens.some((screen) => screen.userId === person.userId),
+  );
   // Answered by itself once the other screen is gone, or one's own is there.
   if (asksToShare && (!shownBy || call?.screen)) setAsksToShare(false);
   const shareScreen = () => {
@@ -441,7 +446,10 @@ export function VoiceStage({
       // One's own camera like a mirror, as everyone is used to; what the one
       // on the back sees isn't oneself.
       mirrored={
-        !!item.feed?.mine && item.feed.kind === "camera" && !call?.backCamera
+        mirror &&
+        !!item.feed?.mine &&
+        item.feed.kind === "camera" &&
+        !call?.backCamera
       }
       onPick={() => setPicked(large ? "all" : item.id)}
     />
@@ -708,7 +716,7 @@ export function VoiceStage({
                 </RoundButton>
               )}
               <RoundButton
-                label="Voice settings"
+                label="Call settings"
                 tone="plain"
                 onClick={() => setSettingUp(true)}
               >
@@ -752,6 +760,13 @@ export function VoiceStage({
                     ? "Join again"
                     : `Join ${channel.name}`}
               </button>
+              <RoundButton
+                label="Call settings"
+                tone="plain"
+                onClick={() => setSettingUp(true)}
+              >
+                <SettingsIcon size={22} />
+              </RoundButton>
               {inTalk && (
                 <RoundButton label="Close" tone="plain" onClick={onLeave}>
                   <CloseIcon size={22} />
@@ -767,7 +782,9 @@ export function VoiceStage({
           {note}
         </p>
       </div>
-      {settingUp && <VoiceSettings onClose={() => setSettingUp(false)} />}
+      {settingUp && (
+        <VoiceSettings mayTalk={mayTalk} onClose={() => setSettingUp(false)} />
+      )}
       {listed && (
         <RecordingsDialog
           items={recordings.items}
