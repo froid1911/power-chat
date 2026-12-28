@@ -1031,6 +1031,9 @@ export function ChatView({
                           canModerate={canModerate}
                           pin={pins.byMessage.get(message.id)}
                           canPin={canPin}
+                          newest={
+                            !view.hasNewer && index === view.messages.length - 1
+                          }
                           highlighted={highlightId === message.id}
                           active={listFocused && activeId === message.id}
                           is24h={is24h}

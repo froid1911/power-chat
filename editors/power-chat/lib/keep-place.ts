@@ -53,15 +53,18 @@ export function inSight(list: HTMLElement, row: HTMLElement, offset: number) {
 
 /** A deliberate resize holds the clicked row, even at the end of the list. */
 export function cardAnchor(list: HTMLElement, target: Element) {
-  const row = target
-    .closest("[data-card-toggle]")
-    ?.closest<HTMLElement>("[data-message-id]");
-  return row
-    ? {
-        id: row.id,
-        card: true,
-        offset:
-          row.getBoundingClientRect().top - list.getBoundingClientRect().top,
-      }
-    : null;
+  const toggle = target.closest("[data-card-toggle]");
+  if (!toggle) return null;
+  const row = toggle.closest<HTMLElement>("[data-message-id]");
+  if (!row) return null;
+  const offset =
+    row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  return {
+    id: row.id,
+    card: true,
+    offset:
+      toggle.getAttribute("aria-expanded") === "true"
+        ? Math.max(0, offset)
+        : offset,
+  };
 }

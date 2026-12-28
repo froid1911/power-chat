@@ -31,6 +31,7 @@ vi.mock("../lib/chat.js", async (real) => ({
 }));
 
 const { renderMessage } = await import("../lib/format.js");
+const { Folded } = await import("./BotMessage.js");
 const { JobCards } = await import("../lib/job-cards.js");
 const { AppList } = await import("./BotApps.js");
 const { BotAppChanges } = await import("./BotAppChanges.js");
@@ -82,6 +83,58 @@ describe("the card", () => {
     known = now;
     return draw(<JobCards value={by}>{renderMessage(content)}</JobCards>);
   };
+
+  it("folds only finished details and keeps the outcome and links", () => {
+    const folded = (state: BotChange["state"]) => {
+      known = change({
+        state,
+        result: "Result here",
+        documents: [
+          {
+            id: "?meet=room-1",
+            title: "Join the call",
+            driveId: "vault1",
+            kind: "",
+          },
+          {
+            id: "n1",
+            title: "Open the meeting",
+            driveId: "vault1",
+            kind: "bai/source",
+          },
+        ],
+      });
+      return draw(
+        <Folded value="preview">
+          <JobCards value="bot:1">
+            {renderMessage(content, undefined, undefined, true)}
+          </JobCards>
+        </Folded>,
+      );
+    };
+    for (const state of ["PROPOSED", "RUNNING", "FAILED", "UNKNOWN"] as const) {
+      const html = folded(state);
+      expect(html).toContain('data-fold-limit="92" inert');
+      expect(html).not.toContain('data-fold-limit="0"');
+      expect(html).toContain("Transcript");
+      if (state === "PROPOSED") {
+        expect(html).toContain(">Do it<");
+        expect(html).toContain(">Not now<");
+      } else expect(html).toContain("Result here");
+    }
+    for (const state of ["DONE", "DECLINED", "EXPIRED"] as const) {
+      const html = folded(state);
+      expect(html).toMatch(/data-fold-limit="0" inert[^>]*>.*Transcript/);
+      expect(html).toContain('data-fold-limit="40"');
+      expect(html).toContain("Team vault · Add a source");
+      expect(html).toContain("Add the source “Three talks”");
+      if (state === "DONE") {
+        expect(html).toContain("Result here");
+        expect(html).toContain("Join the call");
+        expect(html).toContain("Open the meeting");
+      }
+    }
+  });
 
   it("shows where, what, before and after, and who asked", () => {
     const html = card(change());

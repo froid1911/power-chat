@@ -25,6 +25,7 @@ import { LONG_PRESS_MS, usePull } from "../lib/swipe.js";
 import { useUnsaved } from "../lib/unsaved.js";
 import { isWebhook } from "../lib/webhooks.js";
 import { BotsWaiting } from "./BotsWaiting.js";
+import { BotMessage } from "./BotMessage.js";
 import { BotTaskCard } from "./BotTaskCard.js";
 import { CodeBlock } from "./CodeBlock.js";
 import { CopiesCode } from "./CopyCode.js";
@@ -95,6 +96,7 @@ export const MessageItem = memo(function MessageItem({
   canModerate,
   pin,
   canPin = false,
+  newest = false,
   highlighted,
   active = false,
   is24h,
@@ -112,6 +114,7 @@ export const MessageItem = memo(function MessageItem({
   /** Set while it is pinned. */
   pin?: Pin;
   canPin?: boolean;
+  newest?: boolean;
   highlighted: boolean;
   /** Picked with the arrow keys in the message list. */
   active?: boolean;
@@ -217,6 +220,40 @@ export const MessageItem = memo(function MessageItem({
     (to) => (to === "edit" ? startEdit() : actions.onReply(message)),
   );
 
+  const foldable = isKnownBot || webhook || isBot(authorId);
+  const foldId = JSON.stringify([
+    message.serverId,
+    message.channelId,
+    message.id,
+  ]);
+  const text = () => (
+    <div
+      className={`pc-message-text ${bigEmoji ? "text-[40px] leading-[1.2]" : "text-[var(--pc-text)]/95"}`}
+    >
+      <JobCards value={isBot(message.authorId) ? message.authorId : null}>
+        <MyQuestion value={mine}>
+          <CopiesCode value={true}>
+            {renderMessage(
+              message.content,
+              who,
+              (code, language) => (
+                <CodeBlock code={code} language={language} message={message} />
+              ),
+              foldable,
+            )}
+          </CopiesCode>
+        </MyQuestion>
+      </JobCards>
+      {message.editedAt && (
+        <span
+          className="ml-1 align-baseline text-[11px] text-[var(--pc-text-3)]"
+          title={stamp(message.editedAt, is24h)}
+        >
+          (edited)
+        </span>
+      )}
+    </div>
+  );
   const face = (
     <PersonButton
       person={author}
@@ -442,6 +479,9 @@ export const MessageItem = memo(function MessageItem({
           <GifEmbed url={gif} />
         ) : update ? (
           <WebhookCard
+            foldId={foldId}
+            newest={newest}
+            highlighted={highlighted}
             card={update}
             when={stamp(message.createdAt, is24h)}
             time={
@@ -458,31 +498,18 @@ export const MessageItem = memo(function MessageItem({
             }
           />
         ) : message.content || message.editedAt ? (
-          <div
-            className={`pc-message-text ${bigEmoji ? "text-[40px] leading-[1.2]" : "text-[var(--pc-text)]/95"}`}
-          >
-            <JobCards value={isBot(message.authorId) ? message.authorId : null}>
-              <MyQuestion value={mine}>
-                <CopiesCode value={true}>
-                  {renderMessage(message.content, who, (code, language) => (
-                    <CodeBlock
-                      code={code}
-                      language={language}
-                      message={message}
-                    />
-                  ))}
-                </CopiesCode>
-              </MyQuestion>
-            </JobCards>
-            {message.editedAt && (
-              <span
-                className="ml-1 align-baseline text-[11px] text-[var(--pc-text-3)]"
-                title={stamp(message.editedAt, is24h)}
-              >
-                (edited)
-              </span>
-            )}
-          </div>
+          foldable ? (
+            <BotMessage
+              id={foldId}
+              content={message.content}
+              newest={newest}
+              highlighted={highlighted}
+            >
+              {text()}
+            </BotMessage>
+          ) : (
+            text()
+          )
         ) : null}
         {message.waiting && (
           <p className="text-[12px] text-[var(--pc-text-3)]">

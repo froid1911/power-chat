@@ -96,6 +96,10 @@ What stays visible: the channel's name, topic and access list live in the chat s
 
 **Private only as far as identity goes.** Signed in with Renown, the API takes the caller from their token. On a Switchboard that checks identity, a request without a token can act only as a guest and can't claim an address, so nobody reads a signed-in member's private channels. Guests (no Renown sign-in) can be on a list and read through the API, but a guest id is visible to every member in the chat server document and can't hold a grant, so a guest's place on a list is not protected: add only signed-in people to channels that must stay private. On an open Switchboard, which checks nothing (local Vetra), the API trusts whatever id the app sends.
 
+## Long bot messages
+
+**See more** opens a long answer from a bot, service or webhook. **See less** folds it again. Questions, errors, progress and action buttons stay visible. Copy still takes the whole message. The newest answer, an answer you watch grow and messages you jump to open in full by default. This browser remembers your last 200 choices. Turn off **Fold long bot messages** in your profile to read everything in full.
+
 ## Files and GIFs
 
 **Files.** Attach up to 10 files to a message with the + button, by pasting, or by dropping them on the message field, which says so while you drag them. Each file uploads to Switchboard's attachment storage as soon as it is added, with progress in the tray; the message goes out once they are up. Pictures and videos are made smaller first, see below. Pictures and videos show small in the chat, a video with a still, its length and a play button. A click opens a picture over the whole screen, and plays a video where it is, with a button that goes on with it over the whole screen. A video starts at once and loads while it plays; the bar shows how far. One video or sound plays at a time. For a still, the browser loads only a few parts of the file; to play, the player loads it piece by piece from an address that is good for that one video for six hours, and only while the person who got it may see the message. Audio plays in place; what other files look like is below.

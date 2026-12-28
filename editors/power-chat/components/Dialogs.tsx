@@ -12,6 +12,7 @@ import { AVATAR_COLORS } from "../lib/identity.js";
 import { usePicture } from "../lib/profiles.js";
 import { peopleAmong } from "../lib/bots.js";
 import { type ServerState, shortId } from "../lib/server.js";
+import { botFolds, useBotFolding } from "../lib/bot-fold.js";
 import { useWide } from "../lib/wide.js";
 import { MemberChecklist } from "./MemberChecklist.js";
 import { ChannelPictureField } from "./ChannelPictureField.js";
@@ -83,19 +84,30 @@ function ClockField({
 }
 
 /** Where messages stand on this device, in every chat. It counts at once. */
-function WideField() {
+function MessageFields() {
+  const folding = useBotFolding();
   const [wide, setWide] = useWide();
   return (
-    <div className="mb-4 flex items-center justify-between gap-4">
-      <div className="min-w-0">
-        <p className="text-[15px]">Full-width messages</p>
-        <p className="text-[13px] leading-[1.4] text-[var(--pc-text-2)]">
-          Pictures go next to the names, and messages use the whole width below.
-          For this device only.
-        </p>
+    <>
+      <div className="mb-4 flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-[15px]">Full-width messages</p>
+          <p className="text-[13px] leading-[1.4] text-[var(--pc-text-2)]">
+            Pictures go next to the names, and messages use the whole width
+            below. For this device only.
+          </p>
+        </div>
+        <Switch label="Full-width messages" checked={wide} onChange={setWide} />
       </div>
-      <Switch label="Full-width messages" checked={wide} onChange={setWide} />
-    </div>
+      <div className="mb-4 flex min-h-10 items-center justify-between gap-4">
+        <p className="text-[15px]">Fold long bot messages</p>
+        <Switch
+          label="Fold long bot messages"
+          checked={folding}
+          onChange={botFolds.setEnabled}
+        />
+      </div>
+    </>
   );
 }
 
@@ -180,7 +192,7 @@ export function ProfileDialog({
         {!firstRun && (
           <>
             <ClockField value={times} onChange={setTimes} />
-            <WideField />
+            <MessageFields />
           </>
         )}
         {renownUrl && (
@@ -336,7 +348,7 @@ export function RenownProfileDialog({
         {picture === null && " You have no picture there yet."}
       </p>
       <ClockField value={times} onChange={clock.set} />
-      <WideField />
+      <MessageFields />
       <div className="mt-6 flex items-center justify-between gap-2">
         {editUrl ? (
           <RenownLink url={editUrl}>Edit at Renown</RenownLink>

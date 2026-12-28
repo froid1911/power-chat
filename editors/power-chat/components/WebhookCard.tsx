@@ -1,4 +1,6 @@
-import { Fragment, useId, useState } from "react";
+import { botFolds, useBotFolding } from "../lib/bot-fold.js";
+import { useMessageOpen } from "./BotMessage.js";
+import { Fragment, useId } from "react";
 import { Link } from "../lib/format.js";
 import {
   type Card,
@@ -82,17 +84,25 @@ function Details({ card, when }: { card: Card; when: string }) {
 }
 
 export function WebhookCard({
+  foldId,
+  newest,
+  highlighted,
   card,
   when,
   time,
 }: {
+  foldId: string;
+  newest: boolean;
+  highlighted: boolean;
   card: Card;
   /** Its date and time, among the details. */
   when: string;
   /** Said in the line, where nothing else around it does. */
   time?: string;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const enabled = useBotFolding();
+  const [open, setExpanded] = useMessageOpen(foldId, newest, highlighted);
+  const expanded = !enabled || open;
   const id = useId();
   const label = expanded ? "See less" : "See more";
   const more = card.facts.length + card.quotes.length > 0;
@@ -114,18 +124,32 @@ export function WebhookCard({
     >
       {line.slice(0, split)}
       {(transition || more) && " "}
-      <span className="inline-block max-w-full align-baseline whitespace-normal">
+      <div
+        className={
+          expanded
+            ? "contents"
+            : "inline-block max-w-full align-baseline whitespace-normal"
+        }
+      >
         {line.slice(split)}
         {more && (
+          <div id={id} hidden={!expanded}>
+            {expanded && <Details card={card} when={when} />}
+          </div>
+        )}
+        {more && enabled && (
           <>
-            {transition && " "}
+            {transition && !expanded && " "}
             <button
               type="button"
               data-card-toggle
               aria-controls={id}
               aria-expanded={expanded}
               aria-label={label + " about " + cardWords(card.line)}
-              onClick={() => setExpanded(!expanded)}
+              onClick={() => {
+                botFolds.remember(foldId, !expanded);
+                setExpanded(!expanded);
+              }}
               className="relative inline-flex h-6 min-w-[84px] cursor-pointer items-center justify-center gap-1 rounded-md border border-[var(--pc-raised)] bg-[var(--pc-hover)] px-1.5 align-middle text-[12.5px] font-medium text-[var(--pc-text)] hover:bg-[var(--pc-raised)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--pc-amber)] pointer-coarse:my-1 pointer-coarse:after:absolute pointer-coarse:after:-inset-y-[11px] pointer-coarse:after:inset-x-0"
             >
               {label}
@@ -138,12 +162,7 @@ export function WebhookCard({
             {time}
           </span>
         )}
-      </span>
-      {more && (
-        <div id={id} hidden={!expanded}>
-          {expanded && <Details card={card} when={when} />}
-        </div>
-      )}
+      </div>
     </div>
   );
 }
