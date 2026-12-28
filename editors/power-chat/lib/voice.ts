@@ -801,9 +801,21 @@ export function createVoice({
       ? { deviceId: options.get().camera }
       : { facingMode: facing }),
   });
+  const RATES = {
+    auto: 1_200_000,
+    1080: 3_000_000,
+    720: 1_200_000,
+    480: 600_000,
+    240: 180_000,
+  };
   const encoding = () => ({
-    maxBitrate: options.get().quality === "1080" ? 3_000_000 : 1_200_000,
+    maxBitrate: RATES[options.get().quality],
     maxFramerate: 30,
+  });
+  /** Smaller copies for those who show it small. Of 240 lines there is one. */
+  const cameraPublish = () => ({
+    videoEncoding: encoding(),
+    simulcast: options.get().quality !== "240",
   });
   const cameraSources = new WeakMap<LiveKit.LocalTrack, MediaStreamTrack>();
   const applyBackground = async (
@@ -923,7 +935,7 @@ export function createVoice({
             camera.stop();
             return;
           }
-          await person.publishTrack(camera, { videoEncoding: encoding() });
+          await person.publishTrack(camera, cameraPublish());
           if (!wanted() || failed) {
             camera.stop();
             await person.unpublishTrack(camera, true);
@@ -944,7 +956,7 @@ export function createVoice({
     });
   };
 
-  const updateCamera = (source: boolean, effect: boolean) => {
+  const updateCamera = (source: boolean, effect: boolean, size: boolean) => {
     const live = room;
     if (!live || !wantsCamera) return;
     void queueCamera(live, async () => {
@@ -960,11 +972,22 @@ export function createVoice({
           if (pause && room === live && wantsCamera)
             await track.resumeUpstream();
         }
-        if (source && room === live) {
+        if ((source || size) && room === live) {
+          const person = live.localParticipant;
+          // The smaller copies are cut for the size it was published with.
+          if (size) await person.unpublishTrack(track, false);
           await track.restartTrack(cameraOptions());
-          if (room !== live) {
+          if (room !== live || (size && !wantsCamera)) {
             track.stop();
             return;
+          }
+          if (size) {
+            const treated = track.getProcessor() as
+              | BackgroundProcessor
+              | undefined;
+            if (options.get().background !== "none" && !treated?.works())
+              throw new Error(backgroundProblem);
+            await person.publishTrack(track, cameraPublish());
           }
           seeFacing(live);
           playAgain(track);
@@ -972,15 +995,19 @@ export function createVoice({
         }
       } catch (error) {
         if (room !== live) return;
-        if (effect || options.get().background !== "none")
-          brokenCamera(live, track);
-        else {
+        // Between two publications it isn't the call's camera: ended here.
+        if (ownCamera(live) !== track) track.stop();
+        if (effect || options.get().background !== "none") {
+          if (ownCamera(live) === track) return brokenCamera(live, track);
+          wantsCamera = false;
+          set({ videoProblem: backgroundProblem });
+        } else {
           set({
             videoProblem: cameraMessage(error),
             cameraWarning: cameraMessage(error),
           });
-          void setCamera(false, true);
         }
+        void setCamera(false, true);
       }
     });
   };
@@ -1174,11 +1201,12 @@ export function createVoice({
           if (room === live)
             set({ videoProblem: "The screen speed couldn't be changed." });
         });
-    const source = old.camera !== next.camera || old.quality !== next.quality;
+    const source = old.camera !== next.camera;
+    const size = old.quality !== next.quality;
     const effect = old.background !== next.background;
     if (effect && state.videoProblem === backgroundProblem)
       set({ videoProblem: null, cameraWarning: null });
-    if (source || effect) updateCamera(source, effect);
+    if (source || effect || size) updateCamera(source, effect, size);
   });
 
   // ── outgoing sound and picture ──────────────────────────────────────────
@@ -1285,10 +1313,7 @@ export function createVoice({
             track.stop();
             return;
           }
-          await person.publishTrack(
-            track,
-            audio ? {} : { videoEncoding: encoding() },
-          );
+          await person.publishTrack(track, audio ? {} : cameraPublish());
           if (!active(kind)) {
             track.stop();
             await person.unpublishTrack(track, true);

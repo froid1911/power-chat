@@ -121,7 +121,7 @@ export function BotMessage({
           type="button"
           data-card-toggle
           aria-expanded={open}
-          className="min-h-8 rounded px-1 text-[13px] font-medium text-[var(--pc-amber)] hover:underline max-md:min-h-10 pointer-coarse:min-h-10"
+          className="min-h-8 rounded px-1 text-[13px] font-medium text-[var(--pc-amber)] hover:underline max-md:min-h-10! pointer-coarse:min-h-10!"
           onClick={() => {
             botFolds.remember(id, !open);
             setOpen(!open);

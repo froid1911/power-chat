@@ -534,7 +534,7 @@ function Backgrounds() {
   );
   return (
     <>
-      <div className="mb-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
+      <div className="mb-3 grid grid-cols-3 gap-2 sm:grid-cols-4!">
         {tile("none", "None")}
         {tile("blur-light", "Slightly blurred")}
         {tile("blur-strong", "Blurred")}
@@ -785,7 +785,7 @@ export function VoiceSettings({
           className="pc-scroll min-h-0 min-w-0 flex-1 overflow-y-auto px-1 text-sm [overflow-wrap:anywhere]"
           ref={panel}
         >
-          <div className="mb-3 md:hidden">
+          <div className="mb-3 md:hidden!">
             <Heading>{page}</Heading>
           </div>
           {page === "Microphone" && <Microphone {...props} />}

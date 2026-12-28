@@ -1773,6 +1773,20 @@ describe("watching a call", () => {
     expect(voice.get().notice).toBeNull();
     voice.leave();
   });
+  it("sends the camera anew in another size, small ones without copies", async () => {
+    const { voice, room, options } = await start();
+    const person = room.localParticipant;
+    const camera = room.camera;
+    options.set({ quality: "240" });
+    await settle();
+    expect(person.unpublishTrack).toHaveBeenLastCalledWith(camera, false);
+    expect(person.publishTrack).toHaveBeenLastCalledWith(camera, {
+      videoEncoding: { maxBitrate: 180_000, maxFramerate: 30 },
+      simulcast: false,
+    });
+    expect(voice.get().camera).toBe(true);
+    voice.leave();
+  });
   it("doesn't ask again and again for a microphone that was refused", async () => {
     const { voice, source, mic } = await start();
     Object.assign(source, { readyState: "ended" });

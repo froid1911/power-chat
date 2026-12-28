@@ -88,7 +88,7 @@ const inChat = (
 describe("a message from a webhook", () => {
   it("offers a text preview only to bot and webhook authors", () => {
     for (const authorId of ["bot:1", "webhook:w", "webhook:service"])
-      expect(inChat(message({ authorId }))).toContain('data-fold-limit="144"');
+      expect(inChat(message({ authorId }))).toContain('data-fold-limit="92"');
     expect(inChat(message({}))).not.toContain("data-fold-limit");
   });
   it("opens details only for a webhook, with a native keyboard button", () => {
