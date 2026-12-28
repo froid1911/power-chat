@@ -613,9 +613,15 @@ describe("message index restarts", () => {
       ["global"],
     ).sort((a, b) => a.operation.index - b.operation.index);
     let end = 2;
-    const getOperations = vi.fn(async (_id, _view, { sinceRevision }) => ({
-      results: log.slice(sinceRevision, end).map((entry) => entry.operation),
-    }));
+    const getOperations = vi.fn(
+      async (
+        _id: string,
+        _view: unknown,
+        { sinceRevision }: { sinceRevision?: number },
+      ) => ({
+        results: log.slice(sinceRevision, end).map((entry) => entry.operation),
+      }),
+    );
     const view = {
       findByType: async (type: string) => ({
         results:
@@ -1055,9 +1061,15 @@ describe("message index restarts", () => {
             ]
           : [],
     });
-    getOperations.mockImplementation(async (_id, _view, { sinceRevision }) => ({
-      results: talkLog.slice(sinceRevision).map((entry) => entry.operation),
-    }));
+    getOperations.mockImplementation(
+      async (
+        _id: string,
+        _view: unknown,
+        { sinceRevision }: { sinceRevision?: number },
+      ) => ({
+        results: talkLog.slice(sinceRevision).map((entry) => entry.operation),
+      }),
+    );
 
     const first = await start("2");
     await first.recovery;
