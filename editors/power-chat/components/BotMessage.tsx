@@ -25,12 +25,12 @@ export function FoldPart({
 }: {
   enabled?: boolean;
   children: ReactNode;
-  lines?: 0 | 2 | 6;
+  lines?: 0 | 2 | 4;
 }) {
   const folded = useContext(Folded);
   if (!enabled || folded === null) return children;
-  const limit = lines === 6 ? PREVIEW : lines * 20;
-  const clip = !!folded && (lines !== 6 || folded === "preview");
+  const limit = lines === 4 ? PREVIEW : lines * 20;
+  const clip = !!folded && (lines !== 4 || folded === "preview");
   return (
     <div
       data-fold-limit={limit}
@@ -42,8 +42,8 @@ export function FoldPart({
               maxHeight: limit,
               overflow: "clip",
               maskImage:
-                lines === 6
-                  ? "linear-gradient(black 108px, transparent 144px)"
+                lines === 4
+                  ? "linear-gradient(black 56px, transparent 92px)"
                   : undefined,
             }
           : undefined

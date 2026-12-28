@@ -114,7 +114,7 @@ describe("the card", () => {
     };
     for (const state of ["PROPOSED", "RUNNING", "FAILED", "UNKNOWN"] as const) {
       const html = folded(state);
-      expect(html).toContain('data-fold-limit="144" inert');
+      expect(html).toContain('data-fold-limit="92" inert');
       expect(html).not.toContain('data-fold-limit="0"');
       expect(html).toContain("Transcript");
       if (state === "PROPOSED") {

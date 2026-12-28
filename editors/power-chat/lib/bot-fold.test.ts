@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import {
+  PREVIEW,
   foldFor,
   createBotFolds,
   startsOpen,
@@ -58,7 +59,7 @@ it("measures text and completed fields together, before and after folding", () =
     firstElementChild: box(full),
   });
   const answer = (text: number, fields: number, folded: boolean) => {
-    const parts = [part(text, 144, folded), part(fields, 0, folded)];
+    const parts = [part(text, PREVIEW, folded), part(fields, 0, folded)];
     const height =
       180 + parts.reduce((sum, p) => sum + p.getBoundingClientRect().height, 0);
     return {

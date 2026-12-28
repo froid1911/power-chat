@@ -63,7 +63,7 @@ export function worthFolding(height: number, saved: number, narrow: boolean) {
   return height > (narrow ? 260 : 320) && saved >= 80;
 }
 
-export const PREVIEW = 144;
+export const PREVIEW = 92;
 
 /** Measure the same full answer on both sides of a toggle. */
 export function foldFor(node: HTMLElement, narrow: boolean) {
@@ -72,7 +72,8 @@ export function foldFor(node: HTMLElement, narrow: boolean) {
   let clipsText = false;
   for (const part of node.querySelectorAll<HTMLElement>("[data-fold-limit]")) {
     const height = part.firstElementChild!.getBoundingClientRect().height;
-    if (Number(part.dataset.foldLimit) === PREVIEW && height > PREVIEW)
+    // A line more than fits isn't worth cutting.
+    if (Number(part.dataset.foldLimit) === PREVIEW && height > PREVIEW + 24)
       clipsText = true;
     full += height - part.getBoundingClientRect().height;
     saved += Math.max(0, height - Number(part.dataset.foldLimit));

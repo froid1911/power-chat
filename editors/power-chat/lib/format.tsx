@@ -303,7 +303,7 @@ export function renderMessage(
     );
     return [
       foldable ? (
-        <FoldPart key="page" lines={6}>
+        <FoldPart key="page" lines={4}>
           {page}
         </FoldPart>
       ) : (
@@ -318,7 +318,7 @@ export function renderMessage(
     "code" in part ? [] : part.blocks.filter(isSources),
   );
   // Keep cards and private offers outside the preview, even between
-  // paragraphs. Code and prose share the same six lines.
+  // paragraphs. Code and prose share the same four lines.
   const drawn: ReactNode[] = [];
   let words: ReactNode[] = [];
   let preview = true;
