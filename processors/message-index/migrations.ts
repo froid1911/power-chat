@@ -8,6 +8,14 @@ import { sql } from "kysely";
  */
 export async function up(db: IRelationalDb<any>): Promise<void> {
   await db.schema
+    .createTable("index_progress")
+    .addColumn("document_id", "varchar(255)", (col) => col.primaryKey())
+    .addColumn("index_version", "integer", (col) => col.notNull())
+    .addColumn("revision", "integer", (col) => col.notNull())
+    .ifNotExists()
+    .execute();
+
+  await db.schema
     .createTable("buckets")
     .addColumn("document_id", "varchar(255)", (col) => col.primaryKey())
     .addColumn("server_id", "varchar(255)", (col) => col.notNull())

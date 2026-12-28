@@ -12,7 +12,8 @@ import {
   SERVER_TYPE,
 } from "./config.js";
 import { patiently } from "./patience.js";
-import { MessageIndex } from "./processor.js";
+import type { MessageIndex } from "./processor.js";
+import { RecoveringMessageIndex } from "./recovery.js";
 import { setServerAttachments } from "./server-attachments.js";
 import { setServerWriter } from "./server-writer.js";
 
@@ -25,7 +26,7 @@ export const messageIndexFactoryBuilder: ProcessorFactoryBuilder =
   (module: IProcessorHostModule) => async (driveHeader: PHDocumentHeader) => {
     if (driveHeader.slug !== ARCHIVE_DRIVE_SLUG) return [];
 
-    const namespace = MessageIndex.getNamespace(driveHeader.id);
+    const namespace = RecoveringMessageIndex.getNamespace(driveHeader.id);
     const store = await patiently(() =>
       module.relationalDb.createNamespace<MessageIndex>(namespace),
     );
@@ -38,7 +39,7 @@ export const messageIndexFactoryBuilder: ProcessorFactoryBuilder =
       scope: ["global", "document"],
     };
 
-    const processor = new MessageIndex(
+    const processor = new RecoveringMessageIndex(
       namespace,
       filter,
       store,
@@ -62,12 +63,14 @@ export const messageIndexFactoryBuilder: ProcessorFactoryBuilder =
       setServerWriter(module.dispatch);
     }
     await patiently(() => processor.initAndUpgrade());
+    processor.start(module);
 
     return [
       {
         processor,
         filter,
         // The index reads action inputs only, so a replay needs no state.
+        startFrom: "current",
         replayState: "operations",
       },
     ];

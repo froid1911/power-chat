@@ -1,3 +1,13 @@
+import type { IProcessorHostModule } from "@powerhousedao/reactor-browser";
+import type { PHDocumentHeader } from "document-model";
+import {
+  ARCHIVE_DRIVE_SLUG,
+  BUCKET_TYPE,
+  CONVERSATION_TYPE,
+  DRIVE_TYPE,
+} from "./config.js";
+import { messageIndexFactoryBuilder } from "./factory.js";
+import type { RecoveringMessageIndex } from "./recovery.js";
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import {
   createTestRelationalDb,
@@ -592,5 +602,483 @@ describe("documents that aren't the archive's", () => {
     archived.add("talk-1");
     await processor.verify();
     expect(await mine()).toHaveLength(1);
+  });
+});
+
+describe("message index restarts", () => {
+  async function setup() {
+    const { store, processor: old, archived } = await createProcessor();
+    const log = operationsWithContext(
+      bucket(post("m1"), post("m2"), post("m3")),
+      ["global"],
+    ).sort((a, b) => a.operation.index - b.operation.index);
+    let end = 2;
+    const getOperations = vi.fn(async (_id, _view, { sinceRevision }) => ({
+      results: log.slice(sinceRevision, end).map((entry) => entry.operation),
+    }));
+    const view = {
+      findByType: async (type: string) => ({
+        results:
+          type === BUCKET_TYPE && end
+            ? [{ header: { id: "bucket-1", revision: { global: end } } }]
+            : [],
+      }),
+      exists: async (ids: string[]) => ids.map(() => end > 0),
+    };
+    const module = {
+      relationalDb: db,
+      read: { getOperations },
+      getReadModel: (name: string) =>
+        name === "document-view"
+          ? view
+          : {
+              hasRelationship: async (_drive: string, id: string) =>
+                archived.has(id),
+            },
+    } as unknown as IProcessorHostModule;
+    const cursors = new Map<string, number>();
+    const start = async (version: string) => {
+      const factory = await messageIndexFactoryBuilder(module);
+      const [record] = await factory({
+        id: driveId,
+        slug: ARCHIVE_DRIVE_SLUG,
+      } as PHDocumentHeader);
+      expect(record.replayState).toBe("operations");
+      const key = `@froid1911/power-chat@${version}:${driveId}:0`;
+      const from =
+        cursors.get(key) ?? (record.startFrom === "current" ? end : 0);
+      expect(from).toBe(end);
+      cursors.set(key, end);
+      return record.processor as RecoveringMessageIndex;
+    };
+    const messages = () =>
+      store
+        .selectFrom("messages")
+        .select("message_id")
+        .orderBy("message_id")
+        .execute();
+    return {
+      start,
+      old,
+      store,
+      log,
+      archived,
+      view,
+      getOperations,
+      messages,
+      advance: (n: number) => {
+        end = n;
+      },
+    };
+  }
+
+  it("reuses the old rows across package versions, refills on an index version change and permits rollback", async () => {
+    const { start, old, store, log, getOperations, messages, advance } =
+      await setup();
+    await old.onOperations(log.slice(0, 2));
+    const first = await start("2.0.0");
+    await first.recovery;
+    expect(getOperations).toHaveBeenCalledTimes(1);
+    advance(3);
+    await first.onOperations([log[2]]);
+    await first.onDisconnect();
+    const second = await start("2.0.1");
+    await second.recovery;
+    expect(getOperations).toHaveBeenCalledTimes(1);
+    await second.onDisconnect();
+    await store
+      .updateTable("index_progress")
+      .set({ index_version: 0 })
+      .execute();
+    const changed = await start("2.1.0");
+    await changed.recovery;
+    expect(getOperations).toHaveBeenCalledTimes(2);
+    expect(getOperations.mock.calls[1][2]).toEqual({ sinceRevision: 0 });
+    await changed.onDisconnect();
+    const rollback = new MessageIndex(old.namespace, {}, store, driveId);
+    rollback.isArchived = old.isArchived;
+    await rollback.initAndUpgrade();
+    advance(4);
+    await rollback.onOperations(log.slice(2));
+    const again = await start("2.1.1");
+    await again.recovery;
+    expect(getOperations.mock.calls[2][2]).toEqual({ sinceRevision: 3 });
+    expect(await messages()).toEqual(
+      ["m1", "m2", "m3"].map((message_id) => ({ message_id })),
+    );
+    expect(
+      (await store.selectFrom("buckets").selectAll().executeTakeFirstOrThrow())
+        .message_count,
+    ).toBe(3);
+  });
+
+  it("recovers both sides of an unstorable reaction without publishing a partial batch", async () => {
+    const { start, log, advance, messages } = await setup();
+    const bad = operationsWithContext(
+      bucket(
+        post("m1"),
+        actions.addReaction({
+          messageId: "m1",
+          emoji: "x".repeat(100),
+          userId: "bob",
+        }),
+        post("m3"),
+      ),
+      ["global"],
+    ).sort((a, b) => a.operation.index - b.operation.index);
+    expect(bad.map((entry) => entry.operation.index)).toEqual([0, 1, 2, 3]);
+    log.splice(0, log.length, ...bad);
+    advance(log.length);
+    const warning = vi
+      .spyOn(console, "warn")
+      .mockImplementation((_, reason) => {
+        throw reason instanceof AggregateError ? reason.errors[0] : reason;
+      });
+    const error = vi.spyOn(console, "error").mockReturnValue(undefined);
+    try {
+      const processor = await start("2");
+      await processor.recovery;
+      expect(error).toHaveBeenCalledOnce();
+      expect(await messages()).toEqual([
+        { message_id: "m1" },
+        { message_id: "m3" },
+      ]);
+    } finally {
+      warning.mockRestore();
+      error.mockRestore();
+    }
+  });
+
+  it("does not recover a denied post or dispatch a deletion from a missing server snapshot", async () => {
+    const { start, store, view, log, messages } = await setup();
+    Object.assign(log[1].operation, { deniedReason: "denied" });
+    const first = await start("2");
+    await first.recovery;
+    expect(await messages()).toEqual([]);
+    await first.onDisconnect();
+    await store
+      .insertInto("servers")
+      .values({ document_id: "server-1", drive_id: "drive-1" })
+      .execute();
+    view.exists = async (ids) => ids.map((id) => id !== "server-1");
+    const next = await start("3");
+    const remove = vi.fn();
+    next.deleteDocument = remove;
+    await next.recovery;
+    expect(remove).not.toHaveBeenCalled();
+    expect(await store.selectFrom("buckets").selectAll().execute()).toEqual([]);
+  });
+
+  it("fills a gap before a live post, keeps untrusted messages hidden, refills after clear and catches a deletion", async () => {
+    const {
+      start,
+      view,
+      getOperations,
+      archived,
+      store,
+      log,
+      messages,
+      advance,
+    } = await setup();
+    archived.clear();
+    const gate = Promise.withResolvers<void>();
+    const find = view.findByType;
+    view.findByType = async (type) => {
+      await gate.promise;
+      return find(type);
+    };
+    const processor = await start("2");
+    advance(3);
+    await processor.onOperations([log[2]]);
+    expect(await messages()).toHaveLength(2);
+    gate.resolve();
+    await processor.recovery;
+    expect(getOperations).toHaveBeenCalledTimes(1);
+    expect(
+      await store
+        .selectFrom("messages")
+        .selectAll()
+        .where("channel_id", "=", "general")
+        .execute(),
+    ).toEqual([]);
+    await processor.clear();
+    expect(await messages()).toHaveLength(2);
+    await processor.onDisconnect();
+    advance(0);
+    await (
+      await start("3")
+    ).recovery;
+    expect(await messages()).toEqual([]);
+  });
+
+  it("skips cleanup while document-view is behind, and forgets orphaned servers and drive progress once caught up", async () => {
+    const { start, store, view, log, messages } = await setup();
+    const first = await start("2");
+    await first.recovery;
+    await first.onOperations([
+      testOperation({
+        documentId: "drive-1",
+        documentType: DRIVE_TYPE,
+        type: "ADD_FILE",
+        scope: "global",
+        index: 0,
+        input: {
+          id: "server-1",
+          name: "HQ",
+          documentType: "powerchat/chat-server",
+        },
+      }),
+    ]);
+    await first.onDisconnect();
+
+    // View is behind and falsely reports documents missing: cleanup must not run.
+    Object.assign(view, {
+      appliedThrough: 5,
+      watermark: {
+        refresh: async () => 10,
+        status: () => ({ head: 10, settledThrough: 10, indexHead: 10 }),
+      },
+      exists: async (ids: string[]) => ids.map(() => false),
+    });
+    const behind = await start("3");
+    await behind.recovery;
+    expect(await messages()).toEqual([{ message_id: "m1" }]);
+    expect(
+      await store.selectFrom("servers").selectAll().execute(),
+    ).toHaveLength(1);
+    await behind.onDisconnect();
+
+    // Once the view catches up, a missing drive cleans up its server, buckets, and index_progress.
+    Object.assign(view, {
+      appliedThrough: 10,
+      exists: async (ids: string[]) => ids.map((id) => id !== "drive-1"),
+    });
+    const caughtUp = await start("4");
+    await caughtUp.recovery;
+    expect(await messages()).toEqual([]);
+    expect(await store.selectFrom("servers").selectAll().execute()).toEqual([]);
+    expect(
+      await store.selectFrom("index_progress").selectAll().execute(),
+    ).toEqual([]);
+    await caughtUp.onDisconnect();
+
+    // Bringing the bucket back on the next start recovers its messages because progress went with the rows.
+    Object.assign(view, {
+      exists: async (ids: string[]) => ids.map(() => true),
+    });
+    const restored = await start("5");
+    await restored.recovery;
+    expect(await messages()).toEqual([{ message_id: "m1" }]);
+    expect(log).toHaveLength(4);
+  });
+
+  it("commits rows and index_progress in one transaction during recovery", async () => {
+    const { start, store, messages } = await setup();
+    const processor = await start("2");
+    await processor.recovery;
+    await store.deleteFrom("messages").execute();
+    await store.deleteFrom("buckets").execute();
+    await store.deleteFrom("index_progress").execute();
+
+    const saveSpy = vi
+      .spyOn(
+        processor as unknown as { save: (...args: unknown[]) => Promise<void> },
+        "save",
+      )
+      .mockRejectedValueOnce(new Error("simulated save failure"));
+    try {
+      await expect(
+        (
+          processor as unknown as {
+            fill(
+              id: string,
+              type: string,
+              since: number,
+              through: number,
+            ): Promise<void>;
+          }
+        ).fill("bucket-1", BUCKET_TYPE, 0, 2),
+      ).rejects.toThrow("simulated save failure");
+      expect(await messages()).toEqual([]);
+      expect(
+        await store.selectFrom("index_progress").selectAll().execute(),
+      ).toEqual([]);
+    } finally {
+      saveSpy.mockRestore();
+    }
+  });
+
+  it("does not leave index_progress behind when a live batch deletes a bucket or drive", async () => {
+    const { start, store, log, messages } = await setup();
+    const processor = await start("2");
+    await processor.recovery;
+    await processor.onOperations([
+      log[2],
+      testOperation({
+        documentId: "bucket-1",
+        documentType: BUCKET_TYPE,
+        type: "DELETE_DOCUMENT",
+        scope: "document",
+        input: { documentId: "bucket-1" },
+      }),
+    ]);
+    expect(await messages()).toEqual([]);
+    expect(
+      await store
+        .selectFrom("index_progress")
+        .selectAll()
+        .where("document_id", "=", "bucket-1")
+        .execute(),
+    ).toEqual([]);
+
+    await processor.onOperations([
+      testOperation({
+        documentId: "drive-1",
+        documentType: DRIVE_TYPE,
+        type: "ADD_FILE",
+        scope: "global",
+        index: 0,
+        input: {
+          id: "server-1",
+          name: "HQ",
+          documentType: "powerchat/chat-server",
+        },
+      }),
+      testOperation({
+        documentId: "drive-1",
+        documentType: DRIVE_TYPE,
+        type: "DELETE_DOCUMENT",
+        scope: "document",
+        input: { documentId: "drive-1" },
+      }),
+    ]);
+    expect(await store.selectFrom("servers").selectAll().execute()).toEqual([]);
+    expect(
+      await store
+        .selectFrom("index_progress")
+        .selectAll()
+        .where("document_id", "=", "drive-1")
+        .execute(),
+    ).toEqual([]);
+  });
+
+  it("ignores non-main branches and retries a live gap while document-view is behind", async () => {
+    const { start, store, view, log, messages, advance } = await setup();
+    const processor = await start("2");
+    await processor.recovery;
+
+    await processor.onOperations([
+      {
+        ...log[2],
+        context: { ...log[2].context, branch: "draft" },
+      },
+    ]);
+    expect(await messages()).toEqual([{ message_id: "m1" }]);
+    expect(
+      (
+        await store
+          .selectFrom("index_progress")
+          .select("revision")
+          .where("document_id", "=", "bucket-1")
+          .executeTakeFirstOrThrow()
+      ).revision,
+    ).toBe(2);
+
+    // Clear progress so log[3] creates a gap while document-view is momentarily behind.
+    await store.deleteFrom("index_progress").execute();
+    advance(4);
+    let checks = 0;
+    Object.assign(view, {
+      appliedThrough: 5,
+      watermark: {
+        refresh: async () => 10,
+        status: () => ({ head: 10, settledThrough: 10, indexHead: 10 }),
+      },
+      exists: async (ids: string[]) => {
+        checks++;
+        if (checks === 1) return ids.map(() => false);
+        Object.assign(view, { appliedThrough: 10 });
+        return ids.map(() => true);
+      },
+    });
+    const warn = vi.spyOn(console, "warn").mockReturnValue(undefined);
+    try {
+      await processor.onOperations([log[3]]);
+      expect(checks).toBeGreaterThanOrEqual(2);
+      expect(await messages()).toEqual([
+        { message_id: "m1" },
+        { message_id: "m2" },
+        { message_id: "m3" },
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("replays a conversation from 0 over existing rows without restoring a removed participant", async () => {
+    const { start, store, view, getOperations, archived } = await setup();
+    const doc = [
+      Conversation.actions.startConversation({
+        kind: "GROUP",
+        name: "Initial",
+        createdBy: "ann",
+        participants: ["ann", "bob", "eve"].map((id) => ({
+          id,
+          name: id,
+          joinedAt: AT,
+        })),
+      }),
+      Conversation.actions.removeParticipant({ id: "eve" }),
+      Conversation.actions.renameConversation({ name: "Renamed" }),
+    ].reduce(
+      (d, action) => Conversation.reducer(d, action),
+      (() => {
+        const d = Conversation.utils.createDocument();
+        d.header.id = "talk-1";
+        return d;
+      })(),
+    );
+    const talkLog = operationsWithContext(doc, ["global"]).sort(
+      (a, b) => a.operation.index - b.operation.index,
+    );
+    archived.add("talk-1");
+    view.findByType = async (type: string) => ({
+      results:
+        type === CONVERSATION_TYPE
+          ? [
+              {
+                header: {
+                  id: "talk-1",
+                  revision: { global: talkLog.length },
+                },
+              },
+            ]
+          : [],
+    });
+    getOperations.mockImplementation(async (_id, _view, { sinceRevision }) => ({
+      results: talkLog.slice(sinceRevision).map((entry) => entry.operation),
+    }));
+
+    const first = await start("2");
+    await first.recovery;
+    await first.onDisconnect();
+
+    await store
+      .updateTable("index_progress")
+      .set({ index_version: 0 })
+      .execute();
+    const second = await start("3");
+    await second.recovery;
+    const people = await store
+      .selectFrom("participants")
+      .select("user_id")
+      .orderBy("user_id")
+      .execute();
+    expect(people).toEqual([{ user_id: "ann" }, { user_id: "bob" }]);
+    const conv = await store
+      .selectFrom("conversations")
+      .select("name")
+      .executeTakeFirstOrThrow();
+    expect(conv.name).toBe("Renamed");
   });
 });
