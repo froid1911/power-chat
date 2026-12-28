@@ -26,6 +26,10 @@ function make(paths: React.ReactNode) {
 }
 
 export const HashIcon = make(<path d="M5 9h15M4 15h15M10 3 8 21M16 3l-2 18" />);
+export const PauseIcon = make(<path strokeWidth={3} d="M8 5v14M16 5v14" />);
+export const SpeakerOffIcon = make(
+  <path d="M11 5 6 9H3v6h3l5 4zM16 10l5 5m0-5-5 5" />,
+);
 export const SpeakerIcon = make(
   <>
     <path d="M11 5 6 9H3v6h3l5 4z" />

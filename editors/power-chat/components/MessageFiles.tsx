@@ -30,15 +30,35 @@ import {
   type Still,
 } from "../lib/files.js";
 import { toTake } from "../lib/page-theme.js";
+import {
+  type InlineVideo,
+  playing,
+  requestPlay,
+  stopped,
+} from "../lib/playback.js";
 import { clock } from "../lib/recordings.js";
 import { stillFor, stillKey } from "../lib/stills.js";
+import { keyOf } from "../lib/viewed.js";
 import type { FileBox } from "./FileBox.js";
-import { DownloadIcon, ExpandIcon, FileIcon, PlayIcon } from "./icons.js";
+import { VideoControls } from "./VideoControls.js";
+import {
+  StopIcon,
+  DownloadIcon,
+  ExpandIcon,
+  FileIcon,
+  PlayIcon,
+} from "./icons.js";
 import { GhostButton, IconButton, Modal, PrimaryButton } from "./ui.js";
 
 /** Shows a picture over the whole screen; `from` is what one opened it with. */
 export const OpenPicture = createContext<
-  ((message: ChatMessage, file: Attachment, from: HTMLElement) => void) | null
+  | ((
+      message: ChatMessage,
+      file: Attachment,
+      from: HTMLElement,
+      inline?: InlineVideo,
+    ) => void)
+  | null
 >(null);
 
 /** So far outside of what shows, a file loads: it is there when it comes. */
@@ -89,7 +109,10 @@ export function useNear<T extends Element>() {
   return [ref, near] as const;
 }
 
-async function displayUrl(blob: Blob, file: Attachment) {
+async function displayUrl(
+  blob: Blob,
+  file: Pick<Attachment, "mimeType" | "fileName">,
+) {
   const type = typeToDraw(file);
   const typed = blob.slice(0, blob.size, type);
   if (type !== "image/svg+xml") return URL.createObjectURL(typed);
@@ -112,43 +135,53 @@ export function useFile(
   message: ChatMessage,
   file: Attachment,
   load: boolean,
-): { url?: string; error?: string } {
+): { url?: string; error?: string; percent?: number } {
   const { api, features } = useChat();
-  const of = `${message.id}/${file.id}`;
+  const { id, ref, fileName, mimeType } = file;
+  const path = features?.filesPath;
+  const video = kindOf(file) === "video";
+  const of = `${message.id}/${id}`;
   const [state, setState] = useState<{
     of: string;
+    percent?: number;
     url?: string;
     error?: string;
   }>({ of });
   useEffect(() => {
-    if (!load || !features?.filesPath) return;
-    let live = true;
-    const path = features.filesPath;
+    if (!load || !path) return;
+    const controller = new AbortController();
+    const named = { fileName, mimeType };
     // Its bytes stay while it shows, whatever else loads.
-    const key =
-      typeToDraw(file) === "image/svg+xml" ? `drawing:${file.ref}` : file.ref;
+    const key = typeToDraw(named) === "image/svg+xml" ? `drawing:${ref}` : ref;
     const letGo = holdFile(key);
     fileUrl(
       key,
-      () => api.fetchFile(path, message.id, file.id),
-      (blob) => displayUrl(blob, file),
+      (signal, report) =>
+        api.fetchFile(path, message.id, id, signal, undefined, report),
+      (blob) => displayUrl(blob, named),
+      video
+        ? {
+            signal: controller.signal,
+            progress: (percent) => setState({ of, percent }),
+          }
+        : undefined,
     )
-      .then((url) => live && setState({ of, url }))
+      .then((url) => !controller.signal.aborted && setState({ of, url }))
       .catch((e: Error) => {
         // Without a connection, a browser has only its own words for it.
         const error =
           e instanceof ChatApiError
             ? e.message
             : "The file couldn't be loaded.";
-        if (live) setState({ of, error });
+        if (!controller.signal.aborted) setState({ of, error });
       });
     return () => {
-      live = false;
+      controller.abort();
       letGo();
       // The address may be gone when this shows again: it asks anew.
-      setState((state) => (state.url ? { of: state.of } : state));
+      setState({ of });
     };
-  }, [api, features, file, message.id, of, load]);
+  }, [api, path, id, ref, fileName, mimeType, video, message.id, of, load]);
   // Whoever asks for another file now doesn't get the one before, while
   // theirs loads.
   return state.of === of ? state : NOTHING_YET;
@@ -264,75 +297,276 @@ function Video({ message, file }: { message: ChatMessage; file: Attachment }) {
       setStill((previous) => (previous === null ? null : undefined));
     };
   }, [api, path, messageId, id, content, size, near]);
-  const play = (from: HTMLButtonElement) => open?.(message, file, from);
+  const player = useRef<HTMLVideoElement>(null);
+  const [load, setLoad] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const { url, error, percent } = useFile(message, file, load);
+  const failed = broken || !!error || !path;
+  const active = !!url && !failed;
+  const loading = load && !active && !failed;
+  const [paused, setPaused] = useState(true);
+  const [muted, setMuted] = useState(false);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [idle, setIdle] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const start = useRef<(() => boolean) | null>(null);
+  const wake = () => {
+    clearTimeout(timer.current);
+    setIdle(false);
+    timer.current = setTimeout(() => setIdle(true), 2500);
+  };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const play = (video: HTMLVideoElement) => {
+    void video.play().catch((e: Error) => {
+      if (
+        e.name !== "AbortError" &&
+        e.name !== "NotAllowedError" &&
+        player.current === video
+      )
+        setBroken(true);
+    });
+  };
+  useEffect(() => {
+    const video = player.current;
+    if (!video || !active) return;
+    // The download can finish after the message has scrolled away.
+    const stop = watchNear(video, 0, (visible) => {
+      if (!visible) video.pause();
+      else if (start.current?.()) play(video);
+      start.current = null;
+    });
+    return () => {
+      stop();
+      video.pause();
+      stopped(video);
+    };
+  }, [active]);
+  const toggle = () => {
+    const video = player.current;
+    if (video) {
+      start.current = null;
+      if (video.paused) play(video);
+      else video.pause();
+    } else {
+      start.current = load ? null : requestPlay();
+      setLoad(!load);
+    }
+  };
+  const expand = (from: HTMLButtonElement) => {
+    start.current = null;
+    player.current?.pause();
+    if (error) setLoad(false);
+    open?.(message, file, from, {
+      key: keyOf({ message, file }),
+      player,
+      ready: () => {
+        setBroken(false);
+        setLoad(true);
+      },
+    });
+  };
   const box =
     width && height
       ? fitBox(width, height, 320, height > width ? 280 : 240)
       : { width: 320, height: 180 };
+  const name = file.fileName;
+  const action = loading
+    ? "Cancel loading" + (percent === undefined ? "" : ` ${percent}%`)
+    : paused
+      ? "Play"
+      : "Pause";
   return (
-    <div ref={ref} className="max-w-full">
-      {still === null || !path ? (
-        <PlayCard name={file.fileName} onPlay={play}>
-          Video, {formatBytes(size)}
-        </PlayCard>
-      ) : (
+    <div ref={ref} className="max-w-full" style={{ width: box.width }}>
+      <div
+        className={`pc-video relative overflow-hidden rounded-lg bg-[var(--pc-side)] text-white ${near && path && still === undefined ? "pc-shimmer" : ""}`}
+        style={{ aspectRatio: box.width / box.height }}
+        data-active={active || undefined}
+        data-idle={(active && idle && !paused) || undefined}
+        onPointerMove={active ? wake : undefined}
+        onPointerDown={wake}
+        onFocus={wake}
+        onKeyDown={wake}
+      >
+        {still && (
+          <>
+            {!(width && height) && (
+              <img
+                src={still.url}
+                alt=""
+                draggable={false}
+                className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-lg"
+              />
+            )}
+            <img
+              src={still.url}
+              alt=""
+              draggable={false}
+              className="absolute inset-0 h-full w-full object-contain"
+            />
+          </>
+        )}
+        {active && (
+          <video
+            ref={player}
+            src={url}
+            poster={still?.url}
+            playsInline
+            className="absolute inset-0 h-full w-full bg-black object-contain"
+            onPlay={(e) => {
+              playing(e.currentTarget);
+              setPaused(e.currentTarget.paused);
+              wake();
+            }}
+            onPause={(e) => {
+              stopped(e.currentTarget);
+              setPaused(e.currentTarget.paused);
+            }}
+            onVolumeChange={(e) => setMuted(e.currentTarget.muted)}
+            onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+            onDurationChange={(e) => {
+              if (Number.isFinite(e.currentTarget.duration))
+                setDuration(e.currentTarget.duration);
+            }}
+            onError={() => setBroken(true)}
+          />
+        )}
+        {failed ? (
+          <VideoFailure message={message} file={file} />
+        ) : (
+          <button
+            type="button"
+            className="group/play absolute inset-0 flex items-center justify-center"
+            aria-label={`${action} ${name}, ${formatBytes(size)}${still ? ", " + clock(still.seconds * 1000) : ""}`}
+            onClick={toggle}
+          >
+            {loading ? (
+              <span className="flex items-center gap-2 rounded-full bg-black/80 px-3 py-2 text-sm tabular-nums">
+                <span
+                  className="pc-video-ring"
+                  style={
+                    percent === undefined
+                      ? undefined
+                      : {
+                          background: `conic-gradient(var(--pc-amber) ${percent}%, #ffffff50 0)`,
+                        }
+                  }
+                >
+                  <StopIcon size={13} />
+                </span>
+                {percent !== undefined && `${percent}%`}
+              </span>
+            ) : (
+              !active && (
+                <>
+                  <span className="flex size-11 items-center justify-center rounded-full bg-[var(--pc-amber)] text-[var(--pc-amber-ink)] shadow-md ring-1 ring-black/25 group-hover/play:brightness-110!">
+                    <PlayIcon size={20} />
+                  </span>
+                  {still && (
+                    <span className="absolute right-2 bottom-2 rounded bg-black/80 px-1.5 text-xs leading-5 font-medium text-white tabular-nums">
+                      {clock(still.seconds * 1000)}
+                    </span>
+                  )}
+                </>
+              )
+            )}
+          </button>
+        )}
+        {active && (
+          <VideoControls
+            paused={paused}
+            muted={muted}
+            time={time}
+            duration={duration}
+            toggle={toggle}
+            mute={() => {
+              const video = player.current;
+              if (video) video.muted = !video.muted;
+            }}
+            seek={(at) => {
+              const video = player.current;
+              if (video) {
+                video.currentTime = at;
+                setTime(at);
+              }
+            }}
+          />
+        )}
         <button
           type="button"
+          className="pc-video-expand"
           aria-haspopup="dialog"
-          aria-label={`Play ${file.fileName}, ${formatBytes(size)}${still ? ", " + clock(still.seconds * 1000) : ""}`}
-          onClick={(e) => play(e.currentTarget)}
-          className="group/play block max-w-full text-left"
-          style={{ width: box.width }}
+          title="Full screen"
+          aria-label={`Full screen ${name}`}
+          onClick={(e) => expand(e.currentTarget)}
         >
-          <span
-            style={{ aspectRatio: box.width / box.height }}
-            className={`relative flex w-full items-center justify-center overflow-hidden rounded-lg bg-[var(--pc-side)] ${near && !still ? "pc-shimmer" : ""}`}
-          >
-            {still && (
-              <>
-                {!(width && height) && (
-                  // Sent before its shape was kept: it fills its sides itself.
-                  <img
-                    src={still.url}
-                    alt=""
-                    draggable={false}
-                    className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-lg"
-                  />
-                )}
-                <img
-                  src={still.url}
-                  alt=""
-                  draggable={false}
-                  className="absolute inset-0 h-full w-full object-contain"
-                />
-                <span className="relative flex size-11 items-center justify-center rounded-full bg-[var(--pc-amber)] text-[var(--pc-amber-ink)] shadow-md ring-1 ring-black/25 transition group-hover/play:brightness-110!">
-                  <PlayIcon size={20} />
-                </span>
-                <span className="absolute right-2 bottom-2 rounded bg-black/80 px-1.5 text-xs leading-5 font-medium text-white tabular-nums">
-                  {clock(still.seconds * 1000)}
-                </span>
-              </>
-            )}
-          </span>
-          <span className="mt-1 flex gap-1.5 text-xs text-[var(--pc-text-2)]">
-            <span className="truncate">{file.fileName}</span>
-            <span className="shrink-0">· {formatBytes(size)}</span>
-          </span>
+          <ExpandIcon size={18} />
         </button>
+      </div>
+      <div className="mt-1 flex gap-1.5 text-xs text-[var(--pc-text-2)]">
+        <span className="truncate">{name}</span>
+        <span className="shrink-0">· {formatBytes(size)}</span>
+      </div>
+    </div>
+  );
+}
+
+function VideoFailure({
+  message,
+  file,
+}: {
+  message: ChatMessage;
+  file: Attachment;
+}) {
+  const { busy, error, download } = useDownload(message, file);
+  const [asking, setAsking] = useState(false);
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-black/70 text-sm">
+      <span role="status">
+        {error ? "Download failed" : "Can’t play video"}
+      </span>
+      <button
+        type="button"
+        className="flex h-10 items-center gap-1 rounded-lg bg-[var(--pc-amber)] px-3 font-medium text-[var(--pc-amber-ink)]"
+        disabled={busy}
+        onClick={() =>
+          isRisky(file.fileName) ? setAsking(true) : void download()
+        }
+      >
+        <DownloadIcon size={16} />
+        {busy ? "Downloading…" : "Download"}
+      </button>
+      {asking && (
+        <RiskyDownload
+          message={message}
+          file={file}
+          onClose={() => setAsking(false)}
+          onDownload={() => void download()}
+        />
       )}
     </div>
   );
 }
 
 function Player({ message, file }: { message: ChatMessage; file: Attachment }) {
-  const [play, setPlay] = useState(false);
-  const { url, error } = useFile(message, file, play);
+  const [play, setPlay] = useState<{ wanted: () => boolean }>();
+  const { url, error } = useFile(message, file, !!play);
   if (play && url)
     return (
-      <audio src={url} controls autoPlay className="w-[320px] max-w-full" />
+      <audio
+        onPlay={(e) => playing(e.currentTarget)}
+        onPause={(e) => stopped(e.currentTarget)}
+        src={url}
+        controls
+        autoPlay={play.wanted()}
+        className="w-[320px] max-w-full"
+      />
     );
   return (
-    <PlayCard name={file.fileName} onPlay={() => setPlay(true)}>
+    <PlayCard
+      name={file.fileName}
+      onPlay={() => setPlay({ wanted: requestPlay() })}
+    >
       {error ?? (play ? "Loading…" : `Audio, ${formatBytes(file.sizeBytes)}`)}
     </PlayCard>
   );

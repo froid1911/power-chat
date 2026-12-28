@@ -110,7 +110,17 @@ export function filesLabel(files: Pick<Attachment, "fileName">[]): string {
 const MAX_BYTES = 96 * 1024 * 1024;
 const MAX_URLS = 120;
 export type Still = { url: string; seconds: number };
-type Loaded = { url: Promise<string>; bytes: number; still?: Still };
+type Download = {
+  controller: AbortController;
+  listeners: Set<(percent: number) => void>;
+  percent?: number;
+};
+type Loaded = {
+  download?: Download;
+  url: Promise<string>;
+  bytes: number;
+  still?: Still;
+};
 const urls = new Map<string, Loaded>();
 /** Files someone looks at right now, and in how many places. */
 const held = new Map<string, number>();
@@ -173,24 +183,70 @@ export function seedFileUrl(ref: string, objectUrl: string): void {
   void keep(ref, { url: Promise.resolve(objectUrl), bytes: 0 });
 }
 
+type Watch = { signal: AbortSignal; progress: (percent: number) => void };
+
+/** A second view can join a video download. The last to leave cancels it. */
+function listen(
+  ref: string,
+  file: Loaded,
+  download: Download,
+  { signal, progress }: Watch,
+) {
+  download.listeners.add(progress);
+  if (download.percent !== undefined) progress(download.percent);
+  signal.addEventListener(
+    "abort",
+    () => {
+      download.listeners.delete(progress);
+      if (!download.listeners.size && file.download && urls.get(ref) === file) {
+        urls.delete(ref);
+        download.controller.abort();
+      }
+    },
+    { once: true },
+  );
+}
+
 /** The object URL of a file's bytes, loading them once per content. */
 export function fileUrl(
   ref: string,
-  load: () => Promise<Blob>,
+  load: (
+    signal?: AbortSignal,
+    report?: (percent: number) => void,
+  ) => Promise<Blob>,
   display: (blob: Blob) => string | Promise<string> = (blob) =>
     URL.createObjectURL(blob),
+  watch?: Watch,
 ): Promise<string> {
   const known = urls.get(ref);
-  if (known) return keep(ref, known);
+  if (known) {
+    if (watch && known.download) listen(ref, known, known.download, watch);
+    return keep(ref, known);
+  }
+  const download: Download | undefined = watch && {
+    controller: new AbortController(),
+    listeners: new Set(),
+  };
   const file: Loaded = {
     bytes: 0,
-    url: load().then((blob) => {
+    download,
+    url: (download
+      ? load(download.controller.signal, (percent) => {
+          download.percent = percent;
+          for (const listener of download.listeners) listener(percent);
+        })
+      : load()
+    ).then((blob) => {
+      file.download = undefined;
       file.bytes = blob.size;
       return display(blob);
     }),
   };
   // A failed load is forgotten, so the next look tries again.
-  file.url.then(tidy, () => urls.delete(ref));
+  file.url.then(tidy, () => {
+    if (urls.get(ref) === file) urls.delete(ref);
+  });
+  if (watch && download) listen(ref, file, download, watch);
   return keep(ref, file);
 }
 

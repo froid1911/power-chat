@@ -13,6 +13,7 @@ import { type CallReach, REACH_AGAIN_MS } from "./call-reach.js";
 import { loginWatch } from "./session.js";
 import { type BanEffect, refusals } from "./bans.js";
 import { ServicesApi } from "./services-api.js";
+import { videoBlob } from "./playback.js";
 import { keepStream } from "./stream.js";
 import type { TestResult } from "./push-test.js";
 
@@ -1796,6 +1797,7 @@ export class ChatApi {
     fileId: string,
     signal?: AbortSignal,
     part?: { start: number; end: number; size: number },
+    progress?: (percent: number) => void,
   ): Promise<Blob> {
     const url = this.fileUrl(filesPath, messageId, fileId);
     for (let attempt = 0; ; attempt++) {
@@ -1819,7 +1821,10 @@ export class ChatApi {
           throw new ChatApiError("File ranges aren't available.");
         }
       }
-      if (response.ok) return response.blob();
+      if (response.ok)
+        return progress && !part
+          ? videoBlob(response, progress)
+          : response.blob();
       if (response.status === 409 && attempt < 6) {
         await new Promise<void>((resolve, reject) => {
           const cancel = () => {

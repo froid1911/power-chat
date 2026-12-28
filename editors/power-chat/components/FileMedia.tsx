@@ -1,5 +1,11 @@
 /** Pictures, videos and sounds that the chat shows only on a click, or that are in an archive. */
-import { type RefObject, useEffect, useState } from "react";
+import {
+  type RefObject,
+  type SyntheticEvent,
+  useEffect,
+  useState,
+} from "react";
+import { playing, stopped } from "../lib/playback.js";
 import { useRoom } from "../lib/use-room.js";
 import { fitWhole, type Size } from "../lib/zoom.js";
 
@@ -91,6 +97,8 @@ export function MediaView({
 }: Props & { sound: boolean }) {
   const url = useUrl(bytes, type, onFail);
   const player = {
+    onPlay: (e: SyntheticEvent<HTMLMediaElement>) => playing(e.currentTarget),
+    onPause: (e: SyntheticEvent<HTMLMediaElement>) => stopped(e.currentTarget),
     ...{ src: url ?? undefined, controls: true, "aria-label": name },
     onError: () =>
       url &&

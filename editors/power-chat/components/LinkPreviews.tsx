@@ -17,6 +17,7 @@ import {
 import type { ChatMessage, LinkPreview } from "../lib/api.js";
 import { useChat } from "../lib/chat.js";
 import { fileUrl, filesLabel, fitBox, gifOf, isImage } from "../lib/files.js";
+import { playing, stopped } from "../lib/playback.js";
 import { renderMessage, stamp } from "../lib/format.js";
 import { type ChatLink, ChatLinks, readLink } from "../lib/links.js";
 import {
@@ -445,6 +446,8 @@ function VideoFile({ preview, url }: { preview: LinkPreview; url: string }) {
       <video
         src={url}
         controls
+        onPlay={(e) => playing(e.currentTarget)}
+        onPause={(e) => stopped(e.currentTarget)}
         autoPlay
         playsInline
         onError={() => setState("failed")}

@@ -16,6 +16,7 @@ import {
   useState,
 } from "react";
 import type { Attachment, BotEntry, BotTask, ChatMessage } from "../lib/api.js";
+import type { InlineVideo } from "../lib/playback.js";
 import { useBack } from "../lib/back.js";
 import { isOver } from "../lib/bot-tasks.js";
 import { useBotRoom, useBotTask, useChat } from "../lib/chat.js";
@@ -428,10 +429,15 @@ function useCarrier(
   const [viewed, setViewed] = useState<{
     fileId: string;
     from: HTMLElement;
+    inline?: InlineVideo;
   } | null>(null);
   const openPicture = useCallback(
-    (_: ChatMessage, file: Attachment, from: HTMLElement) =>
-      setViewed({ fileId: file.id, from }),
+    (
+      _: ChatMessage,
+      file: Attachment,
+      from: HTMLElement,
+      inline?: InlineVideo,
+    ) => setViewed({ fileId: file.id, from, inline }),
     [],
   );
   const close = useCallback(() => setViewed(null), []);
@@ -448,6 +454,7 @@ function useCarrier(
         pictures={pictures}
         at={at}
         from={viewed.from}
+        inline={viewed.inline}
         who={NOBODY}
         is24h={is24h}
         onMove={({ file }) => setViewed({ ...viewed, fileId: file.id })}

@@ -882,3 +882,122 @@
     }
   }
 }
+
+@layer external-packages {
+  .pc-video {
+    container-type: inline-size;
+    --pc-hit: 36px;
+  }
+  @media (any-pointer: coarse) {
+    .pc-video {
+      --pc-hit: 40px;
+    }
+  }
+  .pc-video-controls,
+  .pc-video-expand {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    transition: opacity 160ms;
+  }
+  .pc-video-controls {
+    left: 0;
+    padding: 14px var(--pc-hit) 0 0;
+    background: linear-gradient(transparent, #000b 40%, #000e);
+  }
+  .pc-video-controls button,
+  .pc-video-expand {
+    display: grid;
+    place-items: center;
+    width: var(--pc-hit);
+    height: var(--pc-hit);
+    border-radius: 50%;
+  }
+  .pc-video-controls input {
+    height: var(--pc-hit);
+    min-width: 0;
+    flex: 1;
+    touch-action: none;
+    accent-color: var(--pc-amber);
+  }
+  .pc-video-time {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    margin-right: 8px;
+  }
+  @container (width < 265px) {
+    .pc-video-time {
+      display: none;
+    }
+  }
+  @container (width < 200px) {
+    .pc-video-controls {
+      padding-top: var(--pc-hit);
+      justify-content: space-around;
+    }
+    .pc-video-controls input {
+      position: absolute;
+      top: 0;
+      left: 8px;
+      width: calc(100% - 16px);
+    }
+  }
+  .pc-video :focus-visible {
+    outline-offset: -3px;
+  }
+  .pc-video:not([data-active]) .pc-video-expand {
+    top: 4px;
+    right: 4px;
+    background: #000b;
+    border: 3px solid transparent;
+    background-clip: padding-box;
+  }
+  @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+    .pc-video:not([data-active], :hover, :focus-within) .pc-video-expand {
+      opacity: 0;
+    }
+    .pc-video-controls button:hover,
+    .pc-video-expand:hover {
+      color: var(--pc-amber);
+    }
+  }
+  .pc-video[data-idle]:not(
+      :has(.pc-video-controls :focus-visible, .pc-video-expand:focus-visible)
+    )
+    :is(.pc-video-controls, .pc-video-expand) {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .pc-video-ring {
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    padding: 3px;
+    background: conic-gradient(var(--pc-amber) 25%, #ffffff50 0);
+  }
+  .pc-video-ring svg {
+    background: black;
+    padding: 5px;
+    width: 23px;
+    height: 23px;
+    border-radius: 50%;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    @keyframes pc-video-spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    .pc-video-ring:not([style]) {
+      animation: pc-video-spin 1s linear infinite;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pc-video-controls,
+    .pc-video-expand {
+      transition: none;
+    }
+  }
+}

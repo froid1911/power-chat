@@ -63,12 +63,16 @@ describe("how wide a file is in a message", () => {
     expect(drawn(file("a.png", "image/png"))).toContain("width:320px");
   });
 
-  it("reserves room before looking for a frame, without an inline player", () => {
+  it("reserves room with separate play and full screen buttons before loading video", () => {
     const wide = drawn({ ...file("clip.mp4"), width: null, height: null });
     expect(wide).toContain("width:320px");
     expect(wide).toContain("aspect-ratio:1.777");
     expect(wide).toContain('aria-haspopup="dialog"');
     expect(wide).not.toContain("<video");
+    expect(wide).toMatch(
+      /aria-label="Play clip.mp4[^"]*".*<\/button><button .*aria-label="Full screen clip.mp4"/,
+    );
+    expect(wide.match(/<button /g)).toHaveLength(2);
     expect(drawn({ ...file("clip.mov"), width: 1080, height: 1920 })).toContain(
       "width:158px",
     );

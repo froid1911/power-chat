@@ -11,6 +11,7 @@ import {
 } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import type { Attachment, ChatMessage, ChatStats } from "../lib/api.js";
+import type { InlineVideo } from "../lib/playback.js";
 import { useBack } from "../lib/back.js";
 import {
   useBotWork,
@@ -372,10 +373,15 @@ export function ChatView({
   const [viewed, setViewed] = useState<{
     picture: Viewed;
     from: HTMLElement;
+    inline?: InlineVideo;
   } | null>(null);
   const openPicture = useCallback(
-    (message: ChatMessage, file: Attachment, from: HTMLElement) =>
-      setViewed({ picture: { message, file }, from }),
+    (
+      message: ChatMessage,
+      file: Attachment,
+      from: HTMLElement,
+      inline?: InlineVideo,
+    ) => setViewed({ picture: { message, file }, from, inline }),
     [],
   );
   const closePicture = useCallback(() => setViewed(null), []);
@@ -1067,6 +1073,7 @@ export function ChatView({
           pictures={gallery.pictures}
           at={gallery.at}
           from={viewed.from}
+          inline={viewed.inline}
           who={who}
           is24h={is24h}
           onMove={(to) => setViewed({ ...viewed, picture: to })}

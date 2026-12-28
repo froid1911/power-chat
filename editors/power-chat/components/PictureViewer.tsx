@@ -10,6 +10,12 @@ import {
   useState,
 } from "react";
 import { kindOf } from "../lib/file-kinds.js";
+import {
+  type InlineVideo,
+  playing,
+  stopped,
+  passVideo,
+} from "../lib/playback.js";
 import { isHandheld } from "../lib/active.js";
 import type { ChatMessage } from "../lib/api.js";
 import { useChat } from "../lib/chat.js";
@@ -57,6 +63,7 @@ export function PictureViewer({
   pictures,
   at,
   from,
+  inline,
   who,
   is24h,
   onMove,
@@ -68,6 +75,7 @@ export function PictureViewer({
   at: number;
   /** What it was opened with, which gets the focus back. */
   from: HTMLElement;
+  inline?: InlineVideo;
   /** The person looking, as @mentions read them. */
   who: Mentioned;
   is24h: boolean;
@@ -258,6 +266,7 @@ export function PictureViewer({
             <Slide
               key={keyOf(viewed)}
               viewed={viewed}
+              inline={inline?.key === keyOf(viewed) ? inline : undefined}
               aside={i - Math.min(at, 1)}
               layout={layoutOf(viewed)}
               edges={edges}
@@ -406,6 +415,7 @@ export function PictureViewer({
 /** A picture, in the middle of the screen or beside it. */
 function Slide({
   viewed: { message, file },
+  inline,
   aside,
   layout: { flat, scale, turn },
   edges,
@@ -413,6 +423,7 @@ function Slide({
   onSize,
 }: {
   viewed: Viewed;
+  inline?: InlineVideo;
   /** 0 in the middle, -1 for the one before, and 1 for the next. */
   aside: number;
   layout: { flat: Size; scale: number; turn: number };
@@ -421,7 +432,7 @@ function Slide({
   onSize: (size: Size) => void;
 }) {
   const video = kindOf(file) === "video";
-  const { url, error } = useFile(message, file, !video || !aside);
+  const { url, error, percent } = useFile(message, file, !video || !aside);
   const { api, features } = useChat();
   const path = features?.filesPath;
   // What the chat showed of it stands here until all of it has arrived.
@@ -432,8 +443,17 @@ function Slide({
   const player = useRef<HTMLVideoElement>(null);
   useLayoutEffect(() => {
     const current = player.current;
-    return () => current?.pause();
-  }, [url, aside]);
+    if (!current) return;
+    inline?.ready();
+    const small = inline?.player.current;
+    if (small) passVideo(small, current);
+    return () => {
+      current.pause();
+      stopped(current);
+      const back = inline?.player.current;
+      if (back && current.readyState) passVideo(current, back);
+    };
+  }, [url, aside, inline]);
   const [broken, setBroken] = useState(false);
   useEffect(() => holdFile(file.ref), [file.ref]);
   const place = aside
@@ -467,6 +487,7 @@ function Slide({
             src={url}
             aria-label={file.fileName}
             controls
+            onPlay={(e) => playing(e.currentTarget)}
             autoPlay
             playsInline
             className="max-h-full w-full object-contain"
@@ -487,7 +508,7 @@ function Slide({
             />
           )}
           <span className="relative rounded-full bg-black/80 px-4 py-2 text-[14px] text-white">
-            Loading the video…
+            Loading the video…{percent !== undefined && ` ${percent}%`}
           </span>
         </div>
       ) : url && !broken ? (
