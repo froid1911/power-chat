@@ -96,7 +96,7 @@ What stays visible: the channel's name, topic and access list live in the chat s
 
 ## Files and GIFs
 
-**Files.** Attach up to 10 files to a message with the + button, by pasting, or by dropping them on the message field, which says so while you drag them. Each file uploads to Switchboard's attachment storage as soon as it is added, with progress in the tray; the message goes out once they are up. Pictures and videos are made smaller first, see below. Pictures show in the chat at their own size and open over the whole screen on a click; video and audio play in place; what other files look like is below.
+**Files.** Attach up to 10 files to a message with the + button, by pasting, or by dropping them on the message field, which says so while you drag them. Each file uploads to Switchboard's attachment storage as soon as it is added, with progress in the tray; the message goes out once they are up. Pictures and videos are made smaller first, see below. Pictures and videos show small in the chat, a video with a still, its length and a play button, and open over the whole screen on a click, where a video plays. For a still, the browser loads only a few parts of the file. Audio plays in place; what other files look like is below.
 
 **Looking at a picture.** An opened picture zooms by itself: the page behind it stays as it is.
 
@@ -110,7 +110,7 @@ What stays visible: the channel's name, topic and access list live in the chat s
 | hide the bars       | a tap; another one brings them back       |                                                                          |
 | close it            | swipe down or up, go back, or ✕           | a click beside it, <kbd>Esc</kbd>, the browser's back button, or ✕       |
 
-The bars tell who sent it and when, its file name and size, and the words that came with it. The buttons download it, turn it by 90°, for the person looking only, and reply to its message; a phone also shares it with other apps, and a computer copies it, as a PNG. A file that asks before a download asks here too, and can't be shared. One can go through all pictures of the channel or conversation that the chat has loaded; to see older ones, scroll up in the chat first.
+The bars tell who sent it and when, its file name and size, and the words that came with it. The buttons download it, turn it by 90°, for the person looking only, and reply to its message; a phone also shares it with other apps, and a computer copies it, as a PNG. A file that asks before a download asks here too, and can't be shared. One can go through all pictures and videos of the channel or conversation that the chat has loaded; to see older ones, scroll up in the chat first.
 
 **Smaller pictures and videos.** Before a picture or a video is sent, the sender's own browser makes it smaller; no server takes part. The tray shows how far it is and how long it still takes, and then both sizes, such as "42 MB → 6.8 MB", and lets the sender choose:
 
