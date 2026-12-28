@@ -1,4 +1,6 @@
 /** What a search result shows of a message. */
+import type { SearchResult } from "./api.js";
+import { count, number } from "./format.js";
 import { webhookCardIn, cardWords, detailWords } from "./webhook-card.js";
 import { plainText } from "./message-text.js";
 
@@ -22,6 +24,18 @@ export const anyOf = (words: string[]) =>
     `(${words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`,
     "gi",
   );
+
+/** "1 message, found in 2.0 ms". */
+export function foundCount({
+  total,
+  totalCapped,
+  tookMs,
+}: Pick<SearchResult, "total" | "totalCapped" | "tookMs">): string {
+  const messages = totalCapped
+    ? `${number.format(total)}+ messages`
+    : count(total, "message");
+  return `${messages}, found in ${tookMs.toFixed(1)} ms`;
+}
 
 /** Letters before a found word that keep it in the three lines of a result. */
 const NEAR = 90;

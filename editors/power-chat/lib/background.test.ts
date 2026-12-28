@@ -68,6 +68,11 @@ function push(width = 640, height = 360) {
   source.enqueue(frame);
   return frame;
 }
+/** The first picture is never sent. */
+async function warmUp() {
+  push();
+  await flush();
+}
 beforeEach(() => {
   written = [];
   now = 0;
@@ -89,7 +94,13 @@ beforeEach(() => {
   vi.stubGlobal(
     "VideoFrame",
     class {
-      constructor(public canvas: unknown) {}
+      late: number;
+      constructor(
+        public canvas: unknown,
+        { timestamp }: { timestamp: number },
+      ) {
+        this.late = now - timestamp;
+      }
     },
   );
   vi.stubGlobal(
@@ -149,6 +160,7 @@ it("sends only rendered frames, switches in place and starts fresh on restart", 
     processor = createBackground("blur-light", broken);
   await processor.init(opts);
   const output = processor.processedTrack!;
+  await warmUp();
   const frame = push();
   await flush();
   expect(written).toHaveLength(1);
@@ -161,6 +173,7 @@ it("sends only rendered frames, switches in place and starts fresh on restart", 
   await processor.restart({ ...opts, track: { ...opts.track } });
   expect(output.stop).toHaveBeenCalledOnce();
   expect(mock.blur).toHaveBeenLastCalledWith(64);
+  await warmUp();
   push(360, 640);
   await flush();
   expect(written[1]).toMatchObject({ canvas: { width: 360, height: 640 } });
@@ -169,6 +182,24 @@ it("sends only rendered frames, switches in place and starts fresh on restart", 
   expect(mock.destroy).toHaveBeenCalledTimes(2);
   expect(processor.works()).toBe(false);
   expect(broken).not.toHaveBeenCalled();
+});
+it("doesn't send the picture that waited for the graphics card to start", async () => {
+  const processor = createBackground("blur-light", vi.fn());
+  await processor.init(opts);
+  mock.segment.mockImplementationOnce((_frame, _time, callback) => {
+    now += 400;
+    callback({
+      confidenceMasks: [{ getAsWebGLTexture: () => ({}) }],
+      close: vi.fn(),
+    });
+  });
+  const first = push();
+  await flush();
+  push();
+  await flush();
+  expect(first.close).toHaveBeenCalledOnce();
+  expect(written).toMatchObject([{ late: 0 }]);
+  await processor.destroy();
 });
 it("closes a frame without a mask and reports failure once", async () => {
   mock.segment.mockImplementationOnce(() => {});

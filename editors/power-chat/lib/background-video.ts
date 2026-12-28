@@ -34,6 +34,8 @@ export class Camera extends VideoTransformer<{ background: Background }> {
 
   private timestamp = 0;
   private skip = false;
+  /** Whether the graphics card has drawn a picture yet. */
+  private warm = false;
   /** For slow devices: a mask for every second picture, and half its size. */
   reduced = false;
   small = false;
@@ -136,9 +138,14 @@ export class Camera extends VideoTransformer<{ background: Background }> {
       }
       this.skip = this.reduced && !this.skip;
       this.gl!.renderFrame(frame);
-      controller.enqueue(
-        new VideoFrame(canvas, { timestamp: frame.timestamp }),
-      );
+      // The first picture waits for the graphics card to start up. Sent that
+      // late, the call server puts the small copy ahead of the bigger ones and
+      // can't switch to them any more: the others keep the small one.
+      if (this.warm)
+        controller.enqueue(
+          new VideoFrame(canvas, { timestamp: frame.timestamp }),
+        );
+      this.warm = true;
     } finally {
       frame.close();
     }

@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import type { SearchResult } from "../lib/api.js";
 import { useChat, useMeetsBots } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
-import { number, stamp } from "../lib/format.js";
-import { anyOf, fromFound, searchWords } from "../lib/found.js";
+import { stamp } from "../lib/format.js";
+import { anyOf, foundCount, fromFound, searchWords } from "../lib/found.js";
 import { useNames } from "../lib/profiles.js";
 import type { ServerState } from "../lib/server.js";
 import { ChannelIcon } from "./ChannelIcon.js";
@@ -73,7 +73,7 @@ export function SearchPanel({
           </h2>
           <p className="text-[12.5px] text-[var(--pc-text-2)]">
             {result
-              ? `${number.format(result.total)}${result.totalCapped ? "+" : ""} messages, found in ${result.tookMs.toFixed(1)} ms`
+              ? foundCount(result)
               : error
                 ? "Search failed"
                 : "Searching every message…"}

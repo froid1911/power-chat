@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { fromFound } from "./found.js";
+import { foundCount, fromFound } from "./found.js";
 
 it("begins with the message where the word comes early", () => {
   const text = "Plan\nfor today\nand the call\nand more";
@@ -23,4 +23,13 @@ it("begins shortly before the word in a long line", () => {
 
 it("takes the words as they are", () => {
   expect(fromFound(`${"a\n".repeat(9)}c++ (new)`, ["c++"])).toBe("… c++ (new)");
+});
+
+it("counts one message as one", () => {
+  const found = (total: number, totalCapped = false) =>
+    foundCount({ total, totalCapped, tookMs: 2 });
+  expect(found(1)).toBe("1 message, found in 2.0 ms");
+  expect(found(0)).toBe("0 messages, found in 2.0 ms");
+  expect(found(2)).toBe("2 messages, found in 2.0 ms");
+  expect(found(1, true)).toBe("1+ messages, found in 2.0 ms");
 });

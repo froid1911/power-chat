@@ -1061,7 +1061,8 @@ export function ServerScreen({
               }
             }
             setAddingChannel(undefined);
-            way.go({ channelId: id });
+            way.go({ channelId: id, talkId: null });
+            setNavOpen(false);
           }}
         />
       )}

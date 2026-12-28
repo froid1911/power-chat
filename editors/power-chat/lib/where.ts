@@ -159,7 +159,9 @@ export function follow(
     },
     /** Somewhere they chose, or a link or a call led them: kept from now on. */
     go(to: Partial<Where>): void {
-      const next = { ...here, ...to, pending: null };
+      // A channel shows only once the conversation in front of it is closed.
+      const closed = to.channelId ? { talkId: null } : {};
+      const next = { ...here, ...closed, ...to, pending: null };
       show(next);
       book.set(personId, serverId, {
         channelId: next.channelId,

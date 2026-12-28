@@ -47,6 +47,8 @@ describe("how a conversation looks", () => {
     expect(botsIn(group).map(({ userId }) => userId)).toEqual(["bot:1"]);
     const more = { ...group, participants: [...people, person("bot:2")] };
     expect(crowdOf(more)).toBe("3 people and 2 bots");
+    const alone = { ...group, participants: [people[0], people[3]] };
+    expect(crowdOf(alone)).toBe("1 person and a bot");
     const withBot = talk("d", { participants: [person("me"), people[3]] });
     expect(talkTitle(withBot, "me")).toBe("BOT:1");
     expect(botsIn(withBot)).toEqual([]);

@@ -202,6 +202,18 @@ describe("one window's way through a chat", () => {
     expect(kept()).toEqual({ channelId: "design", talkId: null });
   });
 
+  it("shows a channel that was just made while a conversation is open", () => {
+    const { way, kept } = before();
+    way.go({ talkId: "trio" });
+    way.go({ channelId: "new" });
+    expect(way.get()).toEqual({
+      channelId: "new",
+      talkId: null,
+      pending: null,
+    });
+    expect(kept()).toEqual({ channelId: "new", talkId: null });
+  });
+
   it("keeps the channel behind a conversation", () => {
     const { way, kept } = before();
     way.go({ channelId: "design", talkId: null });

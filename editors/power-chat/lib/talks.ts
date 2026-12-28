@@ -340,7 +340,8 @@ export const botsIn = (talk: Talk) =>
 /** How many are in it: "3 people and a bot". */
 export function crowdOf(talk: Talk): string {
   const bots = botsIn(talk).length;
-  const people = `${talk.participants.length - bots} people`;
+  const n = talk.participants.length - bots;
+  const people = n === 1 ? "1 person" : `${n} people`;
   if (bots === 0) return people;
   return `${people} and ${bots === 1 ? "a bot" : `${bots} bots`}`;
 }
