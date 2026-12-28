@@ -28,7 +28,9 @@ export function Shell({ children }: { children: ReactNode }) {
   usePageColor(useNarrow());
   usePageMark("data-power-chat");
   return (
-    <div className="pc-root relative flex h-full w-full overflow-hidden">
+    // Clipped, not only hidden: what is hidden still scrolls when the focus goes
+    // to something outside, and nobody could scroll it back.
+    <div className="pc-root relative flex h-full w-full overflow-hidden supports-[overflow:clip]:overflow-clip">
       {children}
     </div>
   );

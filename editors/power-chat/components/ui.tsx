@@ -240,7 +240,10 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="pc-panel-in pc-scroll max-h-full w-full overflow-y-auto rounded-2xl border border-[var(--pc-line)] bg-[var(--pc-chat)] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.5)]"
+        // `relative`: a hidden input, as in a choice of modes, scrolls along
+        // then. Else it stays where it would be without scrolling, below the
+        // screen, and whoever clicks it pushes the whole app up.
+        className="pc-panel-in pc-scroll relative max-h-full w-full overflow-y-auto rounded-2xl border border-[var(--pc-line)] bg-[var(--pc-chat)] p-6 shadow-[0_24px_80px_rgba(0,0,0,0.5)]"
         style={{ maxWidth: width }}
       >
         <div className="mb-4 flex items-start justify-between gap-4">
