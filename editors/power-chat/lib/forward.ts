@@ -4,6 +4,7 @@
  * readers, formatting the quoted message without re-triggering mentions, and
  * reusing attachments when the Switchboard accepts them.
  */
+import { webhookCardIn } from "./webhook-card.js";
 import { MAX_MESSAGE_LENGTH } from "../../../document-models/message-bucket/v1/modules/messages.js";
 import type {
   Attachment,
@@ -190,7 +191,9 @@ export function partitionAttachments(
 function quoteSafeBody(content: string): string {
   const raw = isWholePage(content)
     ? titleOf(content) || "Web page"
-    : forCopying(content);
+    : webhookCardIn(content)
+      ? content.split("\n", 1)[0]
+      : forCopying(content);
   // Prevent fenced code blocks from splitting `partsOf()` outside the quote.
   return defuseMentions(raw.replace(/```/g, "``\u200b`")).trim();
 }

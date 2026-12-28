@@ -1,4 +1,20 @@
 /** What a search result shows of a message. */
+import { webhookCardIn, cardWords, detailWords } from "./webhook-card.js";
+import { plainText } from "./message-text.js";
+
+export function searchWords(content: string, words: string[]) {
+  const card = webhookCardIn(content);
+  if (!card) return plainText(content);
+  const line = cardWords(card.line);
+  const missing = words.filter((word) => !anyOf([word]).test(line));
+  if (!missing.length) return line;
+  const match = anyOf(missing);
+  return (
+    detailWords(card)
+      .filter((part) => part.search(match) >= 0)
+      .join("\n") || line
+  );
+}
 
 /** Finds any of these words, in a group of its own. */
 export const anyOf = (words: string[]) =>

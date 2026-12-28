@@ -148,7 +148,7 @@ export class Answering {
         taken(answers, wait, row.id, { ...by, ...message }, at),
     };
     return this.written(asked, row, async () => {
-      const answer = await this.answerTo(to, text);
+      const answer = await this.answerTo(to, text, reading.fallback);
       return typeof answer === "string" ? no(answer) : answer;
     });
   }
@@ -194,6 +194,7 @@ export class Answering {
   async answerTo(
     { webhookId, messageId }: Pick<AnswerTo, "webhookId" | "messageId">,
     text: string,
+    fallback?: string,
   ): Promise<Writing | string> {
     // As it is by now, and not as it was when this began to wait.
     const db = await this.deps.db();
@@ -232,7 +233,7 @@ export class Answering {
     return {
       message: {
         ...messageBy(row, state, channelId),
-        content: asMessage(text, people, mayMention(row)),
+        content: asMessage(text, people, mayMention(row), fallback),
       },
       countsFor: said.message_id,
       together: async (trx, id) => {

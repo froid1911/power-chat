@@ -8,6 +8,19 @@
  * https://docs.slack.dev/messaging/formatting-message-text/
  * https://docs.github.com/en/webhooks/webhook-events-and-payloads
  */
+import {
+  addressIn,
+  bold,
+  link,
+  visible,
+  words,
+  wordsInLines,
+} from "../../editors/power-chat/lib/webhook-words.js";
+export { visible, words, wordsInLines };
+import {
+  checkedCard,
+  packCard,
+} from "../../editors/power-chat/lib/webhook-card.js";
 import { plainText } from "../../editors/power-chat/lib/message-text.js";
 import { MAX_MESSAGE_LENGTH } from "../../document-models/message-bucket/v1/modules/messages.js";
 
@@ -15,7 +28,13 @@ import { MAX_MESSAGE_LENGTH } from "../../document-models/message-bucket/v1/modu
 export type Answers = "DISCORD" | "OK";
 
 export type Reading =
-  | { is: "message"; kind: string; text: string; answers: Answers }
+  | {
+      is: "message";
+      kind: string;
+      text: string;
+      answers: Answers;
+      fallback?: string;
+    }
   /** Understood, and nothing the chat shows. */
   | { is: "ignored"; kind: string; reason: string }
   | { is: "refused"; kind: string | null; reason: string };
@@ -66,70 +85,6 @@ const lines = (...parts: string[]) => parts.filter(Boolean).join("\n");
 
 // ── words of strangers ────────────────────────────────────────────────────
 
-/** Characters that show nothing, or turn the text around them. */
-const HIDDEN =
-  // eslint-disable-next-line no-control-regex
-  /[\u0000-\u0008\u000B-\u001F\u007F\u200B\u202A-\u202E\u2066-\u2069\uE000-\uF8FF]/g;
-const MARKS = /[*_~`[\]<>|]/g;
-/** A text without them. */
-export const visible = (text: string) =>
-  text.replace(/\r\n?/g, "\n").replace(HIDDEN, "");
-
-/** An address in someone's words: not the . or ) after it. */
-const ADDRESS = /(https?:\/\/[^\s<>]*[^\s<>.,;:!?'")\]])/;
-
-/**
- * Without a meaning in Markdown. An address stays a link that shows where it
- * leads, but without a preview: nobody here chose what that would show.
- */
-const unmarked = (text: string) =>
-  text
-    .split(ADDRESS)
-    .map((part, i) => (i % 2 === 1 ? `<${part}>` : part.replace(MARKS, "\\$&")))
-    .join("");
-
-/** Words within a line, which mean only themselves. */
-export function words(text: string): string {
-  return unmarked(visible(text).replace(/\s+/g, " ").trim());
-}
-
-/** The same for whole lines, where also a line's beginning has a meaning. */
-export function wordsInLines(text: string): string {
-  return unmarked(visible(text))
-    .replace(/^([ \t]*)(-(?=[ \t-])|#(?=[# \t]))/gm, "$1\\$2")
-    .replace(/^([ \t]*\d{1,9})([.)])(?=[ \t])/gm, "$1\\$2");
-}
-
-/** An address that a browser may open, or null. */
-function addressIn(value: unknown): string | null {
-  if (typeof value !== "string" || value.length > 2000) return null;
-  try {
-    const { protocol, username, password, href } = new URL(value.trim());
-    if (protocol !== "https:" && protocol !== "http:") return null;
-    return username || password ? null : href.replace(/[<>\s]/g, encodeURI);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * A link with a name in Markdown; only the name where the address is none.
- * Without a preview: the service says itself what is behind it, and a busy
- * repository would fill the channel with them.
- */
-function link(name: string, to: string | null): string {
-  let label = name.replace(/\s+/g, " ").trim();
-  if (!to) return label;
-  if (!label) return to;
-  // A link's name may have [brackets] only in pairs.
-  if (/[[\]]/.test(label.replace(/\\?\[[^[\]]*\]/g, ""))) {
-    label = label.replace(/\\?\[/g, "(").replace(/\\?\]/g, ")");
-  }
-  return `[${label}](<${to}>)`;
-}
-
-const bold = (text: string) =>
-  text && !/[*\n]/.test(text) ? `**${text}**` : text;
 /** What stands under the rest and isn't Markdown there. */
 const small = (text: string) => {
   const line = words(text);
@@ -648,6 +603,23 @@ async function bodyOf({ raw, headers }: Delivered): Promise<Body> {
 /** What a delivery says, and how to answer it. */
 export async function readDelivery(delivered: Delivered): Promise<Reading> {
   const body = await bodyOf(delivered);
+  const reading = readBody(body, delivered);
+  if (!("fields" in body)) return reading;
+  const card = checkedCard(body.fields.card);
+  if (!card) return reading;
+  const text = packCard(card);
+  if (!text) return reading;
+  if (reading.is === "message")
+    return { ...reading, text, fallback: reading.text };
+  return {
+    is: "message",
+    kind: reading.kind ?? "Text",
+    text,
+    answers: body.fields.content != null ? "DISCORD" : "OK",
+  };
+}
+
+function readBody(body: Body, delivered: Delivered): Reading {
   const event = delivered.headers["x-github-event"];
   if ("why" in body) {
     return {

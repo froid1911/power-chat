@@ -2,6 +2,7 @@
  * Message formatting without HTML injection: the Markdown in message-text.ts
  * becomes React nodes, and everything else stays text.
  */
+import { webhookCardIn, cardWords } from "./webhook-card.js";
 import { useDrives } from "@powerhousedao/reactor-browser";
 import {
   createContext,
@@ -31,6 +32,7 @@ import {
   type Align,
   type Block,
   blocksOf,
+  claimsAnother,
   isWholePage,
   type Item,
   type List,
@@ -63,8 +65,14 @@ function LinkOut({ url, children }: { url: string; children?: ReactNode }) {
 }
 
 /** A link in a message. One into the chat says where it leads, and stays here. */
-function Link({ url, children }: { url: string; children?: ReactNode }) {
+export function Link({ url, children }: { url: string; children?: ReactNode }) {
   const links = useContext(ChatLinks);
+  if (typeof children === "string" && claimsAnother(children, url))
+    return (
+      <>
+        {children} (<Link url={url} />)
+      </>
+    );
   const link =
     links && readLink(url, window.location.origin, window.location.pathname);
   // A message of this chat, shown where no chat is open: only its words.
@@ -282,6 +290,8 @@ export function renderMessage(
   /** Draws a block of code, where it is more than its letters. */
   drawCode?: (code: string, language: string) => ReactNode,
 ): ReactNode[] {
+  const card = !drawCode && webhookCardIn(content);
+  if (card) return [cardWords(card.line)];
   // A page pasted as it is. What it links to and mentions is its own affair.
   if (isWholePage(content))
     return [

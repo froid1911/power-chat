@@ -7,6 +7,7 @@
  * the numbers it was given, and what only looks like Markdown stays as it is
  * written: "#general", ">100", "snake_case", "C:\Users\*.txt", a lone "---".
  */
+import { webhookCardIn, cardWords, withCardDetails } from "./webhook-card.js";
 
 /** What a line is made of. */
 export type Piece =
@@ -116,7 +117,7 @@ const MARKS = /[`*_~[\\<@¯]|https?:/;
 const CLAIM =
   /^\s*(?:https?:\/\/|(?=www\.)|(?=(?:[\w-]+\.)+(?:com|org|net|io|xyz|app|dev|co|gov|edu|info|finance|eu)(?:[/:?#]|\s*$)))((?:[\w-]+\.)+[a-z]{2,})/i;
 
-function claimsAnother(label: string, to: string): boolean {
+export function claimsAnother(label: string, to: string): boolean {
   const [, host] = CLAIM.exec(label) ?? [];
   if (!host) return false;
   try {
@@ -588,6 +589,8 @@ function linesOf(blocks: Block[]): string[] {
 
 /** A message in words alone, for a notification, a quote, or a search result. */
 export function plainText(content: string): string {
+  const card = webhookCardIn(content);
+  if (card) return cardWords(card.line);
   if (isWholePage(content)) return titleOf(content) || "A web page";
   if (!MARKS.test(content) && !MAY_BEGIN.test(content)) return content;
   return partsOf(content)
@@ -611,6 +614,8 @@ export function plainText(content: string): string {
  * of this chat.
  */
 export function forCopying(content: string): string {
+  const detailed = withCardDetails(content);
+  if (detailed !== content) return detailed;
   if (
     !/\]\(<\?(?:drive|ask|task|job|change)=/.test(content) ||
     isWholePage(content)

@@ -4,6 +4,7 @@
  * list of them at the end for every app. The page draws both from the links,
  * which nothing but this writes (`editors/power-chat/lib/citations.ts`).
  */
+import { webhookCardIn } from "../../../editors/power-chat/lib/webhook-card.js";
 import { cut } from "../webhook-formats.js";
 import type { AppDoc } from "./apps.js";
 
@@ -367,7 +368,7 @@ export function asMarks(
 
 /** A message for where links mean nothing, as in a notification: [1]. */
 export const citesAsText = (text: string): string =>
-  /\]\(<\?(?:drive|ask|job|change)=/.test(text)
+  /\]\(<\?(?:drive|ask|job|change)=/.test(text) && !webhookCardIn(text)
     ? text
         .replace(LIST, "")
         .replace(PRIVATE_OFFER, "")

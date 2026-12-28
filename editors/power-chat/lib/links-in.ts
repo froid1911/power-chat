@@ -10,6 +10,7 @@ import {
   piecesOf,
   textsOf,
 } from "./message-text.js";
+import { webhookCardIn } from "./webhook-card.js";
 import { drivePathOf } from "./push.js";
 
 /** More links than these in one message stay plain links. */
@@ -27,7 +28,12 @@ const linksOf = (pieces: Piece[]): string[] =>
  * do those in code, and in a web page that was pasted as it is.
  */
 export function linksIn(content: string): string[] {
-  if (!content.includes("://") || isWholePage(content)) return [];
+  if (
+    !content.includes("://") ||
+    isWholePage(content) ||
+    webhookCardIn(content)
+  )
+    return [];
   const found = partsOf(content).flatMap((part) =>
     "text" in part
       ? textsOf(blocksOf(part.text)).flatMap((text) => linksOf(piecesOf(text)))

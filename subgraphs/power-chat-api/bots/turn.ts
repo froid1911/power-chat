@@ -3,6 +3,7 @@
  * made so far. All that the AI gets to see goes through `note`, and nothing
  * gets there that isn't within reach at that moment.
  */
+import { withCardDetails } from "../../../editors/power-chat/lib/webhook-card.js";
 import { kindOf } from "../../../editors/power-chat/lib/file-kinds.js";
 import {
   type AttachmentDto,
@@ -343,11 +344,13 @@ export class Turn {
   ): Promise<string[]> {
     const readable = messages.filter((message) => this.mayRead(message, reach));
     for (const message of readable) this.idOf(message);
-    await this.learnLinks(
-      readable.map(({ content }) => content),
-      reach,
+    // A card contains only plain words. Its quotes cannot name app documents or chat messages.
+    const words = readable.map(({ content }) => withCardDetails(content));
+    const markdown = readable.map(({ content }, i) =>
+      words[i] === content ? content : "",
     );
-    const texts = await this.earlier(readable.map(({ content }) => content));
+    await this.learnLinks(markdown, reach);
+    const texts = await this.earlier(markdown);
     return readable.map((message, at) => {
       if (message.id !== this.of.question?.id) this.counted.add(message.id);
       const id = this.idOf(message);
@@ -361,7 +364,9 @@ export class Turn {
         from: this.fromOf(message),
         at: shortTime(message.createdAt),
         ...(replyTo ? { replyTo } : {}),
-        text: asReferences(texts[at], (one) => this.known.get(one)),
+        text: markdown[at]
+          ? asReferences(texts[at], (one) => this.known.get(one))
+          : words[at],
         ...(message.attachments.length > 0
           ? { files: message.attachments.map((f) => this.fileOf(message, f)) }
           : {}),

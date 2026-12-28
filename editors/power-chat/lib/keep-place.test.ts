@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { followsEnd, watchSizes } from "./keep-place.js";
+import {
+  cardAnchor,
+  inSight,
+  restoreRow,
+  followsEnd,
+  watchSizes,
+} from "./keep-place.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -47,4 +53,43 @@ describe("following the newest message", () => {
     expect(followsEnd({ fromEnd: 370, top: 1200 }, away)).toBe(false);
     expect(followsEnd({ fromEnd: 0, top: 1570 }, away)).toBe(true);
   });
+});
+
+it("anchors the row under the chevron while history grows above it", () => {
+  const list = {
+    scrollTop: 1000,
+    getBoundingClientRect: () => ({ top: 70 }),
+  } as unknown as HTMLElement;
+  let above = 500;
+  const row = {
+    id: "msg-m",
+    getBoundingClientRect: () => ({ top: above }),
+  } as unknown as HTMLElement;
+  const target = {
+    closest: () => ({ closest: () => row }),
+  } as unknown as Element;
+  const place = cardAnchor(list, target)!;
+  expect(place).toEqual({ id: "msg-m", offset: 430, card: true });
+  restoreRow(list, row, place.offset);
+  expect(list.scrollTop).toBe(1000);
+  above += 200;
+  restoreRow(list, row, place.offset);
+  expect(list.scrollTop).toBe(1200);
+  expect(
+    cardAnchor(list, { closest: () => null } as unknown as Element),
+  ).toBeNull();
+});
+
+it("brings a card that opens at the end into sight, line first", () => {
+  const list = { clientHeight: 600 } as HTMLElement;
+  const at = (height: number, offset: number) =>
+    inSight(
+      list,
+      { getBoundingClientRect: () => ({ height }) } as unknown as HTMLElement,
+      offset,
+    );
+  expect(at(300, 100)).toBe(100);
+  expect(at(300, 550)).toBe(292);
+  expect(at(900, 550)).toBe(8);
+  expect(at(900, -40)).toBe(-40);
 });

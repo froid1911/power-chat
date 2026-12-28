@@ -1,3 +1,5 @@
+import { webhookCardIn } from "../lib/webhook-card.js";
+import { WebhookCard } from "./WebhookCard.js";
 import { memo, useMemo, useRef, useState } from "react";
 import type { ChatMessage, Pin } from "../lib/api.js";
 import type { Work } from "../lib/bot-work.js";
@@ -177,6 +179,10 @@ export const MessageItem = memo(function MessageItem({
   const card = useMemo(
     () => (isBot(authorId) ? taskCardIn(message.content) : null),
     [authorId, message.content],
+  );
+  const update = useMemo(
+    () => (webhook ? webhookCardIn(message.content) : null),
+    [webhook, message.content],
   );
   const bigEmoji = isEmojiOnly(message.content);
   const gif = gifOf(message.content);
@@ -434,6 +440,8 @@ export const MessageItem = memo(function MessageItem({
           <CallNote id={message.id} content={message.content} own={own} />
         ) : gif ? (
           <GifEmbed url={gif} />
+        ) : update ? (
+          <WebhookCard card={update} />
         ) : card ? (
           <BotTaskCard
             card={card}

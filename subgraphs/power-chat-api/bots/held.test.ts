@@ -3,6 +3,7 @@
  * works, and what comes out. Once directly, once across a restart, and once
  * through a reply to the answer.
  */
+import { packCard } from "../../../editors/power-chat/lib/webhook-card.js";
 import { describe, expect, it } from "vitest";
 import { linksIn } from "../../../editors/power-chat/lib/links-in.js";
 import {
@@ -105,6 +106,30 @@ it("could do much more if a person asked", async () => {
   };
   await of.ask("general-id", "cleo", "@Fred what is new?");
   expect(of.posts.at(-1)?.content).toBe("Hello!");
+});
+
+it("reads the words behind See more in alerts and channel history", async () => {
+  const of = await setUp();
+  let history = "";
+  of.world.think = async ({ call }) => {
+    history = String(await call("read_messages"));
+    return said("Thanks");
+  };
+  await of.save();
+  await of.comeIn(
+    "hook1",
+    packCard({
+      line: ["Backup"],
+      facts: [{ name: "Status", value: ["Done"] }],
+      quotes: [{ name: "Comment", text: "Verified" }],
+    })!,
+  );
+  await of.later();
+  for (const text of [history, JSON.stringify(of.asked[0].turns)]) {
+    expect(text).toContain("Status: Done");
+    expect(text).toContain("Comment: Verified");
+    expect(text).not.toContain("power-chat-card");
+  }
 });
 
 describe("an alert that wants everything", () => {

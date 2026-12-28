@@ -1326,6 +1326,22 @@ curl -H 'X-Webhook-Token: the-secret' -d 'The backup is done' https://chat.examp
 curl -H 'content-type: application/json' -d '{"text": "**Backup** done"}' https://chat.example/webhooks/…
 ```
 
+For a short update with **See more**, send a `card` alongside `text` or `content`, or on its own. Only the plain words of the line can mention people. Its pieces and the values of facts are plain words, bold words (`{"strong":"Sam"}`), named links or colored marks. A link needs an HTTP or HTTPS address without credentials. For example
+
+```json
+{
+  "text": "Backup done",
+  "card": {
+    "line": [
+      "Backup ",
+      { "mark": "Done", "icon": "COMPLETED", "color": "#22c55e" }
+    ],
+    "facts": [{ "name": "Files", "value": ["42"] }],
+    "quotes": [{ "name": "Notes", "text": "Verified." }]
+  }
+}
+```
+
 With the signature **HMAC**, a header (`X-Signature`, unless you name another) holds the HMAC-SHA256 of the body with the secret, in hex. **Stripe** checks deliveries as Stripe signs them, but its events have no form of their own yet: without a `text` or `content` in them they are refused.
 
 **A bot can answer** what a webhook writes: see [When something arrives](#an-ai-answers) under jobs. Giving the webhook another address, channel, signature or owner makes that stand still until an administrator lets it go on.

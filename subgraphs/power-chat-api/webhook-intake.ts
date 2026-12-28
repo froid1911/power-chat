@@ -455,7 +455,7 @@ export abstract class Intake<H extends Hook> {
 
   private async write(
     id: string,
-    { kind, text, answers }: Reading & { is: "message" },
+    { kind, text, answers, fallback }: Reading & { is: "message" },
     { bytes, key, wait, isTest }: Coming,
   ): Promise<Outcome> {
     // As it is by now: it may have been paused while this waited.
@@ -485,6 +485,7 @@ export abstract class Intake<H extends Hook> {
         text,
         hook.mentions ? [] : await this.deps.people(hook.server_id, state),
         hook.mentions,
+        fallback,
       ),
       mayBeThere: key !== null,
     };

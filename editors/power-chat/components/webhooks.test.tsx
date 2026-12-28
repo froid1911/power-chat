@@ -1,4 +1,6 @@
 /** How webhooks look in the chat and in the settings, drawn without a browser. */
+import { packCard } from "../lib/webhook-card.js";
+import { markInk } from "./WebhookMark.js";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -19,6 +21,7 @@ vi.mock("@powerhousedao/reactor-browser", async (real) => ({
 vi.mock("./LinkPreviews.js", () => ({ LinkPreviews: () => null }));
 vi.mock("./MessageFiles.js", () => ({
   MessageFiles: () => null,
+  useSeen: () => [null, false],
   GifEmbed: () => null,
 }));
 const kept = new Map<string, string>();
@@ -73,6 +76,33 @@ const inChat = (shown: ChatMessage) =>
   );
 
 describe("a message from a webhook", () => {
+  it("opens details only for a webhook, with a native keyboard button", () => {
+    const content = packCard({
+      line: ["Backup done"],
+      facts: [{ name: "Files", value: ["42 files"] }],
+      quotes: [],
+    })!;
+    const html = inChat(message({ authorId: "webhook:w", content }));
+    expect(html).toMatch(
+      /<button[^>]+aria-expanded="false"[^>]+aria-label="See more about Backup done"/,
+    );
+    expect(html).toContain(
+      'id="' + /aria-controls="([^"]+)"/.exec(html)?.[1] + '"',
+    );
+    expect(html).not.toContain("42 files");
+    const typed = inChat(message({ content }));
+    expect(typed).not.toContain("See more");
+    expect(typed).toContain("42 files");
+    const alone = packCard({ line: ["Done"], facts: [], quotes: [] })!;
+    expect(
+      inChat(message({ authorId: "webhook:w", content: alone })),
+    ).not.toContain("See more");
+  });
+  it("keeps bright colors and lifts dark marks off the chat", () => {
+    expect(markInk("#22c55e")).toBe("#22c55e");
+    expect(markInk("#6b7280")).not.toBe("#6b7280");
+    expect(markInk("#000")).toBe(markInk("#000000"));
+  });
   it("has a badge, and opens no profile from the name or the picture", () => {
     const html = inChat(message({ authorId: "webhook:w1" }));
     expect(html).toContain(">Webhook</span>");
@@ -210,6 +240,7 @@ describe("the settings of a webhook", () => {
         />,
       );
     expect(guide(false)).not.toContain("very-secret");
+    expect(guide(false)).toContain("See more");
     expect(guide(true)).toContain("very-secret");
   });
   it("offer to take it over only when its maker is gone", () => {

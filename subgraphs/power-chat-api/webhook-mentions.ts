@@ -3,6 +3,10 @@
  * @everyone and @here, and mentions are found in several places by reading the text: so
  * the text itself is made harmless, once, before it is stored.
  */
+import {
+  webhookCardIn,
+  packCard,
+} from "../../editors/power-chat/lib/webhook-card.js";
 import { meansAll, meansThem } from "../../editors/power-chat/lib/mentions.js";
 import { mentionsIn } from "../../editors/power-chat/lib/message-text.js";
 import { MAX_MESSAGE_LENGTH } from "../../document-models/message-bucket/v1/modules/messages.js";
@@ -66,7 +70,16 @@ export function asMessage(
   text: string,
   people: readonly Person[],
   mentions: boolean,
+  fallback?: string,
 ): string {
+  const card = webhookCardIn(text);
+  if (card) {
+    if (mentions) return text;
+    const line = harmless(text.split("\n", 1)[0], people);
+    const packed = packCard(card, line);
+    if (packed) return packed;
+    text = fallback || line;
+  }
   let room = MAX_MESSAGE_LENGTH;
   for (;;) {
     // Cut first: what is left of a longer name could be someone's.

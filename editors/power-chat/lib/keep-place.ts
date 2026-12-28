@@ -28,3 +28,40 @@ export function followsEnd(
   if (now.fromEnd < NEAR_PX) return true;
   return before.followed && now.top >= before.top;
 }
+
+export function restoreRow(
+  list: HTMLElement,
+  row: HTMLElement,
+  offset: number,
+) {
+  const now =
+    row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  list.scrollTop += now - offset;
+}
+
+const EDGE_PX = 8;
+
+/**
+ * Where a row goes that somebody opened: it stays, unless what opened would be
+ * below the end of the list. Then it moves up, but its first line never leaves.
+ */
+export function inSight(list: HTMLElement, row: HTMLElement, offset: number) {
+  const { height } = row.getBoundingClientRect();
+  const highest = Math.max(EDGE_PX, list.clientHeight - height - EDGE_PX);
+  return Math.min(offset, highest);
+}
+
+/** A deliberate resize holds the clicked row, even at the end of the list. */
+export function cardAnchor(list: HTMLElement, target: Element) {
+  const row = target
+    .closest("[data-card-toggle]")
+    ?.closest<HTMLElement>("[data-message-id]");
+  return row
+    ? {
+        id: row.id,
+        card: true,
+        offset:
+          row.getBoundingClientRect().top - list.getBoundingClientRect().top,
+      }
+    : null;
+}

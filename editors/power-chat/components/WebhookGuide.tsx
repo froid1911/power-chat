@@ -122,6 +122,16 @@ export function WebhookGuide({
             put the signature in {header}.
           </Way>
         )}
+        <Way title="A card">
+          Send a line in plain words. Facts and quotes open under{" "}
+          <b>See more</b>. Keep <code>text</code> for chats that only read
+          Markdown.
+          <code className="mt-1 block break-words">
+            {
+              '{"text":"Backup done","card":{"line":["Backup done"],"facts":[{"name":"Files","value":["42"]}]}}'
+            }
+          </code>
+        </Way>
         <Way title="A script">
           {curl ? (
             <>

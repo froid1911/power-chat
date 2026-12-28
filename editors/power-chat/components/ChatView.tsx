@@ -24,7 +24,13 @@ import {
 } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
 import { count, dayKey, dayLabel, MeansSomeone } from "../lib/format.js";
-import { followsEnd, watchSizes } from "../lib/keep-place.js";
+import {
+  followsEnd,
+  watchSizes,
+  cardAnchor,
+  inSight,
+  restoreRow,
+} from "../lib/keep-place.js";
 import { emptyOnceGone } from "../lib/let-go.js";
 import { linkTo } from "../lib/links.js";
 import { whomNamesMean } from "../lib/mentions.js";
@@ -181,7 +187,9 @@ export function ChatView({
   const stick = useRef(true);
   /** How far down it was the last time it followed the newest message. */
   const followedTo = useRef(0);
-  const anchor = useRef<{ id: string; offset: number } | null>(null);
+  const anchor = useRef<{ id: string; offset: number; card?: boolean } | null>(
+    null,
+  );
   const router = useRouter();
   /** Back from a source in another app: where they had been in this chat. */
   const [left] = useState(() => {
@@ -303,9 +311,17 @@ export function ChatView({
     const a = anchor.current;
     const target = a && document.getElementById(a.id);
     if (!target) return;
-    const offset =
-      target.getBoundingClientRect().top - el.getBoundingClientRect().top;
-    el.scrollTop += offset - a.offset;
+    restoreRow(el, target, a.card ? inSight(el, target, a.offset) : a.offset);
+    // Folding the last card can bring the end back without a scroll event.
+    if (
+      a.card &&
+      !view.hasNewer &&
+      el.scrollHeight - el.scrollTop - el.clientHeight <= 1
+    ) {
+      stick.current = true;
+      followedTo.current = el.scrollTop;
+      setAtBottom(true);
+    }
   }, [view.hasNewer]);
 
   useLayoutEffect(() => {
@@ -910,6 +926,13 @@ export function ChatView({
           onScroll={onScroll}
           tabIndex={0}
           data-message-list
+          onClickCapture={(e) => {
+            const place = cardAnchor(e.currentTarget, e.target as Element);
+            if (!place) return;
+            stick.current = false;
+            anchor.current = place;
+            setAtBottom(false);
+          }}
           aria-label={`Messages in ${label}. Arrow keys pick a message, Enter opens its actions.`}
           onFocus={(e) => {
             if (e.target === e.currentTarget) setListFocused(true);

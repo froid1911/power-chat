@@ -4,8 +4,7 @@ import type { SearchResult } from "../lib/api.js";
 import { useChat, useMeetsBots } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
 import { number, stamp } from "../lib/format.js";
-import { plainText } from "../lib/message-text.js";
-import { anyOf, fromFound } from "../lib/found.js";
+import { anyOf, fromFound, searchWords } from "../lib/found.js";
 import { useNames } from "../lib/profiles.js";
 import type { ServerState } from "../lib/server.js";
 import { CloseIcon, HashIcon } from "./icons.js";
@@ -128,7 +127,7 @@ export function SearchPanel({
                   </span>
                   <span className="pc-message-text line-clamp-3 text-[14px] text-[var(--pc-text-2)]">
                     {highlight(
-                      fromFound(plainText(message.content), words),
+                      fromFound(searchWords(message.content, words), words),
                       words,
                     )}
                   </span>
