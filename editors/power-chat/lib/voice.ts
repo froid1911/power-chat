@@ -101,6 +101,8 @@ export type VoiceState = {
   cameraWarning: string | null;
   /** Why the microphone didn't turn on. */
   micProblem: string | null;
+  /** It was on in this call, or they don't want to be told that it's off. */
+  micUsed: boolean;
   /** Null while the microphone is off. */
   mic: MicReport | null;
   /** The browser holds the sound back until a click. */
@@ -139,6 +141,7 @@ const IDLE: VoiceState = {
   micWarning: null,
   cameraWarning: null,
   micProblem: null,
+  micUsed: false,
   mic: null,
   silenced: false,
   videos: [],
@@ -203,24 +206,23 @@ class Refused extends Error {
 export function micMessage(error: unknown): string {
   const name = (error as { name?: string } | null)?.name;
   if (name === "NotAllowedError" || name === "SecurityError") {
-    return "Nobody can hear you: the browser blocks the microphone. Allow it with the icon beside the web address, then try again.";
+    return "The browser blocks your microphone: allow it with the icon beside the web address, then unmute.";
   }
   if (name === "NotFoundError" || name === "OverconstrainedError") {
-    return "No microphone was found. Connect one, then unmute.";
+    return "No microphone was found: connect one, then unmute.";
   }
   if (name === "NotReadableError" || name === "AbortError") {
-    return "Another app is using the microphone. Close it, then unmute.";
+    return "Another app is using your microphone: close that app, then unmute.";
   }
-  return "The microphone couldn't be turned on. Try unmuting again.";
+  return "Your microphone couldn't be turned on: try unmuting again.";
 }
 
 /** What to tell someone whose camera didn't turn on. */
 function cameraMessage(error: unknown): string {
   return micMessage(error)
-    .replace("hear you", "see you")
     .replaceAll("microphone", "camera")
     .replace("then unmute", "then turn it on again")
-    .replace("Try unmuting again", "Try again");
+    .replace("try unmuting again", "try again");
 }
 
 /** Why a screen isn't shared; null for someone who changed their mind. */
@@ -549,7 +551,7 @@ export function createVoice({
           // Now that it may be used, the browser says what there is.
           void seeRoutes();
         }
-        if (on) set({ micProblem: null });
+        if (on) set({ micProblem: null, micUsed: true });
         if (live.localParticipant.isMicrophoneEnabled !== on) return;
       } catch (error) {
         if (room !== live) continue;
@@ -1904,6 +1906,7 @@ export function createVoice({
       standsBy = on;
       return applyMic();
     },
+    hideMicHint: () => set({ micUsed: true }),
     retry(kind: Medium) {
       if (
         !state.canTalk ||
@@ -1913,7 +1916,10 @@ export function createVoice({
         return;
       reset(kind);
       if (kind === "camera" && !wantsCamera) void setCamera(true);
-      else if (kind === "microphone" && state.micProblem)
+      else if (
+        kind === "microphone" &&
+        (state.micProblem || !enabled("microphone"))
+      )
         settings.set({ muted: false, deafened: false });
       else retryWatch?.(kind);
     },

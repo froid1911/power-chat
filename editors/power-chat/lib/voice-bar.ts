@@ -102,17 +102,23 @@ function render(): void {
     );
   }
   bar.append(button("Leave", plain, () => voice.leave()));
-  for (const { kind, text } of callWarnings(voice.get())) {
+  for (const { kind, title, text, action } of warnings()) {
     const line = document.createElement("div");
     line.setAttribute("role", "status");
     line.style.cssText =
-      "flex-basis:100%;padding:8px;background:#573918;color:white;border-radius:12px";
-    line.textContent = text;
-    if (kind)
+      "flex-basis:100%;padding:12px;background:#573918;color:white;border-radius:12px";
+    if (title) {
+      const head = document.createElement("strong");
+      head.style.cssText = "display:block;font-weight:600";
+      head.textContent = title;
+      line.append(head);
+    }
+    line.append(text);
+    if (kind && action)
       line.append(
         button(
-          "Try again",
-          "margin-left:8px;background:white;color:black",
+          action,
+          "display:block;width:100%;margin-top:8px;min-height:44px;background:white;color:black",
           () => voice.retry(kind),
         ),
       );
@@ -126,6 +132,12 @@ function render(): void {
     bar.append(line);
   }
   document.body.append(bar);
+}
+
+/** What went wrong. That the microphone is off is said in the call only. */
+function warnings() {
+  const { muted, deafened } = audioSettings.get();
+  return callWarnings(voice.get(), muted || deafened).filter((w) => !w.hint);
 }
 
 let last = "";
@@ -144,7 +156,7 @@ function update(): void {
     sound.routes,
     sound.route,
     sound.routeProblem,
-    callWarnings(voice.get()),
+    warnings(),
     !!target && open.has(target.serverId),
   ]);
   if (next === last) return;

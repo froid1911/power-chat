@@ -477,7 +477,9 @@ export function VoiceStage({
                 : joined && muted
                   ? call?.micHeld
                     ? "You're muted. The phone keeps the mic open for this speaker, but nothing is sent."
-                    : "Your mic is off."
+                    : call?.micUsed && !call.micProblem
+                      ? "Your mic is off."
+                      : null
                   : inTalk
                     ? null
                     : joined && voiceOptions.phone
@@ -625,7 +627,7 @@ export function VoiceStage({
             }}
           />
         )}
-        {joined && call && <CallWarnings call={call} />}
+        {joined && call && <CallWarnings call={call} hint />}
         {inTalk?.note}
         <div className="relative flex shrink-0 flex-wrap items-center justify-center gap-3 max-md:gap-2!">
           {joined && reacting && (

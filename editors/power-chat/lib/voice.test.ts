@@ -500,7 +500,7 @@ describe("a call", () => {
     expect(settings.get().muted).toBe(true);
     expect(voice.get()).toMatchObject({
       phase: "connected",
-      micProblem: expect.stringMatching(/blocks the microphone/) as string,
+      micProblem: expect.stringMatching(/blocks your microphone/) as string,
     });
     FakeRoom.micError = null;
     voice.retry("microphone");
@@ -1098,8 +1098,8 @@ describe("pictures in a call", () => {
       name: "NotAllowedError",
     });
     await voice.setCamera(true);
-    expect(voice.get().videoProblem).toMatch(/blocks the camera/);
-    expect(voice.get().cameraWarning).toContain("Nobody can see you");
+    expect(voice.get().videoProblem).toMatch(/blocks your camera/);
+    expect(voice.get().cameraWarning).toContain("blocks your camera");
     await voice.setScreen(true);
     expect(voice.get().videoProblem).toBeNull();
     FakeRoom.cameraError = null;
@@ -1249,7 +1249,9 @@ describe("a phone's two cameras", () => {
     FakeCamera.broken = ["user", "environment"];
     await voice.flipCamera();
     expect(voice.get().camera).toBe(false);
-    expect(voice.get().videoProblem).toMatch(/Another app is using the camera/);
+    expect(voice.get().videoProblem).toMatch(
+      /Another app is using your camera/,
+    );
   });
 
   it("let go when the call ended while they swapped", async () => {
@@ -1507,7 +1509,7 @@ it("tells apart why a microphone stays off", () => {
     micMessage(Object.assign(new Error(), { name }));
   expect(named("NotFoundError")).toMatch(/No microphone/);
   expect(named("NotReadableError")).toMatch(/Another app/);
-  expect(named("Whatever")).toMatch(/Try unmuting again/);
+  expect(named("Whatever")).toMatch(/try unmuting again/);
 });
 
 describe("call settings", () => {
