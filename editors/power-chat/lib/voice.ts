@@ -807,7 +807,7 @@ export function createVoice({
   };
 
   const backgroundProblem =
-    "Your camera is off because the background failed. Choose None or try again.";
+    "Your camera is off: the background couldn't be shown. Choose None under Background, or turn the camera on again.";
   const cameraOptions = () => ({
     resolution: resolution(options.get().quality),
     ...(options.get().camera && !flipped
