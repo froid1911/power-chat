@@ -1,4 +1,5 @@
 /** How webhooks look in the chat and in the settings, drawn without a browser. */
+import { shortTime } from "../lib/format.js";
 import { packCard } from "../lib/webhook-card.js";
 import { markInk } from "./WebhookMark.js";
 import type { ReactNode } from "react";
@@ -58,18 +59,21 @@ const message = (more: Partial<ChatMessage>): ChatMessage => ({
   attachments: [],
   ...more,
 });
-const inChat = (shown: ChatMessage) =>
+const inChat = (
+  shown: ChatMessage,
+  at: { grouped?: boolean; wide?: boolean } = {},
+) =>
   draw(
     <ShowProfile.Provider value={nothing}>
       <MessageItem
         message={shown}
-        grouped={false}
+        grouped={at.grouped ?? false}
         meId="0x2"
         who={{ name: "Ada" }}
         canModerate={false}
         highlighted={false}
         is24h
-        wide={false}
+        wide={at.wide ?? false}
         actions={{} as MessageActions}
       />
     </ShowProfile.Provider>,
@@ -97,6 +101,15 @@ describe("a message from a webhook", () => {
     expect(
       inChat(message({ authorId: "webhook:w", content: alone })),
     ).not.toContain("See more");
+  });
+  it("says when, also under another post of the same service", () => {
+    const content = packCard({ line: ["Done"], facts: [], quotes: [] })!;
+    const shown = message({ authorId: "webhook:w", content });
+    const time = shortTime(shown.createdAt, true);
+    const beside = inChat(shown, { grouped: true });
+    expect(beside).toMatch(new RegExp(`[" ]visible"[^>]*>${time}<`));
+    const inLine = inChat(shown, { grouped: true, wide: true });
+    expect(inLine).toContain(`>${time}<`);
   });
   it("keeps bright colors and lifts dark marks off the chat", () => {
     expect(markInk("#22c55e")).toBe("#22c55e");

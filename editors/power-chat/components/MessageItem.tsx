@@ -350,7 +350,7 @@ export const MessageItem = memo(function MessageItem({
         <div className="w-10 shrink-0">
           {grouped ? (
             <span
-              className={`block pt-[3px] text-right text-[11px] text-[var(--pc-text-3)] group-hover:visible! ${active ? "visible" : "invisible"}`}
+              className={`block pt-[3px] text-right text-[11px] text-[var(--pc-text-3)] group-hover:visible! ${active || update ? "visible" : "invisible"}`}
             >
               {shortTime(message.createdAt, is24h)}
             </span>
@@ -441,7 +441,13 @@ export const MessageItem = memo(function MessageItem({
         ) : gif ? (
           <GifEmbed url={gif} />
         ) : update ? (
-          <WebhookCard card={update} />
+          <WebhookCard
+            card={update}
+            when={stamp(message.createdAt, is24h)}
+            time={
+              wide && grouped ? shortTime(message.createdAt, is24h) : undefined
+            }
+          />
         ) : card ? (
           <BotTaskCard
             card={card}

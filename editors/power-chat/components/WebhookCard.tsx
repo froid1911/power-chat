@@ -44,26 +44,24 @@ const rank = ({ name }: { name: string }) => {
   return index < 0 ? order.length : index;
 };
 
-function Details({ card }: { card: Card }) {
+function Details({ card, when }: { card: Card; when: string }) {
   const { facts, quotes, open } = card;
   const description = ({ name }: { name: string }) =>
     Number(name.toLowerCase() === "description");
   return (
     <div className="my-2 w-full max-w-[560px] space-y-3 rounded-xl border border-[var(--pc-raised)] bg-[var(--pc-side)] p-4 text-[14px] leading-[1.55]">
-      {!!facts.length && (
-        <dl className="grid grid-cols-[minmax(0,32%)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 sm:grid-cols-[7rem_minmax(0,1fr)]">
-          {[...facts]
-            .sort((a, b) => rank(a) - rank(b))
-            .map(({ name, value }, i) => (
-              <Fragment key={i}>
-                <dt className="text-[12.5px] text-[var(--pc-text-2)]">
-                  {name}
-                </dt>
-                <dd>{pieces(value)}</dd>
-              </Fragment>
-            ))}
-        </dl>
-      )}
+      <dl className="grid grid-cols-[minmax(0,32%)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 sm:grid-cols-[7rem_minmax(0,1fr)]">
+        {[...facts]
+          .sort((a, b) => rank(a) - rank(b))
+          .map(({ name, value }, i) => (
+            <Fragment key={i}>
+              <dt className="text-[12.5px] text-[var(--pc-text-2)]">{name}</dt>
+              <dd>{pieces(value)}</dd>
+            </Fragment>
+          ))}
+        <dt className="text-[12.5px] text-[var(--pc-text-2)]">When</dt>
+        <dd>{when}</dd>
+      </dl>
       {[...quotes]
         .sort((a, b) => description(a) - description(b))
         .map(({ name, text }, i) => (
@@ -83,7 +81,17 @@ function Details({ card }: { card: Card }) {
   );
 }
 
-export function WebhookCard({ card }: { card: Card }) {
+export function WebhookCard({
+  card,
+  when,
+  time,
+}: {
+  card: Card;
+  /** Its date and time, among the details. */
+  when: string;
+  /** Said in the line, where nothing else around it does. */
+  time?: string;
+}) {
   const [expanded, setExpanded] = useState(false);
   const id = useId();
   const label = expanded ? "See less" : "See more";
@@ -125,10 +133,15 @@ export function WebhookCard({ card }: { card: Card }) {
             </button>
           </>
         )}
+        {time && (
+          <span className="ml-1.5 text-[11.5px] whitespace-nowrap text-[var(--pc-text-3)]">
+            {time}
+          </span>
+        )}
       </span>
       {more && (
         <div id={id} hidden={!expanded}>
-          {expanded && <Details card={card} />}
+          {expanded && <Details card={card} when={when} />}
         </div>
       )}
     </div>
