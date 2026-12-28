@@ -71,6 +71,7 @@ export class Routes {
             ctx.params.fileId,
             ctx.user?.address,
             new URL(request.url).searchParams.get("viewer") ?? "",
+            request.headers.get("range"),
           ),
       );
       this.routes.push(route);

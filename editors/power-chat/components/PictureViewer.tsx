@@ -9,9 +9,12 @@ import {
   useRef,
   useState,
 } from "react";
+import { kindOf } from "../lib/file-kinds.js";
 import { isHandheld } from "../lib/active.js";
 import type { ChatMessage } from "../lib/api.js";
+import { useChat } from "../lib/chat.js";
 import {
+  cachedStill,
   formatBytes,
   holdFile,
   isRisky,
@@ -30,6 +33,7 @@ import {
   STEP,
 } from "../lib/picture-stage.js";
 import { useNames } from "../lib/profiles.js";
+import { stillKey } from "../lib/stills.js";
 import { keyOf, type Viewed } from "../lib/viewed.js";
 import { deepest, fitWhole, type Size, turned } from "../lib/zoom.js";
 import { ChevronIcon, CloseIcon, MinusIcon, PlusIcon } from "./icons.js";
@@ -73,6 +77,7 @@ export function PictureViewer({
   onReply: ((message: ChatMessage) => void) | null;
 }) {
   const { message, file } = pictures[at];
+  const video = kindOf(file) === "video";
   const key = keyOf(pictures[at]);
   const nameOf = useNames();
   const narrow = useNarrow();
@@ -134,10 +139,11 @@ export function PictureViewer({
   useLayoutEffect(() => {
     drawn.current = {
       scene,
+      video,
       scale,
       onClose,
       onGo: (step) => onMove(pictures[at + step]),
-      onTap: () => setBars((on) => !on),
+      onTap: () => !video && setBars((on) => !on),
       onZoom: (zoom) => !touch && setZoom(zoom),
     };
   });
@@ -201,7 +207,7 @@ export function PictureViewer({
   );
   const tools = (
     <>
-      {!touch && (
+      {!touch && !video && (
         <ZoomTools
           zoom={zoom}
           most={deepest(scene)}
@@ -215,17 +221,21 @@ export function PictureViewer({
         risky={risky}
         touch={touch}
         onDownload={() => (risky ? setAsking(true) : save())}
-        onTurn={() => {
-          setTurns((all) => ({ ...all, [key]: (all[key] ?? 0) + 90 }));
-          stage.current?.zoomTo(1);
-        }}
+        onTurn={
+          video
+            ? null
+            : () => {
+                setTurns((all) => ({ ...all, [key]: (all[key] ?? 0) + 90 }));
+                stage.current?.zoomTo(1);
+              }
+        }
         onReply={onReply && (() => onReply(message))}
         onSay={say}
       />
     </>
   );
-  const aid = touch ? AID : "bg-black/70";
-  const bar = `absolute inset-x-0 z-10 bg-[#0b0910]/85 px-[max(10px,env(safe-area-inset-left),env(safe-area-inset-right))] transition-opacity duration-200 ${bars ? "" : "pointer-events-none opacity-0"}`;
+  const aid = touch && !video ? AID : "bg-black/70";
+  const bar = `absolute inset-x-0 z-10 bg-[#0b0910]/85 px-[max(10px,env(safe-area-inset-left),env(safe-area-inset-right))] transition-opacity duration-200 ${bars || video ? "" : "pointer-events-none opacity-0"}`;
 
   return (
     <div
@@ -250,6 +260,7 @@ export function PictureViewer({
               viewed={viewed}
               aside={i - Math.min(at, 1)}
               layout={layoutOf(viewed)}
+              edges={edges}
               zoomed={zoom > 1}
               onSize={(size) =>
                 setSizes((all) => ({ ...all, [keyOf(viewed)]: size }))
@@ -301,25 +312,29 @@ export function PictureViewer({
         </div>
         {several && (
           <>
-            <Tool
-              label="Previous picture"
-              disabled={!scene.before}
-              onClick={() => stage.current?.go(-1)}
-              className={`absolute top-1/2 left-2 z-10 -mt-6 ${aid}`}
-            >
-              <ChevronIcon size={26} className="rotate-90" />
-            </Tool>
-            <Tool
-              label="Next picture"
-              disabled={!scene.after}
-              onClick={() => stage.current?.go(1)}
-              className={`absolute top-1/2 right-2 z-10 -mt-6 ${aid}`}
-            >
-              <ChevronIcon size={26} className="-rotate-90" />
-            </Tool>
+            {(!video || scene.before) && (
+              <Tool
+                label="Previous attachment"
+                disabled={!scene.before}
+                onClick={() => stage.current?.go(-1)}
+                className={`absolute top-1/2 left-2 z-10 -mt-6 ${aid}`}
+              >
+                <ChevronIcon size={26} className="rotate-90" />
+              </Tool>
+            )}
+            {(!video || scene.after) && (
+              <Tool
+                label="Next attachment"
+                disabled={!scene.after}
+                onClick={() => stage.current?.go(1)}
+                className={`absolute top-1/2 right-2 z-10 -mt-6 ${aid}`}
+              >
+                <ChevronIcon size={26} className="-rotate-90" />
+              </Tool>
+            )}
           </>
         )}
-        {touch && (
+        {touch && !video && (
           <>
             <Tool
               label="Zoom out"
@@ -393,6 +408,7 @@ function Slide({
   viewed: { message, file },
   aside,
   layout: { flat, scale, turn },
+  edges,
   zoomed,
   onSize,
 }: {
@@ -400,10 +416,24 @@ function Slide({
   /** 0 in the middle, -1 for the one before, and 1 for the next. */
   aside: number;
   layout: { flat: Size; scale: number; turn: number };
+  edges: { top: number; bottom: number };
   zoomed: boolean;
   onSize: (size: Size) => void;
 }) {
-  const { url, error } = useFile(message, file, true);
+  const video = kindOf(file) === "video";
+  const { url, error } = useFile(message, file, !video || !aside);
+  const { api, features } = useChat();
+  const path = features?.filesPath;
+  // What the chat showed of it stands here until all of it has arrived.
+  const still =
+    video && path
+      ? cachedStill(stillKey(api.fileUrl(path, message.id, file.id), file))
+      : undefined;
+  const player = useRef<HTMLVideoElement>(null);
+  useLayoutEffect(() => {
+    const current = player.current;
+    return () => current?.pause();
+  }, [url, aside]);
   const [broken, setBroken] = useState(false);
   useEffect(() => holdFile(file.ref), [file.ref]);
   const place = aside
@@ -418,7 +448,7 @@ function Slide({
       transform: `${place} rotate(${turn}deg)`,
     },
   };
-  const problem = error ?? (broken ? "This picture can't be shown." : null);
+  const problem = error ?? (broken ? "This file can't be shown." : null);
   return (
     <div
       aria-hidden={aside !== 0}
@@ -427,7 +457,40 @@ function Slide({
         transform: `translateX(calc(${aside * 100}% + ${aside * GAP}px))`,
       }}
     >
-      {url && !broken ? (
+      {video && aside ? null : url && !broken && video ? (
+        <div
+          className="absolute inset-x-0 flex items-center justify-center"
+          style={{ top: edges.top, bottom: edges.bottom }}
+        >
+          <video
+            ref={player}
+            src={url}
+            aria-label={file.fileName}
+            controls
+            autoPlay
+            playsInline
+            className="max-h-full w-full object-contain"
+            onError={() => setBroken(true)}
+          />
+        </div>
+      ) : video && !problem ? (
+        <div
+          role="status"
+          className="absolute inset-x-0 flex items-center justify-center"
+          style={{ top: edges.top, bottom: edges.bottom }}
+        >
+          {still && (
+            <img
+              src={still.url}
+              alt=""
+              className="absolute inset-0 h-full w-full object-contain opacity-60"
+            />
+          )}
+          <span className="relative rounded-full bg-black/80 px-4 py-2 text-[14px] text-white">
+            Loading the video…
+          </span>
+        </div>
+      ) : url && !broken ? (
         <img
           {...look}
           src={url}

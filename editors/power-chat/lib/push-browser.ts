@@ -10,6 +10,7 @@ import {
 } from "@powerhousedao/reactor-browser";
 import { useEffect, useSyncExternalStore } from "react";
 import type { ChatApi } from "./api.js";
+import { forgetStills } from "./stills.js";
 import { isShown, takeDown } from "./notices.js";
 import {
   createPushDevice,
@@ -60,6 +61,7 @@ export function usePushSignOut(): void {
     }
     if (status !== "initial" && status !== "not-authorized") return;
     const timer = setTimeout(() => {
+      forgetStills();
       void pushDevice.signedOut().catch(() => {});
     }, SIGNED_OUT_AFTER_MS);
     return () => clearTimeout(timer);

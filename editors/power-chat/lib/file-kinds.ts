@@ -3,7 +3,7 @@
  * call a `.ts` file a video, and most source code nothing at all.
  */
 import type { Attachment } from "./api.js";
-import { extensionOf } from "./files.js";
+import { extensionOf, isAudio } from "./files.js";
 
 /** `old` are the Office formats from before 2007, which nothing here reads. */
 export type FileKind =
@@ -94,6 +94,12 @@ export function kindOf({ fileName, mimeType }: Named): FileKind | null {
   if (PLAIN_NAME.test(fileName)) return "text";
   const type = mimeType.toLowerCase().split(";")[0].trim();
   return BY_TYPE.find(([types]) => types.test(type))?.[1] ?? null;
+}
+
+export function inGallery(file: Named) {
+  const kind = kindOf(file);
+  // WebM and MP4 can carry sound alone.
+  return kind === "picture" || (kind === "video" && !isAudio(file.mimeType));
 }
 
 /** Larger files are only for downloading: a phone has no room for more. */

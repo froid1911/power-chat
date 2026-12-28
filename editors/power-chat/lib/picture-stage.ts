@@ -28,6 +28,7 @@ const EDGE = 24;
 /** The viewer as it was drawn last. */
 export type Drawn = {
   scene: Scene;
+  video: boolean;
   /** A turned picture is laid out as if it weren't, and scaled by this. */
   scale: number;
   /** To the next picture, 1, or the one before, -1. */
@@ -112,7 +113,10 @@ export function runStage(
     at: Point = WHOLE,
     from = place,
     glide = true,
-  ) => show(settled(zoomAt(from, zoom, at), drawn().scene, at), glide);
+  ) => {
+    if (!drawn().video)
+      show(settled(zoomAt(from, zoom, at), drawn().scene, at), glide);
+  };
   const zoomBy = (by: number) => zoomTo(place.zoom * by);
   const closer = (at: Point) =>
     zoomTo(place.zoom > 1 ? 1 : closeUp(drawn().scene), at);
@@ -169,6 +173,7 @@ export function runStage(
   surface.addEventListener(
     "touchstart",
     (e) => {
+      if (e.target instanceof HTMLVideoElement) return;
       const { x } = spotOf(e.touches[0]);
       const edge = drawn().scene.screen.width / 2 - EDGE;
       if (e.touches.length > 1 || Math.abs(x) < edge) e.preventDefault();
@@ -179,7 +184,8 @@ export function runStage(
   surface.addEventListener(
     "pointerdown",
     (e) => {
-      if (e.button !== 0 || leaving) return;
+      if (e.target instanceof HTMLVideoElement || e.button !== 0 || leaving)
+        return;
       mouse = e.pointerType === "mouse";
       onPicture = !!(e.target as Element).closest("[data-shown]");
       clicked = undefined;
@@ -202,7 +208,13 @@ export function runStage(
     { signal },
   );
   surface.addEventListener("pointercancel", () => fingers.cancel(), { signal });
-  surface.addEventListener("click", () => clicked?.(), { signal });
+  surface.addEventListener(
+    "click",
+    (e) => {
+      if (!(e.target instanceof HTMLVideoElement)) clicked?.();
+    },
+    { signal },
+  );
 
   view.addEventListener(
     "wheel",
@@ -251,6 +263,7 @@ export function runStage(
       // A question over the picture has its own keys.
       const question = view.querySelector<HTMLElement>("[role=dialog]");
       if (e.key === "Tab") return stayIn(question ?? view, e);
+      if (e.target instanceof HTMLVideoElement && e.key !== "Escape") return;
       const act = keys[e.key];
       if (question || !act) return;
       e.preventDefault();
@@ -289,7 +302,9 @@ export function runStage(
 /** Tab goes round within a dialog, rather than on into the chat behind it. */
 function stayIn(dialog: HTMLElement, e: KeyboardEvent): void {
   const stops = [
-    ...dialog.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]"),
+    ...dialog.querySelectorAll<HTMLElement>(
+      "button:not(:disabled), a[href], video[controls]",
+    ),
   ];
   const at = stops.indexOf(document.activeElement as HTMLElement);
   const last = e.shiftKey ? 0 : stops.length - 1;

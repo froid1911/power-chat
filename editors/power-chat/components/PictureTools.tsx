@@ -110,7 +110,7 @@ export function PictureTools({
   /** On a phone or a tablet. */
   touch: boolean;
   onDownload: () => void;
-  onTurn: () => void;
+  onTurn: (() => void) | null;
   /** Null where the person looking can't write. */
   onReply: (() => void) | null;
   /** Tells them how it went. */
@@ -143,7 +143,7 @@ export function PictureTools({
       <Tool label="Download" disabled={!own} onClick={onDownload}>
         <DownloadIcon size={23} />
       </Tool>
-      {copies && (
+      {onTurn && copies && (
         <Tool
           label="Copy picture"
           disabled={!own}
@@ -158,9 +158,11 @@ export function PictureTools({
           <CopyIcon size={22} />
         </Tool>
       )}
-      <Tool label="Rotate" onClick={onTurn}>
-        <RotateIcon size={22} />
-      </Tool>
+      {onTurn && (
+        <Tool label="Rotate" onClick={onTurn}>
+          <RotateIcon size={22} />
+        </Tool>
+      )}
       {onReply && (
         <Tool label="Reply" onClick={onReply}>
           <ReplyIcon size={23} />

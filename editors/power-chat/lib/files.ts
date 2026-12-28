@@ -109,7 +109,8 @@ export function filesLabel(files: Pick<Attachment, "fileName">[]): string {
 /** Of what nobody looks at, the latest are kept, up to so many bytes. */
 const MAX_BYTES = 96 * 1024 * 1024;
 const MAX_URLS = 120;
-type Loaded = { url: Promise<string>; bytes: number };
+export type Still = { url: string; seconds: number };
+type Loaded = { url: Promise<string>; bytes: number; still?: Still };
 const urls = new Map<string, Loaded>();
 /** Files someone looks at right now, and in how many places. */
 const held = new Map<string, number>();
@@ -123,7 +124,8 @@ function tidy(): void {
     if (held.has(ref)) continue;
     urls.delete(ref);
     bytes -= file.bytes;
-    void file.url.then((u) => URL.revokeObjectURL(u)).catch(() => undefined);
+    if (!file.still)
+      void file.url.then((u) => URL.revokeObjectURL(u)).catch(() => undefined);
   }
 }
 
@@ -132,6 +134,25 @@ function keep(ref: string, file: Loaded): Promise<string> {
   urls.set(ref, file);
   tidy();
   return file.url;
+}
+
+/** Stills share the files' limits. Their data URLs need no revocation. */
+export function cachedStill(key: string) {
+  const file = urls.get(key);
+  if (file?.still) void keep(key, file);
+  return file?.still;
+}
+
+export function keepStill(key: string, still: Still) {
+  void keep(key, {
+    url: Promise.resolve(still.url),
+    bytes: still.url.length,
+    still,
+  });
+}
+
+export function clearStills() {
+  for (const [key, file] of urls) if (file.still) urls.delete(key);
 }
 
 /** Keeps a file's URL good until the returned call, whatever else loads. */
@@ -156,6 +177,8 @@ export function seedFileUrl(ref: string, objectUrl: string): void {
 export function fileUrl(
   ref: string,
   load: () => Promise<Blob>,
+  display: (blob: Blob) => string | Promise<string> = (blob) =>
+    URL.createObjectURL(blob),
 ): Promise<string> {
   const known = urls.get(ref);
   if (known) return keep(ref, known);
@@ -163,7 +186,7 @@ export function fileUrl(
     bytes: 0,
     url: load().then((blob) => {
       file.bytes = blob.size;
-      return URL.createObjectURL(blob);
+      return display(blob);
     }),
   };
   // A failed load is forgotten, so the next look tries again.

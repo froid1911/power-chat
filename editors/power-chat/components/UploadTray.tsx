@@ -158,7 +158,9 @@ export function UploadTray({
                 />
               ) : item.previewUrl && isVideo(item.type) ? (
                 <video
-                  src={item.previewUrl}
+                  src={`${item.previewUrl}#t=0.5`}
+                  preload="metadata"
+                  playsInline
                   muted
                   className="h-full w-full object-cover"
                 />

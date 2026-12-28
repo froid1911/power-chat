@@ -2,6 +2,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Attachment, ChatMessage } from "../lib/api.js";
 
+import type { PendingUpload } from "../lib/uploads.js";
+import { UploadTray } from "./UploadTray.js";
+
 const has = vi.hoisted(() => {
   vi.stubGlobal("window", { addEventListener: () => undefined });
   return { mouse: true };
@@ -10,7 +13,9 @@ vi.mock("../lib/narrow.js", async (original) => ({
   ...(await original<object>()),
   usePoints: () => has.mouse,
 }));
-vi.mock("../lib/chat.js", () => ({ useChat: () => ({ api: {} }) }));
+vi.mock("../lib/chat.js", () => ({
+  useChat: () => ({ api: {}, features: { filesPath: "/files" } }),
+}));
 const { FileBox } = await import("./FileBox.js");
 const { FileControls } = await import("./FileControls.js");
 const { FileMenu } = await import("./FileMenu.js");
@@ -55,7 +60,44 @@ describe("how wide a file is in a message", () => {
   it("is a small card, or a picture's own size, for all others", () => {
     for (const one of [file("a.pdf"), file("a.docx"), file("a.zip")])
       expect(drawn(one), one.fileName).toContain("w-[360px]");
-    expect(drawn(file("a.png", "image/png"))).toContain("width:400px");
+    expect(drawn(file("a.png", "image/png"))).toContain("width:320px");
+  });
+
+  it("reserves room before looking for a frame, without an inline player", () => {
+    const wide = drawn({ ...file("clip.mp4"), width: null, height: null });
+    expect(wide).toContain("width:320px");
+    expect(wide).toContain("aspect-ratio:1.777");
+    expect(wide).toContain('aria-haspopup="dialog"');
+    expect(wide).not.toContain("<video");
+    expect(drawn({ ...file("clip.mov"), width: 1080, height: 1920 })).toContain(
+      "width:158px",
+    );
+    expect(drawn(file("photo.heic"))).toContain("width:320px");
+    expect(
+      drawn({ ...file("photo.jpg"), width: 1080, height: 1920 }),
+    ).toContain("width:135px");
+  });
+  it("asks the phone for a frame in the upload tray", () => {
+    const item = {
+      key: "v",
+      name: "video.mp4",
+      type: "video/mp4",
+      previewUrl: "blob:clip",
+      size: 500,
+      status: "done",
+    } as PendingUpload;
+    const noop = () => {};
+    const html = renderToStaticMarkup(
+      <UploadTray
+        items={[item]}
+        onRemove={noop}
+        onChoose={noop}
+        onSendAsIs={noop}
+      />,
+    );
+    expect(html).toContain("blob:clip#t=");
+    expect(html).toContain('preload="metadata"');
+    expect(html.toLowerCase()).toContain("playsinline");
   });
 });
 

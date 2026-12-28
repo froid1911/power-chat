@@ -1795,18 +1795,47 @@ export class ChatApi {
     messageId: string,
     fileId: string,
     signal?: AbortSignal,
+    part?: { start: number; end: number; size: number },
   ): Promise<Blob> {
     const url = this.fileUrl(filesPath, messageId, fileId);
     for (let attempt = 0; ; attempt++) {
       const response = await fetch(url, {
-        headers: await authorization(),
+        headers: {
+          ...(await authorization()),
+          ...(part && { range: `bytes=${part.start}-${part.end - 1}` }),
+        },
+        cache: part ? "no-store" : "default",
         signal,
       });
+      if (part && response.ok) {
+        const { start, end, size } = part;
+        if (
+          response.status !== 206 ||
+          response.headers.get("content-range") !==
+            `bytes ${start}-${end - 1}/${size}`
+        ) {
+          // Older servers answer with the whole movie. Never read that body.
+          await response.body?.cancel();
+          throw new ChatApiError("File ranges aren't available.");
+        }
+      }
       if (response.ok) return response.blob();
       if (response.status === 409 && attempt < 6) {
-        await new Promise((resolve) =>
-          setTimeout(resolve, 1500 * (attempt + 1)),
-        );
+        await new Promise<void>((resolve, reject) => {
+          const cancel = () => {
+            clearTimeout(timer);
+            reject(signal?.reason);
+          };
+          const timer = setTimeout(
+            () => {
+              signal?.removeEventListener("abort", cancel);
+              resolve();
+            },
+            1500 * (attempt + 1),
+          );
+          if (signal?.aborted) cancel();
+          else signal?.addEventListener("abort", cancel, { once: true });
+        });
         continue;
       }
       throw new ChatApiError(

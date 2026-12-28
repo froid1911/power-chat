@@ -1,18 +1,18 @@
-/** Which pictures an opened one stands among. */
+/** Pictures and videos in the shared viewer. */
 import type { Attachment, ChatMessage } from "./api.js";
-import { isImage } from "./files.js";
+import { inGallery } from "./file-kinds.js";
 
 export type Viewed = { message: ChatMessage; file: Attachment };
 
 export const keyOf = ({ message, file }: Viewed) => `${message.id}/${file.id}`;
 
-/** The pictures people sent, in the order of their messages. */
+/** The pictures and videos people sent, in the order of their messages. */
 export const picturesOf = (messages: ChatMessage[]): Viewed[] =>
   messages.flatMap((message) =>
     message.deleted
       ? []
       : message.attachments
-          .filter((file) => isImage(file.mimeType))
+          .filter(inGallery)
           .map((file) => ({ message, file })),
   );
 

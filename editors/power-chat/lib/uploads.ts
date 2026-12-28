@@ -72,6 +72,28 @@ function imageSize(
   });
 }
 
+/** The size of a video as it plays, or null where the browser can't tell soon. */
+function videoSize(
+  url: string,
+): Promise<{ width: number; height: number } | null> {
+  return new Promise((resolve) => {
+    const video = document.createElement("video");
+    const done = () => {
+      clearTimeout(timer);
+      const { videoWidth: width, videoHeight: height } = video;
+      video.removeAttribute("src");
+      video.load();
+      resolve(width && height ? { width, height } : null);
+    };
+    const timer = setTimeout(done, 4000);
+    video.onloadedmetadata = done;
+    video.onerror = done;
+    video.preload = "metadata";
+    video.muted = true;
+    video.src = url;
+  });
+}
+
 /** Switchboard refuses a file without a media type. */
 const typed = (file: File): File =>
   file.type
@@ -190,7 +212,9 @@ export function useUploads(
       try {
         const image = isImage(file.type);
         const previewUrl = image || isVideo(file.type) ? show(key, file) : null;
-        const size = image && previewUrl ? await imageSize(previewUrl) : null;
+        const size = previewUrl
+          ? await (image ? imageSize : videoSize)(previewUrl)
+          : null;
         const prepared = await client.preprocess(file, {
           documentId: serverId,
         });

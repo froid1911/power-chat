@@ -46,3 +46,27 @@ describe("the pictures around an opened one", () => {
     expect(picturesAround([], a)).toEqual({ pictures: [a], at: 0 });
   });
 });
+
+it("keeps videos, drawings and phone photos in attachment order, even with misleading types", () => {
+  const mixed = message("1", []);
+  mixed.attachments = [
+    "a.png",
+    "b.mp4",
+    "c.HEIC",
+    "d.svg",
+    "e.heif",
+    "f.mp3",
+  ].map((id) => ({ ...file(id, ""), fileName: id }));
+  mixed.attachments[0].mimeType = "text/plain";
+  mixed.attachments.push({
+    ...file("voice", "audio/webm"),
+    fileName: "voice.webm",
+  });
+  expect(picturesOf([mixed]).map(keyOf)).toEqual([
+    "1/a.png",
+    "1/b.mp4",
+    "1/c.HEIC",
+    "1/d.svg",
+    "1/e.heif",
+  ]);
+});

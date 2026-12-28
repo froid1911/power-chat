@@ -10,7 +10,13 @@ import {
 import { type Attachment, ChatApiError, type ChatMessage } from "../lib/api.js";
 import { useChat } from "../lib/chat.js";
 import { OpenFile, useBytes } from "../lib/file-bytes.js";
-import { canOpen, kindOf, showsInside } from "../lib/file-kinds.js";
+import {
+  canOpen,
+  inGallery,
+  kindOf,
+  showsInside,
+  typeToDraw,
+} from "../lib/file-kinds.js";
 import { roomFor, useFold } from "../lib/file-room.js";
 import {
   extensionOf,
@@ -19,12 +25,13 @@ import {
   formatBytes,
   holdFile,
   isAudio,
-  isImage,
   isRisky,
-  isVideo,
   saveBlob,
+  type Still,
 } from "../lib/files.js";
 import { toTake } from "../lib/page-theme.js";
+import { clock } from "../lib/recordings.js";
+import { stillFor, stillKey } from "../lib/stills.js";
 import type { FileBox } from "./FileBox.js";
 import { DownloadIcon, ExpandIcon, FileIcon, PlayIcon } from "./icons.js";
 import { GhostButton, IconButton, Modal, PrimaryButton } from "./ui.js";
@@ -82,6 +89,24 @@ export function useNear<T extends Element>() {
   return [ref, near] as const;
 }
 
+async function displayUrl(blob: Blob, file: Attachment) {
+  const type = typeToDraw(file);
+  const typed = blob.slice(0, blob.size, type);
+  if (type !== "image/svg+xml") return URL.createObjectURL(typed);
+  // As in FileDialog, check the drawing first and keep it off the app's origin.
+  const { readFile } = await import("../lib/file-reader.js");
+  await readFile(
+    { file: blob, name: file.fileName, as: "drawing" },
+    { first: true },
+  );
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(typed);
+  });
+}
+
 /** The object URL of a file once it should load, with its state. */
 export function useFile(
   message: ChatMessage,
@@ -100,8 +125,14 @@ export function useFile(
     let live = true;
     const path = features.filesPath;
     // Its bytes stay while it shows, whatever else loads.
-    const letGo = holdFile(file.ref);
-    fileUrl(file.ref, () => api.fetchFile(path, message.id, file.id))
+    const key =
+      typeToDraw(file) === "image/svg+xml" ? `drawing:${file.ref}` : file.ref;
+    const letGo = holdFile(key);
+    fileUrl(
+      key,
+      () => api.fetchFile(path, message.id, file.id),
+      (blob) => displayUrl(blob, file),
+    )
       .then((url) => live && setState({ of, url }))
       .catch((e: Error) => {
         // Without a connection, a browser has only its own words for it.
@@ -154,7 +185,7 @@ export function useDownload(
 
 /** The size of a picture on its own, which keeps its shape on a narrow screen. */
 function ownShape(file: Attachment) {
-  const { width, height } = fitBox(file.width, file.height, 400, 320);
+  const { width, height } = fitBox(file.width, file.height, 320, 240);
   return { width, aspectRatio: width / height };
 }
 
@@ -169,7 +200,9 @@ function Picture({
 }) {
   const open = useContext(OpenPicture);
   const [ref, near] = useNear<HTMLButtonElement>();
-  const { url, error } = useFile(message, file, near);
+  const [broken, setBroken] = useState(false);
+  const { url, error } = useFile(message, file, near && !broken);
+  if (broken || error) return <OtherFile message={message} file={file} />;
   return (
     <button
       ref={ref}
@@ -183,45 +216,124 @@ function Picture({
       {url ? (
         <img
           src={url}
+          onError={() => setBroken(true)}
           alt={file.fileName}
-          className="h-full w-full object-cover transition group-hover/pic:brightness-110!"
+          className={`h-full w-full ${size.height ? "object-cover" : "object-contain"} transition group-hover/pic:brightness-110!`}
           draggable={false}
         />
       ) : (
-        <span
-          className={`absolute inset-0 flex items-center justify-center text-[12.5px] text-[var(--pc-text-3)] ${near && !error ? "pc-shimmer" : ""}`}
-        >
-          {error ?? ""}
-        </span>
+        <span className={`absolute inset-0 ${near ? "pc-shimmer" : ""}`} />
       )}
     </button>
+  );
+}
+
+function Video({ message, file }: { message: ChatMessage; file: Attachment }) {
+  const open = useContext(OpenPicture);
+  const { api, features } = useChat();
+  const path = features?.filesPath;
+  const [ref, near] = useNear<HTMLDivElement>();
+  const [still, setStill] = useState<Still | null | undefined>(undefined);
+  const { width, height, sizeBytes: size, id, ref: content } = file;
+  const messageId = message.id;
+  useEffect(() => {
+    if (!near || !path) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const key = stillKey(api.fileUrl(path, messageId, id), { ref: content });
+    const release = holdFile(key);
+    stillFor(key, signal, async (stop) => {
+      const { videoFrame } = await import("../lib/video-frame.js");
+      return videoFrame(
+        size,
+        (start, end) =>
+          api.fetchFile(path, messageId, id, stop, { start, end, size }),
+        stop,
+      );
+    }).then(
+      (frame) => {
+        if (!signal.aborted) setStill(frame);
+      },
+      () => {
+        if (!signal.aborted) setStill(null);
+      },
+    );
+    return () => {
+      controller.abort();
+      release();
+      setStill((previous) => (previous === null ? null : undefined));
+    };
+  }, [api, path, messageId, id, content, size, near]);
+  const play = (from: HTMLButtonElement) => open?.(message, file, from);
+  const box =
+    width && height
+      ? fitBox(width, height, 320, height > width ? 280 : 240)
+      : { width: 320, height: 180 };
+  return (
+    <div ref={ref} className="max-w-full">
+      {still === null || !path ? (
+        <PlayCard name={file.fileName} onPlay={play}>
+          Video, {formatBytes(size)}
+        </PlayCard>
+      ) : (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-label={`Play ${file.fileName}, ${formatBytes(size)}${still ? ", " + clock(still.seconds * 1000) : ""}`}
+          onClick={(e) => play(e.currentTarget)}
+          className="group/play block max-w-full text-left"
+          style={{ width: box.width }}
+        >
+          <span
+            style={{ aspectRatio: box.width / box.height }}
+            className={`relative flex w-full items-center justify-center overflow-hidden rounded-lg bg-[var(--pc-side)] ${near && !still ? "pc-shimmer" : ""}`}
+          >
+            {still && (
+              <>
+                {!(width && height) && (
+                  // Sent before its shape was kept: it fills its sides itself.
+                  <img
+                    src={still.url}
+                    alt=""
+                    draggable={false}
+                    className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-lg"
+                  />
+                )}
+                <img
+                  src={still.url}
+                  alt=""
+                  draggable={false}
+                  className="absolute inset-0 h-full w-full object-contain"
+                />
+                <span className="relative flex size-11 items-center justify-center rounded-full bg-[var(--pc-amber)] text-[var(--pc-amber-ink)] shadow-md ring-1 ring-black/25 transition group-hover/play:brightness-110!">
+                  <PlayIcon size={20} />
+                </span>
+                <span className="absolute right-2 bottom-2 rounded bg-black/80 px-1.5 text-xs leading-5 font-medium text-white tabular-nums">
+                  {clock(still.seconds * 1000)}
+                </span>
+              </>
+            )}
+          </span>
+          <span className="mt-1 flex gap-1.5 text-xs text-[var(--pc-text-2)]">
+            <span className="truncate">{file.fileName}</span>
+            <span className="shrink-0">· {formatBytes(size)}</span>
+          </span>
+        </button>
+      )}
+    </div>
   );
 }
 
 function Player({ message, file }: { message: ChatMessage; file: Attachment }) {
   const [play, setPlay] = useState(false);
   const { url, error } = useFile(message, file, play);
-  const video = isVideo(file.mimeType);
-  const box = fitBox(file.width, file.height, 400, 300);
-  if (play && url) {
-    return video ? (
-      <video
-        src={url}
-        controls
-        autoPlay
-        className="max-w-full rounded-lg bg-black"
-        style={{ width: box.width }}
-      />
-    ) : (
+  if (play && url)
+    return (
       <audio src={url} controls autoPlay className="w-[320px] max-w-full" />
     );
-  }
   return (
     <PlayCard name={file.fileName} onPlay={() => setPlay(true)}>
-      {error ??
-        (play
-          ? "Loading…"
-          : `${video ? "Video" : "Audio"}, ${formatBytes(file.sizeBytes)}`)}
+      {error ?? (play ? "Loading…" : `Audio, ${formatBytes(file.sizeBytes)}`)}
     </PlayCard>
   );
 }
@@ -229,13 +341,13 @@ function Player({ message, file }: { message: ChatMessage; file: Attachment }) {
 /** Something to play that has no picture of its own. */
 export function PlayCard(props: {
   name: string;
-  onPlay: () => void;
+  onPlay: (from: HTMLButtonElement) => void;
   children: ReactNode;
 }) {
   return (
     <button
       type="button"
-      onClick={props.onPlay}
+      onClick={(e) => props.onPlay(e.currentTarget)}
       className="flex max-w-full items-center gap-3 rounded-lg border border-[var(--pc-line)] bg-[var(--pc-side)] px-3 py-2.5 text-left hover:border-[var(--pc-text-3)]"
     >
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--pc-amber)] text-[var(--pc-amber-ink)]">
@@ -451,12 +563,13 @@ export function RiskyDownload({
 
 export function MessageFiles({ message }: { message: ChatMessage }) {
   if (message.deleted || message.attachments.length === 0) return null;
-  const pictures = message.attachments.filter((a) => isImage(a.mimeType));
+  const pictures = message.attachments.filter((a) => kindOf(a) === "picture");
   const players = message.attachments.filter(
-    (a) => isVideo(a.mimeType) || isAudio(a.mimeType),
+    (a) =>
+      kindOf(a) === "video" || (kindOf(a) !== "picture" && isAudio(a.mimeType)),
   );
   const others = message.attachments.filter(
-    (a) => !isImage(a.mimeType) && !isVideo(a.mimeType) && !isAudio(a.mimeType),
+    (a) => !inGallery(a) && !isAudio(a.mimeType),
   );
   const single = pictures.length === 1;
   return (
@@ -464,7 +577,9 @@ export function MessageFiles({ message }: { message: ChatMessage }) {
       {pictures.length > 0 && (
         <div
           className={
-            single ? "max-w-full" : "grid max-w-[448px] grid-cols-2 gap-1"
+            single
+              ? "max-w-full"
+              : "grid w-[448px] max-w-full grid-cols-2 gap-1"
           }
         >
           {pictures.map((file) => (
@@ -477,9 +592,13 @@ export function MessageFiles({ message }: { message: ChatMessage }) {
           ))}
         </div>
       )}
-      {players.map((file) => (
-        <Player key={file.id} message={message} file={file} />
-      ))}
+      {players.map((file) =>
+        inGallery(file) ? (
+          <Video key={file.id} message={message} file={file} />
+        ) : (
+          <Player key={file.id} message={message} file={file} />
+        ),
+      )}
       {others.map((file) => (
         <OtherFile key={file.id} message={message} file={file} />
       ))}

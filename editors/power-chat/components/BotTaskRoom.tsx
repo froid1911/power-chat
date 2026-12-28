@@ -22,7 +22,7 @@ import { useBotRoom, useBotTask, useChat } from "../lib/chat.js";
 import { usd } from "../lib/bots.js";
 import { useClock24h } from "../lib/clock.js";
 import { drafts } from "../lib/drafts.js";
-import { isImage } from "../lib/files.js";
+import { inGallery } from "../lib/file-kinds.js";
 import { dayKey, renderMessage, shortTime, stamp } from "../lib/format.js";
 import { useKeepsFocus } from "../lib/keep-focus.js";
 import { followsEnd, watchSizes } from "../lib/keep-place.js";
@@ -437,9 +437,7 @@ function useCarrier(
   const close = useCallback(() => setViewed(null), []);
   useBack(viewed !== null, close);
   const is24h = useClock24h();
-  const pictures = files
-    .filter((file) => isImage(file.mimeType))
-    .map((file) => ({ message, file }));
+  const pictures = files.filter(inGallery).map((file) => ({ message, file }));
   const at = pictures.findIndex(({ file }) => file.id === viewed?.fileId);
   return {
     message,

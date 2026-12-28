@@ -36,6 +36,7 @@ export class Files {
     fileId: string,
     address: string | undefined,
     claimed: string,
+    range?: string | null,
   ): Promise<Response> {
     const missing = () =>
       Response.json({ error: "No such file." }, { status: 404 });
@@ -73,10 +74,34 @@ export class Files {
           );
         }
       }
+      const size = file.sizeBytes;
+      const part =
+        range && /^bytes=/i.test(range) ? byteRange(range, size) : undefined;
+      if (part === null)
+        return new Response(null, {
+          status: 416,
+          headers: {
+            "accept-ranges": "bytes",
+            "content-range": `bytes */${size}`,
+          },
+        });
       const { body } = await client.download({
         documentId,
         ref: file.ref as `attachment://v${number}:${string}`,
       });
+      if (part) {
+        const { start, end } = part;
+        return new Response(sliceStream(body, start, end + 1), {
+          status: 206,
+          headers: {
+            ...fileHeaders(file),
+            "accept-ranges": "bytes",
+            "content-range": `bytes ${start}-${end}/${size}`,
+            "content-length": String(end - start + 1),
+            "access-control-expose-headers": "Content-Range, Accept-Ranges",
+          },
+        });
+      }
       return new Response(body, { headers: fileHeaders(file) });
     } catch (error) {
       if ((error as Error).name === "ScanUnavailable") {
@@ -155,4 +180,44 @@ export class Files {
     }
     return verdict;
   }
+}
+
+/** A single inclusive range, including open ends and suffixes. */
+function byteRange(range: string, size: number) {
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(range);
+  if (!match || !size) return null;
+  const [, first, last] = match;
+  const start = first ? Number(first) : Math.max(0, size - Number(last));
+  const end = first && last ? Math.min(Number(last), size - 1) : size - 1;
+  return start <= end ? { start, end } : null;
+}
+
+/** Switchboard's attachment client only offers a forward stream. */
+function sliceStream(
+  body: ReadableStream<Uint8Array>,
+  start: number,
+  stop: number,
+) {
+  const reader = body.getReader();
+  let offset = 0;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      while (offset < stop) {
+        const { value, done } = await reader.read();
+        if (done) return controller.close();
+        const before = offset;
+        offset += value.length;
+        if (offset <= start) continue;
+        controller.enqueue(
+          value.subarray(Math.max(0, start - before), stop - before),
+        );
+        if (offset >= stop) {
+          controller.close();
+          await reader.cancel();
+        }
+        return;
+      }
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
 }
