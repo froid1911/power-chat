@@ -210,13 +210,14 @@ export function useVideo(
   const whole = useFile(message, file, load && film === null);
   const from = useRef(0);
   const renewed = useRef(false);
-  const key = path ? api.fileUrl(path, messageId, id) : "";
   const ask = useCallback(
-    () =>
-      path
-        ? filmAddress(key, () => api.filmUrl(path, messageId, id))
-        : Promise.resolve(null),
-    [api, path, messageId, id, key],
+    (anew = false): Promise<string | null> => {
+      if (!path) return Promise.resolve(null);
+      const key = api.fileUrl(path, messageId, id);
+      if (anew) forgetFilm(key);
+      return filmAddress(key, () => api.filmUrl(path, messageId, id));
+    },
+    [api, path, messageId, id],
   );
   useEffect(() => {
     if (!load) return;
@@ -241,8 +242,7 @@ export function useVideo(
       const at = video.currentTime;
       // It is there, so this browser can't play it.
       if (!film || (await api.isFilmThere(film))) return false;
-      forgetFilm(key);
-      const next = renewed.current ? null : await ask();
+      const next = renewed.current ? null : await ask(true);
       from.current = at;
       renewed.current = true;
       setFilm(next);
