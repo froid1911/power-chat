@@ -7,6 +7,7 @@ import { number, stamp } from "../lib/format.js";
 import { anyOf, fromFound, searchWords } from "../lib/found.js";
 import { useNames } from "../lib/profiles.js";
 import type { ServerState } from "../lib/server.js";
+import { ChannelIcon } from "./ChannelIcon.js";
 import { CloseIcon, HashIcon } from "./icons.js";
 import { Avatar, IconButton, AuthorBadge } from "./ui.js";
 
@@ -102,7 +103,15 @@ export function SearchPanel({
               className="block w-full rounded-lg bg-[var(--pc-chat)] p-3 text-left transition hover:bg-[var(--pc-hover)]"
             >
               <span className="mb-1.5 flex items-center gap-1 text-[12px] font-semibold text-[var(--pc-text-3)]">
-                <HashIcon size={13} />
+                {channel ? (
+                  <ChannelIcon
+                    channel={channel}
+                    size={13}
+                    fallback={HashIcon}
+                  />
+                ) : (
+                  <HashIcon size={13} />
+                )}
                 {channel?.name ?? "unknown channel"}
               </span>
               <span className="flex gap-3">

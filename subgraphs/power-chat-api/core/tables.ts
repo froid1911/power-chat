@@ -15,6 +15,10 @@ import {
   setUpCatchingUp,
 } from "../catching-up.js";
 import {
+  type ChannelPicturesDB,
+  setUpChannelPictures,
+} from "../channel-pictures.js";
+import {
   CONVERSATIONS_NAMESPACE,
   type PersonalDB,
   setUpPersonal,
@@ -92,6 +96,18 @@ export class Tables {
       setUpModeration,
       () => {
         this.moderationDb = null;
+      },
+    ));
+  }
+
+  private picturesDb: Promise<IRelationalDb<ChannelPicturesDB>> | null = null;
+
+  channelPictures(): Promise<IRelationalDb<ChannelPicturesDB>> {
+    return (this.picturesDb ??= this.open(
+      "power-chat-channel-pictures",
+      setUpChannelPictures,
+      () => {
+        this.picturesDb = null;
       },
     ));
   }

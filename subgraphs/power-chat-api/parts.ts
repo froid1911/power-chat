@@ -466,6 +466,7 @@ export abstract class ChatParts extends Subgraph implements ChatApi {
       "managing",
       () =>
         new Managing({
+          tables: this.tables,
           callers: this.callers,
           servers: this.servers,
           grants: this.grants,

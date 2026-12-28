@@ -10,6 +10,8 @@ A chat app in the style of Discord, built on Powerhouse: servers, channels (text
 
 Each drive is one chat server, and Connect's drive list is the server list. To start another server, create a drive in Connect and choose **Power Chat** as its app. The first person to open it gets a server named after the drive, with channels, voice rooms and roles, and becomes its admin.
 
+When you create a channel, choose or drop an image to give it a picture. In **Server settings → Channels**, open any channel you manage to add, change or remove its picture.
+
 ## Show it in five minutes
 
 1. **Chat.** Post in `#general`. Use `**bold**`, `` `code` ``, lists, tables and other Markdown, `:)`, `:fire:` and `@name` (type `@` to pick someone). Enter sends, and Shift+Enter makes a new line; on a phone, Enter makes a new line and the button sends. Drop a picture or a file on the message field to send it, or press GIF for a GIF. Right-click a message (long-press on a touch screen) to react, reply, copy, edit or delete it. With the keyboard, Tab to the message list, pick a message with the arrow keys and press Enter. React with any of 1,570 emoji from the picker, which keeps your recent ones first; a reply to you is highlighted and counts as a mention. Rest the mouse on a reaction to see who it is from (hold it on a touch screen).

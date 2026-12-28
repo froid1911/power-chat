@@ -3,6 +3,7 @@ import { ph } from "document-model";
 import { GraphQLError } from "graphql";
 import type { Entries, Schema } from "../chat-api.js";
 import {
+  PowerChatChannelPicture,
   PowerChatNameKind,
   PowerChatOwnProfile,
   PowerChatProfiles,
@@ -106,6 +107,28 @@ export const memberEntries = (schema: Schema): Entries => [
       await subgraph.names.takeRenownNames(args.serverId, request.clients);
       return true;
     },
+  }),
+
+  schema.query("powerChatChannelPictures", {
+    args: { serverId: ph.String({ required: true }), viewerId: ph.String() },
+    type: ph.list(ph.ref(PowerChatChannelPicture, { required: true }), {
+      required: true,
+    }),
+    resolve: ({ args, request, subgraph }) =>
+      subgraph.managing.pictures(request, args.serverId, args.viewerId ?? ""),
+  }),
+
+  schema.mutation("powerChatSetChannelPicture", {
+    description: "Sets a channel's picture. Null removes it.",
+    args: {
+      serverId: ph.String({ required: true }),
+      actorId: ph.String({ required: true }),
+      channelId: ph.String({ required: true }),
+      picture: ph.String(),
+    },
+    type: ph.Boolean({ required: true }),
+    resolve: ({ args, request, subgraph }) =>
+      subgraph.managing.setChannelPicture(request, args),
   }),
 
   schema.mutation("powerChatManage", {

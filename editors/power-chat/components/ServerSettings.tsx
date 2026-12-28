@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { usePictureDraft } from "../lib/channel-pictures.js";
 import type { ChatApi, ChatFeatures, Moderation } from "../lib/api.js";
 import type { BotReturn } from "../lib/bot-login.js";
 import { AVATAR_COLORS, type Me } from "../lib/identity.js";
@@ -27,6 +28,8 @@ import {
 import { BanList } from "./BanList.js";
 import { BotSettings } from "./BotSettings.js";
 import { Swatches } from "./Dialogs.js";
+import { ChannelIcon } from "./ChannelIcon.js";
+import { ChannelPictureField } from "./ChannelPictureField.js";
 import {
   HashIcon,
   LockIcon,
@@ -384,16 +387,6 @@ function General({
 
 // ── channels ──────────────────────────────────────────────────────────────
 
-function ChannelKindIcon({ channel }: { channel: Channel }) {
-  const Icon =
-    channel.kind === "VOICE"
-      ? SpeakerIcon
-      : channel.kind === "ANNOUNCEMENT"
-        ? MegaphoneIcon
-        : HashIcon;
-  return <Icon size={17} className="shrink-0 text-[var(--pc-text-3)]" />;
-}
-
 function Channels({
   onOpenAccess,
   onAddChannel,
@@ -479,7 +472,19 @@ function Channels({
                     }
                     className="flex w-full items-center gap-2 px-3 py-2 text-left text-[14.5px]"
                   >
-                    <ChannelKindIcon channel={channel} />
+                    <span className="shrink-0 text-[var(--pc-text-3)]">
+                      <ChannelIcon
+                        channel={channel}
+                        size={17}
+                        fallback={
+                          channel.kind === "VOICE"
+                            ? SpeakerIcon
+                            : channel.kind === "ANNOUNCEMENT"
+                              ? MegaphoneIcon
+                              : HashIcon
+                        }
+                      />
+                    </span>
                     <span className="min-w-0 flex-1 truncate">
                       {channel.name}
                     </span>
@@ -555,6 +560,7 @@ function ChannelForm({
   channel,
   onOpenAccess,
 }: PageProps & { channel: Channel; onOpenAccess: () => void }) {
+  const draft = usePictureDraft(channel.id);
   const [name, setName] = useState(channel.name);
   const [topic, setTopic] = useState(channel.topic ?? "");
   const [category, setCategory] = useState(channel.categoryId ?? "");
@@ -564,6 +570,7 @@ function ChannelForm({
     category !== (channel.categoryId ?? "");
   return (
     <div className="border-t border-[var(--pc-line)] px-3 pb-3 pt-3">
+      <ChannelPictureField draft={draft} busy={busy} />
       <Field label="Name">
         <input
           className={inputClass}
@@ -598,21 +605,31 @@ function ChannelForm({
       </Field>
       <div className="flex flex-wrap gap-2">
         <PrimaryButton
-          disabled={busy || !changed || !name.trim()}
+          disabled={
+            busy ||
+            draft.reading ||
+            (!changed && !draft.changed) ||
+            !name.trim()
+          }
           onClick={() =>
-            void run(() =>
-              manage([
-                {
-                  type: "UPDATE_CHANNEL",
-                  input: {
-                    id: channel.id,
-                    name,
-                    topic,
-                    ...(category ? { categoryId: category } : {}),
+            void run(async () => {
+              if (changed)
+                await manage([
+                  {
+                    type: "UPDATE_CHANNEL",
+                    input: {
+                      id: channel.id,
+                      name,
+                      topic,
+                      ...(category ? { categoryId: category } : {}),
+                    },
                   },
-                },
-              ]),
-            )
+                ]);
+              if (draft.changed && draft.pictures) {
+                await draft.pictures.save(channel.id, draft.picture);
+                draft.setDraft(undefined);
+              }
+            })
           }
         >
           Save

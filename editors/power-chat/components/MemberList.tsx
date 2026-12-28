@@ -15,6 +15,7 @@ import {
   type ServerState,
 } from "../lib/server.js";
 import { shortWallet } from "../lib/names.js";
+import { ChannelIcon } from "./ChannelIcon.js";
 import { ShareIcon, SpeakerIcon } from "./icons.js";
 import { PersonButton } from "./ProfileCard.js";
 import { AuthorBadge, Avatar } from "./ui.js";
@@ -156,7 +157,8 @@ const MemberRow = memo(function MemberRow({
       </span>
       {voice && (
         <span className="flex items-center gap-1 text-[12px] text-[var(--pc-teal)]">
-          <SpeakerIcon size={12} /> {voice.name}
+          <ChannelIcon channel={voice} size={12} fallback={SpeakerIcon} />{" "}
+          {voice.name}
         </span>
       )}
     </Someone>
