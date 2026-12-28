@@ -28,6 +28,7 @@ import {
 import { type ServerState, visibleChannels } from "../lib/server.js";
 import { isWebhook } from "../lib/webhooks.js";
 import { BotProfile } from "./BotProfile.js";
+import { ChannelIcon } from "./ChannelIcon.js";
 import {
   CheckIcon,
   CloseIcon,
@@ -274,7 +275,8 @@ export function ProfileCard({
         {!bot && <Names name={name} details={details} guest={guest} />}
         {room && (
           <p className="mt-1 flex items-center gap-1.5 text-[13px] text-[var(--pc-teal)]">
-            <SpeakerIcon size={14} /> In {room.name}
+            <ChannelIcon channel={room} size={14} fallback={SpeakerIcon} /> In{" "}
+            {room.name}
           </p>
         )}
         {!bot && roles.length > 0 && (

@@ -23,6 +23,7 @@ export type ChatEventKind =
   | "CALL_REACTION"
   /** A recording in the channel started, moved on or went away. */
   | "RECORDING"
+  | "CHANNEL_PICTURE"
   | "SERVER_UPDATED"
   /** Someone came, left, or renamed it; or it is new. */
   | "CONVERSATION_UPDATED"

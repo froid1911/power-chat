@@ -942,6 +942,7 @@ export type ChatEvent = {
     | "PRESENCE"
     | "CALL_REACTION"
     | "RECORDING"
+    | "CHANNEL_PICTURE"
     | "SERVER_UPDATED"
     | "CONVERSATION_UPDATED"
     | "CALL"
@@ -1644,6 +1645,38 @@ export class ChatApi {
       if (isUnknownThere(error)) return null;
       throw error;
     }
+  }
+
+  /** Null on a Switchboard from before channel pictures. */
+  async channelPictures(serverId: string): Promise<Map<string, string> | null> {
+    try {
+      const data = await this.call<{
+        powerChatChannelPictures: Array<{ channelId: string; picture: string }>;
+      }>(
+        `query($serverId:String!,$viewerId:String){ powerChatChannelPictures(serverId:$serverId,viewerId:$viewerId){ channelId picture } }`,
+        { serverId, viewerId: this.viewerId },
+      );
+      return new Map(
+        data.powerChatChannelPictures.map(({ channelId, picture }) => [
+          channelId,
+          picture,
+        ]),
+      );
+    } catch (error) {
+      if (isUnknownThere(error)) return null;
+      throw error;
+    }
+  }
+
+  async setChannelPicture(
+    serverId: string,
+    channelId: string,
+    picture: string | null,
+  ) {
+    await this.call(
+      `mutation($serverId:String!,$actorId:String!,$channelId:String!,$picture:String){ powerChatSetChannelPicture(serverId:$serverId,actorId:$actorId,channelId:$channelId,picture:$picture) }`,
+      { serverId, actorId: this.viewerId, channelId, picture },
+    );
   }
 
   /** The signed-in people here; `fresh` waits a moment for one's own changes. */

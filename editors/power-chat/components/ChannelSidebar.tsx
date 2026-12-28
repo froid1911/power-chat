@@ -1,4 +1,4 @@
-import { memo, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { PresenceUser } from "../lib/api.js";
 import { type VoiceState, voice } from "../lib/voice.js";
 import type { Me } from "../lib/identity.js";
@@ -9,13 +9,11 @@ import {
   type Channel,
   type ServerState,
 } from "../lib/server.js";
+import { ChannelIcon } from "./ChannelIcon.js";
 import {
   BellIcon,
   ChevronIcon,
-  HashIcon,
   HeadphonesIcon,
-  LockIcon,
-  MegaphoneIcon,
   MicIcon,
   MicOffIcon,
   HandIcon,
@@ -24,24 +22,10 @@ import {
   VideoIcon,
   PlusIcon,
   SettingsIcon,
-  SpeakerIcon,
 } from "./icons.js";
 import { PersonButton } from "./ProfileCard.js";
 import { RouteButton } from "./RouteButton.js";
 import { Avatar, IconButton } from "./ui.js";
-
-export const ChannelIcon = memo(function ChannelIcon({
-  channel,
-  size = 20,
-}: {
-  channel: Channel;
-  size?: number;
-}) {
-  if (channel.private) return <LockIcon size={size} />;
-  if (channel.kind === "VOICE") return <SpeakerIcon size={size} />;
-  if (channel.kind === "ANNOUNCEMENT") return <MegaphoneIcon size={size} />;
-  return <HashIcon size={size} />;
-});
 
 export function ChannelSidebar({
   serverName,

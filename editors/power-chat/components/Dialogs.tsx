@@ -6,6 +6,7 @@ import {
   formatTime,
   useClockChoice,
 } from "../lib/clock.js";
+import { usePictureDraft } from "../lib/channel-pictures.js";
 import type { OwnName } from "../lib/api.js";
 import { AVATAR_COLORS } from "../lib/identity.js";
 import { usePicture } from "../lib/profiles.js";
@@ -13,6 +14,7 @@ import { peopleAmong } from "../lib/bots.js";
 import { type ServerState, shortId } from "../lib/server.js";
 import { useWide } from "../lib/wide.js";
 import { MemberChecklist } from "./MemberChecklist.js";
+import { ChannelPictureField } from "./ChannelPictureField.js";
 import { LockIcon, PowerChatMark } from "./icons.js";
 import {
   Avatar,
@@ -366,10 +368,12 @@ export function CreateChannelDialog({
     categoryId: string | null;
     topic: string;
     private: boolean;
+    picture: string | null;
     memberIds: string[];
   }) => Promise<void>;
   onClose: () => void;
 }) {
+  const draft = usePictureDraft();
   const [name, setName] = useState("");
   const [isPrivate, setIsPrivate] = useState(false);
   const [invited, setInvited] = useState<Set<string>>(new Set());
@@ -388,11 +392,12 @@ export function CreateChannelDialog({
           .replace(/[^\p{L}\p{N}_-]/gu, "");
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!slug) return;
+    if (!slug || busy || draft.reading) return;
     setBusy(true);
     try {
       await onCreate({
         name: slug,
+        picture: draft.changed ? draft.picture : null,
         kind,
         categoryId: category || null,
         topic,
@@ -448,6 +453,7 @@ export function CreateChannelDialog({
             </button>
           ))}
         </div>
+        <ChannelPictureField draft={draft} busy={busy} />
         <Field label="Channel name">
           <input
             className={inputClass}
@@ -516,7 +522,10 @@ export function CreateChannelDialog({
         )}
         <div className="flex justify-end gap-2">
           <GhostButton onClick={onClose}>Cancel</GhostButton>
-          <PrimaryButton type="submit" disabled={!slug || busy}>
+          <PrimaryButton
+            type="submit"
+            disabled={!slug || busy || draft.reading}
+          >
             {busy
               ? "Creating…"
               : isPrivate

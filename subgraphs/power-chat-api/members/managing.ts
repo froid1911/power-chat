@@ -1,5 +1,5 @@
 /** Changing a server: its settings, channels, roles and members. */
-import type { Context } from "@powerhousedao/reactor-api";
+import { ForbiddenError, type Context } from "@powerhousedao/reactor-api";
 import { GraphQLError } from "graphql";
 import {
   ChatServer,
@@ -9,13 +9,18 @@ import type { Access } from "../access/access.js";
 import type { Callers } from "../access/callers.js";
 import type { ChannelGrants } from "../access/channel-grants.js";
 import type { Bots } from "../bots/index.js";
+import { picturesFor, saveChannelPicture } from "../channel-pictures.js";
 import { withLock } from "../core/cache.js";
 import { notAChatServer, outcomesOf, rejection } from "../core/documents.js";
-import { serverUpdated } from "../core/events.js";
+import { changed, serverUpdated } from "../core/events.js";
+import type { Tables } from "../core/tables.js";
+import { now } from "../core/time.js";
 import type { Clients } from "../core/types.js";
 import { administrators } from "../moderation.js";
+import { channelLevel } from "../permissions.js";
 import type { Servers } from "../places/servers.js";
 import type { VoiceRooms } from "../rooms/voice-rooms.js";
+import { checkedPicture } from "../webhook-input.js";
 import {
   channelsTouched,
   checkedAction,
@@ -27,12 +32,13 @@ import { nameFromRenown } from "./naming.js";
 
 /** What {@link Managing} needs of the rest of the chat. */
 export type ManagingDeps = {
+  readonly tables: Pick<Tables, "channelPictures">;
   readonly callers: Pick<Callers, "actor" | "checksIdentity">;
   readonly servers: Pick<Servers, "loadServer" | "upgradeServer">;
   readonly grants: Pick<ChannelGrants, "followChange" | "noteChange">;
   readonly access: Pick<
     Access,
-    "assertCanUseServer" | "assertVouchedFor" | "requireMember"
+    "viewOf" | "assertCanUseServer" | "assertVouchedFor" | "requireMember"
   >;
   readonly names: Pick<Names, "book">;
   readonly voice: Pick<VoiceRooms, "checkVoice">;
@@ -42,6 +48,59 @@ export type ManagingDeps = {
 /** Takes changes to a server, once they are checked. */
 export class Managing {
   constructor(private readonly deps: ManagingDeps) {}
+
+  async pictures(request: Context, serverId: string, viewerId: string) {
+    const viewer = this.deps.callers.actor(request, viewerId);
+    await this.deps.access.assertCanUseServer(serverId, request, viewer);
+    const { visible } = await this.deps.access.viewOf(
+      request.clients.read,
+      serverId,
+      viewer,
+    );
+    return picturesFor(
+      await this.deps.tables.channelPictures(),
+      serverId,
+      visible,
+    );
+  }
+
+  async setChannelPicture(
+    request: Context,
+    {
+      serverId,
+      actorId,
+      channelId,
+      picture,
+    }: {
+      serverId: string;
+      actorId: string;
+      channelId: string;
+      picture?: string | null;
+    },
+  ) {
+    const actor = this.deps.callers.actor(request, actorId);
+    await this.deps.access.assertCanUseServer(serverId, request, actor);
+    return withLock(`server:${serverId}`, async () => {
+      const state = await this.deps.access.requireMember(
+        request.clients.read,
+        serverId,
+        actor,
+      );
+      this.deps.access.assertVouchedFor(request, state);
+      const channel = state.channels.find((c) => c.id === channelId);
+      if (channelLevel(state, actor, channel) !== "ADMIN")
+        throw new ForbiddenError("to manage this channel");
+      const checked = checkedPicture(picture);
+      await saveChannelPicture(
+        await this.deps.tables.channelPictures(),
+        serverId,
+        channelId,
+        checked,
+      );
+      changed({ kind: "CHANNEL_PICTURE", serverId, channelId, at: now() });
+      return true;
+    });
+  }
 
   /** Changes a server's settings, channels, roles and members. */
   async manage(
@@ -126,7 +185,23 @@ export class Managing {
     );
     const handle = await write.execute(serverId, "main", built);
     const { job } = await handle.readable;
-    const failed = outcomesOf(job).find((o) => o.kind !== "applied");
+    const outcomes = outcomesOf(job);
+    for (const [i, action] of parsed.entries()) {
+      if (action.type !== "REMOVE_CHANNEL" || outcomes[i]?.kind !== "applied")
+        continue;
+      // Reads already exclude deleted channels. Cleanup mustn't prevent grant changes.
+      try {
+        await saveChannelPicture(
+          await this.deps.tables.channelPictures(),
+          serverId,
+          String(action.input.id),
+          null,
+        );
+      } catch (error) {
+        console.warn("[power-chat] couldn't remove a channel picture", error);
+      }
+    }
+    const failed = outcomes.find((o) => o.kind !== "applied");
     // Who may see which private channel may have changed: mirror it
     // onto those channels' bucket documents. Also when an action failed after
     // all: the others count.

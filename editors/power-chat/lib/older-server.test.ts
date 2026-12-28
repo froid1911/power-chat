@@ -409,3 +409,23 @@ it("can't list all bots at once, which it is asked a single time", async () => {
   expect(await newer.services.directory("s1")).toEqual(all);
   expect(asked).toHaveLength(2);
 });
+
+it("hides channel picture controls only on servers without the query", async () => {
+  serve("powerChatChannelPictures", {});
+  expect(await api.channelPictures("s1")).toBeNull();
+  serve(null, { powerChatChannelPictures: [] });
+  expect(await api.channelPictures("s1")).toEqual(new Map());
+  serve(null, {
+    powerChatChannelPictures: [
+      { channelId: "a", picture: "one" },
+      { channelId: "b", picture: "two" },
+    ],
+  });
+  expect(await api.channelPictures("s1")).toEqual(
+    new Map([
+      ["a", "one"],
+      ["b", "two"],
+    ]),
+  );
+  expect(asked).toHaveLength(1);
+});

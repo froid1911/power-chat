@@ -2,7 +2,7 @@
 import type { Webhook } from "../lib/api.js";
 import type { ServerState } from "../lib/server.js";
 import { authorIdOf, STANDINGS } from "../lib/webhooks.js";
-import { HashIcon, LockIcon, MegaphoneIcon } from "./icons.js";
+import { ChannelIcon } from "./ChannelIcon.js";
 import { Avatar } from "./ui.js";
 
 /** Takes the keyboard along when a page takes another one's place. */
@@ -30,14 +30,9 @@ export function WebhookAvatar({
 export function ChannelName({ state, id }: { state: ServerState; id: string }) {
   const channel = state.channels.find((c) => c.id === id);
   if (!channel) return <span>No channel</span>;
-  const Icon = channel.private
-    ? LockIcon
-    : channel.kind === "ANNOUNCEMENT"
-      ? MegaphoneIcon
-      : HashIcon;
   return (
     <span className="flex max-w-full min-w-0 items-center gap-1">
-      <Icon size={14} className="shrink-0 text-[var(--pc-text-3)]" />
+      <ChannelIcon channel={channel} size={14} />
       <span className="truncate">{channel.name}</span>
       {channel.private && <span className="sr-only">, a private channel</span>}
     </span>

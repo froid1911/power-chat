@@ -61,7 +61,7 @@ import { useWide } from "../lib/wide.js";
 import { BotHint } from "./BotHint.js";
 import { waitingAt } from "./BotsWaiting.js";
 import { BotWorkLine } from "./BotWorkLine.js";
-import { ChannelIcon } from "./ChannelSidebar.js";
+import { ChannelIcon } from "./ChannelIcon.js";
 import { Composer } from "./Composer.js";
 import { rememberEmoji } from "./EmojiPicker.js";
 import {

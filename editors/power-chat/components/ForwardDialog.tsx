@@ -15,7 +15,7 @@ import { plainText } from "../lib/message-text.js";
 import { useBotFaces, useNames } from "../lib/profiles.js";
 import type { ServerState } from "../lib/server.js";
 import { otherIn } from "../lib/talks.js";
-import { ChannelIcon } from "./ChannelSidebar.js";
+import { ChannelIcon } from "./ChannelIcon.js";
 import { UsersIcon } from "./icons.js";
 import {
   AuthorBadge,

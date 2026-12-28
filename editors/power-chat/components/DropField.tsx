@@ -1,5 +1,5 @@
-/** The message field while files are dragged over the window: the one place that takes them. */
-import { useState } from "react";
+/** The message field while files are dragged over the window. */
+import { type DragEvent, useState } from "react";
 import { hasFiles, TAKES_FILES } from "../lib/file-drag.js";
 
 export function DropField({
@@ -10,27 +10,10 @@ export function DropField({
   most: number;
   onFiles: (files: File[]) => void;
 }) {
-  const [over, setOver] = useState(false);
+  const { over, dragProps } = useFileDrop(onFiles);
   return (
     <div
-      {...{ [TAKES_FILES]: "" }}
-      onDragEnter={(e) => {
-        if (!hasFiles(e)) return;
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragOver={(e) => {
-        if (!hasFiles(e)) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = "copy";
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        if (!hasFiles(e)) return;
-        e.preventDefault();
-        setOver(false);
-        onFiles([...e.dataTransfer.files]);
-      }}
+      {...dragProps}
       // It grows upwards over the messages, so it is easy to hit and nothing moves.
       className={`absolute inset-x-0 bottom-0 z-20 flex h-full min-h-28 items-center justify-center rounded-xl border-2 border-dashed border-[var(--pc-amber)] text-center ${
         over ? "bg-[#3d3143]" : "bg-[var(--pc-input)]"
@@ -46,4 +29,31 @@ export function DropField({
       </div>
     </div>
   );
+}
+
+export function useFileDrop(onFiles: (files: File[]) => void) {
+  const [over, setOver] = useState(false);
+  return {
+    over,
+    dragProps: {
+      [TAKES_FILES]: "",
+      onDragEnter: (e: DragEvent) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        setOver(true);
+      },
+      onDragOver: (e: DragEvent) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      },
+      onDragLeave: () => setOver(false),
+      onDrop: (e: DragEvent) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        setOver(false);
+        onFiles([...e.dataTransfer.files]);
+      },
+    },
+  };
 }

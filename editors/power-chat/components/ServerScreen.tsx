@@ -2,6 +2,10 @@
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { generateId } from "document-model";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ChannelPictures,
+  useChannelPictures,
+} from "../lib/channel-pictures.js";
 import type { ChatMessage, PushSettings } from "../lib/api.js";
 import { useClock24h } from "../lib/clock.js";
 import { dateOf, shortTime } from "../lib/format.js";
@@ -126,6 +130,7 @@ export function ServerScreen({
   onSignIn: () => void;
 }) {
   const { api, me, serverId, features } = useChat();
+  const channelPictures = useChannelPictures(state);
   useCourier(api, me.id);
   useEffect(warmParts, []);
   // Where this person was in this chat last time, and is now.
@@ -1043,6 +1048,13 @@ export function ServerScreen({
               },
               ...access,
             ]);
+            if (input.picture && channelPictures) {
+              try {
+                await channelPictures.save(id, input.picture);
+              } catch {
+                toast("Channel created, but the picture couldn't be saved.");
+              }
+            }
             setAddingChannel(undefined);
             way.go({ channelId: id });
           }}
@@ -1146,7 +1158,9 @@ export function ServerScreen({
       <ChatLinks.Provider value={links}>
         <SourceDoor value={door}>
           <AskAlone value={canTalk ? askAlone : null}>
-            <FileHost>{screen}</FileHost>
+            <ChannelPictures.Provider value={channelPictures}>
+              <FileHost>{screen}</FileHost>
+            </ChannelPictures.Provider>
           </AskAlone>
         </SourceDoor>
       </ChatLinks.Provider>

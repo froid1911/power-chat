@@ -1613,6 +1613,13 @@ export const PowerChatPresenceUser = ph.object("PowerChatPresenceUser", {
   },
 });
 
+export const PowerChatChannelPicture = ph.object("PowerChatChannelPicture", {
+  fields: {
+    channelId: ph.String({ required: true }),
+    picture: ph.String({ required: true }),
+  },
+});
+
 export const PowerChatEvent = ph.object("PowerChatEvent", {
   fields: {
     kind: ph.String({ required: true }),

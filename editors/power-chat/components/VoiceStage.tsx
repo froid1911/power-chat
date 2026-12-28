@@ -8,6 +8,7 @@ import type { Channel, Member } from "../lib/server.js";
 import { NO_SEATS, pageOf, PAGE_SIZE, seat } from "../lib/stage-pages.js";
 import { voiceOptions } from "../lib/voice-options.js";
 import { type VideoFeed, voice, type VoiceState } from "../lib/voice.js";
+import { ChannelIcon } from "./ChannelIcon.js";
 import {
   ArrowDownIcon,
   ChevronIcon,
@@ -512,10 +513,11 @@ export function VoiceStage({
               <MenuIcon size={22} />
             </button>
           )}
-          <SpeakerIcon
-            size={22}
+          <span
             className={`shrink-0 text-[var(--pc-text-3)] ${running ? "max-md:hidden!" : ""}`}
-          />
+          >
+            <ChannelIcon channel={channel} size={22} fallback={SpeakerIcon} />
+          </span>
           <h1 className="min-w-0 truncate text-[16px] font-semibold">
             {channel.name}
           </h1>
