@@ -267,7 +267,7 @@ export function ChannelSidebar({
         )}
       </div>
 
-      {callPlace && call && !callOpen && <CallWarnings call={call} />}
+      {callPlace && call && !callOpen && <CallWarnings call={call} stacked />}
       {callPlace && (
         <div className="flex items-center gap-2 border-t border-black/25 bg-[#1d1829] px-3 py-2">
           <div className="min-w-0 flex-1">
