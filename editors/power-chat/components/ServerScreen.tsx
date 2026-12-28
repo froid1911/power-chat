@@ -376,13 +376,11 @@ export function ServerScreen({
   const call =
     talkInCall || pageCall.target?.serverId === serverId ? pageCall : null;
   const callServerId = talkInCall?.id ?? serverId;
+  const callOpen = talkInCall
+    ? talkInCall.id === talk?.id
+    : !talk && !!call && call.target?.channelId === channel?.id;
   // On a phone the call's buttons are in the drawer, or in its own channel.
-  const callButtonsShown =
-    !narrow ||
-    navOpen ||
-    (talkInCall
-      ? talkInCall.id === talk?.id
-      : !talk && call?.target?.channelId === channel?.id);
+  const callButtonsShown = !narrow || navOpen || callOpen;
   useEffect(
     () => (callButtonsShown ? chatShown(callServerId) : undefined),
     [callButtonsShown, callServerId],
@@ -758,6 +756,7 @@ export function ServerScreen({
             )
           }
           call={call}
+          callOpen={callOpen}
           talkInCall={
             talkInCall
               ? {

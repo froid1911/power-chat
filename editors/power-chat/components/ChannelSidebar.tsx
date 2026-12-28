@@ -37,6 +37,7 @@ export function ChannelSidebar({
   hasVoice,
   talks,
   call,
+  callOpen,
   talkInCall,
   unread,
   mentionCounts,
@@ -62,6 +63,8 @@ export function ChannelSidebar({
   /** The page's call, while it is in this server or in a conversation. */
   call: VoiceState | null;
   /** The conversation it is in, if it is in one. */
+  /** The call itself is on the screen, with its warnings. */
+  callOpen: boolean;
   talkInCall: { name: string; onOpen: () => void } | null;
   unread: Set<string>;
   mentionCounts: Map<string, number>;
@@ -264,7 +267,7 @@ export function ChannelSidebar({
         )}
       </div>
 
-      {callPlace && call && <CallWarnings call={call} />}
+      {callPlace && call && !callOpen && <CallWarnings call={call} />}
       {callPlace && (
         <div className="flex items-center gap-2 border-t border-black/25 bg-[#1d1829] px-3 py-2">
           <div className="min-w-0 flex-1">
