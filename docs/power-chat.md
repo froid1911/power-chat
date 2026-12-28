@@ -1391,7 +1391,7 @@ Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livek
 
 LiveKit needs its UDP or TCP media port open to the internet, not only the web address; see [ports and firewall](https://docs.livekit.io/transport/self-hosting/ports-firewall/). In a local test with 20 people, 5 of them talking, it used about 140 MB of memory and a tenth of a core.
 
-The ring around **Mute** shows the outgoing sound level. Every two seconds and when you come back, the app checks capture and sending. It can bypass a silent microphone processor, restart a device, send its track again and reconnect. If that fails, the call and its small bar say what went wrong and offer **Try again**. These checks cannot tell whether the other person’s speaker works.
+The ring around **Mute** shows the outgoing sound level. Every two seconds and when you come back, the app checks capture and sending. A device that ended is started again, for about a minute. One that gives sound or pictures which don't leave is sent again, and then over a new connection. While a phone gives a device to another app, nothing is restarted: it comes back by itself, and starting it again would end that. The app never asks again and again for a permission that was refused. If nothing helps, the call and its small bar say what went wrong and offer **Try again**. These checks cannot tell whether the other person’s speaker works.
 
 A phone may cut off sound or video while another app is open. The call reports interruptions longer than three seconds when you return. After a gap of more than 90 seconds without a check-in, the microphone and camera stay off until you turn them on.
 
@@ -1402,7 +1402,7 @@ The gear beside Join or in a call opens **Call settings**. Changes take effect a
 - **Microphone** lets you choose an input, watch its level, test four seconds privately and adjust noise, echo and volume control. A missing microphone gives way to Default until it returns.
 - **Speaker** sets where you hear people and how loud they are. Play a test sound to check. On Android the sound route also chooses the microphone.
 - **Camera** previews your picture, selects a camera and sets the quality you send. Mirroring changes only your own view. A preview before turning on the camera is private.
-- **Background** offers blur and pictures where supported. If the effect fails the camera goes off. Choose **None** to send the plain picture.
+- **Background** offers blur and pictures where supported. If the effect fails the camera goes off. Choose **None** to send the plain picture. The person is found on this device by MediaPipe's selfie segmenter; no picture goes anywhere for it. Its files, about 10 MB (3 MB packed), come with this package and load the first time somebody uses it. A slow device gets fewer outlines, then a picture of half the size, before the effect gives up. It works in browsers based on Chromium, on computers and Android, not in Safari or Firefox yet. Up to 12 pictures of your own stay in this browser.
 - **General** sets whether to join with the mic or camera on, what video to receive, screen sharing speed, holding Space to talk and room sounds. **Connection** checks what you send, the round trip and loss every two seconds while you look at it.
 
 ### Echo and background noise
