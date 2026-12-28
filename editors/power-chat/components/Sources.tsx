@@ -10,6 +10,7 @@ import {
 } from "@powerhousedao/reactor-browser";
 import {
   createContext,
+  Fragment,
   type ReactNode,
   useContext,
   useMemo,
@@ -44,6 +45,8 @@ type Named = ReadonlyMap<
   { title: string; app: string; kind: string | null }
 >;
 const NamedSources = createContext<Named>(new Map());
+/** The same by the numbers in its list. */
+const Numbered = createContext<ReadonlyMap<number, Source>>(new Map());
 
 const appIn = (title: string) => title.replace(/^From\s+/, "");
 const keyOf = ({ driveId, documentId }: Source) => `${driveId}|${documentId}`;
@@ -71,7 +74,19 @@ export function WithSources({
       }),
     ),
   );
-  return <NamedSources value={named}>{children}</NamedSources>;
+  const byNumber = new Map(
+    sources.flatMap(({ items }) =>
+      items.flatMap(({ number, to }) => {
+        const source = sourceIn(to);
+        return source ? [[number, source] as const] : [];
+      }),
+    ),
+  );
+  return (
+    <NamedSources value={named}>
+      <Numbered value={byNumber}>{children}</Numbered>
+    </NamedSources>
+  );
 }
 
 export function SourceLink({
@@ -167,6 +182,26 @@ export function SourceMark({
       </span>
     </SourceLink>
   );
+}
+
+/** Words with bare numbers such as [1]: those that its list has lead there. */
+export function WithNumbers({ text }: { text: string }) {
+  const byNumber = useContext(Numbered);
+  // Words, a space and a number in turn.
+  const parts = text.split(/( ?)\[(\d{1,2})\]/);
+  return parts.map((part, i) => {
+    if (i % 3 === 0) return part;
+    if (i % 3 === 1) return null;
+    const source = byNumber.get(Number(part));
+    if (!source) return `${parts[i - 1]}[${part}]`;
+    return (
+      <Fragment key={i}>
+        {/* It stays on the line of what it belongs to. */}
+        {parts[i - 1] && "\u00a0"}
+        <SourceMark source={source} words={part} />
+      </Fragment>
+    );
+  });
 }
 
 const LOOKS = {

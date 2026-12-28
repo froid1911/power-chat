@@ -191,7 +191,7 @@ it("opens Issueyard's documents on their pages", async () => {
   expect(await opened("issueyard/project")).toEqual(APP);
 });
 
-it("knows a plain address of a document in a drive that is here", () => {
+it("knows an address of a document or a page in a drive that is here", async () => {
   const id = "9zw9VlmawCHoe0teJh5dZjeDjBdMEH0MZ-Uk_X2bA0k";
   const at = (url: string) => sourceAt(url, "https://connect.example");
   const url = `https://connect.example/d/grants/${id}`;
@@ -200,13 +200,25 @@ it("knows a plain address of a document in a drive that is here", () => {
   expect(at(url)).toEqual({ driveId: "d1", documentId: id, kind: null });
   for (const other of [
     `https://elsewhere.example/d/grants/${id}`,
-    `${url}?history`,
-    `${url}#leads`,
-    "https://connect.example/d/grants",
+    "https://connect.example/d/unknown#/unknown/issue/A-1",
     "https://connect.example/settings",
     "grants",
   ])
     expect(at(other)).toBeNull();
+  // A page that the app names itself, with a document in front of it or not.
+  const page = { driveId: "d1", documentId: "d1", kind: null };
+  for (const [more, where] of [
+    ["#/grants/issue/IY-8", { hash: "#/grants/issue/IY-8" }],
+    ["?gm=call&gmCall=c1", { search: { gm: "call", gmCall: "c1" } }],
+    ["", {}],
+  ] as const) {
+    const source = at(`https://connect.example/d/grants${more}`);
+    expect(source).toEqual({ ...page, at: `/${more}` });
+    expect(await placeFound(source!)).toEqual(where);
+  }
+  const inNote = at(`${url}#leads`);
+  expect(inNote).toMatchObject({ driveId: "d1", documentId: id });
+  expect(await placeFound(inNote!)).toEqual({ nodeSlug: id, hash: "#leads" });
 });
 
 it("adds nothing that is there, or may still be loading", async () => {

@@ -45,6 +45,17 @@ describe("an answer with sources", () => {
     expect(html).not.toContain("target=");
   });
 
+  it("finds bare numbers in its list, and leaves others as they are", () => {
+    const bare = ANSWER.replace(/ \[(\d)\]\(<\?[^>]+>\)/g, " [$1]");
+    expect(bare).toContain("Three times [1], or four [2].");
+    expect(draw(bare)).toBe(draw(ANSWER));
+    const html = draw(bare.replace("four [2]", "four[7] `[2]`"));
+    expect(html).toContain("or four[7] ");
+    expect(html).toContain("[2]</code>");
+    // Without a list a number is only a number.
+    expect(draw("See [1].")).not.toContain("pc-source");
+  });
+
   it("lists them by app, with their kind in words", () => {
     const html = draw(ANSWER);
     expect(html).toContain('aria-label="From Team vault"');

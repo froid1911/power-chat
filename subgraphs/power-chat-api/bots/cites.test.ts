@@ -152,6 +152,38 @@ it("cuts the text and never the list to fit a message", () => {
   expect(docs).toEqual(["doc-two", "doc-lead", "doc-one"]);
 });
 
+it("keeps the whole text of an answer with ten sources", () => {
+  const known = new Map<string, AppDoc>();
+  const named = (id: string) => {
+    const made =
+      known.get(id) ??
+      doc(id, {
+        driveId: "0".repeat(43),
+        documentId: `${"1".repeat(40)}-${id}`,
+        title: `Something that was done, number ${id.slice(1)}`,
+        type: "issueyard/issue",
+      });
+    known.set(id, made);
+    return made;
+  };
+  const said = Array.from(
+    { length: 10 },
+    (_, i) => `- ${"What was done here. ".repeat(7)}[[d${i}]]`,
+  ).join("\n");
+  const { content, files } = write(said, { named });
+  expect(content.length).toBeLessThanOrEqual(3_900);
+  expect(files).toEqual([]);
+  // The list alone leads there; the page finds the numbers in it.
+  const [text, list] = content.split("**From ");
+  expect(text).toContain("What was done here. [10]");
+  expect(text).not.toContain("?drive=");
+  expect(list.match(/\?drive=/g)).toHaveLength(10);
+  // And the AI reads its own numbers as what they stood for.
+  expect(asMarks(content, (_, id) => id.split("-").at(-1))).toContain(
+    "What was done here. [[d9]]",
+  );
+});
+
 it("fits even when nearly all of it is links", () => {
   const named = (id: string) =>
     doc(id, {

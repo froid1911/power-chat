@@ -17,6 +17,7 @@ import {
   SourceLink,
   SourceList,
   SourceMark,
+  WithNumbers,
   WithSources,
 } from "../components/Sources.js";
 import { sourceIn } from "./citations.js";
@@ -47,7 +48,7 @@ function Link({ url, children }: { url: string; children?: ReactNode }) {
     links && readLink(url, window.location.origin, window.location.pathname);
   // A message of this chat, shown where no chat is open: only its words.
   if (!link && url.startsWith("?")) return <>{children}</>;
-  // A document of an app next to the chat opens as a source does.
+  // A page of an app next to the chat opens as a source does.
   const source = !link && door && sourceAt(url, window.location.origin);
   if (source)
     return (
@@ -114,7 +115,14 @@ function Mention({ text, me }: { text: string; me?: Mentioned }) {
 
 const drawPieces = (pieces: Piece[], me?: Mentioned): ReactNode[] =>
   pieces.map((piece, i) => {
-    if (typeof piece === "string") return beforeSource(piece, pieces[i + 1]);
+    if (typeof piece === "string") {
+      const words = beforeSource(piece, pieces[i + 1]);
+      return /\[\d{1,2}\]/.test(words) ? (
+        <WithNumbers key={i} text={words} />
+      ) : (
+        words
+      );
+    }
     switch (piece.is) {
       case "b":
         return <strong key={i}>{drawPieces(piece.in, me)}</strong>;

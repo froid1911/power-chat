@@ -126,11 +126,13 @@ const PLACES: Record<string, Finder> = {
   },
 };
 
-/** A page that the app itself names: `?…` or `#…`. */
+/** A page that the app itself names, `?…` or `#…`, behind a `/node` if any. */
 export function placeAt(at: string): Place {
-  const { searchParams, hash } = new URL(at, "http://here");
+  const { pathname, searchParams, hash } = new URL(at, "http://here");
   const search = Object.fromEntries(searchParams);
+  const nodeSlug = pathname.slice(1);
   return {
+    ...(nodeSlug ? { nodeSlug } : {}),
     ...(Object.keys(search).length > 0 ? { search } : {}),
     ...(hash ? { hash } : {}),
   };

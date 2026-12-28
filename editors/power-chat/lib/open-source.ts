@@ -46,24 +46,30 @@ export const driveUrlOf = (graphqlBase: string, driveId: string): string =>
 const isHere = (driveId: string): boolean =>
   getPHStore()?.drives?.some(({ header }) => header.id === driveId) ?? true;
 
-/** The source that a plain address of this Connect leads to, if it is one. */
+/**
+ * What an address of this Connect leads to in a drive that it has: a document,
+ * or with a `?` or `#` the page that the app names there.
+ */
 export function sourceAt(url: string, origin: string): Source | null {
   if (!URL.canParse(url)) return null;
   const { origin: from, pathname, search, hash } = new URL(url);
   const drives = resolveUrlPathname("/d/");
-  // One with more to it says itself what it shows.
-  if (from !== origin || search || hash || !pathname.startsWith(drives))
-    return null;
-  const [driveSlug, nodeSlug, ...more] = pathname
+  if (from !== origin || !pathname.startsWith(drives)) return null;
+  const [driveSlug = "", nodeSlug, ...more] = pathname
     .slice(drives.length)
     .split("/")
     .filter(Boolean);
-  if (!nodeSlug || more.length > 0) return null;
-  const drive = findDriveBySlug(getPHStore()?.drives, driveSlug);
-  const documentId = extractNodeIdFromSlug(nodeSlug);
-  return drive && documentId
-    ? { driveId: drive.header.id, documentId, kind: null }
-    : null;
+  if (more.length > 0) return null;
+  const driveId = findDriveBySlug(getPHStore()?.drives, driveSlug)?.header.id;
+  const documentId = nodeSlug ? extractNodeIdFromSlug(nodeSlug) : driveId;
+  if (!driveId || !documentId) return null;
+  const page = search || hash || !nodeSlug;
+  return {
+    driveId,
+    documentId,
+    kind: null,
+    ...(page && { at: `/${nodeSlug ?? ""}${search}${hash}` }),
+  };
 }
 
 /** Whether Connect can show a type by itself; while it can't tell, it may. */
@@ -120,7 +126,8 @@ export function openPlace(
   history: Pick<RouterHistory, "push">,
 ): void {
   const { nodeSlug, search, hash } = place;
-  if (hash) history.push(addressOf(getTargetHref({ driveSlug }), place));
+  if (hash)
+    history.push(addressOf(getTargetHref({ driveSlug, nodeSlug }), place));
   else openTarget({ driveSlug, nodeSlug }, search && { search });
 }
 

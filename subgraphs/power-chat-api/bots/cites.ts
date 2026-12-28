@@ -86,12 +86,12 @@ export type Numbered = {
 /**
  * Puts numbers where the AI names documents, in the order in which they come
  * up. One that it wasn't given disappears. In a message they lead there: ALL
- * of them, or only the FIRST for each document, or in a file NONE.
+ * of them, or only those in the LIST at its end; in a file NONE.
  */
 export function numbered(
   text: string,
   named: Named,
-  links: "ALL" | "FIRST" | "NONE",
+  links: "ALL" | "LIST" | "NONE",
 ): Numbered {
   const docs: AppDoc[] = [];
   if (named === null) return { text, docs };
@@ -102,9 +102,9 @@ export function numbered(
     if (at < 0) {
       if (links !== "NONE" && docs.length >= MOST_CITED) return "";
       at = docs.push(doc) - 1;
-    } else if (links === "FIRST") return `[${at + 1}]`;
+    }
     const number = `[${at + 1}]`;
-    return links !== "NONE" && !inCode ? `${number}(<${linkTo(doc)}>)` : number;
+    return links === "ALL" && !inCode ? `${number}(<${linkTo(doc)}>)` : number;
   };
   const whole = (part: string) =>
     part.replace(HALF_MARK, (found: string, ...of: unknown[]) => {
@@ -163,10 +163,19 @@ export function withTitles(
   return { ...made, text: `${made.text.trimEnd()}\n\n${list}\n` };
 }
 
+/** How the list and its numbers look, each shorter than the one before. */
+const LOOKS: { links: "ALL" | "LIST"; title?: number }[] = [
+  { links: "ALL" },
+  { links: "LIST" },
+  { links: "LIST", title: 60 },
+  { links: "LIST", title: 30 },
+];
+
 /**
  * An answer with its list in one message of at most `most` characters. The
- * text gives way first, by `shorter`, and `note` says so; then the titles,
- * and the links of what is named once more.
+ * links give way first: ten of them take more room than an answer has. The
+ * page finds what a bare number stands for in the list. Then the text gives
+ * way, by `shorter`, and `note` says so.
  */
 export function fitting({
   text,
@@ -187,27 +196,24 @@ export function fitting({
   /** What goes under it, whatever happens to the rest. */
   ends: string;
 }): Numbered & { isCut: boolean } {
-  let isCut = false;
-  const wholeOf = (body: string, title?: number): Numbered => {
-    const links = title === undefined ? "ALL" : "FIRST";
-    const { text: said, docs } = numbered(body, named, links);
-    const list = sourcesOf(docs, "LINKS", title);
-    const parts = [said.trim(), isCut && note, list, ends];
-    return { text: parts.filter(Boolean).join("\n\n"), docs };
-  };
-  let body = text;
-  let whole = wholeOf(body);
-  const isTooLong = () => whole.text.length > most;
-  if (text.length > mostText || isTooLong()) {
-    for (const size of [undefined, 900, 400]) {
-      if (isCut && !isTooLong()) break;
-      body = shorter(text, size).replace(CUT_MARK, "");
-      isCut = true;
-      whole = wholeOf(body);
+  const beginnings = [undefined, 900, 400].map(
+    (size) => () => shorter(text, size).replace(CUT_MARK, ""),
+  );
+  let made = { text: "", docs: [] as AppDoc[], isCut: false };
+  for (const body of text.length > mostText
+    ? beginnings
+    : [null, ...beginnings]) {
+    const isCut = body !== null;
+    const said = body ? body() : text;
+    for (const { links, title } of LOOKS) {
+      const { text: whole, docs } = numbered(said, named, links);
+      const list = sourcesOf(docs, "LINKS", title);
+      const parts = [whole.trim(), isCut && note, list, ends];
+      made = { text: parts.filter(Boolean).join("\n\n"), docs, isCut };
+      if (made.text.length <= most) return made;
     }
   }
-  for (const title of [60, 30]) if (isTooLong()) whole = wholeOf(body, title);
-  return { ...whole, isCut };
+  return made;
 }
 
 /** Without the marks, for a file where they would only be in the way. */
@@ -323,23 +329,33 @@ export function asMarks(
   idAt: (driveId: string, documentId: string) => string | undefined,
 ): string {
   const names = new Map<string, string>();
+  const listed = new Map<string, Place>();
   const said = text
     .replace(LIST, (_, name: string, rows: string) => {
-      const [place] = placesIn(rows);
-      names.set(place.driveId, unescaped(name));
+      const places = placesIn(rows);
+      names.set(places[0].driveId, unescaped(name));
+      const numbers = [...rows.matchAll(/^[ \t]*(\d+)\. /gm)];
+      for (const [i, [, number]] of numbers.entries())
+        listed.set(number, places[i]);
       return "";
     })
     .replace(OFFER, "");
+  const markFor = ({ driveId, documentId }: Place): string => {
+    const id = idAt(driveId, documentId);
+    const name = names.get(driveId);
+    return id ? `[[${id}]]` : name ? `(from ${name})` : "";
+  };
   return said
+    .replace(/\[(\d+)\](?!\()/g, (whole, number: string) => {
+      const place = listed.get(number);
+      return place ? markFor(place) : whole;
+    })
     .replace(ANY_LINK, (whole, words: string, address: string) => {
       const place = placeIn(address);
       if (place === null) return whole;
       const own = /^\s*\d*\s*$/.test(words) ? "" : words;
       if (place === "OFFER") return own;
-      const id = idAt(place.driveId, place.documentId);
-      const name = names.get(place.driveId);
-      const mark = id ? `[[${id}]]` : name ? `(from ${name})` : "";
-      return [own, mark].filter(Boolean).join(" ");
+      return [own, markFor(place)].filter(Boolean).join(" ");
     })
     .trimEnd();
 }
