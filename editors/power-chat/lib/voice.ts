@@ -137,6 +137,8 @@ const RETRY_MS = [0, 1000, 2000, 4000, 8000, 15_000, 30_000];
 const HELD_MS = 60_000;
 /** After such a gap, as when the device slept, nobody expects to be heard. */
 const LONG_GAP_MS = 90_000;
+/** Two screens shared within this time were started without seeing the other. */
+const AT_ONCE_MS = 1500;
 /** Heartbeats in a row that say someone has no place in the room. */
 const MISSES = 2;
 
@@ -232,6 +234,8 @@ export function createVoice({
   const others = new Map<LiveKit.RemoteTrack, MediaStreamTrack>();
   /** The camera comes back by itself after a short break in the call. */
   let wantsCamera = false;
+  /** Since when one's own screen is shared. */
+  let screenSince: number | null = null;
   /** Which of a phone's cameras it is: the front one, or the one on the back. */
   let facing: "user" | "environment" = "user";
   let flipping = false;
@@ -588,10 +592,39 @@ export function createVoice({
 
   // ── camera and screens ──────────────────────────────────────────────────
 
+  /**
+   * One screen at a time: whoever shares last is seen, and the one before ends
+   * by itself. Of two that start at once, both sides keep the same one.
+   */
+  const giveWay = (live: LiveKit.Room, before: readonly VideoFeed[]) => {
+    if (!state.screen) {
+      screenSince = null;
+      return;
+    }
+    screenSince ??= Date.now();
+    const atOnce = Date.now() - screenSince < AT_ONCE_MS;
+    const taken = state.videos.some(
+      (v) =>
+        v.kind === "screen" &&
+        !v.mine &&
+        !before.some((b) => b.id === v.id) &&
+        !(atOnce && live.localParticipant.identity < v.userId),
+    );
+    if (!taken) return;
+    void setScreen(false).then(() => {
+      if (room !== live) return;
+      set({
+        videoProblem:
+          "Someone else is sharing their screen now, so yours has ended.",
+      });
+    });
+  };
+
   /** Looks again at who shows what. */
   const lookAround = () => {
     const live = room;
     if (!live) return;
+    const before = state.videos;
     const videos: VideoFeed[] = [];
     let camera = false;
     let screen = false;
@@ -626,6 +659,7 @@ export function createVoice({
     }
     const backCamera = camera && facing === "environment";
     set({ videos, camera, screen, backCamera });
+    giveWay(live, before);
   };
 
   /** One's own camera in the call, as the library holds it. */
@@ -852,6 +886,10 @@ export function createVoice({
         .on(RoomEvent.TrackSubscribed, (track) => {
           if (!here()) return;
           if (track.kind !== "audio") {
+            // LiveKit holds a picture back once it was shown and no longer
+            // is. Without this, those on other pages would all be sent.
+            track.attach();
+            track.detach();
             lookAround();
             return;
           }
@@ -868,6 +906,8 @@ export function createVoice({
           stopPlaying(track);
           if (here()) lookAround();
         })
+        // At TrackUnsubscribed, LiveKit still has the picture that ended.
+        .on(RoomEvent.TrackUnpublished, () => here() && lookAround())
         .on(RoomEvent.TrackMuted, () => here() && lookAround())
         .on(RoomEvent.TrackUnmuted, () => here() && lookAround())
         .on(RoomEvent.LocalTrackPublished, () => here() && lookAround())
