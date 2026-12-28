@@ -183,7 +183,7 @@ it("closes a frame without a mask and reports failure once", async () => {
   expect(processor.works()).toBe(false);
   await processor.destroy();
 });
-it("tries alternate masks before giving up after a second slow interval", async () => {
+it("tries fewer masks, then a smaller picture, before it gives up", async () => {
   const broken = vi.fn(),
     processor = createBackground("blur-light", broken);
   await processor.init(opts);
@@ -195,7 +195,16 @@ it("tries alternate masks before giving up after a second slow interval", async 
   }
   expect(mock.segment).toHaveBeenCalledTimes(3);
   expect(broken).not.toHaveBeenCalled();
+  // Then half the size, and only then not at all.
   now = 8000;
+  push();
+  await flush();
+  expect(broken).not.toHaveBeenCalled();
+  now = 8100;
+  push();
+  await flush();
+  expect(written.at(-1)).toMatchObject({ canvas: { width: 320, height: 180 } });
+  now = 12_000;
   push();
   await flush();
   expect(broken).toHaveBeenCalledOnce();

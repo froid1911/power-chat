@@ -171,11 +171,13 @@ export function createBackground(
           }
           frames++;
           const elapsed = now - since;
-          // Allow another four seconds with half as many masks.
+          // Four more seconds each: with half as many masks, then with a
+          // picture of half the size.
           if (elapsed < 4000) return;
           if (frames * 1000 < 14 * elapsed) {
-            if (current.reduced)
+            if (current.small)
               throw new Error("Camera processing is too slow.");
+            if (current.reduced) current.small = true;
             current.reduced = true;
           }
           since = now;

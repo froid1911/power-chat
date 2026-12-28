@@ -429,14 +429,15 @@ function Preview({ refresh }: Pick<Devices, "refresh">) {
     });
   }, [feed, camera, quality, background, refresh, videoProblem]);
   return (
-    <>
+    // Stays in view while one looks through the pictures below it.
+    <div className="sticky top-0 z-10 bg-[var(--pc-chat)] pb-1">
       <video
         ref={ref}
         aria-label="Your camera"
         muted
         autoPlay
         playsInline
-        className="mb-2 aspect-video w-full rounded-xl bg-[var(--pc-rail)] object-contain"
+        className="mx-auto mb-2 aspect-video max-h-[34dvh] rounded-xl bg-[var(--pc-rail)] object-contain"
         style={{
           transform:
             mirror && !(feed ? backCamera : back) ? "scaleX(-1)" : undefined,
@@ -451,7 +452,7 @@ function Preview({ refresh }: Pick<Devices, "refresh">) {
               : "Only you can see this preview.")}
         </Note>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -533,7 +534,7 @@ function Backgrounds() {
   );
   return (
     <>
-      <div className="mb-3 grid grid-cols-3 gap-2">
+      <div className="mb-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
         {tile("none", "None")}
         {tile("blur-light", "Slightly blurred")}
         {tile("blur-strong", "Blurred")}

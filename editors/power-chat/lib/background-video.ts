@@ -34,7 +34,9 @@ export class Camera extends VideoTransformer<{ background: Background }> {
 
   private timestamp = 0;
   private skip = false;
+  /** For slow devices: a mask for every second picture, and half its size. */
   reduced = false;
+  small = false;
 
   async open(track: MediaStreamTrack) {
     const modelAssetPath = asset(model);
@@ -101,7 +103,10 @@ export class Camera extends VideoTransformer<{ background: Background }> {
   ) {
     try {
       const canvas = this.canvas!;
-      const { displayWidth: w, displayHeight: h } = frame;
+      const half = (side: number) =>
+        this.small ? 2 * Math.round(side / 4) : side;
+      const w = half(frame.displayWidth);
+      const h = half(frame.displayHeight);
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
