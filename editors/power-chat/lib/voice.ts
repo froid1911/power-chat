@@ -501,16 +501,29 @@ export function createVoice({
         if (on || !ready || has || !state.canTalk) return;
       }
       try {
-        if (!on && !live.localParticipant.isMicrophoneEnabled) {
-          // Muted before it is sent: nobody hears a moment of it.
+        if (
+          !live.localParticipant.getTrackPublication(
+            "microphone" as LiveKit.Track.Source,
+          )
+        ) {
+          // Not with `setMicrophoneEnabled`: LiveKit then tells the server of
+          // a muted microphone before the browser gives one. If the browser
+          // says no at once, the server keeps that, takes the next microphone
+          // for it and passes on nothing, though it looks turned on here.
           const [track] = await live.localParticipant.createTracks({
             audio: capture(),
           });
           try {
-            // Off, not only silent: the browser's recording sign goes out.
-            (track as LiveKit.LocalAudioTrack).stopOnMute = !holdsMic();
-            await track.mute();
-            if (room !== live || !(standsBy || holdsMic())) {
+            if (!on) {
+              // Muted before it is sent: nobody hears a moment of it. Off, not
+              // only silent: the browser's recording sign goes out.
+              (track as LiveKit.LocalAudioTrack).stopOnMute = !holdsMic();
+              await track.mute();
+            }
+            if (
+              room !== live ||
+              !(on ? enabled("microphone") : standsBy || holdsMic())
+            ) {
               track.stop();
               continue;
             }
@@ -519,16 +532,14 @@ export function createVoice({
             track.stop();
             throw error;
           }
-          if (room !== live) continue;
-          keepMic();
-          set({ micProblem: null });
-          void seeRoutes();
-          continue;
-        }
-        await live.localParticipant.setMicrophoneEnabled(
-          on,
-          on ? capture() : undefined,
-        );
+          if (!on) {
+            if (room !== live) continue;
+            keepMic();
+            set({ micProblem: null });
+            void seeRoutes();
+            continue;
+          }
+        } else await live.localParticipant.setMicrophoneEnabled(on);
         // The call got a new room meanwhile: do the same there.
         if (room !== live) continue;
         keepMic();

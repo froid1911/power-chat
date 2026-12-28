@@ -65,21 +65,21 @@ class FakeRoom {
         return Promise.resolve([camera]);
       }
       if (FakeRoom.micError) return Promise.reject(FakeRoom.micError);
-      return Promise.resolve([{ mute: vi.fn(async () => {}), stop: vi.fn() }]);
+      return Promise.resolve([new FakeMic()]);
     }),
-    publishTrack: vi.fn(
-      async (track: FakeCamera | { mute: { mock: { calls: [] } } }) => {
-        if (track instanceof FakeCamera) {
-          this.localParticipant.trackPublications.set("camera", {
-            ...picture("camera"),
-            videoTrack: track,
-          });
-          return;
-        }
-        const muted = track.mute.mock.calls.length > 0;
-        this.localParticipant.trackPublications.set("microphone", { muted });
-      },
-    ),
+    publishTrack: vi.fn(async (track: FakeCamera | FakeMic) => {
+      if (track instanceof FakeCamera) {
+        this.localParticipant.trackPublications.set("camera", {
+          ...picture("camera"),
+          videoTrack: track,
+        });
+        return;
+      }
+      this.localParticipant.isMicrophoneEnabled = !track.isMuted;
+      this.localParticipant.trackPublications.set("microphone", {
+        audioTrack: track,
+      });
+    }),
     unpublishTrack: vi.fn(async () => this.publish("camera", false)),
     setCameraEnabled: vi.fn(
       async (on: boolean, options?: { facingMode: string }) => {
@@ -92,14 +92,13 @@ class FakeRoom {
     ),
     setMicrophoneEnabled: vi.fn(async (on: boolean) => {
       if (on && FakeRoom.micError) throw FakeRoom.micError;
-      this.localParticipant.isMicrophoneEnabled = on;
-      const { trackPublications } = this.localParticipant;
-      const has = trackPublications.get("microphone") as
-        | { audioTrack?: FakeMic }
+      const has = this.localParticipant.trackPublications.get("microphone") as
+        | { audioTrack: FakeMic }
         | undefined;
-      const audioTrack = has?.audioTrack ?? new FakeMic();
-      audioTrack.isMuted = !on;
-      trackPublications.set("microphone", { audioTrack });
+      // LiveKit announces it before the browser gives it: see voice.ts.
+      if (!has) throw new Error("announced without a microphone");
+      this.localParticipant.isMicrophoneEnabled = on;
+      has.audioTrack.isMuted = !on;
     }),
   };
   remoteParticipants = new Map<string, unknown>();
@@ -170,6 +169,9 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 class FakeMic {
   isMuted = false;
   stopOnMute = true;
+  mute = vi.fn(async () => {
+    this.isMuted = true;
+  });
   restartTrack = vi.fn(async () => undefined);
   applyConstraints = vi.fn(async () => undefined);
   stop = vi.fn();
@@ -446,7 +448,9 @@ describe("a call", () => {
     await voice.standBy();
     const mic = FakeRoom.all[0].localParticipant;
     expect(mic.publishTrack).toHaveBeenCalledTimes(1);
-    expect(mic.trackPublications.get("microphone")).toEqual({ muted: true });
+    expect(mic.trackPublications.get("microphone")).toMatchObject({
+      audioTrack: { isMuted: true },
+    });
     expect(mic.setMicrophoneEnabled).not.toHaveBeenCalled();
     // The next call starts without it.
     await voice.join(target());
@@ -501,6 +505,26 @@ describe("a call", () => {
     FakeRoom.micError = null;
     voice.retry("microphone");
     await settle();
+    expect(voice.get().micProblem).toBeNull();
+  });
+
+  it("tells the server of the mic only once the browser gave it", async () => {
+    const { voice, target, settings } = setUp();
+    await voice.join(target());
+    await settle();
+    const person = FakeRoom.all[0].localParticipant;
+    FakeRoom.micError = new DOMException("no", "NotAllowedError");
+    settings.set({ muted: false });
+    await settle();
+    expect(person.publishTrack).not.toHaveBeenCalled();
+    expect(voice.get().micProblem).toBeTruthy();
+    // Allowed now: one microphone, sent open. The server knows of no other.
+    FakeRoom.micError = null;
+    settings.set({ muted: false });
+    await settle();
+    expect(person.publishTrack).toHaveBeenCalledTimes(1);
+    expect(person.isMicrophoneEnabled).toBe(true);
+    expect(person.setMicrophoneEnabled).not.toHaveBeenCalled();
     expect(voice.get().micProblem).toBeNull();
   });
 
@@ -766,7 +790,9 @@ describe("where a phone plays the call", () => {
     await to("ear");
     await settle();
     expect(mic.publishTrack).toHaveBeenCalledTimes(1);
-    expect(mic.trackPublications.get("microphone")).toEqual({ muted: true });
+    expect(mic.trackPublications.get("microphone")).toMatchObject({
+      audioTrack: { isMuted: true },
+    });
     expect(mic.isMicrophoneEnabled).toBe(false);
   });
 
@@ -1439,8 +1465,11 @@ describe("a call that is ended", () => {
     const { voice, target, settings } = setUp();
     await voice.join(target());
     let answer = () => undefined as void;
-    FakeRoom.all[0].localParticipant.setMicrophoneEnabled = vi.fn(
-      () => new Promise<void>((resolve) => (answer = resolve)),
+    FakeRoom.all[0].localParticipant.createTracks.mockImplementationOnce(
+      () =>
+        new Promise<never>(
+          (resolve) => (answer = () => resolve([new FakeMic()] as never)),
+        ),
     );
     settings.set({ muted: false });
     FakeRoom.all[0].emit("Disconnected", 5);
