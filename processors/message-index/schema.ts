@@ -78,6 +78,11 @@ export interface ParticipantsTable {
 }
 
 export interface DB {
+  index_progress: {
+    document_id: string;
+    index_version: number;
+    revision: number;
+  };
   conversations: ConversationsTable;
   participants: ParticipantsTable;
   buckets: BucketsTable;

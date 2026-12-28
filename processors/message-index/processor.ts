@@ -2,6 +2,7 @@
 // from reactor-browser: a Switchboard may not resolve that browser package for
 // the packages it loads, and the API subgraph imports this processor.
 import {
+  createRelationalDb,
   type IRelationalDb,
   type ProcessorFilter,
   RelationalDbProcessor,
@@ -224,6 +225,10 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
    * keep everyone's messages after it out as well.
    */
   async onOperations(operations: OperationWithContext[]): Promise<void> {
+    await this.apply(operations);
+  }
+
+  private async apply(operations: OperationWithContext[]): Promise<void> {
     try {
       await patiently(() => this.index(operations));
     } catch (error) {
@@ -238,29 +243,114 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
       }
       // It is in one half. Indexing the other one twice changes nothing.
       const half = Math.ceil(operations.length / 2);
-      await this.onOperations(operations.slice(0, half));
-      await this.onOperations(operations.slice(half));
+      await this.apply(operations.slice(0, half));
+      await this.apply(operations.slice(half));
     }
+  }
+
+  private async forget(documentId: string, documentType: string) {
+    if (documentType === DRIVE_TYPE) {
+      await this.removeDrive(documentId);
+    } else if (documentType === SERVER_TYPE) {
+      await this.removeServer(documentId, false);
+    } else {
+      await this.forgetRows(documentId);
+    }
+  }
+
+  protected async forgetRows(documentId: string) {
+    this.bucketKeys.delete(documentId);
+    await this.relationalDb.transaction().execute(async (trx) => {
+      for (const table of [
+        "reactions",
+        "messages",
+        "buckets",
+        "participants",
+        "conversations",
+        "servers",
+        "index_progress",
+      ] as const) {
+        await trx
+          .deleteFrom(table)
+          .where("document_id", "=", documentId)
+          .execute();
+      }
+    });
+  }
+
+  /** Don't expose intermediate membership or message contents during recovery. */
+  protected async replay(
+    operations: OperationWithContext[],
+    after?: (db: IRelationalDb<DB>) => Promise<void>,
+  ) {
+    const skipped = new Set<OperationWithContext>();
+    let single = false;
+    for (;;) {
+      let current: OperationWithContext | undefined;
+      try {
+        await this.relationalDb.transaction().execute(async (transaction) => {
+          const db = createRelationalDb<DB>(transaction);
+          const writer = new MessageIndex(
+            this.namespace,
+            this.filter,
+            db,
+            this.archiveId,
+          );
+          writer.isArchived = this.isArchived;
+          if (!single) {
+            await writer.index(operations);
+          } else {
+            for (const entry of operations) {
+              if (skipped.has(entry)) continue;
+              current = entry;
+              await writer.index([entry]);
+              current = undefined;
+            }
+          }
+          await after?.(db);
+        });
+        break;
+      } catch (error) {
+        if (!isUnstorable(error)) throw error;
+        // A bad value aborts the transaction. Retry one operation at a
+        // time in a fresh transaction to identify it without a partial commit.
+        if (single) {
+          if (!current) throw error;
+          skipped.add(current);
+          console.error(
+            `[power-chat] left out of the message index: ${current.operation.action.type} ${current.operation.index} of ${current.context.documentId}:`,
+            error,
+          );
+        }
+        single = true;
+      }
+    }
+    for (const { operation, context } of operations) {
+      this.bucketKeys.delete(context.documentId);
+      if (operation.action.type === "ADD_RELATIONSHIP") {
+        const { targetId } = operation.action.input as { targetId?: string };
+        if (targetId) this.bucketKeys.delete(targetId);
+      }
+    }
+  }
+
+  override async clear() {
+    this.bucketKeys.clear();
+    await super.clear();
   }
 
   private async index(operations: OperationWithContext[]): Promise<void> {
     this.pendingPosts = [];
     this.pendingReactions = [];
     for (const { operation, context } of operations) {
+      if (operation.deniedReason) continue;
       const type = operation.action.type;
 
       if (type === "DELETE_DOCUMENT" || type === "PURGE_DOCUMENT") {
         await this.flush();
         const input = operation.action.input as { documentId?: string };
         const documentId = input.documentId ?? context.documentId;
-        if (context.documentType === DRIVE_TYPE) {
-          await this.removeDrive(documentId);
-        } else if (context.documentType === SERVER_TYPE) {
-          await this.removeServer(documentId, false);
-        } else {
-          this.bucketKeys.delete(documentId);
-          await this.deleteDocumentRows(documentId);
-        }
+        await this.forget(documentId, context.documentType);
         continue;
       }
 
@@ -631,6 +721,7 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
       .execute();
     for (const server of servers)
       await this.removeServer(server.document_id, true);
+    await this.forgetRows(driveId);
   }
 
   /**
@@ -648,8 +739,7 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
       .where("server_id", "=", serverId)
       .execute();
     for (const bucket of buckets) {
-      this.bucketKeys.delete(bucket.document_id);
-      await this.deleteDocumentRows(bucket.document_id);
+      await this.forgetRows(bucket.document_id);
       await this.tryDelete(bucket.document_id);
     }
     if (deleteServer) await this.tryDelete(serverId);
