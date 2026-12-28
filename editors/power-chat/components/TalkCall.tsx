@@ -1,3 +1,4 @@
+import { CallWarnings } from "./CallWarnings.js";
 /** A call in a conversation: above its messages, and what it leaves there. */
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ChatApi, PresenceUser, Talk, TalkCall } from "../lib/api.js";
@@ -158,6 +159,7 @@ export function CallPanel({
           <RouteButton small />
           <HangUp />
         </div>
+        <CallWarnings call={here} />
         {here.routeProblem && (
           <p
             role="status"

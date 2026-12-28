@@ -66,6 +66,10 @@ describe("what the microphone goes through", () => {
     const { pipeline, onBroken } = await start();
     expect(pipeline.works()).toBe(true);
     expect(pipeline.echo()).toBeNull();
+    say({ peak: 0.5, speech: 0.2 });
+    say({ peak: 0, speech: 0 });
+    expect(pipeline.read()).toEqual({ peak: 0.5, speech: 0.2 });
+    expect(pipeline.read().peak).toBeUndefined();
     const echo: EchoReport = { heard: 5, down: 4, found: null };
     say({ echo });
     expect(pipeline.echo()).toEqual(echo);

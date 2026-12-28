@@ -1383,13 +1383,17 @@ Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livek
 
 **Reactions and raised hands.** The smiley shows an emoji to everyone in the room for a moment; nothing is stored. A raised hand shows on the tile and in the channel list, numbered in the order people raised it, with a soft sound for the others. Both work for listeners too. The hand goes down with a click, or when the call ends.
 
-**In the call.** The mic starts off by default. The browser asks before it is first used. A call belongs to the page: it goes on in other drives, with a small bar to mute, leave or go back. One person has one call, so joining on another device ends it on the first. If the connection drops, the app tries for about a minute to get back. The sound runs between the browsers and LiveKit, encrypted on the way; the LiveKit server itself could hear it. Switchboard never does.
+**In the call.** Direct calls start with the microphone on. Voice channels and meetings keep a microphone you already turned on. Otherwise it starts off unless you choose **Microphone on** under **When I join a voice channel**. The browser asks before it is first used. A call belongs to the page: it goes on in other drives, with a small bar to mute, leave or go back. One person has one call, so joining on another device ends it on the first. If the connection drops, the app tries for about a minute to get back. The sound runs between the browsers and LiveKit, encrypted on the way; the LiveKit server itself could hear it. Switchboard never does.
 
 LiveKit needs its UDP or TCP media port open to the internet, not only the web address; see [ports and firewall](https://docs.livekit.io/transport/self-hosting/ports-firewall/). In a local test with 20 people, 5 of them talking, it used about 140 MB of memory and a tenth of a core.
 
+The ring around **Mute** shows the outgoing sound level. Every two seconds and when you come back, the app checks capture and sending. It can bypass a silent microphone processor, restart a device, send its track again and reconnect. If that fails, the call and its small bar say what went wrong and offer **Try again**. These checks cannot tell whether the other person’s speaker works.
+
+A phone may cut off sound or video while another app is open. The call reports interruptions longer than three seconds when you return. After a gap of more than 90 seconds without a check-in, the microphone and camera stay off until you turn them on.
+
 ### Call settings
 
-The gear beside Join or in a call opens **Call settings**. Changes take effect at once and stay in this browser. Listeners see Speaker and General.
+The gear beside Join or in a call opens **Call settings**. Changes take effect at once. The browser remembers them except for the phone’s ear speaker or loudspeaker. Listeners see Speaker and General.
 
 - **Microphone** lets you choose an input, watch its level, test four seconds privately and adjust noise, echo and volume control. A missing microphone gives way to Default until it returns.
 - **Speaker** sets where you hear people and how loud they are. Play a test sound to check. On Android the sound route also chooses the microphone.
@@ -1417,7 +1421,7 @@ Both run in this browser; no sound goes anywhere else for it, and RNNoise is par
 
 ### Ear speaker and loudspeaker
 
-On a phone, a button among the call's controls switches between **Loudspeaker** (green) and **Ear speaker** with one tap. It is also in the narrow bar above a conversation's messages, beside **Leave** in the channel list, and in the small bar outside the chat. With a headset connected it opens a list instead. The choice stays in this browser, in the next call too, until a headset is connected: that then gets the sound. The button is there only where the browser can do it, and never on a computer. If a switch fails, the app says so and the sound goes on as before.
+On a phone, a button among the call's controls switches between **Loudspeaker** (green) and **Ear speaker** with one tap. It is also in the narrow bar above a conversation's messages, beside **Leave** in the channel list, and in the small bar outside the chat. With a headset connected it opens a list instead. The choice lasts for this visit or until a headset is connected. The button is there only where the browser can do it, and never on a computer. If a switch fails, the app says so and the sound goes on as before.
 
 | Phone                                                                   | What it can do                                                                                                                                                    |
 | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |

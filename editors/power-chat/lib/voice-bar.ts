@@ -7,6 +7,7 @@ import { setSelectedDrive } from "@powerhousedao/reactor-browser";
 import { audioSettings } from "./audio-settings.js";
 import { calls, isIn } from "./calls.js";
 import { playRoomSound } from "./use-sound.js";
+import { callWarnings } from "./call-watch.js";
 import { voice } from "./voice.js";
 
 const open = new Map<string, number>();
@@ -50,20 +51,20 @@ function render(): void {
   name.title = "Back to the chat";
   bar.append(name);
   if (canTalk) {
-    bar.append(
-      button(
-        off ? "Unmute" : "Mute",
-        off
-          ? "background:#ff6b81;color:#2a0a10"
-          : "background:#352e47;color:#f3eefc",
-        () => {
-          playRoomSound(off ? "unmute" : "mute");
-          audioSettings.set(
-            off ? { muted: false, deafened: false } : { muted: true },
-          );
-        },
-      ),
+    const mic = button(
+      off ? "Unmute" : "Mute",
+      off
+        ? "background:#ff6b81;color:#2a0a10"
+        : "background:#352e47;color:#f3eefc",
+      () => {
+        playRoomSound(off ? "unmute" : "mute");
+        audioSettings.set(
+          off ? { muted: false, deafened: false } : { muted: true },
+        );
+      },
     );
+    if (!off) mic.dataset.callMic = "true";
+    bar.append(mic);
   }
   const plain = "background:#352e47;color:#f3eefc";
   const { routes, route, routeProblem } = sound;
@@ -101,6 +102,22 @@ function render(): void {
     );
   }
   bar.append(button("Leave", plain, () => voice.leave()));
+  for (const { kind, text } of callWarnings(voice.get())) {
+    const line = document.createElement("div");
+    line.setAttribute("role", "status");
+    line.style.cssText =
+      "flex-basis:100%;padding:8px;background:#573918;color:white;border-radius:12px";
+    line.textContent = text;
+    if (kind)
+      line.append(
+        button(
+          "Try again",
+          "margin-left:8px;background:white;color:black",
+          () => voice.retry(kind),
+        ),
+      );
+    bar.append(line);
+  }
   if (routeProblem) {
     const line = document.createElement("span");
     line.setAttribute("role", "status");
@@ -127,6 +144,7 @@ function update(): void {
     sound.routes,
     sound.route,
     sound.routeProblem,
+    callWarnings(voice.get()),
     !!target && open.has(target.serverId),
   ]);
   if (next === last) return;

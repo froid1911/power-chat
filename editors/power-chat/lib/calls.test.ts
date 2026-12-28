@@ -171,7 +171,7 @@ describe("calls on this page", () => {
     expect(calls.get().incoming.map((i) => i.place.open)).toEqual([true]);
   });
 
-  it("keep the chosen mic setting, and give it back as it was", async () => {
+  it("start with the mic on, and give it back as it was", async () => {
     calls.follow(place());
     says([call({ video: true })]);
     await calls.accept(calls.get().incoming[0], true);
@@ -190,7 +190,7 @@ describe("calls on this page", () => {
       leavePath: "/leave",
     });
     expect(voice.voice.setCamera).toHaveBeenCalledWith(true);
-    expect(audio.get().muted).toBe(true);
+    expect(audio.get()).toEqual({ muted: false, deafened: false });
     // The chat is on the page, and opens the conversation itself.
     expect(calls.get().wanted).toBe("c");
     expect(openDrive).not.toHaveBeenCalled();

@@ -1,3 +1,4 @@
+import { CallWarnings } from "./CallWarnings.js";
 import { type ReactNode, useState } from "react";
 import type { PresenceUser } from "../lib/api.js";
 import { type VoiceState, voice } from "../lib/voice.js";
@@ -263,6 +264,7 @@ export function ChannelSidebar({
         )}
       </div>
 
+      {callPlace && call && <CallWarnings call={call} />}
       {callPlace && (
         <div className="flex items-center gap-2 border-t border-black/25 bg-[#1d1829] px-3 py-2">
           <div className="min-w-0 flex-1">
@@ -344,6 +346,7 @@ export function ChannelSidebar({
         {hasVoice && (
           <>
             <IconButton
+              data-call-mic={call && !muted ? true : undefined}
               label={muted ? "Unmute" : "Mute"}
               onClick={onToggleMute}
               active={muted}

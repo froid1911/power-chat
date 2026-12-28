@@ -59,11 +59,17 @@ describe("the microphone's audio worklet", () => {
   it("tells the page every second what the guard measured", () => {
     const node = new Processor();
     run(node, 2.5);
-    expect(posted).not.toHaveBeenCalled();
+    expect(posted.mock.calls[0][0]).toMatchObject({
+      speech: expect.closeTo(0.5, 1),
+      peak: expect.any(Number),
+    });
+    posted.mockClear();
     node.port.onmessage({ data: { guard: true, denoise: false } });
     run(node, 2.5);
-    expect(posted).toHaveBeenCalledTimes(2);
-    const { echo } = posted.mock.calls[1][0] as {
+    const reports = posted.mock.calls.filter(([data]) => data.echo);
+    expect(reports).toHaveLength(2);
+    expect(posted.mock.calls.at(-1)![0].speech).toBe(0);
+    const { echo } = reports[1][0] as {
       echo: { heard: number; down: number; found: unknown };
     };
     expect(echo.heard).toBeCloseTo(2, 1);

@@ -223,7 +223,7 @@ export function createCalls(deps: Deps) {
       leavePath,
     });
     // Not before: they may have been in another room, silent.
-    audio.set({ deafened: false });
+    audio.set({ muted: false, deafened: false });
     await joined;
     return isIn(voice.get(), to.id) && voice.get().phase === "connected";
   };

@@ -17,6 +17,8 @@ import {
   talkKey,
   type Device,
 } from "./call-devices.js";
+import { callMeter } from "./call-meter.js";
+import { check, outgoing, type Medium, type Watch } from "./call-watch.js";
 import { connection, type Sample } from "./call-stats.js";
 import type * as LiveKit from "livekit-client";
 import { useSyncExternalStore } from "react";
@@ -93,6 +95,10 @@ export type VoiceState = {
   canTalk: boolean;
   /** One's own hand is up, to say something. */
   hand: boolean;
+  /** What happened while the page was away. */
+  notice: string | null;
+  micWarning: string | null;
+  cameraWarning: string | null;
   /** Why the microphone didn't turn on. */
   micProblem: string | null;
   /** Null while the microphone is off. */
@@ -129,6 +135,9 @@ const IDLE: VoiceState = {
   others: 0,
   canTalk: true,
   hand: false,
+  notice: null,
+  micWarning: null,
+  cameraWarning: null,
   micProblem: null,
   mic: null,
   silenced: false,
@@ -194,7 +203,7 @@ class Refused extends Error {
 export function micMessage(error: unknown): string {
   const name = (error as { name?: string } | null)?.name;
   if (name === "NotAllowedError" || name === "SecurityError") {
-    return "Your browser blocks the microphone here. Allow it in the site settings next to the address, then unmute.";
+    return "Nobody can hear you: the browser may not use the microphone. Allow it in the browser's settings for this page.";
   }
   if (name === "NotFoundError" || name === "OverconstrainedError") {
     return "No microphone was found. Connect one, then unmute.";
@@ -208,6 +217,7 @@ export function micMessage(error: unknown): string {
 /** What to tell someone whose camera didn't turn on. */
 function cameraMessage(error: unknown): string {
   return micMessage(error)
+    .replace("hear you", "see you")
     .replaceAll("microphone", "camera")
     .replace("then unmute", "then turn it on again")
     .replace("Try unmuting again", "Try again");
@@ -361,6 +371,7 @@ export function createVoice({
       if (state.mic) set({ mic: null });
       return;
     }
+    if (enabled("microphone")) meter.follow(track.mediaStreamTrack);
     const from = track.getSourceTrackSettings();
     const { guard, denoise } = options.get();
     const works = pipelineOf(track)?.works() ?? false;
@@ -441,8 +452,7 @@ export function createVoice({
     for (;;) {
       const live = room;
       if (!live || !inCall()) return;
-      const { muted, deafened } = settings.get();
-      const on = !testing && !muted && !deafened && state.canTalk;
+      const on = enabled("microphone");
       const id = input();
       if (
         state.canTalk &&
@@ -563,6 +573,7 @@ export function createVoice({
     return applying;
   };
   const applySettings = () => {
+    if (!enabled("microphone")) reset("microphone");
     const { deafened } = settings.get();
     for (const player of players) player.muted = deafened;
     relay?.mute(deafened);
@@ -632,7 +643,6 @@ export function createVoice({
   /** Whatever went wrong: nobody is left without sound. */
   const playAsUsual = async (why: unknown): Promise<void> => {
     chosen = null;
-    options.set({ route: "" });
     const { name, message } = (why ?? {}) as Partial<Error>;
     routeError = typeof why === "string" ? why : `${name}: ${message}`;
     set({
@@ -661,7 +671,6 @@ export function createVoice({
     } finally {
       switching = false;
     }
-    options.set({ route: chosen?.id ?? "" });
     showRoute();
   };
 
@@ -679,17 +688,13 @@ export function createVoice({
     // Without a microphone, there is nothing to move the sound with.
     const can = speakers.way === "output" || state.canTalk;
     const routes = can ? routesOf(speakers.way, devices) : [];
-    const saved = options.get().route;
-    const restore =
-      !chosen && saved && can && routes.find((r) => r.id === saved);
-    const kept = restore || keptRoute(chosen, seen, routes);
+    const kept = keptRoute(chosen, seen, routes);
     const over = chosen !== null && kept === null;
     chosen = kept;
     seen = routes;
     set({ routes: routes.length > 1 ? routes : [] });
     showRoute();
-    if (over) options.set({ route: "" });
-    if (over || restore) await routeSound().catch(playAsUsual);
+    if (over) await routeSound().catch(playAsUsual);
   };
   speakers.onChange(() => {
     if (room) void seeRoutes();
@@ -800,6 +805,7 @@ export function createVoice({
     maxBitrate: options.get().quality === "1080" ? 3_000_000 : 1_200_000,
     maxFramerate: 30,
   });
+  const cameraSources = new WeakMap<LiveKit.LocalTrack, MediaStreamTrack>();
   const applyBackground = async (
     track: LiveKit.LocalVideoTrack,
     broken: () => void,
@@ -808,6 +814,7 @@ export function createVoice({
     const had = track.getProcessor() as BackgroundProcessor | undefined;
     if (choice === "none") {
       if (had) await track.stopProcessor();
+      cameraSources.delete(track);
       return;
     }
     if (!backgroundsWork()) throw new Error(backgroundProblem);
@@ -823,6 +830,7 @@ export function createVoice({
     // LiveKit otherwise substitutes the raw track when restart returns no output.
     const init = effect.init.bind(effect);
     effect.init = async (args) => {
+      cameraSources.set(track, args.track);
       await init(args);
       if (
         !effect.works() ||
@@ -836,6 +844,7 @@ export function createVoice({
     const restart = effect.restart.bind(effect);
     effect.restart = async (args) => {
       try {
+        cameraSources.set(track, args.track);
         await restart(args);
         if (
           !effect.works() ||
@@ -868,15 +877,17 @@ export function createVoice({
     if (room !== live || ownCamera(live) !== track) return;
     track.stop();
     wantsCamera = false;
-    set({ videoProblem: backgroundProblem });
+    set({ videoProblem: backgroundProblem, cameraWarning: backgroundProblem });
     void setCamera(false, true);
   };
   const setCamera = (on: boolean, restoring = false): Promise<void> => {
     const live = room;
-    if (!live || (on && (state.phase !== "connected" || !state.canTalk)))
+    if (on && (!live || state.phase !== "connected" || !state.canTalk))
       return Promise.resolve();
     wantsCamera = on;
-    if (!restoring) set({ videoProblem: null });
+    if (!on && !restoring) reset("camera");
+    if (!restoring) set({ videoProblem: null, cameraWarning: null });
+    if (!live) return Promise.resolve();
     return queueCamera(live, async () => {
       const person = live.localParticipant;
       let track: LiveKit.LocalVideoTrack | undefined;
@@ -923,12 +934,11 @@ export function createVoice({
         track?.stop();
         if (room !== live) return;
         wantsCamera = false;
-        set({
-          videoProblem:
-            track && options.get().background !== "none"
-              ? backgroundProblem
-              : cameraMessage(error),
-        });
+        const problem =
+          track && options.get().background !== "none"
+            ? backgroundProblem
+            : cameraMessage(error);
+        set({ videoProblem: problem, cameraWarning: problem });
       }
       if (room === live) lookAround();
     });
@@ -965,7 +975,10 @@ export function createVoice({
         if (effect || options.get().background !== "none")
           brokenCamera(live, track);
         else {
-          set({ videoProblem: cameraMessage(error) });
+          set({
+            videoProblem: cameraMessage(error),
+            cameraWarning: cameraMessage(error),
+          });
           void setCamera(false, true);
         }
       }
@@ -1042,6 +1055,7 @@ export function createVoice({
       await take(before).catch(async (error: unknown) => {
         videoProblem = cameraMessage(error);
         if (room === live) {
+          set({ cameraWarning: videoProblem });
           wantsCamera = false;
           track.stop();
           await live.localParticipant
@@ -1163,14 +1177,268 @@ export function createVoice({
     const source = old.camera !== next.camera || old.quality !== next.quality;
     const effect = old.background !== next.background;
     if (effect && state.videoProblem === backgroundProblem)
-      set({ videoProblem: null });
+      set({ videoProblem: null, cameraWarning: null });
     if (source || effect) updateCamera(source, effect);
   });
+
+  // ── outgoing sound and picture ──────────────────────────────────────────
+
+  const meter = callMeter();
+  const watches: Record<Medium, Watch> = { microphone: {}, camera: {} };
+  const enabled = (kind: Medium) =>
+    state.canTalk &&
+    (kind === "camera"
+      ? wantsCamera
+      : !testing && !settings.get().muted && !settings.get().deafened);
+  const warning = (kind: Medium, failed: boolean) => {
+    const key = kind === "camera" ? "cameraWarning" : "micWarning";
+    const device = options.phone ? "phone" : "computer";
+    const text =
+      kind === "camera"
+        ? `Nobody can see you: your ${device} gives no picture. Check that no other app uses the camera.`
+        : `Nobody can hear you: your ${device} gives no sound. Check that no other app uses the microphone.`;
+    const value = failed ? text : null;
+    if (state[key] !== value) set({ [key]: value });
+  };
+  const reset = (kind: Medium) => {
+    watches[kind] = {};
+    warning(kind, false);
+    if (kind === "microphone") meter.follow();
+  };
+  let retryWatch: ((kind: Medium) => void) | undefined;
+  let stopWatching: (() => void) | undefined;
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  const notice = (text: string) => {
+    clearTimeout(noticeTimer);
+    set({ notice: text });
+    noticeTimer = setTimeout(() => set({ notice: null }), 8000);
+  };
+  const watchRoom = (live: LiveKit.Room, reconnect: () => void) => {
+    const page = globalThis.document;
+    let grace: ReturnType<typeof setTimeout> | undefined;
+    const active = (kind: Medium) =>
+      room === live && state.phase === "connected" && enabled(kind);
+    const observe = (kind: Medium) => {
+      const audio = kind === "microphone";
+      const current = () => (audio ? micTrack() : ownCamera(live));
+      let source: MediaStreamTrack | undefined;
+      let busy = false;
+      let pending = false;
+      const bind = (next?: MediaStreamTrack) => {
+        if (next === source) return;
+        for (const event of ["mute", "unmute", "ended"]) {
+          source?.removeEventListener?.(event, changed);
+          next?.addEventListener?.(event, changed);
+        }
+        source = next;
+      };
+      const valid = () => active(kind) && !page?.hidden;
+      type Local = LiveKit.LocalAudioTrack | LiveKit.LocalVideoTrack;
+      const restart = async (track: Local) => {
+        const deviceId = track.getSourceTrackSettings().deviceId;
+        const size = { resolution: resolution(options.get().quality) };
+        try {
+          if (audio)
+            await track.restartTrack(
+              audioCapture(options.get(), options.phone, deviceId || input()),
+            );
+          else
+            await track.restartTrack(
+              deviceId
+                ? { ...size, deviceId: { exact: deviceId } }
+                : cameraOptions(),
+            );
+        } catch {
+          if (!valid() || track !== current()) return;
+          await track.restartTrack(
+            audio ? audioCapture(options.get(), options.phone, "") : size,
+          );
+        }
+        if (room !== live || current() !== track) {
+          track.stop();
+          return;
+        }
+        if (!enabled(kind)) {
+          if (!audio || !holdsMic()) track.stop();
+          else await applyMic();
+          return;
+        }
+        if (track.isMuted && valid()) await track.unmute();
+        if (audio) reportMic();
+        else if (active(kind)) {
+          seeFacing(live);
+          const camera = ownCamera(live);
+          if (camera) playAgain(camera);
+        }
+      };
+      const publishAgain = async (track: Local) => {
+        const person = live.localParticipant;
+        await person.unpublishTrack(track, false);
+        try {
+          if (
+            !valid() ||
+            current() ||
+            (!audio &&
+              options.get().background !== "none" &&
+              !track.getProcessor()?.processedTrack)
+          ) {
+            track.stop();
+            return;
+          }
+          await person.publishTrack(
+            track,
+            audio ? {} : { videoEncoding: encoding() },
+          );
+          if (!active(kind)) {
+            track.stop();
+            await person.unpublishTrack(track, true);
+          }
+        } catch (error) {
+          track.stop();
+          throw error;
+        }
+      };
+      const inspect = async () => {
+        if (room !== live || state.phase !== "connected") return;
+        if (busy) {
+          pending = true;
+          return;
+        }
+        if (!enabled(kind)) {
+          bind();
+          watches[kind] = {};
+          return;
+        }
+        if (audio ? applying || switching : changing) return;
+        const track = current();
+        const pipeline = audio ? pipelineOf(micTrack()) : undefined;
+        const output = track?.mediaStreamTrack;
+        bind(
+          pipeline?.input?.() ?? (track && cameraSources.get(track)) ?? output,
+        );
+        if (audio) meter.follow(output);
+        const before = watches[kind];
+        const hidden = !!page?.hidden;
+        const now = Date.now();
+        const raw = pipeline?.read?.();
+        const level = audio ? meter.read() : undefined;
+        const stopped =
+          !track ||
+          track.isMuted ||
+          !!source?.muted ||
+          source?.readyState === "ended";
+        busy = true;
+        try {
+          const report = await track
+            ?.getRTCStatsReport?.()
+            .catch(() => undefined);
+          if (
+            !active(kind) ||
+            current() !== track ||
+            watches[kind] !== before ||
+            !!page?.hidden !== hidden
+          )
+            return;
+          const rows = report ? Array.from(report.values()) : [];
+          const stats = outgoing(
+            kind,
+            rows,
+            track?.sender?.getParameters?.().encodings ?? [],
+          );
+          const result = check(before, {
+            ...stats,
+            now,
+            hidden,
+            stopped: stopped || (!stats.idle && !!track?.isUpstreamPaused),
+            raw: raw
+              ? (raw.peak ?? (before.quiet !== undefined ? 0 : undefined))
+              : level,
+            silentPipeline:
+              level === 0 &&
+              !!raw &&
+              (raw.speech >= 0.25 || raw.peak === undefined),
+          });
+          const { watch, action, missed } = result;
+          watches[kind] = watch;
+          if (missed && options.phone) {
+            const both =
+              state.notice?.startsWith("While") && !state.notice.includes(kind);
+            notice(
+              `While you were in another app, your phone kept the ${both ? "microphone and camera" : kind} off.`,
+            );
+          }
+          warning(kind, !!watch.failed);
+          if (
+            !valid() ||
+            !action ||
+            action === "warn" ||
+            watches[kind] !== watch
+          )
+            return;
+          if (action === "connect") return reconnect();
+          if (!track) {
+            if (audio) await applyMic();
+            else await setCamera(true, true);
+            return;
+          }
+          if (action === "plain") {
+            if (pipeline && pipeline === pipelineOf(micTrack())) {
+              await track.stopProcessor();
+              reportMic();
+            }
+            return;
+          }
+          if (action === "restart") await restart(track);
+          else await publishAgain(track);
+        } catch {
+          // A failed attempt still counts. The next reading decides what follows.
+        } finally {
+          busy = false;
+          if (pending || hidden !== !!page?.hidden) {
+            pending = false;
+            changed();
+          }
+        }
+      };
+      const changed = () => void inspect();
+      return { changed, close: () => bind() };
+    };
+    const mic = observe("microphone");
+    const camera = observe("camera");
+    retryWatch = (kind) => (kind === "camera" ? camera : mic).changed();
+    const tick = () => {
+      if (state.phase === "connected" && Date.now() - alive > LONG_GAP_MS)
+        beat();
+      mic.changed();
+      camera.changed();
+    };
+    const visibility = () => {
+      clearTimeout(grace);
+      if (!page.hidden) {
+        meter.resume();
+        grace = setTimeout(tick, 1500);
+      }
+      tick();
+    };
+    page?.addEventListener?.("visibilitychange", visibility);
+    const interval = setInterval(tick, 2000);
+    stopWatching = () => {
+      retryWatch = undefined;
+      clearInterval(interval);
+      clearTimeout(grace);
+      page?.removeEventListener?.("visibilitychange", visibility);
+      mic.close();
+      camera.close();
+      meter.follow();
+    };
+  };
 
   // ── the call ────────────────────────────────────────────────────────────
 
   /** Drops the connection without a word to anyone. */
   const drop = () => {
+    stopWatching?.();
+    stopWatching = undefined;
     const old = room;
     room = null;
     previous = [];
@@ -1186,6 +1454,7 @@ export function createVoice({
 
   const fail = (problem: string, elsewhere = false): void => {
     call += 1;
+    clearTimeout(noticeTimer);
     wantsCamera = false;
     const { target } = state;
     const was = inCall();
@@ -1202,6 +1471,7 @@ export function createVoice({
     const gap = Date.now() - alive;
     alive = Date.now();
     if (gap <= LONG_GAP_MS) return;
+    notice("You were away for a while, so your microphone and camera are off.");
     settings.set({ muted: true });
     if (state.camera || wantsCamera) void setCamera(false);
     wantsCamera = false;
@@ -1261,23 +1531,10 @@ export function createVoice({
       ]);
       if (!current()) return;
       const { DisconnectReason, Room, RoomEvent } = livekit;
-      if (
-        options.get().microphone ||
-        options.get().speaker ||
-        options.get().route
-      ) {
+      if (options.get().microphone || options.get().speaker) {
         const listed = await speakers.list().catch(() => []);
         if (!current()) return;
         devices = listed;
-        if (
-          !chosen &&
-          options.get().route &&
-          speakers.way &&
-          (speakers.way === "output" || pass.canTalk)
-        ) {
-          seen = routesOf(speakers.way, devices);
-          chosen = seen.find((r) => r.id === options.get().route) ?? null;
-        }
       }
       micId = input();
       constraintsChanged = false;
@@ -1423,6 +1680,10 @@ export function createVoice({
       alive = Date.now();
       clearInterval(timer);
       timer = setInterval(beat, BEAT_MS);
+      watchRoom(
+        next,
+        () => void again("The connection to the voice server was lost."),
+      );
       if (!back) sound("join");
       if (relay && chosen) void relay.wake(chosen).catch(playAsUsual);
       else if (chosen && speakers.way === "output")
@@ -1478,13 +1739,13 @@ export function createVoice({
       previous = [...audio, ...video];
       return result;
     },
-    meterTrack: () => (state.mic ? micTrack()?.mediaStreamTrack : undefined),
     testOutput: () =>
       speakers.way === "output" ? (chosen?.id ?? "") : output(),
     routeWay: speakers.way,
     refreshDevices: seeRoutes,
     async testMic(on: boolean) {
       testing = on;
+      if (on) reset("microphone");
       // A shared browser tab can carry the playback even with the mic off.
       const tab = room?.localParticipant.getTrackPublication(
         "screen_share_audio" as LiveKit.Track.Source,
@@ -1555,8 +1816,11 @@ export function createVoice({
       facing = "user";
       flipped = false;
       standsBy = false;
+      clearTimeout(noticeTimer);
+      reset("microphone");
+      reset("camera");
       set({ ...IDLE, phase: "connecting", target });
-      settings.set({ muted: !options.get().joinMic });
+      if (options.get().joinMic) settings.set({ muted: false });
       wantsCamera = options.get().joinCamera;
       return connect(target, 0);
     },
@@ -1564,6 +1828,7 @@ export function createVoice({
       const { target } = state;
       const was = inCall();
       call += 1;
+      clearTimeout(noticeTimer);
       wantsCamera = false;
       clearInterval(timer);
       drop();
@@ -1579,6 +1844,19 @@ export function createVoice({
     standBy(on = true): Promise<void> {
       standsBy = on;
       return applyMic();
+    },
+    retry(kind: Medium) {
+      if (
+        !state.canTalk ||
+        state.phase !== "connected" ||
+        globalThis.document?.hidden
+      )
+        return;
+      reset(kind);
+      if (kind === "camera" && !wantsCamera) void setCamera(true);
+      else if (kind === "microphone" && state.micProblem)
+        settings.set({ muted: false, deafened: false });
+      else retryWatch?.(kind);
     },
     setCamera: (on: boolean) => setCamera(on),
     preview,
@@ -1620,6 +1898,7 @@ export function createVoice({
         target.api.leave(target.leavePath, windowId);
       }
       call += 1;
+      clearTimeout(noticeTimer);
       clearInterval(timer);
       drop();
       relay?.rest();

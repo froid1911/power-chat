@@ -62,7 +62,7 @@ describe("the microphone's options", () => {
 });
 
 it("keeps older choices without opening a device on join", () => {
-  const kept = storage('{"denoise":false,"joinMic":"false"}');
+  const kept = storage('{"route":"ear","denoise":false,"joinMic":"false"}');
   const options = createVoiceOptions(false, kept);
   expect(options.get()).toMatchObject({
     denoise: false,
@@ -78,6 +78,7 @@ it("keeps older choices without opening a device on join", () => {
     background: "none",
   });
   options.set({ microphone: "usb", volume: 0, joinCamera: true });
+  expect(kept.value).not.toContain("route");
   expect(createVoiceOptions(false, kept).get()).toMatchObject({
     microphone: "usb",
     volume: 0,

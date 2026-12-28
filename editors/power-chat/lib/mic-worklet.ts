@@ -55,6 +55,9 @@ if (scope.registerProcessor) {
       private readonly echo = startEchoGuard();
       private denoiser: ReturnType<typeof createDenoiser> | null = null;
       private ended = false;
+      private samples = 0;
+      private peak = 0;
+      private speech = 0;
       private sinceReport = 0;
 
       constructor() {
@@ -102,6 +105,23 @@ if (scope.registerProcessor) {
         if (this.echo.gain !== 1 || step !== 0) {
           for (let i = 0; i < out.length; i++)
             out[i] *= before + step * (i + 1);
+        }
+        this.peak = Math.max(this.peak, power);
+        // Count only strong input which the denoiser passed and the guard let through.
+        if (
+          power > 0.0004 &&
+          this.echo.gain > 0.9 &&
+          (!this.stages.denoise ||
+            out.some((sample) => Math.abs(sample) > 0.001))
+        )
+          this.speech += out.length;
+        this.samples += out.length;
+        if (this.samples >= scope.sampleRate / 2) {
+          this.port.postMessage({
+            peak: this.peak,
+            speech: this.speech / scope.sampleRate,
+          });
+          this.samples = this.peak = this.speech = 0;
         }
         return !this.ended;
       }

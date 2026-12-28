@@ -496,10 +496,10 @@ describe("a call", () => {
     expect(settings.get().muted).toBe(true);
     expect(voice.get()).toMatchObject({
       phase: "connected",
-      micProblem: expect.stringMatching(/blocks the microphone/) as string,
+      micProblem: expect.stringMatching(/may not use the microphone/) as string,
     });
     FakeRoom.micError = null;
-    settings.set({ muted: false });
+    voice.retry("microphone");
     await settle();
     expect(voice.get().micProblem).toBeNull();
   });
@@ -1072,9 +1072,14 @@ describe("pictures in a call", () => {
       name: "NotAllowedError",
     });
     await voice.setCamera(true);
-    expect(voice.get().videoProblem).toMatch(/blocks the camera/);
+    expect(voice.get().videoProblem).toMatch(/may not use the camera/);
+    expect(voice.get().cameraWarning).toContain("Nobody can see you");
     await voice.setScreen(true);
     expect(voice.get().videoProblem).toBeNull();
+    FakeRoom.cameraError = null;
+    voice.retry("camera");
+    await settle();
+    expect(voice.get()).toMatchObject({ camera: true, cameraWarning: null });
   });
 });
 
@@ -1387,6 +1392,11 @@ describe("a call that is ended", () => {
       await settle();
       expect(voice.get().phase).toBe("connected");
       expect(settings.get().muted).toBe(muted);
+      expect(voice.get().notice).toBe(
+        muted
+          ? "You were away for a while, so your microphone and camera are off."
+          : null,
+      );
       voice.leave();
     }
   });
@@ -1568,20 +1578,19 @@ describe("call settings", () => {
     expect(camera.stop).toHaveBeenCalled();
     expect(camera.attach).not.toHaveBeenCalled();
   });
-  it("keeps a saved Android route ahead of a microphone choice", async () => {
-    const devices = new FakeSpeakers("microphone", ANDROID);
-    const { options, voice, target } = setUp(true, devices);
-    options.set({
-      route: "id of Headset earpiece",
-      microphone: "id of Speakerphone",
-      joinMic: true,
-    });
+  it("keeps a microphone opened before joining and leaves Android routing to the phone", async () => {
+    const { settings, voice, target } = setUp(
+      true,
+      new FakeSpeakers("microphone", ANDROID),
+    );
+    settings.set({ muted: false });
     await voice.join(target());
     await settle();
-    expect(FakeRoom.all[0].options.audioCaptureDefaults).toMatchObject({
-      deviceId: { exact: "id of Headset earpiece" },
-    });
-    expect(voice.get().route?.kind).toBe("ear");
+    expect(FakeRoom.all[0].localParticipant.isMicrophoneEnabled).toBe(true);
+    expect(FakeRoom.all[0].options.audioCaptureDefaults).not.toHaveProperty(
+      "deviceId",
+    );
+    expect(voice.get().route?.kind).toBe("speaker");
   });
   it("only sends processed video and stops on a broken background", async () => {
     const { options, voice, target } = setUp();
@@ -1714,5 +1723,198 @@ describe("call settings", () => {
     key("body");
     win.dispatchEvent(new Event("blur"));
     expect(settings.get().muted).toBe(true);
+  });
+});
+
+describe("watching a call", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const start = async () => {
+    const page = Object.assign(new EventTarget(), { hidden: false });
+    vi.stubGlobal("document", page);
+    const all = setUp(true);
+    all.options.set({ joinMic: true, joinCamera: true });
+    await all.voice.join(all.target());
+    await settle();
+    const [room] = FakeRoom.all;
+    const mic = (
+      room.localParticipant.getTrackPublication("microphone") as {
+        audioTrack: FakeMic;
+      }
+    ).audioTrack;
+    const source = Object.assign(new EventTarget(), {
+      muted: false,
+      readyState: "live",
+    });
+    Object.assign(mic, { mediaStreamTrack: source });
+    const hide = async (hidden: boolean) => {
+      page.hidden = hidden;
+      page.dispatchEvent(new Event("visibilitychange"));
+      await settle();
+    };
+    return { ...all, room, mic, source, hide };
+  };
+  it("waits on return, falls back to default and removes the notice", async () => {
+    const { voice, source, mic, hide } = await start();
+    await hide(true);
+    source.muted = true;
+    source.dispatchEvent(new Event("mute"));
+    await vi.advanceTimersByTimeAsync(6000);
+    await hide(false);
+    expect(voice.get().notice).toContain("kept the microphone off");
+    mic.restartTrack.mockRejectedValueOnce(new Error("gone"));
+    await vi.advanceTimersByTimeAsync(1499);
+    expect(mic.restartTrack).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mic.restartTrack).toHaveBeenCalledTimes(2);
+    source.muted = false;
+    source.dispatchEvent(new Event("unmute"));
+    await vi.advanceTimersByTimeAsync(6500);
+    expect(voice.get().notice).toBeNull();
+    voice.leave();
+  });
+  it("leaves an idle camera alone, then republishes and reconnects only once", async () => {
+    const { voice, room, api, settings } = await start();
+    const camera = room.camera;
+    let active = false;
+    Object.assign(camera, {
+      getRTCStatsReport: async () =>
+        new Map([[1, { type: "outbound-rtp", bytesSent: 10, active }]]),
+    });
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(camera.restartTrack).not.toHaveBeenCalled();
+    active = true;
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(camera.restartTrack).toHaveBeenCalledTimes(1);
+    expect(room.localParticipant.unpublishTrack).toHaveBeenCalledWith(
+      camera,
+      false,
+    );
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(api.joinVoice).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(4001);
+    expect(api.joinVoice).toHaveBeenCalledTimes(2);
+    expect(settings.get().muted).toBe(false);
+    expect(voice.get().camera).toBe(true);
+    const next = FakeRoom.all[1].camera;
+    Object.assign(next.mediaStreamTrack, { muted: true });
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(voice.get().cameraWarning).toContain("Nobody can see");
+    expect(api.joinVoice).toHaveBeenCalledTimes(2);
+    Object.assign(next.mediaStreamTrack, { muted: false });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(voice.get().cameraWarning).toBeNull();
+    voice.leave();
+  });
+  it("compares clear input with the outgoing track and drops silent processing", async () => {
+    const { mic, voice, settings } = await start();
+    let level = 0;
+    const samples = vi.fn((data: Float32Array) => data.fill(level));
+    const close = vi.fn(async () => {});
+    const button = { style: { boxShadow: "" } };
+    Object.assign(document, { querySelectorAll: () => [button] });
+    vi.stubGlobal("MediaStream", class {});
+    vi.stubGlobal(
+      "AudioContext",
+      class {
+        state = "running";
+        createAnalyser = () => ({ getFloatTimeDomainData: samples });
+        createMediaStreamSource = () => ({ connect: vi.fn() });
+        close = close;
+      },
+    );
+    let speech = 0;
+    Object.assign(mic.processor!, { read: () => ({ peak: 0.1, speech }) });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(samples).toHaveBeenCalledTimes(10);
+    level = 0.1;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(button.style.boxShadow).toContain("#3dd6c4");
+    level = 0;
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(mic.stopProcessor).not.toHaveBeenCalled();
+    speech = 0.5;
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(mic.stopProcessor).toHaveBeenCalledOnce();
+    settings.set({ muted: true });
+    expect(button.style.boxShadow).toBe("");
+    expect(close).toHaveBeenCalledOnce();
+    voice.leave();
+  });
+  it("reports camera loss and lets it return without a restart", async () => {
+    const { voice, room, hide } = await start();
+    const camera = room.camera;
+    await hide(true);
+    Object.assign(camera.mediaStreamTrack, { muted: true });
+    await vi.advanceTimersByTimeAsync(6000);
+    await hide(false);
+    expect(voice.get().notice).toContain("kept the camera off");
+    Object.assign(camera.mediaStreamTrack, { muted: false });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(camera.restartTrack).not.toHaveBeenCalled();
+    voice.leave();
+  });
+  it("warns once for a stuck microphone sender, then allows a manual retry", async () => {
+    const { voice, room, mic, api } = await start();
+    const person = room.localParticipant;
+    const stuck = {
+      getRTCStatsReport: async () =>
+        new Map([[1, { type: "outbound-rtp", bytesSent: 42 }]]),
+    };
+    Object.assign(mic, stuck);
+    person.unpublishTrack.mockImplementationOnce(async () => {
+      person.trackPublications.delete("microphone");
+    });
+    person.publishTrack.mockImplementationOnce(async () => {
+      person.trackPublications.set("microphone", { audioTrack: mic });
+    });
+    await vi.advanceTimersByTimeAsync(20001);
+    expect(person.publishTrack).toHaveBeenLastCalledWith(mic, {});
+    expect(api.joinVoice).toHaveBeenCalledTimes(2);
+    const pub = FakeRoom.all[1].localParticipant.getTrackPublication(
+      "microphone",
+    ) as { audioTrack: FakeMic };
+    Object.assign(pub.audioTrack, stuck);
+    await vi.advanceTimersByTimeAsync(40000);
+    expect(voice.get().micWarning).toContain("Nobody can hear you");
+    expect(api.joinVoice).toHaveBeenCalledTimes(2);
+    expect(pub.audioTrack.restartTrack).not.toHaveBeenCalled();
+    voice.retry("microphone");
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(pub.audioTrack.restartTrack).toHaveBeenCalledOnce();
+    expect(voice.get().micWarning).toBeNull();
+    voice.leave();
+  });
+  it("doesn't publish a microphone muted while the old sender was being removed", async () => {
+    const { voice, room, mic, source, settings } = await start();
+    source.muted = true;
+    const person = room.localParticipant;
+    person.unpublishTrack.mockImplementationOnce(async () => {
+      person.trackPublications.delete("microphone");
+      person.isMicrophoneEnabled = false;
+      settings.set({ muted: true });
+    });
+    person.publishTrack.mockClear();
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(person.unpublishTrack).toHaveBeenCalledWith(mic, false);
+    expect(person.publishTrack).not.toHaveBeenCalled();
+    expect(mic.stop).toHaveBeenCalled();
+    expect(voice.get().micWarning).toBeNull();
+    voice.leave();
+  });
+  it("doesn't restart after mute, camera off or leave", async () => {
+    const { voice, room, mic, source, settings } = await start();
+    const camera = room.camera;
+    await vi.advanceTimersByTimeAsync(2000);
+    source.readyState = "ended";
+    source.dispatchEvent(new Event("ended"));
+    await settle();
+    expect(mic.restartTrack).toHaveBeenCalledOnce();
+    settings.set({ muted: true });
+    await voice.setCamera(false);
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(camera.restartTrack).not.toHaveBeenCalled();
+    expect(room.localParticipant.unpublishTrack).toHaveBeenCalledTimes(1);
+    voice.leave();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

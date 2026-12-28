@@ -1,3 +1,4 @@
+import { CallWarnings } from "./CallWarnings.js";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { PresenceUser } from "../lib/api.js";
 import { handsIn } from "../lib/hands.js";
@@ -186,10 +187,12 @@ function RoundButton({
   tone,
   onClick,
   pressed,
+  mic,
   children,
 }: {
   label: string;
   tone: "plain" | "on" | "off" | "hand";
+  mic?: boolean;
   pressed?: boolean;
   onClick: () => void;
   children: ReactNode;
@@ -205,6 +208,7 @@ function RoundButton({
       type="button"
       onClick={onClick}
       aria-label={label}
+      data-call-mic={mic}
       aria-pressed={pressed}
       title={label}
       className={`flex h-12 w-12 items-center justify-center rounded-full ${colors[tone]}`}
@@ -329,7 +333,7 @@ export function VoiceStage({
   const { recordings, refresh } = useRecordings(inTalk ? null : channel.id);
   const [listed, setListed] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
-  const { mirror } = useVoiceOptions();
+  const { mirror, joinMic } = useVoiceOptions();
   const [starting, setStarting] = useState(false);
   const running = recordings.items.find((r) => r.state === "RECORDING");
   const say = (error: Error) => onError(error.message);
@@ -454,6 +458,9 @@ export function VoiceStage({
       onPick={() => setPicked(large ? "all" : item.id)}
     />
   );
+  const problem =
+    (call?.videoProblem !== call?.cameraWarning ? call?.videoProblem : null) ??
+    call?.routeProblem;
   const note =
     available === false
       ? "Voice isn't set up on this Switchboard. Whoever runs it can add a voice server."
@@ -465,9 +472,8 @@ export function VoiceStage({
             ? "Reconnecting…"
             : joined && !call?.canTalk
               ? "You can listen and watch here. Talking takes write access to this room."
-              : joined &&
-                  (call?.micProblem ?? call?.videoProblem ?? call?.routeProblem)
-                ? (call.micProblem ?? call.videoProblem ?? call.routeProblem)
+              : joined && problem
+                ? problem
                 : joined && muted
                   ? call?.micHeld
                     ? "You're muted. The phone keeps the mic open for this speaker, but nothing is sent."
@@ -476,7 +482,7 @@ export function VoiceStage({
                     ? null
                     : joined && voiceOptions.phone
                       ? "Others hear an echo? Use headphones."
-                      : phase === "idle" && available
+                      : phase === "idle" && available && muted && !joinMic
                         ? "You join with your mic off."
                         : null;
 
@@ -619,6 +625,7 @@ export function VoiceStage({
             }}
           />
         )}
+        {joined && call && <CallWarnings call={call} />}
         {inTalk?.note}
         <div className="relative flex shrink-0 flex-wrap items-center justify-center gap-3 max-md:gap-2!">
           {joined && reacting && (
@@ -633,6 +640,7 @@ export function VoiceStage({
               {call?.canTalk && (
                 <>
                   <RoundButton
+                    mic={!muted || undefined}
                     label={muted ? "Unmute" : "Mute"}
                     tone={muted ? "off" : "plain"}
                     onClick={onToggleMute}

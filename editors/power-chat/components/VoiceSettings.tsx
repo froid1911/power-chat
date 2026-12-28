@@ -182,21 +182,7 @@ function Microphone({ devices, refresh }: Devices) {
   const named = devices.some((d) => d.kind === "audioinput" && d.label);
   const checking = phase === "connected" && !muted && !deafened;
   const active = !!asked && !checking;
-  const live = checking && mic ? voice.meterTrack() : undefined;
-  useEffect(() => {
-    if (!live) return;
-    let stop: () => void;
-    try {
-      stop = meter(new MediaStream([live]), showLevel);
-    } catch {
-      warn("The microphone level isn't available.");
-      return;
-    }
-    return () => {
-      stop();
-      showLevel(0);
-    };
-  }, [live]);
+  const live = checking && !!mic;
   useEffect(() => () => cancel.current?.(), [id, echo, gain, noise]);
   useEffect(() => {
     if (checking) ask(0);
@@ -251,7 +237,8 @@ function Microphone({ devices, refresh }: Devices) {
         <meter
           aria-label="Microphone level"
           className="h-5 min-w-0 flex-1"
-          value={level}
+          data-call-level={live || undefined}
+          value={live ? 0 : level}
         />
         {stream || live || busy ? (
           <PrimaryButton
@@ -621,7 +608,7 @@ function General({ talk }: { talk: boolean }) {
     <>
       {talk && (
         <>
-          <Heading>When I join</Heading>
+          <Heading>When I join a voice channel</Heading>
           <Toggle
             label="Microphone on"
             on={joinMic}

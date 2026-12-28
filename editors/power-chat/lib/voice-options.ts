@@ -7,7 +7,6 @@ export type VoiceOptions = { guard: boolean; denoise: boolean };
 export type CallOptions = VoiceOptions & {
   microphone: string;
   speaker: string;
-  route: string;
   volume: number;
   echo: boolean;
   gain: boolean;
@@ -42,14 +41,16 @@ export function createVoiceOptions(phone: boolean, storage?: Keep) {
   let chosen: Partial<CallOptions> = {};
   try {
     const kept: unknown = JSON.parse(storage?.getItem(KEY) ?? "{}");
-    if (kept && typeof kept === "object") chosen = kept;
+    if (kept && typeof kept === "object") {
+      chosen = { ...kept };
+      Reflect.deleteProperty(chosen, "route");
+    }
   } catch {
     // Without storage, or with a broken entry: the defaults.
   }
   // Each is offered only where it helps; see docs/power-chat.md.
   const read = (): CallOptions => ({
     microphone: typeof chosen.microphone === "string" ? chosen.microphone : "",
-    route: typeof chosen.route === "string" ? chosen.route : "",
     speaker: typeof chosen.speaker === "string" ? chosen.speaker : "",
     volume:
       typeof chosen.volume === "number" &&

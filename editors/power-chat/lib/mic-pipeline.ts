@@ -23,6 +23,8 @@ export type MicPipeline = TrackProcessor<
 > & {
   /** Whether the microphone goes through it now. */
   works: () => boolean;
+  input: () => MediaStreamTrack | undefined;
+  read: () => { peak?: number; speech: number };
   /** Which of its stages run. */
   setStages: (stages: VoiceOptions) => Promise<void>;
   /** Whom the guard listens to. */
@@ -72,6 +74,9 @@ export function createMicPipeline(onBroken: () => void): MicPipeline {
   let stages: VoiceOptions = { guard: false, denoise: false };
   let hearing: MediaStreamTrack[] = [];
   let sentWasm = false;
+  let input: MediaStreamTrack | undefined;
+  let peak: number | undefined;
+  let speech = 0;
   let echo: EchoReport | null = null;
   const ears = new Map<MediaStreamTrack, MediaStreamAudioSourceNode>();
 
@@ -126,11 +131,21 @@ export function createMicPipeline(onBroken: () => void): MicPipeline {
     next.connect(node!, 0, 0);
     source?.disconnect();
     source = next;
+    input = track;
+    peak = undefined;
+    speech = 0;
   };
 
   const pipeline: MicPipeline = {
     name: "power-chat-mic",
     processedTrack: undefined,
+    input: () => input,
+    read() {
+      const reading = { peak, speech };
+      peak = undefined;
+      speech = 0;
+      return reading;
+    },
     works: () => pipeline.processedTrack !== undefined,
     async init({ track }) {
       try {
@@ -153,6 +168,12 @@ export function createMicPipeline(onBroken: () => void): MicPipeline {
         node.onprocessorerror = giveUp;
         // Its guard's report; anything else is a stage that failed.
         node.port.onmessage = ({ data }: MessageEvent<unknown>) => {
+          const level = data as { peak?: number; speech: number } | null;
+          if (typeof level?.peak === "number") {
+            peak = Math.max(peak ?? 0, level.peak);
+            speech += level.speech;
+            return;
+          }
           const report = (data as { echo?: EchoReport } | null)?.echo;
           if (report) echo = report;
           else giveUp();
