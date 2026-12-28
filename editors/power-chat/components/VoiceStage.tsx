@@ -360,24 +360,26 @@ export function VoiceStage({
       ? "Voice isn't set up on this Switchboard. Whoever runs it can add a voice server."
       : phase === "failed"
         ? call?.problem
-        : phase === "reconnecting"
-          ? "Reconnecting…"
-          : joined && !call?.canTalk
-            ? "You can listen and watch here. Talking takes write access to this room."
-            : joined &&
-                (call?.micProblem ?? call?.videoProblem ?? call?.routeProblem)
-              ? (call.micProblem ?? call.videoProblem ?? call.routeProblem)
-              : joined && muted
-                ? call?.micHeld
-                  ? "You're muted. The phone keeps the mic open for this speaker, but nothing is sent."
-                  : "Your mic is off."
-                : inTalk
-                  ? null
-                  : joined && voiceOptions.phone
-                    ? "Others hear an echo? Use headphones."
-                    : phase === "idle" && available
-                      ? "You join with your mic off."
-                      : null;
+        : phase === "connecting" && call?.waiting
+          ? call.waiting
+          : phase === "reconnecting"
+            ? "Reconnecting…"
+            : joined && !call?.canTalk
+              ? "You can listen and watch here. Talking takes write access to this room."
+              : joined &&
+                  (call?.micProblem ?? call?.videoProblem ?? call?.routeProblem)
+                ? (call.micProblem ?? call.videoProblem ?? call.routeProblem)
+                : joined && muted
+                  ? call?.micHeld
+                    ? "You're muted. The phone keeps the mic open for this speaker, but nothing is sent."
+                    : "Your mic is off."
+                  : inTalk
+                    ? null
+                    : joined && voiceOptions.phone
+                      ? "Others hear an echo? Use headphones."
+                      : phase === "idle" && available
+                        ? "You join with your mic off."
+                        : null;
 
   return (
     <section

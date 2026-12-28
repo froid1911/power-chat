@@ -85,7 +85,14 @@ class FakeRoom {
     if (on) trackPublications.set(source, picture(source));
     else trackPublications.delete(source);
   }
-  connect = vi.fn(async (_url: string, _token: string) => undefined);
+  /** What goes wrong with the next ways in, one after the other. */
+  static closed: Error[] = [];
+  connect = vi.fn(async (_url: string, _token: string, _options?: object) => {
+    const problem = FakeRoom.closed.shift();
+    // Like LiveKit, a way in that fails also says that it is disconnected.
+    if (problem) this.emit("Disconnected", 1);
+    if (problem) throw problem;
+  });
   /** Like LiveKit's: it opens an open microphone anew, and no other. */
   static deviceError: Error | null = null;
   switchActiveDevice = vi.fn(async (_kind: string, id: string) => {
@@ -200,11 +207,19 @@ const setUp = (phone = false, speakers = new FakeSpeakers(null, [])) => {
   const beats: Array<Record<string, unknown>> = [];
   let shownIn: string | null | undefined;
   const api = {
-    joinVoice: vi.fn(async (_server: string, channelId: string) => ({
-      url: "ws://voice",
-      token: `pass for ${channelId}`,
-      canTalk: true,
-    })),
+    joinVoice: vi.fn(
+      async (
+        _server: string,
+        channelId: string,
+        _me: unknown,
+        _window: string,
+        _back?: boolean,
+      ) => ({
+        url: "ws://voice",
+        token: `pass for ${channelId}`,
+        canTalk: true,
+      }),
+    ),
     heartbeat: vi.fn(async (beat: Record<string, unknown>) => {
       beats.push(beat);
       const voiceChannelId =
@@ -253,6 +268,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   FakeRoom.all = [];
   FakeRoom.micError = null;
+  FakeRoom.closed = [];
   FakeRoom.cameraError = null;
   FakeRoom.deviceError = null;
   FakeRelay.error = null;
@@ -290,7 +306,9 @@ describe("a call", () => {
     await joining;
     await settle();
     const [room] = FakeRoom.all;
-    expect(room.connect).toHaveBeenCalledWith("ws://voice", "pass for lounge");
+    expect(room.connect).toHaveBeenCalledWith("ws://voice", "pass for lounge", {
+      peerConnectionTimeout: 4000,
+    });
     expect(room.localParticipant.setMicrophoneEnabled).not.toHaveBeenCalled();
     expect(beats).toMatchObject([
       { voiceChannelId: "lounge", muted: true, windowId: "w" },
@@ -298,6 +316,72 @@ describe("a call", () => {
     expect(sound.mock.calls).toEqual([["join"]]);
     await vi.advanceTimersByTimeAsync(15_000);
     expect(beats).toHaveLength(2);
+  });
+
+  it("gets in although the first ways of the sound are closed", async () => {
+    const { voice, target, api, beats, sound } = setUp();
+    FakeRoom.closed = [1, 2].map(
+      () => new Error("could not establish pc connection"),
+    );
+    const said: unknown[] = [];
+    voice.subscribe(() => said.push(voice.get().waiting));
+    await voice.join(target());
+    await settle();
+    expect(FakeRoom.all).toHaveLength(3);
+    expect(FakeRoom.all.map((room) => room.gone)).toEqual([true, true, false]);
+    // Each way in has its own pass; a call taken over elsewhere stays there.
+    expect(vi.mocked(api.joinVoice).mock.calls.map((c) => c[4])).toEqual([
+      false,
+      true,
+      true,
+    ]);
+    expect(said).toContain("Sound doesn't get through yet. Trying again…");
+    expect(voice.get()).toMatchObject({
+      phase: "connected",
+      waiting: null,
+      problem: null,
+    });
+    expect(sound.mock.calls).toEqual([["join"]]);
+    expect(beats).toHaveLength(1);
+  });
+
+  it("waits a little for a voice server that doesn't answer, and says so at the end", async () => {
+    const { voice, target, beats, sound } = setUp();
+    FakeRoom.closed = Array.from(
+      { length: 6 },
+      () => new Error("could not establish signal connection"),
+    );
+    void voice.join(target());
+    await vi.advanceTimersByTimeAsync(900);
+    expect(FakeRoom.all).toHaveLength(1);
+    expect(voice.get().phase).toBe("connecting");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(FakeRoom.all).toHaveLength(6);
+    expect(voice.get()).toMatchObject({
+      phase: "failed",
+      problem: "The voice server can't be reached. Try again in a moment.",
+    });
+    expect([beats, sound.mock.calls]).toEqual([[], []]);
+  });
+
+  it("isn't tried again for someone who cancelled, or whom the server refuses", async () => {
+    const { voice, target } = setUp();
+    FakeRoom.closed = [new Error("could not establish signal connection")];
+    void voice.join(target());
+    await vi.advanceTimersByTimeAsync(500);
+    voice.leave();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(FakeRoom.all).toHaveLength(1);
+    expect(voice.get().phase).toBe("idle");
+
+    const refusal = { reasonName: "NotAllowed", status: 401 };
+    FakeRoom.closed = [Object.assign(new Error("no"), refusal)];
+    await voice.join(target());
+    expect(FakeRoom.all).toHaveLength(2);
+    expect(voice.get()).toMatchObject({
+      phase: "failed",
+      problem: "The voice server refused to let you in. (NotAllowed 401)",
+    });
   });
 
   it("turns the mic on and off with the settings; deafened, it is off", async () => {
@@ -1222,9 +1306,10 @@ describe("a call that is ended", () => {
     const connect = vi
       .spyOn(FakeRoom.prototype, "on")
       .mockImplementation(() => {
-        throw new Error("could not establish pc connection");
+        throw new Error("could not establish signal connection");
       });
-    await voice.join(target());
+    void voice.join(target());
+    await vi.advanceTimersByTimeAsync(60_000);
     connect.mockRestore();
     expect(voice.get().problem).toMatch(/voice server can't be reached/);
   });

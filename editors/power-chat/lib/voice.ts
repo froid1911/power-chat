@@ -27,6 +27,7 @@ import {
 } from "./sound-route.js";
 import { playRoomSound } from "./use-sound.js";
 import { voiceOptions, type createVoiceOptions } from "./voice-options.js";
+import { JOIN_TRIES, joinProblem } from "./voice-tries.js";
 
 /** The channel to talk in, and who talks. */
 export type CallTarget = {
@@ -66,6 +67,8 @@ export type VoiceState = {
   target: CallTarget | null;
   /** Why it failed, for people to read. */
   problem: string | null;
+  /** What is said while it is tried again to get in, or null. */
+  waiting: string | null;
   /** It failed because the same person went in on another device or tab. */
   elsewhere: boolean;
   /** Who is speaking, by user id. */
@@ -104,6 +107,7 @@ const IDLE: VoiceState = {
   phase: "idle",
   target: null,
   problem: null,
+  waiting: null,
   elsewhere: false,
   speaking: new Set(),
   others: 0,
@@ -763,8 +767,15 @@ export function createVoice({
     wantsCamera = false;
   };
 
-  /** Into the room, or back into it: `tries` counts the ways back so far. */
-  const connect = async (target: CallTarget, tries: number): Promise<void> => {
+  /**
+   * Into the room, or back into it: `tries` counts the ways back so far, and
+   * `joins` the failed first ways in.
+   */
+  const connect = async (
+    target: CallTarget,
+    tries: number,
+    joins = 0,
+  ): Promise<void> => {
     const mine = ++call;
     const current = () => mine === call;
     // What still comes from the call before this one must not end this one.
@@ -800,7 +811,7 @@ export function createVoice({
             target.channelId,
             target.me,
             windowId,
-            back,
+            back || joins > 0,
           )
           .catch((error: Error) => {
             const { code } = error as { code?: string };
@@ -836,6 +847,7 @@ export function createVoice({
         dynacast: true,
       });
       const here = () => current() && room === next;
+      let opened = false;
       next
         .on(RoomEvent.TrackSubscribed, (track) => {
           if (!here()) return;
@@ -886,12 +898,12 @@ export function createVoice({
           if (here()) set({ silenced: !next.canPlaybackAudio });
         })
         .on(RoomEvent.SignalReconnecting, () => {
-          if (here()) set({ phase: "reconnecting" });
+          if (here() && opened) set({ phase: "reconnecting" });
         })
         .on(RoomEvent.Reconnecting, () => {
           // It would use the old pass. Ask Switchboard instead, which knows
           // whether the call went on elsewhere.
-          if (here())
+          if (here() && opened)
             void again("The connection to the voice server was lost.");
         })
         .on(RoomEvent.Reconnected, () => {
@@ -901,7 +913,8 @@ export function createVoice({
           applySettings();
         })
         .on(RoomEvent.Disconnected, (reason) => {
-          if (!here()) return;
+          // A try that fails isn't a call that ended: `connect` says so below.
+          if (!here() || !opened) return;
           if (
             reason === DisconnectReason.DUPLICATE_IDENTITY ||
             reason === DisconnectReason.PARTICIPANT_REMOVED
@@ -914,13 +927,18 @@ export function createVoice({
           }
         });
       room = next;
-      await next.connect(pass.url, pass.token);
+      const turn = back ? tries - 1 : joins;
+      await next.connect(pass.url, pass.token, {
+        peerConnectionTimeout: (JOIN_TRIES[turn] ?? JOIN_TRIES.at(-1)).open,
+      });
       if (!here()) {
         void next.disconnect().catch(() => undefined);
         return;
       }
+      opened = true;
       set({
         phase: "connected",
+        waiting: null,
         others: next.remoteParticipants.size,
         canTalk: pass.canTalk,
         silenced: !next.canPlaybackAudio,
@@ -941,11 +959,26 @@ export function createVoice({
       if (!current()) return;
       const refused = error instanceof Refused ? error : null;
       // Ours are written for people; the library's aren't.
-      const problem =
-        refused?.message ??
-        "The voice server can't be reached. Try again in a moment.";
-      if (back && refused?.passing !== false) await again(problem);
-      else fail(problem, refused?.code === "VOICE_ELSEWHERE");
+      const { text, meanwhile, answers } = joinProblem(
+        error,
+        globalThis.navigator?.onLine !== false,
+      );
+      const problem = refused?.message ?? text;
+      if (back && refused?.passing !== false) {
+        await again(problem);
+        return;
+      }
+      if (refused || meanwhile === null || joins >= JOIN_TRIES.length - 1) {
+        fail(problem, refused?.code === "VOICE_ELSEWHERE");
+        return;
+      }
+      drop();
+      set({ waiting: meanwhile });
+      if (!answers) {
+        const { pause } = JOIN_TRIES[joins];
+        await new Promise((resolve) => setTimeout(resolve, pause));
+      }
+      if (current()) await connect(target, 0, joins + 1);
     }
   };
 
