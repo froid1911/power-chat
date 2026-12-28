@@ -93,6 +93,7 @@
     "mcp": "ph-cli mcp"
   },
   "dependencies": {
+    "@livekit/track-processors": "0.9.1",
     "livekit-client": "2.26.3",
     "web-push": "4.0.0"
   },
