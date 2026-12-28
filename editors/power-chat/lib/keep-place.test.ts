@@ -66,7 +66,7 @@ it("anchors the row under the chevron while history grows above it", () => {
     getBoundingClientRect: () => ({ top: above }),
   } as unknown as HTMLElement;
   const target = {
-    closest: () => ({ closest: () => row }),
+    closest: () => ({ closest: () => row, getAttribute: () => "false" }),
   } as unknown as Element;
   const place = cardAnchor(list, target)!;
   expect(place).toEqual({ id: "msg-m", offset: 430, card: true });
@@ -92,4 +92,13 @@ it("brings a card that opens at the end into sight, line first", () => {
   expect(at(300, 550)).toBe(292);
   expect(at(900, 550)).toBe(8);
   expect(at(900, -40)).toBe(-40);
+});
+
+it("brings the start of a long message back when folding it", () => {
+  const list = { getBoundingClientRect: () => ({ top: 70 }) } as HTMLElement;
+  const row = { id: "msg-long", getBoundingClientRect: () => ({ top: -900 }) };
+  const target = {
+    closest: () => ({ closest: () => row, getAttribute: () => "true" }),
+  } as unknown as Element;
+  expect(cardAnchor(list, target)?.offset).toBe(0);
 });

@@ -11,6 +11,7 @@ import { useBotChange, useChat } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
 import { useKeepsFocus } from "../lib/keep-focus.js";
 import { useNames } from "../lib/profiles.js";
+import { FoldPart } from "./BotMessage.js";
 import { CheckIcon, CloseIcon, EditIcon } from "./icons.js";
 import { SourceIcon, SourceLink } from "./Sources.js";
 import { GhostButton, PrimaryButton } from "./ui.js";
@@ -45,6 +46,10 @@ export function ChangeCard({
   // The button that was pressed goes away: the keyboard goes on below.
   const keeps = useKeepsFocus(ref, outcomeIn);
   if (change === false) return words;
+  const done =
+    change?.state === "DONE" ||
+    change?.state === "DECLINED" ||
+    change?.state === "EXPIRED";
   return (
     <section
       ref={ref}
@@ -68,8 +73,10 @@ export function ChangeCard({
       </h4>
       {change ? (
         <>
-          <Lines lines={change.lines} />
-          <Foot change={change} titleId={titleId} />
+          <FoldPart enabled={done}>
+            <Lines lines={change.lines} />
+          </FoldPart>
+          <Foot done={done} change={change} titleId={titleId} />
         </>
       ) : change === null ? (
         <p className="mt-1 text-[13px] text-[var(--pc-text-2)]">
@@ -182,7 +189,15 @@ function Text({
 }
 
 /** Who asked, and the two buttons, who could press them, or what came of it. */
-function Foot({ change, titleId }: { change: BotChange; titleId: string }) {
+function Foot({
+  change,
+  titleId,
+  done,
+}: {
+  done: boolean;
+  change: BotChange;
+  titleId: string;
+}) {
   const { me } = useChat();
   const nameOf = useNames();
   const is24h = useClock24h();
@@ -205,7 +220,9 @@ function Foot({ change, titleId }: { change: BotChange; titleId: string }) {
           Look closely: this can't simply be undone.
         </p>
       )}
-      <p className={small}>{by(askerId, askerName, "You")} asked for this.</p>
+      <FoldPart enabled={done}>
+        <p className={small}>{by(askerId, askerName, "You")} asked for this.</p>
+      </FoldPart>
       {/* As tall with the buttons as without them, so that nothing moves. */}
       <div className="my-1.5 flex min-h-8 flex-col justify-center pointer-coarse:min-h-11">
         {/* There before it says something: else that isn't read out. */}
@@ -216,10 +233,14 @@ function Foot({ change, titleId }: { change: BotChange; titleId: string }) {
           className="text-[13.5px] leading-5 [overflow-wrap:anywhere] outline-none!"
         >
           {!isOpen ? (
-            <p className="flex items-start gap-1.5">
+            <div className="flex items-start gap-1.5">
               <Sign change={change} />
-              <span className="min-w-0">{outcomeOf(change)}</span>
-            </p>
+              <div className="min-w-0">
+                <FoldPart enabled={done} lines={2}>
+                  {outcomeOf(change)}
+                </FoldPart>
+              </div>
+            </div>
           ) : (
             !mine && (
               <p>
@@ -260,12 +281,14 @@ function Foot({ change, titleId }: { change: BotChange; titleId: string }) {
           </div>
         )}
       </div>
-      <p className={small}>
-        {isOpen
-          ? change.endsAt &&
-            `Open until ${momentWritten(change.endsAt, is24h)}.`
-          : decided}
-      </p>
+      <FoldPart enabled={done}>
+        <p className={small}>
+          {isOpen
+            ? change.endsAt &&
+              `Open until ${momentWritten(change.endsAt, is24h)}.`
+            : decided}
+        </p>
+      </FoldPart>
     </div>
   );
 }

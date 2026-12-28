@@ -61,7 +61,12 @@ const message = (more: Partial<ChatMessage>): ChatMessage => ({
 });
 const inChat = (
   shown: ChatMessage,
-  at: { grouped?: boolean; wide?: boolean } = {},
+  at: {
+    grouped?: boolean;
+    wide?: boolean;
+    newest?: boolean;
+    highlighted?: boolean;
+  } = {},
 ) =>
   draw(
     <ShowProfile.Provider value={nothing}>
@@ -71,7 +76,8 @@ const inChat = (
         meId="0x2"
         who={{ name: "Ada" }}
         canModerate={false}
-        highlighted={false}
+        highlighted={at.highlighted ?? false}
+        newest={at.newest}
         is24h
         wide={at.wide ?? false}
         actions={{} as MessageActions}
@@ -80,6 +86,11 @@ const inChat = (
   );
 
 describe("a message from a webhook", () => {
+  it("offers a text preview only to bot and webhook authors", () => {
+    for (const authorId of ["bot:1", "webhook:w", "webhook:service"])
+      expect(inChat(message({ authorId }))).toContain('data-fold-limit="144"');
+    expect(inChat(message({}))).not.toContain("data-fold-limit");
+  });
   it("opens details only for a webhook, with a native keyboard button", () => {
     const content = packCard({
       line: ["Backup done"],
@@ -94,6 +105,10 @@ describe("a message from a webhook", () => {
       'id="' + /aria-controls="([^"]+)"/.exec(html)?.[1] + '"',
     );
     expect(html).not.toContain("42 files");
+    for (const at of [{ newest: true }, { highlighted: true }]) {
+      const open = inChat(message({ authorId: "webhook:w", content }), at);
+      expect(open).toMatch(/42 files.*aria-expanded="true".*See less/);
+    }
     const typed = inChat(message({ content }));
     expect(typed).not.toContain("See more");
     expect(typed).toContain("42 files");

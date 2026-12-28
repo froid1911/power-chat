@@ -12,6 +12,7 @@ import {
   useContext,
 } from "react";
 import { CopiesCode, Snippet } from "../components/CopyCode.js";
+import { FoldPart } from "../components/BotMessage.js";
 import { ChangeCard } from "../components/ChangeCard.js";
 import { JobCard } from "../components/JobCard.js";
 import {
@@ -289,46 +290,95 @@ export function renderMessage(
   me?: Mentioned,
   /** Draws a block of code, where it is more than its letters. */
   drawCode?: (code: string, language: string) => ReactNode,
+  foldable = false,
 ): ReactNode[] {
   const card = !drawCode && webhookCardIn(content);
   if (card) return [cardWords(card.line)];
   // A page pasted as it is. What it links to and mentions is its own affair.
-  if (isWholePage(content))
+  if (isWholePage(content)) {
+    const page = drawCode?.(content, "html") ?? (
+      <span key="page">
+        <strong>{titleOf(content) || "Untitled"}</strong> (web page)
+      </span>
+    );
     return [
-      drawCode?.(content, "html") ?? (
-        <span key="page">
-          <strong>{titleOf(content) || "Untitled"}</strong> (web page)
-        </span>
+      foldable ? (
+        <FoldPart key="page" lines={6}>
+          {page}
+        </FoldPart>
+      ) : (
+        page
       ),
     ];
+  }
   const parts = partsOf(content).map((part) =>
     "code" in part ? part : { blocks: blocksOf(part.text) },
   );
   const sources = parts.flatMap((part) =>
     "code" in part ? [] : part.blocks.filter(isSources),
   );
-  const drawn = parts.map((part, i) => {
-    if ("code" in part)
-      return (
+  // Keep cards and private offers outside the preview, even between
+  // paragraphs. Code and prose share the same six lines.
+  const drawn: ReactNode[] = [];
+  let words: ReactNode[] = [];
+  let preview = true;
+  const flush = () => {
+    if (!words.length) return;
+    if (foldable)
+      drawn.push(
+        <FoldPart key={drawn.length} lines={preview ? 6 : 0}>
+          {words}
+        </FoldPart>,
+      );
+    else drawn.push(...words);
+    preview = false;
+    words = [];
+  };
+  for (const [i, part] of parts.entries()) {
+    if ("code" in part) {
+      words.push(
         <Fragment key={i}>
           {drawCode?.(part.code, part.language) ?? (
             <pre>
               <code>{part.code}</code>
             </pre>
           )}
-        </Fragment>
+        </Fragment>,
       );
+      continue;
+    }
     const { blocks } = part;
     const [first] = blocks;
     // Words as they were always shown.
-    if (blocks.length === 1 && first.is === "text")
-      return <span key={i}>{drawText(first.text, me)}</span>;
-    return (
-      <div key={i} className="pc-md">
-        {drawBlocks(blocks, me)}
-      </div>
-    );
-  });
+    if (blocks.length === 1 && first.is === "text") {
+      words.push(<span key={i}>{drawText(first.text, me)}</span>);
+      continue;
+    }
+    let from = 0;
+    const prose = (end: number) => {
+      if (end > from)
+        words.push(
+          <div key={`${i}-${from}`} className="pc-md">
+            {drawBlocks(blocks.slice(from, end), me)}
+          </div>,
+        );
+    };
+    if (foldable)
+      for (const [at, block] of blocks.entries()) {
+        if (block.is !== "job" && block.is !== "change" && block.is !== "offer")
+          continue;
+        prose(at);
+        flush();
+        drawn.push(
+          <div key={drawn.length} className="pc-md">
+            {drawBlock(block, me)}
+          </div>,
+        );
+        from = at + 1;
+      }
+    prose(blocks.length);
+  }
+  flush();
   if (sources.length === 0) return drawn;
   return [
     <WithSources

@@ -33,6 +33,7 @@ vi.mock("../lib/chat.js", async (real) => ({
 vi.mock("../lib/back.js", () => ({ useBack: () => undefined }));
 
 const { renderMessage } = await import("../lib/format.js");
+const { Folded } = await import("./BotMessage.js");
 const { JobCards } = await import("../lib/job-cards.js");
 const { outcomeOf } = await import("./JobCard.js");
 const { firstTime, JobForm } = await import("./JobForm.js");
@@ -70,6 +71,31 @@ describe("the card", () => {
     jobs = now;
     return draw(<JobCards value={by}>{renderMessage(content)}</JobCards>);
   };
+
+  it("keeps the question, current work and problems outside folded details", () => {
+    const folded = (now: BotJob) => {
+      jobs = [now];
+      return draw(
+        <Folded value="preview">
+          <JobCards value="bot:1">
+            {renderMessage(content, undefined, undefined, true)}
+          </JobCards>
+        </Folded>,
+      );
+    };
+    expect(folded(job())).toContain("Set it up");
+    for (const now of [
+      job(),
+      job({ state: "ON" }),
+      job({ state: "PAUSED" }),
+      job({ state: "DONE", running: true }),
+      job({ state: "DONE", pausedWhy: "Failed" }),
+    ])
+      expect(folded(now)).not.toContain('data-fold-limit="0"');
+    expect(folded(job({ state: "DONE" }))).toMatch(
+      /data-fold-limit="0" inert.*Sum up the numbers.*Done\./,
+    );
+  });
 
   it("says what and when, and asks whoever may", () => {
     const html = card([job()]);

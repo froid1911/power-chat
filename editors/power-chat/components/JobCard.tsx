@@ -7,6 +7,7 @@ import type { BotJob } from "../lib/api.js";
 import { momentWritten, zoneHere } from "../lib/bot-jobs.js";
 import { useChat, useJob } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
+import { FoldPart } from "./BotMessage.js";
 import { ClockIcon } from "./icons.js";
 import { Facts, JobTask, JobWhenLine } from "./JobFacts.js";
 import { GhostButton, PrimaryButton } from "./ui.js";
@@ -67,12 +68,14 @@ export function JobCard({ id, title }: { id: string; title: string }) {
           ) : job === null ? (
             <Facts>This job is gone.</Facts>
           ) : (
-            <>
+            <FoldPart
+              enabled={job.state === "DONE" && !job.running && !job.pausedWhy}
+            >
               <p className="mb-1 text-[13.5px]">
                 <JobWhenLine job={job} is24h={is24h} />
               </p>
               <JobTask task={job.task} />
-            </>
+            </FoldPart>
           )}
         </div>
       </div>
