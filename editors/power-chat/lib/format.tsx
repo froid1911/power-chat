@@ -2,6 +2,7 @@
  * Message formatting without HTML injection: the Markdown in message-text.ts
  * becomes React nodes, and everything else stays text.
  */
+import { useDrives } from "@powerhousedao/reactor-browser";
 import {
   createContext,
   type CSSProperties,
@@ -40,35 +41,35 @@ import {
   titleOf,
 } from "./message-text.js";
 
+/** A link out of the chat. A page of an app next to it opens as a source does. */
+function LinkOut({ url, children }: { url: string; children?: ReactNode }) {
+  const door = useContext(SourceDoor);
+  // Connect may still be loading them, and which are here decides.
+  useDrives();
+  const source = door && sourceAt(url, window.location.origin);
+  // One with a name of its own hides where it leads.
+  const title = children ? url : undefined;
+  if (source)
+    return (
+      <SourceLink source={source} app={null} title={title}>
+        {children ?? url}
+      </SourceLink>
+    );
+  return (
+    <a href={url} target="_blank" rel="noreferrer noopener" title={title}>
+      {children ?? url}
+    </a>
+  );
+}
+
 /** A link in a message. One into the chat says where it leads, and stays here. */
 function Link({ url, children }: { url: string; children?: ReactNode }) {
   const links = useContext(ChatLinks);
-  const door = useContext(SourceDoor);
   const link =
     links && readLink(url, window.location.origin, window.location.pathname);
   // A message of this chat, shown where no chat is open: only its words.
   if (!link && url.startsWith("?")) return <>{children}</>;
-  // A page of an app next to the chat opens as a source does.
-  const source = !link && door && sourceAt(url, window.location.origin);
-  if (source)
-    return (
-      <SourceLink source={source} app={null} title={children ? url : undefined}>
-        {children ?? url}
-      </SourceLink>
-    );
-  if (!link) {
-    return (
-      <a
-        href={url}
-        target="_blank"
-        rel="noreferrer noopener"
-        // One with a name of its own hides where it leads.
-        title={children ? url : undefined}
-      >
-        {children ?? url}
-      </a>
-    );
-  }
+  if (!link) return <LinkOut url={url}>{children}</LinkOut>;
   // A link to a channel or conversation this person can't open stays plain text.
   if (links.canOpen && !links.canOpen(link)) {
     return <>{children ?? links.nameOf(link)}</>;
