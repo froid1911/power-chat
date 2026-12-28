@@ -20,12 +20,15 @@ export function noticeWords(about: {
   /** What the channel or group is called, without a #. */
   name: string;
   author: string;
+  /** Others sent it to a bot's own address; the bot didn't write it. */
+  incoming?: boolean;
   text: string;
   /** How many are new there. */
   count: number;
   hideText: boolean;
 }): { title: string; body: string } {
-  const { place, author, count, hideText } = about;
+  const { place, author, incoming, count, hideText } = about;
+  const who = incoming ? `${author} · Incoming` : author;
   const where = place === "channel" ? `#${about.name}` : about.name;
   const text = shorten(about.text);
   if (hideText) {
@@ -36,13 +39,13 @@ export function noticeWords(about: {
   }
   if (count > 1) {
     return {
-      title: `${place === "direct" ? author : where}: ${count} new messages`,
+      title: `${place === "direct" ? who : where}: ${count} new messages`,
       // The title of a direct message names them already.
-      body: place === "direct" ? text : shorten(`${author}: ${about.text}`),
+      body: place === "direct" ? text : shorten(`${who}: ${about.text}`),
     };
   }
   return {
-    title: place === "direct" ? author : `${author} in ${where}`,
+    title: place === "direct" ? who : `${who} in ${where}`,
     body: text,
   };
 }

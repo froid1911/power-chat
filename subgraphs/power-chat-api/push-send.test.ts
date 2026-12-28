@@ -1092,3 +1092,57 @@ describe("a message in a conversation", () => {
     expect(JSON.stringify(payload)).not.toMatch(/Launch|Ann|plan/);
   });
 });
+
+describe("what others sent to a bot's own address", () => {
+  const bot = { authorId: "webhook:o1", authorName: "Fleet" };
+
+  it("is marked Incoming, unlike what the bot itself wrote", async () => {
+    const { w, post } = world();
+    w.levels = { ann: "NOTHING", bob: "ALL", cleo: "NOTHING" };
+    void post("The disk is full", { ...bot, id: "wh-bot-1" });
+    await w.pass(5000);
+    expect(w.sent[0].payload).toMatchObject({
+      title: "Fleet · Incoming in #general",
+      body: "The disk is full",
+      tag: "s1:c1",
+      silent: false,
+    });
+    // What the bot writes itself keeps its plain name and the same channel tag.
+    await w.pass(10_000);
+    void post("I'm on it", { ...bot, id: "out-1" });
+    await w.pass(5000);
+    expect(w.sent[1].payload).toMatchObject({
+      title: "#general: 2 new messages",
+      body: "Fleet: I'm on it",
+      tag: "s1:c1",
+      silent: false,
+    });
+  });
+
+  it("stays marked Incoming when grouped, and hidden when text is hidden", async () => {
+    const { w, post } = world();
+    w.levels = { ann: "NOTHING", bob: "ALL", cleo: "NOTHING" };
+    void post("first");
+    await w.pass(1000);
+    void post("The disk is full", { ...bot, id: "wh-bot-2" });
+    await w.pass(20_000);
+    expect(w.sent.at(-1)?.payload).toMatchObject({
+      title: "#general: 2 new messages",
+      body: "Fleet · Incoming: The disk is full",
+      tag: "s1:c1",
+    });
+
+    const hidden = world();
+    hidden.w.levels = { ann: "NOTHING", bob: "ALL", cleo: "NOTHING" };
+    hidden.w.hideText = true;
+    void hidden.post("The disk is full", { ...bot, id: "wh-bot-3" });
+    await hidden.w.pass(5000);
+    expect(hidden.w.sent[0].payload).toMatchObject({
+      title: "New message in #general",
+      body: "",
+    });
+    expect(JSON.stringify(hidden.w.sent[0].payload)).not.toMatch(
+      /Fleet|Incoming|disk/,
+    );
+  });
+});

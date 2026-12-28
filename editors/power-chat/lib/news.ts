@@ -3,6 +3,8 @@
  * by a sound while the window is before them, as the list marks the channel
  * there; by a notification of the system while it isn't.
  */
+import { noticeWords } from "./notice-words.js";
+import { hasArrived } from "./webhooks.js";
 
 export type News = {
   /** A channel of the server, or a conversation of two or more people. */
@@ -64,4 +66,24 @@ export async function tell(
   }
   if (how) deps.putUp(news, { ...how, silent: deps.canChime() });
   deps.chime(news, true);
+}
+
+/** What an open page's notification says for a message. */
+export function wordsOf(
+  news: Pick<
+    News,
+    "place" | "name" | "author" | "text" | "messageId" | "mention" | "count"
+  >,
+  hideText: boolean,
+): { title: string; body: string } {
+  const { place, name, author, text, messageId } = news;
+  return noticeWords({
+    place,
+    name,
+    author: author.name,
+    incoming: hasArrived(messageId),
+    text,
+    count: news.mention ? 1 : news.count,
+    hideText,
+  });
 }

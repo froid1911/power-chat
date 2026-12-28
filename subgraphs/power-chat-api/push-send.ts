@@ -14,6 +14,7 @@ import {
 import { channelTag } from "../../editors/power-chat/lib/push.js";
 import { mentionsOf } from "./mentioned.js";
 import type { Level, Subscription } from "./push-store.js";
+import { hasArrived } from "./webhook-author.js";
 
 /** Time to read a message, or delete it, before anyone is notified. */
 const READING_TIME_MS = 5_000;
@@ -628,6 +629,7 @@ function payloadOf(
                 : "channel",
           name: message.channelName,
           author: authorName,
+          incoming: hasArrived(message.id),
           text,
           count,
           hideText: device.hideText,

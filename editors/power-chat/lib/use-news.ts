@@ -2,8 +2,8 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { isHandheld, isInFront } from "./active.js";
 import type { ChatApi, ChatEvent } from "./api.js";
-import { type News, tell, type TellDeps } from "./news.js";
-import { noticeText, noticeWords } from "./notice-words.js";
+import { type News, tell, type TellDeps, wordsOf } from "./news.js";
+import { noticeText } from "./notice-words.js";
 import { putUp } from "./notices.js";
 import { channelTag } from "./push.js";
 import { pushDevice } from "./push-browser.js";
@@ -83,17 +83,9 @@ export function useNews(about: {
       chime: (news, isLeft) =>
         chimer.chime(chatOf(news), news.messageId, isLeft),
       putUp: (news, { hideText, silent }) => {
-        const { place, name, author, text, serverId, channelId } = news;
-        const count = news.mention ? 1 : news.count;
+        const { serverId, channelId } = news;
         void putUp({
-          ...noticeWords({
-            place,
-            name,
-            author: author.name,
-            text,
-            count,
-            hideText,
-          }),
+          ...wordsOf(news, hideText),
           tag: channelTag(serverId, channelId),
           silent,
           driveId,

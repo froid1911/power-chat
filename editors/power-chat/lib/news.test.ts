@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { type News, tell, type TellDeps } from "./news.js";
+import { type News, tell, type TellDeps, wordsOf } from "./news.js";
 import { noticeText, noticeWords } from "./notice-words.js";
 
 const news = (more: Partial<News> = {}): News => ({
@@ -137,4 +137,29 @@ it("says who, where and what, or none of it", () => {
   }
   expect(noticeText("**Bold** words", false)).toBe("Bold words");
   expect(noticeText("", true)).toBe("Sent a file");
+});
+
+it("marks what others sent to a bot's own address as incoming", () => {
+  const bot = { id: "webhook:o1", name: "Fleet", color: null };
+  const arrived = news({
+    messageId: "wh-bot-1",
+    name: "alerts",
+    author: bot,
+    text: "The disk is full",
+  });
+  expect(wordsOf(arrived, false)).toEqual({
+    title: "Fleet · Incoming in #alerts",
+    body: "The disk is full",
+  });
+  expect(wordsOf({ ...arrived, count: 3 }, false)).toEqual({
+    title: "#alerts: 3 new messages",
+    body: "Fleet · Incoming: The disk is full",
+  });
+  expect(wordsOf({ ...arrived, messageId: "out-1" }, false)).toEqual({
+    title: "Fleet in #alerts",
+    body: "The disk is full",
+  });
+  const hidden = wordsOf(arrived, true);
+  expect(hidden).toEqual({ title: "New message in #alerts", body: "" });
+  expect(JSON.stringify(hidden)).not.toMatch(/Fleet|Incoming|disk/);
 });
