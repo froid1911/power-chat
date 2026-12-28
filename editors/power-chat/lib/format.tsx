@@ -326,7 +326,7 @@ export function renderMessage(
     if (!words.length) return;
     if (foldable)
       drawn.push(
-        <FoldPart key={drawn.length} lines={preview ? 6 : 0}>
+        <FoldPart key={drawn.length} lines={preview ? 4 : 0}>
           {words}
         </FoldPart>,
       );
