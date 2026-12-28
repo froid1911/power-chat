@@ -417,6 +417,8 @@ const OPEN_TO_THE_BANNED: Record<string, string> = {
     "What this Switchboard offers holds nothing of any chat. Someone who joins another chat finds the whole app at once.",
   powerChatOwnProfile:
     "The caller's own name at Renown, for the same reason: they join by it.",
+  "GET watch":
+    "A browser's player can't sign in, so the route knows no caller. The pass in the address does: a ban of whoever got it closes it, as routes.test.ts shows.",
   "POST leave/:windowId":
     "A closing window says so with a beacon, which carries no sign-in: the route knows no caller. All it can do is end what the window with that random id was doing.",
   "GET run":

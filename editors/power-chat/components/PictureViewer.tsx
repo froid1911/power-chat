@@ -43,7 +43,7 @@ import { stillKey } from "../lib/stills.js";
 import { keyOf, type Viewed } from "../lib/viewed.js";
 import { deepest, fitWhole, type Size, turned } from "../lib/zoom.js";
 import { ChevronIcon, CloseIcon, MinusIcon, PlusIcon } from "./icons.js";
-import { RiskyDownload, useFile } from "./MessageFiles.js";
+import { RiskyDownload, useFile, useVideo } from "./MessageFiles.js";
 import { PictureTools, Tool, useOwnFile, ZoomTools } from "./PictureTools.js";
 import { Avatar, AuthorBadge } from "./ui.js";
 
@@ -432,7 +432,9 @@ function Slide({
   onSize: (size: Size) => void;
 }) {
   const video = kindOf(file) === "video";
-  const { url, error, percent } = useFile(message, file, !video || !aside);
+  const picture = useFile(message, file, !video);
+  const film = useVideo(message, file, video && !aside);
+  const { url, error, percent } = video ? film : picture;
   const { api, features } = useChat();
   const path = features?.filesPath;
   // What the chat showed of it stands here until all of it has arrived.
@@ -485,13 +487,19 @@ function Slide({
           <video
             ref={player}
             src={url}
+            poster={still?.url}
             aria-label={file.fileName}
             controls
             onPlay={(e) => playing(e.currentTarget)}
             autoPlay
             playsInline
             className="max-h-full w-full object-contain"
-            onError={() => setBroken(true)}
+            onLoadedMetadata={(e) => film.resume(e.currentTarget)}
+            onError={(e) =>
+              void film
+                .retry(e.currentTarget)
+                .then((again) => again || setBroken(true))
+            }
           />
         </div>
       ) : video && !problem ? (

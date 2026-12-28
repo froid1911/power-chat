@@ -1703,6 +1703,40 @@ export class ChatApi {
     );
   }
 
+  /**
+   * Where a player can load a film by itself, piece by piece; null from a
+   * server that has no such address, or not for this film.
+   */
+  async filmUrl(
+    filesPath: string,
+    messageId: string,
+    fileId: string,
+  ): Promise<string | null> {
+    const response = await fetch(
+      this.urlOf(
+        `${filesPath}/${encodeURIComponent(messageId)}/${encodeURIComponent(fileId)}/pass`,
+      ),
+      { method: "POST", headers: await authorization() },
+    );
+    if (!response.ok) return null;
+    const { path } = (await response.json()) as { path?: string };
+    return path ? new URL(path, new URL(this.graphqlBase).origin).href : null;
+  }
+
+  /** Whether a player gets anything there, asking as it does: unknown. */
+  async isFilmThere(url: string): Promise<boolean> {
+    try {
+      const response = await fetch(url, {
+        headers: { range: "bytes=0-0" },
+        cache: "no-store",
+      });
+      await response.body?.cancel();
+      return response.status === 206;
+    } catch {
+      return false;
+    }
+  }
+
   /** What the links in messages lead to; null from a server that can't say. */
   async previews(messageIds: string[]): Promise<MessageLinks[] | null> {
     try {

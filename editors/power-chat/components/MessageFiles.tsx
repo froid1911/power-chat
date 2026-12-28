@@ -2,6 +2,7 @@
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -23,12 +24,14 @@ import {
   fileUrl,
   fitBox,
   formatBytes,
+  hasFile,
   holdFile,
   isAudio,
   isRisky,
   saveBlob,
   type Still,
 } from "../lib/files.js";
+import { filmAddress, forgetFilm, loadedUntil } from "../lib/films.js";
 import { toTake } from "../lib/page-theme.js";
 import {
   type InlineVideo,
@@ -188,6 +191,71 @@ export function useFile(
 }
 const NOTHING_YET = {};
 
+/**
+ * Where to play a video from. The server gives an address that a player loads
+ * piece by piece, so it starts at once. Without one, and for a file that is
+ * here already, it is all of its bytes, as with other files.
+ */
+export function useVideo(
+  message: ChatMessage,
+  file: Attachment,
+  load: boolean,
+) {
+  const { api, features } = useChat();
+  const { id, ref } = file;
+  const messageId = message.id;
+  const path = features?.filesPath;
+  // Unknown at first, and null where only all of it will do.
+  const [film, setFilm] = useState<string | null>();
+  const whole = useFile(message, file, load && film === null);
+  const from = useRef(0);
+  const renewed = useRef(false);
+  const key = path ? api.fileUrl(path, messageId, id) : "";
+  const ask = useCallback(
+    () =>
+      path
+        ? filmAddress(key, () => api.filmUrl(path, messageId, id))
+        : Promise.resolve(null),
+    [api, path, messageId, id, key],
+  );
+  useEffect(() => {
+    if (!load) return;
+    let shown = true;
+    void (hasFile(ref) ? Promise.resolve(null) : ask()).then((address) => {
+      if (shown) setFilm(address);
+    });
+    return () => {
+      shown = false;
+      from.current = 0;
+      renewed.current = false;
+      setFilm(undefined);
+    };
+  }, [load, ref, ask]);
+  return {
+    ...(load && (film ? { url: film } : whole)),
+    /**
+     * After a failure: whether there is another way to try. An address is over
+     * after some hours, or when the server starts anew.
+     */
+    retry: async (video: HTMLVideoElement): Promise<boolean> => {
+      const at = video.currentTime;
+      // It is there, so this browser can't play it.
+      if (!film || (await api.isFilmThere(film))) return false;
+      forgetFilm(key);
+      const next = renewed.current ? null : await ask();
+      from.current = at;
+      renewed.current = true;
+      setFilm(next);
+      return true;
+    },
+    /** After such a failure, it goes on where it was. */
+    resume: (video: HTMLVideoElement) => {
+      if (from.current) video.currentTime = from.current;
+      from.current = 0;
+    },
+  };
+}
+
 export function useDownload(
   message: ChatMessage,
   file: Attachment,
@@ -300,7 +368,7 @@ function Video({ message, file }: { message: ChatMessage; file: Attachment }) {
   const player = useRef<HTMLVideoElement>(null);
   const [load, setLoad] = useState(false);
   const [broken, setBroken] = useState(false);
-  const { url, error, percent } = useFile(message, file, load);
+  const { url, error, percent, retry, resume } = useVideo(message, file, load);
   const failed = broken || !!error || !path;
   const active = !!url && !failed;
   const loading = load && !active && !failed;
@@ -308,6 +376,9 @@ function Video({ message, file }: { message: ChatMessage; file: Attachment }) {
   const [muted, setMuted] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [loaded, setLoaded] = useState(0);
+  /** It wants to play and has nothing to play yet. */
+  const [waiting, setWaiting] = useState(false);
   const [idle, setIdle] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const start = useRef<(() => boolean) | null>(null);
@@ -322,6 +393,8 @@ function Video({ message, file }: { message: ChatMessage; file: Attachment }) {
       if (
         e.name !== "AbortError" &&
         e.name !== "NotAllowedError" &&
+        // A video that failed says so itself, and may have another way.
+        !video.error &&
         player.current === video
       )
         setBroken(true);
@@ -329,7 +402,7 @@ function Video({ message, file }: { message: ChatMessage; file: Attachment }) {
   };
   useEffect(() => {
     const video = player.current;
-    if (!video || !active) return;
+    if (!video || !url || !active) return;
     // The download can finish after the message has scrolled away.
     const stop = watchNear(video, 0, (visible) => {
       if (!visible) video.pause();
@@ -341,7 +414,7 @@ function Video({ message, file }: { message: ChatMessage; file: Attachment }) {
       video.pause();
       stopped(video);
     };
-  }, [active]);
+  }, [active, url]);
   const toggle = () => {
     const video = player.current;
     if (video) {
@@ -411,6 +484,7 @@ function Video({ message, file }: { message: ChatMessage; file: Attachment }) {
             ref={player}
             src={url}
             poster={still?.url}
+            preload="auto"
             playsInline
             className="absolute inset-0 h-full w-full bg-black object-contain"
             onPlay={(e) => {
@@ -422,13 +496,26 @@ function Video({ message, file }: { message: ChatMessage; file: Attachment }) {
               stopped(e.currentTarget);
               setPaused(e.currentTarget.paused);
             }}
+            onWaiting={() => setWaiting(true)}
+            onPlaying={() => setWaiting(false)}
+            onLoadedMetadata={(e) => resume(e.currentTarget)}
+            onProgress={(e) => setLoaded(loadedUntil(e.currentTarget))}
             onVolumeChange={(e) => setMuted(e.currentTarget.muted)}
-            onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+            onTimeUpdate={(e) => {
+              setTime(e.currentTarget.currentTime);
+              setLoaded(loadedUntil(e.currentTarget));
+            }}
             onDurationChange={(e) => {
               if (Number.isFinite(e.currentTarget.duration))
                 setDuration(e.currentTarget.duration);
             }}
-            onError={() => setBroken(true)}
+            onError={({ currentTarget: video }) => {
+              const going = !video.paused;
+              void retry(video).then((again) => {
+                if (!again) return setBroken(true);
+                if (going) start.current = requestPlay();
+              });
+            }}
           />
         )}
         {failed ? (
@@ -440,7 +527,7 @@ function Video({ message, file }: { message: ChatMessage; file: Attachment }) {
             aria-label={`${action} ${name}, ${formatBytes(size)}${still ? ", " + clock(still.seconds * 1000) : ""}`}
             onClick={toggle}
           >
-            {loading ? (
+            {loading || (active && waiting && !paused) ? (
               <span className="flex items-center gap-2 rounded-full bg-black/80 px-3 py-2 text-sm tabular-nums">
                 <span
                   className="pc-video-ring"
@@ -477,7 +564,8 @@ function Video({ message, file }: { message: ChatMessage; file: Attachment }) {
             paused={paused}
             muted={muted}
             time={time}
-            duration={duration}
+            duration={duration || (still?.seconds ?? 0)}
+            loaded={loaded}
             toggle={toggle}
             mute={() => {
               const video = player.current;

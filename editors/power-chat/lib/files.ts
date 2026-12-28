@@ -165,6 +165,9 @@ export function clearStills() {
   for (const [key, file] of urls) if (file.still) urls.delete(key);
 }
 
+/** Whether a file is here already, or on its way. */
+export const hasFile = (ref: string): boolean => urls.has(ref);
+
 /** Keeps a file's URL good until the returned call, whatever else loads. */
 export function holdFile(ref: string): () => void {
   held.set(ref, (held.get(ref) ?? 0) + 1);

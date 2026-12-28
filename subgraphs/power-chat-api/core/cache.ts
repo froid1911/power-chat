@@ -20,6 +20,8 @@ export type ChatCache = {
   gifs?: Map<string, { at: number; gifs: GifDto[] }>;
   gifBudget?: CallBudget;
   scans?: Map<string, Promise<ScanResult>>;
+  /** Seals the addresses that films are played from. */
+  passKey?: Buffer;
   open: Map<string, OpenBucket>;
   recent: Map<string, MessageDto>;
   locks: Map<string, Promise<unknown>>;

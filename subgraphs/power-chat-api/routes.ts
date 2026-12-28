@@ -12,10 +12,15 @@ import {
   openWindows,
 } from "./core/cache.js";
 import type { Files } from "./files/files.js";
+import { passFor, viewingOf } from "./files/passes.js";
 import type { BotHost } from "./hosting/bot-host.js";
 import type { HookHost } from "./hosting/hook-host.js";
 import type { LinkPreviews } from "./links/link-previews.js";
-import { type Lockouts, routesBehindTheDoor } from "./lockout.js";
+import {
+  bannedResponse,
+  type Lockouts,
+  routesBehindTheDoor,
+} from "./lockout.js";
 import type { Recordings } from "./meetings/recordings.js";
 import type { Ringing } from "./rooms/ringing.js";
 import { runPage } from "./run-page.js";
@@ -28,7 +33,7 @@ export type RoutesDeps = {
   readonly callers: Pick<Callers, "actorFor">;
   readonly ringing: Pick<Ringing, "calls">;
   readonly links: Pick<LinkPreviews, "serveLinkPicture">;
-  readonly files: Pick<Files, "serveFile">;
+  readonly files: Pick<Files, "serveFile" | "mayWatch">;
   readonly meetings: Pick<Recordings, "serveLine">;
   readonly botHost: Pick<BotHost, "bots">;
   readonly hookHost: Pick<HookHost, "outgoing" | "takeAnswer">;
@@ -79,6 +84,45 @@ export class Routes {
     } catch (error) {
       console.warn(
         `[power-chat] message files are unavailable: ${(error as Error).message}`,
+      );
+    }
+    try {
+      this.routes.push(
+        http.post(
+          "files/:messageId/:fileId/pass",
+          { auth: "renown-optional", body: "none" },
+          async (request, ctx) => {
+            const viewing = {
+              messageId: ctx.params.messageId,
+              fileId: ctx.params.fileId,
+              address: ctx.user?.address,
+              claimed: new URL(request.url).searchParams.get("viewer") ?? "",
+            };
+            const { messageId, fileId, address, claimed } = viewing;
+            return (await this.deps.files.mayWatch(
+              messageId,
+              fileId,
+              address,
+              claimed,
+            ))
+              ? Response.json(
+                  {
+                    path: `${new URL(this.deps.http.baseUrl).pathname.replace(/\/$/, "")}/watch?pass=${passFor(viewing)}`,
+                  },
+                  { headers: { "cache-control": "no-store" } },
+                )
+              : Response.json({ error: "No such film." }, { status: 404 });
+          },
+        ),
+        // Public: a player can't sign in. The pass says who watches, and what
+        // they may see is looked up again for every piece.
+        http.get("watch", { auth: "public", body: "none" }, (request) =>
+          this.serveFilm(request),
+        ),
+      );
+    } catch (error) {
+      console.warn(
+        `[power-chat] films play only once they are loaded: ${(error as Error).message}`,
       );
     }
     try {
@@ -185,6 +229,26 @@ export class Routes {
         `[power-chat] nobody can link a computer: ${(error as Error).message}`,
       );
     }
+  }
+
+  /** A piece of a film, for whoever has a pass and may still see it. */
+  private async serveFilm(request: Request): Promise<Response> {
+    const viewing = viewingOf(
+      new URL(request.url).searchParams.get("pass") ?? "",
+    );
+    if (!viewing)
+      return Response.json({ error: "No such film." }, { status: 404 });
+    const { messageId, fileId, address, claimed } = viewing;
+    const { callers, files, lockouts } = this.deps;
+    if (await lockouts.shutOut(callers.actorFor(address, claimed)))
+      return bannedResponse();
+    return files.serveFile(
+      messageId,
+      fileId,
+      address,
+      claimed,
+      request.headers.get("range"),
+    );
   }
 
   /** Takes every route away again. */

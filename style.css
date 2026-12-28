@@ -920,7 +920,32 @@
     min-width: 0;
     flex: 1;
     touch-action: none;
-    accent-color: var(--pc-amber);
+    appearance: none;
+    /* What has played, what is loaded, and the rest. */
+    background: linear-gradient(
+        to right,
+        var(--pc-amber) var(--at),
+        #ffffffa6 var(--at) var(--loaded),
+        #ffffff40 0
+      )
+      center / 100% 4px no-repeat;
+  }
+  .pc-video-controls input::-moz-range-track {
+    background: none;
+  }
+  .pc-video-controls input::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--pc-amber);
+  }
+  .pc-video-controls input::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--pc-amber);
   }
   .pc-video-time {
     font-size: 12px;

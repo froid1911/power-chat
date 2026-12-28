@@ -130,6 +130,24 @@ export class Files {
   }
 
   /**
+   * Whether a browser's player may have a film's address: for whoever may see
+   * the message, and for films only. Anything else is loaded with a sign-in.
+   */
+  async mayWatch(
+    messageId: string,
+    fileId: string,
+    address: string | undefined,
+    claimed: string,
+  ): Promise<boolean> {
+    const found = await this.fileAt(messageId, fileId);
+    return (
+      !!found &&
+      found.file.mimeType.startsWith("video/") &&
+      (await this.deps.access.readerOf(address, claimed)(found.at))
+    );
+  }
+
+  /**
    * A file of a message, or of a bot's task that is still in its room alone:
    * that one goes by the task's card.
    */
