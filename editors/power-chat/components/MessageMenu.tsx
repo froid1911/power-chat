@@ -11,6 +11,7 @@ import { useQuickReactions } from "./EmojiPicker.js";
 import {
   CopyIcon,
   EditIcon,
+  ForwardIcon,
   PinIcon,
   ReplyIcon,
   SmileIcon,
@@ -34,6 +35,7 @@ export function MessageMenu({
   onAddReaction,
   onSeeReactions,
   onReply,
+  onForward,
   onCopy,
   page = null,
   onCopyHtml,
@@ -50,6 +52,8 @@ export function MessageMenu({
   /** Absent for a message without any. */
   onSeeReactions?: () => void;
   onReply: () => void;
+  /** Absent for messages that can't be forwarded. */
+  onForward?: () => void;
   /** Absent for a message without text. */
   onCopy?: () => void;
   /** The web page in the message, if there is one. */
@@ -137,6 +141,15 @@ export function MessageMenu({
         ]
       : []),
     { label: "Reply", icon: <ReplyIcon size={17} />, onSelect: onReply },
+    ...(onForward
+      ? [
+          {
+            label: "Forward",
+            icon: <ForwardIcon size={17} />,
+            onSelect: onForward,
+          },
+        ]
+      : []),
     ...(onCopy
       ? [{ label: "Copy text", icon: <CopyIcon size={17} />, onSelect: onCopy }]
       : []),

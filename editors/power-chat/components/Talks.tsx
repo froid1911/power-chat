@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import { useActive } from "../lib/active.js";
-import type { ChatApi, Talk } from "../lib/api.js";
+import type { ChatApi, ChatMessage, Talk } from "../lib/api.js";
 import { useBack } from "../lib/back.js";
 import { useCallReady } from "../lib/call-ready.js";
 import { type CallPlace, calls, isIn } from "../lib/calls.js";
@@ -340,6 +340,7 @@ type ViewProps = {
   /** The longer work of a bot whose room is open. */
   taskId: string | null;
   onTask: (taskId: string | null) => void;
+  onForward?: (message: ChatMessage) => void;
 };
 
 export function TalkView(props: ViewProps) {
@@ -373,6 +374,7 @@ function OpenTalk({
   onToggleMute,
   taskId,
   onTask,
+  onForward,
 }: ViewProps) {
   const { state, channel } = useMemo(
     () => talkAsServer(talk, me.id),
@@ -453,6 +455,7 @@ function OpenTalk({
         }}
         taskId={taskId}
         onTask={openTask}
+        onForward={onForward}
         notify={notify}
         onOpenNav={onOpenNav}
         silenced={talk.muted}

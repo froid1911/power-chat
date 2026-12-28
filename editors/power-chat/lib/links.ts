@@ -70,4 +70,6 @@ export function readLink(
 export const ChatLinks = createContext<{
   nameOf: (link: ChatLink) => string;
   open: (link: ChatLink) => void;
+  /** Whether the person looking may open this link; absent means unknown. */
+  canOpen?: (link: ChatLink) => boolean;
 } | null>(null);

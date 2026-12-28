@@ -68,6 +68,10 @@ function Link({ url, children }: { url: string; children?: ReactNode }) {
       </a>
     );
   }
+  // A link to a channel or conversation this person can't open stays plain text.
+  if (links.canOpen && !links.canOpen(link)) {
+    return <>{children ?? links.nameOf(link)}</>;
+  }
   return (
     <a
       href={url.startsWith("?") ? linkTo(link) : url}

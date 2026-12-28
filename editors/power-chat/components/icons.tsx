@@ -111,6 +111,9 @@ export const BellOffIcon = make(
 export const ReplyIcon = make(
   <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v4" />,
 );
+export const ForwardIcon = make(
+  <path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0-6 6v4" />,
+);
 export const EditIcon = make(<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />);
 export const TrashIcon = make(
   <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
