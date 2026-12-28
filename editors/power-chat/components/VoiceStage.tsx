@@ -5,10 +5,12 @@ import type { Me } from "../lib/identity.js";
 import { useChat } from "../lib/chat.js";
 import { useRecordings } from "../lib/recordings.js";
 import type { Channel, Member } from "../lib/server.js";
+import { NO_SEATS, pageOf, PAGE_SIZE, seat } from "../lib/stage-pages.js";
 import { voiceOptions } from "../lib/voice-options.js";
 import { type VideoFeed, voice, type VoiceState } from "../lib/voice.js";
 import {
   ArrowDownIcon,
+  ChevronIcon,
   CloseIcon,
   ExpandIcon,
   FlipCameraIcon,
@@ -33,7 +35,7 @@ import {
   RecordingSign,
 } from "./Recording.js";
 import { RouteButton } from "./RouteButton.js";
-import { Avatar, GhostButton } from "./ui.js";
+import { Avatar, GhostButton, PrimaryButton } from "./ui.js";
 import { VoiceSettings } from "./VoiceSettings.js";
 
 /** Phones can't share their screen from a browser. */
@@ -86,6 +88,7 @@ function Tile({
   talking,
   turn,
   large,
+  small,
   mirrored,
   onPick,
 }: {
@@ -96,6 +99,8 @@ function Tile({
   turn: number;
   /** The one in front, with the others in a row below. */
   large: boolean;
+  /** One of that row. */
+  small: boolean;
   mirrored: boolean;
   /** Brings it to the front, or back into the row. */
   onPick: () => void;
@@ -120,7 +125,7 @@ function Tile({
             userId={person.userId}
             name={person.userName}
             color={person.avatarColor}
-            size={large ? 112 : 64}
+            size={large ? 112 : small ? 44 : 64}
             speaking={talking}
           />
         </span>
@@ -208,6 +213,66 @@ function RoundButton({
   );
 }
 
+/** Goes to the page before or after, in a call that has more than one. */
+function PageButton({
+  back = false,
+  page,
+  pages,
+  onPage,
+}: {
+  back?: boolean;
+  page: number;
+  pages: number;
+  onPage: (page: number) => void;
+}) {
+  const to = back ? page - 1 : page + 1;
+  const label = back ? "Previous page" : "Next page";
+  if (pages === 1) return null;
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={`${label} (${page + 1} of ${pages} is open)`}
+      disabled={to < 0 || to >= pages}
+      onClick={() => onPage(to)}
+      className="shrink-0 rounded-full bg-[var(--pc-raised)] p-2 text-[var(--pc-text)] disabled:opacity-40"
+    >
+      <ChevronIcon size={18} className={back ? "rotate-90" : "-rotate-90"} />
+    </button>
+  );
+}
+
+/** Asked before one's own screen takes the place of someone else's. */
+function ScreenQuestion({
+  name,
+  onAnswer,
+}: {
+  name: string;
+  onAnswer: (share: boolean) => void;
+}) {
+  return (
+    <div
+      role="alertdialog"
+      aria-label="Share your screen instead?"
+      className="w-full max-w-lg shrink-0 rounded-2xl bg-[var(--pc-raised)] p-4 text-center"
+    >
+      <p className="text-[15px] font-semibold">
+        {name} is sharing their screen
+      </p>
+      <p className="mt-1 text-[14px] text-[var(--pc-text-2)]">
+        Only one screen can be shared at a time. If you share yours, theirs
+        ends.
+      </p>
+      <div className="mt-3 flex flex-wrap justify-center gap-2">
+        <GhostButton onClick={() => onAnswer(false)}>Cancel</GhostButton>
+        <PrimaryButton onClick={() => onAnswer(true)}>
+          Share my screen
+        </PrimaryButton>
+      </div>
+    </div>
+  );
+}
+
 export function VoiceStage({
   channel,
   me,
@@ -292,13 +357,7 @@ export function VoiceStage({
   };
   const hands = handsIn(presence, channel.id);
   const turnOf = (userId: string) => hands.indexOf(userId) + 1;
-  // Whoever wants to speak comes first, in their order.
-  const people = presence
-    .filter((p) => p.voiceChannelId === channel.id)
-    .sort(
-      (a, b) =>
-        (turnOf(a.userId) || Infinity) - (turnOf(b.userId) || Infinity) || 0,
-    );
+  const people = presence.filter((p) => p.voiceChannelId === channel.id);
   const [reacting, setReacting] = useState(false);
   const reactButton = useRef<HTMLDivElement>(null);
   const phase = call?.phase ?? "idle";
@@ -316,19 +375,36 @@ export function VoiceStage({
     standBy.current(recordsMe);
   }, [recordsMe]);
   const feeds = joined ? (call?.videos ?? []) : [];
-  const tiles: TileItem[] = people.flatMap((person): TileItem[] => {
-    const theirs = feeds.filter((f) => f.userId === person.userId);
-    return [
-      ...theirs
-        .filter((f) => f.kind === "screen")
-        .map((feed) => ({ id: feed.id, person, feed })),
-      {
+  // Screens come before the people, so they are always on the first page.
+  const screens: TileItem[] = people.flatMap((person) =>
+    feeds
+      .filter((f) => f.kind === "screen" && f.userId === person.userId)
+      .map((feed) => ({ id: feed.id, person, feed })),
+  );
+  const [seats, setSeats] = useState(NO_SEATS);
+  const seated = seat(
+    seats,
+    people.map((p) => p.userId),
+    new Set([...(joined ? (call?.speaking ?? []) : []), ...hands]),
+    me.id,
+    PAGE_SIZE - screens.length,
+  );
+  if (seated !== seats) setSeats(seated);
+  const seatOf = (id: string) => turnOf(id) || hands.length + 1;
+  const tiles: TileItem[] = [
+    ...screens,
+    ...seated.order
+      .flatMap((id) => people.find((p) => p.userId === id) ?? [])
+      // Whoever wants to speak comes first, in their order.
+      .sort((a, b) => seatOf(a.userId) - seatOf(b.userId))
+      .map((person) => ({
         id: person.userId,
         person,
-        feed: theirs.find((f) => f.kind === "camera"),
-      },
-    ];
-  });
+        feed: feeds.find(
+          (f) => f.kind === "camera" && f.userId === person.userId,
+        ),
+      })),
+  ];
   for (const { person, rings } of inTalk?.waiting ?? []) {
     const { userId: id } = person;
     tiles.push({ id, person, feed: undefined, waiting: true, rings });
@@ -339,6 +415,19 @@ export function VoiceStage({
       ? undefined
       : (tiles.find((t) => t.id === picked) ??
         tiles.find((t) => t.feed?.kind === "screen" && !t.feed.mine));
+  const [wantedPage, setWantedPage] = useState(0);
+  const { items, page, pages } = pageOf(
+    tiles.filter((item) => item !== front),
+    wantedPage,
+  );
+  const [asksToShare, setAsksToShare] = useState(false);
+  const shownBy = screens.find((t) => !t.feed?.mine)?.person;
+  // Answered by itself once the other screen is gone, or one's own is there.
+  if (asksToShare && (!shownBy || call?.screen)) setAsksToShare(false);
+  const shareScreen = () => {
+    if (!call?.screen && shownBy) setAsksToShare(!asksToShare);
+    else onScreen(!call?.screen);
+  };
   const tile = (item: TileItem, large: boolean) => (
     <Tile
       key={item.id}
@@ -347,6 +436,7 @@ export function VoiceStage({
       talking={joined && !!call?.speaking.has(item.person.userId)}
       turn={turnOf(item.person.userId)}
       large={large}
+      small={!!front && !large}
       // One's own camera like a mirror, as everyone is used to; what the one
       // on the back sees isn't oneself.
       mirrored={
@@ -469,25 +559,54 @@ export function VoiceStage({
           <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-3">
             {front && tile(front, true)}
             <div
-              className={
-                front
-                  ? "pc-scroll flex w-full shrink-0 gap-3 overflow-x-auto *:w-44! *:shrink-0"
-                  : inTalk && !inTalk.large
-                    ? // As large as the height allows, side by side.
-                      "pc-scroll flex min-h-0 w-full flex-1 items-center justify-center gap-3 overflow-x-auto *:h-full! *:max-h-60! *:w-auto! *:shrink-0"
-                    : "pc-scroll grid max-h-full w-full max-w-5xl auto-rows-max grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-4 overflow-y-auto p-1"
-              }
+              className={`flex min-h-0 w-full items-center justify-center gap-2 ${front ? "shrink-0" : "flex-1"}`}
             >
-              {tiles
-                .filter((item) => item !== front)
-                .map((item) => tile(item, false))}
+              <PageButton
+                back
+                page={page}
+                pages={pages}
+                onPage={setWantedPage}
+              />
+              <div
+                className={
+                  front
+                    ? // A page of them fits beside each other on a computer.
+                      "pc-scroll flex w-full justify-center-safe gap-3 overflow-x-auto p-0.5 *:max-w-44 *:min-w-28 *:flex-1 min-w-0"
+                    : inTalk && !inTalk.large
+                      ? // As large as the height allows, side by side.
+                        "pc-scroll flex min-h-0 w-full min-w-0 flex-1 items-center justify-center-safe gap-3 self-stretch overflow-x-auto *:h-full! *:max-h-60! *:w-auto! *:shrink-0"
+                      : // Three in a row are then 320 wide, which the smallest
+                        // picture that is sent fills.
+                        `${items.length > 4 ? "max-w-[992px]" : "max-w-5xl"} pc-scroll grid max-h-full w-full min-w-0 auto-rows-max grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-4 overflow-y-auto p-1`
+                }
+              >
+                {items.map((item) => tile(item, false))}
+              </div>
+              <PageButton page={page} pages={pages} onPage={setWantedPage} />
             </div>
+            {pages > 1 && !front && (
+              <p
+                aria-live="polite"
+                className="shrink-0 text-[14px] text-[var(--pc-text-2)]"
+              >
+                Page {page + 1} of {pages}
+              </p>
+            )}
           </div>
         )}
         {joined && running && call?.canTalk && (
           <RecordingQuestion
             recording={running}
             onAnswer={(agreed) => answerTo(running.id, agreed)}
+          />
+        )}
+        {asksToShare && shownBy && (
+          <ScreenQuestion
+            name={shownBy.userName}
+            onAnswer={(share) => {
+              setAsksToShare(false);
+              if (share) onScreen(true);
+            }}
           />
         )}
         {inTalk?.note}
@@ -544,7 +663,7 @@ export function VoiceStage({
                           : "Share the screen"
                       }
                       tone={call.screen ? "on" : "plain"}
-                      onClick={() => onScreen(!call.screen)}
+                      onClick={shareScreen}
                     >
                       {call.screen ? (
                         <ScreenOffIcon size={22} />

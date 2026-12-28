@@ -11,7 +11,7 @@ class FakeCamera {
   static broken: string[] = [];
   facing = "user";
   attach = vi.fn();
-  detach = vi.fn();
+  detach = vi.fn(() => []);
   stop = vi.fn();
   attachedElements = [{ play: vi.fn(async () => undefined) }];
   mediaStreamTrack = { getSettings: () => ({ facingMode: this.facing }) };
@@ -22,6 +22,7 @@ class FakeCamera {
     if (FakeCamera.has.includes(facingMode)) this.facing = facingMode;
   });
 }
+const video = () => Object.assign(new FakeCamera(), { kind: "video" });
 const picture = (source: string) => ({
   source,
   trackSid: `sid-${source}`,
@@ -930,11 +931,40 @@ describe("pictures in a call", () => {
       identity: "ann",
       trackPublications: new Map([["c", picture("camera")]]),
     });
-    room.emit("TrackSubscribed", { kind: "video" });
+    room.emit("TrackSubscribed", video());
     const [ann] = voice.get().videos;
     expect(ann).toMatchObject({ userId: "ann", mine: false });
     await voice.setCamera(true);
     expect(voice.get().videos.find((v) => v.userId === "ann")).toBe(ann);
+  });
+
+  it("of others aren't sent before they are shown", async () => {
+    const { voice, target } = setUp();
+    await voice.join(target());
+    const track = video();
+    // LiveKit sends one until it was shown, and is no longer.
+    FakeRoom.all[0].emit("TrackSubscribed", track);
+    expect(track.attach).toHaveBeenCalledTimes(1);
+    expect(track.detach).toHaveBeenCalledTimes(1);
+  });
+
+  it("of others are gone when they end", async () => {
+    const { voice, target } = setUp();
+    await voice.join(target());
+    const [room] = FakeRoom.all;
+    const shared = new Map([["s", picture("screen_share")]]);
+    room.remoteParticipants.set("ann", {
+      identity: "ann",
+      trackPublications: shared,
+    });
+    const track = video();
+    room.emit("TrackSubscribed", track);
+    expect(voice.get().videos).toHaveLength(1);
+    // Like LiveKit, which says so first and takes it away then.
+    room.emit("TrackUnsubscribed", track);
+    shared.clear();
+    room.emit("TrackUnpublished");
+    expect(voice.get().videos).toEqual([]);
   });
 
   it("aren't for listeners to send", async () => {
@@ -1003,6 +1033,59 @@ describe("pictures in a call", () => {
     expect(voice.get().videoProblem).toMatch(/blocks the camera/);
     await voice.setScreen(true);
     expect(voice.get().videoProblem).toBeNull();
+  });
+});
+
+describe("one shared screen at a time", () => {
+  const sharing = async () => {
+    const all = setUp();
+    await all.voice.join(all.target());
+    const [room] = FakeRoom.all;
+    const shares = (id: string) => {
+      room.remoteParticipants.set(id, {
+        identity: id,
+        trackPublications: new Map([["s", picture("screen_share")]]),
+      });
+      room.emit("TrackSubscribed", video());
+      return settle();
+    };
+    return { ...all, room, shares };
+  };
+
+  it("ends one's own when someone else starts theirs, and says so", async () => {
+    const { voice, shares } = await sharing();
+    await voice.setScreen(true);
+    vi.setSystemTime(Date.now() + 60_000);
+    await shares("zoe");
+    expect(voice.get()).toMatchObject({
+      screen: false,
+      videoProblem: expect.stringMatching(/yours has ended/) as string,
+    });
+    expect(voice.get().videos.map((v) => v.userId)).toEqual(["zoe"]);
+  });
+
+  it("lets one's own take the place of theirs", async () => {
+    const { voice, room, shares } = await sharing();
+    await shares("zoe");
+    await voice.setScreen(true);
+    vi.setSystemTime(Date.now() + 60_000);
+    // Until theirs ends, the call goes on changing.
+    room.emit("TrackMuted");
+    await settle();
+    expect(voice.get()).toMatchObject({ screen: true, videoProblem: null });
+  });
+
+  it("keeps one of two that start at once: the same one on both sides", async () => {
+    const one = await sharing();
+    await one.voice.setScreen(true);
+    await one.shares("zoe");
+    expect(one.voice.get().screen).toBe(true);
+    one.voice.leave();
+    FakeRoom.all.length = 0;
+    const other = await sharing();
+    await other.voice.setScreen(true);
+    await other.shares("ann");
+    expect(other.voice.get().screen).toBe(false);
   });
 });
 
