@@ -22,7 +22,8 @@ describe("outgoing media", () => {
       { length: 10 },
       (_, i) => read(i * 2000, { stopped: true }).action,
     ).filter(Boolean);
-    expect(actions).toEqual(["restart", "publish", "connect", "warn"]);
+    // Another connection wouldn't help a device that gives nothing.
+    expect(actions).toEqual(["restart", "warn"]);
     expect(read(20000).watch.failed).toBe(false);
     expect(read(22000, { stopped: true }).action).toBe("restart");
   });
@@ -33,14 +34,22 @@ describe("outgoing media", () => {
     expect(read(5999, { raw: 0 }).action).toBeUndefined();
     expect(read(6000, { raw: 0 }).action).toBe("restart");
     expect(read(20000, { raw: 0 }).action).toBeUndefined();
-    expect(read(22000, { raw: 0, stopped: true }).action).toBe("publish");
+    expect(read(22000, { raw: 0, stopped: true }).action).toBe("warn");
   });
   it("doesn't excuse a microphone that never worked", () => {
     const read = sample();
     read(0, { raw: 0 });
     expect(
       [4, 8, 12, 16].map((t) => read(t * 1000, { raw: 0 }).action),
-    ).toEqual(["restart", "publish", "connect", "warn"]);
+    ).toEqual(["restart", "warn", undefined, undefined]);
+  });
+  it("publishes again, then reconnects, when sound comes and doesn't leave", () => {
+    const read = sample();
+    const actions = Array.from(
+      { length: 12 },
+      (_, i) => read(i * 2000, { raw: 1, bytes: 7 }).action,
+    ).filter(Boolean);
+    expect(actions).toEqual(["publish", "connect", "warn"]);
   });
   it("waits for interrupted devices and reports only actual loss over three seconds", () => {
     const read = sample();
@@ -54,13 +63,13 @@ describe("outgoing media", () => {
     expect(read(21000, { raw: 0 }).missed).toBe(true);
     expect(read(22499, { raw: 0 }).action).toBeUndefined();
     expect(read(22500, { raw: 0 }).action).toBe("restart");
-    expect(read(26500, { raw: 0 }).action).toBe("publish");
+    expect(read(26500, { raw: 0 }).action).toBe("warn");
   });
   it("detects frozen capture and stalled senders, ignoring idle layers and absent stats", () => {
     for (const [inputs, action] of [
       [{ frames: 2 }, "restart"],
       [{ fps: 0 }, "restart"],
-      [{ bytes: 20 }, "restart"],
+      [{ bytes: 20 }, "publish"],
       [{ idle: true, bytes: 20 }, undefined],
       [{}, undefined],
     ] as const) {

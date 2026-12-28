@@ -1783,15 +1783,15 @@ describe("watching a call", () => {
     await vi.advanceTimersByTimeAsync(12000);
     expect(camera.restartTrack).not.toHaveBeenCalled();
     active = true;
-    await vi.advanceTimersByTimeAsync(12000);
-    expect(camera.restartTrack).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(9000);
+    // The camera gives pictures: it isn't started again.
+    expect(camera.restartTrack).not.toHaveBeenCalled();
     expect(room.localParticipant.unpublishTrack).toHaveBeenCalledWith(
       camera,
       false,
     );
-    await vi.advanceTimersByTimeAsync(4000);
     expect(api.joinVoice).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(4001);
+    await vi.advanceTimersByTimeAsync(8001);
     expect(api.joinVoice).toHaveBeenCalledTimes(2);
     expect(settings.get().muted).toBe(false);
     expect(voice.get().camera).toBe(true);
@@ -1867,7 +1867,7 @@ describe("watching a call", () => {
     person.publishTrack.mockImplementationOnce(async () => {
       person.trackPublications.set("microphone", { audioTrack: mic });
     });
-    await vi.advanceTimersByTimeAsync(20001);
+    await vi.advanceTimersByTimeAsync(17001);
     expect(person.publishTrack).toHaveBeenLastCalledWith(mic, {});
     expect(api.joinVoice).toHaveBeenCalledTimes(2);
     const pub = FakeRoom.all[1].localParticipant.getTrackPublication(
@@ -1879,14 +1879,17 @@ describe("watching a call", () => {
     expect(api.joinVoice).toHaveBeenCalledTimes(2);
     expect(pub.audioTrack.restartTrack).not.toHaveBeenCalled();
     voice.retry("microphone");
-    await vi.advanceTimersByTimeAsync(6000);
+    await vi.advanceTimersByTimeAsync(1);
     expect(pub.audioTrack.restartTrack).toHaveBeenCalledOnce();
     expect(voice.get().micWarning).toBeNull();
     voice.leave();
   });
   it("doesn't publish a microphone muted while the old sender was being removed", async () => {
-    const { voice, room, mic, source, settings } = await start();
-    source.muted = true;
+    const { voice, room, mic, settings } = await start();
+    Object.assign(mic, {
+      getRTCStatsReport: async () =>
+        new Map([[1, { type: "outbound-rtp", bytesSent: 42 }]]),
+    });
     const person = room.localParticipant;
     person.unpublishTrack.mockImplementationOnce(async () => {
       person.trackPublications.delete("microphone");

@@ -62,8 +62,11 @@ export type Watch = {
   failed?: boolean;
 };
 
-const steps = ["restart", "publish", "connect", "warn"] as const;
-type Action = (typeof steps)[number] | "plain";
+type Action = "restart" | "publish" | "connect" | "warn" | "plain";
+/** The device gives nothing: another connection wouldn't help. */
+const DRY: readonly Action[] = ["restart", "warn"];
+/** The device gives something, and it doesn't leave. */
+const STUCK: readonly Action[] = ["publish", "connect", "warn"];
 
 /** Unknown stats are common. Only a counter we saw stand still is evidence. */
 export function check(
@@ -139,7 +142,9 @@ export function check(
     w.step
   )
     return result();
-  const action = steps[w.step ?? 0];
+  const dry = stopped || quiet || w.returned !== undefined || frozen;
+  const steps = dry ? DRY : STUCK;
+  const action = steps[Math.min(w.step ?? 0, steps.length - 1)];
   w.step = (w.step ?? 0) + 1;
   w.wait = now + 4000;
   w.failed = action === "warn";

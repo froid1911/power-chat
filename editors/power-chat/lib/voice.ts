@@ -1401,11 +1401,21 @@ export function createVoice({
         }
       };
       const changed = () => void inspect();
-      return { changed, close: () => bind() };
+      /** Somebody tapped "Try again": at once, not after another look. */
+      const retry = async () => {
+        const track = current();
+        if (!track || busy || !valid()) return changed();
+        busy = true;
+        watches[kind] = { step: 1, wait: Date.now() + 4000 };
+        await restart(track).catch(() => undefined);
+        busy = false;
+        changed();
+      };
+      return { changed, retry, close: () => bind() };
     };
     const mic = observe("microphone");
     const camera = observe("camera");
-    retryWatch = (kind) => (kind === "camera" ? camera : mic).changed();
+    retryWatch = (kind) => void (kind === "camera" ? camera : mic).retry();
     const tick = () => {
       if (state.phase === "connected" && Date.now() - alive > LONG_GAP_MS)
         beat();
