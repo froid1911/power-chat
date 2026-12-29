@@ -6,7 +6,8 @@
  * - the drive that is open, unless its app shows other people's changes from
  *   a stream of its own (Power Chat, Calendar);
  * - every drive while an app is open that shows documents of several drives
- *   as Connect holds them (Atelier): there nothing changes.
+ *   as Connect holds them (Atelier, and Billing, whose private drafts may lie
+ *   in a drive of the reader's own Switchboard): there nothing changes.
  *
  * An app that knows of news can ask for it at once:
  * `window.dispatchEvent(new CustomEvent("workos:sync-pull", { detail: { driveId } }))`.
@@ -18,7 +19,7 @@ import { PULL_EVENT } from "./sync-pull.js";
 /** Apps whose own stream brings what others changed: their open drive may be asked slowly too. */
 const OWN_STREAM = new Set(["power-chat", "calendar"]);
 /** Apps that read several drives through Connect: every drive stays as fast as Connect chose. */
-const EVERY_DRIVE = new Set(["atelier-office"]);
+const EVERY_DRIVE = new Set(["atelier-office", "billing"]);
 
 const RUNNING = Symbol.for("workos.sync-pace");
 

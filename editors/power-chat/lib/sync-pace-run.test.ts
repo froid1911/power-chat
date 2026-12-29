@@ -12,24 +12,29 @@ const store = (selectedDriveId: string | undefined) =>
       drive("cal", "calendar"),
       drive("issues", "workspace-app"),
       drive("office", "atelier-office"),
-      drive("bills", ""),
+      drive("bills", "billing"),
+      drive("plain", ""),
     ],
   }) as never;
 const used = (selected: string | undefined, hidden = false) => {
   const scene = sceneOf(store(selected), hidden);
-  return ["chat", "cal", "issues", "office", "bills"].filter(scene.inUse);
+  return ["chat", "cal", "issues", "office", "bills", "plain"].filter(
+    scene.inUse,
+  );
 };
 
 it("counts the open drive as in use, unless its app has a stream of its own", () => {
   expect(used(undefined)).toEqual([]);
   expect(used("issues")).toEqual(["issues"]);
-  expect(used("bills")).toEqual(["bills"]);
+  expect(used("plain")).toEqual(["plain"]);
   expect(used("chat")).toEqual([]);
   expect(used("cal")).toEqual([]);
 });
 
-it("counts every drive as in use while Atelier is open: it reads several", () => {
-  expect(used("office")).toEqual(["chat", "cal", "issues", "office", "bills"]);
+it("counts every drive as in use while an app is open that reads several", () => {
+  const all = ["chat", "cal", "issues", "office", "bills", "plain"];
+  expect(used("office")).toEqual(all);
+  expect(used("bills")).toEqual(all);
 });
 
 it("knows nothing before Connect has its store", () => {
