@@ -390,6 +390,23 @@ export function assistantsFor(
   });
 }
 
+/**
+ * As {@link assistantsFor}, for a drive that isn't listed unless it has to be:
+ * a vault may have thousands of documents, and its app is known without them.
+ */
+export async function assistantsIn(
+  assistants: readonly Assistant[],
+  editor: string | null,
+  typesIn: () => Promise<Pick<ReadonlySet<string>, "has">>,
+): Promise<Assistant[]> {
+  const isKnown = assistants.some((one) => isAppOf(one, editor));
+  const goByTypes = assistants.some(
+    ({ editors }) => editor === null || editors.length === 0,
+  );
+  const types = goByTypes && !isKnown ? await typesIn() : new Set<string>();
+  return assistantsFor(assistants, editor, types);
+}
+
 /** Those that say what of a type isn't for AI, wherever such a document lies. */
 export const cleanersOf = (
   assistants: readonly Assistant[],

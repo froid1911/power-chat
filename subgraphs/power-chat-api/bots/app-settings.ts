@@ -15,7 +15,7 @@ import {
 } from "./apps.js";
 import {
   type Assistant,
-  assistantsFor,
+  assistantsIn,
   assistantsHere,
   isCleaned,
 } from "./assistants.js";
@@ -272,7 +272,10 @@ export class AppSettings {
       : [false, false, false];
     const line = lineOf(row, drive?.name ?? (found === null ? GONE : AWAY));
     const [lying, changes, closedIn] = await Promise.all([
-      drive && mine ? this.orNothing(typesIn(driveId), NOTHING_IN) : NOTHING_IN,
+      // A vault has nothing to tick, and may hold thousands of documents.
+      drive && mine && kind !== "VAULT"
+        ? this.orNothing(typesIn(driveId), NOTHING_IN)
+        : NOTHING_IN,
       drive && mine
         ? this.orNothing(this.changesOf(drive, line, typesIn), [])
         : [],
@@ -323,9 +326,10 @@ export class AppSettings {
   ) {
     // A part of a vault is only for reading: see app-offers.ts.
     if (line.topics !== null) return [];
-    const types =
-      line.kind === "VAULT" ? await typesIn(id) : new Set<string>(line.types);
-    return assistantsFor(this.here, editor, types)
+    const assistants = await assistantsIn(this.here, editor, async () =>
+      line.kind === "VAULT" ? typesIn(id) : new Set<string>(line.types),
+    );
+    return assistants
       .flatMap(({ changes = [] }) => changes)
       .map((change) => {
         const { name, label, about, careful } = change;

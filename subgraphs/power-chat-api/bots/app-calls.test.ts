@@ -170,8 +170,13 @@ async function ready() {
 const [FIRST] = drives.map(({ header }) => header.id);
 
 it("asks little for the list, and reads no app's documents for it", async () => {
-  const { chat, id, took } = await ready();
+  const { chat, id, took, calls: asked } = await ready();
   const apps = await chat.bots.appsOf(chat.by(ANN), id);
+  // A vault has nothing to tick, so nobody goes through what lies in it.
+  const vaults = apps.filter(({ kind }) => kind === VAULT);
+  expect(vaults).not.toHaveLength(0);
+  const lists = vaults.map(({ driveId }) => listed(driveId));
+  expect(lists.filter((one) => asked.includes(one))).toEqual([]);
   expect(apps.map(({ driveId }) => driveId)).toEqual(
     drives.map(({ header }) => header.id),
   );

@@ -87,6 +87,13 @@ async function question(
   const drives = fillApps(world);
   const works: string[] = [];
   const warnings: string[] = [];
+  /** The drives that were gone through, document by document. */
+  const listed: string[] = [];
+  const { typesIn } = world.deps;
+  world.deps.typesIn = (id) => {
+    listed.push(id);
+    return typesIn(id);
+  };
   const clock = { now: START };
   const connected = rows.map(({ drive, topics, types }) => ({
     bot_id: "fred",
@@ -135,7 +142,7 @@ async function question(
   const names = () => list.map(({ name }) => name);
   const { guides } = tools.offers;
   return {
-    ...{ world, drives, works, warnings, clock },
+    ...{ world, drives, works, warnings, clock, listed },
     ...{ door, list, call, names, guides, modes },
   };
 }
@@ -153,6 +160,17 @@ describe("the tools of an app", () => {
     );
     expect(works).toEqual(["looks into Team vault: list maps"]);
     expect(door.asked).toEqual(["Team vault"]);
+  });
+
+  it("are found without going through a vault, which may hold thousands", async () => {
+    registry.set(VAULT, offer());
+    registry.set(SALES, salesOffer());
+    const { names, listed } = await question([
+      { drive: "vault-1" },
+      { drive: "sales-1", types: ["powerbd/lead"] },
+    ]);
+    expect(names()).toContain("list_maps");
+    expect(listed).toEqual([]);
   });
 
   it("are there whoever was loaded first, and as they were loaded last", async () => {

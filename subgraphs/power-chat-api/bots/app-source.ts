@@ -67,7 +67,8 @@ const DRIVES = ["powerhouse/document-drive", REACTOR_DRIVE];
 const VAULT_SUBGRAPH = "knowledge-graph";
 /** The Switchboard's own, which reads any document. */
 const ALL_DOCUMENTS = "r";
-const NODES_A_PAGE = 100;
+/** One page after the other, so few: a vault may hold thousands. */
+const NODES_A_PAGE = 1000;
 const CHAT = "powerchat/chat-server";
 const CHAT_APP = "power-chat";
 /** What a document is, and nothing of what is in it. */

@@ -15,6 +15,7 @@ import {
   type AppLine,
   type AppRecord,
   type AppsDeps,
+  mapped,
   told,
 } from "./apps.js";
 import {
@@ -23,7 +24,7 @@ import {
   type AssistantChange,
   type AssistantCtx,
   type AssistantTool,
-  assistantsFor,
+  assistantsIn,
   assistantsHere,
   cleanersOf,
   type ChangeCtx,
@@ -192,31 +193,39 @@ export class AppOffers {
     const lines = (["VAULT", "RECORDS"] as const).flatMap((kind) =>
       this.door.linesOf(kind),
     );
-    for (const line of assistants.length > 0 ? lines : []) {
-      const { driveId } = line;
-      try {
-        const drive = await this.apps.drive(driveId);
-        const has = assistantsFor(
-          assistants,
-          drive?.editor ?? null,
-          line.kind === "VAULT"
-            ? await this.apps.typesIn(driveId)
-            : new Set(line.types),
-        ).filter(
-          (one) => one.tools.length > 0 || changesOn(one, line).length > 0,
-        );
-        if (has.length === 0) continue;
-        if (!(await this.door.isWhole(line))) {
-          const could = has.some((one) => changesOn(one, line).length > 0);
-          if (could && (await this.door.isShutToSome(line)))
-            this.notHere.push(line.name);
-          continue;
-        }
-        for (const assistant of has) this.offer(assistant, line);
-      } catch (error) {
+    // All at the same time, and offered in the order that they are connected.
+    const found = await mapped(assistants.length > 0 ? lines : [], (line) =>
+      this.broughtBy(line).catch((error: unknown) => {
         this.door.warnOf(error);
-      }
+        return null;
+      }),
+    );
+    for (const [at, brought] of found.entries()) {
+      if (brought === "NOT_HERE") this.notHere.push(lines[at].name);
+      else
+        for (const assistant of brought ?? []) this.offer(assistant, lines[at]);
     }
+  }
+
+  /** What is there for one app, or that it isn't for everybody here. */
+  private async broughtBy(
+    line: AppLine,
+  ): Promise<Assistant[] | "NOT_HERE" | null> {
+    const { driveId, kind, types } = line;
+    const drive = await this.apps.drive(driveId);
+    const assistants = await assistantsIn(
+      this.assistants,
+      drive?.editor ?? null,
+      async () =>
+        kind === "VAULT" ? this.apps.typesIn(driveId) : new Set(types),
+    );
+    const has = assistants.filter(
+      (one) => one.tools.length > 0 || changesOn(one, line).length > 0,
+    );
+    if (has.length === 0) return null;
+    if (await this.door.isWhole(line)) return has;
+    const could = has.some((one) => changesOn(one, line).length > 0);
+    return could && (await this.door.isShutToSome(line)) ? "NOT_HERE" : null;
   }
 
   private offer(assistant: Assistant, line: AppLine): void {
