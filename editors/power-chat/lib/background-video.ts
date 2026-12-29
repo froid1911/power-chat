@@ -105,17 +105,26 @@ export class Camera {
       if (!this.skip) {
         this.timestamp = Math.max(this.timestamp + 1, performance.now());
         let masked = false;
-        // The mask of this very picture: the segmenter answers before it returns.
-        this.segmenter!.segmentForVideo(frame, this.timestamp, (result) => {
-          try {
-            const mask = result.confidenceMasks?.[0];
-            if (!mask) throw new Error("Missing person mask.");
-            view.mask(mask.getAsWebGLTexture(), mask.width, mask.height);
-            masked = true;
-          } finally {
-            result.close();
-          }
-        });
+        // The segmenter makes the canvas as large as the picture it gets, so a
+        // slow device hands it the same picture marked as half the size.
+        const seen = this.small
+          ? new VideoFrame(frame, { displayWidth: w, displayHeight: h })
+          : frame;
+        try {
+          // The mask of this very picture: the segmenter answers before it returns.
+          this.segmenter!.segmentForVideo(seen, this.timestamp, (result) => {
+            try {
+              const mask = result.confidenceMasks?.[0];
+              if (!mask) throw new Error("Missing person mask.");
+              view.mask(mask.getAsWebGLTexture(), mask.width, mask.height);
+              masked = true;
+            } finally {
+              result.close();
+            }
+          });
+        } finally {
+          if (seen !== frame) seen.close();
+        }
         if (!masked) throw new Error("Missing person mask.");
       }
       this.skip = this.reduced && !this.skip;

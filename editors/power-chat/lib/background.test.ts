@@ -90,11 +90,12 @@ beforeEach(() => {
     "VideoFrame",
     class {
       late: number;
+      close = vi.fn();
       constructor(
         public canvas: unknown,
-        { timestamp }: { timestamp: number },
+        public init: { timestamp?: number; displayWidth?: number },
       ) {
-        this.late = now - timestamp;
+        this.late = now - (init.timestamp ?? now);
       }
     },
   );
@@ -252,6 +253,12 @@ it("tries fewer masks, then a smaller picture, before it gives up", async () => 
   push();
   await flush();
   expect(written.at(-1)).toMatchObject({ canvas: { width: 320, height: 180 } });
+  // The segmenter sizes the canvas after its picture: it gets the half one too.
+  expect(mock.segment.mock.lastCall?.[0]).toMatchObject({
+    init: { displayWidth: 320, displayHeight: 180 },
+    close: expect.any(Function),
+  });
+  expect(mock.segment.mock.lastCall?.[0].close).toHaveBeenCalledOnce();
   now = 12_000;
   push();
   await flush();

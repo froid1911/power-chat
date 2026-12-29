@@ -226,8 +226,10 @@ export function createView(canvas: OffscreenCanvas) {
     gl.attachShader(made, fragment);
     gl.linkProgram(made);
     gl.deleteShader(fragment);
-    if (!gl.getProgramParameter(made, gl.LINK_STATUS) && !gl.isContextLost())
+    if (!gl.getProgramParameter(made, gl.LINK_STATUS) && !gl.isContextLost()) {
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
       throw new Error("The graphics card can't draw backgrounds.");
+    }
     programs.push(made);
     return made;
   };
@@ -292,6 +294,14 @@ export function createView(canvas: OffscreenCanvas) {
     );
   };
 
+  const places = new Map<WebGLProgram, Map<string, WebGLUniformLocation>>();
+  const where = (using: WebGLProgram, name: string) => {
+    let known = places.get(using);
+    if (!known) places.set(using, (known = new Map()));
+    let place = known.get(name);
+    if (!place) known.set(name, (place = gl.getUniformLocation(using, name)!));
+    return place;
+  };
   /** Draws one step into a working picture, or onto the canvas. */
   const pass = (
     using: WebGLProgram,
@@ -304,7 +314,7 @@ export function createView(canvas: OffscreenCanvas) {
     gl.useProgram(using);
     let unit = 0;
     for (const [name, value] of Object.entries(values)) {
-      const place = gl.getUniformLocation(using, name);
+      const place = where(using, name);
       if (typeof value === "number") gl.uniform1f(place, value);
       else if (value instanceof Float32Array) gl.uniform1fv(place, value);
       else if (Array.isArray(value)) gl.uniform2f(place, value[0], value[1]);
