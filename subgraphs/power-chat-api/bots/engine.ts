@@ -1831,6 +1831,7 @@ export class Engine {
       apps: deps.apps,
       now: () => deps.now(),
       owner: row.owner,
+      asker: askerId,
       lines: async () => {
         const { now } = await standing();
         return now ? appsOf(await deps.db(), [now.id]) : [];

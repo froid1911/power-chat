@@ -26,6 +26,11 @@ export type AssistantCtx = {
    * drive. An app with rules of its own, such as roles, holds each to them.
    */
   readers: readonly string[];
+  /**
+   * Who asked, written like `readers`. "My hours" are theirs, and an app with
+   * roles gives a change no more rights than they have there.
+   */
+  asker: string;
   now: number;
   signal: AbortSignal;
   ask: AskHere;

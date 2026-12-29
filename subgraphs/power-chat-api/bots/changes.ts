@@ -512,6 +512,7 @@ export class Changes {
       apps: deps.apps,
       now: () => deps.now(),
       owner: bot.owner,
+      asker: row.asker_id,
       lines: async () =>
         (await appsOf(await deps.db(), [bot.id])).filter(
           ({ drive_id }) => drive_id === row.drive_id,

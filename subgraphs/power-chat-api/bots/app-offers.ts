@@ -666,6 +666,7 @@ export class AppOffers {
       this.memories.set(line.driveId, (memory = new Map<string, unknown>()));
     return {
       memory,
+      asker: this.door.asker,
       readers: await this.door.readers(),
       driveId: line.driveId,
       types: line.kind === "VAULT" ? null : line.types,

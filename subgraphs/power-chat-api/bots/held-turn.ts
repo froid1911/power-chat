@@ -59,6 +59,7 @@ function depsFor(deps: HeldDeps, channelId: string): TurnDeps {
       apps: { ...nothing, mayRead: () => Promise.resolve(false) } as never,
       now: () => deps.now(),
       owner: deps.owner,
+      asker: "",
       lines: () => Promise.resolve([]),
       audience: () => Promise.resolve([]),
       place: "CHANNEL",

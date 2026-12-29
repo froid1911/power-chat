@@ -102,6 +102,7 @@ async function question(
     apps: world.deps,
     now: () => clock.now,
     owner: "ann",
+    asker: "Cleo",
     lines: () => Promise.resolve(connected as never),
     audience: () => Promise.resolve(audience),
     place: "CHANNEL",
@@ -390,10 +391,11 @@ describe("whatever an app does", () => {
     ]);
   });
 
-  it("hears who reads the answer, for rules of its own", async () => {
+  it("hears who asks and who reads the answer, for rules of its own", async () => {
+    let asker = "";
     let readers: readonly string[] = [];
     const onlyFor = (_: unknown, ctx: AssistantCtx) => {
-      ({ readers } = ctx);
+      ({ asker, readers } = ctx);
       return Promise.resolve(answer("Maps."));
     };
     registry.set(VAULT, offer({ tools: [tool("list_maps", onlyFor)] }));
@@ -412,6 +414,7 @@ describe("whatever an app does", () => {
     ];
     const { call } = await question(rows);
     await call("list_maps");
+    expect(asker).toBe("cleo");
     expect(readers).toEqual(["ann", "cleo"]);
     expect(await call("find_records")).not.toContain("Bexley");
     const alone = await question(rows, ["ann"]);

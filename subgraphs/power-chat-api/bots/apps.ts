@@ -88,6 +88,8 @@ export type DoorDeps = {
   apps: AppsDeps;
   now(): number;
   owner: string;
+  /** Who asked the question, or for the change; "" for a trial of nobody's. */
+  asker: string;
   /** What is connected right now; nothing once the bot has to stop. */
   lines(): Promise<BotAppRow[]>;
   /** The members who will read the answer, as of now. */
@@ -340,6 +342,11 @@ export class AppDoor {
         allOf(others, (person) => this.mayRead(id, person, anew)),
     );
     return new Set(unique.filter((_, at) => open[at]));
+  }
+
+  /** Whoever asked, as apps know them. */
+  get asker(): string {
+    return this.deps.asker.toLowerCase();
   }
 
   /** Whoever will read the answer, and the bot's owner. */

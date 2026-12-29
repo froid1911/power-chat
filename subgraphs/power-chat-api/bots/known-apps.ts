@@ -66,6 +66,11 @@ const IN_VAULTS: Record<string, { name: string; one: string }> = {
 
 /** Only their names: what of them is private, their apps say themselves. */
 const ONLY_NAMED: Record<string, { name: string; one: string }> = {
+  "powerhouse/timesheet": { name: "Timesheets", one: "Timesheet" },
+  "powerhouse/timetracking-workspace": {
+    name: "Team, projects and clients",
+    one: "Team, projects and clients",
+  },
   "powerhouse/invoice": { name: "Invoices", one: "Invoice" },
   "atelier/project": { name: "Projects", one: "Project" },
   "atelier/file": { name: "Files", one: "File" },
@@ -104,7 +109,13 @@ const CLOSED = [
  * Bank details, tax numbers, salaries, private addresses, keys of agents: only
  * open while an app is here that takes them out.
  */
-const FULL_OF_SECRETS = [/^powerhouse\/invoice$/, /^atelier\//, /^issueyard\//];
+const FULL_OF_SECRETS = [
+  /^powerhouse\/invoice$/,
+  /^atelier\//,
+  /^issueyard\//,
+  // Everybody's hours, and what an hour of theirs costs.
+  /^powerhouse\/(?:timesheet|timetracking-workspace)$/,
+];
 
 const APPS: Record<string, string> = {
   "knowledge-vault": "Knowledge vault",
