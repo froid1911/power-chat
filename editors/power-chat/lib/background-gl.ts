@@ -129,6 +129,8 @@ void main() {
   float total = 0.05;
   for (int y = -2; y <= 2; y++) {
     for (int x = -2; x <= 2; x++) {
+      // A diamond of thirteen: the corners cost half the time and add little.
+      if (abs(x) + abs(y) > 2) continue;
       vec2 at = uv + vec2(x, y) * stride;
       float there = texture(mask, at).r;
       vec3 apart = here - texture(small, at).rgb;
