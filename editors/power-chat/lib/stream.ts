@@ -2,6 +2,12 @@
  * A live event stream that looks after itself: it comes back after a break,
  * and drops a connection that died without a word, as after sleep or when a
  * phone changes networks.
+ *
+ * A page that the browser puts to sleep hangs up first. A phone does that a
+ * minute after the app is left: nothing runs in the page any more, but the
+ * connection would stay, and every sign of life from the server would wake
+ * the phone's radio for a page that can't read it. Messages reach a sleeping
+ * page's owner as notifications, which don't come this way.
  */
 const CHECK_MS = 5_000;
 /** The server says something every 12 seconds, if only that it is there. */
@@ -29,6 +35,8 @@ export function keepStream(
   let connection = new AbortController();
   let heard = Date.now();
   let resume: (() => void) | undefined;
+  let asleep = false;
+  let wake: (() => void) | undefined;
 
   const read = async () => {
     connection = new AbortController();
@@ -75,6 +83,15 @@ export function keepStream(
       // The one that asked for it no longer listens.
       if (stopped) return;
       onStatus(false);
+      if (asleep) {
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+        wake = undefined;
+        if (stopped) return;
+        failures = 0;
+        continue;
+      }
       if (Date.now() - since >= GOOD_MS) {
         failures = 0;
         continue;
@@ -92,8 +109,18 @@ export function keepStream(
     }
   };
 
+  const sleep = () => {
+    asleep = true;
+    connection.abort();
+  };
+  const wakeUp = () => {
+    asleep = false;
+    wake?.();
+  };
   const look = () => {
     if (page.document.hidden) return;
+    // Seen again without having been told that the sleep is over.
+    wakeUp();
     if (resume) resume();
     else if (Date.now() - heard > DOUBTFUL_MS) connection.abort();
   };
@@ -102,13 +129,18 @@ export function keepStream(
   }, CHECK_MS);
   page.window.addEventListener("online", look);
   page.document.addEventListener("visibilitychange", look);
+  page.document.addEventListener("freeze", sleep);
+  page.document.addEventListener("resume", wakeUp);
   void run();
   return () => {
     stopped = true;
     clearInterval(timer);
     page.window.removeEventListener("online", look);
     page.document.removeEventListener("visibilitychange", look);
+    page.document.removeEventListener("freeze", sleep);
+    page.document.removeEventListener("resume", wakeUp);
     connection.abort();
     resume?.();
+    wake?.();
   };
 }

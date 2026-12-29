@@ -161,3 +161,76 @@ it("says nothing more once it was stopped", async () => {
   expect(onStatus.mock.calls).toEqual([[true]]);
   expect(connections).toHaveLength(1);
 });
+
+it("hangs up when the browser puts the page to sleep, and is back when it wakes", async () => {
+  const { open, connections } = server();
+  const onStatus = vi.fn();
+  const onData = vi.fn();
+  const page = pageOf();
+  const stop = keepStream(open, onData, onStatus, page);
+  await settle();
+  // Long enough that a break would be mended at once.
+  await vi.advanceTimersByTimeAsync(20_000);
+  page.document.hidden = true;
+  page.document.dispatchEvent(new Event("visibilitychange"));
+  page.document.dispatchEvent(new Event("freeze"));
+  await settle();
+  expect(connections[0].signal.aborted).toBe(true);
+  expect(onStatus).toHaveBeenLastCalledWith(false);
+  // A browser that still runs a little doesn't make it call again.
+  await vi.advanceTimersByTimeAsync(120_000);
+  await settle();
+  expect(open).toHaveBeenCalledTimes(1);
+
+  page.document.dispatchEvent(new Event("resume"));
+  await settle();
+  expect(open).toHaveBeenCalledTimes(2);
+  connections[1].say("data: news\n\n");
+  await settle();
+  expect(onData).toHaveBeenCalledWith("news");
+  expect(onStatus).toHaveBeenLastCalledWith(true);
+  stop();
+});
+
+it("is back when the page is seen again, should the browser not say that the sleep is over", async () => {
+  const { open } = server();
+  const page = pageOf();
+  const stop = keepStream(
+    open,
+    () => {},
+    () => {},
+    page,
+  );
+  await settle();
+  page.document.hidden = true;
+  page.document.dispatchEvent(new Event("freeze"));
+  await settle();
+  expect(open).toHaveBeenCalledTimes(1);
+  page.document.hidden = false;
+  page.document.dispatchEvent(new Event("visibilitychange"));
+  await settle();
+  expect(open).toHaveBeenCalledTimes(2);
+  stop();
+});
+
+it("stays where it is in a page that is only hidden", async () => {
+  const { open, connections } = server();
+  const page = pageOf();
+  const stop = keepStream(
+    open,
+    () => {},
+    () => {},
+    page,
+  );
+  await settle();
+  page.document.hidden = true;
+  page.document.dispatchEvent(new Event("visibilitychange"));
+  for (let i = 0; i < 10; i++) {
+    await vi.advanceTimersByTimeAsync(12_000);
+    connections[0].say(":\n\n");
+    await settle();
+  }
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(connections[0].signal.aborted).toBe(false);
+  stop();
+});
