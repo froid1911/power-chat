@@ -180,6 +180,16 @@ it("gives everyone a tile with their name, with video or without", () => {
   expect(draw({ count: 4, videos: [] }).small).toHaveLength(4);
 });
 
+it("keeps the row for the pages from changing who fits", () => {
+  // The whole height has room for seven beside the large one. With the row
+  // below it, the strip would move to the side, need no row, and move back.
+  voiceOptions.set({ layout: "sidebar" });
+  has.size = { width: 800, height: 820 };
+  const { html, small } = draw({ count: 8 });
+  expect(small.length).toBeLessThanOrEqual(7);
+  expect(html.includes("Page 1 of")).toBe(small.length < 7);
+});
+
 describe("the Layout button", () => {
   const button = /aria-label="Layout"/;
 

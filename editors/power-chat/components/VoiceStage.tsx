@@ -88,6 +88,9 @@ type TileItem = CallTile & {
 
 const NO_ONE: ReadonlySet<string> = new Set();
 
+/** The row that leads to the other pages of a call, with the gap above it. */
+const PAGES_HEIGHT = 46;
+
 /** Who is large by speaking, or was the last one who did. */
 function useSpeaker(speaking: ReadonlySet<string>, here: readonly string[]) {
   const [speaker, setSpeaker] = useState<string | null>(null);
@@ -490,7 +493,15 @@ export function VoiceStage({
     speaking,
     seatable.filter((item) => !item.mine).map((item) => item.id),
   );
-  const plan = planOf(shown, choice, picked, speaker, size);
+  // The whole height decides whether there is a row for the pages. If what is
+  // left did, a strip that moves to the side could bring it and take it forever.
+  const whole = planOf(shown, choice, picked, speaker, size);
+  const standing = shown.length - (whole.large === undefined ? 0 : 1);
+  const hasPages = whole.perPage > 0 && standing > whole.perPage;
+  const space = hasPages
+    ? { ...size, height: Math.max(0, size.height - PAGES_HEIGHT) }
+    : size;
+  const plan = planOf(shown, choice, picked, speaker, space);
   const [seats, setSeats] = useState(NO_SEATS);
   const wanted = new Set([...speaking, ...hands]);
   const seated = seat(
@@ -529,7 +540,7 @@ export function VoiceStage({
     wantedPage,
     PAGE_SIZE,
   );
-  const onStage = placesOf(plan, tiles, wantedPage, size);
+  const onStage = placesOf(plan, tiles, wantedPage, space);
   const { page, pages } = row ? inRow : onStage;
   const drawn = new Set(onStage.places.map(({ tile: { id } }) => id));
   /** Of those who aren't on the stage now. */
@@ -560,6 +571,19 @@ export function VoiceStage({
     if (!call?.screen && shownBy) setAsksToShare(!asksToShare);
     else onScreen(!call?.screen);
   };
+  const pagesRow = pages > 1 && !front && (
+    <div
+      className={`flex items-center gap-3 ${row ? "shrink-0" : "absolute inset-x-0 bottom-0 justify-center"}`}
+    >
+      {!row && (
+        <PageButton back page={page} pages={pages} onPage={setWantedPage} />
+      )}
+      <p aria-live="polite" className="text-[14px] text-[var(--pc-text-2)]">
+        Page {page + 1} of {pages}
+      </p>
+      {!row && <PageButton page={page} pages={pages} onPage={setWantedPage} />}
+    </div>
+  );
   const tile = (item: TileItem, large: boolean, place?: Placed<TileItem>) => (
     <Tile
       key={item.id}
@@ -730,6 +754,7 @@ export function VoiceStage({
               </>
             ) : (
               <div ref={stage} className="relative min-h-0 w-full flex-1">
+                {pagesRow}
                 {size.width > 0 &&
                   size.height > 0 &&
                   onStage.places.map((place) =>
@@ -747,31 +772,7 @@ export function VoiceStage({
                 )}
               </div>
             )}
-            {pages > 1 && !front && (
-              <div className="flex shrink-0 items-center gap-3">
-                {!row && (
-                  <PageButton
-                    back
-                    page={page}
-                    pages={pages}
-                    onPage={setWantedPage}
-                  />
-                )}
-                <p
-                  aria-live="polite"
-                  className="text-[14px] text-[var(--pc-text-2)]"
-                >
-                  Page {page + 1} of {pages}
-                </p>
-                {!row && (
-                  <PageButton
-                    page={page}
-                    pages={pages}
-                    onPage={setWantedPage}
-                  />
-                )}
-              </div>
-            )}
+            {row && pagesRow}
           </div>
         )}
         {joined && running && call?.canTalk && (
