@@ -28,6 +28,7 @@ import {
   assistantsHere,
   cleanersOf,
   type ChangeCtx,
+  type ChangeHere,
   type ChangePlan,
   isCleaned,
 } from "./assistants.js";
@@ -518,6 +519,7 @@ export class AppOffers {
           driveId: now.driveId,
           appName: now.name,
           change: { name, label, careful },
+          needsSignature: !!change.sign,
           args,
           plan,
           atOnce,
@@ -551,7 +553,7 @@ export class AppOffers {
     const given = await this.inTime(line, signal, PATIENCE_MS, (ctx) =>
       change.plan(args, ctx),
     );
-    const plan = shaped(() => planFrom(given));
+    const plan = shaped(() => planFrom(given, !!change.sign));
     const types = await onTheWay(this.apps.documentsIn(line.driveId));
     const isOpen = (id: string) => {
       const type = types.get(id);
@@ -599,12 +601,22 @@ export class AppOffers {
     return null;
   }
 
+  toSign(
+    line: AppLine,
+    sign: NonNullable<AssistantChange["sign"]>,
+    todo: unknown,
+    by: string,
+  ) {
+    const { signal } = new AbortController();
+    return this.inTime(line, signal, PATIENCE_MS, (ctx) => sign(todo, by, ctx));
+  }
+
   /** Has the app do exactly what it had planned. */
   carryOut(
     line: AppLine,
     change: AssistantChange,
     todo: unknown,
-    more: Pick<ChangeCtx, "change" | "by" | "changeId">,
+    more: Pick<ChangeCtx, "change" | "by" | "changeId" | "signed">,
     most: number,
     onTooLong: () => void,
   ): Promise<unknown> {
@@ -613,15 +625,21 @@ export class AppOffers {
       line,
       signal,
       most,
-      (ctx) =>
-        change.run(todo, {
-          ...ctx,
-          ...more,
-          change: (...mutation) =>
+      (ctx) => {
+        const during =
+          (send: ChangeHere): ChangeHere =>
+          (...mutation) =>
             ctx.signal.aborted
               ? Promise.reject(errorOf(ctx.signal.reason))
-              : onTheWay(more.change(...mutation)),
-        }),
+              : onTheWay(send(...mutation));
+        const { signed } = more;
+        return change.run(todo, {
+          ...ctx,
+          ...more,
+          change: during(more.change),
+          ...(signed && { signed: { ...signed, send: during(signed.send) } }),
+        });
+      },
       onTooLong,
     );
   }

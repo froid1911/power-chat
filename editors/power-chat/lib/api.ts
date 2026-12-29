@@ -5,6 +5,7 @@
 import { meetingLinkIn } from "./meeting-link.js";
 import type { Meeting } from "./meetings.js";
 import type { JobWhen } from "../../../subgraphs/power-chat-api/bots/when.js";
+import type { ToSign } from "../../../subgraphs/power-chat-api/bots/assistants.js";
 import {
   ambientRenownTokenProvider,
   useDefaultDrivesUrl,
@@ -827,6 +828,7 @@ export type BotChange = {
   /** Exactly what happens; empty for whoever can't open the app. */
   lines: Array<{ label: string; before: string | null; after: string }>;
   careful: boolean;
+  needsSignature?: boolean;
   state:
     | "PROPOSED"
     | "RUNNING"
@@ -1006,6 +1008,8 @@ const FILE = "id ref fileName mimeType sizeBytes width height";
 const BOT_TASK =
   "id botId serverId channelId messageId questionId jobId askerId askerName title state steps { text state } doing startedAt workedSeconds updatedAt endedAt endedWhy files costUsd resultId ask { id question options anyone at } revision";
 const BOT_ENTRY = `id at kind authorId authorName text options askId file { ${FILE} }`;
+// Streams tell of decisions already taken. Ask for the new field on cards.
+const NEEDS_SIGNATURE = " needsSignature";
 const BOT_CHANGE =
   "id botId serverId channelId messageId askerId askerName driveId appName label title lines { label before after } careful state at endsAt mayDecide whyNot decidedBy decidedByName decidedAt result documents { id title driveId kind }";
 const BOT_JOB =
@@ -2568,27 +2572,45 @@ export class ChatApi {
 
   /** What cards of changes show; those that are gone are left out. */
   async botChanges(ids: string[]): Promise<BotChange[]> {
-    const data = await this.call<Record<string, BotChange | null>>(
-      `query($viewerId:String!,${ids.map((_, i) => `$id${i}:String!`).join()}){ ${ids
-        .map(
-          (_, i) =>
-            `c${i}:powerChatBotChange(id:$id${i},viewerId:$viewerId){ ${BOT_CHANGE} }`,
-        )
-        .join(" ")} }`,
-      {
-        viewerId: this.viewerId,
-        ...Object.fromEntries(ids.map((id, i) => [`id${i}`, id])),
-      },
+    const data = await this.withNewer(NEEDS_SIGNATURE, (more) =>
+      this.call<Record<string, BotChange | null>>(
+        `query($viewerId:String!,${ids.map((_, i) => `$id${i}:String!`).join()}){ ${ids
+          .map(
+            (_, i) =>
+              `c${i}:powerChatBotChange(id:$id${i},viewerId:$viewerId){ ${BOT_CHANGE}${more} }`,
+          )
+          .join(" ")} }`,
+        {
+          viewerId: this.viewerId,
+          ...Object.fromEntries(ids.map((id, i) => [`id${i}`, id])),
+        },
+      ),
     );
     return Object.values(data).filter((change) => change !== null);
   }
 
-  /** Lets one happen, or declines it; whoever came second gets what came of it. */
-  async decideBotChange(id: string, yes: boolean): Promise<BotChange> {
-    const data = await this.call<{ powerChatDecideBotChange: BotChange }>(
-      `mutation($id:String!,$userId:String!,$yes:Boolean!){ powerChatDecideBotChange(id:$id,userId:$userId,yes:$yes){ ${BOT_CHANGE} } }`,
-      { id, userId: this.viewerId, yes },
+  async botChangeToSign(id: string): Promise<unknown> {
+    const data = await this.call<{ powerChatBotChangeToSign: unknown }>(
+      `query($id:String!,$userId:String!){ powerChatBotChangeToSign(id:$id,userId:$userId) }`,
+      { id, userId: this.viewerId },
     );
+    return data.powerChatBotChangeToSign;
+  }
+
+  /** Lets one happen, or declines it; whoever came second gets what came of it. */
+  async decideBotChange(
+    id: string,
+    yes: boolean,
+    signed?: ToSign[],
+  ): Promise<BotChange> {
+    const decide = (more: string) =>
+      this.call<{ powerChatDecideBotChange: BotChange }>(
+        `mutation($id:String!,$userId:String!,$yes:Boolean!${signed ? ",$signed:Unknown!" : ""}){ powerChatDecideBotChange(id:$id,userId:$userId,yes:$yes${signed ? ",signed:$signed" : ""}){ ${BOT_CHANGE}${more} } }`,
+        { id, userId: this.viewerId, yes, signed },
+      );
+    const data = signed
+      ? await decide(NEEDS_SIGNATURE)
+      : await this.withNewer(NEEDS_SIGNATURE, decide);
     return data.powerChatDecideBotChange;
   }
 

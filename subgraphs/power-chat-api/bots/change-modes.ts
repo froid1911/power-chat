@@ -1,3 +1,5 @@
+import type { AssistantChange } from "./assistants.js";
+
 /** What a bot may change in another app, as its administrators set it. */
 export const CHANGE_MODES = ["OFF", "ASK", "DIRECT"] as const;
 /** Never; once somebody says yes; or at once, if whoever asks may do it. */
@@ -21,11 +23,11 @@ export function modesIn(json: string | null): ChangeModes {
   }
 }
 
-/** What counts, whatever was set before the app called it careful. */
+/** What counts, whatever was set before the app started requiring a yes. */
 export function modeOf(
   modes: ChangeModes,
-  { name, careful }: { name: string; careful: boolean },
+  { name, careful, sign }: Pick<AssistantChange, "name" | "careful" | "sign">,
 ): ChangeMode {
   const mode = Object.hasOwn(modes, name) ? modes[name] : "OFF";
-  return careful && mode === "DIRECT" ? "ASK" : mode;
+  return (careful || sign) && mode === "DIRECT" ? "ASK" : mode;
 }

@@ -3,7 +3,8 @@
  * what would happen. Nothing does before somebody who may do it says yes, and
  * what came of it stands here, too.
  */
-import { type ReactNode, useId, useRef, useState } from "react";
+import { useRenown } from "@powerhousedao/reactor-browser";
+import { memo, type ReactNode, useId, useRef, useState } from "react";
 import type { BotChange } from "../lib/api.js";
 import { folded, isTooLate, outcomeOf } from "../lib/bot-changes.js";
 import { momentWritten } from "../lib/bot-jobs.js";
@@ -12,6 +13,7 @@ import { useClock24h } from "../lib/clock.js";
 import { useKeepsFocus } from "../lib/keep-focus.js";
 import { cardOnClock } from "../lib/own-clock.js";
 import { useNames } from "../lib/profiles.js";
+import { signChange } from "../lib/signing.js";
 import { FoldPart } from "./BotMessage.js";
 import { CheckIcon, CloseIcon, EditIcon } from "./icons.js";
 import { SourceIcon, SourceLink } from "./Sources.js";
@@ -99,7 +101,7 @@ export function ChangeCard({
 const MORE =
   "relative rounded font-medium text-[var(--pc-amber)] after:absolute after:-inset-x-3 after:-inset-y-1 hover:underline pointer-coarse:after:-inset-y-3!";
 
-function Lines({ lines }: Pick<BotChange, "lines">) {
+const Lines = memo(function Lines({ lines }: Pick<BotChange, "lines">) {
   const [all, setAll] = useState(false);
   if (lines.length === 0) return null;
   const isLong = lines.length > MOST_LINES + FEW_MORE;
@@ -118,7 +120,7 @@ function Lines({ lines }: Pick<BotChange, "lines">) {
                   <Text of={label} text={after} />
                 </dd>
               ) : (
-                <dd className="mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 border-l-2 border-[var(--pc-line)] pl-2.5">
+                <dd className="mt-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 rounded bg-[var(--pc-raised)] px-2.5 py-1.5">
                   <Side name="Before" />
                   <div className="text-[var(--pc-text-2)]">
                     <Text of={`${label}, before`} text={before} other={after} />
@@ -142,7 +144,7 @@ function Lines({ lines }: Pick<BotChange, "lines">) {
       )}
     </>
   );
-}
+});
 
 const Side = ({ name }: { name: string }) => (
   <span className="text-[12.5px] leading-[21px] text-[var(--pc-text-2)]">
@@ -226,6 +228,9 @@ function Foot({
       <FoldPart enabled={done}>
         <p className={small}>{by(askerId, askerName, "You")} asked for this.</p>
       </FoldPart>
+      {mine && change.needsSignature && (
+        <p className={small}>Your browser signs this in your name.</p>
+      )}
       {/* As tall with the buttons as without them, so that nothing moves. */}
       <div className="my-1.5 flex min-h-8 flex-col justify-center pointer-coarse:min-h-11">
         {/* There before it says something: else that isn't read out. */}
@@ -330,7 +335,8 @@ function Sign({ change }: { change: BotChange }) {
 
 /** Yes or no. What can't be undone takes a second click in the same place. */
 function Decide({ change, titleId }: { change: BotChange; titleId: string }) {
-  const { api, changes } = useChat();
+  const { api, changes, me } = useChat();
+  const renown = useRenown();
   const { id, careful } = change;
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState<"yes" | "no" | null>(null);
@@ -340,7 +346,16 @@ function Decide({ change, titleId }: { change: BotChange; titleId: string }) {
     setBusy(yes ? "yes" : "no");
     setProblem(null);
     try {
-      changes.take([await api.decideBotChange(id, yes)]);
+      const signed =
+        yes && change.needsSignature
+          ? await signChange(
+              renown && typeof renown === "object" ? renown : undefined,
+              me.id,
+              change.lines,
+              () => api.botChangeToSign(id),
+            )
+          : undefined;
+      changes.take([await api.decideBotChange(id, yes, signed)]);
     } catch (error) {
       // Someone else may have been faster: then the card says so instead.
       await changes.look(id);
@@ -359,7 +374,7 @@ function Decide({ change, titleId }: { change: BotChange; titleId: string }) {
   };
   const waits = busy !== null;
   const look =
-    "min-w-22 px-3! py-1.5! aria-disabled:cursor-default aria-disabled:opacity-60 pointer-coarse:min-h-11";
+    "w-22 px-2! py-1.5! whitespace-nowrap aria-disabled:cursor-default aria-disabled:opacity-60 pointer-coarse:min-h-11";
   return (
     <>
       <p role="status" className="sr-only">

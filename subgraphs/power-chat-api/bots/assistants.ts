@@ -8,6 +8,8 @@
  * whole isn't used, and the bot keeps to what Power Chat can do by itself.
  */
 
+import type { Action } from "document-model";
+
 /** Asks this Switchboard in the name of the bot's owner; queries only. */
 export type AskHere = (
   /** A subgraph by its name; null for the one that reads all documents. */
@@ -56,7 +58,7 @@ export type AssistantTool = {
   ): Promise<AssistantAnswer>;
 };
 
-/** Changes something here in the name of the bot's owner; a mutation. */
+/** Changes something here in the name of the owner or the signer. */
 export type ChangeHere = (
   subgraph: string | null,
   mutation: string,
@@ -74,8 +76,12 @@ export type ChangePlan = {
   /** All that `run` needs, as JSON. */
   todo: unknown;
 };
+/** Whole actions, without context until the browser signs them. */
+export type ToSign = { documentId: string; actions: Action[] };
 export type ChangeCtx = AssistantCtx & {
   change: ChangeHere;
+  /** Only for a change that needs the signature of whoever said yes. */
+  signed?: { by: string; documents: ToSign[]; send: ChangeHere };
   /** Names, for the app's own fields. */
   by: { bot: string; owner: string; asker: string; decided: string };
   /** The same whenever this change is run, to make ids from. */
@@ -111,6 +117,8 @@ export type AssistantChange = {
   careful: boolean;
   /** Reads only. What it throws is a sentence for people. */
   plan(args: Record<string, unknown>, ctx: AssistantCtx): Promise<ChangePlan>;
+  /** Reads only. `by` is the address in lower case. Errors are for people. */
+  sign?(todo: unknown, by: string, ctx: AssistantCtx): Promise<ToSign[]>;
   run(todo: unknown, ctx: ChangeCtx): Promise<ChangeDone>;
   /**
    * Whether somebody may do just this, by rules of the app's own, such as
@@ -247,7 +255,7 @@ function toolFrom(given: unknown): AssistantTool | null {
 
 function changeFrom(given: unknown): AssistantChange | null {
   if (!isObject(given)) return null;
-  const { label, about, careful, plan, run, may, follow } = given;
+  const { label, about, careful, plan, sign, run, may, follow } = given;
   const called = calledFrom(given);
   const isWhole =
     called !== null &&
@@ -257,6 +265,7 @@ function changeFrom(given: unknown): AssistantChange | null {
     // Not said is not "no": much may depend on it.
     typeof careful === "boolean" &&
     typeof plan === "function" &&
+    (sign === undefined || typeof sign === "function") &&
     typeof run === "function" &&
     (may === undefined || typeof may === "function") &&
     (follow === undefined || typeof follow === "function");
@@ -268,6 +277,7 @@ function changeFrom(given: unknown): AssistantChange | null {
     about: line(about, MOST_CHANGE_ABOUT),
     careful,
     plan: (args, ctx) => change.plan(args, ctx),
+    ...(sign ? { sign: (todo, by, ctx) => change.sign!(todo, by, ctx) } : {}),
     run: (todo, ctx) => change.run(todo, ctx),
     ...(may ? { may: (who, todo, ctx) => change.may!(who, todo, ctx) } : {}),
     ...(follow

@@ -87,7 +87,8 @@ export class BotCallers {
     const serverId = await this.deps.botHost.bots.changes.placeOf(id);
     if (serverId === null) return null;
     try {
-      return await this.placeCaller(request, serverId, userId);
+      const by = await this.placeCaller(request, serverId, userId);
+      return by && { ...by, appKey: request.user?.appKey };
     } catch (error) {
       // A card can be linked anywhere: elsewhere it says nothing.
       if (error instanceof GraphQLError) return null;
