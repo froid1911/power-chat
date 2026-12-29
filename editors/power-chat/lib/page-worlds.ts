@@ -11,7 +11,8 @@ import { appIcon, type AppIcon } from "./app-icons.js";
  * `powerhouse-calendar/editors/calendar/calendar.css`, `issueyard/ui/style.css`,
  * `bai-knowledge-note/style.css`, `invoice/style.css`,
  * `masthead/editors/masthead/ui/tokens.css`, and `design-system/tokens.css` in
- * `power-bd`, `grant-management`, `billing` and `atelier`.
+ * `power-bd`, `grant-management`, `billing` and `atelier`, and
+ * `ph-time-tracking/editors/time-tracking/styles.css`.
  */
 type World = {
   isLight?: true;
@@ -171,6 +172,16 @@ const APPS = {
     ...{ accent: "#8cd3f7", glow: "#4ba6d6" },
     title: { from: "#8cd3f7", to: "#6cc3ef", line: "#8cd3f7", text: "#000000" },
     head: '"Special Gothic Condensed One","Arial Narrow","Roboto Condensed","Helvetica Neue",sans-serif',
+  },
+  "time-tracking": {
+    ...{ name: "Time Tracking", radius: 12 },
+    ...{ from: "#1b1b1b", to: "#1b1b1b", card: "#212121", raised: "#303030" },
+    ...{ line: "#363636", text: "#f7f5f8", quiet: "#b0adb1" },
+    ...{ accent: "#e8a0de", glow: "#dd62ce" },
+    title: { from: "#2c1338", to: "#6b2a63", line: "#5d3468" },
+    means: {
+      ...{ destructive: "#ff8b98", warning: "#e8b04b", success: "#55cd83" },
+    },
   },
 } satisfies Record<AppIcon, App>;
 

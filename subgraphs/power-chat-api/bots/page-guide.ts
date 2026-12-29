@@ -22,6 +22,7 @@ const CALLED: Record<PageApp, RegExp> = {
   invoices: /\binvoices? app\b/i,
   atelier: /\batelier\b/i,
   masthead: /\bmasthead\b/i,
+  "time-tracking": /\btime ?-?track(?:ing|er)\b|\bph-?operations\b/i,
 };
 
 /** The app that a question names, if it names just one. */
@@ -53,7 +54,7 @@ FIRST DECIDE, in silence. Never write any of this down.
 Then think of three ways to show it, and take the one that shows it best, not the first one. Surprise with the form, never with the facts. Last, take away the one part that it doesn't need.
 
 ITS LOOKS: one word beside pc-page gives the whole page its colours.
-About one of our apps, or what is in it: that app's word, before all others. The page then has the app's colours, icon and name, so don't write the name above the heading again. power-chat (messages, channels, bots), calendar (meetings, calls, guests), issueyard (issues, projects, plans, who works on what), vault (notes, sources, what we know), power-bd (leads, contacts, proposals, investors), grants (calls for funding, applications), billing (invoices sent and paid, receipts), invoices (one invoice document), atelier (the architects' office and its projects), masthead (posts, publications, their schedule).
+About one of our apps, or what is in it: that app's word, before all others. The page then has the app's colours, icon and name, so don't write the name above the heading again. power-chat (messages, channels, bots), calendar (meetings, calls, guests), issueyard (issues, projects, plans, who works on what), vault (notes, sources, what we know), power-bd (leads, contacts, proposals, investors), grants (calls for funding, applications), billing (invoices sent and paid, receipts), invoices (one invoice document), atelier (the architects' office and its projects), masthead (posts, publications, their schedule), time-tracking (hours, timers, timesheets, who worked on what).
 About anything else, or several apps: a ground for the mood of what it says. night (technique, servers, numbers), ocean (how something works, calm), forest (growth, done, money), sunset (a launch, a party, something to look forward to), berry (people, ideas, culture), and the light ones paper (history, long reads), sky (plans, trips, invitations), mint (health, fresh starts), rose (thanks, care). If they name a colour, take the nearest.
 
 WHICH PART FOR WHAT

@@ -53,9 +53,9 @@ const rank = ({ name }: { name: string }) => {
   return index < 0 ? order.length : index;
 };
 
-/** What says how it stands: it is seen first, beside the name of its app. */
+/** What stands in a mark says most: it is seen first, beside its app. */
 const isState = ({ name, value }: Card["facts"][number]) =>
-  /^(?:status|priority)$/i.test(name) &&
+  /^(?:status|priority|project)$/i.test(name) &&
   value.every((one) => typeof one !== "string" && "mark" in one);
 
 /** The colours of the app that a card leads to, by the chat's own names. */
@@ -90,6 +90,8 @@ function Details({ card, when }: { card: Card; when: string }) {
     .filter((one) => !isState(one))
     .sort((a, b) => rank(a) - rank(b));
   const hasHead = sign !== null || states.length > 0;
+  // An app may say itself when it was, and the message says when it came.
+  const saysWhen = facts.some(({ name }) => /^when$/i.test(name));
   const isAbout = ({ name }: { name: string }) =>
     name.toLowerCase() === "description";
   const said = (those: Card["quotes"]) =>
@@ -153,10 +155,12 @@ function Details({ card, when }: { card: Card; when: string }) {
               <dd className="break-words">{pieces(value)}</dd>
             </div>
           ))}
-          <div className={hasHead ? "sm:hidden!" : ""}>
-            <dt className={SMALL}>When</dt>
-            <dd>{when}</dd>
-          </div>
+          {!saysWhen && (
+            <div className={hasHead ? "sm:hidden!" : ""}>
+              <dt className={SMALL}>When</dt>
+              <dd>{when}</dd>
+            </div>
+          )}
         </dl>
         {said(quotes.filter(isAbout))}
         {open &&

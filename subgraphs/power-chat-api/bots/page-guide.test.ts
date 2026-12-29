@@ -40,6 +40,7 @@ it("begins a page about an app in the looks of that app", () => {
     ["show my open issues in IssueYard as html", "issueyard"],
     ["what is in our calendar next week? as a page", "calendar"],
     ["how is Power BD doing", "power-bd"],
+    ["html about my hours in Time Tracking", "time-tracking"],
     ["compare Billing and Grants", null],
     ["I vaulted over it, granted. A calendar for 2027 please", null],
   ] as const)

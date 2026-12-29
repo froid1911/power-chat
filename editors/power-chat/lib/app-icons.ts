@@ -1,7 +1,7 @@
 /**
  * The icons of our apps, as their drives show them in Connect, for pages that
- * are about one of them. Invoices have none there; theirs is drawn like the
- * others.
+ * are about one of them. Invoices and Time Tracking have none there yet;
+ * theirs are drawn like the others.
  */
 const PICTURES = {
   "power-chat":
@@ -24,6 +24,8 @@ const PICTURES = {
     "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='68' fill='#262626'/><path fill='#f4f4f4' d='M104 104H408V408H344V376H376V136H136V376H232V408H104Z'/><rect x='332' y='264' width='12' height='112' fill='#f4f4f4'/><path d='M344 264A112 112 0 0 0 232 376' fill='none' stroke='#ea4335' stroke-width='12'/></svg>",
   masthead:
     "<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512'><defs><linearGradient id='mh-tile' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#22b8c4'/><stop offset='1' stop-color='#0a5566'/></linearGradient></defs><rect width='512' height='512' rx='68' fill='url(#mh-tile)'/><g fill='none' stroke-linecap='round' stroke-linejoin='round' stroke-width='22'><g stroke='#ffffff'><rect x='112' y='112' width='288' height='288' rx='28'/><path d='M164 240v-72l46 54 46-54v72'/><path d='M164 294h184M164 344h112'/></g><path d='M306 174h42M306 234h42' stroke='#ffd25c'/></g></svg>",
+  "time-tracking":
+    "<svg xmlns='http://www.w3.org/2000/svg' width='512' height='512' viewBox='0 0 512 512'><defs><linearGradient id='tt-tile' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#c94fb8'/><stop offset='1' stop-color='#3d1a4d'/></linearGradient></defs><rect width='512' height='512' rx='68' fill='url(#tt-tile)'/><g fill='none' stroke-linecap='round' stroke-linejoin='round' stroke-width='22'><g stroke='#ffffff'><circle cx='256' cy='284' r='126'/><path d='M218 104h76M256 104v54M352 180l24-24'/></g><path d='M256 284v-68M256 284l44 30' stroke='#ffd25c'/></g></svg>",
 };
 
 export type AppIcon = keyof typeof PICTURES;

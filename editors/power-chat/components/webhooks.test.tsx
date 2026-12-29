@@ -143,6 +143,24 @@ describe("a message from a webhook", () => {
     expect(ours).toMatch(
       /Issueyard<.*Done.*High.*Works now.*Website.*A page about us.*Open in Issueyard</s,
     );
+    // This one says itself when the work was, and once is enough.
+    const time = inChat(
+      message({
+        authorId: "webhook:w",
+        content: packCard({
+          line: ["Worked"],
+          facts: [
+            { name: "Project", value: [{ mark: "Website", color: "#e57cd8" }] },
+            { name: "When", value: ["Tue 29 Dec, 09:00 to 10:30"] },
+          ],
+          quotes: [],
+          open: { name: "Open Time Tracking", url: "https://x.io/t" },
+        })!,
+      }),
+      { newest: true },
+    );
+    expect(time).toMatch(/Time Tracking<.*Website.*09:00 to 10:30/s);
+    expect(time.match(/>When</g)).toHaveLength(1);
     // Another service has no looks here, and keeps those of the chat.
     const other = card("Open the shop");
     expect(other).not.toContain("--card-title");
