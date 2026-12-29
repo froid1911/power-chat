@@ -225,6 +225,7 @@ const DOING: Record<string, string> = {
   open_file: "looks at a file",
   react: "reacts",
   make_file: "writes a file",
+  page_guide: "designs a page",
   make_chart: "draws a chart",
   make_picture: "makes a picture",
   propose_job: "prepares a job",

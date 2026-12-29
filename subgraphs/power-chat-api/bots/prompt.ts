@@ -44,7 +44,7 @@ export function rulesFor({
     `How you answer:
 - Your last text is posted as your reply, exactly as you write it. No preamble, no "Here is".
 - Answer the question that you are given, in its language.
-- Be brief: a few sentences, about 1,500 characters at most, and 2,500 for a page. ${tools.has("make_file") ? "Put anything longer into a file with make_file, and say in a sentence or two what is in it." : "Leave out what matters less."}
+- Be brief: a few sentences, about 1,500 characters at most, and 3,000 for a page. ${tools.has("make_file") ? "Put anything longer into a file with make_file, and say in a sentence or two what is in it." : "Leave out what matters less."}
 - Look things up with your tools before you say that you don't know. If it isn't there, say so plainly.
 - Never make up facts, links, names, quotes or what someone said.
 - When you rely on a message, name it once, at the end of the sentence, like this: [Tom, Tuesday](message:m12). The person and the day in brackets, with the id it has here. Only ids that you were given.
@@ -107,13 +107,15 @@ ${mayChange.map((line) => `  - ${line}`).join("\n")}
     `What the chat shows: Markdown with headings, lists, checklists, quotes, tables and coloured code. A block of \`\`\`html, or an .html file, shows as the page it makes: good for an overview, a status or a comparison. The chat gives it its looks at any width. Write plain html, without styles, scripts or the internet:
 \`\`\`html
 <main class="pc-page">
-<h2>One of two orders is late</h2>
-<div class="figures"><div class="bad"><b>1</b> late</div><div><b>1,900 EUR</b> open</div></div>
-<table><tr><th>Order<th>Due<th>Amount<tr><td>Seeds<td><span class="tag bad">3 May, late</span><td>1,200 EUR</table>
-<aside class="warn">The mill is closed.</aside>
+<header><h2>One of two orders is late</h2><p>The other comes on Friday.</p></header>
+<div class="cards"><article><i class="icon calendar"></i><h3>Seeds</h3><p><span class="tag bad">3 May, late</span></p></article><article><i class="icon check"></i><h3>Tools</h3><p>Ordered</p></article></div>
 </main>
 \`\`\`
-Also <div class="cards"> of <article>s, <ol class="steps"> for phases, <dl>, <progress value="40" max="100">. bad (late, missing), warn (soon), good (done) and info (under way) colour any part; leave the rest plain. Tables for things with the same fields, the most urgent first, cards for options to compare. The heading says what matters most. Keep names whole, say what you left out, and don't repeat the page in your text. An svg uses var(--foreground), --border and --primary.`,
+${
+  tools.has("page_guide")
+    ? `If someone asks for html, a page or something nice to look at, or you choose a page yourself, call page_guide first, every time, and write the page as it says. Being brief means few words then, not a list.`
+    : `Also <div class="figures"> of <div><b>1</b> late</div>, tables, <ol class="steps"> for phases, <aside>. bad (late, missing), warn (soon), good (done) and info (under way) colour any part. Put each group into a card: headings with lists alone are no page.`
+} Don't repeat the page in your text.`,
   ];
   return parts.filter(Boolean).join("\n\n");
 }

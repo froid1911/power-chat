@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { drawsItself } from "./code-block.js";
-import { hasParts, PARTS, readyTables } from "./page-parts.js";
+import { groupsIn, hasParts, PARTS, readyTables } from "./page-parts.js";
 import { isDark, themeFor, toTake } from "./page-theme.js";
 
 const OURS = `<main class="pc-page"><h2>Hi</h2></main>`;
@@ -100,4 +100,48 @@ it("names the cells of a table that is too wide for a phone", () => {
   // A small one fits, and one with joined cells would get wrong names.
   expect(table(["A", "B"], ["x", "y"]).set).toEqual({});
   expect(table(["A", "B", "C", "D"], ["x", "y"]).set).toEqual({});
+});
+
+/** `h3`, `p:120` for its letters, `p.warn` for one with a class. */
+const pieces = (...those: string[]) =>
+  those.map((one) => {
+    const [name, letters = "40"] = one.split(":");
+    const [tag, className] = name.split(".");
+    return { tag, letters: Number(letters), isPlain: !className };
+  });
+
+it("finds the groups of a page that is only headings and lists", () => {
+  const page = pieces("h2", "p", "h3", "p", "ul", "h3", "ul", "aside.warn");
+  expect(groupsIn(page)).toEqual({
+    lead: 2,
+    groups: [
+      [2, 5],
+      [5, 7],
+    ],
+  });
+  // Without a title, and with a lead that is a text by itself.
+  expect(groupsIn(pieces("h3", "p", "h3", "p"))?.lead).toBe(0);
+  expect(groupsIn(pieces("h2", "p:900", "h3", "p", "h3", "p"))).toEqual({
+    lead: 0,
+    groups: [
+      [2, 4],
+      [4, 6],
+    ],
+  });
+});
+
+it("leaves a page alone that has parts of its own or much to say", () => {
+  for (const those of [
+    ["h2", "p", "div.cards", "h3", "ul", "h3", "ul"],
+    ["h2", "h3", "ul", "h3", "table"],
+    ["header", "h3", "ul", "h3", "ul"],
+    ["h2", "h3", "ul.yes", "h3", "ul.no"],
+    ["h2", "h3", "ul:700", "h3", "ul"],
+    ["h2", "h3", "h3", "ul"],
+    ["h2", "h3", "ul"],
+    ["h2", ...Array<string[]>(7).fill(["h3", "p"]).flat()],
+    ["p"],
+    [],
+  ])
+    expect(groupsIn(pieces(...those)), those.join()).toBeNull();
 });

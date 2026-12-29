@@ -94,12 +94,35 @@ const messageAt = (address: string): string | null =>
  * Other links into a chat, which it can only have made up or copied, too.
  */
 export function withReferences(text: string, cited: Cited): string {
+  return text
+    .split(PAGE_BLOCK)
+    .map((part, at) => referring(part, cited, at % 2 === 1))
+    .join("");
+}
+
+/** A page in a message, where links are written in another way. */
+const PAGE_BLOCK = /(```html[ \t]*\n[\s\S]*?(?:\n```|$))/i;
+const LINK_IN_PAGE =
+  /<a\b[^<>]*\shref\s*=\s*["']?\s*message:\s*([\w-]*)[^<>]*>([\s\S]*?)<\/a\s*>/gi;
+const escaped = (text: string) =>
+  text.replace(/[&<>"]/g, (sign) => `&#${sign.charCodeAt(0)};`);
+
+function referring(text: string, cited: Cited, isPage: boolean): string {
   const linked = (words: string, id: string | null) => {
     const said = ONLY_ID.test(words) ? "" : words.replace(HOUR, "");
     const found = id ? cited(id) : null;
-    return found ? `[${said || found.by || "message"}](<${found.to}>)` : said;
+    if (!found) return said;
+    if (!isPage) return `[${said || found.by || "message"}](<${found.to}>)`;
+    const shown = said || escaped(found.by || "message");
+    // Browsers read a bare "&" in an address as one, and so do we later.
+    return `<a href="${found.to.replace(/["<>]/g, encodeURIComponent)}">${shown}</a>`;
   };
-  return text
+  const known = isPage
+    ? text.replace(LINK_IN_PAGE, (_, id: string, words: string) =>
+        linked(words, id),
+      )
+    : text;
+  return known
     .replace(CHAT_LINK, (_, words: string, address: string) =>
       linked(words, messageAt(address)),
     )

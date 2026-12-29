@@ -1,4 +1,6 @@
+import { iconsFor } from "./page-icons.js";
 import { hasParts, PARTS } from "./page-parts.js";
+import { isLight, worldFor, worldOf } from "./page-worlds.js";
 
 /**
  * The chat's colours for web pages that ask for them. The names are those that
@@ -86,7 +88,7 @@ const STYLE = `<style>:root{color-scheme:dark;${rootOf(ALL)}}html{box-sizing:bor
 /** What goes in front of a page's own styles, which have the last word. */
 export const themeFor = (html: string): string =>
   hasParts(html)
-    ? STYLE + PARTS
+    ? STYLE + PARTS + worldFor(html) + iconsFor(html)
     : (ASKS.test(html) && !BRINGS.test(html)) || !COLOURED.test(html)
       ? STYLE
       : "";
@@ -106,6 +108,8 @@ export async function toTake(page: Blob, name: string): Promise<Blob> {
       STYLE,
       `<style>@media not (prefers-color-scheme:dark){:root{color-scheme:light;${rootOf(ON_PAPER)}}}body{max-width:1100px;margin:auto}</style>`,
       PARTS,
+      worldFor(html),
+      iconsFor(html),
       html.slice(start.length),
     ],
     { type: page.type },
@@ -113,8 +117,13 @@ export async function toTake(page: Blob, name: string): Promise<Blob> {
 }
 
 /** A page for a dark window: it says so, or has the chat's colours. */
-export const isDark = (html: string): boolean =>
-  themeFor(html) !== "" ||
-  /(?<!prefers-)color-scheme(?:\s*:|["']?\s+content=["']?)\s*(?:only\s+)?dark/i.test(
-    html,
+export const isDark = (html: string): boolean => {
+  const world = worldOf(html);
+  if (world) return !isLight(world);
+  return (
+    themeFor(html) !== "" ||
+    /(?<!prefers-)color-scheme(?:\s*:|["']?\s+content=["']?)\s*(?:only\s+)?dark/i.test(
+      html,
+    )
   );
+};

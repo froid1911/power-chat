@@ -33,6 +33,7 @@ import { asMarks, changesIn, withStands } from "./cites.js";
 import { JobTool, type JobToolDeps } from "./jobs-tool.js";
 import type { LastTime } from "./kinds.js";
 import type { ReadFile, ReadMessage } from "./message.js";
+import { guideFor } from "./page-guide.js";
 import { questionFor, rulesFor, SAID_BY_PEOPLE, shortTime } from "./prompt.js";
 import { isWithin, type Reach } from "./reach.js";
 import type { BotRow } from "./store.js";
@@ -647,6 +648,16 @@ export class Turn {
           "Ends without a text. Only after a reaction, or if someone just said thanks.",
         parameters: schema({ reason: { type: "string" } }, ["reason"]),
         run: (args) => this.sayNothing(args),
+      },
+      {
+        name: "page_guide",
+        description:
+          "How to make a beautiful page in html with the chat's own parts: cards, icons, flows, timelines, rings. Read it before you write a page, each time.",
+        parameters: schema({}, []),
+        run: () =>
+          Promise.resolve({
+            text: guideFor(this.of.question?.content ?? this.of.text),
+          }),
       },
       {
         name: "make_file",

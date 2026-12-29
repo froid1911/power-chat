@@ -112,3 +112,27 @@ it("cuts a long text at a paragraph, and closes its code", () => {
   const code = `Look:\n\`\`\`\n${"x\n".repeat(3000)}`;
   expect(beginningOf(code).split("```").length % 2).toBe(1);
 });
+
+it("links to messages in a page in the way of a page", () => {
+  const cited = (id: string) =>
+    id === "m1"
+      ? { to: "https://x.io/?channel=c&message=1", by: "A & B" }
+      : null;
+  const block = (inside: string) =>
+    `Look [Ann](message:m1)\n\`\`\`html\n${inside}\n\`\`\``;
+  const link = `<a href="https://x.io/?channel=c&message=1">`;
+  for (const [written, shown] of [
+    ["<p>So [Ann, Monday](message:m1)</p>", `<p>So ${link}Ann, Monday</a></p>`],
+    [`<p><a class="x" href="message:m1">Ann</a></p>`, `<p>${link}Ann</a></p>`],
+    [`<a href='message:m1'>m1</a>`, `${link}A &#38; B</a>`],
+    // One that there isn't is only its words.
+    [`<a href="message:m9">Bo</a> [Cy](message:m8)`, "Bo Cy"],
+    [`<a href="https://y.io">y</a>`, `<a href="https://y.io">y</a>`],
+  ])
+    expect(withReferences(block(written), cited)).toBe(
+      block(shown).replace(
+        "[Ann](message:m1)",
+        "[Ann](<https://x.io/?channel=c&message=1>)",
+      ),
+    );
+});
