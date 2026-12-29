@@ -8,6 +8,7 @@ import {
   mentionHandle,
   meansThem,
 } from "../../../editors/power-chat/lib/mentions.js";
+import { MARK } from "../../../editors/power-chat/lib/moments.js";
 import { mentionsIn } from "../../../editors/power-chat/lib/message-text.js";
 import { cut } from "../webhook-formats.js";
 import { harmlessWhere } from "../webhook-mentions.js";
@@ -70,15 +71,24 @@ export function isMereThanks(content: string): boolean {
 /** Where a reference may lead: to a message, by the address the app opens, and who wrote it. */
 export type Cited = (reference: string) => { to: string; by: string } | null;
 
-const REFERENCE =
-  /\[([^\]\n]*)\]\(\s*<?\s*message:\s*([^)>\s]*)\s*>?[^)\n]*\)/g;
+// Only marks in square brackets need a way of their own. With two ways to read
+// the others, thirty of them behind an open bracket took minutes.
+const LABEL = String.raw`\[((?:[^[\]\n]|\[\[[^[\]\n]{1,40}\]\])*)\]`;
+const REFERENCE = new RegExp(
+  String.raw`${LABEL}\(\s*<?\s*message:\s*([^)>\s]*)\s*>?[^)\n]*\)`,
+  "g",
+);
 const BARE = /\s?[([]\s*(?:message:\s*[\w-]+[,;\s]*)+[)\]]|<?message:m\d+>?/g;
 /** An id is for the AI alone: it sometimes writes `[m12](message:m12)`. */
 const ONLY_ID = /^\s*(?:message:?\s*)?m\d+\s*$/i;
-/** It knows only UTC, and the message itself shows the reader's own time. */
-const HOUR = /,?\s*(?:at\s+)?\b\d{1,2}:\d{2}(?:\s*UTC)?$/;
-const CHAT_LINK =
-  /\[([^\]\n]*)\]\(\s*<?\s*([^)>\s]*\?(?:[^)>\s]*&)?(?:channel|dm)=[^)>\s]*)\s*>?[^)\n]*\)/g;
+/** A message already shows the time on its reader's clock. */
+const HOUR = new RegExp(
+  String.raw`,?[ ]?(?:at )?(?:\b\d{1,2}:\d{2}(?: (?:UTC|GMT|\([\w/+-]+\)))?(?: ${MARK})?|${MARK})$`,
+);
+const CHAT_LINK = new RegExp(
+  String.raw`${LABEL}\(\s*<?\s*([^)>\s]*\?(?:[^)>\s]*&)?(?:channel|dm)=[^)>\s]*)\s*>?[^)\n]*\)`,
+  "g",
+);
 
 const ADDRESS = /https?:\/\/[^\s<>()[\]]*\?[^\s<>()[\]]*/g;
 

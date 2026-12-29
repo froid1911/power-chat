@@ -66,7 +66,14 @@ describe("references", () => {
   it.each([
     ["[Tom, Mon](message:m1)", "[Tom, Mon](<?channel=c&message=x>)"],
     ["[Tom](<message:m1>)", "[Tom](<?channel=c&message=x>)"],
-    // It knows only UTC, and nobody reads that as their own time.
+    [
+      "[Tom, {{2027-01-11T09:00Z time}}](message:m1)",
+      "[Tom](<?channel=c&message=x>)",
+    ],
+    [
+      "[Tom, Mon, 11 Jan 2027, 10:00 (Europe/Berlin)](message:m1)",
+      "[Tom, Mon, 11 Jan 2027](<?channel=c&message=x>)",
+    ],
     [
       "[Tom, Mon 26 Dec, 03:53](message:m1)",
       "[Tom, Mon 26 Dec](<?channel=c&message=x>)",
@@ -93,6 +100,13 @@ describe("references", () => {
     ],
   ])("%s", (text, made) => {
     expect(withReferences(text, cited)).toBe(made);
+  });
+
+  it("isn't slowed down by many times behind an open bracket", () => {
+    const line = "[" + "{{2027-01-07T11:30Z}} ".repeat(400);
+    const from = performance.now();
+    expect(withReferences(line, () => null)).toBe(line);
+    expect(performance.now() - from).toBeLessThan(500);
   });
 
   it("reads links as it writes them", () => {

@@ -10,6 +10,7 @@ import { momentWritten } from "../lib/bot-jobs.js";
 import { useBotChange, useChat } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
 import { useKeepsFocus } from "../lib/keep-focus.js";
+import { cardOnClock } from "../lib/own-clock.js";
 import { useNames } from "../lib/profiles.js";
 import { FoldPart } from "./BotMessage.js";
 import { CheckIcon, CloseIcon, EditIcon } from "./icons.js";
@@ -41,6 +42,7 @@ export function ChangeCard({
   words: ReactNode;
 }) {
   const change = useBotChange(id);
+  const is24h = useClock24h();
   const titleId = useId();
   const ref = useRef<HTMLElement>(null);
   // The button that was pressed goes away: the keyboard goes on below.
@@ -69,7 +71,7 @@ export function ChangeCard({
         id={titleId}
         className="mt-0.5 text-[14.5px] leading-5 font-semibold [overflow-wrap:anywhere]"
       >
-        {change?.title ?? title}
+        {cardOnClock(change?.title ?? title, is24h)}
       </h4>
       {change ? (
         <>
@@ -160,6 +162,7 @@ function Text({
   other?: string | null;
 }) {
   const [all, setAll] = useState(false);
+  const is24h = useClock24h();
   const part = folded(text, other);
   if (!text.trim())
     return (
@@ -169,7 +172,7 @@ function Text({
     );
   return (
     <div className="text-[13.5px] leading-[21px] [overflow-wrap:anywhere] whitespace-pre-wrap">
-      {all || part === null ? text : part}
+      {cardOnClock(all || part === null ? text : part, is24h)}
       {part !== null && (
         <>
           {" "}
@@ -237,7 +240,7 @@ function Foot({
               <Sign change={change} />
               <div className="min-w-0">
                 <FoldPart enabled={done} lines={2}>
-                  {outcomeOf(change)}
+                  {cardOnClock(outcomeOf(change), is24h)}
                 </FoldPart>
               </div>
             </div>

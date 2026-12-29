@@ -30,6 +30,11 @@ vi.mock("../lib/chat.js", async (real) => ({
   useBotChange: () => known,
 }));
 
+vi.mock("../lib/bot-jobs.js", async (real) => ({
+  ...(await real<object>()),
+  zoneHere: () => "Europe/Lisbon",
+}));
+const { clock } = await import("../lib/clock.js");
 const { renderMessage } = await import("../lib/format.js");
 const { Folded } = await import("./BotMessage.js");
 const { JobCards } = await import("../lib/job-cards.js");
@@ -84,6 +89,14 @@ describe("the card", () => {
     return draw(<JobCards value={by}>{renderMessage(content)}</JobCards>);
   };
 
+  it("shows a proposed change on both clocks", () => {
+    clock.set("24h");
+    const after = "Monday 2027-01-11 10:00 (Europe/Berlin)";
+    expect(
+      card(change({ lines: [{ label: "Post", before: null, after }] })),
+    ).toContain(after + " · 09:00 for you");
+    clock.set("auto");
+  });
   it("folds only finished details and keeps the outcome and links", () => {
     const folded = (state: BotChange["state"]) => {
       known = change({
@@ -340,4 +353,24 @@ describe("what a bot may change", () => {
     expect(second.match(/<input[^>]*disabled=""/g)).toHaveLength(1);
     expect(second.match(/type="radio"/g)).toHaveLength(2);
   });
+});
+
+it("draws times as words with a keyboard and screen reader explanation, including in tables", () => {
+  const link =
+    "[10:00 (Berlin)](<?time=2027-01-11T09:00Z&zone=Europe%2FBerlin&show=time>)";
+  const message = () =>
+    draw(renderMessage(`Out ${link}\n\n|When|\n|---|\n|${link}|`));
+  clock.set("24h");
+  const html = message();
+  expect(html).toContain('title="10:00 in Berlin"');
+  expect(html).toContain('aria-label="09:00, 10:00 in Berlin"');
+  expect(html).toMatch(/tabindex="0"/i);
+  expect(html).not.toContain("href=");
+  expect(html.match(/09:00<\/time>/g)).toHaveLength(2);
+  expect(html.match(/Times are on your clock/g)).toHaveLength(1);
+  clock.set("12h");
+  expect(message()).toMatch(/9:00\sAM<\/time>/);
+  clock.set("auto");
+  const typed = "Monday 2027-01-11 10:00 (Europe/Berlin) {{2027-01-11T09:00Z}}";
+  expect(draw(renderMessage(typed))).toBe(`<span>${typed}</span>`);
 });

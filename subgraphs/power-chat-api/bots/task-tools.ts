@@ -1,4 +1,5 @@
 /** What a bot can do for longer work, as the AI is told of it. */
+import type { Seen } from "../../../editors/power-chat/lib/moments.js";
 import type { BotTool, ToolAnswer } from "../bot-ai/types.js";
 import type { Step } from "./kinds.js";
 import {
@@ -19,6 +20,7 @@ const MOST_OPTION = 60;
 
 /** What becomes of it: see engine.ts. */
 export type TaskHand = {
+  readonly moments?: Seen;
   start(title: string, steps: Step[]): Promise<ToolAnswer>;
   plan(change: (steps: Step[]) => Step[]): Promise<ToolAnswer>;
   note(text: string): Promise<ToolAnswer>;
@@ -30,11 +32,16 @@ export type TaskHand = {
 };
 
 /** Texts as plain lines, without empty and repeated ones. */
-function linesIn(args: unknown, name: string, most: number): string[] {
+function linesIn(
+  args: unknown,
+  name: string,
+  most: number,
+  moments?: Seen,
+): string[] {
   const given = asked(args)[name];
   const lines = (Array.isArray(given) ? given : [])
     .filter((text): text is string => typeof text === "string")
-    .map((text) => plainLine(text, most))
+    .map((text) => plainLine(text, most, moments))
     .filter(Boolean);
   return [...new Set(lines)];
 }
@@ -64,9 +71,13 @@ export const taskTools = (hand: TaskHand): BotTool[] => [
       ["title", "steps"],
     ),
     run: (args) => {
-      const title = plainLine(textIn(args, "title") ?? "", MOST_TITLE);
+      const title = plainLine(
+        textIn(args, "title") ?? "",
+        MOST_TITLE,
+        hand.moments,
+      );
       if (!title) throw new Error("A task needs a title");
-      const steps = linesIn(args, "steps", MOST_STEP);
+      const steps = linesIn(args, "steps", MOST_STEP, hand.moments);
       if (steps.length < 2 || steps.length > 8) {
         throw new Error("A task has 2 to 8 steps, each in a few words");
       }
@@ -93,7 +104,7 @@ export const taskTools = (hand: TaskHand): BotTool[] => [
       "steps",
     ]),
     run: (args) => {
-      const steps = linesIn(args, "steps", MOST_STEP);
+      const steps = linesIn(args, "steps", MOST_STEP, hand.moments);
       if (steps.length === 0) throw new Error("Give at least one step");
       return hand.plan((before) => replanned(before, steps));
     },
@@ -135,8 +146,12 @@ export const taskTools = (hand: TaskHand): BotTool[] => [
       ["question", "options"],
     ),
     run: (args) => {
-      const question = plainLine(textIn(args, "question") ?? "", MOST_QUESTION);
-      const options = linesIn(args, "options", MOST_OPTION);
+      const question = plainLine(
+        textIn(args, "question") ?? "",
+        MOST_QUESTION,
+        hand.moments,
+      );
+      const options = linesIn(args, "options", MOST_OPTION, hand.moments);
       if (!question) throw new Error("Ask something");
       if (options.length < 2 || options.length > 4) {
         throw new Error("Give 2 to 4 different answers to choose from");

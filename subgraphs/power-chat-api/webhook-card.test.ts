@@ -206,3 +206,18 @@ it("names labels that stand side by side one after the other", async () => {
   });
   expect(withCardDetails(text)).toBe("Hi\nLabels: bug, phone");
 });
+
+it("keeps the planned time in quotes, notifications, search, copying and outgoing replies", () => {
+  const words = "Mon, 11 Jan 2027, 10:00 (Berlin)";
+  const text =
+    "Out [" + words + "](<?time=2027-01-11T09:00Z&zone=Europe%2FBerlin>)";
+  for (const shown of [
+    quoted(text),
+    noticeText(text, false),
+    searchWords(text, []),
+    plainText(text),
+    forCopying(text),
+    short(text),
+  ])
+    expect(shown).toBe("Out " + words);
+});

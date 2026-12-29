@@ -386,7 +386,9 @@ export class Turn {
       withStands(chartsAsWords(text), (id) => stands.get(id)),
     );
     await this.apps.recall(texts);
-    return texts.map((text) => asMarks(text, (...of) => door.idAt(...of)));
+    return texts.map((text) =>
+      door.marked(asMarks(text, (...of) => door.idAt(...of), door.moments)),
+    );
   }
 
   /** What people said later counts as asked for, too. */

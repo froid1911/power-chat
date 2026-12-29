@@ -24,7 +24,9 @@ import {
   WithSources,
 } from "../components/Sources.js";
 import { sourceIn } from "./citations.js";
-import { formatTime } from "./clock.js";
+import { formatTime, useClock24h } from "./clock.js";
+import { type Moment, momentIn, stampOf } from "./moments.js";
+import { clockNote, onClock } from "./own-clock.js";
 import { changeIn, JobCards, jobIn } from "./job-cards.js";
 import { ChatLinks, linkTo, readLink } from "./links.js";
 import { meansThem, type Mentioned } from "./mentions.js";
@@ -42,6 +44,7 @@ import {
   piecesOf,
   type Sources,
   titleOf,
+  textsOf,
 } from "./message-text.js";
 
 /** A link out of the chat. A page of an app next to it opens as a source does. */
@@ -123,6 +126,35 @@ function Mention({ text, me }: { text: string; me?: Mentioned }) {
   return <span className="font-medium text-[#ffd08a]">{text}</span>;
 }
 
+function LocalTime({ moment }: { moment: Moment }) {
+  const { words, title } = onClock(moment, useClock24h());
+  return (
+    <time
+      dateTime={stampOf(moment.at)}
+      title={title}
+      aria-label={words + ", " + title}
+      tabIndex={0}
+      className="focus-visible:after:content-['('_attr(title)_')']"
+    >
+      {words}
+    </time>
+  );
+}
+
+function momentsOf(pieces: Piece[]): Moment[] {
+  return pieces.flatMap((piece): Moment[] => {
+    if (
+      typeof piece === "string" ||
+      piece.is === "code" ||
+      piece.is === "mention"
+    )
+      return [];
+    if (piece.is !== "link") return momentsOf(piece.in);
+    const moment = momentIn(piece.to);
+    return moment ? [moment] : [];
+  });
+}
+
 const drawPieces = (pieces: Piece[], me?: Mentioned): ReactNode[] =>
   pieces.map((piece, i) => {
     if (typeof piece === "string") {
@@ -143,6 +175,8 @@ const drawPieces = (pieces: Piece[], me?: Mentioned): ReactNode[] =>
       case "code":
         return <Snippet key={i}>{piece.text}</Snippet>;
       case "link": {
+        const moment = momentIn(piece.to);
+        if (moment) return <LocalTime key={i} moment={moment} />;
         // Offers have a line of their own.
         if (piece.to.startsWith("?ask=")) return null;
         if (jobIn(piece.to) || changeIn(piece.to))
@@ -377,6 +411,23 @@ export function renderMessage(
         from = at + 1;
       }
     prose(blocks.length);
+  }
+  if (content.includes("](<?time=")) {
+    const moments = parts.flatMap((part) =>
+      "code" in part
+        ? []
+        : textsOf(part.blocks).flatMap((text) => momentsOf(piecesOf(text))),
+    );
+    const note = clockNote(moments);
+    if (note)
+      words.push(
+        <small
+          key="clock"
+          className="mt-1 block text-[12.5px] leading-5 text-[var(--pc-text-2)]"
+        >
+          {note}
+        </small>,
+      );
   }
   flush();
   if (sources.length === 0) return drawn;

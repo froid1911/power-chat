@@ -62,3 +62,10 @@ it("only tells a bot how to catch up if it can", () => {
     expect(rules).not.toContain(part);
   }
 });
+
+it("asks for one mark wherever a reader will see a time", () => {
+  expect(rules).toContain("own clock");
+  expect(rules).toContain("{{2027-01-11T09:00Z day}}");
+  expect(rules).toContain("{{2027-01-11T09:00Z time}}");
+  expect(rules).toContain("app's time zone");
+});

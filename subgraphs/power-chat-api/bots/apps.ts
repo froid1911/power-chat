@@ -9,6 +9,13 @@
  * asked anew each time. Every app that was asked counts, also when nothing
  * was found there: "nothing about X" is news too.
  */
+import {
+  markOf,
+  type Moment,
+  rememberMoment,
+  withSplitTimes,
+  withTimes,
+} from "../../../editors/power-chat/lib/moments.js";
 import type { AskHere, ChangeHere } from "./assistants.js";
 import { type ChangeModes, modesIn } from "./change-modes.js";
 import { listIn } from "./input.js";
@@ -176,6 +183,8 @@ export class AppDoor {
   /** Of these, those that it found or read. */
   private readonly read = new Set<string>();
   private readonly yes = new Map<string, number>();
+  /** Where each moment in this turn was planned. */
+  readonly moments = new Map<string, string | null>();
   private calls = 0;
   private letters = 0;
   private most = { calls: MOST_CALLS, letters: MOST_LETTERS };
@@ -457,13 +466,24 @@ export class AppDoor {
         openOf: (ids) => this.openTo(driveId, ids, people, false),
       });
     } catch (error) {
-      if (error instanceof Told) throw error;
+      if (error instanceof Told) throw told(this.marked(error.message));
       this.warnOf(error);
       throw told(DOWN);
     }
     if (text.length > room) text = `${text.slice(0, room)}… (cut off here)`;
+    // Only the words of the app count towards its allowance.
     this.letters += text.length;
-    return { text };
+    return { text: this.marked(text) };
+  }
+
+  /** With a mark behind each time that stands for one moment. */
+  marked(text: string): string {
+    const remember = (moment: Moment) => rememberMoment(this.moments, moment);
+    const placed = withSplitTimes(text, remember);
+    return withTimes(placed, this.moments, ({ moments, isMark }, words) => {
+      moments.forEach(remember);
+      return isMark ? null : `${words} ${moments.map(markOf).join("–")}`;
+    });
   }
 
   /** Asks as the bot's owner, for what an app brings along; within `enter`. */

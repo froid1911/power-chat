@@ -346,3 +346,109 @@ it("puts a page into the block that the AI forgot", () => {
   const said = 'Begin with `<main class="pc-page">`.';
   expect(pageInBlock(said)).toBe(said);
 });
+
+const planned = "Monday 2027-01-11 10:00 (Europe/Berlin)";
+const stamp = "2027-01-11T09:00Z";
+const mark = `{{${stamp}}}`;
+const words = "Mon, 11 Jan 2027, 10:00 (Berlin)";
+const link = `[${words}](<?time=${stamp}&zone=Europe%2FBerlin>)`;
+const tag = `<time datetime="${stamp}" data-zone="Europe/Berlin">${words}</time>`;
+const moments = new Map([[stamp, "Europe/Berlin"]]);
+
+it("writes only the server's own time links, and remembers places in history", () => {
+  const said = `${planned} and ${mark} {{${stamp} day}} {{${stamp} time}}`;
+  const { content } = write(said, { moments });
+  expect(content).toBe(
+    `${link} and ${link} [Mon, 11 Jan 2027](<?time=${stamp}&zone=Europe%2FBerlin&show=day>) [10:00 (Berlin)](<?time=${stamp}&zone=Europe%2FBerlin&show=time>)`,
+  );
+  const seen = new Map<string, string | null>();
+  expect(asMarks(content + " " + tag, () => undefined, seen)).toBe(
+    `${mark} and ${mark} {{${stamp} day}} {{${stamp} time}} ${mark}`,
+  );
+  expect(seen).toEqual(moments);
+  expect(citesAsText(link)).toBe(words);
+  expect(
+    write(`[fake](<?time=${stamp}>) [soon](?time=javascript:bad)`).content,
+  ).toBe("fake soon");
+});
+it("writes words inside link names, omits marks in citations and keeps code machine-readable", () => {
+  const said = `[Tom, ${mark}](message:m12) [Out ${mark}](https://example.org) \`${mark}\`\n\`\`\`json\n"${mark}"\n\`\`\``;
+  const { content } = write(said, {
+    moments,
+    cited: () => ({ by: "Tom", to: "?channel=c&message=m" }),
+  });
+  expect(content).toBe(
+    `[Tom](<?channel=c&message=m>) [Out ${words}](https://example.org) \`${stamp}\`\n\`\`\`json\n"${stamp}"\n\`\`\``,
+  );
+});
+it("uses the same time in a page and an HTML file, and words or ISO in other files", () => {
+  const page = `<title>${mark}</title><main title="Out > ${mark}"><time>${mark}</time> ${planned}<script>let at="${mark}"</script></main>`;
+  const ready = `<title>${words}</title><main title="Out > ${words}">${tag} ${tag}<script>let at="${stamp}"</script></main>`;
+  const block = (html: string) => `\`\`\`html\n${html}\n\`\`\``;
+  const { content, files } = write(block(page), {
+    moments,
+    files: [
+      file("x.html", page),
+      file("x.md", mark),
+      file("x.txt", mark),
+      file("x.csv", mark),
+    ],
+  });
+  expect(content).toBe(block(ready));
+  expect(files.map((f) => f.text)).toEqual([ready, words, words, stamp]);
+});
+it("counts the short marks before expanding a page, and falls back to words in a text if needed", () => {
+  const page = (n: number) =>
+    write(
+      "```html\n<main>" +
+        "a".repeat(n) +
+        (" " + mark).repeat(10) +
+        "</main>\n```",
+      { moments },
+    );
+  expect(page(2600).content).toContain(tag);
+  expect(page(3050).files[0].text).toContain(tag);
+  const text = write("a ".repeat(1500) + (" " + mark).repeat(12), { moments });
+  expect(text.files).toEqual([]);
+  expect(text.content).toContain(words);
+  expect(text.content).not.toContain(link);
+  expect(text.content.length).toBeLessThanOrEqual(3900);
+  const long = write("a".repeat(3600) + " " + mark, { moments });
+  expect(long.files[0].text).toContain(words);
+});
+
+it("keeps times out of addresses and converts an entire link label and written times in code", () => {
+  expect(write(`[${planned}](https://example.org)`).content).toBe(
+    `[${words}](https://example.org)`,
+  );
+  expect(write(`\`${planned}\``).content).toBe(`\`${stamp}\``);
+  expect(write(`${mark} UTC`).content).toBe(
+    "[Mon, 11 Jan 2027, 09:00 UTC](<?time=2027-01-11T09:00Z>)",
+  );
+  expect(
+    write(`[Out ${mark}](<?time=2027-01-12T09:00Z>)`, { moments }).content,
+  ).toBe(`Out ${link}`);
+});
+
+it("sends a page along when its times make it too long, so that they stay on everybody's clock", () => {
+  const rows = `<li>Standup <time>${mark}</time></li>`.repeat(40);
+  const { content, files } = write(
+    `\`\`\`html\n<h2>The plan</h2><ul>${rows}</ul>\n\`\`\``,
+    { moments },
+  );
+  expect(content).toBe("The plan");
+  expect(files).toHaveLength(1);
+  expect(files[0].text.split(tag)).toHaveLength(41);
+});
+
+it("keeps the endpoints of a range on a page and in history", () => {
+  const said = "2027-01-11 10:00–11:00 (Europe/Berlin)";
+  const { content } = write("```html\n<main>" + said + "</main>\n```");
+  expect(content).toContain(
+    tag +
+      '–<time datetime="2027-01-11T10:00Z" data-zone="Europe/Berlin" data-show="time">11:00 (Berlin)</time>',
+  );
+  expect(asMarks(content, () => undefined)).toContain(
+    mark + "–{{2027-01-11T10:00Z time}}",
+  );
+});

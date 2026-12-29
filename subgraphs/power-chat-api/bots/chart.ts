@@ -106,7 +106,7 @@ export const CHART_INPUT = schema(
 const wordsIn = (text: string, most: number) =>
   cut(
     text
-      .replace(/[ \t]*\[\[[^\]\n]*\]\]/g, "")
+      .replace(/[ \t]*(?:\[\[[^\]\n]*\]\]|\{\{[^}\n]*\}\})/g, "")
       .replace(/\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
       .replace(/\*\*/g, "")
       // What turns the letters behind it around, or can't be seen.

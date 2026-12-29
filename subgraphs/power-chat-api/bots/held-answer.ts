@@ -8,6 +8,11 @@
  * that shouldn't be there, all of it becomes a block of plain text.
  */
 import { MAX_MESSAGE_LENGTH } from "../../../document-models/message-bucket/v1/modules/messages.js";
+import {
+  momentIn,
+  type Seen,
+} from "../../../editors/power-chat/lib/moments.js";
+import { timesInAnswer } from "./write-times.js";
 import { isWebPage } from "../../../editors/power-chat/lib/code-block.js";
 import {
   type Block,
@@ -151,6 +156,7 @@ export function leaks(content: string, known: ReadonlySet<string>): boolean {
     return textsOf(blocks)
       .flatMap((text) => linksAmong(piecesOf(text)))
       .some(({ to, in: words }) => {
+        if (momentIn(to)) return false;
         if (!known.has(to)) return true;
         return words !== undefined && showsAddress(JSON.stringify(words));
       });
@@ -158,11 +164,18 @@ export function leaks(content: string, known: ReadonlySet<string>): boolean {
 }
 
 /** What the AI wrote, as everybody may see it. `known`: see `addressesIn`. */
-export function heldAnswer(raw: string, known: ReadonlySet<string>): string {
+export function heldAnswer(
+  raw: string,
+  known: ReadonlySet<string>,
+  moments: Seen = new Map(),
+): string {
   const whole = withReferences(raw.replace(UNSEEN, ""), () => null).trim();
   for (let most = MOST_IN_A_MESSAGE; most > 0;) {
     const short = whole.length > most ? beginningOf(whole, most) : whole;
-    let content = made(short, known);
+    const safe = made(short, known);
+    let content = timesInAnswer(safe, moments);
+    if (content.length > MAX_MESSAGE_LENGTH)
+      content = timesInAnswer(safe, moments, true);
     if (leaks(content, known)) content = asText(short);
     const over = content.length - MAX_MESSAGE_LENGTH;
     if (over <= 0) return content;

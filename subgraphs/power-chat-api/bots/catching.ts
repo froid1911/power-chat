@@ -1,3 +1,4 @@
+import { markOf } from "../../../editors/power-chat/lib/moments.js";
 import type { ReadMessage } from "./message.js";
 import { SAID_BY_PEOPLE } from "./prompt.js";
 import type { Reach } from "./reach.js";
@@ -192,7 +193,7 @@ export async function catchUp(read: Reading, args: unknown) {
     isVisit === true &&
     first?.authorId === read.deps.changes.askerId &&
     Date.parse(first.createdAt) === at;
-  const header = `From ${new Date(at).toISOString()} (${ago(end - at)}, ${why}) to ${until} UTC.`;
+  const header = `From ${new Date(at).toISOString()} ${markOf({ at, show: "ALL" })} (${ago(end - at)}, ${why}) to ${until} ${markOf({ at: end, show: "ALL" })}.`;
   const lines = await read.note(kept);
   return { text: fit(header, lines, { hasMore, isTheirsFirst }) };
 }

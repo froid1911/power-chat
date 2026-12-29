@@ -666,6 +666,23 @@ If the plan is used up, the sign-in has ended or the model is gone, the bot says
 
 **How it works.** `subgraphs/power-chat-api/computers/` has the table `bot_computers`, the codes, the routes (`computer`, `computers/claim`, `join`, `wait`, `answers/:orderId`, `leave`) and the line to each computer. `wait` is held for up to 25 seconds, until there is something to do. The answer comes in pieces and is put together to an ordinary answer of an AI service, so steps, tools and stopping work as with a key. After a restart of the Switchboard, computers call again by themselves.
 
+### Times on everybody's own clock
+
+A team sits in several time zones, and an answer of a bot is read by all of them. So a bot doesn't write an hour as words. It gives the moment in UTC, and each reader sees it on their own clock.
+
+| The bot writes                            | It means                                                    | Somebody in Lisbon reads   |
+| ----------------------------------------- | ----------------------------------------------------------- | -------------------------- |
+| `{{2027-01-11T09:00Z}}`                   | that moment                                                 | Mon, 11 Jan 2027, 09:00    |
+| `{{2027-01-11T09:00Z day}}`, `{{… time}}` | only its day, or only its hour                              | Mon, 11 Jan 2027, or 09:00 |
+| `{{2027-01-11}}`                          | a plain day, such as a due date: the same day for everybody | Mon, 11 Jan 2027           |
+
+- **In a message** the server turns a mark into a link that also names the place it was planned for, such as "10:00 (Berlin)". An older chat, or one that draws nothing, shows those words.
+- **In a page** it becomes a `<time>` element with its zone, and the chat sets the hours as it draws the page. If the clocks of a place differ from the reader's, a line under the page says by how much.
+- **Hours that a bot writes as words all the same** are found where the day and the zone are clear, and turned into marks. What isn't clear stays as it was written.
+- **An app gives moments in UTC,** and the zone of a thing that has one, such as a publication or a calendar. Days go as `2027-01-11`, without an hour.
+
+`editors/power-chat/lib/moments.ts` has the rules for both sides, `own-clock.ts` draws them, and `bots/write-times.ts` writes them on the server.
+
 ### How bots work
 
 A bot is a member `bot:` and an id, which nobody can claim to be. Everything else about it is in tables of the API (`power-chat-bots`), not in documents, because everyone who can open the drive can read those. The API looks at a message after it was stored, so posting never waits for a bot. An answer's id is made from the question and the bot: a repeat can't write twice. After a restart, open questions are taken up again unless they are older than an hour. A task goes on from what is in its room, for up to a day: the server that works on it says so every 15 seconds, and if it doesn't for a minute, another one takes over, or the same one after a restart. Links to messages are only written for messages the bot really read.

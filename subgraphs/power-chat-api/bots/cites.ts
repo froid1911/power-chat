@@ -4,6 +4,12 @@
  * list of them at the end for every app. The page draws both from the links,
  * which nothing but this writes (`editors/power-chat/lib/citations.ts`).
  */
+import {
+  markOf,
+  momentsAsWords,
+  rememberMoment,
+  withMoments,
+} from "../../../editors/power-chat/lib/moments.js";
 import { webhookCardIn } from "../../../editors/power-chat/lib/webhook-card.js";
 import { cut } from "../webhook-formats.js";
 import type { AppDoc } from "./apps.js";
@@ -183,6 +189,7 @@ export function fitting({
   named,
   most,
   mostText,
+  expand = (text) => text,
   shorter,
   note,
   ends,
@@ -192,6 +199,7 @@ export function fitting({
   most: number;
   /** Of the text alone. */
   mostText: number;
+  expand?: (text: string) => string;
   shorter: (text: string, most?: number) => string;
   note: string;
   /** What goes under it, whatever happens to the rest. */
@@ -209,7 +217,7 @@ export function fitting({
     for (const { links, title } of LOOKS) {
       const { text: whole, docs } = numbered(said, named, links);
       const list = sourcesOf(docs, "LINKS", title);
-      const parts = [whole.trim(), isCut && note, list, ends];
+      const parts = [expand(whole.trim()), isCut && note, list, ends];
       made = { text: parts.filter(Boolean).join("\n\n"), docs, isCut };
       if (made.text.length <= most) return made;
     }
@@ -291,11 +299,13 @@ export const withoutAppLinks = (text: string): string =>
   text
     .replace(OFFER, "")
     .replace(ANY_LINK, (whole, words: string, address: string) =>
-      placeIn(address) === null
-        ? whole
-        : /^\s*\d*\s*$/.test(words)
-          ? ""
-          : words,
+      address.startsWith("?time=")
+        ? words
+        : placeIn(address) === null
+          ? whole
+          : /^\s*\d*\s*$/.test(words)
+            ? ""
+            : words,
     );
 
 /** The changes that a text has cards for. */
@@ -331,10 +341,14 @@ const BARE_NUMBER = /```[\s\S]*?(?:```|$)|`[^`\n]*`|\[(\d+)\](?!\()/g;
 export function asMarks(
   text: string,
   idAt: (driveId: string, documentId: string) => string | undefined,
+  moments?: Map<string, string | null>,
 ): string {
   const names = new Map<string, string>();
   const listed = new Map<string, Place>();
-  const said = text
+  const said = withMoments(text, (moment) => {
+    if (moments) rememberMoment(moments, moment);
+    return markOf(moment);
+  })
     .replace(LIST, (_, name: string, rows: string) => {
       const places = placesIn(rows);
       names.set(places[0].driveId, unescaped(name));
@@ -367,8 +381,10 @@ export function asMarks(
 }
 
 /** A message for where links mean nothing, as in a notification: [1]. */
-export const citesAsText = (text: string): string =>
-  /\]\(<\?(?:drive|ask|job|change)=/.test(text) && !webhookCardIn(text)
+export const citesAsText = (content: string): string => {
+  if (webhookCardIn(content)) return content;
+  const text = momentsAsWords(content);
+  return /\]\(<\?(?:drive|ask|job|change)=/.test(text)
     ? text
         .replace(LIST, "")
         .replace(PRIVATE_OFFER, "")
@@ -378,3 +394,4 @@ export const citesAsText = (text: string): string =>
         })
         .trim()
     : text;
+};

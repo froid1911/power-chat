@@ -80,9 +80,9 @@ HOW THEY ARE WRITTEN. Take what fits your content, and not the order of this exa
 <article class="wide"><i class="icon warning"></i><h3>Still open</h3><p>Who pays for express?</p></article>
 </div>
 <div class="figures"><div class="ring" style="--of:72"><b>72%</b> delivered</div><div class="bad"><b>1</b> late</div><div><b>1,900 EUR</b> open</div></div>
-<table><tr><th>Order<th>Due<th>Amount<tr><td>Seeds<td><span class="tag bad">3 May, late</span><td>1,200 EUR</table>
+<table><tr><th>Order<th>Due<th>Amount<tr><td>Seeds<td><span class="tag bad"><time>{{2027-05-03T09:00Z day}}</time>, late</span><td>1,200 EUR</table>
 <div class="columns"><div><h3>I can</h3><ul class="yes"><li>Compare prices</li></ul></div><div><h3>Only you can</h3><ul class="no"><li>Pay</li></ul></div></div>
-<ol class="timeline"><li><time>3 May</time><b>Seeds ordered</b></li><li class="warn"><time>5 May</time><b>Due at the shop</b><small>The mill is closed</small></li></ol>
+<ol class="timeline"><li><time>{{2027-05-03T09:00Z}}</time><b>Seeds ordered</b></li><li class="warn"><time>{{2027-05-05T09:00Z}}</time><b>Due at the shop</b><small>The mill is closed</small></li></ol>
 <ol class="steps"><li class="good">Plan</li><li class="info">Order</li><li>Deliver</li></ol>
 <div class="asks"><q>What runs low?</q><q>Order seeds for May</q></div>
 <aside class="warn"><i class="icon warning"></i> The mill is closed on Friday.</aside>

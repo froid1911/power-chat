@@ -50,3 +50,16 @@ it("begins a page about an app in the looks of that app", () => {
   );
   expect(guideFor("html about bread")).toBe(PAGE_GUIDE);
 });
+
+it("puts marks inside time in a timeline and a table", () => {
+  for (const element of ["table", "ol"])
+    expect(example).toMatch(
+      new RegExp(
+        "<" +
+          element +
+          "[^>]*>[^]*?<time>\\{\\{.*?\\}\\}</time>[^]*?</" +
+          element +
+          ">",
+      ),
+    );
+});

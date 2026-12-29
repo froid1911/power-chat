@@ -122,7 +122,12 @@ describe("when a job runs", () => {
   it("says what it is, whose, and what it wrote last time", async () => {
     const all = await setUp();
     await all.save();
-    all.world.think = () => Promise.resolve(said("**Three** new customers"));
+    all.world.think = () =>
+      Promise.resolve(
+        said(
+          "**Three** new customers. Monday 2027-01-11 10:00 (Europe/Berlin)",
+        ),
+      );
     await all.at("2026-12-26T11:00:00.000Z");
     expect(all.given()).toMatch(/standing job of yours in #general: "The day"/);
     expect(all.given()).toMatch(/say_nothing/);
@@ -130,7 +135,7 @@ describe("when a job runs", () => {
     all.asked.length = 0;
     await all.at("2026-12-27T11:00:00.000Z");
     expect(all.given()).toMatch(
-      /What you wrote for this job last time, Sat, 26 Dec 2026, 11:00 UTC:\n"Three new customers"/,
+      /What you wrote for this job last time, Sat, 26 Dec 2026, 11:00 UTC \{\{2026-12-26T11:00Z\}\}:\n"Three new customers\. Mon, 11 Jan 2027, 10:00 \(Berlin\)"/,
     );
     // Deleted since: that is gone for the bot, too.
     all.messages.forEach((message) => (message.deleted = true));

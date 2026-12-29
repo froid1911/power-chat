@@ -1,4 +1,6 @@
 /** The AI's last words, its charts and its files, as they are posted. */
+import type { Seen } from "../../../editors/power-chat/lib/moments.js";
+import { timesInAnswer, timesInCode, timesInPage } from "./write-times.js";
 import type { AppDoc } from "./apps.js";
 import {
   asPage,
@@ -46,6 +48,7 @@ function withoutLinks(
   file: MadeFile,
   named: ((id: string) => AppDoc | undefined) | null,
   charts: readonly Chart[],
+  moments: Seen,
 ): { file: MadeFile; docs: AppDoc[] } {
   // A picture that it had painted.
   if (file.width !== undefined) return { file, docs: [] };
@@ -53,12 +56,17 @@ function withoutLinks(
   const text = drawnIntoFile(file.fileName, written, charts);
   const [, end] = /\.(md|txt)$/i.exec(file.fileName) ?? [];
   let made: Numbered;
-  // Code stays as it is, but for marks of documents.
+  // Code takes no list of sources.
   if (!end) made = withoutMarks(text, named);
   else {
     const how = end.toLowerCase() === "md" ? "MARKDOWN" : "PLAIN";
     made = withTitles(plain(text), named, how);
   }
+  made.text = end
+    ? timesInAnswer(made.text, moments, true)
+    : /\.html?$/i.test(file.fileName)
+      ? timesInPage(made.text, moments)
+      : timesInCode(made.text, moments);
   if (made.text === written) return { file, docs: made.docs };
   const bytes = new TextEncoder().encode(made.text);
   return { file: { ...file, bytes }, docs: made.docs };
@@ -92,7 +100,7 @@ function pageApart(said: string): { rest: string; file: MadeFile } | null {
   const [, , words = ""] =
     /<(title|h[1-3])\b[^<>]*>([\s\S]*?)<\/\1>/i.exec(page) ?? [];
   const title = words
-    .replace(/<[^>]*>|\[\[[^\]]*\]\]/g, "")
+    .replace(/<[^>]*>|\[\[[^\]]*\]\]|\{\{[^}]*\}\}/g, "")
     .replace(/&(?:#?\w+);/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -119,6 +127,7 @@ export function writtenAs(of: {
   said: string;
   files: readonly MadeFile[];
   charts?: readonly Chart[];
+  moments?: Seen;
   /** Where a message that it names is. */
   cited: Cited;
   /** The documents by the ids it knows them by; null without any app. */
@@ -130,12 +139,19 @@ export function writtenAs(of: {
   /** Beside the answer, as a note is: only with the charts that it names. */
   isBeside?: boolean;
 }): Written {
-  const { files: given, charts = [], cited, named, ends } = of;
+  const {
+    files: given,
+    charts = [],
+    moments = new Map(),
+    cited,
+    named,
+    ends,
+  } = of;
   const said = pageInBlock(of.said);
   const { taken = [], isBeside = false } = of;
   const docs = new Set<AppDoc>();
   const files = given.map((file) => {
-    const made = withoutLinks(file, named, charts);
+    const made = withoutLinks(file, named, charts, moments);
     for (const doc of made.docs) docs.add(doc);
     return made.file;
   });
@@ -150,16 +166,20 @@ export function writtenAs(of: {
     (one) => here.has(one) || !(isBeside || inFiles.has(one)),
   );
   const text = settled(plain(said, cited).trim(), shown);
-  const message = fitting({
-    text: withMarks(text, shown),
-    named,
-    most: MOST_WITH_SOURCES,
-    mostText: MOST_IN_A_MESSAGE,
-    // What was cut off still has its charts under it.
-    shorter: (long, most) => withMarks(beginningOf(long, most), shown),
-    note: "*The whole answer is in the file.*",
-    ends,
-  });
+  const fit = (words: boolean) =>
+    fitting({
+      expand: (body) => timesInAnswer(body, moments, words),
+      text: withMarks(text, shown),
+      named,
+      most: MOST_WITH_SOURCES,
+      mostText: MOST_IN_A_MESSAGE,
+      // What was cut off still has its charts under it.
+      shorter: (long, most) => withMarks(beginningOf(long, most), shown),
+      note: "*The whole answer is in the file.*",
+      ends,
+    });
+  let message = fit(false);
+  // As a file a page looks the same, and its times stay on everybody's clock.
   const apart = message.isCut ? pageApart(said) : null;
   if (apart)
     return writtenAs({
@@ -167,6 +187,7 @@ export function writtenAs(of: {
       said: apart.rest,
       files: [apart.file, ...given].slice(0, MOST_FILES),
     });
+  if (message.isCut && text.length <= MOST_IN_A_MESSAGE) message = fit(true);
   for (const doc of message.docs) docs.add(doc);
   const drawn = drawnInto(message.text, shown, MOST_WITH_SOURCES);
   const more: MadeFile[] = [];
@@ -191,7 +212,12 @@ export function writtenAs(of: {
       "MARKDOWN",
     );
     for (const doc of whole.docs) docs.add(doc);
-    more.push(textFile(nameFor("answer", "md"), whole.text));
+    more.push(
+      textFile(
+        nameFor("answer", "md"),
+        timesInAnswer(whole.text, moments, true),
+      ),
+    );
   }
   for (const { of } of drawn.left) {
     const name = fileNamed(of.title) || "chart";

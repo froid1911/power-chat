@@ -1,6 +1,8 @@
 import { botFolds, useBotFolding } from "../lib/bot-fold.js";
 import { useMessageOpen } from "./BotMessage.js";
 import { type CSSProperties, Fragment, useId } from "react";
+import { cardOnClock } from "../lib/own-clock.js";
+import { useClock24h } from "../lib/clock.js";
 import { Link } from "../lib/format.js";
 import {
   appNamedIn,
@@ -18,21 +20,25 @@ import {
 import { ChevronIcon } from "./icons.js";
 import { WebhookMark } from "./WebhookMark.js";
 
-function pieces(parts: CardPiece[], line = false) {
+function pieces(parts: CardPiece[], is24h: boolean, line = false) {
   const last = parts.findLastIndex((p) => typeof p !== "string" && "mark" in p);
   return parts.map((p, i) => {
-    if (typeof p === "string") return p;
-    if ("strong" in p) return <strong key={i}>{p.strong}</strong>;
+    if (typeof p === "string") return cardOnClock(p, is24h);
+    if ("strong" in p)
+      return <strong key={i}>{cardOnClock(p.strong, is24h)}</strong>;
     if ("link" in p)
       return (
         <Link key={i} url={p.url}>
-          {p.link}
+          {cardOnClock(p.link, is24h)}
         </Link>
       );
     return (
       <Fragment key={i}>
         {sideBySide(parts, i) && " "}
-        <WebhookMark piece={p} quiet={line && i < last} />
+        <WebhookMark
+          piece={{ ...p, mark: cardOnClock(p.mark, is24h) }}
+          quiet={line && i < last}
+        />
       </Fragment>
     );
   });
@@ -83,6 +89,7 @@ const SMALL = "text-[12.5px] leading-5 text-[var(--pc-text-2)]";
 
 function Details({ card, when }: { card: Card; when: string }) {
   const { facts, quotes, open } = card;
+  const is24h = useClock24h();
   const app = appNamedIn(open?.name ?? "");
   const sign = app && signOf(app);
   const states = facts.filter(isState).sort((a, b) => rank(a) - rank(b));
@@ -98,7 +105,9 @@ function Details({ card, when }: { card: Card; when: string }) {
     those.map(({ name, text }, i) => (
       <section key={i}>
         <h4 className={SMALL}>{name}</h4>
-        <p className="max-w-[72ch] whitespace-pre-line">{text}</p>
+        <p className="max-w-[72ch] whitespace-pre-line">
+          {cardOnClock(text, is24h)}
+        </p>
       </section>
     ));
   return (
@@ -133,7 +142,7 @@ function Details({ card, when }: { card: Card; when: string }) {
           {states.map(({ name, value }, i) => (
             <span key={i} title={name}>
               <span className="sr-only">{name}: </span>
-              {pieces(value)}
+              {pieces(value, is24h)}
             </span>
           ))}
           {/* On a phone it stands among the facts, or it had a line of its own. */}
@@ -152,7 +161,7 @@ function Details({ card, when }: { card: Card; when: string }) {
           {others.map(({ name, value }, i) => (
             <div key={i} className="min-w-0">
               <dt className={SMALL}>{name}</dt>
-              <dd className="break-words">{pieces(value)}</dd>
+              <dd className="break-words">{pieces(value, is24h)}</dd>
             </div>
           ))}
           {!saysWhen && (
@@ -201,7 +210,7 @@ export function WebhookCard({
   const id = useId();
   const label = expanded ? "See less" : "See more";
   const more = card.facts.length + card.quotes.length > 0;
-  const line = pieces(card.line, true);
+  const line = pieces(card.line, useClock24h(), true);
   // Keep one change and its button together when the title wraps. Several
   // changes follow a colon, which stays at the title and wraps as it goes.
   const after =

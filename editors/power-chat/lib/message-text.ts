@@ -7,6 +7,7 @@
  * the numbers it was given, and what only looks like Markdown stays as it is
  * written: "#general", ">100", "snake_case", "C:\Users\*.txt", a lone "---".
  */
+import { momentsAsWords } from "./moments.js";
 import { webhookCardIn, cardWords, withCardDetails } from "./webhook-card.js";
 
 /** What a line is made of. */
@@ -18,7 +19,8 @@ export type Piece =
       is: "link";
       /**
        * An address, or `?channel=…&message=…` for a message of this chat, and
-       * `?drive=…&document=…` for a document of an app (see citations.ts), or
+       * `?drive=…&document=…` for a document of an app (see citations.ts),
+       * `?time=…` for a moment (see moments.ts), or
        * `?task=…`, `?job=…` and `?change=…` for a card of a bot's (see
        * bot-task.ts and job-cards.ts).
        */
@@ -79,7 +81,7 @@ const LINK = String.raw`https?:\/\/(?:[^\s<>()]|\([^\s<>()]*\))*(?:[^\s<>().,;:!
 const NAME = String.raw`(?:\\[^\n]|[^[\]\\\n]|\[[^[\]\n]*\])+`;
 const ID = String.raw`[\w.:~%-]+`;
 const DOCUMENT = String.raw`drive=${ID}&document=${ID}(?:&kind=[\w.:~%/-]+)?`;
-const HERE = String.raw`\?(?:(?:channel|dm)=${ID}&message=${ID}|${DOCUMENT}|ask=${ID}&message=${ID}|(?:task|job|change)=${ID})`;
+const HERE = String.raw`\?(?:(?:channel|dm)=${ID}&message=${ID}|${DOCUMENT}|time=${ID}(?:&zone=${ID})?(?:&show=(?:day|time))?|ask=${ID}&message=${ID}|(?:task|job|change)=${ID})`;
 /** What stands at a place in a line. Of two that begin there, the first counts. */
 const INLINE = new RegExp(
   [
@@ -591,6 +593,7 @@ function linesOf(blocks: Block[]): string[] {
 export function plainText(content: string): string {
   const card = webhookCardIn(content);
   if (card) return cardWords(card.line);
+  content = momentsAsWords(content);
   if (isWholePage(content)) return titleOf(content) || "A web page";
   if (!MARKS.test(content) && !MAY_BEGIN.test(content)) return content;
   return partsOf(content)
@@ -616,6 +619,7 @@ export function plainText(content: string): string {
 export function forCopying(content: string): string {
   const detailed = withCardDetails(content);
   if (detailed !== content) return detailed;
+  content = momentsAsWords(content);
   if (
     !/\]\(<\?(?:drive|ask|task|job|change)=/.test(content) ||
     isWholePage(content)

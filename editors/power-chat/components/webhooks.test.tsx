@@ -31,6 +31,11 @@ vi.stubGlobal("localStorage", {
   setItem: (key: string, value: string) => void kept.set(key, value),
 });
 
+vi.mock("../lib/bot-jobs.js", async (real) => ({
+  ...(await real<object>()),
+  zoneHere: () => "Europe/Lisbon",
+}));
+const { clock } = await import("../lib/clock.js");
 const { MessageItem } = await import("./MessageItem.js");
 const { ShowProfile } = await import("./ProfileCard.js");
 const { isSameSender } = await import("../lib/webhooks.js");
@@ -328,4 +333,19 @@ describe("the settings of a webhook", () => {
     expect(html).toContain("name of Bob");
     expect(html).not.toContain(">Resume<");
   });
+});
+
+it("keeps the posted time and adds the reader's on a webhook card", () => {
+  clock.set("24h");
+  const time = "Monday 2027-01-11 10:00 (Europe/Berlin)";
+  const content = packCard({
+    line: ["Out ", { strong: time }],
+    facts: [{ name: "When", value: [time] }],
+    quotes: [],
+  })!;
+  const html = inChat(message({ authorId: "webhook:w", content }), {
+    newest: true,
+  });
+  expect(html.split(time + " · 09:00 for you")).toHaveLength(3);
+  clock.set("auto");
 });

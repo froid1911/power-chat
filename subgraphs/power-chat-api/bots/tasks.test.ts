@@ -1196,3 +1196,23 @@ it("ticks steps, and replaces those that are open", () => {
     "1 h 5 min",
   ]);
 });
+
+it("keeps a place from history in steps and in a note that can be read again", async () => {
+  const all = await standIn();
+  const id = await all.make();
+  const mark = "{{2027-01-11T09:00Z}}";
+  const words = "Mon, 11 Jan 2027, 10:00 (Berlin)";
+  const link = `[${words}](<?time=2027-01-11T09:00Z&zone=Europe%2FBerlin>)`;
+  all.write("general-id", `bot:${id}`, link);
+  plays(all, [
+    ["start_task", { title: mark, steps: [mark, "Write"] }],
+    ["note", { text: mark }],
+    "Done",
+  ]);
+  await all.ask("general-id", "cleo", "@Fred compare");
+  const [task] = await tasksWhere(all.db, { botId: id });
+  expect(task.title).toBe(words);
+  expect(task.steps).toContain(words);
+  const [note] = await entriesOf(all.db, task.id);
+  expect(note.text).toBe(link);
+});

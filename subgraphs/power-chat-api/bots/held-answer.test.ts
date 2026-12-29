@@ -219,3 +219,10 @@ it("is short enough also once more is written into it", () => {
     expect(leaks(content, known)).toBe(false);
   }
 });
+
+it("can show a time without giving strangers a link out", () => {
+  expect(held("{{2027-01-11T09:00Z}}")).toBe(
+    "[Mon, 11 Jan 2027, 09:00 UTC](<?time=2027-01-11T09:00Z>)",
+  );
+  expect(held("[bad](<?time=javascript:bad>)")).not.toContain("](<?time=");
+});

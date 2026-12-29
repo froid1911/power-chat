@@ -394,14 +394,21 @@ describe("records", () => {
         "next steps": [{ "due date": "Fri, 18 Dec 2026" }],
         steps: [
           {
-            at: "Fri, 29 Jan 2027, 12:00 (Europe/Berlin)",
+            at: "Fri, 29 Jan 2027, 12:00 (Europe/Berlin) {{2027-01-29T11:00Z}}",
             "time zone": "Europe/Berlin",
           },
         ],
-        met: "Wed, 9 Dec 2026, 09:30 UTC",
+        met: "Wed, 9 Dec 2026, 09:30 UTC {{2026-12-09T09:30Z}}",
         "only when read alone": ["angles"],
       },
     });
+    const post = await chat.answer(async ({ call }) => {
+      await call("find_records", { kind: "lead", app: "Deals" });
+      return said("At {{2027-01-29T11:00Z time}}");
+    });
+    expect(post.text).toBe(
+      "At [12:00 (Berlin)](<?time=2027-01-29T11:00Z&zone=Europe%2FBerlin&show=time>)",
+    );
     const seen = JSON.stringify(await find());
     expect(seen).not.toMatch(/0aed380c|bank|abc/);
     // A name that stands only in what isn't ticked isn't told.
@@ -980,4 +987,18 @@ describe("a trial", () => {
       await chat.bots.tryOut(chat.by("olga"), chat.id, "When?", null),
     ).toMatchObject({ text: null, failed: CLOSED });
   });
+});
+
+it("remembers a place from an earlier answer when the mark is used again", async () => {
+  const chat = await ready();
+  await chat.answer(async () =>
+    said("Monday 2027-01-11 10:00 (Europe/Berlin)"),
+  );
+  chat.asked.length = 0;
+  const { text } = await chat.answer(async () =>
+    said("{{2027-01-11T09:00Z time}}"),
+  );
+  expect(chat.given()).toContain("{{2027-01-11T09:00Z}}");
+  expect(chat.given()).not.toContain("?time=");
+  expect(text).toContain("[10:00 (Berlin)]");
 });

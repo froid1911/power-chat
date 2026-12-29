@@ -3,7 +3,15 @@
  * out of it; a policy lets it load nothing, also not from its styles; and its
  * frame runs no scripts and is no part of the app.
  */
-import { type CSSProperties, memo, useLayoutEffect, useRef } from "react";
+import {
+  type CSSProperties,
+  memo,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
+import { useClock24h } from "../lib/clock.js";
+import { pageOnClock } from "../lib/own-clock.js";
 import { Hopeless } from "../lib/file-reader.js";
 import { isSlowToRead } from "../lib/heavy-page.js";
 import { fitEdges } from "../lib/page-edges.js";
@@ -221,7 +229,7 @@ export const frameLook = (zoom: number, dark?: boolean) => ({
 const LINKS = "allow-popups allow-popups-to-escape-sandbox";
 
 export const PageView = memo(function PageView({
-  html,
+  html: page,
   name,
   zoom = 1,
   dark,
@@ -236,6 +244,8 @@ export const PageView = memo(function PageView({
   /** For one that was made for a message, which says how high it is. */
   onHeight?: (height: number) => void;
 }) {
+  const is24h = useClock24h();
+  const html = useMemo(() => pageOnClock(page, is24h), [page, is24h]);
   const frame = useRef<HTMLIFrameElement>(null);
   // As soon as the frame is there: in Safari it speaks before other effects run.
   useLayoutEffect(() => {

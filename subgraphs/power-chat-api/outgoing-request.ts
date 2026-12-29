@@ -1,4 +1,5 @@
 /** What a service gets for a message, and what became of sending it. */
+import { momentsAsWords } from "../../editors/power-chat/lib/moments.js";
 import { withCardDetails } from "../../editors/power-chat/lib/webhook-card.js";
 import { createHmac } from "node:crypto";
 import { MAX_MESSAGE_LENGTH } from "../../document-models/message-bucket/v1/modules/messages.js";
@@ -16,7 +17,7 @@ export type Told = Omit<OrderBody, "version" | "chat" | "channel"> & {
 };
 
 export const short = (text: string) =>
-  withCardDetails(text).slice(0, MAX_MESSAGE_LENGTH);
+  momentsAsWords(withCardDetails(text)).slice(0, MAX_MESSAGE_LENGTH);
 
 /** The chat and the channel, as each event names them. */
 export const placeIn = (

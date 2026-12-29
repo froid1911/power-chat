@@ -2,6 +2,11 @@
  * The words around a task: what its card says once it is over, how its steps
  * are ticked, and what the AI is told when it goes on with it.
  */
+import {
+  momentsAsWords,
+  type Seen,
+} from "../../../editors/power-chat/lib/moments.js";
+import { timesInAnswer } from "./write-times.js";
 import { harmlessWhere } from "../webhook-mentions.js";
 import {
   harmlessName,
@@ -19,11 +24,21 @@ export const MOST_TITLE = 60;
 export const MOST_STEP = 80;
 
 /** What an AI wrote as one plain line: no links, no marks, nothing hidden. */
-export const plainLine = (text: string, most: number) =>
+export const plainLine = (
+  text: string,
+  most: number,
+  moments: Seen = new Map(),
+) =>
   shortName(
-    withReferences(
-      withoutAppLinks(withoutMarks(text, () => undefined).text),
-      () => null,
+    timesInAnswer(
+      withReferences(
+        withoutAppLinks(
+          withoutMarks(momentsAsWords(text), () => undefined).text,
+        ),
+        () => null,
+      ),
+      moments,
+      true,
     ),
     most,
   );

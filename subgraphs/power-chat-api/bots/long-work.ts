@@ -109,6 +109,9 @@ export class LongWork {
 
   toolsFor(job: Job): BotTool[] {
     return taskTools({
+      get moments() {
+        return job.turn?.door.moments;
+      },
       start: (title, steps) => this.start(job, title, steps),
       plan: (change) => this.plan(job, change),
       note: (text) => this.note(job, text),

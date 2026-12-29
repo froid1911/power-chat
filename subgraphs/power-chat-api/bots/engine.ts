@@ -1932,7 +1932,7 @@ export class Engine {
     const { held } = job.scene ?? {};
     if (held) {
       // Not by what others are written by: see held-answer.ts.
-      const content = heldAnswer(result.text, held.known);
+      const content = heldAnswer(result.text, held.known, turn.door.moments);
       if (!content) {
         return this.giveUp(job, SORRY_AT_ALL, "The AI gave no answer.");
       }
@@ -2187,6 +2187,7 @@ export class Engine {
       said: taken === "BESIDE" ? withMarksAtIds(said, named) : said,
       files: made,
       charts: turn.charts,
+      moments: door.moments,
       isBeside: taken === "BESIDE",
       taken: taken === "BESIDE" ? [] : taken,
       cited: (id) => {

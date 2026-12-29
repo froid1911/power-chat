@@ -93,7 +93,7 @@ export const clock = createClock({
 
 /** Whether times are written as 14:30, now and when that changes. */
 export function useClock24h(): boolean {
-  return useSyncExternalStore(clock.subscribe, clock.is24h);
+  return useSyncExternalStore(clock.subscribe, clock.is24h, clock.is24h);
 }
 
 export function useClockChoice(): ClockChoice {

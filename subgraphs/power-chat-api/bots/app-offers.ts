@@ -778,7 +778,12 @@ export class AppOffers {
     all: AppRecord[],
   ): Promise<AppRecord[]> {
     const until = AbortSignal.timeout(PATIENCE_MS);
-    const line = {
+    // An app is told all that is ticked, not only what is cleaned now: it may
+    // remember what it read, and its own tools go on from there.
+    const own = this.door
+      .linesOf("RECORDS")
+      .find((one) => one.driveId === driveId && one.types.includes(type));
+    const line = own ?? {
       ...{ driveId, name: "", topics: null, modes: {} },
       ...({ kind: "RECORDS", types: [type] } as const),
     };
@@ -792,7 +797,10 @@ export class AppOffers {
               name: record.name,
               state: structuredClone(record.state),
             })),
-            await this.ctxFor(line, until),
+            {
+              ...(await this.ctxFor(line, until)),
+              ...(own ? {} : { memory: new Map<string, unknown>() }),
+            },
           ))(),
         until,
       );

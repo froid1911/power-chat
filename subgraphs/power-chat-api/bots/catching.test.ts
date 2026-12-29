@@ -43,6 +43,8 @@ it("looks past the hello and uses the asker's id, up to the question", async () 
   );
   write(general, "ann", "too late", ago(-1));
   const [answer] = await read();
+  expect(answer.split("\n")[0]).toContain("{{2026-12-26T07:00Z}}");
+  expect(answer).toContain('07:00 UTC {{2026-12-26T07:00Z}}"');
   expect(answer).toMatch(/2026-12-26T07:00.*about 3 hours ago.*Cleo/);
   expect(answer.match(/news \d+/g)).toEqual(
     Array.from({ length: 90 }, (_, i) => `news ${i}`),

@@ -12,6 +12,8 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
+import { useClock24h } from "../lib/clock.js";
+import { pageOnClock } from "../lib/own-clock.js";
 import { useChat } from "../lib/chat.js";
 import type { Wants } from "../lib/page-wants.js";
 import { runnable, saidIn } from "../lib/run-page.js";
@@ -138,15 +140,7 @@ export function PageStage({
   );
 }
 
-export function Running({
-  url,
-  raw,
-  hasBase,
-  name,
-  zoom,
-  onState,
-  onHeight,
-}: {
+type RunProps = {
   url: string;
   raw: string;
   hasBase: boolean;
@@ -155,7 +149,30 @@ export function Running({
   onState: (state: State) => void;
   /** How high the page is, for one that runs in a message. */
   onHeight?: (height: number) => void;
-}) {
+};
+
+// The outer frame accepts a page only once.
+export function Running(props: RunProps) {
+  const is24h = useClock24h();
+  const raw = pageOnClock(props.raw, is24h);
+  return (
+    <RunFrame
+      key={raw === props.raw ? "original" : String(is24h)}
+      {...props}
+      raw={raw}
+    />
+  );
+}
+
+function RunFrame({
+  url,
+  raw,
+  hasBase,
+  name,
+  zoom,
+  onState,
+  onHeight,
+}: RunProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   /** It gets the page once, whoever asks again. */
   const given = useRef(false);

@@ -75,6 +75,7 @@ const heldShort = async ({ tools, turns, system, call }: Asked) => {
   ]);
   const given = JSON.stringify(turns);
   expect(given + system).not.toMatch(/secret of (?:ops|help)/);
+  expect(system).toContain("own clock");
   expect(system).not.toContain("make_file");
   for (const channel of ["ops", "help", "#ops"]) {
     await expect(call("read_messages", { channel })).rejects.toThrow(

@@ -679,6 +679,35 @@ describe("the tools of an app with ticked types", () => {
     expect(found).not.toMatch(/QUALIFIED|Bexley|quicksilver/);
   });
 
+  it("tell the app all that is ticked, so its own tools go on from there", async () => {
+    const open: (readonly string[] | null)[] = [];
+    const remembers = (ctx: AssistantCtx) => {
+      open.push(ctx.types);
+      // As an app that looks once for each question, and stays with it.
+      if (!ctx.memory.has("types")) ctx.memory.set("types", ctx.types);
+      return String(ctx.memory.get("types"));
+    };
+    registry.set(
+      SALES,
+      salesOffer({
+        tools: [
+          tool("changes", (_, ctx) => Promise.resolve(answer(remembers(ctx)))),
+        ],
+        clean: (records, ctx) => {
+          remembers(ctx);
+          return Promise.resolve([...records]);
+        },
+      }),
+    );
+    const { call } = await question([
+      { drive: "sales-1", types: ["powerbd/lead", "powerbd/contact"] },
+    ]);
+    await call("find_records");
+    expect(await call("changes")).toContain("powerbd/lead,powerbd/contact");
+    for (const types of open)
+      expect(types).toEqual(["powerbd/lead", "powerbd/contact"]);
+  });
+
   it("close the records where that fails, and cost no answer", async () => {
     registry.set(
       SALES,
@@ -878,4 +907,39 @@ describe("an answer", () => {
     expect(first.door.memory()["vault-1"].whole).toBe(true);
     expect(next.memory()["vault-1"].whole).toBe(true);
   });
+});
+
+it("leaves an app's words before the marks in a tool and a plan", async () => {
+  const when = "Monday 2027-01-11 10:00–11:00 (Europe/Berlin)";
+  const schedule: AssistantChange = {
+    ...change("schedule"),
+    plan: ({ map }, { driveId }) =>
+      map === "busy"
+        ? Promise.reject(new Error("Busy " + when))
+        : Promise.resolve({
+            title: when,
+            lines: [],
+            touches: [driveId],
+            basis: "r1",
+            todo: {},
+          }),
+  };
+  registry.set(
+    VAULT,
+    offer({
+      tools: [tool("list_maps", () => Promise.resolve(answer(when)))],
+      changes: [schedule],
+    }),
+  );
+  const { call } = await question([{ drive: "vault-1" }], ["cleo"], {
+    schedule: "ASK",
+  });
+  expect(await call("schedule", { map: "busy" })).toContain(
+    "Busy " + when + " {{2027-01-11T09:00Z}}",
+  );
+  for (const name of ["list_maps", "schedule"]) {
+    expect(await call(name)).toContain(
+      when + " {{2027-01-11T09:00Z}}–{{2027-01-11T10:00Z time}}",
+    );
+  }
 });
