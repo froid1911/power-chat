@@ -17,6 +17,9 @@ const mock = vi.hoisted(() => ({
   render: vi.fn(),
   destroy: vi.fn(),
   mask: vi.fn(),
+  load: vi.fn(),
+  picture: vi.fn(),
+  lost: vi.fn(() => false),
 }));
 vi.mock("./background-model.js", () => ({
   model: new URL(
@@ -31,24 +34,16 @@ vi.mock("@mediapipe/tasks-vision", () => ({
     }),
   },
 }));
-vi.mock("@livekit/track-processors", () => ({
-  VideoTransformer: class {
-    canvas: unknown;
-    gl = {
-      setTemporalSmoothing: vi.fn(),
-      setAlphaRange: vi.fn(),
-      setBackgroundImage: vi.fn(),
-      setBlurRadius: mock.blur,
-      renderFrame: mock.render,
-      updateMask: mock.mask,
-    };
-    init({ outputCanvas }: { outputCanvas: unknown }) {
-      this.canvas = outputCanvas;
-    }
-    destroy() {
-      mock.destroy();
-    }
-  },
+vi.mock("./background-gl.js", () => ({
+  createView: () => ({
+    load: mock.load,
+    mask: mock.mask,
+    draw: mock.render,
+    blur: mock.blur,
+    picture: mock.picture,
+    lost: mock.lost,
+    destroy: mock.destroy,
+  }),
 }));
 
 let source: ReadableStreamDefaultController;
@@ -95,11 +90,12 @@ beforeEach(() => {
     "VideoFrame",
     class {
       late: number;
+      close = vi.fn();
       constructor(
         public canvas: unknown,
-        { timestamp }: { timestamp: number },
+        public init: { timestamp?: number; displayWidth?: number },
       ) {
-        this.late = now - timestamp;
+        this.late = now - (init.timestamp ?? now);
       }
     },
   );
@@ -124,9 +120,12 @@ beforeEach(() => {
       stop = vi.fn();
     },
   );
+  mock.lost.mockReturnValue(false);
   mock.segment.mockImplementation((_frame, _time, callback) =>
     callback({
-      confidenceMasks: [{ getAsWebGLTexture: () => ({}) }],
+      confidenceMasks: [
+        { getAsWebGLTexture: () => ({}), width: 256, height: 256 },
+      ],
       close: vi.fn(),
     }),
   );
@@ -166,13 +165,15 @@ it("sends only rendered frames, switches in place and starts fresh on restart", 
   expect(written).toHaveLength(1);
   expect(written[0]).not.toBe(frame);
   expect(frame.close).toHaveBeenCalledOnce();
+  expect(mock.load).toHaveBeenCalledBefore(mock.segment);
   expect(mock.mask).toHaveBeenCalledBefore(mock.render);
+  expect(mock.mask).toHaveBeenLastCalledWith({}, 256, 256);
   await processor.use("blur-strong");
   expect(processor.processedTrack).toBe(output);
-  expect(mock.blur.mock.calls).toEqual([[10], [64]]);
+  expect(mock.blur.mock.calls).toEqual([["light"], ["strong"]]);
   await processor.restart({ ...opts, track: { ...opts.track } });
   expect(output.stop).toHaveBeenCalledOnce();
-  expect(mock.blur).toHaveBeenLastCalledWith(64);
+  expect(mock.blur).toHaveBeenLastCalledWith("strong");
   await warmUp();
   push(360, 640);
   await flush();
@@ -189,7 +190,9 @@ it("doesn't send the picture that waited for the graphics card to start", async 
   mock.segment.mockImplementationOnce((_frame, _time, callback) => {
     now += 400;
     callback({
-      confidenceMasks: [{ getAsWebGLTexture: () => ({}) }],
+      confidenceMasks: [
+        { getAsWebGLTexture: () => ({}), width: 256, height: 256 },
+      ],
       close: vi.fn(),
     });
   });
@@ -214,6 +217,21 @@ it("closes a frame without a mask and reports failure once", async () => {
   expect(processor.works()).toBe(false);
   await processor.destroy();
 });
+it("turns the camera off once when the graphics card drops the picture", async () => {
+  const broken = vi.fn(),
+    processor = createBackground("blur-light", broken);
+  await processor.init(opts);
+  await warmUp();
+  mock.lost.mockReturnValue(true);
+  const frame = push();
+  await flush();
+  expect(broken).toHaveBeenCalledOnce();
+  expect(frame.close).toHaveBeenCalledOnce();
+  expect(written).toEqual([]);
+  expect(mock.render).toHaveBeenCalledOnce();
+  expect(processor.works()).toBe(false);
+  await processor.destroy();
+});
 it("tries fewer masks, then a smaller picture, before it gives up", async () => {
   const broken = vi.fn(),
     processor = createBackground("blur-light", broken);
@@ -235,6 +253,12 @@ it("tries fewer masks, then a smaller picture, before it gives up", async () => 
   push();
   await flush();
   expect(written.at(-1)).toMatchObject({ canvas: { width: 320, height: 180 } });
+  // The segmenter sizes the canvas after its picture: it gets the half one too.
+  expect(mock.segment.mock.lastCall?.[0]).toMatchObject({
+    init: { displayWidth: 320, displayHeight: 180 },
+    close: expect.any(Function),
+  });
+  expect(mock.segment.mock.lastCall?.[0].close).toHaveBeenCalledOnce();
   now = 12_000;
   push();
   await flush();

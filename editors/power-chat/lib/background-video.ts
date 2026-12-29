@@ -1,7 +1,7 @@
-import { VideoTransformer } from "@livekit/track-processors";
 import { ImageSegmenter } from "@mediapipe/tasks-vision";
 import { lastingUrl } from "./app-version.js";
 import type { Background } from "./background.js";
+import { createView, type View } from "./background-gl.js";
 import { model } from "./background-model.js";
 import { picture } from "./background-pictures.js";
 
@@ -28,8 +28,10 @@ const files = {
 // (preview and call) mustn't take each other's factory.
 let starting = Promise.resolve();
 
-export class Camera extends VideoTransformer<{ background: Background }> {
+export class Camera {
   private segmenter?: ImageSegmenter;
+  private canvas?: OffscreenCanvas;
+  private view?: View;
   private image?: ImageBitmap;
 
   private timestamp = 0;
@@ -44,13 +46,8 @@ export class Camera extends VideoTransformer<{ background: Background }> {
     const modelAssetPath = asset(model);
     const { width = 640, height = 360 } = track.getSettings();
     const canvas = new OffscreenCanvas(width, height);
-    await super.init({
-      outputCanvas: canvas,
-      inputElement: document.createElement("video"),
-    });
-    if (!this.gl) throw new Error("WebGL isn't available.");
-    this.gl.setTemporalSmoothing(true);
-    this.gl.setAlphaRange([0.15, 0.88]);
+    this.canvas = canvas;
+    this.view = createView(canvas);
     const ready = starting.then(() =>
       ImageSegmenter.createFromOptions(files, {
         baseOptions: { modelAssetPath, delegate: "GPU" },
@@ -75,36 +72,25 @@ export class Camera extends VideoTransformer<{ background: Background }> {
       !background.startsWith("picture:")
     )
       throw new Error("Unknown background.");
-    const image = background.startsWith("picture:")
-      ? await picture(background.slice(8))
-      : undefined;
-    try {
-      await this.gl!.setBackgroundImage(image ?? null);
-      this.gl!.setBlurRadius(
-        background === "blur-light"
-          ? 10
-          : background === "blur-strong"
-            ? 64
-            : null,
-      );
-    } catch (error) {
-      image?.close();
-      throw error;
-    }
-    this.image?.close();
-    this.image = image;
-
+    if (background.startsWith("picture:")) {
+      const image = await picture(background.slice(8));
+      try {
+        this.view!.picture(image);
+      } finally {
+        image.close();
+      }
+    } else this.view!.blur(background === "blur-light" ? "light" : "strong");
     this.skip = false;
   }
 
-  // LiveKit's BackgroundTransformer sends an untreated first frame and
-  // catches segmentation failures. Use its WebGL passes only after a mask.
+  // Nothing is sent before the first mask: no picture leaves untreated.
   transform(
     frame: VideoFrame,
     controller: TransformStreamDefaultController<VideoFrame>,
   ) {
     try {
       const canvas = this.canvas!;
+      const view = this.view!;
       const half = (side: number) =>
         this.small ? 2 * Math.round(side / 4) : side;
       const w = half(frame.displayWidth);
@@ -114,30 +100,35 @@ export class Camera extends VideoTransformer<{ background: Background }> {
         canvas.height = h;
         this.skip = false;
       }
-      if (canvas.getContext("webgl2")!.isContextLost())
-        throw new Error("Lost WebGL context.");
+      if (view.lost()) throw new Error("Lost WebGL context.");
+      view.load(frame);
       if (!this.skip) {
         this.timestamp = Math.max(this.timestamp + 1, performance.now());
         let masked = false;
-        this.segmenter!.segmentForVideo(frame, this.timestamp, (result) => {
-          try {
-            const mask = result.confidenceMasks?.[0];
-            if (!mask) throw new Error("Missing person mask.");
-            this.gl!.updateMask(
-              mask.getAsWebGLTexture(),
-              "alpha",
-              false,
-              frame,
-            );
-            masked = true;
-          } finally {
-            result.close();
-          }
-        });
+        // The segmenter makes the canvas as large as the picture it gets, so a
+        // slow device hands it the same picture marked as half the size.
+        const seen = this.small
+          ? new VideoFrame(frame, { displayWidth: w, displayHeight: h })
+          : frame;
+        try {
+          // The mask of this very picture: the segmenter answers before it returns.
+          this.segmenter!.segmentForVideo(seen, this.timestamp, (result) => {
+            try {
+              const mask = result.confidenceMasks?.[0];
+              if (!mask) throw new Error("Missing person mask.");
+              view.mask(mask.getAsWebGLTexture(), mask.width, mask.height);
+              masked = true;
+            } finally {
+              result.close();
+            }
+          });
+        } finally {
+          if (seen !== frame) seen.close();
+        }
         if (!masked) throw new Error("Missing person mask.");
       }
       this.skip = this.reduced && !this.skip;
-      this.gl!.renderFrame(frame);
+      view.draw();
       // The first picture waits for the graphics card to start up. Sent that
       // late, the call server puts the small copy ahead of the bigger ones and
       // can't switch to them any more: the others keep the small one.
@@ -151,12 +142,13 @@ export class Camera extends VideoTransformer<{ background: Background }> {
     }
   }
 
-  override async destroy() {
+  async destroy() {
     try {
       this.segmenter?.close();
     } finally {
-      this.image?.close();
-      await super.destroy();
+      this.view?.destroy();
+      this.view = undefined;
+      this.canvas = undefined;
     }
   }
 }

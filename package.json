@@ -1,6 +1,6 @@
 {
   "name": "@froid1911/power-chat",
-  "version": "1.19.10",
+  "version": "1.19.11",
   "description": "A Discord-style chat for Powerhouse: every drive is a server, and history scales to millions of messages.",
   "keywords": [
     "chat",
@@ -93,7 +93,7 @@
     "mcp": "ph-cli mcp"
   },
   "dependencies": {
-    "@livekit/track-processors": "0.9.1",
+    "@mediapipe/tasks-vision": "0.10.14",
     "livekit-client": "2.26.3",
     "web-push": "4.0.0"
   },
