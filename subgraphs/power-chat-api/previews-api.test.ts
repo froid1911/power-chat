@@ -283,6 +283,35 @@ describe("a message that was posted a moment ago", () => {
 });
 
 describe("what links lead to", () => {
+  it("shows a guest link to the Calendar also when its page can't be opened", async () => {
+    const guest = `https://sb.example/api/@froid1911/powerhouse-calendar/call#${"A".repeat(16)}.${"b".repeat(24)}`;
+    const { host, lookUp } = await setUp(
+      ["guest", "s/general", `join ${guest}`],
+      ["other", "s/general", PAGE],
+    );
+    lookUp.mockImplementation((written) =>
+      Promise.resolve(
+        new Map(
+          [...written.keys()].map((link) => [
+            link,
+            { found: null, pending: false },
+          ]),
+        ),
+      ),
+    );
+    const [first, second] = await host.previewsOf(["guest", "other"], BOB, "");
+    expect(first.previews).toEqual([
+      expect.objectContaining({
+        ...{ link: guest, site: "Calendar", title: "Join the call" },
+        picture: null,
+      }),
+    ]);
+    expect(second.previews).toEqual([]);
+    // Closed, it stays closed.
+    await host.closePreview("guest", guest, true, ANN, "");
+    expect((await host.previewsOf(["guest"], BOB, ""))[0].previews).toEqual([]);
+  });
+
   it("is told for the messages that the caller may read", async () => {
     const { host, lookUp } = await setUp(
       ["open", "s/general", `see ${PAGE}`],

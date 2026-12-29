@@ -2,6 +2,8 @@
  * The browser side of the power-chat-api subgraph: a typed GraphQL client and
  * the live event stream, over server-sent events.
  */
+import { meetingLinkIn } from "./meeting-link.js";
+import type { Meeting } from "./meetings.js";
 import type { JobWhen } from "../../../subgraphs/power-chat-api/bots/when.js";
 import {
   ambientRenownTokenProvider,
@@ -1843,6 +1845,24 @@ export class ChatApi {
       { serverId, messageId, pinned, actorId },
     );
     return data.powerChatPin;
+  }
+
+  /**
+   * The meeting behind a guest link of this Switchboard's Calendar, or null.
+   * Nothing about the reader goes along: whoever has the link may know this.
+   */
+  async meetingBehind(link: string): Promise<Meeting | null> {
+    const meeting = meetingLinkIn(link);
+    if (!meeting || meeting.origin !== new URL(this.graphqlBase).origin)
+      return null;
+    const response = await fetch(meeting.look, {
+      method: "POST",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      body: JSON.stringify({ link: meeting.key }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    return response.ok ? ((await response.json()) as Meeting) : null;
   }
 
   /** The picture of such a preview. */

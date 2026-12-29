@@ -9,6 +9,7 @@ import {
   chatLinkIn,
   linksIn,
 } from "../../../editors/power-chat/lib/links-in.js";
+import { meetingLinkIn } from "../../../editors/power-chat/lib/meeting-link.js";
 import type { Access } from "../access/access.js";
 import type { Callers } from "../access/callers.js";
 import { isBotMember } from "../bots/index.js";
@@ -63,6 +64,18 @@ const PREVIEW_CHANGES_A_MINUTE = 60;
  */
 const mayLookUp = (authorId: string, link: string): boolean =>
   chatLinkIn(link) === null && !isBotMember(authorId);
+
+/**
+ * The preview of a guest link to the Calendar whose page can't be opened from
+ * here. That is so on its own Switchboard, where the server may not reach
+ * itself by its public address. The app adds which meeting it is.
+ */
+const MEETING: Preview = {
+  ...NO_PREVIEW,
+  site: "Calendar",
+  title: "Join the call",
+  text: "Type your name and ask to join. You need no account.",
+};
 
 /** What {@link LinkPreviews} needs of the rest of the chat. */
 export type LinkPreviewsDeps = {
@@ -137,7 +150,9 @@ export class LinkPreviews {
       messageId: id,
       pending: links.some((link) => pages.get(link)?.pending),
       previews: links.flatMap((link): ShownPreview[] => {
-        const page = pages.get(link)?.found;
+        const looked = pages.get(link);
+        const page =
+          looked?.found ?? (looked && meetingLinkIn(link) ? MEETING : null);
         if (page) return [this.shownPreview(id, link, page)];
         const message = byId.get(intoChat.get(link) ?? "");
         return message ? [{ ...NO_PREVIEW, link, picture: null, message }] : [];

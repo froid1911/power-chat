@@ -20,6 +20,8 @@ import { fileUrl, filesLabel, fitBox, gifOf, isImage } from "../lib/files.js";
 import { playing, stopped } from "../lib/playback.js";
 import { renderMessage, stamp } from "../lib/format.js";
 import { type ChatLink, ChatLinks, readLink } from "../lib/links.js";
+import { meetingLinkIn } from "../lib/meeting-link.js";
+import { type Meeting, withMeeting } from "../lib/meetings.js";
 import {
   type ClosedNote,
   playerUrl,
@@ -263,6 +265,8 @@ function Preview({ preview, is24h }: Shown) {
   if (player?.kind === "FILE")
     return <VideoFile preview={preview} url={player.id} />;
   if (picture && !title && !text) return <Media preview={preview} most={400} />;
+  if (meetingLinkIn(preview.link))
+    return <MeetingPage preview={preview} is24h={is24h} />;
   return <Page preview={preview} is24h={is24h} />;
 }
 
@@ -344,6 +348,44 @@ function Page({ preview, is24h }: Shown) {
           {site} · {stamp(at, is24h)}
         </p>
       )}
+    </div>
+  );
+}
+
+/** Of meetings shown before, so that the list doesn't move for them again. */
+const meetings = new Map<string, { at: number; meeting: Meeting }>();
+const MEETING_FRESH_MS = 60_000;
+
+/** A guest link to the Calendar: which meeting it is, and when. */
+function MeetingPage({ preview, is24h }: Shown) {
+  const { link } = preview;
+  const { api } = useChat();
+  const [ref, seen] = useSeen<HTMLDivElement>();
+  const [, setAt] = useState(0);
+  const known = meetings.get(link);
+  useEffect(() => {
+    const at = meetings.get(link)?.at ?? 0;
+    if (!seen || Date.now() - at < MEETING_FRESH_MS) return;
+    let live = true;
+    api
+      .meetingBehind(link)
+      .then((meeting) => {
+        if (!meeting) return;
+        meetings.set(link, { at: Date.now(), meeting });
+        if (live) setAt(Date.now());
+      })
+      // Then the preview stays as the server made it.
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [api, link, seen]);
+  return (
+    <div ref={ref}>
+      <Page
+        preview={known ? withMeeting(preview, known.meeting, is24h) : preview}
+        is24h={is24h}
+      />
     </div>
   );
 }
