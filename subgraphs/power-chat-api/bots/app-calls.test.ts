@@ -59,6 +59,8 @@ function far() {
   let done = 0;
   /** Documents that were read with all that is in them. */
   let whole = 0;
+  /** Documents that were looked at at all: the database is asked for each. */
+  let lookedAt = 0;
   const slowly = async <T>(what: string, answer: () => T): Promise<T> => {
     calls.push(what);
     const step = done + 1;
@@ -73,11 +75,14 @@ function far() {
       const all = parentId
         ? inside(parentId)
         : drives.filter(({ header }) => !ids || ids.includes(header.id));
-      // The Switchboard reads them all before it looks at their types.
-      if (!view) whole += all.length;
       const isAsked = ({ header }: PHDocument) =>
         !type || header.documentType === type;
-      return { results: all.filter(isAsked) };
+      const results = all.filter(isAsked);
+      // In a drive, the Switchboard reads them all before it looks at types.
+      const { length } = parentId ? all : results;
+      lookedAt += length;
+      if (!view) whole += length;
+      return { results };
     });
   const nodeOf = ({ header: { id, documentType } }: PHDocument) => ({
     id,
@@ -91,7 +96,11 @@ function far() {
   const no = () => Promise.resolve(false);
   const unused = () => Promise.reject(new Error());
   const source: AppSource = {
-    read: { get: unused, find, drives: { listNodes } },
+    read: {
+      ...{ get: unused, find, drives: { listNodes } },
+      getIncomingRelationshipEdges: (id) =>
+        slowly(`links to ${id}`, () => ({ results: [] })),
+    },
     archiveId: () => slowly(ARCHIVE, () => ARCHIVE),
     canRead: (id, address) =>
       slowly(
@@ -108,8 +117,8 @@ function far() {
   /** What it took since the last time this was asked. */
   const took = () => {
     const twice = calls.filter((one, at) => calls.indexOf(one) !== at).length;
-    const all = { calls: calls.length, steps, whole, twice };
-    calls.length = steps = done = whole = 0;
+    const all = { calls: calls.length, steps, whole, lookedAt, twice };
+    calls.length = steps = done = whole = lookedAt = 0;
     return all;
   };
   return { source, took, calls, shut };
@@ -171,10 +180,12 @@ it("asks little for the list, and reads no app's documents for it", async () => 
     true,
   );
   // Before, it took 151 calls in 10 steps, and 695 documents were read whole.
-  const { calls, steps, whole } = took();
+  const { calls, steps, whole, lookedAt } = took();
   expect(calls).toBeLessThanOrEqual(102);
   expect(steps).toBeLessThanOrEqual(5);
   expect(whole).toBe(0);
+  // The drives, and what is linked to the one that doesn't list it.
+  expect(lookedAt).toBeLessThanOrEqual(APPS + 1 + DOCUMENTS);
 });
 
 it("asks little for what can be connected, and still less for one", async () => {

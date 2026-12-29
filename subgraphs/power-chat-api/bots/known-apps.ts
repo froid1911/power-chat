@@ -97,6 +97,9 @@ const CLOSED = [
   /^powerhouse\/(?:document-drive|reactor-drive)$/,
   // Everybody's invoices in one, and somebody's own space.
   /^billing\//,
+  // Everybody's mail address, and what was said in a room: its app tells what
+  // a bot may know of a meeting, and there is nothing to tick.
+  /^calendar\//,
   // Accounts, tokens, folders of somebody's computer, and who is in a group.
   /^atelier\/(?:bank-account|invoice|folder-sync)$/,
   /^speckle\//,

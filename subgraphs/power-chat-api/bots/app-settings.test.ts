@@ -333,6 +333,19 @@ it("shows what could be ticked in an app that reads nothing yet", async () => {
   expect(await seen()).toEqual(NOTHING_ON);
 });
 
+it("has nothing to tick in a calendar, which answers through its own tools", async () => {
+  const chat = await ready();
+  withTimeTracking(chat);
+  const all = globalThis as Record<symbol, unknown>;
+  const offers = all[ASSISTANTS] as Map<string, object>;
+  const CALENDAR = "calendar";
+  const types = ["calendar/calendar", "calendar/meeting-room"];
+  offers.set(CALENDAR, { ...offers.get(TIME), editors: [CALENDAR], types });
+  chat.apps.add({ id: CALENDAR, name: CALENDAR, editor: CALENDAR });
+  const [app] = await chat.set(CALENDAR);
+  expect(app).toMatchObject({ driveId: CALENDAR, open: true, types: [] });
+});
+
 it("tells a drive that is gone from one that can't be looked at", async () => {
   const chat = await ready();
   const { bots, id, by, apps } = chat;
@@ -434,6 +447,13 @@ function switchboard(change: Partial<AppSource> = {}) {
         });
         return Promise.resolve(page(0));
       },
+      getIncomingRelationshipEdges: (targetId) => {
+        const isIn = ([, inside]: [string, PHDocument[]]) =>
+          inside.some(({ header }) => header.id === targetId);
+        const holders = [...lying].filter(isIn);
+        const results = holders.map(([sourceId]) => ({ sourceId }));
+        return Promise.resolve({ results });
+      },
       drives: {
         listNodes: (_, __, { cursor }) =>
           Promise.resolve(
@@ -508,6 +528,7 @@ it("finds what an app linked to its reactor drive itself, which the drive doesn'
               (!ids || ids.includes(header.id)),
           ),
         }),
+      getIncomingRelationshipEdges: () => Promise.resolve({ results: [] }),
       drives: { listNodes: () => Promise.resolve({ results: [] }) },
     },
   });

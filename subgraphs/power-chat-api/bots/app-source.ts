@@ -21,6 +21,11 @@ export type AppSource = {
       /** Which parts of the documents are read; without it all of them. */
       view?: { scopes: string[] },
     ): Promise<Page>;
+    /** Only the links, and nothing of the documents at either end. */
+    getIncomingRelationshipEdges(
+      targetId: string,
+      kind: string,
+    ): Promise<{ results: Array<{ sourceId: string }> }>;
     drives: {
       listNodes(
         driveId: string,
@@ -67,9 +72,12 @@ const CHAT = "powerchat/chat-server";
 const CHAT_APP = "power-chat";
 /** What a document is, and nothing of what is in it. */
 const OUTSIDE = ["document"];
+/** How a document hangs in a drive. */
+const IN_IT = "child";
 /**
- * For all that only asks what is there: to look into a drive, the Switchboard
- * reads every document in it, and nobody here needs their contents.
+ * For all that only asks what is there. Even so, a search in a drive looks at
+ * every document in it, and for each of them twice through all its changes:
+ * see `chatsDrives` for how to do without.
  */
 const FROM_OUTSIDE = { scopes: OUTSIDE };
 /** An app that doesn't answer keeps nobody waiting for longer. */
@@ -101,23 +109,37 @@ const asDrive = ({ header }: PHDocument): AppDrive => ({
   editor: header.meta?.preferredEditor ?? null,
 });
 
-export function appsOn(source: AppSource): AppsDeps {
-  const { read } = source;
-  let asking: Promise<string | undefined> | undefined;
-  /** Asked once for all drives that are looked at together. */
-  const archiveId = () =>
-    (asking ??= source.archiveId().finally(() => {
+/** Whoever asks while it is being answered gets the same answer. */
+function together<Answer>(ask: () => Promise<Answer>): () => Promise<Answer> {
+  let asking: Promise<Answer> | undefined;
+  return () =>
+    (asking ??= ask().finally(() => {
       asking = undefined;
     }));
+}
+
+export function appsOn(source: AppSource): AppsDeps {
+  const { read } = source;
+  /** Asked once for all drives that are looked at together. */
+  const archiveId = together(() => source.archiveId());
+  /**
+   * The drives with a chat in them, asked from the chats: those are few, while
+   * a search for one in a drive goes through every document there.
+   */
+  const chatsDrives = together(async () => {
+    const chats = await all(await read.find({ type: CHAT }, FROM_OUTSIDE));
+    const links = await mapped(chats, ({ header }) =>
+      read.getIncomingRelationshipEdges(header.id, IN_IT),
+    );
+    const drives = links.flatMap(({ results }) => results);
+    return new Set(drives.map(({ sourceId }) => sourceId));
+  });
   /** The chats' own drives: a bot reads those by its list of channels. */
   const isChats = async ({ header: { id, meta } }: PHDocument) => {
     // One that nobody has opened yet has no chat in it.
     if (meta?.preferredEditor === CHAT_APP) return true;
-    const [archive, chats] = await Promise.all([
-      archiveId(),
-      read.find({ type: CHAT, parentId: id }, FROM_OUTSIDE),
-    ]);
-    return id === archive || chats.results.length > 0;
+    const [archive, withChat] = await Promise.all([archiveId(), chatsDrives()]);
+    return id === archive || withChat.has(id);
   };
   const listedIn = async (driveId: string) => {
     const types = new Map<string, string>();
