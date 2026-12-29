@@ -10,7 +10,6 @@ import {
   type Placed,
   placesOf,
   planOf,
-  tilesToShow,
   watchSpeakers,
 } from "../lib/call-layout.js";
 import { handsIn } from "../lib/hands.js";
@@ -140,6 +139,8 @@ function Tile({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const screen = feed?.kind === "screen";
+  /** Too low for the picture and the name below each other in the middle. */
+  const tight = !!place && place.height < 90;
   const avatar = place
     ? Math.round(Math.min(112, Math.max(28, place.height * 0.4)))
     : large
@@ -170,7 +171,9 @@ function Tile({
       {feed ? (
         <Picture feed={feed} mirrored={mirrored} />
       ) : (
-        <span className={rings ? "pc-ringing rounded-full" : undefined}>
+        <span
+          className={`${rings ? "pc-ringing rounded-full" : ""} ${tight ? "mb-6" : ""}`}
+        >
           <Avatar
             userId={person.userId}
             name={person.userName}
@@ -195,7 +198,9 @@ function Tile({
           <HandIcon size={16} /> {turn}
         </span>
       )}
-      <span className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-16px)] items-center gap-1.5 rounded-md bg-black/55 px-2 py-0.5 text-[13px] font-medium">
+      <span
+        className={`pointer-events-none absolute flex items-center rounded-md bg-black/55 font-medium ${tight ? "bottom-1 left-1 max-w-[calc(100%-8px)] gap-1 px-1.5 text-[12px]" : "bottom-2 left-2 max-w-[calc(100%-16px)] gap-1.5 px-2 py-0.5 text-[13px]"}`}
+      >
         {screen ? (
           <ScreenIcon size={14} className="shrink-0" />
         ) : (
@@ -381,7 +386,7 @@ export function VoiceStage({
   const { recordings, refresh } = useRecordings(inTalk ? null : channel.id);
   const [listed, setListed] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
-  const { mirror, joinMic, layout, tiles: most, hideEmpty } = useVoiceOptions();
+  const { mirror, joinMic, layout, tiles: most } = useVoiceOptions();
   const narrow = useNarrow();
   const [arranging, setArranging] = useState(false);
   const layoutButton = useRef<HTMLDivElement>(null);
@@ -442,7 +447,6 @@ export function VoiceStage({
     // Before one joins there is nobody to follow: everyone who is there shows.
     layout: joined ? layout : "auto",
     tiles: most,
-    hideEmpty: hideEmpty && !row,
   };
   // Screens come before the people, so they are always on the first page.
   const screens: TileItem[] = people.flatMap((person) =>
@@ -472,19 +476,15 @@ export function VoiceStage({
       feed,
     };
   };
-  const shown = tilesToShow(
-    [
-      ...screens,
-      ...people.map(tileOf),
-      ...(inTalk?.waiting ?? []).map(({ person, rings }) => ({
-        ...tileOf(person),
-        waiting: true,
-        rings,
-      })),
-    ],
-    choice.hideEmpty,
-    picked,
-  );
+  const shown = [
+    ...screens,
+    ...people.map(tileOf),
+    ...(inTalk?.waiting ?? []).map(({ person, rings }) => ({
+      ...tileOf(person),
+      waiting: true,
+      rings,
+    })),
+  ];
   const seatable = shown.filter((item) => !item.screen && !item.waiting);
   const speaker = useSpeaker(
     speaking,

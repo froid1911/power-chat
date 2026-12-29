@@ -116,7 +116,7 @@ const row = { waiting: [], large: false, onResize: () => undefined };
 beforeEach(() => {
   has.narrow = false;
   has.size = { width: 1200, height: 600 };
-  voiceOptions.set({ layout: "auto", tiles: 9, hideEmpty: false });
+  voiceOptions.set({ layout: "auto", tiles: 9 });
 });
 
 describe("the pictures of a call", () => {
@@ -173,24 +173,11 @@ describe("the pictures of a call", () => {
   });
 });
 
-describe("people without video", () => {
-  const videos = [feed("p2")];
-
-  it("are hidden where one wants that, and named when they speak", () => {
-    voiceOptions.set({ hideEmpty: true });
-    const { html, small } = draw({ count: 4, videos, speaking: ["p1", "p3"] });
-    expect(small).toEqual(["Person 2"]);
-    expect(html).toContain("Speaking: Person 3<");
-    voiceOptions.set({ hideEmpty: false });
-    const all = draw({ count: 4, videos, speaking: ["p3"] });
-    expect(all.small).toHaveLength(4);
-    expect(all.html).not.toContain("Speaking:");
-  });
-
-  it("all show while nobody has video", () => {
-    voiceOptions.set({ hideEmpty: true });
-    expect(draw({ count: 4, videos: [] }).small).toHaveLength(4);
-  });
+it("gives everyone a tile with their name, with video or without", () => {
+  const given = { count: 4, videos: [feed("p2")], speaking: ["p3"] };
+  expect(draw(given).small).toHaveLength(4);
+  expect(draw(given).html).not.toContain("Speaking:");
+  expect(draw({ count: 4, videos: [] }).small).toHaveLength(4);
 });
 
 describe("the Layout button", () => {
@@ -207,7 +194,7 @@ describe("the Layout button", () => {
 });
 
 it("leaves the small row above the messages as it is", () => {
-  voiceOptions.set({ layout: "spotlight", tiles: 4, hideEmpty: true });
+  voiceOptions.set({ layout: "spotlight", tiles: 4 });
   const given = { count: 12, videos: [feed("p2")], inTalk: row };
   expect(draw(given).small).toHaveLength(9);
   expect(draw(given).html).not.toContain("duration-200");

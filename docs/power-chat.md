@@ -1395,7 +1395,7 @@ Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livek
 | **Sidebar**   | The same one large, the others in a strip at the side, or below it where the window is tall or narrow. |
 
 - **Tiles at most** counts for Auto and Tiled: 4, 9, 16 or 25, on a phone also 6. Without a choice it is 9, on a phone 6. The other two show as many as there is room for.
-- **Hide people without video** leaves them out while somebody else has video. Whoever isn't on the stage and speaks or raises a hand is named above the pictures.
+- Everybody has a tile. Without video it shows their name and picture. Whoever isn't on the stage and speaks or raises a hand is named above the pictures.
 - A click on a picture goes before the layout until one clicks it again or chooses a layout.
 - One takes the large place after 1.5 seconds of speech and keeps it for at least 4. Oneself is never large by speaking.
 - Only what is drawn is received: nobody who is hidden, on another page or left out by Spotlight. More and larger tiles take more of one's line.

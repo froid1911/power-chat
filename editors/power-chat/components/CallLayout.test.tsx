@@ -32,7 +32,7 @@ const { LayoutChoice, LayoutMenu } = await import("./CallLayout.js");
 const { voiceOptions } = await import("../lib/voice-options.js");
 
 beforeEach(() => {
-  voiceOptions.set({ layout: "auto", tiles: 9, hideEmpty: false });
+  voiceOptions.set({ layout: "auto", tiles: 9 });
 });
 
 describe("the choice", () => {
@@ -57,14 +57,6 @@ describe("the choice", () => {
     expect(drawn()).not.toMatch(/<input[^>]*disabled/);
     voiceOptions.set({ layout: "spotlight" });
     expect(drawn()).toMatch(/<input[^>]*disabled/);
-  });
-
-  it("shows whether people without video are hidden", () => {
-    const isOn = /role="switch" aria-checked="true"/;
-    expect(drawn()).not.toMatch(isOn);
-    voiceOptions.set({ hideEmpty: true });
-    expect(drawn()).toMatch(isOn);
-    expect(drawn()).toContain("Hide people without video");
   });
 });
 

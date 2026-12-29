@@ -89,7 +89,7 @@ it("keeps older choices without opening a device on join", () => {
 
 describe("the layout of calls", () => {
   it("is Auto, with as many tiles as fit on the device", () => {
-    const auto = { layout: "auto", hideEmpty: false };
+    const auto = { layout: "auto" };
     expect(createVoiceOptions(false).get()).toMatchObject({
       ...auto,
       tiles: 9,
@@ -99,17 +99,16 @@ describe("the layout of calls", () => {
 
   it("is kept for later calls", () => {
     const kept = storage();
-    const chosen = { layout: "sidebar", tiles: 16, hideEmpty: true } as const;
+    const chosen = { layout: "sidebar", tiles: 16 } as const;
     createVoiceOptions(false, kept).set(chosen);
     expect(createVoiceOptions(false, kept).get()).toMatchObject(chosen);
   });
 
   it("is as usual where something unknown was kept", () => {
-    const kept = `{"layout":"mosaic","tiles":7,"hideEmpty":"yes"}`;
+    const kept = `{"layout":"mosaic","tiles":7}`;
     expect(createVoiceOptions(false, storage(kept)).get()).toMatchObject({
       layout: "auto",
       tiles: 9,
-      hideEmpty: false,
     });
     // Six are only offered on a phone.
     const six = storage(`{"tiles":6}`);

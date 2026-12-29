@@ -83,7 +83,6 @@ export function createVoiceOptions(phone: boolean, storage?: Keep) {
     tiles:
       tileCounts(phone).find((count) => count === chosen.tiles) ??
       (phone ? 6 : 9),
-    hideEmpty: chosen.hideEmpty === true,
     guard: phone && chosen.guard !== false,
     denoise: !phone && chosen.denoise !== false,
   });

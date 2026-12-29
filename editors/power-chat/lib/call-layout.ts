@@ -42,8 +42,6 @@ export type Choice = {
   layout: Layout;
   /** Tiles at most, the large one included. */
   tiles: number;
-  /** Leaves out people without video. */
-  hideEmpty: boolean;
 };
 
 export type CallTile = {
@@ -181,19 +179,6 @@ export function pageOf<T>(all: readonly T[], wanted: number, size: number) {
   return { items: all.slice(start, start + size), page, pages };
 }
 
-/**
- * The tiles without those that are hidden. If nobody else has video everyone
- * shows: with only their own picture, one would look at nobody but oneself.
- */
-export function tilesToShow<T extends CallTile>(
-  tiles: readonly T[],
-  hideEmpty: boolean,
-  pick: string | null,
-): readonly T[] {
-  if (!hideEmpty || !tiles.some((t) => t.video && !t.mine)) return tiles;
-  return tiles.filter((t) => t.video || t.waiting || t.id === pick);
-}
-
 /** Who is large, if anyone: the pick, else as the layout says. */
 export function frontOf<T extends CallTile>(
   tiles: readonly T[],
@@ -244,7 +229,7 @@ export type Plan = {
   widest: number;
 };
 
-/** What the stage looks like, for the tiles that `tilesToShow` leaves. */
+/** What the stage looks like, for everyone in the call: who has no video has a tile too. */
 export function planOf(
   tiles: readonly CallTile[],
   { layout, tiles: most }: Pick<Choice, "layout" | "tiles">,

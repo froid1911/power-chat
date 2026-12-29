@@ -14,7 +14,6 @@ import {
   type Size,
   tileCounts,
   tileGrid,
-  tilesToShow,
   watchSpeakers,
 } from "./call-layout.js";
 
@@ -39,7 +38,6 @@ const screenOf = (at: number): CallTile =>
 type Given = {
   layout?: Layout;
   tiles?: number;
-  hideEmpty?: boolean;
   pick?: string | null;
   speaker?: string | null;
   size?: Size;
@@ -47,11 +45,10 @@ type Given = {
 };
 /** The stage as an app draws it. */
 const stage = (all: CallTile[], given: Given = {}) => {
-  const { layout = "auto", tiles = 9, hideEmpty = false } = given;
+  const { layout = "auto", tiles = 9 } = given;
   const { pick = null, speaker = null, size = WIDE, page = 0 } = given;
-  const shown = tilesToShow(all, hideEmpty, pick);
-  const plan = planOf(shown, { layout, tiles }, pick, speaker, size);
-  const { places, ...pages } = placesOf(plan, shown, page, size);
+  const plan = planOf(all, { layout, tiles }, pick, speaker, size);
+  const { places, ...pages } = placesOf(plan, all, page, size);
   return {
     ...pages,
     form: plan.form,
@@ -139,10 +136,6 @@ describe("the grid", () => {
       const [{ width, left }] = stage(people(1), { layout, size }).places;
       expect([width, left]).toEqual([960, 720]);
     }
-    // The only one who is shown, though not the only one there, fills it.
-    const one = [person(1, { video: false }), person(2)];
-    const [other] = stage(one, { hideEmpty: true, size }).places;
-    expect(other.width).toBeGreaterThan(2000);
   });
 
   it("holds no more than was chosen, and has pages for the rest", () => {
@@ -259,31 +252,14 @@ describe("the strip beside the large one", () => {
 describe("people without video", () => {
   const all = people(4).map((p) => ({ ...p, video: p.id === "p3" }));
 
-  it("are left out where one wants that, but for those still called and the pick", () => {
-    expect(stage(all).ids).toHaveLength(4);
-    expect(stage(all, { hideEmpty: true }).ids).toEqual(["p3"]);
-    const called = person(5, { video: false, waiting: true });
-    expect(stage([...all, called], { hideEmpty: true }).ids).toEqual([
-      "p3",
-      "p5",
-    ]);
-    expect(stage(all, { hideEmpty: true, pick: "p2" }).ids).toEqual([
-      "p2",
-      "p3",
-    ]);
+  it("have a tile like everybody else", () => {
+    for (const layout of ["auto", "tiled", "sidebar"] as const)
+      expect(stage(all, { layout }).ids).toHaveLength(4);
   });
 
-  it("don't get the large place by speaking then", () => {
+  it("get the large place by speaking", () => {
     const given = { layout: "spotlight", speaker: "p2" } as const;
     expect(stage(all, given).large).toBe("p2");
-    expect(stage(all, { ...given, hideEmpty: true }).large).toBe("p3");
-  });
-
-  it("all show if nobody has video, or only oneself", () => {
-    const none = people(3, { video: false });
-    expect(stage(none, { hideEmpty: true }).ids).toHaveLength(3);
-    const own = [person(1), person(2, { video: false })];
-    expect(stage(own, { hideEmpty: true }).ids).toHaveLength(2);
   });
 });
 

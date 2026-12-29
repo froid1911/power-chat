@@ -16,7 +16,7 @@ import {
   tileCounts,
 } from "../lib/call-layout.js";
 import { useVoiceOptions, voiceOptions } from "../lib/voice-options.js";
-import { Field, Switch } from "./ui.js";
+import { Field } from "./ui.js";
 
 /** A tile in a drawing. */
 const Box = (at: { x: number; y: number; width: number; height: number }) => (
@@ -58,7 +58,7 @@ export function LayoutChoice({
   /** Also called for the layout that is on already. */
   onChoose?: () => void;
 }) {
-  const { layout, tiles, hideEmpty } = useVoiceOptions();
+  const { layout, tiles } = useVoiceOptions();
   const counts = tileCounts(voiceOptions.phone);
   const isLimited = limitsTiles(layout);
   const id = useId();
@@ -136,14 +136,6 @@ export function LayoutChoice({
             }
           />
         </Field>
-      </div>
-      <div className="flex min-h-8 items-center justify-between gap-4 text-sm">
-        <span>Hide people without video</span>
-        <Switch
-          label="Hide people without video"
-          checked={hideEmpty}
-          onChange={(on) => voiceOptions.set({ hideEmpty: on })}
-        />
       </div>
     </>
   );
