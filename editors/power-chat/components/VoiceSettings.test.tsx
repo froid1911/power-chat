@@ -29,5 +29,6 @@ it("keeps the call pages inside the dialog and hides sending controls for listen
   }
   expect(listener).toContain('aria-label="Speaker"');
   expect(listener).toContain('aria-label="General"');
+  expect(listener).toContain('aria-label="Layout"');
   expect(all).toContain("Allow the microphone");
 });

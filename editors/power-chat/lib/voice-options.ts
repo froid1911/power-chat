@@ -1,26 +1,28 @@
 /** How the microphone is treated on this device; kept in this browser. */
 import type { Background } from "./background.js";
+import { type Choice, LAYOUTS, tileCounts } from "./call-layout.js";
 import { useSyncExternalStore } from "react";
 
 export type VoiceOptions = { guard: boolean; denoise: boolean };
 
-export type CallOptions = VoiceOptions & {
-  microphone: string;
-  speaker: string;
-  volume: number;
-  echo: boolean;
-  gain: boolean;
-  noise: boolean;
-  camera: string;
-  mirror: boolean;
-  quality: "auto" | "1080" | "720" | "480" | "240";
-  background: Background;
-  joinMic: boolean;
-  joinCamera: boolean;
-  receive: "auto" | "small" | "sound";
-  smooth: boolean;
-  space: boolean;
-};
+export type CallOptions = VoiceOptions &
+  Choice & {
+    microphone: string;
+    speaker: string;
+    volume: number;
+    echo: boolean;
+    gain: boolean;
+    noise: boolean;
+    camera: string;
+    mirror: boolean;
+    quality: "auto" | "1080" | "720" | "480" | "240";
+    background: Background;
+    joinMic: boolean;
+    joinCamera: boolean;
+    receive: "auto" | "small" | "sound";
+    smooth: boolean;
+    space: boolean;
+  };
 
 const KEY = "power-chat:voice-options";
 
@@ -77,6 +79,11 @@ export function createVoiceOptions(phone: boolean, storage?: Keep) {
         : "auto",
     smooth: chosen.smooth === true,
     space: chosen.space === true,
+    layout: LAYOUTS.find(({ id }) => id === chosen.layout)?.id ?? "auto",
+    tiles:
+      tileCounts(phone).find((count) => count === chosen.tiles) ??
+      (phone ? 6 : 9),
+    hideEmpty: chosen.hideEmpty === true,
     guard: phone && chosen.guard !== false,
     denoise: !phone && chosen.denoise !== false,
   });

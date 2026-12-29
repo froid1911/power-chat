@@ -1383,7 +1383,25 @@ Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livek
 
 **Losing access.** Every 30 seconds, and after each change to roles or channels, the API checks everyone in the rooms, drive access included. If someone may no longer be there, the channel gets a new LiveKit room, the others move over by themselves, and the old room closes. LiveKit can't cancel a pass, so removing the person alone wouldn't keep them out. Removing a member who can still open the drive isn't a ban: the app makes them a member again.
 
-**Camera and screen.** Whoever may talk may also turn on their camera or share a screen, a window or a tab, a tab with its sound. Someone else's screen comes to the front by itself; a click on any picture enlarges it or shows all again. One screen is shared at a time: the app asks before yours takes the place of someone else's, and theirs then ends. With more than nine pictures there are pages. Whoever speaks or raises a hand comes to the first one, in place of whoever has been silent longest. Everyone is heard, whatever page is open. Both are off by default in a new call. After a short break in the connection the camera comes back, a shared screen doesn't. Pictures are sent only as large as somebody shows them, and to nobody who doesn't have the room open. On a phone, the button beside the camera's switches between the front camera and the one on the back. Phones can't share their screen from a browser.
+**Camera and screen.** Whoever may talk may also turn on their camera or share a screen, a window or a tab, a tab with its sound. Someone else's screen comes to the front by itself, unless the layout is Tiled; a click on any picture enlarges it or lets go of it again. One screen is shared at a time: the app asks before yours takes the place of someone else's, and theirs then ends. With more pictures than the layout holds there are pages. Whoever speaks or raises a hand comes to the first one, in place of whoever has been silent longest. Everyone is heard, whatever page is open. Both are off by default in a new call. After a short break in the connection the camera comes back, a shared screen doesn't. Pictures are sent only as large as somebody shows them, and to nobody who doesn't have the room open. On a phone, the button beside the camera's switches between the front camera and the one on the back. Phones can't share their screen from a browser.
+
+**Layouts.** **Layout** in the call, or in its settings, says how the pictures are arranged. A phone has it only in the settings, as its buttons fill the lines already. The choice is kept in this browser for later calls.
+
+| Layout        | What it does                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------------ |
+| **Auto**      | Everyone in a grid that fills the space. While someone else shares a screen, as Sidebar.               |
+| **Tiled**     | Everyone the same size, a shared screen too.                                                           |
+| **Spotlight** | Only one, large: the shared screen, else who speaks, else who spoke last.                              |
+| **Sidebar**   | The same one large, the others in a strip at the side, or below it where the window is tall or narrow. |
+
+- **Tiles at most** counts for Auto and Tiled: 4, 9, 16 or 25, on a phone also 6. Without a choice it is 9, on a phone 6. The other two show as many as there is room for.
+- **Hide people without video** leaves them out while somebody else has video. Whoever isn't on the stage and speaks or raises a hand is named above the pictures.
+- A click on a picture goes before the layout until one clicks it again or chooses a layout.
+- One takes the large place after 1.5 seconds of speech and keeps it for at least 4. Oneself is never large by speaking.
+- Only what is drawn is received: nobody who is hidden, on another page or left out by Spotlight. More and larger tiles take more of one's line.
+- The small row above the messages of a conversation stays a row. The layout counts once the call is enlarged.
+
+The rules are in `editors/power-chat/lib/call-layout.ts`, without React or anything of the chat, so that another app can use them.
 
 **Reactions and raised hands.** The smiley shows an emoji to everyone in the room for a moment; nothing is stored. A raised hand shows on the tile and in the channel list, numbered in the order people raised it, with a soft sound for the others. Both work for listeners too. The hand goes down with a click, or when the call ends.
 
@@ -1399,12 +1417,13 @@ A phone may cut off sound or video while another app is open. The call reports i
 
 ### Call settings
 
-The gear beside Join or in a call opens **Call settings**. Changes take effect at once. The browser remembers them except for the phone’s ear speaker or loudspeaker. Listeners see Speaker and General.
+The gear beside Join or in a call opens **Call settings**. Changes take effect at once. The browser remembers them except for the phone’s ear speaker or loudspeaker. Listeners see Speaker, Layout and General.
 
 - **Microphone** lets you choose an input, watch its level, test four seconds privately and adjust noise, echo and volume control. A missing microphone gives way to Default until it returns.
 - **Speaker** sets where you hear people and how loud they are. Play a test sound to check. On Android the sound route also chooses the microphone.
 - **Camera** previews your picture, selects a camera and sets the quality you send. Mirroring changes only your own view. A preview before turning on the camera is private.
 - **Background** offers blur and pictures where supported. If the effect fails the camera goes off. Choose **None** to send the plain picture. The person is found on this device by MediaPipe's selfie segmenter; no picture goes anywhere for it. Its files, about 10 MB (3 MB packed), come with this package and load the first time somebody uses it. A slow device gets fewer outlines, then a picture of half the size, before the effect gives up. It works in browsers based on Chromium, on computers and Android, not in Safari or Firefox yet. Up to 12 pictures of your own stay in this browser.
+- **Layout** sets how the pictures of a call are arranged, also before you join; see Layouts above.
 - **General** sets whether to join with the mic or camera on, what video to receive, screen sharing speed, holding Space to talk and room sounds. **Connection** checks what you send, the round trip and loss every two seconds while you look at it.
 
 ### Echo and background noise

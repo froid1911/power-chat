@@ -1,6 +1,7 @@
 /** What an area that scrolls has room for, and what is near its part on the screen. */
 import {
   type RefObject,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -23,6 +24,25 @@ export function useRoom(area: Area): Size {
     return () => watch.disconnect();
   }, [area]);
   return room;
+}
+
+/** The size of an element that comes and goes, which gets the ref. */
+export function useSize() {
+  const [size, setSize] = useState<Size>({ width: 0, height: 0 });
+  const ref = useCallback((el: HTMLElement | null) => {
+    if (!el) return undefined;
+    const measure = () => {
+      const { clientWidth: width, clientHeight: height } = el;
+      setSize((was) =>
+        was.width === width && was.height === height ? was : { width, height },
+      );
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  return [ref, size] as const;
 }
 
 /** Whether something is on the screen, or less than a screen away from it. */

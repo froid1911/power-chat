@@ -17,12 +17,14 @@ import {
   type Background,
   type BackgroundPicture,
 } from "../lib/background.js";
+import { LayoutChoice } from "./CallLayout.js";
 import { Heading, Note } from "./settings-parts.js";
 import {
   MicIcon,
   SpeakerIcon,
   VideoIcon,
   ImageIcon,
+  LayoutIcon,
   SettingsIcon,
 } from "./icons.js";
 import { echoLine } from "../lib/echo-report.js";
@@ -684,22 +686,26 @@ const pages = [
   ["Speaker", SpeakerIcon],
   ["Camera", VideoIcon],
   ["Background", ImageIcon],
+  ["Layout", LayoutIcon],
   ["General", SettingsIcon],
 ] as const;
 type Page = (typeof pages)[number][0];
+/** For whoever only listens, too. */
+const forAll: readonly Page[] = ["Speaker", "Layout", "General"];
 
 export function VoiceSettings({
   onClose,
+  onLayout,
   mayTalk = true,
 }: {
   onClose: () => void;
+  /** A layout was chosen. */
+  onLayout?: () => void;
   mayTalk?: boolean;
 }) {
   const { canTalk, phase } = useVoice();
   const talk = mayTalk && canTalk && phase !== "connecting";
-  const tabs = pages.filter(
-    ([name]) => talk || name === "Speaker" || name === "General",
-  );
+  const tabs = pages.filter(([name]) => talk || forAll.includes(name));
   const [wanted, choose] = useState<Page>(tabs[0][0]);
   const page = tabs.some(([name]) => name === wanted) ? wanted : "Speaker";
   const [devices, list] = useState<Device[]>([]);
@@ -795,6 +801,7 @@ export function VoiceSettings({
           )}
           {page === "Camera" && <Camera {...props} />}
           {page === "Background" && <Backgrounds />}
+          {page === "Layout" && <LayoutChoice onChoose={onLayout} />}
           {page === "General" && <General talk={talk} />}
         </div>
       </div>
