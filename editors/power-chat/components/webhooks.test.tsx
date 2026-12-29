@@ -117,6 +117,37 @@ describe("a message from a webhook", () => {
       inChat(message({ authorId: "webhook:w", content: alone })),
     ).not.toContain("See more");
   });
+  it("looks like the app that it leads to, with how it stands on top", () => {
+    const card = (name: string) =>
+      inChat(
+        message({
+          authorId: "webhook:w",
+          content: packCard({
+            line: ["Moved"],
+            facts: [
+              { name: "Project", value: ["Website"] },
+              { name: "Priority", value: [{ mark: "High", icon: "HIGH" }] },
+              { name: "Status", value: [{ mark: "Done", icon: "COMPLETED" }] },
+            ],
+            quotes: [
+              { name: "Description", text: "A page about us" },
+              { name: "New comment", text: "Works now" },
+            ],
+            open: { name, url: "https://x.io/a" },
+          })!,
+        }),
+        { newest: true },
+      );
+    const ours = card("Open in Issueyard");
+    expect(ours).toContain("data:image/webp;base64,");
+    expect(ours).toMatch(
+      /Issueyard<.*Done.*High.*Works now.*Website.*A page about us.*Open in Issueyard</s,
+    );
+    // Another service has no looks here, and keeps those of the chat.
+    const other = card("Open the shop");
+    expect(other).not.toContain("--card-title");
+    expect(other).toMatch(/Done.*High.*Works now.*Website.*A page about us/s);
+  });
   it("says when, also under another post of the same service", () => {
     const content = packCard({ line: ["Done"], facts: [], quotes: [] })!;
     const shown = message({ authorId: "webhook:w", content });

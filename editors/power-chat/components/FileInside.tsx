@@ -57,7 +57,7 @@ function Still({
   return (
     <div
       ref={place}
-      className={known ? "relative" : "pc-shimmer relative"}
+      className={`relative overflow-hidden rounded-xl ${known ? "" : "pc-shimmer"}`}
       style={{ height: height ?? room }}
     >
       <div className={known ? "" : "invisible"}>

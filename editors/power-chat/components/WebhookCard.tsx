@@ -89,6 +89,7 @@ function Details({ card, when }: { card: Card; when: string }) {
   const others = facts
     .filter((one) => !isState(one))
     .sort((a, b) => rank(a) - rank(b));
+  const hasHead = sign !== null || states.length > 0;
   const isAbout = ({ name }: { name: string }) =>
     name.toLowerCase() === "description";
   const said = (those: Card["quotes"]) =>
@@ -103,61 +104,72 @@ function Details({ card, when }: { card: Card; when: string }) {
       className="my-1.5 w-full max-w-[560px] overflow-hidden rounded-xl border border-[var(--pc-raised)] bg-[var(--pc-side)] text-[14px] leading-[1.5] text-[var(--pc-text)]"
       style={app ? looksOf(app) : undefined}
     >
-      <div
-        className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-[var(--pc-raised)] px-3.5 py-2.5"
-        style={
-          app
-            ? {
-                background: "var(--card-title)",
-                color: "var(--card-on-title)",
-              }
-            : undefined
-        }
-      >
-        {sign && (
-          <span className="mr-1 inline-flex items-center gap-2 font-semibold">
-            <span
-              aria-hidden
-              className="size-6 shrink-0 rounded-[5px] bg-cover"
-              style={{ backgroundImage: sign.icon }}
-            />
-            {sign.name}
-          </span>
-        )}
-        {states.map(({ name, value }, i) => (
-          <span key={i} title={name}>
-            <span className="sr-only">{name}: </span>
-            {pieces(value)}
-          </span>
-        ))}
-        <span className="ml-auto text-[12.5px] opacity-85">{when}</span>
-      </div>
-      {others.length + quotes.length + (open ? 1 : 0) > 0 && (
-        <div className="space-y-2.5 px-3.5 py-3">
-          {said(quotes.filter((one) => !isAbout(one)))}
-          {others.length > 0 && (
-            <dl className="flex flex-wrap gap-x-6 gap-y-2">
-              {others.map(({ name, value }, i) => (
-                <div key={i} className="min-w-0">
-                  <dt className={SMALL}>{name}</dt>
-                  <dd className="break-words">{pieces(value)}</dd>
-                </div>
-              ))}
-            </dl>
+      {hasHead && (
+        <div
+          className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-[var(--pc-raised)] px-3.5 py-2.5"
+          style={
+            app
+              ? ({
+                  background: "var(--card-title)",
+                  color: "var(--card-on-title)",
+                  // The words of the marks go by this one.
+                  "--pc-text": "var(--card-on-title)",
+                } as CSSProperties)
+              : undefined
+          }
+        >
+          {sign && (
+            <span className="mr-1 inline-flex items-center gap-2 font-semibold">
+              <span
+                aria-hidden
+                className="size-6 shrink-0 rounded-[5px] bg-cover"
+                style={{ backgroundImage: sign.icon }}
+              />
+              {sign.name}
+            </span>
           )}
-          {said(quotes.filter(isAbout))}
-          {open &&
-            (app ? (
-              <div className="pt-0.5 [&_a]:inline-flex! [&_a]:h-8! [&_a]:items-center! [&_a]:rounded-md! [&_a]:bg-[var(--card-act)]! [&_a]:px-3! [&_a]:text-[13px]! [&_a]:font-medium! [&_a]:text-[var(--card-on-act)]! [&_a]:no-underline! pointer-coarse:[&_a]:h-10!">
-                <Link url={open.url}>{open.name}</Link>
-              </div>
-            ) : (
-              <div className="font-medium">
-                <Link url={open.url}>{open.name}</Link>
-              </div>
-            ))}
+          {states.map(({ name, value }, i) => (
+            <span key={i} title={name}>
+              <span className="sr-only">{name}: </span>
+              {pieces(value)}
+            </span>
+          ))}
+          {/* On a phone it stands among the facts, or it had a line of its own. */}
+          <span className="ml-auto text-[12.5px] opacity-85 max-sm:hidden!">
+            {when}
+          </span>
         </div>
       )}
+      <div
+        className={`space-y-2.5 px-3.5 py-3 ${hasHead && others.length + quotes.length === 0 && !open ? "sm:hidden!" : ""}`}
+      >
+        {said(quotes.filter((one) => !isAbout(one)))}
+        <dl
+          className={`flex flex-wrap gap-x-6 gap-y-2 ${others.length > 0 || !hasHead ? "" : "sm:hidden!"}`}
+        >
+          {others.map(({ name, value }, i) => (
+            <div key={i} className="min-w-0">
+              <dt className={SMALL}>{name}</dt>
+              <dd className="break-words">{pieces(value)}</dd>
+            </div>
+          ))}
+          <div className={hasHead ? "sm:hidden!" : ""}>
+            <dt className={SMALL}>When</dt>
+            <dd>{when}</dd>
+          </div>
+        </dl>
+        {said(quotes.filter(isAbout))}
+        {open &&
+          (app ? (
+            <div className="pt-0.5 [&_a]:inline-flex! [&_a]:h-8! [&_a]:items-center! [&_a]:rounded-md! [&_a]:bg-[var(--card-act)]! [&_a]:px-3! [&_a]:text-[13px]! [&_a]:font-medium! [&_a]:text-[var(--card-on-act)]! [&_a]:no-underline! pointer-coarse:[&_a]:h-10!">
+              <Link url={open.url}>{open.name}</Link>
+            </div>
+          ) : (
+            <div className="font-medium">
+              <Link url={open.url}>{open.name}</Link>
+            </div>
+          ))}
+      </div>
     </div>
   );
 }
