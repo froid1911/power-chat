@@ -41,4 +41,9 @@ it("loads nothing that draws the chat with the module", () => {
   expect(files).not.toContain("lib/message-text.ts");
   expect(files).not.toContain("lib/push-problem.ts");
   expect(files).not.toContain("lib/bots.ts");
+  // The slower asking of Connect comes later, by itself.
+  expect(files).toContain("lib/lazy-app.ts");
+  expect(files).toContain("lib/sync-pace-later.ts");
+  expect(files).not.toContain("lib/sync-pace-run.ts");
+  expect(files).not.toContain("lib/sync-pace.ts");
 });

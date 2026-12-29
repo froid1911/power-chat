@@ -29,6 +29,7 @@ import {
   placeOf,
 } from "./app-places.js";
 import type { Source } from "./citations.js";
+import { pullDrive } from "./sync-pull.js";
 
 /** How the sources of an answer are followed, inside an open chat. */
 export const SourceDoor = createContext<{
@@ -163,6 +164,8 @@ export async function bringSource(
       () => onWait(`Getting it from ${app}…`),
       TELL_AFTER_MS,
     );
+    // A drive that isn't open is asked for news only now and then.
+    pullDrive(driveId);
     await arrives(documentId, KNOWN_DRIVE_MS);
     clearTimeout(slow);
     return null;

@@ -56,6 +56,7 @@ import {
 } from "../lib/links.js";
 import { drivePathOf } from "../lib/push.js";
 import { SourceDoor } from "../lib/open-source.js";
+import { pullDrive } from "../lib/sync-pull.js";
 import { AskAlone, withoutMention } from "../lib/private-question.js";
 import { wantsSound } from "../lib/sound.js";
 import { chimer, playRoomSound } from "../lib/use-sound.js";
@@ -490,6 +491,8 @@ export function ServerScreen({
   useChatEvents((event) => {
     if (event.kind === "SERVER_UPDATED") {
       onRefresh();
+      // Connect's own copy of the chat is asked for only now and then.
+      if (driveId) pullDrive(driveId);
       knock(3000);
       return;
     }
