@@ -1,7 +1,14 @@
 import { botFolds, useBotFolding } from "../lib/bot-fold.js";
 import { useMessageOpen } from "./BotMessage.js";
-import { Fragment, useId } from "react";
+import { type CSSProperties, Fragment, useId } from "react";
 import { Link } from "../lib/format.js";
+import {
+  appNamedIn,
+  coloursOf,
+  type PageApp,
+  signOf,
+  titleOn,
+} from "../lib/page-worlds.js";
 import {
   type Card,
   type CardPiece,
@@ -46,37 +53,109 @@ const rank = ({ name }: { name: string }) => {
   return index < 0 ? order.length : index;
 };
 
+/** What says how it stands: it is seen first, beside the name of its app. */
+const isState = ({ name, value }: Card["facts"][number]) =>
+  /^(?:status|priority)$/i.test(name) &&
+  value.every((one) => typeof one !== "string" && "mark" in one);
+
+/** The colours of the app that a card leads to, by the chat's own names. */
+function looksOf(app: PageApp): CSSProperties {
+  const of = coloursOf(app);
+  const title = titleOn(app);
+  return {
+    "--pc-side": of.background,
+    "--pc-chat": of.card,
+    "--pc-raised": of.border,
+    "--pc-hover": of.secondary,
+    "--pc-text": of.foreground,
+    "--pc-text-2": of["muted-foreground"],
+    "--card-act": of.primary,
+    "--card-on-act": of["primary-foreground"],
+    "--card-title": title
+      ? `linear-gradient(100deg, ${title.from} 35%, ${title.to})`
+      : of.card,
+    "--card-on-title": title?.text ?? of.foreground,
+    borderRadius: signOf(app).radius + 4,
+  } as CSSProperties;
+}
+
+const SMALL = "text-[12.5px] leading-5 text-[var(--pc-text-2)]";
+
 function Details({ card, when }: { card: Card; when: string }) {
   const { facts, quotes, open } = card;
-  const description = ({ name }: { name: string }) =>
-    Number(name.toLowerCase() === "description");
+  const app = appNamedIn(open?.name ?? "");
+  const sign = app && signOf(app);
+  const states = facts.filter(isState).sort((a, b) => rank(a) - rank(b));
+  const others = facts
+    .filter((one) => !isState(one))
+    .sort((a, b) => rank(a) - rank(b));
+  const isAbout = ({ name }: { name: string }) =>
+    name.toLowerCase() === "description";
+  const said = (those: Card["quotes"]) =>
+    those.map(({ name, text }, i) => (
+      <section key={i}>
+        <h4 className={SMALL}>{name}</h4>
+        <p className="max-w-[72ch] whitespace-pre-line">{text}</p>
+      </section>
+    ));
   return (
-    <div className="my-2 w-full max-w-[560px] space-y-3 rounded-xl border border-[var(--pc-raised)] bg-[var(--pc-side)] p-4 text-[14px] leading-[1.55]">
-      <dl className="grid grid-cols-[minmax(0,32%)_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 sm:grid-cols-[7rem_minmax(0,1fr)]">
-        {[...facts]
-          .sort((a, b) => rank(a) - rank(b))
-          .map(({ name, value }, i) => (
-            <Fragment key={i}>
-              <dt className="text-[12.5px] text-[var(--pc-text-2)]">{name}</dt>
-              <dd>{pieces(value)}</dd>
-            </Fragment>
-          ))}
-        <dt className="text-[12.5px] text-[var(--pc-text-2)]">When</dt>
-        <dd>{when}</dd>
-      </dl>
-      {[...quotes]
-        .sort((a, b) => description(a) - description(b))
-        .map(({ name, text }, i) => (
-          <section key={i}>
-            <h4 className="mb-1 text-[12.5px] font-semibold text-[var(--pc-text-2)]">
-              {name}
-            </h4>
-            <p>{text}</p>
-          </section>
+    <div
+      className="my-1.5 w-full max-w-[560px] overflow-hidden rounded-xl border border-[var(--pc-raised)] bg-[var(--pc-side)] text-[14px] leading-[1.5] text-[var(--pc-text)]"
+      style={app ? looksOf(app) : undefined}
+    >
+      <div
+        className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-[var(--pc-raised)] px-3.5 py-2.5"
+        style={
+          app
+            ? {
+                background: "var(--card-title)",
+                color: "var(--card-on-title)",
+              }
+            : undefined
+        }
+      >
+        {sign && (
+          <span className="mr-1 inline-flex items-center gap-2 font-semibold">
+            <span
+              aria-hidden
+              className="size-6 shrink-0 rounded-[5px] bg-cover"
+              style={{ backgroundImage: sign.icon }}
+            />
+            {sign.name}
+          </span>
+        )}
+        {states.map(({ name, value }, i) => (
+          <span key={i} title={name}>
+            <span className="sr-only">{name}: </span>
+            {pieces(value)}
+          </span>
         ))}
-      {open && (
-        <div className="font-medium">
-          <Link url={open.url}>{open.name}</Link>
+        <span className="ml-auto text-[12.5px] opacity-85">{when}</span>
+      </div>
+      {others.length + quotes.length + (open ? 1 : 0) > 0 && (
+        <div className="space-y-2.5 px-3.5 py-3">
+          {said(quotes.filter((one) => !isAbout(one)))}
+          {others.length > 0 && (
+            <dl className="flex flex-wrap gap-x-6 gap-y-2">
+              {others.map(({ name, value }, i) => (
+                <div key={i} className="min-w-0">
+                  <dt className={SMALL}>{name}</dt>
+                  <dd className="break-words">{pieces(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {said(quotes.filter(isAbout))}
+          {open &&
+            (app ? (
+              <div className="pt-0.5 [&_a]:inline-flex! [&_a]:h-8! [&_a]:items-center! [&_a]:rounded-md! [&_a]:bg-[var(--card-act)]! [&_a]:px-3! [&_a]:text-[13px]! [&_a]:font-medium! [&_a]:text-[var(--card-on-act)]! [&_a]:no-underline! pointer-coarse:[&_a]:h-10!">
+                <Link url={open.url}>{open.name}</Link>
+              </div>
+            ) : (
+              <div className="font-medium">
+                <Link url={open.url}>{open.name}</Link>
+              </div>
+            ))}
         </div>
       )}
     </div>

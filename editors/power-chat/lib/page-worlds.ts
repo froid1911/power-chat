@@ -287,6 +287,20 @@ export function titleOn(name: PageWorld) {
   return isApp(name) ? ((APPS[name] as App).title ?? null) : null;
 }
 
+/** The app whose name is in these words, such as "Open in Issueyard". */
+export function appNamedIn(words: string): PageApp | null {
+  const said = words.toLowerCase();
+  return (
+    PAGE_APPS.find((app) => said.includes(APPS[app].name.toLowerCase())) ?? null
+  );
+}
+
+/** What is over the title of a page about an app, for a card about it. */
+export function signOf(app: PageApp) {
+  const { name, radius }: App = APPS[app];
+  return { name, radius, icon: appIcon(app) };
+}
+
 /** Its looks. Printers leave a ground out, so on paper it is as any other. */
 export function worldFor(html: string): string {
   const name = worldOf(html);
