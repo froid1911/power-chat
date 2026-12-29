@@ -53,7 +53,8 @@ export type AppSource = {
   ): ReturnType<AppSource["ask"]>;
 };
 
-const DRIVES = ["powerhouse/document-drive", "powerhouse/reactor-drive"];
+const REACTOR_DRIVE = "powerhouse/reactor-drive";
+const DRIVES = ["powerhouse/document-drive", REACTOR_DRIVE];
 const VAULT_SUBGRAPH = "knowledge-graph";
 /** The Switchboard's own, which reads any document. */
 const ALL_DOCUMENTS = "r";
@@ -109,6 +110,18 @@ export function appsOn(source: AppSource): AppsDeps {
         if (documentType) types.set(id, documentType);
       }
       cursor = page.nextCursor;
+    }
+    // A reactor drive lists only what was added to it as a file. An app that
+    // links its documents to the drive itself, as Masthead does, has them in
+    // it all the same.
+    const [drive] = (
+      await read.find({ type: REACTOR_DRIVE, ids: [driveId] })
+    ).results.filter(({ header }) => header.id === driveId);
+    if (drive) {
+      for (const { header } of await all(
+        await read.find({ parentId: driveId }),
+      ))
+        types.set(header.id, header.documentType);
     }
     return types;
   };

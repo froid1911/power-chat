@@ -332,7 +332,8 @@ function switchboard(change: Partial<AppSource> = {}) {
       find: ({ type, parentId, ids }) => {
         const results = (parentId ? (lying.get(parentId) ?? []) : all).filter(
           ({ header }) =>
-            header.documentType === type && (!ids || ids.includes(header.id)),
+            (!type || header.documentType === type) &&
+            (!ids || ids.includes(header.id)),
         );
         const page = (
           at: number,
@@ -392,6 +393,46 @@ it("finds all drives but those of the chats", async () => {
   const [lead] = await apps.records("sales", "powerbd/lead");
   expect(lead).toMatchObject({ id: "lead", state: { a: 1 } });
   expect(JSON.stringify(lead)).not.toContain("PRIVATE");
+});
+
+it("finds what an app linked to its reactor drive itself, which the drive doesn't list", async () => {
+  const REACTOR = "powerhouse/reactor-drive";
+  const post = (id: string, more?: object) =>
+    document(id, "masthead/post", more);
+  const inside = [
+    document("paper", "masthead/publication"),
+    post("p1"),
+    post("p2"),
+    post("p3", { state: { document: { isDeleted: true } } }),
+  ];
+  const { apps } = switchboard({
+    read: {
+      get: () => Promise.reject(new Error("not used")),
+      find: ({ type, parentId, ids }) =>
+        Promise.resolve({
+          results: (parentId === "news"
+            ? inside
+            : [document("news", REACTOR)]
+          ).filter(
+            ({ header }) =>
+              (!type || header.documentType === type) &&
+              (!ids || ids.includes(header.id)),
+          ),
+        }),
+      drives: { listNodes: () => Promise.resolve({ results: [] }) },
+    },
+  });
+  expect(await apps.typesIn("news")).toEqual(
+    new Map([
+      ["masthead/publication", 1],
+      ["masthead/post", 2],
+    ]),
+  );
+  expect([...(await apps.documentsIn("news")).keys()]).toEqual([
+    "paper",
+    "p1",
+    "p2",
+  ]);
 });
 
 it("asks for people by their wallets, and for guests as for anybody", async () => {

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { sceneOf } from "./sync-pace-run.js";
+import { ASKS_ITSELF, sceneOf } from "./sync-pace-run.js";
 
 const drive = (id: string, preferredEditor: string) => ({
   header: { id, meta: { preferredEditor } },
@@ -35,6 +35,16 @@ it("counts every drive as in use while an app is open that reads several", () =>
   const all = ["chat", "cal", "issues", "office", "bills", "plain"];
   expect(used("office")).toEqual(all);
   expect(used("bills")).toEqual(all);
+});
+
+it("leaves an open drive alone whose app asks for its news itself", () => {
+  const page = globalThis as { [ASKS_ITSELF]?: Set<string> };
+  page[ASKS_ITSELF] = new Set(["issues"]);
+  expect(used("issues")).toEqual([]);
+  expect(used("office")).toContain("issues");
+  page[ASKS_ITSELF].delete("issues");
+  expect(used("issues")).toEqual(["issues"]);
+  delete page[ASKS_ITSELF];
 });
 
 it("knows nothing before Connect has its store", () => {
