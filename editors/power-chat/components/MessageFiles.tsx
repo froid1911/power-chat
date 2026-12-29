@@ -31,7 +31,9 @@ import {
   saveBlob,
   type Still,
 } from "../lib/files.js";
+import { playWhenBack, restLater } from "../lib/gif-rest.js";
 import { filmAddress, forgetFilm, loadedUntil } from "../lib/films.js";
+import { onPhone } from "../lib/on-phone.js";
 import { toTake } from "../lib/page-theme.js";
 import {
   type InlineVideo,
@@ -931,6 +933,26 @@ export function MessageFiles({ message }: { message: ChatMessage }) {
 /** A message that is one Giphy link shows the GIF itself. */
 export function GifEmbed({ url }: { url: string }) {
   const [failed, setFailed] = useState(false);
+  /** The size it stands still at, on a phone after it has played. */
+  const [still, setStill] = useState<{ w: number; h: number } | null>(null);
+  const image = useRef<HTMLImageElement>(null);
+  const frame = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (failed || !image.current || !onPhone()) return;
+    const gif = image.current;
+    if (!still) {
+      return restLater(gif, () => {
+        const { width: w, height: h } = gif.getBoundingClientRect();
+        if (w && h) setStill({ w, h });
+      });
+    }
+    const canvas = frame.current;
+    if (!canvas) return;
+    canvas.width = gif.naturalWidth;
+    canvas.height = gif.naturalHeight;
+    canvas.getContext("2d")?.drawImage(gif, 0, 0);
+    return playWhenBack(canvas, () => setStill(null));
+  }, [failed, still]);
   if (failed) {
     return (
       <a
@@ -944,13 +966,31 @@ export function GifEmbed({ url }: { url: string }) {
     );
   }
   return (
-    <img
-      src={url}
-      alt="GIF"
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-      className="mt-0.5 max-h-[300px] max-w-[min(100%,400px)] rounded-lg"
-    />
+    <>
+      <img
+        ref={image}
+        src={url}
+        alt="GIF"
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        style={still ? { display: "none" } : undefined}
+        className="mt-0.5 max-h-[300px] max-w-[min(100%,400px)] rounded-lg"
+      />
+      {still && (
+        <button
+          type="button"
+          aria-label="Play the GIF"
+          onClick={() => setStill(null)}
+          className="relative mt-0.5 block max-w-full overflow-hidden rounded-lg"
+          style={{ width: still.w, aspectRatio: still.w / still.h }}
+        >
+          <canvas ref={frame} className="block h-full w-full" />
+          <span className="absolute inset-0 m-auto grid size-12 place-items-center rounded-full bg-black/60 text-white">
+            <PlayIcon size={24} />
+          </span>
+        </button>
+      )}
+    </>
   );
 }
