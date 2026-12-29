@@ -3,7 +3,7 @@
  * so the page's size is what a large call costs everyone's line.
  */
 
-/** Three rows of three. */
+/** In the small row of a call above its messages. */
 export const PAGE_SIZE = 9;
 
 export type Seats = {
@@ -57,10 +57,17 @@ export function seat(
     : { order, heard };
 }
 
-/** One page of the tiles; the last one there is, if people have left. */
-export function pageOf<T>(all: readonly T[], wanted: number) {
-  const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
-  const page = Math.min(wanted, pages - 1);
-  const start = page * PAGE_SIZE;
-  return { items: all.slice(start, start + PAGE_SIZE), page, pages };
+/**
+ * How many seats are in view with someone large and `places` for the others.
+ * The large one is not drawn in their own seat, so one more seat is.
+ */
+export function seatsBeside(
+  was: Seats,
+  places: number,
+  large: string | undefined,
+  wanted: ReadonlySet<string>,
+): number {
+  if (large === undefined) return places;
+  const at = was.order.indexOf(large);
+  return wanted.has(large) || (at >= 0 && at <= places) ? places + 1 : places;
 }

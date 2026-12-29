@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   NO_SEATS,
-  pageOf,
   PAGE_SIZE,
   seat,
+  seatsBeside,
   type Seats,
 } from "./stage-pages.js";
 
@@ -69,24 +69,14 @@ describe("who is on the first page of a call", () => {
     expect(seat(seats, people(12), talks("p11"), "p1", PAGE_SIZE)).toBe(seats);
     expect(seat(seats, people(12), talks(), "p1", PAGE_SIZE)).toBe(seats);
   });
-});
 
-describe("the pages of a call", () => {
-  it("hold nine each, and the last one the rest", () => {
-    expect(pageOf(people(20), 0)).toEqual({
-      items: people(9),
-      page: 0,
-      pages: 3,
-    });
-    expect(pageOf(people(20), 2).items).toEqual(["p19", "p20"]);
-  });
-
-  it("go back to the last one there is when people leave", () => {
-    expect(pageOf(people(9), 2)).toEqual({
-      items: people(9),
-      page: 0,
-      pages: 1,
-    });
-    expect(pageOf([], 1)).toEqual({ items: [], page: 0, pages: 1 });
+  it("has one seat more in view for the large one's, which stays empty", () => {
+    const seats = seat(NO_SEATS, people(12), talks(), "p1", PAGE_SIZE);
+    expect(seatsBeside(seats, 4, undefined, talks())).toBe(4);
+    expect(seatsBeside(seats, 4, "p5", talks())).toBe(5);
+    expect(seatsBeside(seats, 4, "p6", talks())).toBe(4);
+    // Whoever speaks gets a seat there.
+    expect(seatsBeside(seats, 4, "p6", talks("p6"))).toBe(5);
+    expect(seatsBeside(seats, 4, "p2/screen", talks())).toBe(4);
   });
 });

@@ -1,14 +1,28 @@
 import { CallWarnings } from "./CallWarnings.js";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { PresenceUser } from "../lib/api.js";
+import {
+  type CallTile,
+  type Choice,
+  frontOf,
+  pageOf,
+  pickAfter,
+  type Placed,
+  placesOf,
+  planOf,
+  watchSpeakers,
+} from "../lib/call-layout.js";
 import { handsIn } from "../lib/hands.js";
 import type { Me } from "../lib/identity.js";
 import { useChat } from "../lib/chat.js";
+import { useNarrow } from "../lib/narrow.js";
 import { useRecordings } from "../lib/recordings.js";
 import type { Channel, Member } from "../lib/server.js";
-import { NO_SEATS, pageOf, PAGE_SIZE, seat } from "../lib/stage-pages.js";
+import { NO_SEATS, PAGE_SIZE, seat, seatsBeside } from "../lib/stage-pages.js";
+import { useSize } from "../lib/use-room.js";
 import { voiceOptions, useVoiceOptions } from "../lib/voice-options.js";
 import { type VideoFeed, voice, type VoiceState } from "../lib/voice.js";
+import { LayoutMenu } from "./CallLayout.js";
 import { ChannelIcon } from "./ChannelIcon.js";
 import {
   ArrowDownIcon,
@@ -17,6 +31,7 @@ import {
   ExpandIcon,
   FlipCameraIcon,
   HandIcon,
+  LayoutIcon,
   MenuIcon,
   MicIcon,
   MicOffIcon,
@@ -37,6 +52,7 @@ import {
   RecordingSign,
 } from "./Recording.js";
 import { RouteButton } from "./RouteButton.js";
+import { listed as namesOf } from "./settings-parts.js";
 import { Avatar, GhostButton, PrimaryButton } from "./ui.js";
 import { VoiceSettings } from "./VoiceSettings.js";
 
@@ -63,15 +79,29 @@ function Picture({ feed, mirrored }: { feed: VideoFeed; mirrored: boolean }) {
   );
 }
 
-type TileItem = {
-  id: string;
+type TileItem = CallTile & {
   person: PresenceUser;
   feed: VideoFeed | undefined;
-  /** They haven't answered yet. */
-  waiting?: boolean;
   /** It rings in a window of theirs. */
   rings?: boolean;
 };
+
+const NO_ONE: ReadonlySet<string> = new Set();
+
+/** The row that leads to the other pages of a call, with the gap above it. */
+const PAGES_HEIGHT = 46;
+
+/** Who is large by speaking, or was the last one who did. */
+function useSpeaker(speaking: ReadonlySet<string>, here: readonly string[]) {
+  const [speaker, setSpeaker] = useState<string | null>(null);
+  const [watch] = useState(() => watchSpeakers(setSpeaker));
+  const ids = here.join(" ");
+  useEffect(() => {
+    watch.look(speaking, ids.split(" "));
+    return watch.stop;
+  }, [watch, speaking, ids]);
+  return speaker;
+}
 
 /** A call in a conversation shows above its messages, or over them. */
 export type InTalk = {
@@ -91,6 +121,7 @@ function Tile({
   turn,
   large,
   small,
+  place,
   mirrored,
   onPick,
 }: {
@@ -99,35 +130,58 @@ function Tile({
   talking: boolean;
   /** Their place among the raised hands, from 1; 0 with the hand down. */
   turn: number;
-  /** The one in front, with the others in a row below. */
+  /** The one in front of the others. */
   large: boolean;
-  /** One of that row. */
+  /** Beside a large one, in the row of a call above its messages. */
   small: boolean;
+  /** Where it stands; without it, that row places it. */
+  place?: Placed<TileItem>;
   mirrored: boolean;
   /** Brings it to the front, or back into the row. */
   onPick: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const screen = feed?.kind === "screen";
+  /** Too low for the picture and the name below each other in the middle. */
+  const tight = !!place && place.height < 90;
+  const avatar = place
+    ? Math.round(Math.min(112, Math.max(28, place.height * 0.4)))
+    : large
+      ? 112
+      : small
+        ? 44
+        : 64;
   return (
     <div
       ref={box}
-      className={`group relative flex items-center justify-center overflow-hidden rounded-2xl bg-[var(--pc-side)] ${
-        large ? "min-h-0 w-full flex-1" : "aspect-video w-full"
+      className={`group flex items-center justify-center overflow-hidden rounded-2xl bg-[var(--pc-side)] ${
+        place
+          ? "absolute transition-[left,top,width,height] duration-200 ease-out motion-reduce:transition-none!"
+          : large
+            ? "relative min-h-0 w-full flex-1"
+            : "relative aspect-video w-full"
       } ${talking && feed && !screen ? "ring-2 ring-[var(--pc-teal)]" : ""} ${waiting ? "opacity-60" : ""}`}
       style={{
         background: `radial-gradient(80% 90% at 50% 30%, color-mix(in oklab, ${person.avatarColor ?? "#7a7290"} 24%, #211c2e), #1d1829)`,
+        ...(place && {
+          left: place.left,
+          top: place.top,
+          width: place.width,
+          height: place.height,
+        }),
       }}
     >
       {feed ? (
         <Picture feed={feed} mirrored={mirrored} />
       ) : (
-        <span className={rings ? "pc-ringing rounded-full" : undefined}>
+        <span
+          className={`${rings ? "pc-ringing rounded-full" : ""} ${tight ? "mb-6" : ""}`}
+        >
           <Avatar
             userId={person.userId}
             name={person.userName}
             color={person.avatarColor}
-            size={large ? 112 : small ? 44 : 64}
+            size={avatar}
             speaking={talking}
           />
         </span>
@@ -147,7 +201,9 @@ function Tile({
           <HandIcon size={16} /> {turn}
         </span>
       )}
-      <span className="pointer-events-none absolute bottom-2 left-2 flex max-w-[calc(100%-16px)] items-center gap-1.5 rounded-md bg-black/55 px-2 py-0.5 text-[13px] font-medium">
+      <span
+        className={`pointer-events-none absolute flex items-center rounded-md bg-black/55 font-medium ${tight ? "bottom-1 left-1 max-w-[calc(100%-8px)] gap-1 px-1.5 text-[12px]" : "bottom-2 left-2 max-w-[calc(100%-16px)] gap-1.5 px-2 py-0.5 text-[13px]"}`}
+      >
         {screen ? (
           <ScreenIcon size={14} className="shrink-0" />
         ) : (
@@ -333,7 +389,11 @@ export function VoiceStage({
   const { recordings, refresh } = useRecordings(inTalk ? null : channel.id);
   const [listed, setListed] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
-  const { mirror, joinMic } = useVoiceOptions();
+  const { mirror, joinMic, layout, tiles: most } = useVoiceOptions();
+  const narrow = useNarrow();
+  const [arranging, setArranging] = useState(false);
+  const layoutButton = useRef<HTMLDivElement>(null);
+  const [stage, size] = useSize();
   const [starting, setStarting] = useState(false);
   const running = recordings.items.find((r) => r.state === "RECORDING");
   const say = (error: Error) => onError(error.message);
@@ -383,51 +443,124 @@ export function VoiceStage({
     standBy.current(recordsMe);
   }, [recordsMe]);
   const feeds = joined ? (call?.videos ?? []) : [];
+  const speaking = joined && call ? call.speaking : NO_ONE;
+  // Above the messages a call is a small row, whatever the layout.
+  const row = !!inTalk && !inTalk.large;
+  const choice: Choice = {
+    // Before one joins there is nobody to follow: everyone who is there shows.
+    layout: joined ? layout : "auto",
+    tiles: most,
+  };
   // Screens come before the people, so they are always on the first page.
   const screens: TileItem[] = people.flatMap((person) =>
     feeds
       .filter((f) => f.kind === "screen" && f.userId === person.userId)
-      .map((feed) => ({ id: feed.id, person, feed })),
+      .map((feed) => ({
+        id: feed.id,
+        userId: person.userId,
+        screen: true,
+        video: true,
+        mine: feed.mine,
+        person,
+        feed,
+      })),
   );
+  const tileOf = (person: PresenceUser): TileItem => {
+    const { userId } = person;
+    const feed = feeds.find((f) => f.kind === "camera" && f.userId === userId);
+    const mine = userId === me.id;
+    return {
+      id: userId,
+      userId,
+      screen: false,
+      video: !!feed,
+      mine,
+      person,
+      feed,
+    };
+  };
+  const shown = [
+    ...screens,
+    ...people.map(tileOf),
+    ...(inTalk?.waiting ?? []).map(({ person, rings }) => ({
+      ...tileOf(person),
+      waiting: true,
+      rings,
+    })),
+  ];
+  const seatable = shown.filter((item) => !item.screen && !item.waiting);
+  const speaker = useSpeaker(
+    speaking,
+    seatable.filter((item) => !item.mine).map((item) => item.id),
+  );
+  // The whole height decides whether there is a row for the pages. If what is
+  // left did, a strip that moves to the side could bring it and take it forever.
+  const whole = planOf(shown, choice, picked, speaker, size);
+  const standing = shown.length - (whole.large === undefined ? 0 : 1);
+  const hasPages = whole.perPage > 0 && standing > whole.perPage;
+  const space = hasPages
+    ? { ...size, height: Math.max(0, size.height - PAGES_HEIGHT) }
+    : size;
+  const plan = planOf(shown, choice, picked, speaker, space);
   const [seats, setSeats] = useState(NO_SEATS);
+  const wanted = new Set([...speaking, ...hands]);
   const seated = seat(
     seats,
-    people.map((p) => p.userId),
-    new Set([...(joined ? (call?.speaking ?? []) : []), ...hands]),
+    seatable.map((item) => item.id),
+    wanted,
     me.id,
-    PAGE_SIZE - screens.length,
+    row
+      ? PAGE_SIZE - screens.length
+      : seatsBeside(
+          seats,
+          Math.max(
+            0,
+            (plan.perPage || most) -
+              screens.filter((item) => item.id !== plan.large).length,
+          ),
+          plan.large,
+          wanted,
+        ),
   );
   if (seated !== seats) setSeats(seated);
   const seatOf = (id: string) => turnOf(id) || hands.length + 1;
   const tiles: TileItem[] = [
     ...screens,
     ...seated.order
-      .flatMap((id) => people.find((p) => p.userId === id) ?? [])
+      .flatMap((id) => seatable.find((item) => item.id === id) ?? [])
       // Whoever wants to speak comes first, in their order.
-      .sort((a, b) => seatOf(a.userId) - seatOf(b.userId))
-      .map((person) => ({
-        id: person.userId,
-        person,
-        feed: feeds.find(
-          (f) => f.kind === "camera" && f.userId === person.userId,
-        ),
-      })),
+      .sort((a, b) => seatOf(a.id) - seatOf(b.id)),
+    ...shown.filter((item) => item.waiting),
   ];
-  for (const { person, rings } of inTalk?.waiting ?? []) {
-    const { userId: id } = person;
-    tiles.push({ id, person, feed: undefined, waiting: true, rings });
-  }
-  // Someone else's screen comes to the front by itself, until one picks.
-  const front =
-    picked === "all"
-      ? undefined
-      : (tiles.find((t) => t.id === picked) ??
-        tiles.find((t) => t.feed?.kind === "screen" && !t.feed.mine));
   const [wantedPage, setWantedPage] = useState(0);
-  const { items, page, pages } = pageOf(
+  // In the row, someone else's screen comes to the front by itself.
+  const front = row ? frontOf(tiles, "auto", picked, null) : undefined;
+  const inRow = pageOf(
     tiles.filter((item) => item !== front),
     wantedPage,
+    PAGE_SIZE,
   );
+  const onStage = placesOf(plan, tiles, wantedPage, space);
+  const { page, pages } = row ? inRow : onStage;
+  const drawn = new Set(onStage.places.map(({ tile: { id } }) => id));
+  /** Of those who aren't on the stage now. */
+  const unseen = (is: (userId: string) => boolean) =>
+    namesOf(
+      people
+        .filter((p) => p.userId !== me.id && !drawn.has(p.userId))
+        .filter((p) => is(p.userId))
+        .map((p) => p.userName),
+    );
+  const heard = unseen((id) => speaking.has(id));
+  const raised = unseen((id) => turnOf(id) > 0);
+  // On a phone the button would take one more line; the settings have it.
+  const mayArrange = joined && !row && !narrow;
+  if (arranging && !mayArrange) setArranging(false);
+  /** A choice of layout is to be seen: it lets go of what was picked. */
+  const showLayout = () => {
+    setPicked(null);
+    setWantedPage(0);
+  };
   const [asksToShare, setAsksToShare] = useState(false);
   const shownBy = people.find((person) =>
     call?.remoteScreens.some((screen) => screen.userId === person.userId),
@@ -438,7 +571,20 @@ export function VoiceStage({
     if (!call?.screen && shownBy) setAsksToShare(!asksToShare);
     else onScreen(!call?.screen);
   };
-  const tile = (item: TileItem, large: boolean) => (
+  const pagesRow = pages > 1 && !front && (
+    <div
+      className={`flex items-center gap-3 ${row ? "shrink-0" : "absolute inset-x-0 bottom-0 justify-center"}`}
+    >
+      {!row && (
+        <PageButton back page={page} pages={pages} onPage={setWantedPage} />
+      )}
+      <p aria-live="polite" className="text-[14px] text-[var(--pc-text-2)]">
+        Page {page + 1} of {pages}
+      </p>
+      {!row && <PageButton page={page} pages={pages} onPage={setWantedPage} />}
+    </div>
+  );
+  const tile = (item: TileItem, large: boolean, place?: Placed<TileItem>) => (
     <Tile
       key={item.id}
       item={item}
@@ -447,6 +593,7 @@ export function VoiceStage({
       turn={turnOf(item.person.userId)}
       large={large}
       small={!!front && !large}
+      place={place}
       // One's own camera like a mirror, as everyone is used to; what the one
       // on the back sees isn't oneself.
       mirrored={
@@ -455,7 +602,7 @@ export function VoiceStage({
         item.feed.kind === "camera" &&
         !call?.backCamera
       }
-      onPick={() => setPicked(large ? "all" : item.id)}
+      onPick={() => setPicked(pickAfter(picked, { id: item.id, large }))}
     />
   );
   const problem =
@@ -575,41 +722,57 @@ export function VoiceStage({
           </div>
         ) : (
           <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-3">
-            {front && tile(front, true)}
-            <div
-              className={`flex min-h-0 w-full items-center justify-center gap-2 ${front ? "shrink-0" : "flex-1"}`}
-            >
-              <PageButton
-                back
-                page={page}
-                pages={pages}
-                onPage={setWantedPage}
-              />
-              <div
-                className={
-                  front
-                    ? // A page of them fits beside each other on a computer.
-                      "pc-scroll flex w-full justify-center-safe gap-3 overflow-x-auto p-0.5 *:max-w-44 *:min-w-28 *:flex-1 min-w-0"
-                    : inTalk && !inTalk.large
-                      ? // As large as the height allows, side by side.
-                        "pc-scroll flex min-h-0 w-full min-w-0 flex-1 items-center justify-center-safe gap-3 self-stretch overflow-x-auto *:h-full! *:max-h-60! *:w-auto! *:shrink-0"
-                      : // Three in a row are then 320 wide, which the smallest
-                        // picture that is sent fills.
-                        `${items.length > 4 ? "max-w-[992px]" : "max-w-5xl"} pc-scroll grid max-h-full w-full min-w-0 auto-rows-max grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-4 overflow-y-auto p-1`
-                }
-              >
-                {items.map((item) => tile(item, false))}
+            {row ? (
+              <>
+                {front && tile(front, true)}
+                <div
+                  className={`flex min-h-0 w-full items-center justify-center gap-2 ${front ? "shrink-0" : "flex-1"}`}
+                >
+                  <PageButton
+                    back
+                    page={page}
+                    pages={pages}
+                    onPage={setWantedPage}
+                  />
+                  <div
+                    className={
+                      front
+                        ? // A page of them fits beside each other on a computer.
+                          "pc-scroll flex w-full justify-center-safe gap-3 overflow-x-auto p-0.5 *:max-w-44 *:min-w-28 *:flex-1 min-w-0"
+                        : // As large as the height allows, side by side.
+                          "pc-scroll flex min-h-0 w-full min-w-0 flex-1 items-center justify-center-safe gap-3 self-stretch overflow-x-auto *:h-full! *:max-h-60! *:w-auto! *:shrink-0"
+                    }
+                  >
+                    {inRow.items.map((item) => tile(item, false))}
+                  </div>
+                  <PageButton
+                    page={page}
+                    pages={pages}
+                    onPage={setWantedPage}
+                  />
+                </div>
+              </>
+            ) : (
+              <div ref={stage} className="relative min-h-0 w-full flex-1">
+                {pagesRow}
+                {size.width > 0 &&
+                  size.height > 0 &&
+                  onStage.places.map((place) =>
+                    tile(place.tile, place.large, place),
+                  )}
+                {(heard || raised) && (
+                  <p className="pointer-events-none absolute left-1/2 top-2 z-10 flex max-w-[calc(100%-16px)] -translate-x-1/2 gap-3 rounded-full bg-black/65 px-3 py-1 text-[13px] font-medium">
+                    {heard && (
+                      <span className="truncate">Speaking: {heard}</span>
+                    )}
+                    {raised && (
+                      <span className="truncate">Hand raised: {raised}</span>
+                    )}
+                  </p>
+                )}
               </div>
-              <PageButton page={page} pages={pages} onPage={setWantedPage} />
-            </div>
-            {pages > 1 && !front && (
-              <p
-                aria-live="polite"
-                className="shrink-0 text-[14px] text-[var(--pc-text-2)]"
-              >
-                Page {page + 1} of {pages}
-              </p>
             )}
+            {row && pagesRow}
           </div>
         )}
         {joined && running && call?.canTalk && (
@@ -635,6 +798,13 @@ export function VoiceStage({
               button={reactButton}
               onReact={onReact}
               onClose={() => setReacting(false)}
+            />
+          )}
+          {arranging && mayArrange && (
+            <LayoutMenu
+              button={layoutButton}
+              onChoose={showLayout}
+              onClose={() => setArranging(false)}
             />
           )}
           {joined ? (
@@ -725,6 +895,21 @@ export function VoiceStage({
                   <RecordIcon size={22} />
                 </RoundButton>
               )}
+              {mayArrange && (
+                <div ref={layoutButton}>
+                  <RoundButton
+                    label="Layout"
+                    tone="plain"
+                    pressed={arranging}
+                    onClick={() => {
+                      setReacting(false);
+                      setArranging(!arranging);
+                    }}
+                  >
+                    <LayoutIcon size={22} />
+                  </RoundButton>
+                </div>
+              )}
               <RoundButton
                 label="Call settings"
                 tone="plain"
@@ -793,7 +978,11 @@ export function VoiceStage({
         </p>
       </div>
       {settingUp && (
-        <VoiceSettings mayTalk={mayTalk} onClose={() => setSettingUp(false)} />
+        <VoiceSettings
+          mayTalk={mayTalk}
+          onLayout={showLayout}
+          onClose={() => setSettingUp(false)}
+        />
       )}
       {listed && (
         <RecordingsDialog

@@ -284,6 +284,14 @@ export const ImageIcon = make(
   </>,
 );
 
+/** One large tile, with the others at its side. */
+export const LayoutIcon = make(
+  <>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M14.5 4v16M14.5 12H21" />
+  </>,
+);
+
 export const ClockIcon = make(
   <>
     <circle cx="12" cy="12" r="9" />

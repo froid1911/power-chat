@@ -1152,10 +1152,15 @@ export function createVoice({
     const mode = options.get().receive;
     const wanted = !video || mode !== "sound";
     if (publication.isDesired !== wanted) publication.setSubscribed(wanted);
-    if (video && wanted)
+    if (video && wanted) {
+      // LiveKit counts a picture as seen, and has it sent, until an element
+      // let go of it. One on another page of the call never had an element.
+      const { track } = publication;
+      if (track?.attachedElements.length === 0) track.detach(track.attach());
       publication.setVideoQuality(
         mode === "small" ? quality.LOW : quality.HIGH,
       );
+    }
   };
   const receiveAll = () => {
     for (const person of room?.remoteParticipants.values() ?? []) {
