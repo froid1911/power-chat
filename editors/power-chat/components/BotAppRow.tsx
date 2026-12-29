@@ -268,6 +268,8 @@ function Inside(props: RowProps & { id: string }) {
   const change = `Change what it reads in ${name}`;
   const choose = `Choose what it may change in ${name}`;
   const cannot = busy || !isOpen;
+  // With nothing to tick, its app alone decides what it shows.
+  const hasChoice = app.kind === "VAULT" || types.length > 0;
   // There it is what helps, and stands with the reason.
   const isUpThere = trouble === "GONE" || trouble === "SHUT";
   const remove = (
@@ -287,14 +289,16 @@ function Inside(props: RowProps & { id: string }) {
       <Part
         title="What it reads"
         button={
-          <GhostButton
-            className={SMALL}
-            aria-label={change}
-            disabled={cannot}
-            onClick={onChange}
-          >
-            Change
-          </GhostButton>
+          hasChoice && (
+            <GhostButton
+              className={SMALL}
+              aria-label={change}
+              disabled={cannot}
+              onClick={onChange}
+            >
+              Change
+            </GhostButton>
+          )
         }
       >
         <Words>{readsOf(app)}</Words>
