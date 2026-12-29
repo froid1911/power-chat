@@ -5,6 +5,7 @@
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import {
+  allOf,
   type AppDrive,
   type AppLine,
   type AppsDeps,
@@ -22,6 +23,7 @@ import { CHANGE_MODES, type ChangeMode, modeOf } from "./change-modes.js";
 import type { BotDeps } from "./deps.js";
 import { readersOf } from "./engine.js";
 import { refused } from "./input.js";
+import { onceEach } from "../core/once.js";
 import {
   appNameOf,
   isClosedType,
@@ -50,6 +52,10 @@ const MAX_TOPIC = 200;
 const MOST_NAMED = 20;
 /** So long, what members are told of an app isn't read again. */
 const SHOWN_FOR_MS = 30_000;
+/** What an app is called whose drive isn't there, or didn't answer. */
+const GONE = "A drive that is gone";
+const AWAY = "An app that can't be reached now";
+const NOTHING_IN: ReadonlyMap<string, number> = new Map();
 
 const noApp = () =>
   refused(
@@ -65,7 +71,8 @@ function typesFor(
   isOn: (type: string) => boolean,
 ) {
   // An app without any documents yet can be connected all the same.
-  const own = ownOf(here, { editor })?.types.filter(isKnownType) ?? [];
+  // Later ones stay off, so all that it says it has is there to tick now.
+  const own = ownOf(here, { editor })?.types ?? [];
   const all = new Set([...knownTypesOf(editor), ...own, ...counts.keys()]);
   return [...all]
     .filter((type) => !isClosedType(type, isCleaned(here, type)))
@@ -109,6 +116,28 @@ const ownOf = (
     ({ editors, tools }) =>
       editor !== null && editors.includes(editor) && tools.length > 0,
   ) ?? null;
+
+/** A channel where a bot answers, with the people who read it. */
+type Room = { channelId: string; readers: ReturnType<typeof readersOf> };
+
+/** The channels where not everybody may read a drive, with who may not. */
+async function closedAmong(
+  rooms: readonly Room[],
+  mayRead: (id: string) => Promise<boolean>,
+) {
+  const all = rooms.flatMap(({ readers }) => readers.map(({ id }) => id));
+  const people = [...new Set(all)];
+  const may = await mapped(people, mayRead);
+  const shut = new Set(people.filter((_, at) => !may[at]));
+  return rooms.flatMap(({ channelId, readers }) => {
+    const names = readers
+      .filter(({ id }) => shut.has(id))
+      .map(({ name }) => name);
+    if (names.length === 0) return [];
+    const more = Math.max(0, names.length - MOST_NAMED);
+    return [{ channelId, people: names.slice(0, MOST_NAMED), more }];
+  });
+}
 
 /**
  * What a bot does in other apps it does with the rights of whoever runs it.
@@ -209,29 +238,49 @@ export class AppSettings {
   /** The apps of a bot, as an administrator sees them. */
   async list(row: BotRow, by: By, channelIds: readonly string[]) {
     const rows = await appsOf(await this.deps.db(), [row.id]);
-    return mapped(rows, (line) => this.shown(row, line, by, channelIds));
+    // Who reads which channel is the same for all of them.
+    const rooms = channelIds.map((channelId) => ({
+      channelId,
+      readers: readersOf(by.state, channelId),
+    }));
+    return mapped(rows, (line) => this.shown(row, line, by.actor, rooms));
   }
 
   private async shown(
     bot: BotRow,
     row: BotAppRow,
-    { state, actor }: By,
-    channelIds: readonly string[],
+    actor: string,
+    rooms: readonly Room[],
   ) {
     const { drive_id: driveId, kind, added_at, added_by_name } = row;
-    const drive = await this.orNothing(this.apps.drive(driveId), null);
-    const [open, mine] = drive
-      ? await mapped([bot.owner, actor], (id) => this.apps.mayRead(driveId, id))
-      : [false, false];
-    const line = lineOf(row, drive?.name ?? "A drive that is gone");
-    const counts = new Map(
-      drive && mine
-        ? await this.orNothing(this.apps.typesIn(driveId), new Map())
-        : [],
+    // Undefined when it could not be looked at: then it may still be there.
+    const found = await this.orNothing<AppDrive | null | undefined>(
+      this.apps.drive(driveId),
+      undefined,
     );
+    const drive = found ?? null;
+    // Asked once each for this one look, and forgotten with it: whoever
+    // loses access has lost it at the next.
+    const mayRead = onceEach((id) => this.apps.mayRead(driveId, id));
+    const typesIn = onceEach((id) => this.apps.typesIn(id));
+    const [open, mine, isForAll] = drive
+      ? await Promise.all([
+          mayRead(bot.owner),
+          mayRead(actor),
+          this.apps.mayRead(driveId, null),
+        ])
+      : [false, false, false];
+    const line = lineOf(row, drive?.name ?? (found === null ? GONE : AWAY));
+    const [lying, changes, closedIn] = await Promise.all([
+      drive && mine ? this.orNothing(typesIn(driveId), NOTHING_IN) : NOTHING_IN,
+      drive && mine
+        ? this.orNothing(this.changesOf(drive, line, typesIn), [])
+        : [],
+      open && !isForAll ? closedAmong(rooms, mayRead) : [],
+    ]);
+    const counts = new Map(lying);
     // One that is ticked and has nothing in the drive now stays ticked.
     for (const type of line.types) if (!counts.has(type)) counts.set(type, 0);
-    const closed = drive && open ? await this.closedTo(driveId, state) : [];
     const { here } = this;
     return {
       driveId,
@@ -244,6 +293,7 @@ export class AppSettings {
       ),
       kind,
       open,
+      gone: found === undefined ? null : found === null,
       // Even what a topic is called is for those who can open the vault.
       topics: mine ? line.topics : line.topics && [],
       types:
@@ -258,37 +308,23 @@ export class AppSettings {
       known:
         kind === "VAULT" ||
         line.types.every((type) => isKnownType(type) || isCleaned(here, type)),
-      closedIn: channelIds.flatMap((channelId) => {
-        const people = readersOf(state, channelId)
-          .filter(({ id }) => closed.includes(id))
-          .map(({ name }) => name);
-        return people.length === 0
-          ? []
-          : [
-              {
-                channelId,
-                people: people.slice(0, MOST_NAMED),
-                more: Math.max(0, people.length - MOST_NAMED),
-              },
-            ];
-      }),
-      changes:
-        drive && mine
-          ? await this.orNothing(this.changesOf(drive, line), [])
-          : [],
+      closedIn,
+      changes,
       addedAt: added_at,
       addedByName: added_by_name,
     };
   }
 
   /** What the app lets bots change, as it is set for one. */
-  private async changesOf({ id, editor }: AppDrive, line: AppLine) {
+  private async changesOf(
+    { id, editor }: AppDrive,
+    line: AppLine,
+    typesIn = (driveId: string) => this.apps.typesIn(driveId),
+  ) {
     // A part of a vault is only for reading: see app-offers.ts.
     if (line.topics !== null) return [];
     const types =
-      line.kind === "VAULT"
-        ? await this.apps.typesIn(id)
-        : new Set<string>(line.types);
+      line.kind === "VAULT" ? await typesIn(id) : new Set<string>(line.types);
     return assistantsFor(this.here, editor, types)
       .flatMap(({ changes = [] }) => changes)
       .map((change) => {
@@ -342,21 +378,12 @@ export class AppSettings {
     if (!(await setAppChanges(db, before, changes))) throw noApp();
   }
 
-  /** The members who can't open a drive. */
-  private async closedTo(
-    driveId: string,
-    { members }: By["state"],
-  ): Promise<string[]> {
-    if (await this.apps.mayRead(driveId, null)) return [];
-    const may = await mapped(members, ({ id }) =>
-      this.apps.mayRead(driveId, id),
-    );
-    return members.filter((_, at) => !may[at]).map(({ id }) => id);
-  }
-
-  /** What could be connected, with what is in it. */
-  async choices(row: BotRow, { actor }: By) {
-    const drives = await this.apps.drives();
+  /** What could be connected, or only one of them, with what is in it. */
+  async choices(row: BotRow, { actor }: By, only?: string) {
+    const drives =
+      only === undefined
+        ? await this.apps.drives()
+        : [await this.apps.drive(only)].filter((drive) => drive !== null);
     const open = await mapped(drives, (drive) =>
       this.bothRead(drive, row, actor),
     );
@@ -413,11 +440,9 @@ export class AppSettings {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  private async bothRead(drive: AppDrive, row: BotRow, actor: string) {
-    return (
-      (await this.apps.mayRead(drive.id, actor)) &&
-      (await this.apps.mayRead(drive.id, row.owner))
-    );
+  private bothRead({ id }: AppDrive, row: BotRow, actor: string) {
+    const both = [...new Set([actor, row.owner])];
+    return allOf(both, (one) => this.apps.mayRead(id, one));
   }
 
   /** Connects a drive, or changes what is read of it. */

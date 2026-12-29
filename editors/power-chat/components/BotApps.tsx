@@ -1,97 +1,73 @@
 /** The apps next to the chat that a bot reads, such as a knowledge vault. */
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { Bot, BotApp, BotAppChoice, BotAppType } from "../lib/api.js";
-import { maySay } from "../lib/bot-changes.js";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import type { BotApp, BotAppChoice, BotAppType } from "../lib/api.js";
+import { type BotAppsBook, needALook } from "../lib/bot-apps.js";
 import { goesTo } from "../lib/bots.js";
 import { useChatEvents } from "../lib/chat.js";
 import { useBotFaces } from "../lib/profiles.js";
 import { BotAppChanges } from "./BotAppChanges.js";
+import { AppHeads, AppRow, AppSign, WaitingRow } from "./BotAppRow.js";
 import { type BotPageProps, Card, Notice } from "./bot-parts.js";
-import { BriefcaseIcon, FolderIcon, LayersIcon } from "./icons.js";
-import {
-  Confirm,
-  countOf,
-  Heading,
-  listed,
-  Note,
-  useHeld,
-} from "./settings-parts.js";
-import { ChannelName, focusIt } from "./webhook-parts.js";
+import { AlertIcon, PlusIcon } from "./icons.js";
+import { countOf, Heading, Note, useHeld } from "./settings-parts.js";
+import { focusIt } from "./webhook-parts.js";
 import { GhostButton, inputClass, PrimaryButton } from "./ui.js";
 
 /** At most this many for one bot, as the server has it. */
 export const MAX_APPS = 20;
-/** People are named up to here, more only counted. */
-const NAMED = 3;
 /** From here on, finding one takes a search. */
 const MANY_TOPICS = 8;
 /** What someone changes elsewhere comes in one go. */
 const GATHER_MS = 400;
-
-/** Who can ask about an app that isn't for everyone in a channel. */
-const directly = ({ directAskers, ownerName }: Bot): string =>
-  directAskers === "EVERYONE"
-    ? "Whoever can open it may ask the bot directly."
-    : directAskers === "PEOPLE"
-      ? "The people who may message the bot can ask it directly, if they can open it."
-      : `${ownerName} can ask the bot directly.`;
+/** Its channels, or who is in them. */
+const UPDATED = "SERVER_UPDATED";
 
 /** Choosing another one, or what it reads or may change in one of them. */
 type Opened = "NEW" | { driveId: string; changes?: boolean };
 type Reads = { topics: string[] | null; types: string[] | null };
 
-export function BotApps(props: BotPageProps) {
+export function BotApps(
+  given: BotPageProps & {
+    book: BotAppsBook;
+    /** Goes to where its channels are chosen. */
+    onChannels: () => void;
+  },
+) {
+  const { book, onChannels, ...props } = given;
   const { me, api, serverId, run, busy, bot } = props;
   const face = useBotFaces().get(bot.memberId);
-  const [apps, setApps] = useState<BotApp[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { watch, read } = book;
+  const { apps, failed } = useSyncExternalStore(watch, read, read);
   const [open, setOpen] = useState<Opened | null>(null);
+  /** The rows that are open, by their drives. */
+  const [rows, setRows] = useState<ReadonlySet<string>>(new Set());
   /** The one just changed: the keyboard goes on there. */
   const [last, setLast] = useState<string | null>(null);
-  /** Counts what is changed here: a slower answer can't undo it. */
-  const changes = useRef(0);
   const { id } = bot;
-  const load = useCallback(async () => {
-    const before = changes.current;
-    const all = await api.botApps(serverId, me.id, id);
-    setApps((now) => (before === changes.current || !now ? all : now));
-  }, [api, serverId, me.id, id]);
-  const loadFirst = useCallback(() => {
-    void run(load).then((ok) => setFailed(!ok));
-  }, [run, load]);
-  useEffect(loadFirst, [loadFirst]);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   useChatEvents((event) => {
-    // Its channels, or who is in them.
-    if (event.kind !== "SERVER_UPDATED") return;
+    if (event.kind !== UPDATED) return;
     clearTimeout(timer.current);
-    timer.current = setTimeout(
-      () => void load().catch(() => undefined),
-      GATHER_MS,
-    );
+    timer.current = setTimeout(() => void book.look(true), GATHER_MS);
   });
   const change = (work: () => Promise<BotApp[]>) =>
-    run(async () => {
-      changes.current++;
-      setApps(await work().finally(() => changes.current++));
-    });
-
-  if (!apps)
-    return failed && !busy ? (
-      <GhostButton onClick={loadFirst}>Try again</GhostButton>
-    ) : (
-      <Note>Loading…</Note>
-    );
+    run(() => book.change(work));
   const close = (driveId: string | null) => {
     setLast(driveId);
+    if (driveId !== null) setRows((now) => new Set(now).add(driveId));
     setOpen(null);
   };
-  const changing =
-    open !== null &&
-    open !== "NEW" &&
-    open.changes &&
-    apps.find(({ driveId }) => driveId === open.driveId);
+  const { driveId: one = null, changes = false } =
+    open === null || open === "NEW" ? {} : open;
+  const changing = changes && apps?.find(({ driveId }) => driveId === one);
   if (changing)
     return (
       <BotAppChanges
@@ -102,68 +78,89 @@ export function BotApps(props: BotPageProps) {
         onSave={(modes) =>
           void change(() =>
             api.setBotAppChanges(serverId, me.id, id, changing.driveId, modes),
-          ).then((ok) => ok && close(changing.driveId))
+          ).then((ok) => ok && close(one))
         }
-        onCancel={() => close(changing.driveId)}
+        onCancel={() => close(one)}
       />
     );
-  if (open)
+  if (open && apps)
     return (
       <AppChooser
         {...props}
         connected={apps}
-        driveId={open === "NEW" ? null : open.driveId}
+        driveId={one}
         company={goesTo(bot, face)}
         onSave={(driveId, reads) =>
           void change(() =>
             api.setBotApp(serverId, me.id, id, driveId, reads),
           ).then((ok) => ok && close(driveId))
         }
-        onCancel={() => close(open === "NEW" ? null : open.driveId)}
+        onCancel={() => close(one)}
       />
     );
   return (
     <AppList
       {...props}
       apps={apps}
+      failed={failed}
+      rows={rows}
       last={last}
+      onToggle={(driveId) => setRows((now) => toggled(now, driveId))}
       onOpen={setOpen}
       onRemove={(driveId) =>
         void change(() => api.removeBotApp(serverId, me.id, id, driveId))
       }
+      onAgain={() => void book.look(true)}
+      onChannels={onChannels}
     />
   );
 }
 
 /** Those it reads, or what connecting one is good for. */
-export function AppList({
-  apps,
-  last,
-  onOpen,
-  onRemove,
-  ...props
-}: BotPageProps & {
-  apps: BotApp[];
-  /** The one just changed: the keyboard goes on there. */
-  last: string | null;
-  onOpen: (what: Opened) => void;
-  onRemove: (driveId: string) => void;
-}) {
+export function AppList(
+  given: BotPageProps & {
+    /** Null until they are known. */
+    apps: BotApp[] | null;
+    failed: boolean;
+    /** The rows that are open, by their drives. */
+    rows: ReadonlySet<string>;
+    /** The one just changed: the keyboard goes on there. */
+    last: string | null;
+    onToggle: (driveId: string) => void;
+    onOpen: (what: Opened) => void;
+    onRemove: (driveId: string) => void;
+    onAgain: () => void;
+    onChannels: () => void;
+  },
+) {
+  const { apps, failed, rows, last, ...rest } = given;
+  const { onToggle, onOpen, onRemove, onAgain, onChannels, ...props } = rest;
   const { bot, busy, me } = props;
   const face = useBotFaces().get(bot.memberId);
   // It opens them with the rights of whoever runs it.
   const isMine = bot.owner === me.id;
-  return (
-    <section>
-      <Heading>Connected apps</Heading>
-      {!isMine && (
-        <Note>
-          The bot opens other apps with the rights of {bot.ownerName}, so only
-          they can let it do more there. You can let it do less, pause it, or
-          take it over: pause it and let it go on, and it has your rights.
-        </Note>
-      )}
-      {apps.length === 0 ? (
+  const connect = () => onOpen("NEW");
+  // Its names are known before the rest.
+  const names = bot.apps?.length ? bot.apps : [undefined];
+  const count = apps ? apps.length : (bot.apps?.length ?? 0);
+  const looks = apps && needALook(apps);
+  const changes = apps?.some((app) =>
+    app.changes?.some(({ mode }) => mode !== "OFF"),
+  )
+    ? "changes in them only what you let it"
+    : "changes nothing in them";
+  const rights = !isMine && (
+    <Note>
+      The bot opens other apps with the rights of {bot.ownerName}, so only they
+      can let it do more there. You can let it do less, pause it, or take it
+      over: pause it and let it go on, and it has your rights.
+    </Note>
+  );
+  if (apps?.length === 0)
+    return (
+      <section>
+        <Heading>Connected apps</Heading>
+        {rights}
         <div className="mt-2 rounded-xl border border-[var(--pc-line)] px-4 py-8 text-center">
           <p className="mx-auto mb-4 max-w-md text-[14.5px] text-balance text-[var(--pc-text-2)]">
             {bot.name} reads only this chat. Connect a knowledge vault or
@@ -171,209 +168,99 @@ export function AppList({
             come from.
           </p>
           {isMine && (
-            <PrimaryButton
-              className="pointer-coarse:min-h-11"
-              disabled={busy}
-              onClick={() => onOpen("NEW")}
-            >
+            <PrimaryButton className={TAP} disabled={busy} onClick={connect}>
               Connect an app
             </PrimaryButton>
           )}
         </div>
+      </section>
+    );
+  return (
+    <section>
+      {/* As high with the second line as without: nothing moves below it. */}
+      <div className="mb-2 flex min-h-11 items-center justify-between gap-3">
+        <div className="min-w-0">
+          <Heading>Connected apps</Heading>
+          {looks && <NeedALook words={looks} />}
+        </div>
+        {isMine && count > 0 && count < MAX_APPS && (
+          <GhostButton
+            className={CONNECT}
+            disabled={busy || !apps}
+            onClick={connect}
+          >
+            <PlusIcon size={16} /> Connect an app
+          </GhostButton>
+        )}
+      </div>
+      {!apps && failed ? (
+        <Failed onAgain={onAgain} />
       ) : (
         <>
-          <Note>
-            It reads these apps for its answers, and{" "}
-            {apps.some(({ changes }) => changes?.some((c) => c.mode !== "OFF"))
-              ? "changes in them only what you let it."
-              : "changes nothing in them."}{" "}
-            What it reads goes to {goesTo(bot, face)}. It can open what{" "}
-            {bot.ownerName} can open.
-          </Note>
-          <ul className="mb-3 divide-y divide-[var(--pc-line)] rounded-xl border border-[var(--pc-line)]">
-            {apps.map((app) => (
-              <Line
-                key={app.driveId}
-                {...props}
-                app={app}
-                focused={app.driveId === last}
-                onChange={() => onOpen({ driveId: app.driveId })}
-                onChanges={() =>
-                  onOpen({ driveId: app.driveId, changes: true })
-                }
-                onRemove={() => onRemove(app.driveId)}
-              />
-            ))}
+          <AppHeads />
+          <ul aria-busy={!apps} className={LIST}>
+            {apps
+              ? apps.map((app) => (
+                  <AppRow
+                    key={app.driveId}
+                    {...props}
+                    app={app}
+                    isMine={isMine}
+                    open={rows.has(app.driveId)}
+                    focused={app.driveId === last}
+                    onToggle={() => onToggle(app.driveId)}
+                    onChange={() => onOpen({ driveId: app.driveId })}
+                    onChanges={() =>
+                      onOpen({ driveId: app.driveId, changes: true })
+                    }
+                    onRemove={() => onRemove(app.driveId)}
+                    onAgain={onAgain}
+                    onChannels={onChannels}
+                  />
+                ))
+              : names.map((name, at) => <WaitingRow key={at} name={name} />)}
           </ul>
-          {apps.length >= MAX_APPS ? (
-            <Note>It reads {MAX_APPS} apps, and can't read more.</Note>
-          ) : (
-            isMine && (
-              <GhostButton
-                className="bg-[var(--pc-raised)] text-[var(--pc-text)] pointer-coarse:min-h-11"
-                disabled={busy}
-                onClick={() => onOpen("NEW")}
-              >
-                Connect another app
-              </GhostButton>
-            )
-          )}
+          {!apps && <Loading />}
         </>
+      )}
+      {rights}
+      {apps && (
+        <Note>
+          It reads these apps for its answers, and {changes}. What it reads goes
+          to {goesTo(bot, face)}. It can open what {bot.ownerName} can open.
+        </Note>
+      )}
+      {count >= MAX_APPS && (
+        <Note>It reads {MAX_APPS} apps, and can't read more.</Note>
       )}
     </section>
   );
 }
 
-function AppIcon({ app }: { app: Pick<BotApp, "kind" | "known"> }) {
-  const Icon =
-    app.kind === "VAULT" ? LayersIcon : app.known ? BriefcaseIcon : FolderIcon;
-  return (
-    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--pc-raised)] text-[var(--pc-text-2)]">
-      <Icon size={18} />
-    </span>
-  );
-}
+const TAP = "max-md:min-h-11! pointer-coarse:min-h-11!";
+const CONNECT = `flex shrink-0 items-center gap-1.5 bg-[var(--pc-raised)] px-3! text-[var(--pc-text)] ${TAP}`;
+const LIST =
+  "mb-3 divide-y divide-[var(--pc-line)] rounded-xl border border-[var(--pc-line)]";
 
-/** What it reads in an app, in words. */
-export function readsOf({ kind, topics, types }: BotApp): string {
-  if (kind === "VAULT")
-    return topics?.length
-      ? `Reads only notes about ${listed(topics)}`
-      : "Reads everything";
-  // Only an app with tools of its own can be connected like that.
-  if (types.length === 0) return "Reads what its app shows it";
-  const on = types.filter((type) => type.on);
-  if (on.length === 0) return "Reads nothing yet";
-  return on.length === types.length
-    ? `Reads everything: ${listed(on.map(({ name }) => name))}`
-    : `Reads ${listed(on.map(({ name }) => name))}`;
-}
-
-const peopleOf = (people: readonly string[], more: number): string => {
-  const named = people.slice(0, NAMED);
-  const rest = people.length - named.length + more;
-  if (named.length === 0) return countOf(rest, "more member");
-  return listed(rest > 0 ? [...named, `${rest} more`] : named);
-};
-
-function Line({
-  app,
-  bot,
-  state,
-  busy,
-  focused,
-  onChange,
-  onChanges,
-  onRemove,
-}: BotPageProps & {
-  app: BotApp;
-  focused: boolean;
-  onChange: () => void;
-  onChanges: () => void;
-  onRemove: () => void;
-}) {
-  const notes = app.types.flatMap(({ on, note }) => (on && note ? [note] : []));
-  return (
-    <li className="px-3 py-3 text-[14px]">
-      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-        <AppIcon app={app} />
-        <div className="min-w-0 flex-1 basis-40">
-          <p
-            ref={focused ? focusIt : undefined}
-            tabIndex={-1}
-            className="font-medium break-words outline-none!"
-          >
-            {app.name}
-          </p>
-          <p className="text-[12.5px] text-[var(--pc-text-3)]">{app.appName}</p>
-          <p className="mt-1 text-[13px] break-words text-[var(--pc-text-2)]">
-            {readsOf(app)}
-          </p>
-          {[...new Set(notes)].map((note) => (
-            <p key={note} className="text-[12.5px] text-[var(--pc-text-3)]">
-              {note}
-            </p>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-1 max-md:w-full! max-md:pl-12!">
-          <GhostButton
-            className="px-2.5! py-1.5! max-md:-ml-2.5! pointer-coarse:min-h-11"
-            aria-label={`Change what it reads in ${app.name}`}
-            disabled={busy || !app.open}
-            onClick={onChange}
-          >
-            Change
-          </GhostButton>
-          <Confirm
-            label="Disconnect"
-            describe={`Disconnect ${app.name}`}
-            className="px-2.5! py-1.5! pointer-coarse:min-h-11"
-            question={`${bot.name} no longer finds anything in ${app.name}. The app itself stays as it is.`}
-            confirm="Disconnect"
-            busy={busy}
-            onConfirm={onRemove}
-          />
-        </div>
-      </div>
-      {!!app.changes?.length && (
-        <div className="mt-2.5 ml-12 flex flex-wrap items-start gap-x-3 gap-y-1 border-t border-[var(--pc-line)] pt-2.5">
-          <div className="min-w-0 flex-1 basis-40 text-[13px]">
-            <p className="font-medium">What it may change</p>
-            {maySay(app).map((words) => (
-              <p key={words} className="break-words text-[var(--pc-text-2)]">
-                {words}
-              </p>
-            ))}
-          </div>
-          <GhostButton
-            className="px-2.5! py-1.5! max-md:-ml-2.5! pointer-coarse:min-h-11"
-            aria-label={`Choose what it may change in ${app.name}`}
-            disabled={busy || !app.open}
-            onClick={onChanges}
-          >
-            Choose
-          </GhostButton>
-        </div>
-      )}
-      {(!app.open || app.closedIn.length > 0) && (
-        <div className="mt-2.5 -mb-1">
-          {!app.open && (
-            <Notice warns>
-              {bot.ownerName} can't open {app.name} any more, so the bot can't
-              read it either. It works again once {bot.ownerName} has access, or
-              when someone with access takes the bot over.
-            </Notice>
-          )}
-          {app.open && app.closedIn.length > 0 && (
-            <Notice warns>
-              <p>
-                The bot uses {app.name} in a channel only if everybody there can
-                open it. Not yet in:
-              </p>
-              <ul className="mt-1 space-y-1">
-                {app.closedIn.map(({ channelId, people, more }) => (
-                  <li key={channelId}>
-                    <span className="inline-flex max-w-full align-bottom font-medium">
-                      <ChannelName state={state} id={channelId} />
-                    </span>
-                    <span className="block text-[12.5px] break-words text-[var(--pc-text-2)]">
-                      {peopleOf(people, more)} can't open it
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              {bot.directAskers !== "NOBODY" && (
-                <p className="mt-1.5 text-[12.5px] text-[var(--pc-text-2)]">
-                  {directly(bot)}
-                </p>
-              )}
-            </Notice>
-          )}
-        </div>
-      )}
-    </li>
-  );
-}
+const NeedALook = ({ words }: { words: string }) => (
+  <p className="flex items-center gap-1.5 text-[13px] leading-4 text-[var(--pc-amber)]">
+    <AlertIcon size={14} className="shrink-0" />
+    {words}
+  </p>
+);
+const Loading = () => (
+  <p role="status" className="sr-only">
+    Loading…
+  </p>
+);
+const Failed = ({ onAgain }: { onAgain: () => void }) => (
+  <>
+    <Note>The apps couldn't be loaded.</Note>
+    <GhostButton className={TAP} onClick={onAgain}>
+      Try again
+    </GhostButton>
+  </>
+);
 
 /** Which app, and what in it. */
 function AppChooser({
@@ -400,10 +287,16 @@ function AppChooser({
   const [failed, setFailed] = useState(false);
   const [wanted, setWanted] = useState(driveId);
   const load = useCallback(() => {
-    void run(async () =>
-      setChoices(await api.botAppChoices(serverId, me.id, bot.id)),
-    ).then((ok) => setFailed(!ok));
-  }, [run, api, serverId, me.id, bot.id]);
+    void run(async () => {
+      const [server, by] = [serverId, me.id];
+      if (driveId === null) {
+        setChoices(await api.botAppChoices(server, by, bot.id));
+        return;
+      }
+      const one = await api.botAppChoice(server, by, bot.id, driveId);
+      setChoices(one ? [one] : []);
+    }).then((ok) => setFailed(!ok));
+  }, [run, api, serverId, me.id, bot.id, driveId]);
   useEffect(load, [load]);
   const now = connected.find((app) => app.driveId === driveId);
   const free = choices?.filter(
@@ -454,7 +347,7 @@ function AppChooser({
                 onChoose={() => setWanted(app.driveId)}
               >
                 <span className="flex items-start gap-3">
-                  <AppIcon app={app} />
+                  <AppSign app={app} size={32} />
                   <span className="min-w-0">
                     <span className="block text-[14px] font-medium break-words">
                       {app.name}

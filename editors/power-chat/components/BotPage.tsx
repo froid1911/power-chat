@@ -1,6 +1,7 @@
 /** One bot: what it is, where it works, its AI, its limits, and a try. */
 import type { Called } from "../lib/bot-names.js";
 import { useEffect, useRef, useState } from "react";
+import { useBotAppsBook } from "../lib/bot-apps.js";
 import { computerTrouble, openStep } from "../lib/bots.js";
 import { useRoomy } from "../lib/narrow.js";
 import {
@@ -80,6 +81,11 @@ export function BotPage({
     void change(() => api.pauseBot(serverId, me.id, bot.id, paused));
   const step = openStep(bot);
   const goTo = (next: BotTab) => leave(() => onTab(next));
+  const toChannels = () => goTo("channels");
+  const isApps = tab === "apps";
+  // Asked for from here on: they are there once their tab is pressed.
+  const looks = { on: readsApps, shown: isApps };
+  const book = useBotAppsBook(api, serverId, me.id, bot, looks);
   const computer = bot.ai?.computer;
   const trouble = computerTrouble(bot);
   /** What helps, where something keeps it from working. */
@@ -233,7 +239,9 @@ export function BotPage({
               <BotAbout {...props} services={services} onDelete={onDelete} />
             )}
             {tab === "channels" && <BotChannels {...props} />}
-            {tab === "apps" && <BotApps {...props} />}
+            {isApps && (
+              <BotApps {...props} book={book} onChannels={toChannels} />
+            )}
             {tab === "ai" && (
               <BotAi
                 {...props}

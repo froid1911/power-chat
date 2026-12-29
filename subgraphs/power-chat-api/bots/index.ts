@@ -962,6 +962,13 @@ export class Bots {
     return this.apps.choices(row, by);
   }
 
+  /** One of them, without going through all the others; null where it isn't one. */
+  async appChoice(by: By, botId: string, driveId: string) {
+    this.assertOn();
+    const row = await this.own(await this.deps.db(), by.serverId, botId);
+    return (await this.apps.choices(row, by, driveId)).at(0) ?? null;
+  }
+
   async setApp(
     by: By,
     botId: string,

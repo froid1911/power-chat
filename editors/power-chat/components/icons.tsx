@@ -246,6 +246,10 @@ export const MapIcon = make(
 export const OpposedIcon = make(
   <path d="M3 12h7M7 8.5l3.5 3.5L7 15.5M21 12h-7M17 8.5 13.5 12l3.5 3.5" />,
 );
+/** Something that needs a look. */
+export const AlertIcon = make(
+  <path d="M12 4 2.8 19.5h18.4zM12 10v4.2M12 16.9v.1" />,
+);
 export const BriefcaseIcon = make(
   <>
     <rect x="3" y="7.5" width="18" height="12.5" rx="2" />

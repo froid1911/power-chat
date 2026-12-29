@@ -4,7 +4,7 @@
  * what of it a bot gets.
  */
 import type { PHDocument } from "document-model";
-import type { AppDrive, AppsDeps } from "./apps.js";
+import { type AppDrive, type AppsDeps, mapped } from "./apps.js";
 
 type Page = { results: PHDocument[]; next?: () => Promise<Page> };
 type Node = { id: string; kind: string; documentType?: string };
@@ -12,11 +12,15 @@ type Node = { id: string; kind: string; documentType?: string };
 export type AppSource = {
   read: {
     get(id: string): Promise<PHDocument>;
-    find(search: {
-      type?: string;
-      parentId?: string;
-      ids?: string[];
-    }): Promise<Page>;
+    find(
+      search: {
+        type?: string;
+        parentId?: string;
+        ids?: string[];
+      },
+      /** Which parts of the documents are read; without it all of them. */
+      view?: { scopes: string[] },
+    ): Promise<Page>;
     drives: {
       listNodes(
         driveId: string,
@@ -59,6 +63,15 @@ const VAULT_SUBGRAPH = "knowledge-graph";
 /** The Switchboard's own, which reads any document. */
 const ALL_DOCUMENTS = "r";
 const NODES_A_PAGE = 100;
+const CHAT = "powerchat/chat-server";
+const CHAT_APP = "power-chat";
+/** What a document is, and nothing of what is in it. */
+const OUTSIDE = ["document"];
+/**
+ * For all that only asks what is there: to look into a drive, the Switchboard
+ * reads every document in it, and nobody here needs their contents.
+ */
+const FROM_OUTSIDE = { scopes: OUTSIDE };
 /** An app that doesn't answer keeps nobody waiting for longer. */
 const PATIENCE_MS = 20_000;
 
@@ -90,14 +103,23 @@ const asDrive = ({ header }: PHDocument): AppDrive => ({
 
 export function appsOn(source: AppSource): AppsDeps {
   const { read } = source;
+  let asking: Promise<string | undefined> | undefined;
+  /** Asked once for all drives that are looked at together. */
+  const archiveId = () =>
+    (asking ??= source.archiveId().finally(() => {
+      asking = undefined;
+    }));
   /** The chats' own drives: a bot reads those by its list of channels. */
-  const isChats = async ({ header: { id, meta } }: PHDocument) =>
+  const isChats = async ({ header: { id, meta } }: PHDocument) => {
     // One that nobody has opened yet has no chat in it.
-    meta?.preferredEditor === "power-chat" ||
-    id === (await source.archiveId()) ||
-    (await read.find({ type: "powerchat/chat-server", parentId: id })).results
-      .length > 0;
-  const documentsIn = async (driveId: string) => {
+    if (meta?.preferredEditor === CHAT_APP) return true;
+    const [archive, chats] = await Promise.all([
+      archiveId(),
+      read.find({ type: CHAT, parentId: id }, FROM_OUTSIDE),
+    ]);
+    return id === archive || chats.results.length > 0;
+  };
+  const listedIn = async (driveId: string) => {
     const types = new Map<string, string>();
     let cursor: string | undefined = "";
     while (cursor !== undefined) {
@@ -111,18 +133,27 @@ export function appsOn(source: AppSource): AppsDeps {
       }
       cursor = page.nextCursor;
     }
-    // A reactor drive lists only what was added to it as a file. An app that
-    // links its documents to the drive itself, as Masthead does, has them in
-    // it all the same.
-    const [drive] = (
-      await read.find({ type: REACTOR_DRIVE, ids: [driveId] })
-    ).results.filter(({ header }) => header.id === driveId);
-    if (drive) {
-      for (const { header } of await all(
-        await read.find({ parentId: driveId }),
-      ))
-        types.set(header.id, header.documentType);
-    }
+    return types;
+  };
+  /**
+   * A reactor drive lists only what was added to it as a file. An app that
+   * links its documents to the drive itself, as Masthead does, has them in
+   * it all the same.
+   */
+  const linkedTo = async (driveId: string) => {
+    const { results } = await read.find(
+      { type: REACTOR_DRIVE, ids: [driveId] },
+      FROM_OUTSIDE,
+    );
+    if (!results.some(({ header }) => header.id === driveId)) return [];
+    return all(await read.find({ parentId: driveId }, FROM_OUTSIDE));
+  };
+  const documentsIn = async (driveId: string) => {
+    const [types, linked] = await Promise.all([
+      listedIn(driveId),
+      linkedTo(driveId),
+    ]);
+    for (const { header } of linked) types.set(header.id, header.documentType);
     return types;
   };
   const ask: AppsDeps["ask"] = async (owner, subgraph, query, values = {}) => {
@@ -151,18 +182,19 @@ export function appsOn(source: AppSource): AppsDeps {
     ask,
     async drives() {
       const found = await Promise.all(
-        DRIVES.map(async (type) => all(await read.find({ type }))),
+        DRIVES.map(async (type) =>
+          all(await read.find({ type }, FROM_OUTSIDE)),
+        ),
       );
-      const drives: AppDrive[] = [];
-      for (const document of found.flat()) {
-        if (!(await isChats(document))) drives.push(asDrive(document));
-      }
-      return drives;
+      const drives = await mapped(found.flat(), async (document) =>
+        (await isChats(document)) ? null : asDrive(document),
+      );
+      return drives.filter((drive) => drive !== null);
     },
     async drive(id) {
       // Not `get`: that fails alike for what is gone and what can't be read.
       const found = await Promise.all(
-        DRIVES.map((type) => read.find({ type, ids: [id] })),
+        DRIVES.map((type) => read.find({ type, ids: [id] }, FROM_OUTSIDE)),
       );
       const document = found
         .flatMap(({ results }) => results)

@@ -3,9 +3,17 @@ import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing
 import type { PHDocument } from "document-model";
 import { expect, it, onTestFinished } from "vitest";
 import { type AppSource, appsOn } from "./app-source.js";
+import { ASSISTANTS } from "./assistants.js";
 import { standIn } from "./stand-in.js";
 import { fillApps } from "./stand-in-apps.js";
-import { addRun, appsOf, type BotsDB, runsOf, setUpBots } from "./store.js";
+import {
+  addRun,
+  appsOf,
+  type BotsDB,
+  putApp,
+  runsOf,
+  setUpBots,
+} from "./store.js";
 
 async function ready() {
   const chat = await standIn();
@@ -256,6 +264,87 @@ it("names an app as it calls itself, with its kinds ticked before there are any"
   expect(await chat.set("yard-1", set)).toMatchObject([
     { appName: "Issueyard", known: true },
   ]);
+});
+
+const [TIME, TIME_NAME] = ["time-tracking", "Time Tracking"];
+const [SHEETS, TEAM] = ["timesheet", "timetracking-workspace"].map(
+  (kind) => `powerhouse/${kind}`,
+);
+const [HOURS, HOURS_TOOL, OBJECT] = ["Hours.", "time_hours", "object"];
+const [LONG_AGO, NOTHING_SET, NONE] = ["2026-12-01T10:00:00.000Z", "{}", "[]"];
+const [ANN, SALES, RECORDS] = ["ann", "sales-1", "RECORDS"] as const;
+const TICK_ONE = "Tick at least one kind";
+const KINDS = ["Team, projects and clients", "Timesheets"];
+
+/** Time Tracking as it tells of itself, with a space that has nothing in it. */
+function withTimeTracking({ apps }: Awaited<ReturnType<typeof ready>>) {
+  const all = globalThis as Record<symbol, unknown>;
+  onTestFinished(() => void delete all[ASSISTANTS]);
+  const parameters = { type: OBJECT, properties: {} };
+  const run = () => Promise.resolve({ text: HOURS, documents: [] });
+  const does = { description: HOURS, parameters, reads: true, run };
+  const about = { name: TIME_NAME, about: HOURS, instructions: HOURS };
+  const clean = () => Promise.resolve([]);
+  const has = { version: 1, editors: [TIME], types: [SHEETS, TEAM], clean };
+  const tools = [{ name: HOURS_TOOL, ...does }];
+  all[ASSISTANTS] = new Map([[TIME, { ...about, ...has, tools }]]);
+  return apps.add({ id: TIME, name: TIME_NAME, editor: TIME });
+}
+const recordOf = (type: string) => {
+  return { id: type, type, name: type, changedAt: LONG_AGO, state: {} };
+};
+type Kinds = { types: Array<{ name: string; on: boolean }> };
+const kindsOf = ({ types }: Kinds) =>
+  Object.fromEntries(types.map(({ name, on }) => [name, on]));
+const NOTHING_ON = Object.fromEntries(KINDS.map((name) => [name, false]));
+
+it("lets an app's kinds be ticked before there are any, and ticks none itself", async () => {
+  const chat = await ready();
+  const space = withTimeTracking(chat);
+  const { bots, id, by } = chat;
+  const choice = await bots.appChoice(by(ANN), id, TIME);
+  expect(choice).toMatchObject({ appName: TIME_NAME, known: true });
+  expect(kindsOf(choice!)).toEqual(NOTHING_ON);
+  // Without a tick it isn't connected, only to read nothing for ever.
+  await expect(chat.set(TIME)).rejects.toThrow(TICK_ONE);
+  await expect(chat.set(TIME, { types: [] })).rejects.toThrow(TICK_ONE);
+
+  await chat.set(TIME, { types: [SHEETS] });
+  space.records.push(recordOf(SHEETS), recordOf(TEAM));
+  const [app] = await bots.appsOf(by(ANN), id);
+  const ticked = app.types.filter(({ on }) => on);
+  expect(ticked).toMatchObject([{ type: SHEETS, count: 1 }]);
+});
+
+it("shows what could be ticked in an app that reads nothing yet", async () => {
+  const chat = await ready();
+  const space = withTimeTracking(chat);
+  const { bots, id, by } = chat;
+  // As one was connected while its space was empty.
+  await putApp(chat.db, {
+    ...{ bot_id: id, drive_id: TIME, kind: RECORDS, topics: null },
+    ...{ types: NONE, changes: NOTHING_SET },
+    ...{ added_at: LONG_AGO, added_by_name: ANN },
+  });
+  const seen = async () => kindsOf((await bots.appsOf(by(ANN), id))[0]);
+  expect(await seen()).toEqual(NOTHING_ON);
+  // Nor is it read once there is something: that is for somebody to tick.
+  space.records.push(recordOf(SHEETS), recordOf(TEAM));
+  expect(await seen()).toEqual(NOTHING_ON);
+});
+
+it("tells a drive that is gone from one that can't be looked at", async () => {
+  const chat = await ready();
+  const { bots, id, by, apps } = chat;
+  await chat.set(SALES);
+  const isGone = async () => (await bots.appsOf(by(ANN), id))[0].gone;
+  expect(await isGone()).toBe(false);
+  const { drive } = apps.deps;
+  apps.deps.drive = () => Promise.reject(new Error());
+  expect(await isGone()).toBeNull();
+  apps.deps.drive = drive;
+  apps.drives.delete(SALES);
+  expect(await isGone()).toBe(true);
 });
 
 it("goes on with the tables of a server without apps", async () => {

@@ -9,6 +9,9 @@ import {
   PowerChatBotChange,
 } from "../schema.js";
 
+const ONE_CHOICE =
+  "One of powerChatBotAppChoices, without waiting for all the others. Null for a drive that isn't one of them. For the chat's administrators.";
+
 export const botAppEntries = (schema: Schema): Entries => [
   schema.query("powerChatBotApps", {
     description:
@@ -41,6 +44,21 @@ export const botAppEntries = (schema: Schema): Entries => [
     resolve: async ({ args, request, subgraph }) => {
       const by = await subgraph.botCallers.botKeeper(request, args);
       return subgraph.bots.appChoices(by, args.botId);
+    },
+  }),
+
+  schema.query("powerChatBotAppChoice", {
+    description: ONE_CHOICE,
+    args: {
+      serverId: ph.String({ required: true }),
+      userId: ph.String({ required: true }),
+      botId: ph.String({ required: true }),
+      driveId: ph.String({ required: true }),
+    },
+    type: ph.ref(PowerChatBotAppChoice),
+    resolve: async ({ args, request, subgraph }) => {
+      const by = await subgraph.botCallers.botKeeper(request, args);
+      return subgraph.bots.appChoice(by, args.botId, args.driveId);
     },
   }),
 

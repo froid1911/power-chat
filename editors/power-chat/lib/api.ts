@@ -670,6 +670,8 @@ export type BotApp = {
   kind: BotAppKind;
   /** Whether the bot's owner may open it now; else the bot can't read it. */
   open: boolean;
+  /** Whether its drive is there no more; null when it gave no answer. An older server doesn't say. */
+  gone?: boolean | null;
   /** Of a vault: only notes with one of these; null for everything. */
   topics: string[] | null;
   types: BotAppType[];
@@ -993,6 +995,9 @@ const COMPUTER =
 const BOT_APP =
   "driveId name appName kind open topics types { type name count on note } known closedIn { channelId people more } addedAt addedByName";
 const BOT_APP_CHANGES = " changes { name label about careful mode }";
+const BOT_APP_CHOICE =
+  "driveId name appName kind known about topics { name count } types { type name count on note }";
+const ONE_CHOICE = "powerChatBotAppChoice";
 const BOT_FACE =
   "id name color picture purpose examples owner ownerName awake awayWhy mayAsk directMessages channelIds quietChannelIds textsGoTo";
 const BOT_WORK =
@@ -2363,9 +2368,11 @@ export class ChatApi {
   private get hasTasks(): boolean {
     return withBotTasks.has(this.graphqlBase);
   }
-  private get appFields(): string {
+  /** Asks for apps, also with what only newer servers tell of them. */
+  private withAppFields<T>(ask: (fields: string) => Promise<T>): Promise<T> {
     const changes = withBotChanges.has(this.graphqlBase);
-    return `${BOT_APP}${changes ? BOT_APP_CHANGES : ""}`;
+    const fields = `${BOT_APP}${changes ? BOT_APP_CHANGES : ""}`;
+    return this.withNewer(" gone", (gone) => ask(`${fields}${gone}`));
   }
   private get botFields(): string {
     return this.botFieldsWith(this.linksComputers ? BOT_COMPUTER : "");
@@ -2776,9 +2783,11 @@ export class ChatApi {
     userId: string,
     botId: string,
   ): Promise<BotApp[]> {
-    const data = await this.call<{ powerChatBotApps: BotApp[] }>(
-      `query($serverId:String!,$userId:String!,$botId:String!){ powerChatBotApps(serverId:$serverId,userId:$userId,botId:$botId){ ${this.appFields} } }`,
-      { serverId, userId, botId },
+    const data = await this.withAppFields((fields) =>
+      this.call<{ powerChatBotApps: BotApp[] }>(
+        `query($serverId:String!,$userId:String!,$botId:String!){ powerChatBotApps(serverId:$serverId,userId:$userId,botId:$botId){ ${fields} } }`,
+        { serverId, userId, botId },
+      ),
     );
     return data.powerChatBotApps;
   }
@@ -2790,10 +2799,33 @@ export class ChatApi {
     botId: string,
   ): Promise<BotAppChoice[]> {
     const data = await this.call<{ powerChatBotAppChoices: BotAppChoice[] }>(
-      `query($serverId:String!,$userId:String!,$botId:String!){ powerChatBotAppChoices(serverId:$serverId,userId:$userId,botId:$botId){ driveId name appName kind known about topics { name count } types { type name count on note } } }`,
+      `query($serverId:String!,$userId:String!,$botId:String!){ powerChatBotAppChoices(serverId:$serverId,userId:$userId,botId:$botId){ ${BOT_APP_CHOICE} } }`,
       { serverId, userId, botId },
     );
     return data.powerChatBotAppChoices;
+  }
+
+  /** One of them. An older server only tells them all, which takes longer. */
+  async botAppChoice(
+    serverId: string,
+    userId: string,
+    botId: string,
+    driveId: string,
+  ): Promise<BotAppChoice | null> {
+    const isIt = (choice: BotAppChoice) => choice.driveId === driveId;
+    return this.withNewer(ONE_CHOICE, async (one) => {
+      if (!one) {
+        const all = await this.botAppChoices(serverId, userId, botId);
+        return all.find(isIt) ?? null;
+      }
+      const data = await this.call<{
+        powerChatBotAppChoice: BotAppChoice | null;
+      }>(
+        `query($serverId:String!,$userId:String!,$botId:String!,$driveId:String!){ ${one}(serverId:$serverId,userId:$userId,botId:$botId,driveId:$driveId){ ${BOT_APP_CHOICE} } }`,
+        { serverId, userId, botId, driveId },
+      );
+      return data.powerChatBotAppChoice;
+    });
   }
 
   /** Lets it read an app, or other things in one it reads. */
@@ -2804,9 +2836,11 @@ export class ChatApi {
     driveId: string,
     reads: { topics: string[] | null; types: string[] | null },
   ): Promise<BotApp[]> {
-    const data = await this.call<{ powerChatSetBotApp: BotApp[] }>(
-      `mutation($serverId:String!,$userId:String!,$botId:String!,$driveId:String!,$topics:[String!],$types:[String!]){ powerChatSetBotApp(serverId:$serverId,userId:$userId,botId:$botId,driveId:$driveId,topics:$topics,types:$types){ ${this.appFields} } }`,
-      { serverId, userId, botId, driveId, ...reads },
+    const data = await this.withAppFields((fields) =>
+      this.call<{ powerChatSetBotApp: BotApp[] }>(
+        `mutation($serverId:String!,$userId:String!,$botId:String!,$driveId:String!,$topics:[String!],$types:[String!]){ powerChatSetBotApp(serverId:$serverId,userId:$userId,botId:$botId,driveId:$driveId,topics:$topics,types:$types){ ${fields} } }`,
+        { serverId, userId, botId, driveId, ...reads },
+      ),
     );
     return data.powerChatSetBotApp;
   }
@@ -2817,9 +2851,11 @@ export class ChatApi {
     botId: string,
     driveId: string,
   ): Promise<BotApp[]> {
-    const data = await this.call<{ powerChatRemoveBotApp: BotApp[] }>(
-      `mutation($serverId:String!,$userId:String!,$botId:String!,$driveId:String!){ powerChatRemoveBotApp(serverId:$serverId,userId:$userId,botId:$botId,driveId:$driveId){ ${this.appFields} } }`,
-      { serverId, userId, botId, driveId },
+    const data = await this.withAppFields((fields) =>
+      this.call<{ powerChatRemoveBotApp: BotApp[] }>(
+        `mutation($serverId:String!,$userId:String!,$botId:String!,$driveId:String!){ powerChatRemoveBotApp(serverId:$serverId,userId:$userId,botId:$botId,driveId:$driveId){ ${fields} } }`,
+        { serverId, userId, botId, driveId },
+      ),
     );
     return data.powerChatRemoveBotApp;
   }
@@ -2832,9 +2868,11 @@ export class ChatApi {
     driveId: string,
     changes: Array<Pick<BotAppChange, "name" | "mode">>,
   ): Promise<BotApp[]> {
-    const data = await this.call<{ powerChatSetBotAppChanges: BotApp[] }>(
-      `mutation($serverId:String!,$userId:String!,$botId:String!,$driveId:String!,$changes:[PowerChatBotAppChangeInput!]!){ powerChatSetBotAppChanges(serverId:$serverId,userId:$userId,botId:$botId,driveId:$driveId,changes:$changes){ ${this.appFields} } }`,
-      { serverId, userId, botId, driveId, changes },
+    const data = await this.withAppFields((fields) =>
+      this.call<{ powerChatSetBotAppChanges: BotApp[] }>(
+        `mutation($serverId:String!,$userId:String!,$botId:String!,$driveId:String!,$changes:[PowerChatBotAppChangeInput!]!){ powerChatSetBotAppChanges(serverId:$serverId,userId:$userId,botId:$botId,driveId:$driveId,changes:$changes){ ${fields} } }`,
+        { serverId, userId, botId, driveId, changes },
+      ),
     );
     return data.powerChatSetBotAppChanges;
   }

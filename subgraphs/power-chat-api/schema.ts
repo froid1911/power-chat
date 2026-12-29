@@ -744,6 +744,8 @@ export const PowerChatBotApp = ph.object("PowerChatBotApp", {
     kind: ph.ref(PowerChatBotAppKind, { required: true }),
     /** Whether the bot's owner can read it now. Without that, the bot can't. */
     open: ph.Boolean({ required: true }),
+    /** Whether its drive isn't there any more; null when that couldn't be looked up. */
+    gone: ph.Boolean(),
     /** Of a vault, only what has one of these; null for everything. Empty where the caller can't open it. */
     topics: ph.list(ph.String({ required: true })),
     types: ph.list(ph.ref(PowerChatBotAppType, { required: true }), {

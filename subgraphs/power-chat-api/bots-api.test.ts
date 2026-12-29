@@ -405,6 +405,7 @@ const jobIn = (team: string, botId: string, more = {}) => ({
   ...more,
 });
 
+const IN_VAULT = "vault-1";
 const callsFor = ({ team }: World, botId: string) =>
   [
     ["powerChatBots", {}],
@@ -434,6 +435,7 @@ const callsFor = ({ team }: World, botId: string) =>
     ["powerChatSetBotComputer", { botId, computerId: "c", offerId: "chatgpt" }],
     ["powerChatBotApps", { botId }],
     ["powerChatBotAppChoices", { botId }],
+    ["powerChatBotAppChoice", { botId, driveId: IN_VAULT }],
     ["powerChatSetBotApp", { botId, driveId: "vault-1" }],
     ["powerChatRemoveBotApp", { botId, driveId: "vault-1" }],
     [

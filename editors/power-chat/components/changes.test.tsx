@@ -263,6 +263,7 @@ describe("the card", () => {
   });
 });
 
+const [CONNECT, STRANGER] = ["Connect an app", "ada"];
 describe("what a bot may change", () => {
   const offered = { name: "add", label: "Add a source", about: "Puts it in." };
   const vault: BotApp = {
@@ -284,9 +285,14 @@ describe("what a bot may change", () => {
       <AppList
         {...({ bot, busy: false, me: { id: viewer } } as BotPageProps)}
         apps={[app]}
+        failed={false}
+        rows={new Set([app.driveId])}
         last={null}
+        onToggle={nothing}
         onOpen={nothing}
         onRemove={nothing}
+        onAgain={nothing}
+        onChannels={nothing}
       />,
     );
 
@@ -325,10 +331,10 @@ describe("what a bot may change", () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Save</);
   });
 
-  it("lets only whoever runs the bot connect another app", () => {
-    expect(list(vault)).toContain("Connect another app");
-    const html = list(vault, "ada");
-    expect(html).not.toContain("Connect another app");
+  it("lets only whoever runs the bot connect an app", () => {
+    expect(list(vault)).toContain(CONNECT);
+    const html = list(vault, STRANGER);
+    expect(html).not.toContain(CONNECT);
     expect(html).toContain("only they can let it do more there");
     expect(html).toContain("Disconnect");
   });

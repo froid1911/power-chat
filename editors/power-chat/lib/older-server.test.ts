@@ -429,3 +429,60 @@ it("hides channel picture controls only on servers without the query", async () 
   );
   expect(asked).toHaveLength(1);
 });
+
+const [ME, BOT, DRIVE] = ["0xme", "1", "v"];
+const EVERYTHING = { topics: null, types: null };
+const APP = { driveId: DRIVE, name: DRIVE, open: true };
+const CHANGE = { name: DRIVE, mode: `ASK` } as const;
+const [GONE, ALL_CHOICES, ONE_CHOICE] = [
+  "gone",
+  "powerChatBotAppChoices(",
+  "powerChatBotAppChoice(",
+];
+const OLD_APPS = "https://no-gone.example/graphql";
+it("doesn't say whether an app is gone, and does all the same with it", async () => {
+  const old = new ChatApi(OLD_APPS, ME);
+  serve(GONE, { powerChatBotApps: [APP] });
+  expect(await old.botApps(`s1`, ME, BOT)).toEqual([APP]);
+  expect(asked).toHaveLength(2);
+  // From then on it isn't asked for what it doesn't know.
+  serve(GONE, { powerChatBotApps: [APP] });
+  await old.botApps(`s1`, ME, BOT);
+  serve(GONE, { powerChatSetBotApp: [APP] });
+  const set = await old.setBotApp(`s1`, ME, BOT, DRIVE, EVERYTHING);
+  expect(set).toEqual([APP]);
+  serve(GONE, { powerChatSetBotAppChanges: [APP] });
+  await old.setBotAppChanges(`s1`, ME, BOT, DRIVE, [CHANGE]);
+  serve(GONE, { powerChatRemoveBotApp: [] });
+  expect(await old.removeBotApp(`s1`, ME, BOT, DRIVE)).toEqual([]);
+  expect(asked).toHaveLength(1);
+  expect(asked.join()).not.toContain(GONE);
+});
+
+const OLD_CHOICES = "https://no-choice.example/graphql";
+const UNKNOWN = `Cannot query field "powerChatBotAppChoice" on type "Query". Did you mean "powerChatBotAppChoices"?`;
+it("tells all apps where only one is asked for", async () => {
+  const old = new ChatApi(OLD_CHOICES, ME);
+  const queries: string[] = [];
+  const other = { ...APP, driveId: BOT };
+  const errors = [{ message: UNKNOWN }];
+  const data = { powerChatBotAppChoices: [other, APP] };
+  vi.stubGlobal(`fetch`, (_url: string, { body }: { body: string }) => {
+    const { query } = JSON.parse(body) as { query: string };
+    queries.push(query);
+    const isNew = query.includes(ONE_CHOICE);
+    return Promise.resolve(Response.json(isNew ? { errors } : { data }));
+  });
+  expect(await old.botAppChoice(`s1`, ME, BOT, DRIVE)).toEqual(APP);
+  expect(await old.botAppChoice(`s1`, ME, BOT, GONE)).toBeNull();
+  expect(queries.map((query) => query.includes(ALL_CHOICES))).toEqual([
+    false,
+    true,
+    true,
+  ]);
+  // A newer one is asked for that one only.
+  serve(null, { powerChatBotAppChoice: APP });
+  expect(await api.botAppChoice(`s1`, ME, BOT, DRIVE)).toEqual(APP);
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toContain(ONE_CHOICE);
+});
