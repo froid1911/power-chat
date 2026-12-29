@@ -11,12 +11,12 @@ import { useChatDriveBadge } from "./lib/unread.js";
 
 // Outside every component: Connect shows none of ours for a closed drive.
 watchForBan();
-// Connect asks every drive for news every two seconds: slower for those nobody looks at.
+// Connect asks every drive for news every two seconds: on a phone slower for those nobody looks at.
 paceSyncLater();
 
 /** Document editor module for the "powerhouse/document-drive" document type */
 export const PowerChat: EditorModule = {
-  // Connect loads every package's app on every page; this one only for those who use it.
+  // Connect loads every package's app on every page; on a phone this one only for those who use it.
   Component: lazyWhenOpened("power-chat", () => import("./editor.js")),
   documentTypes: ["powerhouse/document-drive"],
   config: {

@@ -10,6 +10,7 @@ function page(tapped: boolean | undefined, kept: Record<string, string> = {}) {
   let now = 1_000_000_000_000;
   return {
     kept,
+    phone: () => true,
     later: (ms: number) => void (now += ms),
     tapped: () => tapped,
     store: () => ({
@@ -30,6 +31,14 @@ it("doesn't load the app in Connect's idle time for somebody who never opened it
   const load = loader();
   expect(lazyWhenOpened("chat", load, page(false)).preload()).toBeUndefined();
   expect(load).not.toHaveBeenCalled();
+});
+
+it("loads it ahead for everybody on a computer, as before", async () => {
+  const load = loader();
+  const computer = { ...page(false), phone: () => false };
+  await expect(
+    lazyWhenOpened("chat", load, computer).preload(),
+  ).resolves.toEqual({ default: App });
 });
 
 it("loads it when somebody has just clicked or tapped", async () => {
@@ -71,6 +80,7 @@ it("loads it as before in a browser that can't tell a tap", async () => {
 
 it("still works where the storage is closed", async () => {
   const closed = {
+    phone: () => true,
     tapped: () => true,
     store: (): never => {
       throw new Error("denied");

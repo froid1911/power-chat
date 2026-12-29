@@ -1,5 +1,5 @@
 /**
- * An app that Connect loads ahead only for the people who use it.
+ * An app that Connect loads ahead, on a phone only for the people who use it.
  *
  * Connect fetches and runs the app of every installed package on every page,
  * in its idle time (`useEditorPreloader`): with nine packages that is 290
@@ -20,11 +20,14 @@ import {
   lazy,
   useState,
 } from "react";
+import { onPhone } from "./on-phone.js";
 
 /** Somebody who didn't open the app for this long no longer gets it ahead. */
 export const USED_MS = 14 * 24 * 60 * 60_000;
 
 type Page = {
+  /** On a computer the app comes ahead for everybody, as Connect wants it. */
+  phone: () => boolean;
   /** Whether somebody has just clicked or tapped; undefined where the browser can't tell. */
   tapped: () => boolean | undefined;
   store: () => Pick<Storage, "getItem" | "setItem"> | undefined;
@@ -32,6 +35,7 @@ type Page = {
 };
 
 const browser: Page = {
+  phone: onPhone,
   tapped: () => globalThis.navigator?.userActivation?.isActive,
   store: () => globalThis.localStorage,
   now: () => Date.now(),
@@ -87,7 +91,9 @@ export function lazyWhenOpened<T extends ComponentType<any>>(
   const preload = (): Promise<unknown> | undefined => {
     if (loaded) return undefined;
     // A browser that can't tell a tap is treated as before: it loads.
-    return usedLately() || page.tapped() !== false ? fetched() : undefined;
+    return !page.phone() || usedLately() || page.tapped() !== false
+      ? fetched()
+      : undefined;
   };
   return Object.assign(App, { preload });
 }
