@@ -68,7 +68,8 @@ export async function work(
   const { file } = job;
   const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
   const kind = kindOf(head);
-  if (kind === "video" && !file.type.startsWith("audio/")) {
+  // Four letters are all that tells an old film, and a text may have them, too.
+  if (kind === "video" && !file.type.startsWith("audio/") && !isText(head)) {
     return video(job, watch);
   }
   if (kind === "heif-film") return { as: "asks" };

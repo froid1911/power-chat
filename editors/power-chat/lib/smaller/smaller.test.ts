@@ -66,6 +66,14 @@ describe("the worker", () => {
     ).toBe("other");
   });
 
+  it("takes no text for a video because of one word in it", async () => {
+    const text = "The free seats are at the back.";
+    expect(await asOf(fileOf("notes", "", text))).toBe("other");
+    // An old film without "ftyp" is still one.
+    const film = new TextEncoder().encode("\0\0\0\x08wide\0\0\0\0mdat");
+    expect(await asOf(fileOf("film", "", film))).toBe("asks");
+  });
+
   it("cleans a picture whose name and type say something else", async () => {
     const gif = new Uint8Array([
       ...new TextEncoder().encode("GIF89a"),
