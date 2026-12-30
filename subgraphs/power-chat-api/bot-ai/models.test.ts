@@ -149,6 +149,23 @@ describe("OpenRouter's models", () => {
     Object.assign(all, answers);
     expect(await listModels("OPENROUTER", null, fetch)).toHaveLength(7);
   });
+
+  it("a list that lacks who keeps nothing is kept for a minute only", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const all: Answers = { [MODELS]: answers[MODELS] };
+    const { fetch, asked } = web(all);
+    const first = async () =>
+      (await listModels("OPENROUTER", null, fetch))[0].keepsNothing;
+    expect(await first()).toBeNull();
+    Object.assign(all, answers);
+    expect(await first()).toBeNull();
+    expect(asked).toHaveLength(2);
+    vi.advanceTimersByTime(60_000);
+    expect(await first()).toBe(true);
+    vi.advanceTimersByTime(60_000);
+    await first();
+    expect(asked).toHaveLength(3);
+  });
 });
 
 describe("a service's own models", () => {
@@ -205,6 +222,21 @@ describe("a service's own models", () => {
     expect(models.map(({ id }) => id)).toEqual(["gpt-6-luna", "gpt-7-sol"]);
     expect(models[0].readsPdfs).toBe(true);
     expect(models[1].perAnswerUsd).toBeNull();
+  });
+
+  it("know what they read a minute after the public list was away", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const all: Answers = {
+      "https://api.openai.com/v1/models": () =>
+        Response.json({ data: [{ id: "gpt-6-luna", created: 5 }] }),
+    };
+    const { fetch } = web(all);
+    const [before] = await listModels("OPENAI", KEY, fetch);
+    expect(before.readsPdfs).toBe(false);
+    Object.assign(all, answers);
+    vi.advanceTimersByTime(60_000);
+    const [after] = await listModels("OPENAI", KEY, fetch);
+    expect(after.readsPdfs).toBe(true);
   });
 
   it("Google and xAI, in their own shapes", async () => {

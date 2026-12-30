@@ -43,7 +43,7 @@ export type Catalog = ReadonlyMap<string, Listed>;
 
 const HOUR = 3_600_000;
 /** After a failure: not again with every question, nor only in an hour. */
-const SOON = 60_000;
+export const SOON = 60_000;
 
 type Kept = {
   at: number;

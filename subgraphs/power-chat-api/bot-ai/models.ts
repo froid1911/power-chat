@@ -9,6 +9,7 @@ import {
   findListed,
   type Listed,
   plainName,
+  SOON,
 } from "./catalog.js";
 import { type OwnModel, ownList } from "./own-list.js";
 import { asList, asObject, asText, OPENROUTER, SERVICES } from "./providers.js";
@@ -62,7 +63,7 @@ const FOR_OTHER_THINGS =
 
 const HOUR = 3_600_000;
 
-type Lists = Map<string, { at: number; models: Promise<BotModel[]> }>;
+type Lists = Map<string, { until: number; models: Promise<BotModel[]> }>;
 /** One for each way to fetch, so that tests don't share theirs. */
 const kept = new WeakMap<typeof fetch, Lists>();
 
@@ -81,23 +82,28 @@ export function listModels(
       : `${provider} ${createHash("sha256")
           .update(key ?? "")
           .digest("hex")}`;
-  for (const [other, { at }] of mine) {
-    if (Date.now() - at >= HOUR) mine.delete(other);
+  for (const [other, { until }] of mine) {
+    if (Date.now() >= until) mine.delete(other);
   }
   const known = mine.get(whose);
   if (known) return known.models;
-  const models = load(provider, key, request);
-  mine.set(whose, { at: Date.now(), models });
+  const models = load(provider, key, request).then((list) => {
+    if (!list.isWhole) fresh.until = Date.now() + SOON;
+    return list.models;
+  });
+  const fresh = { until: Date.now() + HOUR, models };
+  mine.set(whose, fresh);
   // A failure isn't kept.
   models.catch(() => mine.delete(whose));
   return models;
 }
 
+/** Not whole: something about the models couldn't be looked up. */
 async function load(
   provider: KeyProvider,
   key: string | null,
   request: typeof fetch,
-): Promise<BotModel[]> {
+): Promise<{ models: BotModel[]; isWhole: boolean }> {
   if (provider === "OPENROUTER") {
     const [list, nothingKept] = await Promise.all([
       catalog(request),
@@ -105,7 +111,10 @@ async function load(
     ]);
     if (!list) throw new Error("OpenRouter can't be reached right now.");
     const models = [...list.values()].filter(fits).map(fromList);
-    return sorted(provider, models, nothingKept);
+    return {
+      models: sorted(provider, models, nothingKept),
+      isWhole: nothingKept !== null,
+    };
   }
   const { name } = SERVICES[provider];
   if (key === null) {
@@ -116,7 +125,10 @@ async function load(
     catalog(request),
   ]);
   if (!own.ok) throw new Error(own.message);
-  return sorted(provider, ownModels(provider, own.models, list), null);
+  return {
+    models: sorted(provider, ownModels(provider, own.models, list), null),
+    isWhole: list !== null,
+  };
 }
 
 /** Not for later, not for pictures, and not a name for something else. */
