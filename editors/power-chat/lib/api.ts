@@ -1354,20 +1354,24 @@ export class ChatApi {
     }
   }
 
-  /** A chat server's current state, read straight from Switchboard. */
-  async serverState(
+  /**
+   * What is in a document now, read straight from Switchboard: a chat server,
+   * or a document of another app. Null if whoever asks can't have it.
+   */
+  async documentState(
     id: string,
-  ): Promise<{ revision: number; global: unknown } | null> {
+  ): Promise<{ kind: string; revision: number; global: unknown } | null> {
     const { status, json } = await this.ask<{
       document?: {
         document?: {
+          documentType: string;
           revisionsList: Array<{ scope: string; revision: number }>;
           state: { global?: unknown };
         };
       };
     }>(
       `${this.graphqlBase}/r`,
-      "query($id:String!){ document(idOrSlug:$id){ document { revisionsList { scope revision } state } } }",
+      "query($id:String!){ document(idOrSlug:$id){ document { documentType revisionsList { scope revision } state } } }",
       { id },
     );
     if (!json) throw unreachable(status);
@@ -1375,7 +1379,7 @@ export class ChatApi {
     if (!doc?.state.global) return null;
     const revision =
       doc.revisionsList.find((r) => r.scope === "global")?.revision ?? 0;
-    return { revision, global: doc.state.global };
+    return { kind: doc.documentType, revision, global: doc.state.global };
   }
 
   async messages(args: {

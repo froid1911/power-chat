@@ -291,7 +291,7 @@ export function useUnread(source: ChatApi | null, serverId: string | null) {
   return { unread, markRead, bump };
 }
 
-const CHAT_SERVER = "powerchat/chat-server";
+export const CHAT_SERVER = "powerchat/chat-server";
 
 type DriveNode = { id: string; kind?: string; documentType?: string };
 

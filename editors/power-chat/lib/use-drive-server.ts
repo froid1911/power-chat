@@ -1,46 +1,124 @@
 /** The chat server of the drive that is open. */
-import { useDocumentsInSelectedDrive } from "@powerhousedao/reactor-browser";
+import {
+  getPHStore,
+  useDocumentSafe,
+  useDocumentsByIds,
+  useReactorClient,
+  useSelectedDriveSafe,
+} from "@powerhousedao/reactor-browser";
 import { ChatServer } from "document-models/chat-server";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ChatApi } from "./api.js";
+import {
+  nodeIn,
+  nodesOf,
+  readsOwnReactor,
+  servedDrive,
+} from "./served-drive.js";
 import { type ServerDoc, type ServerState } from "./server.js";
+import { CHAT_SERVER } from "./unread.js";
+
+const CLOSED =
+  "it isn't open to you. Ask someone who can edit this drive to let you in";
+const PENDING = "pending";
+const WAKES = [
+  [() => window, "online"],
+  [() => document, "visibilitychange"],
+] as const;
+
+const chatServers = (docs: unknown[]) =>
+  docs.filter((d): d is ServerDoc =>
+    ChatServer.utils.isDocumentOfType(d as ServerDoc),
+  );
+const oldest = (docs: unknown[]) =>
+  chatServers(docs).sort((a, b) =>
+    a.header.createdAtUtcIso.localeCompare(b.header.createdAtUtcIso),
+  )[0]?.header.id;
 
 /**
- * The chat server of the open drive: every drive is one server. Right after a
- * change, this reads the server's state straight from Switchboard, so it
- * doesn't wait for Connect's copy to catch up.
+ * Whether Connect's hooks read this document from the Switchboard, and hear
+ * there what changes (`from-server.ts`).
+ */
+const isLive = (driveId: string | undefined, serverId: string) =>
+  !!driveId &&
+  !!servedDrive(driveId) &&
+  !readsOwnReactor() &&
+  !!nodeIn(driveId, serverId);
+
+/**
+ * The chat server of the open drive: every drive is one server. The list in
+ * the drive says which document that is; no other one is loaded for it. Right
+ * after a change, this reads the state straight from Switchboard, so it never
+ * waits for a copy in Connect to catch up.
  */
 export function useDriveServer(api: ChatApi) {
-  const docs = useDocumentsInSelectedDrive();
+  const [drive] = useSelectedDriveSafe();
+  // Drawn anew when Connect gets another client: what it reads changes then.
+  useReactorClient();
+  const driveId = drive?.header.id;
   const [created, setCreated] = useState<string | null>(null);
   const [fresh, setFresh] = useState<{
     id: string;
     revision: number;
     state: ServerState;
   } | null>(null);
-  const doc = useMemo(
-    () =>
-      (docs ?? [])
-        .filter((d): d is ServerDoc => ChatServer.utils.isDocumentOfType(d))
-        .sort((a, b) =>
-          a.header.createdAtUtcIso.localeCompare(b.header.createdAtUtcIso),
-        )[0],
-    [docs],
+  const [failed, setFailed] = useState<{ id: string; why: string } | null>(
+    null,
   );
-  const id = doc?.header.id ?? created;
-  const refresh = useCallback(
+  const ids = useMemo(
+    () =>
+      nodesOf(drive)
+        .filter(({ documentType }) => documentType === CHAT_SERVER)
+        .map(({ id }) => id),
+    [drive],
+  );
+  // Nearly always there is one. Of several, only they say which is the oldest.
+  const several = useDocumentsByIds(ids.length > 1 ? ids : undefined);
+  const listed = oldest(several) ?? ids[0];
+  const id = listed ?? created;
+
+  // The page has at most an old copy of what stays on the Switchboard.
+  const isOld = !!driveId && !!servedDrive(driveId) && readsOwnReactor();
+  const held = useDocumentSafe(isOld ? null : listed);
+  const doc = chatServers(held.data ? [held.data] : [])[0];
+  const isComing = !!doc || held.status === PENDING;
+  const live = !!listed && isComing && isLive(driveId, listed);
+
+  const read = useCallback(
     async (serverId: string) => {
-      const latest = await api.serverState(serverId).catch(() => null);
-      if (latest) {
+      try {
+        const latest = await api.documentState(serverId);
+        setFailed(latest ? null : { id: serverId, why: CLOSED });
+        if (!latest) return;
         setFresh({
           id: serverId,
           revision: latest.revision,
           state: latest.global as ServerState,
         });
+      } catch (error) {
+        setFailed({ id: serverId, why: (error as Error).message });
       }
     },
     [api],
   );
+  const refresh = useCallback(
+    async (serverId: string) => {
+      const cache = isLive(driveId, serverId)
+        ? getPHStore()?.documentCache
+        : undefined;
+      // One question for all who ask at the same time.
+      const isThere = await cache?.get(serverId, true).then(
+        () => true,
+        () => false,
+      );
+      if (!isThere) await read(serverId);
+    },
+    [driveId, read],
+  );
+  useEffect(() => {
+    if (id && !live) void read(id);
+  }, [id, live, read]);
+
   let state: ServerState | undefined = doc?.state.global;
   if (
     fresh &&
@@ -49,12 +127,31 @@ export function useDriveServer(api: ChatApi) {
   ) {
     state = fresh.state;
   }
+  const problem = !state && failed?.id === id ? (failed?.why ?? null) : null;
+
+  // It started without a connection: it goes on by itself once there is one.
+  useEffect(() => {
+    if (!problem || !id) return;
+    const again = () => {
+      if (!document.hidden) void refresh(id);
+    };
+    for (const [on, wakes] of WAKES) on().addEventListener(wakes, again);
+    return () => {
+      for (const [on, wakes] of WAKES) on().removeEventListener(wakes, again);
+    };
+  }, [problem, id, refresh]);
+
   return {
     id,
     state,
-    hasDoc: !!doc,
+    hasDoc: !!listed,
+    /** Its changes come by themselves. */
+    live,
     setCreated,
     refresh,
-    loaded: docs !== undefined,
+    /** Whether it is known by now, or known to be missing. */
+    loaded: !listed || !!state || problem !== null,
+    /** Why there is nothing to show of a server that the drive has. */
+    problem,
   };
 }
