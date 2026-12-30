@@ -29,7 +29,10 @@ function render(): void {
   const live = phase === "connected" || phase === "reconnecting";
   bar?.remove();
   bar = null;
-  if (!live || !target || open.has(target.serverId)) return;
+  if (!live || !target || open.has(target.serverId)) {
+    choosing = false;
+    return;
+  }
 
   const { muted, deafened } = audioSettings.get();
   const off = muted || deafened;
