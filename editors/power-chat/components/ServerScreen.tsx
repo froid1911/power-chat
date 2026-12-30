@@ -290,6 +290,7 @@ export function ServerScreen({
   const openTalk = useCallback(
     (id: string | null) => {
       way.go({ talkId: id });
+      setJumpRequest(null);
       setNavOpen(false);
       setMobileMembers(false);
     },
@@ -557,6 +558,8 @@ export function ServerScreen({
 
   const selectChannel = (next: Channel) => {
     way.go({ channelId: next.id, talkId: null });
+    // One that is still under way was for the channel before.
+    setJumpRequest(null);
     setNavOpen(false);
   };
 
@@ -1094,6 +1097,7 @@ export function ServerScreen({
             }
             setAddingChannel(undefined);
             way.go({ channelId: id, talkId: null });
+            setJumpRequest(null);
             setNavOpen(false);
           }}
         />

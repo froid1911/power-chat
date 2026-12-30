@@ -30,6 +30,18 @@ it("shows or hides the members as their button says", () => {
   expect(SERVER).toContain("setMembersOpen(!membersInSight)");
 });
 
+it("forgets a jump once another channel or conversation is opened", () => {
+  // Else that one looks for a message it doesn't have.
+  for (const name of ["openTalk", "selectChannel"]) {
+    const body = new RegExp(`const ${name} = .*?\\n  (?:\\};|\\);)`, "s");
+    expect(body.exec(SERVER)?.[0]).toContain("setJumpRequest(null);");
+  }
+  // The channel first, which forgets the jump, and then the new one.
+  expect(SERVER).toMatch(
+    /const openMessage = .{0,150}selectChannel\(target\);.{0,150}setJumpRequest\(messageId\);/s,
+  );
+});
+
 it("searches again for the same words, in a channel and a conversation", () => {
   for (const file of [SERVER, TALKS]) {
     expect(file).toMatch(/onSearch=\{[^}]*setSearchRound\(\(n\) => n \+ 1\);/);
