@@ -6,21 +6,30 @@ import { isDark, themeFor, toTake } from "./page-theme.js";
 afterEach(() => vi.unstubAllGlobals());
 
 /** Reads any page as one that has these tables, and else is as it was written. */
-const readsPages = (tables: { set: object }[] = []) =>
+function readsPages(tables: { set: object }[] = []) {
+  const read: string[] = [];
   vi.stubGlobal(
     "DOMParser",
     class {
-      parseFromString = (html: string) => ({
-        querySelector: () => null,
-        querySelectorAll: () => tables,
-        documentElement: {
-          get outerHTML() {
-            return html + tables.map((one) => JSON.stringify(one)).join("");
+      parseFromString = (html: string) => {
+        read.push(html);
+        return {
+          querySelector: () => null,
+          querySelectorAll: () => tables,
+          documentElement: {
+            get outerHTML() {
+              return (
+                html.replace(/^<!doctype[^>]*>/i, "") +
+                tables.map((one) => JSON.stringify(one)).join("")
+              );
+            },
           },
-        },
-      });
+        };
+      };
     },
   );
+  return read;
+}
 
 const OURS = `<main class="pc-page"><h2>Hi</h2></main>`;
 
@@ -57,7 +66,7 @@ it("asks nothing from outside in its looks", () => {
 });
 
 it("takes its looks along in a file, on white paper too", async () => {
-  readsPages();
+  const read = readsPages();
   const taken = async (html: string, name = "a.html") =>
     (await toTake(new Blob([html], { type: "text/html" }), name)).text();
   const file = await taken(`<!DOCTYPE html>${OURS}`);
@@ -66,6 +75,14 @@ it("takes its looks along in a file, on white paper too", async () => {
   expect(file).toContain(PARTS);
   expect(file).toContain("color-scheme:light;--background:#ffffff");
   expect(file.endsWith(OURS)).toBe(true);
+  // Read as the chat reads it: the doctype decides where a table belongs.
+  expect(read).toEqual([`<!DOCTYPE html>${OURS}`]);
+  // One that is too heavy to be read keeps its code, and has one doctype too.
+  const heavy = `${OURS}${"<b>".repeat(500)}${"<p>".repeat(500)}`;
+  const kept = await taken(`<!DOCTYPE html>${heavy}`);
+  expect(kept.endsWith(heavy)).toBe(true);
+  expect(kept.match(/<!doctype/gi)).toHaveLength(1);
+  expect(read).toHaveLength(1);
   // All others are handed out as they are.
   expect(await taken("<p style='color:red'>x")).toBe("<p style='color:red'>x");
   expect(await taken(OURS, "a.txt")).toBe(OURS);

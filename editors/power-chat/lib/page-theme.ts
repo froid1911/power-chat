@@ -97,7 +97,9 @@ export const themeFor = (html: string): string =>
 /** The page with its cards and tables made ready, as the chat shows it. */
 function readied(html: string): string {
   // The chat doesn't show such a page either.
-  if (isSlowToRead(html)) return html;
+  if (isSlowToRead(html))
+    return html.replace(/^\uFEFF?\s*(?:<!doctype[^>]*>)?/i, "");
+  // With its doctype, without which a browser puts tables into paragraphs.
   const page = new DOMParser().parseFromString(html, "text/html");
   readyGroups(page);
   readyTables(page);
@@ -112,7 +114,6 @@ export async function toTake(page: Blob, name: string): Promise<Blob> {
   if (!/\.x?html?$/i.test(name)) return page;
   const html = await page.text();
   if (!hasParts(html)) return page;
-  const [start] = /^\uFEFF?\s*(?:<!doctype[^>]*>)?/i.exec(html) ?? [""];
   return new Blob(
     [
       '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
@@ -121,7 +122,7 @@ export async function toTake(page: Blob, name: string): Promise<Blob> {
       PARTS,
       worldFor(html),
       iconsFor(html),
-      readied(html.slice(start.length)),
+      readied(html),
     ],
     { type: page.type },
   );
