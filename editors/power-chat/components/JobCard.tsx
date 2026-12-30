@@ -31,11 +31,12 @@ export function JobCard({ id, title }: { id: string; title: string }) {
   const decide = async (yes: boolean) => {
     setBusy(yes ? "yes" : "no");
     setProblem(null);
+    // Before the answer: the job book may hear of it first.
+    answered.current = true;
     try {
-      const now = await api.decideBotJob(id, yes, zoneHere());
-      answered.current = true;
-      book.put(now);
+      book.put(await api.decideBotJob(id, yes, zoneHere()));
     } catch (error) {
+      answered.current = false;
       setProblem((error as Error).message);
       void book.refresh();
     } finally {
