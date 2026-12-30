@@ -335,6 +335,20 @@ function useChanges<T extends Record<string, string>>(now: T) {
   };
 }
 
+/**
+ * One emoji or a few letters. An emoji can be of many parts, and is another
+ * one without the last of them.
+ */
+function iconFrom(text: string): string {
+  if (text.length <= 4) return text;
+  let icon = "";
+  for (const { segment } of new Intl.Segmenter().segment(text)) {
+    if (icon && icon.length + segment.length > 4) break;
+    icon += segment;
+  }
+  return icon;
+}
+
 function General({
   state,
   me,
@@ -390,8 +404,7 @@ function General({
             <input
               className={`${inputClass} w-20 text-center text-[20px]`}
               value={iconEmoji}
-              maxLength={4}
-              onChange={(e) => change({ iconEmoji: e.target.value })}
+              onChange={(e) => change({ iconEmoji: iconFrom(e.target.value) })}
             />
           </Field>
           <div className="mb-4">

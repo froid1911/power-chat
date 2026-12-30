@@ -147,3 +147,26 @@ it("doesn't say Saved of a color that was picked afterwards", async () => {
   );
   expect(label()).toBe("Save changes");
 });
+
+it("takes any emoji whole as the icon, and few letters", () => {
+  const { page, type, value } = form("General");
+  const field = page.find((e) => e.props.label === "Icon emoji").props
+    .children as Drawn;
+  // A browser cuts what is typed or pasted at this, before anyone hears of it.
+  expect(field.props.maxLength).toBeUndefined();
+  for (const [typed, kept] of [
+    ["👩‍💻", "👩‍💻"],
+    ["🏴󠁧󠁢󠁳󠁣󠁴󠁿", "🏴󠁧󠁢󠁳󠁣󠁴󠁿"],
+    ["👩🏽‍❤️‍💋‍👨🏿", "👩🏽‍❤️‍💋‍👨🏿"],
+    ["👩‍💻👩‍💻", "👩‍💻"],
+    ["🚀🔥", "🚀🔥"],
+    ["🚀🔥⚡", "🚀🔥"],
+    ["🚀👩‍💻", "🚀"],
+    ["Team", "Team"],
+    ["Teams", "Team"],
+    ["", ""],
+  ]) {
+    type("Icon emoji", typed);
+    expect(value("Icon emoji")).toBe(kept);
+  }
+});
