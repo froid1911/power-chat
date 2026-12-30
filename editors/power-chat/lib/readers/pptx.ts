@@ -1032,8 +1032,10 @@ function groupOf(
   const place = childNamed(look, "xfrm");
   const inside = elementsOf(element);
   const found = boxOf(place, scale);
-  const said = fillIn(look, part, setting);
-  const fill = said === undefined ? group : said;
+  // Null is also a fill that can't be read: there, what is around it still counts.
+  const fill = childNamed(look, "noFill")
+    ? null
+    : (fillIn(look, part, setting) ?? group);
   if (!found) return shapesIn(inside, part, setting, scale, decor, fill);
   const { attributes: from } = childNamed(place, "chOff") ?? NOTHING;
   const { attributes: size } = childNamed(place, "chExt") ?? NOTHING;

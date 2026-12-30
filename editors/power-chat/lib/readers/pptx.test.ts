@@ -360,6 +360,29 @@ describe("slides", () => {
     expect(await fillOf(inGroup("<a:noFill/>", filled))).toBeNull();
   });
 
+  it("keep a colour in a group whose own fill can't be shown", async () => {
+    const style =
+      '<p:style><a:lnRef idx="0"/><a:fillRef idx="1"><a:schemeClr val="accent2"/></a:fillRef></p:style>';
+    const inGroup = (look: string, inside: string) =>
+      `<p:grpSp><p:nvGrpSpPr/><p:grpSpPr>${look}</p:grpSpPr>${inside}</p:grpSp>`;
+    const old = inGroup(
+      '<a:blipFill><a:blip r:embed="old"/></a:blipFill>',
+      shape({ look: `${HERE}<a:grpFill/>`, text: runs("x"), style }),
+    );
+    const fillOf = async (slide: string) =>
+      only(
+        await shapesOf(slide, {
+          links: [["old", "image", "../media/image1.emf"]],
+          parts: { "ppt/media/image1.emf": "old" },
+        }),
+      ).fill;
+    expect(await fillOf(old)).toEqual({ is: "colour", colour: "#c0504d" });
+    const red = '<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>';
+    expect(await fillOf(inGroup(red, old))).toEqual({
+      ...{ is: "colour", colour: "#ff0000" },
+    });
+  });
+
   it("mirror what is in a mirrored group, but not its text", async () => {
     const group = (attributes: string, ...inside: string[]) =>
       `<p:grpSp><p:nvGrpSpPr/><p:grpSpPr><a:xfrm ${attributes}><a:off x="1000000" y="1000000"/><a:ext cx="6000000" cy="4000000"/><a:chOff x="1000000" y="1000000"/><a:chExt cx="6000000" cy="4000000"/></a:xfrm></p:grpSpPr>${inside.join("")}</p:grpSp>`;
