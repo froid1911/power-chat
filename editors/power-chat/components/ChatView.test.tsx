@@ -19,6 +19,9 @@ vi.mock("@tanstack/react-router", async (real) => ({
 }));
 const now = vi.hoisted(() => ({
   view: {} as object,
+  loadLatest: vi.fn(),
+  follows: { current: true },
+  sent: vi.fn(),
   inHand: false,
   /** What "back" closes, the last one on top. */
   back: [] as Array<() => void>,
@@ -39,8 +42,11 @@ vi.mock("../lib/chat.js", async (real) => ({
     ...{ api: {}, serverId: "s", writer: "w", features: {}, works: {} },
     ...{ me: { id: "0x1", name: "Tom" }, rooms: {} },
   }),
-  useOutbox: () => ({}),
-  useChannel: () => ({ state: now.view }),
+  useOutbox: () => ({ send: now.sent }),
+  useChannel: (_id: string, follows: { current: boolean }) => {
+    now.follows = follows;
+    return { state: now.view, loadLatest: now.loadLatest };
+  },
   useTyping: () => [],
   useBotWork: () => [],
   useServicesIn: () => [],
@@ -112,4 +118,20 @@ it("has the line for bots at work before one works, without the dots", () => {
   const { props } = open().find(({ type }) => type === Composer);
   expect(props.works).toMatchObject({ type: BotWorkLine });
   expect(props.working).toBe(false);
+});
+
+it("goes to the end for a message sent now, not for one that waited for its files", () => {
+  Object.assign(now.view, { hasNewer: true });
+  const send = open().find(({ type }) => type === Composer).props.onSend as (
+    ...of: [string, object[], boolean]
+  ) => void;
+  now.follows.current = false;
+  send("look", [], true);
+  expect(now.sent).toHaveBeenCalledOnce();
+  expect(now.loadLatest).not.toHaveBeenCalled();
+  expect(now.follows.current).toBe(false);
+  send("look", [], false);
+  expect(now.sent).toHaveBeenCalledTimes(2);
+  expect(now.loadLatest).toHaveBeenCalledOnce();
+  expect(now.follows.current).toBe(true);
 });

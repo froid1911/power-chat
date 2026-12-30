@@ -180,7 +180,7 @@ describe("a message whose files are still on their way up", () => {
     expect(onSend).not.toHaveBeenCalled();
     now(done);
     layOut();
-    expect(onSend.mock.calls).toEqual([["look", [{ id: "a" }]]]);
+    expect(onSend.mock.calls).toEqual([["look", [{ id: "a" }], true]]);
     expect(field().value).toBe("");
   });
 
@@ -189,7 +189,18 @@ describe("a message whose files are still on their way up", () => {
     expect(sendButton().disabled).toBe(false);
     sendButton().onClick();
     now(done);
-    expect(onSend.mock.calls).toEqual([["", [{ id: "a" }]]]);
+    expect(onSend.mock.calls).toEqual([["", [{ id: "a" }], true]]);
+  });
+
+  it("says that it goes out late only if it waited", () => {
+    const { sendButton, enter, write } = start(done);
+    sendButton().onClick({});
+    write("look");
+    enter();
+    expect(onSend.mock.calls.map(([, , later]) => later as boolean)).toEqual([
+      false,
+      false,
+    ]);
   });
 
   it("waits for all of them", () => {

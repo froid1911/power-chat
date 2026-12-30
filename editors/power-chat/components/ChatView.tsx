@@ -690,7 +690,11 @@ export function ChatView({
     ],
   );
 
-  const send = (content: string, attachments: Attachment[] = []) => {
+  const send = (
+    content: string,
+    attachments: Attachment[] = [],
+    later = false,
+  ) => {
     const id = generateId();
     const reply = replyTo;
     const optimistic: ChatMessage = {
@@ -721,8 +725,11 @@ export function ChatView({
       attachments,
     };
     setReplyTo(null);
-    if (view.hasNewer) loadLatest();
-    stick.current = true;
+    // Whoever reads further up by then stays there.
+    if (!later) {
+      if (view.hasNewer) loadLatest();
+      stick.current = true;
+    }
     outbox.send(optimistic);
   };
 

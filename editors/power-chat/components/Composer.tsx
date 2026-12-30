@@ -62,7 +62,8 @@ export function Composer({
   disabledReason: string | null;
   replyTo: ChatMessage | null;
   onCancelReply: () => void;
-  onSend: (content: string, attachments: Attachment[]) => void;
+  /** `later`: it had waited for its files, and nobody pressed anything now. */
+  onSend: (content: string, attachments: Attachment[], later: boolean) => void;
   onTyping: () => void;
   typingNames: string[];
   /** Who an @mention can name here: everyone who can see the channel. */
@@ -228,12 +229,12 @@ export function Composer({
     replyId: replyTo?.id,
   };
 
-  const send = () => {
+  const send = (later = false) => {
     const content = emoticons.finish(text).trim();
     if (content.length > MAX) return;
     if (canGoLater) return setGoing(now);
     if (!canSend) return;
-    onSend(content, uploads?.take() ?? []);
+    onSend(content, uploads?.take() ?? [], later);
     setText("");
     setCaret(0);
     emoticons.done();
@@ -248,7 +249,7 @@ export function Composer({
       going.replyId === now.replyId;
     if (same && canGoLater) return;
     setGoing(null);
-    if (same && !failed) send();
+    if (same && !failed) send(true);
   });
 
   const withFiles = uploads?.enabled ?? false;
@@ -534,7 +535,7 @@ export function Composer({
             disabled={!canSend && !canGoLater}
             // The field keeps the focus, and a phone its keyboard, for the next one.
             onMouseDown={(e) => e.preventDefault()}
-            onClick={send}
+            onClick={() => send()}
             className="rounded-lg bg-[var(--pc-amber)] p-1.5 text-[var(--pc-amber-ink)] transition enabled:hover:brightness-110 disabled:bg-transparent disabled:text-[var(--pc-text-3)]"
           >
             <SendIcon size={18} />
