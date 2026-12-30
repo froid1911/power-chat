@@ -88,8 +88,11 @@ function endOfTag(xml: string, from: number): number {
   }
 }
 
-/** Reads XML into a tree. The element returned is a wrapper named `#root`. */
-export function parseXml(xml: string): XmlElement {
+/**
+ * Reads XML into a tree. The element returned is a wrapper named `#root`.
+ * With `deepest` it fails for what is further down, and moves nothing.
+ */
+export function parseXml(xml: string, deepest?: number): XmlElement {
   const root: XmlElement = { name: "#root", attributes: {}, children: [] };
   const open: XmlElement[] = [root];
   let left = MOST_ELEMENTS;
@@ -137,7 +140,9 @@ export function parseXml(xml: string): XmlElement {
       children: [],
     };
     into.children.push(element);
-    if (!closed && open.length < DEEPEST) open.push(element);
+    if (closed) continue;
+    if (open.length < (deepest ?? DEEPEST)) open.push(element);
+    else if (deepest) throw new Unreadable(TOO_LARGE);
   }
   return root;
 }

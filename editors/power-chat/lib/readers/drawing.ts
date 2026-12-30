@@ -7,6 +7,8 @@ import { parseXml, type XmlElement } from "./xml.js";
 
 /** A detailed map has some ten thousand. */
 export const MOST_SHAPES = 200_000;
+/** Parts in one another. */
+const DEEPEST = 500;
 
 /** What counts of a part of a drawing, whoever parsed it. */
 export type Part<T> = {
@@ -25,7 +27,8 @@ export function drawnBy<T>(root: T, read: (part: T) => Part<T>): number {
     const part = read(each);
     parts.set(each, part);
     if (part.id !== null && !named.has(part.id)) named.set(part.id, each);
-    all.push(...part.inside);
+    // One by one: a call with some hundred thousand at once fails.
+    for (const child of part.inside) all.push(child);
   }
   const counts = new Map<T, number>();
   const count = (each: T): number => {
@@ -82,13 +85,13 @@ const read = ({
 /** Names for a piece of the file, which browsers put in where the names are: shapes, too. */
 const HIDES = /<!ENTITY\s+[^>"']*(?:"[^"]*[<&]|'[^']*[<&])/i;
 
-/** Whether an SVG is too much for a tab. One that can't be read isn't drawn anyway. */
+/** Whether an SVG is too much for a tab, or for being counted: a browser would still draw it. */
 export function isTooMuch(svg: string): boolean {
   if (HIDES.test(svg)) return true;
   try {
-    return drawnBy(parseXml(svg), read) > MOST_SHAPES;
+    return drawnBy(parseXml(svg, DEEPEST), read) > MOST_SHAPES;
   } catch {
-    return false;
+    return true;
   }
 }
 

@@ -47,6 +47,23 @@ it("counts a part once that is used in the older way", () => {
   expect(isTooMuch(two)).toBe(true);
 });
 
+it("counts parts that are deep in one another where they are", () => {
+  const nested = (levels: number, inside: string) =>
+    `<svg>${"<a>".repeat(levels)}${inside}${"</a>".repeat(levels)}</svg>`;
+  expect(isTooMuch(nested(148, laugh(8)))).toBe(true);
+  expect(isTooMuch(nested(300, laugh(8)))).toBe(true);
+  expect(isTooMuch(nested(300, laugh(3)))).toBe(false);
+  expect(isTooMuch(nested(2000, laugh(8)))).toBe(true);
+});
+
+it("lets nothing through because there is too much of it to count", () => {
+  const beside = (count: number, levels: number) =>
+    `<svg>${laugh(levels)}${"<a/>".repeat(count)}</svg>`;
+  expect(isTooMuch(beside(150_000, 3))).toBe(false);
+  expect(isTooMuch(beside(150_000, 8))).toBe(true);
+  expect(isTooMuch(beside(2_000_001, 8))).toBe(true);
+});
+
 it("doesn't trust names that stand for shapes", () => {
   const hidden = `<!DOCTYPE svg [<!ENTITY a "<use href='#l8'/>">]><svg>&a;</svg>`;
   expect(isTooMuch(hidden)).toBe(true);
