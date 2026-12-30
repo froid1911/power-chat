@@ -596,6 +596,21 @@ describe("what goes on to the service", () => {
     expect(world.notes().at(-1)).toContain("no such address here any more");
   });
 
+  it("isn't said to be deleted when its address went to another channel", async () => {
+    const world = await passing({ places: 2 });
+    await world.comeIn("Waits");
+    await world.put(`${world.general}-2`);
+    await world.pass();
+    await world.gathered();
+    expect(world.got()).toEqual([]);
+    expect(await world.events()).toMatchObject([
+      {
+        result: "FAILED",
+        reason: "What arrives doesn't go to the service any more.",
+      },
+    ]);
+  });
+
   it(`is at most ${PASSED_AN_HOUR} an hour, also after a restart`, async () => {
     const world = await passing();
     for (let i = 0; i < PASSED_AN_HOUR; i++) {

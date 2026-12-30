@@ -174,7 +174,11 @@ export class PassingOn extends ToldChannels implements Follower {
       one.channelId === channelId &&
       one.authorId === webhookAuthor(row.id);
     const here = batch.messages.filter(isFromThere);
-    if (here.length === 0) return { ended: "The message was deleted." };
+    if (here.length === 0) {
+      // A batch is without what was deleted: the rest came in elsewhere.
+      const isElsewhere = batch.messages.length > 0;
+      return { ended: isElsewhere ? NOT_PASSED : "The message was deleted." };
+    }
     const messages = here.filter(({ createdAt }) => createdAt >= since);
     if (messages.length === 0) {
       return { ended: "It arrived before this was switched on." };
