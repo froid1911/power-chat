@@ -14,7 +14,13 @@ const iso = (ms: number) => new Date(START + ms).toISOString();
 const nameOf = ({ endpoint }: { endpoint: string }) =>
   endpoint.slice("https://push.example/".length);
 
-type Asked = "subscriptions" | "levels" | "lastRead" | "current" | "canSee";
+type Asked =
+  | "subscriptions"
+  | "levels"
+  | "lastRead"
+  | "current"
+  | "canSee"
+  | "remove";
 
 /**
  * A server with Ann (the author), Bob and Cleo, and a clock that is moved by
@@ -141,9 +147,9 @@ function world() {
       w.due = w.due.filter((entry) => !told.includes(entry));
       return Promise.resolve();
     },
-    remove: (endpoint) => {
+    remove: async (endpoint) => {
+      await answer("remove", null);
       w.removed.push(endpoint);
-      return Promise.resolve();
     },
   };
   const sender = new PushSender(deps);
@@ -1068,6 +1074,19 @@ describe("when the push service refuses", () => {
     await w.pass(3000);
     expect(w.removed).toEqual(["https://push.example/bob"]);
     expect(w.sent.map(({ at }) => at)).toEqual([5000, 15_000, 75_000]);
+  });
+
+  it("forgets an ended address the next time when that failed", async () => {
+    const { w, post } = world();
+    w.answers = [410, 410, 410, 410];
+    w.fails.remove = 1;
+    const failed = expect(post("@Bob a")).rejects.toThrow("away");
+    await w.pass(76_000);
+    await failed;
+    expect(w.removed).toEqual([]);
+    void post("@Bob b");
+    await w.pass(5000);
+    expect(w.removed).toEqual(["https://push.example/bob"]);
   });
 
   it("gives up on one that would be refused again", async () => {

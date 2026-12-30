@@ -564,9 +564,10 @@ export class PushSender {
     if (!isQuiet) this.rang.delete(endpoint);
     deps.pushing(device, told, false);
     thread.gone = isGone(answer) ? thread.gone + 1 : 0;
-    if (thread.gone === GONE_AFTER) {
+    if (thread.gone >= GONE_AFTER) {
       thread.unsent = [];
       await deps.remove(endpoint);
+      thread.gone = 0;
       return 0;
     }
     if (thread.gone === 0 && !mayPass(answer)) {
