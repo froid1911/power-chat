@@ -328,6 +328,17 @@ it("has a word for a page that was all of the answer", () => {
   expect(files).toHaveLength(1);
 });
 
+it("gives a page that goes along a name that no other file has", () => {
+  const { files } = write(longPage(), {
+    files: [file("open calls.html", "<p>Mine</p>")],
+    taken: ["Open calls-2.html"],
+  });
+  expect(files.map(({ fileName }) => fileName)).toEqual([
+    "Open calls-3.html",
+    "open calls.html",
+  ]);
+});
+
 it("leaves a page that fits where it is", () => {
   const { content, files } = write("```html\n<p style='margin:0'>Hi</p>\n```");
   expect(content).toContain("<p style='margin:0'>Hi</p>");

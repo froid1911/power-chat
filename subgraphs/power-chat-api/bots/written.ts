@@ -94,7 +94,10 @@ const DOC_MARK = /\[\[\s*d\d+(?:\s*[,;]\s*d\d+)*\s*\]\]/g;
  * there in the same way, and cut in two it would be broken. The answer keeps
  * the marks of the documents, which lead nowhere in a file.
  */
-function pageApart(said: string): { rest: string; file: MadeFile } | null {
+function pageApart(
+  said: string,
+  nameFor: (name: string, end: string) => string,
+): { rest: string; file: MadeFile } | null {
   const [block, page] = PAGE.exec(said) ?? [];
   if (!block || !page.trim()) return null;
   const [, , words = ""] =
@@ -116,7 +119,7 @@ function pageApart(said: string): { rest: string; file: MadeFile } | null {
     .join(around ? "\n\n" : " ");
   try {
     const name = fileNamed(shortName(title, 60)) || "page";
-    return { rest, file: textFile(`${name}.html`, page) };
+    return { rest, file: textFile(nameFor(name, "html"), page) };
   } catch {
     // This chat takes no such files.
     return null;
@@ -179,17 +182,6 @@ export function writtenAs(of: {
       ends,
     });
   let message = fit(false);
-  // As a file a page looks the same, and its times stay on everybody's clock.
-  const apart = message.isCut ? pageApart(said) : null;
-  if (apart)
-    return writtenAs({
-      ...of,
-      said: apart.rest,
-      files: [apart.file, ...given].slice(0, MOST_FILES),
-    });
-  if (message.isCut && text.length <= MOST_IN_A_MESSAGE) message = fit(true);
-  for (const doc of message.docs) docs.add(doc);
-  const drawn = drawnInto(message.text, shown, MOST_WITH_SOURCES);
   const more: MadeFile[] = [];
   const nameFor = (name: string, end: string) => {
     const names = new Set(
@@ -205,6 +197,17 @@ export function writtenAs(of: {
     }
     return free;
   };
+  // As a file a page looks the same, and its times stay on everybody's clock.
+  const apart = message.isCut ? pageApart(said, nameFor) : null;
+  if (apart)
+    return writtenAs({
+      ...of,
+      said: apart.rest,
+      files: [apart.file, ...given].slice(0, MOST_FILES),
+    });
+  if (message.isCut && text.length <= MOST_IN_A_MESSAGE) message = fit(true);
+  for (const doc of message.docs) docs.add(doc);
+  const drawn = drawnInto(message.text, shown, MOST_WITH_SOURCES);
   if (message.isCut) {
     const whole = withTitles(
       withTables(plain(said), charts),
