@@ -14,11 +14,23 @@ export default function Editor({
   ActionOf<typeof documentModel>
 >) {
   const [rejection, setRejection] = useState<string>();
+  /** Only what is typed here: the name shows as it is now. */
+  const [typed, setTyped] = useState<string>();
 
-  const handleSetName = (name: string) => {
+  const saveName = () => {
     setRejection(undefined);
-    dispatch(documentModel.actions.setName(name), (errors) =>
-      setRejection(errors[0]?.message),
+    const name = typed?.trim();
+    if (name === undefined || name === document.header.name) {
+      setTyped(undefined);
+      return;
+    }
+    dispatch(
+      documentModel.actions.setName(name),
+      (errors) => setRejection(errors[0]?.message),
+      (_document, { rejected }) => {
+        if (rejected.length > 0) return;
+        setTyped((now) => (now === typed ? undefined : now));
+      },
     );
   };
 
@@ -32,11 +44,12 @@ export default function Editor({
           <h3>Document Name</h3>
           <input
             type="text"
-            defaultValue={document.header.name}
+            value={typed ?? document.header.name}
             placeholder="Enter document name..."
             title="Edit document name and click outside to save."
             autoFocus
-            onBlur={(e) => handleSetName(e.target.value.trim())}
+            onChange={(e) => setTyped(e.target.value)}
+            onBlur={saveName}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.currentTarget.blur();
