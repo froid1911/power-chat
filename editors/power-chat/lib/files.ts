@@ -181,9 +181,19 @@ export function holdFile(ref: string): () => void {
   };
 }
 
-/** Uses a local copy for a file just sent, so it shows before any download. */
-export function seedFileUrl(ref: string, objectUrl: string): void {
-  void keep(ref, { url: Promise.resolve(objectUrl), bytes: 0 });
+/**
+ * Uses a local copy for a file just sent, so it shows before any download.
+ * False where the same bytes are here already: their URL may be on show.
+ */
+export function seedFileUrl(
+  ref: string,
+  objectUrl: string,
+  bytes: number,
+): boolean {
+  const known = urls.get(ref);
+  const isNew = !known?.bytes;
+  void keep(ref, isNew ? { url: Promise.resolve(objectUrl), bytes } : known);
+  return isNew;
 }
 
 type Watch = { signal: AbortSignal; progress: (percent: number) => void };

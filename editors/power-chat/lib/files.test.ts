@@ -9,6 +9,7 @@ import {
   holdFile,
   isRisky,
   plainName,
+  seedFileUrl,
 } from "./files.js";
 
 describe("files in the app", () => {
@@ -77,6 +78,19 @@ describe("files in the app", () => {
     await new Promise((resolve) => setTimeout(resolve));
     await expect(fetch(first)).rejects.toThrow();
     expect((await fetch(second)).ok).toBe(true);
+  });
+
+  it("counts the ones just sent among the large ones", async () => {
+    const photo = new Blob([new Uint8Array(40 * 1024 * 1024)]);
+    const [first, second, third] = [1, 2, 3].map((i) => {
+      const url = URL.createObjectURL(photo);
+      seedFileUrl(`sent ${i}`, url, photo.size);
+      return url;
+    });
+    await new Promise((resolve) => setTimeout(resolve));
+    await expect(fetch(first)).rejects.toThrow();
+    expect((await fetch(second)).ok).toBe(true);
+    expect((await fetch(third)).ok).toBe(true);
   });
 });
 

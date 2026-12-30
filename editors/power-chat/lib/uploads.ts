@@ -236,10 +236,12 @@ export function useUploads(
           },
         );
         if (controller.signal.aborted) return;
-        if (image && previewUrl) {
-          seedFileUrl(prepared.ref, previewUrl);
+        if (
+          image &&
+          previewUrl &&
+          seedFileUrl(prepared.ref, previewUrl, file.size)
+        )
           kept.current.add(previewUrl);
-        }
         update(key, {
           status: "done",
           progress: 1,
