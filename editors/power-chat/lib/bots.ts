@@ -445,6 +445,12 @@ export const sameAbout = (a: About, b: About): boolean => {
   );
 };
 
+/** What was typed since `sent` went to the server, which a save must leave. */
+export const typedSince = <T extends object>(now: T, sent: T): T =>
+  Object.fromEntries(
+    Object.entries(now).filter(([what, v]) => v !== sent[what as keyof T]),
+  ) as T;
+
 /** Reads a sum as people type it, "$5" or "4,50"; null for anything else. */
 export function sumIn(typed: string): number | null {
   const text = typed

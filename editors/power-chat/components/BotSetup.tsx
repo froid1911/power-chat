@@ -229,11 +229,12 @@ function First({
   const dirty = !!bot && !sameAbout(about, bot);
   // A new one is kept as it is typed; one that exists already asks.
   useHeld(dirty);
-  const change = (more: Partial<About>) => {
-    const now = { ...about, ...more };
-    setAbout(now);
-    if (!bot) keepDraft(serverId, now);
-  };
+  // A picture comes when it is read, after what was typed meanwhile.
+  const change = (more: Partial<About>) =>
+    setAbout((now) => ({ ...now, ...more }));
+  useEffect(() => {
+    if (!bot) keepDraft(serverId, about);
+  }, [bot, serverId, about]);
   const filled = (fills: (typeof STARTS)[number]["fills"]) =>
     about.purpose === fills.purpose &&
     about.instructions === fills.instructions &&

@@ -6,6 +6,7 @@ import {
   sumIn,
   taskMinutesProblem,
   taskMoneyProblem,
+  typedSince,
   usd,
 } from "../lib/bots.js";
 import { PLAN_PAGE } from "../lib/computers.js";
@@ -67,7 +68,7 @@ export function BotLimits({ bot, busy, save }: BotPageProps) {
       }),
     }).then((ok) => {
       if (!ok) return;
-      setTyped({});
+      setTyped((now) => typedSince(now, typed));
       setSaved(true);
     });
   };

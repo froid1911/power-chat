@@ -9,6 +9,7 @@ import {
   MAX_PURPOSE,
   sameAbout,
   tidy,
+  typedSince,
 } from "../lib/bots.js";
 import { longDay } from "../lib/bots.js";
 import { type Called, freeName, takenBy } from "../lib/bot-names.js";
@@ -207,7 +208,7 @@ export function BotAbout({
     void save({ name, color, picture, purpose, instructions, examples }).then(
       (ok) => {
         if (!ok) return;
-        setChanges({});
+        setChanges((now) => typedSince(now, changes));
         setSaved(true);
       },
     );
@@ -223,7 +224,8 @@ export function BotAbout({
           tried={tried}
           onChange={(more) => {
             setSaved(false);
-            setChanges({ ...changes, ...more });
+            // A picture comes when it is read, after what was typed meanwhile.
+            setChanges((now) => ({ ...now, ...more }));
           }}
         />
         <div className="flex flex-wrap items-center gap-2">

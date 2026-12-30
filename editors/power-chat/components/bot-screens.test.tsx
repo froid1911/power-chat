@@ -1,6 +1,6 @@
 /** What bots' screens ask for and say as things go on, without a browser. */
 import type * as React from "react";
-import type { ReactNode } from "react";
+import { Children, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type {
@@ -67,6 +67,13 @@ vi.mock("react", async (real) => {
       if (isNew(kept, deps)) kept.value = call;
       return kept.value;
     },
+    useMemo: (make: () => unknown, deps: unknown[]) => {
+      if (!hooks.slots) return react.useMemo(make, deps);
+      const kept = slot(() => null);
+      if (isNew(kept, deps)) kept.value = make();
+      return kept.value;
+    },
+    useId: () => (hooks.slots ? "id" : react.useId()),
     useContext: (context: React.Context<unknown>) =>
       hooks.slots
         ? (context as unknown as { _currentValue: unknown })._currentValue
@@ -112,25 +119,67 @@ vi.mock("../lib/profiles.js", async (real) => ({
   useBotFaces: () => new Map([["bot:1", { name: "Ada", color: "#112233" }]]),
 }));
 
+vi.stubGlobal("window", new EventTarget());
+
+const { AboutFields, BotAbout } = await import("./BotAbout.js");
 const { BotActivity } = await import("./BotActivity.js");
+const { BotChannels } = await import("./BotChannels.js");
 const { BotJobs } = await import("./BotJobs.js");
+const { BotLimits } = await import("./BotLimits.js");
 const { useBotLoginEnd } = await import("./BotLogin.js");
+const { BotSetup } = await import("./BotSetup.js");
 const { BotTaskRoom } = await import("./BotTaskRoom.js");
 const { ChannelJobs } = await import("./JobsButton.js");
 const { useAiBots } = await import("../lib/use-ai-bots.js");
 
 const nothing = () => undefined;
-/** A screen that is open. It is drawn when somebody looks. */
-const open = (part: () => ReactNode) => {
+/** A part that is open, whose parts are looked at one by one. */
+const opened = (part: () => ReactNode) => {
   const slots: Slot[] = [];
   return () => {
     Object.assign(hooks, { slots, at: 0, effects: [] });
     const drawn = part();
     hooks.slots = null;
     for (const work of hooks.effects) work();
-    return renderToStaticMarkup(drawn).replace(/<[^>]*>/g, " ");
+    return drawn;
   };
 };
+/** A screen that is open. It is drawn when somebody looks. */
+const open = (part: () => ReactNode) => {
+  const look = opened(part);
+  return () => renderToStaticMarkup(look()).replace(/<[^>]*>/g, " ");
+};
+type Props = { children?: ReactNode; [name: string]: unknown };
+type Fits = (type: unknown, props: Props) => boolean;
+/** The first of the parts in it that fits. */
+const partIn = (node: ReactNode, fits: Fits): React.ReactElement | null => {
+  for (const one of Children.toArray(node)) {
+    if (!isValidElement<Props>(one)) continue;
+    const found = fits(one.type, one.props)
+      ? one
+      : partIn(one.props.children, fits);
+    if (found) return found;
+  }
+  return null;
+};
+/** What a component in it is given. */
+const givenTo = <P,>(node: ReactNode, component: (props: P) => ReactNode): P =>
+  partIn(node, (type) => type === component)?.props as P;
+/** A component in it that isn't exported, opened. */
+const openedIn = (node: ReactNode, name: string) => {
+  const { type, props } = partIn(
+    node,
+    (type) => typeof type === "function" && type.name === name,
+  )!;
+  return opened(() => (type as (props: unknown) => ReactNode)(props));
+};
+/** Something asked of the server, answered by hand. */
+const waiting = <T,>() => {
+  let done!: (answer: T) => void;
+  const answer = new Promise<T>((resolve) => (done = resolve));
+  return { ask: vi.fn(() => answer), done };
+};
+const event = { preventDefault: nothing };
 const settle = () => vi.advanceTimersByTimeAsync(1_000);
 
 const bot: Bot = {
@@ -365,4 +414,95 @@ it("has a bot in its own colour, at a task as at a job", () => {
   const faces = html.match(/radial-gradient\([^"]*/g);
   expect(faces).toHaveLength(2);
   for (const face of faces ?? []) expect(face).toContain("#112233");
+});
+
+it("keeps what is typed about a bot while it is saved", async () => {
+  const { ask, done } = waiting<boolean>();
+  const props = { ...page, services: [], save: ask, onDelete: nothing };
+  const look = opened(() => BotAbout(props as never));
+  const fields = () => givenTo(look(), AboutFields);
+  const form = () =>
+    partIn(look(), (type) => type === "form")!.props as {
+      onSubmit: (e: unknown) => void;
+    };
+  fields().onChange({ name: "Bea" });
+  form().onSubmit(event);
+  fields().onChange({ purpose: "Counts" });
+  props.bot = { ...bot, name: "Bea" };
+  done(true);
+  await settle();
+  expect(fields().about).toMatchObject({ name: "Bea", purpose: "Counts" });
+  // What was saved isn't held on to: another's change shows.
+  props.bot = { ...bot, name: "Cora" };
+  expect(fields().about.name).toBe("Cora");
+});
+
+it("keeps what is typed as a limit while others are saved", async () => {
+  const { ask, done } = waiting<boolean>();
+  const props = { ...page, save: ask };
+  const look = opened(() => BotLimits(props as never));
+  const input = (what: string) =>
+    partIn(look(), (_, props) => props["aria-describedby"] === `id-${what}`)!
+      .props as { value: string; onChange: (e: unknown) => void };
+  const type = (what: string, value: string) =>
+    input(what).onChange({ target: { value } });
+  type("month", "7");
+  const form = partIn(look(), (type) => type === "form")!;
+  (form.props as { onSubmit: (e: unknown) => void }).onSubmit(event);
+  type("day", "3");
+  props.bot = { ...bot, monthlyLimitUsd: 7 };
+  done(true);
+  await settle();
+  expect(input("month").value).toBe("7");
+  expect(input("day").value).toBe("3");
+});
+
+it("keeps who is chosen while the people are saved", async () => {
+  const { ask, done } = waiting<boolean>();
+  const chosen = { ...bot, askers: "PEOPLE", askerIds: ["a"] };
+  const props = { ...page, bot: chosen, save: ask } as unknown as BotPageProps;
+  const askers = openedIn(BotChannels(props), "Askers");
+  const look = openedIn(askers(), "WhoMay");
+  const list = () =>
+    partIn(look(), (_, props) => props.selected instanceof Set)!.props as {
+      selected: Set<string>;
+      onChange: (ids: Set<string>) => void;
+    };
+  const save = () =>
+    partIn(look(), (_, { children }) => children === "Save people")!.props as {
+      onClick: () => void;
+    };
+  list().onChange(new Set(["a", "b"]));
+  save().onClick();
+  list().onChange(new Set(["a", "b", "c"]));
+  done(true);
+  await settle();
+  expect([...list().selected]).toEqual(["a", "b", "c"]);
+});
+
+it("keeps what is typed while a picture is read", () => {
+  const props = { ...page, services: [], onDelete: nothing };
+  const about = opened(() => BotAbout(props as never));
+  const setup = opened(() =>
+    BotSetup({ ...page, bot: null, step: 1, services: [] } as never),
+  );
+  const drafts = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => drafts.get(key) ?? null,
+    setItem: (key: string, draft: string) => void drafts.set(key, draft),
+    removeItem: (key: string) => void drafts.delete(key),
+  });
+  for (const look of [about, openedIn(setup(), "First")]) {
+    const fields = () => givenTo(look(), AboutFields);
+    // The picture was chosen first, and is there last.
+    const { onChange } = fields();
+    fields().onChange({ purpose: "Counts" });
+    onChange({ picture: "data:image/png;base64,AA" });
+    expect(fields().about).toMatchObject({
+      purpose: "Counts",
+      picture: "data:image/png;base64,AA",
+    });
+  }
+  expect([...drafts.values()].join()).toMatch(/AA.*Counts/);
+  vi.stubGlobal("sessionStorage", undefined);
 });

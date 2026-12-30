@@ -515,7 +515,12 @@ function WhoMay<Kind extends BotDirectAskers>({
               className="pointer-coarse:min-h-11"
               disabled={busy || !dirty}
               onClick={() =>
-                void onSave(now, [...people]).then((ok) => ok && undo())
+                void onSave(now, [...people]).then((ok) => {
+                  if (!ok) return;
+                  setChoosing(false);
+                  // Who was chosen since then isn't saved yet.
+                  setPicked((later) => (later === picked ? null : later));
+                })
               }
             >
               Save people
