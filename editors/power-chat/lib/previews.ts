@@ -646,9 +646,10 @@ export function createPreviews(
      * chat closed: what is on screen is asked for once more, together, and
      * the rest when it is next shown. What was known stays until then, and
      * an answer that is on its way is shown when it comes. After a break the
-     * Switchboard may be a newer one, which can close previews.
+     * Switchboard may be a newer one, which has previews and can close them.
      */
     catchUp(afterBreak = false): void {
+      if (afterBreak) able = true;
       if (afterBreak && !can.close) {
         can.close = true;
         tell();

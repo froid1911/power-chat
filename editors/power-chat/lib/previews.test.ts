@@ -114,6 +114,24 @@ describe("previews", () => {
     expect(ask).toHaveBeenCalledTimes(1);
   });
 
+  it("are asked for anew after a break, when the server may be a newer one", async () => {
+    let isOld = true;
+    const ask = vi.fn((ids: string[]) =>
+      Promise.resolve(isOld ? null : ids.map((id) => answer(id, [A]))),
+    );
+    const previews = createPreviews(ask);
+    previews.show("1", A);
+    await soon();
+    isOld = false;
+    // Another chat opens: nothing says that anything changed.
+    previews.catchUp();
+    await soon();
+    expect(ask).toHaveBeenCalledTimes(1);
+    previews.catchUp(true);
+    await soon();
+    expect(previews.of("1")).toEqual([preview(A)]);
+  });
+
   it("follow an edit, and keep what it didn't touch", async () => {
     const slow: Array<(a: MessageLinks[]) => void> = [];
     const ask = vi.fn(
