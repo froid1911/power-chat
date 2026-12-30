@@ -160,4 +160,18 @@ describe("in Connect", () => {
     await vi.advanceTimersByTimeAsync(2_000);
     expect(reload).toHaveBeenCalledTimes(1);
   });
+
+  it("waits for a call to end, then reloads for someone who was let in again", async () => {
+    const { ban, reload } = await connect();
+    const { voice } = await import("./voice.js");
+    const idle = voice.get();
+    const now = vi.spyOn(voice, "get");
+    now.mockReturnValue({ ...idle, phase: "connected" });
+    ban.on = false;
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(reload).not.toHaveBeenCalled();
+    now.mockReturnValue(idle);
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(reload).toHaveBeenCalled();
+  });
 });

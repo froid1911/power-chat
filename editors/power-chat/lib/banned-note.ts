@@ -22,7 +22,10 @@ type Deps = {
   /** Whether a ban keeps the person looking out of its chat; null if that can't be told. */
   banned: (drive: string) => Promise<boolean | null>;
   show: (shown: boolean) => void;
-  /** Let in again: Connect finds the drive only after a reload. */
+  /**
+   * Let in again: Connect finds the drive only after a reload. It is asked for
+   * until it comes, as a call goes on first.
+   */
   reload: () => void;
 };
 
@@ -30,6 +33,7 @@ type Deps = {
 export function createBannedNote(deps: Deps) {
   let about: string | null = null;
   let shown = false;
+  let letIn = false;
   let askedAt = -Infinity;
   let asking = false;
   const set = (to: boolean) => {
@@ -42,6 +46,7 @@ export function createBannedNote(deps: Deps) {
     if (drive !== about) {
       about = drive;
       askedAt = -Infinity;
+      letIn = false;
       set(false);
     }
     if (drive === null || asking || deps.now() - askedAt < ASK_MS) return;
@@ -50,7 +55,8 @@ export function createBannedNote(deps: Deps) {
     try {
       const banned = await deps.banned(drive);
       if (about !== drive || banned === null) return;
-      if (shown && !banned) deps.reload();
+      letIn = !banned && (letIn || shown);
+      if (letIn) deps.reload();
       set(banned);
     } finally {
       asking = false;
