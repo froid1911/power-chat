@@ -270,11 +270,16 @@ export class Triggers implements Follower {
     }
     const obstacle = await this.obstacleTo(row);
     if (obstacle) return { why: obstacle.why };
-    const messages = batch.messages.filter(
+    // Some can have come just before another webhook was chosen.
+    const ofHook = batch.messages.filter(
+      ({ authorId }) => webhookIdOf(authorId) === row.webhook_id,
+    );
+    if (ofHook.length === 0 && batch.messages.length > 0) {
+      return { why: "Another webhook was chosen meanwhile." };
+    }
+    const messages = ofHook.filter(
       (one) =>
         one.serverId === row.server_id &&
-        // It can have come just before another webhook was chosen.
-        webhookIdOf(one.authorId) === row.webhook_id &&
         one.channelId === row.channel_id &&
         one.channelId === run.channel_id,
     );

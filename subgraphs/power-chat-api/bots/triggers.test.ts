@@ -387,8 +387,17 @@ describe("it stands still", () => {
   });
 
   it("does nothing with what the old webhook writes while it is changed", async () => {
-    const { save, comeIn, later, asked, makeHook, gathering, given } =
-      await setUp();
+    const {
+      save,
+      comeIn,
+      later,
+      asked,
+      makeHook,
+      gathering,
+      given,
+      runs,
+      botId,
+    } = await setUp();
     const { id } = await save();
     makeHook({ id: "hook2" });
     const drop = gathering.drop.bind(gathering);
@@ -399,6 +408,8 @@ describe("it stands still", () => {
     await save({ id, webhookId: "hook2" });
     await later();
     expect(asked).toEqual([]);
+    const [{ reason }] = await runs(botId);
+    expect(reason).toBe("Another webhook was chosen meanwhile.");
     await comeIn("hook2", "web-1 is down");
     await later();
     expect(asked).toHaveLength(1);
