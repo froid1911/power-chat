@@ -654,12 +654,15 @@ export function ChatView({
         if (add) rememberEmoji(emoji);
         // Show it at once; the server's answer replaces it, a refusal undoes it.
         replace(withReaction(message, emoji, me.id, add));
+        const place = message.reactions.findIndex((r) => r.emoji === emoji);
         api
           .react(serverId, message.id, emoji, me.id, add)
           .then(replace)
           .catch((e: Error) => {
             // Only the reaction: the message may have changed meanwhile.
-            change(message.id, (now) => withReaction(now, emoji, me.id, !add));
+            change(message.id, (now) =>
+              withReaction(now, emoji, me.id, !add, place),
+            );
             notify(e.message);
           });
       },

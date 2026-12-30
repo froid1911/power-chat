@@ -230,4 +230,17 @@ it("takes back only the reaction that was refused, not what came meanwhile", asy
   refuse(new Error("No."));
   await vi.advanceTimersByTimeAsync(0);
   expect(message().reactions).toEqual([theirs]);
+  // One that was taken back returns to its place in the row.
+  const mine = { emoji: "🎉", count: 1, userIds: ["me"] };
+  const row = { ...said(1), reactions: [mine, theirs] };
+  for (const listener of listeners)
+    listener({
+      ...{ kind: "MESSAGE_UPDATED", serverId: id, channelId: id },
+      message: row,
+    } as ChatEvent);
+  actions().onReact(message(), "🎉", false);
+  expect(message().reactions).toEqual([theirs]);
+  refuse(new Error("No."));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(message().reactions).toEqual([mine, theirs]);
 });
