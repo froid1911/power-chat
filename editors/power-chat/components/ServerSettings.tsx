@@ -89,7 +89,7 @@ const PERMISSIONS: Array<[Permission, string, string]> = [
   ["SEND_MESSAGES", "Send messages", "Write in public channels"],
   ["ADD_REACTIONS", "Add reactions", "React to messages"],
   ["CONNECT_VOICE", "Join voice rooms", "Talk, camera and screen"],
-  ["MENTION_EVERYONE", "Mention everyone", "Use @everyone and @here"],
+  ["MENTION_EVERYONE", "Mention everyone", "Use @here"],
 ];
 
 export function ServerSettings({

@@ -5,7 +5,6 @@ import { MeansSomeone, renderMessage } from "../lib/format.js";
 import { whomNamesMean } from "../lib/mentions.js";
 import {
   candidatesFor,
-  EVERYONE,
   HERE,
   MentionSuggestions,
 } from "./MentionSuggestions.js";
@@ -50,7 +49,7 @@ describe("an @name in a message", () => {
   });
 });
 
-describe("@everyone and @here in the suggestions", () => {
+describe("@here in the suggestions", () => {
   const members = [
     { id: "0x1", name: "Theresa", avatarColor: null },
     { id: "0x2", name: "Heremias", avatarColor: null },
@@ -59,22 +58,22 @@ describe("@everyone and @here in the suggestions", () => {
     candidatesFor(`@${query}`, { start: 0, query }, members, [], []);
   const ids = (query: string) => offered(query).map(({ id }) => id);
 
-  it("come after the members, each for the beginning of its word", () => {
-    expect(ids("")).toEqual(["0x2", "0x1", EVERYONE.id, HERE.id]);
+  it("comes after the members, also for who begins with @everyone", () => {
+    expect(ids("")).toEqual(["0x2", "0x1", HERE.id]);
     expect(ids("her")).toEqual(["0x2", "0x1", HERE.id]);
-    expect(ids("ev")).toEqual([EVERYONE.id]);
+    expect(ids("ev")).toEqual([HERE.id]);
     expect(ids("heret")).toEqual([]);
   });
-  it("come first when written out, so that Enter takes them", () => {
+  it("comes first when written out, so that Enter takes it", () => {
     expect(ids("here")).toEqual([HERE.id, "0x2", "0x1"]);
-    expect(ids("Everyone")).toEqual([EVERYONE.id]);
+    expect(ids("Everyone")).toEqual([HERE.id]);
   });
-  it("are not offered to who may not use them", () => {
+  it("is not offered to who may not use it", () => {
     const at = { start: 0, query: "" };
     const all = candidatesFor("@", at, members, [], [], false);
     expect(all.map(({ id }) => id)).toEqual(["0x2", "0x1"]);
   });
-  it("are only words from who may not use them", () => {
+  it("is only a word from who may not use it", () => {
     const drawn = renderToStaticMarkup(
       <>
         {renderMessage("hi @everyone, @Ada", {
@@ -85,18 +84,17 @@ describe("@everyone and @here in the suggestions", () => {
     );
     expect(drawn).toContain("hi @everyone, <span");
   });
-  it("say whom they reach", () => {
+  it("says whom it reaches", () => {
     const html = renderToStaticMarkup(
       <MentionSuggestions
         query=""
-        items={[EVERYONE, HERE]}
+        items={[HERE]}
         selected={0}
         onHover={() => undefined}
         onChoose={() => undefined}
       />,
     );
-    expect(html).toContain("Everyone who can see this channel");
-    expect(html).toContain("Same as @everyone, online or not");
+    expect(html).toContain("Everyone in this channel, online or not");
   });
 });
 

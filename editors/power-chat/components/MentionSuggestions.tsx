@@ -26,27 +26,22 @@ const serviceCandidate = (bot: ServiceBot): MentionCandidate => ({
   picture: bot.picture,
 });
 
-/** The pseudo-member that notifies everyone who can see the channel. */
-export const EVERYONE: MentionCandidate = {
-  id: "@everyone",
-  name: "everyone",
-  avatarColor: null,
-};
-
-/** Reaches the same people, unlike Discord's, which is for who is online. */
+/**
+ * Notifies everyone who can see the channel, unlike Discord's, which is for
+ * who is online. @everyone means the same, and isn't offered beside it.
+ */
 export const HERE: MentionCandidate = {
   id: "@here",
   name: "here",
   avatarColor: null,
 };
 
-/** Those that are for all, and what each says about itself. */
-const FOR_ALL = new Map([
-  [EVERYONE.id, "Everyone who can see this channel"],
-  [HERE.id, "Same as @everyone, online or not"],
-]);
+/** What it says about itself. */
+const FOR_ALL = "Everyone in this channel, online or not";
+/** What finds it: many have the other word in their fingers. */
+const ALL_WORDS = ["here", "everyone"];
 
-/** How many an @word offers, besides everyone and here. */
+/** How many an @word offers, besides here. */
 const MAX_OFFERED = 8;
 /** As many of those are services at most. */
 const MAX_SERVICES = 4;
@@ -58,7 +53,7 @@ export function candidatesFor(
   members: MentionCandidate[],
   recentAuthors: string[],
   services: readonly ServiceBot[],
-  /** Whether whoever writes may use @everyone and @here. */
+  /** Whether whoever writes may use @here. */
   mentionsAll = true,
 ): MentionCandidate[] {
   // Only what a message starts with goes to a service.
@@ -68,11 +63,13 @@ export function candidatesFor(
   // Written out, the word means the service before a member with a longer name.
   const said = query.toLowerCase();
   const isMeant = ({ handle }: ServiceBot) => handle === said;
-  const forAll = (mentionsAll ? [EVERYONE, HERE] : []).filter(({ name }) =>
-    name.startsWith(said),
-  );
+  const forAll =
+    mentionsAll && ALL_WORDS.some((word) => word.startsWith(said))
+      ? [HERE]
+      : [];
+  const isWritten = ALL_WORDS.includes(said);
   return [
-    ...forAll.filter(({ name }) => name === said),
+    ...(isWritten ? forAll : []),
     ...called.filter(isMeant).map(serviceCandidate),
     ...suggestMembers(
       members,
@@ -81,7 +78,7 @@ export function candidatesFor(
       MAX_OFFERED - called.length,
     ),
     ...called.filter((bot) => !isMeant(bot)).map(serviceCandidate),
-    ...forAll.filter(({ name }) => name !== said),
+    ...(isWritten ? [] : forAll),
   ];
 }
 
@@ -148,8 +145,7 @@ export function MentionSuggestions({
         )}
       </p>
       {items.map((item, index) => {
-        const forAll = FOR_ALL.get(item.id);
-        const first = forAll && !FOR_ALL.has(items[index - 1]?.id);
+        const forAll = item.id === HERE.id;
         const active = index === selected;
         return (
           <div
@@ -163,7 +159,7 @@ export function MentionSuggestions({
             onMouseEnter={() => onHover(index)}
             onClick={() => onChoose(item)}
             className={`flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 pointer-coarse:min-h-11 ${
-              first && index > 0
+              forAll && index > 0
                 ? "mt-1 border-t border-[var(--pc-line)] pt-2"
                 : ""
             } ${active ? "bg-[var(--pc-hover)]" : ""}`}
@@ -197,7 +193,7 @@ export function MentionSuggestions({
             </span>
             <AuthorBadge authorId={item.id} />
             <span className="ml-auto min-w-0 truncate pl-3 text-[12.5px] text-[var(--pc-text-3)]">
-              {forAll ?? `@${handleOf(item)}`}
+              {forAll ? FOR_ALL : `@${handleOf(item)}`}
             </span>
           </div>
         );
