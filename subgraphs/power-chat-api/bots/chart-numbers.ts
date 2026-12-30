@@ -62,12 +62,12 @@ export function percentsOf(values: readonly number[]): number[] {
   return made.map((one) => one / parts);
 }
 
-const CURRENCIES: Record<string, string> = {
-  $: "USD",
-  "€": "EUR",
-  "£": "GBP",
-  "¥": "JPY",
-};
+const CURRENCIES = new Map([
+  ["$", "USD"],
+  ["€", "EUR"],
+  ["£", "GBP"],
+  ["¥", "JPY"],
+]);
 const LONGEST_SHORT = 3;
 
 /** Whether a unit stands at each number, rather than once above the chart. */
@@ -75,7 +75,7 @@ export const isShort = (unit: string) =>
   unit.length <= LONGEST_SHORT || currencyOf(unit) !== undefined;
 
 const currencyOf = (unit: string): string | undefined =>
-  CURRENCIES[unit] ??
+  CURRENCIES.get(unit) ??
   (/^(?:USD|EUR|GBP|JPY|CHF|CAD|AUD|SEK|NOK|DKK|PLN|CZK|INR|CNY)$/i.test(unit)
     ? unit.toUpperCase()
     : undefined);

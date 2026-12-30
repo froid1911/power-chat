@@ -132,6 +132,8 @@ describe("the numbers of a chart", () => {
     expect(written([1234.5, 12], "h", "de")).toEqual(["1.235 h", "12 h"]);
     expect(written([12.5], "€", "de")).toEqual(["12,50 €"]);
     expect(written([3], "messages")).toEqual(["3"]);
+    // A word that every object in JavaScript knows is no currency.
+    expect(written([3], "constructor")).toEqual(["3"]);
     expect(written([3e-9])).toEqual(["0.000000003"]);
     expect(written([1.5], "", "not a language")).toEqual(["1.5"]);
     expect(written([-1234], "$")).toEqual(["−$1,234"]);
