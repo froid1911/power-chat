@@ -59,8 +59,8 @@ export type OpenOnly = { address: string; hideText: boolean };
 type TurnedOff = {
   address: string;
   endpoint: string;
-  /** How often the server had to be told: only the last time settles it. */
-  times: number;
+  /** Tells one time from the next: only the last one settles it. */
+  id: string;
 };
 
 export type PushTarget = {
@@ -163,27 +163,26 @@ export function createPushDevice(deps: {
     return entry && !entry.signedOut ? entry : null;
   };
 
-  /** Turning a chat on and off: the server has to hear it in that order. */
-  const words = new Map<string, Promise<unknown>>();
-  const inOrder = <T>(key: string, job: () => Promise<T>): Promise<T> => {
-    const mine = (words.get(key) ?? Promise.resolve()).then(job);
-    words.set(
-      key,
-      mine.catch(() => undefined),
-    );
-    return mine;
-  };
-  const tellOff = (
+  /** Clicks that turn a chat on, while its server is told. */
+  const clicks = new Map<string, Promise<unknown>>();
+  const tellOff = async (
     api: PushApi,
-    { serverId, address }: Pick<PushTarget, "serverId" | "address">,
+    target: Pick<PushTarget, "serverId" | "address">,
   ): Promise<void> => {
+    const { serverId, address } = target;
     const key = keyOf(api, serverId);
-    return inOrder(key, async () => {
-      const off = readOff()[key];
-      if (off?.address !== address) return;
+    await clicks.get(key);
+    const off = readOff()[key];
+    if (off?.address !== address) return;
+    try {
       await api.pushUnsubscribe(off.endpoint, serverId);
-      if (readOff()[key]?.times === off.times) changeOff(key, null);
-    });
+      if (readOff()[key]?.id === off.id) changeOff(key, null);
+    } finally {
+      // No click waits for this. So where one turned them on again meanwhile,
+      // the server may have got this after that.
+      await clicks.get(key);
+      if (get(api, serverId)) await renew(api, { ...target, drivePath: null });
+    }
   };
   /** Remembered until the server knows: another chat may keep the address alive. */
   const turnedOff = (
@@ -192,8 +191,8 @@ export function createPushDevice(deps: {
     endpoint: string,
   ): Promise<void> => {
     const key = keyOf(api, target.serverId);
-    const times = (readOff()[key]?.times ?? 0) + 1;
-    changeOff(key, { address: target.address, endpoint, times });
+    const id = crypto.randomUUID();
+    changeOff(key, { address: target.address, endpoint, id });
     return tellOff(api, target);
   };
 
@@ -213,36 +212,49 @@ export function createPushDevice(deps: {
     const key = keyOf(api, serverId);
     let seen = hides(key);
     let { hideText } = options;
-    /** An answer may take long: a newer choice counts. Whether it is another. */
-    const heed = (): boolean => {
-      const last = hideText;
+    /** An answer may take long: a newer choice counts. */
+    const heed = () => {
       const now = kept(key)?.hideText ?? seen;
       if (now !== seen) hideText = seen = now;
-      return hideText !== last;
+    };
+    /** What the server was last told about it. */
+    let toldHide = hideText;
+    /** A click was answered, and holds here from then on. */
+    let isAnswered = false;
+    const keep = () => {
+      change(key, { publicKey, address, hideText, drivePath });
+      changeOpen(key, null);
     };
     const save = async () => {
       // Before anything else: the browser may ask only during the click.
       const subscription = await browser.subscribe(publicKey);
       const endpoint = subscription.endpoint ?? "";
       heed();
-      const send = () =>
-        api.pushSubscribe({
-          serverId,
-          endpoint,
-          p256dh: subscription.keys?.p256dh ?? "",
-          auth: subscription.keys?.auth ?? "",
-          drivePath,
-          hideText,
-        });
-      // Nobody who clicks waits for a renewal: that one looks again at its end.
-      const isTaken = await (isWanted
-        ? send()
-        : inOrder(key, async () => {
-            const isTaken = await send();
-            if (isTaken) changeOff(key, null);
-            return isTaken;
-          }));
-      return isTaken ? null : endpoint;
+      toldHide = hideText;
+      const told = api.pushSubscribe({
+        serverId,
+        endpoint,
+        p256dh: subscription.keys?.p256dh ?? "",
+        auth: subscription.keys?.auth ?? "",
+        drivePath,
+        hideText,
+      });
+      if (isWanted) return (await told) ? null : endpoint;
+      const answer = told.then((isTaken) => {
+        if (!isTaken) return endpoint;
+        // Turned off since the first answer: that counts.
+        if (isAnswered && !get(api, serverId)) return null;
+        isAnswered = true;
+        changeOff(key, null);
+        heed();
+        keep();
+        return null;
+      });
+      clicks.set(
+        key,
+        answer.catch(() => undefined),
+      );
+      return answer;
     };
     try {
       const ended = await save();
@@ -256,26 +268,29 @@ export function createPushDevice(deps: {
             "Your browser's address for notifications no longer works. Try again later.",
           );
       }
-      // Chosen while the server was being told the one before.
-      while ((!isWanted || isWanted() || get(api, serverId)) && heed()) {
+      // Chosen while the server was being told the one before, also by a click
+      // that it hasn't answered yet.
+      for (;;) {
+        if (isWanted) await clicks.get(key);
+        heed();
+        if (hideText === toldHide) break;
+        if (!isWanted?.() && !get(api, serverId)) break;
         await save();
       }
     } catch (error) {
       if (!isUsed(publicKey)) await browser.unsubscribe(publicKey);
       // They want them, and allowed them. What an open page shows needs no
       // push service.
-      if (browser.allows() && !read()[key] && (!isWanted || isWanted())) {
+      const isStillWanted = isWanted ? isWanted() : !isAnswered;
+      if (browser.allows() && !read()[key] && isStillWanted) {
         heed();
         changeOpen(key, { address, hideText });
       }
       throw error;
     }
-    if (isWanted && !isWanted()) {
-      if (!isUsed(publicKey)) await browser.unsubscribe(publicKey);
-      return;
-    }
-    change(key, { publicKey, address, hideText, drivePath });
-    changeOpen(key, null);
+    if (!isWanted) return;
+    if (isWanted()) keep();
+    else if (!isUsed(publicKey)) await browser.unsubscribe(publicKey);
   };
 
   /** One after another: all chats here share the browser's one address. */
@@ -316,6 +331,8 @@ export function createPushDevice(deps: {
       { serverId: target.serverId, drivePath, address, publicKey, hideText },
       () => now() === before,
     ).finally(async () => {
+      // What a click changes is known here only once the server has answered.
+      await clicks.get(key);
       const endpoint = (await browser.current(publicKey))?.endpoint;
       // Turned off meanwhile: the server may have got this after that.
       if (endpoint && !read()[key]) await turnedOff(api, target, endpoint);

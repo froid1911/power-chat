@@ -411,6 +411,30 @@ describe("turning one of two chats off", () => {
     expect(s.device.here(s.api, "s1")).toBe("on");
   });
 
+  it("doesn't keep someone waiting who turns them on again meanwhile", async () => {
+    s.api.pushUnsubscribe.mockRejectedValueOnce(new Error("offline"));
+    await s.device.turnOff(s.api, "s1");
+    let hear = () => {};
+    s.api.pushUnsubscribe.mockImplementationOnce(
+      (() =>
+        new Promise<boolean>((resolve) => {
+          hear = () => {
+            delete rows.s1;
+            resolve(true);
+          };
+        })) as never,
+    );
+    s.api.pushUnsubscribe.mockClear();
+    const later = s.device.renew(s.api, target);
+    await vi.waitFor(() => expect(s.api.pushUnsubscribe).toHaveBeenCalled());
+    await s.device.turnOn(s.api, { ...target, ...on });
+    expect(s.device.here(s.api, "s1")).toBe("on");
+    // The server gets the old word only now.
+    hear();
+    await later;
+    expect(Object.keys(rows).sort()).toEqual(["s1", "s2"]);
+  });
+
   it("is told to the server later where it couldn't be reached", async () => {
     s.api.pushUnsubscribe.mockRejectedValueOnce(new Error("offline"));
     await s.device.turnOff(s.api, "s1");
@@ -437,6 +461,38 @@ describe("turning one of two chats off", () => {
     expect(s.api.pushUnsubscribe).not.toHaveBeenCalled();
     expect(Object.keys(rows).sort()).toEqual(["s1", "s2"]);
   });
+});
+
+it("hides the text at the server though a renewal ends just before the click", async () => {
+  const on = { ...target, publicKey: KEY };
+  await s.device.turnOn(s.api, { ...on, hideText: false });
+  let isHidden = false;
+  const answers: Array<() => void> = [];
+  const later = (it: { hideText: boolean }) =>
+    new Promise<boolean>((resolve) => {
+      answers.push(() => resolve(true));
+      // The server takes the click first and the renewal second.
+      if (it.hideText) isHidden = true;
+    });
+  s.api.pushSubscribe.mockClear();
+  s.api.pushSubscribe.mockImplementationOnce(later as never);
+  s.api.pushSubscribe.mockImplementationOnce(later as never);
+  s.api.pushSubscribe.mockImplementation(((it: { hideText: boolean }) => {
+    isHidden = it.hideText;
+    return Promise.resolve(true);
+  }) as never);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const renewal = s.device.renew(s.api, target);
+  await settle();
+  const click = s.device.turnOn(s.api, { ...on, hideText: true });
+  await settle();
+  isHidden = false;
+  answers[0]();
+  await settle();
+  answers[1]();
+  await Promise.all([renewal, click]);
+  expect(s.device.hidesText(s.api, "s1")).toBe(true);
+  expect(isHidden).toBe(true);
 });
 
 describe("opening the app again", () => {
