@@ -789,6 +789,29 @@ describe("tables", () => {
   });
 });
 
+it("shows rows and cells of a table that are in content controls", async () => {
+  const cell = (text: string) => `<w:tc>${wp(text)}</w:tc>`;
+  const control = (inner: string, settings = "") =>
+    `<w:sdt><w:sdtPr>${settings}</w:sdtPr><w:sdtContent>${inner}</w:sdtContent></w:sdt>`;
+  const layout = await layoutOf({
+    body: `<w:tbl><w:tblGrid><w:gridCol w:w="1"/><w:gridCol w:w="1"/></w:tblGrid>
+      <w:tr>${control(cell("Name"), "<w:showingPlcHdr/>")}${cell("Date")}</w:tr>
+      ${control(control(`<w:tr>${cell("a")}${cell("b")}</w:tr>`) + control(`<w:tr>${cell("c")}<w:customXml>${cell("d")}</w:customXml></w:tr>`))}
+      <w:del><w:tr>${cell("gone")}</w:tr></w:del>
+      <w:tr>${cell("e")}${cell("f")}</w:tr></w:tbl>`,
+  });
+  const said = tables(layout)[0].rows.map((row) =>
+    row.map(({ blocks }) => textInlines(blocks[0])[0]),
+  );
+  expect(said.map((row) => row.map(({ text }) => text))).toEqual([
+    ["Name", "Date"],
+    ["a", "b"],
+    ["c", "d"],
+    ["e", "f"],
+  ]);
+  expect(said[0].map(({ style }) => style.prompt)).toEqual([true, false]);
+});
+
 describe("links, pictures and text boxes", () => {
   it("keeps safe external links and drops unsafe, internal and anchor-only links", async () => {
     const layout = await layoutOf({

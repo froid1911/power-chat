@@ -1515,6 +1515,23 @@ type CellWork = {
   ownBorders: BorderSides;
 };
 
+/** The rows of a table or the cells of a row, also those in a content control. */
+function tableParts(
+  parent: XmlElement,
+  name: "tr" | "tc",
+  prompt: boolean,
+): { element: XmlElement; prompt: boolean }[] {
+  return parent.children.flatMap((child) => {
+    if (typeof child === "string" || SKIPPED.has(child.name)) return [];
+    if (child.name === name) return [{ element: child, prompt }];
+    if (child.name === "sdt")
+      return tableParts(child, name, prompt || showsPrompt(child));
+    return BLOCK_WRAPPERS.has(child.name)
+      ? tableParts(child, name, prompt)
+      : [];
+  });
+}
+
 function parseTable(
   table: XmlElement,
   prompt: boolean,
@@ -1533,7 +1550,7 @@ function parseTable(
     for (const column of childrenNamed(grid, "gridCol"))
       widths.push(parseNumber(attrValue(column, "w")) ?? 0);
   }
-  const rowElements = childrenNamed(table, "tr");
+  const rowElements = tableParts(table, "tr", prompt);
   const openMerges = new Map<number, DocxCell>();
   const workRows: CellWork[][] = [];
   let rowColumns = 0;
@@ -1541,9 +1558,13 @@ function parseTable(
     const workRow: CellWork[] = [];
     const continued = new Set<number>();
     const activeBefore = new Map(openMerges);
-    const rowElement = rowElements[rowIndex];
+    const row = rowElements[rowIndex];
     let column = 0;
-    for (const cellElement of childrenNamed(rowElement, "tc")) {
+    for (const { element: cellElement, prompt: asks } of tableParts(
+      row.element,
+      "tc",
+      row.prompt,
+    )) {
       const tcPr = childrenNamed(cellElement, "tcPr").at(0) ?? null;
       const span = gridSpanValue(
         tcPr ? elementValue(tcPr, "gridSpan") : undefined,
@@ -1565,7 +1586,7 @@ function parseTable(
       }
       if (!takePart(run)) break;
       const blocks: DocxBlock[] = [];
-      layoutContainer(cellElement, prompt, run, (block) => blocks.push(block));
+      layoutContainer(cellElement, asks, run, (block) => blocks.push(block));
       const shading = tcPr ? childrenNamed(tcPr, "shd").at(0) : undefined;
       const borders = tcPr ? childrenNamed(tcPr, "tcBorders").at(0) : undefined;
       const vertical = tcPr ? childrenNamed(tcPr, "vAlign").at(0) : undefined;
