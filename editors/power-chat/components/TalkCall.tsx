@@ -1,6 +1,6 @@
 import { CallWarnings } from "./CallWarnings.js";
 /** A call in a conversation: above its messages, and what it leaves there. */
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { ChatApi, PresenceUser, Talk, TalkCall } from "../lib/api.js";
 import { callChannelOf, wentUnanswered } from "../lib/call-note.js";
 import {
@@ -32,19 +32,27 @@ function useCallPeople(
 ) {
   const { connected } = useChat();
   const [online, setOnline] = useState<PresenceUser[]>([]);
+  /** What was heard lately, for a list that was made before it. */
+  const news = useRef<Array<{ at: number; person: PresenceUser }>>([]);
   useEffect(() => {
     let live = true;
-    const load = () =>
-      api.presence(talk.id).then(
+    const load = () => {
+      const asked = Date.now();
+      return api.presence(talk.id).then(
         (list) => {
           if (!live) return;
           // A server that just started knows nobody yet, though the call goes
           // on: until it has heard of oneself, whoever was there stays.
           const isCurrent = list.some((p) => p.userId === meId);
-          setOnline((old) => (isCurrent || old.length === 0 ? list : old));
+          news.current = news.current.filter((n) => n.at >= asked);
+          const now = news.current
+            .map((n) => n.person)
+            .reduce(withPresence, list);
+          setOnline((old) => (isCurrent || old.length === 0 ? now : old));
         },
         () => undefined,
       );
+    };
     void load();
     const timer = setInterval(() => void load(), AGAIN_MS);
     return () => {
@@ -55,6 +63,7 @@ function useCallPeople(
   useChatEvents((event) => {
     const person = event.user;
     if (event.kind !== "PRESENCE" || !person) return;
+    news.current.push({ at: Date.now(), person });
     setOnline((people) => withPresence(people, person));
   });
   const room = callChannelOf(talk.id);
