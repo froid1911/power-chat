@@ -57,6 +57,7 @@ export function languageOfFile(name: string): string | null {
   const base = name.slice(name.search(/[^/\\]*$/)).toLowerCase();
   if (/^(docker|container)file/.test(base)) return "dockerfile";
   if (/^makefile/.test(base)) return "makefile";
+  if (/^(gem|rake)file$/.test(base)) return "ruby";
   if (/^\.(env|bash|zsh|profile)/.test(base)) return "bash";
   if (/^\.(npmrc|editorconfig|gitconfig|gitmodules)$/.test(base)) return "ini";
   if (/^\.[\w-]*rc$/.test(base)) return "json";
