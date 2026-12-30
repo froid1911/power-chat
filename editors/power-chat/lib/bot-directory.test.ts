@@ -306,7 +306,13 @@ describe("what it says to whoever writes", () => {
     const taken = [{ userIds: ["webhook:o1"] }];
     const first = said({ content: "@fleet fix it", reactions: taken });
     expect(await hint("and this", first)).toContain(GOES);
-    expect(await hint("and this", { ...first, reactions: [] })).toBeNull();
+    // The server passes it on before the service took the first one, too.
+    expect(await hint("and this", { ...first, reactions: [] })).toContain(GOES);
+    // Only what a person writes is an order.
+    for (const authorId of ["bot:1", "webhook:o2"])
+      expect(
+        await hint("and this", { ...first, authorId, reactions: [] }),
+      ).toBeNull();
     // In the middle of a talk only the service's own words go on with it.
     const within = { reply: { id: "m0", authorId: "webhook:o1" } };
     expect(await hint("and this", { ...first, ...within })).toBeNull();

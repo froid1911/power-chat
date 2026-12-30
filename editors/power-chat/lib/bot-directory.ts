@@ -5,6 +5,7 @@
  * and the settings has to know that.
  */
 import type { BotFace, ChatApi } from "./api.js";
+import { isBot } from "./bot-ids.js";
 import { mentionHandle } from "./mentions.js";
 import type {
   OutgoingHere,
@@ -417,8 +418,10 @@ function talksWith(
       (message.authorId === id && message.replyToId !== null) ||
       (handle !== null &&
         handle === word &&
+        // Whether the service took it yet makes no difference to the server.
         message.reply?.authorId !== id &&
-        message.reactions?.some(({ userIds }) => userIds.includes(id))),
+        !isBot(message.authorId) &&
+        !isWebhook(message.authorId)),
   );
 }
 
