@@ -9,6 +9,7 @@ import type {
   TrackProcessor,
 } from "livekit-client";
 import { lastingUrl } from "./app-version.js";
+import { loadAgain } from "./load-part.js";
 import type { EchoReport, MicStages } from "./mic-worklet.js";
 import type { VoiceOptions } from "./voice-options.js";
 
@@ -44,8 +45,10 @@ const running = async (context: AudioContext): Promise<boolean> => {
   return (context.state as string) === "running";
 };
 
-const loadWorklet = () => import("./mic-worklet.js");
-const loadDenoiser = () => import("./rnnoise-wasm.js");
+const importWorklet = () => import("./mic-worklet.js");
+const importDenoiser = () => import("./rnnoise-wasm.js");
+const loadWorklet = () => loadAgain(importWorklet);
+const loadDenoiser = () => loadAgain(importDenoiser);
 
 /** Loads what a pipeline needs, before one does. */
 export const loadMicStages = (denoise: boolean): Promise<unknown> =>

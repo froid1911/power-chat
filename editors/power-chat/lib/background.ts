@@ -8,6 +8,7 @@ import type {
   VideoProcessorOptions,
 } from "livekit-client";
 import { lastingUrl } from "./app-version.js";
+import { loadAgain } from "./load-part.js";
 
 /** Kept as it is in the call settings. */
 export type Background =
@@ -67,8 +68,10 @@ function library(): Promise<typeof import("../index.js")> {
   const url = backgroundEntry(import.meta.url);
   return url ? import(/* @vite-ignore */ url) : import("../index.js");
 }
-const video = async () => (await library()).video();
-const pictures = async () => (await library()).pictures();
+// The entry can fail, and what it loads can too: each is asked for again.
+const video = async () => loadAgain((await loadAgain(library)).video);
+const pictures = async () => loadAgain((await loadAgain(library)).pictures);
+const picture = async (id: string) => (await pictures()).picture(id);
 
 export async function loadBackgrounds(): Promise<void> {
   await Promise.all([video(), pictures()]);
@@ -126,7 +129,7 @@ export function createBackground(
   async function select(background: Background) {
     if (input && background !== "none" && !camera) {
       const { Camera } = await video();
-      const next = new Camera();
+      const next = new Camera(picture);
       try {
         await next.open(input);
         await next.update({ background });

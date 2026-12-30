@@ -30,7 +30,5 @@ it("imports nowhere at once what loads later", () => {
       if (!onlyTypes(names)) atOnce.push({ by, file: of(a || b) });
   }
   expect(later).toContain("components/Dialogs");
-  // For the picture behind someone in a call, which goes on without one.
-  later.delete("lib/background-pictures");
   expect(atOnce.filter(({ file }) => later.has(file))).toEqual([]);
 });

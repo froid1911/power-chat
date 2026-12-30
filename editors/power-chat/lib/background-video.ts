@@ -3,7 +3,6 @@ import { lastingUrl } from "./app-version.js";
 import type { Background } from "./background.js";
 import { createView, type View } from "./background-gl.js";
 import { model } from "./background-model.js";
-import { picture } from "./background-pictures.js";
 
 export function asset(url: URL) {
   return lastingUrl(url.href) ?? url.href;
@@ -42,6 +41,9 @@ export class Camera {
   reduced = false;
   small = false;
 
+  /** `pictureOf` is given: blurring needs no pictures, and works without them. */
+  constructor(private pictureOf: (id: string) => Promise<ImageBitmap>) {}
+
   async open(track: MediaStreamTrack) {
     const modelAssetPath = asset(model);
     const { width = 640, height = 360 } = track.getSettings();
@@ -73,7 +75,7 @@ export class Camera {
     )
       throw new Error("Unknown background.");
     if (background.startsWith("picture:")) {
-      const image = await picture(background.slice(8));
+      const image = await this.pictureOf(background.slice(8));
       try {
         this.view!.picture(image);
       } finally {
