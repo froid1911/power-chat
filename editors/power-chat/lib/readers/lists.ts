@@ -117,7 +117,7 @@ export const signsIn = (text: string, font: string | null): string => {
         ? { 0xf0b7: "•" }
         : {};
   // Their numbers stand for other signs than those of Wingdings.
-  const others = /^(?:wingdings ?[23]|webdings|symbol)/.test(name);
+  const others = /^(?:wingdings ?[23]|webdings)/.test(name);
   return symbolsIn(
     Array.from(text, (letter) => {
       const own = letter.codePointAt(0) ?? 0;

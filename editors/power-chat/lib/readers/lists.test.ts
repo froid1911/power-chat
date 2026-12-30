@@ -33,6 +33,7 @@ it("shows signs that only Microsoft's fonts have", () => {
   expect(signsIn("\uf075", "Webdings")).toBe("•");
   expect(signsIn("\uf0fc", "Wingdings-Regular")).toBe("✓");
   expect(signsIn("\uf0fc", null)).toBe("✓");
+  expect(signsIn("\uf0fc", "Symbol")).toBe("✓");
   expect(["Symbol", "wingdings 2", "Arial", null].map(isSymbolFont)).toEqual([
     ...[true, true, false, false],
   ]);
