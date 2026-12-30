@@ -9,9 +9,17 @@ import type { ChatApi, ChatMessage, Webhook } from "../lib/api.js";
 import type { ServerState } from "../lib/server.js";
 import type { MessageActions } from "./MessageItem.js";
 
+/** The effects that run, counted from the next one. */
+const effects = vi.hoisted(() => ({ left: 0 }));
 // Drawn once, as on a server: a store is what it is now.
 vi.mock("react", async (real) => ({
   ...(await real<object>()),
+  useEffect: (work: () => void) => {
+    if (effects.left > 0) {
+      effects.left--;
+      work();
+    }
+  },
   useSyncExternalStore: (_watch: unknown, now: () => unknown) => now(),
 }));
 vi.mock("@powerhousedao/reactor-browser", async (real) => ({
@@ -40,6 +48,7 @@ const { MessageItem } = await import("./MessageItem.js");
 const { ShowProfile } = await import("./ProfileCard.js");
 const { isSameSender } = await import("../lib/webhooks.js");
 const { WebhookForm } = await import("./WebhookForm.js");
+const { WebhookSettings } = await import("./WebhookSettings.js");
 const { WebhookGuide } = await import("./WebhookGuide.js");
 const { WebhookDetails } = await import("./WebhookDetails.js");
 
@@ -332,6 +341,35 @@ describe("the settings of a webhook", () => {
     expect(html).toContain(">Take over<");
     expect(html).toContain("name of Bob");
     expect(html).not.toContain(">Resume<");
+  });
+});
+
+describe("the list of webhooks", () => {
+  /** With `ok`, it has been asked for already, and came or didn't. */
+  const list = (ok?: boolean) => {
+    effects.left = ok === undefined ? 0 : 1;
+    // Answers at once, while it is drawn.
+    const run = () => ({ then: (next: (ok: boolean) => void) => next(ok!) });
+    return draw(
+      <WebhookSettings
+        state={state}
+        me={{ id: "0x2", name: "Ada", color: "#fff", signedIn: true }}
+        api={{} as unknown as ChatApi}
+        serverId="s1"
+        driveId={null}
+        run={run as unknown as () => Promise<boolean>}
+        manage={() => Promise.resolve()}
+        busy={false}
+      />,
+    );
+  };
+  it("is loading before anything was asked", () => {
+    expect(list()).toContain("Loading…");
+    expect(list()).not.toContain("Try again");
+  });
+  it("can be asked for again once it went wrong", () => {
+    expect(list(false)).toContain("Try again");
+    expect(list(false)).not.toContain("Loading…");
   });
 });
 

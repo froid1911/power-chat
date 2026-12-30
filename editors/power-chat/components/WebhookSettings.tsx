@@ -42,6 +42,7 @@ export function WebhookSettings({
   const [chosen, setView] = useState<View>(LIST);
   const { state, me, api, serverId, run, busy } = props;
   const [webhooks, setWebhooks] = useState<Webhook[] | null>(null);
+  const [failed, setFailed] = useState(false);
   /** Counts what is changed here: a slower answer can't undo it. */
   const changes = useRef(0);
   const load = useCallback(async () => {
@@ -50,7 +51,9 @@ export function WebhookSettings({
     if (before === changes.current) setWebhooks(all);
   }, [api, serverId, me.id]);
   // Through `run`, so that the reason shows.
-  const loadFirst = useCallback(() => void run(load), [run, load]);
+  const loadFirst = useCallback(() => {
+    void run(load).then((ok) => setFailed(!ok));
+  }, [run, load]);
   useEffect(loadFirst, [loadFirst]);
   const loaded = webhooks !== null;
   useEffect(() => {
@@ -94,10 +97,10 @@ export function WebhookSettings({
       ? { at: "list", from: chosen.id, vanished: true }
       : chosen;
   if (!webhooks) {
-    return busy ? (
-      <Note>Loading…</Note>
-    ) : (
+    return failed && !busy ? (
       <GhostButton onClick={loadFirst}>Try again</GhostButton>
+    ) : (
+      <Note>Loading…</Note>
     );
   }
   if (view.at === "new" || (view.at === "change" && open)) {
