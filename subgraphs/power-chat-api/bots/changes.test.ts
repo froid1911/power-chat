@@ -1056,6 +1056,27 @@ describe("once and no more", () => {
     expect(w.apps.changed).toHaveLength(1);
   });
 
+  it("says that the app can't be reached when it takes too long to look again", async () => {
+    const w = await setUp();
+    const id = await w.proposed();
+    const offer = w.offer();
+    const plan = vi.fn(() => new Promise(() => {}));
+    registry.set("@test/vault", {
+      ...offer,
+      changes: offer.changes.map((change) => ({ ...change, plan })),
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const deciding = w.decide(id);
+    await vi.waitFor(() => expect(plan).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(20_000);
+    vi.useRealTimers();
+    await deciding;
+    await w.changes.settled();
+    expect((await w.see(id))?.result).toBe(
+      "Nothing was changed. Team vault can't be reached right now.",
+    );
+  });
+
   it.each<[string, (w: Awaited<ReturnType<typeof setUp>>) => void, RegExp]>([
     [
       "before anything was done",

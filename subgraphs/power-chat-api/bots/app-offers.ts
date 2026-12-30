@@ -455,7 +455,9 @@ export class AppOffers {
     const tooLong = new AbortController();
     const timer = setTimeout(() => {
       onTooLong();
-      tooLong.abort(new Error("no answer in time"));
+      const late = new Error("no answer in time");
+      ofTheWay.add(late);
+      tooLong.abort(late);
     }, most);
     const until = AbortSignal.any([signal, tooLong.signal]);
     try {

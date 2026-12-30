@@ -617,6 +617,20 @@ describe("whatever an app does", () => {
     expect(await call("list_maps")).toBe(INSTEAD);
   });
 
+  it("doesn't have it said in the app's name that a change took too long", async () => {
+    vi.useFakeTimers();
+    const slow = { ...change("add_map"), plan: () => new Promise(() => {}) };
+    registry.set(VAULT, offer({ changes: [slow as AssistantChange] }));
+    const modes = { add_map: "ASK" };
+    const { call, warnings } = await question(undefined, undefined, modes);
+    const waiting = call("add_map");
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await waiting).toBe(
+      "That can't be prepared right now. Say so, and that nothing was changed.",
+    );
+    expect(warnings).toHaveLength(1);
+  });
+
   it("counts for the limits of a question", async () => {
     registry.set(
       VAULT,
