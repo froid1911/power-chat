@@ -89,7 +89,7 @@ async function factsOf(
     throw new Error("A part of this video is missing.");
   return {
     bytes,
-    duration,
+    duration: duration - (await beginOf(input)),
     width: await video.getDisplayWidth(),
     height: await video.getDisplayHeight(),
     codec: await video.getCodec(),
@@ -257,11 +257,26 @@ async function loadAac(): Promise<void> {
 const canDecode = (track: { canDecode(): Promise<boolean> }) =>
   track.canDecode().catch(() => false);
 
-/** Throws unless the file opens, is as long as the original and has its sound. */
-export const check = (made: Blob, was: Blob): Promise<void> =>
-  reading(was, (before) => reading(made, (after) => compare(before, after)));
+/**
+ * Throws unless the file opens, is as long as the original and has its sound.
+ * One that was encoded begins at zero, whenever the original does.
+ */
+export const check = (
+  made: Blob,
+  was: Blob,
+  isEncoded = false,
+): Promise<void> =>
+  reading(was, (before) =>
+    reading(made, async (after) =>
+      compare(before, after, isEncoded ? await beginOf(before) : 0),
+    ),
+  );
 
-async function compare(before: Input, after: Input): Promise<void> {
+async function compare(
+  before: Input,
+  after: Input,
+  from: number,
+): Promise<void> {
   const [old, now] = [await tracksOf(before), await tracksOf(after)];
   const sameLength = async (
     a: typeof old.video | typeof old.audio,
@@ -270,7 +285,7 @@ async function compare(before: Input, after: Input): Promise<void> {
     if (!a !== !b) throw new Error("A part of it is missing.");
     if (!a || !b) return;
     const [long, short] = [
-      await before.computeDuration([a]),
+      (await before.computeDuration([a])) - from,
       await after.computeDuration([b]),
     ];
     if (!(Math.abs(long - short) <= SAME_LENGTH))
@@ -573,7 +588,7 @@ export async function makeVideo(job: Job, watch: Watch): Promise<VideoOutcome> {
         }
       }
       if (made.size < file.size * 0.95) {
-        await check(made, file);
+        await check(made, file, true);
         if (made.size > limit) return no({ made: made.size });
         const { lowered } = plan;
         return {

@@ -51,6 +51,9 @@ async function film({
   name = "film",
   extraSound = 0,
   isClear = false,
+  from = 0,
+  padding = 0,
+  width = 640,
 }: {
   kind?: keyof typeof FORMATS;
   seconds?: number;
@@ -60,6 +63,11 @@ async function film({
   extraSound?: number;
   /** One can see through it. */
   isClear?: boolean;
+  /** The time of the first picture and the first sound, in seconds. */
+  from?: number;
+  /** Bytes that each picture has more. */
+  padding?: number;
+  width?: number;
 } = {}): Promise<File> {
   const output = new Output({
     format: FORMATS[kind](),
@@ -82,17 +90,23 @@ async function film({
   if (sound) output.addAudioTrack(audio, { name: "Pixel 9" });
   await output.start();
   for (let i = 0; i < seconds * 10; i++) {
-    const data = Uint8Array.from([...WORDS, ...PICTURE]);
-    await video.add(new EncodedPacket(data, "key", i / 10, 0.1), {
+    const more = unit(0x65, ...new Array<number>(padding).fill(1));
+    const data = Uint8Array.from([
+      ...WORDS,
+      ...PICTURE,
+      ...(padding ? more : []),
+    ]);
+    const at = from + i / 10;
+    await video.add(new EncodedPacket(data, "key", at, 0.1), {
       decoderConfig: {
         codec: "avc1.42c01e",
-        codedWidth: 640,
-        codedHeight: 360,
+        codedWidth: width,
+        codedHeight: (width / 16) * 9,
         description: AVC,
       },
     });
     if (sound)
-      await audio.add(new EncodedPacket(latin("sound"), "key", i / 10, 0.1), {
+      await audio.add(new EncodedPacket(latin("sound"), "key", at, 0.1), {
         decoderConfig: {
           codec: "mp4a.40.2",
           numberOfChannels: 2,
@@ -103,7 +117,7 @@ async function film({
   }
   for (let i = 0; i < extraSound * 10; i++)
     await audio.add(
-      new EncodedPacket(latin("sound"), "key", seconds + i / 10, 0.1),
+      new EncodedPacket(latin("sound"), "key", from + seconds + i / 10, 0.1),
     );
   await output.finalize();
   const type = { mp4: "video/mp4", mov: "video/quicktime", mkv: "" }[kind];
@@ -160,6 +174,65 @@ it("doesn't take a result that is shorter, or has lost its sound", async () => {
   await expect(check(await film({ seconds: 3 }), file)).rejects.toThrow();
   await expect(check(await film({ sound: false }), file)).rejects.toThrow();
   await expect(check(await film(), file)).resolves.toBeUndefined();
+});
+
+it("makes a video smaller whose first picture has a later time", async () => {
+  vi.stubGlobal(
+    "VideoEncoder",
+    class {
+      static isConfigSupported = (config: unknown) =>
+        Promise.resolve({ supported: true, config });
+    },
+  );
+  const lengths: number[] = [];
+  let seconds = 4;
+  vi.resetModules();
+  vi.doMock("./video-encode.js", () => ({
+    OverRoom: class extends Error {},
+    looksStill: (_: unknown, _from: number, duration: number) => {
+      lengths.push(duration);
+      return Promise.resolve(false);
+    },
+    measure: () => Promise.resolve({ natural: {}, least: {} }),
+    // As the real one does, it begins at zero.
+    encodePictures: (_: unknown, _from: number, duration: number) => {
+      lengths.push(duration);
+      return Promise.resolve({
+        packets: Array.from(
+          { length: seconds * 10 },
+          (_, i) =>
+            new EncodedPacket(Uint8Array.from(PICTURE), "key", i / 10, 0.1),
+        ),
+        config: {
+          codec: "avc1.42c01e",
+          codedWidth: 640,
+          codedHeight: 360,
+          description: AVC,
+        },
+        rotation: 0,
+        flip: false,
+      });
+    },
+  }));
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    vi.doUnmock("./video-encode.js");
+    vi.resetModules();
+  });
+  const { makeVideo } = await import("./video.js");
+  for (const from of [0, 5]) {
+    const file = await film({ from, padding: 200, width: 1920 });
+    const outcome = await makeVideo(job(file), { onProgress: () => undefined });
+    expect(outcome).toMatchObject({ as: "ready", isMp4: true, failed: false });
+  }
+  expect(lengths.map((length) => Math.round(length * 10) / 10)).toEqual([
+    4, 4, 4, 4,
+  ]);
+  // One that lacks its end still isn't taken.
+  seconds = 3;
+  const file = await film({ from: 5, padding: 200, width: 1920 });
+  const outcome = await makeVideo(job(file), { onProgress: () => undefined });
+  expect(outcome).toMatchObject({ as: "ready", failed: true });
 });
 
 it("sends the original without its place where nothing can be encoded", async () => {
