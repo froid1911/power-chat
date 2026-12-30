@@ -1086,6 +1086,34 @@ describe("lifting a ban", () => {
     await api.assertNotBlocked(world.conversations.direct, BOB);
   });
 
+  it("gives back their conversations' documents after a stop in between", async () => {
+    const world = await setUp();
+    const { api, as, moderation } = world;
+    world.listOf("direct").set(CLEO, "READ");
+    await ban(world);
+    expect(world.onDocument("direct")[CLEO]).toBeUndefined();
+    // The process ends right after the ban did.
+    Object.defineProperty(api, "mirrorTheirs", {
+      value: () => Promise.resolve(),
+    });
+    await api.unban(as(ANN).clients, "team", ANN, CLEO);
+    expect(await grantsDue(moderation)).toHaveLength(2);
+    cache().mirrorAgain = undefined;
+    await api.catchUp();
+    await api.retryMirrors();
+    expect(world.onDocument("direct")[CLEO]).toBe("READ");
+    expect(world.onDocument("group")[CLEO]).toBe("READ");
+    expect(await grantsDue(moderation)).toEqual([]);
+  });
+
+  it("leaves nothing to do when it went well", async () => {
+    const world = await setUp();
+    await ban(world);
+    await world.api.unban(world.as(ANN).clients, "team", ANN, CLEO);
+    expect(world.onDocument("direct")[CLEO]).toBe("READ");
+    expect(await grantsDue(world.moderation)).toEqual([]);
+  });
+
   it("says so when not all of it could be given back", async () => {
     const world = await setUp();
     const { api, as } = world;
@@ -1806,6 +1834,29 @@ describe("a ban from before the update", () => {
     await api.catchUpWithBans();
     await api.retryMirrors();
     expect(world.onDocument("direct")).toEqual({ [BOB]: "READ" });
+  });
+
+  it("closes them a little later when their list couldn't be read", async () => {
+    const world = await setUp();
+    const { api } = world;
+    world.listOf("direct").set(CLEO, "READ");
+    await old(world);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const index = vi.spyOn(api, "index").mockImplementationOnce(() => {
+        throw new Error("no database");
+      });
+      await api.mirrorTheirs(CLEO);
+      expect(index).toHaveBeenCalled();
+      expect(world.onDocument("direct")[CLEO]).toBe("READ");
+      vi.advanceTimersByTime(30_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    await vi.waitFor(() =>
+      expect(world.onDocument("direct")[CLEO]).toBeUndefined(),
+    );
   });
 
   it("leaves no documents to look after where they have no permissions", async () => {

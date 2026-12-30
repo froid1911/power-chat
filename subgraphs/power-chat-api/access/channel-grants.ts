@@ -142,8 +142,7 @@ export class ChannelGrants {
     try {
       await noteGrantsDue(
         await this.deps.tables.moderation(),
-        serverId,
-        channelIds,
+        [...channelIds].map((channelId) => ({ serverId, channelId })),
       );
     } catch (error) {
       console.warn(

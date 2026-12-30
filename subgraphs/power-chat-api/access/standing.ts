@@ -12,12 +12,15 @@ import { changed, serverUpdated } from "../core/events.js";
 import type { Tables } from "../core/tables.js";
 import { now } from "../core/time.js";
 import type { Lockouts } from "../lockout.js";
-import { type Door, everyBan } from "../moderation.js";
+import { type Door, everyBan, noteGrantsDue } from "../moderation.js";
 import { firstSeen, noteWriters } from "../reads.js";
 import type { Ringing } from "../rooms/ringing.js";
 import type { VoiceRooms } from "../rooms/voice-rooms.js";
 import type { ChannelGrants } from "./channel-grants.js";
 import type { Entrance } from "./entrance.js";
+
+/** After grants that couldn't follow a ban, or its end. */
+const AGAIN_MS = 30_000;
 
 /** What {@link Standing} needs of the rest of the chat. */
 export type StandingDeps = {
@@ -91,6 +94,26 @@ export class Standing {
   }
 
   /**
+   * Before a ban ends: should the process end before their grants are back,
+   * the next start sees to it. For a ban itself {@link catchUpWithBans} does,
+   * so nothing is written there before access is taken away.
+   */
+  async noteTheirs(userId: string): Promise<void> {
+    if (!this.deps.documentPermissionService) return;
+    try {
+      const theirs = await this.theirs(userId);
+      await noteGrantsDue(
+        await this.deps.tables.moderation(),
+        theirs.map(({ id }) => ({ serverId: id, channelId: id })),
+      );
+    } catch (error) {
+      console.warn(
+        `[power-chat] couldn't note whose permissions change: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  /**
    * Brings the documents of someone's conversations in line with their bans,
    * and tells the others in them. With many it takes a while: never while
    * others wait for a lock.
@@ -119,6 +142,8 @@ export class Standing {
       console.warn(
         `[power-chat] couldn't tell everyone of a ban at once: ${(error as Error).message}`,
       );
+      // Past the API, the documents go by these grants alone.
+      setTimeout(() => void this.mirrorTheirs(userId), AGAIN_MS).unref();
     }
   }
 

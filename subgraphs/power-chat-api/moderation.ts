@@ -79,10 +79,9 @@ export async function setUpModeration(
 /** Writes down whose grants are about to be out of line, in case of a restart. */
 export async function noteGrantsDue(
   db: IRelationalDb<ModerationDB>,
-  serverId: string,
-  channelIds: Iterable<string>,
+  channels: Array<{ serverId: string; channelId: string }>,
 ): Promise<void> {
-  const rows = [...channelIds].map((channelId) => ({
+  const rows = channels.map(({ serverId, channelId }) => ({
     server_id: serverId,
     channel_id: channelId,
   }));

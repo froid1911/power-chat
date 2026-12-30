@@ -53,7 +53,7 @@ export type BansDeps = {
   >;
   readonly standing: Pick<
     Standing,
-    "mirrorTheirs" | "noteWritersOf" | "standingChanged"
+    "mirrorTheirs" | "noteTheirs" | "noteWritersOf" | "standingChanged"
   >;
   readonly managing: Pick<Managing, "applyManageLocked">;
   readonly door: Pick<Door, "forget">;
@@ -292,6 +292,7 @@ export class Bans {
           });
         }
       }
+      await this.deps.standing.noteTheirs(userId);
       await liftBan(db, serverId, userId);
       this.deps.door.forget(serverId);
       this.deps.lockouts.forget();
