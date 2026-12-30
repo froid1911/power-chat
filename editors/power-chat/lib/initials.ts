@@ -7,6 +7,9 @@ export function initials(name: string): string {
     .split(/\s+/)
     .filter(Boolean);
   if (words.length === 0) return "?";
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return (words[0][0] + words[1][0]).toUpperCase();
+  // By character: an emoji is two units of a string, and half of one is broken.
+  const [first, second] = words.map((word) => [...word]);
+  return (
+    second ? first[0] + second[0] : first.slice(0, 2).join("")
+  ).toUpperCase();
 }
