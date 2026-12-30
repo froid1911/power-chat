@@ -44,6 +44,14 @@ type Book = {
 const NOT_TEXT = new Set(["rPh", "phoneticPr"]);
 const FORMULA_ONLY = new Set([...NOT_TEXT, "f", "v"]);
 
+/** Excel writes a letter that XML can't hold as its number: `_x000D_`. */
+const lettersIn = (text: string): string =>
+  text
+    .replace(/_x([\da-fA-F]{4})_/g, (_, code: string) =>
+      String.fromCharCode(parseInt(code, 16)),
+    )
+    .replace(/\r\n?/g, "\n");
+
 const isOn = (element: XmlElement | null): boolean =>
   !!element && !/^(0|false)$/.test(element.attributes.val ?? "");
 
@@ -85,7 +93,8 @@ function cellOf(cell: XmlElement, { strings, styles, plain }: Book): Cell {
   const stored = childNamed(cell, "v");
   const value = stored ? textOf(stored) : "";
   const read = (): [text: string, isNumber: boolean] => {
-    if (t === "inlineStr") return [textOf(cell, FORMULA_ONLY), false];
+    if (t === "inlineStr")
+      return [lettersIn(textOf(cell, FORMULA_ONLY)), false];
     if (value === "") {
       // Excel's answer to the formula, which is an empty text.
       if (t === "str" && stored) return ["", false];
@@ -96,7 +105,8 @@ function cellOf(cell: XmlElement, { strings, styles, plain }: Book): Cell {
     }
     if (t === "s") return [strings[Number(value)] ?? "", false];
     if (t === "b") return [value === "1" ? "TRUE" : "FALSE", false];
-    if (t === "str" || t === "e" || t === "d") return [value, false];
+    if (t === "str") return [lettersIn(value), false];
+    if (t === "e" || t === "d") return [value, false];
     const number = Number(value);
     return Number.isFinite(number)
       ? [style.show(number), true]
@@ -243,7 +253,7 @@ export async function readXlsx(
   );
   const book: Book = {
     strings: Array.from(eachNamed(partFor("sharedStrings"), "si"), (each) =>
-      textOf(each, NOT_TEXT),
+      lettersIn(textOf(each, NOT_TEXT)),
     ),
     styles: stylesOf(partFor("styles"), from1904, locale),
     plain: { show: plainNumber(locale), bold: false, middle: false },

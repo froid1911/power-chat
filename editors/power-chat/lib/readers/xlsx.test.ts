@@ -94,6 +94,36 @@ describe("an Excel file", () => {
     expect(sheet.rows).toEqual([[["1", "n"], "", "", "yes", written, written]]);
   });
 
+  it("reads the letters that Excel writes as their numbers", async () => {
+    const [sheet] = await read(
+      makeXlsx({
+        strings: [
+          "<t>Line 1_x000D_\nLine 2</t>",
+          "<t>a_x005F_x000D_b</t>",
+          "<t>_xD83D__xDE00_ my_x_file _x12_</t>",
+        ],
+        sheets: {
+          A: `<sheetData><row r="1">
+            <c r="A1" t="s"><v>0</v></c>
+            <c r="B1" t="s"><v>1</v></c>
+            <c r="C1" t="s"><v>2</v></c>
+            <c r="D1" t="str"><f>A1</f><v>Line 1_x000d_\nLine 2</v></c>
+            <c r="E1" t="inlineStr"><is><t>a_x0009_b</t></is></c>
+          </row></sheetData>`,
+        },
+      }),
+    );
+    expect(sheet.rows).toEqual([
+      [
+        "Line 1\nLine 2",
+        "a_x000D_b",
+        "😀 my_x_file _x12_",
+        "Line 1\nLine 2",
+        "a\tb",
+      ],
+    ]);
+  });
+
   it("has a table for every sheet one can see", async () => {
     const cell = (text: string) =>
       `<sheetData><row><c t="inlineStr"><is><t>${text}</t></is></c></row></sheetData>`;
