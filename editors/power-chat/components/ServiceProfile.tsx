@@ -71,7 +71,7 @@ export function ServiceProfile({
         />
         <p className="min-w-0 [overflow-wrap:anywhere]">
           What you write to it goes to{" "}
-          {bot.isPulled ? (
+          {bot.isPulled || !bot.textsGoTo ? (
             <strong>{placeOf(bot, meId)}</strong>
           ) : (
             <>

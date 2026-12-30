@@ -513,6 +513,25 @@ describe("for members", () => {
     expect(asleep).not.toContain("gets nothing there");
     expect(asleep).toMatch(/Listens in #plans $/);
   });
+  it("sees on its card who runs it, also while it has no address", () => {
+    for (const textsGoTo of [null, ""]) {
+      const none = fleet({ textsGoTo, isPulled: false, awake: false });
+      const card = (meId: string) =>
+        words(
+          <ServiceProfile
+            bot={none}
+            state={state}
+            meId={meId}
+            onAsk={null}
+            quiet={null}
+          />,
+        );
+      expect(card(TOM)).toContain(
+        "What you write to it goes to a service outside this chat, which Ana runs .",
+      );
+      expect(card(ANA)).toContain("outside this chat, which you run .");
+    }
+  });
   it("offers none in a channel that is closed to it, and says why", () => {
     const quiet = fleet({ quietChannelIds: ["general"] });
     expect(
