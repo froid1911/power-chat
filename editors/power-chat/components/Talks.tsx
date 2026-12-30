@@ -31,7 +31,11 @@ import {
   talkTitle,
 } from "../lib/talks.js";
 import { useReadMarks } from "../lib/use-read-marks.js";
-import { useTalkCalls, useTalkEvents } from "../lib/use-talks.js";
+import {
+  useTalkCalls,
+  useTalkEvents,
+  useTalksConnected,
+} from "../lib/use-talks.js";
 import { useVoice } from "../lib/voice.js";
 import { MemberChecklist } from "./MemberChecklist.js";
 import { ChatView } from "./ChatView.js";
@@ -346,12 +350,14 @@ type ViewProps = {
 
 export function TalkView(props: ViewProps) {
   const events = useTalkEvents(props.api, props.talk.id);
+  const isUp = useTalksConnected(props.api);
   return (
     <ChatProvider
       api={props.api}
       me={props.me}
       serverId={props.talk.id}
       events={events}
+      isUp={isUp}
     >
       <OpenTalk {...props} />
     </ChatProvider>

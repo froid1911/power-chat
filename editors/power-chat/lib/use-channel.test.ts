@@ -143,3 +143,32 @@ it("adds a message that isn't listed yet as it is by now", async () => {
   await soon();
   expect(chat.texts()).toEqual(["Hi", ""]);
 });
+
+it("asks for what was written before the live events first came", async () => {
+  connect(false);
+  const chat = await opened(page([said(20)]));
+  messages.mockResolvedValueOnce(page([said(20), said(21)]));
+  chat.connect(true);
+  await soon();
+  expect(chat.ids()).toEqual(["m20", "m21"]);
+  expect(messages).toHaveBeenCalledOnce();
+});
+
+it("asks for it also when the first page was still on its way", async () => {
+  connect(false);
+  const first = answer<MessagePage>();
+  messages.mockReturnValueOnce(first.promise);
+  const chat = open();
+  chat.connect(true);
+  messages.mockResolvedValueOnce(page([said(20), said(21)]));
+  first.give(page([said(20)]));
+  await soon();
+  expect(chat.ids()).toEqual(["m20", "m21"]);
+  expect(messages).toHaveBeenCalledTimes(2);
+});
+
+it("asks once where the live events come already", async () => {
+  await opened(page([said(20)]));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(messages).not.toHaveBeenCalled();
+});

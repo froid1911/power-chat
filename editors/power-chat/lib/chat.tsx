@@ -206,6 +206,7 @@ export function ChatProvider({
   me,
   serverId,
   events,
+  isUp = false,
   children,
 }: {
   api: ChatApi;
@@ -216,13 +217,15 @@ export function ChatProvider({
     onEvent: (event: ChatEvent) => void,
     onStatus: (connected: boolean) => void,
   ) => () => void;
+  /** Whether they come already as it opens, so that none is missed. */
+  isUp?: boolean;
   children: ReactNode;
 }) {
   // The provider is keyed by server, so one hub per mount is one per server.
   const hub = useMemo(() => new EventHub(), []);
   // Every read and the live stream say who is looking, for private channels.
   const viewerApi = useMemo(() => api.forViewer(me.id), [api, me.id]);
-  const [connected, setConnected] = useState(false);
+  const [connected, setConnected] = useState(isUp);
   const [features, setFeatures] = useState<ChatFeatures | null>(
     () => offered.get(api.graphqlBase) ?? null,
   );
@@ -780,22 +783,29 @@ export function useChannel(
     return () => clearInterval(timer);
   }, [state.catchingUp, refresh]);
 
-  // The live stream is back after a break: load now what was still waiting,
-  // or bring the channel up to date with what happened meanwhile.
-  const wasConnected = useRef(false);
+  // The live stream is there, for the first time or after a break: load now
+  // what was still waiting, and bring the channel up to date with what
+  // happened before. A page on its way may have been read before that too.
+  const mayMiss = useRef(false);
   useEffect(() => {
-    if (!connected) return;
-    const again = wasConnected.current;
-    wasConnected.current = true;
-    if (loading.current) {
-      loading.current.wake();
+    if (!connected) {
+      mayMiss.current = true;
       return;
     }
-    if (!again || !channelId || stateRef.current.hasNewer) return;
-    refresh().catch(() => {
-      // Gone again: the next return tries once more.
-    });
-  }, [connected, channelId, refresh]);
+    const missed = mayMiss.current;
+    mayMiss.current = false;
+    const catchUpNow = () => {
+      refresh().catch(() => {
+        // Gone again: the next return tries once more.
+      });
+    };
+    if (loading.current) {
+      loading.current.wake();
+      if (missed) loading.current.done.then(catchUpNow, catchUpNow);
+      return;
+    }
+    if (missed && !stateRef.current.hasNewer) catchUpNow();
+  }, [connected, refresh]);
 
   const loadOlder = useCallback(async () => {
     const s = stateRef.current;
