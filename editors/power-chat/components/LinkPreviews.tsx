@@ -16,7 +16,14 @@ import {
 } from "react";
 import type { ChatMessage, LinkPreview } from "../lib/api.js";
 import { useChat } from "../lib/chat.js";
-import { fileUrl, filesLabel, fitBox, gifOf, isImage } from "../lib/files.js";
+import {
+  fileUrl,
+  filesLabel,
+  fitBox,
+  gifOf,
+  holdFile,
+  isImage,
+} from "../lib/files.js";
 import { playing, stopped } from "../lib/playback.js";
 import { renderMessage, stamp } from "../lib/format.js";
 import { type ChatLink, ChatLinks, readLink } from "../lib/links.js";
@@ -399,11 +406,14 @@ function LinkPicture({ path, className }: { path: string; className: string }) {
   useEffect(() => {
     if (!seen) return;
     let live = true;
+    // It stays while it shows, whatever else loads.
+    const letGo = holdFile(path);
     fileUrl(path, () => api.fetchPicture(path))
       .then((url) => live && setState({ url }))
       .catch(() => live && setState({ failed: true }));
     return () => {
       live = false;
+      letGo();
     };
   }, [api, path, seen]);
   return (
