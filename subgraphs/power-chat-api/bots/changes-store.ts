@@ -72,7 +72,7 @@ export type BotChangeRow = {
 
 type Db = IRelationalDb<BotsDB>;
 
-/** What only a plan that can still be done needs. */
+/** What only a plan that can still be done needs; `todo` also while its app is asked how it goes on. */
 export const PLAN_GONE = {
   args: "{}",
   basis: "",

@@ -799,6 +799,8 @@ export class Changes {
             reached: "WAITING" as const,
             follow: what,
             follow_at: isoOf(this.deps.now() + FOLLOW_FIRST_MS),
+            // At each look its app is asked again who may do this.
+            todo: row.todo,
           }
         : {};
       await this.end(row, "DONE", { result: text, documents, ...goesOn }, [
@@ -925,7 +927,7 @@ export class Changes {
     const moved = await moveFollowed(await this.deps.db(), row, {
       result,
       reached: isLeft ? "STUCK" : reached.state,
-      ...(isOver || isLeft ? NOT_FOLLOWED : {}),
+      ...(isOver || isLeft ? { ...NOT_FOLLOWED, todo: PLAN_GONE.todo } : {}),
     });
     if (moved) this.tell(row);
   }
@@ -967,7 +969,7 @@ export class Changes {
     from: readonly ChangeState[],
   ): Promise<void> {
     const db = await this.deps.db();
-    const change = { ...more, ...PLAN_GONE, state };
+    const change = { ...PLAN_GONE, ...more, state };
     if (await moveChange(db, row.id, change, from)) this.tell(row);
   }
 

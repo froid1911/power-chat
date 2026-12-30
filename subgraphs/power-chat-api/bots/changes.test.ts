@@ -957,11 +957,42 @@ describe("an app that goes on after a change", () => {
     expect(await w.later(20_000)).toMatchObject({ result: READ.text });
   });
 
+  it("asks the app about the same change while it is followed, and no longer", async () => {
+    const w = await followed(WAITS, READ);
+    const offer = registry.get("@test/vault") as ReturnType<typeof w.offer>;
+    const about: unknown[] = [];
+    registry.set("@test/vault", {
+      ...offer,
+      changes: offer.changes.map((change) => ({
+        ...change,
+        may: (_: string, todo: unknown) => {
+          about.push(todo);
+          return Promise.resolve((todo as { title: string }).title === "Oak");
+        },
+      })),
+    });
+    expect(await w.later(5000)).toMatchObject({
+      state: "RUNNING",
+      result: WAITS.text,
+    });
+    expect(await w.later(10_000)).toMatchObject({
+      state: "DONE",
+      result: READ.text,
+    });
+    // For whoever said yes and for the owner, at each look.
+    expect(about).toEqual(Array(4).fill({ title: "Oak", words: "An oak." }));
+    expect(await w.row(w.id)).toMatchObject({ todo: "null", args: "{}" });
+  });
+
   it("isn't followed when it gives nothing to ask with, as an older app", async () => {
     const w = await setUp();
     const id = await w.proposed();
     expect(await w.decide(id)).toMatchObject({ state: "DONE" });
-    expect(await w.row(id)).toMatchObject({ reached: null, follow_at: null });
+    expect(await w.row(id)).toMatchObject({
+      reached: null,
+      follow_at: null,
+      todo: "null",
+    });
   });
 
   it("leaves a table that an earlier version writes to as before", async () => {
