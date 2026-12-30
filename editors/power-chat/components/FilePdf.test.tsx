@@ -89,9 +89,9 @@ it("shows the others where one page can't be read", async () => {
   expect(onFail).not.toHaveBeenCalled();
 });
 
-it("makes no place for each page of a file that says it has a million", async () => {
+it("offers a file of more than 20,000 pages only as a download", async () => {
   const document = {
-    numPages: 1_000_000,
+    numPages: 20_001,
     getPage: () => Promise.resolve(pageOf(SHEET)),
   };
   const close = vi.fn();

@@ -28,7 +28,7 @@ const LARGEST = (96 / 72) * 1.2;
 const MARGIN = 10;
 /** Phones refuse larger pictures, or run out of memory with several. */
 const MOST_PIXELS = 9_000_000;
-/** Each gets its place at once, and a small file can say that it has a million. */
+/** Each gets its place at once, also far from the screen. */
 const MOST_PAGES = 20_000;
 const TOO_MUCH =
   "There is too much in this PDF to show it here. Download it instead.";
