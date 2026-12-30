@@ -852,6 +852,28 @@ describe("an app that keeps its documents elsewhere", () => {
     expect(has).not.toContain("find_records");
     expect(system).toContain("What is in the team's other apps");
   });
+
+  it("isn't looked for among the records when a tool of it fails", async () => {
+    const editors = ["knowledge-vault", "power-bd"];
+    const fails = tool("list_maps", () => Promise.reject(new Error("no")));
+    registry.set(VAULT, offer({ editors, tools: [fails] }));
+    const none = { drive: "vault-1", types: [] };
+    const alone = await question([none]);
+    expect(await alone.call("list_maps")).toBe(
+      "That doesn't work right now. Say so.",
+    );
+    const { call } = await question([
+      none,
+      { drive: "sales-1", types: ["powerbd/lead"] },
+      { drive: "vault-2", types: [] },
+    ]);
+    expect(await call("list_maps", { app: "Sales" })).toBe(
+      "That doesn't work right now. Use find_records or read_record instead.",
+    );
+    expect(await call("list_maps", { app: "Board vault" })).toBe(
+      "This tool isn't for that one",
+    );
+  });
 });
 
 describe("an answer", () => {

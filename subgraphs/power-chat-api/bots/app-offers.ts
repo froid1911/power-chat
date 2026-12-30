@@ -73,6 +73,9 @@ const OWN_TOOLS: Record<AppKind, string> = {
   VAULT: "search_vault, read_note, vault_changes or vault_sources",
   RECORDS: "find_records or read_record",
 };
+/** Null for an app that was connected for nothing but its own tools. */
+const ownToolsFor = ({ kind, types }: AppLine): string | null =>
+  kind === "RECORDS" && types.length === 0 ? null : OWN_TOOLS[kind];
 
 type Offered = {
   /** What the AI knows it by. */
@@ -409,8 +412,9 @@ export class AppOffers {
     signal: AbortSignal,
   ): Promise<{ text: string }> {
     const { line, args: own } = this.lineFor(one, tool, one.lines, given);
+    const others = ownToolsFor(line);
     const instead = told(
-      `That doesn't work right now. Use ${OWN_TOOLS[line.kind]} instead.`,
+      `That doesn't work right now. ${others ? `Use ${others} instead.` : "Say so."}`,
     );
     if (one.failures >= MOST_FAILURES) throw instead;
     const args = this.withRealIds(own, line);
@@ -680,8 +684,11 @@ export class AppOffers {
   private lineNamed(one: Offered, name: string | null): AppLine {
     const line = this.door.lineNamed(one.lines[0].kind, name);
     const here = one.lines.find(({ driveId }) => driveId === line.driveId);
-    if (!here) throw told(`Use ${OWN_TOOLS[line.kind]} for that one`);
-    return here;
+    if (here) return here;
+    const others = ownToolsFor(line);
+    throw told(
+      others ? `Use ${others} for that one` : "This tool isn't for that one",
+    );
   }
 
   private async ctxFor(
