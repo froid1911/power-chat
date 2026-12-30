@@ -52,6 +52,10 @@ describe("the line for a terminal", () => {
     expect(
       curlLine({ signature: "TOKEN", signatureHeader: "X-Webhook-Token" }, URL),
     ).toContain("-H 'X-Webhook-Token: TOKEN'");
+    // With none set, the server reads the token from this one.
+    expect(
+      curlLine({ signature: "TOKEN", signatureHeader: null }, URL),
+    ).toContain("-H 'X-Webhook-Token: TOKEN'");
   });
   it("isn't there where the message has to be signed", () => {
     for (const signature of ["GITHUB", "STRIPE", "HMAC"] as const) {

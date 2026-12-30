@@ -187,8 +187,9 @@ export function curlLine(
 ): string | null {
   const { signature, signatureHeader } = webhook;
   if (signature !== "NONE" && signature !== "TOKEN") return null;
-  if (signature === "TOKEN" && !signatureHeader) return null;
+  // The server reads the token from this one, too, where none is set.
+  const header = signatureHeader || SENDERS.TOKEN.header;
   const token =
-    signature === "TOKEN" ? ` -H ${quoted(`${signatureHeader}: TOKEN`)}` : "";
+    signature === "TOKEN" ? ` -H ${quoted(`${header}: TOKEN`)}` : "";
   return `curl -H 'Content-Type: application/json'${token} -d '{"content":"Hello from curl"}' ${quoted(address)}`;
 }
