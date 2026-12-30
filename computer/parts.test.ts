@@ -303,11 +303,14 @@ describe("who listens on this computer", () => {
           line("0100007F:1F94", "0A"),
           line("00000000:2CAA", "0A"),
           line("00000000000000000000000001000000:04D2", "0A"),
+          // 127.0.0.1 on a socket for both kinds of address, as Java does it.
+          line("0000000000000000FFFF00000100007F:270F", "0A"),
+          line("0000000000000000FFFF00000F02000A:0050", "0A"),
           line("0100007F:1F90", "01"),
           line("0A00020F:0016", "0A"),
         ].join("\n"),
       ),
-    ).toEqual([8084, 11434, 1234]);
+    ).toEqual([8084, 11434, 1234, 9999]);
   });
 
   it("is read on a Mac", () => {

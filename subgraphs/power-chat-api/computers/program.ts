@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "c712468948870ac560f14bf45a810c0126d97e49ca2f604534c5c4922143cdc8";
+  "2104b19fd22c126497dfb2959227a749a99b8f754b2115fc2af29097e6ad7143";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -1162,7 +1162,7 @@ function portsInProc(text) {
 \`).slice(1).flatMap((line) => {
     const [, local = "", , state] = line.trim().split(/\\s+/);
     const [ip = "", port = ""] = local.split(":");
-    const isHere = /^0+$/.test(ip) || /^.{6}7F$/i.test(ip) || /^0{24}01000000$/.test(ip);
+    const isHere = /^0+$/.test(ip) || /^(0{16}FFFF0000.{6}|.{6})7F$/i.test(ip) || /^0{24}01000000$/.test(ip);
     return state === "0A" && isHere ? [Number.parseInt(port, 16)] : [];
   });
 }

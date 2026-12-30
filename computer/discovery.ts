@@ -30,8 +30,11 @@ export function portsInProc(text: string): number[] {
     .flatMap((line) => {
       const [, local = "", , state] = line.trim().split(/\s+/);
       const [ip = "", port = ""] = local.split(":");
+      // Java writes 127.0.0.1 as an IPv6 address: ::ffff:127.0.0.1.
       const isHere =
-        /^0+$/.test(ip) || /^.{6}7F$/i.test(ip) || /^0{24}01000000$/.test(ip);
+        /^0+$/.test(ip) ||
+        /^(0{16}FFFF0000.{6}|.{6})7F$/i.test(ip) ||
+        /^0{24}01000000$/.test(ip);
       return state === "0A" && isHere ? [Number.parseInt(port, 16)] : [];
     });
 }
