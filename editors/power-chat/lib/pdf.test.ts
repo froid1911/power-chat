@@ -130,3 +130,39 @@ it("reads Chinese, Japanese and Korean PDFs, whose signs need a map", async () =
   );
   expect(missed).toEqual([]);
 });
+
+it("asks for both halves of pdf.js anew after the second one didn't load", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const asked: { library: string; worker: string }[] = [];
+  vi.stubGlobal("askPdf", (library: string, worker: string) => {
+    asked.push({ library, worker });
+    const isFirst = asked.length === 1;
+    const why = 'Setting up fake worker failed: "Failed to fetch".';
+    return {
+      promise: isFirst ? Promise.reject(new Error(why)) : Promise.resolve("it"),
+    };
+  });
+  const LIBRARY = `data:text/javascript,${encodeURIComponent(
+    `export const GlobalWorkerOptions = {};
+export const getDocument = () =>
+  askPdf(import.meta.url, GlobalWorkerOptions.workerSrc);`,
+  )}//`;
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      constructor(at: string | URL, base?: string | URL) {
+        super(/^pdfjs.*pdf\.min\.mjs$/.test(String(at)) ? LIBRARY : at, base);
+      }
+    },
+  );
+  vi.resetModules();
+  const { openPdf } = await import("./pdf.js");
+  const { NOT_LOADED } = await import("./load-part.js");
+  await expect(openPdf(new Blob(["a"])).pdf).rejects.toThrow(NOT_LOADED);
+  expect((await openPdf(new Blob(["a"])).pdf).document).toBe("it");
+  const [first, second] = asked;
+  expect(first.library).not.toContain("again=");
+  expect(first.worker).not.toContain("again=");
+  expect(second.library).toMatch(/\?again=\d+$/);
+  expect(second.worker).toMatch(/pdf\.worker\.min\.mjs\?again=\d+$/);
+});
