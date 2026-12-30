@@ -37,7 +37,8 @@ export function MessageEditor({
     saving.current = true;
     const saved = await onSave(next);
     saving.current = false;
-    if (saved) onClose();
+    // What was typed meanwhile stays.
+    if (saved && ref.current?.value.trim() === draft.trim()) onClose();
   };
 
   return (
