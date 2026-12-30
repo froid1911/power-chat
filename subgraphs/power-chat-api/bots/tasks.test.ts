@@ -567,10 +567,7 @@ describe("what a task may take", () => {
   it("says under a long answer that something isn't in it", async () => {
     const note = "What was added last isn't in this.";
     const long = "A line of the answer.\n\n".repeat(400);
-    const w = await begun([
-      START_TASK,
-      () => ({ ...said(long), note }) as AskResult,
-    ]);
+    const w = await begun([START_TASK, () => ({ ...said(long), note })]);
     await w.bots.settled();
     const { content } = w.posts.at(-1) ?? { content: "" };
     expect(content).toContain("*The whole answer is in the file.*");
