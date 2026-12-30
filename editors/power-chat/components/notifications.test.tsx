@@ -26,7 +26,10 @@ vi.mock("../lib/push-browser.js", async () => {
   const pushDevice = createPushDevice({ browser, storage });
   return {
     ...{ pushDevice, pushAsk: createPushAsk(storage) },
-    pushKeeper: { changed: () => undefined, saveAgain: () => undefined },
+    pushKeeper: {
+      ...{ changed: () => undefined, saveAgain: () => undefined },
+      saved: () => undefined,
+    },
     pushSupport: browser.support,
     usePushHere: (api: PushApi, serverId: string) => ({
       ...{ here: pushDevice.here(api, serverId), problem: null },

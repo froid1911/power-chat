@@ -110,6 +110,10 @@ export function usePushRenewal(
     if (!api || !serverId || !address) return;
     return pushKeeper.watch(api, { serverId, address, drivePath });
   }, [api, serverId, address, drivePath]);
+  useEffect(() => {
+    window.addEventListener("online", pushKeeper.wake);
+    return () => window.removeEventListener("online", pushKeeper.wake);
+  }, []);
   const { here } = usePushHere(api, serverId, address);
   useEffect(() => {
     if (!api || !serverId || !address) return;
@@ -131,9 +135,10 @@ export const testPushHere = (
   testHere({
     sent,
     clear: () => takeDown(TEST_TAG),
-    renew: () => {
+    renew: async () => {
       const drivePath = drivePathOf(window.location.pathname);
-      return pushDevice.renew(api, { ...target, drivePath });
+      await pushDevice.renew(api, { ...target, drivePath });
+      pushKeeper.saved(api, target);
     },
     send: async () => {
       const endpoint = await pushDevice.endpoint(api, target.serverId);

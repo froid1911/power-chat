@@ -158,21 +158,49 @@ it("goes on when the browser's push service never answers", async () => {
   stop();
 });
 
-it("takes the problem back once someone has mended it by hand", async () => {
+it("takes a chat's problem back once that chat is saved, and saves the others", async () => {
   const { device, keeper } = setUp();
+  const other = { ...target, serverId: "s2" };
   device.endpoint.mockResolvedValue(null);
-  device.renew.mockRejectedValueOnce(new Error("no push service"));
-  const stop = keeper.watch(api, target);
-  await vi.advanceTimersByTimeAsync(0);
+  device.renew.mockRejectedValue(new Error("no push service"));
+  const stops = [keeper.watch(api, target), keeper.watch(api, other)];
+  await vi.advanceTimersByTimeAsync(HOUR);
   keeper.changed();
   await vi.advanceTimersByTimeAsync(0);
   expect(keeper.problem(api, target)).toBe("no push service");
+  // A click in the first chat gets the browser an address, for all of them.
   device.endpoint.mockResolvedValue("https://push.example/1");
-  const heard = vi.fn();
-  keeper.subscribe(heard);
-  keeper.changed();
-  await vi.advanceTimersByTimeAsync(0);
+  device.renew.mockClear().mockRejectedValue(new Error("server is away"));
+  keeper.saved(api, target);
   expect(keeper.problem(api, target)).toBeNull();
-  expect(heard).toHaveBeenCalledTimes(2);
-  stop();
+  expect(keeper.problem(api, other)).toBe("no push service");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(device.renew).toHaveBeenCalledTimes(1);
+  expect(device.renew).toHaveBeenLastCalledWith(api, other);
+  // The address is there, but the other chat's server doesn't know it.
+  expect(keeper.problem(api, other)).toBe("server is away");
+  device.renew.mockResolvedValue(undefined);
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(keeper.problem(api, other)).toBeNull();
+  for (const stop of stops) stop();
+});
+
+it("tries at once what failed when the connection is back", async () => {
+  const { device, keeper } = setUp();
+  const stops = [
+    keeper.watch(api, target),
+    keeper.watch(api, { ...target, serverId: "s2" }),
+  ];
+  await vi.advanceTimersByTimeAsync(0);
+  keeper.wake();
+  expect(device.renew).toHaveBeenCalledTimes(2);
+  device.renew.mockRejectedValue(new Error("offline"));
+  keeper.saveAgain(api, target);
+  await vi.advanceTimersByTimeAsync(HOUR);
+  device.renew.mockClear().mockResolvedValue(undefined);
+  keeper.wake();
+  keeper.wake();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(device.renew).toHaveBeenCalledTimes(1);
+  for (const stop of stops) stop();
 });

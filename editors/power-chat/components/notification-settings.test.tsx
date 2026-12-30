@@ -92,6 +92,9 @@ const subscription = {
   keys: { p256dh: "p", auth: "a" },
 };
 const subscribe = vi.fn(() => Promise.resolve(subscription));
+const current = vi.fn((): Promise<{ endpoint: string } | null> =>
+  Promise.resolve(subscription),
+);
 const allows = vi.fn(() => true);
 const pushSubscribe = vi.fn((_: { hideText: boolean }) =>
   Promise.resolve(true),
@@ -162,13 +165,14 @@ beforeEach(async () => {
   subscribe.mockClear();
   pushSubscribe.mockClear();
   pushUnsubscribe.mockClear();
+  current.mockReset().mockResolvedValue(subscription);
   allows.mockReset().mockReturnValue(true);
   here.device = createPushDevice({
     browser: {
       support: () => "ready",
       allows,
       subscribe: pushAttempts.watch(subscribe),
-      current: () => Promise.resolve(subscription),
+      current,
       unsubscribe: () => Promise.resolve(null),
     } satisfies PushBrowser,
     storage: {
@@ -345,5 +349,18 @@ it("has the server hear of it soon when they were turned off offline", async () 
   await settle();
   expect(onDevice().checked).toBe(false);
   expect(pushUnsubscribe).toHaveBeenCalledTimes(2);
+  stop();
+});
+
+it("takes the warning back once turning them on has saved them", async () => {
+  const target = { serverId: "s1", address: ME, drivePath: "/d/chat" };
+  current.mockResolvedValue(null);
+  subscribe.mockRejectedValueOnce(new Error("push service error"));
+  const stop = here.keeper.watch(api, target);
+  await settle();
+  expect(here.keeper.problem(api, target)).toBe("push service error");
+  hiding().onChange?.(true);
+  await settle();
+  expect(here.keeper.problem(api, target)).toBeNull();
   stop();
 });

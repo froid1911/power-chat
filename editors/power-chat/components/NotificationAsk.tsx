@@ -185,8 +185,9 @@ export function NotificationAsk({
     const isLast = level && pushAsk.choosing(address, serverId);
     setBusy(true);
     setFailed(null);
-    const turnedOn =
-      here === "on" ? Promise.resolve() : pushDevice.turnOn(api, target);
+    const turnOn = () =>
+      pushDevice.turnOn(api, target).then(() => pushKeeper.saved(api, target));
+    const turnedOn = here === "on" ? Promise.resolve() : turnOn();
     void turnedOn
       .then(
         () => null,

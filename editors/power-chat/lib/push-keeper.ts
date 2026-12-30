@@ -34,30 +34,27 @@ export function createPushKeeper(
     api: Pick<PushApi, "graphqlBase">,
     { serverId, address }: Pick<PushTarget, "serverId" | "address">,
   ) => `${api.graphqlBase}|${serverId}|${address}`;
-  const tell = () => {
+  const changed = () => {
     for (const listener of listeners) listener();
   };
-  /** Something was done about them here, which may have mended a problem. */
-  const changed = () => {
-    tell();
+  /** One was saved at its server. The others' may not know the address yet. */
+  const saved = (
+    api: Pick<PushApi, "graphqlBase">,
+    target: Pick<PushTarget, "serverId" | "address">,
+  ): void => {
+    const mended = kept.get(keyOf(api, target));
+    if (mended) mended.problem = null;
+    changed();
     for (const it of kept.values()) {
-      if (it.problem === null) continue;
-      device.endpoint(it.api, it.target.serverId).then(
-        (address) => {
-          if (!address) return;
-          it.problem = null;
-          tell();
-        },
-        () => undefined,
-      );
+      if (it.problem !== null) saveAgain(it.api, it.target);
     }
   };
-  const inTime = (renewal: Promise<void>) =>
+  const inTime = (renewal: Promise<void>, late: () => void) =>
     new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         reject(new Error("Your browser's push service hasn't answered yet."));
         // It may still do so.
-        renewal.then(changed, () => undefined);
+        renewal.then(late, () => undefined);
       }, ANSWER_MS);
       renewal.then(resolve, reject).finally(() => clearTimeout(timer));
     });
@@ -67,20 +64,23 @@ export function createPushKeeper(
     const run = ++it.runs;
     let pause = RENEW_EVERY_MS;
     try {
-      await inTime(device.renew(it.api, it.target));
+      await inTime(device.renew(it.api, it.target), () =>
+        saved(it.api, it.target),
+      );
       it.failures = 0;
       it.problem = null;
     } catch (error) {
       // The server can't be reached, or the browser gets no address. Only
-      // without one does nothing arrive.
+      // without one does nothing arrive, and until the server knows the next.
       const { serverId } = it.target;
       const address = await device.endpoint(it.api, serverId).catch(() => null);
-      it.problem = address ? null : (error as Error).message;
+      it.problem =
+        address && it.problem === null ? null : (error as Error).message;
       pause = AGAIN_MS[Math.min(it.failures++, AGAIN_MS.length - 1)];
     }
     if (run !== it.runs) return;
     if (it.watchers > 0) it.timer = setTimeout(() => void renew(it), pause);
-    tell();
+    changed();
   };
 
   const saveAgain = (
@@ -130,6 +130,16 @@ export function createPushKeeper(
      * otherwise than is shown here: it is told again what holds.
      */
     saveAgain,
+
+    /** A click saved this chat's notifications. */
+    saved,
+
+    /** The connection is back: what failed without it is tried at once. */
+    wake(): void {
+      for (const it of kept.values()) {
+        if (it.failures > 0) saveAgain(it.api, it.target);
+      }
+    },
 
     /**
      * How they are here now. Once the browser allows them again they are

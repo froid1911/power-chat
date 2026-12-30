@@ -75,6 +75,7 @@ it("tells the server again once the browser allows them again", async () => {
   });
   const permission = { permission: "denied" };
   vi.stubGlobal("Notification", permission);
+  vi.stubGlobal("window", new EventTarget());
   subscribe.mockResolvedValue({ endpoint: "https://push.example/1" });
   const { pushDevice, usePushRenewal } = await import("./push-browser.js");
   const pushSubscribe = vi.fn(() => Promise.resolve(true));
@@ -99,5 +100,49 @@ it("tells the server again once the browser allows them again", async () => {
     expect.objectContaining({ hideText: true }),
   );
   view.end();
+  vi.unstubAllGlobals();
+});
+
+it("takes the warning back when a test has saved the address", async () => {
+  const target = { serverId: "s", address: "0x1" };
+  const entry = { publicKey: "k", address: "0x1", hideText: false };
+  const kept = JSON.stringify({ "http://x/graphql|s": entry });
+  vi.stubGlobal("localStorage", { getItem: () => kept, setItem: () => {} });
+  vi.stubGlobal("Notification", { permission: "granted" });
+  vi.stubGlobal("window", { location: { pathname: "/d/chat/doc" } });
+  const { pushKeeper, testPushHere } = await import("./push-browser.js");
+  const api = {
+    graphqlBase: "http://x/graphql",
+    pushSettings: () => Promise.resolve({ publicKey: "k" }),
+    pushSubscribe: () => Promise.resolve(true),
+  } as unknown as Parameters<typeof testPushHere>[0];
+  const stop = pushKeeper.watch(api, { ...target, drivePath: "/d/chat" });
+  await vi.waitFor(() =>
+    expect(pushKeeper.problem(api, target)).toBe(refused.message),
+  );
+  subscribe.mockResolvedValue({ endpoint: "https://push.example/1" });
+  await testPushHere(api, target, () => {});
+  expect(pushKeeper.problem(api, target)).toBeNull();
+  stop();
+  vi.unstubAllGlobals();
+});
+
+it("saves again what failed as soon as the connection is back", async () => {
+  const page = Object.assign(new EventTarget(), {
+    location: { pathname: "/d/chat" },
+  });
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+  vi.stubGlobal("window", page);
+  const { pushKeeper, usePushRenewal } = await import("./push-browser.js");
+  const wake = vi.spyOn(pushKeeper, "wake");
+  const { end } = draw(() => {
+    usePushRenewal(null, null, null, null, null);
+    return null;
+  }, {});
+  page.dispatchEvent(new Event("online"));
+  expect(wake).toHaveBeenCalledTimes(1);
+  end();
+  page.dispatchEvent(new Event("online"));
+  expect(wake).toHaveBeenCalledTimes(1);
   vi.unstubAllGlobals();
 });

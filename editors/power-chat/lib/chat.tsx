@@ -3,7 +3,7 @@
  * presence, typing and stats.
  */
 import { useActive } from "./active.js";
-import { pushDevice } from "./push-browser.js";
+import { pushDevice, pushKeeper } from "./push-browser.js";
 import { thisWindow } from "./this-window.js";
 import { useCanChime } from "./use-sound.js";
 import { ProfilesProvider } from "./profiles.js";
@@ -256,7 +256,9 @@ export function ChatProvider({
     };
   }, [serverId, hub, writer]);
   useEffect(() => {
-    if (connected) outbox.wake();
+    if (!connected) return;
+    outbox.wake();
+    pushKeeper.wake();
   }, [connected]);
   const previews = useMemo(() => previewsOf(api, me.id), [api, me.id]);
   const wasUp = useRef(false);
