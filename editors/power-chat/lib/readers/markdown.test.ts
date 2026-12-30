@@ -189,6 +189,16 @@ describe("Markdown", () => {
       ]);
   });
 
+  it("takes only the first mark from a note of GitHub", () => {
+    expect(read("> [!NOTE]\n> [!TIP] is for hints")).toEqual([
+      {
+        is: "quote",
+        tone: "note",
+        in: [{ is: "text", in: ["[!TIP] is for hints"] }],
+      },
+    ]);
+  });
+
   it("finds code that needs colours, wherever it stands", () => {
     for (const text of [
       "```ts\na\n```",
