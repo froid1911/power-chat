@@ -98,7 +98,12 @@ export function drawingIn(link: string): string | null {
   if (!found) return null;
   const rest = link.slice(found[0].length);
   try {
-    if (!/;\s*base64\s*$/i.test(found[1])) return decodeURIComponent(rest);
+    if (!/;\s*base64\s*$/i.test(found[1]))
+      // Browsers take a % that begins no letter as it is. They leave out line
+      // breaks first, so one near it could still make it a letter: not read.
+      return decodeURIComponent(
+        rest.replace(/%(?![\da-f]{2}|[\da-f]?[\t\n\r])/gi, "%25"),
+      );
     const bytes = Uint8Array.from(atob(rest.replace(/\s+/g, "")), (letter) =>
       letter.charCodeAt(0),
     );
