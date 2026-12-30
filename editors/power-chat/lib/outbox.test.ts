@@ -193,3 +193,32 @@ it("works without the browser's storage", async () => {
   expect(post).toHaveBeenCalledTimes(2);
   expect(outbox.list("me")).toEqual([]);
 });
+
+it("keeps what another tab wrote after the storage was full for a while", async () => {
+  let full = true;
+  const one = createOutbox({
+    ...storage,
+    setItem: (key, value) => {
+      if (full) throw new Error("full");
+      storage.setItem(key, value);
+    },
+  });
+  const two = createOutbox(storage);
+  const written = () =>
+    createOutbox(storage)
+      .list("me")
+      .map((m) => m.id);
+  one.add("me", message("a"));
+  await vi.advanceTimersByTimeAsync(1);
+  two.add("me", message("b"));
+  await vi.advanceTimersByTimeAsync(1);
+  full = false;
+  one.add("me", message("c"));
+  expect(written()).toEqual(["a", "b", "c"]);
+  one.discard("me", "a");
+  expect(written()).toEqual(["b", "c"]);
+  // From here on they share again.
+  two.discard("me", "b");
+  one.sync();
+  expect(one.list("me").map((m) => m.id)).toEqual(["c"]);
+});

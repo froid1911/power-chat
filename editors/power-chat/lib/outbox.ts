@@ -49,7 +49,7 @@ export function createOutbox(storage: Pick<Storage, "getItem" | "setItem">) {
   };
   /** By writer: the Switchboard, chat server and person they are from. */
   let boxes = read() ?? {};
-  /** Whether the browser keeps them; if not, they last as long as the page. */
+  /** Whether the browser kept them at the last try; if not, the page does. */
   let kept = true;
   /** Written here, or waiting when this page opened. */
   const mine = new Set(
@@ -64,14 +64,30 @@ export function createOutbox(storage: Pick<Storage, "getItem" | "setItem">) {
     shown = new Map();
     for (const listener of [...listeners]) listener();
   };
+  /** What is stored by now, with this page's own, which had no room there. */
+  const withMine = (stored: Boxes): Boxes => {
+    const isMine = (e: Entry) => mine.has(e.message.id);
+    const writers = new Set([...Object.keys(stored), ...Object.keys(boxes)]);
+    return Object.fromEntries(
+      [...writers].map((writer) => [
+        writer,
+        [
+          ...(stored[writer] ?? []).filter((e) => !isMine(e)),
+          ...entriesOf(writer).filter(isMine),
+        ].sort((a, b) => a.at - b.at),
+      ]),
+    );
+  };
   const change = (writer: string, update: (entries: Entry[]) => Entry[]) => {
     // Another tab may have changed them since.
-    if (kept) boxes = read() ?? boxes;
+    const stored = read();
+    if (stored) boxes = kept ? stored : withMine(stored);
     const { [writer]: before = [], ...others } = boxes;
     const entries = update(before);
     boxes = entries.length > 0 ? { ...others, [writer]: entries } : others;
     try {
       storage.setItem(OUTBOX_KEY, JSON.stringify(boxes));
+      kept = true;
     } catch {
       kept = false;
     }
