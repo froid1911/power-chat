@@ -618,6 +618,29 @@ describe("what goes wrong there", () => {
     expect(now.seen).toEqual([]);
   });
 
+  it("a model of one local program isn't kept for another one there", async () => {
+    const w = await withComputers();
+    const { botId, who, id, program } = await w.lentBot(OLLAMA);
+    await program.stop();
+    const studio = { ...OLLAMA, id: "local:1234", title: "LM Studio" };
+    const now = w.run(who, [OLLAMA, studio], never);
+    await until(() => now.last() !== null);
+    const { computers } = w.bots;
+    const lentTo = computers.lentTo.bind(computers);
+    const bot = await w.shown(botId);
+    vi.spyOn(computers, "lentTo").mockImplementationOnce(async (rows) => {
+      const lent = await lentTo(rows);
+      await w.bots.setComputer(w.by("ann"), botId, id, studio.id);
+      return lent;
+    });
+    const input = { ...bot, model: "gemma4:2b" };
+    expect(await failure(w.bots.save(w.by("ann"), botId, input))).toBe(
+      "This bot has another AI now. Choose its model again.",
+    );
+    const [row] = await w.db.selectFrom("bots").selectAll().execute();
+    expect(row).toMatchObject({ offer_id: studio.id, model: null });
+  });
+
   it("an AI that isn't ready can't be chosen, and is said", async () => {
     const w = await withComputers();
     const botId = await w.make();

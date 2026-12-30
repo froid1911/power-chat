@@ -613,7 +613,8 @@ export class Bots {
       if (before) {
         const hasOtherAi =
           before.provider !== row?.provider ||
-          before.computer_id !== row.computer_id;
+          before.computer_id !== row.computer_id ||
+          before.offer_id !== row.offer_id;
         if ("model" in chosen && chosen.model && hasOtherAi) {
           throw refused(
             "This bot has another AI now. Choose its model again.",
