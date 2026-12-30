@@ -199,6 +199,24 @@ describe("the reader of files", () => {
     expect(await next).toEqual({ answer: "next" });
   });
 
+  it("doesn't read what was closed while the worker started", async () => {
+    const { ask } = reader();
+    const gone = new AbortController();
+    const begins = vi.fn();
+    const slow = ask(job("slow"), { first: true, signal: gone.signal, begins });
+    const next = ask(job("next"));
+    await soon();
+    gone.abort();
+    const [worker] = Fake.all;
+    worker.say("ready");
+    await soon();
+    expect(worker.asked.map((asked) => asked.job.name)).toEqual(["next"]);
+    expect(begins).not.toHaveBeenCalled();
+    expect(await slow).toHaveProperty("why");
+    worker.answer("next");
+    expect(await next).toEqual({ answer: "next" });
+  });
+
   it("leaves out what nobody waits for, and lets an idle worker go", async () => {
     const { ask } = reader();
     const first = ask(job("a"));

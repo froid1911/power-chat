@@ -135,6 +135,9 @@ export function createFileReader(
         worker = await startWorker(workerUrl);
         if (!worker) failedAt = Date.now();
       }
+      // It was closed while the worker started.
+      if (waiting.signal?.aborted)
+        return settle({ why: "This file was closed." });
       waiting.begins?.();
       const outcome = await (worker ? inWorker(worker, waiting) : work(job));
       if (outcome) settle(outcome);
