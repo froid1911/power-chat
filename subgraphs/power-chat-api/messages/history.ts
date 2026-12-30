@@ -343,7 +343,10 @@ export class History {
       .where("server_id", "=", args.serverId)
       .where("channel_id", "in", channelIds)
       .where("deleted", "=", false);
-    if (from) base = base.where("author_name", "ilike", `${from}%`);
+    if (from) {
+      const name = from.replace(/[\\%_]/g, "\\$&");
+      base = base.where("author_name", "ilike", `${name}%`);
+    }
     if (words.length) {
       const tsquery = words.join(" & ");
       base = base.where(

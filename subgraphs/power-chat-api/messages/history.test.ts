@@ -128,6 +128,24 @@ it("counts reactions and sealed buckets only in visible channels of this server"
   });
 });
 
+it("takes a name after from: as it is written", async () => {
+  const { store, messages, history } = await setUp();
+  const names = ["b_b", "Bob", "100%", "1000", "a\\b", "ab"];
+  for (const name of names)
+    await sql`insert into ${sql.raw(messages)} (message_id, document_id, server_id, channel_id,
+        author_id, author_name, content, created_at, deleted)
+      values (${name}, 'bucket', 's1', 'general', ${name}, ${name}, 'hi', '1', false)`.execute(
+      store,
+    );
+  const from = async (name: string) => {
+    const given = { serverId: "s1", query: `from:${name}` };
+    return (await history.search(request, given)).messages.map(({ id }) => id);
+  };
+  for (const name of ["b_b", "100%", "a\\b"])
+    expect(await from(name), name).toEqual([name]);
+  expect(await from("bo")).toEqual(["Bob"]);
+});
+
 it("explains the unread joins and newest search results with their indexes", async () => {
   const { db, store, messages, post, visible, history } = await setUp();
   const reads = await db.createNamespace<ReadsDB>(READS_NAMESPACE);
