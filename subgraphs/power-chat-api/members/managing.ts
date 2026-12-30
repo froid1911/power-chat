@@ -149,6 +149,8 @@ export class Managing {
           Date.now(),
         );
       }
+      // Conversations aren't this chat's: only they themselves rename them there.
+      if (id !== actor) continue;
       await this.deps
         .talks()
         .renameInConversations(request.clients, args.serverId, id);

@@ -13,16 +13,30 @@ import { Managing } from "./managing.js";
 const holder = globalThis as unknown as Record<symbol, unknown>;
 afterEach(() => void delete holder[CACHE_KEY]);
 
-it("a new name reaches conversations, and the old one is remembered", async () => {
+/** Ann, who manages the chat, and Bob. */
+async function fixture() {
   delete holder[CACHE_KEY];
   const { actions, reducer, utils } = ChatServer;
+  const joinedAt = "2026-12-21T10:00:00.000Z";
   let chat = reducer(
     utils.createDocument(),
-    actions.addMember({
-      id: "ann",
-      name: "Ann",
-      joinedAt: "2026-12-21T10:00:00.000Z",
+    actions.addRole({
+      id: "admin",
+      name: "Admin",
+      color: "#ffffff",
+      permissions: ["ADMINISTRATOR"],
+      hoist: true,
     }),
+  );
+  for (const [id, name] of [
+    ["ann", "Ann"],
+    ["bob", "Bob"],
+  ]) {
+    chat = reducer(chat, actions.addMember({ id, name, joinedAt }));
+  }
+  chat = reducer(
+    chat,
+    actions.assignRole({ memberId: "ann", roleId: "admin" }),
   );
   const execute = vi.fn((_id: string, _branch: string, list: never[]) => {
     for (const action of list) chat = reducer(chat, action);
@@ -57,26 +71,43 @@ it("a new name reaches conversations, and the old one is remembered", async () =
     voice: { checkVoice: () => Promise.resolve() },
     talks: () => ({ renameInConversations }),
   } as never);
-  const change = (input: object) =>
+  const change = (id: string, input: object) =>
     managing.manage({ clients: { read: {}, write: { execute } } } as never, {
       serverId: "s",
       actorId: "ann",
       actions: JSON.stringify([
-        { type: "UPDATE_MEMBER", input: { id: "ann", ...input } },
+        { type: "UPDATE_MEMBER", input: { id, ...input } },
       ]),
     });
-  const former = async () =>
-    (await formerNames(profiles, "s", chat.state.global.members)).get("ann");
+  return {
+    change,
+    renameInConversations,
+    nameOf: (id: string) =>
+      chat.state.global.members.find((member) => member.id === id)?.name,
+    former: async (id: string) =>
+      (await formerNames(profiles, "s", chat.state.global.members)).get(id),
+  };
+}
 
-  await change({ avatarColor: "#ffffff" });
+it("a new name reaches conversations, and the old one is remembered", async () => {
+  const { change, former, nameOf, renameInConversations } = await fixture();
+  await change("ann", { avatarColor: "#ffffff" });
   expect(renameInConversations).not.toHaveBeenCalled();
-  await change({ name: "Anna" });
-  expect(chat.state.global.members[0].name).toBe("Anna");
+  await change("ann", { name: "Anna" });
+  expect(nameOf("ann")).toBe("Anna");
   expect(renameInConversations).toHaveBeenCalledTimes(1);
   expect(renameInConversations).toHaveBeenCalledWith(
     expect.anything(),
     "s",
     "ann",
   );
-  expect(await former()).toEqual(["Ann"]);
+  expect(await former("ann")).toEqual(["Ann"]);
+});
+
+it("a name given by someone else stays in this chat", async () => {
+  const { change, former, nameOf, renameInConversations } = await fixture();
+  await change("bob", { name: "Carol" });
+  expect(nameOf("bob")).toBe("Carol");
+  expect(await former("bob")).toEqual(["Bob"]);
+  expect(renameInConversations).not.toHaveBeenCalled();
 });
