@@ -28,6 +28,17 @@ const arc = (
 const ellipse = (w: number, h: number, inset = 0) =>
   `M${n(inset)} ${n(h / 2)}${arc(w / 2 - inset, h / 2 - inset, w - inset, h / 2, 1)}${arc(w / 2 - inset, h / 2 - inset, inset, h / 2, 1)}Z`;
 
+/**
+ * Where on an ellipse one looks at this angle from its middle, as the angle
+ * that its sine and cosine are taken of. The two differ where it isn't round.
+ */
+function onEllipse(angle: number, rx: number, ry: number): number {
+  if (!(rx > 0 && ry > 0)) return angle;
+  const there = Math.atan2(rx * Math.sin(angle), ry * Math.cos(angle));
+  // Keeps whole turns.
+  return angle + Math.atan2(Math.sin(there - angle), Math.cos(there - angle));
+}
+
 /** A rectangle with corners that are round, cut off, or left as they are: from the top left on. */
 function corners(w: number, h: number, sizes: number[], cut = false): string {
   const [a, b, c, d] = sizes;
@@ -712,10 +723,13 @@ export function outlineOf(
       const [from, to] = [adjust.adj1, adjust.adj2].map((angle, i) =>
         angle === undefined ? usual[i] : (angle / 60_000) % 360,
       );
-      const at = (degrees: number, far = 1): [number, number] => [
-        (w / 2) * (1 + far * Math.cos((degrees * Math.PI) / 180)),
-        (h / 2) * (1 + far * Math.sin((degrees * Math.PI) / 180)),
-      ];
+      const at = (degrees: number, far = 1): [number, number] => {
+        const angle = onEllipse((degrees * Math.PI) / 180, w, h);
+        return [
+          (w / 2) * (1 + far * Math.cos(angle)),
+          (h / 2) * (1 + far * Math.sin(angle)),
+        ];
+      };
       const large = (to - from + 360) % 360 > 180 ? 1 : 0;
       const [begin, end] = [at(from), at(to)];
       const bow = `M${begin.map(n).join(" ")}${arc(w / 2, h / 2, ...end, large)}`;
@@ -907,8 +921,10 @@ export function drawnOutline(
       else if (step.name === "arcTo") {
         const { wR, hR, stAng, swAng } = step.attributes;
         const [rx, ry] = [number(wR), number(hR)];
-        const from = (number(stAng) / 60_000 / 180) * Math.PI;
-        const by = (number(swAng) / 60_000 / 180) * Math.PI;
+        const [from, to] = [number(stAng), number(stAng) + number(swAng)].map(
+          (angle) => onEllipse((angle / 60_000 / 180) * Math.PI, rx, ry),
+        );
+        const by = to - from;
         const centre = [
           at[0] - rx * Math.cos(from),
           at[1] - ry * Math.sin(from),

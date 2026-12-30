@@ -133,6 +133,13 @@ describe("outlines", () => {
     );
   });
 
+  it("measure angles from the middle, however wide the box is", () => {
+    const adjust = { adj1: 45 * 60_000, adj2: 270 * 60_000 };
+    expect(outlineOf("pie", 200, 100, adjust).path).toBe(
+      "M144.721 94.721A100 50 0 1 1 100 0L100 50Z",
+    );
+  });
+
   it("lead connectors around the outside of what they connect", () => {
     const path = (name: string, ...[adj1, adj2, adj3]: number[]) =>
       outlineOf(name, 10, 100, { adj1, adj2, adj3 }).path;
@@ -176,6 +183,24 @@ describe("drawn shapes", () => {
       ...[10, 10],
     );
     expect(circle?.path).toMatch(/^M10 5A5 5 0 0 1 .+A5 5 0 0 1 10 5$/);
+  });
+
+  it("measure the angles of an arc from its middle, both ways", () => {
+    const arcs = (...steps: string[]) =>
+      drawn(
+        `<a:pathLst><a:path w="200" h="100"><a:moveTo><a:pt x="200" y="50"/></a:moveTo>${steps.map((step) => `<a:arcTo ${step}/>`).join("")}</a:path></a:pathLst>`,
+        ...[200, 100],
+      )?.path;
+    expect(
+      arcs(
+        'wR="100" hR="50" stAng="0" swAng="2700000"',
+        'wR="100" hR="50" stAng="2700000" swAng="-2700000"',
+      ),
+    ).toBe("M200 50A100 50 0 0 1 144.721 94.721A100 50 0 0 0 200 50");
+    // A corner that isn't round at all still leads to its end.
+    expect(arcs('wR="0" hR="50" stAng="16200000" swAng="5400000"')).toBe(
+      "M200 50A0 50 0 0 1 200 100",
+    );
   });
 
   it("are left out when they have no beginning, or no end", () => {
