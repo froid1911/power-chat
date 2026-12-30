@@ -11,6 +11,7 @@ import type { BotTrial as Answer, ChatMessage } from "../lib/api.js";
 import { usd } from "../lib/bots.js";
 import { isSendKey } from "../lib/enter.js";
 import { renderMessage } from "../lib/format.js";
+import { showsEnd, watchSizes } from "../lib/keep-place.js";
 import { BotAvatar, type BotPageProps } from "./bot-parts.js";
 import { CodeBlock } from "./CodeBlock.js";
 import { countOf, useLeave } from "./settings-parts.js";
@@ -52,6 +53,15 @@ export function BotTrial({
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [turns, waiting, error]);
+  /** The last answer stays in sight when a phone's keyboard takes its room. */
+  const atEnd = useRef(true);
+  useEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    return watchSizes({ box: el, list: el }, () => {
+      if (atEnd.current) el.scrollTop = el.scrollHeight;
+    });
+  }, []);
   // Somebody's own computer answers nobody else here, either.
   const isClosed =
     !!bot.ai?.computer &&
@@ -129,6 +139,9 @@ export function BotTrial({
       </div>
       <div
         ref={list}
+        onScroll={(e) => {
+          atEnd.current = showsEnd(e.currentTarget);
+        }}
         role="log"
         aria-label="What you tried"
         tabIndex={0}

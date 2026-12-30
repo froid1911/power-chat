@@ -7,15 +7,31 @@
  */
 import { useEffect } from "react";
 
+/** A reload costs a reply only what it answers, and the rest for good. */
+type Kind = "work" | "reply";
+
 function createUnsaved() {
-  const held = new Set<object>();
+  const held = new Map<object, Kind>();
+  const listeners = new Set<() => void>();
+  const tell = () => {
+    for (const listener of [...listeners]) listener();
+  };
   return {
-    any: (): boolean => held.size > 0,
+    /** Whether there is something, or something of this kind. */
+    any: (kind?: Kind): boolean =>
+      kind ? [...held.values()].includes(kind) : held.size > 0,
     /** Something is unsaved until the returned call. */
-    hold(): () => void {
+    hold(kind: Kind = "work"): () => void {
       const mine = {};
-      held.add(mine);
-      return () => void held.delete(mine);
+      held.set(mine, kind);
+      tell();
+      return () => {
+        if (held.delete(mine)) tell();
+      };
+    },
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
     },
   };
 }
@@ -23,6 +39,6 @@ function createUnsaved() {
 export const unsaved = createUnsaved();
 
 /** While `is`, the page isn't loaded again by itself. */
-export function useUnsaved(is: boolean): void {
-  useEffect(() => (is ? unsaved.hold() : undefined), [is]);
+export function useUnsaved(is: boolean, kind?: Kind): void {
+  useEffect(() => (is ? unsaved.hold(kind) : undefined), [is, kind]);
 }

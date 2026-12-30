@@ -61,3 +61,13 @@ it("counts on ☰ what the list has, without what the list shows as open", () =>
   expect(SERVER).toContain("openId={talkId}");
   expect(SERVER).toContain("<WaitingElsewhere.Provider value={elsewhere}>");
 });
+
+it("keeps the page from being pulled only where the profile can be opened", () => {
+  // Kept out, or without a channel, there is no way to its Reload. The other
+  // screens of App.tsx don't have this mark at all.
+  expect(SERVER).toMatch(
+    /usePageMark\(\s*"data-power-chat-reload",\s*!refused && \(navOpen \|\| !!\(talk \|\| waiting \|\| channel\)\),/,
+  );
+  for (const file of ["App.tsx", "Shell.tsx"])
+    expect(read(file)).not.toContain("data-power-chat-reload");
+});

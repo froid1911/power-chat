@@ -328,7 +328,8 @@ export function Bar({
     <section
       ref={ref}
       aria-label={label}
-      className="flex shrink-0 items-start gap-3 border-b border-black/25 bg-[var(--pc-raised)] py-3 pl-4 pr-2"
+      // It gives its room to the message that is being written, when that has none.
+      className="pc-scroll flex shrink-[99] items-start gap-3 overflow-y-auto border-b border-black/25 bg-[var(--pc-raised)] py-3 pl-4 pr-2"
     >
       <Icon size={20} className="mt-0.5 shrink-0 text-[var(--pc-amber)]" />
       <div className="min-w-0 flex-1">

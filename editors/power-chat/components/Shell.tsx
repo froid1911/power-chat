@@ -1,6 +1,7 @@
 /** What everything of the app is drawn in: its fonts and its colors. */
 import { useEffect } from "react";
 import type { ReactNode } from "react";
+import { useRoomForKeyboard } from "../lib/keyboard.js";
 import { useNarrow } from "../lib/narrow.js";
 import { usePageColor } from "../lib/page-color.js";
 import { usePageMark } from "../lib/page-mark.js";
@@ -25,7 +26,9 @@ function useFonts(): void {
 
 export function Shell({ children }: { children: ReactNode }) {
   useFonts();
-  usePageColor(useNarrow());
+  const narrow = useNarrow();
+  usePageColor(narrow);
+  useRoomForKeyboard(narrow);
   usePageMark("data-power-chat");
   return (
     // Clipped, not only hidden: what is hidden still scrolls when the focus goes

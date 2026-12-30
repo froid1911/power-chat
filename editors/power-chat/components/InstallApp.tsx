@@ -103,7 +103,9 @@ export function InstallField() {
           />
         )}
       </div>
-      <div role="status">{steps && <PushSteps advice={steps} />}</div>
+      <div role="status">
+        {!installed && steps && <PushSteps advice={steps} />}
+      </div>
     </div>
   );
 }

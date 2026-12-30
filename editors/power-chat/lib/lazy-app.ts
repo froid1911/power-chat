@@ -50,7 +50,7 @@ const browser: Page = {
   now: () => Date.now(),
 };
 
-const inCall = () => !["idle", "failed"].includes(voice.get().phase);
+export const inCall = () => !["idle", "failed"].includes(voice.get().phase);
 
 /**
  * Loads the page anew if it would load now, and ends a call only if told to.

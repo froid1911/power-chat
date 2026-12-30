@@ -1,11 +1,13 @@
 /** The menu behind … : what else can be done with a file. */
 import {
   type ReactNode,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { watchPage } from "../lib/keyboard.js";
 
 export type Choice = {
   label: string;
@@ -33,7 +35,7 @@ export function FileMenu({
   const [place, setPlace] = useState({ top: 0, left: 0 });
 
   // Under the button with their right sides in line, or over it near the end of the window.
-  useLayoutEffect(() => {
+  const putIn = useCallback(() => {
     const { current: el } = ref;
     if (!el) return;
     const at = from.getBoundingClientRect();
@@ -43,11 +45,15 @@ export function FileMenu({
       left: Math.max(MARGIN, at.right - width),
       top: below ? at.bottom + 4 : Math.max(MARGIN, at.top - 4 - height),
     });
-    el.querySelector<HTMLElement>("[role=menuitem]")?.focus({
+  }, [from]);
+  useLayoutEffect(() => {
+    putIn();
+    ref.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus({
       preventScroll: true,
     });
     return () => from.focus({ preventScroll: true });
-  }, [from]);
+  }, [from, putIn]);
+  useEffect(() => watchPage(ref, putIn, onClose), [putIn, onClose]);
 
   useEffect(() => {
     const outside = (e: Event) => {
@@ -64,9 +70,7 @@ export function FileMenu({
     const { signal } = gone;
     for (const type of ["mousedown", "touchstart"])
       document.addEventListener(type, outside, { signal });
-    document.addEventListener("scroll", outside, { signal, capture: true });
     document.addEventListener("keydown", onKey, { signal, capture: true });
-    window.addEventListener("resize", onClose, { signal });
     return () => gone.abort();
   }, [from, onClose]);
 

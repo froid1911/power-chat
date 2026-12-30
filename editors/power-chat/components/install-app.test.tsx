@@ -328,10 +328,15 @@ it("goes on with the profile's next button once it is installed", async () => {
 });
 
 it("shows this browser's steps in the profile where the offer was missed", async () => {
-  const entry = await (await open(COMPUTER)).field();
+  const { field, page } = await open(COMPUTER);
+  const entry = await field();
   expect(entry.button().children).toBe("Show how");
   entry.button().onClick();
   expect(entry.steps()?.join(" ")).toContain("Install page as app");
+  // Whoever has followed them doesn't need them any more.
+  page.dispatchEvent(new Event("appinstalled"));
+  expect(entry.text()).toContain("is installed");
+  expect(entry.steps()).toBeUndefined();
 });
 
 it("offers it in the profile of who is signed in, and to no guest", async () => {

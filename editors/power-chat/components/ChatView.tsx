@@ -38,6 +38,7 @@ import { linkTo } from "../lib/links.js";
 import { whomNamesMean } from "../lib/mentions.js";
 import { forCopying, plainText } from "../lib/message-text.js";
 import { useBotFaces, useFormerNames, useNames } from "../lib/profiles.js";
+import { onPhone } from "../lib/on-phone.js";
 import { mayPin } from "../lib/pins.js";
 import { drivePathOf } from "../lib/push.js";
 import { useFilesOverWindow } from "../lib/file-drag.js";
@@ -192,7 +193,7 @@ export function ChatView({
   const chatKey = `${writer}|${channel.id}`;
   const [replyTo, setReplyTo] = useState(() => replies.get(chatKey));
   useEffect(() => replies.set(chatKey, replyTo), [chatKey, replyTo]);
-  useUnsaved(replyTo !== null);
+  useUnsaved(replyTo !== null, "reply");
   const [confirmDelete, setConfirmDelete] = useState<ChatMessage | null>(null);
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -394,7 +395,22 @@ export function ChatView({
   useEffect(() => {
     const box = scrollRef.current;
     const list = contentRef.current;
-    return box && list ? watchSizes({ box, list }, keepPlace) : undefined;
+    if (!box || !list) return;
+    let height = box.clientHeight;
+    return watchSizes({ box, list }, () => {
+      const field =
+        box.clientHeight < height &&
+        onPhone() &&
+        list.querySelector("textarea:focus");
+      const { top } = box.getBoundingClientRect();
+      const at = field ? field.getBoundingClientRect() : null;
+      const seen = !!at && at.bottom > top && at.top < top + height;
+      height = box.clientHeight;
+      keepPlace();
+      // A phone's keyboard came for a message that is being changed. Whoever
+      // scrolled away from it stays where they read.
+      if (field && seen) field.scrollIntoView({ block: "nearest" });
+    });
   }, [keepPlace]);
   // A step back in the history, as when a picture is closed, puts every list
   // where it was before, though new messages may have come since.
@@ -1106,7 +1122,8 @@ export function ChatView({
           </div>
         </div>
         {showJump && (
-          <div className="pointer-events-none absolute inset-x-4 bottom-2 flex justify-center">
+          // Not over the header, when a long message leaves the list no room.
+          <div className="pointer-events-none absolute inset-x-4 top-0 bottom-2 flex items-end justify-center [clip-path:inset(0_-2rem_-2rem)]">
             <button
               type="button"
               onClick={() => {

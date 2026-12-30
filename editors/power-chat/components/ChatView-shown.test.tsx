@@ -5,7 +5,12 @@ import type { Channel, ServerState } from "../lib/server.js";
 import { draw, nameOf } from "../lib/test-draw.js";
 import type { MessageActions } from "./MessageItem.js";
 
-const now = vi.hoisted(() => ({ chat: {} as object }));
+const now = vi.hoisted(() => ({
+  chat: {} as object,
+  /** What stands for the list of messages, and tells of another size. */
+  list: {} as object,
+  sized: () => {},
+}));
 vi.mock("react", async (real) => {
   const { hooks } = await import("../lib/test-draw.js");
   return {
@@ -36,7 +41,7 @@ vi.mock("../lib/back.js", () => ({
 }));
 vi.mock("../lib/keep-place.js", async (real) => ({
   ...(await real<object>()),
-  watchSizes: () => undefined,
+  watchSizes: (_: unknown, sized: () => void) => void (now.sized = sized),
 }));
 vi.mock("../lib/use-pins.js", () => ({
   usePins: () => ({ pins: null, byMessage: new Map() }),
@@ -53,6 +58,9 @@ vi.mock("../lib/return-place.js", async (real) => ({
 const { ChatApiError } = await import("../lib/api.js");
 const { hearInTalk, missedInTalks, writerOf } = await import("../lib/chat.js");
 const { ChatView } = await import("./ChatView.js");
+const { RenownProfileDialog } = await import("./Dialogs.js");
+const { drafts } = await import("../lib/drafts.js");
+const { unsaved } = await import("../lib/unsaved.js");
 
 const at = (minute: number) => `2026-12-30T10:0${minute}:00.000Z`;
 /** Another conversation for each test, since a page remembers them. */
@@ -99,7 +107,7 @@ function open(jumpRequest: string | null = null) {
   const onShown = vi.fn();
   const notify = vi.fn();
   const channel = { id, name: "Ben", kind: "TEXT" } as Channel;
-  const node = () => ({ replaceChildren: nothing });
+  const node = () => Object.assign(now.list, { replaceChildren: nothing });
   const props = {
     ...{ state, channel, stats: null, taskId: null, jumpRequest },
     ...{ membersOpen: false, scaleOpen: false, silenced: false },
@@ -120,6 +128,7 @@ function open(jumpRequest: string | null = null) {
 
 beforeEach(async () => {
   id = `talk-${++talk}`;
+  now.list = {};
   vi.useFakeTimers();
   const events = { addEventListener: nothing, removeEventListener: nothing };
   vi.stubGlobal("window", { ...events, matchMedia: undefined });
@@ -243,4 +252,64 @@ it("takes back only the reaction that was refused, not what came meanwhile", asy
   refuse(new Error("No."));
   await vi.advanceTimersByTimeAsync(0);
   expect(message().reactions).toEqual([mine, theirs]);
+});
+
+it("shows the message that one changes when a phone's keyboard comes for it", () => {
+  /** Where the message stands on the screen. */
+  let top = 600;
+  const field = {
+    scrollIntoView: vi.fn(),
+    getBoundingClientRect: () => ({ top, bottom: top + 80 }),
+  };
+  const list = {
+    ...{ clientHeight: 700, scrollTop: 0, scrollHeight: 3000 },
+    getBoundingClientRect: () => ({ top: 60 }),
+  };
+  now.list = Object.assign(list, { querySelector: () => field });
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  messages.mockResolvedValueOnce(page(1));
+  const { leave } = open();
+  // The message grows with its text: nothing goes out of sight for that.
+  now.sized();
+  expect(field.scrollIntoView).not.toHaveBeenCalled();
+  list.clientHeight = 412;
+  now.sized();
+  expect(field.scrollIntoView).toHaveBeenCalledOnce();
+  // Who scrolled away from it to read stays there, whatever takes room.
+  top = -300;
+  list.clientHeight = 380;
+  now.sized();
+  expect(field.scrollIntoView).toHaveBeenCalledOnce();
+  leave();
+});
+
+it("has Reload say what becomes of the reply that one begins here, not of files", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  /** What the profile says over it. */
+  const reload = () => {
+    const profile = draw(RenownProfileDialog, {
+      ...{ userId: "0xab12", name: "Ann", color: "#ffb547", names: none },
+      ...{ chosen: null, editUrl: null, onChoose: nothing, onClose: nothing },
+    });
+    const field = profile.find((part) => nameOf(part) === "ReloadField")!;
+    return draw(field.type, field.props).find(
+      ({ props }) => props.role === "status",
+    )!.props.children;
+  };
+  const REPLY =
+    "A reply you began forgets which message it answers. Text you haven't sent is kept.";
+  messages.mockResolvedValueOnce(page(1));
+  const { actions, message, leave } = open();
+  await vi.advanceTimersByTimeAsync(0);
+  const before = reload();
+  actions().onReply(message());
+  expect(reload()).toBe(REPLY);
+  // Still nothing that loads the page by itself while one answers.
+  expect(unsaved.any()).toBe(true);
+  const chat = `${writerOf(api, id, "me")}|${id}`;
+  drafts.set(chat, "Yes");
+  expect(reload()).toBe(REPLY);
+  drafts.set(chat, "");
+  leave();
+  expect(reload()).toBe(before);
 });

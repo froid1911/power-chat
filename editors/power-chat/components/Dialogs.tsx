@@ -1,4 +1,10 @@
-import { useState } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
   clock,
@@ -12,6 +18,12 @@ import { usePicture } from "../lib/profiles.js";
 import { peopleAmong } from "../lib/bots.js";
 import { type ServerState, shortId } from "../lib/server.js";
 import { botFolds, useBotFolding } from "../lib/bot-fold.js";
+import { replies } from "../lib/drafts.js";
+import { inCall } from "../lib/lazy-app.js";
+import { onPhone } from "../lib/on-phone.js";
+import { pageLoads } from "../lib/page-loads.js";
+import { unsaved, useUnsaved } from "../lib/unsaved.js";
+import { voice } from "../lib/voice.js";
 import { useWide } from "../lib/wide.js";
 import { InstallField } from "./InstallApp.js";
 import { MemberChecklist } from "./MemberChecklist.js";
@@ -81,6 +93,76 @@ function MessageFields() {
   );
 }
 
+const losesWork = () => unsaved.any("work");
+/** In the open chat also one without text yet. */
+const losesReply = () => unsaved.any("reply") || replies.any();
+
+/** An installed app has no such button, and the chat can't be pulled down. */
+function ReloadField() {
+  const calling = useSyncExternalStore(voice.subscribe, inCall, inCall);
+  const losing = useSyncExternalStore(unsaved.subscribe, losesWork, losesWork);
+  const answering = useSyncExternalStore(
+    unsaved.subscribe,
+    losesReply,
+    losesReply,
+  );
+  const [doing, setDoing] = useState<"trying" | "failed" | null>(null);
+  const about = useId();
+  const isShown = useRef(true);
+  useEffect(() => {
+    isShown.current = true;
+    return () => void (isShown.current = false);
+  }, []);
+  if (!onPhone()) return null;
+  const reload = async () => {
+    setDoing("trying");
+    const loads = await pageLoads().catch(() => false);
+    // The answer can take a while: whoever closed this meanwhile keeps the page.
+    if (!isShown.current) return;
+    if (!loads) return setDoing("failed");
+    // What began meanwhile isn't lost without a word.
+    if (
+      (inCall() && !calling) ||
+      (losesWork() && !losing) ||
+      (losesReply() && !answering)
+    )
+      return setDoing(null);
+    location.reload();
+  };
+  const said = [
+    doing === "failed" &&
+      "This couldn't be loaded. Look at your connection, and try again.",
+    calling && "This takes you out of your call.",
+    losing &&
+      "Files that wait to be sent and changes you haven't saved are lost.",
+    answering &&
+      "A reply you began forgets which message it answers. Text you haven't sent is kept.",
+  ].filter(Boolean);
+  return (
+    <div className="mb-4 flex items-center justify-between gap-4">
+      <div className="min-w-0">
+        <p className="text-[15px]">Reload the app</p>
+        <p
+          id={about}
+          role="status"
+          className="text-[13px] leading-[1.4] text-[var(--pc-text-2)]"
+        >
+          {said.join(" ") ||
+            "If something looks wrong. Text you haven't sent is kept."}
+        </p>
+      </div>
+      <GhostButton
+        className="shrink-0 border border-[var(--pc-line)] pointer-coarse:min-h-11"
+        aria-describedby={about}
+        disabled={doing === "trying"}
+        onClick={() => void reload()}
+      >
+        {doing === "trying" ? "Trying…" : "Reload"}
+      </GhostButton>
+    </div>
+  );
+}
+
 export function ProfileDialog({
   initialName,
   initialColor,
@@ -111,6 +193,9 @@ export function ProfileDialog({
   const [name, setName] = useState(initialName);
   const [color, setColor] = useState(initialColor);
   const [times, setTimes] = useState(clock.get);
+  useUnsaved(
+    name !== initialName || color !== initialColor || times !== clock.get(),
+  );
   const problem =
     checkName?.(name) ?? (error && name === initialName ? error : null);
   const submit = (e: FormEvent) => {
@@ -170,6 +255,7 @@ export function ProfileDialog({
             <ClockField value={times} onChange={setTimes} />
             <MessageFields />
             {signedIn && <InstallField />}
+            <ReloadField />
           </>
         )}
         {renownUrl && (
@@ -327,6 +413,7 @@ export function RenownProfileDialog({
       <ClockField value={times} onChange={clock.set} />
       <MessageFields />
       <InstallField />
+      <ReloadField />
       <div className="mt-6 flex items-center justify-between gap-2">
         {editUrl ? (
           <RenownLink url={editUrl}>Edit at Renown</RenownLink>

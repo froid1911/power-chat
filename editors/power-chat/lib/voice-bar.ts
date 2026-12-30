@@ -6,6 +6,7 @@
 import { setSelectedDrive } from "@powerhousedao/reactor-browser";
 import { audioSettings } from "./audio-settings.js";
 import { calls, isIn } from "./calls.js";
+import { inCall } from "./lazy-app.js";
 import { playRoomSound } from "./use-sound.js";
 import { callWarnings } from "./call-watch.js";
 import { voice } from "./voice.js";
@@ -168,6 +169,14 @@ function warnings() {
 }
 
 let last = "";
+/** With a call the page would lose it: style.css lets nobody pull it anew. */
+let marked = false;
+function mark(): void {
+  if (inCall() === marked) return;
+  marked = !marked;
+  document.documentElement.toggleAttribute("data-power-chat-call", marked);
+}
+
 /** Draws again only for what the bar shows, not each time someone speaks. */
 function update(): void {
   const { phase, target, canTalk, camera, screen, ...sound } = voice.get();
@@ -188,6 +197,7 @@ function update(): void {
   ]);
   if (next === last) return;
   last = next;
+  mark();
   render();
 }
 voice.subscribe(update);

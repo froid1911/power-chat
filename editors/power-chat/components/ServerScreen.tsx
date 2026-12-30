@@ -807,6 +807,11 @@ export function ServerScreen({
     !refused && !navOpen && !!(talk || channel),
   );
   usePageMark("data-power-chat-nav", !refused && narrow && navOpen);
+  // Where one gets to the profile, which has Reload, pulling down does nothing.
+  usePageMark(
+    "data-power-chat-reload",
+    !refused && (navOpen || !!(talk || waiting || channel)),
+  );
 
   if (refused) {
     return (

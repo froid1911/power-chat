@@ -671,7 +671,7 @@ function Foot({
             e.preventDefault();
             void send();
           }}
-          className="pc-scroll max-h-[160px] min-h-[26px] flex-1 resize-none bg-transparent py-[3px] text-[15px] leading-[1.45] outline-none placeholder:text-[var(--pc-text-3)] max-md:max-h-[140px]! max-md:text-base! max-md:leading-6!"
+          className="pc-scroll max-h-[160px] min-h-[26px] flex-1 resize-none bg-transparent py-[3px] text-[15px] leading-[1.45] outline-none placeholder:text-[var(--pc-text-3)] max-md:max-h-[min(140px,40dvh)]! max-md:text-base! max-md:leading-6!"
         />
         {text.length > MAX_WORDS - 200 && (
           <span
