@@ -1288,7 +1288,8 @@ function readDrawing(
       heightPx: emuToPx(size?.attributes.cy, down),
       alt,
     });
-  for (const [index, picture] of pictures.entries()) {
+  let unsaid = about;
+  for (const picture of pictures) {
     const { blip, holder } = picture;
     const id = attrValue(blip, "embed") ?? attrValue(blip, "link");
     const key = pictureKeyForRel(id, run);
@@ -1298,10 +1299,12 @@ function readDrawing(
       add(key, extent, about);
       continue;
     }
-    // The size and the words of the drawing are those of the whole group.
+    // The size and the words of the drawing are those of the whole group. The
+    // words go before those of its first picture.
     const frame = childNamed(childNamed(holder, "spPr"), "xfrm");
     const own = altText(holder && findFirst(holder, "cNvPr", skip));
-    const alt = own || (index === 0 ? about : "");
+    const alt = [...new Set([unsaid, own])].filter(Boolean).join(": ");
+    unsaid = "";
     add(key, childNamed(frame, "ext"), alt, picture);
   }
   const other = OTHERS.find(

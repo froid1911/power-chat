@@ -1097,6 +1097,31 @@ describe("links, pictures and text boxes", () => {
     ]);
   });
 
+  it("keeps the words about a group and those about its first picture", async () => {
+    const pic = (id: string, words: string) =>
+      `<pic:pic><pic:nvPicPr><pic:cNvPr id="2" name="p" descr="${words}"/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${id}"/></pic:blipFill></pic:pic>`;
+    const group = (...pics: string[]) =>
+      `<w:p><w:r><w:drawing><wp:inline><wp:docPr id="1" name="g" descr="Two boats"/><wpg:wgp>${pics.join("")}</wpg:wgp></wp:inline></w:drawing></w:r></w:p>`;
+    const layout = await layoutOf({
+      body: [
+        group(pic("rA", "Blue boat"), pic("rA", "Red boat")),
+        group(pic("rGone", "Blue boat"), pic("rA", "")),
+        group(pic("rA", "Two boats"), pic("rA", "")),
+      ],
+      rels: `<Relationship Id="rA" Type="image" Target="media/a.png"/>`,
+      parts: { "word/media/a.png": new Uint8Array([1]) },
+    });
+    expect(
+      paragraphs(layout).map(({ inlines }) =>
+        inlines.map((each) => each.kind === "PICTURE" && each.alt),
+      ),
+    ).toEqual([
+      ["Two boats: Blue boat", "Red boat"],
+      ["Two boats"],
+      ["Two boats", ""],
+    ]);
+  });
+
   it("uses title for alt and all picture extensions' MIME types", async () => {
     const files: Record<string, Uint8Array> = {};
     const rels: string[] = [];
