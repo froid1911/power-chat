@@ -273,6 +273,7 @@ type RunProps = {
   sizePt: number | null;
   color: string | null;
   background: string | null;
+  highlight: string | null;
   allCaps: boolean;
   smallCaps: boolean;
   vanish: boolean;
@@ -289,6 +290,7 @@ function defaultRunProps(): RunProps {
     sizePt: null,
     color: null,
     background: null,
+    highlight: null,
     allCaps: false,
     smallCaps: false,
     vanish: false,
@@ -336,7 +338,7 @@ function applyRPr(props: RunProps, rPr: XmlElement): void {
         props.background = parseColor(attrValue(child, "fill"));
         break;
       case "highlight":
-        props.background = highlightColor(value);
+        props.highlight = highlightColor(value);
         break;
       case "caps":
         props.allCaps = toggleOn(child);
@@ -367,7 +369,7 @@ function runStyle(props: RunProps, prompt: boolean): DocxRunStyle {
     position: props.position,
     sizePt: props.sizePt,
     color: props.color,
-    background: props.background,
+    background: props.highlight ?? props.background,
     caps: props.smallCaps ? "small" : props.allCaps ? "all" : "none",
     prompt,
   };

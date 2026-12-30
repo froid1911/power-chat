@@ -367,6 +367,30 @@ describe("paragraph and run styles", () => {
     ).toBe(false);
   });
 
+  it("shows a highlight over the shading of the same text", async () => {
+    const white = '<w:shd w:val="clear" w:color="auto" w:fill="FFFFFF"/>';
+    const layout = await layoutOf({
+      styles: `<w:style w:type="character" w:styleId="Grey"><w:name w:val="Grey"/><w:rPr><w:shd w:fill="EEEEEE"/></w:rPr></w:style>`,
+      body: para(
+        run("Marked", `<w:highlight w:val="yellow"/>${white}`) +
+          run("Plain", white) +
+          run("Auto", '<w:highlight w:val="green"/><w:shd w:fill="auto"/>') +
+          run("Styled", '<w:rStyle w:val="Grey"/><w:highlight w:val="none"/>'),
+      ),
+    });
+    expect(
+      textInlines(firstParagraph(layout)).map(({ text, style }) => [
+        text,
+        style.background,
+      ]),
+    ).toEqual([
+      ["Marked", "FFFF00"],
+      ["Plain", "FFFFFF"],
+      ["Auto", "00FF00"],
+      ["Styled", "EEEEEE"],
+    ]);
+  });
+
   it("reads alignment, indentation, spacing, shading and headings", async () => {
     const layout = await layoutOf({
       body: [
