@@ -44,7 +44,7 @@ export function asRoman(value: number): string {
   return letters;
 }
 
-/** Signs of the fonts Symbol and Wingdings, which phones don't have. */
+/** Signs of the font Wingdings, which phones don't have, and the dot of Symbol. */
 const SYMBOLS: Partial<Record<number, string>> = {
   0xf0b7: "•",
   0xf0a7: "▪",
@@ -79,6 +79,24 @@ const ARROWS: Partial<Record<number, string>> = {
   0xf07d: "▶",
 };
 
+/** Those of the font Symbol, where the same numbers are Greek and mathematics. */
+const GREEK: Partial<Record<number, string>> = Object.fromEntries(
+  (
+    [
+      [
+        0xf021,
+        "!∀#∃%&∋()∗+,−./0123456789:;<=>?≅ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ[∴]⊥_‾αβχδεφγηιϕκλμνοπθρστυϖωξψζ{|}∼",
+      ],
+      [
+        0xf0a1,
+        "ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…│─↵ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓◊⟨®©™∑⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪•⟩∫⌠⎮⌡⎞⎟⎠⎤⎥⎦⎫⎬⎭",
+      ],
+    ] as const
+  ).flatMap(([from, signs]) =>
+    Array.from(signs, (sign, at) => [from + at, sign]),
+  ),
+);
+
 /** Signs that no other font has. */
 const isOwnSign = (code: number): boolean =>
   (code >= 0xe000 && code <= 0xf8ff) ||
@@ -93,19 +111,25 @@ export const symbolsIn = (text: string): string =>
   }).join("");
 
 /** Text that is written in one of those fonts, also with usual letters: § for ▪. */
-export const lettersAsSymbols = (text: string, font: string): string =>
-  symbolsIn(
+export const lettersAsSymbols = (text: string, font: string): string => {
+  const signs = /wingdings ?3/i.test(font)
+    ? ARROWS
+    : /^\s*symbol\s*$/i.test(font)
+      ? GREEK
+      : {};
+  return symbolsIn(
     Array.from(text, (letter) => {
       const own = letter.codePointAt(0) ?? 0;
       const code = own > 0x20 && own < 0x100 ? 0xf000 + own : own;
-      const arrow = /wingdings ?3/i.test(font) ? ARROWS[code] : undefined;
-      return arrow ?? String.fromCodePoint(code);
+      return signs[code] ?? String.fromCodePoint(code);
     }).join(""),
   );
+};
 
 /**
  * The same for the text of a Word file, which can be plain words with such a
- * font: a letter whose sign isn't known here stays.
+ * font: a letter whose sign isn't known here stays, and in the font Symbol
+ * each but the dot of a list.
  */
 export const signsIn = (text: string, font: string | null): string => {
   const name = font?.trim().toLowerCase() ?? "";
@@ -114,13 +138,14 @@ export const signsIn = (text: string, font: string | null): string => {
     : name === "wingdings"
       ? SYMBOLS
       : name === "symbol"
-        ? { 0xf0b7: "•" }
+        ? GREEK
         : {};
   // Their numbers stand for other signs than those of Wingdings.
   const others = /^(?:wingdings ?[23]|webdings)/.test(name);
   return symbolsIn(
     Array.from(text, (letter) => {
       const own = letter.codePointAt(0) ?? 0;
+      if (name === "symbol" && own < 0x100 && own !== 0xb7) return letter;
       const sign = signs[own < 0x100 ? 0xf000 + own : own];
       return sign ?? (others && isOwnSign(own) ? "•" : letter);
     }).join(""),

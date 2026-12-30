@@ -588,8 +588,13 @@ describe("paragraph and run styles", () => {
     const layout = await layoutOf({
       body: para(
         symbols
-          .map(([hex]) => `<w:r><w:sym w:font="Symbol" w:char="${hex}"/></w:r>`)
+          .map(
+            ([hex]) => `<w:r><w:sym w:font="Wingdings" w:char="${hex}"/></w:r>`,
+          )
           .join("") +
+          ["F0B7", "F0A3", "F0B0", "F06D", "F0A7"]
+            .map((hex) => `<w:r><w:sym w:font="Symbol" w:char="${hex}"/></w:r>`)
+            .join("") +
           `<w:r><w:sym w:font="Wingdings" w:char="F123"/></w:r>` +
           `<w:r><w:sym w:char="0041"/></w:r>` +
           `<w:r><w:sym/></w:r>` +
@@ -604,7 +609,7 @@ describe("paragraph and run styles", () => {
         .map((each) => each.text)
         .join(""),
     ).toBe(
-      `${symbols.map(([, mapped]) => mapped).join("")}•A••A••✓${chr(0xf0b7)}`,
+      `${symbols.map(([, mapped]) => mapped).join("")}•≤°μ♣•A••A••✓${chr(0xf0b7)}`,
     );
   });
 });

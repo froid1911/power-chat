@@ -33,8 +33,15 @@ it("shows signs that only Microsoft's fonts have", () => {
   expect(signsIn("\uf075", "Webdings")).toBe("•");
   expect(signsIn("\uf0fc", "Wingdings-Regular")).toBe("✓");
   expect(signsIn("\uf0fc", null)).toBe("✓");
-  expect(signsIn("\uf0fc", "Symbol")).toBe("✓");
   expect(["Symbol", "wingdings 2", "Arial", null].map(isSymbolFont)).toEqual([
     ...[true, true, false, false],
   ]);
+});
+
+it("shows the signs of the font Symbol as what they are", () => {
+  expect(signsIn("5\uf06d\uf0a3 \uf0b0\uf0de", " symbol ")).toBe("5μ≤ °⇒");
+  expect(signsIn("\uf021\uf07e\uf0a1\uf0fe", "Symbol")).toBe("!∼ϒ⎭");
+  expect(lettersAsSymbols("m = 10-3 \u2264", "Symbol")).toBe("μ = 10−3 ≤");
+  expect(lettersAsSymbols("·", "Symbol")).toBe("•");
+  expect(symbolsIn("\uf0a3")).toBe("•");
 });
