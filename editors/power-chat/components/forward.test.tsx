@@ -133,6 +133,27 @@ describe("Forward in message menu and hover toolbar", () => {
     expect(withoutForward).not.toContain(">Forward<");
   });
 
+  it("lets Tab into the toolbar, which takes no click until it shows", () => {
+    const html = renderToStaticMarkup(
+      <MessageToolbar
+        pinned={false}
+        onReact={() => undefined}
+        onAddReaction={() => undefined}
+        onReply={() => undefined}
+        onMore={() => undefined}
+      />,
+    );
+    const bar = /role="toolbar"[^>]*class="([^"]*)"/.exec(html)?.[1].split(" ");
+    // A browser gives the focus to nothing that isn't displayed.
+    expect(bar).toContain("flex");
+    expect(bar).not.toContain("hidden");
+    expect(bar).toContain("opacity-0");
+    expect(bar).toContain("pointer-events-none");
+    for (const when of ["group-hover", "group-has-[:focus-visible]"])
+      for (const what of ["opacity-100!", "pointer-events-auto!"])
+        expect(bar).toContain(`${when}:${what}`);
+  });
+
   it("shows Forward in MessageToolbar when onForward is provided and hides it otherwise", () => {
     const withForward = draw(
       <MessageToolbar
