@@ -142,30 +142,38 @@ export function CallPanel({
     access: [],
   };
   if (narrow && !large) {
+    const failed = here.phase === "failed";
+    const trouble = failed ? here.problem : here.routeProblem;
     return (
       <>
         <div className="flex shrink-0 items-center gap-2 border-b border-black/30 bg-[#1d1829] px-3 py-2">
           <button
             type="button"
-            onClick={() => setLarge(true)}
+            onClick={failed ? onAgain : () => setLarge(true)}
             className="flex min-h-10 min-w-0 flex-1 items-center gap-2 text-left text-[14px] font-semibold text-[var(--pc-teal)]"
           >
             <PhoneIcon size={18} className="shrink-0" />
             <span className="truncate">
-              {here.phase === "connected" ? "In the call" : "Connecting…"}
-              <Since at={call?.answeredAt} />
+              {failed
+                ? "Not connected. Try again"
+                : here.phase === "connected"
+                  ? "In the call"
+                  : here.phase === "reconnecting"
+                    ? "Reconnecting…"
+                    : "Connecting…"}
+              {!failed && <Since at={call?.answeredAt} />}
             </span>
           </button>
           <RouteButton small />
           <HangUp />
         </div>
         <CallWarnings call={here} />
-        {here.routeProblem && (
+        {trouble && (
           <p
             role="status"
             className="shrink-0 border-b border-black/30 bg-[#1d1829] px-3 pb-2 text-[13px] text-[var(--pc-text-2)]"
           >
-            {here.routeProblem}
+            {trouble}
           </p>
         )}
         {reached && (
