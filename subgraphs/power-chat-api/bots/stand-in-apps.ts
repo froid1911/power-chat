@@ -111,15 +111,6 @@ export function standInApps() {
     limit: number;
     since?: string | null;
   };
-  const linksOf = (driveId: string) =>
-    driveOf(driveId).notes.flatMap(({ id, links = [] }) =>
-      links.map(({ to, type, reason }) => ({
-        sourceDocumentId: id,
-        targetDocumentId: to,
-        linkType: type,
-        reason: reason ?? null,
-      })),
-    );
   const rootFor = (owner: string) => {
     /** The vault itself lets in only who may read the drive. */
     const notesIn = (driveId: string) => {
@@ -127,6 +118,15 @@ export function standInApps() {
       if (!reads(drive, owner)) throw new Error(`Forbidden: ${drive.name}`);
       return drive.notes;
     };
+    const linksOf = (driveId: string) =>
+      notesIn(driveId).flatMap(({ id, links = [] }) =>
+        links.map(({ to, type, reason }) => ({
+          sourceDocumentId: id,
+          targetDocumentId: to,
+          linkType: type,
+          reason: reason ?? null,
+        })),
+      );
     return {
       knowledgeGraphSemanticSearch: ({ driveId, query, limit }: Of) => {
         const words = wordsOf(query);

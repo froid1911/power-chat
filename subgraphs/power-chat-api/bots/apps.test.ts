@@ -167,6 +167,17 @@ describe("a vault", () => {
     ]);
   });
 
+  it("lets nobody ask for links who can't read it, in these tests too", async () => {
+    const chat = await standIn();
+    fillApps(chat.apps);
+    for (const way of ["ForwardLinks", "Backlinks"]) {
+      const query = `{ knowledgeGraph${way}(driveId: "vault-1", documentId: "note-four") { linkType } }`;
+      const links = (who: string) => chat.apps.deps.askVault(who, query, {});
+      expect(await links("cleo")).toBeDefined();
+      await expect(links("eve")).rejects.toThrow("Forbidden");
+    }
+  });
+
   it("is searched by words when its model is away", async () => {
     const chat = await ready();
     chat.apps.byMeaning = false;
