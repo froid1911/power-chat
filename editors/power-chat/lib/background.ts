@@ -88,6 +88,11 @@ export async function removePicture(id: string): Promise<void> {
   return (await pictures()).removePicture(id);
 }
 
+/** How many pictures the camera gave so far, where the browser counts them. */
+const givenBy = (track: MediaStreamTrack): number | undefined =>
+  (track as MediaStreamTrack & { stats?: { deliveredFrames?: number } }).stats
+    ?.deliveredFrames;
+
 export function createBackground(
   first: Background,
   onBroken: () => void,
@@ -151,6 +156,7 @@ export function createBackground(
       const { signal } = abort;
       let since: number | undefined;
       let frames = 0;
+      let given: number | undefined;
       let busy = 0;
       let waits: number[] = [];
       const stream = new TransformStream<VideoFrame, VideoFrame>({
@@ -175,6 +181,7 @@ export function createBackground(
           }
           if (since === undefined) {
             since = now;
+            given = givenBy(track);
             frames = 0;
             busy = 0;
             waits = [];
@@ -193,9 +200,15 @@ export function createBackground(
           // as no wait.
           const soonest = Math.min(...waits);
           const late = waits.filter((wait) => wait - soonest > 8).length;
+          // A camera's own pictures can come unevenly. All are taken then.
+          const gives = givenBy(track);
+          const gotAll =
+            given !== undefined &&
+            gives !== undefined &&
+            gives - given < frames * 1.1;
           if (
             frames * 1000 < 14 * busy ||
-            (frames * 1000 < 14 * elapsed && late * 2 > frames)
+            (frames * 1000 < 14 * elapsed && late * 2 > frames && !gotAll)
           ) {
             if (current.small)
               throw new Error("Camera processing is too slow.");
@@ -203,6 +216,7 @@ export function createBackground(
             current.reduced = true;
           }
           since = now;
+          given = gives;
           frames = 0;
           busy = 0;
           waits = [];

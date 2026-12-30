@@ -54,6 +54,16 @@ const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 const opts = {
   track: { enabled: true, getSettings: () => ({ width: 640, height: 360 }) },
 } as unknown as VideoProcessorOptions;
+/** A camera whose browser says how many pictures it gave. */
+const counting = (given: () => number) => ({
+  ...opts,
+  track: {
+    ...opts.track,
+    get stats() {
+      return { deliveredFrames: given() };
+    },
+  },
+});
 function push(width = 640, height = 360, taken = now) {
   const frame = {
     displayWidth: width,
@@ -246,28 +256,52 @@ it("leaves a camera on that gives few pictures itself, as in a dim room", async 
   expect(written.at(-1)).toMatchObject({ canvas: { width: 640, height: 360 } });
   await processor.destroy();
 });
-it("spares a device that the background and the rest of the page keep busy", async () => {
-  const quick = mock.segment.getMockImplementation()!;
-  mock.segment.mockImplementation((...args) => {
-    now += 50;
-    quick(...args);
-  });
+it("leaves a slow camera on whose pictures come unevenly", async () => {
   const broken = vi.fn(),
     processor = createBackground("blur-light", broken);
-  await processor.init(opts);
-  // The camera gives 30 a second. The page needs 30 ms more after each one, and
-  // then gets the newest.
-  while (now < 16_000) {
-    push(640, 360, Math.floor((now * 30) / 1000) * (1000 / 30));
+  let given = 0;
+  await processor.init(counting(() => given));
+  // Every third one is there at once, the others 30 ms later.
+  for (let taken = 0; taken < 30_000; taken += 100) {
+    now = taken + (given++ % 3 ? 30 : 0);
+    push(640, 360, taken);
     await flush();
-    now += 30;
   }
-  // Fewer masks are enough here.
-  expect(mock.segment.mock.calls.length).toBeLessThan(written.length * 0.75);
   expect(broken).not.toHaveBeenCalled();
+  expect(mock.segment).toHaveBeenCalledTimes(300);
   expect(written.at(-1)).toMatchObject({ canvas: { width: 640, height: 360 } });
   await processor.destroy();
 });
+it.each([
+  ["with", counting(() => Math.floor((now * 30) / 1000))],
+  ["without", opts],
+])(
+  "spares a device that the background and the rest of the page keep busy, %s a count of the camera's pictures",
+  async (_, options) => {
+    const quick = mock.segment.getMockImplementation()!;
+    mock.segment.mockImplementation((...args) => {
+      now += 50;
+      quick(...args);
+    });
+    const broken = vi.fn(),
+      processor = createBackground("blur-light", broken);
+    await processor.init(options);
+    // The camera gives 30 a second. The page needs 30 ms more after each one, and
+    // then gets the newest.
+    while (now < 16_000) {
+      push(640, 360, Math.floor((now * 30) / 1000) * (1000 / 30));
+      await flush();
+      now += 30;
+    }
+    // Fewer masks are enough here.
+    expect(mock.segment.mock.calls.length).toBeLessThan(written.length * 0.75);
+    expect(broken).not.toHaveBeenCalled();
+    expect(written.at(-1)).toMatchObject({
+      canvas: { width: 640, height: 360 },
+    });
+    await processor.destroy();
+  },
+);
 it("tries fewer masks, then a smaller picture, before it gives up", async () => {
   const quick = mock.segment.getMockImplementation()!;
   mock.segment.mockImplementation((...args) => {
