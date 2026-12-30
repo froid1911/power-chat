@@ -109,8 +109,11 @@ export function whatNext(
   outcome: Outcome,
   limit: number,
 ): { change: Partial<PendingUpload>; file: File | null } {
+  // The tray may still show what an earlier size has made of it.
+  const { name, size, type } = file;
+  const picked = { name: name || "file", size, ...(type && { type }) };
   const no = (error: string, more: Partial<PendingUpload> = {}) => ({
-    change: { status: "error" as const, error, ...more },
+    change: { ...picked, status: "error" as const, error, ...more },
     file: null,
   });
   if (outcome.as === "no") {
@@ -120,9 +123,12 @@ export function whatNext(
   const ready = typed(outcome.as === "ready" ? outcome.file : file);
   if (ready.size > limit) return no(tooLarge(ready, limit));
   if (outcome.as === "asks")
-    return { change: { status: "asks", sizes: [] }, file: null };
+    return { change: { ...picked, status: "asks", sizes: [] }, file: null };
   if (outcome.as === "other")
-    return { change: { sizes: [], chosen: undefined }, file: ready };
+    return {
+      change: { ...picked, sizes: [], chosen: undefined },
+      file: ready,
+    };
   return {
     change: {
       name: ready.name,

@@ -285,6 +285,17 @@ describe("before it is sent", () => {
     expect(whatNext(mov, { as: "asks" }, 500).change.status).toBe("error");
   });
 
+  it("shows the picked file again when another size of it can't be made", () => {
+    const picked = { name: "a.mov", size: 1000, type: "video/quicktime" };
+    const no = { as: "no" as const, why: "Too large.", sizes: [] };
+    expect(whatNext(mov, { as: "asks" }, 5000).change).toMatchObject(picked);
+    expect(whatNext(mov, no, 5000).change).toMatchObject(picked);
+    expect(whatNext(mov, { as: "other" }, 5000).change).toMatchObject(picked);
+    // Without a type, what was found out about it stands.
+    const bare = fileOf("a.mov", "", new Uint8Array(1000));
+    expect(whatNext(bare, no, 5000).change).not.toHaveProperty("type");
+  });
+
   it("looks into pictures, videos and files without a type", () => {
     expect(
       ["image/jpeg", "video/mp4", "", "image/heic"].every((type) =>
