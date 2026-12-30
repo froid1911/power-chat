@@ -249,3 +249,20 @@ it("adds no minus where a section for less than zero has its own sign", () => {
     "-2000-0000",
   );
 });
+
+it("keeps the minus where the look of a section can't be shown", () => {
+  for (const code of [
+    "[<0]-# ?/?;# ?/?",
+    "[<0](# ?/?);# ?/?",
+    "[>=0]# ?/?;-# ?/?",
+    "# ?/?;-# ?/?",
+    "# ?/?;[Red](# ?/?)",
+    "# ?/?;[Red]# ?/?",
+  ]) {
+    expect(shown(-0.5, code), code).toBe("-0.5");
+    expect(shown(0.5, code), code).toBe("0.5");
+  }
+  // Longer than a calendar goes.
+  expect(shown(-1e12, "[h]:mm;-[h]:mm")).toBe("-1000000000000");
+  expect(shown(-1e12, "[h]:mm")).toBe("-1000000000000");
+});

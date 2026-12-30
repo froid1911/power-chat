@@ -206,13 +206,14 @@ function dateShow(tokens: Token[], from1904: boolean, locale?: string): Show {
     ),
   );
   const point = usualPoint(locale);
+  const general = plainNumber(locale);
   return (value) => {
     const fine = 10 ** places;
     const time = Math.round(value * 86_400 * fine) * (1000 / fine);
     // To Excel, 1900 had a 29 February: the days before it are one later.
     const early = !from1904 && value >= 1 && value < 60 ? DAY : 0;
     const date = new Date(start + time + early);
-    if (Number.isNaN(date.getTime())) return String(value);
+    if (Number.isNaN(date.getTime())) return general(value);
     const hours = date.getUTCHours();
     return tokens
       .map((token, at) => {
@@ -405,6 +406,9 @@ export function showBy(
     if (calendar[at] && !from1904) return general(value);
     const show = shows[at] ?? general;
     const shown = show(-value);
+    const section = sections[at] ?? "";
+    // Fractions show as plain numbers, without the sign that the section has.
+    if (shown === general(-value) && hasSign(section)) return general(value);
     // Nothing may be left of a number after rounding.
     const isNothing = !calendar[at] && shown === show(0);
     return signed || isNothing ? shown : `-${shown}`;
