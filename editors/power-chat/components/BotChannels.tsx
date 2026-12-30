@@ -43,7 +43,9 @@ export function Places(props: BotPageProps) {
   const on = new Set(bot.channels.map((c) => c.channelId));
   const visible = visibleChannels(state, me.id, false);
   const free = visible.filter((c) => !on.has(c.id));
-  const groups = (useTalks(api) ?? []).filter((talk) => talk.kind === "GROUP");
+  /** Null until they are loaded: nothing is said about them before. */
+  const talks = useTalks(api);
+  const groups = (talks ?? []).filter((talk) => talk.kind === "GROUP");
   const freeGroups = groups.filter((talk) => !on.has(talk.id));
   const isChannel = (id: string) => state.channels.some((c) => c.id === id);
   const set = (channelId: string, listening: BotListening, older: boolean) =>
@@ -72,7 +74,9 @@ export function Places(props: BotPageProps) {
               }
               name={
                 state.channels.find((c) => c.id === entry.channelId)?.name ??
-                nameOfGroup(groups, entry.channelId, me.id)
+                (talks
+                  ? nameOfGroup(groups, entry.channelId, me.id)
+                  : "a private group")
               }
               onSet={(listening, older) =>
                 void set(entry.channelId, listening, older)
@@ -96,7 +100,11 @@ export function Places(props: BotPageProps) {
           onCancel={() => setAdding(false)}
         />
       ) : free.length + freeGroups.length === 0 ? (
-        <Note>It is in every channel and group that you see.</Note>
+        <Note>
+          {talks
+            ? "It is in every channel and group that you see."
+            : "It is in every channel that you see."}
+        </Note>
       ) : (
         <GhostButton
           className="bg-[var(--pc-raised)] text-[var(--pc-text)] pointer-coarse:min-h-11"

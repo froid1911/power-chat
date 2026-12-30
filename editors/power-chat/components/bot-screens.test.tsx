@@ -99,7 +99,7 @@ const now = {
   connected: true,
   jobs: [] as BotJob[],
   features: {} as object,
-  talks: [] as Talk[],
+  talks: [] as Talk[] | null,
   task: null as BotTask | null,
   room: { room: undefined, failed: false } as Room,
   hear: (_: Partial<ChatEvent>): void => undefined,
@@ -772,6 +772,23 @@ it.each([true, false])(
     expect(givenTo(look(), AppList)?.apps).toEqual([vault]);
   },
 );
+
+it("says nothing about groups before it knows them", () => {
+  const entry = { listening: "MENTIONED", since: null, quiet: false };
+  const channels = [
+    { ...entry, channelId: "general" },
+    { ...entry, channelId: "g" },
+  ];
+  const props = { ...page, api: {}, bot: { ...bot, channels } };
+  const look = open(() => BotChannels(props as unknown as BotPageProps));
+  now.talks = null;
+  expect(look()).toContain("a private group");
+  expect(look()).not.toContain("you aren&#x27;t in");
+  expect(look()).toContain("It is in every channel that you see.");
+  now.talks = [];
+  expect(look()).toContain("a private group that you aren&#x27;t in");
+  expect(look()).toContain("It is in every channel and group that you see.");
+});
 
 it("offers older messages of a private group only to who is in it", () => {
   const since = "2026-12-20T10:00:00.000Z";
