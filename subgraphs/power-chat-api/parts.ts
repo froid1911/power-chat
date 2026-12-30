@@ -475,6 +475,7 @@ export abstract class ChatParts extends Subgraph implements ChatApi {
           names: this.names,
           voice: this.voice,
           bots: () => this.bots,
+          talks: () => this.talks,
         }),
     );
   }

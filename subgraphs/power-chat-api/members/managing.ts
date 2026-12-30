@@ -19,7 +19,9 @@ import type { Clients } from "../core/types.js";
 import { administrators } from "../moderation.js";
 import { channelLevel } from "../permissions.js";
 import type { Servers } from "../places/servers.js";
+import { rememberName } from "../profile-store.js";
 import type { VoiceRooms } from "../rooms/voice-rooms.js";
+import type { Talks } from "../talks/talks.js";
 import { checkedPicture } from "../webhook-input.js";
 import {
   channelsTouched,
@@ -32,8 +34,8 @@ import { nameFromRenown } from "./naming.js";
 
 /** What {@link Managing} needs of the rest of the chat. */
 export type ManagingDeps = {
-  readonly tables: Pick<Tables, "channelPictures">;
-  readonly callers: Pick<Callers, "actor" | "checksIdentity">;
+  readonly tables: Pick<Tables, "channelPictures" | "profiles">;
+  readonly callers: Pick<Callers, "actor" | "checksIdentity" | "vouched">;
   readonly servers: Pick<Servers, "loadServer" | "upgradeServer">;
   readonly grants: Pick<ChannelGrants, "followChange" | "noteChange">;
   readonly access: Pick<
@@ -43,6 +45,7 @@ export type ManagingDeps = {
   readonly names: Pick<Names, "book">;
   readonly voice: Pick<VoiceRooms, "checkVoice">;
   readonly bots: () => Pick<Bots, "memberGone">;
+  readonly talks: () => Pick<Talks, "renameInConversations">;
 };
 
 /** Takes changes to a server, once they are checked. */
@@ -128,6 +131,28 @@ export class Managing {
       if ([...known.values()].some((p) => p.name)) throw nameFromRenown();
     }
     await this.applyManage(request.clients, args.serverId, actor, parsed);
+    for (const id of new Set(restyled)) {
+      const before = state.members.find((member) => member.id === id)?.name;
+      const name = parsed.findLast(
+        ({ type, input }) =>
+          type === "UPDATE_MEMBER" && input.id === id && input.name,
+      )?.input.name;
+      if (!before || typeof name !== "string" || name.trim() === before) {
+        continue;
+      }
+      if (this.deps.callers.vouched(request)) {
+        await rememberName(
+          await this.deps.tables.profiles(),
+          args.serverId,
+          id,
+          before,
+          Date.now(),
+        );
+      }
+      await this.deps
+        .talks()
+        .renameInConversations(request.clients, args.serverId, id);
+    }
     return true;
   }
 
