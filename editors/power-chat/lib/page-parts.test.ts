@@ -283,6 +283,17 @@ it("keeps words that stand right in the page under their heading", () => {
   expect(mainOf("h3 One", "ul a", "loose", "h3 Two", "p b")).toBe(
     "cards(article(One, a, loose), article(Two, b))",
   );
+  // Before the first heading and after the last card they stand well already.
+  expect(mainOf("Intro", "h3 One", "p a", "h3 Two", "p b")).toBe(
+    "Intro, cards(article(One, a), article(Two, b))",
+  );
+  expect(mainOf("Intro", "h2 Hi", "h3 One", "p a", "h3 Two", "p b")).toBe(
+    "Intro, header(Hi), cards(article(One, a), article(Two, b))",
+  );
+  const long = "word ".repeat(100).trim();
+  expect(mainOf("h3 One", "p a", "h3 Two", "p b", long)).toBe(
+    `cards(article(One, a), article(Two, b)), ${long}`,
+  );
   // Words with a bold one among them are one sentence, and stay it.
   expect(mainOf("h3 One", "so", "b very", "good", "h3 Two", "p b")).toBe(
     "One, so, very, good, Two, b",

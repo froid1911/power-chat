@@ -199,18 +199,25 @@ export function readyGroups(page: Document): void {
   const main = page.querySelector("main.pc-page");
   if (!main) return;
   // Words right in the page count as a paragraph, and go where one would.
-  const all = [...main.childNodes].filter(
+  const shown = [...main.childNodes].filter(
     (node): node is Element | Text =>
       node.nodeType === 1 ||
       (node.nodeType === 3 && !!node.textContent?.trim()),
   );
-  const found = groupsIn(
-    all.map((one) => ({
-      tag: "localName" in one ? one.localName : "p",
-      letters: one.textContent.trim().length,
-      isPlain: !("classList" in one) || one.classList.length === 0,
-    })),
-  );
+  const isElement = (one: Element | Text) => one.nodeType === 1;
+  // Those before everything else stay there.
+  const all = shown.slice(shown.findIndex(isElement));
+  const groupsOf = (those: (Element | Text)[]) =>
+    groupsIn(
+      those.map((one) => ({
+        tag: "localName" in one ? one.localName : "p",
+        letters: one.textContent.trim().length,
+        isPlain: !("classList" in one) || one.classList.length === 0,
+      })),
+    );
+  // So do those at the end that are too many for the last card.
+  const found =
+    groupsOf(all) ?? groupsOf(all.slice(0, all.findLastIndex(isElement) + 1));
   if (!found) return besideCards(page);
   const into = (name: string, those: (Element | Text)[], className = "") => {
     const box = page.createElement(name);
