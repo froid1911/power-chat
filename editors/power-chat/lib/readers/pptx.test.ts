@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readPptx, type Slides, type SlideShape } from "./pptx.js";
-import { makePptx } from "./samples.js";
+import { makePptx, relations } from "./samples.js";
 import { openZip } from "./zip.js";
 
 const read = async (options: Parameters<typeof makePptx>[0]) =>
@@ -340,6 +340,48 @@ describe("slides", () => {
       expect(each).toMatchObject({ fill: null, missing: "Our office" });
     expect(Object.keys(pictures)).toEqual(["ppt/media/image1.png"]);
     expect(pictures["ppt/media/image1.png"].type).toBe("image/png");
+  });
+
+  it("fill a place with the picture that its layout or master means", async () => {
+    const place = '<p:ph type="body" idx="1"/>';
+    const plain = shape({ place, look: HERE });
+    const filled = shape({
+      place,
+      look: `${HERE}<a:blipFill><a:blip r:embed="same"/></a:blipFill>`,
+    });
+    const media = (name: string) =>
+      ["same", "image", `../media/${name}.png`] as [string, string, string];
+    const files = {
+      "ppt/slideLayouts/_rels/slideLayout1.xml.rels": relations(
+        ["master", "slideMaster", "../slideMasters/slideMaster1.xml"],
+        media("layout"),
+      ),
+      "ppt/slideMasters/_rels/slideMaster1.xml.rels": relations(
+        ["theme", "theme", "../theme/theme1.xml"],
+        media("master"),
+      ),
+      "ppt/media/slide.png": PNG,
+      "ppt/media/layout.png": PNG,
+      "ppt/media/master.png": PNG,
+    };
+    const fillWith = async (slide: string, layout: string, master: string) =>
+      only(
+        await shapesOf(slide, {
+          ...{ layout, master },
+          links: [media("slide")],
+          parts: files,
+        }),
+      ).fill;
+    const words = shape({ place, text: runs("x") });
+    expect(await fillWith(filled, filled, filled)).toMatchObject({
+      name: "ppt/media/slide.png",
+    });
+    expect(await fillWith(words, filled, filled)).toMatchObject({
+      name: "ppt/media/layout.png",
+    });
+    expect(await fillWith(words, plain, filled)).toMatchObject({
+      name: "ppt/media/master.png",
+    });
   });
 
   it("give tables the usual style where a file only names it", async () => {

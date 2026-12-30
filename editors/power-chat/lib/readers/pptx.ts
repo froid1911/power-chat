@@ -1050,13 +1050,15 @@ function shapeOf(
   const outline =
     (drawn && drawnOutline(drawn, size, box.w, box.h)) ||
     outlineOf(shape, box.w, box.h, adjust);
+  // A picture is named by the part that says it.
+  const sources = [part, layout, master];
   // The style of a shape counts for more than what its layout says.
   const fill = all
     .map((each, i) => {
       const look = looks[i];
       const said = childNamed(look, "grpFill")
         ? group
-        : fillIn(look, part, setting);
+        : fillIn(look, sources[i] ?? part, setting);
       const reference = down(each, "style", "fillRef");
       return said === undefined && reference
         ? themeFill(reference, setting)
