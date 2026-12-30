@@ -14,6 +14,7 @@ import { changeById, setUpChanges } from "./changes-store.js";
 import { isAllTheirs, planFrom } from "./changes-tool.js";
 import { type Asked, said, standIn } from "./stand-in.js";
 import { fillApps } from "./stand-in-apps.js";
+import { changeTask, tasksWhere } from "./task-store.js";
 
 const { actions } = ChatServer;
 const DAY = 24 * 60 * 60_000;
@@ -1187,7 +1188,11 @@ describe("a change that is proposed once more", () => {
     const w = await setUp();
     const first = await w.proposed();
     w.changesTold.length = 0;
+    w.world.beforePost = async () => {
+      expect(await w.row(first)).toMatchObject({ state: "PROPOSED" });
+    };
     const second = await w.proposed();
+    expect(w.idsIn()).toEqual([first, second]);
     expect(await w.see(first)).toMatchObject({
       state: "EXPIRED",
       result: "There is a newer proposal.",
@@ -1219,6 +1224,62 @@ describe("a change that is proposed once more", () => {
       state: "EXPIRED",
       result: "There is a newer proposal.",
     });
+    expect(await w.see(second)).toMatchObject({ state: "PROPOSED" });
+  });
+
+  it("takes its place also when a long task is worked on anew", async () => {
+    const w = await setUp();
+    const first = await w.proposed();
+    const replace = vi
+      .spyOn(w.changes, "replace")
+      .mockResolvedValueOnce(undefined);
+    w.calls(
+      ["start_task", { title: "Written down", steps: ["Read", "Write"] }],
+      ["add_note", { title: "Oak", text: "An oak." }],
+    );
+    await w.ask("general-id", "cleo", "@Fred write that down");
+    const second = w.idsIn().at(-1) ?? "";
+    replace.mockRestore();
+    expect(second).not.toBe(first);
+    expect(await w.see(first)).toMatchObject({ state: "PROPOSED" });
+    // As if the server had stopped right after its answer.
+    const [task] = await tasksWhere(w.db, { botId: w.botId });
+    await changeTask(
+      w.db,
+      task.id,
+      { state: "WAITING", door: "OPEN", ended_at: null, result_id: null },
+      { states: ["DONE"] },
+    );
+    await w.db
+      .updateTable("bot_runs")
+      .set({ result: "RUNNING", ended_at: null, message_id: null })
+      .where("id", "=", task.id)
+      .execute();
+    const { length } = w.asked;
+    w.calls();
+    await w.bots.stop();
+    await w.bots.start(w.keys);
+    await w.bots.settled();
+    expect(w.asked.length).toBeGreaterThan(length);
+    expect(w.idsIn()).toEqual([first, second]);
+    expect(await w.see(first)).toMatchObject({
+      state: "EXPIRED",
+      result: "There is a newer proposal.",
+    });
+    expect(await w.see(second)).toMatchObject({ state: "PROPOSED" });
+  });
+
+  it("takes its place also when nobody heard that the answer was posted", async () => {
+    const w = await setUp();
+    const first = await w.proposed();
+    const { post } = w.deps;
+    w.deps.post = async (message) => {
+      await post(message);
+      throw new Error("no word of it");
+    };
+    const second = await w.proposed();
+    expect(second).not.toBe(first);
+    expect(await w.see(first)).toMatchObject({ state: "EXPIRED" });
     expect(await w.see(second)).toMatchObject({ state: "PROPOSED" });
   });
 

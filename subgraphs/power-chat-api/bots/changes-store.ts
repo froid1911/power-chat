@@ -207,6 +207,19 @@ export async function dropProposal(db: Db, id: string): Promise<void> {
     .execute();
 }
 
+/** Those that were proposed with a message. */
+export const changesWith = (
+  db: Db,
+  at: Pick<BotChangeRow, "place_id" | "channel_id" | "message_id">,
+): Promise<BotChangeRow[]> =>
+  db
+    .selectFrom("bot_changes")
+    .selectAll()
+    .where("place_id", "=", at.place_id)
+    .where("channel_id", "=", at.channel_id)
+    .where("message_id", "=", at.message_id)
+    .execute();
+
 /** Those of a bot that wait in a channel. */
 export const waitingIn = (
   db: Db,

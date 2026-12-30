@@ -43,6 +43,7 @@ import {
   type BotChangeRow,
   changeById,
   changesNamed,
+  changesWith,
   type ChangeState,
   dropChangesOf,
   dropProposal,
@@ -202,8 +203,7 @@ export class Changes {
   ): Promise<void> {
     if (drafts.length === 0) return;
     // It is posted already, as after a restart, and its cards are others.
-    const posted = (await this.deps.find([of.messageId])).at(0);
-    if (posted) return this.replace(posted.content);
+    if ((await this.deps.find([of.messageId])).length > 0) return;
     const db = await this.deps.db();
     const now = this.deps.now();
     for (const {
@@ -254,17 +254,23 @@ export class Changes {
   }
 
   /**
-   * A message with cards is there, so earlier cards for the same are over:
+   * If a message is there, earlier cards for the same as its own are over:
    * said once more, perhaps with something else in it, the newest counts. It
    * never fails, and may be done again.
    */
-  replace(content: string): Promise<void> {
+  replace(
+    of: Pick<BotChangeRow, "place_id" | "channel_id" | "message_id">,
+  ): Promise<void> {
     return this.aside("replacing a bot's changes", async () => {
       const db = await this.deps.db();
       const result = "There is a newer proposal.";
-      for (const id of changesIn(content)) {
-        const row = await changeById(db, id);
-        if (!row) continue;
+      const rows = await changesWith(db, of);
+      if (rows.length === 0) return;
+      const message = (await this.deps.find([of.message_id])).at(0);
+      // Those of a try that never got as far as a message are in none.
+      const shown = new Set(changesIn(message?.content ?? ""));
+      for (const row of rows) {
+        if (!shown.has(row.id)) continue;
         for (const other of await waitingIn(db, row)) {
           if (other.at >= row.at || other.drive_id !== row.drive_id) continue;
           if (other.name !== row.name || other.title !== row.title) continue;

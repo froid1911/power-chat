@@ -461,8 +461,6 @@ export class Engine {
       const answers = [answerIdOf(row.id), heldIdOf(row.id)];
       const answer = (await this.deps.find(answers)).at(0);
       if (answer) {
-        // The server may have stopped right after posting it.
-        await this.changes().replace(answer.content);
         await this.closeRun(row, {
           result: "ANSWERED",
           reason: null,
@@ -1389,6 +1387,10 @@ export class Engine {
   private async closeRun(run: BotRunRow, outcome: Outcome): Promise<void> {
     const { result, reason, messageId = null } = outcome;
     const at = new Date(this.deps.now()).toISOString();
+    // However it ended, its answer may be there, also from before a restart.
+    const { place_id, channel_id } = run;
+    const message_id = answerIdOf(run.id);
+    await this.changes().replace({ place_id, channel_id, message_id });
     const isFirst = await endRun(await this.deps.db(), run.id, {
       result,
       reason: reason?.slice(0, 300) ?? null,
@@ -2004,7 +2006,6 @@ export class Engine {
     const said = await this.say(job, { content: written.content, files }, true);
     // Only what everybody can see a card of may happen.
     if (said !== "CLOSED" && said.result === "ANSWERED") {
-      await this.changes().replace(written.content);
       this.changes().goAhead(changes, asker.id);
     } else await this.changes().withdraw(changes);
     return said === "CLOSED" ? this.shut(job) : said;
