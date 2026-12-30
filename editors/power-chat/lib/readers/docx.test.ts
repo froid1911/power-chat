@@ -963,6 +963,53 @@ it("begins a table on the right that the file writes from there", async () => {
   ]);
 });
 
+it("begins a row further in where the file leaves columns free", async () => {
+  const cell = (text: string, merge = "") =>
+    `<w:tc><w:tcPr>${merge}</w:tcPr>${wp(text)}</w:tc>`;
+  const starts = '<w:vMerge w:val="restart"/>';
+  const free = (columns: string) =>
+    `<w:trPr><w:gridBefore w:val="${columns}"/></w:trPr>`;
+  const layout = await layoutOf({
+    body: `<w:tbl>
+      <w:tblPr><w:tblBorders><w:left w:val="single" w:sz="24"/><w:right w:val="single" w:sz="24"/><w:insideV w:val="single" w:sz="4"/></w:tblBorders></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="1"/><w:gridCol w:w="1"/><w:gridCol w:w="1"/></w:tblGrid>
+      <w:tr>${cell("a")}${cell("b", starts)}${cell("c")}</w:tr>
+      <w:tr>${free("1")}${cell("", "<w:vMerge/>")}${cell("d")}</w:tr>
+      <w:tr>${free("2")}${cell("e")}</w:tr>
+      <w:tr>${free("-1")}${cell("f")}</w:tr>
+      <w:tr>${free("4000000000")}${cell("g")}</w:tr></w:tbl>`,
+  });
+  const [{ columns, rows }] = tables(layout);
+  expect(columns).toHaveLength(3);
+  expect(
+    rows.map((row) =>
+      row.map(({ blocks, colSpan, rowSpan, borders }) => [
+        textInlines(blocks[0])[0]?.text ?? null,
+        ...[colSpan, rowSpan, borders.left, borders.right],
+      ]),
+    ),
+  ).toEqual([
+    [
+      ["a", 1, 1, "thick", "thin"],
+      ["b", 1, 2, "thin", "thin"],
+      ["c", 1, 1, "thin", "thick"],
+    ],
+    [
+      [null, 1, 1, "none", "none"],
+      ["d", 1, 1, "thin", "thick"],
+    ],
+    [
+      [null, 2, 1, "none", "none"],
+      ["e", 1, 1, "thick", "thick"],
+    ],
+    [["f", 1, 1, "thick", "thin"]],
+    [
+      [null, 2, 1, "none", "none"],
+      ["g", 1, 1, "thick", "thick"],
+    ],
+  ]);
+});
+
 it("shows rows and cells of a table that are in content controls", async () => {
   const cell = (text: string) => `<w:tc>${wp(text)}</w:tc>`;
   const control = (inner: string, settings = "") =>

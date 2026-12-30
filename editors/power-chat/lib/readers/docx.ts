@@ -1678,6 +1678,8 @@ type CellWork = {
   cell: DocxCell;
   startCol: number;
   startRow: number;
+  /** Whether its row begins with it. */
+  first: boolean;
   ownBorders: BorderSides;
 };
 
@@ -1727,7 +1729,34 @@ function parseTable(
     const continued = new Set<number>();
     const activeBefore = new Map(openMerges);
     const row = rowElements[rowIndex];
-    let column = 0;
+    const trPr = childrenNamed(row.element, "trPr").at(0);
+    // Columns that the row leaves free before its first cell.
+    const free = clamp(
+      parseInteger(trPr && elementValue(trPr, "gridBefore")) ?? 0,
+      0,
+      Math.max(widths.length - 1, 0),
+    );
+    if (free > 0 && takePart(run))
+      workRow.push({
+        cell: {
+          blocks: [],
+          colSpan: free,
+          rowSpan: 1,
+          background: null,
+          borders: { top: "none", right: "none", bottom: "none", left: "none" },
+          verticalAlign: "top",
+        },
+        startCol: 0,
+        startRow: rowIndex,
+        first: false,
+        ownBorders: {
+          top: "none",
+          right: "none",
+          bottom: "none",
+          left: "none",
+        },
+      });
+    let column = free;
     for (const { element: cellElement, prompt: asks } of tableParts(
       row.element,
       "tc",
@@ -1772,6 +1801,7 @@ function parseTable(
         cell,
         startCol: column,
         startRow: rowIndex,
+        first: column === free,
         ownBorders: borders ? parseBorders(borders) : {},
       });
       if (mergeElement) openMerges.set(column, cell);
@@ -1799,7 +1829,7 @@ function parseTable(
         const isOuter =
           (outer === "top" && work.startRow === 0) ||
           (outer === "bottom" && endRow === workRows.length - 1) ||
-          (outer === "left" && work.startCol === 0) ||
+          (outer === "left" && work.first) ||
           (outer === "right" && endColumn === gridColumns - 1);
         return tableBorders[isOuter ? outer : inner] ?? "none";
       };
