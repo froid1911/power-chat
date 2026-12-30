@@ -340,6 +340,32 @@ function stripGif(bytes: Bytes): Parts {
   };
 }
 
+/** The numbers of a BMP's head, whose picture isn't packed. */
+const BMP_HEAD = 54;
+
+/**
+ * A BMP without what stands behind its picture, or between that and the
+ * colors. Only the usual kind says for certain where they end; of all others,
+ * and of one that holds nothing else, every byte stays.
+ */
+function withoutRest(bytes: Bytes, width: number, height: number): Bytes {
+  const view = viewOf(bytes);
+  if (bytes.length < BMP_HEAD || view.getUint32(14, true) !== 40) return bytes;
+  const bits = view.getUint16(28, true);
+  const isPacked = view.getUint32(30, true) !== 0;
+  if (isPacked || ![1, 4, 8, 16, 24, 32].includes(bits)) return bytes;
+  const start = view.getUint32(10, true);
+  const end = start + Math.ceil((width * bits) / 32) * 4 * height;
+  if (start < BMP_HEAD || end > bytes.length) return bytes;
+  const colors = Math.max(view.getUint32(46, true), bits > 8 ? 0 : 2 ** bits);
+  const from = Math.min(BMP_HEAD + 4 * colors, start);
+  if (end === bytes.length && from === start) return bytes;
+  const kept = bytes.slice(0, end);
+  kept.fill(0, from, start);
+  viewOf(kept).setUint32(2, end, true);
+  return kept;
+}
+
 function partsOf(kind: Kind, bytes: Bytes): Parts {
   if (kind === "jpeg") return stripJpeg(bytes);
   if (kind === "png") return stripPng(bytes);
@@ -349,13 +375,16 @@ function partsOf(kind: Kind, bytes: Bytes): Parts {
   const view = viewOf(bytes);
   // The oldest kind has a head of 12 bytes, with shorter numbers.
   const isOld = view.getUint32(14, true) === 12;
+  const width = isOld
+    ? view.getUint16(18, true)
+    : Math.abs(view.getInt32(18, true));
+  const height = isOld
+    ? view.getUint16(20, true)
+    : Math.abs(view.getInt32(22, true));
   return {
-    // There is no room in it for anything but the picture.
-    parts: [bytes],
-    width: isOld ? view.getUint16(18, true) : Math.abs(view.getInt32(18, true)),
-    height: isOld
-      ? view.getUint16(20, true)
-      : Math.abs(view.getInt32(22, true)),
+    parts: [withoutRest(bytes, width, height)],
+    width,
+    height,
     moving: false,
   };
 }

@@ -259,6 +259,56 @@ it("reads the size of a BMP, also of a very old one", () => {
   expect(stripped("bmp", now)).toEqual({ file: now, facts });
 });
 
+describe("a BMP", () => {
+  /** Two by two pixels of 24 bits: two rows of 8 bytes. */
+  const PIXELS = [1, 2, 3, 4, 5, 6, 0, 0, 7, 8, 9, 10, 11, 12, 0, 0];
+  const bmp = (
+    { size = 70, start = 54, head = 40, bits = 24, packed = 0, used = 0 },
+    ...rest: Parameters<typeof bytes>
+  ) =>
+    bytes(
+      ...["BM", [size, 0, 0, 0], [0, 0, 0, 0], [start, 0, 0, 0]],
+      ...[
+        [head, 0, 0, 0],
+        [2, 0, 0, 0],
+        [2, 0, 0, 0],
+        [1, 0, bits, 0],
+      ],
+      ...[[packed, 0, 0, 0], new Array<number>(12).fill(0), [used, 0, 0, 0]],
+      ...[[0, 0, 0, 0], ...rest],
+    );
+  const file = (all: Bytes) => stripped("bmp", all).file;
+
+  it("loses what stands behind the picture", () => {
+    const clean = bmp({}, PIXELS);
+    expect(file(clean)).toEqual(clean);
+    expect(file(bmp({ size: 98 }, PIXELS, PLACE))).toEqual(clean);
+    // Some programs leave its size empty.
+    expect(file(bmp({ size: 0 }, PIXELS, PLACE))).toEqual(clean);
+    expect(file(bmp({ size: 0 }, PIXELS))).toEqual(bmp({ size: 0 }, PIXELS));
+  });
+
+  it("loses what stands before the picture, which stays where it is", () => {
+    const start = 54 + PLACE.length;
+    const size = start + 16;
+    const empty = new Array<number>(PLACE.length).fill(0);
+    expect(file(bmp({ start, size }, PLACE, PIXELS))).toEqual(
+      bmp({ start, size }, empty, PIXELS),
+    );
+    // Colors aren't in the way.
+    const colors = [9, 9, 9, 0];
+    const own = bmp({ start: 58, size: 74, used: 1 }, colors, PIXELS);
+    expect(file(own)).toEqual(own);
+  });
+
+  it("stays whole where its end isn't certain", () => {
+    for (const kind of [{ head: 124 }, { packed: 3 }, { bits: 0 }, { bits: 7 }])
+      expect(file(bmp(kind, PIXELS, PLACE))).toEqual(bmp(kind, PIXELS, PLACE));
+    const short = bmp({}, PIXELS.slice(0, 9));
+    expect(file(short)).toEqual(short);
+  });
+});
+
 it("knows a file by what is in it, not by its name", () => {
   expect(kindOf(jpeg(1))).toBe("jpeg");
   expect(kindOf(png())).toBe("png");
