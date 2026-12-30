@@ -38,3 +38,15 @@ describe("a name that differs from another only by case", () => {
     expect(checkedName("мария", members, [], "webhook", "мария")).toBe("мария");
   });
 });
+
+it("says what kind of member holds a name", () => {
+  const taken = (id: string) =>
+    nameRefusal(
+      { members: [{ id, name: "Robo" }] } as unknown as ServerState,
+      "guest-9",
+      "Robo",
+    );
+  expect(taken("bot:1")).toContain("by a bot.");
+  expect(taken("guest-1")).toContain("by a guest.");
+  expect(taken(`0x${"ab".repeat(20)}`)).toContain("by 0xabab…abab.");
+});

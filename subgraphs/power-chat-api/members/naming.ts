@@ -5,10 +5,12 @@ import {
   RESERVED_NAME_KEYS,
   sameNameAs,
 } from "../../../document-models/chat-server/v2/names.js";
+import { isBotMember } from "../bots/author.js";
 import type { ServerState } from "../permissions.js";
 
-/** A member's id as people can check it: a short wallet address, or "a guest". */
+/** A member's id as people can check it: a short wallet address, "a bot" or "a guest". */
 export function shortMemberId(id: string): string {
+  if (isBotMember(id)) return "a bot";
   return /^0x[0-9a-f]{40}$/i.test(id)
     ? `${id.slice(0, 6)}…${id.slice(-4)}`
     : "a guest";
