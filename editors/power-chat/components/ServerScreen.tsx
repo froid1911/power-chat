@@ -690,6 +690,9 @@ export function ServerScreen({
       bots={botsHere}
     />
   ) : null;
+  /** Not while something else has their place. */
+  const membersInSight =
+    membersShown && !scaleOpen && !searchQuery && taskId === null;
   const drawerOpen = narrow && (navOpen || right !== null);
   // A swipe pulls in the panel of the side it comes from, or pushes the open
   // one back out.
@@ -854,9 +857,7 @@ export function ServerScreen({
             state={state}
             channel={channel}
             stats={stats}
-            membersOpen={
-              membersShown && !scaleOpen && !searchQuery && taskId === null
-            }
+            membersOpen={membersInSight}
             onOpenNav={() => setNavOpen(true)}
             scaleOpen={scaleOpen}
             jumpRequest={jumpRequest}
@@ -866,8 +867,7 @@ export function ServerScreen({
               setSearchQuery(null);
               setRoom(null);
               if (narrow) setMobileMembers((v) => !v);
-              // The room was in their place: now they show.
-              else setMembersOpen(taskId !== null || !membersOpen);
+              else setMembersOpen(!membersInSight);
             }}
             onToggleScale={() => {
               setSearchQuery(null);

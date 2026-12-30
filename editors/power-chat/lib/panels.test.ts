@@ -20,3 +20,8 @@ it("asks for a channel's numbers only where the strip over it can show", () => {
   const asked = /useStats\([^;]*;/.exec(SERVER)?.[0];
   expect(asked).toContain('channel.kind !== "VOICE"');
 });
+
+it("shows or hides the members as their button says", () => {
+  expect(SERVER).toContain("membersOpen={membersInSight}");
+  expect(SERVER).toContain("setMembersOpen(!membersInSight)");
+});
