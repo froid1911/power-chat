@@ -78,6 +78,13 @@ function stage(first: Partial<Props>) {
     },
     large: () => drawn((e) => named(e) === "Tile" && e.props.large === true),
     reactions: () => drawn((e) => named(e) === "ReactionBar"),
+    /** The open page, from 0, or nothing where all fit on one. */
+    page: () => drawn((e) => named(e) === "PageButton")?.props.page,
+    turn: () =>
+      (
+        drawn((e) => named(e) === "PageButton" && !e.props.back)!.props
+          .onPage as (page: number) => void
+      )(1),
     react: () => page.find((e) => e.props.label === "React").props.onClick(),
   };
 }
@@ -96,6 +103,23 @@ it("shows a screen in front in another room after one was put back here", () => 
   expect(large()).toBeUndefined();
   change(inRoom("garden", "p3"));
   expect(idOf(large())).toBe("p3/screen");
+});
+
+it("keeps what was picked and the page while one looks into another room", () => {
+  voiceOptions.set({ tiles: 4 });
+  const lounge = inRoom("lounge", "p2");
+  for (const userId of ["p3", "p4", "p5", "p6"])
+    lounge.presence.push({ ...lounge.presence[1], userId, userName: userId });
+  const { change, large, page, turn } = stage(lounge);
+  (large()!.props.onPick as () => void)();
+  turn();
+  expect(page()).toBe(1);
+  // The call goes on in the lounge meanwhile.
+  change({ ...inRoom("garden", "p7"), call: undefined });
+  expect(page()).toBeUndefined();
+  change(lounge);
+  expect(large()).toBeUndefined();
+  expect(page()).toBe(1);
 });
 
 it("doesn't open the reactions by itself after joining again", () => {

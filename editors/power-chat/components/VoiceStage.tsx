@@ -91,6 +91,10 @@ const NO_ONE: ReadonlySet<string> = new Set();
 /** The row that leads to the other pages of a call, with the gap above it. */
 const PAGES_HEIGHT = 46;
 
+/** What one chose to see in a room. */
+type View = { picked: string | null; wantedPage: number };
+const FIRST_VIEW: View = { picked: null, wantedPage: 0 };
+
 /** Who is large by speaking, or was the last one who did. */
 function useSpeaker(speaking: ReadonlySet<string>, here: readonly string[]) {
   const [speaker, setSpeaker] = useState<string | null>(null);
@@ -433,7 +437,13 @@ export function VoiceStage({
   const people = presence.filter((p) => p.voiceChannelId === channel.id);
   const [reacting, setReacting] = useState(false);
   const reactButton = useRef<HTMLDivElement>(null);
-  const [picked, setPicked] = useState<string | null>(null);
+  // For each room: the stage stays when one goes from one to the next and back.
+  const [views, setViews] = useState<ReadonlyMap<string, View>>(new Map());
+  const view = views.get(channel.id) ?? FIRST_VIEW;
+  const { picked, wantedPage } = view;
+  const see = (next: Partial<View>) =>
+    setViews(new Map(views).set(channel.id, { ...view, ...next }));
+  const setWantedPage = (page: number) => see({ wantedPage: page });
   // Agreed before, and back in the call: without its microphone ready, the
   // recording would miss the first words.
   const recordsMe =
@@ -535,7 +545,6 @@ export function VoiceStage({
       .sort((a, b) => seatOf(a.id) - seatOf(b.id)),
     ...shown.filter((item) => item.waiting),
   ];
-  const [wantedPage, setWantedPage] = useState(0);
   // In the row, someone else's screen comes to the front by itself.
   const front = row ? frontOf(tiles, "auto", picked, null) : undefined;
   const inRow = pageOf(
@@ -561,16 +570,7 @@ export function VoiceStage({
   if (arranging && !mayArrange) setArranging(false);
   if (reacting && !joined) setReacting(false);
   /** A choice of layout is to be seen: it lets go of what was picked. */
-  const showLayout = () => {
-    setPicked(null);
-    setWantedPage(0);
-  };
-  // The stage stays when one goes from one voice room to the next.
-  const [room, setRoom] = useState(channel.id);
-  if (room !== channel.id) {
-    setRoom(channel.id);
-    showLayout();
-  }
+  const showLayout = () => see(FIRST_VIEW);
   const [asksToShare, setAsksToShare] = useState(false);
   const shownBy = people.find((person) =>
     call?.remoteScreens.some((screen) => screen.userId === person.userId),
@@ -612,7 +612,7 @@ export function VoiceStage({
         item.feed.kind === "camera" &&
         !call?.backCamera
       }
-      onPick={() => setPicked(pickAfter(picked, { id: item.id, large }))}
+      onPick={() => see({ picked: pickAfter(picked, { id: item.id, large }) })}
     />
   );
   const problem =
