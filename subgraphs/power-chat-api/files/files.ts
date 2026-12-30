@@ -26,6 +26,32 @@ export type FilesDeps = {
   readonly bots: () => Pick<Bots, "fileOfCard">;
 };
 
+type Stored = Pick<AttachmentDto, "ref" | "sizeBytes">;
+
+/** Over the limit, unless it was sent under a higher one: it was said how large it is. */
+const isTooLarge = (file: Stored, size: number): boolean =>
+  size > file.sizeBytes && size > maxFileBytes();
+
+/** A file's bytes. One that is too large as it is stored is never read. */
+export async function storedBytes(
+  client: NonNullable<ReturnType<typeof serverAttachments>>,
+  documentId: string,
+  file: Stored,
+  most = Infinity,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const { header, body } = await client.download({
+    documentId,
+    ref: file.ref as `attachment://v${number}:${string}`,
+  });
+  if (header.sizeBytes > most || isTooLarge(file, header.sizeBytes)) {
+    await body.cancel();
+    throw Object.assign(new Error("The file is too large"), {
+      name: "FileTooLarge",
+    });
+  }
+  return new Uint8Array(await new Response(body).arrayBuffer());
+}
+
 /** Hands out the files in messages. */
 export class Files {
   constructor(private readonly deps: FilesDeps) {}
@@ -84,8 +110,7 @@ export class Files {
       });
       // As it is stored: the size in the message is only what its sender said.
       const size = header.sizeBytes;
-      // One sent under a higher limit stays: it was said how large it is.
-      if (size > file.sizeBytes && size > maxFileBytes()) {
+      if (isTooLarge(file, size)) {
         await body.cancel();
         return missing();
       }
@@ -137,7 +162,11 @@ export class Files {
           { status: 409, headers: { "retry-after": "2" } },
         );
       }
-      if ((error as Error).name === "AttachmentNotFound") return missing();
+      if (
+        ["AttachmentNotFound", "FileTooLarge"].includes((error as Error).name)
+      ) {
+        return missing();
+      }
       throw error;
     }
   }
@@ -189,11 +218,7 @@ export class Files {
     let verdict = scans.get(file.ref);
     if (!verdict) {
       verdict = (async () => {
-        const { blob } = await client.downloadBlob({
-          documentId,
-          ref: file.ref as `attachment://v${number}:${string}`,
-        });
-        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const bytes = await storedBytes(client, documentId, file);
         try {
           return await scanBytes(config, bytes);
         } catch (error) {

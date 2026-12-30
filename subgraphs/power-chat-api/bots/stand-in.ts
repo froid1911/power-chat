@@ -304,9 +304,11 @@ export async function standIn() {
           .sort()
           .reverse(),
       ),
-    bytesOf: (_, { id }) => {
+    bytesOf: (_, { id }, most = Infinity) => {
       const bytes = files.get(id);
-      return bytes ? Promise.resolve(bytes) : Promise.reject(new Error("gone"));
+      if (!bytes) return Promise.reject(new Error("gone"));
+      if (bytes.length > most) return Promise.reject(new Error("too large"));
+      return Promise.resolve(bytes);
     },
     store: (_, file) => {
       stored.push(file);

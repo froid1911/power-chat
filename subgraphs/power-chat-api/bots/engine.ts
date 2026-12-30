@@ -1889,7 +1889,7 @@ export class Engine {
       page: (of) => deps.page(of),
       search: (what) => deps.search(what),
       times: (what) => deps.times(what),
-      bytesOf: (message, file) => deps.bytesOf(message, file),
+      bytesOf: (message, file, most) => deps.bytesOf(message, file, most),
       react:
         place &&
         (async (message, emoji) => {

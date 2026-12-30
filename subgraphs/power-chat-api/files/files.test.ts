@@ -3,12 +3,16 @@ import {
   setServerAttachments,
   type ServerAttachments,
 } from "../../../processors/message-index/server-attachments.js";
-import { Files, type FilesDeps } from "./files.js";
+import { Files, type FilesDeps, storedBytes } from "./files.js";
 
-vi.mock("../scan.js", () => ({ clamavConfig: () => null }));
+const scan = vi.hoisted(() => ({
+  clamavConfig: vi.fn<() => object | null>(() => null),
+  scanBytes: vi.fn(() => Promise.resolve({ clean: true })),
+}));
+vi.mock("../scan.js", () => scan);
 
 /** A film of ten bytes, and what its sender says about it. */
-function fixture(said: object = {}, stored = 10) {
+function fixture(said: object = {}, stored = 10, ends = false) {
   const file = {
     id: "f",
     fileName: "clip.mp4",
@@ -24,11 +28,13 @@ function fixture(said: object = {}, stored = 10) {
       start(controller) {
         for (const chunk of ["012", "3456", "789"])
           controller.enqueue(new TextEncoder().encode(chunk));
+        if (ends) controller.close();
       },
       cancel,
     }),
   }));
-  setServerAttachments({ download } as unknown as ServerAttachments);
+  const client = { download } as unknown as ServerAttachments;
+  setServerAttachments(client);
   onTestFinished(() => setServerAttachments(undefined));
   const files = new Files({
     finding: {
@@ -39,6 +45,7 @@ function fixture(said: object = {}, stored = 10) {
   return {
     get: (range?: string, who = "me") =>
       files.serveFile("m", "f", who, "", range),
+    read: (most?: number) => storedBytes(client, "b", file, most),
     cancel,
     download,
   };
@@ -114,4 +121,29 @@ it("holds back a file over the limit that was said to be smaller", async () => {
   // Sent under a higher limit, it still opens.
   const before = fixture({ sizeBytes: large }, large);
   expect((await before.get()).status).toBe(200);
+});
+it("never reads a file that is too large, for a bot or a virus scan", async () => {
+  const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+  expect(text(await fixture({ sizeBytes: 1 }, 10, true).read())).toBe(
+    "0123456789",
+  );
+  expect(text(await fixture({}, 10, true).read(10))).toBe("0123456789");
+  const large = 9 * 1024 * 1024;
+  for (const [all, most] of [
+    [fixture({ sizeBytes: 1 }), 9],
+    [fixture({ sizeBytes: 1 }, large), undefined],
+  ] as const) {
+    await expect(all.read(most)).rejects.toThrow("too large");
+    expect(all.cancel).toHaveBeenCalledOnce();
+  }
+  scan.clamavConfig.mockReturnValue({});
+  onTestFinished(() => void scan.clamavConfig.mockReturnValue(null));
+  const held = fixture({ sizeBytes: 1, ref: "attachment://v1:b" }, large);
+  expect((await held.get()).status).toBe(404);
+  expect(held.cancel).toHaveBeenCalledOnce();
+  expect(scan.scanBytes).not.toHaveBeenCalled();
+  // Said as it is, it was sent under a higher limit: scanned, and handed out.
+  const said = { sizeBytes: large, ref: "attachment://v1:b" };
+  expect((await fixture(said, large, true).get()).status).toBe(200);
+  expect(scan.scanBytes).toHaveBeenCalledOnce();
 });

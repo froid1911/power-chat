@@ -111,7 +111,11 @@ export type TurnDeps = {
     from: string | null;
     limit: number;
   }): Promise<ReadMessage[]>;
-  bytesOf(message: ReadMessage, file: ReadFile): Promise<Uint8Array>;
+  bytesOf(
+    message: ReadMessage,
+    file: ReadFile,
+    most?: number,
+  ): Promise<Uint8Array>;
   /** Puts it on a message, or null where nothing is posted. */
   react: ((message: ReadMessage, emoji: string) => Promise<void>) | null;
   /** For proposing standing jobs; null where it is only tried out. */
@@ -604,7 +608,7 @@ export class Turn {
         if (pictures.length >= MOST_LOOKED_AT) return pictures;
         if (!isPicture(file) || file.sizeBytes > MOST_PICTURE_BYTES) continue;
         const bytes = await this.deps
-          .bytesOf(message, file)
+          .bytesOf(message, file, MOST_PICTURE_BYTES)
           .catch(() => undefined);
         const facts = bytes && pictureIn(Buffer.from(bytes));
         if (bytes && facts) {
@@ -920,7 +924,7 @@ export class Turn {
       if (file.sizeBytes > MOST_PICTURE_BYTES) {
         throw new Error("The picture is too large to look at");
       }
-      const bytes = await this.deps.bytesOf(message, file);
+      const bytes = await this.deps.bytesOf(message, file, MOST_PICTURE_BYTES);
       const facts = pictureIn(Buffer.from(bytes));
       if (!facts) throw new Error("It isn't a picture that you can look at");
       return {
@@ -933,7 +937,7 @@ export class Turn {
       if (file.sizeBytes > MOST_PDF_BYTES) {
         throw new Error("The PDF is too large to read");
       }
-      const bytes = await this.deps.bytesOf(message, file);
+      const bytes = await this.deps.bytesOf(message, file, MOST_PDF_BYTES);
       return {
         text: `The PDF ${name} follows.`,
         parts: [

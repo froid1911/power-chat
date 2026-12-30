@@ -226,6 +226,38 @@ describe("when a bot answers", () => {
       mimeType: "image/png",
     });
   });
+
+  it("opens no file larger than it reads, whatever size was said", async () => {
+    const all = await standIn();
+    await all.make();
+    await all.db.updateTable("bots").set({ reads_pdfs: true }).execute();
+    const MB = 1024 * 1024;
+    const files = [
+      ["a.png", "image/png", 5 * MB + 1],
+      ["a.pdf", "application/pdf", 20 * MB + 1],
+    ].map(([fileName, mimeType, size]) => {
+      const bytes = new Uint8Array(Number(size));
+      bytes.set(PNG);
+      const id = String(fileName);
+      all.files.set(id, bytes);
+      return {
+        ...{ id, ref: "ref", fileName: id },
+        ...{ mimeType: String(mimeType), sizeBytes: 1 },
+      };
+    });
+    const answers: string[] = [];
+    all.world.think = async ({ call }) => {
+      for (const fileId of ["f1", "f2"]) {
+        answers.push(
+          await call("open_file", { fileId }).catch((e: Error) => e.message),
+        );
+      }
+      return said("I can't.");
+    };
+    await all.ask("general-id", "cleo", "@Fred what is this?", { files });
+    expect(answers).toEqual(["too large", "too large"]);
+    expect(all.given()).not.toContain("[picture]");
+  });
 });
 
 describe("where and to whom it doesn't answer", () => {

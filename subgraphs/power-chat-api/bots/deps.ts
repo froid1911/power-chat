@@ -123,7 +123,12 @@ export type BotDeps = Pick<TurnDeps, "find" | "page" | "search" | "times"> & {
   change(serverId: string, changes: readonly MemberChange[]): Promise<void>;
   /** Whether messages can be written without anyone asking. */
   canPost(): boolean;
-  bytesOf(message: ReadMessage, file: ReadFile): Promise<Uint8Array>;
+  /** Refuses a file that is stored with more bytes than `most`. */
+  bytesOf(
+    message: ReadMessage,
+    file: ReadFile,
+    most?: number,
+  ): Promise<Uint8Array>;
   /** Stores the bytes of a file for a message to come. */
   store(serverId: string, file: MadeFile): Promise<StoredFile>;
   /** Stores a message and tells everyone, unless its id is there already. */

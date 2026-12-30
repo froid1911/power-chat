@@ -28,7 +28,7 @@ import { serverUpdated } from "../core/events.js";
 import type { OwnWriter } from "../core/own-writer.js";
 import type { Tables } from "../core/tables.js";
 import { now } from "../core/time.js";
-import type { Files } from "../files/files.js";
+import { type Files, storedBytes } from "../files/files.js";
 import type { Names } from "../members/names.js";
 import type { Finding } from "../messages/finding.js";
 import type { MessageStore } from "../messages/storing.js";
@@ -192,7 +192,7 @@ export class BotHost {
           await searchOf(this.deps.tables.index(), what),
         ),
       times: (what) => timesOf(this.deps.tables.index(), what).catch(noneYet),
-      bytesOf: async (message, file) => {
+      bytesOf: async (message, file, most) => {
         const client = serverAttachments();
         const whole = (
           await this.deps.finding.findMessage(message.id)
@@ -209,11 +209,7 @@ export class BotHost {
           );
           if (!verdict.clean) throw new Error("The file looks infected");
         }
-        const { blob } = await client.downloadBlob({
-          documentId: message.bucketId,
-          ref: whole.ref as `attachment://v${number}:${string}`,
-        });
-        return new Uint8Array(await blob.arrayBuffer());
+        return storedBytes(client, message.bucketId, whole, most);
       },
       store: async (serverId, { fileName, mimeType, bytes, width, height }) => {
         const client = serverAttachments();
