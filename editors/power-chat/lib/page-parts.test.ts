@@ -88,6 +88,19 @@ it("takes its looks along in a file, on white paper too", async () => {
   expect(await taken(OURS, "a.txt")).toBe(OURS);
 });
 
+it("can be read on white paper, also where one part lies on another", async () => {
+  readsPages();
+  const file = await (await toTake(new Blob([OURS]), "a.html")).text();
+  const paper = /color-scheme:light;([^}]*)/.exec(file)![1];
+  const of = (name: string) => {
+    const hex = new RegExp(`--${name}:#(\\w{6})`).exec(paper)?.[1] ?? "3a3150";
+    return parseInt(hex.slice(2, 4), 16);
+  };
+  for (const ground of ["background", "card", "muted", "secondary"])
+    expect(of(ground) - of("foreground"), ground).toBeGreaterThan(150);
+  expect(of("secondary") - of("secondary-foreground")).toBeGreaterThan(150);
+});
+
 /** As much of a table as the rule asks. */
 function rawTable(...lines: string[][]) {
   const made = () => {

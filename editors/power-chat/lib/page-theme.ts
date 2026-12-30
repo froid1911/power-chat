@@ -63,6 +63,8 @@ const ON_PAPER: Record<string, string> = {
   "muted-foreground": "#645a7a",
   card: "#faf8fd",
   "card-foreground": "#1f1a2b",
+  secondary: "#ece6f5",
+  "secondary-foreground": "#1f1a2b",
   border: "#dcd5e8",
   primary: "#7d5200",
   "primary-foreground": "#ffffff",
