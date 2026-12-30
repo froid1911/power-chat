@@ -1107,7 +1107,13 @@ function Gif({
             <button
               type="button"
               aria-label={`Play ${name}`}
-              onClick={play}
+              onClick={() => {
+                // This button goes: a keyboard stays at the picture's own.
+                const own =
+                  image.current?.parentElement?.querySelector("button");
+                own?.focus({ preventScroll: true });
+                play();
+              }}
               className="absolute inset-0 m-auto size-12 rounded-full"
             >
               {sign}

@@ -203,10 +203,12 @@ describe("an uploaded GIF", () => {
     const { type, props } = picture.find((each) => nameOf(each) === "Gif")!;
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const canvas = { width: 0, height: 0, getContext: () => context };
+    const toOwn = vi.fn();
     const image = {
       ...{ complete: true, naturalWidth: 4000, naturalHeight: 3000 },
       ...{ addEventListener: () => {}, removeEventListener: () => {} },
       getBoundingClientRect: () => ({ width, height }),
+      parentElement: { querySelector: () => ({ focus: toOwn }) },
     };
     const gif = draw(type, props, (each) =>
       nameOf(each) === "canvas" ? canvas : image,
@@ -217,7 +219,7 @@ describe("an uploaded GIF", () => {
     };
     see(true);
     return {
-      ...{ canvas, see },
+      ...{ canvas, see, toOwn },
       names: () => gif.now().map(nameOf),
       button: () => gif.find((each) => nameOf(each) === "button")!,
       /** Its time to play is over, and its file has been read. */
@@ -237,6 +239,8 @@ describe("an uploaded GIF", () => {
     expect(gif.button().props["aria-label"]).toBe("Play cat.gif");
     (gif.button().props.onClick as () => void)();
     expect(gif.names()).not.toContain("canvas");
+    // The button is gone: a keyboard goes on from the picture.
+    expect(gif.toOwn).toHaveBeenCalledOnce();
     gif.see(true);
     await gif.wait();
     expect(gif.names()).toContain("canvas");

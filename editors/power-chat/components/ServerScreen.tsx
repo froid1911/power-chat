@@ -2,6 +2,7 @@
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { generateId } from "document-model";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   ChannelPictures,
   useChannelPictures,
@@ -523,7 +524,8 @@ export function ServerScreen({
     botReturned();
   };
   const openRoles = () => {
-    setAccessChannelId(null);
+    // Closed first: the focus is back at its button, where the settings return it.
+    flushSync(() => setAccessChannelId(null));
     botReturned();
     setRolesAsked((times) => times + 1);
     setSettingsOpen(true);

@@ -83,7 +83,7 @@ export function ChannelAccessDialog({
   const whoCalls = callers.some(({ id }) => id === "everyone")
     ? "Everyone who can post here."
     : callers.length > 0
-      ? `Only these roles: ${inWords(callers.map((role) => role.name))}.`
+      ? `Only people with these roles: ${inWords(callers.map((role) => role.name))}.`
       : "Nobody.";
   const name = channel.kind === "VOICE" ? channel.name : `#${channel.name}`;
 

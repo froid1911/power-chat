@@ -489,7 +489,9 @@ describe("who can use @here, where one sees who can see a channel", () => {
   it("names the roles, or says that everyone can, or nobody", async () => {
     const some = await dialog([admin, moderator, keeper]);
     expect(some).toContain("@here");
-    expect(some).toContain("Only these roles: Admin and Moderator.");
+    expect(some).toContain(
+      "Only people with these roles: Admin and Moderator.",
+    );
     const all = { ...moderator, id: "everyone" };
     expect(await dialog([admin, all])).toContain("Everyone who can post here.");
     expect(await dialog([keeper])).toContain("Nobody.");
