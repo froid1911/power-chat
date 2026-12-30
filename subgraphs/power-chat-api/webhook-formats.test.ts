@@ -803,6 +803,13 @@ describe("everything else", () => {
     const code = cut(`\`\`\`\n${"y".repeat(5000)}\n\`\`\``);
     expect(code.length).toBeLessThanOrEqual(4000);
     expect(code).toMatch(/…\n```$/);
+    // Cut right where a block begins, there is none to end.
+    for (let before = 3990; before < 4000; before++) {
+      const text = cut(`${"x".repeat(before)}\`\`\`${"y".repeat(100)}`);
+      expect(text.length).toBeLessThanOrEqual(4000);
+      expect(text).not.toMatch(/x…?\n```$/);
+      expect(text.split("```").length % 2).toBe(1);
+    }
     expect(cut("😀".repeat(10), 6)).toBe("😀😀…");
   });
 

@@ -68,11 +68,13 @@ export function cut(text: string, most = MAX_MESSAGE_LENGTH): string {
       .slice(0, length)
       .replace(/[\uD800-\uDBFF]$/, "")
       .trimEnd() + "…";
+  const endsInCode = (part: string) => part.split("```").length % 2 === 0;
   const short = upTo(most - 1);
-  // Cut within a block of code, it still has to end.
-  return short.split("```").length % 2 === 1
-    ? short
-    : `${upTo(most - 5)}\n\`\`\``;
+  if (!endsInCode(short)) return short;
+  // Cut within a block of code, it still has to end. The block may have begun
+  // in what is cut away to make room for that.
+  const shorter = upTo(most - 5);
+  return endsInCode(shorter) ? `${shorter}\n\`\`\`` : shorter;
 }
 
 const textIn = (value: unknown): string =>
