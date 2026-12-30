@@ -89,3 +89,9 @@ it("has no margin and no fixed line numbers in a message only, not in the large 
   for (const [, selector] of rules)
     expect(selector).toContain("[data-file-inside] > .pc-code");
 });
+
+it("frames the name of a picture in a Markdown file, and not its icon", () => {
+  const css = readFileSync(new URL("../files.css", COMPONENTS), "utf-8");
+  expect(css).not.toMatch(/\.pc-doc-picture > \*/);
+  expect(css).toContain(".pc-doc-picture > a,");
+});

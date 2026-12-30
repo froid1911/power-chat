@@ -289,7 +289,7 @@
     height: auto;
     vertical-align: middle;
   }
-  .pc-doc-picture > *,
+  .pc-doc-picture > a,
   span.pc-doc-picture:not(:has(a)) {
     display: inline-flex;
     max-width: 100%;
