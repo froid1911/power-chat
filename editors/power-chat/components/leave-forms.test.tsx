@@ -33,7 +33,7 @@ vi.mock("@powerhousedao/reactor-browser", async (real) => ({
   useRenownUrl: () => undefined,
 }));
 
-const { Swatches } = await import("./Dialogs.js");
+const { Swatches } = await import("./ui.js");
 const { OutgoingForm } = await import("./OutgoingForm.js");
 const { WebhookForm } = await import("./WebhookForm.js");
 
