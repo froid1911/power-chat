@@ -527,6 +527,28 @@ function upsert(list: ChatMessage[], message: ChatMessage): ChatMessage[] {
   return next;
 }
 
+/** What is on screen, with a message that was written just now. */
+export function withArrived(
+  shown: ChannelState,
+  message: ChatMessage,
+  /** It comes below what the reader is looking at. */
+  below: boolean,
+): ChannelState {
+  const known = shown.messages.some((m) => m.id === message.id);
+  if (shown.hasNewer && !known) {
+    return { ...shown, unseen: shown.unseen + 1, total: shown.total + 1 };
+  }
+  const messages = upsert(shown.messages, message);
+  const cut = messages.length > WINDOW;
+  return {
+    ...shown,
+    messages: cut ? messages.slice(-WINDOW) : messages,
+    hasMore: shown.hasMore || cut,
+    total: known ? shown.total : shown.total + 1,
+    unseen: below && !known ? shown.unseen + 1 : shown.unseen,
+  };
+}
+
 /** What is on screen, brought up to date with the channel's latest page. */
 function upToDate(shown: ChannelState, page: MessagePage): ChannelState {
   const catchingUp = page.catchingUp ?? false;
@@ -544,8 +566,12 @@ function upToDate(shown: ChannelState, page: MessagePage): ChannelState {
   };
 }
 
-export function useChannel(channelId: string | null) {
-  const { api, serverId, connected, writer } = useChat();
+export function useChannel(
+  channelId: string | null,
+  /** Whether the list follows its newest message. */
+  follows: { readonly current: boolean },
+) {
+  const { api, serverId, connected, writer, me } = useChat();
   const key = `${writer}|${channelId}`;
   const [state, setState] = useState<ChannelState>(() => {
     const page = pages.get(key);
@@ -814,24 +840,10 @@ export function useChannel(channelId: string | null) {
         if (oldest !== undefined) live.current.delete(oldest);
       }
     }
+    const below = !follows.current && message.authorId !== me.id;
     setState((prev) => {
       if (event.kind === "MESSAGE_CREATED") {
-        const known = prev.messages.some((m) => m.id === message.id);
-        if (prev.hasNewer && !known) {
-          return { ...prev, unseen: prev.unseen + 1, total: prev.total + 1 };
-        }
-        let messages = upsert(prev.messages, message);
-        let hasMore = prev.hasMore;
-        if (messages.length > WINDOW) {
-          messages = messages.slice(messages.length - WINDOW);
-          hasMore = true;
-        }
-        return {
-          ...prev,
-          messages,
-          hasMore,
-          total: known ? prev.total : prev.total + 1,
-        };
+        return withArrived(prev, message, below);
       }
       if (!prev.messages.some((m) => m.id === message.id)) return prev;
       return { ...prev, messages: upsert(prev.messages, message) };
@@ -840,6 +852,12 @@ export function useChannel(channelId: string | null) {
 
   const replace = useCallback((message: ChatMessage) => {
     setState((prev) => ({ ...prev, messages: upsert(prev.messages, message) }));
+  }, []);
+  /** The reader is at the end: nothing is new below any more. */
+  const atEnd = useCallback(() => {
+    setState((prev) =>
+      prev.unseen > 0 && !prev.hasNewer ? { ...prev, unseen: 0 } : prev,
+    );
   }, []);
   const clearHighlight = useCallback(() => {
     setState((prev) =>
@@ -866,6 +884,7 @@ export function useChannel(channelId: string | null) {
     loadNewer,
     jumpTo,
     replace,
+    atEnd,
     clearHighlight,
   };
 }

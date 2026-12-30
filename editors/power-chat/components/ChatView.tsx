@@ -167,6 +167,7 @@ export function ChatView({
   const uploads = useUploads(serverId, features, notify);
   const filesOver = useFilesOverWindow();
   const outbox = useOutbox();
+  const stick = useRef(true);
   const {
     state: view,
     loadOlder,
@@ -175,7 +176,8 @@ export function ChatView({
     jumpTo,
     clearHighlight,
     replace,
-  } = useChannel(channel.id);
+    atEnd,
+  } = useChannel(channel.id, stick);
   const typing = useTyping(channel.id);
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   useUnsaved(replyTo !== null);
@@ -186,7 +188,6 @@ export function ChatView({
   useBack(useNarrow() && searchOpen, () => setSearchOpen(false));
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
   /** How far down it was the last time it followed the newest message. */
   const followedTo = useRef(0);
   const anchor = useRef<{ id: string; offset: number; card?: boolean } | null>(
@@ -284,7 +285,10 @@ export function ChatView({
       { followed: stick.current, top: followedTo.current },
     );
     stick.current = follows && !view.hasNewer;
-    if (follows) followedTo.current = el.scrollTop;
+    if (follows) {
+      followedTo.current = el.scrollTop;
+      atEnd();
+    }
     setAtBottom(follows);
     captureAnchor();
     if (el.scrollTop < 600 && view.hasMore && !view.loadingOlder)
@@ -292,6 +296,7 @@ export function ChatView({
     if (fromBottom < 600 && view.hasNewer && !view.loadingNewer)
       void loadNewer();
   }, [
+    atEnd,
     captureAnchor,
     view.hasMore,
     view.hasNewer,
@@ -323,8 +328,9 @@ export function ChatView({
       stick.current = true;
       followedTo.current = el.scrollTop;
       setAtBottom(true);
+      atEnd();
     }
-  }, [view.hasNewer]);
+  }, [atEnd, view.hasNewer]);
 
   useLayoutEffect(() => {
     if (highlightId) {
@@ -1061,7 +1067,8 @@ export function ChatView({
               type="button"
               onClick={() => {
                 stick.current = true;
-                loadLatest();
+                if (view.hasNewer) loadLatest();
+                else keepPlace();
               }}
               className="pointer-events-auto flex items-center gap-2 rounded-full bg-[var(--pc-amber)] px-4 py-1.5 text-[13px] font-semibold text-[var(--pc-amber-ink)] shadow-lg hover:brightness-110"
             >
