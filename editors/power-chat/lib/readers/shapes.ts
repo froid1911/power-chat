@@ -293,7 +293,10 @@ export function outlineOf(
       );
     case "parallelogram":
     case "flowChartInputOutput": {
-      const x = Math.min(w, short * by("adj", 0.25, 20));
+      const x =
+        name === "parallelogram"
+          ? Math.min(w, short * by("adj", 0.25, 20))
+          : w / 5;
       return closed(
         polygon([
           [x, 0],

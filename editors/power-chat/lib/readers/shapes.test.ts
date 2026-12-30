@@ -46,6 +46,15 @@ describe("outlines", () => {
     ]);
     expect(outlineOf("rect", 100, 50, {}).free).toEqual([0, 0, 0, 0]);
   });
+
+  it("slant the sign for data by a fifth of its width", () => {
+    expect(outlineOf("flowChartInputOutput", 200, 100, {}).path).toBe(
+      "M40 0L200 0L160 100L0 100Z",
+    );
+    expect(outlineOf("parallelogram", 200, 100, {}).path).toBe(
+      "M25 0L200 0L175 100L0 100Z",
+    );
+  });
 });
 
 describe("drawn shapes", () => {
