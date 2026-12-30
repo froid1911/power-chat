@@ -269,6 +269,9 @@ it("keeps cards for jobs to the server, and names them where links mean nothing"
   expect(withoutAppLinks(`Done.\n${card}\nSee [this](?job=x).`)).toBe(
     "Done.\nSee this.",
   );
+  // Another site may have such an address.
+  const other = "[the opening](https://careers.example.com/apply?job=42)";
+  expect(withoutAppLinks(other)).toBe(other);
   const message = `Here it is.\n\n${card}`;
   expect(asMarks(message, () => undefined)).toBe("Here it is.");
   expect(citesAsText(message)).toBe("Here it is.\n\nNumbers *of* the [week]");

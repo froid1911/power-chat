@@ -288,8 +288,7 @@ function placeIn(address: string): Place | "OFFER" | null {
   const documentId = search.get("document");
   if (driveId && documentId) return { driveId, documentId };
   const isOffer =
-    search.has("job") ||
-    (address.startsWith("?") && search.has("change")) ||
+    (address.startsWith("?") && (search.has("job") || search.has("change"))) ||
     (search.has("ask") && search.has("message"));
   return isOffer ? "OFFER" : null;
 }
