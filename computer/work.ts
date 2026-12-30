@@ -40,7 +40,12 @@ type Given = {
   onUnlinked: () => void;
 };
 
-type Running = { stop: AbortController; mail: Mail };
+type Running = {
+  stop: AbortController;
+  mail: Mail;
+  /** Its last piece may still be on the way. */
+  hasEnded: boolean;
+};
 
 export function createWork(given: Given): Work {
   const under = new Map<string, Running>();
@@ -59,7 +64,8 @@ export function createWork(given: Given): Work {
     const began = Date.now();
     const stop = new AbortController();
     const mail = createMail(id, given, stop);
-    under.set(id, { stop, mail });
+    const one: Running = { stop, mail, hasEnded: false };
+    under.set(id, one);
     const asking = new AbortController();
     const stopAsking = () => asking.abort();
     stop.signal.addEventListener("abort", stopAsking);
@@ -75,7 +81,11 @@ export function createWork(given: Given): Work {
         );
       }
       ({ title } = ai.offer());
-      if (under.size > MOST_ORDERS) {
+      // Power Chat gives the place of a stopped or ended one away at once.
+      const busy = [...under.values()].filter(
+        ({ stop, hasEnded }) => !stop.signal.aborted && !hasEnded,
+      );
+      if (busy.length > MOST_ORDERS) {
         throw new Failure(
           "REFUSED",
           "The computer already works on several questions. Try again in a moment.",
@@ -92,6 +102,7 @@ export function createWork(given: Given): Work {
           ? error
           : new Failure("BROKEN_OFF", "The answer broke off. Try again.");
     }
+    one.hasEnded = true;
     clearTimeout(late);
     if (asking.signal.aborted) {
       failure = new Failure("BROKEN_OFF", "The AI took too long. Try again.");

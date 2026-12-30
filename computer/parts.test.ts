@@ -375,7 +375,15 @@ describe("an answer on its way", () => {
     const take = (id = "1") =>
       made.take({ kind: "ASK", id, offer: "a", body: { model: "m" } });
     const isOver = () => until(() => made.running().length === 0, "the end");
-    return { ...made, take, isOver, posted, said, unlinked: () => isUnlinked };
+    return {
+      ...made,
+      give: made.take,
+      take,
+      isOver,
+      posted,
+      said,
+      unlinked: () => isUnlinked,
+    };
   }
 
   it("goes in pieces that aren't cut through a letter", async () => {
@@ -466,6 +474,40 @@ describe("an answer on its way", () => {
     finish();
     await one.isOver();
     expect(one.posted).toHaveLength(5);
+  });
+
+  it("is begun in the place of one that was stopped or has ended", async () => {
+    const begun: string[] = [];
+    let arrives: () => void = () => undefined;
+    const one = work(
+      async (body, _out, signal) => {
+        begun.push(String(body.model));
+        if (body.model === "quick") return;
+        await new Promise((resolve) => {
+          signal.addEventListener("abort", resolve);
+        });
+      },
+      // Power Chat has the last piece, but its reply is still on the way.
+      () =>
+        new Promise<void>((resolve) => {
+          arrives = resolve;
+        }) as unknown as Json,
+    );
+    const ask = (id: string, model = "slow") =>
+      one.give({ kind: "ASK", id, offer: "a", body: { model } });
+    for (const id of ["1", "2", "3"]) ask(id);
+    ask("4", "quick");
+    await until(() => one.posted.length === 1, "the last piece");
+    ask("5");
+    one.give({ kind: "STOP", id: "1" });
+    ask("6");
+    expect(begun).toEqual(["slow", "slow", "slow", "quick", "slow", "slow"]);
+    // Until the reply is there, Power Chat hears that it is at work on it.
+    expect(one.running()).toContain("4");
+    arrives();
+    await one.stop(false);
+    await one.isOver();
+    expect(one.posted).toHaveLength(1);
   });
 
   it("says why there is none", async () => {

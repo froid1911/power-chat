@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "e507ff253c8a2782ecbefda49e75513d02106ff97332b3378a3885de01a12258";
+  "0589c30c1dceb964fcd09891e8316d832ddba65ff97011df838406af9e25a390";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -1600,7 +1600,8 @@ function createWork(given) {
     const began = Date.now();
     const stop = new AbortController;
     const mail = createMail(id, given, stop);
-    under.set(id, { stop, mail });
+    const one = { stop, mail, hasEnded: false };
+    under.set(id, one);
     const asking = new AbortController;
     const stopAsking = () => asking.abort();
     stop.signal.addEventListener("abort", stopAsking);
@@ -1613,7 +1614,8 @@ function createWork(given) {
         throw new Failure("NO_SUCH_OFFER", "This AI isn't on the computer any more. Choose another one.");
       }
       ({ title } = ai.offer());
-      if (under.size > MOST_ORDERS) {
+      const busy = [...under.values()].filter(({ stop, hasEnded }) => !stop.signal.aborted && !hasEnded);
+      if (busy.length > MOST_ORDERS) {
         throw new Failure("REFUSED", "The computer already works on several questions. Try again in a moment.");
       }
       const body = asObject(order.body);
@@ -1624,6 +1626,7 @@ function createWork(given) {
     } catch (error) {
       failure = error instanceof Failure ? error : new Failure("BROKEN_OFF", "The answer broke off. Try again.");
     }
+    one.hasEnded = true;
     clearTimeout(late);
     if (asking.signal.aborted) {
       failure = new Failure("BROKEN_OFF", "The AI took too long. Try again.");
