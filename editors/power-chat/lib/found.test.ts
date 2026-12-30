@@ -21,6 +21,16 @@ it("begins shortly before the word in a long line", () => {
   expect(one).toContain("call");
 });
 
+it("begins shortly before the word also where a long line has no blanks", () => {
+  const found = fromFound(`${"会議の予定。".repeat(50)}電話`, ["電話"]);
+  expect(found).toMatch(/^… .+電話$/);
+  expect(found.length).toBeLessThan(70);
+  // Not with half of an emoji.
+  expect(fromFound(`${"🚀".repeat(100)}call`, ["call"])).toMatch(
+    /^… 🚀+call$/u,
+  );
+});
+
 it("takes the words as they are", () => {
   expect(fromFound(`${"a\n".repeat(9)}c++ (new)`, ["c++"])).toBe("… c++ (new)");
 });

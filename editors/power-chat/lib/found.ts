@@ -74,7 +74,10 @@ export function fromFound(text: string, words: string[]): string {
   const before = text.slice(0, Math.max(0, at));
   if (before.length <= NEAR && before.split("\n").length <= 3) return text;
   const line = before.lastIndexOf("\n") + 1;
-  // In a long line, from the beginning of a word.
-  const near = before.indexOf(" ", at - NEAR / 2) + 1;
-  return `… ${text.slice(at - line <= NEAR || !near ? line : near)}`;
+  // In a long line, from the beginning of a word, where there are blanks.
+  const close = at - NEAR / 2;
+  const near = before.indexOf(" ", close) + 1 || close;
+  const shown = text.slice(at - line <= NEAR ? line : near);
+  // Not half of an emoji.
+  return `… ${shown.replace(/^[\uDC00-\uDFFF]/, "")}`;
 }
