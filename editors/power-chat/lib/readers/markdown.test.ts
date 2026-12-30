@@ -139,6 +139,22 @@ describe("Markdown", () => {
       ).toContainEqual({ is: "note", label: "x" });
   });
 
+  it("begins a note of GitHub with its words, also after two spaces", () => {
+    for (const mark of ["[!NOTE]", "[!NOTE] ", "[!NOTE]  "])
+      expect(read(`> ${mark}\n> Mind *this*  \n> too`)).toEqual([
+        {
+          is: "quote",
+          tone: "note",
+          in: [
+            {
+              is: "text",
+              in: ["Mind ", { is: "i", in: ["this"] }, { is: "br" }, "too"],
+            },
+          ],
+        },
+      ]);
+  });
+
   it("stops where there is enough, with what is defined further down", () => {
     const text = `[a][x]\n\n${"Some text.\n\n".repeat(500)}[x]: https://a.b`;
     const { blocks, cut } = readMarkdown(text, 1_000);

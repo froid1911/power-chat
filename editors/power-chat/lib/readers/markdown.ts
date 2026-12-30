@@ -482,6 +482,10 @@ class Reader {
       const words = head.in[0];
       if (typeof words === "string")
         head.in[0] = words.replace(TONE, "").replace(/^\[![a-z]+\]\s*/i, "");
+      // Two spaces after the mark make a line break of their own.
+      const next = head.in[1];
+      if (head.in[0] === "" && typeof next === "object" && next.is === "br")
+        head.in.splice(0, 2);
       if (isBlank(head.in)) inside.shift();
     }
     return { is: "quote", tone: found[1].toLowerCase() as Tone, in: inside };
