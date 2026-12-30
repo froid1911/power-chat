@@ -735,6 +735,7 @@ export class AppOffers {
   ): Record<string, unknown> {
     const real = (value: unknown): unknown => {
       if (Array.isArray(value)) return value.map(real);
+      if (isObject(value)) return within(value);
       if (typeof value !== "string") return value;
       const id = shortIdIn(value);
       const doc = id && this.door.named(id);
@@ -742,9 +743,11 @@ export class AppOffers {
       if (doc.driveId !== driveId) throw told(`${id} isn't in that app`);
       return doc.documentId;
     };
-    return Object.fromEntries(
-      Object.entries(args).map(([name, value]) => [name, real(value)]),
-    );
+    const within = (all: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(all).map(([name, value]) => [name, real(value)]),
+      );
+    return within(args);
   }
 
   /** An answer of an app, once all that it names is open here. */

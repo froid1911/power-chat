@@ -269,6 +269,33 @@ describe("the tools of an app", () => {
     });
   });
 
+  it("name them so within what they are given, too", async () => {
+    let given: Record<string, unknown> = {};
+    registry.set(
+      VAULT,
+      offer({
+        tools: [
+          tool("list_maps", () =>
+            Promise.resolve(answer("One: note-lease.", "note-lease")),
+          ),
+          tool("open_map", (args) => {
+            given = args;
+            return Promise.resolve(answer("Open."));
+          }),
+        ],
+      }),
+    );
+    const { call } = await question();
+    await call("list_maps");
+    const more = { limit: 2, after: null };
+    await call("open_map", {
+      where: { map: "d1", any: [{ map: "[[d1]]" }], ...more },
+    });
+    expect(given).toEqual({
+      where: { map: "note-lease", any: [{ map: "note-lease" }], ...more },
+    });
+  });
+
   it("have a name of their own where another has the same", async () => {
     registry.set(
       VAULT,
