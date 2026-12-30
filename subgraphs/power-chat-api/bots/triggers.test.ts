@@ -87,6 +87,13 @@ describe("what comes in", () => {
     await comeIn("hook1", "Is say_nothing a command?");
     await later();
     expect(answers()).toHaveLength(1);
+    // Words in any script are an answer.
+    for (const [at, words] of ["Диск заполнен.", "磁盘已满。"].entries()) {
+      world.think = () => Promise.resolve(said(`${words} say_nothing`));
+      await comeIn("hook1", `Disk full ${at}`);
+      await later();
+      expect(answers()).toHaveLength(at + 2);
+    }
   });
 
   it("counts for the bot's money, and not as a question of its maker", async () => {

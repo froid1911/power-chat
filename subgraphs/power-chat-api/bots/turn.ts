@@ -979,7 +979,7 @@ export class Turn {
   isSilent(text: string): boolean {
     if (this.silent !== null) return true;
     if (this.of.bot.uses_tools || !this.mayBeSilent) return false;
-    return /^\W*say_nothing\W*$/i.test(text);
+    return /^[^\p{L}\p{N}]*say_nothing[^\p{L}\p{N}]*$/iu.test(text);
   }
 
   protected async sayNothing(args: unknown) {
