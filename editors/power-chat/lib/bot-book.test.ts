@@ -30,7 +30,10 @@ const seeing: Seeing = {
 const all = (...bots: KnownBot[]): Directory => ({ bots, unread: [] });
 
 beforeEach(() => vi.useFakeTimers());
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 it("has the bots of a chat, and those of an AI apart", async () => {
   const book = new BotBook(() => Promise.resolve(all(ada(), fleet())));
@@ -216,4 +219,54 @@ it("calls one unlisted once the services were read, and isn't among them", async
   read.mockRejectedValue(new Error("away"));
   await book.look("s");
   expect(book.known().get("webhook:o1")).not.toHaveProperty("isUnread");
+});
+
+it("gives up on a chat that refuses, unless it is on the screen", async () => {
+  const read = vi.fn(() => Promise.reject(new Error("banned")));
+  const book = new BotBook(read);
+  const close = book.follow("s");
+  await book.look("s", seeing);
+  await vi.advanceTimersByTimeAsync(60 * 60_000);
+  const { length } = read.mock.calls;
+  expect(length).toBeGreaterThan(10);
+  close();
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  read.mockClear();
+  await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+  expect(read).not.toHaveBeenCalled();
+  // Open again, it is asked again.
+  book.follow("s");
+  await book.look("s", seeing);
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("still tries a few times for a chat that was closed", async () => {
+  const read = vi.fn((): Promise<Directory> => Promise.resolve(all()));
+  const book = new BotBook(read);
+  book.meet([answered]);
+  read.mockRejectedValueOnce(new Error("away"));
+  await book.look("closed", seeing);
+  await book.look("open", seeing);
+  // It may be one of the other chat's.
+  expect(book.known().get("webhook:o1")).toMatchObject({ isUnread: true });
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(book.known().get("webhook:o1")).not.toHaveProperty("isUnread");
+});
+
+it("asks nothing again in a hidden tab, and at once when it is seen", async () => {
+  const page = Object.assign(new EventTarget(), { hidden: true });
+  vi.stubGlobal("document", page);
+  const read = vi.fn((): Promise<Directory> => Promise.resolve(all(ada())));
+  const book = new BotBook(read);
+  book.follow("s");
+  read.mockRejectedValueOnce(new Error("away"));
+  await book.look("s", seeing);
+  await vi.advanceTimersByTimeAsync(60 * 60_000);
+  expect(read).toHaveBeenCalledTimes(1);
+  page.hidden = false;
+  page.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(book.of("s")).toEqual([ada()]);
 });

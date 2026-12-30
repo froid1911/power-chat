@@ -37,6 +37,8 @@ export class BotBook {
   /** How often in a row a chat couldn't be read, and when it is asked again. */
   private readonly failed = new Map<string, number>();
   private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
+  /** The chats on the screen. */
+  private readonly open = new Set<string>();
   /** The chats whose services were read once; what others have isn't known. */
   private readonly haveServices = new Set<string>();
   /** The chats whose services couldn't be read when it asked last. */
@@ -75,6 +77,12 @@ export class BotBook {
   pictureOf(id: string): string | null | undefined {
     const bot = this.all.get(id);
     return bot && (isPicture(bot.picture) ? bot.picture : null);
+  }
+
+  /** A chat is on the screen, until what it gives back is called. */
+  follow(serverId: string): () => void {
+    this.open.add(serverId);
+    return () => void this.open.delete(serverId);
   }
 
   /**
@@ -121,14 +129,21 @@ export class BotBook {
   /** After a question that failed: soon at first, then more seldom. */
   private lookAgain(serverId: string): void {
     const times = this.failed.get(serverId) ?? 0;
+    // Closed, it had its tries, and is asked anew once it opens. Until then it
+    // isn't forgotten: a service of the other chats may be one of its own.
+    if (times >= AGAIN_MS.length && !this.open.has(serverId)) return;
     this.failed.set(serverId, times + 1);
     clearTimeout(this.retries.get(serverId));
+    const nth = this.asked.get(serverId);
+    const again = () => {
+      if (this.asked.get(serverId) !== nth) return;
+      if (typeof document === "undefined" || !document.hidden)
+        void this.look(serverId);
+      else document.addEventListener("visibilitychange", again, { once: true });
+    };
     this.retries.set(
       serverId,
-      setTimeout(
-        () => void this.look(serverId),
-        AGAIN_MS[Math.min(times, AGAIN_MS.length - 1)],
-      ),
+      setTimeout(again, AGAIN_MS[Math.min(times, AGAIN_MS.length - 1)]),
     );
   }
 

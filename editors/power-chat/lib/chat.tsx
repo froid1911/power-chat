@@ -1115,6 +1115,7 @@ export function useBotUpkeep(state: ServerState): void {
   const isAdmin = can(state, me.id, "ADMINISTRATOR");
   const hasAi = !!features?.bots;
   const hasServices = !!features?.outgoingWebhooks;
+  useEffect(() => bots.follow(serverId), [bots, serverId]);
   useEffect(() => {
     if (!hasAi && !hasServices) return;
     void bots.look(serverId, {
