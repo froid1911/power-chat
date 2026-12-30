@@ -297,6 +297,18 @@ describe.each([
     },
   );
 
+  it.skipIf(!can)("does the work even if its first word is lost", async () => {
+    const lossy = `const real = globalThis.fetch;
+globalThis.fetch = () => {
+  globalThis.fetch = real;
+  return Promise.reject(new TypeError("fetch failed"));
+};
+${PROGRAM}`;
+    expect(await answersOf(lossy, 1)).toEqual([
+      `Done, Tom. You wrote: ${EXAMPLES.message.text}`,
+    ]);
+  });
+
   it.skipIf(!can)("needs no secret, and stays up whatever comes", async () => {
     const { address, said } = await run("");
     expect(said()).toContain("No SECRET");

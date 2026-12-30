@@ -90,8 +90,9 @@ async function answer(message, text) {
 }
 
 async function handle(message) {
+  // If this one gets lost, the work is done all the same.
+  await answer(message, "On it.").catch(console.error);
   try {
-    await answer(message, "On it.");
     await answer(message, String((await work(message)) || "Done."));
   } catch (error) {
     console.error(error);
