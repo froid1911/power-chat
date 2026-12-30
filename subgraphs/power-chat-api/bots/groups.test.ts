@@ -244,6 +244,21 @@ describe("leaving a group", () => {
     expect(await rows()).toEqual([]);
   });
 
+  it("leaves its other groups, too, when one can't be changed", async () => {
+    const all = await inGroup();
+    const other = all.makeGroup("group-2", "ann", "dan");
+    await all.bots.setChannel(all.by("ann"), all.id, other, "MENTIONED", false);
+    const { changeGroup } = all.deps;
+    all.deps.changeGroup = (groupId, ...rest) =>
+      groupId === all.group
+        ? Promise.reject(new Error("never"))
+        : changeGroup(groupId, ...rest);
+    all.world.gone = true;
+    await all.bots.tidy();
+    expect(membersOf(all, all.group)).toContain(all.memberId);
+    expect(membersOf(all, other)).toEqual(["ann", "dan"]);
+  });
+
   it("is silent while nobody who runs it is there", async () => {
     const all = await inGroup();
     all.change([actions.updateMember({ id: "olga", name: "Olga" })]);

@@ -935,15 +935,16 @@ export class Bots {
     db: IRelationalDb<BotsDB>,
     botId: string,
   ): Promise<boolean> {
-    try {
-      for (const { channel_id: id } of await channelsOf(db, [botId])) {
+    let isOut = true;
+    for (const { channel_id: id } of await channelsOf(db, [botId])) {
+      try {
         await this.outOfGroup(botId, id);
+      } catch (error) {
+        this.deps.warn(`a bot couldn't leave a group: ${reasonOf(error)}`);
+        isOut = false;
       }
-      return true;
-    } catch (error) {
-      this.deps.warn(`a bot couldn't leave a group: ${reasonOf(error)}`);
-      return false;
     }
+    return isOut;
   }
 
   /**
