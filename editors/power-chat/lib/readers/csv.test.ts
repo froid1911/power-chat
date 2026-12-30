@@ -70,6 +70,9 @@ describe("a CSV file", () => {
     expect(performance.now() - start).toBeLessThan(1_500);
     const [[cell]] = rows("x".repeat(100_000));
     expect(cell).toHaveLength(4_002);
+    // Not in the middle of a letter that is made of two.
+    const [[smile]] = rows(`${"x".repeat(3_999)}😀 and more`);
+    expect(textIn(smile).slice(3_998)).toBe("x …");
     expect(readCsv("a,b\n1,2", "").cut).toBe(false);
   });
 

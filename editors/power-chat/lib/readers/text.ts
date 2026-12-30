@@ -89,7 +89,7 @@ export function tidyText(
 }
 
 /** The first half of a letter that is made of two. */
-const HALF = /[\ud800-\udbff]$/;
+export const HALF = /[\ud800-\udbff]$/;
 
 const shorter = (line: string, longest: number): string =>
   line.length <= longest

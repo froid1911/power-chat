@@ -1,4 +1,5 @@
 /** A table, as CSV and Excel files have them. */
+import { HALF } from "./text.js";
 
 /** The text of a cell, and how it looks where that isn't plain. */
 export type Cell = string | [text: string, look: Look];
@@ -40,7 +41,9 @@ export const textIn = (cell: Cell): string =>
   typeof cell === "string" ? cell : cell[0];
 
 export const shortened = (text: string): string =>
-  text.length <= LONGEST_CELL ? text : `${text.slice(0, LONGEST_CELL)} …`;
+  text.length <= LONGEST_CELL
+    ? text
+    : `${text.slice(0, LONGEST_CELL).replace(HALF, "")} …`;
 
 /** Leaves out rows and columns that someone has hidden. */
 export function withoutHidden(
