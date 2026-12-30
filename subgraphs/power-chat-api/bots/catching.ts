@@ -41,13 +41,13 @@ function utc(value: unknown, end: number) {
 
 function ago(ms: number) {
   if (ms < MINUTE) return "just now";
-  if (ms < DAY) {
+  // Which day was yesterday depends on the reader's clock.
+  if (ms < 2 * DAY) {
     const unit = ms < HOUR ? "minute" : "hour";
     const n = Math.round(ms / (ms < HOUR ? MINUTE : HOUR));
     return `about ${n} ${unit}${n === 1 ? "" : "s"} ago`;
   }
-  const days = Math.floor(ms / DAY);
-  return days === 1 ? "yesterday" : `${days} days ago`;
+  return `${Math.floor(ms / DAY)} days ago`;
 }
 
 type Reading = {

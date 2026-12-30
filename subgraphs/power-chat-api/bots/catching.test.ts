@@ -102,6 +102,18 @@ it("defaults to here, or everywhere when asked directly", async () => {
   expect(later).not.toMatch(/in help|just the two/);
 });
 
+it("calls nothing yesterday that may be the day before", async () => {
+  const { write, read } = await ready();
+  write(general, "dan", "news", ago(1));
+  const since = (hours: number) => ({
+    since: new Date(START - hours * hour).toISOString(),
+  });
+  const [day, almostTwo, two] = await read([since(25), since(47), since(49)]);
+  expect(day).toContain("(about 25 hours ago,");
+  expect(almostTwo).toContain("(about 47 hours ago,");
+  expect(two).toContain("(2 days ago,");
+});
+
 it("reads just the group by default", async () => {
   const { write, read, makeGroup, id, bots, by } = await ready();
   const group = makeGroup("group", "cleo", "ann", "dan");
