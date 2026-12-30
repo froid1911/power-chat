@@ -185,7 +185,7 @@ it.each([
 ])(
   "fits %i messages of length %i, shortening before dropping",
   async (count, size) => {
-    const { write, read } = await ready();
+    const { write, read, runs, id } = await ready();
     for (let i = 0; i < count; i++)
       write(general, "dan", `entry-${i} ${"x".repeat(size)}`);
     const [answer] = await read();
@@ -202,6 +202,8 @@ it.each([
       expect(answer).toContain("There are older messages in that time");
       expect(answer).toMatch(/read_messages.*before/);
     } else expect(answer).not.toContain("read_messages");
+    // What was dropped wasn't read.
+    expect((await runs(id))[0].read).toBe(kept.length);
   },
 );
 

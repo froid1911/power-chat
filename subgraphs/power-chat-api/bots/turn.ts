@@ -371,6 +371,24 @@ export class Turn {
     state: ServerState,
     withChannel = false,
   ): Promise<string[]> {
+    const lines = await this.linesOf(messages, reach, state, withChannel);
+    this.count(messages.filter((message) => this.mayRead(message, reach)));
+    return lines;
+  }
+
+  private count(messages: readonly ReadMessage[]): void {
+    for (const { id } of messages) {
+      if (id !== this.of.question?.id) this.counted.add(id);
+    }
+  }
+
+  /** Only the lines: where not all of them reach the AI, whoever asks counts. */
+  private async linesOf(
+    messages: readonly ReadMessage[],
+    reach: Reach,
+    state: ServerState,
+    withChannel: boolean,
+  ): Promise<string[]> {
     const readable = messages.filter((message) => this.mayRead(message, reach));
     for (const message of readable) this.idOf(message);
     // A card contains only plain words. Its quotes cannot name app documents or chat messages.
@@ -381,7 +399,6 @@ export class Turn {
     await this.learnLinks(markdown, reach);
     const texts = await this.earlier(markdown);
     return readable.map((message, at) => {
-      if (message.id !== this.of.question?.id) this.counted.add(message.id);
       const id = this.idOf(message);
       const channel = state.channels.find((c) => c.id === message.channelId);
       const replyTo = message.replyToId && this.known.get(message.replyToId);
@@ -824,8 +841,9 @@ export class Turn {
           const serverId = this.serverOf(channelId);
           this.before.push({ serverId, channelId, since });
         },
-        note: (messages) =>
-          this.note(messages, reach, state, channels.size > 1),
+        linesOf: (messages) =>
+          this.linesOf(messages, reach, state, channels.size > 1),
+        count: (messages) => this.count(messages),
       },
       args,
     );

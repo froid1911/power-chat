@@ -57,7 +57,9 @@ type Reading = {
   serverOf(id: string): string;
   mayRead(message: ReadMessage): boolean;
   remember(channelId: string, since: string): void;
-  note(messages: ReadMessage[]): Promise<string[]>;
+  linesOf(messages: ReadMessage[]): Promise<string[]>;
+  /** Notes these as read. */
+  count(messages: ReadMessage[]): void;
 };
 
 async function start(read: Reading, since: unknown, end: number) {
@@ -154,7 +156,8 @@ function fit(
   lines: string[],
   { hasMore, isTheirsFirst }: { hasMore: boolean; isTheirsFirst: boolean },
 ) {
-  if (lines.length === 0) return `${header}\nNo messages in that time.`;
+  if (lines.length === 0)
+    return { text: `${header}\nNo messages in that time.`, dropped: 0 };
   const room = ROOM - sizeOf([header, LEFT_WITH, LEFT_OUT, SAID_BY_PEOPLE]);
   let shown = lines;
   for (const limit of [Infinity, 700, 300, 150]) {
@@ -164,12 +167,13 @@ function fit(
   let size = sizeOf(shown);
   let first = 0;
   while (size > room) size -= shown[first++].length + 1;
-  return [
+  const text = [
     header,
     ...(hasMore || first > 0 ? [LEFT_OUT] : isTheirsFirst ? [LEFT_WITH] : []),
     SAID_BY_PEOPLE,
     ...shown.slice(first),
   ].join("\n");
+  return { text, dropped: first };
 }
 
 const sizeOf = (lines: readonly string[]) =>
@@ -194,6 +198,8 @@ export async function catchUp(read: Reading, args: unknown) {
     first?.authorId === read.deps.changes.askerId &&
     Date.parse(first.createdAt) === at;
   const header = `From ${new Date(at).toISOString()} ${markOf({ at, show: "ALL" })} (${ago(end - at)}, ${why}) to ${until} ${markOf({ at: end, show: "ALL" })}.`;
-  const lines = await read.note(kept);
-  return { text: fit(header, lines, { hasMore, isTheirsFirst }) };
+  const lines = await read.linesOf(kept);
+  const { text, dropped } = fit(header, lines, { hasMore, isTheirsFirst });
+  read.count(kept.slice(dropped));
+  return { text };
 }
