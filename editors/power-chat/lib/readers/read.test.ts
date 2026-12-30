@@ -170,6 +170,26 @@ describe("texts", () => {
     expect(table.is === "sheets" && table.sheets[0].cut).toBe(true);
   });
 
+  it("show the marks of footnotes in the beginning of a long text", async () => {
+    const code = `\`\`\`\n${"a line of code\n".repeat(40_000)}\`\`\``;
+    const text = `See[^1] and [^a-z].\n\n${code}\n\n[^1]: Source\n`;
+    for (const most of [40_000, undefined])
+      expect(await shown(text, "a.md", "markdown", most)).toMatchObject({
+        blocks: [
+          { in: ["See", { is: "note", label: "1" }, " and [^a-z]."] },
+          { is: "code" },
+        ],
+        cut: true,
+      });
+  });
+
+  it("read no more of a long text for its beginning than before", async () => {
+    const text = `a[^x]\n\n${"[Name]: some words\n".repeat(80_000)}\n[^x]: b`;
+    const start = performance.now();
+    await shown(text, "a.md", "markdown", 40_000);
+    expect(performance.now() - start).toBeLessThan(5_000);
+  });
+
   it("show Markdown with too many levels as it is written", async () => {
     const deep = await shown(`${">".repeat(30_000)} deep`, "a.md", "markdown");
     expect(["markdown", "text"]).toContain(deep.is);

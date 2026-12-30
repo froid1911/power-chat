@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   beginningOf,
+  footnotesAfter,
   type Block,
   hasCode,
   type Inline,
@@ -133,11 +134,43 @@ describe("Markdown", () => {
   });
 
   it("knows a footnote that is defined after the beginning", () => {
-    const rest = "c\n".repeat(50);
-    for (const note of ["[^x]: d", "[^x]:\n    d", `[^x]: ${"d ".repeat(2e3)}`])
-      expect(
-        line(beginningOf(`a[^x] ${"b".repeat(50)}\n\n${rest}\n${note}`, 60)),
-      ).toContainEqual({ is: "note", label: "x" });
+    // Also where the beginning ends in a block of code, or in the name itself.
+    const start = "See[^Name].\n\n```\n";
+    for (const note of ["[^name]: d", "[^name]:\n    d", "  [^name]: d"])
+      for (const length of [start.length + 4, start.length + 14]) {
+        const text = `${start}code\n\`\`\`\n\n${note}`;
+        const names = footnotesAfter(text, length);
+        const { blocks } = readMarkdown(
+          ...([beginningOf(text, length), 1_000, undefined, names] as const),
+        );
+        expect(blocks[0], `${note} ${length}`).toMatchObject({
+          in: ["See", { is: "note", label: "Name" }, "."],
+        });
+      }
+    expect([...footnotesAfter("a[^x]\n\nb[^y]: c", 3)]).toEqual([]);
+  });
+
+  it("knows a footnote that is moved in a little", () => {
+    const text = "See[^1] and[^2].\n\n  [^1]: One\n    goes on\n  [^2]: Two";
+    expect(read(text)).toEqual([
+      {
+        is: "text",
+        in: [
+          ...["See", { is: "note", label: "1" }],
+          ...[" and", { is: "note", label: "2" }, "."],
+        ],
+      },
+      {
+        is: "notes",
+        notes: [
+          { label: "1", in: [{ is: "text", in: ["One\ngoes on"] }] },
+          { label: "2", in: [{ is: "text", in: ["Two"] }] },
+        ],
+      },
+    ]);
+    // Also right below a paragraph. Further in, it is code.
+    expect(read("a[^1]\n   [^1]: b").at(-1)).toMatchObject({ is: "notes" });
+    expect(line("a[^1]\n\n    [^1]: b")).toEqual(["a[^1]"]);
   });
 
   it("begins a note of GitHub with its words, also after two spaces", () => {

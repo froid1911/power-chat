@@ -18,6 +18,7 @@ import { spreadJson } from "./json.js";
 import { languageOf, languageOfFile } from "./languages.js";
 import {
   beginningOf,
+  footnotesAfter,
   hasCode,
   type Markdown,
   readMarkdown as treeOf,
@@ -123,11 +124,16 @@ async function readMarkdown(job: Job, text: string): Promise<Shown> {
   const { most = MOST_CHARS } = job;
   // Twice as much, as a block that begins within `most` is read to its end.
   const enough = Math.min(MOST_CHARS, most * 2);
-  const tidy = beginningOf(text.replace(/\r\n?/g, "\n"), enough);
+  const all = text.replace(/\r\n?/g, "\n");
+  const tidy = beginningOf(all.slice(0, MOST_CHARS), enough);
   try {
     const colours = hasCode(tidy) ? await import("./highlight.js") : null;
-    const markdown = treeOf(tidy, most, (code, language) =>
-      colours ? colours.highlight(code, languageOf(language)) : [code],
+    const markdown = treeOf(
+      tidy,
+      most,
+      (code, language) =>
+        colours ? colours.highlight(code, languageOf(language)) : [code],
+      footnotesAfter(all, enough),
     );
     // Nothing but comments, or tags that mean nothing here.
     if (markdown.blocks.length === 0)

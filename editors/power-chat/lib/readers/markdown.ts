@@ -96,7 +96,7 @@ const extensions = {
     (text: string) => {
       const end = text.search(/\n[ \t]*\n/);
       const at = (end === -1 ? text : text.slice(0, end)).search(
-        /\n\[\^[^\]\s]+\]:/,
+        /\n {0,3}\[\^[^\]\s]+\]:/,
       );
       return at === -1 ? undefined : at + 1;
     },
@@ -105,7 +105,7 @@ const extensions = {
     function (this: { lexer: Lexer }, text: string) {
       const found =
         !inFootnote &&
-        /^\[\^([^\]\s]{1,60})\]:[ \t]*([^\n]*(?:\n(?:[ \t]*\n)*(?: {2,}|\t)[^\n]+)*)(?:\n+|$)/.exec(
+        /^ {0,3}\[\^([^\]\s]{1,60})\]:[ \t]*([^\n]*(?:\n(?:[ \t]*\n)*(?! {0,3}\[\^[^\]\s]{1,60}\]:)(?: {2,}|\t)[^\n]+)*)(?:\n+|$)/.exec(
           text,
         );
       if (!found) return undefined;
@@ -682,11 +682,15 @@ class Room {
 /** Settings at the start of the file, as programs for notes and sites have them. */
 const MATTER = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/;
 
-/** Reads Markdown; `most` is how many letters of it are enough. */
+/**
+ * Reads Markdown; `most` is how many letters of it are enough. `notes` are
+ * footnotes that are defined in a part of the file that isn't in `text`.
+ */
 export function readMarkdown(
   text: string,
   most: number,
   colour: Colour = (code) => [code],
+  notes: Iterable<string> = [],
 ): Markdown {
   const blocks: Block[] = [];
   const matter = MATTER.exec(text);
@@ -700,7 +704,7 @@ export function readMarkdown(
   const body = text.slice(matter?.[0].length ?? 0);
   // As for quotes in quotes in quotes, which also end in this error.
   if (cellsFilled(body) > MOST_FILLED) throw new RangeError("Too many cells");
-  labels = new Set();
+  labels = new Set(notes);
   const lexer = new Lexer({ gfm: true, extensions });
   // For the beginning of a text, tables are only begun as well.
   const cells = Math.min(MOST_CELLS, most / 20);
@@ -713,12 +717,8 @@ export function readMarkdown(
   return { is: "markdown", blocks: kept, cut: read.cut || room.cut };
 }
 
-/**
- * Where the links go that a text refers to by a name: `[docs]: https://…`. Of
- * a footnote its first line is enough, or none: its name says that there is one.
- */
-const DEFINITION =
-  /^(?:\[\^[^\]\s]{1,60}\]:[^\n]{0,2000}| {0,3}\[[^\]\n]{1,200}\]:[ \t]*[^\s][^\n]{0,2000}$)/gm;
+/** Where the links go that a text refers to by a name: `[docs]: https://…`. */
+const DEFINITION = /^ {0,3}\[[^\]\n]{1,200}\]:[ \t]*[^\s][^\n]{0,2000}$/gm;
 
 /**
  * The first letters of a text, and from the rest only the definitions, which
@@ -728,6 +728,18 @@ export function beginningOf(text: string, letters: number): string {
   if (text.length <= letters) return text;
   const rest = text.slice(letters).match(DEFINITION) ?? [];
   return `${text.slice(0, letters)}\n\n${rest.join("\n")}`;
+}
+
+/** What the footnotes are called that a text defines after its first letters. */
+export function footnotesAfter(text: string, letters: number): Set<string> {
+  const names = new Set<string>();
+  if (text.length <= letters) return names;
+  const definition = /^[ \t>]*\[\^([^\]\s]{1,60})\]:/gm;
+  // The first letters may end within a name.
+  definition.lastIndex = text.lastIndexOf("\n", letters) + 1;
+  for (const [, name] of text.matchAll(definition))
+    names.add(name.toLowerCase());
+  return names;
 }
 
 /** The languages of the code in a Markdown text, before it is read. */
