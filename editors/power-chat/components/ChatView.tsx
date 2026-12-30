@@ -790,6 +790,7 @@ export function ChatView({
       channelId={channel.id}
       notify={notify}
       onJump={(messageId) => void jump(messageId)}
+      onLastGone={() => scrollRef.current?.focus({ preventScroll: true })}
     />
   );
 

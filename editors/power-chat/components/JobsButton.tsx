@@ -22,6 +22,8 @@ type ListProps = {
   jobs: readonly BotJob[];
   notify: (text: string) => void;
   onJump: (messageId: string) => void;
+  /** The last job was deleted here, and with it all of this goes. */
+  onLastGone: () => void;
 };
 
 export function ChannelJobs(props: Omit<ListProps, "jobs">) {
@@ -75,6 +77,7 @@ function JobList({
   jobs,
   notify,
   onJump,
+  onLastGone,
   button,
   onClose,
 }: ListProps & {
@@ -176,7 +179,12 @@ function JobList({
               job={job}
               notify={notify}
               onJump={jump}
-              onGone={() => ref.current?.focus({ preventScroll: true })}
+              onGone={() => {
+                // Closed meanwhile, the keyboard is elsewhere already.
+                if (!ref.current) return;
+                if (jobs.length > 1) ref.current.focus({ preventScroll: true });
+                else onLastGone();
+              }}
             />
           ))}
         </ul>

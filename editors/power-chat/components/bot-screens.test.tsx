@@ -416,7 +416,12 @@ it("has a bot in its own colour, at a task as at a job", () => {
     },
   ];
   const html = renderToStaticMarkup(
-    <ChannelJobs channelId="general" notify={nothing} onJump={nothing} />,
+    <ChannelJobs
+      channelId="general"
+      notify={nothing}
+      onJump={nothing}
+      onLastGone={nothing}
+    />,
   );
   const faces = html.match(/radial-gradient\([^"]*/g);
   expect(faces).toHaveLength(2);
