@@ -9,10 +9,11 @@ import { Joining } from "./joining.js";
 const AT = "2026-12-21T10:00:00.000Z";
 const holder = globalThis as unknown as Record<symbol, unknown>;
 
-/** A drive whose chat is `chat`; Ann opens it, by whatever name. */
+/** A drive called `drive` whose chat is `chat`; Ann opens it, by whatever name. */
 async function open(
   chat: ReturnType<typeof ChatServer.utils.createDocument>,
   name = "Ann",
+  drive = "Team",
 ) {
   delete holder[CACHE_KEY];
   const execute = vi.fn((_id: string, _branch: string, actions: never[]) => {
@@ -30,7 +31,7 @@ async function open(
   } as never);
   const read = {
     resolveIdOrSlug: () => Promise.resolve("drive"),
-    get: () => Promise.resolve({ header: { name: "Team" }, state: {} }),
+    get: () => Promise.resolve({ header: { name: drive }, state: {} }),
     find: () => Promise.resolve({ results: [chat] }),
   };
   const id = await joining.ensureServer(
@@ -58,6 +59,18 @@ it.each(["here", " @Everyone ", "x".repeat(65), " ", "\u200b"])(
     ]);
   },
 );
+
+it.each([
+  [`${"d".repeat(120)}`, `${"d".repeat(99)}…`],
+  // Not through the middle of an emoji.
+  [`${"d".repeat(98)}🚀 and more`, `${"d".repeat(98)}…`],
+  ["d".repeat(100), "d".repeat(100)],
+])("names a new chat after its drive, also %j", async (drive, name) => {
+  const chat = ChatServer.utils.createDocument();
+  const { state } = await open(chat, "Ann", drive);
+  expect(state).toMatchObject({ name, iconEmoji: "⚡" });
+  expect(state.description).toBeTruthy();
+});
 
 it("leaves every other chat as it is", async () => {
   const chat = ChatServer.reducer(

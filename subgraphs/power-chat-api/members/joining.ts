@@ -31,6 +31,7 @@ import { rememberName } from "../profile-store.js";
 import { addressName } from "../renown.js";
 import type { Talks } from "../talks/talks.js";
 import { serverTemplate } from "../template.js";
+import { cut } from "../webhook-formats.js";
 import type { Names } from "./names.js";
 import { nameFromRenown, nameRefusal } from "./naming.js";
 
@@ -127,7 +128,8 @@ export class Joining {
         const setup = await write.execute(
           serverId,
           "main",
-          serverTemplate(name, {
+          // With a longer name the model refuses the description and icon too.
+          serverTemplate(cut(name, 100), {
             id: owner,
             name: isRefused ? addressName(nobody, owner) : ownerName,
             color: args.ownerColor,
