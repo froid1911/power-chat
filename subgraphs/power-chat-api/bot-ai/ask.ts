@@ -276,7 +276,8 @@ class Work {
         }
         nudged = true;
         if (said.calls.length > 0) {
-          const refused = said.calls.map((call) => ({ call, text: NOW.STEPS }));
+          const why = NOW[last ?? "STEPS"];
+          const refused = said.calls.map((call) => ({ call, text: why }));
           messages.push(...said.back, ...format.results(refused));
         }
         nudge = this.nudge(last ?? "STEPS", last === null);

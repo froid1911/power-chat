@@ -336,6 +336,19 @@ describe("limits", () => {
     );
   });
 
+  it("says that it is the money, also to calls that it refuses", async () => {
+    const { fetch, sent } = standIn(
+      wants([["read", "{}"]], 0.04),
+      wants([["read", "{}"]], 0.02, { content: "" }),
+      says("In short.", 0.02),
+    );
+    const result = await ask({ fetch, tools: [tool("read")], maxCostUsd: 0.1 });
+    expect(result).toMatchObject({ ok: true, text: "In short." });
+    const said = JSON.stringify(sent[2].body.messages);
+    expect(said).toContain("There is no room for more tools");
+    expect(said).not.toContain("as often as you may");
+  });
+
   it("no longer an answer than there is money for", async () => {
     const { fetch, sent } = standIn(says("Hi"));
     await ask({
