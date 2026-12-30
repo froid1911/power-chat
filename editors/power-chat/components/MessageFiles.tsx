@@ -19,6 +19,8 @@ import {
   typeToDraw,
 } from "../lib/file-kinds.js";
 import { roomFor, useFold } from "../lib/file-room.js";
+// Not when it is needed: what opens files large would fail with it.
+import { readFile } from "../lib/file-reader.js";
 import {
   extensionOf,
   fileUrl,
@@ -122,7 +124,6 @@ async function displayUrl(
   const typed = blob.slice(0, blob.size, type);
   if (type !== "image/svg+xml") return URL.createObjectURL(typed);
   // As in FileDialog, check the drawing first and keep it off the app's origin.
-  const { readFile } = await import("../lib/file-reader.js");
   await readFile(
     { file: blob, name: file.fileName, as: "drawing" },
     { first: true },

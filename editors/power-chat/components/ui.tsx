@@ -4,6 +4,7 @@ import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 import { useBack } from "../lib/back.js";
 import { isBot } from "../lib/bots.js";
 import { closeOnEscape } from "../lib/escape.js";
+import { AVATAR_COLORS } from "../lib/identity.js";
 import { initials, tintOf } from "../lib/initials.js";
 import { useBot, usePicture } from "../lib/profiles.js";
 import { hasArrived, isPicture, isWebhook } from "../lib/webhooks.js";
@@ -273,6 +274,37 @@ export function Field({
 
 export const inputClass =
   "w-full rounded-lg border border-[var(--pc-line)] bg-[var(--pc-rail)] px-3 py-2.5 text-[15px] text-[var(--pc-text)] outline-none placeholder:text-[var(--pc-text-3)] focus:border-[var(--pc-amber)]";
+
+export function Swatches({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (color: string) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Color">
+      {AVATAR_COLORS.map((color) => (
+        <button
+          key={color}
+          type="button"
+          role="radio"
+          aria-checked={value === color}
+          aria-label={color}
+          onClick={() => onChange(color)}
+          className="h-8 w-8 rounded-full transition pointer-coarse:h-11 pointer-coarse:w-11"
+          style={{
+            background: color,
+            boxShadow:
+              value === color
+                ? `0 0 0 3px var(--pc-chat), 0 0 0 5px ${color}`
+                : undefined,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
 
 export function Switch({
   checked,

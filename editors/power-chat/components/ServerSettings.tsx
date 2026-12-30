@@ -27,7 +27,6 @@ import {
 } from "../lib/server.js";
 import { BanList } from "./BanList.js";
 import { BotSettings } from "./BotSettings.js";
-import { Swatches } from "./Dialogs.js";
 import { ChannelIcon } from "./ChannelIcon.js";
 import { ChannelPictureField } from "./ChannelPictureField.js";
 import {
@@ -57,6 +56,7 @@ import {
   inputClass,
   Modal,
   PrimaryButton,
+  Swatches,
   Switch,
 } from "./ui.js";
 import { WebhookSettings } from "./WebhookSettings.js";

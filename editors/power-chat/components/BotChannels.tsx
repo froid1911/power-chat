@@ -20,7 +20,7 @@ import { talkTitle } from "../lib/talks.js";
 import { useTalks } from "../lib/use-talks.js";
 import { channelChoices } from "../lib/webhooks.js";
 import { type BotPageProps, Notice, Setting } from "./bot-parts.js";
-import { MemberChecklist } from "./ChannelAccessDialog.js";
+import { MemberChecklist } from "./MemberChecklist.js";
 import { LockIcon, UsersIcon } from "./icons.js";
 import { Heading, Note, smallSelect, useHeld } from "./settings-parts.js";
 import { ChannelName, focusIt } from "./webhook-parts.js";

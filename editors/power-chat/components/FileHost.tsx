@@ -63,7 +63,8 @@ export function FileHost({ children }: { children: ReactNode }) {
             <Modal fixed title={opened.file.fileName} onClose={close}>
               <p className="text-[14.5px] text-[var(--pc-text-2)]">
                 What shows files couldn't be loaded. Look at your connection,
-                and open it again.
+                and open it again. If that doesn't help, reload the page: there
+                may be a new version.
               </p>
             </Modal>
           )

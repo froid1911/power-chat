@@ -24,13 +24,19 @@ import { type ServerState, visibleChannels } from "../lib/server.js";
 import { useUnsaved } from "../lib/unsaved.js";
 import { channelChoices, MAX_NAME, secretProblem } from "../lib/webhooks.js";
 import { Notice, Setting } from "./bot-parts.js";
-import { MemberChecklist } from "./ChannelAccessDialog.js";
-import { Swatches } from "./Dialogs.js";
+import { MemberChecklist } from "./MemberChecklist.js";
 import { LockIcon } from "./icons.js";
 import { OutgoingGuide } from "./OutgoingGuide.js";
 import { ServiceWay } from "./ServiceWay.js";
 import { listed, useHeld } from "./settings-parts.js";
-import { Field, GhostButton, inputClass, PrimaryButton, Switch } from "./ui.js";
+import {
+  Field,
+  GhostButton,
+  inputClass,
+  PrimaryButton,
+  Swatches,
+  Switch,
+} from "./ui.js";
 import { Hint, PictureField, Problem, SecretField } from "./WebhookForm.js";
 import { ChannelName, focusIt } from "./webhook-parts.js";
 

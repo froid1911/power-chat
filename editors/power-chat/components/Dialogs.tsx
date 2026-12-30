@@ -8,7 +8,6 @@ import {
 } from "../lib/clock.js";
 import { usePictureDraft } from "../lib/channel-pictures.js";
 import type { OwnName } from "../lib/api.js";
-import { AVATAR_COLORS } from "../lib/identity.js";
 import { usePicture } from "../lib/profiles.js";
 import { peopleAmong } from "../lib/bots.js";
 import { type ServerState, shortId } from "../lib/server.js";
@@ -24,39 +23,9 @@ import {
   inputClass,
   Modal,
   PrimaryButton,
+  Swatches,
   Switch,
 } from "./ui.js";
-
-export function Swatches({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (color: string) => void;
-}) {
-  return (
-    <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Color">
-      {AVATAR_COLORS.map((color) => (
-        <button
-          key={color}
-          type="button"
-          role="radio"
-          aria-checked={value === color}
-          aria-label={color}
-          onClick={() => onChange(color)}
-          className="h-8 w-8 rounded-full transition pointer-coarse:h-11 pointer-coarse:w-11"
-          style={{
-            background: color,
-            boxShadow:
-              value === color
-                ? `0 0 0 3px var(--pc-chat), 0 0 0 5px ${color}`
-                : undefined,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
 
 /** How this device writes times, in every chat. */
 function ClockField({

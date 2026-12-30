@@ -24,7 +24,6 @@ import {
   SENDERS,
 } from "../lib/webhooks.js";
 import { CopyButton } from "./CopyButton.js";
-import { Swatches } from "./Dialogs.js";
 import { LockIcon } from "./icons.js";
 import { useHeld } from "./settings-parts.js";
 import { focusIt } from "./webhook-parts.js";
@@ -34,6 +33,7 @@ import {
   GhostButton,
   inputClass,
   PrimaryButton,
+  Swatches,
   Switch,
 } from "./ui.js";
 

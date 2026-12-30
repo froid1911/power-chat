@@ -17,9 +17,14 @@ import { AVATAR_COLORS } from "../lib/identity.js";
 import { nameProblem } from "../lib/names.js";
 import type { ServerState } from "../lib/server.js";
 import { type BotPageProps, Notice } from "./bot-parts.js";
-import { Swatches } from "./Dialogs.js";
 import { Confirm, Note, useHeld } from "./settings-parts.js";
-import { Field, GhostButton, inputClass, PrimaryButton } from "./ui.js";
+import {
+  Field,
+  GhostButton,
+  inputClass,
+  PrimaryButton,
+  Swatches,
+} from "./ui.js";
 import { Hint, PictureField, Problem } from "./WebhookForm.js";
 
 /** Why these can't be saved yet, or null. */

@@ -15,7 +15,7 @@ import {
 } from "../lib/server.js";
 import { CloseIcon, LockIcon } from "./icons.js";
 import { Listening } from "./Listening.js";
-import { matches, MemberChecklist } from "./MemberChecklist.js";
+import { matches } from "./MemberChecklist.js";
 import {
   AuthorBadge,
   Avatar,
@@ -27,8 +27,6 @@ import {
 } from "./ui.js";
 
 // Where others still take it from.
-export { MemberChecklist };
-
 export const LEVELS: Array<{ value: AccessLevel; label: string }> = [
   { value: "READ", label: "Can read" },
   { value: "WRITE", label: "Can post" },

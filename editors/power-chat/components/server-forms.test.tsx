@@ -18,8 +18,7 @@ vi.mock("@powerhousedao/reactor-browser", async (real) => ({
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 
 const { ServerSettings } = await import("./ServerSettings.js");
-const { Swatches } = await import("./Dialogs.js");
-const { Field, PrimaryButton } = await import("./ui.js");
+const { Field, PrimaryButton, Swatches } = await import("./ui.js");
 
 type Settings = ComponentProps<typeof ServerSettings>;
 type Part = (props: Record<string, unknown>) => ReactNode;
