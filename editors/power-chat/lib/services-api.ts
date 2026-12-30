@@ -305,9 +305,12 @@ export class ServicesApi {
         channelIds.map((id) => this.hereAtOnce(serverId, [id])),
       );
       return new Map(
-        each.flatMap((one) =>
-          one.status === "fulfilled" ? [...one.value] : [],
-        ),
+        each.flatMap((one) => {
+          if (one.status === "fulfilled") return [...one.value];
+          // Not an answer: what was known counts until one comes.
+          if (!isRefused(one.reason)) throw one.reason;
+          return [];
+        }),
       );
     }
   }

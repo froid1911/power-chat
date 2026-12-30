@@ -49,6 +49,20 @@ it("still has the others where one channel was closed meanwhile", async () => {
   expect([...here.keys()]).toEqual(["general"]);
 });
 
+it("doesn't say that nobody listens in a channel it couldn't ask about", async () => {
+  serve("plans");
+  const { fetch } = globalThis;
+  vi.stubGlobal("fetch", (url: string, init: { body: string }) => {
+    const { c0, c1 } = (JSON.parse(init.body) as Asked).variables;
+    return c0 === "general" && !c1
+      ? Promise.reject(new Error("offline"))
+      : fetch(url, init);
+  });
+  await expect(
+    api.services.hereIn("s1", ["general", "plans"]),
+  ).rejects.toMatchObject({ code: "UNREACHABLE" });
+});
+
 it("isn't taken for a refusal that nobody answers", async () => {
   const api = new ChatApi("https://away.example/graphql", "0xme");
   const fetch = vi.fn(() => Promise.reject(new Error("offline")));
