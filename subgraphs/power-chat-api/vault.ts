@@ -26,8 +26,8 @@ const SETTLED_MS = 10 * MINUTE;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-/** What of a meeting is in the vault: nothing, some of it, or all. */
-export type Arrival = "NONE" | "PART" | "ALL";
+/** What of a meeting is in the vault: nothing, its text since then, or all. */
+export type Arrival = "NONE" | { textSince: string } | "ALL";
 
 export type VaultDeps = {
   db: RecordingStore;
@@ -404,8 +404,13 @@ async function noteArrival(
 ): Promise<boolean> {
   if (!send.source_id) return false;
   const there = await deps.arrival(send.source_id, send.drive_id);
-  const age = deps.now() - Date.parse(send.ready_at ?? iso(deps.now()));
-  if (there !== "ALL" && !(there === "PART" && age > SETTLED_MS)) return false;
+  if (there === "NONE") return false;
+  if (
+    there !== "ALL" &&
+    deps.now() - Date.parse(there.textSince) <= SETTLED_MS
+  ) {
+    return false;
+  }
   const sent = await change(deps.db, send, {
     state: "SENT",
     // It is in the vault now; here nobody needs it.

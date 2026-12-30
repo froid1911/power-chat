@@ -337,10 +337,37 @@ describe("a meeting on its way to the vault", () => {
     const { id } = await meeting();
     await tend();
     const [due] = await meetingsFor(deps, ANN);
-    there.set(due.sourceId, "PART");
+    there.set(due.sourceId, { textSince: new Date(time).toISOString() });
     await tend();
     expect(await state(id)).toBe("READY");
     time += 11 * MINUTE;
+    await tend();
+    expect(await state(id)).toBe("SENT");
+  });
+
+  it("gets the time for its task from when it came, however late that is", async () => {
+    await on();
+    const { id } = await meeting();
+    await tend();
+    time += 60 * MINUTE;
+    const [due] = await meetingsFor(deps, ANN);
+    const source = {
+      header: { lastModifiedAtUtcIso: new Date(time).toISOString() },
+      state: { global: { content: "What was said", status: "INBOX" } },
+    };
+    const { arrival } = await new Tending({
+      clientsOf: () => ({
+        read: { find: () => Promise.resolve({ results: [{}] }) },
+      }),
+      tables: { recordings: () => Promise.resolve(db) },
+      servers: { documentOrNull: () => Promise.resolve(source) },
+    } as never).vaultDeps();
+    deps.arrival = arrival;
+    await tend();
+    expect(await state(id)).toBe("READY");
+    time += 2 * MINUTE;
+    expect(await meetingsFor(deps, ANN)).toEqual([due]);
+    time += 9 * MINUTE;
     await tend();
     expect(await state(id)).toBe("SENT");
   });

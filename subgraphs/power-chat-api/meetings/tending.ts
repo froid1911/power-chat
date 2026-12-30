@@ -225,7 +225,9 @@ export class Tending {
           type: "bai/pipeline-queue",
           parentId: driveId,
         });
-        return queues.results.length > 0 ? "PART" : "ALL";
+        return source && queues.results.length > 0
+          ? { textSince: source.header.lastModifiedAtUtcIso }
+          : "ALL";
       },
       mayChoose: async (vault) => {
         const state = await this.deps.servers.chatNow(vault.server_id);
