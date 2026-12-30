@@ -25,6 +25,10 @@ import {
   piecesOf,
   textsOf,
 } from "../../../editors/power-chat/lib/message-text.js";
+import {
+  detailWords,
+  webhookCardIn,
+} from "../../../editors/power-chat/lib/webhook-card.js";
 import { harmlessWhere } from "../webhook-mentions.js";
 import { beginningOf, MOST_IN_A_MESSAGE, withReferences } from "./text.js";
 
@@ -55,13 +59,19 @@ const linksOf = (content: string): Link[] =>
       : [],
   );
 
+/** A message, and what the AI reads of its card, each part by itself. */
+const readIn = (content: string): string[] => {
+  const card = webhookCardIn(content);
+  return card ? [content, ...detailWords(card)] : [content];
+};
+
 /** The addresses that lead somewhere in what came in. */
 export const addressesIn = (contents: readonly string[]): Set<string> =>
   new Set(
-    contents.flatMap((content) =>
-      isWholePage(content)
+    contents.flatMap(readIn).flatMap((text) =>
+      isWholePage(text)
         ? []
-        : linksOf(content)
+        : linksOf(text)
             .map(({ to }) => to)
             .filter((to) => /^https?:\/\//.test(to)),
     ),

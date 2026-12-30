@@ -6,6 +6,7 @@ import {
   partsOf,
 } from "../../../editors/power-chat/lib/message-text.js";
 import { MAX_MESSAGE_LENGTH } from "../../../document-models/message-bucket/v1/modules/messages.js";
+import { packCard } from "../../../editors/power-chat/lib/webhook-card.js";
 import { addressesIn, heldAnswer, leaks } from "./held-answer.js";
 
 const BOARD = "https://grafana.example/d/abc?orgId=1&var-host=(web)";
@@ -22,6 +23,27 @@ const linksOf = (content: string) =>
 
 it("knows the addresses that came in", () => {
   expect([...known]).toEqual([BOARD, "https://runbook.example/disk"]);
+});
+
+it("knows those in the facts and quotes of a card, too", () => {
+  const card = packCard({
+    line: ["Disk full, see ", { link: "the board", url: BOARD }],
+    facts: [{ name: "Runbook", value: ["https://runbook.example/disk"] }],
+    quotes: [
+      { name: "Log", text: "```\nhttps://code.example/x" },
+      { name: "Comment", text: "Like https://issues.example/7, I think" },
+    ],
+    open: { name: "Open", url: "https://hidden.example/x" },
+  });
+  const those = addressesIn([card!]);
+  expect([...those]).toEqual([
+    BOARD,
+    "https://runbook.example/disk",
+    "https://issues.example/7",
+  ]);
+  expect(heldAnswer("See https://issues.example/7.", those)).toBe(
+    "See <https://issues.example/7>.",
+  );
 });
 
 describe("links", () => {
