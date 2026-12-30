@@ -255,3 +255,12 @@ it("counts one's own message once, though it is told of twice", async () => {
   hear("MESSAGE_CREATED", said(22));
   expect(chat.channel().state.total).toBe(13);
 });
+
+it("changes a message only where it shows", async () => {
+  const chat = await opened(page([said(20)]));
+  chat.channel().replace(said(20, { content: "Hello" }));
+  expect(chat.texts()).toEqual(["Hello"]);
+  // They went elsewhere before the answer came.
+  chat.channel().replace(said(10, { content: "Hello" }));
+  expect(chat.ids()).toEqual(["m20"]);
+});

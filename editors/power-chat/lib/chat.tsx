@@ -978,7 +978,11 @@ export function useChannel(
   });
 
   const replace = useCallback((message: ChatMessage) => {
-    setState((prev) => ({ ...prev, messages: upsert(prev.messages, message) }));
+    setState((prev) =>
+      prev.messages.some((m) => m.id === message.id)
+        ? { ...prev, messages: upsert(prev.messages, message) }
+        : prev,
+    );
   }, []);
   /** The reader is at the end: nothing is new below any more. */
   const atEnd = useCallback(() => {
