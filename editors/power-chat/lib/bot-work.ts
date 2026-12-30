@@ -26,8 +26,12 @@ export class BotWorks {
     return () => void this.listeners.delete(listener);
   };
 
-  /** What went on already when this app opened. */
-  begin(works: readonly BotWork[]): void {
+  /** What went on when it was asked for: as this app opened, or after a break. */
+  begin(works: readonly BotWork[], askedAt: number): void {
+    const listed = new Set(works.map(({ runId }) => runId));
+    // Its end was missed. What was heard since may be newer than the answer.
+    for (const [runId, { at }] of this.heard)
+      if (at < askedAt && !listed.has(runId)) this.heard.delete(runId);
     for (const work of works)
       if (!this.ended.has(work.runId) && !this.heard.has(work.runId))
         this.take(work);

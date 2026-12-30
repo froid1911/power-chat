@@ -305,10 +305,11 @@ export function ChatProvider({
     // Once as it opens, and after a break, when an end may have been missed.
     if (!hasBots || !connected) return;
     let live = true;
+    const askedAt = Date.now();
     void viewerApi
       .botWork(serverId)
       .then((now) => {
-        if (live) works.begin(now);
+        if (live) works.begin(now, askedAt);
       })
       .catch(() => undefined);
     return () => {

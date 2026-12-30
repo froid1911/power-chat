@@ -33,7 +33,7 @@ describe("what bots do now", () => {
     expect(ids(works)).toEqual([]);
     // Told late by another event, or by the first question.
     hear(works);
-    works.begin([work()]);
+    works.begin([work()], Date.now());
     expect(ids(works)).toEqual([]);
   });
 
@@ -69,9 +69,25 @@ describe("what bots do now", () => {
 
   it("knows better what it heard live than what it asked for", () => {
     hear(works, { state: "WORKING", text: "opens a file" });
-    works.begin([work(), work({ runId: "r0", startedAt: "2026-12-26T09" })]);
+    works.begin(
+      [work(), work({ runId: "r0", startedAt: "2026-12-26T09" })],
+      Date.now(),
+    );
     expect(ids(works)).toEqual(["r0", "r1"]);
     expect(works.list()[1].text).toBe("opens a file");
+  });
+
+  it("loses what ended during a break, and keeps what began since it asked", () => {
+    hear(works);
+    hear(works, { runId: "r2" });
+    vi.advanceTimersByTime(1000);
+    const asked = Date.now();
+    hear(works, { runId: "r3" });
+    works.begin([work({ runId: "r2" })], asked);
+    expect(ids(works)).toEqual(["r2", "r3"]);
+    // It went on after all.
+    hear(works);
+    expect(ids(works)).toContain("r1");
   });
 });
 
