@@ -1,8 +1,11 @@
 #!/bin/sh
 set -e
 
+# The base path without a slash at its end: "/" would make "//assets/", which matches nothing
+export PH_CONNECT_BASE_PREFIX="${PH_CONNECT_BASE_PATH%/}"
+
 # Substitute environment variables in nginx configuration
-envsubst '${PORT},${PH_CONNECT_BASE_PATH}' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
+envsubst '${PORT},${PH_CONNECT_BASE_PATH},${PH_CONNECT_BASE_PREFIX}' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
 
 echo "Testing nginx configuration..."
 nginx -t
