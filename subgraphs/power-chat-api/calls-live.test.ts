@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
 import { FIND_MS } from "./calls.js";
 import { PowerChatApiSubgraph } from "./stand-in-api.js";
+import { roomOf, setCall } from "./voice.js";
 
 const ANN = `0x${"a".repeat(40)}`;
 const BOB = `0x${"b".repeat(40)}`;
@@ -21,8 +22,12 @@ type SeenCall = {
 };
 
 /** An API with the conversation "talk" of Ann and Bob, and Bob's devices. */
-function setUp() {
-  holder[CACHE] = { open: new Map(), recent: new Map(), locks: new Map() };
+function setUp(
+  remembered: unknown = {
+    ...{ open: new Map(), recent: new Map(), locks: new Map() },
+  },
+) {
+  holder[CACHE] = remembered;
   const route = () => ({ dispose() {} });
   const api = new PowerChatApiSubgraph({
     relationalDb: createTestRelationalDb(),
@@ -64,6 +69,7 @@ function setUp() {
     } as unknown as Context);
   };
   return {
+    api,
     ask,
     devices,
     send,
@@ -139,4 +145,38 @@ it("knows whose app shows calls, also when none does now", async () => {
 it("says which version it is", async () => {
   const { ask } = setUp();
   expect(await ask("Query", "powerChatVersion", {})).toBe(pkg.version);
+});
+
+it("says how a call went, also when the code was loaded again meanwhile", async () => {
+  const written: string[] = [];
+  /** What a call needs to write into its conversation. */
+  const writes = (api: PowerChatApiSubgraph) => {
+    for (const [key, value] of Object.entries({
+      assertNotBlocked: () => Promise.resolve(),
+      toRing: () => Promise.resolve([BOB]),
+      unasked: () => ({}),
+      storeMessage: (_: unknown, message: { content: string }) => {
+        written.push(message.content);
+        return Promise.resolve({ message, posted: true });
+      },
+      applyToMessage: (
+        ...[, , action]: [unknown, unknown, { input: { content: string } }]
+      ) => Promise.resolve(void written.push(action.input.content)),
+    })) {
+      Object.defineProperty(api, key, { value });
+    }
+  };
+  const first = setUp();
+  writes(first.api);
+  const db = await first.api.voices();
+  const room = await roomOf(db, "talk", "talk:call");
+  await setCall(db, ANN, { room, windowId: "w2" });
+  await first.api.ringOthers({ read: {} } as never, "talk", ANN, false);
+  expect(written).toEqual(["Call"]);
+  // What is remembered stays; the rest is made anew.
+  const next = setUp(holder[CACHE]);
+  writes(next.api);
+  next.api.calls.answer("talk", BOB, false, "w1");
+  await pass(100);
+  expect(written).toEqual(["Call", "Declined call"]);
 });

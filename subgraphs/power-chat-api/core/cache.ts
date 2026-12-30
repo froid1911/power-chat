@@ -34,6 +34,8 @@ export type ChatCache = {
   callReactions?: Pace;
   /** Calls in conversations, by conversation. */
   calls?: Map<string, Call>;
+  /** What each call writes into its conversation, until it is over. */
+  callNotes?: Map<string, Promise<MessageDto | null>>;
   /** Whose app has asked for calls: it isn't from before there were any. */
   callAskers?: Set<string>;
   callStarts?: Pace;

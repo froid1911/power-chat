@@ -80,7 +80,10 @@ export class Ringing {
   );
 
   /** What each call writes into its conversation, until it is over. */
-  private readonly callNotes = new Map<string, Promise<MessageDto | null>>();
+  private readonly callNotes = (cache().callNotes ??= new Map<
+    string,
+    Promise<MessageDto | null>
+  >());
 
   private readonly callPush = new CallPush({
     now: () => Date.now(),
