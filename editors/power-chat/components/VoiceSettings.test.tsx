@@ -1,18 +1,42 @@
+import type * as React from "react";
 import { renderToString } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { VoiceSettings } from "./VoiceSettings.js";
 
+const has = vi.hoisted(() => ({
+  phone: false,
+  microphone: "",
+  /** The microphone's sound, once the dialog has it. */
+  stream: undefined as unknown,
+}));
+vi.mock("react", async (real) => {
+  const react = await real<typeof React>();
+  return {
+    ...react,
+    useState: (first: unknown) =>
+      react.useState(first === undefined ? has.stream : first),
+  };
+});
 vi.mock("../lib/back.js", () => ({ useBack: () => undefined }));
 vi.mock("../lib/voice.js", () => ({
   useVoice: () => ({ canTalk: true, phase: "idle", routes: [] }),
-  voice: { routeWay: null },
+  voice: { routeWay: null, echo: () => null },
 }));
 vi.mock("../lib/audio-settings.js", () => ({
   useAudioSettings: () => ({ muted: true, deafened: false }),
 }));
 vi.mock("../lib/voice-options.js", () => ({
-  voiceOptions: { phone: false },
-  useVoiceOptions: () => ({ microphone: "", volume: 1 }),
+  voiceOptions: {
+    get phone() {
+      return has.phone;
+    },
+  },
+  useVoiceOptions: () => ({
+    microphone: has.microphone,
+    volume: 1,
+    guard: true,
+    denoise: true,
+  }),
 }));
 vi.stubGlobal("document", { activeElement: null });
 
@@ -31,4 +55,12 @@ it("keeps the call pages inside the dialog and hides sending controls for listen
   expect(listener).toContain('aria-label="General"');
   expect(listener).toContain('aria-label="Layout"');
   expect(all).toContain("Allow the microphone");
+});
+
+it("doesn't call a chosen microphone away before the browser listed any", () => {
+  has.microphone = "usb";
+  const html = renderToString(<VoiceSettings onClose={() => {}} />);
+  has.microphone = "";
+  expect(html).toContain("Suppress background noise");
+  expect(html).not.toContain("comes back");
 });

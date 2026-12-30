@@ -5,7 +5,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { audioCapture, available, type Device } from "../lib/call-devices.js";
+import {
+  audioCapture,
+  available,
+  type Device,
+  isAway,
+} from "../lib/call-devices.js";
 import { meter, testRecording, testSound } from "../lib/call-test.js";
 import { useAudioSettings } from "../lib/audio-settings.js";
 import { useSoundSettings, soundSettings } from "../lib/use-sound.js";
@@ -151,7 +156,7 @@ function DeviceList({
             ))}
         </select>
       </Field>
-      {id && !selected && (
+      {isAway(devices, kind, id) && (
         <Note>
           Using Default until your {key} comes back.{" "}
           <button

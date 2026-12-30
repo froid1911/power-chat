@@ -9,6 +9,20 @@ export function available(
   return devices.some((d) => d.kind === kind && d.deviceId === id) ? id : "";
 }
 
+/**
+ * Whether a chosen device is unplugged. Until the browser may tell the
+ * devices apart, it lists none, or gives them no ids: then nobody knows.
+ */
+export function isAway(
+  devices: readonly Device[],
+  kind: MediaDeviceKind,
+  id: string,
+): boolean {
+  const alike = devices.filter((d) => d.kind === kind);
+  const known = (alike.length > 0 ? alike : devices).some((d) => d.deviceId);
+  return !!id && known && !available(devices, kind, id);
+}
+
 export function audioCapture(o: CallOptions, phone: boolean, id: string) {
   return {
     echoCancellation: (phone && o.echo ? "all" : o.echo) as boolean,
