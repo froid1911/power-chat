@@ -661,6 +661,18 @@ function formFields(entries: Iterable<[string, string]>): Body {
   return { fields: form };
 }
 
+const READ_FIELDS =
+  "payload_json payload content embeds text attachments blocks card".split(" ");
+
+/** Whether what is called a form is one, and no text that begins like it. */
+function isForm(text: string): boolean {
+  if (!/^[\w[\]%.+-]+=/.test(text)) return false;
+  const form = new URLSearchParams(text);
+  if (READ_FIELDS.some((name) => form.has(name))) return true;
+  // One with other fields has no blanks, and more than a single plain word.
+  return !/\s/.test(text) && /&|%[\da-f]{2}/i.test(text);
+}
+
 async function bodyOf({ raw, headers }: Delivered): Promise<Body> {
   const type = headers["content-type"] ?? "";
   const media = type.split(";")[0].trim().toLowerCase();
@@ -697,10 +709,7 @@ async function bodyOf({ raw, headers }: Delivered): Promise<Body> {
     }
     if (isJson) return { why: text ? NOT_JSON : UNKNOWN };
   }
-  if (
-    media === "application/x-www-form-urlencoded" &&
-    /^[\w[\]%.+-]+=/.test(text)
-  ) {
+  if (media === "application/x-www-form-urlencoded" && isForm(text)) {
     return formFields(new URLSearchParams(text));
   }
   const isText =

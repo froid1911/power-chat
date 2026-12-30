@@ -707,6 +707,23 @@ describe("everything else", () => {
     expect(await textOf('"Just this"')).toBe("Just this");
   });
 
+  it("takes plain text from curl that begins like a form", async () => {
+    const curl = { "content-type": "application/x-www-form-urlencoded" };
+    for (const text of ["disk=93% full", "status=ok", "a=1 & b=2\nc+d=3"]) {
+      expect(await send(text, curl)).toEqual({
+        is: "message",
+        kind: "Text",
+        text,
+        answers: "OK",
+      });
+    }
+    // What is a form stays one.
+    expect(await textOf("text=Backup done", curl)).toBe("Backup done");
+    for (const form of ["event=push&id=3", "data=%7B%22a%22%3A1%7D"]) {
+      expect(await send(form, curl)).toMatchObject({ is: "refused" });
+    }
+  });
+
   it("says why it can't read a delivery", async () => {
     const why = async (...args: Parameters<typeof send>) => {
       const read = await send(...args);
