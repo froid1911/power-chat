@@ -13,6 +13,7 @@ const chat = vi.hoisted(() => ({
   api: { fetchPicture: () => Promise.resolve(new Blob(["picture"])) },
   me: { id: "me" },
   previews: {} as object,
+  near: true,
 }));
 chat.previews = {
   subscribe: () => () => undefined,
@@ -31,7 +32,7 @@ vi.mock("../lib/profiles.js", () => ({
   useNames: () => (_id: string, name: string) => name,
 }));
 vi.mock("./MessageFiles.js", () => ({
-  useSeen: () => [{ current: null }, true],
+  useNear: () => [() => undefined, chat.near],
 }));
 
 const { LinkPreviews } = await import("./LinkPreviews.js");
@@ -45,7 +46,7 @@ beforeEach(() => {
 });
 const settled = () => new Promise((done) => setTimeout(done, 0));
 
-it("keeps its address while it shows, and no longer", async () => {
+it("keeps its address while it is near, and asks anew after that", async () => {
   // More than is kept of what nobody looks at.
   const large = { size: 97 * 1024 * 1024 } as Blob;
   const letGo = holdFile("large");
@@ -63,12 +64,22 @@ it("keeps its address while it shows, and no longer", async () => {
   const page = inside(inside(all, "Preview"), "Page");
   const picture = inside(page, "LinkPicture");
   await settled();
-  const url = picture.find(({ type }) => type === "img")?.props.src;
+  const shownUrl = () => picture.find(({ type }) => type === "img")?.props.src;
+  const url = shownUrl();
   expect(url).toMatch(/^blob:/);
   expect(revoked).not.toHaveBeenCalled();
 
-  picture.end();
+  chat.near = false;
+  picture.now();
   await settled();
   expect(revoked).toHaveBeenCalledExactlyOnceWith(url);
+  expect(shownUrl()).toBeUndefined();
+
+  chat.near = true;
+  picture.now();
+  await settled();
+  expect(shownUrl()).toMatch(/^blob:/);
+  expect(shownUrl()).not.toBe(url);
+  picture.end();
   letGo();
 });

@@ -401,10 +401,10 @@ function MeetingPage({ preview, is24h }: Shown) {
 /** A page's picture. Switchboard fetched it, so the site isn't asked. */
 function LinkPicture({ path, className }: { path: string; className: string }) {
   const { api } = useChat();
-  const [ref, seen] = useSeen<HTMLSpanElement>();
+  const [ref, near] = useNear<HTMLSpanElement>();
   const [state, setState] = useState<{ url?: string; failed?: boolean }>({});
   useEffect(() => {
-    if (!seen) return;
+    if (!near) return;
     let live = true;
     // It stays while it shows, whatever else loads.
     const letGo = holdFile(path);
@@ -414,12 +414,14 @@ function LinkPicture({ path, className }: { path: string; className: string }) {
     return () => {
       live = false;
       letGo();
+      // The address may be gone when this shows again: it asks anew.
+      setState({});
     };
-  }, [api, path, seen]);
+  }, [api, path, near]);
   return (
     <span
       ref={ref}
-      className={`block overflow-hidden bg-[var(--pc-raised)] ${seen && !state.url && !state.failed ? "pc-shimmer" : ""} ${className}`}
+      className={`block overflow-hidden bg-[var(--pc-raised)] ${near && !state.url && !state.failed ? "pc-shimmer" : ""} ${className}`}
     >
       {state.url && (
         <img
