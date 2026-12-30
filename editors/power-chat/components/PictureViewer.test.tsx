@@ -198,6 +198,48 @@ it("saves a picture that is there without loading it again", async () => {
   expect(has.download).not.toHaveBeenCalled();
 });
 
+describe("a video whose address has run out", () => {
+  const play = (paused: boolean, readyState: number) => {
+    const { find } = open("a.mp4", "video/mp4");
+    const slide = find((each) => nameOf(each) === "Slide")!;
+    const video = {
+      ...{ pause: vi.fn(), muted: false, currentTime: 90 },
+      ...{ paused, readyState, autoplay: true },
+    };
+    has.film = { url: "https://films/1", retry: async () => true };
+    const view = draw(slide.type, slide.props, () => video);
+    const fail = () => {
+      const { onError } = view.find(({ type }) => type === "video")!.props;
+      (onError as (e: object) => void)({ currentTarget: video });
+      has.film = { ...has.film, url: "https://films/2" };
+      view.now();
+    };
+    return { ...{ video, fail }, end: view.end };
+  };
+
+  it("plays on with a new one, and stops when it is closed", () => {
+    const { video, fail, end } = play(false, 2);
+    fail();
+    expect(video.pause).not.toHaveBeenCalled();
+    expect(video.autoplay).toBe(true);
+    end();
+    expect(video.pause).toHaveBeenCalledOnce();
+  });
+
+  it("stays paused where someone had paused it", () => {
+    const { video, fail } = play(true, 2);
+    fail();
+    expect(video.autoplay).toBe(false);
+  });
+
+  it("begins with a new one where it hadn't begun", () => {
+    const { video, fail } = play(true, 0);
+    fail();
+    expect(video.pause).not.toHaveBeenCalled();
+    expect(video.autoplay).toBe(true);
+  });
+});
+
 describe("copying a picture", () => {
   const drawn = vi.fn<(picture: object) => void>();
   const write = vi.fn(async ([item]: { png: Promise<Blob> }[]) => {

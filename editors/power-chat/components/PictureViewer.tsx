@@ -461,6 +461,8 @@ function Slide({
       ? cachedStill(stillKey(api.fileUrl(path, message.id, file.id), file))
       : undefined;
   const player = useRef<HTMLVideoElement>(null);
+  // Not for each address: a new one for the same video leaves it playing.
+  const playable = !!url;
   useLayoutEffect(() => {
     const current = player.current;
     if (!current) return;
@@ -473,7 +475,7 @@ function Slide({
       const back = inline?.player.current;
       if (back && current.readyState) passVideo(current, back);
     };
-  }, [url, aside, inline]);
+  }, [playable, aside, inline]);
   const [broken, setBroken] = useState(false);
   useEffect(() => holdFile(file.ref), [file.ref]);
   const place = aside
@@ -513,11 +515,14 @@ function Slide({
             playsInline
             className="max-h-full w-full object-contain"
             onLoadedMetadata={(e) => film.resume(e.currentTarget)}
-            onError={(e) =>
+            onError={({ currentTarget: element }) => {
+              // Paused by someone, it stays so with a new address.
+              if (element.paused && element.readyState)
+                element.autoplay = false;
               void film
-                .retry(e.currentTarget)
-                .then((again) => again || setBroken(true))
-            }
+                .retry(element)
+                .then((again) => again || setBroken(true));
+            }}
           />
         </div>
       ) : video && !problem ? (
