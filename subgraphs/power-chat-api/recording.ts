@@ -534,16 +534,24 @@ async function recordPerson(
   }
 }
 
-/**
- * The recordings whose room couldn't be asked about since someone was seen
- * there, with the first time after that it was empty. That stays when asking
- * fails again, or an empty room would never end its recording.
- */
-const outages = new WeakMap<RecordingStore, Map<string, number | null>>();
+/** What is known of a recording's room since someone was last seen there. */
+type LastSeen = {
+  /** Who that was. */
+  readonly who: readonly string[];
+  /** Whether it couldn't be asked about before it was found empty. */
+  isAway: boolean;
+  /**
+   * When it was first empty. Later failures don't change that, or an empty
+   * room would never end its recording.
+   */
+  emptyAt: number | null;
+};
 
-function outagesIn(db: RecordingStore): Map<string, number | null> {
-  const known = outages.get(db) ?? new Map<string, number | null>();
-  outages.set(db, known);
+const lastSeen = new WeakMap<RecordingStore, Map<string, LastSeen>>();
+
+function lastSeenIn(db: RecordingStore): Map<string, LastSeen> {
+  const known = lastSeen.get(db) ?? new Map<string, LastSeen>();
+  lastSeen.set(db, known);
   return known;
 }
 
@@ -553,29 +561,31 @@ async function recordRoom(
   row: RecordingRow,
 ): Promise<void> {
   const { db, now } = deps;
-  const away = outagesIn(db);
+  const rooms = lastSeenIn(db);
+  const last = rooms.get(row.id) ?? { who: [], isAway: false, emptyAt: null };
+  rooms.set(row.id, last);
   const isTooLong = now() - Date.parse(row.started_at) >= MAX_RECORDING_MS;
   const room = await deps.roomOf(row.server_id, row.channel_id);
   const people = await deps.people(room).catch((error: unknown) => {
     // It ends all the same.
     if (isTooLong) return [];
-    if (!away.has(row.id)) away.set(row.id, null);
+    last.isAway = true;
     throw error;
   });
-  if (people.length > 0) away.delete(row.id);
-  else if (away.has(row.id) && !isTooLong) {
-    const emptyAt = away.get(row.id) ?? now();
-    away.set(row.id, emptyAt);
-    if (now() - emptyAt < BACK_MS) return;
+  if (people.length === 0) {
+    // An outage only threw them out if the room wasn't empty before it.
+    last.emptyAt ??= last.isAway ? now() : Date.parse(row.seen_at);
+    if (!isTooLong && now() - last.emptyAt < BACK_MS) return;
   }
   const answers = await answersOf(db, row.id);
   // After an outage they may be others, in a call that began later. Who was
-  // asked before may only have lost the connection.
+  // asked or seen before may only have lost the connection.
   const emptyFrom = Date.parse(row.seen_at) + EMPTY_MS;
   const wasInCall = (one: InRoom) =>
     now() < emptyFrom ||
     one.joinedAt * 1000 < emptyFrom ||
-    (!isTooLong && answers.has(one.identity));
+    (!isTooLong &&
+      (answers.has(one.identity) || last.who.includes(one.identity)));
   const seenAt = people.some(wasInCall) ? iso(now()) : row.seen_at;
   if (isTooLong || now() - Date.parse(seenAt) >= EMPTY_MS) {
     await stopRecording(db, row.id, now(), seenAt);
@@ -588,6 +598,8 @@ async function recordRoom(
       .set({ seen_at: seenAt })
       .where("id", "=", row.id)
       .execute();
+    const who = people.map(({ identity }) => identity);
+    rooms.set(row.id, { who, isAway: false, emptyAt: null });
   }
   const files = await filesOf(db, row.id);
   await Promise.all(
@@ -1079,9 +1091,9 @@ const inState = (db: RecordingStore, state: RecordingRow["state"]) =>
 /** The recordings that run. True while there are any. */
 export async function record(deps: RecordingDeps): Promise<boolean> {
   const rows = await inState(deps.db, "RECORDING");
-  const away = outagesIn(deps.db);
-  for (const id of away.keys()) {
-    if (!rows.some((row) => row.id === id)) away.delete(id);
+  const rooms = lastSeenIn(deps.db);
+  for (const id of rooms.keys()) {
+    if (!rows.some((row) => row.id === id)) rooms.delete(id);
   }
   // Together: a recorder that is slow for one room must not hold up another.
   await Promise.all(

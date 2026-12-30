@@ -586,6 +586,44 @@ describe("the end of a recording", () => {
     expect((await row())?.seen_at).toBe(new Date(left).toISOString());
   });
 
+  it("comes no later when asking fails in a room that was empty already", async () => {
+    world.enter("ann");
+    await agree("ann");
+    await step();
+    const { people } = world.deps;
+    world.inside = [];
+    const left = world.time;
+    while (world.time < left + EMPTY_MS) {
+      world.time += 3000;
+      world.deps.people =
+        world.time === left + MINUTE
+          ? () => Promise.reject(new Error("down"))
+          : people;
+      await step();
+    }
+    expect((await row())?.state).not.toBe("RECORDING");
+  });
+
+  it("waits too when someone who didn't answer is back first", async () => {
+    world.enter("ann", "bob");
+    await agree("ann");
+    await step();
+    const { people } = world.deps;
+    world.deps.people = () => Promise.reject(new Error("down"));
+    world.time += EMPTY_MS + 10_000;
+    await step();
+    world.deps.people = people;
+    const [ann, bob] = world.inside;
+    world.inside = [{ ...bob, joinedAt: world.time / 1000 }];
+    await step();
+    expect((await row())?.state).toBe("RECORDING");
+    world.time += 5000;
+    world.inside.push({ ...ann, joinedAt: world.time / 1000 });
+    await step();
+    expect((await row())?.state).toBe("RECORDING");
+    expect((await files()).map((f) => f.user_id)).toEqual(["ann"]);
+  });
+
   it("comes at once after an outage when others are there by then", async () => {
     world.enter("ann");
     await agree("ann");
