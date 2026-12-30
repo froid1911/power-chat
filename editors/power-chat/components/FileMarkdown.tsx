@@ -105,7 +105,7 @@ const drawLine = (line: Inline[]): ReactNode[] =>
       case "note":
         return (
           <sup key={i}>
-            <FileLink to={`#note-${piece.label}`}>{piece.label}</FileLink>
+            <FileLink to={`#note:${piece.label}`}>{piece.label}</FileLink>
           </sup>
         );
       case "picture":
@@ -245,8 +245,9 @@ const DrawBlock = memo(function DrawBlock({ block }: { block: Block }) {
     case "notes":
       return (
         <section className="pc-doc-notes" aria-label="Footnotes">
+          {/* No heading has a colon in its name. */}
           {block.notes.map(({ label, in: inside }) => (
-            <div key={label} data-name={`note-${label.toLowerCase()}`}>
+            <div key={label} data-name={`note:${label.toLowerCase()}`}>
               <sup>{label}</sup>
               <div>
                 {inside.map((each, i) => (

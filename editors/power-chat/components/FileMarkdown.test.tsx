@@ -1,6 +1,6 @@
 /** Links to a place in the same file. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Block } from "../lib/readers/markdown.js";
+import { type Block, readMarkdown } from "../lib/readers/markdown.js";
 import { draw } from "../lib/test-draw.js";
 
 vi.mock("react", async (real) => ({
@@ -73,4 +73,25 @@ it("goes back to the top, where no heading has that name", () => {
   file.follow("top");
   vi.advanceTimersByTime(10);
   expect(file.scrolled).toEqual(["the beginning"]);
+});
+
+it("leads to a footnote, not to a heading that is called like one", () => {
+  const { blocks } = readMarkdown(
+    "# Note 1\n\n# Note\n\n# Note\n\nSo it is.[^1]\n\n[^1]: Says who?",
+    1_000,
+  );
+  const shown = { is: "markdown", blocks, cut: false };
+  const drawn = draw(MarkdownView, { shown })
+    .now()
+    .filter(({ props }) => "block" in props)
+    .map(({ type, props }) =>
+      draw((type as unknown as { type: unknown }).type, props).now(),
+    );
+  const [link] = drawn.flat().filter(({ props }) => "to" in props);
+  const place = drawn.findIndex((block) =>
+    block.some(
+      ({ props }) => `#${String(props["data-name"])}` === link.props.to,
+    ),
+  );
+  expect(blocks[place]?.is).toBe("notes");
 });
