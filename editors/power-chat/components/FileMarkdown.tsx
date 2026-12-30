@@ -291,7 +291,9 @@ export function MarkdownView({
       root.current?.querySelectorAll<HTMLElement>("[data-name]") ?? [];
     const place = [...names].find(({ dataset }) => dataset.name === wanted);
     if (!place && drawn < total) return;
-    place?.scrollIntoView({ block: "start" });
+    // As on a web page, `#top` is the beginning unless something has that name.
+    const there = place ?? (wanted === "top" ? root.current : null);
+    there?.scrollIntoView({ block: "start" });
     setWanted(null);
   }, [wanted, onUnfold, drawn, total]);
   return (

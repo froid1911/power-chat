@@ -26,6 +26,7 @@ function show(props: object) {
     MarkdownView,
     { shown: { is: "markdown", blocks, cut: false }, ...props },
     () => ({
+      scrollIntoView: () => scrolled.push("the beginning"),
       querySelectorAll: () =>
         view
           .shown()
@@ -65,4 +66,11 @@ it("goes there at once in one that isn't folded", () => {
   file.follow("nowhere");
   vi.advanceTimersByTime(10);
   expect(file.scrolled).toEqual(["h3"]);
+});
+
+it("goes back to the top, where no heading has that name", () => {
+  const file = show({});
+  file.follow("top");
+  vi.advanceTimersByTime(10);
+  expect(file.scrolled).toEqual(["the beginning"]);
 });
