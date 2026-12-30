@@ -9,6 +9,7 @@ import type {
   BotJob,
   BotRun,
   BotTask,
+  ChatApi,
   ChatEvent,
 } from "../lib/api.js";
 import { newWhen } from "../lib/bot-jobs.js";
@@ -116,6 +117,7 @@ const { BotJobs } = await import("./BotJobs.js");
 const { useBotLoginEnd } = await import("./BotLogin.js");
 const { BotTaskRoom } = await import("./BotTaskRoom.js");
 const { ChannelJobs } = await import("./JobsButton.js");
+const { useAiBots } = await import("../lib/use-ai-bots.js");
 
 const nothing = () => undefined;
 /** A screen that is open. It is drawn when somebody looks. */
@@ -227,6 +229,25 @@ it("shows that a longer task is over as soon as that is told", async () => {
   await tell({ state: "DONE" });
   expect(look()).not.toContain("Is at work");
   expect(botRuns).toHaveBeenCalledTimes(2);
+});
+
+it("shows what a bot has spent once its longer task is over", async () => {
+  const bots = vi.fn(async () => [bot]);
+  const props = { ...page, api: { bots } as unknown as ChatApi };
+  const look = open(() => {
+    useAiBots(props);
+    return null;
+  });
+  look();
+  await settle();
+  const tell = async (more: Partial<BotTask>) => {
+    now.hear({ kind: "BOT_TASK", botTask: task(more) });
+    await settle();
+  };
+  await tell({});
+  expect(bots).toHaveBeenCalledTimes(1);
+  await tell({ state: "DONE" });
+  expect(bots).toHaveBeenCalledTimes(2);
 });
 
 it("asks for the jobs once, and again only when something is new", async () => {

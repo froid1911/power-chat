@@ -1,6 +1,7 @@
 /** The bots of a chat that an AI answers for, as its administrators see them. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Bot, ChatApi } from "./api.js";
+import { endedIn } from "./bot-tasks.js";
 import { useChat, useChatEvents } from "./chat.js";
 import type { Me } from "./identity.js";
 import { pollWhileSeen } from "./poll.js";
@@ -50,11 +51,7 @@ export function useAiBots({
   }, [load]);
   useEffect(() => () => clearTimeout(timer.current), []);
   useChatEvents((event) => {
-    if (
-      event.kind === "SERVER_UPDATED" ||
-      (event.kind === "BOT_WORK" && event.botWork?.state === "DONE")
-    )
-      loadSoon();
+    if (event.kind === "SERVER_UPDATED" || endedIn(event)) loadSoon();
   });
   // A computer goes on and off without a word.
   const hasComputer = !!bots?.some((bot) => bot.ai?.computer);

@@ -16,6 +16,19 @@ const ENDED = new Set<BotTask["state"]>(["DONE", "FAILED", "STOPPED"]);
 export const isOver = ({ state }: Pick<BotTask, "state">): boolean =>
   ENDED.has(state);
 
+/**
+ * The work of a bot that this says is over, if it does. The end of a task that
+ * has a card is told only as the task's.
+ */
+export const endedIn = ({
+  kind,
+  botWork,
+  botTask,
+}: ChatEvent): { botId: string } | null => {
+  if (kind === "BOT_WORK" && botWork?.state === "DONE") return botWork;
+  return kind === "BOT_TASK" && botTask && isOver(botTask) ? botTask : null;
+};
+
 export class BotTasks extends LiveCards<BotTask> {
   private readonly lists = new Map<string, Tasks>();
 
