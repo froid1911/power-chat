@@ -152,6 +152,37 @@ const CASES: Array<[FailReason, BotProvider, number, object, string]> = [
     "a short limit, in the words of an empty account",
   ],
   [
+    "KEY_LIMIT",
+    "GOOGLE",
+    429,
+    [
+      {
+        error: {
+          code: 429,
+          status: "RESOURCE_EXHAUSTED",
+          message:
+            "You exceeded your current quota, please check your plan and billing details. Please retry in 20s.",
+          details: [
+            {
+              "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+              violations: [
+                {
+                  quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+                  quotaValue: "50",
+                },
+              ],
+            },
+            {
+              "@type": "type.googleapis.com/google.rpc.RetryInfo",
+              retryDelay: "20s",
+            },
+          ],
+        },
+      },
+    ],
+    "the same words, once the day is used up",
+  ],
+  [
     "NO_CREDIT",
     "GOOGLE",
     429,
@@ -372,6 +403,17 @@ describe("why it didn't work", () => {
     expect(troubleOf("OPENROUTER", 403, body).retryAt).toBe(
       "2027-01-01T00:00:00.000Z",
     );
+  });
+
+  it("waits as long as Google says, in its details or in its words", () => {
+    const waits = (error: object, headers?: Headers) =>
+      troubleOf("GOOGLE", 429, [{ error }], headers).waitMs;
+    const message = "You exceeded your quota. Please retry in 20.5s.";
+    expect(waits({ message })).toBe(20_500);
+    expect(waits({ message: "Please retry in 845.3ms." })).toBe(846);
+    expect(waits({ message, details: [{ retryDelay: "21s" }] })).toBe(21_000);
+    expect(waits({ message }, new Headers({ "retry-after": "5" }))).toBe(5000);
+    expect(waits({ message: "Slow down." })).toBeNull();
   });
 
   it("only what may pass is tried again", () => {

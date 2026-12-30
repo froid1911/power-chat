@@ -81,6 +81,16 @@ function askedWait(headers: Headers | null): number | null {
   return Number.isNaN(at) ? null : Math.max(0, at - Date.now());
 }
 
+/** The same where a service says it in its answer, as Google does. */
+function toldWait({ message, details }: ReturnType<typeof said>) {
+  const delay = details.map((detail) => asText(detail?.retryDelay)).join("");
+  const found =
+    /^([\d.]+)(s)$/.exec(delay) ?? /retry in ([\d.]+)(m?s)\b/.exec(message);
+  if (!found) return null;
+  const wait = Math.ceil(Number(found[1]) * (found[2] === "s" ? 1000 : 1));
+  return Number.isFinite(wait) ? wait : null;
+}
+
 /** OpenRouter says in milliseconds when its own limits begin afresh. */
 function resetAt(headers: Headers | null): number | null {
   const at = Number(headers?.get("x-ratelimit-reset") ?? Number.NaN);
@@ -96,9 +106,11 @@ function said(body: unknown) {
   const whole = asObject(Array.isArray(body) ? body[0] : body);
   const error = asObject(whole?.error);
   const more = asObject(error?.metadata) ?? {};
+  const details = asList(error?.details).map(asObject);
   return {
     message: asText(error?.message) || asText(whole?.error),
     more,
+    details,
     /** Every short name for the fault. The numbers among them are left out. */
     names: [
       whole?.code,
@@ -108,7 +120,7 @@ function said(body: unknown) {
       error?.status,
       more.error_type,
       more.reason,
-      ...asList(error?.details).map((detail) => asObject(detail)?.reason),
+      ...details.map((detail) => detail?.reason),
     ]
       .map(asText)
       .join(" ")
@@ -124,6 +136,8 @@ const KEY_WRONG =
 // Google says "check your plan and billing details" at any short limit, too.
 const NO_MONEY =
   /insufficient.?(quota|credit|fund|balance)|credit balance|billing(?! details)|payment_required|(no|any|out of) credits|used all available credits/;
+/** Google's names for limits that a few minutes don't help with. */
+const OF_A_DAY = /PerDay|Daily/;
 const REFUSED =
   /content_policy|content_filter|refusal|moderation|safety|flagged|usage policy|request blocked/;
 
@@ -169,7 +183,8 @@ function refusalOf(
   body: unknown,
   headers: Headers | null,
 ): Trouble {
-  const { message, more, names, code } = said(body);
+  const told = said(body);
+  const { message, more, details, names, code } = told;
   const words = `${names} ${message.toLowerCase()}`;
   const make = (
     reason: FailReason,
@@ -201,8 +216,15 @@ function refusalOf(
   if (kind === 402 || NO_MONEY.test(words)) return make("NO_CREDIT");
   if (kind === 401) return make("KEY_REFUSED");
   if (kind === 429) {
+    const limits = details.flatMap((detail) => asList(detail?.violations));
+    if (limits.some((one) => OF_A_DAY.test(asText(asObject(one)?.quotaId)))) {
+      return make("KEY_LIMIT", {
+        message: `The daily limit of the ${SERVICES[provider].name} account is used up.`,
+      });
+    }
     const resets = resetAt(headers);
-    const wait = waitMs ?? (resets === null ? null : resets - Date.now());
+    const wait =
+      waitMs ?? (resets === null ? toldWait(told) : resets - Date.now());
     return make("BUSY", {
       again: headers?.get("x-should-retry") !== "false",
       waitMs: wait,
