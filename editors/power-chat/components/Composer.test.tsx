@@ -264,3 +264,20 @@ describe("a message whose files are still on their way up", () => {
     }
   });
 });
+
+it("leaves Enter to a keyboard that puts words together, also in Safari", () => {
+  const box = open({
+    members: [{ id: "0x2", name: "Tom", avatarColor: "#fff", roleIds: [] }],
+  });
+  const press = (nativeEvent: object) =>
+    box.field().props.onKeyDown({
+      ...{ key: "Enter", shiftKey: false, nativeEvent },
+      preventDefault: () => undefined,
+    });
+  box.paste("Hi @To");
+  press({ isComposing: false, keyCode: 229 });
+  expect(box.field().props.value).toBe("Hi @To");
+  press({ isComposing: false, keyCode: 13 });
+  expect(box.field().props.value).toContain("@Tom");
+  expect(onSend).not.toHaveBeenCalled();
+});

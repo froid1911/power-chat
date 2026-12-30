@@ -49,9 +49,9 @@ function edit(props: object) {
         nativeEvent: {},
       });
     },
-    press: async (key: string, isComposing = false) => {
+    press: async (key: string, isComposing = false, keyCode = 0) => {
       (area().onKeyDown as Call)({
-        ...{ key, nativeEvent: { isComposing } },
+        ...{ key, nativeEvent: { isComposing, keyCode } },
         preventDefault: () => undefined,
       });
       await rest();
@@ -95,6 +95,8 @@ describe("the field in which a message is changed", () => {
     const onClose = vi.fn();
     const field = edit({ content: "Hello", onSave: vi.fn(), onClose });
     await field.press("Escape", true);
+    // As Safari on a Mac says it.
+    await field.press("Escape", false, 229);
     expect(onClose).not.toHaveBeenCalled();
     await field.press("Escape");
     expect(onClose).toHaveBeenCalledOnce();

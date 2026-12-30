@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { isHandheld } from "../lib/active.js";
-import { isSendKey } from "../lib/enter.js";
+import { isForWord, isSendKey } from "../lib/enter.js";
 import { useEmoticons } from "../lib/use-emoticons.js";
 import { GhostButton, PrimaryButton } from "./ui.js";
 
@@ -57,7 +57,7 @@ export function MessageEditor({
             void save();
           }
           // While a keyboard puts words together, it only drops those.
-          if (e.key === "Escape" && !e.nativeEvent.isComposing) onClose();
+          if (e.key === "Escape" && !isForWord(e)) onClose();
         }}
         // For browsers that don't size a field by its content.
         rows={Math.min(8, draft.split("\n").length)}
