@@ -1255,6 +1255,7 @@ export class Engine {
         // What came in from outside has a limit of its own.
         job.scene?.held?.event?.left ?? Infinity,
       );
+      job.later = 0;
       if (left <= 0) return null;
       let inHand = 0;
       let ofTasks = 0;
@@ -1271,9 +1272,9 @@ export class Engine {
         ? row.task_limit
         : Math.max(LEAST_CAP, Math.floor(row.daily_limit / 4));
       // What it has spent already is in what is left, once it is noted.
-      const money = Math.floor(
-        Math.min(left - inHand - (cost - job.noted), cap - cost),
-      );
+      const alone = left - (cost - job.noted);
+      const money = Math.floor(Math.min(alone - inHand, cap - cost));
+      job.later = Math.max(0, Math.floor(Math.min(alone, cap - cost)));
       if (money <= 0) return inHand > 0 && cap > cost ? 0 : null;
       job.held = cost + (job.task ? Math.min(money, TASK_SLICE) : money);
       return money;
@@ -1289,13 +1290,15 @@ export class Engine {
     }
     const now = (await botById(await this.deps.db(), row.id)) ?? row;
     const left = (await this.hold(now, job)) ?? 0;
-    job.money = job.row.cost - job.before + left;
+    const spent = job.row.cost - job.before;
+    job.money = spent + left;
     const most = now.task_minutes * 60_000;
     const upTo = most - Math.min(SPARE_MS, most / 5);
     const isLate = workedMs(task, this.deps.now()) >= upTo;
     return {
       maxSteps: isLate ? 0 : MOST_TASK_STEPS - job.earlier.steps,
       maxCostUsd: inDollars(job.money - job.ofPictures) / OVER,
+      laterCostUsd: inDollars(spent + job.later - job.ofPictures) / OVER,
     };
   }
 
@@ -1962,7 +1965,8 @@ export class Engine {
       return this.giveUp(job, SORRY_AT_ALL, "The AI gave no answer.");
     }
     const names = kept.map(({ fileName }) => fileName);
-    const written = await this.written(job, result.text, turn.files, names);
+    const { text, note } = result;
+    const written = await this.written(job, text, turn.files, names, note);
     const stored: StoredFile[] = [];
     for (const file of written.files) {
       stored.push(await this.deps.store(job.row.place_id, file));
@@ -2184,6 +2188,7 @@ export class Engine {
     made: readonly MadeFile[],
     /** BESIDE the answer, or names of files that go along with it. */
     taken: "BESIDE" | readonly string[] = [],
+    note = "",
   ): Promise<{ content: string; files: MadeFile[] }> {
     const { scene, turn } = job;
     if (!turn) throw new Error("Nothing was read for this");
@@ -2213,6 +2218,7 @@ export class Engine {
       },
       named,
       ends: [
+        note,
         taken === "BESIDE" ? "" : turn.links,
         taken !== "BESIDE" &&
         door.keptBack &&

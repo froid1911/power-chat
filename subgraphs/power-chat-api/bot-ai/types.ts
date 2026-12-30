@@ -82,7 +82,12 @@ export interface AskState {
 }
 
 /** What the work may take, counted from the beginning of this `askBot`. */
-export type AskLimits = { maxSteps: number; maxCostUsd: number };
+export type AskLimits = {
+  maxSteps: number;
+  maxCostUsd: number;
+  /** The same once others are done, if they need nothing of what they hold. */
+  laterCostUsd?: number;
+};
 
 /**
  * STEP: before another request. END: the answer is there, and is given if
@@ -130,6 +135,8 @@ export type AskResult = {
   | {
       ok: true;
       text: string;
+      /** For people, under the text, however much of that is shown. */
+      note?: string;
       endedBy: "ANSWER" | "TOOL" | "STEPS" | "COST" | "PAUSE";
     }
   | Failure

@@ -75,6 +75,8 @@ export type Job = {
   noted: number;
   /** What this talk with the AI may cost. */
   money: number;
+  /** What it could still take if others needed nothing of what they hold. */
+  later: number;
   /** There is money, but others have it in hand. */
   needsMoney: boolean;
   /** Its computer went off: it waits until that is back. */
@@ -121,6 +123,7 @@ export const jobOf = (row: BotRunRow, now: number): Job => ({
   held: 0,
   noted: row.cost,
   money: 0,
+  later: 0,
   needsMoney: false,
   needsComputer: false,
   awaySince: null,

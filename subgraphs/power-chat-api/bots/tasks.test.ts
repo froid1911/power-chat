@@ -540,6 +540,43 @@ describe("what a task may take", () => {
     await w.bots.settled();
   });
 
+  it("knows what is free once a quick question is done", async () => {
+    const [slow, quick] = [gate(), gate()];
+    const seen: number[] = [];
+    const look = async (o: Asked) => {
+      const limits = await o.limits?.();
+      seen.push((limits?.maxCostUsd ?? 0) * 1.25);
+      seen.push((limits?.laterCostUsd ?? 0) * 1.25);
+    };
+    const w = await begun(
+      [START_TASK, slow.move, quick.move, look, "Slow", "Quick"],
+      { settings: { dailyLimitUsd: 0.3 } },
+    );
+    await slow.reached;
+    w.post("general-id", "dan", "@Fred quickly");
+    await quick.reached;
+    slow.open();
+    await expect.poll(() => seen).toHaveLength(2);
+    expect(seen[0]).toBeLessThan(0.2);
+    expect(seen[1]).toBeCloseTo(0.3);
+    quick.open();
+    await w.bots.settled();
+    expect(w.warnings).toEqual([]);
+  });
+
+  it("says under a long answer that something isn't in it", async () => {
+    const note = "What was added last isn't in this.";
+    const long = "A line of the answer.\n\n".repeat(400);
+    const w = await begun([
+      START_TASK,
+      () => ({ ...said(long), note }) as AskResult,
+    ]);
+    await w.bots.settled();
+    const { content } = w.posts.at(-1) ?? { content: "" };
+    expect(content).toContain("*The whole answer is in the file.*");
+    expect(content).toContain(note);
+  });
+
   it("ends with what it has when the money is gone in the middle", async () => {
     const note: Move = ["note", { text: "Tom offers 4 euros" }];
     const w = await begun([

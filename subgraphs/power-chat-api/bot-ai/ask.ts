@@ -67,7 +67,12 @@ const NOT_YET =
   "Not done: the work pauses here. If it is still needed, do it when you go on.";
 
 /** For people, under an answer that was there already. */
-const NOT_IN_IT = "What was added last isn't in this: the money is used up.";
+const NOT_IN_IT =
+  "What was added last isn't in this: there was no money left for it.";
+
+/** So long it waits for money that others have in hand. */
+const MONEY_WAIT_MS = 60_000;
+const MONEY_LOOK_MS = 2_000;
 
 class Stopped extends Error {}
 
@@ -138,6 +143,7 @@ const whyStopped = (signal: AbortSignal) =>
 type Answer = {
   ok: true;
   text: string;
+  note?: string;
   endedBy: "ANSWER" | "TOOL" | "STEPS" | "COST" | "PAUSE";
 };
 type Ending = Answer | Trouble;
@@ -158,6 +164,7 @@ class Work {
   private whole = 0;
   private maxSteps: number;
   private maxCostUsd: number;
+  private laterCostUsd = 0;
   private readonly gone = new AbortController();
   /** The request under way, whose cost nobody has told yet. */
   private open: { body: string; reader: Reader } | null = null;
@@ -194,9 +201,10 @@ class Work {
 
   private async lookAtLimits(): Promise<void> {
     if (!this.o.limits) return;
-    const { maxSteps, maxCostUsd } = await this.orStop(this.o.limits());
-    this.maxSteps = maxSteps;
-    this.maxCostUsd = maxCostUsd;
+    const limits = await this.orStop(this.o.limits());
+    this.maxSteps = limits.maxSteps;
+    this.maxCostUsd = limits.maxCostUsd;
+    this.laterCostUsd = limits.laterCostUsd ?? 0;
   }
 
   /** What was said meanwhile, as a message. */
@@ -265,14 +273,14 @@ class Work {
       if (last !== null || said.calls.length === 0) {
         if (text !== "") {
           if (last !== null) return { ok: true, text, endedBy: last };
-          await this.lookAtLimits();
-          const left = this.left(this.lastCostUsd);
-          const more = await this.meanwhile(left === "NONE" ? "LAST" : "END");
+          const more = await this.meanwhile("END");
           if (more.length === 0) return { ok: true, text, endedBy: "ANSWER" };
+          const left = await this.money(this.lastCostUsd);
           if (left === "NONE") {
+            // Nobody adds anything from here on that would go unheard.
+            await this.meanwhile("LAST");
             // Better than to lose an answer that is paid for.
-            const all = `${text}\n\n${NOT_IN_IT}`;
-            return { ok: true, text: all, endedBy: "COST" };
+            return { ok: true, text, note: NOT_IN_IT, endedBy: "COST" };
           }
           messages.push(...said.back, ...more);
           if (left === "ONE") {
@@ -292,8 +300,7 @@ class Work {
           const refused = said.calls.map((call) => ({ call, text: why }));
           messages.push(...said.back, ...format.results(refused));
         }
-        await this.lookAtLimits();
-        const left = this.left(this.lastCostUsd);
+        const left = await this.money(this.lastCostUsd);
         if (left === "NONE") return this.tooDear();
         nudge = this.nudge(last ?? "STEPS", last === null);
         if (left === "ONE") last ??= "COST";
@@ -317,8 +324,7 @@ class Work {
       }
       this.whole = messages.length;
       if (used.pauses) return { ok: true, text: "", endedBy: "PAUSE" };
-      await this.lookAtLimits();
-      const left = this.left(this.next(used));
+      const left = await this.money(this.next(used));
       if (left === "NONE") return this.tooDear();
       if (left === "ONE") {
         last = "COST";
@@ -337,9 +343,21 @@ class Work {
   }
 
   /** For how many more requests there is money, if the next one costs this. */
-  private left(next: number): "NONE" | "ONE" | "MORE" {
-    if (this.cost.usd + next > this.maxCostUsd * OVER) return "NONE";
-    return this.cost.usd + 2 * next > this.maxCostUsd ? "ONE" : "MORE";
+  private left(next: number, most: number): "NONE" | "ONE" | "MORE" {
+    if (this.cost.usd + next > most * OVER) return "NONE";
+    return this.cost.usd + 2 * next > most ? "ONE" : "MORE";
+  }
+
+  /** The same by the limits as they are now, or as they are in a moment. */
+  private async money(next: number): Promise<"NONE" | "ONE" | "MORE"> {
+    const until = Date.now() + MONEY_WAIT_MS;
+    for (;;) {
+      await this.lookAtLimits();
+      const left = this.left(next, this.maxCostUsd);
+      const comes = this.left(next, this.laterCostUsd) !== "NONE";
+      if (left !== "NONE" || !comes || Date.now() >= until) return left;
+      await this.pause(MONEY_LOOK_MS);
+    }
   }
 
   /** What another request will cost: like the last, and what is new. */
@@ -411,13 +429,17 @@ class Work {
       ) {
         return got;
       }
-      await this.orStop(
-        new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, wait);
-          this.gone.signal.addEventListener("abort", () => clearTimeout(timer));
-        }),
-      );
+      await this.pause(wait);
     }
+  }
+
+  private pause(ms: number): Promise<void> {
+    return this.orStop(
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        this.gone.signal.addEventListener("abort", () => clearTimeout(timer));
+      }),
+    );
   }
 
   /** The longest answer there is money for. */

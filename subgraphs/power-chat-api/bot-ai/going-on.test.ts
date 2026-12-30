@@ -1,5 +1,5 @@
 /** Longer work: pauses, words from people on the way, and limits that change. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { askBot } from "./ask.js";
 import { refuses, says, standIn, stream, usage, wants } from "./stand-in.js";
 import type { AskOptions, Between, BotProvider, BotTool } from "./types.js";
@@ -195,10 +195,11 @@ describe("words that come when the answer is there", () => {
     const { result, when, sent } = await late(0.1);
     expect(sent).toHaveLength(1);
     // Nobody can add anything that would go unheard, too.
-    expect(when).toEqual(["STEP", "LAST"]);
+    expect(when).toEqual(["STEP", "END", "LAST"]);
     expect(result).toMatchObject({
       ok: true,
-      text: "Dollars.\n\nWhat was added last isn't in this: the money is used up.",
+      text: "Dollars.",
+      note: "What was added last isn't in this: there was no money left for it.",
       endedBy: "COST",
     });
   });
@@ -215,6 +216,66 @@ describe("words that come when the answer is there", () => {
     const between = () => Promise.resolve(null);
     const result = await ask({ fetch, between, maxCostUsd: 0.1 });
     expect(result).toMatchObject({ text: "Dollars.", endedBy: "ANSWER" });
+  });
+});
+
+describe("money that others have in hand", () => {
+  /** It is free again when the limits are looked at for the so-manieth time. */
+  const held = (freeAt: number) => {
+    let looks = 0;
+    return () => {
+      const maxCostUsd = ++looks === 1 || looks >= freeAt ? 1 : 0.02;
+      return Promise.resolve({ maxSteps: 60, maxCostUsd, laterCostUsd: 1 });
+    };
+  };
+  const soon = async <T>(work: Promise<T>) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      let isOver = false;
+      void work.finally(() => (isOver = true));
+      while (!isOver) await vi.advanceTimersByTimeAsync(500);
+      return await work;
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+  const late = () => {
+    let times = 0;
+    return () => Promise.resolve(++times === 2 ? "Dan adds: in euros" : null);
+  };
+
+  it("is waited for when somebody adds something at the end", async () => {
+    const { fetch } = standIn(says("Dollars.", 0.1), says("Euros."));
+    const work = ask({ fetch, between: late(), limits: held(4) });
+    expect(await soon(work)).toMatchObject({ text: "Euros." });
+  });
+
+  it("isn't waited for without end: the answer comes with a note", async () => {
+    const { fetch } = standIn(says("Dollars.", 0.1));
+    const work = ask({ fetch, between: late(), limits: held(Infinity) });
+    expect(await soon(work)).toMatchObject({
+      text: "Dollars.",
+      note: expect.stringContaining("added last") as string,
+    });
+  });
+
+  it("doesn't keep an answer back that nobody added to", async () => {
+    const { fetch } = standIn(says("Dollars.", 0.1));
+    const result = await ask({
+      fetch,
+      between: () => Promise.resolve(null),
+      limits: held(Infinity),
+    });
+    expect(result).toMatchObject({ text: "Dollars.", endedBy: "ANSWER" });
+  });
+
+  it.each([
+    ["an empty answer", () => says("", 0.1)],
+    ["a tool", () => wants([["read", "{}"]], 0.1)],
+  ])("is waited for after %s", async (_, first) => {
+    const { fetch } = standIn(first(), says("There it is."));
+    const work = ask({ fetch, limits: held(4) });
+    expect(await soon(work)).toMatchObject({ text: "There it is." });
   });
 });
 
