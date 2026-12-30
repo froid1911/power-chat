@@ -183,6 +183,17 @@ describe("a message whose text is cleared", () => {
     const shown = message({ attachments: [{ id: "f1" } as Attachment] });
     expect(await clear(shown)).toHaveBeenCalledWith(shown, "");
   });
+  it("says nothing of a change where no text is left", () => {
+    const said = (more: Partial<ChatMessage>) =>
+      show(message({ editedAt: "2026-12-26T10:05:00.000Z", ...more }))
+        .view.now()
+        .some(({ props }) => props.children === "(edited)");
+    const attachments = [{ id: "f1" } as Attachment];
+    expect(said({ attachments })).toBe(true);
+    expect(said({ attachments, content: "" })).toBe(false);
+    // Else there would be nothing at all.
+    expect(said({ content: "" })).toBe(true);
+  });
   it("stays as it was without files", async () => {
     expect(await clear(message())).not.toHaveBeenCalled();
   });

@@ -502,7 +502,8 @@ export const MessageItem = memo(function MessageItem({
               </div>
             }
           />
-        ) : message.content || message.editedAt ? (
+        ) : message.content ||
+          (message.editedAt && message.attachments.length === 0) ? (
           foldable ? (
             <BotMessage
               id={foldId}
