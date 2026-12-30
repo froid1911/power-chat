@@ -121,7 +121,7 @@ export class MessageChanges {
     if (
       message.authorId === actor
         ? !atLeast(level, "READ") && !moderates
-        : !moderates
+        : !moderates || !atLeast(level, "READ")
     ) {
       throw new ForbiddenError("to delete this message");
     }
