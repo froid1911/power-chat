@@ -16,7 +16,13 @@ import { ChatApi, type Unread, useGraphqlBase } from "./api.js";
 import { isBanned } from "./bans.js";
 import { useIncomingCalls } from "./call-card.js";
 import { AVATAR_COLORS, useMe } from "./identity.js";
-import { createOwnReads, noNotices, type Notices, notices } from "./notices.js";
+import {
+  createMarks,
+  createOwnReads,
+  noNotices,
+  type Notices,
+  notices,
+} from "./notices.js";
 import { picturesAt } from "./pictures.js";
 import { pollWhileSeen } from "./poll.js";
 import { channelTag } from "./push.js";
@@ -75,6 +81,7 @@ export function createUnreadStore(
 ) {
   const entries = new Map<string, Entry>();
   const ownReads = createOwnReads();
+  const marks = createMarks();
 
   const emit = (entry: Entry) => {
     for (const listener of entry.listeners) listener();
@@ -88,6 +95,7 @@ export function createUnreadStore(
     entry.asking = true;
     entry.again = false;
     const version = entry.version;
+    const place = marks.ask();
     notices
       .askTidily(
         () => entry.source.unread(entry.serverId),
@@ -100,7 +108,16 @@ export function createUnreadStore(
       .then((value) => {
         // Changed here since the question was asked: the next answer counts.
         if (entry.version !== version) return;
-        entry.value = value;
+        // Where the server may not know yet what was read, the count here
+        // stands: it has what came after.
+        const here = entry.value?.channels;
+        entry.value = value.channels
+          .filter(({ channelId }) => marks.isNewerThan(place, channelId))
+          .reduce((all, { channelId }) => {
+            const known = here?.find((c) => c.channelId === channelId);
+            const { unread = 0, mentions = 0 } = known ?? {};
+            return withChannel(all, channelId, () => ({ unread, mentions }));
+          }, value);
         emit(entry);
       })
       .catch((error: unknown) => {
@@ -216,8 +233,9 @@ export function createUnreadStore(
       }
       ownReads.note(channelId);
       void notices.takeDown(channelTag(serverId, channelId));
-      void source
-        .markRead(serverId, channelId, at)
+      const sent = source.markRead(serverId, channelId, at);
+      marks.note(channelId, sent);
+      void sent
         .then(() => {
           if (entry) ask(entry);
         })

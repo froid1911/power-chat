@@ -272,6 +272,84 @@ describe("the list", () => {
     expect(store.calls(api)).toEqual([]);
   });
 
+  it("stays read when a list that was asked for before the server knew says otherwise", async () => {
+    const { store, api, source, answerWith, ids } = setUp();
+    answerWith([talk("a", { unread: 2 })]);
+    store.watch(api, vi.fn());
+    await settle();
+    let known = (_: boolean): void => undefined;
+    source.markRead.mockReturnValueOnce(new Promise((done) => (known = done)));
+    store.markRead(api, "a");
+    // The app opens: it asks for the list again, and the answer is quicker.
+    void store.refresh(api);
+    await settle();
+    expect(ids()).toEqual(["a:0"]);
+    // Something new came while the server heard of it: that one counts.
+    answerWith([talk("a", { unread: 1 })]);
+    known(true);
+    await settle(300);
+    expect(ids()).toEqual(["a:1"]);
+  });
+
+  it("keeps counting what came after the mark, whatever an older list says", async () => {
+    const { store, api, source, emit, answerWith, ids } = setUp();
+    answerWith([talk("a", { unread: 2 })]);
+    store.watch(api, vi.fn());
+    await settle();
+    source.markRead.mockReturnValueOnce(new Promise(() => undefined));
+    store.markRead(api, "a", "2026-12-22T10:30:00.000Z");
+    emit(message("a", "ann"));
+    answerWith([talk("a", { unread: 3 })]);
+    void store.refresh(api);
+    await settle();
+    expect(ids()).toEqual(["a:1"]);
+  });
+
+  it("asks again where a mark leaves something further down", async () => {
+    const { store, api, source, answerWith, ids } = setUp();
+    const lastMessageAt = "2026-12-22T11:00:00.000Z";
+    answerWith([talk("a", { unread: 3, lastMessageAt })]);
+    store.watch(api, vi.fn());
+    await settle();
+    answerWith([talk("a", { unread: 1, lastMessageAt })]);
+    store.markRead(api, "a", "2026-12-22T10:30:00.000Z");
+    await settle(300);
+    expect(ids()).toEqual(["a:1"]);
+    // Up to the last one there is nothing to ask.
+    const asked = source.talks.mock.calls.length;
+    store.markRead(api, "a", lastMessageAt);
+    await settle(300);
+    expect(ids()).toEqual(["a:0"]);
+    expect(source.talks).toHaveBeenCalledTimes(asked);
+  });
+
+  it("asks again where a mark overtook the list that was on its way", async () => {
+    const { store, api, source, answerWith, ids } = setUp();
+    answerWith([talk("a", { unread: 1 }), talk("b")]);
+    store.watch(api, vi.fn());
+    await settle();
+    answerWith([talk("a"), talk("b", { unread: 1 })]);
+    void store.refresh(api);
+    store.markRead(api, "a");
+    await settle(300);
+    expect(ids()).toEqual(["a:0", "b:1"]);
+    expect(source.talks).toHaveBeenCalledTimes(3);
+  });
+
+  it("counts again what the server never heard was read", async () => {
+    const { store, api, source, answerWith, ids } = setUp();
+    answerWith([talk("a", { unread: 2 })]);
+    store.watch(api, vi.fn());
+    await settle();
+    source.markRead.mockRejectedValueOnce(new Error("offline"));
+    store.markRead(api, "a");
+    expect(ids()).toEqual(["a:0"]);
+    await settle();
+    void store.refresh(api);
+    await settle();
+    expect(ids()).toEqual(["a:2"]);
+  });
+
   it("isn't undone by an answer that was on its way", async () => {
     const { store, api, source, emit, ids } = setUp();
     store.watch(api, () => undefined);

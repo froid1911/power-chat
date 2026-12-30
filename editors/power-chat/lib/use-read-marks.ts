@@ -41,7 +41,9 @@ export function newestShown(
 /**
  * Marks what is open as read up to the newest message on the screen, and never
  * just "now": the server may handle a mark seconds later, and what came
- * meanwhile was seen by nobody.
+ * meanwhile was seen by nobody. A mark can get lost with the connection, and a
+ * message can come without word of it: while something is counted, it marks
+ * again and asks for what is missing.
  *
  * Gives back what to call with what shows, and with each new message: `read`
  * says whether that one counts as read, since it shows to someone.
@@ -73,7 +75,9 @@ export function useReadMarks({
   const isMarked = (id: string, upTo: string) =>
     marked.current.id === id && upTo <= marked.current.upTo;
   const mark = useCallback(
-    (id: string, upTo: string) => {
+    (id: string, shown: string) => {
+      // Never back: the one before may have got lost, and said more.
+      const upTo = isMarked(id, shown) ? marked.current.upTo : shown;
       marked.current = { id, upTo, at: Date.now() };
       markRead(id, upTo);
     },
@@ -113,17 +117,24 @@ export function useReadMarks({
   );
   useEffect(() => {
     const now = screen.current;
-    if (active && now?.upTo && now.id === openId) mark(now.id, now.upTo);
+    if (!active || !now?.upTo || now.id !== openId) return;
+    // Marked a moment ago, maybe by `onShown` as they came back.
+    const isFresh = Date.now() < marked.current.at + AGAIN_MS;
+    if (!isFresh || !isMarked(now.id, now.upTo)) mark(now.id, now.upTo);
   }, [openId, active, mark]);
 
   useEffect(() => {
-    if (!hasNews || !active) return;
+    if (!openId || !hasNews || !active) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const again = () => {
       const now = screen.current;
-      // Further up, or with nothing loaded, what waits hasn't been seen.
-      if (!now?.atEnd || now.id !== openId) return;
-      // All that shows is marked: something is missing here, or it is from a
-      // clock that is ahead.
+      // Further up, or with nothing loaded, what waits hasn't been seen yet.
+      if (!now?.atEnd || now.id !== openId) {
+        timer = setTimeout(again, AGAIN_MS);
+        return;
+      }
+      // All that shows is marked: the mark got lost, something is missing
+      // here, or it is from a clock that is ahead.
       if (!now.upTo || isMarked(now.id, now.upTo)) {
         now.refresh().catch(() => undefined);
       }
@@ -131,8 +142,8 @@ export function useReadMarks({
     };
     // Where it stays unread all the same, asking at once would never end.
     const wait = marked.current.at + AGAIN_MS - Date.now();
-    if (wait <= 0) return again();
-    const timer = setTimeout(again, wait);
+    if (wait <= 0) again();
+    else timer = setTimeout(again, wait);
     return () => clearTimeout(timer);
   }, [openId, hasNews, active, mark]);
 
@@ -140,10 +151,12 @@ export function useReadMarks({
     (id: string, upTo: string): boolean => {
       if (!active || id !== openId) return false;
       if (screen.current?.id !== id || !screen.current.atEnd) return false;
-      markSoon(id, upTo);
+      // Counted already, so it is marked even where a later one was before it.
+      if (soonMs === 0) mark(id, upTo);
+      else markSoon(id, upTo);
       return true;
     },
-    [active, openId, markSoon],
+    [active, openId, mark, markSoon, soonMs],
   );
   return { onShown, read };
 }

@@ -8,7 +8,13 @@ import { isBanned } from "./bans.js";
 import { isBot } from "./bot-ids.js";
 import { callTag } from "./call-note.js";
 import type { Channel, ServerState } from "./server.js";
-import { createOwnReads, noNotices, type Notices, notices } from "./notices.js";
+import {
+  createMarks,
+  createOwnReads,
+  noNotices,
+  type Notices,
+  notices,
+} from "./notices.js";
 import { pollWhileSeen } from "./poll.js";
 import { channelTag } from "./push.js";
 
@@ -68,6 +74,7 @@ export function createTalkStore(
   notices: Notices = noNotices,
 ) {
   const ownReads = createOwnReads();
+  const marks = createMarks();
   const entries = new Map<string, Entry>();
   const told = (entry: Entry) => {
     for (const listener of entry.listeners) listener();
@@ -82,6 +89,7 @@ export function createTalkStore(
   const load = async (entry: Entry): Promise<void> => {
     const nth = ++entry.asked;
     const { version } = entry;
+    const place = marks.ask();
     const askedAt = Date.now();
     entry.askedAt = askedAt;
     // Better no word of it than one that stays.
@@ -102,7 +110,14 @@ export function createTalkStore(
       if (!talks || version !== entry.version) return;
       entry.answered = nth;
       entry.listedAt = askedAt;
-      entry.talks = talks;
+      // Where the server may not know yet what was read, the count here stands:
+      // it has what came after.
+      const here = new Map(entry.talks?.map((t) => [t.id, t.unread]));
+      entry.talks = talks.map((t) =>
+        marks.isNewerThan(place, t.id)
+          ? { ...t, unread: here.get(t.id) ?? 0 }
+          : t,
+      );
       told(entry);
     };
     await new Promise<void>((shown) => {
@@ -314,7 +329,16 @@ export function createTalkStore(
       }
       ownReads.note(id);
       for (const tag of tagsOf(entry, id)) void notices.takeDown(tag);
-      void source.markRead(id, id, at).catch(() => undefined);
+      const sent = source.markRead(id, id, at);
+      marks.note(id, sent);
+      // What came in the meantime counts all the same, and so does what is
+      // further down than the mark.
+      const { answered } = entry;
+      const isPart = !!talk?.unread && !!at && at < (talk.lastMessageAt ?? "");
+      void sent.then(
+        () => (isPart || entry.asked !== answered) && loadSoon(entry),
+        () => undefined,
+      );
     },
   };
 }

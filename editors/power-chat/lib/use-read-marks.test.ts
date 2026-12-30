@@ -103,6 +103,85 @@ it("asks for what is counted but doesn't show, without end to neither", () => {
   expect(refresh).toHaveBeenCalledTimes(1);
 });
 
+it("marks it again where the first mark got lost", () => {
+  for (const soonMs of [1_500, 0]) {
+    const { shows, change, markRead } = reader({ soonMs });
+    shows(at(1));
+    vi.advanceTimersByTime(30_000);
+    change({ hasNews: true });
+    expect(markRead.mock.calls).toEqual([
+      ["a", at(1)],
+      ["a", at(1)],
+    ]);
+  }
+});
+
+it("leaves five seconds between two marks for the same count", () => {
+  const { shows, change, markRead } = reader();
+  shows(at(1));
+  vi.advanceTimersByTime(1_000);
+  change({ hasNews: true });
+  // They look away and back.
+  change({ active: false });
+  change({ active: true });
+  vi.advanceTimersByTime(3_999);
+  expect(markRead).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(1);
+  expect(markRead).toHaveBeenCalledTimes(2);
+});
+
+it("marks nothing while nobody uses the window", () => {
+  const { shows, change, markRead } = reader({ soonMs: 0 });
+  change({ active: false, hasNews: true });
+  shows(at(1));
+  vi.advanceTimersByTime(60_000);
+  expect(markRead).not.toHaveBeenCalled();
+  // Back: the view says again what it shows, and that is one mark.
+  change({ active: true });
+  shows(at(1));
+  expect(markRead.mock.calls).toEqual([["a", at(1)]]);
+});
+
+it("marks nothing where nothing is open", () => {
+  const { shows, read, markRead, refresh } = reader({ openId: null });
+  shows(at(1));
+  read("a", at(2));
+  vi.advanceTimersByTime(60_000);
+  expect(markRead).not.toHaveBeenCalled();
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+it("sends a lost mark again once they are back from further up", () => {
+  const { shows, change, markRead } = reader();
+  shows(at(5));
+  shows(at(1), { atEnd: false });
+  change({ hasNews: true });
+  vi.advanceTimersByTime(20_000);
+  expect(markRead).toHaveBeenCalledTimes(1);
+  shows(at(5));
+  vi.advanceTimersByTime(5_000);
+  expect(markRead.mock.calls).toEqual([
+    ["a", at(5)],
+    ["a", at(5)],
+  ]);
+});
+
+it("never goes back behind what was marked already", () => {
+  const { shows, read, change, markRead } = reader({ soonMs: 0 });
+  shows(at(5));
+  // Written earlier, and told of late: the list has counted it.
+  expect(read("a", at(4))).toBe(true);
+  shows(at(1), { atEnd: false });
+  vi.advanceTimersByTime(10_000);
+  change({ active: false });
+  change({ active: true });
+  expect(markRead.mock.calls.map(([, upTo]) => upTo)).toEqual([
+    at(5),
+    at(5),
+    at(5),
+  ]);
+});
+
 it("lets what is further down wait while someone reads further up", () => {
   const { shows, change, refresh, markRead } = reader();
   shows(at(1), { atEnd: false });
