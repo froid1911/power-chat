@@ -129,3 +129,50 @@ it("saves it once more when the browser allows them again", async () => {
   expect(device.renew).toHaveBeenCalledTimes(2);
   stop();
 });
+
+it("goes on when the browser's push service never answers", async () => {
+  const { device, keeper } = setUp();
+  device.endpoint.mockResolvedValue(null);
+  let answer = () => {};
+  device.renew.mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+  device.renew.mockReturnValueOnce(new Promise(() => {}));
+  const stop = keeper.watch(api, target);
+  // A slow one is waited for.
+  await vi.advanceTimersByTimeAsync(100_000);
+  expect(device.renew).toHaveBeenCalledTimes(1);
+  expect(keeper.problem(api, target)).toBeNull();
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(device.renew).toHaveBeenCalledTimes(2);
+  expect(keeper.problem(api, target)).toMatch(/hasn't answered/);
+  // The first is answered after all.
+  device.endpoint.mockResolvedValue("https://push.example/1");
+  answer();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(keeper.problem(api, target)).toBeNull();
+  await vi.advanceTimersByTimeAsync(HOUR);
+  expect(device.renew).toHaveBeenCalledTimes(3);
+  stop();
+});
+
+it("takes the problem back once someone has mended it by hand", async () => {
+  const { device, keeper } = setUp();
+  device.endpoint.mockResolvedValue(null);
+  device.renew.mockRejectedValueOnce(new Error("no push service"));
+  const stop = keeper.watch(api, target);
+  await vi.advanceTimersByTimeAsync(0);
+  keeper.changed();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(keeper.problem(api, target)).toBe("no push service");
+  device.endpoint.mockResolvedValue("https://push.example/1");
+  const heard = vi.fn();
+  keeper.subscribe(heard);
+  keeper.changed();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(keeper.problem(api, target)).toBeNull();
+  expect(heard).toHaveBeenCalledTimes(2);
+  stop();
+});

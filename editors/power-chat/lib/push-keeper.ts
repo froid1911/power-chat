@@ -8,6 +8,8 @@ import type { PushApi, PushDevice, PushHere, PushTarget } from "./push.js";
 
 const AGAIN_MS = [15_000, 60_000, 5 * 60_000, 30 * 60_000];
 const RENEW_EVERY_MS = 12 * 60 * 60_000;
+/** Even a slow renewal is over by then; a push service may never answer. */
+const ANSWER_MS = 2 * 60_000;
 
 type Kept = {
   api: PushApi;
@@ -32,16 +34,40 @@ export function createPushKeeper(
     api: Pick<PushApi, "graphqlBase">,
     { serverId, address }: Pick<PushTarget, "serverId" | "address">,
   ) => `${api.graphqlBase}|${serverId}|${address}`;
-  const changed = () => {
+  const tell = () => {
     for (const listener of listeners) listener();
   };
+  /** Something was done about them here, which may have mended a problem. */
+  const changed = () => {
+    tell();
+    for (const it of kept.values()) {
+      if (it.problem === null) continue;
+      device.endpoint(it.api, it.target.serverId).then(
+        (address) => {
+          if (!address) return;
+          it.problem = null;
+          tell();
+        },
+        () => undefined,
+      );
+    }
+  };
+  const inTime = (renewal: Promise<void>) =>
+    new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error("Your browser's push service hasn't answered yet."));
+        // It may still do so.
+        renewal.then(changed, () => undefined);
+      }, ANSWER_MS);
+      renewal.then(resolve, reject).finally(() => clearTimeout(timer));
+    });
 
   const renew = async (it: Kept): Promise<void> => {
     clearTimeout(it.timer);
     const run = ++it.runs;
     let pause = RENEW_EVERY_MS;
     try {
-      await device.renew(it.api, it.target);
+      await inTime(device.renew(it.api, it.target));
       it.failures = 0;
       it.problem = null;
     } catch (error) {
@@ -54,7 +80,7 @@ export function createPushKeeper(
     }
     if (run !== it.runs) return;
     if (it.watchers > 0) it.timer = setTimeout(() => void renew(it), pause);
-    changed();
+    tell();
   };
 
   const saveAgain = (
