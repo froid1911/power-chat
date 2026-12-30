@@ -16,8 +16,18 @@ vi.mock("../lib/file-reader.js", async (real) => ({
   ...(await real<object>()),
   readFile: async () => ({ is: "sheets", sheets: [read.sheet] }),
 }));
+const heard = new Map<string, (event: { key: string }) => void>();
+/** Another tab reads this one as the app starts here. */
+const PAGES = "power-chat:pages";
+const stored = new Map([[PAGES, '{"drawing":["4-77.csv"],"died":[]}']]);
 vi.stubGlobal("window", {
-  addEventListener: () => undefined,
+  addEventListener: (type: string, listener: () => void) =>
+    void heard.set(type, listener),
+  localStorage: {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => void stored.set(key, value),
+    removeItem: (key: string) => void stored.delete(key),
+  },
   matchMedia: () => ({ matches: false, addEventListener: () => undefined }),
 });
 vi.stubGlobal(
@@ -31,7 +41,11 @@ const { FileBox } = await import("./FileBox.js");
 const { FileStart, goesOn } = await import("./FileStart.js");
 
 describe("a file in a message", () => {
-  const box = async (columns: number, height: number) => {
+  const box = async (
+    columns: number,
+    height: number,
+    first?: (drawn: ReturnType<typeof draw>) => void,
+  ) => {
     const cells = Array.from({ length: columns }, (_, i) => `c${i}`);
     read.sheet = {
       ...{ name: "A", rows: [cells, cells], widths: cells.map(() => 4) },
@@ -52,6 +66,7 @@ describe("a file in a message", () => {
       },
       () => ({ scrollHeight: height, scrollTop: 0 }),
     );
+    first?.(drawn);
     await vi.waitFor(() =>
       expect(drawn.now().map(nameOf)).toContain("FileStart"),
     );
@@ -82,6 +97,17 @@ describe("a file in a message", () => {
     await Promise.all(Array.from({ length: 60 }, (_, i) => box(4, 1000 + i)));
     first.change({ note: "Downloading" });
     expect(first.now().map(nameOf)).toContain("FileStart");
+  });
+
+  it("shows by itself what another tab was only busy with", async () => {
+    await box(4, 77, (drawn) => {
+      const waits = () =>
+        drawn.find(({ props }) => props.children === "Show it again");
+      expect(waits()).toBeDefined();
+      stored.delete(PAGES);
+      heard.get("storage")!({ key: PAGES });
+      expect(waits()).toBeUndefined();
+    });
   });
 
   it("says in one way only which view a click leads to", async () => {

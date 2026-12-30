@@ -53,6 +53,7 @@ const hopeless = new Map<string, Error>();
 
 const guard = pageGuard(() => window.localStorage);
 window.addEventListener("pagehide", guard.leave);
+window.addEventListener("storage", ({ key }) => guard.heard(key));
 /** Longer than a file in a message may be read. */
 const READING_MS = 30_000;
 /** A page as its code is harmless, whatever it does as a page. */
@@ -177,6 +178,11 @@ export function FileBox({
   const shownPage = start?.shown.is === "page" ? start.shown : null;
   const run = useRun(shownPage?.wants);
   const name = guardName(file, source);
+  useEffect(
+    () =>
+      waits ? guard.onWrong(() => setWaits(guard.diedOf(name))) : undefined,
+    [waits, name],
+  );
   useEffect(() => (start ? guard.drawing(name) : undefined), [start, name]);
   // A new object each time: the same words again get their full time.
   const [said, setSaid] = useState<{ text: string | null }>({ text: null });

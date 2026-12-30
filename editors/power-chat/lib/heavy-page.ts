@@ -41,20 +41,34 @@ export function pageGuard(storage: () => Storage) {
   const before = load();
   const died = new Set([...before.died, ...before.drawing].slice(-MOST_KEPT));
   if (before.drawing.length > 0) save({ drawing: [], died: [...died] });
-  const change = (to: (drawing: string[]) => string[]) => {
-    save({ drawing: to(load().drawing), died: [...died] });
+  /** What this tab draws just now. Others share the storage. */
+  let mine: string[] = [];
+  const listeners = new Set<() => void>();
+  const finish = (pages: string[]) => {
+    const { drawing, died: known } = load();
+    for (const page of pages) {
+      const at = drawing.indexOf(page);
+      if (at !== -1) drawing.splice(at, 1);
+    }
+    // A tab that opened meanwhile took them for what the app died of.
+    const isWrong = (page: string) => pages.includes(page) && !died.has(page);
+    save({ drawing, died: known.filter((page) => !isWrong(page)) });
   };
   return {
     diedOf: (page: string): boolean => died.has(page),
     /** From here on until it has lasted `ms`, or what it gives back is called. */
     drawing: (page: string, ms = DRAWN_MS): (() => void) => {
-      change((pages) => [...pages, page]);
+      const kept = load();
+      save({ ...kept, drawing: [...kept.drawing, page] });
+      mine.push(page);
       let over = false;
       const end = () => {
         if (over) return;
         over = true;
         clearTimeout(timer);
-        change((pages) => pages.filter((p) => p !== page));
+        if (!mine.includes(page)) return;
+        mine.splice(mine.indexOf(page), 1);
+        finish([page]);
       };
       const timer = setTimeout(() => {
         // It went well this time.
@@ -64,7 +78,27 @@ export function pageGuard(storage: () => Storage) {
       return end;
     },
     /** The app ends in order. */
-    leave: () => change(() => []),
+    leave: () => {
+      finish(mine);
+      mine = [];
+    },
+    /**
+     * The storage was changed by another tab. Only a tab that lives takes a
+     * file out of it, so the app didn't die of that one.
+     */
+    heard: (key: string | null) => {
+      if (key !== KEY) return;
+      const kept = load();
+      const still = new Set([...kept.drawing, ...kept.died]);
+      const wrong = before.drawing.filter((p) => died.has(p) && !still.has(p));
+      for (const page of wrong) died.delete(page);
+      if (wrong.length > 0) for (const listener of [...listeners]) listener();
+    },
+    /** Tells when it was wrong about a file. */
+    onWrong: (listener: () => void): (() => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
   };
 }
 

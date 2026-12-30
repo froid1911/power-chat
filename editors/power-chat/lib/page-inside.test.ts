@@ -228,6 +228,46 @@ describe("a page that the app died of", () => {
     expect(pageGuard(storage).diedOf("page")).toBe(false);
   });
 
+  it("isn't one that another tab was only busy with", () => {
+    const first = pageGuard(storage);
+    const end = first.drawing("page");
+    const second = pageGuard(storage);
+    const told = vi.fn();
+    second.onWrong(told);
+    expect(second.diedOf("page")).toBe(true);
+    // Whatever else is written there, it isn't over yet.
+    second.heard("power-chat:other");
+    second.heard("power-chat:pages");
+    expect(second.diedOf("page")).toBe(true);
+    end();
+    second.heard("power-chat:pages");
+    expect(second.diedOf("page")).toBe(false);
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(pageGuard(storage).diedOf("page")).toBe(false);
+  });
+
+  it("stays one, whatever other tabs draw and however they end", () => {
+    const first = pageGuard(storage);
+    pageGuard(storage).drawing("bomb");
+    vi.clearAllTimers();
+    const second = pageGuard(storage);
+    first.drawing("quick")();
+    first.drawing("page");
+    first.leave();
+    second.heard("power-chat:pages");
+    expect(second.diedOf("bomb")).toBe(true);
+    expect(pageGuard(storage).diedOf("bomb")).toBe(true);
+    expect(pageGuard(storage).diedOf("page")).toBe(false);
+  });
+
+  it("is noted also when another tab is closed meanwhile", () => {
+    const first = pageGuard(storage);
+    pageGuard(storage).drawing("bomb");
+    first.leave();
+    vi.clearAllTimers();
+    expect(pageGuard(storage).diedOf("bomb")).toBe(true);
+  });
+
   it("does no harm without a storage", () => {
     const guard = pageGuard(() => {
       throw new Error("denied");
