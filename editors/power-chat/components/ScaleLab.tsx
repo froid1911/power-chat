@@ -73,6 +73,9 @@ export function ScaleLab({
       while (current.written < target && !current.stop) {
         const batch = Math.min(5000, target - current.written);
         const result = await api.seed(serverId, batch, me.id);
+        if (result.written === 0) {
+          throw new Error("This server has no text channel to write to.");
+        }
         current.written += result.written;
         current.rate = Math.round(
           current.written / ((Date.now() - current.startedAt) / 1000),
