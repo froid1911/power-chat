@@ -307,7 +307,8 @@ describe("the check of who is there", () => {
 describe("the room of a deleted chat", () => {
   afterEach(() => vi.useRealTimers());
   const MINUTE = 60_000;
-  const start = (serverId: string, gone: { is: boolean | Error }) => {
+  type Gone = { is: boolean | Error; isOpen?: boolean };
+  const start = (serverId: string, gone: Gone) => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const did: string[] = [];
@@ -315,7 +316,7 @@ describe("the room of a deleted chat", () => {
       checkRooms({
         server: {
           open: async () => 0,
-          among: async (rooms) => rooms,
+          among: async (rooms) => (gone.isOpen === false ? [] : rooms),
           people: async () => [
             { identity: "ann", joinedAt: 1, canPublish: true },
           ],
@@ -333,9 +334,12 @@ describe("the room of a deleted chat", () => {
           return gone.is;
         },
       });
+    /** Looks twice a minute, as it really does. */
     const after = async (minutes: number) => {
-      vi.setSystemTime(Date.now() + minutes * MINUTE);
-      await run();
+      for (let i = 0; i < minutes * 2; i++) {
+        vi.setSystemTime(Date.now() + MINUTE / 2);
+        await run();
+      }
     };
     return { did, run, after };
   };
@@ -361,6 +365,23 @@ describe("the room of a deleted chat", () => {
     gone.is = new Error("database away");
     await after(10);
     expect(did).toEqual([]);
+  });
+
+  it.each([
+    ["the chat couldn't be read", { is: new Error("database away") }],
+    ["nobody was in a call", { isOpen: false }],
+  ])("stays for one wrong look after a time when %s", async (_, meanwhile) => {
+    const gone: Gone = { is: true };
+    const { did, run, after } = start(`wrong ${_}`, gone);
+    await run();
+    Object.assign(gone, meanwhile);
+    await after(60);
+    Object.assign(gone, { is: true, isOpen: true });
+    await run();
+    await after(4);
+    expect(did).toEqual([]);
+    await after(1);
+    expect(did).toEqual(["replace r", "close r"]);
   });
 });
 

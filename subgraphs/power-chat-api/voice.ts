@@ -467,20 +467,25 @@ export type CheckDeps = {
 
 /** A Switchboard in trouble may not find a chat that is there. */
 const GONE_MS = 5 * 60_000;
+/** Looks further apart than this say nothing about the time between them. */
+const IN_A_ROW_MS = 3 * CHECK_EVERY_MS;
 
-/** Since when a chat has been seen to be gone. */
-const goneSince = new Map<string, number>();
+/** Chats seen to be gone: since when, and when last. */
+const goneChats = new Map<string, { since: number; last: number }>();
 
 async function isGoneForGood(
   deps: CheckDeps,
   serverId: string,
 ): Promise<boolean> {
-  const isGone = await deps.isGone(serverId).catch(() => null);
-  if (isGone === false) goneSince.delete(serverId);
-  if (!isGone) return false;
-  const since = goneSince.get(serverId) ?? Date.now();
-  goneSince.set(serverId, since);
-  return Date.now() - since >= GONE_MS;
+  if (!(await deps.isGone(serverId).catch(() => false))) {
+    goneChats.delete(serverId);
+    return false;
+  }
+  const now = Date.now();
+  const before = goneChats.get(serverId);
+  const since = before && now - before.last <= IN_A_ROW_MS ? before.since : now;
+  goneChats.set(serverId, { since, last: now });
+  return now - since >= GONE_MS;
 }
 
 /**
