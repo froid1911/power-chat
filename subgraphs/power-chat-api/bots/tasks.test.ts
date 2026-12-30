@@ -1286,6 +1286,32 @@ describe("a task and its server", () => {
     await second.stop();
   });
 
+  it("doesn't go on in a talk that another server is ahead of", async () => {
+    const w = await begun([
+      START_TASK,
+      ASK,
+      ["note", { text: "Tom offers 4 euros" }],
+      () => w.pass(1000),
+      ASK,
+      "In euros.",
+    ]);
+    await w.bots.settled();
+    const other = await another(w.all);
+    for (const bots of [other, w.bots]) {
+      const task = await w.task();
+      expect(task.state).toBe("ASKING");
+      const given = { option: 0, text: null };
+      await bots.answerAsk(task, cleo, w.state(), task.ask_id ?? "", given);
+      await bots.settled();
+    }
+    expect(w.asked).toHaveLength(3);
+    // The first server still has the talk of before the first answer.
+    expect(w.asked[2].resume).toBeUndefined();
+    expect(JSON.stringify(w.asked[2].turns)).toContain("Tom offers 4 euros");
+    expect(w.posts.at(-1)?.content).toBe("In euros.");
+    await other.stop();
+  });
+
   it("gets its card when the server went away before it was there", async () => {
     const all = await standIn();
     const id = await all.make();
