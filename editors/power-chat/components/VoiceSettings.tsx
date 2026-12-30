@@ -562,9 +562,10 @@ function Backgrounds() {
                     return;
                   }
                   void removePicture(p.id)
-                    .then(() =>
-                      list((items) => items.filter((item) => item.id !== p.id)),
-                    )
+                    .then(() => {
+                      warn("");
+                      list((items) => items.filter((item) => item.id !== p.id));
+                    })
                     .catch(() => warn("Couldn't remove the picture."));
                 }}
               >
