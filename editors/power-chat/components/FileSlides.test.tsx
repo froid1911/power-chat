@@ -1,7 +1,13 @@
 /** What a slide looks like, drawn without a browser. */
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
-import type { SlideFill, SlideShape } from "../lib/readers/pptx.js";
+import {
+  readPptx,
+  type SlideFill,
+  type SlideShape,
+} from "../lib/readers/pptx.js";
+import { makePptx } from "../lib/readers/samples.js";
+import { openZip } from "../lib/readers/zip.js";
 
 vi.mock("../lib/use-room.js", () => ({
   useRoom: () => ({ width: 1024, height: 768 }),
@@ -22,7 +28,11 @@ const cellWith = (fill: SlideFill | null) => {
     ...{ x: 0, y: 0, w: 50, h: 20, turn: 0, flipX: false, flipY: false },
     ...{ outline: null, open: false, fill: null, line: null, label: null },
     ...{ text: null, inside: [], missing: null },
-    table: { columns: [100], rows: [{ height: 10, cells: [cell] }] },
+    table: {
+      fill: null,
+      columns: [100],
+      rows: [{ height: 10, cells: [cell] }],
+    },
   } as unknown as SlideShape;
   const html = renderToStaticMarkup(
     <SlidesView
@@ -55,4 +65,14 @@ it("draws nothing more in a cell with a colour or without a fill", () => {
     /background:#fff[^>]*><\/td>$/,
   );
   expect(cellWith(null)).toMatch(/^<td[^>]*><\/td>$/);
+});
+
+it("paints a table behind its cells", async () => {
+  const slide =
+    '<p:graphicFrame><p:nvGraphicFramePr/><p:xfrm><a:off x="0" y="0"/><a:ext cx="6000000" cy="2000000"/></p:xfrm><a:graphic><a:graphicData uri="table"><a:tbl><a:tblPr><a:solidFill><a:srgbClr val="4F81BD"/></a:solidFill></a:tblPr><a:tblGrid><a:gridCol w="1"/></a:tblGrid><a:tr h="1"><a:tc><a:tcPr/></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>';
+  const shown = await readPptx(openZip(makePptx({ slides: [slide] })));
+  const page = renderToStaticMarkup(
+    <SlidesView shown={shown} zoom={1} area={{ current: null }} />,
+  );
+  expect(page).toMatch(/<table [^>]*style="background:#4f81bd"/);
 });

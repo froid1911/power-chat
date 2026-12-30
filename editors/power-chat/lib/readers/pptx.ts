@@ -117,6 +117,8 @@ export type SlideShape = {
   label: string | null;
   text: SlideText | null;
   table: {
+    /** Behind all its cells. */
+    fill: SlideFill | null;
     columns: number[];
     rows: { height: number; cells: SlideCell[] }[];
   } | null;
@@ -1268,20 +1270,22 @@ function tableOf(
       name && style ? (childNamed(style, name) ?? []) : [],
     );
   };
+  /** The fill in a part of the style: its own, or one of the theme. */
+  const styleFill = (each: Maybe<XmlElement>) => {
+    const reference = childNamed(each, "fillRef");
+    return reference
+      ? themeFill(reference, setting)
+      : fillIn(childNamed(each, "fill"), part, setting);
+  };
+  const behind = fillIn(look, part, setting);
   const cellOf = (cell: XmlElement, row: number, column: number): SlideCell => {
     const own = childNamed(cell, "tcPr");
     const parts = stylesAt(row, column);
     const looks = parts.map((each) => childNamed(each, "tcStyle"));
     const texts = parts.map((each) => childNamed(each, "tcTxStyle"));
-    const fill = [
-      fillIn(own, part, setting),
-      ...looks.map((each) => {
-        const reference = childNamed(each, "fillRef");
-        return reference
-          ? themeFill(reference, setting)
-          : fillIn(childNamed(each, "fill"), part, setting);
-      }),
-    ].find((each) => each !== undefined);
+    const fill = [fillIn(own, part, setting), ...looks.map(styleFill)].find(
+      (each) => each !== undefined,
+    );
     const sides = [
       ["lnT", "top", row === 0 ? null : "insideH"],
       ["lnR", "right", column === widths.length - 1 ? null : "insideV"],
@@ -1366,6 +1370,9 @@ function tableOf(
     };
   };
   return {
+    fill:
+      (behind === undefined ? styleFill(childNamed(style, "tblBg")) : behind) ??
+      null,
     columns: widths.slice(0, 100).map((width) => round((width / total) * 100)),
     rows: rows.map((row, r) => ({
       height: round((number(row.attributes.h) ?? 0) * scale.ky),

@@ -473,7 +473,10 @@ function Run({ run }: { run: SlideRun }) {
 }
 
 const Table = ({ table }: { table: NonNullable<SlideShape["table"]> }) => (
-  <table className="absolute top-0 left-0 w-full table-fixed border-collapse">
+  <table
+    className="absolute top-0 left-0 w-full table-fixed border-collapse"
+    style={paintOf(table.fill)}
+  >
     <colgroup>
       {table.columns.map((width, i) => (
         <col key={i} style={{ width: `${width}%` }} />

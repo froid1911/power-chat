@@ -486,6 +486,35 @@ describe("slides", () => {
     expect(first.fill).toEqual({ is: "colour", colour: "#c0504d" });
   });
 
+  it("have what a table's style puts behind all its cells", async () => {
+    const id = "{0}";
+    const tableWith = async (behind: string, own = "") =>
+      only(
+        await shapesOf(
+          `<p:graphicFrame><p:nvGraphicFramePr/><p:xfrm><a:off x="0" y="0"/><a:ext cx="6000000" cy="2000000"/></p:xfrm><a:graphic><a:graphicData uri="table"><a:tbl><a:tblPr>${own}<a:tableStyleId>${id}</a:tableStyleId></a:tblPr><a:tblGrid><a:gridCol w="1"/></a:tblGrid><a:tr h="1"><a:tc><a:txBody><a:bodyPr/>${runs("a")}</a:txBody><a:tcPr/></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`,
+          {
+            parts: {
+              "ppt/tableStyles.xml": `<a:tblStyleLst><a:tblStyle styleId="${id}">${behind}<a:wholeTbl><a:tcTxStyle><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle/></a:wholeTbl></a:tblStyle></a:tblStyleLst>`,
+            },
+          },
+        ),
+      ).table!;
+    const themed =
+      '<a:tblBg><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></a:tblBg>';
+    const red = '<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>';
+    const table = await tableWith(themed);
+    expect(table.fill).toEqual({ is: "colour", colour: "#4f81bd" });
+    expect(table.rows[0].cells[0].fill).toBeNull();
+    const filled = await tableWith(
+      `<a:tblBg><a:fill>${red}</a:fill></a:tblBg>`,
+    );
+    expect(filled.fill).toEqual({ is: "colour", colour: "#ff0000" });
+    // What the table says itself counts for more.
+    expect((await tableWith(themed, red)).fill).toEqual(filled.fill);
+    expect((await tableWith(themed, "<a:noFill/>")).fill).toBeNull();
+    expect((await tableWith("")).fill).toBeNull();
+  });
+
   it("draw the lines that a table's style puts around its parts", async () => {
     const tableWith = async (id: string, tables = "") => {
       const row = `<a:tr h="500000">${`<a:tc><a:txBody><a:bodyPr/>${runs("a")}</a:txBody><a:tcPr/></a:tc>`.repeat(3)}</a:tr>`;
