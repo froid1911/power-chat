@@ -371,8 +371,18 @@ export function outlineOf(
       return closed(
         regular(w, h, { heptagon: 7, decagon: 10, dodecagon: 12 }[name]),
       );
-    case "homePlate":
-    case "flowChartOffpageConnector": {
+    case "flowChartOffpageConnector":
+      return all(
+        [
+          [0, 0],
+          [1, 0],
+          [1, 0.8],
+          [0.5, 1],
+          [0, 0.8],
+        ],
+        [0, 0, h / 5, 0],
+      );
+    case "homePlate": {
       const x = Math.min(w, short * by("adj", 0.5, 20));
       return closed(
         polygon([

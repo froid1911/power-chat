@@ -99,6 +99,17 @@ describe("outlines", () => {
     );
   });
 
+  it("point down where a flow chart goes on elsewhere", () => {
+    expect(outlineOf("flowChartOffpageConnector", 200, 100, {})).toEqual({
+      path: "M0 0L200 0L200 80L100 100L0 80Z",
+      open: false,
+      free: [0, 0, 20, 0],
+    });
+    expect(outlineOf("homePlate", 200, 100, {}).path).toBe(
+      "M0 0L150 0L200 50L150 100L0 100Z",
+    );
+  });
+
   it("lead connectors around the outside of what they connect", () => {
     const path = (name: string, ...[adj1, adj2, adj3]: number[]) =>
       outlineOf(name, 10, 100, { adj1, adj2, adj3 }).path;
