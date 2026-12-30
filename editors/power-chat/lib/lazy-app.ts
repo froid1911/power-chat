@@ -44,6 +44,47 @@ const browser: Page = {
   now: () => Date.now(),
 };
 
+/** In its own styles: nothing of the app is there to say how it looks. */
+export const NotLoaded = () =>
+  createElement(
+    "div",
+    {
+      role: "alert",
+      style: {
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 16,
+        boxSizing: "border-box",
+        height: "100%",
+        padding: 32,
+        background: "#28223a",
+        color: "#a79fbb",
+        textAlign: "center",
+        font: "15px/1.6 system-ui, sans-serif",
+      },
+    },
+    "This couldn't be loaded. Look at your connection, then reload the page.",
+    createElement(
+      "button",
+      {
+        type: "button",
+        onClick: () => location.reload(),
+        style: {
+          border: 0,
+          borderRadius: 8,
+          padding: "10px 16px",
+          background: "#ffb547",
+          color: "#2a1a00",
+          cursor: "pointer",
+          font: "600 14px system-ui, sans-serif",
+        },
+      },
+      "Reload",
+    ),
+  );
+
 export function lazyWhenOpened<T extends ComponentType<any>>(
   name: string,
   load: () => Promise<{ default: T }>,
@@ -66,7 +107,14 @@ export function lazyWhenOpened<T extends ComponentType<any>>(
         throw error;
       },
     ));
-  let Later = lazy(fetched);
+  // Whoever opens it again tries again. An older Chromium then fails once more
+  // without asking, and from another address there would be two of our stores.
+  const shown = (): Promise<{ default: ComponentType<any> }> =>
+    fetched().catch((error: unknown) => {
+      console.warn(`[power-chat] ${name} didn't load:`, error);
+      return { default: NotLoaded };
+    });
+  let Later = lazy(shown);
 
   const usedLately = () => {
     try {
@@ -91,7 +139,7 @@ export function lazyWhenOpened<T extends ComponentType<any>>(
       // React.lazy keeps a failure for good. A new one at once would fetch without end.
       if (failedAt !== undefined && page.now() - failedAt > FAILURE_MS) {
         failedAt = undefined;
-        Later = lazy(fetched);
+        Later = lazy(shown);
       }
       return loaded ?? Later;
     });

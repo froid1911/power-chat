@@ -1,7 +1,12 @@
-import { type ComponentType, Suspense, createElement } from "react";
+import {
+  type ComponentType,
+  type ReactElement,
+  Suspense,
+  createElement,
+} from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
-import { USED_MS, lazyWhenOpened } from "./lazy-app.js";
+import { NotLoaded, USED_MS, lazyWhenOpened } from "./lazy-app.js";
 
 const App = () => createElement("p", null, "the app");
 const loader = () => vi.fn(() => Promise.resolve({ default: App }));
@@ -136,4 +141,22 @@ it("fetches again where it is shown again after a failure, and not at once", asy
   await settled();
   expect(load).toHaveBeenCalledTimes(2);
   expect(show(Component)).toContain("<p>the app</p>");
+});
+
+it("offers to reload the page where the app didn't load", async () => {
+  const load = vi.fn(() => Promise.reject(new Error("offline")));
+  const Component = lazyWhenOpened("chat", load, page(false));
+  show(Component);
+  await new Promise((done) => setTimeout(done));
+  expect(show(Component)).toContain(
+    "Look at your connection, then reload the page.",
+  );
+  const reload = vi.fn();
+  vi.stubGlobal("location", { reload });
+  const { children } = NotLoaded().props as unknown as {
+    children: [string, ReactElement<{ onClick: () => void }>];
+  };
+  children[1].props.onClick();
+  expect(reload).toHaveBeenCalledOnce();
+  vi.unstubAllGlobals();
 });
