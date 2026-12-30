@@ -89,6 +89,28 @@ it("shows the others where one page can't be read", async () => {
   expect(onFail).not.toHaveBeenCalled();
 });
 
+it("makes no place for each page of a file that says it has a million", async () => {
+  const document = {
+    numPages: 1_000_000,
+    getPage: () => Promise.resolve(pageOf(SHEET)),
+  };
+  const close = vi.fn();
+  lib.openPdf.mockReturnValue({
+    pdf: Promise.resolve({ document, library: {} }),
+    close,
+  });
+  const onFail = vi.fn();
+  const view = draw(PdfView, {
+    ...{ bytes: new Blob(), zoom: 1, area: { current: null }, onFail },
+  });
+  await settled();
+  const isPage = view.shown().some((each) => nameOf(each) === "Page");
+  view.end();
+  expect(isPage).toBe(false);
+  expect(onFail).toHaveBeenCalledWith(expect.stringContaining("too much"));
+  expect(close).toHaveBeenCalledOnce();
+});
+
 /** One page near the screen, and how its drawing ends. */
 async function page(drawing: () => Promise<void>, cancel = () => {}) {
   lib.draw.mockImplementation(() => ({ promise: drawing(), cancel }));

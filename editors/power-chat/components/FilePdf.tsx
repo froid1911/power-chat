@@ -28,6 +28,10 @@ const LARGEST = (96 / 72) * 1.2;
 const MARGIN = 10;
 /** Phones refuse larger pictures, or run out of memory with several. */
 const MOST_PIXELS = 9_000_000;
+/** Each gets its place at once, and a small file can say that it has a million. */
+const MOST_PAGES = 20_000;
+const TOO_MUCH =
+  "There is too much in this PDF to show it here. Download it instead.";
 /** How long a new size has to last before pages are drawn anew for it. */
 const REST_MS = 220;
 const NOT_DRAWN =
@@ -56,6 +60,7 @@ export function PdfView({
     void (async () => {
       const pdf = await opened.pdf;
       const { document } = pdf;
+      if (document.numPages > MOST_PAGES) throw new Error(TOO_MUCH);
       const first = sizeOf(await document.getPage(1));
       if (gone) return;
       const all = Array.from({ length: document.numPages }, () => first);
@@ -93,13 +98,7 @@ export function PdfView({
     return () => clearTimeout(timer);
   }, [zoom]);
 
-  const onTooMuch = useCallback(
-    () =>
-      onFail(
-        "There is too much in this PDF to show it here. Download it instead.",
-      ),
-    [onFail],
-  );
+  const onTooMuch = useCallback(() => onFail(TOO_MUCH), [onFail]);
   const goTo = useCallback((page: number) => {
     pages.current?.children[page - 1]?.scrollIntoView({ block: "start" });
   }, []);
