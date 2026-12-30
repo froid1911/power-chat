@@ -123,6 +123,8 @@ const QUIET_MS = 20_000;
 const LOOK_AGAIN_MS = 2_000;
 const COMPARE_MS = 60_000;
 const MOST_AT_ONCE = 50;
+/** So many documents of closed drives are remembered. */
+const MOST_LEFT = 100;
 
 /** One Switchboard, asked as the person who is signed in. */
 class Server {
@@ -205,8 +207,11 @@ class Server {
     return ((await answer.json()) as { data?: T }).data ?? ({} as T);
   }
 
-  /** Which of these documents the server has a newer version of. */
-  async changed(held: Doc[]): Promise<string[]> {
+  /**
+   * Which of these documents the server has a newer version of, and `orGone`
+   * those that it doesn't give to this person any more.
+   */
+  async changed(held: Doc[], orGone = false): Promise<string[]> {
     const ids: string[] = [];
     for (let from = 0; from < held.length; from += MOST_AT_ONCE) {
       const some = held.slice(from, from + MOST_AT_ONCE);
@@ -225,8 +230,13 @@ class Server {
         Object.fromEntries(some.map(({ header }, i) => [`i${i}`, header.id])),
       );
       some.forEach(({ header }, i) => {
-        const there = byScope(answers[`d${i}`]?.document?.revisionsList);
-        if (!isUpToDate(header.revision, there)) ids.push(header.id);
+        const there = answers[`d${i}`]?.document;
+        if (
+          there
+            ? !isUpToDate(header.revision, byScope(there.revisionsList))
+            : orGone
+        )
+          ids.push(header.id);
       });
     }
     return ids;
@@ -279,8 +289,10 @@ class Page {
   /** Shown from the server until Connect lists its own. */
   private readonly ahead = new Map<string, Doc>();
   private readonly put = new WeakSet<Doc>();
-  /** The drive that just opened, until the server has said how it is now. */
-  private opening: string | undefined;
+  /** What was shown of our drives as they closed. */
+  private readonly left = new Map<string, Doc>();
+  /** Of the drive that just opened: shown until the server has answered. */
+  private known = new Map<string, Doc>();
   private askedAgain = 0;
   private readonly pulling = new Map<string, boolean>();
   private mine: { client: Part; cache: DocumentCache } | undefined;
@@ -348,6 +360,8 @@ class Page {
       this.who = who;
       this.met.clear();
       this.ahead.clear();
+      this.left.clear();
+      this.known = new Map();
       const drives = store()?.drives;
       if (drives?.some((d) => this.put.has(d)))
         setDrives(drives.filter((d) => !this.put.has(d)) as never);
@@ -436,9 +450,12 @@ class Page {
       const open = ph.selectedDriveId;
       if (open !== undefined && this.isServed(open)) {
         const opens = !this.mine || open !== this.last.driveId;
-        if (opens) this.opening = open;
+        if (opens) this.remember(open);
         this.install(own);
-        if (opens) void this.pull(open);
+        if (opens) {
+          void this.pull(open);
+          void this.check(open);
+        }
       } else this.leave(own);
       if (open !== this.last.driveId) {
         const drive = ph.drives?.find((d) => d.header.id === open);
@@ -572,13 +589,55 @@ class Page {
     if (ph.fullReactorClient !== client) setFullReactorClient(client as never);
   }
 
+  /**
+   * An app that opens shows at once what it showed last, and the drive as it is
+   * listed. Without that, each change of app would wait for the server.
+   */
+  private remember(driveId: string) {
+    this.serverOf(driveId); // Brings the index up to date.
+    const listed = store()?.drives?.find((d) => d.header.id === driveId);
+    this.known = new Map(
+      [...this.left.values(), ...(listed ? [listed] : [])]
+        .filter(({ header }) => this.index.at.get(header.id) === driveId)
+        .map((doc) => [doc.header.id, doc]),
+    );
+  }
+
+  /** Loads anew what changed since then; from now on the server is asked. */
+  private async check(driveId: string): Promise<void> {
+    const { known } = this;
+    const others = [...known.values()].filter((d) => d.header.id !== driveId);
+    const server = this.openServer();
+    if (!server || others.length === 0) return;
+    const changed = await server
+      .changed(others, true)
+      .catch((): string[] => []); // The next look tries again.
+    for (const { header } of others) known.delete(header.id);
+    for (const id of changed) this.renew(id);
+  }
+
+  /** Loads a document anew, where it is in use. */
+  private renew(id: string) {
+    this.left.delete(id);
+    const cache = this.mine?.cache as
+      | { documents?: Map<string, unknown>; get: DocumentCache["get"] }
+      | undefined;
+    if (cache?.documents?.has(id)) cache.get(id, true).catch(() => undefined);
+  }
+
   /** Gives back what was found, wherever something of ours still is. */
   private leave(own: Part) {
     const ph = store()!;
     const { found, mine } = this;
+    for (const doc of this.held()) {
+      this.left.delete(doc.header.id);
+      this.left.set(doc.header.id, doc);
+    }
+    for (const id of this.left.keys())
+      if (this.left.size > MOST_LEFT) this.left.delete(id);
+    this.known = new Map();
     this.found = {};
     this.mine = undefined;
-    this.opening = undefined;
     if (this.isOurs(ph.fullReactorClient)) setFullReactorClient(undefined);
     if (this.isOurs(ph.reactorClient))
       setReactorClient((found.client ?? own) as never);
@@ -672,11 +731,8 @@ class Page {
         throw error;
       });
     }
-    // Connect lists the drive that opens: nobody waits for the server first.
-    if (name === "get" && this.index.at.get(id!) === this.opening) {
-      const listed = store()?.drives?.find((d) => d.header.id === this.opening);
-      if (listed && args[1] === undefined) return Promise.resolve(listed);
-    }
+    const known = name === "get" && this.known.get(id!);
+    if (known) return Promise.resolve(known);
     const result = server.call(path, name, args);
     if (name === "get")
       return (result as Promise<unknown>).catch((error: unknown) => {
@@ -718,11 +774,15 @@ class Page {
   ): Promise<unknown[]> {
     const [ids, ...rest] = args as [string[], ...unknown[]];
     const groups = new Map<Server | undefined, string[]>();
-    for (const id of ids) {
-      const server = this.serverOf(id);
-      groups.set(server, [...(groups.get(server) ?? []), id]);
-    }
     const found = new Map<string, unknown>();
+    for (const id of ids) {
+      const known = this.known.get(id);
+      if (known) found.set(id, known);
+      else {
+        const server = this.serverOf(id);
+        groups.set(server, [...(groups.get(server) ?? []), id]);
+      }
+    }
     await Promise.all(
       [...groups].map(async ([server, some]) => {
         const documents = (await (server
@@ -778,26 +838,24 @@ class Page {
       return;
     }
     this.pulling.set(driveId, false);
+    const { known } = this;
+    const listed = known.get(driveId);
     try {
       const fresh = await this.serverOfDrive(driveId)?.light.get(driveId);
+      known.delete(driveId);
       if (fresh) {
         this.newest.set(driveId, fresh as unknown as Doc);
         this.keepNewest();
         invalidateDriveNodes(driveId);
-      }
-      if (this.opening === driveId) {
-        this.opening = undefined;
-        const shown = this.held().find((d) => d.header.id === driveId);
         if (
-          fresh &&
-          shown &&
-          !isUpToDate(shown.header.revision, fresh.header.revision)
+          listed &&
+          !isUpToDate(listed.header.revision, fresh.header.revision)
         )
-          void this.mine?.cache.get(driveId, true).catch(() => undefined);
+          this.renew(driveId);
       }
     } catch {
+      known.delete(driveId);
       // The next change or the next look tries again.
-      if (this.opening === driveId) this.opening = undefined;
     }
     const again = this.pulling.get(driveId);
     this.pulling.delete(driveId);
