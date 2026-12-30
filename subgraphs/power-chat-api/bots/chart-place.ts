@@ -256,6 +256,16 @@ const plain = (html: string) =>
     .replace(/&amp;/g, "&");
 
 /**
+ * The parts of a stacked bar that had no room for their number: with the one
+ * that shows under the mouse, or else with their share of the bar.
+ */
+const withSmallParts = (parts: string) =>
+  parts
+    .replace(/<i [^>]*title="([^"]*)"[^>]*><\/i>/g, " $1 ")
+    .replace(/<i style=width:([\d.]+)%><\/i>/g, " (about $1% of the total) ")
+    .replace(/<i><\/i>/g, " – ");
+
+/**
  * An earlier answer as the AI reads it: a chart as its numbers. Its HTML
  * would only be long, and an example to copy.
  */
@@ -265,7 +275,8 @@ export const chartsAsWords = (text: string): string =>
       inside
         .replace(/<figcaption>.*?<\/figcaption>/, "")
         .replace(/<(li|div) class=t[^>]*>.*?(?=<\/div>|<li>)/, "")
-        .replace(/<svg[^>]*aria-label="([^"]*)".*$/, " $1")
+        .replace(/<svg[^>]*aria-label="([^"]*)".*?(?=<p class=o>|$)/, " $1")
+        .replace(/<dd><p [^>]*>.*?<\/p>/g, withSmallParts)
         .replace(/<[^>]*>/g, " "),
     )
       .replace(/\s+/g, " ")

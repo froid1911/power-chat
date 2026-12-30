@@ -559,4 +559,25 @@ describe("where a chart stands", () => {
     const html = "```html\n<p>1</p>\n```";
     expect(chartsAsWords(html)).toBe(html);
   });
+
+  it("is read again with the parts that are too small for their number", () => {
+    const small = made("STACKED", ["a", "b"], { x: [100, 5], y: [1, 0] });
+    expect(chartsAsWords(inMessage(small) ?? "")).toContain(
+      "A title. x y a 100 y: 1 101 b 5 – 5)",
+    );
+    // A chart that had to be smaller has nothing under the mouse.
+    const lean = `\`\`\`html\n<title>A title</title>${drawChart(small, { lean: 1 })}\n\`\`\``;
+    expect(chartsAsWords(lean)).toContain(
+      "a 100 (about 1% of the total) 101 b 5 – 5)",
+    );
+  });
+
+  it("is read again with its note, whatever it is drawn as", () => {
+    for (const kind of ["COLUMNS", "LINES"]) {
+      const noted = made(kind, days(3), [1, 2, 3], { note: "Without May" });
+      expect(chartsAsWords(inMessage(noted) ?? "")).toMatch(
+        /Day 3 3 Without May\)$/,
+      );
+    }
+  });
 });
