@@ -1,6 +1,6 @@
 /** A message in the chat: changing it, holding it, and what it answers. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatMessage } from "../lib/api.js";
+import type { Attachment, ChatMessage } from "../lib/api.js";
 import { type Drawn, draw, nameOf } from "../lib/test-draw.js";
 
 vi.mock("react", async (real) => ({
@@ -155,5 +155,31 @@ describe("a message held with a finger", () => {
     touch("onTouchStart", inMenu);
     const lift = touch("onTouchEnd", inMenu);
     expect(lift.preventDefault).not.toHaveBeenCalled();
+  });
+});
+
+describe("a message whose text is cleared", () => {
+  async function clear(shown: ChatMessage) {
+    const onEdit = vi.fn(() => Promise.resolve(true));
+    const { view, touch, part } = show(shown, { onEdit });
+    vi.useFakeTimers();
+    touch("onTouchStart");
+    vi.advanceTimersByTime(1000);
+    vi.useRealTimers();
+    (part("MessageMenu")!.props.onEdit as Call)();
+    const field = edit(part("MessageEditor")!.props);
+    field.type(" ");
+    await field.press("Enter");
+    expect(part("MessageEditor")).toBeUndefined();
+    view.end();
+    return onEdit;
+  }
+
+  it("keeps only its files", async () => {
+    const shown = message({ attachments: [{ id: "f1" } as Attachment] });
+    expect(await clear(shown)).toHaveBeenCalledWith(shown, "");
+  });
+  it("stays as it was without files", async () => {
+    expect(await clear(message())).not.toHaveBeenCalled();
   });
 });

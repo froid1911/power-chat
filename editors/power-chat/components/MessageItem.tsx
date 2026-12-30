@@ -467,6 +467,7 @@ export const MessageItem = memo(function MessageItem({
         {editing ? (
           <MessageEditor
             content={message.content}
+            hasFiles={message.attachments.length > 0}
             onSave={(content) => actions.onEdit(message, content)}
             onClose={() => setEditing(false)}
           />

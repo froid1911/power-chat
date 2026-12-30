@@ -7,10 +7,13 @@ import { GhostButton, PrimaryButton } from "./ui.js";
 /** A message's text while its author changes it. */
 export function MessageEditor({
   content,
+  hasFiles = false,
   onSave,
   onClose,
 }: {
   content: string;
+  /** Then it needs no text. */
+  hasFiles?: boolean;
   /** Resolves to whether it was saved. */
   onSave: (content: string) => Promise<boolean>;
   onClose: () => void;
@@ -32,7 +35,7 @@ export function MessageEditor({
     // What it has already stays as it was sent.
     emoticons.keep(content);
     const next = emoticons.finish(draft).trim();
-    if (!next || next === content) return onClose();
+    if ((!next && !hasFiles) || next === content) return onClose();
     if (saving.current) return;
     saving.current = true;
     const saved = await onSave(next);
