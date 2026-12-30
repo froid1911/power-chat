@@ -351,7 +351,7 @@ export class Bans {
       ChatServer.actions.addMember({
         id: userId,
         // Someone may go by their name meanwhile.
-        name: nameRefusal(state, userId, kept.name)
+        name: nameRefusal(state, userId, kept.name, kept.name)
           ? addressName(state, userId)
           : kept.name,
         avatarColor: kept.avatarColor,

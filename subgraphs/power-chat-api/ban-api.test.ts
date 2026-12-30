@@ -1677,6 +1677,18 @@ describe("a ban, and a second one", () => {
     const back = world.state().members.find((m) => m.id === CLEO);
     expect(back?.name).toBe("0xcccc…cccc");
   });
+
+  it("lifted, gives back a name that another's differed from only by case", async () => {
+    const world = await setUp();
+    await world.execute("team", "main", [
+      actions.updateMember({ id: DAN, name: "Мария" }),
+      actions.updateMember({ id: CLEO, name: "мария" }),
+    ]);
+    await ban(world);
+    await world.api.unban(world.as(ANN).clients, "team", ANN, CLEO);
+    const back = world.state().members.find((m) => m.id === CLEO);
+    expect(back?.name).toBe("мария");
+  });
 });
 
 describe("a ban from before the update", () => {
