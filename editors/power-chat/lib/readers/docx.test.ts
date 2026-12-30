@@ -1762,6 +1762,26 @@ describe("what Word shows and a simple reader would lose", () => {
     ]);
   });
 
+  it("numbers and indents a list whose design is in a list style", async () => {
+    const layout = await layoutOf({
+      numbering:
+        `<w:abstractNum w:abstractNumId="0"><w:numStyleLink w:val="Steps"/></w:abstractNum>` +
+        `<w:abstractNum w:abstractNumId="1"><w:styleLink w:val="Steps"/>${level(0, "%1.")}${level(1, "%1.%2.")}</w:abstractNum>` +
+        `<w:abstractNum w:abstractNumId="2"><w:numStyleLink w:val="Gone"/></w:abstractNum>` +
+        `<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>` +
+        `<w:num w:numId="2"><w:abstractNumId w:val="2"/></w:num>`,
+      body: [item(1), item(1, 1), item(1), item(2)],
+    });
+    expect(
+      paragraphs(layout).map((each) => [each.label, each.indentPt]),
+    ).toEqual([
+      ["1.", 36],
+      ["1.1.", 72],
+      ["2.", 36],
+      [null, 0],
+    ]);
+  });
+
   it("writes formulas on one line", async () => {
     const r = (text: string) => `<m:r><m:rPr/><m:t>${text}</m:t></m:r>`;
     const layout = await layoutOf({

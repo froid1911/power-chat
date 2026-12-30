@@ -672,7 +672,9 @@ function parseNumbering(xml: string | null): Numbering {
   if (xml === null) return numbering;
   const root = parseXml(xml);
   const parent = firstNamed(root, "numbering") ?? root;
-  for (const abstract of childrenNamed(parent, "abstractNum")) {
+  const abstracts = childrenNamed(parent, "abstractNum");
+  const byStyle = new Map<string, Map<number, NumberingLevel>>();
+  for (const abstract of abstracts) {
     const id = attrValue(abstract, "abstractNumId");
     if (id === undefined) continue;
     const levels = new Map<number, NumberingLevel>();
@@ -695,6 +697,15 @@ function parseNumbering(xml: string | null): Numbering {
       });
     }
     numbering.abstracts.set(id, levels);
+    const style = elementValue(abstract, "styleLink");
+    if (style !== undefined) byStyle.set(style, levels);
+  }
+  // A list with a list style only names it: the levels are in another one.
+  for (const abstract of abstracts) {
+    const id = attrValue(abstract, "abstractNumId") ?? "";
+    const levels = byStyle.get(elementValue(abstract, "numStyleLink") ?? "");
+    if (levels && numbering.abstracts.get(id)?.size === 0)
+      numbering.abstracts.set(id, levels);
   }
   for (const num of childrenNamed(parent, "num")) {
     const id = attrValue(num, "numId");
