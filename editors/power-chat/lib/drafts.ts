@@ -56,4 +56,6 @@ export const replies = {
     if (message) answered.set(chat, message);
     else answered.delete(chat);
   },
+  /** Whether a draft in any chat answers one, which a reload would lose. */
+  any: (): boolean => [...answered.keys()].some((chat) => !!drafts.get(chat)),
 };

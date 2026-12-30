@@ -1,5 +1,6 @@
 /** update.ts as the page runs it: what it asks, and what keeps it from reloading. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatMessage } from "./api.js";
 import type { CallPlace } from "./calls.js";
 
 const page = vi.hoisted(() => ({
@@ -197,6 +198,19 @@ describe("the page's own update", () => {
     await pass(30_000);
     expect(reload).not.toHaveBeenCalled();
     dropped();
+    await pass(10_000);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't start over while a draft in another chat answers one", async () => {
+    const { drafts, replies } = await import("./drafts.js");
+    drafts.set("general", "Yes, at noon");
+    replies.set("general", { id: "m1" } as ChatMessage);
+    show(false);
+    await pass(30_000);
+    expect(reload).not.toHaveBeenCalled();
+    // Without its text there is nothing to lose.
+    drafts.set("general", "");
     await pass(10_000);
     expect(reload).toHaveBeenCalledTimes(1);
   });

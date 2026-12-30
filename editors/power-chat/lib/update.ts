@@ -25,6 +25,7 @@ import { useEffect } from "react";
 import type { ChatApi } from "./api.js";
 import { APP_VERSION, isNewer } from "./app-version.js";
 import { calls } from "./calls.js";
+import { replies } from "./drafts.js";
 import { talkStore, type TalkSource } from "./talks.js";
 import { unsaved } from "./unsaved.js";
 import { voice } from "./voice.js";
@@ -240,6 +241,7 @@ export const update = createUpdate({
     voice.get().phase !== "idle" ||
     calls.get().incoming.length > 0 ||
     unsaved.any() ||
+    replies.any() ||
     writing(),
   hidden: () => typeof document !== "undefined" && document.hidden,
   fresh: () => touchedAt < shownAt && performance.now() - shownAt < FRESH_MS,
