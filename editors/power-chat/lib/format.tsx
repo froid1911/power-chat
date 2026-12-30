@@ -509,7 +509,9 @@ export function fullTime(iso: string, is24h: boolean): string {
 export function stamp(iso: string, is24h: boolean): string {
   const date = new Date(iso);
   const today = new Date();
-  const yesterday = new Date(today.getTime() - 86_400_000);
+  // Not 24 hours ago: a day has 23 or 25 when the clocks change.
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
   const time = formatTime(date, is24h);
   if (sameDay(date, today)) return `Today at ${time}`;
   if (sameDay(date, yesterday)) return `Yesterday at ${time}`;
