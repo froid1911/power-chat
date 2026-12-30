@@ -30,15 +30,21 @@ export type HistoryDeps = {
 
 /**
  * One word of a search, as to_tsquery takes it. Quoted, it is split the way
- * the index splits messages, and its signs mean nothing. An apostrophe splits
- * a word: only the last part may go on, or "don't" would find "done to".
+ * the index splits messages, and its signs mean nothing. Some write it
+ * together, "email" for "e-mail", so that is looked for too.
  */
 function searchedAs(token: string): string {
   const word = /^.*[\p{L}\p{N}_]/su.exec(token)?.[0] ?? "";
+  // An apostrophe splits a word: only the last part may go on, or "don't"
+  // would find "done to". A short one doesn't, or "can't" would find "can take".
   const parts = word
     .split(/['’\\\p{Cc}]/u)
     .filter((part) => /[\p{L}\p{N}_]/u.test(part));
-  return parts.length ? `'${parts.join("' <-> '")}':*` : "";
+  if (!parts.length) return "";
+  const end = /[\p{L}\p{N}_]['’][\p{L}\p{N}_]{1,2}$/u.test(word) ? "" : ":*";
+  const split = `'${parts.join("' <-> '")}'${end}`;
+  const together = word.replace(/[^\p{L}\p{N}_]/gu, "");
+  return together === word ? split : `(${split} | '${together}'${end})`;
 }
 
 /** Reads what was written. */

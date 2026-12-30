@@ -81,4 +81,5 @@ it("marks what was found, not the same letters inside other words", () => {
     );
   expect(marked("art", "The party starts with art")).toEqual(["art"]);
   expect(marked("power-chat", "We use power-chat")).toEqual(["power-chat"]);
+  expect(marked("e-mail", "Send me an email")).toEqual(["email"]);
 });

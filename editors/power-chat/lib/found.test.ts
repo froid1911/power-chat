@@ -47,6 +47,15 @@ it("looks for words as they are written, without the signs around them", () => {
   expect("I don’t".split(anyOf(["don't"]))).toEqual(["I ", "don’t", ""]);
 });
 
+it("finds a word with signs inside it also where it is written together", () => {
+  const marked = (word: string, text: string) => text.match(anyOf([word]));
+  expect(marked("e-mail", "An email or e-mail")).toEqual(["email", "e-mail"]);
+  expect(marked("don't", "I dont, you don't")).toEqual(["dont", "don't"]);
+  // The server ends these words there.
+  expect(marked("I'd", "I'd an idea, id")).toEqual(["I'd", "id"]);
+  expect(marked("o'rei", "O'Reilly")).toEqual(["O'Rei"]);
+});
+
 it("counts one message as one", () => {
   const found = (total: number, totalCapped = false) =>
     foundCount({ total, totalCapped, tookMs: 2 });

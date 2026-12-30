@@ -169,16 +169,9 @@ it("explains the unread joins and newest search results with their indexes", asy
   });
 });
 
-it("finds words with signs inside them, whole or as far as they are typed", async () => {
+/** A server with these messages, "m0" the oldest, and what a search finds. */
+async function setUpWith(contents: string[]) {
   const { store, messages, history } = await setUp();
-  const contents = [
-    "We say power-chat here.",
-    "Please don't do that",
-    "Version 1.19.15, at last",
-    "Write to ann@example.com.",
-    "Rock'n'roll at https://example.org/music/",
-    "We are done to a turn (new)",
-  ];
   for (const [n, content] of contents.entries()) {
     await sql`insert into ${sql.raw(messages)} (message_id, document_id, server_id,
         channel_id, author_id, author_name, content, created_at, deleted)
@@ -192,6 +185,18 @@ it("finds words with signs inside them, whole or as far as they are typed", asyn
     });
     return messages.map((m) => m.id);
   };
+  return { found };
+}
+
+it("finds words with signs inside them, whole or as far as they are typed", async () => {
+  const { found } = await setUpWith([
+    "We say power-chat here.",
+    "Please don't do that",
+    "Version 1.19.15, at last",
+    "Write to ann@example.com.",
+    "Rock'n'roll at https://example.org/music/",
+    "We are done to a turn (new)",
+  ]);
   for (const query of ["power-chat", "Power-cha", "power-", "say power-chat"])
     expect(await found(query), query).toEqual(["m0"]);
   // Not "done to", whose words only begin with the same letters.
@@ -200,11 +205,40 @@ it("finds words with signs inside them, whole or as far as they are typed", asyn
   for (const query of ["1.19.15", "1.19", "1.19.15,"])
     expect(await found(query), query).toEqual(["m2"]);
   expect(await found("ann@example.com")).toEqual(["m3"]);
-  for (const query of ["rock'n'ro", "https://example.org/music/"])
+  for (const query of ["rock'n'rol", "https://example.org/music/"])
     expect(await found(query), query).toEqual(["m4"]);
   for (const query of ["(new)", '"new"', "<new>", "new:*", "new &", "\\new'"])
     expect(await found(query), query).toEqual(["m5"]);
   for (const query of ["'", "\\", "& | !", "'\\' ' ("])
     expect(await found(query), query).toEqual([]);
   expect(await found("power-chat | don't")).toEqual([]);
+});
+
+it("finds a word with signs inside it also where it is written together", async () => {
+  const { found } = await setUpWith([
+    "Send me an email",
+    "By e-mail, please",
+    "The wifi is down and I dont know why",
+    "Type help",
+    "Call 5551234",
+  ]);
+  expect(await found("e-mail")).toEqual(["m1", "m0"]);
+  expect(await found("an e-mail")).toEqual(["m0"]);
+  for (const query of ["wi-fi", "Wi-Fi", "don't", "don’t know"])
+    expect(await found(query), query).toEqual(["m2"]);
+  expect(await found("/help")).toEqual(["m3"]);
+  expect(await found("555-1234")).toEqual(["m4"]);
+});
+
+it("ends a word where one or two letters after an apostrophe end it", async () => {
+  const { found } = await setUpWith([
+    "We can take the train",
+    "I do, I did, an idea",
+    "it seems the cantor sings",
+    "I can't, it's late and I'd rather sleep",
+    "Ask O'Reilly",
+  ]);
+  for (const query of ["can't", "it's", "I'd", "can’t"])
+    expect(await found(query), query).toEqual(["m3"]);
+  expect(await found("o'rei")).toEqual(["m4"]);
 });

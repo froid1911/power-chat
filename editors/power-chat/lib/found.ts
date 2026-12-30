@@ -27,22 +27,27 @@ export const wordsOf = (query: string): string[] =>
       (word) => /[\p{L}\p{N}_](?:.*[\p{L}\p{N}_])?/su.exec(word)?.[0] ?? [],
     );
 
+/** A word as it is written, or together: "e-mail" is also "email". */
+function eitherWay(word: string): string {
+  const written = word
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    // Phones write the curly one.
+    .replace(/['’]/g, "['’]");
+  const together = word.replace(/[^\p{L}\p{N}_]/gu, "");
+  const ways =
+    together && together !== word ? `(?:${written}|${together})` : written;
+  // The server lets no word go on after "can't" and the like.
+  return /[\p{L}\p{N}_]['’][\p{L}\p{N}_]{1,2}$/u.test(word)
+    ? `${ways}(?![\\p{L}\\p{N}])`
+    : ways;
+}
+
 /**
  * Finds any of these words, in a group of its own: only where a word begins,
  * as the server does.
  */
 export const anyOf = (words: string[]) =>
-  new RegExp(
-    `(?<![\\p{L}\\p{N}])(${words
-      .map((word) =>
-        word
-          .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-          // Phones write the curly one.
-          .replace(/['’]/g, "['’]"),
-      )
-      .join("|")})`,
-    "giu",
-  );
+  new RegExp(`(?<![\\p{L}\\p{N}])(${words.map(eitherWay).join("|")})`, "giu");
 
 /** "1 message, found in 2.0 ms". */
 export function foundCount({
