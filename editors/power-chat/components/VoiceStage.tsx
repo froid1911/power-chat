@@ -569,8 +569,9 @@ export function VoiceStage({
   const mayArrange = joined && !row && !narrow;
   if (arranging && !mayArrange) setArranging(false);
   if (reacting && !joined) setReacting(false);
-  /** A choice of layout is to be seen: it lets go of what was picked. */
-  const showLayout = () => see(FIRST_VIEW);
+  /** A choice of layout is to be seen, and counts in every room: it lets go of
+   *  what was picked in any. */
+  const showLayout = () => setViews(new Map());
   const [asksToShare, setAsksToShare] = useState(false);
   const shownBy = people.find((person) =>
     call?.remoteScreens.some((screen) => screen.userId === person.userId),

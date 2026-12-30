@@ -85,6 +85,11 @@ function stage(first: Partial<Props>) {
         drawn((e) => named(e) === "PageButton" && !e.props.back)!.props
           .onPage as (page: number) => void
       )(1),
+    settings: () => page.find((e) => e.props.label === "Call settings"),
+    arranged: () =>
+      (
+        drawn((e) => named(e) === "VoiceSettings")!.props.onLayout as () => void
+      )(),
     react: () => page.find((e) => e.props.label === "React").props.onClick(),
   };
 }
@@ -120,6 +125,19 @@ it("keeps what was picked and the page while one looks into another room", () =>
   change(lounge);
   expect(large()).toBeUndefined();
   expect(page()).toBe(1);
+});
+
+it("shows a layout chosen in another room also in the room of the call", () => {
+  const lounge = inRoom("lounge", "p2");
+  const { change, large, settings, arranged } = stage(lounge);
+  (large()!.props.onPick as () => void)();
+  expect(large()).toBeUndefined();
+  change({ ...inRoom("garden", "p7"), call: undefined });
+  settings().props.onClick();
+  voiceOptions.set({ layout: "spotlight" });
+  arranged();
+  change(lounge);
+  expect(idOf(large())).toBe("p2/screen");
 });
 
 it("doesn't open the reactions by itself after joining again", () => {
