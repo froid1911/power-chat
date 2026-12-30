@@ -176,26 +176,60 @@ describe("what a chart is made of", () => {
   });
 
   it("tells names that have a number from days", () => {
-    const kindOf = (...labels: string[]) =>
+    const kindOf = (labels: string[], more = {}) =>
       made(
         "COLUMNS",
         labels,
         labels.map(() => 1),
+        more,
       ).kind;
-    expect(kindOf("Windows 11", "macOS 14", "Ubuntu 24.04", "Android 15")).toBe(
-      "BARS",
-    );
+    for (const names of [
+      ["Windows 11", "macOS 14", "Ubuntu 24.04", "Android 15"],
+      // Their numbers are close, or some share a word.
+      ["Windows 11", "macOS 14", "Android 15", "iOS 17"],
+      ["Windows 10", "Windows 11", "macOS 14", "Ubuntu 24.04"],
+      ["Version 2", "Release 3", "Edition 4", "Preview 5"],
+      ["iPhone 16", "iPhone 16 Pro", "iPhone 17", "iPhone 17 Pro"],
+      ["Excel 2024", "Office 2024", "Photoshop 2024", "Acrobat 2024"],
+      // They share it, but don't go on.
+      ["Warehouse 101", "Warehouse 205", "Warehouse 87", "Warehouse 40"],
+    ]) {
+      expect(kindOf(names), names.join()).toBe("BARS");
+    }
     for (const inOrder of [
+      ["5 January", "12 February", "19 March", "16 April"],
+      ["5. Januar", "12. Februar", "19. M\u00e4rz", "16. April"],
+      ["5 de enero", "12 de febrero", "19 de marzo", "16 de abril"],
+      ["January 5th", "February 12th", "March 19th", "April 16th"],
       ["Mon 5", "Tue 6", "Wed 7", "Thu 8", "Fri 9", "Sat 10", "Sun 11"],
       ["Wed 28", "Thu 29", "Fri 30", "Mon 2", "Tue 3", "Wed 4"],
-      ["janv. 2026", "févr. 2026", "mars 2026", "avril 2026", "mai 2026"],
-      ["28 novembre", "5 décembre", "12 décembre", "19 décembre"],
+      ["janv. 2026", "f\u00e9vr. 2026", "mars 2026", "avril 2026", "mai 2026"],
+      [
+        "28 novembre",
+        "5 d\u00e9cembre",
+        "12 d\u00e9cembre",
+        "19 d\u00e9cembre",
+      ],
       ["2026-01-05", "2026-01-12", "2026-01-19", "2026-01-26"],
-      ["under 18 years", "18–24", "25–34", "35–44", "45–54", "55–64"],
+      [
+        "under 18 years",
+        "18\u201324",
+        "25\u201334",
+        "35\u201344",
+        "45\u201354",
+        "55\u201364",
+      ],
       ["Q1 2025/2026", "Q2 2025/2026", "Q3 2025/2026", "Q4 2025/2026"],
+      ["Week 50", "Week 51", "Week 52", "Week 1", "Week 2 (so far)"],
+      ["1 day", "2 days", "3 days", "4 days", "5 days", "6 days", "7 days"],
+      ["9 am", "10 am", "11 am", "12 pm", "1 pm", "2 pm", "3 pm", "4 pm"],
     ]) {
-      expect(kindOf(...inOrder), inOrder[0]).toBe("COLUMNS");
+      expect(kindOf(inOrder), inOrder[0]).toBe("COLUMNS");
     }
+    // In the language of the answer, whichever that is.
+    const polish = ["5 stycznia", "12 lutego", "19 marca", "16 kwietnia"];
+    expect(kindOf(polish, { language: "pl" })).toBe("COLUMNS");
+    expect(kindOf(polish, { language: "no language" })).toBe("BARS");
     // And where names have room, none is left out.
     const html = drawn(
       "COLUMNS",

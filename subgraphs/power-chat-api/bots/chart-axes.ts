@@ -11,6 +11,7 @@ import {
   widthOf,
   writerFor,
 } from "./chart-numbers.js";
+import { areInOrder } from "./chart-order.js";
 import {
   BEHIND,
   classed,
@@ -28,7 +29,7 @@ import {
   when,
   WIDE,
 } from "./chart-style.js";
-import { areInOrder, type ChartOf } from "./chart.js";
+import type { ChartOf } from "./chart.js";
 
 const HEIGHT = 170;
 /** How finely a drawing goes up and down. */
@@ -229,7 +230,7 @@ export function drawColumns(chart: ChartOf, options: DrawOptions): Drawn {
     ) - 8,
   );
   // Of days in their order some can be left out, and of names none.
-  const names = areInOrder(labels)
+  const names = areInOrder(labels, chart.language)
     ? labelled(labels, NARROW - gutter, WIDE - gutter)
     : labels.map(() => "");
   const marked =

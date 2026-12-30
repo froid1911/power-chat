@@ -3,6 +3,7 @@
  * refusal says what to do instead, as the AI is the one who reads it.
  */
 import { isShort, widthOf } from "./chart-numbers.js";
+import { areInOrder } from "./chart-order.js";
 import { asked, schema, textIn } from "./tool-input.js";
 import { cut } from "../webhook-formats.js";
 
@@ -159,31 +160,6 @@ function ranked(chart: ChartOf): ChartOf {
   };
 }
 
-/**
- * Whether labels are days or something else that goes on, so that some can be
- * left out. Names can have a number as well, but "Windows 11, macOS 14, Ubuntu
- * 24" share no word and no number, and don't count on as "Fri 30, Mon 2" does.
- */
-export function areInOrder(labels: readonly string[]): boolean {
-  const partsOf = (what: RegExp) =>
-    labels.map((label) => [...new Set(label.toLowerCase().match(what))]);
-  const [words, numbers] = [partsOf(/\p{L}+/gu), partsOf(/\d+/g)];
-  if (numbers.some((own) => own.length === 0)) return false;
-  const isShared = (parts: string[][]) =>
-    new Set(parts.flat()).size < parts.flat().length;
-  const countsOn = numbers.slice(1).every(([next], at) => {
-    const [a, b] = [Number(numbers[at][0]), Number(next)];
-    // After a weekend, or in a new month.
-    return Math.abs(a - b) <= 3 || Math.min(a, b) <= 3;
-  });
-  return (
-    countsOn ||
-    isShared(words) ||
-    isShared(numbers) ||
-    words.some((own) => own.length === 0)
-  );
-}
-
 export function chartFrom(args: unknown): {
   chart: ChartOf;
   /** What the AI should know about how it was drawn. */
@@ -219,7 +195,7 @@ export function chartFrom(args: unknown): {
   const fits = labels.every(
     (label) => widthOf(label) + 4 <= COLUMNS_WIDE / length,
   );
-  if (kind === "COLUMNS" && !fits && !areInOrder(labels)) {
+  if (kind === "COLUMNS" && !fits && !areInOrder(labels, chart.language)) {
     return {
       chart: { ...chart, kind: "BARS" },
       said: "It is drawn as bars, in your order, because the names don't fit under columns.",
