@@ -1,6 +1,7 @@
 /** Where a server's recorded meetings go besides Power Chat. */
 import { useCallback, useEffect, useState } from "react";
 import type { MeetingVault } from "../lib/api.js";
+import { pollWhileSeen } from "../lib/poll.js";
 import { shortId } from "../lib/server.js";
 import { setUpWorkflow, useWorkflowsDrive } from "../lib/set-up-workflow.js";
 import { DriveLink } from "./DriveLink.js";
@@ -34,7 +35,7 @@ export function MeetingsSettings({
   useEffect(() => {
     // Through `run`, so that the reason shows.
     load().catch((e: Error) => run(() => Promise.reject(e)));
-    const timer = setInterval(
+    const timer = pollWhileSeen(
       () => void load().catch(() => undefined),
       AGAIN_MS,
     );

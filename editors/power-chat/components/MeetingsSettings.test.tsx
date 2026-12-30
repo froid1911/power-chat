@@ -74,6 +74,22 @@ async function open(more: Partial<MeetingVault> = {}) {
   };
 }
 
+it("asks every few seconds, and seldom while nobody sees it", async () => {
+  const { api, view } = await open();
+  api.meetingVault.mockClear();
+  await vi.advanceTimersByTimeAsync(50_000);
+  expect(api.meetingVault).toHaveBeenCalledTimes(10);
+  page.hidden = true;
+  api.meetingVault.mockClear();
+  await vi.advanceTimersByTimeAsync(50_000);
+  expect(api.meetingVault).toHaveBeenCalledOnce();
+  page.hidden = false;
+  api.meetingVault.mockClear();
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(api.meetingVault).toHaveBeenCalledOnce();
+  view.end();
+});
+
 it("shows the vault in use, also one that somebody else manages", async () => {
   const theirs = { driveId: "v9", driveName: "Theirs", setBy: "0x2" };
   const { api, select, pick, view } = await open(theirs);
