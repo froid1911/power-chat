@@ -405,9 +405,9 @@ export class AppDoor {
 
   // ── a call to an app ────────────────────────────────────────────────────
 
-  /** The app that the AI means, by its name or by a document of it. */
-  lineNamed(kind: AppKind, name: string | null): AppLine {
-    const lines = this.linesOf(kind);
+  /** The app that the AI means by its name, of one kind or of any. */
+  lineNamed(kind: AppKind | null, name: string | null): AppLine {
+    const lines = kind === null ? this.lines : this.linesOf(kind);
     if (name === null) {
       if (lines.length === 1) return lines[0];
       const names = lines.map((line) => JSON.stringify(line.name)).join(", ");

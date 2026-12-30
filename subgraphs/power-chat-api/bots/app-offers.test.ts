@@ -317,6 +317,34 @@ describe("the tools of an app", () => {
     expect(drives).toEqual(["vault-2", '{"limit":1}']);
   });
 
+  it("are one for a vault and for records, and reach both", async () => {
+    const drives: string[] = [];
+    registry.set(
+      VAULT,
+      offer({
+        editors: [],
+        types: ["bai/knowledge-note", "powerbd/lead"],
+        tools: [
+          tool("list_maps", (_, { driveId }) => {
+            drives.push(driveId);
+            return Promise.resolve(answer("Maps."));
+          }),
+        ],
+      }),
+    );
+    const { list, call } = await question([
+      { drive: "vault-1" },
+      { drive: "sales-1", types: ["powerbd/lead"] },
+    ]);
+    expect(list.at(-1)?.parameters).toMatchObject({
+      properties: { app: { description: 'Which one: "Team vault", "Sales"' } },
+    });
+    expect(await call("list_maps", { app: "Sales" })).toContain("Maps.");
+    expect(await call("list_maps", { app: "Team vault" })).toContain("Maps.");
+    expect(await call("list_maps")).toContain("Say which one");
+    expect(drives).toEqual(["sales-1", "vault-1"]);
+  });
+
   it("keep what they read for one question and one drive", async () => {
     registry.set(
       VAULT,

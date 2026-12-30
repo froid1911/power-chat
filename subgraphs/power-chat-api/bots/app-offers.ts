@@ -685,7 +685,9 @@ export class AppOffers {
   }
 
   private lineNamed(one: Offered, name: string | null): AppLine {
-    const line = this.door.lineNamed(one.lines[0].kind, name);
+    const [{ kind }] = one.lines;
+    const isOneKind = one.lines.every((line) => line.kind === kind);
+    const line = this.door.lineNamed(isOneKind ? kind : null, name);
     const here = one.lines.find(({ driveId }) => driveId === line.driveId);
     if (here) return here;
     const others = ownToolsFor(line);
