@@ -36,6 +36,9 @@ describe("files in the app", () => {
     for (const name of ["setup.exe", "run.PS1", "invoice.docm", "app.dmg"]) {
       expect(isRisky(name)).toBe(true);
     }
+    for (const type of "ppsm ppam xlam sldm msc command".split(" ")) {
+      expect(isRisky(`file.${type}`), type).toBe(true);
+    }
     for (const name of ["photo.png", "notes.pdf", "data.csv", "README"]) {
       expect(isRisky(name)).toBe(false);
     }

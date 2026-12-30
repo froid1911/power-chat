@@ -68,7 +68,7 @@ const RISKY = new Set(
   (
     "exe msi msix msp bat cmd com scr pif cpl dll sys ps1 psm1 vbs vbe js jse " +
     "wsf wsh hta jar apk app dmg pkg deb rpm sh run bin lnk url reg iso img " +
-    "vhd vhdx docm xlsm pptm dotm xltm potm"
+    "vhd vhdx docm xlsm pptm dotm xltm potm ppsm ppam xlam sldm msc command"
   ).split(" "),
 );
 
