@@ -12,6 +12,7 @@ import type {
   ChatApi,
   ChatEvent,
   BotApp,
+  Talk,
 } from "../lib/api.js";
 import { BotAppsBook } from "../lib/bot-apps.js";
 import { newWhen } from "../lib/bot-jobs.js";
@@ -97,6 +98,7 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 const now = {
   connected: true,
   jobs: [] as BotJob[],
+  talks: [] as Talk[],
   task: null as BotTask | null,
   room: { room: undefined, failed: false } as Room,
   hear: (_: Partial<ChatEvent>): void => undefined,
@@ -112,6 +114,10 @@ vi.mock("../lib/chat.js", async (real) => ({
   useTasksIn: () => (now.task ? [now.task] : []),
   useBotTask: () => now.task,
   useBotRoom: () => now.room,
+}));
+vi.mock("../lib/use-talks.js", async (real) => ({
+  ...(await real<object>()),
+  useTalks: () => now.talks,
 }));
 vi.mock("../lib/back.js", async (real) => ({
   ...(await real<object>()),
@@ -257,6 +263,7 @@ const task = (more: Partial<BotTask> = {}): BotTask => ({
 beforeEach(() => {
   vi.useFakeTimers();
   Object.assign(now, { connected: true, jobs: [], task: null });
+  Object.assign(now, { talks: [] });
   hooks.opens = false;
 });
 afterEach(() => void vi.useRealTimers());
@@ -738,3 +745,17 @@ it.each([true, false])(
     expect(givenTo(look(), AppList)?.apps).toEqual([vault]);
   },
 );
+
+it("offers older messages of a private group only to who is in it", () => {
+  const since = "2026-12-20T10:00:00.000Z";
+  const entry = { channelId: "g", listening: "MENTIONED", since, quiet: false };
+  const channels = [entry];
+  const props = { ...page, api: {}, bot: { ...bot, channels } };
+  const look = open(() => BotChannels(props as unknown as BotPageProps));
+  expect(look()).toContain("a private group that you aren&#x27;t in");
+  expect(look()).not.toContain("Also older ones");
+  now.talks = [
+    { id: "g", kind: "GROUP", name: "Trip", participants: [] },
+  ] as unknown as Talk[];
+  expect(look()).toContain("Also older ones");
+});

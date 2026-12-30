@@ -66,6 +66,10 @@ export function Places(props: BotPageProps) {
               {...props}
               entry={entry}
               isGroup={!isChannel(entry.channelId)}
+              isIn={
+                isChannel(entry.channelId) ||
+                groups.some(({ id }) => id === entry.channelId)
+              }
               name={
                 state.channels.find((c) => c.id === entry.channelId)?.name ??
                 nameOfGroup(groups, entry.channelId, me.id)
@@ -126,11 +130,14 @@ function Place({
   entry,
   name,
   isGroup,
+  isIn,
   onSet,
 }: BotPageProps & {
   entry: BotChannel;
   name: string;
   isGroup: boolean;
+  /** Only who is in a group can let a bot read more of it. */
+  isIn: boolean;
   onSet: (listening: BotListening, older: boolean) => void;
 }) {
   const { channelId, listening, since, quiet } = entry;
@@ -187,7 +194,7 @@ function Place({
       </div>
       <p className="flex flex-wrap items-center gap-x-2 text-[12.5px] text-[var(--pc-text-2)]">
         <span>Reads {sinceOf(entry)}</span>
-        {since !== null && (
+        {since !== null && isIn && (
           <button
             type="button"
             disabled={busy}
