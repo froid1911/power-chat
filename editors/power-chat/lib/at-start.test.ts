@@ -41,6 +41,8 @@ it("loads nothing that draws the chat with the module", () => {
   expect(files).not.toContain("lib/message-text.ts");
   expect(files).not.toContain("lib/push-problem.ts");
   expect(files).not.toContain("lib/bots.ts");
+  // Later, Connect has its router, and the home page shows first.
+  expect(files).toContain("lib/last-page.ts");
   // The slower asking of Connect comes later, by itself.
   expect(files).toContain("lib/lazy-app.ts");
   expect(files).toContain("lib/sync-pace-later.ts");

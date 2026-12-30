@@ -35,6 +35,8 @@ const LOOK_MS = 2000;
 const MAX_AN_HOUR = 3;
 const HOUR = 60 * 60_000;
 const KEY = "power-chat:unlocked";
+/** So many refusals in a row, and Connect shows its card. */
+const LASTING = 3;
 
 export type RefusedSync = Pick<Sync, "list">;
 
@@ -45,7 +47,13 @@ function refusalsOf(sync: RefusedSync, driveId: string) {
       channel.getConnectionState();
     const { url } = meta.channelConfig.parameters;
     return state === "error" && requiresAuth && typeof url === "string"
-      ? [{ url, triesAgain: authRefusalCount !== undefined }]
+      ? [
+          {
+            url,
+            triesAgain: authRefusalCount !== undefined,
+            times: authRefusalCount ?? LASTING,
+          },
+        ]
       : [];
   });
 }
@@ -54,7 +62,11 @@ function refusalsOf(sync: RefusedSync, driveId: string) {
 export const refusedAt = (sync: RefusedSync, driveId: string): string | null =>
   refusalsOf(sync, driveId).at(0)?.url ?? null;
 
-/** The same, where Connect has given up. */
+/** Whether Connect shows its card instead of the drive. */
+export const shutOut = (sync: RefusedSync, driveId: string): boolean =>
+  refusalsOf(sync, driveId).some(({ times }) => times >= LASTING);
+
+/** Where to ask for it, if Connect has given up. */
 const givenUpAt = (sync: RefusedSync, driveId: string): string | null =>
   refusalsOf(sync, driveId).find(({ triesAgain }) => !triesAgain)?.url ?? null;
 
