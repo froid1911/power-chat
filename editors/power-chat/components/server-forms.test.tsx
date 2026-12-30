@@ -210,3 +210,26 @@ it("takes any emoji whole as the icon, and few letters", () => {
     expect(value("Icon emoji")).toBe(kept);
   }
 });
+
+it("opens on Roles for whoever comes from a channel, where @here is explained", () => {
+  const open = (more: object) =>
+    hold(() =>
+      ServerSettings({
+        ...{ state: team, fallbackName: "Team", me: { id: ME, name: "Ada" } },
+        ...{ api: {}, serverId: "s1", driveId: null, checksIdentity: true },
+        ...{ features: null, back: null, ...more },
+      } as unknown as Settings),
+    );
+  const tab = (more: object) =>
+    open(more).find((e) => e.props["aria-selected"] === true).props.children;
+  expect(tab({})).toBe("General");
+  expect(tab({ first: "roles" })).toBe("Roles");
+
+  const drawn = (part: Drawn) => hold(() => (part.type as Part)(part.props));
+  const roles = drawn(open({ first: "roles" }).find(named("Roles")));
+  roles.find((e) => e.props["aria-expanded"] === false).props.onClick();
+  const role = drawn(roles.find(named("RoleForm")));
+  expect(role.elements().map((e) => e.props.children)).toContain(
+    "Notify everyone in a channel with @here",
+  );
+});

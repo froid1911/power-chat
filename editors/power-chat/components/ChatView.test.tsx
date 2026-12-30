@@ -1,5 +1,6 @@
 /** The open chat with its hooks, but no page. */
-import { beforeEach, expect, it, vi } from "vitest";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hold } from "../lib/held-hooks.js";
 import type { Channel, ServerState } from "../lib/server.js";
 
@@ -66,7 +67,7 @@ const state = {
   ...{ members: [{ id: "0x1", name: "Tom", roleIds: [] }], roles: [] },
   ...{ categories: [], channels: [channel] },
 } as unknown as ServerState;
-const open = (more: { onOpenNav?: () => void } = {}) =>
+const open = (more: object = {}) =>
   hold(() => {
     now.back = [];
     return ChatView({
@@ -156,4 +157,68 @@ it("has the button to the channels that says what waits there", () => {
   const button = open({ onOpenNav }).find(({ type }) => type === MenuButton);
   button.props.onClick();
   expect(onOpenNav).toHaveBeenCalledOnce();
+});
+
+describe("the line over the box about @here", () => {
+  const people = (...admins: string[]) =>
+    ({
+      ...state,
+      members: [
+        { id: "0x1", name: "Tom", roleIds: [] },
+        ...admins.map((name) => ({ id: name, name, roleIds: ["admin"] })),
+        { id: "bot:1", name: "Zoe", roleIds: ["admin"] },
+      ],
+      roles: [
+        { id: "admin", name: "Admin", permissions: ["ADMINISTRATOR"] },
+        { id: "everyone", name: "everyone", permissions: ["SEND_MESSAGES"] },
+      ],
+    }) as unknown as ServerState;
+  /** What it says while somebody writes this. */
+  const line = (text: string, more: object = {}) => {
+    const box = open({ state: people("Ada", "Bob", "Cleo"), ...more }).find(
+      ({ type }) => type === Composer,
+    );
+    const above = (box.props.above as (text: string) => ReactNode)(text);
+    const hint = hold(() => above)
+      .elements()
+      .find(({ type }) => typeof type === "function" && /Here/.test(type.name));
+    if (!hint) return "";
+    const draw = hint.type as (props: object) => ReactNode;
+    return said(hold(() => draw(hint.props)));
+  };
+
+  it("says before it is sent that it won't count, and who can allow it", () => {
+    const why = "won't notify everyone in this channel.";
+    expect(line("lunch? @here")).toBe(`@here ${why} Ada or Bob can allow it.`);
+    expect(line("@everyone look")).toBe(
+      `@everyone ${why} Ada or Bob can allow it.`,
+    );
+    expect(line("@here", { state: people("Ada") })).toContain(
+      "Ada can allow it.",
+    );
+    // A bot with the role can't be asked.
+    expect(line("@here", { state: people() })).toContain(
+      "An admin can allow it.",
+    );
+  });
+
+  it("goes with the word, and isn't there where the word doesn't count", () => {
+    expect(line("> @here")).toContain("@here won't");
+    for (const text of ["", "lunch?", "@her", "`@here`", "```\n@here\n```"])
+      expect(line(text), text).toBe("");
+    expect(line("npm i @here/pkg")).toBe("");
+  });
+
+  it("isn't there for who may use it, in a conversation, or who can't write", () => {
+    const team = people("Ada");
+    const may = {
+      ...team,
+      roles: [{ id: "everyone", permissions: ["MENTION_EVERYONE"] }],
+    };
+    expect(line("@here", { state: may })).toBe("");
+    const talk = { withId: null, closed: null, note: "" };
+    expect(line("@here", { talk })).toBe("");
+    const news = { ...channel, kind: "ANNOUNCEMENT" };
+    expect(line("@here", { channel: news })).toBe("");
+  });
 });

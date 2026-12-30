@@ -89,7 +89,11 @@ const PERMISSIONS: Array<[Permission, string, string]> = [
   ["SEND_MESSAGES", "Send messages", "Write in public channels"],
   ["ADD_REACTIONS", "Add reactions", "React to messages"],
   ["CONNECT_VOICE", "Join voice rooms", "Talk, camera and screen"],
-  ["MENTION_EVERYONE", "Mention everyone", "Use @here"],
+  [
+    "MENTION_EVERYONE",
+    "Mention everyone",
+    "Notify everyone in a channel with @here",
+  ],
 ];
 
 export function ServerSettings({
@@ -105,6 +109,7 @@ export function ServerSettings({
   onOpenAccess,
   onAddChannel,
   onOpenMessage,
+  first = "general",
   back,
   onClose,
 }: {
@@ -122,11 +127,13 @@ export function ServerSettings({
   onOpenAccess: (channel: Channel) => void;
   onAddChannel: () => void;
   onOpenMessage: (channelId: string, messageId: string) => void;
+  /** The page it opens on. */
+  first?: Page;
   /** Back from signing in with OpenRouter for a bot: it opens there. */
   back: BotReturn | null;
   onClose: () => void;
 }) {
-  const [wanted, setPage] = useState<Page>(back ? "webhooks" : "general");
+  const [wanted, setPage] = useState<Page>(back ? "webhooks" : first);
   const leaving = useLeaving();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

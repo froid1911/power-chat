@@ -13,9 +13,10 @@ import {
   type Channel,
   type ServerState,
 } from "../lib/server.js";
-import { CloseIcon, LockIcon } from "./icons.js";
+import { BellIcon, CloseIcon, LockIcon } from "./icons.js";
 import { Listening } from "./Listening.js";
 import { matches } from "./MemberChecklist.js";
+import { listed as inWords } from "./settings-parts.js";
 import {
   AuthorBadge,
   Avatar,
@@ -43,6 +44,7 @@ export function ChannelAccessDialog({
   meId,
   bots,
   onManage,
+  onOpenRoles,
   onClose,
 }: {
   state: ServerState;
@@ -51,6 +53,8 @@ export function ChannelAccessDialog({
   /** Those of the chat, whoever answers for them. */
   bots: readonly KnownBot[];
   onManage: (actions: Action[]) => Promise<void>;
+  /** Opens what each role may do. */
+  onOpenRoles: () => void;
   onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -73,6 +77,14 @@ export function ChannelAccessDialog({
   const candidates = peopleAmong(state.members)
     .filter((m) => !listed.has(m.id) && matches(m, query))
     .slice(0, 6);
+  const callers = state.roles.filter(({ permissions }) =>
+    permissions.some((p) => p === "ADMINISTRATOR" || p === "MENTION_EVERYONE"),
+  );
+  const whoCalls = callers.some(({ id }) => id === "everyone")
+    ? "Everyone who can post here."
+    : callers.length > 0
+      ? `Only these roles: ${inWords(callers.map((role) => role.name))}.`
+      : "Nobody.";
   const name = channel.kind === "VOICE" ? channel.name : `#${channel.name}`;
 
   const run = async (actions: Action[]) => {
@@ -298,6 +310,31 @@ export function ChannelAccessDialog({
             channels.
           </p>
         </>
+      )}
+
+      {channel.kind !== "VOICE" && (
+        <div className="mt-4 flex items-start gap-3 rounded-xl border border-[var(--pc-line)] p-3.5">
+          <span className="mt-0.5 text-[var(--pc-text-2)]">
+            <BellIcon size={18} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[14.5px] font-semibold">
+              Who can notify everyone with @here
+            </p>
+            <p className="text-[13px] text-[var(--pc-text-2)] [overflow-wrap:anywhere]">
+              {`${whoCalls} It is the same in every channel: a role has “Mention everyone” or not.`}
+            </p>
+            {can(state, meId, "MANAGE_ROLES") && (
+              <button
+                type="button"
+                onClick={onOpenRoles}
+                className="-ml-2.5 mt-1 rounded-md px-2.5 py-1 text-[13px] font-semibold text-[var(--pc-amber)] hover:bg-[var(--pc-hover)]! pointer-coarse:min-h-11!"
+              >
+                Open Roles
+              </button>
+            )}
+          </div>
+        </div>
       )}
 
       <Listening bots={listening} channelId={channel.id} meId={meId} />
