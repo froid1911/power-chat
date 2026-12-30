@@ -1,9 +1,50 @@
-/** What counts as read in the channel that is open, and when. */
+/** What counts as read in the channel or conversation that is open, and when. */
 import { useCallback, useEffect, useRef } from "react";
 import type { Unread } from "./api.js";
 
 /** The least time between two marks for what the server counts as unread. */
 const AGAIN_MS = 5_000;
+
+/**
+ * Marks what is open as read while someone uses the window: as it opens, as
+ * they come back, and again as long as the server counts something in it. A
+ * mark can get lost with the connection, and a message can come without word
+ * of it; the number would stay until they went elsewhere and came back.
+ */
+export function useReadWhileOpen({
+  openId,
+  hasNews,
+  active,
+  markRead,
+}: {
+  /** Null where nothing that is open counts as read. */
+  openId: string | null;
+  /** Whether something in it counts as unread. */
+  hasNews: boolean;
+  /** Whether someone uses this window. */
+  active: boolean;
+  markRead: (id: string) => void;
+}) {
+  const markedAt = useRef(-Infinity);
+  useEffect(() => {
+    if (!openId || !active) return;
+    markedAt.current = Date.now();
+    markRead(openId);
+  }, [openId, active, markRead]);
+  useEffect(() => {
+    if (!openId || !hasNews || !active) return;
+    const mark = () => {
+      markedAt.current = Date.now();
+      markRead(openId);
+    };
+    // Where the server counts it as unread all the same, such as a message
+    // from a clock that is ahead, asking at once would never end.
+    const wait = markedAt.current + AGAIN_MS - Date.now();
+    if (wait <= 0) return mark();
+    const timer = setTimeout(mark, wait);
+    return () => clearTimeout(timer);
+  }, [openId, hasNews, active, markRead]);
+}
 
 /** Gives back what to call as a message shows in the open channel. */
 export function useReadMarks({
@@ -26,25 +67,12 @@ export function useReadMarks({
   const openHasNews = !!counts?.channels.some(
     (c) => c.channelId === openChannelId && c.unread > 0,
   );
-  const markedAt = useRef(-Infinity);
-  useEffect(() => {
-    if (!openChannelId || !active) return;
-    markedAt.current = Date.now();
-    markRead(openChannelId);
-  }, [openChannelId, active, markRead]);
-  useEffect(() => {
-    if (!openChannelId || !openHasNews || !active) return;
-    const mark = () => {
-      markedAt.current = Date.now();
-      markRead(openChannelId);
-    };
-    // Where the server counts it as unread all the same, such as a message
-    // from a clock that is ahead, asking at once would never end.
-    const wait = markedAt.current + AGAIN_MS - Date.now();
-    if (wait <= 0) return mark();
-    const timer = setTimeout(mark, wait);
-    return () => clearTimeout(timer);
-  }, [openChannelId, openHasNews, active, markRead]);
+  useReadWhileOpen({
+    openId: openChannelId,
+    hasNews: openHasNews,
+    active,
+    markRead,
+  });
 
   // Messages arriving in the open channel are read as they show, a moment
   // later, in one request for a burst.

@@ -3,7 +3,6 @@ import {
   type FormEvent,
   type ReactNode,
   useCallback,
-  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -30,6 +29,7 @@ import {
   talkStore,
   talkTitle,
 } from "../lib/talks.js";
+import { useReadWhileOpen } from "../lib/use-read-marks.js";
 import { useTalkCalls, useTalkEvents } from "../lib/use-talks.js";
 import { useVoice } from "../lib/voice.js";
 import { MemberChecklist } from "./MemberChecklist.js";
@@ -401,9 +401,16 @@ function OpenTalk({
   // Read while someone uses the window: when it opens, when something new
   // comes, and when they are back.
   const active = useActive();
-  useEffect(() => {
-    if (active) talkStore.markRead(source, talk.id);
-  }, [source, talk.id, active]);
+  const markRead = useCallback(
+    (id: string) => talkStore.markRead(source, id),
+    [source],
+  );
+  useReadWhileOpen({
+    openId: talk.id,
+    hasNews: talk.unread > 0,
+    active,
+    markRead,
+  });
   useChatEvents((event) => {
     if (event.kind !== "MESSAGE_CREATED" || !event.message) return;
     if (event.message.authorId === me.id || !active) return;
