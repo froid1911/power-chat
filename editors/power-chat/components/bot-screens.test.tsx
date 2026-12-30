@@ -300,6 +300,30 @@ it("shows that a longer task is over as soon as that is told", async () => {
   expect(botRuns).toHaveBeenCalledTimes(2);
 });
 
+it("offers older runs also when the first ones came with an event", async () => {
+  const fifty = Array.from({ length: 50 }, (_, at) => ({
+    ...{ id: `r${at}`, at: "2026-12-26T10:00:00.000Z", askerName: "Tom" },
+    ...{ channelId: "general", result: "ANSWERED", read: 0, files: 0 },
+  }));
+  const botRuns = vi
+    .fn<() => Promise<unknown[]>>()
+    .mockRejectedValueOnce(new Error("Not now."))
+    .mockResolvedValue(fifty);
+  const run = (work: () => Promise<void>) =>
+    work().then(
+      () => true,
+      () => false,
+    );
+  const props = { ...page, run, api: { botRuns } } as unknown as BotPageProps;
+  const look = open(() => BotActivity(props));
+  look();
+  await settle();
+  expect(look()).toContain("Try again");
+  now.hear({ kind: "BOT_TASK", botTask: task({ state: "DONE" }) });
+  await settle();
+  expect(look()).toContain("Show more");
+});
+
 it("shows what a bot has spent once its longer task is over", async () => {
   const bots = vi.fn(async () => [bot]);
   const props = { ...page, api: { bots } as unknown as ChatApi };

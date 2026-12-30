@@ -50,12 +50,14 @@ export function BotActivity({
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       void read(null)
-        .then((first) =>
+        .then((first) => {
           setRuns((all) => {
             const known = new Set(first.map((r) => r.id));
             return [...first, ...(all ?? []).filter((r) => !known.has(r.id))];
-          }),
-        )
+          });
+          // The first load failed: these are the first ones.
+          if (!runs) setMore(first.length >= PAGE);
+        })
         .catch(() => undefined);
     }, 700);
   });
