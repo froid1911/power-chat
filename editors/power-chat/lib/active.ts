@@ -101,7 +101,8 @@ export function watchActivity(
 }
 
 export function useActive(): boolean {
-  const [active, setActive] = useState(false);
+  // What the watch says first: a start with false would be reported as well.
+  const [active, setActive] = useState(isInFront);
   useEffect(() => watchActivity(document, window, setActive, isHandheld()), []);
   return active;
 }
