@@ -24,7 +24,8 @@ export function JobCard({ id, title }: { id: string; title: string }) {
   const state = job?.state;
   useEffect(() => {
     // The button that was pressed is gone: the keyboard goes on here.
-    if (!answered.current || state === "PROPOSED") return;
+    // Between the lists it can be unknown for a moment, without an outcome.
+    if (!answered.current || !state || state === "PROPOSED") return;
     answered.current = false;
     outcome.current?.focus({ preventScroll: true });
   }, [state]);

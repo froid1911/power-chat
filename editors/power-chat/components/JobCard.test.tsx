@@ -5,7 +5,7 @@ import { newWhen } from "../lib/bot-jobs.js";
 import { draw } from "../lib/test-draw.js";
 
 const now = vi.hoisted(() => ({
-  job: {} as object,
+  job: {} as object | undefined,
   decideBotJob: vi.fn<() => Promise<object>>(),
 }));
 vi.mock("react", async (real) => ({
@@ -23,7 +23,7 @@ vi.mock("../lib/chat.js", async (real) => ({
 }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 const { JobCard } = await import("./JobCard.js");
-const { PrimaryButton } = await import("./ui.js");
+const { GhostButton, PrimaryButton } = await import("./ui.js");
 
 const job = (state: BotJob["state"]) => ({
   ...{ id: "j1", title: "Numbers", task: "Sum up", state, mayChange: true },
@@ -33,8 +33,8 @@ const job = (state: BotJob["state"]) => ({
 const focus = vi.fn();
 const soon = () => new Promise((done) => setTimeout(done));
 
-/** Says yes to it; the answer comes when the test says so. */
-function open() {
+/** Says yes or no to it; the answer comes when the test says so. */
+function open(button: unknown = PrimaryButton) {
   now.job = job("PROPOSED");
   let give!: (job: object) => void;
   let refuse!: (error: Error) => void;
@@ -42,10 +42,10 @@ function open() {
     new Promise((resolve, reject) => ([give, refuse] = [resolve, reject])),
   );
   const view = draw(JobCard, { id: "j1", title: "Numbers" }, () => ({ focus }));
-  const yes = view.find(({ type }) => type === PrimaryButton)!;
-  (yes.props.onClick as () => void)();
-  const becomes = (state: BotJob["state"]) => {
-    now.job = job(state);
+  const pressed = view.find(({ type }) => type === button)!;
+  (pressed.props.onClick as () => void)();
+  const becomes = (state?: BotJob["state"]) => {
+    now.job = state && job(state);
     view.now();
   };
   return { view, give, refuse, becomes };
@@ -67,6 +67,16 @@ it("goes there once, also when the news comes before the answer", async () => {
   give(job("ON"));
   await soon();
   becomes("PAUSED");
+  expect(focus).toHaveBeenCalledOnce();
+});
+
+it("goes there after a no, also when the job left the list before the answer", async () => {
+  const { view, give, becomes } = open(GhostButton);
+  becomes(undefined);
+  expect(focus).not.toHaveBeenCalled();
+  give(job("DONE"));
+  await soon();
+  view.now();
   expect(focus).toHaveBeenCalledOnce();
 });
 
