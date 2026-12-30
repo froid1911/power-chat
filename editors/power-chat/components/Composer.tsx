@@ -214,6 +214,10 @@ export function Composer({
     !waiting &&
     text.length <= MAX &&
     (text.trim().length > 0 || hasFiles);
+  /** Those that get smaller: an original is only looked into. */
+  const shrinking = files.filter(
+    ({ status, chosen }) => status === "making" && chosen !== "original",
+  );
   const failed = files.some(({ status }) => status === "error");
   /** All that it waits for is on its way up. */
   const canGoLater =
@@ -330,9 +334,11 @@ export function Composer({
                 {uploads.asking
                   ? "One file waits for your answer."
                   : uploads.making
-                    ? files.every((f) => f.originalTooLarge)
-                      ? "You can send once the files are smaller."
-                      : "You can send once the files are smaller, or choose Original."
+                    ? shrinking.length === 0
+                      ? "You can send once the files are ready."
+                      : shrinking.every((f) => f.originalTooLarge)
+                        ? "You can send once the files are smaller."
+                        : "You can send once the files are smaller, or choose Original."
                     : going
                       ? "Stay here: the message goes out once the files are up. To stop it, change the text or remove a file."
                       : canGoLater

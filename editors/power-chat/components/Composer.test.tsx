@@ -150,7 +150,12 @@ it("moves its dots only while a bot works, though the line is always there", () 
 });
 
 describe("a message whose files are still on their way up", () => {
-  type File = { key: string; status: string };
+  type File = {
+    key: string;
+    status: string;
+    chosen?: string;
+    originalTooLarge?: boolean;
+  };
   const tray = (...items: File[]) => {
     const take = vi.fn(() => items.map(({ key }) => ({ id: key })));
     const is = (status: string) => items.some((i) => i.status === status);
@@ -282,6 +287,26 @@ describe("a message whose files are still on their way up", () => {
     reply("m");
     now(done);
     expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("offers the original only for a file that gets smaller, and has one", () => {
+    const says = (...files: Partial<File>[]) =>
+      start(
+        ...files.map((file, i) => ({ key: `${i}`, status: "making", ...file })),
+      ).says() as string;
+    const small = { chosen: "small" };
+    const original = { chosen: "original" };
+    const tooLarge = { ...small, originalTooLarge: true };
+    expect(says(original)).toBe("You can send once the files are ready.");
+    expect(says({})).toContain("smaller, or choose Original.");
+    expect(says(small, original)).toContain("smaller, or choose Original.");
+    expect(says(tooLarge)).toBe("You can send once the files are smaller.");
+    expect(says(tooLarge, original)).toBe(
+      "You can send once the files are smaller.",
+    );
+    expect(says(tooLarge, { ...small, status: "done" })).toBe(
+      "You can send once the files are smaller.",
+    );
   });
 
   it("can't go before a file is smaller, or with one that failed", () => {
