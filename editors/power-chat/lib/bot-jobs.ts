@@ -119,6 +119,7 @@ export class JobBook {
       this.set({ others: new Map(this.state.others).set(id, job) });
     } catch {
       this.asked.delete(id);
+      if (this.isClosed) return;
       clearTimeout(this.retries.get(id));
       this.retries.set(
         id,

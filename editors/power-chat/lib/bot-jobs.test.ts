@@ -166,6 +166,16 @@ describe("what stands", () => {
     expect(one).toHaveBeenCalledTimes(2);
   });
 
+  it("asks no more about one once the chat is closed", async () => {
+    const one = vi.fn(() => Promise.reject(new Error("away")));
+    const jobs = book(() => Promise.resolve([]), one);
+    const asked = jobs.look("j1");
+    jobs.close();
+    await asked;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(one).toHaveBeenCalledTimes(1);
+  });
+
   it("asks what became of one that went from the list", async () => {
     const answers = [[job()], []];
     const jobs = book(
