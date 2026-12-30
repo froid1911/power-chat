@@ -87,7 +87,7 @@ export function planFrom(given: unknown, needsSignature = false): ChangePlan {
   const json = JSON.stringify(todo) as string | undefined;
   const isWhole =
     isText(title, MOST_TITLE) &&
-    title.trim() !== "" &&
+    /[^\p{C}\s]/u.test(title) &&
     Array.isArray(lines) &&
     lines.length <= MOST_LINES &&
     lines.every(

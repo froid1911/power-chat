@@ -1828,6 +1828,8 @@ describe("a plan", () => {
     for (const wrong of [
       { title: "" },
       { title: "x".repeat(121) },
+      // Nothing of it can be seen.
+      { title: "\u200B \u2066" },
       { lines: [line] },
       { lines: Array.from({ length: 31 }, () => good.lines[0]) },
       { lines: [{ label: "Text" }] },
