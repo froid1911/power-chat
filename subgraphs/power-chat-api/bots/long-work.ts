@@ -578,8 +578,12 @@ export class LongWork {
     if (known) return take(known, task);
     const slept = this.asleep.get(task.id)?.job;
     this.asleep.delete(task.id);
-    // If another server worked on it since, this talk lacks all of that.
-    if (slept && slept.task?.worked_ms === task.worked_ms) {
+    // If another server worked on it since, this talk lacks all of that. One
+    // that crashed at it may have left no time, but it counts as a restart.
+    if (
+      slept?.task?.worked_ms === task.worked_ms &&
+      slept.task.restarts === task.restarts
+    ) {
       take(slept, task);
       this.shop.waiting.push(slept);
       return this.shop.next();

@@ -1337,6 +1337,30 @@ describe("a task and its server", () => {
     await other.stop();
   });
 
+  it("doesn't go on in its old talk when another server crashed at it", async () => {
+    const w = await begun([START_TASK, ASK]);
+    await w.bots.settled();
+    const other = await another(w.all);
+    const wait = gate();
+    plays(w.all, [wait.move]);
+    const task = await w.task();
+    const given = { option: 0, text: null };
+    await other.answerAsk(task, cleo, w.state(), task.ask_id ?? "", given);
+    // It has heard the answer, and says nothing any more.
+    await wait.reached;
+    w.pass(61_000);
+    plays(w.all, ["In euros."]);
+    await w.bots.tend();
+    await w.bots.settled();
+    expect((await w.task()).worked_ms).toBe(task.worked_ms);
+    expect(w.asked).toHaveLength(3);
+    expect(w.asked[2].resume).toBeUndefined();
+    expect(JSON.stringify(w.asked[2].turns)).toContain("Euros");
+    expect(w.posts.at(-1)?.content).toBe("In euros.");
+    wait.open();
+    await other.stop();
+  });
+
   it("gets its card when the server went away before it was there", async () => {
     const all = await standIn();
     const id = await all.make();
