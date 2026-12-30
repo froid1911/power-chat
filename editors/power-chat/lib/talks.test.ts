@@ -365,6 +365,33 @@ describe("the list", () => {
     expect(ids()).toEqual(["b:1", "a:0"]);
   });
 
+  it("asks again when a message overtook the list that was on its way", async () => {
+    const { store, api, source, emit, answerWith, ids } = setUp();
+    const stop = store.watch(api, () => undefined);
+    await settle();
+    const overtaken = async () => {
+      let late = (_: Talk[]) => undefined as void;
+      source.talks.mockImplementationOnce(
+        () => new Promise<Talk[]>((resolve) => (late = resolve)),
+      );
+      void store.refresh(api);
+      emit(message("b", "ann"));
+      late([talk("a"), talk("b"), talk("new")]);
+      await settle();
+    };
+    await overtaken();
+    expect(ids()).toEqual(["b:1", "a:0"]);
+    answerWith([talk("b", { unread: 1 }), talk("a"), talk("new")]);
+    await settle(300);
+    expect(ids()).toEqual(["b:1", "a:0", "new:0"]);
+    // Not where nobody looks any more.
+    await overtaken();
+    const asked = source.talks.mock.calls.length;
+    stop();
+    await settle(120_000);
+    expect(source.talks).toHaveBeenCalledTimes(asked);
+  });
+
   it("is there with the first answer, however many questions follow", async () => {
     const { store, api, source, connect, ids } = setUp();
     const late = <T>(value: T) =>

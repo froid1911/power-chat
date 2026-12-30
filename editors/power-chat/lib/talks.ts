@@ -107,7 +107,12 @@ export function createTalkStore(
         catchingUp && entry.listeners.size > 0
           ? setTimeout(() => void load(entry), catchUpMs)
           : null;
-      if (!talks || version !== entry.version) return;
+      if (!talks) return;
+      if (version !== entry.version) {
+        // Only this answer knew what else is new. A later one may be on its way.
+        if (nth === entry.asked && entry.listeners.size > 0) loadSoon(entry);
+        return;
+      }
       entry.answered = nth;
       entry.listedAt = askedAt;
       // Where the server may not know yet what was read, the count here stands:
