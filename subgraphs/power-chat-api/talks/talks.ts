@@ -6,7 +6,7 @@ import { type Context, ForbiddenError } from "@powerhousedao/reactor-api";
 import { GraphQLError } from "graphql";
 import { Conversation } from "../../../document-models/conversation/index.js";
 import type { Access } from "../access/access.js";
-import { RENOWN_ADDRESS } from "../access/addresses.js";
+import { personIn, RENOWN_ADDRESS } from "../access/addresses.js";
 import type { Callers } from "../access/callers.js";
 import type { ChannelGrants } from "../access/channel-grants.js";
 import { type Bots, isBotMember } from "../bots/index.js";
@@ -83,7 +83,7 @@ export class Talks {
   ): Promise<ServerState["members"]> {
     const state = await this.deps.access.requireMember(read, serverId, actor);
     const isGroup = userIds.length > 1 || present.length > 0;
-    for (const id of new Set(userIds.map((userId) => userId.toLowerCase()))) {
+    for (const id of new Set(userIds.map(personIn))) {
       if (!isBotMember(id) || !isMember(state, id)) continue;
       const why = await this.deps
         .bots()
@@ -98,7 +98,7 @@ export class Talks {
       await this.deps.tables.personal(),
       actor,
     );
-    const ids = [...new Set(userIds.map((id) => id.toLowerCase()))];
+    const ids = [...new Set(userIds.map(personIn))];
     // Nobody starts a conversation that a ban closes to them, or adds
     // someone who would get nothing of it.
     const out = await this.deps.lockouts.shutOutAmong([
@@ -120,7 +120,7 @@ export class Talks {
     return ids
       .filter((id) => id !== actor)
       .map((id) => {
-        const member = state.members.find((m) => m.id.toLowerCase() === id);
+        const member = state.members.find((m) => personIn(m.id) === id);
         if (!member) throw new GraphQLError("They aren't in this chat.");
         if (
           this.deps.callers.checksIdentity() &&

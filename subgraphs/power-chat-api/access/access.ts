@@ -27,7 +27,7 @@ import {
   visibleChannelIds,
 } from "../permissions.js";
 import type { Servers } from "../places/servers.js";
-import { RENOWN_ADDRESS } from "./addresses.js";
+import { personIn, RENOWN_ADDRESS } from "./addresses.js";
 import type { Callers } from "./callers.js";
 
 /** What {@link Access} needs of the rest of the chat. */
@@ -117,11 +117,8 @@ export class Access {
       const person = this.deps.callers.checksIdentity()
         ? address
         : (address ?? claimed);
-      if (!person || !isMember(state, person.toLowerCase())) return "FORBIDDEN";
-      const out = await this.deps.lockouts.shutOut(
-        person.toLowerCase(),
-        serverId,
-      );
+      if (!person || !isMember(state, personIn(person))) return "FORBIDDEN";
+      const out = await this.deps.lockouts.shutOut(personIn(person), serverId);
       return out ? "BANNED" : null;
     }
     const driveId =

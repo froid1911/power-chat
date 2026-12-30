@@ -568,6 +568,40 @@ describe("every call of the API", () => {
     expect(new Set(open)).toEqual(new Set(OPEN_CALLS));
   });
 
+  it("knows a guest by their id as it is written, capitals and all", async () => {
+    const world = await setUp("OPEN");
+    const { api, as } = world;
+    await world.addTalk(
+      "guests",
+      talk("GROUP", [
+        ["Guest-A", "A guest"],
+        [BOB, "Bob"],
+      ]),
+    );
+    expect(await api.barred("guests", undefined, "Guest-A")).toBeNull();
+    expect(await api.barred("guests", undefined, "guest-a")).toBe("FORBIDDEN");
+    await world.addChat("hall", "Guest-A", ["Guest-B"]);
+    const { clients } = as();
+    await expect(
+      api.startConversation(clients, "hall", "Guest-A", ["Guest-A"], null),
+    ).rejects.toThrow("Pick someone else.");
+    for (const id of ["Guest-A", "Guest-B"])
+      await firstSeen(world.reads, id, "hall", joinedAt);
+    await addBan(world.moderation, "hall", {
+      userId: "Guest-B",
+      userName: "Another guest",
+      reason: null,
+      bannedBy: "Guest-A",
+      bannedAt: joinedAt,
+      driveLevel: null,
+      member: null,
+    });
+    api.lockouts.forget();
+    await expect(
+      api.addToConversation(clients, "guests", "hall", "Guest-A", ["Guest-B"]),
+    ).rejects.toThrow(/They are banned/);
+  });
+
   it("lets everyone else through to the call's own checks", async () => {
     const world = await setUp();
     await ban(world);
