@@ -40,6 +40,7 @@ import {
   useTalksCatchingUp,
 } from "../lib/use-talks.js";
 import { mentions } from "../lib/mentions.js";
+import { replies, takesText } from "../lib/drafts.js";
 import { prompts } from "../lib/prompts.js";
 import { useBotLogin } from "../lib/use-bot-login.js";
 import { nameProblem } from "../lib/names.js";
@@ -76,6 +77,7 @@ import {
 import {
   can,
   atLeast,
+  canPostIn,
   channelLevel,
   mentionsAll,
   visibleChannels,
@@ -132,7 +134,7 @@ export function ServerScreen({
   onSaveProfile: (name: string, color: string) => void;
   onSignIn: () => void;
 }) {
-  const { api, me, serverId, features } = useChat();
+  const { api, me, serverId, features, writer } = useChat();
   const channelPictures = useChannelPictures(state);
   useCourier(api, me.id);
   useEffect(warmParts, []);
@@ -217,6 +219,20 @@ export function ServerScreen({
   const canTalk = talksHere === true;
   const talks = useTalks(canTalk ? api : null);
   const talksCatchingUp = useTalksCatchingUp(canTalk ? api : null);
+
+  // A reply left in a chat that is gone doesn't keep the page from its update.
+  useEffect(() => {
+    const listed = talks && !talksCatchingUp ? talks.map((t) => t.id) : null;
+    const channels = state.channels.filter((c) => canPostIn(state, me.id, c));
+    replies.goBy((chat) =>
+      takesText(chat, {
+        channelKey: (id) => `${writer}|${id}`,
+        talkKey: (id) => `${writerOf(api, id, me.id)}|${id}`,
+        channels: channels.map((c) => c.id),
+        talks: listed,
+      }),
+    );
+  }, [api, me.id, writer, state, talks, talksCatchingUp]);
 
   const router = useRouter();
   const { searchStr } = useLocation();

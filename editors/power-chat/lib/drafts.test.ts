@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { ChatMessage } from "./api.js";
-import { createDrafts, drafts, replies } from "./drafts.js";
+import { createDrafts, drafts, replies, takesText } from "./drafts.js";
 
 it("keeps what was typed, by chat and through a reload", () => {
   const stored = new Map<string, string>();
@@ -37,4 +37,22 @@ it("keeps what a draft answers, by chat, as long as there is a draft", () => {
   drafts.set("general", "Something else");
   replies.set("general", null);
   expect(replies.get("general")).toBeNull();
+});
+
+it("knows which chats still take what was written there", () => {
+  const here = {
+    channelKey: (id: string) => `http://x|server|ann|${id}`,
+    talkKey: (id: string) => `http://x|${id}|ann|${id}`,
+    channels: ["general"],
+    talks: ["bob"],
+  };
+  expect(takesText("http://x|server|ann|general", here)).toBe(true);
+  expect(takesText("http://x|server|ann|deleted", here)).toBe(false);
+  expect(takesText("http://x|bob|ann|bob", here)).toBe(true);
+  expect(takesText("http://x|left|ann|left", here)).toBe(false);
+  // Not all conversations are listed yet.
+  const early = { ...here, talks: null };
+  expect(takesText("http://x|left|ann|left", early)).toBe(true);
+  // A channel of another chat, of which this one knows nothing.
+  expect(takesText("http://x|other|ann|deleted", here)).toBe(true);
 });

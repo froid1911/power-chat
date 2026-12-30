@@ -214,4 +214,16 @@ describe("the page's own update", () => {
     await pass(10_000);
     expect(reload).toHaveBeenCalledTimes(1);
   });
+
+  it("starts over though a draft answers one where nobody can write", async () => {
+    const { drafts, replies } = await import("./drafts.js");
+    drafts.set("deleted", "Yes, at noon");
+    replies.set("deleted", { id: "m1" } as ChatMessage);
+    show(false);
+    await pass(30_000);
+    expect(reload).not.toHaveBeenCalled();
+    replies.goBy((chat) => chat !== "deleted");
+    await pass(10_000);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
 });

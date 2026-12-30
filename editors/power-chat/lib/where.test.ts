@@ -512,6 +512,8 @@ it("is what the app goes by, which can't be opened in a test", () => {
   expect(APP).toMatch(/const openTalk = .{0,60}way\.go\(\{ talkId: id \}\)/s);
   expect(APP).toMatch(/\buseReturn\(way, api, \{/);
   expect(APP).toMatch(/= showing\(here, talks, channel, !!asked\)/);
+  // And without this a reply in a deleted channel holds off every update.
+  expect(APP).toMatch(/replies\.goBy\(\(chat\) =>\s+takesText\(chat, \{/);
 });
 
 it("writes to the browser's storage only where a refusal is caught", () => {
