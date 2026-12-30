@@ -763,22 +763,20 @@ export class AppOffers {
       types = await this.apps.documentsIn(driveId);
       this.lying.set(driveId, types);
     }
-    for (const { id, title } of documents) {
+    const open = documents.map(({ id, title }) => {
       const type = types.get(id);
       const isOpen = type !== undefined && this.isOpenType(type, line);
       // It read elsewhere. What else is in the text, nobody knows.
       if (!isOpen) throw new Error("it names what isn't open here");
-      this.door.show(
-        {
-          documentId: id,
-          type,
-          title: title.trim() || oneOf(type),
-          driveId,
-          appName,
-        },
-        "READ",
-      );
-    }
+      return {
+        documentId: id,
+        type,
+        title: title.trim() || oneOf(type),
+        driveId,
+        appName,
+      };
+    });
+    for (const doc of open) this.door.show(doc, "READ");
     const said = this.door
       .withIds(driveId, text)
       // A part of a document can't be cited here, only all of it.

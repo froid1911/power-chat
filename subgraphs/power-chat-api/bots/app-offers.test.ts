@@ -736,6 +736,29 @@ describe("the tools of an app with ticked types", () => {
     );
   });
 
+  it("count nothing as read of an answer that is thrown away", async () => {
+    registry.set(
+      SALES,
+      salesOffer({
+        tools: [
+          tool("changes", () =>
+            Promise.resolve(
+              answer("Changed.", "lead-orvane", "contact-ferris"),
+            ),
+          ),
+        ],
+      }),
+    );
+    const { call, door, drives } = await question(LEADS);
+    const [lead, , contact] = drives.sales.records;
+    drives.sales.records.push(
+      { ...lead, id: "lead-orvane" },
+      { ...contact, id: "contact-ferris" },
+    );
+    expect(await call("changes")).toContain("That doesn't work right now.");
+    expect(door.documents).toBe(0);
+  });
+
   it("say what of a record no AI may read, on top of what is known", async () => {
     registry.set(
       SALES,
