@@ -1,6 +1,7 @@
 /** What stands where the app didn't load, with hooks that work. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { type Drawn, draw, nameOf } from "./test-draw.js";
+import { unsaved } from "./unsaved.js";
 
 vi.mock("react", async (real) => ({
   ...(await real<object>()),
@@ -140,4 +141,41 @@ it("tries again by itself for another chat, once, and never loads the page anew 
   await settled();
   expect(names()).toEqual(["Chat"]);
   expect(reload).not.toHaveBeenCalled();
+});
+
+it("leaves the page alone for whoever went elsewhere or sends a file", async () => {
+  const leave = vi.fn();
+  vi.stubGlobal("navigator", { onLine: true });
+  vi.stubGlobal("location", { href: "https://x.example/", reload: leave });
+  let answer = (_: { ok: boolean }) => {};
+  const fetched = () => new Promise((done) => (answer = done));
+  vi.stubGlobal("fetch", vi.fn(fetched));
+  const pressed = async () => {
+    const view = draw(insteadOf(load), drive("a"));
+    const button = () => view.find(({ type }) => type === "button") as Drawn;
+    (button().props.onClick as () => void)();
+    await settled();
+    return { view, button };
+  };
+  const answered = () => {
+    answer({ ok: true });
+    return settled();
+  };
+
+  const closed = await pressed();
+  closed.view.end();
+  await answered();
+  const other = await pressed();
+  other.view.change(drive("b"));
+  await answered();
+  const sent = unsaved.hold();
+  const { button } = await pressed();
+  await answered();
+  expect(leave).not.toHaveBeenCalled();
+  expect(button().props.disabled).toBe(false);
+
+  sent();
+  await pressed();
+  await answered();
+  expect(leave).toHaveBeenCalledOnce();
 });

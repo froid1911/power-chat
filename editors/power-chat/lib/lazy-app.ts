@@ -25,6 +25,7 @@ import {
 } from "react";
 import { onPhone } from "./on-phone.js";
 import { pageLoads } from "./page-loads.js";
+import { unsaved } from "./unsaved.js";
 import { voice } from "./voice.js";
 
 /** Somebody who didn't open the app for this long no longer gets it ahead. */
@@ -51,11 +52,17 @@ const browser: Page = {
 
 const inCall = () => !["idle", "failed"].includes(voice.get().phase);
 
-/** Loads the page anew if it would load now, and ends a call only if told to. */
+/**
+ * Loads the page anew if it would load now, and ends a call only if told to.
+ * The answer can take a while: whoever went elsewhere meanwhile, or has a file
+ * on its way, keeps the page.
+ */
 async function reloadPage(
   endsCall: boolean,
+  isHere: () => boolean,
 ): Promise<"goes" | "stays" | "asks"> {
-  if (!(await pageLoads().catch(() => false))) return "stays";
+  if (!isHere() || !(await pageLoads().catch(() => false))) return "stays";
+  if (!isHere() || unsaved.any()) return "stays";
   // A call may have begun meanwhile.
   if (inCall() && !endsCall) return "asks";
   location.reload();
@@ -88,6 +95,11 @@ export function insteadOf<T extends ComponentType<any>>(
     const { document } = props as { document?: { header?: { id?: string } } };
     const id = document?.header?.id;
     const tried = useRef(id);
+    const isShown = useRef(true);
+    useEffect(() => {
+      isShown.current = true;
+      return () => void (isShown.current = false);
+    }, []);
     useEffect(() => {
       if (tried.current === id) return;
       tried.current = id;
@@ -124,7 +136,10 @@ export function insteadOf<T extends ComponentType<any>>(
           // An older Chromium fails again without asking: only a new page helps.
           onClick: () =>
             again(async () => {
-              const page = await reload(endsCall);
+              const page = await reload(
+                endsCall,
+                () => isShown.current && tried.current === id,
+              );
               setAsked(page === "asks");
               return page === "goes";
             }),
