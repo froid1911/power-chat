@@ -635,6 +635,24 @@ describe("an answer on its way", () => {
     });
   });
 
+  it("is over at once when it is stopped while a piece can't be posted", async () => {
+    let stop: () => void = () => undefined;
+    const one = work(
+      () => Promise.resolve(),
+      () => {
+        stop();
+        throw new NoConnection();
+      },
+    );
+    stop = () => one.give({ kind: "STOP", id: "1" });
+    one.take();
+    // Far less than the pause before the next try.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(one.running()).toEqual([]);
+    expect(one.posted).toHaveLength(1);
+    expect(one.said[0]).toMatch(/Ollama {2}stopped$/);
+  });
+
   it("isn't begun beside four others", async () => {
     let finish: () => void = () => undefined;
     const isOver = new Promise<void>((resolve) => {

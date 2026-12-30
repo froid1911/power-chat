@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "2f58fbf637902eedddff1505cfa65d6410dc3a2912d9a5a051fb335e73f9179a";
+  "6c02f2dfd13ad890002ab8daa720212f31cbf9fee10f496839c9da8a1d6cc1c1";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -1787,6 +1787,8 @@ function createMail(id, { post, onUnlinked }, stop) {
           };
           const timer = setTimeout(go, wait);
           signal.addEventListener("abort", go);
+          if (signal.aborted)
+            go();
         });
       }
     }

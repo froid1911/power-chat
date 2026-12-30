@@ -246,6 +246,7 @@ function createMail(
           };
           const timer = setTimeout(go, wait);
           signal.addEventListener("abort", go);
+          if (signal.aborted) go();
         });
       }
     }
