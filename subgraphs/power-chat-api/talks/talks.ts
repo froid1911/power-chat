@@ -349,23 +349,28 @@ export class Talks {
     );
     this.assertPace(actor);
     const at = now();
-    await this.changeConversation(clients, id, actor, ({ participants }) =>
-      Promise.resolve(
-        people
-          .filter((m) => !participants.some((p) => p.id === m.id))
-          .map((m) =>
-            Conversation.actions.addParticipant({
-              id: m.id,
-              name: m.name,
-              avatarColor: m.avatarColor ?? null,
-              joinedAt: at,
-            }),
-          ),
-      ),
-    );
+    let added: typeof people = [];
+    await this.changeConversation(clients, id, actor, ({ participants }) => {
+      added = people.filter((m) => !participants.some((p) => p.id === m.id));
+      if (participants.length + added.length > MAX_IN_CONVERSATION) {
+        throw new GraphQLError(
+          `A group has at most ${MAX_IN_CONVERSATION} people.`,
+        );
+      }
+      return Promise.resolve(
+        added.map((m) =>
+          Conversation.actions.addParticipant({
+            id: m.id,
+            name: m.name,
+            avatarColor: m.avatarColor ?? null,
+            joinedAt: at,
+          }),
+        ),
+      );
+    });
     await this.cameNow(
       id,
-      people.map((m) => m.id),
+      added.map((m) => m.id),
       at,
     );
   }

@@ -1836,6 +1836,33 @@ describe("a ban from before the update", () => {
   });
 });
 
+describe("the people in a conversation", () => {
+  it("adds all of the people to a group or, where they don't fit, nobody", async () => {
+    const world = await setUp();
+    const { api, as, execute, reads } = world;
+    const others = Array.from({ length: 8 }, (_, i): [string, string] => [
+      `0x${String(i).repeat(40)}`,
+      `Person ${i}`,
+    ]);
+    await world.addTalk("crowd", talk("GROUP", [[ANN, "Ann"], ...others]));
+    await expect(
+      api.addToConversation(as(ANN).clients, "crowd", "team", ANN, [BOB, DAN]),
+    ).rejects.toThrow("A group has at most 10 people.");
+    expect(execute).not.toHaveBeenCalled();
+    // What Bob, who is in this one already, hasn't read stays unread.
+    await api.addToConversation(as(ANN).clients, "group", "team", ANN, [
+      BOB,
+      DAN,
+    ]);
+    const seen = await reads
+      .selectFrom("channel_reads")
+      .select("user_id")
+      .where("server_id", "=", "group")
+      .execute();
+    expect(new Set(seen.map((row) => row.user_id))).toEqual(new Set([DAN]));
+  });
+});
+
 // ── one channel id in two chats ───────────────────────────────────────────
 
 describe("a chat that names its channel like another chat's", () => {
