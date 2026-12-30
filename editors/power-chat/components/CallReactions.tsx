@@ -92,32 +92,35 @@ export function ReactionBar({
     };
   }, [button, more, onClose]);
   return (
-    <div
-      ref={bar}
-      role="toolbar"
-      aria-label="Reactions"
-      className="absolute bottom-full left-1/2 z-20 mb-3 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-0.5 rounded-full bg-[var(--pc-raised)] p-1.5 shadow-2xl"
-    >
-      {QUICK.map((emoji) => (
-        <button
-          key={emoji}
-          type="button"
-          aria-label={`React with ${emoji}`}
-          onClick={() => onReact(emoji)}
-          className="flex h-9 w-9 shrink items-center justify-center rounded-full text-[22px] transition hover:bg-[var(--pc-hover)] active:scale-125 max-md:w-8!"
-        >
-          {emoji}
-        </button>
-      ))}
-      <button
-        type="button"
-        aria-label="More emoji"
-        title="More emoji"
-        onClick={(e) => setMore(more ? null : e.currentTarget)}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)]"
+    <>
+      <div
+        ref={bar}
+        role="toolbar"
+        aria-label="Reactions"
+        className="absolute bottom-full left-1/2 z-20 mb-3 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-0.5 rounded-full bg-[var(--pc-raised)] p-1.5 shadow-2xl"
       >
-        <PlusIcon size={18} />
-      </button>
+        {QUICK.map((emoji) => (
+          <button
+            key={emoji}
+            type="button"
+            aria-label={`React with ${emoji}`}
+            onClick={() => onReact(emoji)}
+            className="flex h-9 w-9 shrink items-center justify-center rounded-full text-[22px] transition hover:bg-[var(--pc-hover)] active:scale-125 max-md:w-8!"
+          >
+            {emoji}
+          </button>
+        ))}
+        <button
+          type="button"
+          aria-label="More emoji"
+          title="More emoji"
+          onClick={(e) => setMore(more ? null : e.currentTarget)}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)]"
+        >
+          <PlusIcon size={18} />
+        </button>
+      </div>
+      {/* Not in the bar: that is shifted, and would shift it too. */}
       {more && (
         <EmojiPicker
           anchor={more}
@@ -129,6 +132,6 @@ export function ReactionBar({
           onClose={() => setMore(null)}
         />
       )}
-    </div>
+    </>
   );
 }
