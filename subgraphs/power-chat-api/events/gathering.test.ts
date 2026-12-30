@@ -269,6 +269,33 @@ describe("an event", () => {
     expect(said()).toEqual([["m1", "m2"]]);
   });
 
+  it("counts from when it is sent again, once it had failed an hour ago", async () => {
+    const { coming, later, said, put, world, batches } = await setUp();
+    await coming("wh-1", true);
+    await later(AN_HOUR_MS + MINUTE);
+    const isStored = await coming("wh-1", true);
+    world.now += 1000;
+    put("wh-1");
+    await isStored();
+    await later(GATHER_MS);
+    expect(said()).toEqual([["wh-1"]]);
+    expect(batches[0]).toMatchObject({ leftOut: 0 });
+  });
+
+  it("still waits when its message is there and is sent again", async () => {
+    const { coming, later, said, put, world } = await setUp();
+    // It was stored, and the server stopped before it could say so.
+    await coming("wh-1", true);
+    world.now += 1000;
+    put("wh-1");
+    world.now += 10_000;
+    await (
+      await coming("wh-1", true)
+    )();
+    await later(GATHER_MS);
+    expect(said()).toEqual([["wh-1"]]);
+  });
+
   it("is let go of where whoever listens stands still", async () => {
     const { comeIn, later, said, world, rows } = await setUp();
     world.takes = () => ({ now: "NEVER" });

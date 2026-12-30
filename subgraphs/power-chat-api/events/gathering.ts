@@ -192,7 +192,8 @@ export class Gathering {
    * What this throws refuses the message: its sender may send it again.
    */
   async coming(message: Coming): Promise<() => Promise<void>> {
-    const at = this.at();
+    const now = this.deps.now();
+    const at = this.at(now);
     const rows: EventRow[] = [];
     for (const [prefix, one] of Object.entries(this.deps.followers())) {
       for (const id of await one.listenersTo(message)) {
@@ -211,9 +212,10 @@ export class Gathering {
       }
     }
     if (rows.length === 0) return () => Promise.resolve();
-    await addEvents(await this.deps.db(), rows);
+    const from = this.at(now - TOO_OLD_MS);
+    const noted = await addEvents(await this.deps.db(), rows, from);
     this.mayWait = true;
-    return () => this.stored(message, rows);
+    return () => this.stored(message, noted);
   }
 
   /** Without this it is looked for later, so nothing depends on it. */

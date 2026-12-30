@@ -80,17 +80,37 @@ export async function setUpEvents(db: Db): Promise<void> {
     .execute();
 }
 
-/** Notes events, all or none. One that is known stays as it was noted first. */
-export async function addEvents(
+/**
+ * Notes events, all or none, and gives them as they are noted now. One that is
+ * known stays as it was, unless it is from before `from` and its message never
+ * came: then it counts from now on.
+ */
+export const addEvents = (
   db: Db,
   rows: readonly EventRow[],
-): Promise<void> {
-  await db
+  from: string,
+): Promise<EventRow[]> =>
+  db
     .insertInto("events")
     .values(rows)
-    .onConflict((oc) => oc.column("id").doNothing())
+    .onConflict((oc) =>
+      oc.column("id").doUpdateSet((eb) => ({
+        at: eb
+          .case()
+          .when(
+            eb.and([
+              eb("events.stored", "=", false),
+              eb("events.batch_id", "is", null),
+              eb("events.at", "<", from),
+            ]),
+          )
+          .then(eb.ref("excluded.at"))
+          .else(eb.ref("events.at"))
+          .end(),
+      })),
+    )
+    .returningAll()
     .execute();
-}
 
 /** Says that a message is stored, and with it the events that it is. */
 export async function markStored(
