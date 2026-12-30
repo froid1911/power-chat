@@ -144,7 +144,7 @@ export function ServerScreen({
   onSaveProfile: (name: string, color: string) => void;
   onSignIn: () => void;
 }) {
-  const { api, me, serverId, features, writer } = useChat();
+  const { api, me, serverId, features, writer, connected } = useChat();
   const channelPictures = useChannelPictures(state);
   useCourier(api, me.id);
   useEffect(warmParts, []);
@@ -174,6 +174,10 @@ export function ServerScreen({
   // What waits in each channel, as the server counts it from where this
   // person last read: it survives reloads and follows them across devices.
   const { unread: counts, markRead, bump } = useUnread(api, serverId);
+  useEffect(
+    () => (connected ? unreadStore.countsHere(api, serverId) : undefined),
+    [api, serverId, connected],
+  );
   const [notifyOpen, setNotifyOpen] = useState(false);
   const [pushSettings, setPushSettings] = useState<PushSettings | null>(null);
   const changePushSettings = useCallback(

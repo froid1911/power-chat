@@ -6,8 +6,8 @@
  * One store at module level serves both, so they share one request per
  * server and the badge clears the moment the app marks a channel read. A
  * watched server is asked again every 30 seconds, less often in the
- * background, and when the window gets focus; the app's live events count new
- * messages in between.
+ * background, when the window gets focus, and when the server says that a
+ * message mentions them; the app's live events count new messages in between.
  */
 import { useUser } from "@powerhousedao/reactor-browser";
 import type { DriveBadge } from "document-model";
@@ -52,6 +52,8 @@ type Entry = {
   again: boolean;
   /** Until it is asked again because an answer came too late. */
   soon: ReturnType<typeof setTimeout> | null;
+  /** The latest mention that was heard of. */
+  mention: object | null;
 };
 
 /** In a lively channel each answer may come too late: a pause between them. */
@@ -87,6 +89,8 @@ export function createUnreadStore(
   const entries = new Map<string, Entry>();
   const ownReads = createOwnReads();
   const marks = createMarks();
+  /** The servers whose chat is open here and hears every message. */
+  const counting = new Set<string>();
 
   const emit = (entry: Entry) => {
     for (const listener of entry.listeners) listener();
@@ -188,6 +192,7 @@ export function createUnreadStore(
           asking: false,
           again: false,
           soon: null,
+          mention: null,
         };
         entries.set(key, entry);
       }
@@ -223,6 +228,26 @@ export function createUnreadStore(
     /** The person read a channel: on another device, unless it was here. */
     heardOfRead(source: UnreadSource, serverId: string, channelId: string) {
       if (!ownReads.has(channelId)) this.refresh(source, serverId);
+    },
+
+    /**
+     * A message mentions the person. Each badge on the page hears of it, and
+     * one question is enough. An open chat counts the message itself: with an
+     * answer that has it already, it would count twice.
+     */
+    heardOfMention(source: UnreadSource, serverId: string, mention: object) {
+      const key = keyOf(source, serverId);
+      const entry = entries.get(key);
+      if (!entry || entry.mention === mention || counting.has(key)) return;
+      entry.mention = mention;
+      ask(entry);
+    },
+
+    /** The open chat hears every message, until the returned call. */
+    countsHere(source: UnreadSource, serverId: string): () => void {
+      const key = keyOf(source, serverId);
+      counting.add(key);
+      return () => void counting.delete(key);
     },
 
     /**
@@ -299,13 +324,18 @@ export function useUnread(source: ChatApi | null, serverId: string | null) {
   const unread = useSyncExternalStore(subscribe, () =>
     source && serverId ? unreadStore.get(source, serverId) : null,
   );
-  // What one read on another device is no news here any more.
+  // What one read on another device is no news here any more. And a mention
+  // counts at once, with another app open too.
   useEffect(() => {
     if (!source || !serverId) return;
     return talkStore.onEvent(source, (event) => {
       const { kind, channelId } = event;
-      if (kind === "READ" && event.serverId === serverId && channelId) {
+      if (event.serverId !== serverId) return;
+      if (kind === "READ" && channelId) {
         unreadStore.heardOfRead(source, serverId, channelId);
+      }
+      if (kind === "MENTIONED") {
+        unreadStore.heardOfMention(source, serverId, event);
       }
     });
   }, [source, serverId]);

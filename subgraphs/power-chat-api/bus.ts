@@ -39,6 +39,8 @@ export type ChatEventKind =
   | "BOT_TASK"
   /** They read a channel up to `at`: for their other devices. */
   | "READ"
+  /** A channel's message mentions them or answers them: they count anew. */
+  | "MENTIONED"
   /** They are using the chat, in one of their windows. */
   | "IN_USE";
 
@@ -62,7 +64,11 @@ export type ChatEvent = {
   at: string;
 };
 
-type Listener = (event: ChatEvent) => void;
+type Listener = {
+  (event: ChatEvent): void;
+  /** Whose own events it is for, whatever server they are about. */
+  own?: string;
+};
 
 const BUS_KEY = Symbol.for("power-chat.bus");
 
@@ -71,6 +77,10 @@ function listeners(): Set<Listener> {
   holder[BUS_KEY] ??= new Set<Listener>();
   return holder[BUS_KEY];
 }
+
+/** The people who have a page open that hears of what is for them alone. */
+export const listening = (): Set<string | undefined> =>
+  new Set([...listeners()].map(({ own }) => own));
 
 export function publish(event: ChatEvent): void {
   for (const listener of listeners()) {
@@ -106,6 +116,7 @@ export function subscribe(
       queue.push(event);
     }
   };
+  if (serverId === null) listener.own = viewer;
   listeners().add(listener);
 
   const finish = (): Promise<IteratorResult<ChatEvent>> => {

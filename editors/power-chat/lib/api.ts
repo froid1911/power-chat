@@ -958,6 +958,8 @@ export type ChatEvent = {
     | "CALL"
     /** Read by the viewer, on this device or another. */
     | "READ"
+    /** A channel's message mentions the viewer: their count is another now. */
+    | "MENTIONED"
     /** The viewer is using the chat, in this window or another. */
     | "IN_USE"
     /** A bot works on an answer; told again until it is done. */

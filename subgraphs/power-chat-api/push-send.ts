@@ -681,7 +681,7 @@ const askAgainAfter = (failures: number) =>
 const isMention = ({ mentioned }: { mentioned: boolean }) => mentioned;
 
 /** Whether a message answers someone, or names them. */
-function isMeantFor(message: Posted, userId: string): boolean {
+export function isMeantFor(message: Posted, userId: string): boolean {
   if (message.replyToAuthorId === userId) return true;
   const person = message.members.find((m) => m.id === userId);
   if (!person) return false;

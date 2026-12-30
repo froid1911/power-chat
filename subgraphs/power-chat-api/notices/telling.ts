@@ -9,6 +9,7 @@ import {
 } from "../../../editors/power-chat/lib/call-note.js";
 import type { Access } from "../access/access.js";
 import type { Bots } from "../bots/index.js";
+import { listening, publish } from "../bus.js";
 import type { Task } from "../bots/kinds.js";
 import { activeWindows, openWindows, placeKey, told } from "../core/cache.js";
 import type { Tables } from "../core/tables.js";
@@ -20,7 +21,7 @@ import type { Finding } from "../messages/finding.js";
 import { isMember, mentionsAll, visibleChannelIds } from "../permissions.js";
 import type { Servers } from "../places/servers.js";
 import { addDue, endDue, leftDue } from "../push-due.js";
-import { type Posted, PushSender } from "../push-send.js";
+import { isMeantFor, type Posted, PushSender } from "../push-send.js";
 import { endSubscription, levelFor } from "../push-store.js";
 import { readPositions } from "../reads.js";
 import type { Devices } from "./devices.js";
@@ -34,7 +35,7 @@ export type TellingDeps = {
     "isConversation" | "loadServer" | "serverDriveId"
   >;
   readonly finding: Pick<Finding, "findMessage">;
-  readonly access: Pick<Access, "barred">;
+  readonly access: Pick<Access, "barred" | "isOutOf">;
   readonly names: Pick<Names, "withFormerNames">;
   readonly devices: Pick<Devices, "devicesFor" | "pushService">;
   readonly bots: () => Pick<Bots, "taskRow" | "tasksFor">;
@@ -75,12 +76,40 @@ export class Telling {
         members: await this.deps.names.withFormerNames(message.serverId, state),
         conversation: conversation?.kind ?? undefined,
       };
+      if (!only && !conversation) void this.countAnew(posted);
       await this.pushSender.posted(posted, only);
     })().catch((error: unknown) => {
       console.warn(
         `[power-chat] couldn't notify of a message: ${(error as Error).message}`,
       );
     });
+  }
+
+  /**
+   * Has the open pages of whoever a channel's message is meant for ask for
+   * their count, muted or not: the number counts it all the same. It is stored
+   * by now, and so counted, even where the index doesn't have it yet.
+   */
+  private async countAnew(message: Posted): Promise<void> {
+    const { serverId, channelId, authorId, members } = message;
+    const open = listening();
+    const meant = members.filter(
+      ({ id }) => id !== authorId && open.has(id) && isMeantFor(message, id),
+    );
+    if (meant.length === 0) return;
+    try {
+      const { state } = await this.asks.server(serverId, null);
+      await Promise.all(
+        meant.map(async ({ id }) => {
+          if (!isMember(state, id)) return;
+          if (!visibleChannelIds(state, id).has(channelId)) return;
+          if (await this.deps.access.isOutOf(serverId, id)) return;
+          publish({ kind: "MENTIONED", serverId, at: now(), only: id });
+        }),
+      );
+    } catch {
+      // Their pages ask by themselves soon.
+    }
   }
 
   /** Tells whoever a bot's task asks something, as if it had named them. */

@@ -8,6 +8,7 @@ import { MessageIndex } from "../../processors/message-index/processor.js";
 import type { DB } from "../../processors/message-index/schema.js";
 import { BOTS_NAMESPACE, type BotsDB } from "./bots/store.js";
 import { addEntry, addTask } from "./bots/task-store.js";
+import { type ChatEvent, subscribe } from "./bus.js";
 import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import { addDue, leftDue } from "./push-due.js";
 import type { PushAnswer, PushPayload } from "./push-send.js";
@@ -18,7 +19,7 @@ import {
   setPreference,
   subscriptionsFor,
 } from "./push-store.js";
-import { markRead } from "./reads.js";
+import { firstSeen, markRead } from "./reads.js";
 
 const ANN = `0x${"a".repeat(40)}`;
 const BOB = `0x${"b".repeat(40)}`;
@@ -664,4 +665,77 @@ it("asks once for all the devices that a message goes to", async () => {
   // Whom to tell, and once more as it goes out.
   expect(times("push_subscriptions")).toBe(2);
   expect(times("push_preferences")).toBe(2);
+});
+
+/** What someone's open page is told, wherever in Connect it is. */
+const pageOf = (api: PowerChatApiSubgraph, who: string) => {
+  const told: Array<ChatEvent | null> = [];
+  const line = subscribe(null, who);
+  const filter = api.ownEvents(who);
+  void (async () => {
+    for await (const event of line) told.push(await filter(event));
+  })();
+  return { told, close: () => line.return?.() };
+};
+
+it("tells the open pages of whoever a message is meant for at once, and nobody else's", async () => {
+  const on = await start();
+  const [ann, bob] = [ANN, BOB].map((who) => pageOf(on.api, who));
+  await s.post(on, "s1", "nothing for anyone");
+  // She may not mention everyone here, and this is a conversation.
+  await s.post(on, "s1", "@everyone look");
+  await s.post(on, "talk", "@Bob look");
+  expect(bob.told).toEqual([]);
+  // A muted channel counts mentions too.
+  await setPreference(on.db, BOB, "s1", "s1-general", {
+    mutedUntil: "forever",
+  });
+  await s.post(on, "s1", "@Bob a secret plan");
+  await s.post(on, "s2", "@here look");
+  const answer = s.message("s1", "yes");
+  Object.assign(answer, { reply: { authorId: BOB } });
+  on.api.notifyOf(answer as never, await on.api.loadServer({} as never, "s1"));
+  await settle();
+  // No word of what it says, or where in the chat.
+  const at = expect.any(String) as string;
+  expect(bob.told).toEqual(
+    ["s1", "s2", "s1"].map((serverId) => ({ kind: "MENTIONED", serverId, at })),
+  );
+  expect(ann.told).toEqual([]);
+  await Promise.all([ann.close(), bob.close()]);
+});
+
+it("tells no page of a mention that its person may not read", async () => {
+  const on = await start();
+  const bob = pageOf(on.api, BOB);
+  const hidden = s.message("s1", "@Bob hidden");
+  hidden.channelId = "secret";
+  const place = await on.api.loadServer({} as never, "s1");
+  on.api.notifyOf(hidden as never, place);
+  await settle();
+  // Banned, or the drive is closed to them.
+  Object.defineProperty(on.api, "isOutOf", { value: async () => true });
+  await s.post(on, "s1", "@Bob hello");
+  expect(bob.told).toEqual([]);
+  await bob.close();
+});
+
+it("counts the mention by the time a page is told, also while the index is behind", async () => {
+  const on = await start();
+  await up(
+    await s.relationalDb.createNamespace<DB>(MessageIndex.getNamespace("x")),
+  );
+  await firstSeen(await on.api.reads(), BOB, "s1", joinedAt);
+  const line = subscribe(null, BOB);
+  const count = line.next().then(() => on.api.unreadOf({} as never, "s1", BOB));
+  const it = s.message("s1", "@Bob hello");
+  // As it is stored; the index never gets it here.
+  on.api.catchingUp.stored({
+    id: it.id,
+    channelId: it.channelId,
+    people: null,
+  });
+  on.api.notifyOf(it as never, await on.api.loadServer({} as never, "s1"));
+  expect(await count).toMatchObject({ unread: 1, mentions: 1 });
+  await line.return?.();
 });
