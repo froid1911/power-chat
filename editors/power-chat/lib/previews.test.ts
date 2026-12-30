@@ -430,6 +430,24 @@ describe("closing a preview", () => {
     expect(server.closed.size).toBe(0);
   });
 
+  it("shows it again when neither the close nor its quick Undo got through", async () => {
+    const { server, previews, shown, note } = await setUp();
+    server.offline = true;
+    previews.close("1", A);
+    previews.follow("1");
+    await soon();
+    expect(shown()).toEqual([A, B]);
+    // It is as they wanted it: there is nothing to say.
+    expect(note()).toBeNull();
+    // Also when another one was closed since, which has the note then.
+    previews.close("1", A);
+    previews.follow("1");
+    previews.close("1", B);
+    await soon();
+    expect(shown()).toEqual([A, B]);
+    expect(note()).toEqual({ link: B, state: "failed", offers: "retry" });
+  });
+
   it("is sent in the order of the clicks, a quick Undo after its close", async () => {
     const { server, change, previews, shown } = await setUp();
     previews.close("1", A);

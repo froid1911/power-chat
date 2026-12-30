@@ -358,9 +358,16 @@ export function createPreviews(
         if (mine.before) entry.local.set(link, mine.before);
         else entry.local.delete(link);
       }
-      // An earlier one that fails leaves a later one its note, and its Undo.
-      if (entry.last === mine) note(entry, to);
+      // One that came after it goes back to what held before both.
+      for (let one = entry.local.get(link); one; one = one.before) {
+        if (one.before === mine) one.before = mine.before;
+      }
       settle(entry);
+      // An earlier one that fails leaves a later one its note, and its Undo.
+      if (entry.last === mine) {
+        const isShown = entry.shown.some((shown) => shown.link === link);
+        note(entry, !mine.closed && isShown ? null : to);
+      }
       tell();
     };
     const before = entry.chain;
