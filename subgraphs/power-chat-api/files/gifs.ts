@@ -52,19 +52,25 @@ export class Gifs {
     url.searchParams.set("rating", process.env.GIPHY_RATING ?? "r");
     url.searchParams.set("bundle", "messaging_non_clips");
     if (q) url.searchParams.set("q", q);
-    const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
-    if (response.status === 429) {
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(5000),
+    }).catch(() => null);
+    if (response?.status === 429) {
       budget.block();
       if (hit) return hit.gifs;
       throw resting();
     }
-    if (!response.ok) {
+    // The time can also run out in the middle of the answer.
+    const answer: unknown = response?.ok
+      ? await response.json().catch(() => null)
+      : null;
+    if (!answer) {
       if (hit) return hit.gifs;
       throw new GraphQLError("GIF search is unavailable right now.", {
         extensions: { code: "GIFS_UNAVAILABLE" },
       });
     }
-    const gifs = gifsOf(await response.json());
+    const gifs = gifsOf(answer);
     // Keep the 500 most recent searches.
     gifCache.delete(cacheKey);
     gifCache.set(cacheKey, { at: Date.now(), gifs });
