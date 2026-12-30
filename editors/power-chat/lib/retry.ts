@@ -32,6 +32,8 @@ export function keepTrying<T>(
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let resume: (() => void) | undefined;
+  /** Woken since the last try began: the next one then follows at once. */
+  let isWoken = false;
 
   const pause = (ms: number) =>
     new Promise<void>((resolve) => {
@@ -41,6 +43,7 @@ export function keepTrying<T>(
   const run = async (): Promise<T> => {
     let refusals = 0;
     for (let failures = 1; ; failures++) {
+      isWoken = false;
       try {
         return await job();
       } catch (error) {
@@ -49,6 +52,7 @@ export function keepTrying<T>(
         if (isRefusal(error) && ++refusals >= REFUSALS_TAKEN) throw error;
       }
       onFailure(failures);
+      if (isWoken) continue;
       await pause(
         Math.min(FIRST_PAUSE_MS * 2 ** (failures - 1), LONGEST_PAUSE_MS),
       );
@@ -58,6 +62,7 @@ export function keepTrying<T>(
     done: run(),
     wake: () => {
       if (stopped) return;
+      isWoken = true;
       clearTimeout(timer);
       resume?.();
     },

@@ -36,6 +36,29 @@ it("tries at once when told the connection is back", async () => {
   await expect(attempt.done).resolves.toBe("history");
 });
 
+it("tries at once as well when the connection came back during a try", async () => {
+  const job = vi.fn<() => Promise<string>>(offline);
+  const attempt = keepTrying(job, () => {});
+  await vi.advanceTimersByTimeAsync(20_000);
+  let fail = () => {};
+  job.mockReturnValueOnce(
+    new Promise((_, reject) => {
+      fail = () => reject(new TypeError("Failed to fetch"));
+    }),
+  );
+  attempt.wake();
+  await vi.advanceTimersByTimeAsync(0);
+  const before = job.mock.calls.length;
+  attempt.wake();
+  fail();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(job).toHaveBeenCalledTimes(before + 1);
+  // It counts once: after that the pauses are as long as before.
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(job).toHaveBeenCalledTimes(before + 1);
+  attempt.stop();
+});
+
 it("gives up on a refusal, but not on the first: sign-in may still be starting", async () => {
   const refusal = new ChatApiError("You don't have permission", "FORBIDDEN");
   const job = vi.fn(() => Promise.reject(refusal));
