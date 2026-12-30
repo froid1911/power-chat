@@ -37,6 +37,8 @@ export class Line {
   offers: Offer[] = [];
   /** Null until it called for the first time. */
   seenAt: number | null = null;
+  /** When it last offered an AI. A program that starts has none at first. */
+  lentAt: number | null = null;
   /** Its program was ended, and hasn't called since. */
   hasLeft = false;
   private held: ((orders: Order[] | null) => void) | null = null;
@@ -58,12 +60,17 @@ export class Line {
     return this.seenAt !== null && this.now() - this.seenAt < this.times.off;
   }
 
-  /** Off for so long that nobody waits for it. */
+  /** On, and an AI is chosen there. */
+  get lends(): boolean {
+    return this.isOn && this.offers.length > 0;
+  }
+
+  /** Without an AI for so long that nobody waits for it. */
   get isAway(): boolean {
     const now = this.now();
     return (
       now - this.startedAt >= this.times.start &&
-      (this.seenAt === null || now - this.seenAt >= this.times.patience)
+      (this.lentAt === null || now - this.lentAt >= this.times.patience)
     );
   }
 
@@ -165,7 +172,7 @@ export class Line {
     }
     this.stops.clear();
     let bytes = 0;
-    while (this.handed.size < MOST_AT_ONCE) {
+    while (this.offers.length > 0 && this.handed.size < MOST_AT_ONCE) {
       const ask = this.waiting.at(0);
       if (!ask || (bytes > 0 && bytes + ask.bytes > MOST_BYTES)) break;
       this.waiting.shift();
@@ -209,16 +216,16 @@ export class Line {
   /** The program was ended: off at once, though a question still waits. */
   pause(): void {
     this.hasLeft = true;
-    this.seenAt = Math.min(
-      this.seenAt ?? Infinity,
-      this.now() - this.times.off,
-    );
+    const off = this.now() - this.times.off;
+    this.seenAt = Math.min(this.seenAt ?? Infinity, off);
+    if (this.lentAt !== null) this.lentAt = Math.min(this.lentAt, off);
     this.held?.([]);
   }
 
   /** Its owner may not lend it now: all that goes on ends. */
   shut(): void {
     this.seenAt = null;
+    this.lentAt = null;
     this.offers = [];
     for (const ask of [...this.waiting, ...this.handed.values()]) {
       ask.fail(new Failed("COMPUTER_OFF"));

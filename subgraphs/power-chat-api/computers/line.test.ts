@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Failed } from "../bot-ai/failures.js";
 import type { Piece } from "./asks.js";
 import { Line, TIMES } from "./line.js";
+import { offersIn } from "./offers.js";
 
 const piece = (seq: number, more: Partial<Piece> = {}): Piece => ({
   seq,
@@ -20,7 +21,10 @@ const reasonOf = (work: Promise<unknown>) =>
 function setUp() {
   let now = 100_000;
   const line = new Line(0, { ...TIMES, hold: 20 }, () => now);
-  const seen = () => void (line.seenAt = now);
+  const seen = () => void (line.seenAt = line.lentAt = now);
+  line.offers = offersIn([
+    { id: "chatgpt", kind: "CHATGPT", ready: true, models: [{ id: "m" }] },
+  ]);
   seen();
   const stop = new AbortController();
   return {

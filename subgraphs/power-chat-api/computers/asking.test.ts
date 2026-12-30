@@ -449,6 +449,34 @@ describe("a computer that is off", () => {
     expect(think).toHaveBeenCalledTimes(1);
   });
 
+  it("waits while its AI is still being chosen there, and then says it is off", async () => {
+    const w = await withComputers();
+    const think = vi.fn<Think>(() => planSays("There I am."));
+    const { botId, who, program } = await w.lentBot(PLAN, think);
+    await program.stop();
+    // The program was started again, and offers nothing before the choice.
+    const choosing = w.run(who, [], think);
+    await until(() => choosing.last() !== null);
+    w.post("general-id", "ann", "@Fred hi");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(w.posts).toEqual([]);
+    await choosing.stop();
+    const again = w.run(who, [PLAN], think);
+    await w.bots.settled();
+    expect(w.contents()).toEqual(["There I am."]);
+    expect(choosing.seen).toEqual([]);
+    expect(again.seen).toHaveLength(1);
+
+    await again.stop();
+    w.run(who, [], think);
+    w.silence(MINUTE);
+    await w.ask("general-id", "ann", "@Fred hi");
+    expect(w.contents().at(-1)).toBe(OFF);
+    expect((await w.runs(botId))[0]).toMatchObject({
+      reason: "Ann's computer “nuc” is off.",
+    });
+  });
+
   it("breaks an answer off in the middle, and isn't asked again", async () => {
     const w = await withComputers();
     const { botId, program } = await w.lentBot(PLAN, () => [
@@ -612,9 +640,16 @@ describe("longer work", () => {
     // Looking for it doesn't try anything while it is off.
     await w.bots.tend();
     expect((await task()).state).toBe("WAITING");
+    // Nor while its AI is still being chosen there.
+    const choosing = w.run(who, [], think);
+    await until(() => choosing.last() !== null);
+    await w.bots.tend();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((await task()).state).toBe("WAITING");
+    await choosing.stop();
     isBack = true;
     const again = w.run(who, [OLLAMA], think);
-    await until(() => w.bots.computers.isOn(who.split(".")[0]));
+    await until(() => w.bots.computers.lends(who.split(".")[0]));
     await w.bots.tend();
     await w.bots.settled();
     expect((await task()).state).toBe("DONE");
