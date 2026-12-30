@@ -843,6 +843,32 @@ describe("a job that a bot proposes", () => {
     expect(await all.list()).toHaveLength(1);
   });
 
+  it("isn't there twice either when it comes once, by the clock of its place", async () => {
+    const all = await setUp();
+    // 23:30 in UTC: in Berlin, tomorrow is the 28th.
+    all.pass(13.5 * HOUR);
+    const invoices = (title: string, time = "9:00") =>
+      proposes({
+        title,
+        task: "Remind us of the invoices",
+        when: { kind: "ONCE", inDays: 1, time },
+        saidWhen: ["tomorrow"],
+      });
+    const ask = () =>
+      all.ask("general-id", "cleo", "@Fred the invoices, tomorrow");
+    all.world.think = invoices("The invoices");
+    await ask();
+    const [{ id }] = await all.list("cleo");
+    await all.jobs.decide(all.by("cleo"), id, true, BERLIN);
+    all.world.think = invoices("Unpaid bills");
+    await ask();
+    expect(all.contents().at(-1)).toMatch(/There is such a job here already/);
+    expect(await all.list("cleo")).toHaveLength(1);
+    all.world.think = invoices("Unpaid bills", "10:00");
+    await ask();
+    expect(await all.list("cleo")).toHaveLength(2);
+  });
+
   it("said twice in one answer is one, and four are too many", async () => {
     const all = await setUp();
     all.world.think = proposes(

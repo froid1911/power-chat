@@ -35,7 +35,7 @@ export type KnownJob = {
   title: string;
   task: string;
   /** Null for one that was only proposed. */
-  stands: { words: string; by: string } | null;
+  stands: { words: string; by: string; zone: string } | null;
   /** What tells two times apart, wherever they are. */
   sameTime: string;
 };
@@ -238,8 +238,10 @@ export class JobTool {
     const time = timeKey(plan);
     for (const job of (await this.deps.known?.()) ?? []) {
       const sameName = plain(job.title) === plain(title);
-      const sameTime = plan.inMinutes === null && job.sameTime === time;
       const { stands } = job;
+      // One that stands has a date, where "tomorrow" depends on the place.
+      const there = stands ? timeKey(planIn(plan, stands.zone)) : time;
+      const sameTime = plan.inMinutes === null && job.sameTime === there;
       if (stands && (sameName || (sameTime && alike(job.task, task)))) {
         throw new Error(
           `There is such a job here already: ${JSON.stringify(job.title)}, ${stands.words}, set up by ${stands.by}. Tell them so and propose nothing. Administrators can change it in your settings, under Jobs`,

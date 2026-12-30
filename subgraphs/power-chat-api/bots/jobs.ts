@@ -797,7 +797,11 @@ export class Jobs {
           task: row.task,
           stands: isProposed
             ? null
-            : { words: inWords(whenIn(row), now), by: row.made_by_name },
+            : {
+                words: inWords(whenIn(row), now),
+                by: row.made_by_name,
+                zone: whenIn(row).zone,
+              },
           sameTime: timeKey(when),
         },
       ];
