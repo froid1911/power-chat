@@ -233,11 +233,29 @@ it("turns the camera off once when the graphics card drops the picture", async (
   expect(processor.works()).toBe(false);
   await processor.destroy();
 });
-it("tries fewer masks, then a smaller picture, before it gives up", async () => {
+it("leaves a camera on that gives few pictures itself, as in a dim room", async () => {
   const broken = vi.fn(),
     processor = createBackground("blur-light", broken);
   await processor.init(opts);
-  for (const time of [0, 4000, 4100, 4200]) {
+  for (now = 0; now < 16_000; now += 100) {
+    push();
+    await flush();
+  }
+  expect(broken).not.toHaveBeenCalled();
+  expect(mock.segment).toHaveBeenCalledTimes(160);
+  expect(written.at(-1)).toMatchObject({ canvas: { width: 640, height: 360 } });
+  await processor.destroy();
+});
+it("tries fewer masks, then a smaller picture, before it gives up", async () => {
+  const quick = mock.segment.getMockImplementation()!;
+  mock.segment.mockImplementation((...args) => {
+    now += 200;
+    quick(...args);
+  });
+  const broken = vi.fn(),
+    processor = createBackground("blur-light", broken);
+  await processor.init(opts);
+  for (const time of [0, 4000, 4300, 4500]) {
     now = time;
     const frame = push();
     await flush();
@@ -250,7 +268,7 @@ it("tries fewer masks, then a smaller picture, before it gives up", async () => 
   push();
   await flush();
   expect(broken).not.toHaveBeenCalled();
-  now = 8100;
+  now = 8300;
   push();
   await flush();
   expect(written.at(-1)).toMatchObject({ canvas: { width: 320, height: 180 } });
@@ -260,7 +278,7 @@ it("tries fewer masks, then a smaller picture, before it gives up", async () => 
     close: expect.any(Function),
   });
   expect(mock.segment.mock.lastCall?.[0].close).toHaveBeenCalledOnce();
-  now = 12_000;
+  now = 12_300;
   push();
   await flush();
   expect(broken).toHaveBeenCalledOnce();
