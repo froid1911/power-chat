@@ -19,6 +19,7 @@ const TIMEOUT_MS = 10_000;
 
 type Device = { endpoint: string; p256dh: string; auth: string };
 type Keys = { publicKey: string; privateKey: string };
+type Signed = { at: number; token: string };
 
 /** Who runs the service behind an address, as people know it. */
 export function serviceOf(endpoint: string): string {
@@ -61,7 +62,7 @@ export function pauseIn(header: unknown, now: number): number | undefined {
 }
 
 export class PushService {
-  private readonly signed = new Map<string, { at: number; token: string }>();
+  private readonly signed = new Map<string, Signed>();
   private readonly said = new Map<string, { at: number; more: number }>();
 
   constructor(
@@ -78,25 +79,27 @@ export class PushService {
     payload: PushPayload,
     ttlSeconds: number,
   ): Promise<PushAnswer> {
-    const answer = await this.request(device, payload, ttlSeconds);
+    const { answer, signed } = await this.request(device, payload, ttlSeconds);
     if (answer.status !== 401 && answer.status !== 403) return answer;
     // The token may be too old, such as after the server slept.
+    if (!signed || this.deps.now() - signed.at < SIGN_AGAIN_MS) return answer;
     const { origin } = new URL(device.endpoint);
-    const signedAt = this.signed.get(origin)?.at ?? Infinity;
-    if (this.deps.now() - signedAt < SIGN_AGAIN_MS) return answer;
-    this.signed.delete(origin);
-    return this.request(device, payload, ttlSeconds);
+    // Another send that was refused with it may have signed anew already.
+    if (this.signed.get(origin) === signed) this.signed.delete(origin);
+    return (await this.request(device, payload, ttlSeconds)).answer;
   }
 
   private async request(
     device: Device,
     payload: PushPayload,
     ttlSeconds: number,
-  ): Promise<PushAnswer> {
+  ): Promise<{ answer: PushAnswer; signed?: Signed }> {
     const { deps } = this;
     const { origin, host } = new URL(device.endpoint);
     let answer: PushAnswer;
+    let signed: Signed | undefined;
     try {
+      signed = this.token(origin, await deps.keys());
       const { statusCode } = await webpush.sendNotification(
         {
           endpoint: device.endpoint,
@@ -104,7 +107,7 @@ export class PushService {
         },
         JSON.stringify(payload),
         {
-          headers: { Authorization: this.token(origin, await deps.keys()) },
+          headers: { Authorization: signed.token },
           TTL: ttlSeconds,
           urgency: "high",
           timeout: TIMEOUT_MS,
@@ -115,7 +118,7 @@ export class PushService {
             .slice(0, 32),
         },
       );
-      return { status: statusCode };
+      return { answer: { status: statusCode }, signed };
     } catch (error) {
       const refusal = error as Partial<webpush.WebPushError>;
       answer = {
@@ -132,14 +135,14 @@ export class PushService {
         ? `${host} refused a push: ${status}${reason ? `, ${reason}` : ""}`
         : `${host} didn't take a push: ${reason}`,
     );
-    return answer;
+    return { answer, signed };
   }
 
-  private token(origin: string, { publicKey, privateKey }: Keys): string {
+  private token(origin: string, { publicKey, privateKey }: Keys): Signed {
     const now = this.deps.now();
     const known = this.signed.get(origin);
     const isFresh = known && now >= known.at && now - known.at < SIGN_EVERY_MS;
-    if (isFresh && known.token.endsWith(`k=${publicKey}`)) return known.token;
+    if (isFresh && known.token.endsWith(`k=${publicKey}`)) return known;
     const { Authorization: token } = webpush.getVapidHeaders(
       origin,
       SUBJECT,
@@ -147,8 +150,9 @@ export class PushService {
       privateKey,
       "aes128gcm",
     );
-    this.signed.set(origin, { at: now, token });
-    return token;
+    const signed = { at: now, token };
+    this.signed.set(origin, signed);
+    return signed;
   }
 
   private say(text: string): void {

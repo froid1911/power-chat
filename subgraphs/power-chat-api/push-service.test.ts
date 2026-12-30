@@ -108,6 +108,22 @@ describe("sending", () => {
     expect(tokens()[4]).not.toBe(tokens()[3]);
   });
 
+  it("sends all again that were refused with the same old token", async () => {
+    await service.send(device(), payload, 60);
+    now += 60 * 60_000;
+    const refused = refusal(403, "permission denied: invalid JWT provided");
+    for (let i = 0; i < 3; i++) sending.mockRejectedValueOnce(refused);
+    const three = [1, 2, 3].map(() => service.send(device(), payload, 60));
+    expect(await Promise.all(three)).toEqual(
+      three.map(() => ({ status: 201 })),
+    );
+    // Signed anew only once: Apple wants no more.
+    const [old, ...rest] = tokens();
+    expect(rest.slice(0, 3)).toEqual([old, old, old]);
+    expect(new Set(rest.slice(3)).size).toBe(1);
+    expect(rest[3]).not.toBe(old);
+  });
+
   it("says in the log what was refused, but no address and no text", async () => {
     sending.mockRejectedValue(
       refusal(
