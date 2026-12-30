@@ -20,6 +20,7 @@ import { isBot } from "./bot-ids.js";
 import { type Details, freshDetails, knownDetails } from "./details.js";
 import { type Pictures, picturesAt } from "./pictures.js";
 import type { KnownWebhooks, WebhookFaces } from "./webhook-faces.js";
+import { isRefusal } from "./retry.js";
 import { useRenownBase } from "./use-renown-base.js";
 import { isWebhook } from "./webhooks.js";
 
@@ -279,6 +280,9 @@ export function useRenownPage(handle: string | null | undefined) {
   return base && handle ? `${base}/@${encodeURIComponent(handle)}` : null;
 }
 
+/** Where nobody could be asked yet, which says nothing about their name. */
+const NOT_KNOWN: OwnProfile = { known: false, name: null };
+
 /**
  * What Renown says about the person signed in, asked for one address or not
  * at all. Undefined until known, null where Renown has no say.
@@ -295,10 +299,20 @@ export function useOwnProfile(
     if (!address) return;
     let live = true;
     const ask = () =>
-      void api
-        .ownProfile()
-        .catch(() => null)
-        .then((own) => live && setFound({ address, own }));
+      void api.ownProfile().then(
+        (own) => live && setFound({ address, own }),
+        (error) => {
+          if (!live) return;
+          // Without an answer, the one from before still holds.
+          setFound((last) =>
+            isRefusal(error)
+              ? { address, own: null }
+              : last?.address === address
+                ? last
+                : { address, own: NOT_KNOWN },
+          );
+        },
+      );
     ask();
     // Back from setting a name at Renown.
     const seen = () => {

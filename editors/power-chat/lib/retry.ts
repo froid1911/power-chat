@@ -7,7 +7,7 @@ const LONGEST_PAUSE_MS = 15_000;
 const REFUSALS_TAKEN = 3;
 
 /** Whether the server answered, and refused; anything else may pass. */
-const isRefusal = (error: unknown) =>
+export const isRefusal = (error: unknown) =>
   error instanceof ChatApiError &&
   error.code !== undefined &&
   error.code !== "UNREACHABLE" &&
