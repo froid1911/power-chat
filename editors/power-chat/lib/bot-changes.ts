@@ -77,7 +77,9 @@ export const isTooLate = (
 export function outcomeOf(change: BotChange): string {
   const { state, result, appName } = change;
   if (isTooLate(change))
-    return "Nobody decided in time, so nothing was changed.";
+    return result
+      ? `${result} Nothing was changed.`
+      : "Nobody decided in time, so nothing was changed.";
   switch (state) {
     // The app may go on by itself after it, and say how far it is.
     case "RUNNING":
