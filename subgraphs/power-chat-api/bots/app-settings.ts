@@ -473,6 +473,7 @@ export class AppSettings {
     }
     const counts = await this.apps.typesIn(drive.id);
     const vault = isVault(drive.editor, counts);
+    const kind = vault ? "VAULT" : "RECORDS";
     const { topics, types } = vault
       ? { topics: checkedTopics(given.topics), types: [] }
       : {
@@ -481,7 +482,7 @@ export class AppSettings {
         };
     const was = before && lineOf(before, drive.name);
     const isLess =
-      was !== undefined &&
+      was?.kind === kind &&
       types.every((type) => was.types.includes(type)) &&
       (was.topics === null ||
         (topics?.every((topic) => was.topics?.includes(topic)) ?? false));
@@ -489,7 +490,7 @@ export class AppSettings {
     await putApp(db, {
       bot_id: row.id,
       drive_id: drive.id,
-      kind: vault ? "VAULT" : "RECORDS",
+      kind,
       topics: topics && JSON.stringify(topics),
       types: JSON.stringify(types),
       changes: "{}",

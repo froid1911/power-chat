@@ -129,6 +129,20 @@ it("lets only its owner give it more, and any administrator less", async () => {
   await chat.bots.removeApp(chat.by("ann"), chat.id, "vault-1");
 });
 
+it("lets only its owner open a vault that was connected as something else", async () => {
+  const chat = await ready();
+  const [lead] = chat.sales.records;
+  const plans = chat.apps.add({ id: "plans", name: "Plans", records: [lead] });
+  await chat.set("plans", { types: [lead.type] });
+  plans.records.push({ ...lead, id: "config", type: "bai/vault-config" });
+  await expect(chat.set("plans", {}, "olga")).rejects.toThrow(
+    "only they can let it do more there",
+  );
+  expect(await appsOf(chat.db, [chat.id])).toMatchObject([{ kind: "RECORDS" }]);
+  await chat.set("plans");
+  expect(await appsOf(chat.db, [chat.id])).toMatchObject([{ kind: "VAULT" }]);
+});
+
 it("shows an administrator nothing of a vault that they can't open", async () => {
   const chat = await ready();
   await chat.set("vault-2", { topics: ["board"] });
