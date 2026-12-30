@@ -141,7 +141,8 @@ export const WordView = memo(function WordView({
                 key={i}
                 aria-label={`Page ${i + 1}`}
                 className="pc-word-sheet"
-                style={{ ...sheet, maxWidth }}
+                // A limit of the width would limit the height to one page as well.
+                style={{ ...sheet, width: `min(100%, ${maxWidth})` }}
               >
                 {header.length > 0 && (
                   <div className="pc-word-header">

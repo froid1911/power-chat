@@ -30,3 +30,10 @@ it("draws the columns from the right, and what is in them as it says itself", ()
   expect(tableOf(true)).toMatch(/<div dir="rtl"[^>]*><table>.*<td dir="ltr"/);
   expect(tableOf(false)).not.toContain("dir=");
 });
+
+it("lets a sheet grow with its text: a limit of its width would limit its height", () => {
+  const [sheet] = /<section[^>]*>/.exec(tableOf(false)) ?? [];
+  expect(sheet).toContain("aspect-ratio:600 / 800");
+  expect(sheet).toContain("width:min(100%, 800px)");
+  expect(sheet).not.toContain("max-width");
+});
