@@ -34,6 +34,7 @@ import type { MessageStore } from "../messages/storing.js";
 import type { Devices } from "../notices/devices.js";
 import type { Telling } from "../notices/telling.js";
 import type { Servers } from "../places/servers.js";
+import { isGone } from "../push-send.js";
 import { endSubscription, levelFor } from "../push-store.js";
 import { callOf, Pace, roomOf } from "../voice.js";
 import { assertNoBotIn } from "./no-bots.js";
@@ -130,8 +131,15 @@ export class Ringing {
         [userId],
       );
     },
-    send: async (device, payload, ttl) =>
-      (await this.deps.devices.pushService.send(device, payload, ttl)).status,
+    send: async (device, payload, ttl) => {
+      const answer = await this.deps.devices.pushService.send(
+        device,
+        payload,
+        ttl,
+      );
+      // One made for another key has ended too, though its status doesn't say so.
+      return isGone(answer) ? 410 : answer.status;
+    },
     remove: async (endpoint) =>
       endSubscription(await this.deps.tables.pushes(), endpoint, now()),
   });

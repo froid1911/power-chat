@@ -3,7 +3,7 @@ import type { Context, SubgraphArgs } from "@powerhousedao/reactor-api";
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import pkg from "../../package.json" with { type: "json" };
-import { FIND_MS } from "./calls.js";
+import { type CallPush, FIND_MS } from "./calls.js";
 import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import { roomOf, setCall } from "./voice.js";
 
@@ -119,6 +119,35 @@ it("tells the caller how many devices took the notification", async () => {
   expect(await reach()).toEqual([
     { userId: BOB, state: "NOTIFIED", unheard: false },
   ]);
+});
+
+it("forgets a device that was made for another key, as messages do", async () => {
+  const { api, devices, ring, send } = setUp();
+  const endpoint = "https://fcm.googleapis.com/bob";
+  devices.push({ userId: BOB, endpoint });
+  const db = await api.pushes();
+  await db
+    .insertInto("push_subscriptions")
+    .values({
+      ...{ endpoint, server_id: "talk", user_id: BOB, p256dh: "p", auth: "a" },
+      ...{ drive_path: "/d/x", hide_text: false },
+      created_at: new Date().toISOString(),
+    })
+    .execute();
+  const kept = () => db.selectFrom("push_subscriptions").selectAll().execute();
+  send.mockResolvedValue({ status: 403, reason: "wrong key" } as never);
+  ring();
+  const [call] = api.calls.all();
+  const { callPush } = api as unknown as { callPush: CallPush };
+  const again = async () => {
+    await pass(16_000);
+    await callPush.ring(call, BOB);
+  };
+  await pass(100);
+  expect(await kept()).toHaveLength(1);
+  await again();
+  await again();
+  expect(await kept()).toEqual([]);
 });
 
 it("knows who uses the chat, in an app that shows no calls", async () => {
