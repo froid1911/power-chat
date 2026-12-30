@@ -38,7 +38,7 @@ import { isWebhook } from "./webhooks.js";
 /** Takes no room, and an @ in front of it mentions nobody. */
 const NOTHING = "\u200b";
 /** An @ that could begin a mention, and not the one in ann@example.com. */
-const AT = /(?<![\p{L}\p{N}_])@(?=[\p{L}\p{N}_.-])/gu;
+const AT = /(?<![\p{L}\p{N}])@(?=[\p{L}\p{N}_.-])/gu;
 const ATTACHMENT_REF = /^attachment:\/\/v1:[0-9a-f]{64}$/;
 /** Matches the header of a forwarded quote so re-forwarding names the first writer. */
 const FORWARD_HEADER =

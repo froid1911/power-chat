@@ -264,6 +264,16 @@ describe("defuseMentions", () => {
     expect(safe).toContain("`@Bob`");
     expect(safe).toContain("@powerhousedao/ph-cli");
   });
+
+  it("also those in italics", () => {
+    for (const raw of ["_@everyone_", "ask _@Bob now_", "**_@here_**"]) {
+      expect(mentionsIn(raw), raw).toHaveLength(1);
+      expect(mentionsIn(defuseMentions(raw)), raw).toEqual([]);
+    }
+    expect(defuseMentions("@Bob, ann_@example.com")).toBe(
+      "@\u200bBob, ann_@example.com",
+    );
+  });
 });
 
 describe("formatForwardedMessage and parseForwarded", () => {
