@@ -419,7 +419,7 @@ function Names({
 }) {
   const page = useRenownPage(details?.handle);
   const handle = details?.handle && `@${details.handle}`;
-  const others = [details?.displayName, details?.username].filter(
+  const others = [...new Set([details?.displayName, details?.username])].filter(
     (other) => other && other !== name,
   );
   if (!guest && !handle && others.length === 0) return null;
