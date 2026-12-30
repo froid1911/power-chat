@@ -200,9 +200,11 @@ export function numbered(
       const before = whole[(match.at(-3) as number) - 1];
       const isValue =
         mark &&
-        (VALUE.test(mark) || (/[=(]/.test(before) && !/d\d/.test(mark)));
+        (VALUE.test(mark) || (/[=(]/.test(before) && !/d\d/i.test(mark)));
       if (isCode && isValue) return found;
-      const ids = mark ? (mark.match(/d\d+/g) ?? []) : [id ?? ""];
+      const ids = mark
+        ? (mark.toLowerCase().match(/d\d+/g) ?? [])
+        : [(id ?? "").toLowerCase()];
       const numbers = [...new Set(ids)]
         .map((one) => numberOf(one, isCode))
         .filter(Boolean);

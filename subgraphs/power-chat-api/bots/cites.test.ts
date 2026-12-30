@@ -90,6 +90,19 @@ it("takes a mark with one bracket on each side for one, if it was given", () => 
   expect(write(others).content).toBe(others);
 });
 
+it("takes an id with a capital letter for the same", () => {
+  const { content, docs } = write(
+    "Four [[D2]]. [The pilot](doc:D3) has [vitamin D3](doc:d1).",
+  );
+  expect(content.split("\n")[0]).toBe(
+    `Four [1](${at("vault-1", "two")}). The pilot [2](${at("sales-1", "lead")}) has vitamin D3 [3](${at("vault-1", "one")}).`,
+  );
+  expect(docs).toEqual(["doc-two", "doc-lead", "doc-one"]);
+  const inCode = (id: string) => write(`\`rent([[${id}]])\``).content;
+  expect(inCode("D1")).toBe(inCode("d1"));
+  expect(inCode("D1")).toMatch(/^`rent\(\[1\]\)`/);
+});
+
 it("drops a mark that says there is nothing to name, and no other words", () => {
   for (const mark of ["none", "None", "n/a", "no record", "", "–"])
     expect(write(`There is no lead yet [[${mark}]].`).content).toBe(
