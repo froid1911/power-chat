@@ -158,6 +158,44 @@ describe("a picture", () => {
     expect(pictureIn(webp)).toMatchObject({ width: 1280, height: 720 });
   });
 
+  it("is as upright as a camera says it was held", () => {
+    const photo = (order: "II" | "MM", turned: number) => {
+      const exif = Buffer.alloc(44);
+      const u16 = (value: number, at: number) =>
+        order === "II"
+          ? exif.writeUInt16LE(value, at)
+          : exif.writeUInt16BE(value, at);
+      exif.set([0xff, 0xe1, 0, 42]);
+      exif.write(`Exif\0\0${order}`, 4, "latin1");
+      u16(42, 12);
+      // Where its list begins, in four bytes, and how much is on it.
+      u16(8, order === "II" ? 14 : 16);
+      u16(2, 18);
+      u16(0x010f, 20);
+      u16(0x0112, 32);
+      u16(3, 34);
+      u16(turned, 40);
+      return Buffer.concat([
+        Buffer.from([0xff, 0xd8]),
+        exif,
+        Buffer.from([0xff, 0xc0, 0x00, 0x11, 0x08, 0x02, 0x58, 0x03, 0x20]),
+        Buffer.alloc(30),
+      ]);
+    };
+    const lying = { mime: "image/jpeg", width: 800, height: 600 };
+    const upright = { mime: "image/jpeg", width: 600, height: 800 };
+    for (const order of ["II", "MM"] as const) {
+      expect(pictureIn(photo(order, 1))).toEqual(lying);
+      expect(pictureIn(photo(order, 3))).toEqual(lying);
+      expect(pictureIn(photo(order, 6))).toEqual(upright);
+      expect(pictureIn(photo(order, 8))).toEqual(upright);
+    }
+    // One that says its list is somewhere else altogether.
+    const broken = photo("MM", 6);
+    broken.fill(0xff, 16, 20);
+    expect(pictureIn(broken)).toEqual(lying);
+  });
+
   it("is nothing else, nor one too large to show", () => {
     const svg = `<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>`;
     expect(pictureIn(Buffer.from(svg))).toBeNull();

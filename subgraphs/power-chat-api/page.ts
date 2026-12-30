@@ -264,6 +264,29 @@ export function pictureIn(bytes: Buffer): PictureFacts | null {
   return pixels > 0 && pixels <= MAX_PIXELS ? found : null;
 }
 
+/**
+ * Whether a JPEG's Exif piece says that the picture is stored on its side.
+ * Browsers turn it before they show it.
+ */
+function isOnItsSide(piece: Buffer): boolean {
+  if (piece.toString("latin1", 0, 6) !== "Exif\0\0") return false;
+  const facts = piece.subarray(6);
+  const order = facts.toString("latin1", 0, 2);
+  if (facts.length < 8 || (order !== "II" && order !== "MM")) return false;
+  const read = (at: number, bytes: number) =>
+    order === "II" ? facts.readUIntLE(at, bytes) : facts.readUIntBE(at, bytes);
+  const list = read(4, 4);
+  if (list + 2 > facts.length) return false;
+  const end = Math.min(list + 2 + 12 * read(list, 2), facts.length);
+  for (let at = list + 2; at + 12 <= end; at += 12) {
+    // The orientation: from 5 on, its sides are swapped.
+    if (read(at, 2) !== 0x0112) continue;
+    const turned = read(at + 8, 2);
+    return turned >= 5 && turned <= 8;
+  }
+  return false;
+}
+
 function sizeOf(b: Buffer): PictureFacts | null {
   const said = (from: number, text: string) =>
     b.length >= from + text.length &&
@@ -320,6 +343,7 @@ function sizeOf(b: Buffer): PictureFacts | null {
   }
   if (b[0] !== 0xff || b[1] !== 0xd8) return null;
   // A JPEG: from one piece to the next, until the one with the size.
+  let onItsSide = false;
   for (let at = 2; at + 9 <= b.length;) {
     if (b[at] !== 0xff) return null;
     const piece = b[at + 1];
@@ -332,13 +356,16 @@ function sizeOf(b: Buffer): PictureFacts | null {
       piece <= 0xcf &&
       ![0xc4, 0xc8, 0xcc].includes(piece)
     ) {
+      const [height, width] = [b.readUInt16BE(at + 5), b.readUInt16BE(at + 7)];
       return {
         mime: "image/jpeg",
-        width: b.readUInt16BE(at + 7),
-        height: b.readUInt16BE(at + 5),
+        width: onItsSide ? height : width,
+        height: onItsSide ? width : height,
       };
     } else {
-      at += 2 + Math.max(2, b.readUInt16BE(at + 2));
+      const next = at + 2 + Math.max(2, b.readUInt16BE(at + 2));
+      if (piece === 0xe1) onItsSide ||= isOnItsSide(b.subarray(at + 4, next));
+      at = next;
     }
   }
   return null;
