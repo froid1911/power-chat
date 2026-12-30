@@ -153,7 +153,7 @@ export type DocxLayout = {
 
 /** The most blocks a preview lays out, counting those in tables, so a huge file doesn't stall the page. */
 export const DOCX_MOST_BLOCKS = 4000;
-/** The same for what is in them: rows, cells, and pieces of a line such as a tab. */
+/** The same for what is in them: rows, cells, text boxes, and pieces of a line such as a tab. */
 export const DOCX_MOST_PARTS = 40_000;
 
 /** The most columns of a table. Word itself has at most 63. */
@@ -1139,7 +1139,7 @@ function collectTextBoxes(
     if (child.name === "txbxContent") {
       const blocks: DocxBlock[] = [];
       layoutContainer(child, prompt, run, (block) => blocks.push(block));
-      boxes.push(blocks);
+      if (takePart(run)) boxes.push(blocks);
       continue;
     }
     collectTextBoxes(child, prompt, run, boxes);
@@ -1526,7 +1526,7 @@ function readRun(
         case "txbxContent": {
           const blocks: DocxBlock[] = [];
           layoutContainer(child, prompt, run, (block) => blocks.push(block));
-          boxes.push(blocks);
+          if (takePart(run)) boxes.push(blocks);
           break;
         }
         default:
@@ -1579,7 +1579,7 @@ function readInline(
     } else if (child.name === "txbxContent") {
       const blocks: DocxBlock[] = [];
       layoutContainer(child, prompt, run, (block) => blocks.push(block));
-      boxes.push(blocks);
+      if (takePart(run)) boxes.push(blocks);
     } else if (child.name === "oMath" || child.name === "oMathPara") {
       const style = runStyle(baseRun, prompt);
       readFormula(child, "baseline", (text, position) => {

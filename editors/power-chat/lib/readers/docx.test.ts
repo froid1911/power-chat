@@ -2270,4 +2270,17 @@ describe("what Word shows and a simple reader would lose", () => {
       expect(rows.length + cells).toBe(DOCX_MOST_PARTS);
     }
   });
+
+  it("ends where empty text boxes would be too many", async () => {
+    const box = "<w:txbxContent/>";
+    for (const each of [
+      box,
+      `<w:r>${box}</w:r>`,
+      `<w:r><w:pict>${box}</w:pict></w:r>`,
+    ]) {
+      const layout = await layoutOf({ body: para(each.repeat(50_000)) });
+      expect(layout.cut).toBe(true);
+      expect(firstParagraph(layout).boxes).toHaveLength(DOCX_MOST_PARTS);
+    }
+  });
 });
