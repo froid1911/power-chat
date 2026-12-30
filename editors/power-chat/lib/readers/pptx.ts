@@ -1032,7 +1032,8 @@ function groupOf(
   const place = childNamed(look, "xfrm");
   const inside = elementsOf(element);
   const found = boxOf(place, scale);
-  const fill = fillIn(look, part, setting) ?? group;
+  const said = fillIn(look, part, setting);
+  const fill = said === undefined ? group : said;
   if (!found) return shapesIn(inside, part, setting, scale, decor, fill);
   const { attributes: from } = childNamed(place, "chOff") ?? NOTHING;
   const { attributes: size } = childNamed(place, "chExt") ?? NOTHING;
