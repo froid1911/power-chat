@@ -220,7 +220,6 @@ export function ChatView({
     // Once: whoever goes to another channel and back is not sent there again.
     forgetPlace(router.history);
   }, [jumpTo, router]);
-  const [atBottom, setAtBottom] = useState(true);
 
   useEffect(() => {
     if (view.tookMs !== null) onPageTime?.(view.tookMs);
@@ -292,7 +291,6 @@ export function ChatView({
       followedTo.current = el.scrollTop;
       atEnd();
     }
-    setAtBottom(follows);
     captureAnchor();
     if (el.scrollTop < 600 && view.hasMore && !view.loadingOlder)
       void loadOlder();
@@ -316,6 +314,7 @@ export function ChatView({
     if (stick.current && !view.hasNewer) {
       el.scrollTop = el.scrollHeight;
       followedTo.current = el.scrollTop;
+      atEnd();
       return;
     }
     const a = anchor.current;
@@ -330,7 +329,6 @@ export function ChatView({
     ) {
       stick.current = true;
       followedTo.current = el.scrollTop;
-      setAtBottom(true);
       atEnd();
     }
   }, [atEnd, view.hasNewer]);
@@ -730,7 +728,7 @@ export function ChatView({
     [stats, channel.id],
   );
   const channelStats = stats?.channels.find((c) => c.channelId === channel.id);
-  const showJump = view.hasNewer || (!atBottom && view.unseen > 0);
+  const showJump = view.hasNewer || view.unseen > 0;
   const pinned = pins.pins && (
     <PinnedMessages
       pins={pins.pins}
@@ -951,7 +949,6 @@ export function ChatView({
             if (!place) return;
             stick.current = false;
             anchor.current = place;
-            setAtBottom(false);
           }}
           aria-label={`Messages in ${label}. Arrow keys pick a message, Enter opens its actions.`}
           onFocus={(e) => {

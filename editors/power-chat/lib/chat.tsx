@@ -535,8 +535,9 @@ export function withArrived(
   below: boolean,
 ): ChannelState {
   const known = shown.messages.some((m) => m.id === message.id);
+  const unseen = below && !known ? shown.unseen + 1 : shown.unseen;
   if (shown.hasNewer && !known) {
-    return { ...shown, unseen: shown.unseen + 1, total: shown.total + 1 };
+    return { ...shown, unseen, total: shown.total + 1 };
   }
   const messages = upsert(shown.messages, message);
   const cut = messages.length > WINDOW;
@@ -545,19 +546,58 @@ export function withArrived(
     messages: cut ? messages.slice(-WINDOW) : messages,
     hasMore: shown.hasMore || cut,
     total: known ? shown.total : shown.total + 1,
-    unseen: below && !known ? shown.unseen + 1 : shown.unseen,
+    unseen,
   };
 }
 
-/** What is on screen, brought up to date with the channel's latest page. */
-function upToDate(shown: ChannelState, page: MessagePage): ChannelState {
-  const catchingUp = page.catchingUp ?? false;
-  if (shown.hasNewer) return { ...shown, catchingUp };
-  const { messages, gap } = catchUp(shown.messages, page.messages);
+/** What is on screen, with the page that follows it. */
+export function withNewer(
+  shown: ChannelState,
+  page: MessagePage,
+  live: Map<string, ChatMessage>,
+): ChannelState {
+  let messages = [...shown.messages, ...page.messages];
+  if (!page.hasNewer) messages = withLive(messages, live);
   const cut = messages.length > WINDOW;
   return {
     ...shown,
     messages: cut ? messages.slice(-WINDOW) : messages,
+    hasMore: shown.hasMore || cut,
+    hasNewer: page.hasNewer,
+    loadingNewer: false,
+    tookMs: page.tookMs,
+  };
+}
+
+/** What is on screen, brought up to date with the channel's latest page. */
+export function upToDate(
+  shown: ChannelState,
+  page: MessagePage,
+  /** Who reads further up, and doesn't see what comes below; else null. */
+  readerAbove: string | null,
+): ChannelState {
+  const catchingUp = page.catchingUp ?? false;
+  if (shown.hasNewer) return { ...shown, catchingUp };
+  const { messages, gap } = catchUp(shown.messages, page.messages);
+  const cut = messages.length > WINDOW;
+  let unseen = shown.unseen;
+  const oldest = shown.messages.find((m) => !m.pending && !m.failed);
+  if (readerAbove && oldest) {
+    const known = new Set(shown.messages.map((m) => m.id));
+    const came = page.messages.filter(
+      (m) =>
+        !known.has(m.id) &&
+        !m.deleted &&
+        m.createdAt >= oldest.createdAt &&
+        m.authorId !== readerAbove,
+    ).length;
+    // With a gap, more came than one page lists.
+    unseen += gap ? Math.max(came, page.totalInChannel - shown.total) : came;
+  }
+  return {
+    ...shown,
+    messages: cut ? messages.slice(-WINDOW) : messages,
+    unseen,
     hasMore:
       gap || shown.messages.length === 0 ? page.hasMore : shown.hasMore || cut,
     total: page.totalInChannel,
@@ -608,8 +648,13 @@ export function useChannel(
         if (gen !== generation.current) return;
         const { tookMs } = page;
         const messages = withLive(page.messages, live.current);
+        const above = follows.current ? null : me.id;
         setState((shown) => ({
-          ...upToDate(shown.loading ? EMPTY : shown, { ...page, messages }),
+          ...upToDate(
+            shown.loading ? EMPTY : shown,
+            { ...page, messages },
+            above,
+          ),
           loading: false,
           retrying: false,
           tookMs,
@@ -623,7 +668,7 @@ export function useChannel(
       .finally(() => {
         if (loading.current === attempt) loading.current = null;
       });
-  }, [api, serverId, channelId, key]);
+  }, [api, serverId, channelId, key, follows, me.id]);
 
   const loadLatest = useCallback(() => {
     setState((s) => ({ ...EMPTY, loading: true, total: s.total }));
@@ -651,8 +696,9 @@ export function useChannel(
     const gen = generation.current;
     const page = await api.messages({ serverId, channelId, limit: PAGE });
     if (gen !== generation.current) return;
-    setState((shown) => upToDate(shown, page));
-  }, [api, serverId, channelId]);
+    const above = follows.current ? null : me.id;
+    setState((shown) => upToDate(shown, page, above));
+  }, [api, serverId, channelId, follows, me.id]);
 
   // The server is catching up: ask again until it has, and stop saying so
   // when it can't be asked.
@@ -748,22 +794,7 @@ export function useChannel(
         if (prev.messages.findLast((m) => !m.pending)?.id !== newest.id) {
           return { ...prev, loadingNewer: false };
         }
-        let messages = [...prev.messages, ...page.messages];
-        if (!page.hasNewer) messages = withLive(messages, live.current);
-        let hasMore = prev.hasMore;
-        if (messages.length > WINDOW) {
-          messages = messages.slice(messages.length - WINDOW);
-          hasMore = true;
-        }
-        return {
-          ...prev,
-          messages,
-          hasMore,
-          hasNewer: page.hasNewer,
-          loadingNewer: false,
-          tookMs: page.tookMs,
-          unseen: page.hasNewer ? prev.unseen : 0,
-        };
+        return withNewer(prev, page, live.current);
       });
     } catch {
       if (gen !== generation.current) return;

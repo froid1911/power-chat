@@ -5,12 +5,15 @@ import type {
   ChatMessage,
   LinkPreview,
   MessageLinks,
+  MessagePage,
 } from "./api.js";
 import {
   type ChannelState,
   hearInTalk,
   unlessSame,
+  upToDate,
   withArrived,
+  withNewer,
 } from "./chat.js";
 import { previewsFor } from "./previews.js";
 
@@ -91,4 +94,51 @@ it("counts what comes below someone who scrolled up", () => {
   expect(withArrived(further, written("2"), true)).toMatchObject({
     ...{ messages: shown.messages, unseen: 1, total: 2 },
   });
+});
+
+/** Messages of the 30th, named after the minute they were written in. */
+const minutes = (from: number, to: number, authorId = "ann") =>
+  Array.from({ length: to - from + 1 }, (_, at) => ({
+    id: String(from + at),
+    authorId,
+    createdAt: `2026-12-30T10:${from + at}:00Z`,
+  })) as ChatMessage[];
+const onScreen = (messages: ChatMessage[], more: Partial<ChannelState> = {}) =>
+  ({
+    ...{ messages, hasMore: true, hasNewer: false, unseen: 0 },
+    ...{ total: 100, ...more },
+  }) as ChannelState;
+const listed = (messages: ChatMessage[], more: Partial<MessagePage> = {}) =>
+  ({
+    ...{ messages, hasMore: true, hasNewer: false, cursor: null },
+    ...{ totalInChannel: 100, tookMs: 1, ...more },
+  }) as MessagePage;
+
+it("counts what came below while the connection was away", () => {
+  const shown = onScreen(minutes(20, 29));
+  const page = listed([
+    ...minutes(15, 34),
+    // One's own, from another device, and one that is gone again.
+    ...minutes(35, 35, "me"),
+    ...minutes(36, 36).map((m) => ({ ...m, deleted: true })),
+  ]);
+  const back = upToDate(shown, page, "me");
+  // Not those from before the first on screen, which are above.
+  expect(back.unseen).toBe(5);
+  expect(upToDate(back, page, "me").unseen).toBe(5);
+  expect(withArrived(back, minutes(37, 37)[0], true).unseen).toBe(6);
+  // At the end one sees them.
+  expect(upToDate(shown, page, null).unseen).toBe(0);
+  // More than a page lists.
+  const later = listed(minutes(40, 49), { totalInChannel: 130 });
+  expect(upToDate(shown, later, "me").unseen).toBe(30);
+});
+
+it("still counts what is below when the last page is loaded", () => {
+  const shown = onScreen(minutes(20, 29), { hasNewer: true, unseen: 2 });
+  const last = withNewer(shown, listed(minutes(30, 33)), new Map());
+  expect(last).toMatchObject({ hasNewer: false, unseen: 2 });
+  expect(last.messages).toHaveLength(14);
+  // What one wrote on another device is nothing new.
+  expect(withArrived(shown, minutes(34, 34, "me")[0], false).unseen).toBe(2);
 });
