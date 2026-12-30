@@ -661,7 +661,12 @@ export function ServerScreen({
         )
         .catch(() => undefined);
       const name = state.members.find((m) => m.id === botId)?.name ?? "";
-      const question = withoutMention(words ?? known, name);
+      const others = state.members.filter((m) => m.id !== botId);
+      const question = withoutMention(
+        words ?? known,
+        name,
+        others.map((m) => m.name),
+      );
       const id =
         directWith(botId)?.id ?? (await api.startTalk(serverId, [botId], null));
       if (id === talkId) {

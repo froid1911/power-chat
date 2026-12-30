@@ -9,6 +9,18 @@ it("leaves out whom the question was for", () => {
   );
   expect(withoutMention("@Adam how often?", "Ada")).toBe("@Adam how often?");
   expect(withoutMention("@Ada-Lena, you?", "Ada")).toBe("@Ada-Lena, you?");
+  // A bot also answers to the beginning of its name, while it is nobody else's.
+  const others = ["Ada", "Release bot", "Powell"];
+  expect(withoutMention("@powb, how often?", "Pow bot", others)).toBe(
+    "how often?",
+  );
+  expect(withoutMention("@pow how often?", "Pow bot", others)).toBe(
+    "@pow how often?",
+  );
+  expect(withoutMention("@here how often?", "Here bot")).toBe(
+    "@here how often?",
+  );
+  expect(withoutMention("@p how often?", "Pow bot")).toBe("@p how often?");
   // Nothing else was said.
   expect(withoutMention("@Ada", "Ada")).toBe("@Ada");
   expect(withoutMention("**How** often?", "")).toBe("**How** often?");
