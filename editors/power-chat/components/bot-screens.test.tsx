@@ -98,6 +98,7 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 const now = {
   connected: true,
   jobs: [] as BotJob[],
+  features: {} as object,
   talks: [] as Talk[],
   task: null as BotTask | null,
   room: { room: undefined, failed: false } as Room,
@@ -106,7 +107,8 @@ const now = {
 vi.mock("../lib/chat.js", async (real) => ({
   ...(await real<object>()),
   useChat: () => ({
-    ...{ api: {}, serverId: "s", writer: "w", rooms: {}, features: {} },
+    ...{ api: {}, serverId: "s", writer: "w", rooms: {} },
+    features: now.features,
     connected: now.connected,
   }),
   useChatEvents: (hear: typeof now.hear) => void (now.hear = hear),
@@ -145,6 +147,7 @@ const { BotSetup } = await import("./BotSetup.js");
 const { BotTaskRoom } = await import("./BotTaskRoom.js");
 const { OutgoingDetails } = await import("./OutgoingDetails.js");
 const { OutgoingForm } = await import("./OutgoingForm.js");
+const { Note } = await import("./settings-parts.js");
 const { ChannelJobs } = await import("./JobsButton.js");
 const { useAiBots } = await import("../lib/use-ai-bots.js");
 
@@ -263,7 +266,7 @@ const task = (more: Partial<BotTask> = {}): BotTask => ({
 beforeEach(() => {
   vi.useFakeTimers();
   Object.assign(now, { connected: true, jobs: [], task: null });
-  Object.assign(now, { talks: [] });
+  Object.assign(now, { features: {}, talks: [] });
   hooks.opens = false;
 });
 afterEach(() => void vi.useRealTimers());
@@ -758,4 +761,25 @@ it("offers older messages of a private group only to who is in it", () => {
     { id: "g", kind: "GROUP", name: "Trip", participants: [] },
   ] as unknown as Talk[];
   expect(look()).toContain("Also older ones");
+});
+
+it("counts all jobs where a bot can have no more of either kind", async () => {
+  now.features = { botTriggers: true, webhooks: true, checksIdentity: true };
+  const ten = Array.from({ length: 10 }, (_, at) => ({ id: `${at}` }));
+  const api = {
+    botJobs: async () => ten.map((one) => ({ ...one, state: "ACTIVE" })),
+    botTriggers: async () => ten,
+    webhooks: async () => [],
+  };
+  const look = opened(() => BotJobs({ ...page, api } as never));
+  look();
+  await settle();
+  const said = (words: string) =>
+    partIn(
+      look(),
+      (type, { children }) =>
+        type === Note && [children].flat().join("").includes(words),
+    );
+  expect(said("as many as a bot can have")).not.toBeNull();
+  expect(said("It has 20 jobs")).not.toBeNull();
 });

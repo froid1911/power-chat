@@ -265,7 +265,9 @@ export function BotJobs(props: BotPageProps) {
           It writes in no channel yet. Add one under Reads and speaks first.
         </Note>
       ) : isFull.TIME && (isFull.EVENT || !offersTriggers) ? (
-        <Note>It has {MAX_JOBS} jobs, as many as a bot can have.</Note>
+        <Note>
+          It has {count + triggers.length} jobs, as many as a bot can have.
+        </Note>
       ) : (
         <GhostButton
           ref={add}
