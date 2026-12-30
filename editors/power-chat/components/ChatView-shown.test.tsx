@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ChatEvent, ChatMessage, MessagePage } from "../lib/api.js";
 import type { Channel, ServerState } from "../lib/server.js";
 import { draw, nameOf } from "../lib/test-draw.js";
+import type { MessageActions } from "./MessageItem.js";
 
 const now = vi.hoisted(() => ({ chat: {} as object }));
 vi.mock("react", async (real) => {
@@ -109,7 +110,12 @@ function open(jumpRequest: string | null = null) {
   const view = draw(ChatView, props, node);
   const shown = () => onShown.mock.lastCall?.[0] as object | null;
   const parts = () => view.now().map(nameOf);
-  return { shown, notify, parts, leave: view.end };
+  const item = () => view.find(({ props }) => "grouped" in props)!.props;
+  return {
+    ...{ shown, notify, parts, leave: view.end },
+    message: () => item().message as ChatMessage,
+    actions: () => item().actions as MessageActions,
+  };
 }
 
 beforeEach(async () => {
@@ -187,4 +193,41 @@ it("says also after a link that newer messages can't be listed yet", async () =>
   messages.mockResolvedValue({ ...page(1, 2), catchingUp: false });
   await vi.advanceTimersByTimeAsync(60_000);
   expect(parts()).not.toContain("CatchingUpNote");
+});
+
+it("takes back only the reaction that was refused, not what came meanwhile", async () => {
+  let refuse!: (error: Error) => void;
+  const react = () => new Promise((_, reject) => (refuse = reject));
+  const listeners = new Set<(event: ChatEvent) => void>();
+  Object.assign(now.chat, {
+    api: { ...(api as object), react },
+    hub: {
+      on: (listener: (event: ChatEvent) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    },
+  });
+  messages.mockResolvedValueOnce(page(1));
+  const { notify, message, actions } = open();
+  await vi.advanceTimersByTimeAsync(0);
+  actions().onReact(message(), "🎉", true);
+  expect(message().reactions).toMatchObject([{ emoji: "🎉", count: 1 }]);
+  const theirs = { emoji: "👍", count: 1, userIds: ["ben"] };
+  const edited = { ...said(1), content: "Hello", reactions: [theirs] };
+  for (const listener of listeners)
+    listener({
+      ...{ kind: "MESSAGE_UPDATED", serverId: id, channelId: id },
+      message: edited,
+    } as ChatEvent);
+  refuse(new Error("No."));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(notify).toHaveBeenCalledWith("No.");
+  expect(message()).toMatchObject({ content: "Hello", reactions: [theirs] });
+  // And where nothing came, it is gone again.
+  actions().onReact(message(), "🎉", true);
+  expect(message().reactions).toHaveLength(2);
+  refuse(new Error("No."));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(message().reactions).toEqual([theirs]);
 });

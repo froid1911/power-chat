@@ -183,6 +183,7 @@ export function ChatView({
     loadLatest,
     jumpTo,
     clearHighlight,
+    change,
     replace,
     atEnd,
   } = useChannel(channel.id, stick);
@@ -657,7 +658,8 @@ export function ChatView({
           .react(serverId, message.id, emoji, me.id, add)
           .then(replace)
           .catch((e: Error) => {
-            replace(message);
+            // Only the reaction: the message may have changed meanwhile.
+            change(message.id, (now) => withReaction(now, emoji, me.id, !add));
             notify(e.message);
           });
       },
@@ -702,6 +704,7 @@ export function ChatView({
       api,
       serverId,
       me.id,
+      change,
       replace,
       jump,
       copy,

@@ -998,13 +998,22 @@ export function useChannel(
     });
   });
 
-  const replace = useCallback((message: ChatMessage) => {
-    setState((prev) =>
-      prev.messages.some((m) => m.id === message.id)
-        ? { ...prev, messages: upsert(prev.messages, message) }
-        : prev,
-    );
-  }, []);
+  /** Changes a message on screen, from how it looks by then. */
+  const change = useCallback(
+    (messageId: string, to: (shown: ChatMessage) => ChatMessage) => {
+      setState((prev) => {
+        const shown = prev.messages.find((m) => m.id === messageId);
+        return shown
+          ? { ...prev, messages: upsert(prev.messages, to(shown)) }
+          : prev;
+      });
+    },
+    [],
+  );
+  const replace = useCallback(
+    (message: ChatMessage) => change(message.id, () => message),
+    [change],
+  );
   /** The reader is at the end: nothing is new below any more. */
   const atEnd = useCallback(() => {
     setState((prev) =>
@@ -1039,6 +1048,7 @@ export function useChannel(
     loadOlder,
     loadNewer,
     jumpTo,
+    change,
     replace,
     atEnd,
     clearHighlight,
