@@ -892,7 +892,12 @@ export class Outgoing {
       note_id: null,
       ...{ event: "test", lent_until: null, lease: null, acked_at: null },
     };
-    await addDelivery(db, done, undefined, waits ? row : undefined);
+    try {
+      await addDelivery(db, done, undefined, waits ? row : undefined);
+    } catch (error) {
+      if (!(error instanceof WayChanged)) throw error;
+      throw refused(WAY_CHANGED.sure, "WAY_CHANGED");
+    }
     if (waits) this.pulls.ring({ bot: row.id });
     return shownDelivery(done);
   }

@@ -399,6 +399,24 @@ it("gets a test of its owner as it gets an order", async () => {
   expect(world.messages()).toEqual([]);
 });
 
+it("refuses a test in words when the way changes while it is made", async () => {
+  const world = await withKey();
+  const { outgoing } = world.current.api;
+  const { address } = world.to;
+  // Its webhook is read by then, and the test isn't written down yet.
+  vi.spyOn(outgoing["all"], "allows").mockImplementationOnce(() => {
+    vi.spyOn(outgoing["deps"], "isShutOut").mockImplementationOnce(async () => {
+      await world.change(world.id, { via: "PUSH", address });
+      return false;
+    });
+    return true;
+  });
+  const args = { serverId: "team", userId: ANN, webhookId: world.id };
+  const test = world.ask("powerChatTestOutgoingWebhook", ANN, args);
+  expect(await failure(test)).toBe("WAY_CHANGED");
+  expect(await world.rows()).toEqual([]);
+});
+
 describe("the settings", () => {
   it("take no address for a program that asks, and need one for the rest", async () => {
     const world = await withKey();
