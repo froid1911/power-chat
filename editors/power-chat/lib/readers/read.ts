@@ -123,10 +123,7 @@ async function readMarkdown(job: Job, text: string): Promise<Shown> {
   const { most = MOST_CHARS } = job;
   // Twice as much, as a block that begins within `most` is read to its end.
   const enough = Math.min(MOST_CHARS, most * 2);
-  const tidy = beginningOf(
-    text.slice(0, MOST_CHARS).replace(/\r\n?/g, "\n"),
-    enough,
-  );
+  const tidy = beginningOf(text.replace(/\r\n?/g, "\n"), enough);
   try {
     const colours = hasCode(tidy) ? await import("./highlight.js") : null;
     const markdown = treeOf(tidy, most, (code, language) =>

@@ -83,6 +83,8 @@ type Footnote = Tokens.Generic & {
 
 /** One within another isn't meant, and a thousand of them would go too deep. */
 let inFootnote = false;
+/** What the footnotes of this text are called: marked reads all blocks before any line. */
+let labels = new Set<string>();
 
 const extensions = {
   renderers: {},
@@ -108,6 +110,7 @@ const extensions = {
         );
       if (!found) return undefined;
       const [raw, label, content] = found;
+      labels.add(label.toLowerCase());
       const tokens: Token[] = [];
       inFootnote = true;
       try {
@@ -124,7 +127,7 @@ const extensions = {
   inline: [
     (text: string) => {
       const found = /^\[\^([^\]\s]{1,60})\]/.exec(text);
-      if (!found) return undefined;
+      if (!found || !labels.has(found[1].toLowerCase())) return undefined;
       return { type: "footnoteMark", raw: found[0], label: found[1] };
     },
   ],
@@ -666,6 +669,7 @@ export function readMarkdown(
   const body = text.slice(matter?.[0].length ?? 0);
   // As for quotes in quotes in quotes, which also end in this error.
   if (cellsFilled(body) > MOST_FILLED) throw new RangeError("Too many cells");
+  labels = new Set();
   const lexer = new Lexer({ gfm: true, extensions });
   // For the beginning of a text, tables are only begun as well.
   const cells = Math.min(MOST_CELLS, most / 20);
@@ -678,8 +682,12 @@ export function readMarkdown(
   return { is: "markdown", blocks: kept, cut: read.cut || room.cut };
 }
 
-/** Where the links go that a text refers to by a name: `[docs]: https://…`. */
-const DEFINITION = /^ {0,3}\[[^\]\n]{1,200}\]:[ \t]*[^\s][^\n]{0,2000}$/gm;
+/**
+ * Where the links go that a text refers to by a name: `[docs]: https://…`. Of
+ * a footnote its first line is enough, or none: its name says that there is one.
+ */
+const DEFINITION =
+  /^(?:\[\^[^\]\s]{1,60}\]:[^\n]{0,2000}| {0,3}\[[^\]\n]{1,200}\]:[ \t]*[^\s][^\n]{0,2000}$)/gm;
 
 /**
  * The first letters of a text, and from the rest only the definitions, which

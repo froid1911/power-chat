@@ -117,6 +117,28 @@ describe("Markdown", () => {
     ]);
   });
 
+  it("raises only the mark of a footnote that the text has", () => {
+    expect(line("Use [^a-z] and [^Note].\n\n[^note]: Yes")).toEqual([
+      "Use [^a-z] and ",
+      { is: "note", label: "Note" },
+      ".",
+    ]);
+    // Another file's footnotes aren't this one's.
+    expect(line("See [^note]")).toEqual(["See [^note]"]);
+    // Also a mark in a footnote, of one that is defined below it.
+    expect(read("a[^1]\n\n[^1]: b[^2]\n\n[^2]: c").at(-1)).toMatchObject({
+      notes: [{ in: [{ in: ["b", { is: "note", label: "2" }] }] }, {}],
+    });
+  });
+
+  it("knows a footnote that is defined after the beginning", () => {
+    const rest = "c\n".repeat(50);
+    for (const note of ["[^x]: d", "[^x]:\n    d", `[^x]: ${"d ".repeat(2e3)}`])
+      expect(
+        line(beginningOf(`a[^x] ${"b".repeat(50)}\n\n${rest}\n${note}`, 60)),
+      ).toContainEqual({ is: "note", label: "x" });
+  });
+
   it("stops where there is enough, with what is defined further down", () => {
     const text = `[a][x]\n\n${"Some text.\n\n".repeat(500)}[x]: https://a.b`;
     const { blocks, cut } = readMarkdown(text, 1_000);
