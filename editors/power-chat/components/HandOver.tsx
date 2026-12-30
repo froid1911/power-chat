@@ -91,7 +91,7 @@ export function Offered({
   );
 }
 
-/** For any administrator, once whoever ran it is none any more. */
+/** For any administrator, once whoever ran it is none, or can't open the chat. */
 export function TakeOver({
   webhook,
   owner,
@@ -100,12 +100,16 @@ export function TakeOver({
   serverId,
   busy,
   change,
-}: Props & { owner: string }) {
+  state,
+}: Props & { owner: string; state: ServerState }) {
   return (
     <Notice warns>
       <p className="mb-2">
-        {owner} runs it, and is no longer an administrator. You can take it
-        over.
+        {owner} runs it, and{" "}
+        {can(state, webhook.madeBy, "ADMINISTRATOR")
+          ? "can't open this chat any more"
+          : "is no longer an administrator"}
+        . You can take it over.
       </p>
       <Confirm
         label="Take it over"

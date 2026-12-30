@@ -164,6 +164,12 @@ describe("which bots are here", () => {
     });
   });
 
+  it("names both reasons why nobody runs one any more", async () => {
+    const all = [inSettings({ standing: "MAKER_GONE" })];
+    const [, fleet] = await ask(server({ listening: {}, all }).api, admin);
+    expect(fleet.awayWhy).toContain("or can't open this chat any more");
+  });
+
   it("lets an administrator ask only where the server says so", async () => {
     const all = [inSettings({ who: "OWNER" })];
     const listening = { general: [here({ who: "OWNER", mayUse: false })] };

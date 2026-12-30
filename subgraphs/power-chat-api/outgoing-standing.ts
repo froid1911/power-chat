@@ -15,14 +15,15 @@ import type { Standing } from "./webhooks.js";
 export const NOT_ON: Record<Exclude<Standing, "ON">, string> = {
   PAUSED: "This webhook is paused.",
   MAKER_GONE:
-    "Whoever made this webhook is no longer an administrator of the chat.",
+    "Whoever made this webhook is no longer an administrator of the chat, or can't open it any more.",
   CHANNEL_GONE: "This webhook has no such channel any more.",
 };
 
 /** The same as people read it beside the bot that it is for them. */
 export const ASLEEP: Record<Exclude<Standing, "ON">, string> = {
   PAUSED: "It is paused.",
-  MAKER_GONE: "Whoever runs it is no longer an administrator.",
+  MAKER_GONE:
+    "Whoever runs it is no longer an administrator, or can't open this chat any more.",
   CHANNEL_GONE: "It has no channel any more.",
 };
 

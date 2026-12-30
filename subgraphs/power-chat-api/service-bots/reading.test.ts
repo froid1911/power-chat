@@ -476,7 +476,7 @@ describe("it ends", () => {
       "when its owner is no administrator any more",
       ({ inChat }) =>
         inChat(actions.unassignRole({ memberId: ANN, roleId: "admin" })),
-      "whoever ran it is no longer an administrator.",
+      "whoever ran it is no longer an administrator, or can't open this chat any more.",
       ({ inChat }) =>
         inChat(actions.assignRole({ memberId: ANN, roleId: "admin" })),
     ],

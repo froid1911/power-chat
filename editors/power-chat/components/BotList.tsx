@@ -8,7 +8,6 @@ import {
   MAX_OUTGOING,
   OUTGOING_RESULTS,
   isFetched,
-  OUTGOING_STANDINGS,
   whoText,
 } from "../lib/outgoing.js";
 import type { ServerState } from "../lib/server.js";
@@ -16,7 +15,7 @@ import type { OutgoingWebhook } from "../lib/services-api.js";
 import { BotAvatar, BotStandingLine, spentOf } from "./bot-parts.js";
 import { Confirm, countOf, listed, Note } from "./settings-parts.js";
 import { GhostButton, PrimaryButton } from "./ui.js";
-import { Doing, focusIt, WebhookAvatar } from "./webhook-parts.js";
+import { focusIt, OutgoingStanding, WebhookAvatar } from "./webhook-parts.js";
 
 /** What became of the bot whose page was open. */
 export type Gone = "DELETED" | "DELETED_WITH_KEY" | "BY_SOMEONE";
@@ -283,7 +282,7 @@ function ServiceRow({
               : placesOf(service.channelIds, state))}
         </span>
         <Facts>
-          <Doing {...OUTGOING_STANDINGS[service.standing]} />
+          <OutgoingStanding webhook={service} state={state} />
           <span className="min-w-0 [overflow-wrap:anywhere]">
             {!isFetched(service)
               ? `Goes to ${service.host || "no address yet"}`

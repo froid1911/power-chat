@@ -215,7 +215,8 @@ function listening(
 const ASLEEP: Record<OutgoingWebhook["standing"], string | null> = {
   ON: null,
   PAUSED: "It is paused.",
-  MAKER_GONE: "Whoever runs it is no longer an administrator.",
+  MAKER_GONE:
+    "Whoever runs it is no longer an administrator, or can't open this chat any more.",
   CHANNEL_GONE: "It has no channel any more.",
 };
 

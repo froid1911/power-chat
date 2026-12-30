@@ -12,7 +12,6 @@ import type { GuideId } from "../lib/connect-guide.js";
 import { stamp } from "../lib/format.js";
 import {
   OUTGOING_RESULTS,
-  OUTGOING_STANDINGS,
   deliveryPlace,
   isFetched,
   outgoingTestText,
@@ -39,7 +38,7 @@ import {
 } from "./settings-parts.js";
 import { GhostButton, PrimaryButton } from "./ui.js";
 import { WebhookHead } from "./WebhookHead.js";
-import { ChannelName, Doing } from "./webhook-parts.js";
+import { ChannelName, Doing, OutgoingStanding } from "./webhook-parts.js";
 
 const AGAIN_MS = 5000;
 /** The rest would only be more of the same. */
@@ -165,14 +164,14 @@ export function OutgoingDetails({
           }}
           onEdit={isMine ? onEdit : undefined}
         >
-          <Doing {...OUTGOING_STANDINGS[standing]} />
+          <OutgoingStanding webhook={webhook} state={state} />
         </WebhookHead>
         <div className="mt-3 empty:hidden">
           {webhook.offeredTo === me.id && webhook.hasOwner && (
             <Offered {...shared} owner={owner} />
           )}
           {!isMine && keysAvailable && webhook.hasOwner === false && (
-            <TakeOver {...shared} owner={owner} />
+            <TakeOver {...shared} state={state} owner={owner} />
           )}
           <ServiceChannels {...shared} state={state} owner={owner} />
           {isMine && !fetches && !host && (

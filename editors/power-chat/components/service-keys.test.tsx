@@ -185,6 +185,18 @@ describe("its page", () => {
     const gone = { hasOwner: false, standing: "MAKER_GONE" as const };
     expect(page(bot({ ...theirs, ...gone }))).toContain("Take it over");
     expect(page(bot(theirs))).not.toContain("Take it over");
+    // Ana still is one here, and only can't open the chat.
+    const out = page(bot({ ...theirs, ...gone }));
+    expect(out).toContain("whoever made it can't open this chat any more");
+    expect(out).toContain("Ana runs it, and can't open this chat any more.");
+    // Mia isn't one. Also while it is paused, it says why it can be taken.
+    const mia = { ...theirs, ...gone, madeBy: MIA, madeByName: "Mia" };
+    const lost = page(bot(mia));
+    expect(lost).toContain("whoever made it is no longer an administrator");
+    expect(lost).toContain("Mia runs it, and is no longer an administrator.");
+    expect(page(bot({ ...theirs, ...gone, standing: "PAUSED" }))).toContain(
+      "Ana runs it, and can't open this chat any more.",
+    );
     // It comes without an address.
     expect(page(bot({ via: "PUSH" }))).toContain("It has no address yet.");
   });
@@ -239,7 +251,10 @@ it("has an offer first in the list, for whom it is", () => {
             ...{ ...theirs, offeredTo: TOM, offeredToName: "Tom" },
             createdAt: "2026-12-21T10:00:00.000Z",
           }),
-          bot({ id: "o2", name: "Lost", ...theirs, hasOwner: false }),
+          bot({
+            ...{ id: "o2", name: "Lost", ...theirs, hasOwner: false },
+            standing: "MAKER_GONE",
+          }),
         ]}
         mayAdd={{ ai: true, service: true }}
         whyNone={null}
@@ -254,6 +269,7 @@ it("has an offer first in the list, for whom it is", () => {
     );
   expect(list(TOM)).toMatch(/Ana offers it to you.*Older/);
   expect(list(TOM)).toContain("You can take it over.");
+  expect(list(TOM)).toContain("made it can't open this chat any more");
   expect(list(MIA)).toMatch(/Older.*Offered to Tom/);
   expect(list(TOM)).toContain("Its program isn't asking for messages");
 });
