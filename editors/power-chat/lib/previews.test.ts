@@ -437,8 +437,8 @@ describe("closing a preview", () => {
     previews.follow("1");
     await soon();
     expect(shown()).toEqual([A, B]);
-    // The close may have arrived all the same, so Undo can be tried again.
-    expect(note()).toEqual({ link: A, state: "failed", offers: "undo" });
+    // It is as they wanted it: there is nothing to say.
+    expect(note()).toBeNull();
     // Also when another one was closed since, which has the note then.
     previews.close("1", A);
     previews.follow("1");
@@ -461,7 +461,7 @@ describe("closing a preview", () => {
     previews.follow("1");
     await soon();
     expect(shown()).toEqual([B]);
-    expect(note()).toEqual({ link: A, state: "failed", offers: "undo" });
+    expect(note()).toEqual({ link: A, state: "closed", offers: "undo" });
     previews.follow("1");
     await soon();
     expect(shown()).toEqual([A, B]);
@@ -481,6 +481,55 @@ describe("closing a preview", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(shown()).toEqual([A, B]);
     expect(note()).toBeNull();
+  });
+
+  it("offers Undo once it turns out to be closed, however long that takes", async () => {
+    const { server, ask, change, previews, shown, note } = await setUp();
+    change.mockImplementationOnce((_id, link) => {
+      server.closed.add(link);
+      server.offline = true;
+      return Promise.reject(new Error("no answer"));
+    });
+    previews.close("1", A);
+    previews.follow("1");
+    await vi.advanceTimersByTimeAsync(10 * UNDO_MS);
+    expect(shown()).toEqual([A, B]);
+    expect(note()).toBeNull();
+    server.offline = false;
+    // Not all of them are there yet, which says nothing about this one.
+    ask.mockResolvedValueOnce([{ ...answer("1", [B]), pending: true }]);
+    previews.catchUp();
+    await soon();
+    expect(note()).toBeNull();
+    await vi.advanceTimersByTimeAsync(1500);
+    await soon();
+    expect(shown()).toEqual([B]);
+    expect(note()).toEqual({ link: A, state: "closed", offers: "undo" });
+    // An Undo that fails now leaves it closed, and can be tried again.
+    server.offline = true;
+    previews.follow("1");
+    await soon();
+    expect(shown()).toEqual([B]);
+    expect(note()).toEqual({ link: A, state: "failed", offers: "undo" });
+    server.offline = false;
+    previews.follow("1");
+    await soon();
+    expect(shown()).toEqual([A, B]);
+    expect(server.closed.size).toBe(0);
+    expect(note()).toBeNull();
+  });
+
+  it("isn't said of a link that was edited away before the server was asked", async () => {
+    const { server, previews, note } = await setUp();
+    server.offline = true;
+    previews.close("1", A);
+    previews.follow("1");
+    await soon();
+    server.offline = false;
+    server.closed.add(A);
+    previews.show("1", B);
+    await soon();
+    expect(note({ content: B })).toBeNull();
   });
 
   it("is sent in the order of the clicks, a quick Undo after its close", async () => {

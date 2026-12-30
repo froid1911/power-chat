@@ -114,6 +114,11 @@ type Entry = {
   note: ClosedNote | null;
   /** The last that was done here, which the note is about. */
   last: Local | undefined;
+  /**
+   * That was an Undo that failed, after a close that may have arrived. The
+   * preview shows, and only the server knows whether it is closed.
+   */
+  unsure: boolean;
   timer: ReturnType<typeof setTimeout> | undefined;
   /** The note stays while someone points at it or has the focus in it. */
   held: boolean;
@@ -271,7 +276,7 @@ export function createPreviews(
           }
         }
         if (settle(entry)) any = true;
-        if (inStep(entry)) any = true;
+        if (inStep(entry, answer.pending)) any = true;
       }
       if (entry.recheck) {
         entry.recheck = false;
@@ -321,8 +326,18 @@ export function createPreviews(
    * a change that seemed to fail has arrived after all, as when only its
    * answer was lost, or what was closed here was put back in another window.
    */
-  const inStep = (entry: Entry): boolean => {
+  const inStep = (entry: Entry, pending: boolean): boolean => {
     const { note: told, last } = entry;
+    if (entry.unsure && last) {
+      const { link } = last.preview;
+      const isThere = entry.said.some((one) => one.link === link);
+      // Not there yet isn't closed.
+      if (!isThere && pending) return false;
+      entry.unsure = false;
+      if (isThere) return false;
+      note(entry, { link, state: "closed", offers: "undo" });
+      return true;
+    }
     if (!told || !last) return false;
     const there = ({ link }: LinkPreview) => link === told.link;
     if (told.state === "closed" && entry.shown.some(there)) {
@@ -364,18 +379,17 @@ export function createPreviews(
       for (let one = entry.local.get(link); one; one = one.before) {
         if (one.before !== mine) continue;
         one.before = mine.before;
-        one.mayBeClosed = mine.closed
-          ? to.state === "failed"
-          : mine.mayBeClosed;
+        one.mayBeClosed =
+          mine.mayBeClosed || (mine.closed && to.state === "failed");
       }
       settle(entry);
       // An earlier one that fails leaves a later one its note, and its Undo.
       if (entry.last === mine) {
         const isShown = entry.shown.some((shown) => shown.link === link);
-        const isFine = !mine.closed && isShown && !mine.mayBeClosed;
+        const isFine = !mine.closed && isShown;
         note(entry, isFine ? null : to);
+        entry.unsure = isFine && mine.mayBeClosed === true;
       }
-      // Only the server knows. If it is closed there, the note has its Undo.
       if (mine.mayBeClosed) refresh(id, entry);
       tell();
     };
@@ -441,6 +455,7 @@ export function createPreviews(
     const mine: Local = { closed, preview, doneAt: null, before };
     entry.local.set(link, mine);
     entry.last = mine;
+    entry.unsure = false;
     settle(entry);
     note(entry, closed ? { link, state: "closed", offers: "undo" } : null);
     tell();
@@ -500,7 +515,10 @@ export function createPreviews(
         for (const [link, local] of entry.local) {
           if (!local.closed && leads(local.preview)) entry.local.delete(link);
         }
-        if (entry.last && leads(entry.last.preview)) note(entry, null);
+        if (entry.last && leads(entry.last.preview)) {
+          note(entry, null);
+          entry.last = undefined;
+        }
       }
       settle(entry);
     }
@@ -533,6 +551,7 @@ export function createPreviews(
           drawn: 0,
           note: null,
           last: undefined,
+          unsure: false,
           timer: undefined,
           held: false,
           chain: Promise.resolve(),
@@ -547,7 +566,10 @@ export function createPreviews(
         for (const link of entry.local.keys()) {
           if (!links.has(link)) entry.local.delete(link);
         }
-        if (entry.note && !links.has(entry.note.link)) note(entry, null);
+        if (entry.last && !links.has(entry.last.preview.link)) {
+          note(entry, null);
+          entry.last = undefined;
+        }
         entry.asked = 0;
         entry.fresh = false;
         settle(entry);
