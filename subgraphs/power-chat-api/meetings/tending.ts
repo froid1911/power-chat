@@ -192,9 +192,9 @@ export class Tending {
       summarize: summary && summarizer(summary),
       isPrivate: async (serverId, channelId) => {
         const { state } = await this.deps.servers.loadServer(read, serverId);
-        return (
-          state.channels.find((c) => c.id === channelId)?.private !== false
-        );
+        const channel = state.channels.find((c) => c.id === channelId);
+        // One that is gone may have been private.
+        return !channel || !!channel.private;
       },
       newSource: async () => {
         const { header } = await read.newDocument("bai/source");
