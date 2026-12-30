@@ -111,6 +111,38 @@ beforeEach(() => {
 });
 
 describe("the bar that asks", () => {
+  it("keeps the choice where only an open page can notify", async () => {
+    const me = setUp();
+    browser.subscribe.mockRejectedValue(noPush);
+    const { bar, button } = me.ask();
+    button("All messages").onClick();
+    await settled();
+    expect(me.api.pushLevel).toHaveBeenCalledWith(expect.anything(), "ALL");
+    expect(bar()?.title).not.toBe("Notifications are on here");
+    expect(bar()?.text).toBeTruthy();
+  });
+
+  it("keeps none where the browser wasn't allowed to", async () => {
+    const me = setUp();
+    browser.subscribe.mockRejectedValue(new Error("not given"));
+    browser.allows.mockReturnValue(false);
+    const { bar, button } = me.ask();
+    button("All messages").onClick();
+    await settled();
+    expect(me.api.pushLevel).not.toHaveBeenCalled();
+    expect(bar()).toBeDefined();
+  });
+
+  it("stays as it is while it saves", async () => {
+    const me = setUp();
+    const { bar, button, now } = me.ask();
+    me.api.pushLevel.mockReturnValue(new Promise(() => undefined));
+    button("All messages").onClick();
+    await settled();
+    now();
+    expect(bar()?.title).toBe("Get notified when someone writes?");
+  });
+
   it("goes on hiding who wrote and what", async () => {
     const me = setUp();
     browser.subscribe.mockRejectedValue(noPush);

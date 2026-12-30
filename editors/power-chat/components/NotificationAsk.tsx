@@ -144,7 +144,7 @@ export function NotificationAsk({
 
   if (!settings || !asked || closed) return null;
   // Settled elsewhere meanwhile, such as in the bell's dialog.
-  if (!done && !error && asked !== question) return null;
+  if (!done && !error && !busy && asked !== question) return null;
 
   const close = () => setVisit({ asked, closed: true });
   /** Whoever wants none on this device wants none of any chat. */
@@ -161,9 +161,21 @@ export function NotificationAsk({
     const target = { serverId, drivePath, address, publicKey, hideText };
     setBusy(true);
     setError(null);
-    void (here === "on" ? Promise.resolve() : pushDevice.turnOn(api, target))
-      .then(async () => {
+    const turnedOn =
+      here === "on" ? Promise.resolve() : pushDevice.turnOn(api, target);
+    void turnedOn
+      .then(
+        () => null,
+        (e: Error) => {
+          // An open page still notifies, and goes by the level.
+          if (pushDevice.here(api, serverId) === "open-only")
+            return pushErrorOf(e);
+          throw e;
+        },
+      )
+      .then(async (failed) => {
         if (level) onChange(await api.pushLevel(serverId, level));
+        if (failed) return setError(failed);
         pushAsk.answered(address, serverId, asked);
         setDone(true);
       })
