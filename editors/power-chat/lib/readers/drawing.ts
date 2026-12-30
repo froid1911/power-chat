@@ -68,9 +68,13 @@ const read = ({
   children,
 }: XmlElement): Part<XmlElement> => ({
   id: attributes.id ?? null,
-  // A link leads to a part, and doesn't draw it.
   uses: Object.entries(attributes).flatMap(([key, value]) =>
-    name === "a" && /href$/i.test(key) ? [] : usedBy(key, value ?? ""),
+    // A link leads to a part, and doesn't draw it.
+    (name === "a" && /href$/i.test(key)) ||
+    // The XML reader gives the same one also as `href`.
+    (key === "xlink:href" && value === attributes.href)
+      ? []
+      : usedBy(key, value ?? ""),
   ),
   inside: children.filter((child) => typeof child !== "string"),
 });
