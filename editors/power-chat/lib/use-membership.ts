@@ -66,12 +66,15 @@ export function useMembership({
       setKnocks((n) => n + 1);
     }, Math.random() * within);
   }, []);
-  const knocked = useRef(0);
   const joining = useRef(false);
+  const missed = useRef(false);
   useEffect(() => {
-    if (joining.current) return;
+    if (joining.current) {
+      missed.current = true;
+      return;
+    }
     joining.current = true;
-    knocked.current = knocks;
+    missed.current = false;
     const enter = isMember
       ? api.join(serverId, me, false)
       : join(me, false, setRefused);
@@ -83,8 +86,8 @@ export function useMembership({
       })
       .finally(() => {
         joining.current = false;
-        // Something changed while asking.
-        setKnocks((n) => (n === knocked.current ? n : n + 1));
+        // Something changed while asking, such as who is here.
+        if (missed.current) setKnocks((n) => n + 1);
       });
   }, [api, serverId, me, isMember, join, knocks]);
   return { join, refused, knock };
