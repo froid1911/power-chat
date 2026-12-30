@@ -21,7 +21,7 @@ import { useNarrow } from "../lib/narrow.js";
 import { namesOf, type PinBook } from "../lib/pins.js";
 import { useBot, useNames } from "../lib/profiles.js";
 import { isBot } from "../lib/bots.js";
-import { isWebhook } from "../lib/webhooks.js";
+import { hasArrived, isWebhook } from "../lib/webhooks.js";
 import { CloseIcon, FileIcon, PinIcon } from "./icons.js";
 import { Shot } from "./LinkPreviews.js";
 import { GifEmbed } from "./MessageFiles.js";
@@ -282,7 +282,7 @@ function PinEntry({
       <button
         type="button"
         data-pin
-        aria-label={`Go to the message from ${name}${bot ? " (bot)" : isWebhook(message.authorId) ? " (webhook)" : ""}, ${at}`}
+        aria-label={`Go to the message from ${name}${hasArrived(message.id) ? " (incoming)" : bot ? " (bot)" : isWebhook(message.authorId) ? " (webhook)" : ""}, ${at}`}
         // Pressed with a key, a button is clicked without a pointer.
         onClick={(e) => onJump(e.detail === 0)}
         className="absolute inset-0 rounded-lg"
