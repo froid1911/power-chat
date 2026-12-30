@@ -53,6 +53,12 @@ export class BotCallers {
     request: Context,
     { id, userId }: { id: string; userId: string },
   ): Promise<JobsBy> {
+    // Their sign-in may be back in a moment: until then, no job is gone.
+    if (!this.deps.callers.actor(request, userId)) {
+      throw new GraphQLError("Sign in with Renown to do this.", {
+        extensions: { code: "SIGN_IN_REQUIRED" },
+      });
+    }
     const serverId = await this.deps.botHost.bots.jobs.placeOf(id);
     if (serverId === null) throw noJob();
     const by = await this.placeCaller(request, serverId, userId).catch(

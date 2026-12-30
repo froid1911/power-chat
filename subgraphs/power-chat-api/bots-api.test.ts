@@ -1417,6 +1417,26 @@ describe("standing jobs", () => {
       await ask("powerChatDecideBotJob", CLEO, { ...yes, userId: CLEO }),
     ).toMatchObject({ state: "ON", serverId: place });
   });
+
+  it("aren't said to be gone while somebody's sign-in is missing", async () => {
+    const world = await setUp();
+    const { ask, team } = world;
+    const bot = `bot:${await world.make()}`;
+    const { id } = await ask<Job>("powerChatSaveBotJob", ANN, {
+      ...world.admin,
+      ...jobIn(team, bot),
+    });
+    // The same for one that never was: it tells nothing.
+    for (const one of [id, "nothing"]) {
+      const mine = { id: one, userId: ANN, viewerId: ANN };
+      for (const name of ["powerChatBotJob", "powerChatDeleteBotJob"]) {
+        expect(await failure(ask(name, undefined, mine))).toBe(
+          "Sign in with Renown to do this.",
+        );
+      }
+    }
+    expect(await listFor(world, ANN)).toMatchObject([{ id, state: "ON" }]);
+  });
 });
 
 describe("longer work", () => {
