@@ -119,3 +119,21 @@ it("shades the folded corner of a sheet that is filled", async () => {
   expect(await drawnWith(sheet + RED)).toMatch(fold);
   expect(await drawnWith(`${sheet}<a:noFill/>${LINE}`)).not.toMatch(fold);
 });
+
+it("leaves no seam between the parts of a shape, unless one can see through it", async () => {
+  const part = (from: number) =>
+    `<a:path w="50" h="10"><a:moveTo><a:pt x="${from}" y="0"/></a:moveTo><a:lnTo><a:pt x="${from + 25}" y="0"/></a:lnTo><a:lnTo><a:pt x="${from + 25}" y="10"/></a:lnTo><a:close/></a:path>`;
+  const shape = `<a:custGeom><a:pathLst>${part(0)}${part(25)}</a:pathLst></a:custGeom>`;
+  const [left, right] = ["M0 0L25 0L25 10Z", "M25 0L50 0L50 10Z"];
+  const filled = (svg: string) =>
+    [...svg.matchAll(/<path d="([^"]*)" fill-rule="evenodd" fill="[^n]/g)].map(
+      ([, path]) => path,
+    );
+  expect(filled(await drawnWith(shape + RED))).toEqual([
+    left + right,
+    left,
+    right,
+  ]);
+  const half = RED.replace("/>", '><a:alpha val="50000"/></a:srgbClr>');
+  expect(filled(await drawnWith(shape + half))).toEqual([left, right]);
+});

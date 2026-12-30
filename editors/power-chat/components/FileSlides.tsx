@@ -182,6 +182,18 @@ function Outline({
       : fill.is === "colour"
         ? fill.colour
         : `url(#${id})`;
+  const colours =
+    fill?.is === "gradient"
+      ? fill.stops.map(([colour]) => colour)
+      : fill?.is === "colour"
+        ? [fill.colour]
+        : [];
+  // Between two parts side by side the slide shines through: one of all lies
+  // under them, unless that would show through the parts.
+  const parts =
+    fills && fills.length > 1 && !colours.some((each) => each.includes("/"))
+      ? [fills.join(""), ...fills]
+      : fills;
   return (
     <svg
       {...(label
@@ -202,7 +214,7 @@ function Outline({
         <PictureFill id={id} fill={fill} paths={fills ?? [path]} w={w} h={h} />
       )}
       {paint !== "none" &&
-        fills?.map((each, i) => (
+        parts?.map((each, i) => (
           <path key={i} d={each} fillRule="evenodd" fill={paint} />
         ))}
       {shade && fill && <path d={shade} fill="#000" fillOpacity={0.2} />}
