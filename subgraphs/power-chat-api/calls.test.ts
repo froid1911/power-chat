@@ -280,14 +280,21 @@ describe("a call", () => {
   });
 
   it("remembers for whom it rang unheard to the end", () => {
-    const call = start(["bob", "cleo"], false);
+    const call = start(["bob", "cleo", "dan"], false);
     arrive("ann");
+    book.answer("c", "dan", true, "dan-1");
+    arrive("dan");
     using = ["bob", "cleo"];
     pass(FIND_MS);
     // Cleo loads the app again in time, and sees it ring.
     book.shown("cleo");
     pass(RING_MS);
     expect([...call.unheard]).toEqual(["bob"]);
+    // Rung again in the same call, Bob sees it this time.
+    start(["bob"], false);
+    book.shown("bob");
+    pass(RING_MS);
+    expect([...call.unheard]).toEqual([]);
   });
 
   it.each([

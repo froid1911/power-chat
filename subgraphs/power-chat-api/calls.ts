@@ -401,7 +401,9 @@ export class CallBook {
     const ring = call.ringing.get(userId);
     if (!ring) return false;
     call.ringing.delete(userId);
-    if (ring.unheard && !ring.shown) call.unheard.add(userId);
+    // Rung again in the same call, the last time counts.
+    if (ring.shown) call.unheard.delete(userId);
+    else if (ring.unheard) call.unheard.add(userId);
     if (!ring.quiet) this.deps.hush(call, userId, why, here);
     return true;
   }
