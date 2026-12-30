@@ -214,6 +214,15 @@ export const typeNote = (type: string, isCleaned: boolean): string | null =>
 const COUNTED = "confidentialItems";
 const CHANCE = /^(?:score|fitScore|chance|probability|likelihood|odds)$/i;
 
+/** Moments that aren't called "at", as they are elsewhere. */
+const MOMENTS: Record<string, readonly string[]> = {
+  "powerhouse/timesheet": ["start", "end"],
+};
+
+/** Whether a field always holds a moment, also at midnight in UTC. */
+export const isMoment = (type: string, field: string): boolean =>
+  Object.hasOwn(MOMENTS, type) && MOMENTS[type].includes(field);
+
 /** How a field is given out: whole, only how many there are, or not at all. */
 export function fieldRule(
   type: string,

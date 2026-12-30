@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SEEN } from "./engine.js";
 import { allOf } from "./apps.js";
 import { said, standIn } from "./stand-in.js";
+import { recordsIn } from "./records.js";
 import { fillApps } from "./stand-in-apps.js";
 
 const NONE = "There is no such app here.";
@@ -515,6 +516,55 @@ describe("records", () => {
         ],
       },
     });
+  });
+
+  it("tell the hour of midnight in UTC also where the zone stands above", async () => {
+    const midnight = "2027-01-29T00:00:00.000Z";
+    const viewOf = async (type: string, state: object) => {
+      const doc = { id: "one", type, name: "One", changedAt: midnight, state };
+      const apps = { records: async () => [doc], isClosed: () => false };
+      const line = {
+        ...{ driveId: "d", name: "D", kind: "RECORDS" as const },
+        ...{ topics: null, types: [type], modes: {} },
+      };
+      return (await recordsIn(apps, line))[0].view;
+    };
+    const day = "Fri, 29 Jan 2027";
+    const inNewYork = "(America/New_York)";
+    const entry = { start: midnight, end: "2027-01-29T01:30:00.000Z" };
+    const sheet = { entries: [entry], running: { start: midnight } };
+    const timeZone = "America/New_York";
+    expect(
+      await viewOf("powerhouse/timesheet", { timeZone, ...sheet }),
+    ).toMatchObject({
+      entries: [
+        {
+          start: `Thu, 28 Jan 2027, 19:00 ${inNewYork}`,
+          end: `Thu, 28 Jan 2027, 20:30 ${inNewYork}`,
+        },
+      ],
+      running: { start: `Thu, 28 Jan 2027, 19:00 ${inNewYork}` },
+    });
+    expect(
+      await viewOf("powerhouse/timesheet", { timeZone: null, ...sheet }),
+    ).toMatchObject({ running: { start: `${day}, 00:00 UTC` } });
+    const calls = [
+      { startAt: midnight, dueDate: midnight, start: midnight },
+      { startAt: midnight, allDay: true },
+    ];
+    expect(await viewOf("acme/plan", { timeZone, calls })).toMatchObject({
+      calls: [
+        {
+          "start at": `Thu, 28 Jan 2027, 19:00 ${inNewYork}`,
+          "due date": day,
+          start: day,
+        },
+        { "start at": day },
+      ],
+    });
+    expect(
+      await viewOf("acme/plan", { timeZone, allDay: true, calls }),
+    ).toMatchObject({ calls: [{ "start at": day }, { "start at": day }] });
   });
 
   it("say nothing of a word that is only in what is private", async () => {

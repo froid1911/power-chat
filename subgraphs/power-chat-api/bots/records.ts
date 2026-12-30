@@ -10,6 +10,7 @@ import {
   BD_SETTINGS,
   fieldRule,
   GRANT_SETTINGS,
+  isMoment,
   oneOf,
   typeName,
   wordsIn,
@@ -42,10 +43,12 @@ function cleaned(
   /** Gets what the parts are called. */
   parts: Map<string, string>,
   zone: string | null = null,
+  /** Whether its app says that only the day counts. */
+  onlyDays = false,
 ): unknown {
   if (Array.isArray(value)) {
     return value
-      .map((item) => cleaned(type, item, parts, zone))
+      .map((item) => cleaned(type, item, parts, zone, onlyDays))
       .filter((v) => !isEmpty(v));
   }
   if (typeof value === "string") return momentAt(value, zone);
@@ -56,13 +59,12 @@ function cleaned(
   );
   if (typeof id === "string" && name) parts.set(id, name.trim());
   const there = typeof timeZone === "string" ? timeZone : zone;
-  // With a zone of its own, "at" is a moment also at midnight in UTC, unless
-  // its app says that only the day counts.
-  const hasMoments =
-    typeof timeZone === "string" &&
-    timeZone !== "" &&
-    value.timeKnown !== false &&
-    value.allDay !== true;
+  const days =
+    value.timeKnown === false ||
+    value.allDay === true ||
+    (onlyDays && typeof timeZone !== "string");
+  // Where there is a zone, "at" is a moment also at midnight in UTC.
+  const hasMoments = Boolean(there) && !days;
   const view: Record<string, unknown> = {};
   for (const [field, inner] of Object.entries(value)) {
     const rule = fieldRule(type, field);
@@ -76,9 +78,10 @@ function cleaned(
     // Ids of its parts, which mean nothing to anybody.
     if (field === "id") continue;
     const clean =
-      hasMoments && typeof inner === "string" && /(?:^a|A)t$/.test(field)
-        ? momentAt(inner, timeZone, true)
-        : cleaned(type, inner, parts, there);
+      typeof inner === "string" &&
+      (isMoment(type, field) || (hasMoments && /(?:^a|A)t$/.test(field)))
+        ? momentAt(inner, there, true)
+        : cleaned(type, inner, parts, there, days);
     if (!isEmpty(clean)) view[name] = clean;
   }
   return view;
