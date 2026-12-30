@@ -146,6 +146,15 @@ it("says at once what it remembers, with what came meanwhile", () => {
   expect(shown()).toMatchObject({ id, upTo: at(2), atEnd: true });
 });
 
+it("says apart how far down it shows with one's own messages", async () => {
+  const mine = { ...said(3), authorId: "me" };
+  const all = page(1, 2);
+  messages.mockResolvedValueOnce({ ...all, messages: [...all.messages, mine] });
+  const { shown } = open();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(shown()).toMatchObject({ upTo: at(2), seenTo: at(3), atEnd: true });
+});
+
 it("says only what it surely has all of, after a break in the live events", async () => {
   missedInTalks(api, "me");
   // One in between was missed.

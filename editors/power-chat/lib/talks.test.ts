@@ -345,6 +345,21 @@ describe("the list", () => {
     expect(ids()).toEqual(["a:0"]);
   });
 
+  it("goes at once at the end, also where one's own message is the last", async () => {
+    const { store, api, source, answerWith, ids } = setUp();
+    const lastMessageAt = "2026-12-22T11:00:00.000Z";
+    const others = "2026-12-22T10:50:00.000Z";
+    answerWith([talk("a", { unread: 3, lastMessageAt })]);
+    store.watch(api, vi.fn());
+    await settle();
+    // Not where it shows only what was there before.
+    store.markRead(api, "a", others, others);
+    expect(ids()).toEqual(["a:3"]);
+    store.markRead(api, "a", others, lastMessageAt);
+    expect(ids()).toEqual(["a:0"]);
+    expect(source.markRead).toHaveBeenLastCalledWith("a", "a", others);
+  });
+
   it("asks for the number also where the mark before got lost", async () => {
     const { store, api, source, answerWith, ids } = setUp();
     const lastMessageAt = "2026-12-22T11:00:00.000Z";

@@ -12,6 +12,8 @@ export type OnScreen = {
   id: string;
   /** The time of its newest message, by the server's clock; null without one. */
   upTo: string | null;
+  /** The same with one's own messages, which may come after it. */
+  seenTo: string | null;
   /** It ends with the newest there is, and isn't a part from further up. */
   atEnd: boolean;
   /** Asks the server for what is missing here. */
@@ -21,11 +23,11 @@ export type OnScreen = {
 /**
  * The time of the newest message that waits for nobody any more once it shows.
  * One's own don't count, so that writing marks nothing; what isn't sent yet has
- * only this browser's time, which may be wrong.
+ * only this browser's time, which may be wrong. For nobody, all count.
  */
 export function newestShown(
   messages: readonly ChatMessage[],
-  me: string,
+  me: string | null,
 ): string | null {
   let mine: string | null = null;
   let others: string | null = null;
@@ -61,7 +63,8 @@ export function useReadMarks({
   hasNews: boolean;
   /** Whether someone uses this window. */
   active: boolean;
-  markRead: (id: string, upTo: string) => void;
+  /** `seenTo` is how far down it shows, or null where more is further down. */
+  markRead: (id: string, upTo: string, seenTo: string | null) => void;
   soonMs?: number;
 }) {
   const screen = useRef<OnScreen | null>(null);
@@ -79,7 +82,10 @@ export function useReadMarks({
       // Never back: the one before may have got lost, and said more.
       const upTo = isMarked(id, shown) ? marked.current.upTo : shown;
       marked.current = { id, upTo, at: Date.now() };
-      markRead(id, upTo);
+      const now = screen.current;
+      const isEnd = now?.id === id && now.atEnd;
+      const isBelow = !!now?.seenTo && now.seenTo > upTo;
+      markRead(id, upTo, isEnd ? (isBelow ? now.seenTo : upTo) : null);
     },
     [markRead],
   );

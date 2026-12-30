@@ -15,6 +15,8 @@ const at = (minute: number) => `2026-12-30T10:0${minute}:00.000Z`;
 
 function reader(given: { openId?: string | null; soonMs?: number } = {}) {
   const markRead = vi.fn<(id: string, upTo: string) => void>();
+  /** How far down it showed with each mark. */
+  const seen: (string | null)[] = [];
   const refresh = vi.fn(() => Promise.resolve());
   let marks!: ReturnType<typeof useReadMarks>;
   const screen = draw(
@@ -22,12 +24,22 @@ function reader(given: { openId?: string | null; soonMs?: number } = {}) {
       marks = useReadMarks(props);
       return null;
     },
-    { openId: "a", hasNews: false, active: true, markRead, ...given },
+    {
+      ...{ openId: "a", hasNews: false, active: true },
+      markRead: (id: string, upTo: string, seenTo: string | null) => {
+        markRead(id, upTo);
+        seen.push(seenTo);
+      },
+      ...given,
+    },
   );
   return {
-    ...{ markRead, refresh, change: screen.change, end: screen.end },
+    ...{ markRead, seen, refresh, change: screen.change, end: screen.end },
     shows: (upTo: string | null, more: Partial<OnScreen> = {}) =>
-      marks.onShown({ id: "a", upTo, atEnd: true, refresh, ...more }),
+      marks.onShown({
+        ...{ id: "a", upTo, seenTo: upTo, atEnd: true, refresh },
+        ...more,
+      }),
     loads: () => marks.onShown(null),
     read: (id: string, upTo: string) => marks.read(id, upTo),
   };
@@ -229,6 +241,21 @@ it("lets what is further down wait while someone reads further up", () => {
   expect(refresh).not.toHaveBeenCalled();
 });
 
+it("says with each mark how far down it shows, or that there is more", () => {
+  const { shows, read, seen, markRead } = reader({ soonMs: 0 });
+  shows(at(1), { atEnd: false });
+  shows(at(2), { seenTo: at(3) });
+  // What one writes marks nothing.
+  shows(at(2), { seenTo: at(4) });
+  read("a", at(5));
+  expect(markRead.mock.calls.map(([, upTo]) => upTo)).toEqual([
+    at(1),
+    at(2),
+    at(5),
+  ]);
+  expect(seen).toEqual([null, at(3), at(5)]);
+});
+
 it("marks at once where the count is on show", () => {
   const { shows, read, markRead } = reader({ soonMs: 0 });
   shows(at(1));
@@ -250,4 +277,5 @@ it("goes by the newest message of others, and never by this browser's time", () 
   expect(newestShown(all, "me")).toBe(at(3));
   expect(newestShown(all.slice(2), "me")).toBe(at(4));
   expect(newestShown(all.slice(3), "me")).toBeNull();
+  expect(newestShown(all, null)).toBe(at(4));
 });

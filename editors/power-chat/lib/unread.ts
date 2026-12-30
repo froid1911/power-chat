@@ -225,19 +225,24 @@ export function createUnreadStore(
       if (!ownReads.has(channelId)) this.refresh(source, serverId);
     },
 
-    /** Clears a channel at once, tells the server, then asks again. */
+    /**
+     * Clears a channel at once, tells the server, then asks again. Where more
+     * waits further down, the counts stay until the server says the new ones,
+     * or they would go and come back with each page.
+     */
     markRead(
       source: UnreadSource,
       serverId: string,
       channelId: string,
       at?: string,
+      isPart = false,
     ) {
       const entry = entries.get(keyOf(source, serverId));
       if (entry) {
         // Even with nothing known yet: an answer asked for before this read
         // may still count the channel.
         entry.version++;
-        if (entry.value) {
+        if (entry.value && !isPart) {
           entry.value = withChannel(entry.value, channelId, () => ({
             unread: 0,
             mentions: 0,
@@ -305,9 +310,10 @@ export function useUnread(source: ChatApi | null, serverId: string | null) {
     });
   }, [source, serverId]);
   const markRead = useCallback(
-    (channelId: string, at?: string) => {
+    (channelId: string, at: string, seenTo: string | null) => {
       if (source && serverId) {
-        unreadStore.markRead(source, serverId, channelId, at);
+        const isPart = seenTo === null;
+        unreadStore.markRead(source, serverId, channelId, at, isPart);
       }
     },
     [source, serverId],

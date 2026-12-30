@@ -235,22 +235,20 @@ export function ChatView({
   const shows =
     view.tookMs !== null ||
     (view.messages.length > 0 && !view.loading && !view.error);
-  const newest = useMemo(
-    () =>
-      newestShown(
-        view.messages.filter(
-          (m) => missedAfter === null || m.createdAt <= missedAfter,
-        ),
-        me.id,
-      ),
-    [view.messages, missedAfter, me.id],
-  );
+  const [newest, seenTo] = useMemo(() => {
+    const sure = view.messages.filter(
+      (m) => missedAfter === null || m.createdAt <= missedAfter,
+    );
+    return [newestShown(sure, me.id), newestShown(sure, null)];
+  }, [view.messages, missedAfter, me.id]);
   const isWhole = !view.hasNewer && missedAfter === null;
   useEffect(() => {
     onShown(
-      shows ? { id: channel.id, upTo: newest, atEnd: isWhole, refresh } : null,
+      shows
+        ? { id: channel.id, upTo: newest, seenTo, atEnd: isWhole, refresh }
+        : null,
     );
-  }, [onShown, shows, channel.id, newest, isWhole, refresh]);
+  }, [onShown, shows, channel.id, newest, seenTo, isWhole, refresh]);
 
   const jump = useCallback(
     async (messageId: string) => {

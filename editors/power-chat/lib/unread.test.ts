@@ -111,6 +111,23 @@ describe("the unread store", () => {
     expect(api.unread).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps the counts while someone reads down, until the server says the new ones", async () => {
+    const store = createUnreadStore(30_000);
+    const api = fakeApi();
+    const seen: (number | undefined)[] = [];
+    store.watch(api, "s1", () => seen.push(store.get(api, "s1")?.mentions));
+    await api.answer(counts(9, 3));
+    store.markRead(api, "s1", "general", "2026-12-21T10:00:00.000Z", true);
+    expect(store.get(api, "s1")).toEqual(counts(9, 3));
+    await flush();
+    await api.answer(counts(4, 1));
+    expect(store.get(api, "s1")).toEqual(counts(4, 1));
+    expect(seen).not.toContain(0);
+    // The end shows: gone at once.
+    store.markRead(api, "s1", "general", "2026-12-21T11:00:00.000Z");
+    expect(store.get(api, "s1")).toEqual(counts(0));
+  });
+
   it("drops an answer to a question asked before a channel was read", async () => {
     const store = createUnreadStore(30_000);
     const api = fakeApi();

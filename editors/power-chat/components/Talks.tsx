@@ -416,7 +416,8 @@ function OpenTalk({
     hasNews: talk.unread > 0,
     active,
     markRead: useCallback(
-      (id: string, upTo: string) => talkStore.markRead(source, id, upTo),
+      (id: string, upTo: string, seenTo: string | null) =>
+        talkStore.markRead(source, id, upTo, seenTo),
       [source],
     ),
     // The list has counted it already, and the badge would flash.

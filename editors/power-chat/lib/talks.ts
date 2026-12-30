@@ -322,12 +322,20 @@ export function createTalkStore(
     listedAt: (source: TalkSource): number =>
       entries.get(keyOf(source))?.listedAt ?? 0,
 
-    markRead(source: TalkSource, id: string, at?: string): void {
+    /** `seenTo` is how far down it shows, one's own messages too. */
+    markRead(
+      source: TalkSource,
+      id: string,
+      at?: string,
+      seenTo?: string | null,
+    ): void {
       const entry = entryFor(source);
       const talk = entry.talks?.find((t) => t.id === id);
       // More waits further down: the number stays until the server says the
       // new one, or it would go and come back with each page.
-      const isPart = !!talk?.unread && !!at && at < (talk.lastMessageAt ?? "");
+      const shown = seenTo ?? at;
+      const isPart =
+        !!talk?.unread && !!shown && shown < (talk.lastMessageAt ?? "");
       if (talk?.unread && !isPart) {
         entry.version++;
         entry.talks = (entry.talks ?? []).map((t) =>
