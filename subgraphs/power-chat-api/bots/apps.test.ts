@@ -331,6 +331,22 @@ describe("a vault", () => {
       expect(await chat.tool("vault_sources", none)).toMatch(/^No source/);
     });
 
+    it("also where an app wrote something else than a date", async () => {
+      const chat = await withSources();
+      const provenance = { author: "A. Reed", publishedAt: "in the spring" };
+      chat.vault.records.push(source("diary", "yesterday", { provenance }));
+      const rows = rowsIn(await chat.tool("vault_sources", { vault }));
+      expect(rows.map(({ title }) => title)).toEqual([
+        "The diary",
+        "The salaries",
+        "The survey",
+        "The lease",
+      ]);
+      expect(rows[0]).toMatchObject({ author: "A. Reed" });
+      expect(rows[0].added).toContain("24 Dec 2026");
+      expect(rows[0]).not.toHaveProperty("published");
+    });
+
     it("reads one, a long one in pieces, and cites it later too", async () => {
       const chat = await withSources();
       const content = `${"a".repeat(12_000)}THE END`;

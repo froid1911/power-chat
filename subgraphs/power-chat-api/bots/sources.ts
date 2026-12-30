@@ -30,6 +30,9 @@ const objectOf = (value: unknown): Record<string, unknown> =>
     : {};
 const textOf = (value: unknown) =>
   typeof value === "string" ? value.trim() : "";
+/** Other apps write these: what isn't a date counts as none. */
+const timeOf = (value: unknown) =>
+  Number.isNaN(Date.parse(textOf(value))) ? "" : textOf(value);
 const asWords = (value: unknown) =>
   textOf(value).toLowerCase().replaceAll("_", " ");
 
@@ -43,11 +46,11 @@ function sourceOf({ id, type, name, changedAt, state }: AppRecord): Source {
     description: textOf(of.description),
     form: asWords(of.sourceType),
     status: asWords(of.status),
-    addedAt: textOf(of.createdAt) || changedAt,
+    addedAt: timeOf(of.createdAt) || changedAt,
     addedBy: textOf(of.createdBy),
     author: textOf(from.author),
     url: textOf(from.url),
-    publishedAt: textOf(from.publishedAt),
+    publishedAt: timeOf(from.publishedAt),
     text: textOf(of.content),
     notes: Array.isArray(of.extractedClaims) ? of.extractedClaims.length : 0,
   };
