@@ -65,6 +65,8 @@ export type PushTarget = {
 const STORAGE_KEY = "power-chat:push";
 /** Chats whose notifications come from an open page only. */
 const OPEN_KEY = "power-chat:push-open-only";
+/** What was chosen about hiding texts where notifications are off. */
+const HIDE_KEY = "power-chat:push-hide";
 /** Stands for this browser where it has no address. */
 const DEVICE_KEY = "power-chat:device";
 /** The longest that a renewal waits for the one before it. */
@@ -95,24 +97,31 @@ export function createPushDevice(deps: {
     const { [key]: _old, ...entries } = read();
     write(entry ? { ...entries, [key]: entry } : entries);
   };
-  const readOpen = (): Record<string, OpenOnly> => {
-    try {
-      return JSON.parse(storage.getItem(OPEN_KEY) ?? "{}") as Record<
-        string,
-        OpenOnly
-      >;
-    } catch {
-      return {};
-    }
+  const keptIn = (storageKey: string) => {
+    const readAll = (): Record<string, OpenOnly> => {
+      try {
+        return JSON.parse(storage.getItem(storageKey) ?? "{}") as Record<
+          string,
+          OpenOnly
+        >;
+      } catch {
+        return {};
+      }
+    };
+    const changeOne = (key: string, entry: OpenOnly | null) => {
+      const { [key]: old, ...others } = readAll();
+      if (!entry && !old) return;
+      storage.setItem(
+        storageKey,
+        JSON.stringify(entry ? { ...others, [key]: entry } : others),
+      );
+    };
+    return [readAll, changeOne] as const;
   };
-  const changeOpen = (key: string, entry: OpenOnly | null) => {
-    const { [key]: old, ...others } = readOpen();
-    if (!entry && !old) return;
-    storage.setItem(
-      OPEN_KEY,
-      JSON.stringify(entry ? { ...others, [key]: entry } : others),
-    );
-  };
+  const [readOpen, changeOpen] = keptIn(OPEN_KEY);
+  const [readHiding, changeHiding] = keptIn(HIDE_KEY);
+  const hides = (key: string): boolean =>
+    (read()[key] ?? readOpen()[key] ?? readHiding()[key])?.hideText ?? false;
   const live = () =>
     Object.entries(read()).filter(([, entry]) => !entry.signedOut);
   const isUsed = (publicKey: string) =>
@@ -137,11 +146,20 @@ export function createPushDevice(deps: {
     /** Asked at the end: they may have signed out meanwhile. */
     isWanted = () => true,
   ): Promise<void> => {
-    const { serverId, drivePath, address, publicKey, hideText } = options;
+    const { serverId, drivePath, address, publicKey } = options;
+    const key = keyOf(api, serverId);
+    const before = hides(key);
+    let { hideText } = options;
+    /** The browser may take long to answer: a newer choice counts. */
+    const heed = () => {
+      const now = hides(key);
+      if (now !== before) hideText = now;
+    };
     const save = async () => {
       // Before anything else: the browser may ask only during the click.
       const subscription = await browser.subscribe(publicKey);
       const endpoint = subscription.endpoint ?? "";
+      heed();
       const isTaken = await api.pushSubscribe({
         serverId,
         endpoint,
@@ -168,8 +186,8 @@ export function createPushDevice(deps: {
       if (!isUsed(publicKey)) await browser.unsubscribe(publicKey);
       // They want them, and allowed them. What an open page shows needs no
       // push service.
-      const key = keyOf(api, serverId);
       if (browser.allows() && !read()[key]) {
+        heed();
         changeOpen(key, { address, hideText });
       }
       throw error;
@@ -178,8 +196,8 @@ export function createPushDevice(deps: {
       if (!isUsed(publicKey)) await browser.unsubscribe(publicKey);
       return;
     }
-    change(keyOf(api, serverId), { publicKey, address, hideText, drivePath });
-    changeOpen(keyOf(api, serverId), null);
+    change(key, { publicKey, address, hideText, drivePath });
+    changeOpen(key, null);
   };
 
   /** One after another: all chats here share the browser's one address. */
@@ -234,16 +252,9 @@ export function createPushDevice(deps: {
         : "not-allowed";
     },
 
-    /**
-     * Whether what they have on here hides who wrote and what, also where it
-     * comes from an open page only, or is paused. Undefined where nothing is.
-     */
-    hidesText: (
-      api: Pick<PushApi, "graphqlBase">,
-      serverId: string,
-    ): boolean | undefined =>
-      (read()[keyOf(api, serverId)] ?? readOpen()[keyOf(api, serverId)])
-        ?.hideText,
+    /** Whether notifications here leave out who wrote and what, once on. */
+    hidesText: (api: Pick<PushApi, "graphqlBase">, serverId: string): boolean =>
+      hides(keyOf(api, serverId)),
 
     /**
      * Keeps that choice where nothing comes right now, such as while the
@@ -252,13 +263,14 @@ export function createPushDevice(deps: {
     hide(
       api: Pick<PushApi, "graphqlBase">,
       serverId: string,
+      address: string,
       hideText: boolean,
     ): void {
       const key = keyOf(api, serverId);
       const entry = read()[key];
-      const open = readOpen()[key];
       if (entry) change(key, { ...entry, hideText });
-      if (open) changeOpen(key, { ...open, hideText });
+      else if (readOpen()[key]) changeOpen(key, { address, hideText });
+      else changeHiding(key, { address, hideText });
     },
 
     turnOn,
@@ -318,6 +330,11 @@ export function createPushDevice(deps: {
     async turnOff(api: PushApi, serverId: string): Promise<void> {
       const key = keyOf(api, serverId);
       const entry = read()[key];
+      const was = entry ?? readOpen()[key];
+      if (was) {
+        const { address, hideText } = was;
+        changeHiding(key, { address, hideText });
+      }
       changeOpen(key, null);
       if (!entry) return;
       const endpoint = (await browser.current(entry.publicKey))?.endpoint;
@@ -364,6 +381,9 @@ export function createPushDevice(deps: {
     async keepOnly(address: string | null): Promise<void> {
       for (const [key, entry] of Object.entries(readOpen())) {
         if (entry.address !== address) changeOpen(key, null);
+      }
+      for (const [key, entry] of Object.entries(readHiding())) {
+        if (entry.address !== address) changeHiding(key, null);
       }
       const entries = Object.entries(read());
       const kept = entries.filter(([, entry]) => entry.address === address);

@@ -196,6 +196,17 @@ describe("the switch that hides who wrote and what", () => {
     expect(hides().checked).toBe(true);
   });
 
+  it("holds what was chosen while the browser blocked them", async () => {
+    const me = setUp();
+    await me.turnOn(false);
+    browser.allows.mockReturnValue(false);
+    const { hides } = me.dialog();
+    hides().onChange(true);
+    browser.allows.mockReturnValue(true);
+    expect(hides().checked).toBe(true);
+    expect(me.hidden()).toBe(true);
+  });
+
   it("goes back when that couldn't be saved", async () => {
     const me = setUp();
     await me.turnOn(false);

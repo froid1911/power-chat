@@ -173,6 +173,59 @@ describe("two chats on one device whose address has ended", () => {
   });
 });
 
+describe("hiding who wrote and what", () => {
+  const on = { ...target, publicKey: KEY };
+
+  it("holds from the next time they are on, also after a reload", async () => {
+    s.device.hide(s.api, "s1", ME, true);
+    expect(s.device.here(s.api, "s1")).toBe("off");
+    expect(s.open().hidesText(s.api, "s1")).toBe(true);
+    expect(s.device.hidesText(s.api, "s2")).toBe(false);
+    await s.device.turnOn(s.api, { ...on, hideText: true });
+    await s.device.turnOff(s.api, "s1");
+    expect(s.device.hidesText(s.api, "s1")).toBe(true);
+    await s.device.keepOnly("0xother");
+    expect(s.device.hidesText(s.api, "s1")).toBe(false);
+  });
+
+  it("holds once the browser allows them again", async () => {
+    await s.device.turnOn(s.api, { ...on, hideText: false });
+    s.browser.allows.mockReturnValue(false);
+    s.device.hide(s.api, "s1", ME, true);
+    s.browser.allows.mockReturnValue(true);
+    expect(s.device.fromPage(s.api, "s1", ME)).toEqual({ hideText: true });
+    await s.device.renew(s.api, target);
+    expect(s.api.pushSubscribe).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hideText: true }),
+    );
+  });
+
+  it("is still known after a sign-out, before they are on again", async () => {
+    await s.device.turnOn(s.api, { ...on, hideText: true });
+    await s.device.signedOut();
+    expect(s.device.here(s.api, "s1")).toBe("off");
+    expect(s.device.hidesText(s.api, "s1")).toBe(true);
+  });
+
+  it("counts, too, when chosen while the browser takes its time", async () => {
+    let answer = () => {};
+    s.browser.subscribe.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = () =>
+          resolve({ endpoint: "https://push.example/1", keys: {} as never });
+      }),
+    );
+    const turnedOn = s.device.turnOn(s.api, { ...on, hideText: false });
+    s.device.hide(s.api, "s1", ME, true);
+    answer();
+    await turnedOn;
+    expect(s.api.pushSubscribe).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hideText: true }),
+    );
+    expect(s.device.fromPage(s.api, "s1", ME)).toEqual({ hideText: true });
+  });
+});
+
 describe("turning them off", () => {
   it("keeps the browser subscribed while another server uses it", async () => {
     const on = { publicKey: KEY, hideText: false };
@@ -381,7 +434,7 @@ describe("signing out", () => {
     await s.device.turnOn(s.api, { ...on, hideText: true });
     await s.device.signedOut();
     expect(s.device.hidesText(s.api, "s1")).toBe(true);
-    s.device.hide(s.api, "s1", false);
+    s.device.hide(s.api, "s1", ME, false);
     let answer = (_ok: boolean) => {};
     s.api.pushSubscribe.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -392,7 +445,7 @@ describe("signing out", () => {
     await vi.waitFor(() =>
       expect(s.api.pushSubscribe).toHaveBeenCalledTimes(2),
     );
-    s.device.hide(s.api, "s1", true);
+    s.device.hide(s.api, "s1", ME, true);
     answer(true);
     await renewal;
     expect(s.api.pushSubscribe).toHaveBeenLastCalledWith(
@@ -463,8 +516,8 @@ describe("an open page", () => {
     const on = { ...target, publicKey: KEY, hideText: false };
     await expect(s.device.turnOn(s.api, on)).rejects.toThrow();
     s.browser.allows.mockReturnValue(false);
-    s.device.hide(s.api, "s1", true);
-    s.device.hide(s.api, "s2", true);
+    s.device.hide(s.api, "s1", ME, true);
+    s.device.hide(s.api, "s2", ME, true);
     s.browser.allows.mockReturnValue(true);
     expect(s.device.fromPage(s.api, "s1", ME)).toEqual({ hideText: true });
     expect(s.device.here(s.api, "s2")).toBe("off");

@@ -1,11 +1,16 @@
 /** That the browser's part of switching on is watched, and so explained. */
 import { beforeEach, expect, it, vi } from "vitest";
+import { draw } from "./test-draw.js";
 
 const refused = new DOMException(
   "Registration failed - push service error",
   "AbortError",
 );
 const subscribe = vi.hoisted(() => vi.fn());
+vi.mock("react", async (real) => ({
+  ...(await real<object>()),
+  ...(await import("./test-draw.js")).hooks,
+}));
 beforeEach(() => void subscribe.mockReset().mockRejectedValue(refused));
 vi.mock("@powerhousedao/reactor-browser", () => ({
   pushSupport: () => "ready",
@@ -57,5 +62,42 @@ it("keeps why the browser gave no address", async () => {
     );
   expect(error).toBe(refused.message);
   expect(pushFailureBehind(error, pushAttempts.get())?.name).toBe("AbortError");
+  vi.unstubAllGlobals();
+});
+
+it("tells the server again once the browser allows them again", async () => {
+  const key = "http://x/graphql|s";
+  const entry = { publicKey: "k", address: "0x1", hideText: false };
+  const kept = new Map([["power-chat:push", JSON.stringify({ [key]: entry })]]);
+  vi.stubGlobal("localStorage", {
+    getItem: (at: string) => kept.get(at) ?? null,
+    setItem: (at: string, value: string) => void kept.set(at, value),
+  });
+  const permission = { permission: "denied" };
+  vi.stubGlobal("Notification", permission);
+  subscribe.mockResolvedValue({ endpoint: "https://push.example/1" });
+  const { pushDevice, usePushRenewal } = await import("./push-browser.js");
+  const pushSubscribe = vi.fn(() => Promise.resolve(true));
+  const api = {
+    graphqlBase: "http://x/graphql",
+    pushSettings: () => Promise.resolve({ publicKey: "k" }),
+    pushSubscribe,
+  } as unknown as Parameters<typeof usePushRenewal>[0] & object;
+  const view = draw(() => {
+    usePushRenewal(api, "s", "0x1", null, "/d/chat");
+    return null;
+  }, {});
+  const settled = () => new Promise((done) => setTimeout(done, 0));
+  await settled();
+  pushDevice.hide(api, "s", "0x1", true);
+  expect(pushSubscribe).not.toHaveBeenCalled();
+  permission.permission = "granted";
+  view.now();
+  await settled();
+  expect(pushSubscribe).toHaveBeenCalledTimes(1);
+  expect(pushSubscribe).toHaveBeenCalledWith(
+    expect.objectContaining({ hideText: true }),
+  );
+  view.end();
   vi.unstubAllGlobals();
 });

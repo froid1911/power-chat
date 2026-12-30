@@ -159,7 +159,7 @@ export function NotificationAsk({
     const drivePath = drivePathOf(window.location.pathname);
     if (!drivePath) return;
     const { publicKey } = settings;
-    const hideText = pushDevice.hidesText(api, serverId) ?? false;
+    const hideText = pushDevice.hidesText(api, serverId);
     const target = { serverId, drivePath, address, publicKey, hideText };
     setBusy(true);
     setError(null);

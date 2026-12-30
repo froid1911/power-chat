@@ -74,8 +74,8 @@ export function NotificationSettings({
   useSyncExternalStore(pushAttempts.subscribe, pushAttempts.get);
   const isOn = here === "on";
   const isOpenOnly = here === "open-only";
-  const [hideText, setHideText] = useState(
-    () => pushDevice.hidesText(api, serverId) ?? false,
+  const [hideText, setHideText] = useState(() =>
+    pushDevice.hidesText(api, serverId),
   );
   /** What was last asked for: trying again asks for that. */
   const wanted = useRef(hideText);
@@ -120,9 +120,7 @@ export function NotificationSettings({
         pushDevice
           .turnOn(api, { ...target, hideText: hide })
           // Where that failed, what was saved before still holds.
-          .finally(() =>
-            setHideText(pushDevice.hidesText(api, serverId) ?? hide),
-          ),
+          .finally(() => setHideText(pushDevice.hidesText(api, serverId))),
       () => pushKeeper.saveAgain(api, { serverId, address }),
     );
   };
@@ -219,8 +217,11 @@ export function NotificationSettings({
             onChange={(hide) => {
               setHideText(hide);
               wanted.current = hide;
+              if (!isOn) {
+                pushDevice.hide(api, serverId, address, hide);
+                pushKeeper.saveAgain(api, { serverId, address });
+              }
               if (isOn || isOpenOnly) turnOn(hide);
-              else pushDevice.hide(api, serverId, hide);
             }}
           />
         </div>
