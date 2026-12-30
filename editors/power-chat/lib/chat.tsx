@@ -873,7 +873,8 @@ export function useChannel(
         return null;
       } catch (error) {
         if (gen !== generation.current) return null;
-        if (stateRef.current.messages.length === 0) start();
+        const { messages, tookMs } = stateRef.current;
+        if (messages.length === 0) start();
         else {
           setState((s) => ({
             ...s,
@@ -882,6 +883,8 @@ export function useChannel(
             loadingOlder: false,
             loadingNewer: false,
           }));
+          // Only remembered so far: the jump stopped what brings it up to date.
+          if (tookMs === null) start();
         }
         const { code, message } = error as ChatApiError;
         return code === "MESSAGE_NOT_FOUND" ? GONE : message;
@@ -941,6 +944,7 @@ export function useChannel(
 
   return {
     state: shown,
+    refresh,
     loadLatest,
     loadOlder,
     loadNewer,

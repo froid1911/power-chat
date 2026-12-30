@@ -73,7 +73,7 @@ const open = () =>
       ...{ membersOpen: true, scaleOpen: false, silenced: false },
       ...{ onJumpHandled: nothing, onToggleMembers: nothing },
       ...{ onToggleScale: nothing, onSearch: nothing, notify: nothing },
-      ...{ onOpenNotifications: nothing, onTask: nothing },
+      ...{ onOpenNotifications: nothing, onTask: nothing, onShown: nothing },
     });
   });
 const said = (chat: ReturnType<typeof open>) =>

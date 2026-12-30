@@ -1,84 +1,149 @@
-/** What counts as read in the channel that is open, and when. */
+/** What counts as read in the channel or conversation that is open, and when. */
 import { useCallback, useEffect, useRef } from "react";
-import type { Unread } from "./api.js";
+import type { ChatMessage } from "./api.js";
 
 /** The least time between two marks for what the server counts as unread. */
 const AGAIN_MS = 5_000;
+/** Messages that arrive in a burst are marked in one request. */
+const SOON_MS = 1_500;
 
-/** Gives back what to call as a message shows in the open channel. */
+/** What the open channel or conversation shows, as the server gave it. */
+export type OnScreen = {
+  id: string;
+  /** The time of its newest message, by the server's clock; null without one. */
+  upTo: string | null;
+  /** It ends with the newest there is, and isn't a part from further up. */
+  atEnd: boolean;
+  /** Asks the server for what is missing here. */
+  refresh: () => Promise<void>;
+};
+
+/**
+ * The time of the newest message that waits for nobody any more once it shows.
+ * One's own don't count, so that writing marks nothing; what isn't sent yet has
+ * only this browser's time, which may be wrong.
+ */
+export function newestShown(
+  messages: readonly ChatMessage[],
+  me: string,
+): string | null {
+  let mine: string | null = null;
+  let others: string | null = null;
+  for (const { authorId, createdAt, pending, failed } of messages) {
+    if (pending || failed) continue;
+    if (authorId === me) {
+      if (mine === null || createdAt > mine) mine = createdAt;
+    } else if (others === null || createdAt > others) others = createdAt;
+  }
+  return others ?? mine;
+}
+
+/**
+ * Marks what is open as read up to the newest message on the screen, and never
+ * just "now": the server may handle a mark seconds later, and what came
+ * meanwhile was seen by nobody.
+ *
+ * Gives back what to call with what shows, and with each new message: `read`
+ * says whether that one counts as read, since it shows to someone.
+ */
 export function useReadMarks({
-  counts,
-  openChannelId,
+  openId,
+  hasNews,
   active,
   markRead,
+  soonMs = SOON_MS,
 }: {
-  counts: Unread | null;
   /** Null where nothing that is open counts as read. */
-  openChannelId: string | null;
+  openId: string | null;
+  /** Whether something in it is counted as unread. */
+  hasNews: boolean;
   /** Whether someone uses this window. */
   active: boolean;
-  markRead: (channelId: string, upTo?: string) => void;
+  markRead: (id: string, upTo: string) => void;
+  soonMs?: number;
 }) {
-  // The open channel is read while someone uses the window: when it opens,
-  // and when they are back with something new in it. One that merely shows
-  // may stand on a desk where nobody is, and their phone would stay silent.
-  // Counted for a muted channel too: it is read all the same.
-  const openHasNews = !!counts?.channels.some(
-    (c) => c.channelId === openChannelId && c.unread > 0,
-  );
-  const markedAt = useRef(-Infinity);
-  useEffect(() => {
-    if (!openChannelId || !active) return;
-    markedAt.current = Date.now();
-    markRead(openChannelId);
-  }, [openChannelId, active, markRead]);
-  useEffect(() => {
-    if (!openChannelId || !openHasNews || !active) return;
-    const mark = () => {
-      markedAt.current = Date.now();
-      markRead(openChannelId);
-    };
-    // Where the server counts it as unread all the same, such as a message
-    // from a clock that is ahead, asking at once would never end.
-    const wait = markedAt.current + AGAIN_MS - Date.now();
-    if (wait <= 0) return mark();
-    const timer = setTimeout(mark, wait);
-    return () => clearTimeout(timer);
-  }, [openChannelId, openHasNews, active, markRead]);
-
-  // Messages arriving in the open channel are read as they show, a moment
-  // later, in one request for a burst.
-  const pendingRead = useRef<{
-    channelId: string;
-    at: string;
+  const screen = useRef<OnScreen | null>(null);
+  const marked = useRef({ id: "", upTo: "", at: -Infinity });
+  const pending = useRef<{
+    id: string;
+    upTo: string;
     timer: ReturnType<typeof setTimeout>;
   } | null>(null);
-  const readSoon = useCallback(
-    (channelId: string, at: string) => {
-      const pending = pendingRead.current;
-      if (pending) clearTimeout(pending.timer);
-      if (pending && pending.channelId !== channelId) {
-        markRead(pending.channelId, pending.at);
+
+  const isMarked = (id: string, upTo: string) =>
+    marked.current.id === id && upTo <= marked.current.upTo;
+  const mark = useCallback(
+    (id: string, upTo: string) => {
+      marked.current = { id, upTo, at: Date.now() };
+      markRead(id, upTo);
+    },
+    [markRead],
+  );
+  const markPending = useCallback(() => {
+    const last = pending.current;
+    if (!last) return;
+    clearTimeout(last.timer);
+    pending.current = null;
+    if (!isMarked(last.id, last.upTo)) mark(last.id, last.upTo);
+  }, [mark]);
+  const markSoon = useCallback(
+    (id: string, upTo: string) => {
+      if (isMarked(id, upTo)) return;
+      if (soonMs === 0) return mark(id, upTo);
+      if (pending.current) clearTimeout(pending.current.timer);
+      pending.current = { id, upTo, timer: setTimeout(markPending, soonMs) };
+    },
+    [mark, markPending, soonMs],
+  );
+  // Before something else is open, or what comes here then would be cleared.
+  useEffect(() => markPending, [openId, markPending]);
+
+  // What is open is read while someone uses the window: when it shows, and
+  // when they are back with something new in it. One that merely shows may
+  // stand on a desk where nobody is, and their phone would stay silent.
+  const onShown = useCallback(
+    (now: OnScreen | null) => {
+      const before = screen.current;
+      screen.current = now;
+      if (!active || !now?.upTo || now.id !== openId) return;
+      if (before?.id === now.id) markSoon(now.id, now.upTo);
+      else mark(now.id, now.upTo);
+    },
+    [active, openId, mark, markSoon],
+  );
+  useEffect(() => {
+    const now = screen.current;
+    if (active && now?.upTo && now.id === openId) mark(now.id, now.upTo);
+  }, [openId, active, mark]);
+
+  useEffect(() => {
+    if (!hasNews || !active) return;
+    const again = () => {
+      const now = screen.current;
+      // Further up, or with nothing loaded, what waits hasn't been seen.
+      if (!now?.atEnd || now.id !== openId) return;
+      // All that shows is marked: something is missing here, or it is from a
+      // clock that is ahead.
+      if (!now.upTo || isMarked(now.id, now.upTo)) {
+        now.refresh().catch(() => undefined);
       }
-      pendingRead.current = {
-        channelId,
-        at,
-        timer: setTimeout(() => {
-          pendingRead.current = null;
-          markRead(channelId, at);
-        }, 1500),
-      };
+      if (now.upTo) mark(now.id, now.upTo);
+    };
+    // Where it stays unread all the same, asking at once would never end.
+    const wait = marked.current.at + AGAIN_MS - Date.now();
+    if (wait <= 0) return again();
+    const timer = setTimeout(again, wait);
+    return () => clearTimeout(timer);
+  }, [openId, hasNews, active, mark]);
+
+  const read = useCallback(
+    (id: string, upTo: string): boolean => {
+      if (!active || id !== openId) return false;
+      if (screen.current?.id !== id || !screen.current.atEnd) return false;
+      markSoon(id, upTo);
+      return true;
     },
-    [markRead],
+    [active, openId, markSoon],
   );
-  useEffect(
-    () => () => {
-      const pending = pendingRead.current;
-      if (!pending) return;
-      clearTimeout(pending.timer);
-      markRead(pending.channelId, pending.at);
-    },
-    [markRead],
-  );
-  return readSoon;
+  return { onShown, read };
 }

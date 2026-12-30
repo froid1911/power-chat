@@ -48,6 +48,7 @@ import { useUnsaved } from "../lib/unsaved.js";
 import { replies } from "../lib/drafts.js";
 import { useUploads } from "../lib/uploads.js";
 import { usePins } from "../lib/use-pins.js";
+import { newestShown, type OnScreen } from "../lib/use-read-marks.js";
 import {
   can,
   canPostIn,
@@ -120,6 +121,7 @@ export function ChatView({
   taskId,
   onTask,
   onForward,
+  onShown,
 }: {
   state: ServerState;
   channel: Channel;
@@ -162,6 +164,8 @@ export function ChatView({
   onTask: (taskId: string | null) => void;
   /** Opens the forward dialog for a message. */
   onForward?: (message: ChatMessage) => void;
+  /** Told what shows, whenever that changes; null until the server answered. */
+  onShown: (shown: OnScreen | null) => void;
 }) {
   const label = talk ? channel.name : `#${channel.name}`;
   const { api, me, serverId, features, writer, works } = useChat();
@@ -172,6 +176,7 @@ export function ChatView({
   const stick = useRef(true);
   const {
     state: view,
+    refresh,
     loadOlder,
     loadNewer,
     loadLatest,
@@ -224,6 +229,19 @@ export function ChatView({
   useEffect(() => {
     if (view.tookMs !== null) onPageTime?.(view.tookMs);
   }, [view.tookMs, onPageTime]);
+
+  const isFromServer = view.tookMs !== null;
+  const newest = useMemo(
+    () => newestShown(view.messages, me.id),
+    [view.messages, me.id],
+  );
+  useEffect(() => {
+    onShown(
+      isFromServer
+        ? { id: channel.id, upTo: newest, atEnd: !view.hasNewer, refresh }
+        : null,
+    );
+  }, [onShown, isFromServer, channel.id, newest, view.hasNewer, refresh]);
 
   const jump = useCallback(
     async (messageId: string) => {

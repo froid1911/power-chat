@@ -1,5 +1,5 @@
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { ChatServer } from "../../../document-models/chat-server/index.js";
 import { up } from "../../../processors/message-index/migrations.js";
 import { MessageIndex } from "../../../processors/message-index/processor.js";
@@ -12,6 +12,8 @@ import {
   setUpReads,
 } from "../reads.js";
 import { Unread } from "./unread.js";
+
+afterEach(() => vi.useRealTimers());
 
 it("takes nobody's word that they have read what isn't written yet", async () => {
   const reads =
@@ -46,6 +48,32 @@ it("takes nobody's word that they have read what isn't written yet", async () =>
   const ahead = await readTo("c", "2999-01-01T00:00:00.000Z");
   expect(ahead >= now && ahead <= new Date().toISOString()).toBe(true);
   expect((await readTo("d", "no time at all")) >= now).toBe(true);
+});
+
+it("doesn't take as read what was written while a mark waited", async () => {
+  const reads =
+    await createTestRelationalDb().createNamespace<ReadsDB>(READS_NAMESPACE);
+  await setUpReads(reads);
+  vi.useFakeTimers({ toFake: ["Date"], now: 1_000 });
+  const unread = new Unread({
+    tables: { reads: () => Promise.resolve(reads) },
+    callers: { actor: () => "ann" },
+    access: {
+      assertCanReadChannel: () => Promise.resolve(),
+      // The disk is busy.
+      assertCanUseServer: async () => void vi.setSystemTime(8_000),
+    },
+  } as never);
+  // As the app before this one says it, without a time.
+  await unread.markSeen({ clients: {} } as never, {
+    serverId: "s",
+    channelId: "a",
+  });
+  const row = await reads
+    .selectFrom("channel_reads")
+    .select("last_read_at")
+    .executeTakeFirstOrThrow();
+  expect(row.last_read_at).toBe(new Date(1_000).toISOString());
 });
 
 it("counts @everyone and @here as mentions only from who may use them", async () => {

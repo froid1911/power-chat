@@ -30,6 +30,7 @@ import {
   talkStore,
   talkTitle,
 } from "../lib/talks.js";
+import { useReadMarks } from "../lib/use-read-marks.js";
 import { useTalkCalls, useTalkEvents } from "../lib/use-talks.js";
 import { useVoice } from "../lib/voice.js";
 import { MemberChecklist } from "./MemberChecklist.js";
@@ -402,13 +403,21 @@ function OpenTalk({
   // Read while someone uses the window: when it opens, when something new
   // comes, and when they are back.
   const active = useActive();
-  useEffect(() => {
-    if (active) talkStore.markRead(source, talk.id);
-  }, [source, talk.id, active]);
+  const { onShown, read } = useReadMarks({
+    openId: talk.id,
+    hasNews: talk.unread > 0,
+    active,
+    markRead: useCallback(
+      (id: string, upTo: string) => talkStore.markRead(source, id, upTo),
+      [source],
+    ),
+    // The list has counted it already, and the badge would flash.
+    soonMs: 0,
+  });
   useChatEvents((event) => {
     if (event.kind !== "MESSAGE_CREATED" || !event.message) return;
-    if (event.message.authorId === me.id || !active) return;
-    talkStore.markRead(source, talk.id, event.message.createdAt);
+    if (event.message.authorId === me.id) return;
+    read(talk.id, event.message.createdAt);
   });
 
   const withBot = !!other && isBot(other.userId);
@@ -448,6 +457,7 @@ function OpenTalk({
         scaleOpen={false}
         jumpRequest={jumpRequest}
         onJumpHandled={() => onJump(null)}
+        onShown={onShown}
         onToggleMembers={() => undefined}
         onToggleScale={() => undefined}
         onSearch={(words) => {

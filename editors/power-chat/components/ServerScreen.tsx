@@ -270,7 +270,15 @@ export function ServerScreen({
   );
 
   const active = useActive();
-  const readSoon = useReadMarks({ counts, openChannelId, active, markRead });
+  const { onShown, read } = useReadMarks({
+    openId: openChannelId,
+    // Counted for a muted channel too: it is read all the same.
+    hasNews: !!counts?.channels.some(
+      (c) => c.channelId === openChannelId && c.unread > 0,
+    ),
+    active,
+    markRead,
+  });
 
   const [startingTalk, setStartingTalk] = useState(false);
   const [forwarding, setForwarding] = useState<{
@@ -554,8 +562,7 @@ export function ServerScreen({
         channelId === openChannelId,
       );
     }
-    if (shown && active) readSoon(channelId, event.message.createdAt);
-    else bump(channelId, mention);
+    if (!read(channelId, event.message.createdAt)) bump(channelId, mention);
   });
 
   const selectChannel = (next: Channel) => {
@@ -892,6 +899,7 @@ export function ServerScreen({
             scaleOpen={scaleOpen}
             jumpRequest={jumpRequest}
             onJumpHandled={() => setJumpRequest(null)}
+            onShown={onShown}
             onToggleMembers={() => {
               setScaleOpen(false);
               setSearchQuery(null);

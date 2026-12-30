@@ -84,6 +84,9 @@ export class Unread {
       viewerId?: string | null | undefined;
     },
   ) {
+    // Taken first: on a busy server the checks take seconds, and what is
+    // written meanwhile was on nobody's screen.
+    const until = now();
     await this.deps.access.assertCanUseServer(
       args.serverId,
       request,
@@ -99,7 +102,6 @@ export class Unread {
       viewer,
     );
     // A clock that is ahead must not mark as read what isn't written yet.
-    const until = now();
     const said = args.at && args.at.length <= 32 ? Date.parse(args.at) : NaN;
     const at = said <= Date.parse(until) ? new Date(said).toISOString() : until;
     await markRead(await this.deps.tables.reads(), {

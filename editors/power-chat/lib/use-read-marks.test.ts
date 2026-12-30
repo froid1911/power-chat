@@ -1,0 +1,136 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { ChatMessage } from "./api.js";
+import { draw } from "./test-draw.js";
+import { newestShown, type OnScreen, useReadMarks } from "./use-read-marks.js";
+
+vi.mock("react", async (real) => ({
+  ...(await real<object>()),
+  ...(await import("./test-draw.js")).hooks,
+}));
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+const at = (minute: number) => `2026-12-30T10:0${minute}:00.000Z`;
+
+function reader(given: { openId?: string | null; soonMs?: number } = {}) {
+  const markRead = vi.fn<(id: string, upTo: string) => void>();
+  const refresh = vi.fn(() => Promise.resolve());
+  let marks!: ReturnType<typeof useReadMarks>;
+  const screen = draw(
+    (props: Parameters<typeof useReadMarks>[0]) => {
+      marks = useReadMarks(props);
+      return null;
+    },
+    { openId: "a", hasNews: false, active: true, markRead, ...given },
+  );
+  return {
+    ...{ markRead, refresh, change: screen.change, end: screen.end },
+    shows: (upTo: string | null, more: Partial<OnScreen> = {}) =>
+      marks.onShown({ id: "a", upTo, atEnd: true, refresh, ...more }),
+    loads: () => marks.onShown(null),
+    read: (id: string, upTo: string) => marks.read(id, upTo),
+  };
+}
+
+it("marks a channel up to what it shows, and not before it shows", () => {
+  const { markRead, loads, shows, change } = reader();
+  loads();
+  vi.advanceTimersByTime(10_000);
+  expect(markRead).not.toHaveBeenCalled();
+  shows(at(1));
+  expect(markRead.mock.calls).toEqual([["a", at(1)]]);
+  // What comes once another is open stays unread.
+  change({ openId: "b" });
+  vi.advanceTimersByTime(10_000);
+  expect(markRead).toHaveBeenCalledTimes(1);
+});
+
+it("leaves a channel unread that was left before it showed", () => {
+  const { markRead, loads, change } = reader();
+  loads();
+  change({ openId: "b" });
+  vi.advanceTimersByTime(10_000);
+  expect(markRead).not.toHaveBeenCalled();
+});
+
+it("marks a burst once, and before another channel opens", () => {
+  const { markRead, shows, read, change } = reader();
+  shows(at(1));
+  expect(read("a", at(2))).toBe(true);
+  shows(at(2));
+  expect(read("a", at(3))).toBe(true);
+  shows(at(3));
+  expect(markRead).toHaveBeenCalledTimes(1);
+  vi.advanceTimersByTime(1_500);
+  expect(markRead.mock.calls.slice(1)).toEqual([["a", at(3)]]);
+  read("a", at(4));
+  change({ openId: "b" });
+  expect(markRead).toHaveBeenLastCalledWith("a", at(4));
+  vi.advanceTimersByTime(10_000);
+  expect(markRead).toHaveBeenCalledTimes(3);
+});
+
+it("takes no message as read that doesn't show to anyone", () => {
+  const { shows, read, change, loads, markRead } = reader();
+  expect(read("a", at(2))).toBe(false);
+  shows(at(1), { atEnd: false });
+  expect(read("a", at(2))).toBe(false);
+  shows(at(1));
+  expect(read("b", at(2))).toBe(false);
+  change({ active: false });
+  shows(at(2));
+  expect(read("a", at(2))).toBe(false);
+  expect(markRead.mock.calls).toEqual([["a", at(1)]]);
+  // They are back.
+  change({ active: true });
+  expect(markRead).toHaveBeenLastCalledWith("a", at(2));
+  loads();
+  expect(read("a", at(3))).toBe(false);
+});
+
+it("asks for what is counted but doesn't show, without end to neither", () => {
+  const { shows, change, refresh, markRead } = reader();
+  shows(at(1));
+  change({ hasNews: true });
+  expect(refresh).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(5_000);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  shows(at(2));
+  vi.advanceTimersByTime(1_500);
+  expect(markRead).toHaveBeenLastCalledWith("a", at(2));
+  vi.advanceTimersByTime(60_000);
+  expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+it("lets what is further down wait while someone reads further up", () => {
+  const { shows, change, refresh, markRead } = reader();
+  shows(at(1), { atEnd: false });
+  change({ hasNews: true });
+  vi.advanceTimersByTime(60_000);
+  expect(markRead).toHaveBeenCalledTimes(1);
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+it("marks at once where the count is on show", () => {
+  const { shows, read, markRead } = reader({ soonMs: 0 });
+  shows(at(1));
+  read("a", at(2));
+  shows(at(2));
+  expect(markRead.mock.calls.map(([, upTo]) => upTo)).toEqual([at(1), at(2)]);
+});
+
+it("goes by the newest message of others, and never by this browser's time", () => {
+  const said = (minute: number, authorId: string, more = {}) =>
+    ({ createdAt: at(minute), authorId, ...more }) as ChatMessage;
+  const all = [
+    said(3, "ben"),
+    said(2, "ben"),
+    said(4, "me"),
+    said(8, "me", { pending: true }),
+    said(9, "me", { failed: true }),
+  ];
+  expect(newestShown(all, "me")).toBe(at(3));
+  expect(newestShown(all.slice(2), "me")).toBe(at(4));
+  expect(newestShown(all.slice(3), "me")).toBeNull();
+});
