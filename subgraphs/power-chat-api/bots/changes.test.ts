@@ -1023,6 +1023,26 @@ describe("an app that goes on after a change", () => {
     });
   });
 
+  it("is done also when what to ask with can't be kept", async () => {
+    const w = await setUp();
+    const offer = w.offer();
+    registry.set("@test/vault", {
+      ...offer,
+      changes: offer.changes.map((change) => ({
+        ...change,
+        run: async (todo: unknown, ctx: ChangeCtx) => ({
+          ...(await change.run(todo, ctx)),
+          follow: { at: 1n },
+        }),
+        follow: () => Promise.resolve(WAITS),
+      })),
+    });
+    expect(await w.decide(await w.proposed())).toMatchObject({
+      state: "DONE",
+      result: "It is in the vault, Cleo.",
+    });
+  });
+
   it("leaves a table that an earlier version writes to as before", async () => {
     const w = await followed(WAITS);
     const { reached, follow, follow_at, needs_signature, ...old } = await w.row(
@@ -1086,6 +1106,19 @@ describe("once and no more", () => {
     expect(seen.state).toBe("UNKNOWN");
     expect(seen.result).toMatch(/nobody knows whether it was done/);
     expect(w.ran).toEqual([]);
+  });
+
+  it("isn't told as failed when only noting that it is done breaks", async () => {
+    const w = await setUp();
+    const id = await w.proposed();
+    w.apps.onChange = () => {
+      vi.spyOn(w.deps, "db").mockRejectedValueOnce(new Error("quicksilver"));
+      return Promise.resolve({});
+    };
+    expect(await w.decide(id)).toMatchObject({ state: "RUNNING" });
+    expect(w.apps.changed).toHaveLength(1);
+    w.pass(5 * 60_000);
+    expect(await w.see(id)).toMatchObject({ state: "UNKNOWN" });
   });
 
   it("gives up one that hangs, and lets it change nothing after that", async () => {

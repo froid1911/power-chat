@@ -810,8 +810,9 @@ export class Changes {
         }
       };
     const address = actor.toLowerCase();
+    let got: unknown;
     try {
-      const got = await offers.carryOut(
+      got = await offers.carryOut(
         line,
         change,
         planned.todo,
@@ -828,21 +829,6 @@ export class Changes {
           isTooLong = true;
         },
       );
-      const { text, documents } = await this.cameOf(row, got);
-      const what = change.follow && followIn(got);
-      const goesOn = what
-        ? {
-            reached: "WAITING" as const,
-            follow: what,
-            follow_at: isoOf(this.deps.now() + FOLLOW_FIRST_MS),
-            // At each look its app is asked again who may do this.
-            todo: row.todo,
-          }
-        : {};
-      await this.end(row, "DONE", { result: text, documents, ...goesOn }, [
-        "RUNNING",
-      ]);
-      if (what) this.wake(FOLLOW_FIRST_MS);
     } catch (error) {
       this.deps.warn(`a bot's change didn't work: ${reasonOf(error)}`);
       if (isTooLong) {
@@ -860,6 +846,22 @@ export class Changes {
           : `It didn't work, and part of it may have been done. Look into ${app} before you ask again.`,
       );
     }
+    // Not in the `try`: what breaks from here on is no failure of the change.
+    const { text, documents } = await this.cameOf(row, got);
+    const what = change.follow && followIn(got);
+    const goesOn = what
+      ? {
+          reached: "WAITING" as const,
+          follow: what,
+          follow_at: isoOf(this.deps.now() + FOLLOW_FIRST_MS),
+          // At each look its app is asked again who may do this.
+          todo: row.todo,
+        }
+      : {};
+    await this.end(row, "DONE", { result: text, documents, ...goesOn }, [
+      "RUNNING",
+    ]);
+    if (what) this.wake(FOLLOW_FIRST_MS);
   }
 
   // ── what the app goes on with ───────────────────────────────────────────
@@ -1044,8 +1046,13 @@ const resultFrom = (text: unknown): string =>
 /** What an app wants to be asked with; null when it is done with it. */
 function followIn(got: unknown): string | null {
   const { follow } = (got ?? {}) as { follow?: unknown };
-  const json = JSON.stringify(follow ?? null);
-  return json === "null" || json.length > MOST_FOLLOW ? null : json;
+  try {
+    const json = JSON.stringify(follow ?? null);
+    return json === "null" || json.length > MOST_FOLLOW ? null : json;
+  } catch {
+    // It isn't JSON, so there is nothing to ask with.
+    return null;
+  }
 }
 
 function reachedFrom(given: unknown): ChangeReached {
