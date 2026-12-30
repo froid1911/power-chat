@@ -1,5 +1,5 @@
 /** The bell's dialog: notifications on this device, what to hear, and mutes. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ChatApi, PushLevel, PushSettings } from "../lib/api.js";
 import { useClock24h } from "../lib/clock.js";
 import { drivePathOf, muteLabel } from "../lib/push.js";
@@ -16,6 +16,7 @@ import {
   soundSettings,
   useSoundSettings,
 } from "../lib/use-sound.js";
+import { pushAttempts } from "../lib/push-attempts.js";
 import { arrivesWhen } from "../lib/push-problem.js";
 import { OPEN_ONLY } from "./NotificationAsk.js";
 import {
@@ -68,6 +69,9 @@ export function NotificationSettings({
   onClose: () => void;
 }) {
   const { here, problem } = usePushHere(api, serverId, address);
+  // `problem` can be the same words again: only this tells that a renewal has
+  // ended, and what was behind it is known only then.
+  useSyncExternalStore(pushAttempts.subscribe, pushAttempts.get);
   const isOn = here === "on";
   const isOpenOnly = here === "open-only";
   const [hideText, setHideText] = useState(

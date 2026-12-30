@@ -11,7 +11,12 @@ import type { PushBrowser, PushDevice } from "../lib/push.js";
 import type * as PushKeeper from "../lib/push-keeper.js";
 
 /** What the dialog keeps from one drawing to the next. */
-const kept = vi.hoisted(() => ({ at: 0, slots: [] as unknown[] }));
+const kept = vi.hoisted(() => ({
+  at: 0,
+  slots: [] as unknown[],
+  /** How often the dialog was told to draw itself again. */
+  redraws: 0,
+}));
 vi.mock("react", async (real) => {
   const slot = (first: unknown) => {
     const at = kept.at++;
@@ -28,6 +33,13 @@ vi.mock("react", async (real) => {
     },
     useRef: (first: unknown) => kept.slots[slot({ current: first })],
     useEffect: () => undefined,
+    useSyncExternalStore: (
+      subscribe: (redraw: () => void) => unknown,
+      get: () => unknown,
+    ) => {
+      subscribe(() => kept.redraws++);
+      return get();
+    },
   };
 });
 const here = vi.hoisted(() => ({
@@ -301,4 +313,16 @@ it("says what went wrong, and can be tried again, when a renewal works", async (
   await settle();
   expect(stored()).toBe(true);
   stop();
+});
+
+it("draws again when a renewal ends, though it fails with the same words", async () => {
+  const renew = pushAttempts.watch(() =>
+    Promise.reject(new Error("Registration failed - push service error")),
+  );
+  await renew().catch(() => undefined);
+  draw();
+  const again = renew().catch(() => undefined);
+  const before = kept.redraws;
+  await again;
+  expect(kept.redraws).toBeGreaterThan(before);
 });
