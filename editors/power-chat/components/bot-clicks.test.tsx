@@ -1,7 +1,7 @@
 /** What a click does around bots, now and later, without a browser. */
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { BotChange, BotTask } from "../lib/api.js";
+import type { BotChange, BotTask, BotWork } from "../lib/api.js";
 import { drafts } from "../lib/drafts.js";
 import { type Drawn, hold } from "../lib/held-hooks.js";
 import { TaskDeskContext } from "../lib/task-desk.js";
@@ -43,6 +43,7 @@ vi.stubGlobal("document", { activeElement: null });
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 
 const { BotTaskRoom } = await import("./BotTaskRoom.js");
+const { BotWorkLine } = await import("./BotWorkLine.js");
 const { ChangeCard } = await import("./ChangeCard.js");
 
 const nothing = () => undefined;
@@ -96,6 +97,27 @@ describe("the box of a longer task", () => {
     expect(await leave(false)).toBe("Also the deposit ");
     expect(await leave(true, "And the tax")).toBe("And the tax");
   });
+});
+
+it("opens the list of bots to stop only for whoever asks for it", () => {
+  const work = (runId: string) =>
+    ({ runId, botId: `bot:${runId}`, state: "THINKING" }) as BotWork;
+  let works = [work("1"), work("2")];
+  const line = hold(() =>
+    BotWorkLine({
+      works,
+      nameOf: (id) => id,
+      mayStop: () => true,
+      onStop: async () => {},
+    }),
+  );
+  const isOpen = () => line.find(says("Stop…")).props["aria-expanded"];
+  line.find(says("Stop…")).props.onClick();
+  expect(isOpen()).toBe(true);
+  works = [work("2")];
+  line.elements();
+  works = [work("2"), work("3")];
+  expect(isOpen()).toBe(false);
 });
 
 describe("a change that can't be undone", () => {

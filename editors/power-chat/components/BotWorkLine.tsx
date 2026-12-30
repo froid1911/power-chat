@@ -46,6 +46,8 @@ export function BotWorkLine({
   );
   const [one] = stoppable;
   const several = stoppable.length > 1;
+  // Else it would open by itself when a second one can be stopped again.
+  if (open && !several) setOpen(false);
   return (
     <>
       {/* There before it says something: else that isn't read out. */}
