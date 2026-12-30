@@ -298,6 +298,24 @@ describe("what was done with a key", () => {
     expect(counted.asked).toEqual(["Insert"]);
   });
 
+  it("is listed also while it is being written down", async () => {
+    const world = await withKey();
+    const { uses: of } = world.current.api.outgoing.byKey;
+    await world.say({ text: "one" });
+    const open = await of["deps"].db();
+    let goOn: () => void = () => undefined;
+    const wait = new Promise<void>((done) => (goOn = done));
+    const db = vi.spyOn(of["deps"], "db").mockImplementationOnce(async () => {
+      await wait;
+      return open;
+    });
+    const saving = of.save();
+    await vi.waitFor(() => expect(db).toHaveBeenCalled());
+    setTimeout(goOn, 100);
+    expect(await uses(world)).toHaveLength(1);
+    await saving;
+  });
+
   it("isn't for members, nor for another chat", async () => {
     const world = await withKey();
     const name = "powerChatOutgoingKeyUses";

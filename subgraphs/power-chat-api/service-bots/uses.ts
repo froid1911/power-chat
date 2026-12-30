@@ -22,6 +22,7 @@ const SAVE_AFTER_MS = 1_000;
 export class KeyUses {
   private noted = new Map<string, KeyUseRow>();
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private saving: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly deps: Pick<OutgoingDeps, "db" | "now" | "warn">,
@@ -47,9 +48,14 @@ export class KeyUses {
 
   /**
    * Writes down what there is. Never throws: what fails is tried again with
-   * the next round of outgoing.ts, or before it is read.
+   * the next round of outgoing.ts, or before it is read. One after another:
+   * whoever reads then also finds what was already on its way.
    */
-  async save(): Promise<void> {
+  save(): Promise<void> {
+    return (this.saving = this.saving.then(() => this.write()));
+  }
+
+  private async write(): Promise<void> {
     clearTimeout(this.timer);
     this.timer = undefined;
     if (this.noted.size === 0) return;
