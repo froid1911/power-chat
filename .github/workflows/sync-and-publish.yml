@@ -168,13 +168,7 @@ jobs:
       - name: Install dependencies
         run: bun install
 
-      - name: Build package
-        run: bun run build
-
-      - name: Run tests
-        run: bun run test || true
-        continue-on-error: true
-
+      # Before the build, which writes the version into the app.
       - name: Bump version
         id: version
         run: |
@@ -193,6 +187,13 @@ jobs:
           NEW_VERSION=$(node -p "require('./package.json').version")
           echo "new_version=$NEW_VERSION" >> $GITHUB_OUTPUT
           echo "Bumped version: $CURRENT_VERSION -> $NEW_VERSION"
+
+      - name: Build package
+        run: bun run build
+
+      - name: Run tests
+        run: bun run test || true
+        continue-on-error: true
 
       - name: Commit changes
         run: |

@@ -84,6 +84,13 @@ it("installs the command that updates Powerhouse before it is called", () => {
   expect(calls()).toEqual([["bun", "add", "-g", "ph-cmd@staging"]]);
 });
 
+it("raises the version before the build that carries it", () => {
+  const raised = step("bun pm version");
+  const built = step("bun run build");
+  expect(raised).toBeLessThan(built);
+  expect(built).toBeLessThan(step("npm publish"));
+});
+
 it.each([
   { url: "", before: [] },
   { url: "postgres://db/chat", before: [["ph", "switchboard", "--migrate"]] },
