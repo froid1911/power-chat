@@ -380,6 +380,30 @@ describe("drawing", () => {
     expect(placesOf("Mon", "Tue", "Wed")[0]).toBe("left:0%");
   });
 
+  it("shows the first name under columns whole or not at all", () => {
+    const weeks = (count: number) =>
+      Array.from({ length: count }, (_, at) => {
+        const day = new Date(Date.UTC(2026, 0, 5 + at * 7));
+        const how = { dateStyle: "long", timeZone: "UTC" } as const;
+        return `Week of ${day.toLocaleDateString("en-GB", how)}`;
+      });
+    const months = ["September", "October", "November", "December", "January"];
+    const firstOf = (labels: string[]) =>
+      /<u[^>]*>/.exec(
+        drawn(
+          "COLUMNS",
+          labels,
+          labels.map((_, at) => at + 1),
+        ),
+      )?.[0];
+    const named = months.map((name) => `${name} 2026`);
+    // Half of it would go over the edge of a phone, and there is room to move.
+    expect(firstOf(named)).toMatch(/^<u style=left:max\(50%,\d+px\)>$/);
+    // The next name is in the way.
+    expect(firstOf(weeks(11))).toBe("<u class=n>");
+    expect(firstOf(["Mon 5", "Tue 6", "Wed 7"])).toBe("<u>");
+  });
+
   it("starts lines at zero unless they are far from it, and says so", () => {
     expect(drawn("LINES", days(3), [2, 5, 9])).toContain("bottom:0%>0<");
     expect(drawn("LINES", days(3), [1001, 1005, 1010])).toContain(

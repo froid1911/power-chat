@@ -36,6 +36,8 @@ const HEIGHT = 170;
 const DEEP = 200;
 /** Names at the ends of lines take room from the lines. */
 const MOST_AT_END = 84;
+/** What a page has at its left and right, in pixels: see page-theme.ts. */
+const PADDING = 14;
 /** Two numbers one above the other, in percent of the height. */
 const APART = 9;
 
@@ -136,37 +138,63 @@ const namesBelow = (
   names: readonly string[],
   lean: number,
   xOf: (at: number) => number,
-  /** Where the first one stands if not at its place, in pixels. */
-  first = 0,
+  /** Where the first one stands if not at its place. */
+  first = "",
 ) =>
   names
     .map((name, at) =>
       name === "n" || (name && lean > 1)
         ? ""
-        : `${classed("u", name)} style=left:${at === 0 && first > 0 ? `${first}px` : `${xOf(at)}%`}>${escaped(labels[at])}</u>`,
+        : `${classed("u", name)} style=left:${(at === 0 && first) || `${xOf(at)}%`}>${escaped(labels[at])}</u>`,
     )
     .join("");
 
 /**
- * How far the first name under a line goes to the right, where half of it has
- * no room at the left. No further than the next one lets it.
+ * How far from the left the first name has its middle, where half of it has no
+ * room there otherwise. No further than the next one lets it.
  */
 function pushed(
   labels: readonly string[],
   names: readonly string[],
   gutter: number,
   rooms: { phone: number; wide: number },
+  /** The part of the room that is at the left of a name's middle. */
+  partAt: (at: number) => number,
 ): number {
   const halfOf = (at: number) => widthOf(labels[at]) / 2;
   const free = (room: number, shown: readonly string[]) => {
     const next = names.findIndex((name, at) => at > 0 && shown.includes(name));
-    return (room * next) / (labels.length - 1) - halfOf(0) - halfOf(next);
+    return room * partAt(next) - halfOf(0) - halfOf(next);
   };
   const most = Math.min(
     free(rooms.wide, ["", "w"]),
     names[0] === "" ? free(rooms.phone, [""]) : Infinity,
   );
   return Math.max(0, Math.floor(Math.min(halfOf(0) - gutter - 8, most)));
+}
+
+/**
+ * The names under columns, the first one whole or not at all: some are left
+ * out anyway, and it doesn't always have room between the edge and the next.
+ */
+function firstWhole(
+  labels: readonly string[],
+  names: readonly string[],
+  gutter: number,
+  rooms: { phone: number; wide: number },
+  /** Where it stands if it isn't moved. */
+  place: string,
+): { names: readonly string[]; first: string } {
+  if (labels.length < 2 || names[0] === "n") return { names, first: "" };
+  const partAt = (at: number) => (at + 0.5) / labels.length;
+  const isAlways = names[0] === "";
+  const own = (isAlways ? rooms.phone : rooms.wide) * partAt(0);
+  const first = pushed(labels, names, gutter, rooms, partAt);
+  if (Math.max(own, first) + gutter + PADDING < widthOf(labels[0]) / 2) {
+    const fewer = [isAlways ? "w" : "n", ...names.slice(1)];
+    return firstWhole(labels, fewer, gutter, rooms, place);
+  }
+  return { names, first: first > own ? `max(${place},${first}px)` : "" };
 }
 
 /**
@@ -229,16 +257,25 @@ export function drawColumns(chart: ChartOf, options: DrawOptions): Drawn {
       (Math.max(wide, ...labels.map((label) => widthOf(label))) - step) / 2,
     ) - 8,
   );
+  const isBoxed = all || !options.lean;
   // Of days in their order some can be left out, and of names none.
-  const names = areInOrder(labels, chart.language)
-    ? labelled(labels, NARROW - gutter, WIDE - gutter)
-    : labels.map(() => "");
+  const { names, first } = areInOrder(labels, chart.language)
+    ? firstWhole(
+        labels,
+        labelled(labels, NARROW - gutter, WIDE - gutter),
+        gutter,
+        { phone: NARROW - gutter - right, wide: WIDE - gutter - right },
+        `${isBoxed ? 50 : tenth(50 / labels.length)}%`,
+      )
+    : { names: labels.map(() => ""), first: "" };
   const marked =
     series.length > 1
       ? new Set<number>()
       : markedIn(series[0].values, wide / step, true);
-  const parts = { chart, scale, ticks, gutter, right, names, marked, write };
-  if (!all && options.lean) return drawnColumns(parts, options.lean);
+  const parts: Parts = {
+    ...{ chart, scale, ticks, gutter, right, names, first, marked, write },
+  };
+  if (!isBoxed) return drawnColumns(parts, options.lean ?? 0);
   return boxedColumns(parts, all ? "" : fits(WIDE - gutter) ? "w" : "n");
 }
 
@@ -249,6 +286,8 @@ type Parts = {
   gutter: number;
   right: number;
   names: readonly string[];
+  /** Where the first of them stands if not at its place. */
+  first: string;
   /** The columns whose numbers always stand there. */
   marked: ReadonlySet<number>;
   write: Write;
@@ -256,7 +295,7 @@ type Parts = {
 
 /** Each column as a box, with its number. */
 function boxedColumns(
-  { chart, scale, ticks, gutter, right, names, marked, write }: Parts,
+  { chart, scale, ticks, gutter, right, names, first, marked, write }: Parts,
   shown: string,
 ): Drawn {
   const { labels, series } = chart;
@@ -280,7 +319,7 @@ function boxedColumns(
   };
   const columns = labels.map(
     (label, at) =>
-      `<li>${classed("u", names[at])}>${escaped(label)}</u>${series
+      `<li>${classed("u", names[at])}${at === 0 && first ? ` style=left:${first}` : ""}>${escaped(label)}</u>${series
         .map(({ name, values }) => column(values[at], name, at))
         .join("")}`,
   );
@@ -325,7 +364,7 @@ function boxedColumns(
 
 /** Many columns as one drawing, which takes less than half of the room. */
 function drawnColumns(
-  { chart, scale, ticks, gutter, right, names, marked, write }: Parts,
+  { chart, scale, ticks, gutter, right, names, first, marked, write }: Parts,
   lean: number,
 ): Drawn {
   const { labels, series } = chart;
@@ -356,7 +395,7 @@ function drawnColumns(
     const value = series[0].values[at] ?? 0;
     return `${classed("b", value < 0 && "m")} style=left:${middle(at)}%;bottom:${placeOn(scale, value)}%>${write(value)}</b>`;
   });
-  const html = `<div class=p><div class=t aria-hidden=true>${linesAcross(scale, ticks)}</div><svg viewBox="0 0 ${count} ${DEEP}" preserveAspectRatio=none role=img aria-label="${saidOf(chart, write, lean)}">${paths.join("")}</svg>${namesBelow(labels, names, lean, middle)}${numbers.join("")}</div>`;
+  const html = `<div class=p><div class=t aria-hidden=true>${linesAcross(scale, ticks)}</div><svg viewBox="0 0 ${count} ${DEEP}" preserveAspectRatio=none role=img aria-label="${saidOf(chart, write, lean)}">${paths.join("")}</svg>${namesBelow(labels, names, lean, middle, first)}${numbers.join("")}</div>`;
   return {
     html,
     rules: [
@@ -501,8 +540,8 @@ export function drawLines(chart: ChartOf, { lean = 0 }: DrawOptions): Drawn {
   ];
   const rooms = { phone, wide: WIDE - gutter - right };
   const names = labelled(labels, rooms.phone, rooms.wide);
-  const first = pushed(labels, names, gutter, rooms);
-  const html = `<div class=p><div class=t aria-hidden=true>${linesAcross(scale, ticks)}</div><svg viewBox="0 0 ${last} ${DEEP}" preserveAspectRatio=none role=img aria-label="${saidOf(chart, write, lean)}">${paths.join("")}</svg>${namesBelow(labels, names, lean, xOf, first)}${texts.join("")}</div>`;
+  const first = pushed(labels, names, gutter, rooms, (at) => at / last);
+  const html = `<div class=p><div class=t aria-hidden=true>${linesAcross(scale, ticks)}</div><svg viewBox="0 0 ${last} ${DEEP}" preserveAspectRatio=none role=img aria-label="${saidOf(chart, write, lean)}">${paths.join("")}</svg>${namesBelow(labels, names, lean, xOf, first > 0 ? `${first}px` : "")}${texts.join("")}</div>`;
   const atEnd = "transform:translate(8px,50%)";
   const has = (...of: string[]) =>
     beside.some(({ names }) => of.every((name) => names.includes(name)));
