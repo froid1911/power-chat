@@ -48,7 +48,8 @@ import { topicsOf } from "./vault.js";
 
 const MAX_APPS = 20;
 const MAX_TOPICS = 200;
-const MAX_TOPIC = 1000;
+/** So long all ticked topics are together, at most. */
+const MAX_TOPICS_LENGTH = 200_000;
 const MOST_NAMED = 20;
 /** So long, what members are told of an app isn't read again. */
 const SHOWN_FOR_MS = 30_000;
@@ -503,14 +504,15 @@ export class AppSettings {
 function checkedTopics(given: readonly string[] | null): string[] | null {
   if (given === null) return null;
   // As they are: a topic is found by its exact name.
-  const topics = [...new Set(given)].filter(
-    (topic) => topic.trim() && topic.length <= MAX_TOPIC,
-  );
+  const topics = [...new Set(given)].filter((topic) => topic.trim());
   if (topics.length === 0) {
     throw refused("Tick at least one topic, or all of the vault.", "INVALID");
   }
   if (topics.length > MAX_TOPICS) {
     throw refused(`Tick at most ${MAX_TOPICS} topics.`, "INVALID");
+  }
+  if (topics.join("").length > MAX_TOPICS_LENGTH) {
+    throw refused("The names of these topics are too long.", "INVALID");
   }
   return topics;
 }
