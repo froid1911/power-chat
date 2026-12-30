@@ -332,6 +332,35 @@ describe("the switch that hides who wrote and what", () => {
     expect(hides().checked).toBe(false);
   });
 
+  it("says beside it why that couldn't be saved, not below all the rest", async () => {
+    const me = setUp();
+    await me.turnOn(false);
+    const { hides, level, now } = me.dialog();
+    /** What stands between the switch and the sounds, and at the end. */
+    const said = () => {
+      const all = now();
+      const sounds = all.findIndex((each) => nameOf(each) === "SoundSection");
+      const alerts = (some: Drawn[]) =>
+        some
+          .filter(({ props }) => props.role === "alert")
+          .map(({ props }) => props.children);
+      return [alerts(all.slice(0, sounds)), alerts(all.slice(sounds))];
+    };
+    me.api.pushSubscribe.mockRejectedValue(new Error("No connection"));
+    hides().onChange(true);
+    await settled();
+    expect(said()).toEqual([["No connection"], []]);
+    // About something further down, it stands there.
+    me.api.pushLevel.mockRejectedValueOnce(new Error("No level"));
+    level("Nothing").onChange();
+    await settled();
+    expect(said()).toEqual([[], ["No level"]]);
+    me.api.pushSubscribe.mockResolvedValue(true);
+    hides().onChange(true);
+    await settled();
+    expect(said()).toEqual([[], []]);
+  });
+
   it("keeps what was chosen before they are on", async () => {
     const me = setUp();
     const { hides, find } = me.dialog();

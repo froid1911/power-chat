@@ -81,6 +81,8 @@ export function NotificationSettings({
   const wanted = useRef(hideText);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<PushError | null>(null);
+  /** What failed is about this device: that is said beside its switches. */
+  const [isOfDevice, setIsOfDevice] = useState(false);
 
   // The dialog may open before the settings are known: ask, so the switch
   // has the key it needs the moment it is clicked.
@@ -96,9 +98,14 @@ export function NotificationSettings({
     };
   }, [api, serverId, address, onChange]);
 
-  const run = (job: () => Promise<unknown>, failed?: () => void) => {
+  const run = (
+    job: () => Promise<unknown>,
+    failed?: () => void,
+    ofDevice = false,
+  ) => {
     setBusy(true);
     setError(null);
+    setIsOfDevice(ofDevice);
     job()
       .catch((e: Error) => {
         setError(pushErrorOf(e));
@@ -123,6 +130,7 @@ export function NotificationSettings({
           // Where that failed, what was saved before still holds.
           .finally(() => setHideText(pushDevice.hidesText(api, serverId))),
       () => pushKeeper.saveAgain(api, { serverId, address }),
+      true,
     );
   };
 
@@ -143,6 +151,11 @@ export function NotificationSettings({
   const wrong =
     error ?? (isOn && problem ? pushErrorOf({ message: problem }) : null);
   const failure = wrong?.failure ?? null;
+  const said = error && !error.failure && (
+    <p role="alert" className="mt-3 text-[14px] text-[var(--pc-danger)]">
+      {error.message}
+    </p>
+  );
   const channelMute = channel
     ? (settings?.mutedChannels.find((c) => c.channelId === channel.id)?.until ??
       null)
@@ -164,13 +177,16 @@ export function NotificationSettings({
               pushAsk.answered(address, serverId, "turn-on");
               if (on) turnOn(hideText);
               else
-                run(() =>
-                  pushDevice
-                    .turnOff(api, serverId)
-                    // Offline, the server has yet to hear of it.
-                    .finally(() =>
-                      pushKeeper.saveAgain(api, { serverId, address }),
-                    ),
+                run(
+                  () =>
+                    pushDevice
+                      .turnOff(api, serverId)
+                      // Offline, the server has yet to hear of it.
+                      .finally(() =>
+                        pushKeeper.saveAgain(api, { serverId, address }),
+                      ),
+                  undefined,
+                  true,
                 );
             }}
           />
@@ -234,6 +250,7 @@ export function NotificationSettings({
             }}
           />
         </div>
+        {isOfDevice && said}
       </section>
       <SoundSection hasVoice={hasVoice} />
 
@@ -297,11 +314,7 @@ export function NotificationSettings({
           )}
         </>
       )}
-      {error && !error.failure && (
-        <p role="alert" className="mt-3 text-[14px] text-[var(--pc-danger)]">
-          {error.message}
-        </p>
-      )}
+      {!isOfDevice && said}
     </Modal>
   );
 }
