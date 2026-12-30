@@ -153,7 +153,7 @@ export type DocxLayout = {
 
 /** The most blocks a preview lays out, counting those in tables, so a huge file doesn't stall the page. */
 export const DOCX_MOST_BLOCKS = 4000;
-/** The same for what is in them: rows, cells, text boxes, and pieces of a line such as a tab. */
+/** The same for what is in them: columns, rows, cells, text boxes, and pieces of a line such as a tab. */
 export const DOCX_MOST_PARTS = 40_000;
 
 /** The most columns of a table. Word itself has at most 63. */
@@ -1735,8 +1735,13 @@ function parseTable(
   const widths: number[] = [];
   const grid = childrenNamed(table, "tblGrid").at(0);
   if (grid) {
-    for (const column of childrenNamed(grid, "gridCol").slice(0, MOST_COLUMNS))
+    for (const column of childrenNamed(grid, "gridCol").slice(
+      0,
+      MOST_COLUMNS,
+    )) {
+      if (!takePart(run)) break;
       widths.push(parseNumber(attrValue(column, "w")) ?? 0);
+    }
   }
   const rowElements = tableParts(table, "tr", prompt);
   const openMerges = new Map<number, DocxCell>();
@@ -1838,6 +1843,8 @@ function parseTable(
         openMerges.delete(start);
     workRows.push(workRow);
   }
+  // Without a list of its columns, how many it has is known only now.
+  if (widths.length === 0) run.state.parts += rowColumns;
   const gridColumns = Math.max(widths.length, rowColumns, 1);
   for (const workRow of workRows) {
     for (const work of workRow) {

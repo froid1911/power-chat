@@ -2259,6 +2259,24 @@ describe("what Word shows and a simple reader would lose", () => {
     expect(wide.table.rows.map((row) => row.length)).toEqual([1, 100]);
   });
 
+  it("counts the columns of all tables together", async () => {
+    const wide = `<w:tr><w:tc><w:tcPr><w:gridSpan w:val="200"/></w:tcPr></w:tc></w:tr>`;
+    const grid = `<w:tblGrid>${'<w:gridCol w:w="100"/>'.repeat(200)}</w:tblGrid>`;
+    const layoutWith = (inside: string, count: number) =>
+      layoutOf({
+        body: `<w:tbl><w:tr><w:tc>${`<w:tbl>${inside}</w:tbl>`.repeat(count)}</w:tc></w:tr></w:tbl>`,
+      });
+    for (const inside of [wide, grid + wide, grid]) {
+      const layout = await layoutWith(inside, DOCX_MOST_BLOCKS - 1);
+      expect(layout.cut).toBe(true);
+      const inner = tables(layout)[0].rows[0][0].blocks as DocxTable[];
+      const columns = inner.reduce((sum, each) => sum + each.columns.length, 0);
+      // One that has none left is still drawn, as a single column.
+      expect(columns).toBeLessThan(DOCX_MOST_PARTS + DOCX_MOST_BLOCKS);
+    }
+    expect((await layoutWith(grid + wide, 100)).cut).toBe(false);
+  });
+
   it("ends a table with too many rows, also where they are empty", async () => {
     for (const row of ["<w:tr/>", `<w:tr>${"<w:tc/>".repeat(9)}</w:tr>`]) {
       const layout = await layoutOf({
