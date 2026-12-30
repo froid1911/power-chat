@@ -133,6 +133,20 @@ describe("the choice of sound", () => {
     });
   });
 
+  it("holds until the page closes where nothing can be kept", () => {
+    const settings = createSoundSettings({
+      getItem: () => null,
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    });
+    const listener = vi.fn();
+    settings.subscribe(listener);
+    settings.set({ ...settings.get(), on: false });
+    expect(settings.get().on).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
   it("survives a sound that no longer exists", () => {
     const storage = store();
     storage.setItem("power-chat:sound", '{"on":true,"name":"gone"}');

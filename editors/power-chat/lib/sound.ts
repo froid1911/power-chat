@@ -231,7 +231,11 @@ export function createSoundSettings(storage: SmallStorage) {
     get: () => value,
     set(next: SoundSettings): void {
       value = next;
-      storage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      try {
+        storage.setItem(SETTINGS_KEY, JSON.stringify(next));
+      } catch {
+        // It holds until the page closes.
+      }
       for (const listener of listeners) listener();
     },
     subscribe(listener: () => void): () => void {
