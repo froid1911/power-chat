@@ -192,3 +192,29 @@ it("makes up no day for a number below zero", () => {
   expect(showBy(14, undefined, true, "en-US").show(-1)).toBe("-1904-01-02");
   expect(showBy(17, undefined, true, "en-US").show(-1)).toBe("-Jan-04");
 });
+
+it("takes the first section where only the second has a condition", () => {
+  expect(shown(5, '0;[=0]"-"')).toBe("5");
+  expect(shown(-5, '0;[=0]"-"')).toBe("-5");
+  expect(shown(0, '0;[=0]"-"')).toBe("-");
+  expect(shown(5, "0;[<0]-0")).toBe("5");
+  expect(shown(5, '0;[<0]-0;"none"')).toBe("5");
+  expect(shown(0, '0;[<0]-0;"none"')).toBe("none");
+});
+
+it("adds no minus where a section for less than zero has its own sign", () => {
+  expect(shown(-5, "[<0]-0.0;0.0")).toBe("-5.0");
+  expect(shown(-5, "[<0](0);0")).toBe("(5)");
+  expect(shown(-5, "[>=0]0;(0)")).toBe("(5)");
+  expect(shown(-5, '[>0]0;[=0]"-";(0)')).toBe("(5)");
+  expect(shown(-500, "[>100]0;[<-100]-0;0.0")).toBe("-500");
+  expect(shown(-5, "0;[<0]-0")).toBe("-5");
+  // Red is not to be seen here, and a hyphen between digits is no sign.
+  expect(shown(-5, "[Red][<0]0;0")).toBe("-5");
+  expect(shown(-20_000_000, "[<=9999999]###-####;(###) ###-####")).toBe(
+    "-2000-0000",
+  );
+  expect(shown(-20_000_000, '[=0]0;[>=10000000]0" M";###-####')).toBe(
+    "-2000-0000",
+  );
+});

@@ -104,7 +104,7 @@ const bareOf = (section: string): string =>
 /** For text only, as `@`: numbers in such a cell are as they would be without a format. */
 const isForText = (section: string): boolean => bareOf(section).includes("@");
 
-type Test = (value: number) => boolean;
+type Test = { than: number; takes: (value: number) => boolean };
 /** The `[>=1000]` of a section, which then is for these values and no others. */
 function testOf(section: string): Test | null {
   const found = /\[(<=|>=|<>|<|>|=)\s*(-?\d+(?:\.\d+)?)\]/.exec(
@@ -112,7 +112,7 @@ function testOf(section: string): Test | null {
   );
   if (!found) return null;
   const than = Number(found[2]);
-  const tests: Record<string, Test> = {
+  const tests: Record<string, Test["takes"]> = {
     "<=": (value) => value <= than,
     ">=": (value) => value >= than,
     "<>": (value) => value !== than,
@@ -120,8 +120,12 @@ function testOf(section: string): Test | null {
     ">": (value) => value > than,
     "=": (value) => value === than,
   };
-  return tests[found[1]];
+  return { than, takes: tests[found[1]] };
 }
+
+/** A minus or a parenthesis that is written with the number. */
+const hasSign = (section: string): boolean =>
+  /[-−(]/.test(section.replace(/\[[^\]]*\]|_./g, ""));
 
 /** Red in Excel, and nothing else says that it is less than zero. Here nothing is red. */
 const onlyColoured = (section: string): boolean => {
@@ -129,7 +133,7 @@ const onlyColoured = (section: string): boolean => {
   return (
     /\[(?:black|blue|cyan|green|magenta|red|white|yellow|colou?r\s*\d+)\]/i.test(
       bare,
-    ) && !/[-−(]/.test(section.replace(/\[[^\]]*\]|_./g, ""))
+    ) && !hasSign(section)
   );
 };
 
@@ -389,20 +393,31 @@ export function showBy(
   };
   const date = isDate(sections[0] ?? "");
   const [first, second] = sections.map(testOf);
-  if (first || second)
+  if (first || second) {
+    const sectionFor = (value: number): number => {
+      if (first?.takes(value)) return 0;
+      if (second?.takes(value)) return 1;
+      if (first) return second ? 2 : 1;
+      return value > 0 || !shows[2] ? 0 : 2;
+    };
+    // Zero, each limit, and a bit more than each: other numbers have the same sections.
+    const fromZero = new Set(
+      [0, first?.than ?? 0, second?.than ?? 0]
+        .filter((limit) => limit >= 0)
+        .flatMap((limit) => [limit, limit + (limit || 1) * 1e-9])
+        .map(sectionFor),
+    );
     return {
       date,
       show: (value) => {
-        const at = first?.(value)
-          ? 0
-          : second?.(value)
-            ? 1
-            : first && second
-              ? 2
-              : 1;
-        return value < 0 ? negative(at, value) : (shows[at] ?? general)(value);
+        const at = sectionFor(value);
+        const signed = !fromZero.has(at) && hasSign(sections[at] ?? "");
+        return value < 0
+          ? negative(at, value, signed)
+          : (shows[at] ?? general)(value);
       },
     };
+  }
   const isPlain = sections.length > 1 && onlyColoured(sections[1]);
   return {
     date,
