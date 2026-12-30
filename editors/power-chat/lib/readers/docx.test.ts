@@ -994,6 +994,25 @@ it("begins a table on the right when its style says so", async () => {
   ]);
 });
 
+it("begins a row further in also where the file lists no columns", async () => {
+  const cell = (text: string) => `<w:tc>${wp(text)}</w:tc>`;
+  const table = (grid: string, free: string) =>
+    `<w:tbl>${grid}<w:tr>${cell("a")}${cell("b")}</w:tr><w:tr><w:trPr><w:gridBefore w:val="${free}"/></w:trPr>${cell("c")}</w:tr></w:tbl>`;
+  const layout = await layoutOf({
+    body: [table("", "1"), table("<w:tblGrid/>", "1"), table("", "4000000000")],
+  });
+  expect(
+    tables(layout).map(({ columns, rows }) => [
+      columns.length,
+      rows[1].map(({ colSpan }) => colSpan),
+    ]),
+  ).toEqual([
+    [2, [1, 1]],
+    [2, [1, 1]],
+    [63, [62, 1]],
+  ]);
+});
+
 it("begins a row further in where the file leaves columns free", async () => {
   const cell = (text: string, merge = "") =>
     `<w:tc><w:tcPr>${merge}</w:tcPr>${wp(text)}</w:tc>`;

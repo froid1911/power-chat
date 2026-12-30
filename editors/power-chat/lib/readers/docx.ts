@@ -1738,11 +1738,11 @@ function parseTable(
     const activeBefore = new Map(openMerges);
     const row = rowElements[rowIndex];
     const trPr = childrenNamed(row.element, "trPr").at(0);
-    // Columns that the row leaves free before its first cell.
+    // Columns that the row leaves free before its first cell. Word has at most 63.
     const free = clamp(
       parseInteger(trPr && elementValue(trPr, "gridBefore")) ?? 0,
       0,
-      Math.max(widths.length - 1, 0),
+      (widths.length || 63) - 1,
     );
     if (free > 0 && takePart(run))
       workRow.push({
