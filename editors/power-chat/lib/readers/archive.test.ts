@@ -98,6 +98,18 @@ it("says that a ZIP goes on only where it does", async () => {
   expect(merged.cut).toBe(true);
 });
 
+it("says that a tar goes on only where it does", async () => {
+  const cutOf = async (count: number) => {
+    const files = Array.from({ length: count }, (_, i) => [`${i}.txt`, ""]);
+    const tar = makeTar({ ...Object.fromEntries(files), "last/": "" });
+    const { list } = await openArchive(tar, "a.tar");
+    expect(list.entries).toHaveLength(MOST_ENTRIES);
+    return list.cut;
+  };
+  expect(await cutOf(MOST_ENTRIES)).toBe(false);
+  expect(await cutOf(MOST_ENTRIES + 1)).toBe(true);
+});
+
 it("takes the letters out of a name that turn it around", async () => {
   const { list } = await openArchive(
     makeZip({ "invoice\u202efdp.exe": "A" }),

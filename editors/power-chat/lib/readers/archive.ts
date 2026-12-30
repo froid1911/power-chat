@@ -50,7 +50,6 @@ function filesInTar(bytes: Uint8Array): { files: Place[]; cut: boolean } {
   let longName: string | null = null;
   let at = 0;
   while (at + BLOCK <= bytes.length && bytes[at] !== 0) {
-    if (files.length >= MOST_ENTRIES) return { files, cut: true };
     const size = Number.parseInt(field(bytes, at + 124, 12).trim() || "0", 8);
     if (!(size >= 0)) throw new Unreadable(BROKEN);
     const type = String.fromCharCode(bytes[at + 156]);
@@ -67,8 +66,10 @@ function filesInTar(bytes: Uint8Array): { files: Place[]; cut: boolean } {
         longName ?? `${folder && `${folder}/`}${field(bytes, at, 100)}`;
       longName = null;
       const path = tidyPath(name);
-      if ((type === "0" || type === "\0") && path && !name.endsWith("/"))
+      if ((type === "0" || type === "\0") && path && !name.endsWith("/")) {
+        if (files.length >= MOST_ENTRIES) return { files, cut: true };
         files.push({ path, size, locked: false, at: from });
+      }
     }
     at = from + Math.ceil(size / BLOCK) * BLOCK;
   }
