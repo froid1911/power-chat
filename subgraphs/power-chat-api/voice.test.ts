@@ -442,10 +442,22 @@ describe("reactions in a call", () => {
   it.each(["👍", "❤️", "👩‍💻", "👋🏽", "🇩🇪", "1️⃣"])("may be %s", (emoji) =>
     expect(isEmoji(emoji)).toBe(true),
   );
-  it.each(["", "1", "#", "hi", "👍 buy now", "<b>", "👍".repeat(40)])(
-    "may not be %j",
-    (text) => expect(isEmoji(text)).toBe(false),
-  );
+  it.each([
+    "",
+    "1",
+    "#",
+    "hi",
+    "👍 buy now",
+    "<b>",
+    "👍".repeat(40),
+    "👍👍",
+    "👍❤️",
+    "🇩🇪🇫🇷",
+    "👍1",
+    "555👍",
+    "1️⃣2️⃣",
+    "👍#*",
+  ])("may not be %j", (text) => expect(isEmoji(text)).toBe(false));
   it("may be every emoji the app offers", () => {
     const refused = EMOJI_GROUPS.flatMap((group) => group.emojis)
       .map(([emoji]) => emoji)

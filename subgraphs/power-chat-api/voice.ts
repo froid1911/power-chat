@@ -404,10 +404,13 @@ export async function setCall(
 
 // ── reactions ─────────────────────────────────────────────────────────────
 
+const signs = new Intl.Segmenter("en", { granularity: "grapheme" });
+
 /** Whether it is one emoji, and nothing else that would show to everyone. */
 export function isEmoji(text: string): boolean {
   return (
     text.length <= 32 &&
+    [...signs.segment(text)].length === 1 &&
     /^(?:\p{Extended_Pictographic}|\p{Emoji_Component})+$/u.test(text) &&
     /\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|\u20e3/u.test(text)
   );
