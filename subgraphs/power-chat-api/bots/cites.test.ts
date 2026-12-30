@@ -347,12 +347,30 @@ it("says which files had no room beside the whole answer", () => {
   const { content, files } = write(long, { files: lists(10) });
   expect(files).toHaveLength(10);
   expect(files[0].fileName).toBe("answer.md");
-  expect(content).toMatch(/\n\n\*There was no room for list\\_9\.csv\.\*$/);
-  // Those of a task come last.
-  const task = write(long, { taken: lists(10).map((one) => one.fileName) });
-  expect(task.content).toContain("no room for list\\_9.csv.");
+  expect(content).toMatch(
+    /\n\n\*1 more file had no room here: list\\_9\.csv\.\*$/,
+  );
   expect(write(long, { files: lists(9) }).content).not.toContain("no room");
   expect(write("Short.", { files: lists(10) }).content).toBe("Short.");
+});
+
+it("names each of them, however long their names are", () => {
+  const names = ["a", "b"].map((name) => `${name.repeat(110)}.csv`);
+  const { content } = write(longPage(), {
+    files: [...lists(9), ...names.map((name) => file(name, "a,b"))],
+  });
+  expect(content).toContain(
+    `*2 more files had no room here: ${names.join(", ")}.*`,
+  );
+});
+
+it("says that those of a task are still there", () => {
+  const taken = lists(10).map((one) => one.fileName);
+  const { content } = write(long, { taken });
+  expect(content).toMatch(
+    /\n\n\*1 more file is in the task: list\\_9\.csv\.\*$/,
+  );
+  expect(content).not.toContain("no room");
 });
 
 it("says it of a page that goes along, too, and never gets too long", () => {
@@ -361,13 +379,13 @@ it("says it of a page that goes along, too, and never gets too long", () => {
     "Open calls.html",
     ...lists(9).map(({ fileName }) => fileName),
   ]);
-  expect(content).toContain("no room for list\\_9.csv.");
+  expect(content).toContain("*1 more file had no room here: list\\_9.csv.*");
   for (let length = 3_300; length <= 3_900; length += 50) {
     const full = write(`${"x".repeat(length)} [[d1]]`, {
       files: lists(10),
       ends: "y".repeat(400),
     });
-    expect(full.content.length).toBeLessThanOrEqual(3_900);
+    expect(full.content.length).toBeLessThanOrEqual(3_950);
     expect(full.content.includes("no room")).toBe(
       full.files[0].fileName === "answer.md",
     );

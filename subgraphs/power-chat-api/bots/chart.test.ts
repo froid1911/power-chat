@@ -510,9 +510,38 @@ describe("where a chart stands", () => {
     vi.stubEnv("POWER_CHAT_BLOCKED_FILE_TYPES", "html,md,txt");
     const none = write(`${text}\n\n[[c1]]`);
     expect(none.content).toBe(
-      `${text}\n\n*There was no room for the chart “Cities”.*`,
+      `${text}\n\n*1 chart can't be sent here as a file: Cities.*`,
     );
     expect(none.files).toEqual([]);
+  });
+
+  it("stays as it is when a line about missing files goes under it", () => {
+    const large = made(
+      "BARS",
+      days(50),
+      days(50).map(() => 3),
+      { title: "Large" },
+    );
+    const files = Array.from({ length: 10 }, (_, at) =>
+      file(`list_${at}.csv`, "a,b"),
+    );
+    const charts = [c1, { id: "c2", of: large }];
+    const beside = `\n\n${block}`;
+    // The two marks count, too, so this is as full as it gets with a chart.
+    for (const spare of [14, 20, 45, 60]) {
+      const text = "x".repeat(1_400);
+      const ends = "y".repeat(
+        3_900 - text.length - beside.length - "\n\n".length - spare,
+      );
+      const sent = write(`${text}\n\n[[c1]]`, { charts, files, ends });
+      expect(sent.content.startsWith(`${text}${beside}\n\n${ends}`)).toBe(true);
+      expect(sent.content).toContain("\n\n*1 more file had no room here");
+      expect(sent.content.length).toBeLessThanOrEqual(3_950);
+      expect(sent.files.map(({ fileName }) => fileName)).toEqual([
+        "Large.html",
+        ...files.slice(0, 9).map(({ fileName }) => fileName),
+      ]);
+    }
   });
 
   it("still shows it when the text is cut, with a table in the whole", () => {

@@ -35,8 +35,6 @@ const MOST_WITH_SOURCES = 3_900;
 
 const NO_WHOLE =
   "*This is only the beginning. The rest is too long for a message, and it can't be sent here as a file.*";
-/** For the line that says what is missing. */
-const MOST_OF_MISSING = 200;
 
 export type Written = {
   content: string;
@@ -143,6 +141,22 @@ function pageApart(
   return file && { rest, file };
 }
 
+/**
+ * With a line under it for what isn't there. The names give way before the
+ * answer does: without them, the line fits into what a message has left.
+ */
+function withMissing(
+  text: string,
+  what: string,
+  names: readonly string[],
+): string {
+  const [named, short] = [
+    `*${what}: ${names.map((name) => harmlessName(name)).join(", ")}.*`,
+    `*${what}.*`,
+  ].map((line) => [text, line].filter(Boolean).join("\n\n"));
+  return named.length <= MOST_WITH_SOURCES ? named : short;
+}
+
 export function writtenAs(of: {
   said: string;
   files: readonly MadeFile[];
@@ -154,12 +168,10 @@ export function writtenAs(of: {
   named: ((id: string) => AppDoc | undefined) | null;
   /** What goes under the answer. */
   ends: string;
-  /** The names of files that go along with it already. */
+  /** The names of a task's files, which go along with it already. */
   taken?: readonly string[];
   /** Beside the answer, as a note is: only with the charts that it names. */
   isBeside?: boolean;
-  /** With the sources; less when a line about what is missing needs room. */
-  most?: number;
 }): Written {
   const {
     files: given,
@@ -168,7 +180,6 @@ export function writtenAs(of: {
     cited,
     named,
     ends,
-    most = MOST_WITH_SOURCES,
   } = of;
   const said = pageInBlock(of.said);
   const { taken = [], isBeside = false } = of;
@@ -194,7 +205,7 @@ export function writtenAs(of: {
       expand: (body) => timesInAnswer(body, moments, words),
       text: withMarks(text, shown),
       named,
-      most,
+      most: MOST_WITH_SOURCES,
       mostText: MOST_IN_A_MESSAGE,
       // What was cut off still has its charts under it.
       shorter: (long, upTo) => withMarks(beginningOf(long, upTo), shown),
@@ -247,8 +258,8 @@ export function writtenAs(of: {
     } else message = fit(asWords, NO_WHOLE);
   }
   for (const doc of message.docs) docs.add(doc);
-  const drawn = drawnInto(message.text, shown, most);
-  const missing: string[] = [];
+  const drawn = drawnInto(message.text, shown, MOST_WITH_SOURCES);
+  const unsent: string[] = [];
   for (const { of } of drawn.left) {
     const name = fileNamed(of.title) || "chart";
     const file = firstTaken(
@@ -260,18 +271,30 @@ export function writtenAs(of: {
       ],
     );
     if (file) more.push(file);
-    else missing.push(`the chart “${of.title}”`);
+    else unsent.push(of.title);
   }
   files.unshift(...more);
-  const names = [...files.map(({ fileName }) => fileName), ...taken];
-  missing.push(...names.slice(MOST_FILES));
-  files.splice(MOST_FILES);
-  if (missing.length === 0) return { content: drawn.text, files, docs };
-  const line = `*There was no room for ${harmlessName(missing.join(", "), 80)}.*`;
-  const content = [drawn.text, line].filter(Boolean).join("\n\n");
-  // Said in any case, so the rest has to be shorter.
-  if (content.length > MOST_WITH_SOURCES && most === MOST_WITH_SOURCES) {
-    return writtenAs({ ...of, most: MOST_WITH_SOURCES - MOST_OF_MISSING });
+  const left = files.splice(MOST_FILES).map(({ fileName }) => fileName);
+  const inTask = taken.slice(MOST_FILES - files.length);
+  let content = drawn.text;
+  if (unsent.length > 0) {
+    const what =
+      unsent.length === 1
+        ? "1 chart can't be sent here as a file"
+        : `${unsent.length} charts can't be sent here as files`;
+    content = withMissing(content, what, unsent);
+  }
+  if (left.length > 0) {
+    const what =
+      left.length === 1 ? "1 more file" : `${left.length} more files`;
+    content = withMissing(content, `${what} had no room here`, left);
+  }
+  if (inTask.length > 0) {
+    const what =
+      inTask.length === 1
+        ? "1 more file is"
+        : `${inTask.length} more files are`;
+    content = withMissing(content, `${what} in the task`, inTask);
   }
   return { content, files, docs };
 }
