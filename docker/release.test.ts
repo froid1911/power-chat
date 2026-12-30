@@ -105,7 +105,8 @@ const PROJECTS = "https://images.example/api/v2.0/projects";
 /** What the step about the project asks for, and whether it makes one. */
 function projectStep(status: string, found: string) {
   standIn("curl", `case "$*" in *http_code*) printf ${status};; esac`);
-  standIn("jq", `echo "${found}"`);
+  // Like the real one it reads to the end, so curl has noted its call by then.
+  standIn("jq", `cat > /dev/null; echo "${found}"`);
   const { status: code } = runStep(step("api/v2.0/projects"));
   const made = calls().find((call) => call.includes("POST"));
   return { code, made };

@@ -311,7 +311,7 @@ ${PROGRAM}`;
 
   it.skipIf(!can)("needs no secret, and stays up whatever comes", async () => {
     const { address, said } = await run("");
-    expect(said()).toContain("No SECRET");
+    await vi.waitFor(() => expect(said()).toContain("No SECRET"));
     const send = (body: string, more = {}) =>
       fetch(address, { method: "POST", body, ...more }).then(
         ({ status }) => status,

@@ -106,6 +106,6 @@ it("closes the sidebar on a computer, and says what waits once it is closed", ()
   });
   expect(closed.html).toContain('aria-expanded="false"');
   // On a computer it shows, where ☰ doesn't.
-  expect(open.html + closed.html).not.toContain("md:hidden");
-  expect(drawn(some).html).toContain("md:hidden");
+  expect(open.html + closed.html).not.toContain("md:hidden!");
+  expect(drawn(some).html).toContain("md:hidden!");
 });
