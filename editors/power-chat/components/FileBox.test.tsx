@@ -83,4 +83,23 @@ describe("a file in a message", () => {
     inside().onUnfold!();
     expect(inside()).toMatchObject({ open: true, onUnfold: undefined });
   });
+
+  it("unfolds for Tab, though the browser scrolled there already", async () => {
+    const folded = await box(4, 900);
+    const inside = () =>
+      folded.find(({ props }) => "data-file-inside" in props)!.props;
+    const at = (bottom: number) => ({
+      getBoundingClientRect: () => ({ bottom }),
+      scrollIntoView: vi.fn(),
+    });
+    const focus = inside().onFocus as (e: object) => void;
+    const [el, link] = [{ ...at(300), scrollTop: 0 }, at(290)];
+    focus({ currentTarget: el, target: link });
+    expect(inside()["data-folded"]).toBe(true);
+    el.scrollTop = 181;
+    focus({ currentTarget: el, target: link });
+    expect(inside()["data-folded"]).toBeUndefined();
+    expect(el.scrollTop).toBe(0);
+    expect(link.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+  });
 });

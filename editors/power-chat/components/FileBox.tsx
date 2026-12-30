@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import type { Attachment, ChatMessage } from "../lib/api.js";
 import { copyText, shareFile, sharesFile } from "../lib/file-actions.js";
 import { OpenFile, useBytes } from "../lib/file-bytes.js";
@@ -209,10 +210,15 @@ export function FileBox({
   const enlarge = (from: HTMLElement) =>
     openLarge?.(message, file, from, written?.bytes);
   /** Someone went with Tab to a link that is folded away. */
-  const onFocus = (e: FocusEvent<HTMLElement>) => {
-    const box = e.currentTarget.getBoundingClientRect();
-    if (!open && e.target.getBoundingClientRect().bottom > box.bottom)
-      setOpen(true);
+  const onFocus = ({ currentTarget: el, target }: FocusEvent<HTMLElement>) => {
+    if (open) return;
+    const { bottom } = el.getBoundingClientRect();
+    if (target.getBoundingClientRect().bottom > bottom) return setOpen(true);
+    if (el.scrollTop === 0) return;
+    // Browsers scroll to it before they say so, which hides the beginning.
+    flushSync(() => setOpen(true));
+    el.scrollTop = 0;
+    target.scrollIntoView({ block: "nearest" });
   };
   useEffect(() => {
     const { current: el } = box;
