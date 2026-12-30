@@ -59,7 +59,11 @@ export function MeetingsSettings({
           "This Connect doesn't have the Workflows drive. Add it, then try again.",
         );
       }
-      const workflowId = await setUpWorkflow(workflows, vault.ownWorkflowId);
+      const workflowId = await setUpWorkflow(
+        workflows,
+        vault.ownWorkflowId,
+        me.id,
+      );
       setVault(
         await api.setMeetingVault(serverId, me.id, { driveId, workflowId }),
       );

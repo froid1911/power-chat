@@ -158,7 +158,7 @@ it("makes the workflow in Connect where its drive is copied, as before", async (
     [chat, studio],
     [remoteOf(`chat`, `chat`), remoteOf(`flows`)],
   );
-  expect(await setUpWorkflow(`flows`, null)).toBe(`new-2`);
+  expect(await setUpWorkflow(`flows`, null, `0x1`)).toBe(`new-2`);
   isMade(own.written, `flows`);
   expect(server.written).toEqual([]);
 });
@@ -170,7 +170,7 @@ it("makes it on the server where its drive stays there too", async () => {
   there.client = server.client;
   const remotes = [remoteOf(`chat`, `chat`), remoteOf(`flows`, `flows`)];
   open(own.client, [chat, studio], remotes);
-  expect(await setUpWorkflow(`flows`, null)).toBe(`new-2`);
+  expect(await setUpWorkflow(`flows`, null, `0x1`)).toBe(`new-2`);
   isMade(server.written, `flows`);
   expect(own.written).toEqual([]);
 });
@@ -186,7 +186,7 @@ it("turns on the workflow there is, also one that is newer than the list", async
   open(own.client, [chat, before], remotes, (name) => {
     if (name === `flows`) connect.setDrives([chat, after]);
   });
-  expect(await setUpWorkflow(`flows`, `flow`)).toBe(`flow`);
+  expect(await setUpWorkflow(`flows`, `flow`, `0x1`)).toBe(`flow`);
   expect(server.written).toEqual([
     `flow PUBLISH_WORKFLOW`,
     `flow SET_WORKFLOW_STATUS`,
@@ -204,8 +204,73 @@ it("makes a new one where the drive of the one there is isn't in this Connect", 
     [chat, studio],
     [remoteOf(`chat`, `chat`), remoteOf(`flows`)],
   );
-  expect(await setUpWorkflow(`flows`, `flow`)).toBe(`new-2`);
+  expect(await setUpWorkflow(`flows`, `flow`, `0x1`)).toBe(`new-2`);
   isMade(own.written, `flows`);
+});
+
+/** The Workflows drive on the server, with the workflow that is known. */
+const withKnown = () => {
+  const studio = driveOf(`flows`, `workflow-studio`, `flow`);
+  const server = reactor(chat, studio, documentOf(`flow`, WORKFLOW, OURS));
+  there.client = server.client;
+  const remotes = [remoteOf(`chat`, `chat`), remoteOf(`flows`, `flows`)];
+  open(reactor(chat, studio).client, [chat, studio], remotes);
+  const get = server.client.get as (id: string) => Promise<unknown>;
+  const failing = (message: string) => (id: string) =>
+    id === `flow` ? Promise.reject(new Error(message)) : get(id);
+  return { server, get, failing };
+};
+
+it("makes no second workflow while the one there is can't be read", async () => {
+  const { server, get, failing } = withKnown();
+  for (const why of [
+    `Failed to fetch`,
+    `Forbidden: authentication required`,
+    `GraphQL Error (Code: 502): not found`,
+  ]) {
+    server.client.get = failing(why);
+    await expect(setUpWorkflow(`flows`, `flow`, `0x1`)).rejects.toThrow(
+      `Try again in a moment.`,
+    );
+  }
+  expect(server.written).toEqual([]);
+  server.client.get = get;
+  expect(await setUpWorkflow(`flows`, `flow`, `0x1`)).toBe(`flow`);
+});
+
+it.each([
+  `${NOT_FOUND}flow`,
+  `Document flow has been deleted`,
+  `Forbidden: insufficient permissions to read`,
+])("makes a new one where the one there was says: %s", async (why) => {
+  const { server, failing } = withKnown();
+  server.client.get = failing(why);
+  expect(await setUpWorkflow(`flows`, `flow`, why)).toBe(`new-2`);
+  isMade(server.written, `flows`);
+});
+
+it("goes on with the workflow of a try that broke off, for the same person", async () => {
+  const studio = driveOf(`flows`, `workflow-studio`);
+  const server = reactor(chat, studio);
+  there.client = server.client;
+  const remotes = [remoteOf(`chat`, `chat`), remoteOf(`flows`, `flows`)];
+  open(reactor(chat, studio).client, [chat, studio], remotes);
+  const { execute } = server.client.write;
+  server.client.write.execute = (id: string, on: string, actions: any[]) =>
+    actions[0].type === `PUBLISH_WORKFLOW`
+      ? Promise.reject(new Error(`Failed to fetch`))
+      : execute(id, on, actions);
+  await expect(setUpWorkflow(`flows`, null, `0x3`)).rejects.toThrow();
+  server.client.write.execute = execute;
+  // What stands in for the reactor keeps no state.
+  const made = await server.client.get(`new-2`);
+  made.state.global = OURS;
+  expect(await setUpWorkflow(`flows`, null, `0x3`)).toBe(`new-2`);
+  // Nobody has the server note it: the next press finds it again.
+  expect(await setUpWorkflow(`flows`, null, `0x3`)).toBe(`new-2`);
+  expect(server.written.filter((one) => one.includes(` + `))).toHaveLength(2);
+  // It works with the rights of whoever publishes it.
+  expect(await setUpWorkflow(`flows`, null, `0x4`)).toBe(`new-4`);
 });
 
 it("still sees that the sync of a drive was refused", () => {
