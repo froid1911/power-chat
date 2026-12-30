@@ -47,6 +47,7 @@ import {
   type ChangeState,
   dropChangesOf,
   dropProposal,
+  dropProposalsOf,
   followed,
   moveChange,
   moveFollowed,
@@ -265,6 +266,11 @@ export class Changes {
       throw error;
     }
     return takeBack;
+  }
+
+  /** Takes back what an earlier server kept for a message that never came. */
+  async dropFor(messageId: string): Promise<void> {
+    await dropProposalsOf(await this.deps.db(), messageId);
   }
 
   /**

@@ -160,6 +160,18 @@ export async function dropProposal(
   return dropped.length > 0;
 }
 
+/** Drops what this message was to propose, where nobody has decided it. */
+export const dropProposalsOf = (
+  db: Db,
+  messageId: string,
+): Promise<BotJobRow[]> =>
+  db
+    .deleteFrom("bot_jobs")
+    .where("message_id", "=", messageId)
+    .where("state", "=", "PROPOSED")
+    .returningAll()
+    .execute();
+
 /** What is due by now, the longest waiting first. */
 export const dueJobs = (db: Db, now: string): Promise<BotJobRow[]> =>
   db

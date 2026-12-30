@@ -1401,6 +1401,27 @@ describe("a change that is proposed once more", () => {
   });
 });
 
+describe("a card whose server ended before its answer came", () => {
+  it("is gone after the restart", async () => {
+    const w = await setUp();
+    const { post } = w.deps;
+    w.deps.post = () => Promise.reject(new Error("Operation aborted"));
+    w.calls(["add_note", { title: "Oak", text: "An oak." }]);
+    await w.ask("general-id", "cleo", "@Fred add the note Oak, An oak");
+    const rows = () => w.db.selectFrom("bot_changes").selectAll().execute();
+    expect(await rows()).toHaveLength(1);
+    await w.bots.stop();
+    await w.db
+      .updateTable("bot_runs")
+      .set({ result: "RUNNING", ended_at: null, tries: 3 })
+      .execute();
+    w.deps.post = post;
+    await w.bots.start(w.keys);
+    await w.bots.settled();
+    expect(await rows()).toEqual([]);
+  });
+});
+
 describe("what needs a signature", () => {
   const member = "0x" + "a".repeat(40);
   const action = {

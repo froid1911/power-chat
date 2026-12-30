@@ -6,6 +6,7 @@ import type { JobInput, JobsBy } from "./jobs.js";
 import { jobById } from "./jobs-store.js";
 import { NotStored } from "../write-requests.js";
 import { type Asked, said, standIn } from "./stand-in.js";
+import { UNHEARD } from "./unheard.js";
 
 const { actions } = ChatServer;
 const HOUR = 60 * 60_000;
@@ -1060,6 +1061,53 @@ describe("a job that a bot proposes", () => {
     });
     await all.ask("general-id", "cleo", "@Fred no, at five");
     expect(all.posts).toHaveLength(1);
+    expect(await all.list()).toMatchObject([{ id, state: "PROPOSED" }]);
+  });
+
+  it("is gone after a restart when its answer never came, unless someone decided", async () => {
+    for (const { tries, isSetUp } of [
+      { tries: 3, isSetUp: false },
+      { tries: 1, isSetUp: false },
+      { tries: 3, isSetUp: true },
+    ]) {
+      const all = await setUp();
+      const { post } = all.deps;
+      all.deps.post = () => Promise.reject(new Error("Operation aborted"));
+      const { id } = await proposed(all);
+      if (isSetUp) await all.jobs.decide(all.by("ann"), id, true, BERLIN);
+      // As if the server had ended while it was writing.
+      await all.bots.stop();
+      await all.db
+        .updateTable("bot_runs")
+        .set({ result: "RUNNING", ended_at: null, tries })
+        .execute();
+      all.deps.post = post;
+      let known: unknown[] = [];
+      all.world.think = async () => {
+        known = await all.list();
+        return said("Here it is.");
+      };
+      await all.bots.start(all.keys);
+      await all.bots.settled();
+      expect(all.contents()).toEqual([
+        tries === 3 ? UNHEARD.UNANSWERED : "Here it is.",
+      ]);
+      // An answer that is written anew knows nothing of it.
+      expect(known).toEqual([]);
+      expect(await all.list()).toMatchObject(isSetUp ? [{ state: "ON" }] : []);
+    }
+  });
+
+  it("stays after a restart when its answer had come", async () => {
+    const all = await setUp();
+    const { id } = await proposed(all);
+    await all.bots.stop();
+    await all.db
+      .updateTable("bot_runs")
+      .set({ result: "RUNNING", ended_at: null, tries: 3 })
+      .execute();
+    await all.bots.start(all.keys);
+    await all.bots.settled();
     expect(await all.list()).toMatchObject([{ id, state: "PROPOSED" }]);
   });
 

@@ -207,6 +207,18 @@ export async function dropProposal(db: Db, id: string): Promise<void> {
     .execute();
 }
 
+/** The same for all that this message was to have cards for. */
+export async function dropProposalsOf(
+  db: Db,
+  messageId: string,
+): Promise<void> {
+  await db
+    .deleteFrom("bot_changes")
+    .where("message_id", "=", messageId)
+    .where("state", "=", "PROPOSED")
+    .execute();
+}
+
 /** Those that were proposed with a message. */
 export const changesWith = (
   db: Db,

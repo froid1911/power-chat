@@ -291,11 +291,11 @@ export class Engine {
     private readonly keys: () => Keys | null,
     private readonly standing: () => Pick<
       Jobs,
-      "known" | "mayRepeat" | "propose"
+      "known" | "mayRepeat" | "propose" | "dropFor"
     >,
     private readonly changes: () => Pick<
       Changes,
-      "propose" | "replace" | "goAhead" | "stands"
+      "propose" | "replace" | "goAhead" | "stands" | "dropFor"
     >,
     private readonly computers: Pick<
       Computers,
@@ -472,6 +472,7 @@ export class Engine {
         });
       } else if (row.trial || age > TOO_LATE_MS || row.tries >= MOST_TRIES) {
         if (!row.trial && row.question_id) await this.unanswered(row);
+        await this.dropLeft(row);
         await this.closeRun(row, {
           result: "FAILED",
           reason: "The server was restarted meanwhile.",
@@ -479,6 +480,18 @@ export class Engine {
       } else if (!this.jobs().some((job) => job.row.id === row.id)) {
         this.waiting.push(jobOf(row, this.deps.now()));
       }
+    }
+  }
+
+  /** What a server kept that ended before it posted the cards for it. */
+  private async dropLeft(run: BotRunRow): Promise<void> {
+    const messageId = answerIdOf(run.id);
+    try {
+      if ((await this.deps.find([messageId])).length > 0) return;
+      await this.standing().dropFor(messageId);
+      await this.changes().dropFor(messageId);
+    } catch (error) {
+      this.deps.warn(`a lost answer's cards are kept: ${reasonOf(error)}`);
     }
   }
 
@@ -1460,6 +1473,7 @@ export class Engine {
   private async answer(job: Job): Promise<Outcome | "WAIT" | "ASLEEP"> {
     const { row: run } = job;
     const db = await this.deps.db();
+    if (run.tries > 0) await this.dropLeft(run);
     const scene = await this.sceneOf(run);
     if ("result" in scene) return scene;
     const { row, place, question } = scene;
@@ -2114,6 +2128,7 @@ export class Engine {
     why: string,
   ): Promise<void> {
     const outcome: Outcome = { result: "FAILED", reason: why };
+    await this.dropLeft(run);
     try {
       const scene = await this.sceneOf(run);
       const { files, hasNotes } = await this.long.leftOf(task.id);

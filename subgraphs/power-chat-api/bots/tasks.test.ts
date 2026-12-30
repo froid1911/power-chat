@@ -1462,6 +1462,42 @@ describe("a task and its server", () => {
   });
 });
 
+it("leaves no job behind that it proposed, when its answer never came", async () => {
+  const wait = gate();
+  const job = {
+    title: "Weekly prices",
+    task: "Compare the prices",
+    when: { kind: "WEEKLY", days: ["FRI"], time: "16:00" },
+    saidWhen: ["compare the offers"],
+  };
+  const w = await begun([
+    START_TASK,
+    wait.move,
+    ["propose_job", job],
+    "Here it is.",
+  ]);
+  await wait.reached;
+  w.deps.post = () => Promise.reject(new Error("Operation aborted"));
+  wait.open();
+  await w.bots.settled();
+  const jobs = () => w.db.selectFrom("bot_jobs").selectAll().execute();
+  expect(await jobs()).toHaveLength(1);
+  // As if its server had ended while it was writing, over a day ago.
+  await w.bots.stop();
+  const { id } = await w.task();
+  const open = { state: "WORKING", held_until: null } as const;
+  await changeTask(w.db, id, open, { states: ["FAILED"] });
+  await w.db
+    .updateTable("bot_runs")
+    .set({ result: "RUNNING", ended_at: null })
+    .execute();
+  w.pass(DAY + 61_000);
+  await w.bots.start(w.keys);
+  await w.bots.settled();
+  expect(await w.task()).toMatchObject({ state: "FAILED" });
+  expect(await jobs()).toEqual([]);
+});
+
 describe("a standing job as a task", () => {
   it("has a card without a question, and tells of its end once", async () => {
     const all = await standIn();

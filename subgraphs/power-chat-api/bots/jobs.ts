@@ -26,6 +26,7 @@ import {
   changeJob,
   dropJob,
   dropProposal,
+  dropProposalsOf,
   dueJobs,
   forgetOldJobs,
   jobById,
@@ -892,6 +893,12 @@ export class Jobs {
       throw error;
     }
     return takeBack;
+  }
+
+  /** Takes back what an earlier server kept for a message that never came. */
+  async dropFor(messageId: string): Promise<void> {
+    const dropped = await dropProposalsOf(await this.deps.db(), messageId);
+    for (const row of dropped) this.tell(row);
   }
 
   // ── tidying up ──────────────────────────────────────────────────────────
