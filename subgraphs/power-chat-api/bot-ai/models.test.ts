@@ -262,6 +262,42 @@ describe("a service's own models", () => {
     expect(after.inUsd).toBe(0.1);
   });
 
+  it("stay when a second look for what is missing fails", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const OWN = "https://api.openai.com/v1/models";
+    const own = () =>
+      Response.json({ data: [{ id: "gpt-6-luna", created: 5 }] });
+    const all: Answers = { [OWN]: own };
+    const { fetch, asked } = web(all);
+    const looks = () => asked.filter(({ url }) => url === OWN).length;
+    const look = async () => (await listModels("OPENAI", KEY, fetch))[0];
+    expect((await look()).inUsd).toBeNull();
+    all[OWN] = () => new Response("{}", { status: 503 });
+    vi.advanceTimersByTime(60_000);
+    expect((await look()).id).toBe("gpt-6-luna");
+    // Not again with every look.
+    expect((await look()).id).toBe("gpt-6-luna");
+    expect(looks()).toBe(2);
+    Object.assign(all, answers, { [OWN]: own });
+    vi.advanceTimersByTime(60_000);
+    expect((await look()).inUsd).toBe(0.1);
+  });
+
+  it("don't stay for longer than an hour when no new list comes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const OWN = "https://api.openai.com/v1/models";
+    const all: Answers = {
+      [OWN]: () => Response.json({ data: [{ id: "gpt-6-luna", created: 5 }] }),
+    };
+    const { fetch } = web(all);
+    await listModels("OPENAI", KEY, fetch);
+    all[OWN] = () => new Response("{}", { status: 503 });
+    vi.advanceTimersByTime(3_500_000);
+    expect(await listModels("OPENAI", KEY, fetch)).toHaveLength(1);
+    vi.advanceTimersByTime(100_000);
+    await expect(listModels("OPENAI", KEY, fetch)).rejects.toThrow(/^OpenAI/);
+  });
+
   it("Google and xAI, in their own shapes", async () => {
     const { fetch } = web({
       "https://generativelanguage.googleapis.com/v1beta/models": () =>

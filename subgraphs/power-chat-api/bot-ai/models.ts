@@ -92,17 +92,24 @@ export function listModels(
   }
   const known = mine.get(whose);
   if (known && Date.now() < known.again) return known.models;
-  const coming = load(provider, key, request).then((list) => {
-    if (!list.isWhole) fresh.again = Date.now() + SOON;
-    fresh.models = Promise.resolve(list.models);
-    return list.models;
-  });
+  const coming = load(provider, key, request).then(
+    (list) => {
+      if (!list.isWhole) fresh.again = Date.now() + SOON;
+      fresh.models = Promise.resolve(list.models);
+      return list.models;
+    },
+    (error: unknown) => {
+      // A failure isn't kept, and takes nothing away that was there.
+      mine.delete(whose);
+      if (!known) throw error;
+      mine.set(whose, { ...known, again: Date.now() + SOON });
+      return known.models;
+    },
+  );
   const until = Date.now() + HOUR;
   const models = known ? soonOr(coming, known.models) : coming;
   const fresh: Known = { again: until, until, models };
   mine.set(whose, fresh);
-  // A failure isn't kept.
-  coming.catch(() => mine.delete(whose));
   return models;
 }
 
