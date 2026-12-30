@@ -216,12 +216,13 @@ export function appsOn(source: AppSource): AppsDeps {
     },
     async drive(id) {
       // Not `get`: that fails alike for what is gone and what can't be read.
-      const found = await Promise.all(
-        DRIVES.map((type) => read.find({ type, ids: [id] }, FROM_OUTSIDE)),
+      // Not by type either: that is compared after reading, so asking for each
+      // type would read the same drive again.
+      const { results } = await read.find({ ids: [id] }, FROM_OUTSIDE);
+      const document = results.find(
+        ({ header }) =>
+          header.id === id && DRIVES.includes(header.documentType),
       );
-      const document = found
-        .flatMap(({ results }) => results)
-        .find(({ header }) => header.id === id);
       if (!document || isDeleted(document) || (await isChats(document)))
         return null;
       return asDrive(document);
