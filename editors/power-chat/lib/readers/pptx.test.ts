@@ -229,6 +229,53 @@ describe("slides", () => {
     expect(only(group.inside)).toMatchObject({ x: 10, y: 5, w: 10, h: 5 });
   });
 
+  it("mirror what is in a mirrored group, but not its text", async () => {
+    const group = (attributes: string, ...inside: string[]) =>
+      `<p:grpSp><p:nvGrpSpPr/><p:grpSpPr><a:xfrm ${attributes}><a:off x="1000000" y="1000000"/><a:ext cx="6000000" cy="4000000"/><a:chOff x="1000000" y="1000000"/><a:chExt cx="6000000" cy="4000000"/></a:xfrm></p:grpSpPr>${inside.join("")}</p:grpSp>`;
+    // 10 from the left and 5 from the top of its group, 20 wide and 10 high.
+    const part = (attributes = "") =>
+      shape({
+        look: box(2_000_000, 1_500_000, 2_000_000, 1_000_000, attributes),
+        text: runs("In"),
+      });
+    const placed = async (slide: string) => {
+      const { inside } = only(await shapesOf(slide));
+      return inside.map(({ x, y, w, h, turn, flipX, flipY }) => [
+        ...[x, y, w, h, turn, flipX, flipY],
+      ]);
+    };
+    const across = 'flipH="1"';
+    const over = 'flipV="1"';
+    expect(await placed(group("", part(`rot="1800000" ${across}`)))).toEqual([
+      [10, 5, 20, 10, 30, true, false],
+    ]);
+    expect(
+      await placed(
+        group(across, part(), part('rot="1800000"'), part(across), part(over)),
+      ),
+    ).toEqual([
+      [30, 5, 20, 10, 0, true, false],
+      [30, 5, 20, 10, -30, true, false],
+      [30, 5, 20, 10, 0, false, false],
+      [30, 5, 20, 10, 0, true, true],
+    ]);
+    expect(await placed(group(over, part('rot="1800000"')))).toEqual([
+      [10, 25, 20, 10, -30, false, true],
+    ]);
+    // Mirrored both ways is turned by a half.
+    expect(
+      await placed(group(`${across} ${over}`, part('rot="1800000"'))),
+    ).toEqual([[30, 25, 20, 10, 30, true, true]]);
+
+    const nested = only(
+      await shapesOf(group(across, group(across, part()), group("", part()))),
+    );
+    expect(nested.inside.map(({ inside }) => only(inside))).toMatchObject([
+      { x: 10, flipX: false },
+      { x: 30, flipX: true },
+    ]);
+  });
+
   it("show pictures, cut as they are there", async () => {
     const picture = (id: string, more = "") =>
       `<p:pic><p:nvPicPr><p:cNvPr id="4" name="Picture 3" descr="Our office"/></p:nvPicPr><p:blipFill><a:blip r:embed="${id}"/>${more}</p:blipFill><p:spPr>${HERE}</p:spPr></p:pic>`;

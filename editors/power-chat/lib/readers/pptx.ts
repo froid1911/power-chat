@@ -859,10 +859,14 @@ function behindOf(place: XmlElement, part: Part | null, byNumber: boolean) {
 
 /** From lengths in the file to those of the slide. */
 type Scale = {
-  x: (emu: number) => number;
-  y: (emu: number) => number;
+  /** Where something begins that is this long on the slide. */
+  x: (emu: number, length: number) => number;
+  y: (emu: number, length: number) => number;
   kx: number;
   ky: number;
+  /** Within a mirrored group. */
+  flipX: boolean;
+  flipY: boolean;
 };
 
 function boxOf(place: Maybe<XmlElement>, scale: Scale) {
@@ -873,16 +877,18 @@ function boxOf(place: Maybe<XmlElement>, scale: Scale) {
     w: number(ext.attributes.cx) ?? 0,
     h: number(ext.attributes.cy) ?? 0,
   };
+  const [w, h] = [round(size.w * scale.kx), round(size.h * scale.ky)];
+  const turn = round((number(rot) ?? 0) / 60_000);
   return {
     size,
     box: {
-      x: scale.x(number(off.attributes.x) ?? 0),
-      y: scale.y(number(off.attributes.y) ?? 0),
-      w: round(size.w * scale.kx),
-      h: round(size.h * scale.ky),
-      turn: round((number(rot) ?? 0) / 60_000),
-      flipX: isOn(flipH),
-      flipY: isOn(flipV),
+      x: scale.x(number(off.attributes.x) ?? 0, w),
+      y: scale.y(number(off.attributes.y) ?? 0, h),
+      ...{ w, h },
+      // In a mirror, things turn the other way.
+      turn: scale.flipX === scale.flipY ? turn : 0 - turn,
+      flipX: isOn(flipH) !== scale.flipX,
+      flipY: isOn(flipV) !== scale.flipY,
     },
   };
 }
@@ -956,6 +962,10 @@ function groupOf(
   const kx = found.box.w / (number(size.cx) || found.size.w || 1);
   const ky = found.box.h / (number(size.cy) || found.size.h || 1);
   const [left, top] = [number(from.x) ?? 0, number(from.y) ?? 0];
+  // Its shapes are mirrored one by one, as a mirrored box would mirror their text.
+  const { w, h, flipX, flipY } = found.box;
+  const mirrored = (at: number, length: number, all: number, flip: boolean) =>
+    round(flip ? all - at - length : at);
   return [
     {
       ...{ ...EMPTY, ...found.box },
@@ -964,9 +974,9 @@ function groupOf(
         part,
         setting,
         {
-          x: (emu) => round((emu - left) * kx),
-          y: (emu) => round((emu - top) * ky),
-          ...{ kx, ky },
+          x: (emu, length) => mirrored((emu - left) * kx, length, w, flipX),
+          y: (emu, length) => mirrored((emu - top) * ky, length, h, flipY),
+          ...{ kx, ky, flipX, flipY },
         },
         decor,
         fill,
@@ -1113,7 +1123,7 @@ function frameOf(
           own,
           setting,
           {
-            ...scale,
+            ...{ ...scale, flipX: false, flipY: false },
             x: (emu) => round(emu * scale.kx),
             y: (emu) => round(emu * scale.ky),
           },
@@ -1447,7 +1457,7 @@ export async function readPptx(zip: Zip): Promise<Slides> {
   );
   const kx = 100 / width;
   const scale: Scale = {
-    ...{ kx, ky: kx },
+    ...{ kx, ky: kx, flipX: false, flipY: false },
     x: (emu) => round(emu * kx),
     y: (emu) => round(emu * kx),
   };
