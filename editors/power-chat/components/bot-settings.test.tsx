@@ -195,6 +195,9 @@ describe("the list", () => {
     const full = list([], many, { mayAdd: { ai: false, service: true } });
     expect(button(full, "Add bot")).toContain('disabled=""');
     expect(words(full)).toContain("There are 10, and no more fit in one chat.");
+    // How many bots an AI answers for isn't known.
+    const unread = { mayAdd: { ai: false, service: true }, knowsAll: false };
+    expect(words(list([], many, unread))).not.toContain("no more fit");
   });
   it("says what became of the one that was open", () => {
     const gone = (of: "DELETED" | "BY_SOMEONE") =>

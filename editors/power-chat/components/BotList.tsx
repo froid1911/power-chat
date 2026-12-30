@@ -171,7 +171,7 @@ export function BotList({
                 Let all work again
               </GhostButton>
             )}
-            {isFull && (
+            {isFull && knowsAll && (
               <span className="min-w-0 text-[13px] [overflow-wrap:anywhere] text-[var(--pc-text-2)]">
                 {whyNone ??
                   `There are ${rows.length}, and no more fit in one chat.`}
