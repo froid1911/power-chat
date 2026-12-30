@@ -103,5 +103,26 @@ export const lettersAsSymbols = (text: string, font: string): string =>
     }).join(""),
   );
 
+/**
+ * The same for the text of a Word file, which can be plain words with such a
+ * font: a letter whose sign isn't known here stays.
+ */
+export const signsIn = (text: string, font: string | null): string => {
+  const name = font?.trim().toLowerCase() ?? "";
+  const signs = /^wingdings ?3$/.test(name)
+    ? ARROWS
+    : name === "wingdings"
+      ? SYMBOLS
+      : name === "symbol"
+        ? { 0xf0b7: "•" }
+        : {};
+  return symbolsIn(
+    Array.from(text, (letter) => {
+      const own = letter.codePointAt(0) ?? 0;
+      return signs[own < 0x100 ? 0xf000 + own : own] ?? letter;
+    }).join(""),
+  );
+};
+
 export const isSymbolFont = (font: string | null | undefined): font is string =>
   /^(?:symbol|wingdings|webdings)/i.test(font?.trim() ?? "");

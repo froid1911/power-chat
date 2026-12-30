@@ -6,7 +6,13 @@
  *
  * Carried over from grant-management (lib/docx-view.ts).
  */
-import { asLetters, asRoman, isSymbolFont, symbolsIn } from "./lists.js";
+import {
+  asLetters,
+  asRoman,
+  isSymbolFont,
+  lettersAsSymbols,
+  signsIn,
+} from "./lists.js";
 import { safeLink } from "./links.js";
 import { Unreadable } from "./unreadable.js";
 import {
@@ -261,7 +267,10 @@ function mapSymbolElement(element: XmlElement): string {
   const codePoint = Number.parseInt(raw.trim(), 16);
   if (!Number.isInteger(codePoint) || codePoint <= 0 || codePoint > 0x10ffff)
     return "";
-  return symbolsIn(String.fromCodePoint(codePoint));
+  return signsIn(
+    String.fromCodePoint(codePoint),
+    attrValue(element, "font") ?? null,
+  );
 }
 
 type RunProps = {
@@ -355,7 +364,8 @@ function applyRPr(props: RunProps, rPr: XmlElement): void {
         break;
       case "rFonts": {
         const font = attrValue(child, "ascii") ?? attrValue(child, "hAnsi");
-        if (font !== undefined) props.font = font;
+        if (attrValue(child, "asciiTheme") !== undefined) props.font = null;
+        else if (font !== undefined) props.font = font;
         break;
       }
       default:
@@ -790,8 +800,13 @@ function listLabel(
   counters.length = ilvl + 1;
 
   if (level.format === "none") return null;
-  if (level.format === "bullet")
-    return symbolsIn(level.text === "" ? "•" : level.text);
+  if (level.format === "bullet") {
+    const sign = level.text === "" ? "•" : level.text;
+    // The font Symbol has "-" and "*" where every font has them.
+    return isSymbolFont(level.font) && !/^symbol/i.test(level.font.trim())
+      ? lettersAsSymbols(sign, level.font)
+      : signsIn(sign, level.font);
+  }
   return level.text.replace(/%([1-9])/g, (whole, digit: string) => {
     const index = Number(digit) - 1;
     const target = levelOf(numbering, { numId, ilvl: index });
@@ -1338,7 +1353,9 @@ function readRun(
       switch (child.name) {
         case "t": {
           const content = textOf(child);
-          text(isSymbolFont(props.font) ? symbolsIn(content) : content);
+          text(
+            isSymbolFont(props.font) ? signsIn(content, props.font) : content,
+          );
           break;
         }
         case "tab":

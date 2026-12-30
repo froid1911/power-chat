@@ -609,6 +609,60 @@ describe("paragraph and run styles", () => {
   });
 });
 
+it("shows signs as the font has them that the file names", async () => {
+  const font = (name: string) =>
+    `<w:rFonts w:ascii="${name}" w:hAnsi="${name}"/>`;
+  const bullets = [
+    ["Wingdings 3", "\uf075", "▶"],
+    ["Wingdings", "\uf075", "◆"],
+    ["Wingdings", "§", "▪"],
+    ["Webdings", "n", "■"],
+    ["Symbol", "·", "•"],
+    ["Symbol", "-", "-"],
+    ["Courier New", "o", "o"],
+  ];
+  const layout = await layoutOf({
+    styles: `<w:style w:type="paragraph" w:styleId="Signs"><w:rPr>${font("Wingdings")}</w:rPr></w:style>`,
+    numbering: `<w:abstractNum w:abstractNumId="0">${bullets
+      .map(
+        ([name, sign], at) =>
+          `<w:lvl w:ilvl="${at}"><w:numFmt w:val="bullet"/><w:lvlText w:val="${sign}"/><w:rPr>${font(name)}</w:rPr></w:lvl>`,
+      )
+      .join(
+        "",
+      )}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>`,
+    body: [
+      ...bullets.map((_, at) =>
+        para(
+          run("x"),
+          `<w:numPr><w:ilvl w:val="${at}"/><w:numId w:val="1"/></w:numPr>`,
+        ),
+      ),
+      para(
+        `<w:r><w:sym w:font="Wingdings 3" w:char="F075"/><w:sym w:font="Wingdings" w:char="F075"/><w:sym w:font="Wingdings" w:char="00FC"/></w:r>` +
+          run(" ü", font("Wingdings")) +
+          run(" u", font("Wingdings 3")) +
+          run(" An", font("Symbol")),
+      ),
+      para(
+        run("ü") + run(" next", '<w:rFonts w:asciiTheme="minorHAnsi"/>'),
+        '<w:pStyle w:val="Signs"/>',
+      ),
+    ],
+  });
+  const shown = paragraphs(layout);
+  expect(shown.slice(0, bullets.length).map(({ label }) => label)).toEqual(
+    bullets.map(([, , sign]) => sign),
+  );
+  expect(
+    shown.slice(bullets.length).map((each) =>
+      textInlines(each)
+        .map(({ text }) => text)
+        .join(""),
+    ),
+  ).toEqual(["▶◆✓ ✓ ▶ An", "✓ next"]);
+});
+
 describe("lists", () => {
   it("counts numbers per numId, restarts deeper levels and formats all markers", async () => {
     const layout = await layoutOf({

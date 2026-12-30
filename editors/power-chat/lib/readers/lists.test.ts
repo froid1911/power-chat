@@ -4,6 +4,7 @@ import {
   asRoman,
   isSymbolFont,
   lettersAsSymbols,
+  signsIn,
   symbolsIn,
 } from "./lists.js";
 
@@ -23,6 +24,10 @@ it("shows signs that only Microsoft's fonts have", () => {
   expect(lettersAsSymbols("§ü", "Wingdings")).toBe("▪✓");
   expect(lettersAsSymbols("u", "Wingdings")).toBe("◆");
   expect(lettersAsSymbols("u", "Wingdings 3")).toBe("▶");
+  expect(signsIn("ü§ A\uf075", "Wingdings")).toBe("✓▪ A◆");
+  expect(signsIn("un\uf075", "Wingdings 3")).toBe("▶n▶");
+  expect(signsIn("n·-", "Symbol")).toBe("n•-");
+  expect(signsIn("n·", null)).toBe("n·");
   expect(["Symbol", "wingdings 2", "Arial", null].map(isSymbolFont)).toEqual([
     ...[true, true, false, false],
   ]);
