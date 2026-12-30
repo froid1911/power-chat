@@ -102,6 +102,15 @@ describe("a post on X", () => {
     expect(found).toMatchObject({ text: "Just words", player: null });
   });
 
+  it("from before X's ids held the time is shown without one", async () => {
+    const x = web({ [post]: said("just setting up my twttr") });
+    const at = async (id: string) =>
+      (await look(`https://x.com/jack/status/${id}`, x))?.at;
+    expect(await at("20")).toBeNull();
+    expect(await at("29700859246")).toBeNull();
+    expect(await at("1212092628029698048")).toBe("2019-12-31T19:26:16.771Z");
+  });
+
   it("that is gone has no preview", async () => {
     const x = web({ [post]: { status: 404 } });
     expect(await look("https://x.com/a/status/20", x)).toBeNull();

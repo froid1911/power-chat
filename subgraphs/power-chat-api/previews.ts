@@ -120,8 +120,15 @@ async function pictureAt(
 
 // ── sites with videos ─────────────────────────────────────────────────────
 
-/** An X post's id says when it was written. */
+/** An X post's id says when it was written, from this one on. */
+const FIRST_TIMED_ID = 29_700_859_247n;
 const X_EPOCH = 1_288_834_974_657n;
+
+function xTimeOf(id: string): string | null {
+  const number = BigInt(id);
+  if (number < FIRST_TIMED_ID) return null;
+  return new Date(Number((number >> 22n) + X_EPOCH)).toISOString();
+}
 
 export function xPostIn({ hostname, pathname }: URL): string | null {
   if (!/^(?:(?:www|m|mobile)\.)?(?:x|twitter)\.com$/.test(hostname))
@@ -155,7 +162,7 @@ async function xPost(sources: Sources, id: string): Promise<Preview | null> {
     site: "X",
     author: name && handle ? `${name} (@${handle})` : name,
     text: tidy(words.replace(media, ""), 1000, true),
-    at: new Date(Number((BigInt(id) >> 22n) + X_EPOCH)).toISOString(),
+    at: xTimeOf(id),
     // X shows its pictures to nobody but the reader's own browser.
     player: media.test(words)
       ? { kind: "X", id, start: null, tall: false }
