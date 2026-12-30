@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BotRoom, BotTask } from "./api.js";
-import { BotRooms } from "./bot-rooms.js";
+import { BotRooms, RETRY_MS } from "./bot-rooms.js";
 import { BotTasks } from "./bot-tasks.js";
 import { SECOND_LOOK_MS } from "./live-cards.js";
 
@@ -260,6 +260,40 @@ describe("the room of one", () => {
     expect(rooms.of("t1").room?.entries).toHaveLength(1);
     rooms.open("t1");
     expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks again by itself after a failure, while it is open and seen", async () => {
+    const page = { hidden: false };
+    vi.stubGlobal("document", page);
+    const ask = vi
+      .fn<() => Promise<BotRoom | null>>()
+      .mockResolvedValueOnce(room(1, ["one"]))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(room(2, ["one", "two"]))
+      .mockRejectedValue(new Error("offline"));
+    const rooms = new BotRooms(ask);
+    const close = rooms.open("t1");
+    await vi.advanceTimersByTimeAsync(0);
+    // The last change there is: nothing else will ask.
+    rooms.hear({ id: "t1", revision: 2 });
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    expect(ask).toHaveBeenCalledTimes(3);
+    page.hidden = true;
+    await vi.advanceTimersByTimeAsync(3 * RETRY_MS);
+    expect(ask).toHaveBeenCalledTimes(3);
+    page.hidden = false;
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    expect(rooms.of("t1").room?.entries).toHaveLength(2);
+    expect(rooms.of("t1").failed).toBe(false);
+    await vi.advanceTimersByTimeAsync(3 * RETRY_MS);
+    expect(ask).toHaveBeenCalledTimes(4);
+    rooms.hear({ id: "t1", revision: 3 });
+    await vi.advanceTimersByTimeAsync(0);
+    close();
+    await vi.advanceTimersByTimeAsync(3 * RETRY_MS);
+    expect(ask).toHaveBeenCalledTimes(5);
+    vi.unstubAllGlobals();
   });
 
   it("asks once for each open one after a break", async () => {

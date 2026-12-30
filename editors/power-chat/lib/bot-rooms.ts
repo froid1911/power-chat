@@ -13,6 +13,7 @@ export type Room = {
 const UNKNOWN: Room = { room: undefined, failed: false };
 /** Going back to one shows it at once. */
 const MOST_KEPT = 12;
+export const RETRY_MS = 5_000;
 
 type Entry = {
   now: Room;
@@ -23,6 +24,7 @@ type Entry = {
   flying: Promise<void> | null;
   /** Someone wants it anew though nothing was heard. */
   again: boolean;
+  retry?: ReturnType<typeof setTimeout>;
 };
 
 export class BotRooms {
@@ -49,7 +51,7 @@ export class BotRooms {
     void this.load(taskId);
     return () => {
       const entry = this.entries.get(taskId);
-      if (entry) entry.open--;
+      if (entry && --entry.open === 0) clearTimeout(entry.retry);
       this.forget();
     };
   }
@@ -78,6 +80,7 @@ export class BotRooms {
       await entry.flying;
       return entry.now.room;
     }
+    clearTimeout(entry.retry);
     const run = async () => {
       do {
         entry.again = false;
@@ -91,6 +94,7 @@ export class BotRooms {
           if (room) this.onTask(room.task);
         } catch {
           this.put(entry, { ...entry.now, failed: true });
+          this.loadLater(taskId, entry);
           return;
         }
       } while (entry.again || (entry.open > 0 && entry.heard > entry.asked));
@@ -98,6 +102,15 @@ export class BotRooms {
     entry.flying = run().finally(() => (entry.flying = null));
     await entry.flying;
     return entry.now.room;
+  }
+
+  /** What failed may have been the last change: nothing else asks again. */
+  private loadLater(taskId: string, entry: Entry): void {
+    if (entry.open === 0) return;
+    entry.retry = setTimeout(() => {
+      if (globalThis.document?.hidden) this.loadLater(taskId, entry);
+      else void this.load(taskId);
+    }, RETRY_MS);
   }
 
   private entry(taskId: string): Entry {
