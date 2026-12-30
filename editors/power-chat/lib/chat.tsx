@@ -154,6 +154,37 @@ export function hearInTalk(
   previewsOf(api, userId).hear(event);
 }
 
+const ASK_AGAIN_MS = 15_000;
+
+/** Asks until there is an answer, though not while nobody sees the page. */
+export function askUntilTold<T>(
+  ask: () => Promise<T>,
+  tell: (answer: T) => void,
+): () => void {
+  let live = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const later = () => {
+    timer = setTimeout(() => {
+      if (globalThis.document?.hidden) later();
+      else run();
+    }, ASK_AGAIN_MS);
+  };
+  const run = () =>
+    void ask().then(
+      (answer) => {
+        if (live) tell(answer);
+      },
+      () => {
+        if (live) later();
+      },
+    );
+  run();
+  return () => {
+    live = false;
+    clearTimeout(timer);
+  };
+}
+
 /** What each Switchboard offered when last asked. */
 const offered = new Map<string, ChatFeatures>();
 
@@ -194,19 +225,16 @@ export function ChatProvider({
     };
   }, [viewerApi, serverId, hub, events]);
   useEffect(() => {
-    let live = true;
-    // Asked again with each new connection: the first try may have failed,
-    // or Switchboard restarted with something switched on.
-    void api
-      .features()
-      .then((f) => {
-        offered.set(api.graphqlBase, f);
-        if (live) setFeatures(f);
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
+    // Asked again with each new connection: Switchboard may have restarted
+    // with something switched on.
+    return askUntilTold(
+      () =>
+        api.features().then((f) => {
+          offered.set(api.graphqlBase, f);
+          return f;
+        }),
+      setFeatures,
+    );
   }, [api, connected]);
   const writer = writerOf(api, serverId, me.id);
   useEffect(() => {

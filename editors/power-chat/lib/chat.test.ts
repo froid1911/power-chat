@@ -8,6 +8,7 @@ import type {
   MessagePage,
 } from "./api.js";
 import {
+  askUntilTold,
   type ChannelState,
   hearInTalk,
   unlessSame,
@@ -18,7 +19,38 @@ import {
 import { previewsFor } from "./previews.js";
 
 beforeEach(() => vi.useFakeTimers());
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+it("asks again what the server offers until it says so", async () => {
+  const page = { hidden: false };
+  vi.stubGlobal("document", page);
+  const ask = vi.fn<() => Promise<string>>().mockRejectedValue(new Error());
+  const tell = vi.fn();
+  askUntilTold(ask, tell);
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(ask).toHaveBeenCalledTimes(2);
+  // Nobody sees the page.
+  page.hidden = true;
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(ask).toHaveBeenCalledTimes(2);
+  page.hidden = false;
+  ask.mockResolvedValue("files");
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(ask).toHaveBeenCalledTimes(3);
+  expect(tell.mock.calls).toEqual([["files"]]);
+});
+
+it("stops asking what the server offers once the chat is closed", async () => {
+  const ask = vi.fn<() => Promise<string>>().mockRejectedValue(new Error());
+  const stop = askUntilTold(ask, vi.fn());
+  await vi.advanceTimersByTimeAsync(0);
+  stop();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(ask).toHaveBeenCalledOnce();
+});
 
 it("takes a preview away in a conversation when it was closed elsewhere", async () => {
   const link = "https://a.example";
