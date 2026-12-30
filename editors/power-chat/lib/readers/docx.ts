@@ -1629,9 +1629,10 @@ function parseParagraph(
     align: props.align,
     rtl: props.rtl,
     heading,
-    label,
+    // What follows a page break goes on in the same item, below its text.
+    label: index === 0 ? label : null,
     indentPt: props.indentPt,
-    firstLinePt: props.firstLinePt,
+    firstLinePt: index === 0 || label === null ? props.firstLinePt : 0,
     spaceBeforePt: props.spaceBeforePt,
     spaceAfterPt: props.spaceAfterPt,
     background: props.background,

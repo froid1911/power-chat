@@ -1899,6 +1899,32 @@ describe("what Word shows and a simple reader would lose", () => {
     ]);
   });
 
+  it("numbers an item once that goes on after a page break", async () => {
+    const layout = await layoutOf({
+      numbering,
+      body: [
+        para(
+          run("One") + '<w:r><w:br w:type="page"/></w:r>' + run("goes on"),
+          `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>`,
+        ),
+        item(1),
+      ],
+    });
+    expect(
+      layout.pages.map((_, page) =>
+        paragraphs(layout, page).map((each) => [
+          ...[each.label, each.indentPt, each.firstLinePt],
+        ]),
+      ),
+    ).toEqual([
+      [["1.", 36, -18]],
+      [
+        [null, 36, 0],
+        ["2.", 36, -18],
+      ],
+    ]);
+  });
+
   it("writes formulas on one line", async () => {
     const r = (text: string) => `<m:r><m:rPr/><m:t>${text}</m:t></m:r>`;
     const layout = await layoutOf({
