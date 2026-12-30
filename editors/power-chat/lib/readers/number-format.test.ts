@@ -152,3 +152,12 @@ it("keeps parts of a second, and the days that only Excel has", () => {
   expect(shown(59, "d/m/yyyy")).toBe("28/2/1900");
   expect(shown(61, "d/m/yyyy")).toBe("1/3/1900");
 });
+
+it("writes an exponent as the format and the language have it", () => {
+  expect(shown(123456, "0E+0")).toBe("1E+5");
+  expect(shown(123456, undefined, 48)).toBe("1.2E+5");
+  expect(shown(1.5e120, "0.0E+00")).toBe("1.5E+120");
+  expect(shown(0.000012, "0.00E+000")).toBe("1.20E-005");
+  expect(shown(123456, "0.00E+00", 164, "de-DE")).toBe("1,23E+05");
+  expect(shown(-1.5e300, undefined, 0, "de-DE")).toBe("-1,5E+300");
+});

@@ -243,12 +243,14 @@ export function plainNumber(locale?: string): Show {
     maximumFractionDigits: 10,
     useGrouping: false,
   });
+  const point = usualPoint(locale);
   return (value) => {
     const size = Math.abs(value);
     if (size !== 0 && (size >= 1e15 || size < 1e-9))
       return value
         .toExponential(5)
         .replace(/\.?0+e/, "e")
+        .replace(".", point)
         .toUpperCase();
     return usual.format(exact(value));
   };
@@ -294,12 +296,15 @@ function numberShow(tokens: Token[], locale?: string): Show {
     text.match(letters)?.length ?? 0;
   if (power !== undefined) {
     const places = count(decimals, /[0#?]/g);
+    const least = count(power, /[0#?]/g);
+    const point = usualPoint(locale);
     return (value) =>
       around(
         value
           .toExponential(places)
           .toUpperCase()
-          .replace(/([+-])(\d)$/, "$10$2"),
+          .replace(/\d+$/, (digits) => digits.padStart(least, "0"))
+          .replace(".", point),
         at,
       );
   }
