@@ -128,6 +128,9 @@ export function liveKitRecorder(
     async find(egressId) {
       const { items } = await call<{ items?: Item[] }>("ListEgress", {
         egress_id: egressId,
+      }).catch((error: { code?: string }) => {
+        if (error.code !== "not_found") throw error;
+        return { items: [] };
       });
       return items?.[0] ? fileOf(items[0]) : null;
     },
