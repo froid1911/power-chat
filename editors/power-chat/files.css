@@ -22,7 +22,7 @@
   }
 
   /* In a message a file has no frame, so it begins where the words above do. */
-  [data-file-inside] {
+  [data-file-inside] > .pc-code {
     --pc-edge: 0px;
   }
 
@@ -119,7 +119,7 @@
     padding: 0 var(--pc-edge, 16px) 0 4px;
   }
   /* Nothing behind them would match the message, so they go along sideways. */
-  [data-file-inside] .pc-code-numbers {
+  [data-file-inside] > .pc-code .pc-code-numbers {
     position: static;
     background: none;
   }

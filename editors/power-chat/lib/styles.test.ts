@@ -77,3 +77,15 @@ it("ends endless animations for those who asked for less motion", () => {
     [];
   expect(rules).toContain("animation-iteration-count: 1 !important;");
 });
+
+it("has no margin and no fixed line numbers in a message only, not in the large view", () => {
+  const css = readFileSync(new URL("../files.css", COMPONENTS), "utf-8");
+  const rules = [...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].filter(
+    ([, , body]) =>
+      body.includes("--pc-edge: 0px") || body.includes("position: static"),
+  );
+  // In a message the text stands right in the box, and large in a part that zooms.
+  expect(rules).toHaveLength(2);
+  for (const [, selector] of rules)
+    expect(selector).toContain("[data-file-inside] > .pc-code");
+});
