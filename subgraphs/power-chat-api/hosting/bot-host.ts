@@ -40,7 +40,8 @@ import { formerNames } from "../profile-store.js";
 import { clamavConfig } from "../scan.js";
 import type { Whereabouts } from "../spoken/whereabouts.js";
 import type { Talks } from "../talks/talks.js";
-import { NotStored } from "../write-requests.js";
+import { reasonOf } from "../webhook-intake.js";
+import { NotStored, surelyFailed } from "../write-requests.js";
 import type { HookHost } from "./hook-host.js";
 import type { OtherApps } from "./other-apps.js";
 import type { ServerActs } from "./server-acts.js";
@@ -229,35 +230,51 @@ export class BotHost {
         return { id, ref, fileName, mimeType, sizeBytes, width, height };
       },
       post: async ({ replyTo, files, isQuiet = false, ...message }) => {
-        const clients = this.deps.ownWriter.unasked();
-        if (!clients) throw new NotStored("the archive drive isn't ready");
-        // Before a restart it had arrived already.
-        if (await this.deps.finding.findMessage(message.id)) return;
-        const { state, conversation } = await this.deps.servers.loadServer(
-          clients.read,
-          message.serverId,
-        );
-        // Before anyone's page hears of it.
-        if (isQuiet) told().hush(message.id);
-        const { message: stored, posted } =
-          await this.deps.messages.storeMessage(
-            clients,
-            {
-              ...message,
-              reply: replyTo
-                ? await this.deps.whereabouts.findSurely(replyTo.id)
-                : undefined,
-              into: await this.deps.whereabouts.into(message.id),
-              files: files.map(({ ref, ...file }) => ({
-                ...file,
-                file: ref as `attachment://v${number}:${string}`,
-              })),
-              mayBeThere: true,
-            },
-            conversation,
+        let mayBeThere = false;
+        try {
+          const clients = this.deps.ownWriter.unasked();
+          if (!clients) throw new NotStored("the archive drive isn't ready");
+          // Before a restart it had arrived already.
+          if (await this.deps.finding.findMessage(message.id)) return;
+          const { state, conversation } = await this.deps.servers.loadServer(
+            clients.read,
+            message.serverId,
           );
-        if (posted && !isQuiet) {
-          this.deps.telling.notifyOf(stored, { state, conversation });
+          // Before anyone's page hears of it.
+          if (isQuiet) told().hush(message.id);
+          const reply = replyTo
+            ? await this.deps.whereabouts.findSurely(replyTo.id)
+            : undefined;
+          const into = await this.deps.whereabouts.into(message.id);
+          mayBeThere = into.bucketId !== null;
+          const { message: stored, posted } =
+            await this.deps.messages.storeMessage(
+              clients,
+              {
+                ...message,
+                reply,
+                into: {
+                  ...into,
+                  // The last thing before it is written.
+                  note: async (bucketId) => {
+                    await into.note(bucketId);
+                    mayBeThere = true;
+                  },
+                },
+                files: files.map(({ ref, ...file }) => ({
+                  ...file,
+                  file: ref as `attachment://v${number}:${string}`,
+                })),
+                mayBeThere: true,
+              },
+              conversation,
+            );
+          if (posted && !isQuiet) {
+            this.deps.telling.notifyOf(stored, { state, conversation });
+          }
+        } catch (error) {
+          if (mayBeThere || surelyFailed(error)) throw error;
+          throw new NotStored(reasonOf(error), { cause: error });
         }
       },
       edit: async (id, content) => {

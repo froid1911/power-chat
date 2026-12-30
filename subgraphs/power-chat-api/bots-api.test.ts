@@ -24,9 +24,13 @@ import {
   type ServerAttachments,
   setServerAttachments,
 } from "../../processors/message-index/server-attachments.js";
-import { setServerWriter } from "../../processors/message-index/server-writer.js";
+import {
+  serverWriter,
+  setServerWriter,
+} from "../../processors/message-index/server-writer.js";
 import { KeyBox } from "./bot-ai/index.js";
 import { ASSISTANTS, type ChangeCtx } from "./bots/assistants.js";
+import { BOT_MESSAGE } from "./bots/engine.js";
 import { said, SETTINGS } from "./bots/stand-in.js";
 import { standInApps } from "./bots/stand-in-apps.js";
 import type { BotDeps, By } from "./bots/index.js";
@@ -1253,6 +1257,85 @@ describe("standing jobs", () => {
       serverId: team,
       channelId: `${team}-general`,
     });
+  });
+
+  /** Two proposals of the same, where the second one's answer breaks. */
+  async function brokenAt(
+    breakAt: (world: World, isPosting: () => boolean) => void,
+  ) {
+    vi.spyOn(console, "warn").mockReturnValue();
+    const world = await setUp();
+    await world.make();
+    const proposeAt = async (time: string) => {
+      world.world.think = async ({ tools, signal }) => {
+        await tools
+          .find(({ name }) => name === "propose_job")
+          ?.run(
+            {
+              title: "Numbers",
+              task: "Sum up the numbers",
+              when: { kind: "WEEKLY", days: ["FRI"], time },
+              saidWhen: [`every Friday at ${time}`],
+            },
+            signal,
+          );
+        return said("Here is what I would do.");
+      };
+      await world.post(CLEO, `@Fred the numbers, every Friday at ${time}`);
+    };
+    await proposeAt("16:00");
+    const [{ id }] = await listFor(world, CLEO);
+    // It begins with a look whether the answer is there already.
+    let isPosting = false;
+    const findMessage = world.api.findMessage.bind(world.api);
+    Object.defineProperty(world.api, "findMessage", {
+      configurable: true,
+      value: (messageId: string) => {
+        isPosting ||= messageId.startsWith(BOT_MESSAGE);
+        return findMessage(messageId);
+      },
+    });
+    breakAt(world, () => isPosting);
+    await proposeAt("17:00");
+    expect(isPosting).toBe(true);
+    expect(world.messagesIn(`${world.team}-general`)).toHaveLength(3);
+    return { id, jobs: await listFor(world, CLEO) };
+  }
+
+  it.each(["findMessage", "loadServer", "into", "reserveSlot"] as const)(
+    "are taken back when posting breaks before anything is written: %s",
+    async (step) => {
+      const { id, jobs } = await brokenAt(({ api }, isPosting) => {
+        const real = api[step].bind(api) as (...of: unknown[]) => unknown;
+        let isBroken = false;
+        Object.defineProperty(api, step, {
+          value: (...of: unknown[]) => {
+            const done = real(...of);
+            if (isBroken || !isPosting()) return done;
+            isBroken = true;
+            return Promise.reject(new Error("no database"));
+          },
+        });
+      });
+      expect(jobs).toMatchObject([
+        { id, state: "PROPOSED", when: { time: "16:00" } },
+      ]);
+    },
+  );
+
+  it("stay when writing the answer broke, which may still arrive", async () => {
+    const { jobs } = await brokenAt((_, isPosting) => {
+      const writer = serverWriter()!;
+      const execute = writer.execute.bind(writer);
+      vi.spyOn(writer, "execute").mockImplementation((...of) =>
+        isPosting()
+          ? Promise.reject(new Error("Operation aborted"))
+          : execute(...of),
+      );
+    });
+    expect(jobs).toMatchObject([
+      { state: "PROPOSED", when: { time: "17:00" } },
+    ]);
   });
 
   it("aren't there for who doesn't see their channel", async () => {
