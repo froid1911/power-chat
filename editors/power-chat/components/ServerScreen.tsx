@@ -370,7 +370,7 @@ export function ServerScreen({
       messageId: news.messageId,
     });
   };
-  const tellNews = useNews({ api, address, driveId, open: openNews });
+  const tellNews = useNews({ api, address, driveId, active, open: openNews });
   // A message in one that isn't open makes its sound, as a mention does.
   useEffect(() => {
     if (!canTalk) return;

@@ -41,7 +41,7 @@ beforeEach(() => {
 const deps: TellDeps = {
   isInFront: () => w.front,
   isHandheld: () => w.handheld,
-  isLitByCall: () => w.lit,
+  isLeftInCall: () => w.lit,
   fromPage: () => w.allowed,
   canChime: () => w.chimes,
   ask: (_news, inFront) => {
@@ -86,6 +86,17 @@ describe("a message elsewhere in the chat", () => {
     w.answer = false;
     await tell(deps, news(), true);
     expect(did).toEqual(["ask in front"]);
+  });
+
+  it("is left to a push on such a phone with the message sound off", async () => {
+    w.front = w.handheld = w.lit = true;
+    w.chimes = false;
+    await tell(deps, news(), true);
+    await tell(deps, news(), false);
+    // Nor do the other devices wait for a phone that says nothing.
+    w.allowed = null;
+    await tell(deps, news(), false);
+    expect(did).toEqual([]);
   });
 
   it("is told once: not where another page or a push did", async () => {

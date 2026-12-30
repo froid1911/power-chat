@@ -48,12 +48,16 @@ export function useNews(about: {
   /** The signed-in wallet; guests hear of news in the app only. */
   address: string | null;
   driveId: string | null;
+  /** Whether they are using this window. */
+  active: boolean;
   open: (news: News) => void;
 }) {
   const { api, address, driveId } = about;
   const open = useRef(about.open);
+  const active = useRef(about.active);
   useLayoutEffect(() => {
     open.current = about.open;
+    active.current = about.active;
   });
   const deps = useMemo((): TellDeps => {
     /** Any chat's notifications tell of a conversation. */
@@ -69,7 +73,7 @@ export function useNews(about: {
     return {
       isInFront,
       isHandheld,
-      isLitByCall,
+      isLeftInCall: () => !active.current && isLitByCall(),
       canChime,
       fromPage: (news) =>
         address ? pushDevice.fromPage(api, chatOf(news), address) : null,

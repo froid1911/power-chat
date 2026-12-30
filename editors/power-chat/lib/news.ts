@@ -32,10 +32,10 @@ export type TellDeps = {
    */
   isHandheld: () => boolean;
   /**
-   * Whether a call keeps the screen of this phone on. It may lie there with
-   * nobody at it, and shows what is new all the same.
+   * Whether only a call keeps the screen of this phone on: nobody has touched
+   * it for a while, and it shows what is new all the same.
    */
-  isLitByCall: () => boolean;
+  isLeftInCall: () => boolean;
   /** Whether a notification may be put up, and how; else null. */
   fromPage: (news: News) => { hideText: boolean } | null;
   canChime: () => boolean;
@@ -58,6 +58,9 @@ export async function tell(
   isOpen: boolean,
 ): Promise<void> {
   const inFront = deps.isInFront();
+  const isLeft = inFront && deps.isLeftInCall();
+  // Without a sound here nobody would notice: a push tells, as in the dark.
+  if (isLeft && !deps.canChime()) return;
   if (!inFront) {
     if (deps.isHandheld()) return;
     // Unable to say a word, it doesn't keep the other devices waiting.
@@ -65,7 +68,7 @@ export async function tell(
   }
   if (!(await deps.ask(news, inFront))) return;
   // They look at it, if they look at all.
-  if (inFront && isOpen && !deps.isLitByCall()) return;
+  if (inFront && isOpen && !isLeft) return;
   const how = deps.fromPage(news);
   // Asking took a moment: they may have come or gone.
   if (deps.isInFront()) {
