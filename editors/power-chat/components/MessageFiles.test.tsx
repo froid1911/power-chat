@@ -128,3 +128,25 @@ describe("a file whose message is on its way", () => {
     expect(still).toBeDefined();
   });
 });
+
+describe("a sound whose file couldn't be loaded", () => {
+  it("is loaded again when it is pressed again", async () => {
+    const message = messageOf(fileOf("a.mp3", "audio/mpeg"));
+    const { type, props } = draw(MessageFiles, { message }).find(
+      (each) => nameOf(each) === "Player",
+    )!;
+    const player = draw(type, props);
+    const press = async () => {
+      const card = player.find((each) => nameOf(each) === "PlayCard")!;
+      (card.props.onPlay as () => void)();
+      await new Promise((done) => setTimeout(done, 0));
+    };
+    await press();
+    const card = player.find((each) => nameOf(each) === "PlayCard")!;
+    expect(card.props.children).toBe("The file couldn't be loaded.");
+    api.fetchFile.mockResolvedValue(new Blob(["x"]));
+    await press();
+    expect(player.now().map(nameOf)).toEqual(["audio"]);
+    expect(api.fetchFile).toHaveBeenCalledTimes(2);
+  });
+});

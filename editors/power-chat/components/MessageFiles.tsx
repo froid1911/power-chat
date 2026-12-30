@@ -134,11 +134,14 @@ async function displayUrl(
   });
 }
 
-/** The object URL of a file once it should load, with its state. */
+/**
+ * The object URL of a file once it should load, with its state. After an
+ * error, another object as `load` tries again.
+ */
 export function useFile(
   message: ChatMessage,
   file: Attachment,
-  load: boolean,
+  load: boolean | object | undefined,
 ): { url?: string; error?: string; percent?: number } {
   const { api, features } = useChat();
   const { id, ref, fileName, mimeType } = file;
@@ -658,7 +661,7 @@ function VideoFailure({
 
 function Player({ message, file }: { message: ChatMessage; file: Attachment }) {
   const [play, setPlay] = useState<{ wanted: () => boolean }>();
-  const { url, error } = useFile(message, file, !!play);
+  const { url, error } = useFile(message, file, play);
   if (play && url)
     return (
       <audio
