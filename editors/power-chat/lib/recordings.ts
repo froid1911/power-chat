@@ -8,7 +8,11 @@ const NONE: Recordings = { canRecord: false, items: [] };
 const AGAIN_MS = 30_000;
 
 /** Null for a call in a conversation, which can't be recorded. */
-export function useRecordings(channelId: string | null): {
+export function useRecordings(
+  channelId: string | null,
+  /** Whoever is in the call is told in a hidden tab, too. */
+  inCall: boolean,
+): {
   recordings: Recordings;
   refresh: () => void;
 } {
@@ -30,12 +34,17 @@ export function useRecordings(channelId: string | null): {
         .then((value) => live && setState({ of: channelId, value }))
         .catch(() => undefined);
     void load();
-    const timer = setInterval(() => void load(), AGAIN_MS);
+    const again = () => {
+      if (inCall || !document.hidden) void load();
+    };
+    const timer = setInterval(again, AGAIN_MS);
+    document.addEventListener("visibilitychange", again);
     return () => {
       live = false;
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", again);
     };
-  }, [api, serverId, channelId, me.id, on, round]);
+  }, [api, serverId, channelId, me.id, on, round, inCall]);
   useChatEvents((event) => {
     if (event.kind === "RECORDING" && event.channelId === channelId) refresh();
   });

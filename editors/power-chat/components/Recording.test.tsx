@@ -52,6 +52,7 @@ vi.mock("../lib/profiles.js", async (real) => ({
 }));
 
 const { Transcript } = await import("./Recording.js");
+const { useRecordings } = await import("../lib/recordings.js");
 
 const drawn = <T,>(draw: () => T): T => {
   hooks.at = 0;
@@ -65,6 +66,33 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it("asks for the list in a hidden tab only during the call, and at once when it is seen", async () => {
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  vi.stubGlobal("document", page);
+  const { recordings } = chat.api;
+  recordings.mockResolvedValue({ canRecord: true, items: [] });
+  const show = (inCall: boolean) => drawn(() => useRecordings("room", inCall));
+  const turnTo = (hidden: boolean) => {
+    page.hidden = hidden;
+    page.dispatchEvent(new Event("visibilitychange"));
+  };
+  const asked = async (ms: number) => {
+    recordings.mockClear();
+    await vi.advanceTimersByTimeAsync(ms);
+    return recordings.mock.calls.length;
+  };
+  show(false);
+  expect(recordings).toHaveBeenCalledTimes(1);
+  expect(await asked(90_000)).toBe(3);
+  turnTo(true);
+  expect(await asked(600_000)).toBe(0);
+  turnTo(false);
+  expect(recordings).toHaveBeenCalledTimes(1);
+  show(true);
+  turnTo(true);
+  expect(await asked(90_000)).toBe(3);
 });
 
 type Drawn = ReactElement<{ children?: ReactNode; onClick?: () => void }>;

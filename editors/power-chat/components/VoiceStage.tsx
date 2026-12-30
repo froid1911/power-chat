@@ -386,7 +386,12 @@ export function VoiceStage({
   inTalk?: InTalk;
 }) {
   const { api, serverId } = useChat();
-  const { recordings, refresh } = useRecordings(inTalk ? null : channel.id);
+  const phase = call?.phase ?? "idle";
+  const joined = phase === "connected" || phase === "reconnecting";
+  const { recordings, refresh } = useRecordings(
+    inTalk ? null : channel.id,
+    joined,
+  );
   const [listed, setListed] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
   const { mirror, joinMic, layout, tiles: most } = useVoiceOptions();
@@ -428,8 +433,6 @@ export function VoiceStage({
   const people = presence.filter((p) => p.voiceChannelId === channel.id);
   const [reacting, setReacting] = useState(false);
   const reactButton = useRef<HTMLDivElement>(null);
-  const phase = call?.phase ?? "idle";
-  const joined = phase === "connected" || phase === "reconnecting";
   const [picked, setPicked] = useState<string | null>(null);
   // Agreed before, and back in the call: without its microphone ready, the
   // recording would miss the first words.
