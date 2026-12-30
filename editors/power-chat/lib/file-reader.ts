@@ -191,7 +191,9 @@ const reader = createFileReader(
 );
 
 /** Why a file isn't shown, where another try would come to the same. */
-export class Hopeless extends Error {}
+export class Hopeless extends Error {
+  override name = "Hopeless";
+}
 
 type Options = Parameters<(typeof reader)["ask"]>[1];
 

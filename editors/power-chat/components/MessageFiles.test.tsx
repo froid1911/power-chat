@@ -36,7 +36,7 @@ vi.stubGlobal(
   },
 );
 
-const { GifEmbed, MessageFiles } = await import("./MessageFiles.js");
+const { GifEmbed, MessageFiles, useFile } = await import("./MessageFiles.js");
 const { hasFile, seedFileUrl } = await import("../lib/files.js");
 
 let count = 0;
@@ -95,6 +95,28 @@ describe("a picture whose file can't be loaded", () => {
     api.fetchFile.mockResolvedValue(new Blob(["x"]));
     expect(await picture.pass()).toContain("img");
   });
+});
+
+it("says why a drawing isn't shown that is too much for a tab", async () => {
+  const uses = (id: number) => `<use href="#g${id}"/>`.repeat(10);
+  const groups = Array.from(
+    { length: 8 },
+    (_, i) => `<g id="g${i + 1}">${uses(i)}</g>`,
+  );
+  api.fetchFile.mockResolvedValue(
+    new Blob([`<svg><path id="g0"/>${groups.join("")}</svg>`]),
+  );
+  const file = fileOf("a.svg", "image/svg+xml");
+  const message = messageOf(file);
+  const Shown = () => <p>{useFile(message, file, true).error}</p>;
+  const view = draw(Shown, {});
+  await vi.waitFor(
+    () =>
+      expect(view.now()[0].props.children).toBe(
+        "There is too much in this drawing to show it here. Download it instead.",
+      ),
+    { timeout: 20_000 },
+  );
 });
 
 describe("a file whose message is on its way", () => {

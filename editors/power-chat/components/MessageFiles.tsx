@@ -176,8 +176,9 @@ export function useFile(
       .then((url) => !controller.signal.aborted && setState({ of, url }))
       .catch((e: Error) => {
         // Without a connection, a browser has only its own words for it.
+        // By its name, as the reader isn't loaded for other files.
         const error =
-          e instanceof ChatApiError
+          e instanceof ChatApiError || e.name === "Hopeless"
             ? e.message
             : "The file couldn't be loaded.";
         if (!controller.signal.aborted) setState({ of, error });
