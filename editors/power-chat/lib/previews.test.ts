@@ -437,8 +437,8 @@ describe("closing a preview", () => {
     previews.follow("1");
     await soon();
     expect(shown()).toEqual([A, B]);
-    // It is as they wanted it: there is nothing to say.
-    expect(note()).toBeNull();
+    // The close may have arrived all the same, so Undo can be tried again.
+    expect(note()).toEqual({ link: A, state: "failed", offers: "undo" });
     // Also when another one was closed since, which has the note then.
     previews.close("1", A);
     previews.follow("1");
@@ -446,6 +446,41 @@ describe("closing a preview", () => {
     await soon();
     expect(shown()).toEqual([A, B]);
     expect(note()).toEqual({ link: B, state: "failed", offers: "retry" });
+  });
+
+  it("asks what holds when a close and its quick Undo both seemed to fail", async () => {
+    const { server, change, previews, shown, note } = await setUp();
+    const lost = () => Promise.reject(new Error("no answer"));
+    // The close arrives and only its answer is lost. The Undo never arrives.
+    change.mockImplementationOnce((_id, link) => {
+      server.closed.add(link);
+      return lost();
+    });
+    change.mockImplementationOnce(lost);
+    previews.close("1", A);
+    previews.follow("1");
+    await soon();
+    expect(shown()).toEqual([B]);
+    expect(note()).toEqual({ link: A, state: "failed", offers: "undo" });
+    previews.follow("1");
+    await soon();
+    expect(shown()).toEqual([A, B]);
+    expect(server.closed.size).toBe(0);
+    expect(note()).toBeNull();
+    // Neither arrives: it shows as they wanted it, with nothing to say.
+    change.mockImplementationOnce(lost).mockImplementationOnce(lost);
+    previews.close("1", A);
+    previews.follow("1");
+    await soon();
+    expect(shown()).toEqual([A, B]);
+    expect(note()).toBeNull();
+    // Nor is there after a close that the server refused: it did nothing.
+    server.refuses = { code: "TOO_MANY_PREVIEWS", message: "Too many." };
+    previews.close("1", A);
+    previews.follow("1");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown()).toEqual([A, B]);
+    expect(note()).toBeNull();
   });
 
   it("is sent in the order of the clicks, a quick Undo after its close", async () => {

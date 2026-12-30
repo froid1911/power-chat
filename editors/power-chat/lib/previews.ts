@@ -86,6 +86,8 @@ type Local = {
   doneAt: number | null;
   /** What held for the link before, which holds again if this fails. */
   before: Local | undefined;
+  /** A close before it failed here, but may have reached the server. */
+  mayBeClosed?: boolean;
 };
 
 type Entry = {
@@ -360,14 +362,21 @@ export function createPreviews(
       }
       // One that came after it goes back to what held before both.
       for (let one = entry.local.get(link); one; one = one.before) {
-        if (one.before === mine) one.before = mine.before;
+        if (one.before !== mine) continue;
+        one.before = mine.before;
+        one.mayBeClosed = mine.closed
+          ? to.state === "failed"
+          : mine.mayBeClosed;
       }
       settle(entry);
       // An earlier one that fails leaves a later one its note, and its Undo.
       if (entry.last === mine) {
         const isShown = entry.shown.some((shown) => shown.link === link);
-        note(entry, !mine.closed && isShown ? null : to);
+        const isFine = !mine.closed && isShown && !mine.mayBeClosed;
+        note(entry, isFine ? null : to);
       }
+      // Only the server knows. If it is closed there, the note has its Undo.
+      if (mine.mayBeClosed) refresh(id, entry);
       tell();
     };
     const before = entry.chain;
