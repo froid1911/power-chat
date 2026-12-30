@@ -66,6 +66,14 @@ const panel = (query: string, contents: string[], total: number) => {
   );
 };
 
+it("says so where the list ends before all that was found", () => {
+  const cut = panel("tea", ["tea", "more tea"], 57);
+  expect(cut).toContain("57 messages, found");
+  expect(cut).toContain("Only the newest 2 are shown.");
+  expect(panel("tea", ["tea", "more tea"], 2)).not.toContain("Only the newest");
+  expect(panel("tea", [], 0)).not.toContain("Only the newest");
+});
+
 it("marks what was found, not the same letters inside other words", () => {
   const marked = (query: string, content: string) =>
     [...panel(query, [content], 1).matchAll(/<mark[^>]*>([^<]*)<\/mark>/g)].map(

@@ -147,6 +147,14 @@ export function SearchPanel({
             </button>
           );
         })}
+        {result &&
+          result.messages.length > 0 &&
+          result.messages.length < result.total && (
+            <p className="px-1 py-2 text-[14px] text-[var(--pc-text-2)]">
+              {`Only the newest ${result.messages.length} are shown. Add words, or `}
+              <code>from:name</code>, to find older ones.
+            </p>
+          )}
       </div>
     </aside>
   );
