@@ -62,7 +62,7 @@ type Pending = {
   /** Being added right now. */
   isTaken?: boolean;
   until: number;
-  /** When it last called to hear whether it is allowed. */
+  /** When it last called to hear whether it is allowed; null once it ended. */
   seenAt: number | null;
   wake: Set<() => void>;
 };
@@ -442,6 +442,11 @@ export class Computers {
     signal?: AbortSignal,
   ): Promise<{ allowed: boolean; do: Order[] }> {
     const { row, pending } = await this.known(header);
+    if (pending && body.leaving === true) {
+      // It ends before the yes, and nobody waits for the answer to this.
+      pending.seenAt = null;
+      return { allowed: false, do: [] };
+    }
     if (pending) return this.untilAllowed(header, pending, signal);
     await this.assertMayLend(row);
     const line = this.lineOf(row.id);

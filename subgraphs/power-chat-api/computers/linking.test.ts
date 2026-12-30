@@ -99,6 +99,27 @@ describe("linking a computer", () => {
     expect(kept).not.toContain(who.split(".")[1]);
   });
 
+  it("is off when its program ended before the yes in the app", async () => {
+    const w = await withComputers();
+    const { code } = await w.bots.linkComputer(w.by("ann"), await w.make());
+    const { id, who } = await w.claim(code);
+    await w.call("computers/join", {}, who);
+    const waiting = { offers: [PLAN], working: [] };
+    await w.call("computers/wait", waiting, who);
+    // Nobody waits for the answer to this, so it isn't held.
+    w.bots.computers.times.hold = 60_000;
+    const { body } = await w.call(
+      "computers/wait",
+      { ...waiting, leaving: true },
+      who,
+    );
+    expect(body).toEqual({ allowed: false, do: [] });
+    const { computers } = w.bots;
+    expect(await computers.allow(w.by("ann"), id, true)).toMatchObject({
+      ...{ id, isWaiting: false, isOn: false },
+    });
+  });
+
   it("is only for the person whose code it was", async () => {
     const w = await withComputers();
     const botId = await w.make();
