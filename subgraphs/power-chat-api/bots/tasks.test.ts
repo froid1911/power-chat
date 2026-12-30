@@ -16,6 +16,7 @@ import {
   tasksWhere,
 } from "./task-store.js";
 import { cardOf, inWords, plainLine, replanned, ticked } from "./task-words.js";
+import { Tasks } from "./tasks.js";
 
 type World = Awaited<ReturnType<typeof standIn>>;
 /** A tool with its arguments, the last words, or something that happens. */
@@ -834,6 +835,30 @@ describe("a question to a person", () => {
       const { ask_id } = task;
       expect(ask_id).toBeNull();
     }
+  });
+
+  it("keeps an answer that the look after all tasks saw first", async () => {
+    const wait = gate();
+    const w = await begun([START_TASK, ASK, wait.move, "In euros."]);
+    await w.bots.settled();
+    const task = await w.task();
+    const { goesOn } = Tasks.prototype;
+    const spy = vi
+      .spyOn(Tasks.prototype, "goesOn")
+      .mockImplementationOnce(async function (this: Tasks, ...of) {
+        await w.bots.tend();
+        return goesOn.apply(this, of);
+      });
+    const askId = task.ask_id ?? "";
+    const given = { option: 0, text: null };
+    const isTaken = await w.bots.answerAsk(task, cleo, w.state(), askId, given);
+    spy.mockRestore();
+    expect(isTaken).toBe(true);
+    expect(await w.entries("ANSWERED")).toMatchObject([{ text: "Euros" }]);
+    wait.open();
+    await w.bots.settled();
+    expect(w.ai.heard.join()).toContain('"answerTo":"Euros or pounds?"');
+    expect(w.posts.at(-1)?.content).toBe("In euros.");
   });
 
   it("isn't answered once it was stopped, and leaves no answer behind", async () => {

@@ -281,10 +281,15 @@ export class Tasks {
       return false;
     }
     const row = await this.goesOn(task.id, askId);
-    // It was stopped, or nobody waits any more.
-    if (!row) await dropEntry(db, id);
-    else this.engine.wake(row);
-    return row !== undefined;
+    if (row) {
+      this.engine.wake(row);
+      return true;
+    }
+    // The look after all tasks can have gone on with this very answer already.
+    const now = await taskById(db, task.id);
+    if (now && isOpen(now)) return true;
+    await dropEntry(db, id);
+    return false;
   }
 
   /**
