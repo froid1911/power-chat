@@ -63,7 +63,12 @@ const FOR_OTHER_THINGS =
 
 const HOUR = 3_600_000;
 
-type Lists = Map<string, { until: number; models: Promise<BotModel[]> }>;
+/** For what is missing in a list nobody waits longer than this. */
+const PATIENCE_MS = 2_000;
+
+/** After `again` it is asked for once more, and after `until` it is gone. */
+type Known = { again: number; until: number; models: Promise<BotModel[]> };
+type Lists = Map<string, Known>;
 /** One for each way to fetch, so that tests don't share theirs. */
 const kept = new WeakMap<typeof fetch, Lists>();
 
@@ -86,16 +91,32 @@ export function listModels(
     if (Date.now() >= until) mine.delete(other);
   }
   const known = mine.get(whose);
-  if (known) return known.models;
-  const models = load(provider, key, request).then((list) => {
-    if (!list.isWhole) fresh.until = Date.now() + SOON;
+  if (known && Date.now() < known.again) return known.models;
+  const coming = load(provider, key, request).then((list) => {
+    if (!list.isWhole) fresh.again = Date.now() + SOON;
+    fresh.models = Promise.resolve(list.models);
     return list.models;
   });
-  const fresh = { until: Date.now() + HOUR, models };
+  const until = Date.now() + HOUR;
+  const models = known ? soonOr(coming, known.models) : coming;
+  const fresh: Known = { again: until, until, models };
   mine.set(whose, fresh);
   // A failure isn't kept.
-  models.catch(() => mine.delete(whose));
+  coming.catch(() => mine.delete(whose));
   return models;
+}
+
+/** What comes, or what there was if that takes too long. */
+async function soonOr<T>(coming: Promise<T>, before: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(before), PATIENCE_MS);
+  });
+  try {
+    return await Promise.race([coming, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Not whole: something about the models couldn't be looked up. */

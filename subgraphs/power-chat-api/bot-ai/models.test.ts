@@ -166,6 +166,27 @@ describe("OpenRouter's models", () => {
     await first();
     expect(asked).toHaveLength(3);
   });
+
+  it("nobody waits long for the part that is missing", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    let answer: (response: Response) => void = () => undefined;
+    const all: Answers = { [MODELS]: answers[MODELS] };
+    const { fetch } = web(all);
+    await listModels("OPENROUTER", null, fetch);
+    vi.advanceTimersByTime(60_000);
+    all[ZDR] = () =>
+      new Promise<Response>((resolve) => (answer = resolve)) as never;
+    let models: Awaited<ReturnType<typeof listModels>> = [];
+    void listModels("OPENROUTER", null, fetch).then((list) => (models = list));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(models).toHaveLength(7);
+    expect(models[0].keepsNothing).toBeNull();
+    // What comes later is there for the next one who looks.
+    answer(answers[ZDR]());
+    await vi.advanceTimersByTimeAsync(0);
+    models = await listModels("OPENROUTER", null, fetch);
+    expect(models[0].keepsNothing).toBe(true);
+  });
 });
 
 describe("a service's own models", () => {
