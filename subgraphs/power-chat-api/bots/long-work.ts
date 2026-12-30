@@ -25,6 +25,8 @@ import {
   markTaken,
   type NewEntry,
   putEntry,
+  type TaskEntryRow,
+  taskById,
   tasksWhere,
   tasksWithOldCard,
 } from "./task-store.js";
@@ -269,6 +271,8 @@ export class LongWork {
     job: Job,
     entry: Pick<NewEntry, "id" | "kind" | "text"> & Partial<NewEntry>,
     change: Parameters<Tasks["change"]>[1] = {},
+    /** What it takes the place of. */
+    earlier?: TaskEntryRow,
   ): Promise<BotTaskRow> {
     const db = await this.deps.db();
     const row = this.tasks.entry(taskIn(job), authorOf(job), entry);
@@ -277,7 +281,10 @@ export class LongWork {
     try {
       return await this.change(job, change);
     } catch (error) {
-      await dropEntry(db, row.id);
+      // The room can be gone, too, and then nothing goes back into it.
+      if (earlier && (await taskById(db, row.task_id))) {
+        await putEntry(db, earlier);
+      } else await dropEntry(db, row.id);
       throw error;
     }
   }
@@ -386,17 +393,19 @@ export class LongWork {
     if (at === null) {
       throw new Error(`A task has at most ${MOST_FILES} files`);
     }
+    const earlier = before.at(at);
     const entryId =
-      before.at(at)?.id ?? digest("file", id, file.fileName.toLowerCase());
+      earlier?.id ?? digest("file", id, file.fileName.toLowerCase());
     const stored = await this.deps.store(placeId, file);
     const { width = null, height = null } = stored;
     const attachment: AttachmentDto = { ...stored, width, height };
-    await this.enter(job, {
+    const entry = {
       id: entryId,
       kind: "FILE",
       text: stored.fileName,
       file: JSON.stringify(attachment),
-    });
+    } as const;
+    await this.enter(job, entry, {}, earlier);
   }
 
   async filesOf(taskId: string): Promise<AttachmentDto[]> {

@@ -393,6 +393,34 @@ describe("a task", () => {
     expect(files.map(({ fileName }) => fileName)).toEqual(["a.csv", "b.csv"]);
   });
 
+  it("keeps the earlier file when it ends while a newer one is stored", async () => {
+    const all = await standIn();
+    const id = await all.make();
+    plays(all, [
+      START_TASK,
+      ["make_file", { fileName: "prices.csv", content: "a,b\n1,2" }],
+      ["make_file", { fileName: "Prices.csv", content: "a,b\n3,4" }],
+    ]);
+    const { store } = all.deps;
+    all.deps.store = async (...of) => {
+      const file = await store(...of);
+      if (all.stored.length === 2) {
+        const [{ id: taskId }] = await tasksWhere(all.db, { botId: id });
+        await all.bots.stopRun(all.by("cleo"), taskId);
+      }
+      return file;
+    };
+    await all.ask("general-id", "cleo", "@Fred compare the offers");
+    const [task] = await tasksWhere(all.db, { botId: id });
+    expect(task.state).toBe("STOPPED");
+    expect(all.stored).toHaveLength(2);
+    const kept = (await entriesOf(all.db, task.id)).filter(
+      ({ kind }) => kind === "FILE",
+    );
+    expect(kept).toMatchObject([{ text: "prices.csv" }]);
+    expect(kept[0].file).toContain('"stored-1"');
+  });
+
   it("has a chart in the notes that name it, and in its answer", async () => {
     const w = await begun([
       START_TASK,
