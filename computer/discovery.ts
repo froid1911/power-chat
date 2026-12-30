@@ -267,7 +267,14 @@ function inStudio(listed: Json[], models: Model[]): Model[] {
 export async function findModels(): Promise<Found[]> {
   const ports = new Set([...(await listeningPorts()), ...USUAL_PORTS]);
   const found = await Promise.all(
-    [...ports].map((port) => lookAt(`http://127.0.0.1:${port}`)),
+    [...ports].map(async (port) => {
+      // Some listen only on the IPv6 one. Both at once: one that hangs is slow.
+      const [one, other] = await Promise.all([
+        lookAt(`http://127.0.0.1:${port}`),
+        lookAt(`http://[::1]:${port}`),
+      ]);
+      return one && one.models.length > 0 ? one : other;
+    }),
   );
   return found
     .flatMap((one) => (one && one.models.length > 0 ? [one] : []))

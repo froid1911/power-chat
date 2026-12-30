@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "7176ef99e2f035eef1908064de11d3dd1953d66e981445601c783c7a91f3e707";
+  "d14728a2ee3ef9596cc21327d37caf7050f26bd0a36a2b8130771d7d202e6306";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -1330,7 +1330,13 @@ function inStudio(listed, models) {
 }
 async function findModels() {
   const ports = new Set([...await listeningPorts(), ...USUAL_PORTS]);
-  const found = await Promise.all([...ports].map((port) => lookAt(\`http://127.0.0.1:\${port}\`)));
+  const found = await Promise.all([...ports].map(async (port) => {
+    const [one, other] = await Promise.all([
+      lookAt(\`http://127.0.0.1:\${port}\`),
+      lookAt(\`http://[::1]:\${port}\`)
+    ]);
+    return one && one.models.length > 0 ? one : other;
+  }));
   return found.flatMap((one) => one && one.models.length > 0 ? [one] : []).sort((a, b) => portOf(a.address) - portOf(b.address));
 }
 

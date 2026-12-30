@@ -11,7 +11,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { modelAddress, powerChatAddress } from "./address.js";
 import { chatGptBody, localBody, partNamed } from "./bodies.js";
-import { portsInLsof, portsInNetstat, portsInProc } from "./discovery.js";
+import {
+  findModels,
+  portsInLsof,
+  portsInNetstat,
+  portsInProc,
+} from "./discovery.js";
 import { checkIdToken } from "./id-token.js";
 import type { Json } from "./json.js";
 import { NoConnection, Refused } from "./server.js";
@@ -318,6 +323,22 @@ describe("who listens on this computer", () => {
       ),
     ).toEqual([11434, 1234]);
   });
+});
+
+it("finds a model server that listens only on this computer's IPv6 address", async () => {
+  vi.stubGlobal("fetch", (address: string) => {
+    const { origin, pathname } = new URL(address);
+    return origin === "http://[::1]:11434" && pathname === "/v1/models"
+      ? Promise.resolve(Response.json({ data: [{ id: "llama3.3" }] }))
+      : Promise.reject(new TypeError("nobody there"));
+  });
+  try {
+    expect(await findModels()).toMatchObject([
+      { address: "http://[::1]:11434/v1", models: [{ id: "llama3.3" }] },
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 describe("what is kept", () => {
