@@ -747,8 +747,14 @@ function textIn(
       }
     }
     if (bullet) {
-      const by = share(child("buSzPct", "buSzTx", "buSzPts")?.attributes.val);
-      bullet.size = round(size * Math.min(4, Math.max(0.25, by ?? 1)));
+      const said = child("buSzPct", "buSzTx", "buSzPts");
+      const points =
+        said?.name === "buSzPts" ? number(said.attributes.val) : undefined;
+      const own =
+        points === undefined
+          ? size * (share(said?.attributes.val) ?? 1)
+          : unit((points / 100) * EMU_IN_POINT * shrunk);
+      bullet.size = round(Math.min(size * 4, Math.max(size * 0.25, own)));
       bullet.colour =
         colourIn(child("buClr", "buClrTx"), setting) ?? first?.colour ?? null;
     }

@@ -145,6 +145,31 @@ describe("slides", () => {
     expect(text?.paragraphs[0]).toMatchObject({ left: 4, first: -4 });
   });
 
+  it("size a bullet in points or as a share of the text", async () => {
+    const item = (size: string, sign = '<a:buChar char="•"/>') =>
+      `<a:p><a:pPr>${size}${sign}</a:pPr><a:r><a:rPr sz="2000"/><a:t>Item</a:t></a:r></a:p>`;
+    const sizes = async (body: string) =>
+      only(
+        await shapesOf(
+          shape({
+            look: HERE,
+            body,
+            text: [
+              item('<a:buSzPts val="2000"/>'),
+              item('<a:buSzPts val="1000"/>', '<a:buAutoNum type="romanUc"/>'),
+              item('<a:buSzPts val="400000"/>'),
+              item("<a:buSzPts/>"),
+              item('<a:buSzPct val="50000"/>'),
+              item('<a:buSzPct val="50%"/>'),
+              item("<a:buSzTx/>"),
+              item(""),
+            ].join(""),
+          }),
+        ),
+      ).text?.paragraphs.map(({ bullet, size }) => bullet!.size / size);
+    expect(await sizes("")).toEqual([1, 0.5, 4, 1, 0.5, 0.5, 1, 1]);
+  });
+
   it("mix colours as PowerPoint does", async () => {
     const filled = async (colour: string) =>
       only(
