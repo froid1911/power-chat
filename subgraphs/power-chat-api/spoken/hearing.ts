@@ -425,7 +425,7 @@ export class Hearing {
     try {
       const db = await this.deps.db();
       const now = this.deps.now();
-      await forgetOldSpoken(db, now);
+      for (const id of await forgetOldSpoken(db, now)) this.open.delete(id);
       const lately = await spokenSince(db, this.at(now - TOO_LATE_MS));
       const kept = new Set([...lately, ...this.open.keys()]);
       for (const id of this.noted) if (!kept.has(id)) this.noted.delete(id);

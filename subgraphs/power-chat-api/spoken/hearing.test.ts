@@ -290,4 +290,17 @@ describe("what was noted", () => {
     await t.hearing().tidy();
     expect(await t.state()).toBeUndefined();
   });
+
+  it("isn't kept in mind once it is forgotten", async () => {
+    const t = await table();
+    await t.note(t.message());
+    const { open, noted } = t.hearing() as unknown as {
+      open: Map<string, number>;
+      noted: Set<string>;
+    };
+    expect([open.size, noted.size]).toEqual([1, 1]);
+    t.pass(9 * 24 * 60 * A_MINUTE);
+    await t.hearing().tidy();
+    expect([open.size, noted.size]).toEqual([0, 0]);
+  });
 });

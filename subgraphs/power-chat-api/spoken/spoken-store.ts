@@ -230,9 +230,14 @@ export async function bucketsNoted(
   return found;
 }
 
-export async function forgetOldSpoken(db: Db, now: number): Promise<void> {
+/** Returns the messages whose notes went. */
+export async function forgetOldSpoken(db: Db, now: number): Promise<string[]> {
   const before = new Date(now - KEEP_MS).toISOString();
-  await db.deleteFrom("spoken").where("at", "<", before).execute();
+  const old = await db
+    .deleteFrom("spoken")
+    .where("at", "<", before)
+    .returning("message_id")
+    .execute();
   await db
     .deleteFrom("spoken_to")
     .where("message_id", "not in", (eb) =>
@@ -240,4 +245,5 @@ export async function forgetOldSpoken(db: Db, now: number): Promise<void> {
     )
     .execute();
   await db.deleteFrom("written_to").where("at", "<", before).execute();
+  return old.map((row) => row.message_id);
 }
