@@ -41,7 +41,7 @@ describe("a name that differs from another only by case", () => {
 
 it("is refused when nobody can see it", () => {
   const state = people("Ada");
-  for (const name of ["\u200b", "\u200c \u2060", "\u3164"])
+  for (const name of ["\u200b", "\u200c \u2060", "\u3164", "\u2800"])
     expect(nameRefusal(state, "guest-9", name)).toContain("can't be seen");
   for (const name of ["🦊", "❤️", "…", "你好", "नी"])
     expect(nameRefusal(state, "guest-9", name)).toBeUndefined();

@@ -59,6 +59,10 @@ const ADDRESS_LIKE =
 const MARK = /\s*\((?:[0-9a-f]{2}){2,20}\)$/i;
 const MARKS = /(?:\s*\((?:[0-9a-f]{2}){2,20}\))+$/i;
 
+/** Whether a name has nothing in it that people can see. */
+export const isInvisible = (name: string): boolean =>
+  /^[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\s\u2800]*$/u.test(name);
+
 function tidy(raw: string | null | undefined): string | null {
   const name = (raw ?? "")
     .replace(/\s+/g, " ")
@@ -71,7 +75,7 @@ function tidy(raw: string | null | undefined): string | null {
     .trim()
     // Again: the cut, or the mark before it, may have left one at the end.
     .replace(MARKS, "");
-  if (!name || ADDRESS_LIKE.test(name)) return null;
+  if (isInvisible(name) || ADDRESS_LIKE.test(name)) return null;
   return RESERVED_NAME_KEYS.has(nameKey(name)) ? null : name;
 }
 

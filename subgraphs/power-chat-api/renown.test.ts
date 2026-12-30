@@ -48,6 +48,7 @@ describe("the name someone has at Renown", () => {
   it.each([
     {},
     { username: "" },
+    { displayName: "\u3164" },
     { username: "0x2BbE...3aC6" },
     { username: "0x2BbE…3aC6" },
     { displayName: FRANK },

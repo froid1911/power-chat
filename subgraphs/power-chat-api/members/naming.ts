@@ -7,6 +7,7 @@ import {
 } from "../../../document-models/chat-server/v2/names.js";
 import { isBotMember } from "../bots/author.js";
 import type { ServerState } from "../permissions.js";
+import { isInvisible } from "../renown.js";
 
 /** A member's id as people can check it: a short wallet address, "a bot" or "a guest". */
 export function shortMemberId(id: string): string {
@@ -29,9 +30,7 @@ export function nameRefusal(
   own = state.members.find(({ id }) => id === memberId)?.name,
 ): string | undefined {
   if (!name) return undefined;
-  if (!/[^\p{C}\p{Default_Ignorable_Code_Point}\s]/u.test(name)) {
-    return "This name can't be seen. Pick another name.";
-  }
+  if (isInvisible(name)) return "This name can't be seen. Pick another name.";
   if (RESERVED_NAME_KEYS.has(nameKey(name))) {
     return `“${name}” is reserved for @mentions. Pick another name.`;
   }
