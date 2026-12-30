@@ -182,3 +182,12 @@ it("goes without where the Switchboard refuses, and keeps no refusal", async () 
   expect(await placeFound(NOTE)).toEqual({ nodeSlug: `n1` });
   expect(requests).toHaveLength(2);
 });
+
+it("speaks of an app without a name in the middle of a sentence", async () => {
+  page.drives = [driveWith()];
+  const { bringSource } = await load();
+  const wait = vi.fn();
+  void bringSource(NOTE, URL_OF_IT, null, wait);
+  await vi.advanceTimersByTimeAsync(600);
+  expect(wait.mock.calls).toEqual([["Getting it from this app…"]]);
+});

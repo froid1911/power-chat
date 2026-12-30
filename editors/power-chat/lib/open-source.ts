@@ -251,15 +251,17 @@ function hasNoDocument({ driveId, documentId, at }: Source): boolean {
 export async function bringSource(
   source: Source,
   url: string,
-  app: string,
+  /** Null where its name isn't known. */
+  name: string | null,
   /** It takes a moment: whoever waits is told. */
   onWait: (text: string) => void,
 ): Promise<{ problem: string | null } | null> {
   const { driveId } = source;
+  const app = name ?? "This app";
   if (isHere(driveId)) {
     if (hasNoDocument(source)) return null;
     const slow = setTimeout(
-      () => onWait(`Getting it from ${app}…`),
+      () => onWait(`Getting it from ${name ?? "this app"}…`),
       TELL_AFTER_MS,
     );
     // A drive that isn't open is asked for news only now and then.

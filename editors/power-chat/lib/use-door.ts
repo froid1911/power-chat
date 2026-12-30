@@ -34,11 +34,10 @@ export function useDoor(
       open: async (source: Source, app: string | null) => {
         const nth = ++clicks.current;
         const from = way.get();
-        const name = app ?? "This app";
         const refused = await bringSource(
           source,
           driveUrl(source.driveId),
-          name,
+          app,
           (text) => toast(text, true),
         );
         if (refused?.problem) toast(refused.problem);
