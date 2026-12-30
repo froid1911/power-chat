@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type CallTile,
+  cornerAfter,
+  cornerAt,
+  CORNERS,
+  coveredBy,
   EVERYONE,
+  FIRST_PAIR_VIEW,
   follow,
   type Layout,
   layoutAfter,
@@ -9,9 +14,14 @@ import {
   pickAfter,
   NO_SPEAKERS,
   pageOf,
+  pairOf,
+  type PairView,
   placesOf,
+  placesOfPair,
   planOf,
+  showsWhole,
   type Size,
+  smallPicture,
   tileCounts,
   tileGrid,
   watchSpeakers,
@@ -360,4 +370,114 @@ it("picks the tile that is pressed, and lets go of it first", () => {
   // Large by the layout, not by a pick.
   expect(pickAfter(null, { id: "p2", large: true })).toBe(EVERYONE);
   expect(pickAfter(EVERYONE, { id: "p2", large: false })).toBe("p2");
+});
+
+describe("two people who see each other", () => {
+  it("are only two people with their cameras on, in Auto", () => {
+    const pair = pairOf(people(2), "auto");
+    expect(pair?.mine.id).toBe("p1");
+    expect(pair?.theirs.id).toBe("p2");
+    for (const layout of ["tiled", "spotlight", "sidebar"] as const)
+      expect(pairOf(people(2), layout)).toBeNull();
+    const [me, other] = people(2);
+    for (const others of [
+      [me],
+      [...people(3)],
+      [me, { ...other, video: false }],
+      [{ ...me, video: false }, other],
+      [me, { ...other, waiting: true }],
+      [screenOf(2), me, other],
+      // The same person twice, or a call one only looks at.
+      [other, person(3)],
+    ])
+      expect(pairOf(others, "auto")).toBeNull();
+  });
+
+  const places = (
+    view: Partial<PairView>,
+    size = WIDE,
+    covered?: { top: number; bottom: number },
+  ) => placesOfPair(people(2), { ...FIRST_PAIR_VIEW, ...view }, size, covered);
+
+  it("show the other one on all of the stage, and oneself small over them", () => {
+    for (const size of [WIDE, TALL]) {
+      const [mine, theirs] = places({}, size);
+      expect(theirs).toMatchObject({ large: true, left: 0, top: 0, ...size });
+      expect(mine.large).toBe(false);
+      expect(mine.width * mine.height).toBeLessThan(
+        (size.width * size.height) / 8,
+      );
+      expect(mine.left + mine.width).toBe(size.width - 12);
+      expect(mine.top + mine.height).toBe(size.height - 12);
+    }
+  });
+
+  it("have an upright small picture on a phone, and a wide one on a computer", () => {
+    const phone = smallPicture(TALL);
+    expect(phone.height).toBeGreaterThan(phone.width);
+    const computer = smallPicture(WIDE);
+    expect(computer.width).toBeGreaterThan(computer.height);
+  });
+
+  it("change places, and stay in their order so that no picture goes black", () => {
+    const [mine, theirs] = places({ swapped: true });
+    expect([mine.tile.id, theirs.tile.id]).toEqual(["p1", "p2"]);
+    expect(mine).toMatchObject({ large: true, ...WIDE });
+    expect(theirs.large).toBe(false);
+  });
+
+  it("stand side by side, or one above the other on a phone, the other first", () => {
+    const [mine, theirs] = places({ halves: true });
+    expect(theirs).toMatchObject({ left: 0, width: 598, height: 700 });
+    expect(mine).toMatchObject({ left: 602, width: 598, height: 700 });
+    const [below, above] = places({ halves: true }, TALL);
+    expect(above).toMatchObject({ top: 0, width: 336, height: 258 });
+    expect(below).toMatchObject({ top: 262, width: 336, height: 258 });
+    expect(places({ halves: true, swapped: true })[0].left).toBe(0);
+  });
+
+  it("keep the small picture off what lies over the stage", () => {
+    const covered = { top: 48, bottom: 100 };
+    const topOf = (corner: PairView["corner"]) =>
+      places({ corner }, WIDE, covered)[0].top;
+    expect(topOf("top-left")).toBe(60);
+    expect(topOf("bottom-left")).toBe(700 - 175 - 100 - 12);
+    const shows = { names: true, buttons: true };
+    // In a wide window it stands beside the buttons, on a phone above them.
+    const buttons = { width: 500, height: 100 };
+    expect(coveredBy(buttons, shows, WIDE)).toEqual({ top: 48, bottom: 0 });
+    expect(coveredBy({ ...buttons, width: 320 }, shows, TALL)).toEqual(covered);
+    expect(coveredBy(buttons, { names: false, buttons: false }, TALL)).toEqual({
+      top: 0,
+      bottom: 0,
+    });
+  });
+
+  it("let the small picture go to the corner it is nearest to", () => {
+    for (const corner of CORNERS) {
+      const [{ left, top, width, height }] = places({ corner });
+      const middle = { x: left + width / 2, y: top + height / 2 };
+      expect(cornerAt(middle, WIDE)).toBe(corner);
+    }
+    expect(cornerAfter("bottom-right", "ArrowUp")).toBe("top-right");
+    expect(cornerAfter("top-right", "ArrowLeft")).toBe("top-left");
+    expect(cornerAfter("top-left", "ArrowDown")).toBe("bottom-left");
+    expect(cornerAfter("bottom-left", "ArrowRight")).toBe("bottom-right");
+    expect(cornerAfter("bottom-left", "Enter")).toBeUndefined();
+  });
+
+  it("show all of an upright picture on a computer, and fill a phone", () => {
+    const upright: Size = { width: 720, height: 1280 };
+    const wide: Size = { width: 1280, height: 720 };
+    expect(showsWhole(upright, WIDE, null)).toBe(true);
+    expect(showsWhole(wide, WIDE, null)).toBe(false);
+    expect(showsWhole({ width: 640, height: 480 }, WIDE, null)).toBe(false);
+    expect(showsWhole(wide, TALL, null)).toBe(false);
+    expect(showsWhole(upright, TALL, null)).toBe(false);
+    // Before the first picture is in.
+    expect(showsWhole(null, WIDE, null)).toBe(false);
+    // What one chose counts.
+    expect(showsWhole(upright, WIDE, false)).toBe(false);
+    expect(showsWhole(wide, WIDE, true)).toBe(true);
+  });
 });

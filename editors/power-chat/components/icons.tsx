@@ -329,3 +329,29 @@ export function PowerChatMark({ size = 28 }: { size?: number }) {
     />
   );
 }
+
+/** One picture for the other. */
+export const SwapIcon = make(
+  <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />,
+);
+/** Two pictures of one size. */
+export const HalvesIcon = make(
+  <>
+    <rect x="3" y="5" width="8" height="14" rx="1.5" />
+    <rect x="13" y="5" width="8" height="14" rx="1.5" />
+  </>,
+);
+/** A small picture over a large one. */
+export const SmallOverIcon = make(
+  <>
+    <rect x="3" y="5" width="18" height="14" rx="2" />
+    <rect x="13" y="12" width="5" height="4" rx="1" fill="currentColor" />
+  </>,
+);
+/** All of an upright picture, with room at its sides. */
+export const WholeIcon = make(
+  <>
+    <rect x="3" y="5" width="18" height="14" rx="2" />
+    <rect x="9.5" y="8" width="5" height="8" rx="1" fill="currentColor" />
+  </>,
+);

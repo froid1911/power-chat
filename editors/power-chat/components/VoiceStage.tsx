@@ -1,21 +1,36 @@
 import { CallWarnings } from "./CallWarnings.js";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { PresenceUser } from "../lib/api.js";
 import {
   type CallTile,
   type Choice,
+  type Corner,
+  coveredBy,
+  FIRST_PAIR_VIEW,
   frontOf,
   pageOf,
+  pairOf,
+  type PairView,
   pickAfter,
   type Placed,
   placesOf,
+  placesOfPair,
   planOf,
+  showsWhole,
+  type Size,
   watchSpeakers,
 } from "../lib/call-layout.js";
+import { callWarnings } from "../lib/call-watch.js";
 import { handsIn } from "../lib/hands.js";
 import type { Me } from "../lib/identity.js";
+import { useFullScreen, useOverlay, usePictureSize } from "../lib/pair-view.js";
 import { useChat } from "../lib/chat.js";
-import { useNarrow } from "../lib/narrow.js";
 import { useRecordings } from "../lib/recordings.js";
 import type { Channel, Member } from "../lib/server.js";
 import { NO_SEATS, PAGE_SIZE, seat, seatsBeside } from "../lib/stage-pages.js";
@@ -46,6 +61,7 @@ import {
 } from "./icons.js";
 import { FloatingReactions, ReactionBar } from "./CallReactions.js";
 import { MenuButton } from "./MenuButton.js";
+import { PairMenu, SmallPictureButton } from "./PairCall.js";
 import {
   RecordingQuestion,
   RecordingsDialog,
@@ -62,9 +78,23 @@ const canShareScreen =
   "mediaDevices" in navigator &&
   "getDisplayMedia" in navigator.mediaDevices;
 
-function Picture({ feed, mirrored }: { feed: VideoFeed; mirrored: boolean }) {
+function Picture({
+  feed,
+  mirrored,
+  onSize,
+  whole = feed.kind === "screen",
+}: {
+  feed: VideoFeed;
+  mirrored: boolean;
+  /** Told how large the picture is that comes in. */
+  onSize?: (size: Size | null) => void;
+  /** All of it, instead of filling its place. */
+  whole?: boolean;
+}) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => (ref.current ? feed.show(ref.current) : undefined), [feed]);
+  const size = usePictureSize(ref);
+  useEffect(() => onSize?.(size), [onSize, size]);
   return (
     <video
       ref={ref}
@@ -72,7 +102,10 @@ function Picture({ feed, mirrored }: { feed: VideoFeed; mirrored: boolean }) {
       playsInline
       muted
       className={`absolute inset-0 h-full w-full ${
-        feed.kind === "screen" ? "bg-black object-contain" : "object-cover"
+        whole
+          ? "bg-black object-contain"
+          : // Where a picture loses its top and bottom, the face stays.
+            "object-cover object-[50%_30%]"
       }`}
       style={mirrored ? { transform: "scaleX(-1)" } : undefined}
     />
@@ -114,12 +147,27 @@ export type InTalk = {
   /** Over the messages. */
   large: boolean;
   onResize: () => void;
+  /** Told whether the two in it see each other. */
+  onPair?: (isPair: boolean) => void;
   /** Something to tell whoever is in it, above the buttons. */
   note?: ReactNode;
 };
 
+/** One of two who see each other. */
+type InPair = {
+  /** The small picture over the other one, which can be moved. */
+  small: boolean;
+  /** All of the picture shows, with dark sides. */
+  whole: boolean;
+  /** Their name is out of the way while nobody does anything. */
+  named: boolean;
+  corner: Corner;
+  onCorner: (corner: Corner) => void;
+  onSwap: () => void;
+};
+
 function Tile({
-  item: { person, feed, waiting = false, rings = false },
+  item: { id, person, feed, waiting = false, rings = false },
   isMe,
   talking,
   turn,
@@ -128,6 +176,8 @@ function Tile({
   place,
   mirrored,
   onPick,
+  onSize,
+  pair,
 }: {
   item: TileItem;
   isMe: boolean;
@@ -143,8 +193,15 @@ function Tile({
   mirrored: boolean;
   /** Brings it to the front, or back into the row. */
   onPick: () => void;
+  /** Told how large their picture is that comes in. */
+  onSize: (id: string, size: Size | null) => void;
+  pair?: InPair;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const tellSize = useCallback(
+    (size: Size | null) => onSize(id, size),
+    [onSize, id],
+  );
   const screen = feed?.kind === "screen";
   /** Too low for the picture and the name below each other in the middle. */
   const tight = !!place && place.height < 90;
@@ -158,13 +215,20 @@ function Tile({
   return (
     <div
       ref={box}
-      className={`group flex items-center justify-center overflow-hidden rounded-2xl bg-[var(--pc-side)] ${
+      data-small-picture={pair?.small || undefined}
+      className={`group flex items-center justify-center overflow-hidden bg-[var(--pc-side)] ${
+        !pair
+          ? "rounded-2xl"
+          : pair.small
+            ? "z-10 rounded-xl shadow-[0_4px_20px_rgb(0_0_0/0.5)] outline-1 -outline-offset-1 outline-white/25"
+            : ""
+      } ${
         place
-          ? "absolute transition-[left,top,width,height] duration-200 ease-out motion-reduce:transition-none!"
+          ? "absolute transition-[left,top,width,height,translate] duration-200 ease-out motion-reduce:transition-none!"
           : large
             ? "relative min-h-0 w-full flex-1"
             : "relative aspect-video w-full"
-      } ${talking && feed && !screen ? "ring-2 ring-[var(--pc-teal)]" : ""} ${waiting ? "opacity-60" : ""}`}
+      } ${talking && feed && !screen && (!pair || pair.small) ? "ring-2 ring-[var(--pc-teal)]" : ""} ${waiting ? "opacity-60" : ""}`}
       style={{
         background: `radial-gradient(80% 90% at 50% 30%, color-mix(in oklab, ${person.avatarColor ?? "#7a7290"} 24%, #211c2e), #1d1829)`,
         ...(place && {
@@ -176,7 +240,12 @@ function Tile({
       }}
     >
       {feed ? (
-        <Picture feed={feed} mirrored={mirrored} />
+        <Picture
+          feed={feed}
+          mirrored={mirrored}
+          onSize={tellSize}
+          whole={pair?.whole}
+        />
       ) : (
         <span
           className={`${rings ? "pc-ringing rounded-full" : ""} ${tight ? "mb-6" : ""}`}
@@ -190,23 +259,41 @@ function Tile({
           />
         </span>
       )}
-      <button
-        type="button"
-        onClick={onPick}
-        aria-label={`${large ? "Show all" : "Enlarge"}: ${person.userName}${screen ? "'s screen" : ""}`}
-        className="absolute inset-0 cursor-pointer"
-      />
+      {pair ? (
+        pair.small && (
+          <SmallPictureButton
+            name={isMe ? "your picture" : person.userName}
+            corner={pair.corner}
+            onCorner={pair.onCorner}
+            onSwap={pair.onSwap}
+          />
+        )
+      ) : (
+        <button
+          type="button"
+          onClick={onPick}
+          aria-label={`${large ? "Show all" : "Enlarge"}: ${person.userName}${screen ? "'s screen" : ""}`}
+          className="absolute inset-0 cursor-pointer"
+        />
+      )}
       {turn > 0 && !screen && (
         <span
           role="img"
           aria-label={`Hand raised, number ${turn}`}
-          className="pointer-events-none absolute left-2 top-2 flex items-center gap-1 rounded-full bg-[var(--pc-amber)] px-2 py-0.5 text-[14px] font-bold text-[var(--pc-amber-ink)]"
+          className={`pointer-events-none absolute left-2 flex items-center gap-1 rounded-full bg-[var(--pc-amber)] px-2 py-0.5 text-[14px] font-bold text-[var(--pc-amber-ink)] ${pair && !pair.small ? "top-14" : "top-2"}`}
         >
           <HandIcon size={16} /> {turn}
         </span>
       )}
       <span
-        className={`pointer-events-none absolute flex items-center rounded-md bg-black/55 font-medium ${tight ? "bottom-1 left-1 max-w-[calc(100%-8px)] gap-1 px-1.5 text-[12px]" : "bottom-2 left-2 max-w-[calc(100%-16px)] gap-1.5 px-2 py-0.5 text-[13px]"}`}
+        className={`pointer-events-none absolute flex items-center bg-black/55 font-medium ${
+          !pair
+            ? `rounded-md ${tight ? "bottom-1 left-1 max-w-[calc(100%-8px)] gap-1 px-1.5 text-[12px]" : "bottom-2 left-2 max-w-[calc(100%-16px)] gap-1.5 px-2 py-0.5 text-[13px]"}`
+            : pair.small
+              ? `bottom-1.5 left-1.5 rounded-full p-1 ${person.muted ? "" : "sr-only"}`
+              : // The menu is on the other side.
+                `left-3 top-4 max-w-[max(72px,calc(100%-264px))] gap-1.5 rounded-full px-3 py-1 text-[14px] transition-opacity duration-200 max-md:top-3! ${pair.named || person.muted ? "" : "opacity-0"}`
+        }`}
       >
         {screen ? (
           <ScreenIcon size={14} className="shrink-0" />
@@ -218,26 +305,35 @@ function Tile({
             />
           )
         )}
-        <span className="truncate">
-          {screen ? `${person.userName}'s screen` : person.userName}
+        <span className={pair?.small ? "sr-only" : "truncate"}>
+          {screen
+            ? `${person.userName}'s screen`
+            : pair && isMe
+              ? "You"
+              : person.userName}
         </span>
-        {isMe && <span className="text-[var(--pc-text-3)]">(you)</span>}
+        {isMe && !pair && (
+          <span className="text-[var(--pc-text-3)]">(you)</span>
+        )}
         {rings && <span className="text-[var(--pc-text-2)]">ringing…</span>}
       </span>
-      {feed && large && "requestFullscreen" in document.documentElement && (
-        <button
-          type="button"
-          aria-label="Full screen"
-          title="Full screen"
-          onClick={() => {
-            if (document.fullscreenElement) void document.exitFullscreen();
-            else void box.current?.requestFullscreen().catch(() => undefined);
-          }}
-          className="absolute bottom-2 right-2 rounded-md bg-black/55 p-1.5 hover:bg-black/80"
-        >
-          <ExpandIcon size={18} />
-        </button>
-      )}
+      {feed &&
+        large &&
+        !pair &&
+        "requestFullscreen" in document.documentElement && (
+          <button
+            type="button"
+            aria-label="Full screen"
+            title="Full screen"
+            onClick={() => {
+              if (document.fullscreenElement) void document.exitFullscreen();
+              else void box.current?.requestFullscreen().catch(() => undefined);
+            }}
+            className="absolute bottom-2 right-2 rounded-md bg-black/55 p-1.5 hover:bg-black/80"
+          >
+            <ExpandIcon size={18} />
+          </button>
+        )}
     </div>
   );
 }
@@ -399,7 +495,6 @@ export function VoiceStage({
   const [listed, setListed] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
   const { mirror, joinMic, layout, tiles: most } = useVoiceOptions();
-  const narrow = useNarrow();
   const [arranging, setArranging] = useState(false);
   const layoutButton = useRef<HTMLDivElement>(null);
   const [stage, size] = useSize();
@@ -444,6 +539,27 @@ export function VoiceStage({
   const see = (next: Partial<View>) =>
     setViews(new Map(views).set(channel.id, { ...view, ...next }));
   const setWantedPage = (page: number) => see({ wantedPage: page });
+  // Kept while one of the two turns the camera off and on again.
+  const [pairView, setPairView] = useState(FIRST_PAIR_VIEW);
+  const seePair = (change: Partial<PairView>) =>
+    setPairView({ ...pairView, ...change });
+  const [pictures, setPictures] = useState<ReadonlyMap<string, Size>>(
+    new Map(),
+  );
+  const seeSize = useCallback((id: string, size: Size | null) => {
+    if (!size) return;
+    setPictures((all) => {
+      const was = all.get(id);
+      // The same picture comes in several sizes; only its shape matters.
+      const isSame =
+        was &&
+        Math.abs(was.width / was.height - size.width / size.height) < 0.02;
+      return isSame ? all : new Map(all).set(id, size);
+    });
+  }, []);
+  const area = useRef<HTMLDivElement>(null);
+  const [lower, lowerSize] = useSize();
+  const [buttons, buttonsSize] = useSize();
   // Agreed before, and back in the call: without its microphone ready, the
   // recording would miss the first words.
   const recordsMe =
@@ -565,10 +681,10 @@ export function VoiceStage({
         .filter((p) => is(p.userId))
         .map((p) => p.userName),
     );
+  const pair = pairOf(tiles, choice.layout);
   const heard = unseen((id) => speaking.has(id));
   const raised = unseen((id) => turnOf(id) > 0);
-  // On a phone the button would take one more line; the settings have it.
-  const mayArrange = joined && !row && !narrow;
+  const mayArrange = joined && !row;
   if (arranging && !mayArrange) setArranging(false);
   if (reacting && !joined) setReacting(false);
   /** A choice of layout is to be seen, and counts in every room: it lets go of
@@ -597,8 +713,52 @@ export function VoiceStage({
       {!row && <PageButton page={page} pages={pages} onPage={setWantedPage} />}
     </div>
   );
-  const tile = (item: TileItem, large: boolean, place?: Placed<TileItem>) => (
+  const problem =
+    (call?.videoProblem !== call?.cameraWarning ? call?.videoProblem : null) ??
+    call?.routeProblem;
+  const isPair = !!pair;
+  const fullScreen = useFullScreen(area, isPair);
+  // What is to be read, answered or chosen isn't taken away.
+  const holds =
+    phase === "reconnecting" ||
+    reacting ||
+    arranging ||
+    settingUp ||
+    listed ||
+    asksToShare ||
+    !!problem ||
+    !!call?.silenced ||
+    !!inTalk?.note ||
+    // The header says it too, but not on the whole screen.
+    (!!running && (running.agreed === null || fullScreen.isFull)) ||
+    (!!call && callWarnings(call, muted).length > 0);
+  const over = useOverlay(area, isPair, holds);
+  const { onPair } = inTalk ?? {};
+  useEffect(() => onPair?.(isPair), [onPair, isPair]);
+  const covered = coveredBy(
+    { width: buttonsSize.width, height: lowerSize.height },
+    {
+      names: over.shown || !!pair?.theirs.person.muted,
+      buttons: over.shown,
+    },
+    size,
+  );
+  const paired = pair ? placesOfPair(tiles, pairView, size, covered) : [];
+  const isWhole = (place: Placed<TileItem>) =>
+    showsWhole(pictures.get(place.tile.id) ?? null, place, pairView.whole);
+  /** The one the menu speaks of. */
+  const main =
+    paired.find((place) => place.large) ??
+    paired.find((place) => !place.tile.mine);
+  const tile = (
+    item: TileItem,
+    large: boolean,
+    place?: Placed<TileItem>,
+    inPair?: InPair,
+  ) => (
     <Tile
+      onSize={seeSize}
+      pair={inPair}
       key={item.id}
       item={item}
       isMe={item.person.userId === me.id}
@@ -618,9 +778,6 @@ export function VoiceStage({
       onPick={() => see({ picked: pickAfter(picked, { id: item.id, large }) })}
     />
   );
-  const problem =
-    (call?.videoProblem !== call?.cameraWarning ? call?.videoProblem : null) ??
-    call?.routeProblem;
   const note =
     available === false
       ? "Voice isn't set up on this Switchboard. Whoever runs it can add a voice server."
@@ -661,7 +818,7 @@ export function VoiceStage({
         inTalk ? `Call with ${channel.name}` : `Voice room ${channel.name}`
       }
     >
-      {inTalk && (
+      {inTalk && !pair && (
         <button
           type="button"
           aria-label={inTalk.large ? "Show the messages" : "Enlarge the call"}
@@ -707,7 +864,13 @@ export function VoiceStage({
         </header>
       )}
       <div
-        className={`relative flex min-h-0 flex-1 flex-col items-center justify-center max-md:p-3! ${inTalk ? "gap-3 p-4" : "gap-5 p-6"}`}
+        ref={area}
+        {...over.on}
+        className={`relative flex min-h-0 flex-1 flex-col items-center justify-center ${
+          pair
+            ? "overflow-hidden bg-black"
+            : `max-md:p-3! ${inTalk ? "gap-3 p-4" : "gap-5 p-6"}`
+        }`}
       >
         {joined && <FloatingReactions channelId={channel.id} />}
         {inTalk && tiles.length === 0 ? (
@@ -725,7 +888,7 @@ export function VoiceStage({
           </div>
         ) : (
           <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-3">
-            {row ? (
+            {row && !pair ? (
               <>
                 {front && tile(front, true)}
                 <div
@@ -757,13 +920,36 @@ export function VoiceStage({
               </>
             ) : (
               <div ref={stage} className="relative min-h-0 w-full flex-1">
-                {pagesRow}
+                {!pair && pagesRow}
                 {size.width > 0 &&
                   size.height > 0 &&
-                  onStage.places.map((place) =>
-                    tile(place.tile, place.large, place),
-                  )}
-                {(heard || raised) && (
+                  (pair
+                    ? paired.map((place) =>
+                        tile(place.tile, place.large, place, {
+                          small: !place.large && !pairView.halves,
+                          whole:
+                            (place.large || pairView.halves) && isWhole(place),
+                          named: over.shown,
+                          corner: pairView.corner,
+                          onCorner: (corner) => seePair({ corner }),
+                          onSwap: () => seePair({ swapped: !pairView.swapped }),
+                        }),
+                      )
+                    : onStage.places.map((place) =>
+                        tile(place.tile, place.large, place),
+                      ))}
+                {pair && main && (
+                  <PairMenu
+                    shown={over.shown}
+                    view={pairView}
+                    onView={seePair}
+                    isUpright={size.height > size.width}
+                    isWhole={isWhole(main)}
+                    fullScreen={fullScreen}
+                    inTalk={inTalk}
+                  />
+                )}
+                {!pair && (heard || raised) && (
                   <p className="pointer-events-none absolute left-1/2 top-2 z-10 flex max-w-[calc(100%-16px)] -translate-x-1/2 gap-3 rounded-full bg-black/65 px-3 py-1 text-[13px] font-medium">
                     {heard && (
                       <span className="truncate">Speaking: {heard}</span>
@@ -775,210 +961,236 @@ export function VoiceStage({
                 )}
               </div>
             )}
-            {row && pagesRow}
+            {row && !pair && pagesRow}
           </div>
         )}
-        {joined && running && call?.canTalk && (
-          <RecordingQuestion
-            recording={running}
-            onAnswer={(agreed) => answerTo(running.id, agreed)}
-          />
-        )}
-        {asksToShare && shownBy && (
-          <ScreenQuestion
-            name={shownBy.userName}
-            onAnswer={(share) => {
-              setAsksToShare(false);
-              if (share) onScreen(true);
-            }}
-          />
-        )}
-        {joined && call && <CallWarnings call={call} hint />}
-        {inTalk?.note}
-        <div className="relative flex shrink-0 flex-wrap items-center justify-center gap-3 max-md:gap-2!">
-          {joined && reacting && (
-            <ReactionBar
-              button={reactButton}
-              onReact={onReact}
-              onClose={() => setReacting(false)}
+        <div
+          ref={lower}
+          data-over-picture={isPair || undefined}
+          className={
+            pair
+              ? `absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-3 px-4 pb-4 pt-10 transition-opacity duration-200 max-md:px-2! max-md:pb-3! ${
+                  // Beside the buttons one still reaches the pictures.
+                  over.shown
+                    ? "pointer-events-none *:pointer-events-auto"
+                    : "pointer-events-none opacity-0"
+                }`
+              : "contents"
+          }
+        >
+          {joined && running && call?.canTalk && (
+            <RecordingQuestion
+              recording={running}
+              onAnswer={(agreed) => answerTo(running.id, agreed)}
             />
           )}
-          {arranging && mayArrange && (
-            <LayoutMenu
-              button={layoutButton}
-              onChoose={showLayout}
-              onClose={() => setArranging(false)}
+          {asksToShare && shownBy && (
+            <ScreenQuestion
+              name={shownBy.userName}
+              onAnswer={(share) => {
+                setAsksToShare(false);
+                if (share) onScreen(true);
+              }}
             />
           )}
-          {joined ? (
-            <>
-              {call?.canTalk && (
-                <>
-                  <RoundButton
-                    mic={!muted || undefined}
-                    label={muted ? "Unmute" : "Mute"}
-                    tone={muted ? "off" : "plain"}
-                    onClick={onToggleMute}
-                  >
-                    {muted ? <MicOffIcon size={22} /> : <MicIcon size={22} />}
-                  </RoundButton>
-                  <RoundButton
-                    label={
-                      call.camera ? "Turn off the camera" : "Turn on the camera"
-                    }
-                    tone={call.camera ? "on" : "plain"}
-                    onClick={() => onCamera(!call.camera)}
-                  >
-                    {call.camera ? (
-                      <VideoIcon size={22} />
-                    ) : (
-                      <VideoOffIcon size={22} />
-                    )}
-                  </RoundButton>
-                  {voiceOptions.phone && call.camera && (
+          {joined && call && <CallWarnings call={call} hint />}
+          {inTalk?.note}
+          <div
+            ref={buttons}
+            className="relative flex shrink-0 flex-wrap items-center justify-center gap-3 max-md:gap-2!"
+          >
+            {joined && reacting && (
+              <ReactionBar
+                button={reactButton}
+                onReact={onReact}
+                onClose={() => setReacting(false)}
+              />
+            )}
+            {arranging && mayArrange && (
+              <LayoutMenu
+                button={layoutButton}
+                onChoose={showLayout}
+                onClose={() => setArranging(false)}
+              />
+            )}
+            {joined ? (
+              <>
+                {call?.canTalk && (
+                  <>
                     <RoundButton
-                      label={
-                        call.backCamera
-                          ? "Switch to the front camera"
-                          : "Switch to the back camera"
-                      }
-                      tone="plain"
-                      onClick={onFlipCamera}
+                      mic={!muted || undefined}
+                      label={muted ? "Unmute" : "Mute"}
+                      tone={muted ? "off" : "plain"}
+                      onClick={onToggleMute}
                     >
-                      <FlipCameraIcon size={22} />
+                      {muted ? <MicOffIcon size={22} /> : <MicIcon size={22} />}
                     </RoundButton>
-                  )}
-                  {canShareScreen && (
                     <RoundButton
                       label={
-                        call.screen
-                          ? "Stop sharing the screen"
-                          : "Share the screen"
+                        call.camera
+                          ? "Turn off the camera"
+                          : "Turn on the camera"
                       }
-                      tone={call.screen ? "on" : "plain"}
-                      onClick={shareScreen}
+                      tone={call.camera ? "on" : "plain"}
+                      onClick={() => onCamera(!call.camera)}
                     >
-                      {call.screen ? (
-                        <ScreenOffIcon size={22} />
+                      {call.camera ? (
+                        <VideoIcon size={22} />
                       ) : (
-                        <ScreenIcon size={22} />
+                        <VideoOffIcon size={22} />
                       )}
                     </RoundButton>
-                  )}
-                </>
-              )}
-              <RouteButton />
-              <div ref={reactButton}>
-                <RoundButton
-                  label="React"
-                  tone="plain"
-                  pressed={reacting}
-                  onClick={() => setReacting(!reacting)}
-                >
-                  <SmileIcon size={22} />
-                </RoundButton>
-              </div>
-              {!inTalk && (
-                <RoundButton
-                  label={call?.hand ? "Lower your hand" : "Raise your hand"}
-                  tone={call?.hand ? "hand" : "plain"}
-                  pressed={call?.hand ?? false}
-                  onClick={() => onHand(!call?.hand)}
-                >
-                  <HandIcon size={22} />
-                </RoundButton>
-              )}
-              {(running ? running.mine : recordings.canRecord) && (
-                <RoundButton
-                  label={running ? "Stop recording" : "Record this meeting"}
-                  tone={running ? "off" : "plain"}
-                  pressed={running !== undefined}
-                  onClick={toggleRecording}
-                >
-                  <RecordIcon size={22} />
-                </RoundButton>
-              )}
-              {mayArrange && (
-                <div ref={layoutButton}>
+                    {voiceOptions.phone && call.camera && (
+                      <RoundButton
+                        label={
+                          call.backCamera
+                            ? "Switch to the front camera"
+                            : "Switch to the back camera"
+                        }
+                        tone="plain"
+                        onClick={onFlipCamera}
+                      >
+                        <FlipCameraIcon size={22} />
+                      </RoundButton>
+                    )}
+                    {canShareScreen && (
+                      <RoundButton
+                        label={
+                          call.screen
+                            ? "Stop sharing the screen"
+                            : "Share the screen"
+                        }
+                        tone={call.screen ? "on" : "plain"}
+                        onClick={shareScreen}
+                      >
+                        {call.screen ? (
+                          <ScreenOffIcon size={22} />
+                        ) : (
+                          <ScreenIcon size={22} />
+                        )}
+                      </RoundButton>
+                    )}
+                  </>
+                )}
+                <RouteButton />
+                <div ref={reactButton}>
                   <RoundButton
-                    label="Layout"
+                    label="React"
                     tone="plain"
-                    pressed={arranging}
-                    onClick={() => {
-                      setReacting(false);
-                      setArranging(!arranging);
-                    }}
+                    pressed={reacting}
+                    onClick={() => setReacting(!reacting)}
                   >
-                    <LayoutIcon size={22} />
+                    <SmileIcon size={22} />
                   </RoundButton>
                 </div>
-              )}
-              <RoundButton
-                label="Call settings"
-                tone="plain"
-                onClick={() => setSettingUp(true)}
-              >
-                <SettingsIcon size={22} />
-              </RoundButton>
-              {call?.silenced && (
+                {!inTalk && (
+                  <RoundButton
+                    label={call?.hand ? "Lower your hand" : "Raise your hand"}
+                    tone={call?.hand ? "hand" : "plain"}
+                    pressed={call?.hand ?? false}
+                    onClick={() => onHand(!call?.hand)}
+                  >
+                    <HandIcon size={22} />
+                  </RoundButton>
+                )}
+                {(running ? running.mine : recordings.canRecord) && (
+                  <RoundButton
+                    label={running ? "Stop recording" : "Record this meeting"}
+                    tone={running ? "off" : "plain"}
+                    pressed={running !== undefined}
+                    onClick={toggleRecording}
+                  >
+                    <RecordIcon size={22} />
+                  </RoundButton>
+                )}
+                {mayArrange && (
+                  <div ref={layoutButton}>
+                    <RoundButton
+                      label="Layout"
+                      tone="plain"
+                      pressed={arranging}
+                      onClick={() => {
+                        setReacting(false);
+                        setArranging(!arranging);
+                      }}
+                    >
+                      <LayoutIcon size={22} />
+                    </RoundButton>
+                  </div>
+                )}
+                <RoundButton
+                  label="Call settings"
+                  tone="plain"
+                  onClick={() => setSettingUp(true)}
+                >
+                  <SettingsIcon size={22} />
+                </RoundButton>
+                {call?.silenced && (
+                  <button
+                    type="button"
+                    onClick={onHear}
+                    className="flex h-12 items-center gap-2 rounded-full bg-[var(--pc-amber)] px-5 font-semibold text-[var(--pc-amber-ink)]"
+                  >
+                    <SpeakerIcon size={20} /> Turn on sound
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={onHear}
-                  className="flex h-12 items-center gap-2 rounded-full bg-[var(--pc-amber)] px-5 font-semibold text-[var(--pc-amber-ink)]"
+                  onClick={onLeave}
+                  className="flex h-12 items-center gap-2 rounded-full bg-[var(--pc-danger)] px-5 font-semibold text-[#2a0a10]"
                 >
-                  <SpeakerIcon size={20} /> Turn on sound
+                  <PhoneOffIcon size={20} /> {inTalk ? "Hang up" : "Leave"}
                 </button>
-              )}
+              </>
+            ) : phase === "connecting" ? (
               <button
                 type="button"
                 onClick={onLeave}
-                className="flex h-12 items-center gap-2 rounded-full bg-[var(--pc-danger)] px-5 font-semibold text-[#2a0a10]"
+                className="h-12 rounded-full bg-[var(--pc-raised)] px-6 font-semibold text-[var(--pc-text)]"
               >
-                <PhoneOffIcon size={20} /> {inTalk ? "Hang up" : "Leave"}
+                Connecting… Cancel
               </button>
-            </>
-          ) : phase === "connecting" ? (
-            <button
-              type="button"
-              onClick={onLeave}
-              className="h-12 rounded-full bg-[var(--pc-raised)] px-6 font-semibold text-[var(--pc-text)]"
-            >
-              Connecting… Cancel
-            </button>
-          ) : available ? (
-            <>
-              <button
-                type="button"
-                onClick={onJoin}
-                className="h-12 rounded-full bg-[var(--pc-teal)] px-6 font-semibold text-[#06231f] hover:brightness-110"
-              >
-                {inTalk
-                  ? "Try again"
-                  : phase === "failed"
-                    ? "Join again"
-                    : `Join ${channel.name}`}
-              </button>
-              <RoundButton
-                label="Call settings"
-                tone="plain"
-                onClick={() => setSettingUp(true)}
-              >
-                <SettingsIcon size={22} />
-              </RoundButton>
-              {inTalk && (
-                <RoundButton label="Close" tone="plain" onClick={onLeave}>
-                  <CloseIcon size={22} />
+            ) : available ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onJoin}
+                  className="h-12 rounded-full bg-[var(--pc-teal)] px-6 font-semibold text-[#06231f] hover:brightness-110"
+                >
+                  {inTalk
+                    ? "Try again"
+                    : phase === "failed"
+                      ? "Join again"
+                      : `Join ${channel.name}`}
+                </button>
+                <RoundButton
+                  label="Call settings"
+                  tone="plain"
+                  onClick={() => setSettingUp(true)}
+                >
+                  <SettingsIcon size={22} />
                 </RoundButton>
-              )}
-            </>
-          ) : null}
+                {inTalk && (
+                  <RoundButton label="Close" tone="plain" onClick={onLeave}>
+                    <CloseIcon size={22} />
+                  </RoundButton>
+                )}
+              </>
+            ) : null}
+          </div>
+          <p
+            role="status"
+            className={`max-w-md shrink-0 text-center text-[13px] ${
+              pair
+                ? note
+                  ? "rounded-full bg-black/60 px-3 py-1 text-white"
+                  : ""
+                : "min-h-5 text-[var(--pc-text-3)]"
+            }`}
+          >
+            {note}
+          </p>
         </div>
-        <p
-          role="status"
-          className="min-h-5 max-w-md shrink-0 text-center text-[13px] text-[var(--pc-text-3)]"
-        >
-          {note}
-        </p>
       </div>
       {settingUp && (
         <VoiceSettings

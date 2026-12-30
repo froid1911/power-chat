@@ -331,3 +331,152 @@ export function placesOf<T extends { id: string }>(
   });
   return { places, page, pages };
 }
+
+/** The corners of the stage, for the small picture of two people. */
+export const CORNERS = [
+  "bottom-right",
+  "bottom-left",
+  "top-right",
+  "top-left",
+] as const;
+export type Corner = (typeof CORNERS)[number];
+
+/** How two people who see each other look at the call. */
+export type PairView = {
+  /** One's own picture is the large one. */
+  swapped: boolean;
+  /** Both the same size, instead of one over the other. */
+  halves: boolean;
+  corner: Corner;
+  /** All of the picture, or the stage filled; null is what suits it. */
+  whole: boolean | null;
+};
+export const FIRST_PAIR_VIEW: PairView = {
+  swapped: false,
+  halves: false,
+  corner: "bottom-right",
+  whole: null,
+};
+
+/** Two people who see each other, and nothing else: as in a video call by phone. */
+export function pairOf<T extends CallTile>(
+  tiles: readonly T[],
+  layout: Layout,
+): { mine: T; theirs: T } | null {
+  if (layout !== "auto" || tiles.length !== 2) return null;
+  if (tiles.some((t) => t.screen || t.waiting || !t.video)) return null;
+  const mine = tiles.find((t) => t.mine);
+  const theirs = tiles.find((t) => !t.mine);
+  return mine && theirs ? { mine, theirs } : null;
+}
+
+/** Between the small picture and the edge, and between two halves. */
+const EDGE = 12;
+const SEAM = 4;
+
+/** The small picture: upright on a phone, on its side where there is width. */
+export function smallPicture({ width, height }: Size): Size {
+  if (height > width) {
+    const wide = Math.round(Math.min(150, Math.max(92, width * 0.28)));
+    return { width: wide, height: Math.round((wide * 4) / 3) };
+  }
+  const high = Math.round(Math.min(190, Math.max(84, height * 0.25)));
+  return { width: Math.round((high * 4) / 3), height: high };
+}
+
+/** What lies over the stage and mustn't hide the small picture, in pixels. */
+export type Covered = { top: number; bottom: number };
+/** The line with the name and the menu. */
+const TOP_LINE = 48;
+
+/** The buttons stand in the middle: beside them there may be room for it. */
+export function coveredBy(
+  buttons: Size,
+  shows: { names: boolean; buttons: boolean },
+  stage: Size,
+): Covered {
+  const isUnder =
+    buttons.width / 2 + smallPicture(stage).width + 2 * EDGE > stage.width / 2;
+  return {
+    top: shows.names ? TOP_LINE : 0,
+    bottom: shows.buttons && isUnder ? buttons.height : 0,
+  };
+}
+
+/**
+ * Where the two stand. They keep the order they came in, as a picture that
+ * moves in the page stops for a moment.
+ */
+export function placesOfPair<T extends CallTile>(
+  tiles: readonly T[],
+  { swapped, halves, corner }: PairView,
+  size: Size,
+  covered: Covered = { top: 0, bottom: 0 },
+): Placed<T>[] {
+  const { width, height } = size;
+  if (halves) {
+    const isUpright = height > width;
+    const half = Math.max(0, ((isUpright ? height : width) - SEAM) / 2);
+    return tiles.map((tile) => {
+      const from = tile.mine === swapped ? 0 : half + SEAM;
+      return {
+        ...{ tile, large: false },
+        ...(isUpright
+          ? { left: 0, top: from, width, height: half }
+          : { left: from, top: 0, width: half, height }),
+      };
+    });
+  }
+  const small = smallPicture(size);
+  const [row, side] = corner.split("-");
+  const at = {
+    left: side === "left" ? EDGE : width - small.width - EDGE,
+    top:
+      row === "top"
+        ? covered.top + EDGE
+        : height - small.height - covered.bottom - EDGE,
+  };
+  return tiles.map((tile) =>
+    tile.mine === swapped
+      ? { tile, large: true, left: 0, top: 0, width, height }
+      : { tile, large: false, ...at, ...small },
+  );
+}
+
+/** The corner nearest to where the small picture was let go. */
+export function cornerAt(
+  middle: { x: number; y: number },
+  { width, height }: Size,
+): Corner {
+  const row = middle.y < height / 2 ? "top" : "bottom";
+  return `${row}-${middle.x < width / 2 ? "left" : "right"}`;
+}
+
+/** The corner an arrow key moves the small picture to; undefined for others. */
+export function cornerAfter(corner: Corner, key: string): Corner | undefined {
+  const [row, side] = corner.split("-") as ["top" | "bottom", "left" | "right"];
+  if (key === "ArrowLeft") return `${row}-left`;
+  if (key === "ArrowRight") return `${row}-right`;
+  if (key === "ArrowUp") return `top-${side}`;
+  if (key === "ArrowDown") return `bottom-${side}`;
+  return undefined;
+}
+
+/** Less of an upright picture than this is a face without a forehead or chin. */
+const ENOUGH = 0.6;
+
+/**
+ * Whether all of a picture shows, with dark sides, instead of it filling its
+ * place. A phone held upright would show little of itself on a computer; of a
+ * wide picture on a phone, the middle is what matters.
+ */
+export function showsWhole(
+  picture: Size | null,
+  place: Size,
+  whole: PairView["whole"],
+): boolean {
+  if (whole !== null) return whole;
+  if (!picture || !picture.height || !place.height) return false;
+  const seen = picture.width / picture.height / (place.width / place.height);
+  return seen < ENOUGH;
+}

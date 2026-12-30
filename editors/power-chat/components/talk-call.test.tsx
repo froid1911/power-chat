@@ -1,5 +1,5 @@
 /** A call in a conversation: the bar and the strip above its messages. */
-import { expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Talk, TalkCall } from "../lib/api.js";
 import { type Drawn, hold } from "../lib/held-hooks.js";
 import type { VoiceState } from "../lib/voice.js";
@@ -10,8 +10,9 @@ vi.mock("react", async (real) => ({
 }));
 vi.mock("../lib/narrow.js", async (real) => ({
   ...(await real<object>()),
-  useNarrow: () => true,
+  useNarrow: () => narrow.now,
 }));
+const narrow = vi.hoisted(() => ({ now: true }));
 vi.mock("../lib/chat.js", () => ({
   useChat: () => ({ connected: true }),
   useChatEvents: () => undefined,
@@ -21,6 +22,7 @@ vi.mock("../lib/profiles.js", () => ({
   useNames: () => (_id: string, name: string) => name,
 }));
 
+type InTalk = import("./VoiceStage.js").InTalk;
 const { CallPanel, CallStrip } = await import("./TalkCall.js");
 
 const me = { id: "p1", name: "Ada" } as Parameters<typeof CallPanel>[0]["me"];
@@ -88,4 +90,57 @@ it("has the clock of a call outside of what is read aloud", () => {
       .elements()
       .some(isClock),
   ).toBe(false);
+});
+
+describe("a call in which the two begin to see each other", () => {
+  /** On a computer, where it begins above the messages. */
+  const onComputer = (id: string, focused: string | null) => {
+    narrow.now = false;
+    vi.stubGlobal("document", {
+      activeElement: focused && { matches: () => focused === "text" },
+    });
+    const page = hold(() =>
+      CallPanel({
+        ...{ talk, title: "p2", call: { ...call, id }, me, muted: false },
+        ...{ here: { phase: "connected", problem: null } as VoiceState },
+        ...{ api: {} as never, onToggleMute: vi.fn(), notify: vi.fn() },
+        onAgain: vi.fn(),
+      }),
+    );
+    const inTalk = () =>
+      page.find((e) => "inTalk" in e.props).props.inTalk as InTalk;
+    return { large: () => inTalk().large, inTalk };
+  };
+  afterEach(() => {
+    narrow.now = true;
+    vi.unstubAllGlobals();
+  });
+
+  it("becomes large by itself, and small again with the cameras", () => {
+    const { large, inTalk } = onComputer("c1", "button");
+    expect(large()).toBe(false);
+    inTalk().onPair?.(true);
+    expect(large()).toBe(true);
+    inTalk().onPair?.(false);
+    expect(large()).toBe(false);
+    // Once is enough.
+    inTalk().onPair?.(true);
+    expect(large()).toBe(false);
+  });
+
+  it("stays as one left it, also after one was elsewhere", () => {
+    const first = onComputer("c2", null);
+    first.inTalk().onPair?.(true);
+    first.inTalk().onResize();
+    expect(first.large()).toBe(false);
+    const back = onComputer("c2", null);
+    back.inTalk().onPair?.(true);
+    expect(back.large()).toBe(false);
+  });
+
+  it("doesn't cover a message that is being written", () => {
+    const { large, inTalk } = onComputer("c3", "text");
+    inTalk().onPair?.(true);
+    expect(large()).toBe(false);
+  });
 });

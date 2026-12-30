@@ -1,6 +1,13 @@
 import { CallWarnings } from "./CallWarnings.js";
 /** A call in a conversation: above its messages, and what it leaves there. */
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ChatApi, PresenceUser, Talk, TalkCall } from "../lib/api.js";
 import { callChannelOf, wentUnanswered } from "../lib/call-note.js";
 import {
@@ -94,6 +101,15 @@ function useCallPeople(
   };
 }
 
+/** The last call that became large by itself, or by its button: once is enough. */
+let grownCall: string | undefined;
+
+/** Whether the cursor stands in a text, which a large call would cover. */
+const isWriting = () =>
+  !!document.activeElement?.matches(
+    "input, textarea, [contenteditable=true], [role=textbox]",
+  );
+
 /** The call this page is in. */
 export function CallPanel({
   talk,
@@ -123,6 +139,22 @@ export function CallPanel({
   const narrow = useNarrow();
   // A phone has no room for both.
   const [large, setLarge] = useState(narrow);
+  /** It is large only because the two see each other. */
+  const isGrown = useRef(false);
+  const callId = call?.id;
+  const onPair = useCallback(
+    (isPair: boolean) => {
+      if (isPair && callId && grownCall !== callId && !isWriting()) {
+        grownCall = callId;
+        isGrown.current = true;
+        setLarge(true);
+      } else if (!isPair && isGrown.current) {
+        isGrown.current = false;
+        setLarge(false);
+      }
+    },
+    [callId],
+  );
   const { people, ringing } = useCallPeople(talk, call, api, me.id);
   const nameOf = useNames();
   // Whoever is called into nothing learns why, while there is time to write.
@@ -223,7 +255,13 @@ export function CallPanel({
           rings: !!call && ringsAt(call, person.userId),
         })),
         large,
-        onResize: () => setLarge(!large),
+        onResize: () => {
+          // From here on it is as they want it.
+          if (callId) grownCall = callId;
+          isGrown.current = false;
+          setLarge(!large);
+        },
+        onPair: narrow ? undefined : onPair,
         note: reached,
       }}
     />

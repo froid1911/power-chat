@@ -1432,7 +1432,7 @@ Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livek
 
 **Camera and screen.** Whoever may talk may also turn on their camera or share a screen, a window or a tab, a tab with its sound. Someone else's screen comes to the front by itself, unless the layout is Tiled; a click on any picture enlarges it or lets go of it again. One screen is shared at a time: the app asks before yours takes the place of someone else's, and theirs then ends. With more pictures than the layout holds there are pages. Whoever speaks or raises a hand comes to the first one, in place of whoever has been silent longest. Everyone is heard, whatever page is open. Both are off by default in a new call. After a short break in the connection the camera comes back, a shared screen doesn't. Pictures are sent only as large as somebody shows them, and to nobody who doesn't have the room open. On a phone, the button beside the camera's switches between the front camera and the one on the back. Phones can't share their screen from a browser.
 
-**Layouts.** **Layout** in the call, or in its settings, says how the pictures are arranged. A phone has it only in the settings, as its buttons fill the lines already. The choice is kept in this browser for later calls.
+**Layouts.** **Layout** in the call, or in its settings, says how the pictures are arranged. The choice is kept in this browser for later calls.
 
 | Layout        | What it does                                                                                           |
 | ------------- | ------------------------------------------------------------------------------------------------------ |
@@ -1448,7 +1448,16 @@ Voice channels carry sound once Switchboard knows a [LiveKit](https://docs.livek
 - Only what is drawn is received: nobody who is hidden, on another page or left out by Spotlight. More and larger tiles take more of one's line.
 - The small row above the messages of a conversation stays a row. The layout counts once the call is enlarged.
 
-The rules are in `editors/power-chat/lib/call-layout.ts`, without React or anything of the chat, so that another app can use them.
+**Two people who see each other.** In **Auto**, a call of two who both have their camera on looks like a video call on a phone: the other person fills the stage, and oneself is a small picture in a corner. This is so in voice rooms and in direct calls, also in the row above the messages.
+
+- A tap or click on the small picture swaps the two. A finger, the mouse or the arrow keys move it to another corner.
+- The buttons and a small menu lie over the picture. They go after 4 seconds without a movement; a tap, the mouse or the keyboard brings them back. They stay while something is to be read or answered.
+- The menu swaps the pictures, gives both the same size, shows the whole picture instead of filling the space, and puts the call on the full screen. An iPhone has no full screen for a page.
+- An upright picture on a computer shows whole by itself, with dark sides: filling the space would cut the face.
+- On a computer, a direct call becomes large by itself once per call, unless the cursor stands in a text. **Show the messages** makes it small again, and so does a camera that is turned off.
+- With a third person, a shared screen, a camera off or another layout it is as before.
+
+The rules are in `editors/power-chat/lib/call-layout.ts`, without React or anything of the chat, and what comes and goes over the picture is in `editors/power-chat/lib/pair-view.ts`. The Calendar has the same two files: change both together.
 
 **Reactions and raised hands.** The smiley shows an emoji to everyone in the room for a moment; nothing is stored. A raised hand shows on the tile and in the channel list, numbered in the order people raised it, with a soft sound for the others. Both work for listeners too. The hand goes down with a click, or when the call ends.
 

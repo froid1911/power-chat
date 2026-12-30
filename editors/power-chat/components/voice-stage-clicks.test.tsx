@@ -1,6 +1,6 @@
 /** What a voice room keeps of what was pressed, without a browser. */
 import type { ComponentProps } from "react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PresenceUser } from "../lib/api.js";
 import { type Drawn, hold } from "../lib/held-hooks.js";
 import type { Channel } from "../lib/server.js";
@@ -76,6 +76,10 @@ function stage(first: Partial<Props>) {
       given = next;
       page.elements();
     },
+    all: (is: (element: Drawn) => boolean) => {
+      page.elements();
+      return page.elements().filter(is);
+    },
     large: () => drawn((e) => named(e) === "Tile" && e.props.large === true),
     reactions: () => drawn((e) => named(e) === "ReactionBar"),
     /** The open page, from 0, or nothing where all fit on one. */
@@ -149,4 +153,88 @@ it("doesn't open the reactions by itself after joining again", () => {
   change(inRoom("lounge", "p2", "failed"));
   change(inRoom("lounge", "p2"));
   expect(reactions()).toBeUndefined();
+});
+
+describe("two people with their cameras on", () => {
+  /** p1 is oneself; whoever is named has a camera on. */
+  const inView = (cameras: string[], everyone = ["p1", "p2"]) => {
+    const room = inRoom("lounge", "p2");
+    const videos = cameras.map((userId) => ({
+      ...{ id: `${userId}/camera`, userId, kind: "camera" },
+      ...{ mine: userId === "p1", show: () => nothing },
+    }));
+    return {
+      ...room,
+      presence: everyone.map(
+        (userId) =>
+          ({ ...room.presence[0], userId, userName: userId }) as never,
+      ),
+      call: { ...room.call, micUsed: true, videos } as unknown as VoiceState,
+    };
+  };
+  const both = ["p1", "p2"];
+  type Seen = { large: boolean; small: boolean; onSwap: () => void };
+  const look = (page: ReturnType<typeof stage>) => {
+    const tiles = page.all((e) => typeof e.props.onPick === "function");
+    const menu = page.all((e) => "onView" in e.props).at(0)?.props;
+    return {
+      menu: menu as
+        | { shown: boolean; onView: (change: object) => void }
+        | undefined,
+      tiles: Object.fromEntries(
+        tiles.map(({ props }) => [
+          idOf({ props } as Drawn),
+          (props.pair
+            ? { large: props.large, ...(props.pair as object) }
+            : undefined) as Seen | undefined,
+        ]),
+      ),
+    };
+  };
+
+  it("see the other one large and themselves small, and swap the two", () => {
+    const page = stage(inView(both));
+    const { tiles, menu } = look(page);
+    expect(menu?.shown).toBe(true);
+    expect(tiles.p2).toMatchObject({ large: true, small: false });
+    expect(tiles.p1).toMatchObject({ large: false, small: true });
+    tiles.p1!.onSwap();
+    expect(look(page).tiles.p1).toMatchObject({ large: true, small: false });
+    expect(look(page).tiles.p2).toMatchObject({ large: false, small: true });
+    menu!.onView({ swapped: false, halves: true });
+    expect(look(page).tiles.p1).toMatchObject({ large: false, small: false });
+    expect(look(page).tiles.p2).toMatchObject({ large: false, small: false });
+  });
+
+  it("have the usual tiles again once a camera is off or a third one comes", () => {
+    const page = stage(inView(both));
+    for (const next of [
+      inView(["p1"]),
+      inView(["p2"]),
+      inView([...both, "p3"], [...both, "p3"]),
+    ]) {
+      page.change(inView(both));
+      expect(look(page).menu).toBeDefined();
+      page.change(next);
+      const { menu, tiles } = look(page);
+      expect(menu).toBeUndefined();
+      expect(Object.values(tiles).every((pair) => !pair)).toBe(true);
+    }
+  });
+
+  it("have the layout they chose, if it isn't Auto", () => {
+    voiceOptions.set({ layout: "tiled" });
+    expect(look(stage(inView(both))).menu).toBeUndefined();
+  });
+
+  it("see each other the same way in the row above the messages", () => {
+    const onResize = vi.fn();
+    const page = stage({
+      ...inView(both),
+      inTalk: { waiting: [], large: false, onResize },
+    });
+    const { tiles, menu } = look(page);
+    expect(tiles.p2).toMatchObject({ large: true });
+    expect(menu).toMatchObject({ inTalk: { large: false, onResize } });
+  });
 });

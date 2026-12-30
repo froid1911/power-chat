@@ -85,7 +85,7 @@ export function followFinger() {
 
 /** What uses a sideways finger itself, such as a player's time line. */
 const OWN_TOUCH =
-  "input[type=range], select, audio, video[controls], [role=dialog], [role=menu]";
+  "input[type=range], select, audio, video[controls], [role=dialog], [role=menu], [data-small-picture]";
 
 /** Whether a finger moving `to` a side scrolls `element`. */
 function scrolls(element: Element, to: Swipe): boolean {

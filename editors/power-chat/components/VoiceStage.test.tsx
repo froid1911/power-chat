@@ -205,13 +205,14 @@ it("keeps the row for the pages from changing who fits", () => {
 describe("the Layout button", () => {
   const button = /aria-label="Layout"/;
 
-  it("stands in the call, but not where it has no effect or no room", () => {
+  it("stands in the call, but not where it has no effect", () => {
     expect(draw({}).html).toMatch(button);
     expect(draw({ inTalk: { ...row, large: true } }).html).toMatch(button);
     expect(draw({ inTalk: row }).html).not.toMatch(button);
     expect(draw({ phase: "idle" }).html).not.toMatch(button);
+    // A phone has it too.
     has.narrow = true;
-    expect(draw({}).html).not.toMatch(button);
+    expect(draw({}).html).toMatch(button);
   });
 });
 
