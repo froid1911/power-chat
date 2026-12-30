@@ -301,9 +301,12 @@ export function titleOn(name: PageWorld) {
 /** The app whose name is in these words, such as "Open in Issueyard". */
 export function appNamedIn(words: string): PageApp | null {
   const said = words.toLowerCase();
-  return (
-    PAGE_APPS.find((app) => said.includes(APPS[app].name.toLowerCase())) ?? null
-  );
+  const isNamed = (app: PageApp) => {
+    const at = said.indexOf(APPS[app].name.toLowerCase());
+    // "Open in Google Calendar" leads to another one.
+    return at >= 0 && !/\S\s+\p{Lu}\S*\s+$/u.test(words.slice(0, at));
+  };
+  return PAGE_APPS.find(isNamed) ?? null;
 }
 
 /** What is over the title of a page about an app, for a card about it. */

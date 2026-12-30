@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import { isDark, themeFor, toTake } from "./page-theme.js";
 import { appIcon } from "./app-icons.js";
 import {
+  appNamedIn,
   coloursOf,
   isLight,
   PAGE_APPS,
@@ -113,4 +114,13 @@ it("can be read everywhere on them", () => {
     expect(isLight(name), name).toBe(light(c("background")) > 0.5);
   }
   expect(tooFaint).toEqual([]);
+});
+
+it("knows its own apps by their names, and no other product with such a word", () => {
+  expect(appNamedIn("Open in Issueyard")).toBe("issueyard");
+  expect(appNamedIn("Open Calendar")).toBe("calendar");
+  expect(appNamedIn("Open the meeting in Calendar")).toBe("calendar");
+  expect(appNamedIn("Open Time Tracking")).not.toBeNull();
+  expect(appNamedIn("Open in Google Calendar")).toBeNull();
+  expect(appNamedIn("Open Stripe Billing")).toBeNull();
 });
