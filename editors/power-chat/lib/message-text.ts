@@ -493,12 +493,27 @@ export function taskCardIn(content: string): TaskCard | null {
   };
 }
 
+const SIGNS: Partial<Record<string, string>> = {
+  ...{ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " },
+  ...{ ndash: "–", mdash: "—", hellip: "…", middot: "·", bull: "•" },
+  ...{ lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", laquo: "«", raquo: "»" },
+  ...{ copy: "©", reg: "®", trade: "™", euro: "€", times: "×" },
+};
+/** Its own, as the reader of files in the worker shares nothing with the chat. */
+const withSigns = (text: string): string =>
+  text.replace(
+    /&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]\w{1,31}));/gi,
+    (whole, decimal?: string, hex?: string, name?: string) => {
+      if (name) return SIGNS[name] ?? whole;
+      const code = decimal ? Number(decimal) : Number.parseInt(hex ?? "", 16);
+      return code <= 0x10ffff ? String.fromCodePoint(code) : " ";
+    },
+  );
+
 /** What a page calls itself. */
 export function titleOf(html: string): string {
   const title = /<title[^>]*>([^<]{1,300})/i.exec(html)?.[1] ?? "";
-  return title
-    .replace(/&amp;/g, "&")
-    .replace(/&(?:#?\w+);/g, " ")
+  return withSigns(title)
     .replace(/[\p{C}\s]+/gu, " ")
     .trim();
 }

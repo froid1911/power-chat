@@ -271,6 +271,14 @@ describe("a message in words alone", () => {
       "<!doctype html><html><title>Power Chat &amp; you</title><p>x</p></html>";
     expect(plainText(page)).toBe("Power Chat & you");
     expect(plainText("<html><p>x</p></html>")).toBe("A web page");
+    const named = (title: string) =>
+      plainText(`<html><title>${title}</title></html>`);
+    expect(named("What&#39;s new &ndash; today&nbsp;")).toBe(
+      "What's new – today",
+    );
+    expect(named("AT&amp;T; news, &amp;lt; and &nope;")).toBe(
+      "AT&T; news, &lt; and &nope;",
+    );
     expect(plainText(`Look:\n\`\`\`html\n${page}\n\`\`\``)).toBe(
       "Look:\nPower Chat & you",
     );
