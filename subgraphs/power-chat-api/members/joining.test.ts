@@ -49,7 +49,7 @@ it("fills a chat whose making was cut short", async () => {
   expect(state.channels.length).toBeGreaterThan(0);
 });
 
-it.each(["here", " @Everyone ", "x".repeat(65), " "])(
+it.each(["here", " @Everyone ", "x".repeat(65), " ", "\u200b"])(
   "has an administrator also when the first one can't be called %j",
   async (name) => {
     const { state } = await open(ChatServer.utils.createDocument(), name);

@@ -9,6 +9,7 @@ import { GraphQLError } from "graphql";
 import { ChatServer } from "../../../document-models/chat-server/index.js";
 import {
   cleanName,
+  isInvisible,
   nameKey,
   RESERVED_NAME_KEYS,
 } from "../../../document-models/chat-server/v2/names.js";
@@ -117,10 +118,11 @@ export class Joining {
           args.ownerName,
         );
         const ownerName = pick(nobody);
-        // The model refuses a member with such a name, and without its owner
-        // the server would never have an administrator.
+        // Nobody can be called so, and without its owner the server would
+        // never have an administrator.
         const isRefused =
           !cleanName(ownerName, 64) ||
+          isInvisible(ownerName) ||
           RESERVED_NAME_KEYS.has(nameKey(ownerName));
         const setup = await write.execute(
           serverId,

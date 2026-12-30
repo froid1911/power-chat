@@ -4,6 +4,7 @@
  * the profile dialog can say so before the server refuses it.
  */
 import {
+  isInvisible,
   nameKey,
   RESERVED_NAME_KEYS,
   sameNameAs,
@@ -31,6 +32,8 @@ export function nameProblem(
 ): string | null {
   const trimmed = name.trim();
   if (!trimmed || (selfId && trimmed === own)) return null;
+  if (trimmed !== own && isInvisible(trimmed))
+    return "This name can't be seen.";
   if (RESERVED_NAME_KEYS.has(nameKey(trimmed))) {
     return `“${trimmed}” is reserved for @mentions.`;
   }

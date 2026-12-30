@@ -6,6 +6,13 @@ export function cleanName(name: string, maxLength = 100): string | undefined {
 }
 
 /**
+ * Whether a name has nothing in it that people can see. The reducers don't
+ * ask: old documents may hold such names.
+ */
+export const isInvisible = (name: string): boolean =>
+  /^[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\s\u2800]*$/u.test(name);
+
+/**
  * Letters from other scripts that look like Latin ones, read as the Latin
  * letter they copy. Capitals and small letters differ: Greek Ν looks like N,
  * its small ν like v.

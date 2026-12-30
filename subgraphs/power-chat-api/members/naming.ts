@@ -1,13 +1,13 @@
 /** Names that people go by, and which ones they may not have. */
 import { GraphQLError } from "graphql";
 import {
+  isInvisible,
   nameKey,
   RESERVED_NAME_KEYS,
   sameNameAs,
 } from "../../../document-models/chat-server/v2/names.js";
 import { isBotMember } from "../bots/author.js";
 import type { ServerState } from "../permissions.js";
-import { isInvisible } from "../renown.js";
 
 /** A member's id as people can check it: a short wallet address, "a bot" or "a guest". */
 export function shortMemberId(id: string): string {

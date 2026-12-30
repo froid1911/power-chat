@@ -5,6 +5,7 @@
  */
 import {
   caselessKey,
+  isInvisible,
   nameKey,
   RESERVED_NAME_KEYS,
 } from "../../document-models/chat-server/v2/names.js";
@@ -58,10 +59,6 @@ const ADDRESS_LIKE =
 /** The piece of an address this chat adds, which nobody may claim themselves. */
 const MARK = /\s*\((?:[0-9a-f]{2}){2,20}\)$/i;
 const MARKS = /(?:\s*\((?:[0-9a-f]{2}){2,20}\))+$/i;
-
-/** Whether a name has nothing in it that people can see. */
-export const isInvisible = (name: string): boolean =>
-  /^[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\s\u2800]*$/u.test(name);
 
 function tidy(raw: string | null | undefined): string | null {
   const name = (raw ?? "")

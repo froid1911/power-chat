@@ -61,6 +61,17 @@ describe("display names in a server", () => {
     expect(nameProblem(members, "guest-me", "  ")).toBeNull();
   });
 
+  it("says so when nobody could see a name", () => {
+    for (const name of ["\u200b", "\u3164"]) {
+      expect(nameProblem(members, "guest-ab12", name)).toBe(
+        "This name can't be seen.",
+      );
+      // A webhook called so already can still be changed.
+      expect(nameProblem(members, null, name, name)).toBeNull();
+    }
+    expect(nameProblem(members, "guest-me", "🦊")).toBeNull();
+  });
+
   it("reserves @everyone and @here", () => {
     expect(nameProblem(members, "guest-me", "everyone")).toBe(
       "“everyone” is reserved for @mentions.",
