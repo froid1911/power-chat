@@ -34,6 +34,7 @@ import type { Task } from "./bots/kinds.js";
 import { pageOf, searchOf } from "./bots/reading.js";
 import { type ChatEvent, subscribe } from "./bus.js";
 import { CONVERSATION_TYPE } from "./conversations.js";
+import { cache } from "./core/cache.js";
 import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import { administrators, Door } from "./moderation.js";
 import {
@@ -1581,6 +1582,18 @@ describe("longer work", () => {
     });
     expect(runs).toMatchObject([{ task: true, result: "ANSWERED" }]);
     expect(JSON.stringify(runs)).not.toMatch(/Prices|Tom|euros/i);
+  });
+
+  it("says on its card how it ended, also while the index doesn't know the card", async () => {
+    const w = await asking();
+    // As after a restart: only the documents know of what was written.
+    cache().recent.clear();
+    expect(await w.answer(CLEO, { option: 0 })).toBe(true);
+    await w.api.bots.settled();
+    const [, card] = w.messagesIn(w.channelId);
+    expect(card.content).toMatch(
+      /^\[Prices\]\(<\?task=\w+>\) · done in \d+ s$/,
+    );
   });
 
   it("ends when its card or question is deleted, or the asker taken off", async () => {

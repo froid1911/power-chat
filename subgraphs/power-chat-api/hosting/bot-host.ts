@@ -262,7 +262,7 @@ export class BotHost {
       },
       edit: async (id, content) => {
         const clients = this.deps.ownWriter.unasked();
-        const message = await this.deps.finding.findMessage(id);
+        const message = await this.deps.whereabouts.findSurely(id);
         if (!clients) throw new Error("the archive drive isn't ready");
         if (!message || message.deleted || message.content === content) return;
         const editedAt = now();
