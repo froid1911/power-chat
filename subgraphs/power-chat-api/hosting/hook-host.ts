@@ -11,7 +11,6 @@ import { withLock } from "../core/cache.js";
 import { isMarkedDeleted } from "../core/documents.js";
 import { serverUpdated } from "../core/events.js";
 import type { OwnWriter } from "../core/own-writer.js";
-import { now } from "../core/time.js";
 import type { Names } from "../members/names.js";
 import type { Finding } from "../messages/finding.js";
 import type { MessageStore } from "../messages/storing.js";
@@ -128,7 +127,6 @@ export class HookHost {
             clients,
             {
               ...message,
-              createdAt: now(),
               into: await this.deps.whereabouts.into(message.id),
             },
             null,
@@ -234,7 +232,6 @@ export class HookHost {
             clients,
             {
               ...message,
-              createdAt: now(),
               reply,
               into: into ?? (await this.deps.whereabouts.into(message.id)),
             },

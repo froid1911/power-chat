@@ -1,5 +1,5 @@
 import { MessageBucket } from "../../../document-models/message-bucket/index.js";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MessageDto } from "../core/types.js";
 import { MessageChanges } from "./changing.js";
 import { assertFits, MessageStore } from "./storing.js";
@@ -58,7 +58,6 @@ describe("a text that is too long, or none", () => {
       authorName: "Ann",
       authorColor: null,
       content: LONG,
-      createdAt: at,
     };
     await expect(
       store.storeMessage({} as never, given, null),
@@ -86,13 +85,13 @@ describe("the time of a message", () => {
           Promise.resolve({ jobId: "j", written: Promise.resolve({ job }) }),
       },
     };
-    return async (id: string, channelId: string, createdAt: string) => {
+    return async (id: string, channelId: string) => {
       const { message } = await messages.storeMessage(
         clients as never,
         {
           ...{ id, serverId: "s", channelId, channelName: "general" },
           ...{ authorId: "ann", authorName: "Ann", authorColor: null },
-          ...{ content: "Hi", createdAt },
+          content: "Hi",
         },
         null,
       );
@@ -100,25 +99,29 @@ describe("the time of a message", () => {
     };
   };
 
+  beforeEach(() => vi.useFakeTimers({ toFake: ["Date"], now: new Date(at) }));
+  afterEach(() => vi.useRealTimers());
+
   it("is after the one before it, or a reader of that one has read both", async () => {
     const post = store();
-    expect(await post("1", "a", at)).toBe(at);
-    expect(await post("2", "a", at)).toBe("2026-12-27T10:00:00.001Z");
-    // This one was overtaken on its way.
-    expect(await post("3", "a", "2026-12-27T09:59:58.000Z")).toBe(
-      "2026-12-27T10:00:00.002Z",
-    );
-    expect(await post("4", "b", at)).toBe(at);
+    expect(await post("1", "a")).toBe(at);
+    expect(await post("2", "a")).toBe("2026-12-27T10:00:00.001Z");
+    // The clock was set back.
+    vi.setSystemTime("2026-12-27T09:59:58.000Z");
+    expect(await post("3", "a")).toBe("2026-12-27T10:00:00.002Z");
+    expect(await post("4", "b")).toBe("2026-12-27T09:59:58.000Z");
   });
 
-  it("is after one that found room sooner", async () => {
+  it("is when it is written, and not when it began to wait for room", async () => {
     let found = () => undefined as void;
     const waits = [new Promise<void>((resolve) => (found = resolve))];
     const post = store(() => waits.pop() ?? Promise.resolve());
-    const slow = post("1", "a", at);
-    expect(await post("2", "a", at)).toBe(at);
+    const slow = post("1", "a");
+    expect(await post("2", "a")).toBe(at);
+    // Someone reads the channel here, five seconds later.
+    vi.setSystemTime("2026-12-27T10:00:07.000Z");
     found();
-    expect(await slow).toBe("2026-12-27T10:00:00.001Z");
+    expect(await slow).toBe("2026-12-27T10:00:07.000Z");
   });
 });
 
@@ -132,7 +135,7 @@ describe("a message that quotes another", () => {
     const given = {
       ...{ id: "message-2", serverId: "s", channelId: "c" },
       ...{ channelName: "general", authorName: "Bot", authorColor: null },
-      ...{ authorId: "bot:1", content: "Yes.", createdAt: at },
+      ...{ authorId: "bot:1", content: "Yes." },
       reply: { id: "message-1", ...reply } as MessageDto,
     };
     return store.storeMessage({} as never, given, null);

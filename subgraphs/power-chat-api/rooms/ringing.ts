@@ -218,7 +218,6 @@ export class Ringing {
           authorName: caller.name,
           authorColor: caller.avatarColor ?? null,
           content: CALL_STARTED,
-          createdAt: now(),
         },
         conversation,
       )

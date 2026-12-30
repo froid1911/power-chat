@@ -163,7 +163,6 @@ export class Posting {
         authorName,
         authorColor,
         content: args.content,
-        createdAt: now(),
         reply,
         files,
         // One with an id of the app's own may have been sent twice.

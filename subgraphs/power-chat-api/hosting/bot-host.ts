@@ -243,7 +243,6 @@ export class BotHost {
             clients,
             {
               ...message,
-              createdAt: now(),
               reply: replyTo
                 ? await this.deps.whereabouts.findSurely(replyTo.id)
                 : undefined,

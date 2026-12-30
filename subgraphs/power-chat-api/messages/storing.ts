@@ -81,9 +81,9 @@ export class MessageStore {
    * has read is one time, so two with the same couldn't be told apart, and one
    * that was overtaken would count as read.
    */
-  private timeAfterLast(channel: string, createdAt: string): string {
+  private timeAfterLast(channel: string): string {
     const last = this.newest.get(channel) ?? -Infinity;
-    const at = Math.max(Date.parse(createdAt), last + 1);
+    const at = Math.max(Date.now(), last + 1);
     this.newest.set(channel, at);
     return new Date(at).toISOString();
   }
@@ -103,7 +103,6 @@ export class MessageStore {
       authorName: string;
       authorColor: string | null;
       content: string;
-      createdAt: string;
       reply?: MessageDto;
       files?: ReturnType<typeof parseAttachments>;
       mayBeThere?: boolean;
@@ -139,11 +138,9 @@ export class MessageStore {
           throw error;
         }
       }
-      // Only now: finding the room may take longer for one than for the next.
-      const createdAt = this.timeAfterLast(
-        channelKey(serverId, channelId),
-        given.createdAt,
-      );
+      // Only now: finding the room may take seconds, and who reads the channel
+      // meanwhile hasn't seen this one.
+      const createdAt = this.timeAfterLast(channelKey(serverId, channelId));
       let outcome: Outcome | undefined;
       try {
         const handle = await clients.write.execute(slot.bucketId, "main", [
