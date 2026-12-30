@@ -74,6 +74,8 @@ jobs:
 
           # Default channel to staging if not set
           CHANNEL="${CHANNEL:-staging}"
+          # The images are built for this: an empty one would mean the latest release.
+          VERSION="${VERSION:-${CHANNEL/main/latest}}"
 
           # Determine branch from channel
           case "$CHANNEL" in

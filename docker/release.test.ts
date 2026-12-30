@@ -84,6 +84,15 @@ it("installs the command that updates Powerhouse before it is called", () => {
   expect(calls()).toEqual([["bun", "add", "-g", "ph-cmd@staging"]]);
 });
 
+it("sets the images up for the channel when no version was given", () => {
+  const output = join(dir, "output");
+  const env = { GITHUB_OUTPUT: output, GITHUB_REPOSITORY: "team/chat" };
+  expect(runStep(step("CHANNEL:-staging"), env).status).toBe(0);
+  const lines = readFileSync(output, "utf8").split("\n");
+  expect(lines).toContain("channel=staging");
+  expect(lines).toContain("version=staging");
+});
+
 it("raises the version before the build that carries it", () => {
   const raised = step("bun pm version");
   const built = step("bun run build");
