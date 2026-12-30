@@ -94,6 +94,20 @@ it("says that a channel begins here only where that is known", () => {
   expect(failed).not.toContain("Welcome to");
 });
 
+it("closes the search that opened over the header with back, on a tablet too", () => {
+  now.inHand = true;
+  const chat = open();
+  const isThere = () =>
+    chat
+      .elements()
+      .some(({ props }) => (props.label as string) === "Close search");
+  chat.find(({ props }) => props.label === "Search messages").props.onClick();
+  expect(isThere()).toBe(true);
+  expect(now.back).toHaveLength(1);
+  now.back[0]();
+  expect(isThere()).toBe(false);
+});
+
 it("has the line for bots at work before one works, without the dots", () => {
   const { props } = open().find(({ type }) => type === Composer);
   expect(props.works).toMatchObject({ type: BotWorkLine });

@@ -12,7 +12,7 @@ import {
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import type { Attachment, ChatMessage, ChatStats } from "../lib/api.js";
 import type { InlineVideo } from "../lib/playback.js";
-import { useBack } from "../lib/back.js";
+import { useBack, useBackInHand } from "../lib/back.js";
 import {
   useBotWork,
   useChannel,
@@ -57,7 +57,7 @@ import {
   type Channel,
   type ServerState,
 } from "../lib/server.js";
-import { useNarrow, useRoomy } from "../lib/narrow.js";
+import { useRoomy } from "../lib/narrow.js";
 import { picturesAround, type Viewed } from "../lib/viewed.js";
 import { isSameSender } from "../lib/webhooks.js";
 import { useWide } from "../lib/wide.js";
@@ -188,8 +188,7 @@ export function ChatView({
   const [confirmDelete, setConfirmDelete] = useState<ChatMessage | null>(null);
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
-  // Only a phone's header has the box that opens.
-  useBack(useNarrow() && searchOpen, () => setSearchOpen(false));
+  useBackInHand(searchOpen, () => setSearchOpen(false));
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   /** How far down it was the last time it followed the newest message. */
