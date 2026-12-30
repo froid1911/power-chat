@@ -524,6 +524,17 @@ it("ends an answer under way when it is ended itself", async () => {
   expect(all.chat.answer("d1").failure).toMatchObject({ code: "BROKEN_OFF" });
 });
 
+it("tells Power Chat when its window is closed", async () => {
+  const all = await world();
+  const program = await linked(all, "local");
+  // Nothing can be written any more, as with a terminal that is gone.
+  program.child.stdout.destroy();
+  program.child.stderr.destroy();
+  program.child.kill("SIGHUP");
+  expect(await program.ended).toBe(0);
+  expect(all.chat.waits.at(-1)?.leaving).toBe(true);
+});
+
 it("starts again, renews the sign-in, and says when the plan is used up", async () => {
   const all = await world();
   const { chat, ai } = all;

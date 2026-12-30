@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "16cecedb1c6a60489541be5d09bc41900b632913ed4dce150021413597d216d7";
+  "e507ff253c8a2782ecbefda49e75513d02106ff97332b3378a3885de01a12258";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -2498,6 +2498,9 @@ async function main() {
     if (isEnding)
       process.exit(1);
     isEnding = true;
+    process.stdout.on("error", () => {
+      return;
+    });
     process.stdout.write(\`
 \`);
     say("Ended.");

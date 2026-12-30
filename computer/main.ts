@@ -328,6 +328,9 @@ async function main(): Promise<number> {
   const quit = () => {
     if (isEnding) process.exit(1);
     isEnding = true;
+    // In a closed window nothing can be written, and Power Chat still has to
+    // hear of the end.
+    process.stdout.on("error", () => undefined);
     process.stdout.write("\n");
     say("Ended.");
     const late = new Promise((resolve) => setTimeout(resolve, 800));
