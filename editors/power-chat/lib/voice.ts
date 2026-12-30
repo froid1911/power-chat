@@ -1007,9 +1007,10 @@ export function createVoice({
           lookAround();
         }
       } catch (error) {
+        // Between two publications it isn't the call's camera: ended here,
+        // also when the call is over.
+        if (room !== live || ownCamera(live) !== track) track.stop();
         if (room !== live) return;
-        // Between two publications it isn't the call's camera: ended here.
-        if (ownCamera(live) !== track) track.stop();
         if (effect || options.get().background !== "none") {
           if (ownCamera(live) === track) return brokenCamera(live, track);
           wantsCamera = false;

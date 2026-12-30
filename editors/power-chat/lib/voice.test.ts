@@ -1839,6 +1839,23 @@ describe("watching a call", () => {
     expect(voice.get().camera).toBe(true);
     voice.leave();
   });
+  it("lets go of the camera when the call ends while it is sent anew", async () => {
+    const { voice, room, options } = await start();
+    const { camera, localParticipant } = room;
+    let refuse = (_error: Error) => undefined as void;
+    localParticipant.publishTrack.mockImplementationOnce(
+      () => new Promise<void>((_, reject) => (refuse = reject)),
+    );
+    options.set({ quality: "240" });
+    await settle();
+    expect(camera.stop).not.toHaveBeenCalled();
+    voice.leave();
+    // As LiveKit does with what is still on its way.
+    refuse(new Error("closed"));
+    await settle();
+    expect(camera.stop).toHaveBeenCalled();
+    expect(voice.get()).toMatchObject({ phase: "idle", videoProblem: null });
+  });
   it("doesn't ask again and again for a microphone that was refused", async () => {
     const { voice, source, mic } = await start();
     Object.assign(source, { readyState: "ended" });
