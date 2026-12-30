@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import type { Talk, Unread } from "../lib/api.js";
 import type { Channel } from "../lib/server.js";
+import { SidebarClosed } from "../lib/sidebar.js";
 import { WaitingElsewhere, waitingElsewhere } from "../lib/waiting.js";
 import { MenuButton } from "./MenuButton.js";
 
@@ -16,7 +17,13 @@ const talk = (id: string, unread: number, muted = false) =>
   ({ id, unread, muted }) as Talk;
 
 /** In #general, unless a conversation is open. */
-const drawn = (channels: Count[], talks: Talk[] = [], talkId?: string) => {
+const drawn = (
+  channels: Count[],
+  talks: Talk[] = [],
+  talkId?: string,
+  /** On a computer: whether the sidebar is closed. */
+  closed: boolean | null = null,
+) => {
   const waiting = waitingElsewhere(
     { serverId: "s", channels, unread: 0, mentions: 0 } as Unread,
     talks,
@@ -25,7 +32,9 @@ const drawn = (channels: Count[], talks: Talk[] = [], talkId?: string) => {
   );
   const html = renderToStaticMarkup(
     <WaitingElsewhere.Provider value={waiting}>
-      <MenuButton onClick={() => undefined} />
+      <SidebarClosed.Provider value={closed}>
+        <MenuButton onClick={() => undefined} />
+      </SidebarClosed.Provider>
     </WaitingElsewhere.Provider>,
   );
   return {
@@ -83,4 +92,20 @@ it("stops at 99+, and moves nothing in the header", () => {
   expect(mark).toBe("99+");
   expect(label).toBe("Channels, 120 mentions");
   expect(html).toMatch(/<span[^>]*class="absolute /);
+});
+
+it("closes the sidebar on a computer, and says what waits once it is closed", () => {
+  const some = [count("random", 5, 2)];
+  const open = drawn(some, [], undefined, false);
+  expect(open).toMatchObject({ label: "Close the sidebar", mark: undefined });
+  expect(open.html).toContain('aria-expanded="true"');
+  const closed = drawn(some, [], undefined, true);
+  expect(closed).toMatchObject({
+    label: "Open the sidebar, 2 mentions",
+    mark: "2",
+  });
+  expect(closed.html).toContain('aria-expanded="false"');
+  // On a computer it shows, where ☰ doesn't.
+  expect(open.html + closed.html).not.toContain("md:hidden");
+  expect(drawn(some).html).toContain("md:hidden");
 });

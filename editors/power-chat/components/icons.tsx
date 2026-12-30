@@ -330,6 +330,14 @@ export function PowerChatMark({ size = 28 }: { size?: number }) {
   );
 }
 
+/** The sidebar, open or closed. */
+export const SidebarIcon = make(
+  <>
+    <rect x="3" y="4" width="18" height="16" rx="2.5" />
+    <path d="M9 4v16" />
+  </>,
+);
+
 /** One picture for the other. */
 export const SwapIcon = make(
   <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />,

@@ -50,6 +50,7 @@ import { nameProblem } from "../lib/names.js";
 import { useNarrow, useRoomy } from "../lib/narrow.js";
 import { usePageMark } from "../lib/page-mark.js";
 import { useNoStrayFiles } from "../lib/file-drag.js";
+import { SidebarClosed, useSidebar } from "../lib/sidebar.js";
 import { useSwipe } from "../lib/swipe.js";
 import { useActive } from "../lib/active.js";
 import {
@@ -174,6 +175,7 @@ export function ServerScreen({
   const narrow = useNarrow();
   useNoStrayFiles();
   const [navOpen, setNavOpen] = useState(false);
+  const [sidebarClosed, toggleSidebar] = useSidebar();
   const [mobileMembers, setMobileMembers] = useState(false);
   const membersShown = narrow ? mobileMembers : membersOpen;
   // What waits in each channel, as the server counts it from where this
@@ -441,8 +443,10 @@ export function ServerScreen({
   const callOpen = talkInCall
     ? talkInCall.id === talk?.id
     : !talk && !!call && call.target?.channelId === channel?.id;
-  // On a phone the call's buttons are in the drawer, or in its own channel.
-  const callButtonsShown = !narrow || navOpen || callOpen;
+  // Without a channel there is no button that brings the sidebar back.
+  const isListAway = !narrow && sidebarClosed && !!(talk || waiting || channel);
+  // The call's buttons are in the list, or in the call's own channel.
+  const callButtonsShown = (narrow ? navOpen : !isListAway) || callOpen;
   useEffect(
     () => (callButtonsShown ? chatShown(callServerId) : undefined),
     [callButtonsShown, callServerId],
@@ -773,6 +777,7 @@ export function ServerScreen({
   const membersInSight =
     membersShown && !scaleOpen && !searchQuery && taskId === null;
   const drawerOpen = narrow && (navOpen || right !== null);
+  const openNav = () => (narrow ? setNavOpen(true) : toggleSidebar());
   // A swipe pulls in the panel of the side it comes from, or pushes the open
   // one back out.
   const swipe = useSwipe(narrow, (to) => {
@@ -823,7 +828,7 @@ export function ServerScreen({
     <div className="contents" {...swipe}>
       {/* On a phone the channel list slides in from the left, over the chat. */}
       <div
-        className={`md:contents! max-md:absolute! max-md:inset-y-0! max-md:left-0! max-md:z-40! max-md:flex! max-md:w-[min(85vw,320px)]! max-md:shadow-2xl! max-md:transition-transform! max-md:duration-200! max-md:*:w-full! ${
+        className={`${isListAway ? "md:hidden!" : "md:contents!"} max-md:absolute! max-md:inset-y-0! max-md:left-0! max-md:z-40! max-md:flex! max-md:w-[min(85vw,320px)]! max-md:shadow-2xl! max-md:transition-transform! max-md:duration-200! max-md:*:w-full! ${
           navOpen ? "max-md:translate-x-0!" : "max-md:-translate-x-full!"
         }`}
         inert={narrow && !navOpen ? true : undefined}
@@ -880,7 +885,7 @@ export function ServerScreen({
           serverId={serverId}
           state={state}
           checksIdentity={checksIdentity}
-          onOpenNav={() => setNavOpen(true)}
+          onOpenNav={openNav}
           onOpen={openTalk}
           notify={toast}
           jumpRequest={jumpRequest}
@@ -899,7 +904,7 @@ export function ServerScreen({
         />
       ) : waiting ? (
         <Returning
-          onOpenNav={() => setNavOpen(true)}
+          onOpenNav={openNav}
           instead={channel ?? null}
           onInstead={selectChannel}
         />
@@ -932,7 +937,7 @@ export function ServerScreen({
             }
             onAgree={(agreed) => void voice.standBy(agreed)}
             onToggleMute={toggleMute}
-            onOpenNav={() => setNavOpen(true)}
+            onOpenNav={openNav}
             onError={toast}
           />
         ) : (
@@ -942,7 +947,7 @@ export function ServerScreen({
             channel={channel}
             stats={stats}
             membersOpen={membersInSight}
-            onOpenNav={() => setNavOpen(true)}
+            onOpenNav={openNav}
             scaleOpen={scaleOpen}
             jumpRequest={jumpRequest}
             onJumpHandled={() => setJumpRequest(null)}
@@ -1267,7 +1272,9 @@ export function ServerScreen({
           <AskAlone value={canTalk ? askAlone : null}>
             <ChannelPictures.Provider value={channelPictures}>
               <WaitingElsewhere.Provider value={elsewhere}>
-                <FileHost>{screen}</FileHost>
+                <SidebarClosed.Provider value={narrow ? null : sidebarClosed}>
+                  <FileHost>{screen}</FileHost>
+                </SidebarClosed.Provider>
               </WaitingElsewhere.Provider>
             </ChannelPictures.Provider>
           </AskAlone>

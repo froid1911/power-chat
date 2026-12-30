@@ -316,6 +316,10 @@ The chat opens where its person left it: in the channel, or in the direct conver
 - **A drive that is closed to them** by now opens once more, and Connect or the app says so, as when it is opened by hand. Nobody is sent away from there. The next start is at home, unless the refusal passed.
 - **Drives that a Connect lists only after its start,** because they stay on their Switchboard (`router` mode), aren't opened again: there the app starts at home.
 
+## The sidebar
+
+On a computer, the button at the left end of the header closes the sidebar and opens it again, so that the chat or a call has the whole width. While it is closed, the button has the same marks as ☰ on a phone, and a call in another channel shows its small bar. The browser remembers it.
+
 ## On a phone
 
 Below 768px the chat fills the screen, and its header and composer always show, also while you write. ☰ in the header slides the channel list in from the left, and has a mark while something waits there (see [Unread messages](#unread-messages-and-the-drive-badge)); the members button slides the member list in from the right, as do search and the Scale Lab. Swiping to the right goes back to the channels from anywhere in the chat, or closes the panel on the right. Swiping to the left closes the channels; on the header or beside the messages it opens the members.
