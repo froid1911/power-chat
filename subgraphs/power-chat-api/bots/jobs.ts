@@ -648,7 +648,11 @@ export class Jobs {
         // Paused by a person, it stays so. By itself, this may be the cure.
         const byHand = row.state === "PAUSED" && row.why?.endsWith(BY_HAND);
         const cure = byHand ? {} : ({ state: "ON", why: null } as const);
-        await changeJob(db, id, { ...set, ...cure, failures: 0 });
+        const change = async () => {
+          await changeJob(db, id, { ...set, ...cure, failures: 0 });
+        };
+        // One that was done took up no room until now.
+        await (row.state === "DONE" ? this.withRoom(row, change) : change());
         // Where it was, it has to go from the list, too.
         this.tell(row);
         this.tell({ ...row, ...set });

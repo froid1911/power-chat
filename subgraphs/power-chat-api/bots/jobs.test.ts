@@ -693,6 +693,27 @@ describe("who sees and changes a job", () => {
     );
   });
 
+  it("one that was done needs room again, like a new one", async () => {
+    const all = await setUp();
+    const when = {
+      ...{ kind: "ONCE", date: "2026-12-26" },
+      ...{ time: "12:00", zone: BERLIN },
+    };
+    const { id } = await all.save({ when });
+    await all.at("2026-12-26T11:00:00.000Z");
+    for (let i = 0; i < 9; i++) await all.save({ title: `Job ${i}` });
+    expect(await refusal(all.save({ id }))).toBe("it worked");
+    const again = { ...when, date: "2026-12-27" };
+    await all.save({ id, when: again });
+    await all.at("2026-12-27T11:00:00.000Z");
+    expect((await all.row(id)).state).toBe("DONE");
+    await all.save({ title: "Job 9" });
+    expect(await refusal(all.save({ id }))).toBe(
+      "A bot has at most 10 jobs. Delete one first.",
+    );
+    expect((await all.row(id)).state).toBe("DONE");
+  });
+
   it("paused by hand it stays so, also when it is changed", async () => {
     const all = await setUp();
     const { id } = await all.save();
