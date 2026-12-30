@@ -3,6 +3,7 @@ import { expect, it, onTestFinished } from "vitest";
 import {
   addDelivery,
   addOutgoing,
+  changeWay,
   claimDelivery,
   claimTelling,
   dueDeliveries,
@@ -232,6 +233,24 @@ it("ends a try only for the one who made it", async () => {
     await endTry(db, second, { result: "FAILED", ...failed }),
   ).toBeUndefined();
   expect((await outgoingById(db, "w1"))?.last_result).toBe("SENT");
+});
+
+it("says of a bot that its last order failed once that was ended", async () => {
+  const db = await database();
+  await setUpOutgoing(db);
+  await addOutgoing(db, webhook());
+  const last = async () => (await outgoingById(db, "w1"))?.last_result;
+  const why = { sure: "It moved.", unclear: "It may be there." };
+  await addDelivery(db, delivery("d1"));
+  expect(await last()).toBe("WAITING");
+  await changeWay(db, "w1", { address_sealed: "b" }, why, AT + 1);
+  expect(await last()).toBe("FAILED");
+  // The last one arrived, whatever becomes of one before it.
+  await addDelivery(db, delivery("d2", 2));
+  const over = { result: "SENT", status: 202, next_at: null } as const;
+  await addDelivery(db, { ...delivery("d3", 3), ...over });
+  await changeWay(db, "w1", { address_sealed: "c" }, why, AT + 4);
+  expect(await last()).toBe("SENT");
 });
 
 it("keeps on the list what waits, is untold, or was said a short while ago", async () => {

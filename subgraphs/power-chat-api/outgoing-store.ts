@@ -576,6 +576,12 @@ export async function changeWay(
       .execute();
     await changeOutgoing(trx, id, change);
     await trx
+      .updateTable("outgoing_webhooks")
+      .set({ last_result: "FAILED" })
+      .where("id", "=", id)
+      .where("last_result", "=", "WAITING")
+      .execute();
+    await trx
       .updateTable("outgoing_deliveries")
       .set((eb) => ({
         ...{ result: "FAILED" as const, body_sealed: null },
