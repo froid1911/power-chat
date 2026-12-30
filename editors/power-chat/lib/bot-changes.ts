@@ -152,7 +152,8 @@ const named = (changes: readonly BotAppChange[]): string => {
 };
 
 /** What it may change in an app: "Nothing", or what in which way. */
-export function maySay({ changes = [] }: BotApp): string[] {
+export function maySay({ changes = [], changesHidden }: BotApp): string[] {
+  if (changesHidden) return ["Only people who can open the app see this."];
   const ways = (["ASK", "DIRECT"] as const).flatMap((mode) => {
     const those = changes.filter((change) => change.mode === mode);
     return those.length > 0 ? [`${MODES[mode]}: ${named(those)}`] : [];

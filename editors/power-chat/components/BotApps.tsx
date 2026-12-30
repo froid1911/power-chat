@@ -164,7 +164,9 @@ export function AppList(
     app.changes?.some(({ mode }) => mode !== "OFF"),
   )
     ? "changes in them only what you let it"
-    : "changes nothing in them";
+    : apps?.some(({ changesHidden }) => changesHidden)
+      ? `changes in them only what ${bot.ownerName} lets it`
+      : "changes nothing in them";
   const rights = !isMine && (
     <Note>
       The bot opens other apps with the rights of {bot.ownerName}, so only they

@@ -286,6 +286,21 @@ it("says when its owner has lost access, and nothing of channels then", () => {
   expect(html.match(TO_REMOVE)).toHaveLength(1);
 });
 
+const HIDDEN = [
+  ...["May change: Not shown", "What it may change"],
+  "Only people who can open the app see this.",
+  "changes in them only what Tom lets it",
+];
+const CLAIMS = ["changes nothing in them", "Nothing", "the app offers nothing"];
+it("says when what it may change isn't shown to whoever looks", () => {
+  const hidden = show({ changes: [], changesHidden: true }, theirs);
+  hasAll(hidden, HIDDEN);
+  hasNone(hidden, [...CLAIMS, "Choose"]);
+  // An app that offers nothing, also from a server that doesn't say.
+  for (const more of [{ changesHidden: false }, {}])
+    expect(show({ changes: [], ...more })).toContain(CLAIMS[0]);
+});
+
 const TICK = "Choose what it reads";
 const NOTHING_READ = [
   ...["Not set up", "Reads nothing yet", "Tick what it may read there", TICK],

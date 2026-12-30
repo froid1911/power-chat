@@ -262,7 +262,7 @@ const Words = ({ children }: { children: ReactNode }) => (
 /** All there is to it, and what helps where something is wrong. */
 function Inside(props: RowProps & { id: string }) {
   const { app, bot, busy, id, onChange, onChanges, onRemove } = props;
-  const { name, types, changes = [], open: isOpen } = app;
+  const { name, types, changes = [], changesHidden, open: isOpen } = app;
   const trouble = troubleOf(app);
   const notes = types.flatMap(({ on, note }) => (on && note ? [note] : []));
   const change = `Change what it reads in ${name}`;
@@ -309,18 +309,20 @@ function Inside(props: RowProps & { id: string }) {
         ))}
         <p className={`md:hidden! ${QUIET}`}>{app.appName}</p>
       </Part>
-      {changes.length > 0 && (
+      {(changes.length > 0 || changesHidden) && (
         <Part
           title={MAY_CHANGE}
           button={
-            <GhostButton
-              className={SMALL}
-              aria-label={choose}
-              disabled={cannot}
-              onClick={onChanges}
-            >
-              Choose
-            </GhostButton>
+            !changesHidden && (
+              <GhostButton
+                className={SMALL}
+                aria-label={choose}
+                disabled={cannot}
+                onClick={onChanges}
+              >
+                Choose
+              </GhostButton>
+            )
           }
         >
           {maySay(app).map((words) => (

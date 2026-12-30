@@ -530,7 +530,7 @@ The tab **Connected apps** in a bot's settings has one line for each of them: wh
 
 An app can be connected while its drive is still empty: all kinds that it says it has are there to tick. Only somebody's tick lets a bot read a kind. What comes into the drive later, of a kind that isn't ticked, stays closed to it.
 
-In the API, `powerChatBotApps` tells of the connected ones, and its field `gone` whether the drive is no longer there, null when that couldn't be looked up. `powerChatBotAppChoice` tells what can be ticked in one app; `powerChatBotAppChoices` goes through all drives for it. Who may open what is asked anew for every request.
+In the API, `powerChatBotApps` tells of the connected ones, and its field `gone` whether the drive is no longer there, null when that couldn't be looked up. Its field `changesHidden` says that `changes` is left out, because the caller can't open the app. `powerChatBotAppChoice` tells what can be ticked in one app; `powerChatBotAppChoices` goes through all drives for it. Who may open what is asked anew for every request.
 
 The same rule holds as for channels, and it is checked at every look into an app and once more before posting:
 

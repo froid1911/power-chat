@@ -313,6 +313,7 @@ export class AppSettings {
         line.types.every((type) => isKnownType(type) || isCleaned(here, type)),
       closedIn,
       changes,
+      changesHidden: open && !mine,
       addedAt: added_at,
       addedByName: added_by_name,
     };
