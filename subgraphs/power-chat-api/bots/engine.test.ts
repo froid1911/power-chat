@@ -799,6 +799,22 @@ describe("what it posts", () => {
     expect(all.stored[0].bytes.length).toBeGreaterThan(4900);
   });
 
+  it("cuts a long file name before an emoji, not through it", async () => {
+    const { post } = await answer(
+      "Here you go",
+      ({ call }) =>
+        call("make_picture", {
+          description: "a cat",
+          fileName: `${"a".repeat(119)}\u{1F600}`,
+          askedWith: "help me",
+        }),
+      "@Fred help me please!",
+    );
+    expect(post?.files.map(({ fileName }) => fileName)).toEqual([
+      `${"a".repeat(119)}.png`,
+    ]);
+  });
+
   it("sends files that it made, and takes only text by a safe name", async () => {
     const { all, post } = await answer(
       "Here you go",

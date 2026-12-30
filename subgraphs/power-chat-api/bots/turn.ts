@@ -203,7 +203,9 @@ export const fileNamed = (name: string) =>
   plainName(name)
     .replace(/[\p{C}/\\:*?"<>|]+/gu, "-")
     .replace(/^[.\s-]+|[.\s]+$/g, "")
-    .slice(0, 120);
+    .slice(0, 120)
+    // Not half of an emoji.
+    .replace(/[\uD800-\uDBFF]$/, "");
 
 export class Turn {
   readonly files: MadeFile[] = [];
