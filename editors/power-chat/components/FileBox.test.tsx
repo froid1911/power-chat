@@ -1,4 +1,4 @@
-/** A file in a message: what it says about the rest of itself. */
+/** A file in a message: what it says about the rest of itself, and how it unfolds. */
 import { describe, expect, it, vi } from "vitest";
 import type { Attachment, ChatMessage } from "../lib/api.js";
 import type { Sheet } from "../lib/readers/sheet.js";
@@ -70,5 +70,17 @@ describe("a file in a message", () => {
 
   it("has no stop for Tab at what is folded away", async () => {
     expect(says((await box(30, 900)).now())?.props.tabIndex).toBe(-1);
+  });
+
+  it("unfolds for a link in it to a place that is folded away", async () => {
+    const folded = await box(4, 900);
+    const inside = () =>
+      folded.find((each) => nameOf(each) === "FileStart")!.props as {
+        open: boolean;
+        onUnfold?: () => void;
+      };
+    expect(inside().open).toBe(false);
+    inside().onUnfold!();
+    expect(inside()).toMatchObject({ open: true, onUnfold: undefined });
   });
 });

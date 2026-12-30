@@ -8,6 +8,7 @@
  */
 import {
   type FocusEvent,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -204,6 +205,7 @@ export function FileBox({
 
   const canRun = !!shownPage && run.some && run.url !== null;
   const folds = !!start && more;
+  const unfold = useCallback(() => setOpen(true), []);
   const enlarge = (from: HTMLElement) =>
     openLarge?.(message, file, from, written?.bytes);
   /** Someone went with Tab to a link that is folded away. */
@@ -346,7 +348,12 @@ export function FileBox({
               run={run}
             />
           ) : start ? (
-            <FileStart shown={start.shown} open={open} wrap={wrap} />
+            <FileStart
+              shown={start.shown}
+              open={open}
+              wrap={wrap}
+              onUnfold={folds && !open ? unfold : undefined}
+            />
           ) : (
             <div
               className={`flex h-full min-w-0 flex-col items-center justify-center px-6 text-center text-[13.5px] text-[var(--pc-text-2)] ${loads ? "pc-shimmer" : ""}`}
@@ -387,6 +394,7 @@ export function FileBox({
           {start && goesOn(start.shown) && (
             <button
               type="button"
+              tabIndex={folds && !open ? -1 : undefined}
               onClick={(e) => enlarge(e.currentTarget)}
               className="sticky left-0 block py-3 text-[14px] text-[#8fb8ff] hover:underline"
             >
@@ -394,7 +402,6 @@ export function FileBox({
             </button>
           )}
         </div>
-              tabIndex={folds && !open ? -1 : undefined}
         {folds && !open && (
           <button
             type="button"

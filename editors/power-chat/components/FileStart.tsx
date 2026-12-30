@@ -60,16 +60,23 @@ export function FileStart({
   shown,
   open,
   wrap,
+  onUnfold,
 }: {
   shown: Drawable;
   open: boolean;
   /** Undefined as the file has it. */
   wrap: boolean | undefined;
+  /** Shows the rest of it, while that is folded away. */
+  onUnfold?: () => void;
 }) {
   switch (shown.is) {
     case "markdown":
       return (
-        <MarkdownView shown={shown} most={open ? undefined : FEW_BLOCKS} />
+        <MarkdownView
+          shown={shown}
+          most={open ? undefined : FEW_BLOCKS}
+          onUnfold={onUnfold}
+        />
       );
     case "text":
       return (
