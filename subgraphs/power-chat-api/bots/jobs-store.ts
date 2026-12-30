@@ -145,6 +145,21 @@ export async function dropJob(db: Db, id: string): Promise<void> {
   await db.deleteFrom("bot_jobs").where("id", "=", id).execute();
 }
 
+/** Drops a proposal of this message that nobody has decided; false when there is none. */
+export async function dropProposal(
+  db: Db,
+  { id, message_id }: Pick<BotJobRow, "id" | "message_id">,
+): Promise<boolean> {
+  const dropped = await db
+    .deleteFrom("bot_jobs")
+    .where("id", "=", id)
+    .where("message_id", "=", message_id)
+    .where("state", "=", "PROPOSED")
+    .returning("id")
+    .execute();
+  return dropped.length > 0;
+}
+
 /** What is due by now, the longest waiting first. */
 export const dueJobs = (db: Db, now: string): Promise<BotJobRow[]> =>
   db

@@ -25,6 +25,7 @@ import {
   type BotJobRow,
   changeJob,
   dropJob,
+  dropProposal,
   dueJobs,
   forgetOldJobs,
   jobById,
@@ -822,7 +823,10 @@ export class Jobs {
     return !!chat && runsIt(askerId, bot, chat);
   }
 
-  /** Keeps what goes out as cards with a message, until somebody decides. */
+  /**
+   * Keeps what goes out as cards with a message, until somebody decides. Gives
+   * what takes them back, for when that message isn't posted.
+   */
   async propose(
     proposals: readonly Proposal[],
     of: {
@@ -832,8 +836,9 @@ export class Jobs {
       messageId: string;
       asker: { id: string; name: string };
     },
-  ): Promise<void> {
+  ): Promise<() => Promise<void>> {
     const db = await this.deps.db();
+    const kept: Array<{ row: BotJobRow; ended: string[] }> = [];
     for (const { id, title, task, plan } of proposals) {
       const row: BotJobRow = {
         ...NEW,
@@ -852,6 +857,7 @@ export class Jobs {
         made_at: new Date(this.deps.now()).toISOString(),
         message_id: of.messageId,
       };
+      const ended: string[] = [];
       // Said once more with another time: only the newest can be set up.
       for (const other of await jobsOf(db, {
         placeId: of.placeId,
@@ -861,11 +867,24 @@ export class Jobs {
         if (other.title.toLowerCase() !== title.toLowerCase()) continue;
         const why = "There is a newer proposal.";
         const was = { state: "PROPOSED" } as const;
-        await changeJob(db, other.id, { state: "DONE", why }, was);
+        if (await changeJob(db, other.id, { state: "DONE", why }, was)) {
+          ended.push(other.id);
+        }
       }
       await addJob(db, row);
+      kept.push({ row, ended });
       this.tell(row);
     }
+    return async () => {
+      for (const { row, ended } of kept) {
+        if (!(await dropProposal(db, row))) continue;
+        for (const id of ended) {
+          const again = { state: "PROPOSED", why: null } as const;
+          await changeJob(db, id, again, { state: "DONE" });
+        }
+        this.tell(row);
+      }
+    };
   }
 
   // ── tidying up ──────────────────────────────────────────────────────────

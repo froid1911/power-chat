@@ -965,6 +965,37 @@ describe("a job that a bot proposes", () => {
     expect(titles.sort()).toEqual(["Call Ann", "Call Tom", "Call Tom and Ann"]);
   });
 
+  it("is taken back when its answer isn't posted, and an older one stands again", async () => {
+    const all = await setUp();
+    const { id } = await proposed(all);
+    const { jobsChanged } = all.deps;
+    // The question is deleted between the job and the answer.
+    all.deps.jobsChanged = (...of) => {
+      jobsChanged(...of);
+      const question = all.messages.at(-1);
+      if (question) question.deleted = true;
+    };
+    // The same once more, whose card is there already.
+    await proposed(all);
+    expect(await all.list()).toMatchObject([{ id, state: "PROPOSED" }]);
+    all.world.think = proposes(
+      {
+        ...FRIDAYS,
+        when: { ...FRIDAYS.when, time: "17:00" },
+        saidWhen: ["at five"],
+      },
+      { ...FRIDAYS, title: "Another", saidWhen: ["at five"] },
+    );
+    await all.ask("general-id", "cleo", "@Fred no, at five");
+    expect(all.posts).toHaveLength(1);
+    expect(await all.list()).toMatchObject([
+      { id, state: "PROPOSED", pausedWhy: null, when: { time: "16:00" } },
+    ]);
+    expect(
+      await all.jobs.decide(all.by("ann"), id, true, BERLIN),
+    ).toMatchObject({ state: "ON" });
+  });
+
   it("said twice in one answer is one, and four are too many", async () => {
     const all = await setUp();
     all.world.think = proposes(

@@ -1985,10 +1985,11 @@ export class Engine {
     // The whole answer comes first.
     const files = [...stored, ...kept.map(storedOf)].slice(0, MOST_FILES);
     job.row.files = files.length;
+    let takeBack = () => Promise.resolve();
     if (job.scene?.question) {
       const { row, place, question } = job.scene;
       // Before the message with their cards, which asks for them at once.
-      await this.standing().propose(proposals, {
+      takeBack = await this.standing().propose(proposals, {
         bot: row,
         placeId: job.row.place_id,
         channelId: place.channelId,
@@ -2011,7 +2012,10 @@ export class Engine {
     // Only what everybody can see a card of may happen.
     if (said !== "CLOSED" && said.result === "ANSWERED") {
       this.changes().goAhead(changes, asker.id);
-    } else await this.changes().withdraw(changes);
+    } else {
+      await this.changes().withdraw(changes);
+      await takeBack();
+    }
     return said === "CLOSED" ? this.shut(job) : said;
   }
 
