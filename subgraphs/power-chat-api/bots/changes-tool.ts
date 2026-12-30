@@ -137,6 +137,8 @@ const MINUS = /(?<![\p{L}\p{N}])[-−–](?:\p{Sc}\s?)?(?=\.?\p{N})/gu;
 /** What stands within a number: "1.5", ".5", "1,500", "1 500", "12:30". */
 const WITHIN =
   /(?<=\p{N})[.,:'’](?=\p{N})|(?<![\p{L}\p{N}.])\.(?=\p{N})|(?<=(?<![\p{L}\p{N}])\p{N}{1,3})[ \u00a0\u202f](?=\p{N}{3}(?!\p{N}))/gu;
+/** "1,500" and "1.500" can be a thousand or a fraction, so they differ. */
+const EITHER = /(?<=(?<!\p{N})[1-9]\p{N}{0,2})[.,](?=\p{N}{3}(?!\p{N}))/gu;
 /** The end of "5.00", which is 5. */
 const NO_CENTS = /(?<=\p{N})[.,:]0{1,2}(?![.,:'’]?\p{N})/gu;
 
@@ -147,6 +149,7 @@ const wordsOf = (text: string) =>
       .toLowerCase()
       .replace(/[~_]/g, " ")
       .replace(MINUS, " ~")
+      .replace(EITHER, (sign) => (sign === "." ? "_ ~ _" : "_ ~~ _"))
       .replace(WITHIN, "_ _")
       .match(/[\p{L}\p{N}~_]+/gu) ?? []
   ).join(" ");
