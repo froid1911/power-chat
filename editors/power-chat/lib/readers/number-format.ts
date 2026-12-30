@@ -131,7 +131,11 @@ const codesOf = (tokens: Token[]) =>
  * between digits says nothing about the number, nor do parentheses around a word.
  */
 function hasSign(section: string): boolean {
-  const tokens = tokensOf(section, isDate(section) ? DATES : NUMBERS);
+  const tokens = tokensOf(
+    // A currency may be written in letters, which aren't a word here.
+    section.replace(/\[\$[^\]-]+/g, "[$¤"),
+    isDate(section) ? DATES : NUMBERS,
+  );
   const codes = codesOf(tokens);
   const last = codes.findLastIndex((code) => code !== null);
   const textOf = (some: Token[]) =>
@@ -143,7 +147,7 @@ function hasSign(section: string): boolean {
   const alone = (text: string) => text.replace(/\([^()]*\)/g, "");
   return (
     /^\s*[-−]|[\s\p{Sc}][-−]\S|[-−][\s\p{Sc}]*$/u.test(before) ||
-    /(?:^|[^-−.])[-−][\s\p{Sc}]*$/u.test(after) ||
+    /(?:^|[^-−.])[-−][\s\p{Sc}]*$|^%?[-−][\s\p{Sc}]/u.test(after) ||
     (alone(before).includes("(") && alone(after).includes(")"))
   );
 }

@@ -275,3 +275,20 @@ it("keeps the minus of days, which have no zero", () => {
   // Less than a minute is nothing where only minutes show.
   expect(shown(-0.00001, "h:mm")).toBe("0:00");
 });
+
+it("knows a minus that stands between the number and a word", () => {
+  for (const [code, as] of [
+    ['0-" EUR"', "5- EUR"],
+    ['0"- EUR"', "5- EUR"],
+    ["0-\ [$EUR]", "5- EUR"],
+    ["0-[$CHF]", "5-CHF"],
+    ['0%-" net"', "500%- net"],
+  ]) {
+    expect(shown(-5, `0;[Red]${code}`), code).toBe(as);
+    expect(shown(-5, `[<0]${code};0`), code).toBe(as);
+  }
+  // These are no signs.
+  expect(shown(-5, '0;[Red]0"-day"')).toBe("-5-day");
+  expect(shown(-5, '0;[Red]0".- EUR"')).toBe("-5.- EUR");
+  expect(shown(-5, '0;[Red]0" EUR - net"')).toBe("-5 EUR - net");
+});
