@@ -1,5 +1,5 @@
 /** What a ban does before the chat of the open drive is known. */
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { draw, nameOf } from "../lib/test-draw.js";
 
 /** The server, and what Connect has open. */
@@ -9,6 +9,12 @@ const world = vi.hoisted(() => ({
   /** Why it doesn't set a drive up. */
   refuses: {} as Record<string, string | undefined>,
   setUps: [] as string[],
+  /** What the drive's list names. */
+  nodes: [] as object[],
+  /** The chat's document can't be read. */
+  isClosed: false,
+  /** What asking for the unread ones is refused with. */
+  unread: "FORBIDDEN",
   me: null as object | null,
 }));
 const ann = { id: "0x1", name: "Ann", color: "#fff", signedIn: true };
@@ -20,7 +26,10 @@ vi.mock("react", async (real) => ({
 vi.mock("@powerhousedao/reactor-browser", async (real) => ({
   ...(await real<object>()),
   useSelectedDriveSafe: () => [
-    { header: { id: world.drive }, state: {} },
+    {
+      header: { id: world.drive },
+      state: { global: { nodes: world.nodes } },
+    },
     undefined,
   ],
   // The drive's list, as Connect has it, doesn't name the chat yet.
@@ -45,12 +54,13 @@ vi.mock("../lib/api.js", async (real) => {
     };
     documentState = async (id: string) => {
       await wait(10);
+      if (world.isClosed) return null;
       return { revision: 1, global: { name: id, members: [] } };
     };
     // They are in another chat: for what is no chat, no ban is named.
     unread = async () => {
       await wait(10);
-      throw refusal("FORBIDDEN");
+      throw refusal(world.unread);
     };
   }
   return {
@@ -96,6 +106,7 @@ const open = async () => {
 beforeEach(() => {
   vi.useFakeTimers();
   Object.assign(world, { drive: "a", refuses: {}, setUps: [], me: ann });
+  Object.assign(world, { nodes: [], isClosed: false, unread: "FORBIDDEN" });
   const kept = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => kept.get(key) ?? null,
@@ -120,6 +131,50 @@ it("asks only now and then for someone who is banned where Connect lacks the cha
   expect(isKeptOut()).toBe(false);
   expect(chat()).toBe("chat-a");
   app.end();
+});
+
+describe("a page that was opened during a ban", () => {
+  const openBanned = async () => {
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal(
+      "document",
+      Object.assign(new EventTarget(), { hidden: false }),
+    );
+    world.nodes = [{ id: "chat-a", documentType: "powerchat/chat-server" }];
+    Object.assign(world, { isClosed: true, unread: "BANNED" });
+    world.refuses.a = "FORBIDDEN";
+    const { refusals } = await import("../lib/bans.js");
+    const page = await open();
+    await wait(100);
+    refusals.tell("BANNED", { serverId: "chat-a" });
+    await wait(100);
+    expect(page.isKeptOut()).toBe(true);
+    return page;
+  };
+  /** Until it says no more that they are banned. */
+  const letIn = async (isKeptOut: () => boolean) => {
+    for (let i = 0; i < 4_000 && isKeptOut(); i++) await wait(5);
+    expect(isKeptOut()).toBe(false);
+  };
+
+  it("goes from there to the chat once it is lifted, with no error between", async () => {
+    const { app, chat, isKeptOut } = await openBanned();
+    Object.assign(world, { isClosed: false, unread: "FORBIDDEN" });
+    await letIn(isKeptOut);
+    expect(chat()).toBe("chat-a");
+    app.end();
+  });
+
+  it("opens by itself, too, where the drive is given back a moment later", async () => {
+    const { app, chat, isKeptOut } = await openBanned();
+    world.unread = "FORBIDDEN";
+    await letIn(isKeptOut);
+    expect(chat()).toBeUndefined();
+    world.isClosed = false;
+    await wait(16_000);
+    expect(chat()).toBe("chat-a");
+    app.end();
+  });
 });
 
 it("takes no reserved name from whoever opens a chat first", async () => {

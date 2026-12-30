@@ -64,6 +64,7 @@ export function PowerChatApp() {
     id ?? driveId ?? null,
     signedInId ?? stored?.id ?? null,
     askDrive,
+    refreshHere,
   );
   /** Why drives couldn't be set up, by their ids. */
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});

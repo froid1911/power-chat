@@ -9,6 +9,7 @@ import {
 import { ChatServer } from "document-models/chat-server";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChatApi } from "./api.js";
+import { pollWhileSeen } from "./poll.js";
 import {
   nodeIn,
   nodesOf,
@@ -21,6 +22,7 @@ import { CHAT_SERVER } from "./unread.js";
 const CLOSED =
   "it isn't open to you. Ask someone who can edit this drive to let you in";
 const PENDING = "pending";
+const AGAIN_MS = 15_000;
 const WAKES = [
   [() => window, "online"],
   [() => document, "visibilitychange"],
@@ -146,14 +148,17 @@ export function useDriveServer(api: ChatApi) {
   }
   const problem = !state && failed?.id === id ? (failed?.why ?? null) : null;
 
-  // It started without a connection: it goes on by itself once there is one.
+  // It started without a connection, or before they had access: it goes on by
+  // itself once there is one, or they have it.
   useEffect(() => {
     if (!problem || !id) return;
     const again = () => {
       if (!document.hidden) void refresh(id);
     };
     for (const [on, wakes] of WAKES) on().addEventListener(wakes, again);
+    const timer = pollWhileSeen(again, AGAIN_MS);
     return () => {
+      clearInterval(timer);
       for (const [on, wakes] of WAKES) on().removeEventListener(wakes, again);
     };
   }, [problem, id, refresh]);

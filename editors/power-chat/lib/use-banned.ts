@@ -38,6 +38,8 @@ export function useBanned(
   person: string | null,
   /** Asks for the chat of a drive, while only the drive's id is known. */
   askDrive: (() => Promise<unknown>) | null,
+  /** Reads the chat anew: what was refused during a ban shows as an error. */
+  readAgain: () => Promise<unknown>,
 ): { banned: boolean; onRefused: () => void; ask: () => void } {
   const key = serverId && person ? `${serverId}|${person}` : null;
   const [changed, setChanged] = useState<{ key: string; to: boolean } | null>(
@@ -81,10 +83,12 @@ export function useBanned(
           error.code !== "UNAVAILABLE" &&
           error.code !== "SIGNED_OUT",
       )
-      .then((free) => {
-        if (free) note(false);
+      .then(async (free) => {
+        if (!free) return;
+        await readAgain();
+        note(false);
       });
-  }, [api, serverId, person, askDrive, note]);
+  }, [api, serverId, person, askDrive, readAgain, note]);
 
   useEffect(() => {
     if (!banned) return;
