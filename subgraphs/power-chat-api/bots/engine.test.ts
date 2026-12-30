@@ -1306,6 +1306,27 @@ describe("the settings", () => {
     );
   });
 
+  it("gets no model of a company that it has just left", async () => {
+    const all = await standIn();
+    const { id } = await all.bots.save(all.by("ann"), null, SETTINGS);
+    await all.bots.setKey(all.by("ann"), id, "OPENROUTER", "good-one");
+    const models = await all.deps.ai.listModels("OPENROUTER", null);
+    vi.spyOn(all.deps.ai, "listModels").mockImplementationOnce(async () => {
+      await all.bots.setKey(all.by("olga"), id, "ANTHROPIC", "good-two");
+      return models;
+    });
+    const input = { ...SETTINGS, name: "Frida", model: "maker/model" };
+    await expect(all.bots.save(all.by("ann"), id, input)).rejects.toThrow(
+      "This bot has another AI now. Choose its model again.",
+    );
+    const [row] = await all.db.selectFrom("bots").selectAll().execute();
+    expect(row).toMatchObject({
+      name: SETTINGS.name,
+      provider: "ANTHROPIC",
+      model: null,
+    });
+  });
+
   it("keeps only a key that works, and never gives it out", async () => {
     const all = await standIn();
     const { id } = await all.bots.save(all.by("ann"), null, SETTINGS);

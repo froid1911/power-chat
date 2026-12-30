@@ -598,7 +598,11 @@ export class Bots {
     const former = await this.deps.formerNames(serverId, by.state);
     const memberId = botId === null ? null : botMember(botId);
     const checked = checkedBot(input, by.state, former, memberId);
-    const chosen = botId === null ? {} : await this.chosen(by, botId, input);
+    const row =
+      botId === null
+        ? null
+        : await this.own(await this.deps.db(), serverId, botId);
+    const chosen = row ? await this.chosen(by, row, input) : {};
     const id = await this.changing(serverId, async (db) => {
       const { name, color } = checked;
       const before = botId && (await this.own(db, serverId, botId));
@@ -607,6 +611,15 @@ export class Bots {
         await this.assertNoWord(serverId, name);
       }
       if (before) {
+        const hasOtherAi =
+          before.provider !== row?.provider ||
+          before.computer_id !== row.computer_id;
+        if ("model" in chosen && chosen.model && hasOtherAi) {
+          throw refused(
+            "This bot has another AI now. Choose its model again.",
+            "MODEL_GONE",
+          );
+        }
         // Its name first: another member may have taken it meanwhile.
         const isIn = isMember(by.state, botMember(botId));
         if (isIn && (before.name !== name || before.color !== color)) {
@@ -704,10 +717,9 @@ export class Bots {
   /** The model that was picked, with what has to be known of it. */
   private async chosen(
     by: By,
-    botId: string,
+    row: BotRow,
     { model, strictPrivacy }: BotInput,
   ) {
-    const row = await this.own(await this.deps.db(), by.serverId, botId);
     const wanted = model || null;
     const isLent = row.computer_id !== null;
     const isStricter = !isLent && strictPrivacy && !row.strict_privacy;
