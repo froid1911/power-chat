@@ -33,6 +33,7 @@ import {
 } from "../lib/files.js";
 import { playWhenBack, restLater } from "../lib/gif-rest.js";
 import { filmAddress, forgetFilm, loadedUntil } from "../lib/films.js";
+import { loadAgain } from "../lib/load-part.js";
 import { onPhone } from "../lib/on-phone.js";
 import { toTake } from "../lib/page-theme.js";
 import {
@@ -724,11 +725,12 @@ export function useBoxes(wanted: boolean, tries = 0) {
   useEffect(() => {
     if (!wanted) return;
     // It may have come after this was drawn.
-    if (boxes && tries === 0) return setState("loaded");
+    if (boxes) return setState("loaded");
     let gone = false;
-    import("./FileBox.js").then(
+    loadAgain(() => import("./FileBox.js")).then(
       (loaded) => {
-        boxes = loaded;
+        // Another copy in its place would start the pages that show anew.
+        boxes ??= loaded;
         if (!gone) setState("loaded");
       },
       () => !gone && setState("failed"),
