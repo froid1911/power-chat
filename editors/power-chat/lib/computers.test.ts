@@ -34,18 +34,12 @@ describe("the line for the terminal", () => {
 });
 
 it("counts a code down, whatever this device's clock says", () => {
-  const now = Date.parse("2026-12-26T12:00:00Z");
-  const end = endOf("2026-12-26T12:09:30Z", now);
-  expect(leftOf(end, now)).toBe("10 more minutes");
-  expect(leftOf(end, now + 9 * 60_000)).toBe("1 more minute");
-  expect(leftOf(end, now + 10 * 60_000)).toBe("");
-  // An hour behind or ahead.
-  expect(leftOf(endOf("2026-12-26T13:10:00Z", now), now)).toBe(
-    "10 more minutes",
-  );
-  expect(leftOf(endOf("2026-12-26T11:10:00Z", now), now)).toBe(
-    "10 more minutes",
-  );
+  // The server's clock isn't asked: ten minutes are ten minutes here, too.
+  const asked = Date.parse("2026-12-26T12:00:00Z");
+  const end = endOf(asked);
+  expect(leftOf(end, asked)).toBe("10 more minutes");
+  expect(leftOf(end, asked + 9 * 60_000)).toBe("1 more minute");
+  expect(leftOf(end, asked + 10 * 60_000)).toBe("");
 });
 
 it("names a computer, what it lends, and who else needs it", () => {

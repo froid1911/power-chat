@@ -39,11 +39,11 @@ export function linkLine(shell: Shell, base: string, code: string): string {
 }
 
 const CODE_MS = 10 * 60_000;
-/** When a code is over by this device's clock, which may be off by hours. */
-export function endOf(until: string, now = Date.now()): number {
-  const left = Date.parse(until) - now;
-  return now + (left > 0 && left <= CODE_MS ? left : CODE_MS);
-}
+/**
+ * When a code is over by this device's clock, which may be off by minutes or
+ * hours. So it counts from when the code was asked for, not to the server's time.
+ */
+export const endOf = (askedAt: number): number => askedAt + CODE_MS;
 /** "9 more minutes"; empty once it is over. */
 export function leftOf(endsAt: number, now = Date.now()): string {
   const minutes = Math.ceil((endsAt - now) / 60_000);

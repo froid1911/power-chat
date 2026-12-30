@@ -66,10 +66,11 @@ export function useComputerAi(
   const linked = (computers ?? []).filter((one) => !one.isWaiting);
 
   const newCode = async (kind: Way["kind"]) => {
-    const { code, until } = await api.linkComputer(serverId, me.id, bot.id);
+    const askedAt = Date.now();
+    const { code } = await api.linkComputer(serverId, me.id, bot.id);
     // Refuses one that doesn't belong into a terminal.
     linkLine("UNIX", api.computersBase, code);
-    setWay({ kind, code: { code, endsAt: endOf(until) } });
+    setWay({ kind, code: { code, endsAt: endOf(askedAt) } });
   };
   return {
     /** Where the program finds the server. */
