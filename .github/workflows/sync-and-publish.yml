@@ -153,13 +153,13 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Install ph-cli
+      - name: Install ph-cmd
         run: |
           CHANNEL="${{ needs.prepare.outputs.channel }}"
           case "$CHANNEL" in
-            dev) bun add -g @powerhousedao/ph-cli@dev ;;
-            staging) bun add -g @powerhousedao/ph-cli@staging ;;
-            *) bun add -g @powerhousedao/ph-cli@latest ;;
+            dev) bun add -g ph-cmd@dev ;;
+            staging) bun add -g ph-cmd@staging ;;
+            *) bun add -g ph-cmd@latest ;;
           esac
 
       - name: Update Powerhouse dependencies

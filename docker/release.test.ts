@@ -1,4 +1,4 @@
-/** What the server image runs, with stand-ins for its commands. */
+/** What the release workflow and the server image run, with stand-ins for their commands. */
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -42,6 +42,47 @@ const run = (command: string, args: string[], env = {}) =>
     env: { PATH: `${dir}:/usr/bin:/bin`, ...env },
     encoding: "utf8",
   });
+
+const VALUES: Record<string, string> = {
+  "env.DOCKER_REGISTRY": "images.example",
+  "secrets.DOCKER_USERNAME": "robot",
+  "secrets.DOCKER_PASSWORD": "a word",
+  "needs.prepare.outputs.project_name": "chat",
+  "needs.prepare.outputs.channel": "staging",
+  "needs.update-and-publish.outputs.new_version": "1.2.3",
+};
+
+/** The steps of the workflow in their order, each with what it runs. */
+const steps = read("../.github/workflows/sync-and-publish.yml")
+  .split(/^ {6}- name: /m)
+  .slice(1)
+  .map((text) => {
+    const [, block, line] =
+      /^ {8}run: (?:\|\n((?:(?: {10}.*)?\n)+)|(.*))/m.exec(text) ?? [];
+    return {
+      name: text.split("\n")[0],
+      script: (block?.replace(/^ {10}/gm, "") ?? line ?? "").replace(
+        /\$\{\{ (\S+) \}\}/g,
+        (_, name: string) => VALUES[name] ?? "",
+      ),
+    };
+  });
+
+const step = (part: string) => {
+  const at = steps.findIndex(({ script }) => script.includes(part));
+  expect(at, part).toBeGreaterThan(-1);
+  return at;
+};
+
+/** Runs a step as GitHub does: with bash, which stops at the first failure. */
+const runStep = (at: number, env = {}) =>
+  run("bash", ["-e", "-c", steps[at].script], env);
+
+it("installs the command that updates Powerhouse before it is called", () => {
+  standIn("bun");
+  expect(runStep(step("ph update") - 1).status).toBe(0);
+  expect(calls()).toEqual([["bun", "add", "-g", "ph-cmd@staging"]]);
+});
 
 it.each([
   { url: "", before: [] },
