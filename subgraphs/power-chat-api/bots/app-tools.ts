@@ -77,13 +77,15 @@ export class AppTools {
     this.apps = this.offers;
   }
 
+  /** Some have nothing to list, only tools of their own. */
+  private get withRecords(): AppLine[] {
+    return this.door.linesOf("RECORDS").filter(({ types }) => types.length > 0);
+  }
+
   /** Those that have an app, and no others. */
   tools(): BotTool[] {
     const vaults = this.door.linesOf("VAULT");
-    // Some have nothing to list, only tools of their own.
-    const records = this.door
-      .linesOf("RECORDS")
-      .filter(({ types }) => types.length > 0);
+    const records = this.withRecords;
     const which = (lines: readonly AppLine[], what: string) => ({
       type: "string",
       description: `Which ${what}: ${listOf(lines.map(({ name }) => name))}${lines.length === 1 ? ". It can be left out" : ""}`,
@@ -409,7 +411,12 @@ export class AppTools {
   // ── all other apps ──────────────────────────────────────────────────────
 
   private async findRecords(args: unknown) {
-    const named = this.door.lineNamed("RECORDS", textIn(args, "app"));
+    const app = textIn(args, "app");
+    const [only, ...others] = this.withRecords;
+    const named =
+      app === null && only && others.length === 0
+        ? only
+        : this.door.lineNamed("RECORDS", app);
     const kind = textIn(args, "kind");
     const words = textIn(args, "words");
     const doing = `looks through ${named.name}`;

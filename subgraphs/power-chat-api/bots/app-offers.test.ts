@@ -888,6 +888,16 @@ describe("an app that keeps its documents elsewhere", () => {
       "This tool isn't for that one",
     );
   });
+
+  it("leaves the only app with records the one that needs no name", async () => {
+    const { list, call } = await question([
+      { drive: "vault-1", types: [] },
+      { drive: "sales-1", types: ["powerbd/lead"] },
+    ]);
+    const find = list.find(({ name }) => name === "find_records");
+    expect(JSON.stringify(find?.parameters)).toContain("It can be left out");
+    expect(await call("find_records")).toContain("Orvane pilot");
+  });
 });
 
 describe("an answer", () => {
