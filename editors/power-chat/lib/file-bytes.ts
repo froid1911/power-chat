@@ -2,7 +2,7 @@
  * The bytes of files someone has looked at, kept by content: scrolling back,
  * opening a file large, or downloading it then loads nothing again.
  */
-import { createContext, useCallback } from "react";
+import { createContext, useCallback, useEffect, useState } from "react";
 import type { Attachment, ChatMessage } from "./api.js";
 import { useChat } from "./chat.js";
 
@@ -38,16 +38,29 @@ export function keepBytes(
   return known.blob;
 }
 
-/** Gets the bytes of a message's file; null where the server has no files. */
+/**
+ * Gets the bytes of a message's file. Until the server has said whether it has
+ * files, that waits.
+ */
 export function useBytes() {
   const { api, features } = useChat();
-  const path = features?.filesPath;
+  const path = features && features.filesPath;
+  const isTold = features !== null;
+  const [later] = useState(() => {
+    let tell: (path: string | null) => void = () => undefined;
+    const path = new Promise<string | null>((done) => (tell = done));
+    return { path, tell };
+  });
+  useEffect(() => {
+    if (isTold) later.tell(path);
+  }, [isTold, path, later]);
   return useCallback(
-    (message: ChatMessage, file: Attachment): Promise<Blob> =>
-      path
-        ? keepBytes(file, () => api.fetchFile(path, message.id, file.id))
-        : Promise.reject(new Error("This server has no files.")),
-    [api, path],
+    async (message: ChatMessage, file: Attachment): Promise<Blob> => {
+      const from = isTold ? path : await later.path;
+      if (!from) throw new Error("This server has no files.");
+      return keepBytes(file, () => api.fetchFile(from, message.id, file.id));
+    },
+    [api, isTold, path, later],
   );
 }
 
