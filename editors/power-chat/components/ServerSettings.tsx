@@ -311,6 +311,30 @@ function BotsAndWebhooks({
 
 // ── general ───────────────────────────────────────────────────────────────
 
+/**
+ * What is typed into a form. All else in it follows the server, so that saving
+ * puts nothing back that someone else changed meanwhile.
+ */
+function useChanges<T extends Record<string, string>>(now: T) {
+  const [{ seen, values }, setForm] = useState({ seen: now, values: now });
+  const isOwn = (field: string) => values[field].trim() !== seen[field].trim();
+  const pick = (from: T, is: (field: string) => boolean) =>
+    Object.fromEntries(
+      Object.entries(from).filter(([field]) => is(field)),
+    ) as Partial<T>;
+  const isNews = (field: string) => now[field] !== seen[field];
+  if (Object.keys(now).some(isNews)) {
+    const news = pick(now, (field) => isNews(field) && !isOwn(field));
+    setForm({ seen: now, values: { ...values, ...news } });
+  }
+  return {
+    values,
+    changes: pick(values, isOwn),
+    change: (part: Partial<T>) =>
+      setForm((form) => ({ ...form, values: { ...form.values, ...part } })),
+  };
+}
+
 function General({
   state,
   me,
@@ -320,15 +344,22 @@ function General({
   fallbackName,
 }: PageProps & { fallbackName: string }) {
   const canEdit = can(state, me.id, "MANAGE_SERVER");
-  const [name, setName] = useState(state.name || fallbackName);
-  const [description, setDescription] = useState(state.description ?? "");
-  const [emoji, setEmoji] = useState(state.iconEmoji ?? "");
-  const [color, setColor] = useState(state.iconColor ?? AVATAR_COLORS[3]);
+  const { values, changes, change } = useChanges({
+    name: state.name || fallbackName,
+    description: state.description ?? "",
+    iconEmoji: state.iconEmoji ?? "",
+    iconColor: state.iconColor ?? AVATAR_COLORS[3],
+  });
+  const { name, description, iconEmoji, iconColor } = values;
   const [saved, setSaved] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const input = { name, description, iconEmoji: emoji, iconColor: color };
-    setSaved(await run(() => manage([{ type: "SET_SERVER_PROFILE", input }])));
+    setSaved(
+      await run(async () => {
+        if (Object.keys(changes).length > 0)
+          await manage([{ type: "SET_SERVER_PROFILE", input: changes }]);
+      }),
+    );
   };
   return (
     <form
@@ -342,7 +373,7 @@ function General({
             className={inputClass}
             value={name}
             maxLength={100}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => change({ name: e.target.value })}
           />
         </Field>
         <Field label="Description">
@@ -351,23 +382,26 @@ function General({
             rows={2}
             value={description}
             maxLength={300}
-            onChange={(e) => setDescription(e.target.value)}
+            onChange={(e) => change({ description: e.target.value })}
           />
         </Field>
         <div className="flex gap-4">
           <Field label="Icon emoji">
             <input
               className={`${inputClass} w-20 text-center text-[20px]`}
-              value={emoji}
+              value={iconEmoji}
               maxLength={4}
-              onChange={(e) => setEmoji(e.target.value)}
+              onChange={(e) => change({ iconEmoji: e.target.value })}
             />
           </Field>
           <div className="mb-4">
             <span className="mb-1.5 block text-[13px] font-medium text-[var(--pc-text-2)]">
               Icon color
             </span>
-            <Swatches value={color} onChange={setColor} />
+            <Swatches
+              value={iconColor}
+              onChange={(color) => change({ iconColor: color })}
+            />
           </div>
         </div>
       </fieldset>
@@ -564,13 +598,13 @@ function ChannelForm({
   onOpenAccess,
 }: PageProps & { channel: Channel; onOpenAccess: () => void }) {
   const draft = usePictureDraft(channel.id);
-  const [name, setName] = useState(channel.name);
-  const [topic, setTopic] = useState(channel.topic ?? "");
-  const [category, setCategory] = useState(channel.categoryId ?? "");
-  const changed =
-    name.trim() !== channel.name ||
-    topic.trim() !== (channel.topic ?? "") ||
-    category !== (channel.categoryId ?? "");
+  const { values, changes, change } = useChanges({
+    name: channel.name,
+    topic: channel.topic ?? "",
+    categoryId: channel.categoryId ?? "",
+  });
+  const { name, topic, categoryId } = values;
+  const changed = Object.keys(changes).length > 0;
   return (
     <div className="border-t border-[var(--pc-line)] px-3 pb-3 pt-3">
       <ChannelPictureField draft={draft} busy={busy} />
@@ -579,7 +613,7 @@ function ChannelForm({
           className={inputClass}
           value={name}
           maxLength={100}
-          onChange={(e) => setName(e.target.value)}
+          onChange={(e) => change({ name: e.target.value })}
         />
       </Field>
       {channel.kind !== "VOICE" && (
@@ -588,15 +622,15 @@ function ChannelForm({
             className={inputClass}
             value={topic}
             maxLength={300}
-            onChange={(e) => setTopic(e.target.value)}
+            onChange={(e) => change({ topic: e.target.value })}
           />
         </Field>
       )}
       <Field label="Category">
         <select
           className={inputClass}
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
+          value={categoryId}
+          onChange={(e) => change({ categoryId: e.target.value })}
         >
           {!channel.categoryId && <option value="">No category</option>}
           {state.categories.map((c) => (
@@ -620,12 +654,7 @@ function ChannelForm({
                 await manage([
                   {
                     type: "UPDATE_CHANNEL",
-                    input: {
-                      id: channel.id,
-                      name,
-                      topic,
-                      ...(category ? { categoryId: category } : {}),
-                    },
+                    input: { id: channel.id, ...changes },
                   },
                 ]);
               if (draft.changed && draft.pictures) {
