@@ -787,6 +787,83 @@ describe("whatever way it comes", () => {
   });
 });
 
+describe("after a new PH_WORKFLOWS_SECRETS_MASTER_KEY", () => {
+  /** What was sealed before can't be opened any more. */
+  const newMasterKey = async (world: WithKey) => {
+    const was = "sealed before";
+    await (
+      await world.db()
+    )
+      .updateTable("outgoing_webhooks")
+      .set({ answers_sealed: was })
+      .execute();
+    await (
+      await world.db()
+    )
+      .updateTable("outgoing_webhooks")
+      .set({ address_sealed: was, secret_sealed: was })
+      .where("via", "=", "PUSH")
+      .execute();
+  };
+  const why = async (world: WithKey) => (await events(world))[0].reason;
+
+  it("it goes on once its address and its secret are entered again", async () => {
+    const world = await push();
+    await read(world);
+    await newMasterKey(world);
+    await world.post("lost");
+    expect(await why(world)).toMatch(/enter its address again, and its secret/);
+    const { address } = world.to;
+    await world.change(world.id, { address, secret: "whsec_c2VjcmV0" });
+    await read(world);
+    await world.post("there");
+    expect(texts(got(world))).toEqual(["there"]);
+    await world.order("and an order");
+    const { answerUrl } = world.to.bodies().at(-1)!;
+    expect(await world.answer(answerUrl)).toMatchObject({ status: 200 });
+  });
+
+  it("it goes on where the address was entered before that helped", async () => {
+    const world = await push({ secret: null });
+    await read(world);
+    await (
+      await world.db()
+    )
+      .updateTable("outgoing_webhooks")
+      .set({ answers_sealed: "sealed before" })
+      .execute();
+    await world.change(world.id, { address: world.to.address });
+    await world.post("there");
+    expect(texts(got(world))).toEqual(["there"]);
+  });
+
+  it("a bot that fetches goes on once its settings are saved again", async () => {
+    const world = await withKey();
+    await read(world);
+    await newMasterKey(world);
+    await world.post("lost");
+    expect(await world.take()).toEqual([]);
+    expect(await why(world)).toMatch(/save its settings again/);
+    // As its page sends it when nothing in the form was changed.
+    await world.change(world.id, {});
+    await world.post("there");
+    await world.order("and an order");
+    const lent = await world.take();
+    expect(texts(beside(lent))).toEqual(["there"]);
+    expect(await world.answer(lent[0].body.answerUrl!)).toMatchObject({
+      status: 200,
+    });
+  });
+
+  it("keeps the addresses for answers that are still good", async () => {
+    const world = await withKey();
+    await world.order("one");
+    const [{ body }] = await world.take();
+    await world.change(world.id, { purpose: "Fixes things" });
+    expect(await world.answer(body.answerUrl!)).toMatchObject({ status: 200 });
+  });
+});
+
 describe("two servers on one database", () => {
   it("tell the same, and either lends what the other noted", async () => {
     const world = await withKey();

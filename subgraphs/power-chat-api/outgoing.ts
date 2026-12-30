@@ -244,7 +244,7 @@ const BOT_DELETED = {
 /** The key that seals addresses is another one than before. */
 const CANT_SEND: Outcome = {
   ...{ is: "refused", status: null },
-  why: "this server can't open the service's address any more. Whoever made the webhook has to enter it again.",
+  why: "this server can't open the service's address or its secret any more. Whoever made the webhook has to enter them again.",
 };
 /** Why nothing is told of an order: there is nothing left to tell it under. */
 const CHAT_DELETED = "This chat was deleted.";
@@ -562,6 +562,7 @@ export class Outgoing {
           purpose: checkedPurpose(input.purpose ?? ""),
         }),
         ...(scopes && { scopes: JSON.stringify(scopes) }),
+        ...this.newAnswersIfLost(before),
         // Whoever it is offered to has seen it as it was.
         ...(Object.values(rest).some(given) && { offered_to: null }),
       };
@@ -570,6 +571,20 @@ export class Outgoing {
       return changeWay(db, webhookId, all, WAY_CHANGED, this.deps.now());
     });
     return this.show(by, webhookId);
+  }
+
+  /**
+   * A new key for its answers when this server can't open the old one, as
+   * after a new master key: nobody can enter that one again.
+   */
+  private newAnswersIfLost({ id, answers_sealed }: OutgoingRow) {
+    if (!this.box) return {};
+    try {
+      this.box.open(answers_sealed, forAnswers(id));
+      return {};
+    } catch {
+      return { answers_sealed: this.box.seal(newAnswerKey(), forAnswers(id)) };
+    }
   }
 
   /**

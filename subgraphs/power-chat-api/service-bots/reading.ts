@@ -8,7 +8,7 @@ import type { ReadMessage } from "../bots/message.js";
 import type { OutgoingDeps } from "../outgoing.js";
 import { BODY_VERSION, type ChannelMessageBody } from "../outgoing-bodies.js";
 import { placeIn, short } from "../outgoing-request.js";
-import type { OutgoingRow } from "../outgoing-store.js";
+import { isPulled, type OutgoingRow } from "../outgoing-store.js";
 import { isMember, visibleChannelIds } from "../permissions.js";
 import type { Said } from "../spoken/todo.js";
 import {
@@ -41,8 +41,8 @@ export type ReadingParts = ToldParts & {
 
 const MOST_A_MINUTE = 120;
 const A_MINUTE = 60_000;
-export const CANT_OPEN =
-  "This server can't open the bot's settings any more. Whoever runs it has to enter its address again.";
+const cantOpen = (row: OutgoingRow) =>
+  `This server can't open the bot's settings any more. Whoever runs it has to ${isPulled(row) ? "save its settings again" : "enter its address again, and its secret if it has one"}.`;
 const NOT_THERE = "It doesn't read along there any more.";
 const nothing = () => undefined;
 
@@ -156,7 +156,7 @@ export class ReadingAlong extends ToldChannels {
       return { ended: "Its author is no longer in this channel." };
     }
     const alias = this.parts.aliasFor(row, authorId);
-    if (alias === null) return { ended: CANT_OPEN };
+    if (alias === null) return { ended: cantOpen(row) };
     const quoted = replyToId ? await this.deps.find(replyToId) : undefined;
     const mayQuote =
       quoted !== undefined &&
