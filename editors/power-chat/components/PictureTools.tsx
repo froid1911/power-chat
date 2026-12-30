@@ -96,6 +96,7 @@ export function ZoomTools({
 /** What can be done with a picture, besides looking at it. */
 export function PictureTools({
   own,
+  waits,
   risky,
   touch,
   onDownload,
@@ -105,6 +106,8 @@ export function PictureTools({
 }: {
   /** The picture as a file, once it is loaded. */
   own: File | null;
+  /** It is on its way, for a download too. */
+  waits: boolean;
   /** By its name it is something else, which could run code. */
   risky: boolean;
   /** On a phone or a tablet. */
@@ -140,7 +143,7 @@ export function PictureTools({
           <ShareIcon size={23} />
         </Tool>
       )}
-      <Tool label="Download" disabled={!own} onClick={onDownload}>
+      <Tool label="Download" disabled={waits} onClick={onDownload}>
         <DownloadIcon size={23} />
       </Tool>
       {onTurn && copies && (
@@ -179,9 +182,10 @@ export function PictureTools({
 export function useOwnFile(
   message: ChatMessage,
   file: Attachment,
-): File | null {
+  load: boolean,
+): { own: File | null; error?: string } {
   const { fileName, mimeType } = file;
-  const { url } = useFile(message, file, true);
+  const { url, error } = useFile(message, file, load);
   const [own, setOwn] = useState<{ file: File; url: string } | null>(null);
   useEffect(() => {
     if (!url) return;
@@ -199,7 +203,8 @@ export function useOwnFile(
     };
   }, [url, fileName, mimeType]);
   // Not the one that showed before, nor the same picture under another name.
-  return own && own.url === url && own.file.name === fileName ? own.file : null;
+  const isIt = own && own.url === url && own.file.name === fileName;
+  return { own: isIt ? own.file : null, error };
 }
 
 /** The one kind of picture that every browser puts on the clipboard. */

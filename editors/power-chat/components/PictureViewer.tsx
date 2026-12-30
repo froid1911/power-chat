@@ -43,7 +43,12 @@ import { stillKey } from "../lib/stills.js";
 import { keyOf, type Viewed } from "../lib/viewed.js";
 import { deepest, fitWhole, type Size, turned } from "../lib/zoom.js";
 import { ChevronIcon, CloseIcon, MinusIcon, PlusIcon } from "./icons.js";
-import { RiskyDownload, useFile, useVideo } from "./MessageFiles.js";
+import {
+  RiskyDownload,
+  useDownload,
+  useFile,
+  useVideo,
+} from "./MessageFiles.js";
 import { PictureTools, Tool, useOwnFile, ZoomTools } from "./PictureTools.js";
 import { Avatar, AuthorBadge } from "./ui.js";
 
@@ -194,10 +199,20 @@ export function PictureViewer({
       root.current?.focus({ preventScroll: true });
   });
 
-  const own = useOwnFile(message, file);
+  // A video plays without all of its bytes. Only a phone needs them ahead, to share it.
+  const ahead = touch || !video;
+  const { own, error: missed } = useOwnFile(message, file, ahead);
+  const { busy, error: failure, download } = useDownload(message, file);
+  useEffect(() => {
+    if (failure) say(failure);
+  }, [failure, say]);
   const risky = isRisky(file.fileName);
   const [asking, setAsking] = useState(false);
-  const save = () => own && saveBlob(own, file.fileName);
+  const save = () => {
+    if (own) return saveBlob(own, file.fileName);
+    say("Downloading…");
+    void download();
+  };
 
   const author = nameOf(message.authorId, message.authorName);
   const several = pictures.length > 1;
@@ -226,6 +241,7 @@ export function PictureViewer({
       )}
       <PictureTools
         own={own}
+        waits={!own && (busy || (ahead && !missed))}
         risky={risky}
         touch={touch}
         onDownload={() => (risky ? setAsking(true) : save())}
