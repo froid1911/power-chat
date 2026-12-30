@@ -623,14 +623,18 @@ export class CallPush {
     /** The one it was answered on, which doesn't need to hear of it. */
     here?: string,
   ): Promise<void> {
-    await this.next(call, userId, async (devices) => {
-      if (devices.size === 0) {
+    const hushed = this.next(call, userId, async (shown, took) => {
+      const devices = [...shown.values()];
+      // Rung again meanwhile, they start anew.
+      shown.clear();
+      took.clear();
+      if (devices.length === 0) {
         if (why === "UNANSWERED") await this.deps.missed(call, userId);
         return;
       }
       const names = await this.deps.names(call, userId);
       await Promise.all(
-        [...devices.values()].map(async (device) => {
+        devices.map(async (device) => {
           if (why !== "UNANSWERED") {
             if (device.endpoint === here || pilesUp(device)) return;
           }
@@ -651,7 +655,9 @@ export class CallPush {
         }),
       );
     });
-    this.shown.delete(keyOf(call, userId));
+    await hushed;
+    const key = keyOf(call, userId);
+    if (this.shown.get(key)?.last === hushed) this.shown.delete(key);
   }
 
   /** One thing after another for each person, so that the last word stays. */

@@ -646,6 +646,23 @@ describe("the notifications of a call", () => {
     ]);
   });
 
+  it("start anew where it rings again while they say how the last went", async () => {
+    const { push, titles } = setUp([android, iphone]);
+    await push.ring(call, "bob");
+    const told = push.hush(call, "bob", "DECLINED");
+    await Promise.all([told, push.ring(call, "bob")]);
+    await push.hush(call, "bob", "UNANSWERED");
+    expect(titles()).toEqual([
+      ["1", "📞 Incoming video call from Ann"],
+      ["2", "📞 Incoming video call from Ann"],
+      ["1", "Call from Ann"],
+      ["1", "📞 Incoming video call from Ann"],
+      ["2", "📞 Incoming video call from Ann"],
+      ["1", "Missed call from Ann"],
+      ["2", "Missed call from Ann"],
+    ]);
+  });
+
   it("stay away while they see it ring in the chat, and after the end", async () => {
     const { push, state, sent, waited, missed } = setUp([android]);
     state.active = true;
