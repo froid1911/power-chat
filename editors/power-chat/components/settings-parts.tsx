@@ -5,6 +5,7 @@ import {
   type Ref,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -203,11 +204,16 @@ export function Tabs<T extends string>({
 }) {
   const list = useRef<HTMLDivElement>(null);
   const names = Object.keys(tabs) as T[];
+  const at = names.indexOf(value);
   const go = (by: number) => {
-    const next = (names.indexOf(value) + by + names.length) % names.length;
+    const next = (at + by + names.length) % names.length;
     onChange(names[next]);
-    list.current?.querySelectorAll("button")[next].focus();
   };
+  // Not with the key: a question about what isn't saved may come first.
+  useLayoutEffect(() => {
+    if (list.current?.contains(document.activeElement))
+      list.current.querySelectorAll("button")[at]?.focus();
+  }, [at]);
   return (
     <div
       ref={list}

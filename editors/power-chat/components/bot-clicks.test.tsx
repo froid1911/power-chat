@@ -45,6 +45,7 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 const { BotTaskRoom } = await import("./BotTaskRoom.js");
 const { BotWorkLine } = await import("./BotWorkLine.js");
 const { ChangeCard } = await import("./ChangeCard.js");
+const { Tabs } = await import("./settings-parts.js");
 
 const nothing = () => undefined;
 /** The part of that name in what `draw` draws, held by itself. */
@@ -154,4 +155,32 @@ describe("a change that can't be undone", () => {
     buttons()("Not now", 100);
     expect(now.api.decideBotChange).toHaveBeenCalledOnce();
   });
+});
+
+it("moves the keyboard to another tab only once that is open", () => {
+  const buttons = [vi.fn(), vi.fn()].map((focus) => ({ focus }));
+  vi.stubGlobal("document", { activeElement: buttons[0] });
+  const onChange = vi.fn();
+  let value: "a" | "b" = "a";
+  const tabs = hold(() =>
+    Tabs({ label: "Pages", tabs: { a: "A", b: "B" }, value, onChange }),
+  );
+  const list = tabs.find(({ props }) => props.role === "tablist").props;
+  list.ref.current = {
+    contains: (one: unknown) => buttons.includes(one as never),
+    querySelectorAll: () => buttons,
+  };
+  // What isn't saved may hold it back.
+  list.onKeyDown({ key: "ArrowRight", preventDefault: nothing });
+  tabs.layOut();
+  expect(onChange).toHaveBeenCalledWith("b");
+  expect(buttons[1].focus).not.toHaveBeenCalled();
+  value = "b";
+  tabs.layOut();
+  expect(buttons[1].focus).toHaveBeenCalledOnce();
+  // From elsewhere on the page, it stays where it is.
+  vi.stubGlobal("document", { activeElement: null });
+  value = "a";
+  tabs.layOut();
+  expect(buttons[0].focus).toHaveBeenCalledTimes(1);
 });
