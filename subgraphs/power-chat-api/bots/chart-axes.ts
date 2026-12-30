@@ -135,14 +135,38 @@ const namesBelow = (
   names: readonly string[],
   lean: number,
   xOf: (at: number) => number,
+  /** Where the first one stands if not at its place, in pixels. */
+  first = 0,
 ) =>
   names
     .map((name, at) =>
       name === "n" || (name && lean > 1)
         ? ""
-        : `${classed("u", name)} style=left:${xOf(at)}%>${escaped(labels[at])}</u>`,
+        : `${classed("u", name)} style=left:${at === 0 && first > 0 ? `${first}px` : `${xOf(at)}%`}>${escaped(labels[at])}</u>`,
     )
     .join("");
+
+/**
+ * How far the first name under a line goes to the right, where half of it has
+ * no room at the left. No further than the next one lets it.
+ */
+function pushed(
+  labels: readonly string[],
+  names: readonly string[],
+  gutter: number,
+  rooms: { phone: number; wide: number },
+): number {
+  const halfOf = (at: number) => widthOf(labels[at]) / 2;
+  const free = (room: number, shown: readonly string[]) => {
+    const next = names.findIndex((name, at) => at > 0 && shown.includes(name));
+    return (room * next) / (labels.length - 1) - halfOf(0) - halfOf(next);
+  };
+  const most = Math.min(
+    free(rooms.wide, ["", "w"]),
+    names[0] === "" ? free(rooms.phone, [""]) : Infinity,
+  );
+  return Math.max(0, Math.floor(Math.min(halfOf(0) - gutter - 8, most)));
+}
 
 /**
  * Where numbers stand when not all have room: at some of the last, the
@@ -474,8 +498,10 @@ export function drawLines(chart: ChartOf, { lean = 0 }: DrawOptions): Drawn {
         `${classed("b", !many && "e")} style=left:${xOf(at)}%;bottom:${moved[of]}%>${number}${isNamed ? ` <q>${escaped(name)}</q>` : ""}</b>`,
     ),
   ];
-  const names = labelled(labels, phone, WIDE - gutter - right);
-  const html = `<div class=p><div class=t aria-hidden=true>${linesAcross(scale, ticks)}</div><svg viewBox="0 0 ${last} ${DEEP}" preserveAspectRatio=none role=img aria-label="${saidOf(chart, write, lean)}">${paths.join("")}</svg>${namesBelow(labels, names, lean, xOf)}${texts.join("")}</div>`;
+  const rooms = { phone, wide: WIDE - gutter - right };
+  const names = labelled(labels, rooms.phone, rooms.wide);
+  const first = pushed(labels, names, gutter, rooms);
+  const html = `<div class=p><div class=t aria-hidden=true>${linesAcross(scale, ticks)}</div><svg viewBox="0 0 ${last} ${DEEP}" preserveAspectRatio=none role=img aria-label="${saidOf(chart, write, lean)}">${paths.join("")}</svg>${namesBelow(labels, names, lean, xOf, first)}${texts.join("")}</div>`;
   const atEnd = "transform:translate(8px,50%)";
   const has = (...of: string[]) =>
     beside.some(({ names }) => of.every((name) => names.includes(name)));

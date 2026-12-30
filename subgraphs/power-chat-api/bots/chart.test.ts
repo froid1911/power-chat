@@ -16,6 +16,7 @@ import {
   percentsOf,
   placeOn,
   roundScale,
+  widthOf,
   writerFor,
 } from "./chart-numbers.js";
 import {
@@ -291,6 +292,27 @@ describe("drawing", () => {
     // A point by itself is a dot.
     expect(html).toContain("M3 100h0");
     expect(html).toContain("Day 3 –, Day 4 5");
+  });
+
+  it("keeps a long first name under a line on the page", () => {
+    const placesOf = (...labels: string[]) =>
+      styles(
+        drawn(
+          "LINES",
+          labels,
+          labels.map((_, at) => at),
+        ),
+        "u",
+      );
+    const long = "Before the new prices came in";
+    const [first, last] = placesOf(long, "After");
+    expect(last).toBe("left:100%");
+    // Half of it goes to the left from there: no further than the page does.
+    const at = Number(/^left:(\d+)px$/.exec(first)?.[1]);
+    expect(widthOf(long) / 2 - at).toBeLessThanOrEqual(16 + 12);
+    expect(at).toBeLessThan(widthOf(long) / 2);
+    // A short one stays in the middle under its point.
+    expect(placesOf("Mon", "Tue", "Wed")[0]).toBe("left:0%");
   });
 
   it("starts lines at zero unless they are far from it, and says so", () => {
