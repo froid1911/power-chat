@@ -70,6 +70,15 @@ it("sends only what was changed", () => {
   ).toEqual({ address: "https://a.example", secret: "" });
 });
 
+it("takes an empty purpose for none", () => {
+  const before = { name: "Fleet", purpose: null } as unknown as OutgoingWebhook;
+  const input = { name: "Fleet", purpose: "" };
+  expect(changedIn(before, input)).toEqual({});
+  const had = { ...before, purpose: "Looks up orders" };
+  expect(changedIn(had, input)).toEqual({ purpose: "" });
+  expect(changedIn(before, { purpose: "New" })).toEqual({ purpose: "New" });
+});
+
 it("sends the channels only when they were chosen anew", () => {
   const before = {
     ...{ via: "PULL", channelIds: ["general", "plans", "ops"] },

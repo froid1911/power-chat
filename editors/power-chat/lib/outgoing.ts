@@ -168,7 +168,11 @@ export function changedIn(
   before: OutgoingWebhook,
   input: OutgoingInput,
 ): OutgoingInput {
-  const kept: Partial<Record<string, unknown>> = before;
+  // The form has an empty purpose where there is none.
+  const kept: Partial<Record<string, unknown>> = {
+    ...before,
+    purpose: before.purpose ?? "",
+  };
   const { channelIds, privateIds, ...rest } = input;
   const isNew =
     channelIds && !same([...channelIds].sort(), [...before.channelIds].sort());
