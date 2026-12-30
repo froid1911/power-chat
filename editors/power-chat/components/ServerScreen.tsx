@@ -272,7 +272,7 @@ export function ServerScreen({
   const offersInstall = useAppHere({
     ...{ serverId, address, pushHere },
     isDrawn: chatHere !== null,
-    inChannel: !talk && channel?.kind !== "VOICE",
+    inChannel: openChannelId !== null,
   });
   // Someone went elsewhere: it doesn't open by itself when they are back.
   if (room && room.chat !== chatHere) setRoom(null);

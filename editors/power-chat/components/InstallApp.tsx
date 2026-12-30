@@ -154,7 +154,10 @@ export function useAppHere(about: {
   pushHere: PushHere;
   /** Not while it waits for last time's conversation. */
   isDrawn: boolean;
-  /** Only a channel has a place for the bar. */
+  /**
+   * Only a channel has a place for the bar, and not one on the way to
+   * somewhere else: that may take a while, and the bar would drop in then.
+   */
   inChannel: boolean;
 }): boolean {
   const { serverId, address, pushHere, isDrawn, inChannel } = about;
