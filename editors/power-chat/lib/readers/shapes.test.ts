@@ -118,6 +118,21 @@ describe("outlines", () => {
     });
   });
 
+  it("draw half a ring and a large chord where nobody moved the handles", () => {
+    expect(outlineOf("blockArc", 200, 200, {}).path).toBe(
+      "M0 100A100 100 0 0 1 200 100L150 100A50 50 0 0 0 50 100Z",
+    );
+    expect(outlineOf("chord", 200, 200, {}).path).toBe(
+      "M170.711 170.711A100 100 0 1 1 100 0Z",
+    );
+    expect(outlineOf("pie", 200, 200, {}).path).toBe(
+      "M200 100A100 100 0 1 1 100 0L100 100Z",
+    );
+    expect(outlineOf("arc", 200, 200, {}).path).toBe(
+      "M100 0A100 100 0 0 1 200 100",
+    );
+  });
+
   it("lead connectors around the outside of what they connect", () => {
     const path = (name: string, ...[adj1, adj2, adj3]: number[]) =>
       outlineOf(name, 10, 100, { adj1, adj2, adj3 }).path;

@@ -704,11 +704,14 @@ export function outlineOf(
     case "arc":
     case "blockArc":
     case "chord": {
+      const usual = {
+        ...{ pie: [0, 270], arc: [270, 0] },
+        ...{ blockArc: [180, 0], chord: [45, 270] },
+      }[name];
       // In 60,000ths of a degree, clockwise.
-      const from =
-        ((adjust.adj1 ?? (name === "pie" ? 0 : 16_200_000)) / 60_000) % 360;
-      const to =
-        ((adjust.adj2 ?? (name === "pie" ? 16_200_000 : 0)) / 60_000) % 360;
+      const [from, to] = [adjust.adj1, adjust.adj2].map((angle, i) =>
+        angle === undefined ? usual[i] : (angle / 60_000) % 360,
+      );
       const at = (degrees: number, far = 1): [number, number] => [
         (w / 2) * (1 + far * Math.cos((degrees * Math.PI) / 180)),
         (h / 2) * (1 + far * Math.sin((degrees * Math.PI) / 180)),
