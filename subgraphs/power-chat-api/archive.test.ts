@@ -75,6 +75,7 @@ describe("the archive drive", () => {
     const server = switchboard();
     await server.open();
     server.drives.clear();
+    expect(await isArchiveDeleted(server.deps)).toBe(false);
     expect(await server.open()).toBe("drive-1");
   });
 });

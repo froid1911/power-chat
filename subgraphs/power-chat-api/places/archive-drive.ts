@@ -19,7 +19,7 @@ import { keepValue, keptValue } from "../conversations.js";
 import { cache, withLock } from "../core/cache.js";
 import { isNotThere } from "../core/documents.js";
 import type { Tables } from "../core/tables.js";
-import type { ReadClient, Storing } from "../core/types.js";
+import type { Storing } from "../core/types.js";
 import type { Servers } from "./servers.js";
 
 /** What {@link ArchiveDrive} needs of the rest of the chat. */
@@ -68,7 +68,7 @@ export class ArchiveDrive {
     return id;
   }
 
-  archiveReads(read: ReadClient): ArchiveReads {
+  archiveReads({ read, write }: Storing): ArchiveReads {
     return {
       find: async () => {
         let id: string;
@@ -83,6 +83,7 @@ export class ArchiveDrive {
           : id;
       },
       kept: async () => keptValue(await this.deps.tables.personal(), "archive"),
+      wasThere: (id) => write.isDocumentIdTaken(id),
     };
   }
 
@@ -90,7 +91,7 @@ export class ArchiveDrive {
   private resolveArchive(clients: Storing): Promise<string> {
     const { read, write } = clients;
     const deps: ArchiveDeps = {
-      ...this.archiveReads(read),
+      ...this.archiveReads(clients),
       create: async () => {
         // The slug goes in the header before the drive is created: the
         // processor host reads a drive's header once, when the drive appears.
@@ -104,7 +105,6 @@ export class ArchiveDrive {
       },
       keep: async (id) =>
         keepValue(await this.deps.tables.personal(), "archive", id),
-      wasThere: (id) => write.isDocumentIdTaken(id),
     };
     return withLock("archive-drive", () =>
       openArchive(deps, ARCHIVE_DRIVE_SLUG),

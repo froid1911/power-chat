@@ -14,13 +14,13 @@ export type ArchiveReads = {
   find: () => Promise<string | null>;
   /** The id of the archive this server used before. */
   kept: () => Promise<string | null>;
+  /** Whether a document with this id exists, or did. */
+  wasThere: (id: string) => Promise<boolean>;
 };
 
 export type ArchiveDeps = ArchiveReads & {
   create: () => Promise<string>;
   keep: (id: string) => Promise<void>;
-  /** Whether a document with this id exists, or did. */
-  wasThere: (id: string) => Promise<boolean>;
 };
 
 export class ArchiveDeletedError extends GraphQLError {
@@ -34,7 +34,10 @@ export class ArchiveDeletedError extends GraphQLError {
 
 /** Whether there was an archive, and nothing took its place. */
 export async function isArchiveDeleted(reads: ArchiveReads): Promise<boolean> {
-  return (await reads.kept()) !== null && (await reads.find()) === null;
+  const kept = await reads.kept();
+  if (kept === null || (await reads.find()) !== null) return false;
+  // As in openArchive: the first write makes a new one.
+  return reads.wasThere(kept);
 }
 
 /** The archive to write to, made now if there never was one. */

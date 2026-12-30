@@ -132,7 +132,7 @@ export class History {
         rows.length === 0 &&
         !args.before &&
         (await isArchiveDeleted(
-          this.deps.archive.archiveReads(request.clients.read),
+          this.deps.archive.archiveReads(request.clients),
         ))
       ) {
         throw new ArchiveDeletedError(ARCHIVE_DRIVE_SLUG);
