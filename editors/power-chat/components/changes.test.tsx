@@ -215,10 +215,10 @@ describe("the card", () => {
       ">!</span>",
     );
     expect(after({ state: "UNKNOWN" })).toContain("nobody knows whether");
-    expect(after({ state: "EXPIRED" })).toContain("Nobody decided in time");
+    expect(after({ state: "EXPIRED" })).toContain("Nobody decided, so");
     // Its time is over, and the server hasn't said so yet.
     expect(after({ endsAt: "2026-01-01T10:00:00.000Z" })).toContain(
-      "Nobody decided in time",
+      "Nobody decided, so",
     );
   });
 

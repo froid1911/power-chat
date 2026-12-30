@@ -133,8 +133,10 @@ describe("in words", () => {
     expect(say({ state: "UNKNOWN" })).toMatch(
       /nobody knows whether it happened\. Look in Team vault/,
     );
-    expect(say({ state: "EXPIRED" })).toMatch(/^Nobody decided in time/);
-    // It can end sooner, and the server says why.
+    // It can end sooner. Why is told only to those who can open the app.
+    expect(say({ state: "EXPIRED" })).toBe(
+      "Nobody decided, so nothing was changed.",
+    );
     const result = "There is a newer proposal.";
     expect(say({ state: "EXPIRED", result })).toBe(
       "There is a newer proposal. Nothing was changed.",
