@@ -29,16 +29,14 @@ export function Returning({
   }, []);
   return (
     // Sideways moves are ours here too: a swipe brings the channels in.
-    <div
-      className="flex min-w-0 flex-1 touch-pan-y flex-col bg-[var(--pc-chat)]"
-      aria-busy="true"
-    >
+    <div className="flex min-w-0 flex-1 touch-pan-y flex-col bg-[var(--pc-chat)]">
       <header className="flex h-14 shrink-0 items-center border-b border-black/25 px-4 max-md:px-2!">
         <IconButton label="Channels" onClick={onOpenNav} className="md:hidden!">
           <MenuIcon size={22} />
         </IconButton>
       </header>
-      <div className="min-h-0 flex-1 overflow-hidden">
+      {/* Only this: a screen reader may keep quiet about what is busy. */}
+      <div className="min-h-0 flex-1 overflow-hidden" aria-busy="true">
         {long && <SkeletonRows count={8} />}
       </div>
       <div className="flex shrink-0 flex-wrap items-center justify-center gap-x-2 px-4 pb-6 pt-2">
