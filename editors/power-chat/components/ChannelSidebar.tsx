@@ -178,7 +178,9 @@ export function ChannelSidebar({
                 const active = channel.id === channelId;
                 const isUnread = unread.has(channel.id);
                 const mentionsHere = mentionCounts.get(channel.id) ?? 0;
-                if (isCollapsed && !active && !isUnread) return null;
+                // A muted one with a mention stays too: ☰ counts it.
+                if (isCollapsed && !active && !isUnread && !mentionsHere)
+                  return null;
                 const occupants =
                   channel.kind === "VOICE"
                     ? presence.filter((p) => p.voiceChannelId === channel.id)

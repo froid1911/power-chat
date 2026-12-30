@@ -308,7 +308,7 @@ The installed app starts on Connect's home page, as its `start_url` says, and th
 
 ## On a phone
 
-Below 768px the chat fills the screen, and its header and composer always show. ☰ in the header slides the channel list in from the left; the members button slides the member list in from the right, as do search and the Scale Lab. Swiping to the right goes back to the channels from anywhere in the chat, or closes the panel on the right. Swiping to the left closes the channels; on the header or beside the messages it opens the members.
+Below 768px the chat fills the screen, and its header and composer always show. ☰ in the header slides the channel list in from the left, and has a mark while something waits there (see [Unread messages](#unread-messages-and-the-drive-badge)); the members button slides the member list in from the right, as do search and the Scale Lab. Swiping to the right goes back to the channels from anywhere in the chat, or closes the panel on the right. Swiping to the left closes the channels; on the header or beside the messages it opens the members.
 
 Messages use the whole width there: the picture stands next to the name, and the text goes below both. On a larger screen pictures have a column of their own, where one sees at a glance who writes. **Full-width messages** in your profile (the gear next to your name) changes that for the device you are on (`editors/power-chat/lib/wide.ts`).
 
@@ -325,6 +325,7 @@ Behind the clock and the battery, a phone shows the page's color, which Connect 
 Each person's place is kept on Switchboard: for every channel, the time of the newest message they have read. Opening a channel marks it read, and so does a message arriving in the open channel while you use the window: it has the focus, and saw the mouse, keys or a finger in the last two minutes. A window that merely shows may stand on a desk where nobody is, so there it stays unread until you are back. On a phone or tablet the page on the screen is the one in use, focus or not: Safari gives a page the focus only once it was tapped. From those places the API counts, per channel the person may read, the messages by others since then, and how many of them @mention the person, @everyone or @here, or reply to them. Private channels they aren't on are left out.
 
 - **In the app,** unread channels show bold with a dot, and channels with mentions a red count. The counts survive a reload and follow you to another device.
+- **On a phone,** where the list is out of sight, ☰ has the mark: a number for mentions and direct messages, or, with none, a dot for unread messages. What is open doesn't count, and muted ones count as in the list.
 - **In Connect** (6.3.3 and later), the drive gets a badge on its home page tile and its sidebar icon, as Discord marks a server: a red number for mentions, or, with none, a dot on the tile and a bar at the sidebar's edge for unread messages. It shows on the home page too, while the chat isn't open.
 - A channel you never opened counts from when you were first seen in the server, so old history never shows as unread.
 

@@ -52,3 +52,12 @@ it("searches again for the same words, in a channel and a conversation", () => {
 it("forwards under the id that the dialog keeps for a second try", () => {
   expect(SERVER).toContain("id: idFor(targetChannelId, content),");
 });
+
+it("counts on ☰ what the list has, without what the list shows as open", () => {
+  expect(SERVER).toMatch(
+    /waitingElsewhere\(counts, talks, shown, \{\s*channelId: listOpenId,\s*talkId,/,
+  );
+  expect(SERVER).toContain("channelId={listOpenId}");
+  expect(SERVER).toContain("openId={talkId}");
+  expect(SERVER).toContain("<WaitingElsewhere.Provider value={elsewhere}>");
+});
