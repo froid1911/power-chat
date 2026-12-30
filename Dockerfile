@@ -34,8 +34,8 @@ RUN echo "@jsr:registry=https://npm.jsr.io" >> /root/.npmrc
 ARG TAG=latest
 ARG PH_CONNECT_BASE_PATH="/"
 
-# Install ph-cmd, prisma, and oxfmt globally
-RUN bun add -g ph-cmd@$TAG prisma@5.17.0 oxfmt
+# Install ph-cmd and oxfmt globally
+RUN bun add -g ph-cmd@$TAG oxfmt
 
 # Initialize project based on tag (dev/staging/latest)
 RUN case "$TAG" in \
@@ -58,9 +58,6 @@ RUN if [ -n "$PACKAGE_NAME" ]; then \
         echo "Warning: PACKAGE_NAME not provided, using local build"; \
         bun install; \
     fi
-
-# Regenerate Prisma client for Alpine Linux
-RUN prisma generate --schema node_modules/document-drive/dist/prisma/schema.prisma || true
 
 # -----------------------------------------------------------------------------
 # Connect build stage
@@ -120,9 +117,9 @@ ENV PATH="$BUN_INSTALL/bin:$PATH"
 # Configure JSR registry
 RUN echo "@jsr:registry=https://npm.jsr.io" >> /root/.npmrc
 
-# Install ph-cmd and prisma globally (needed at runtime)
+# Install ph-cmd globally (needed at runtime)
 ARG TAG=latest
-RUN bun add -g ph-cmd@$TAG prisma@5.17.0
+RUN bun add -g ph-cmd@$TAG
 
 # Copy built project from build stage
 COPY --from=base /app/project /app/project
