@@ -145,11 +145,3 @@ export function createLeavings(storage: () => Store) {
 }
 
 export const leavings = createLeavings(() => sessionStorage);
-
-/** Codes that were handed over already: each is good for one time. */
-const handedOver = new Set<string>();
-export function firstTime({ code }: Answer): boolean {
-  if (handedOver.has(code)) return false;
-  handedOver.add(code);
-  return true;
-}

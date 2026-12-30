@@ -3,7 +3,6 @@ import {
   answerIn,
   checkedAddress,
   createLeavings,
-  firstTime,
   pastedAnswer,
   returnAddress,
   stateIn,
@@ -24,11 +23,6 @@ describe("back from OpenRouter", () => {
         "https://c.example/d/team?channel=g&message=m&a=1&code=x&state=y#z",
       ),
     ).toBe("https://c.example/d/team?a=1");
-  });
-  it("hands each code over once", () => {
-    const answer = { code: "only-once", state: "s" };
-    expect(firstTime(answer)).toBe(true);
-    expect(firstTime(answer)).toBe(false);
   });
 });
 

@@ -260,3 +260,31 @@ it("asks for the jobs once, and again only when something is new", async () => {
   now.connected = true;
   expect(await asked()).toBe(before + 1);
 });
+
+it("finishes a sign-in once, and knows how it went when opened again", async () => {
+  const back = (code: string) => ({
+    ...{ botId: "1", settingUp: false, answer: { code, state: "s" } },
+  });
+  const BUSY = "Finishing the sign-in";
+  let end = nothing as () => void;
+  const good = vi.fn(() => new Promise<void>((done) => (end = done)));
+  const first = back("good");
+  expect(open(() => useBotLoginEnd(first, good))()).toContain(BUSY);
+  // Left and opened again while it is under way.
+  const again = open(() => useBotLoginEnd(first, good));
+  expect(again()).toContain(BUSY);
+  end();
+  await settle();
+  expect(again()).toBe("");
+  expect(open(() => useBotLoginEnd(first, good))()).toBe("");
+  expect(good).toHaveBeenCalledTimes(1);
+
+  const away = Object.assign(new Error("No answer."), { code: "UNREACHABLE" });
+  const bad = vi.fn(() => Promise.reject(away));
+  const second = back("bad");
+  open(() => useBotLoginEnd(second, bad))();
+  await settle();
+  const later = open(() => useBotLoginEnd(second, bad))();
+  expect(later).toMatch(/No answer\..*Try again/);
+  expect(bad).toHaveBeenCalledTimes(1);
+});
