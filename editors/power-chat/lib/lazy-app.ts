@@ -25,6 +25,9 @@ import { onPhone } from "./on-phone.js";
 /** Somebody who didn't open the app for this long no longer gets it ahead. */
 export const USED_MS = 14 * 24 * 60 * 60_000;
 
+/** React draws a failed app again at once to show the failure; later, somebody opened it anew. */
+const FAILURE_MS = 1000;
+
 type Page = {
   /** On a computer the app comes ahead for everybody, as Connect wants it. */
   phone: () => boolean;
@@ -49,6 +52,7 @@ export function lazyWhenOpened<T extends ComponentType<any>>(
   const key = `workos:app-used:${name}`;
   let loaded: T | undefined;
   let loading: Promise<{ default: T }> | undefined;
+  let failedAt: number | undefined;
   const fetched = () =>
     (loading ??= load().then(
       (module) => {
@@ -58,10 +62,11 @@ export function lazyWhenOpened<T extends ComponentType<any>>(
       (error: unknown) => {
         // The next try fetches again.
         loading = undefined;
+        failedAt = page.now();
         throw error;
       },
     ));
-  const Later = lazy(fetched);
+  let Later = lazy(fetched);
 
   const usedLately = () => {
     try {
@@ -83,6 +88,11 @@ export function lazyWhenOpened<T extends ComponentType<any>>(
     // Chosen once: changing it later would start the app anew.
     const [Shown] = useState<ComponentType<any>>(() => {
       used();
+      // React.lazy keeps a failure for good. A new one at once would fetch without end.
+      if (failedAt !== undefined && page.now() - failedAt > FAILURE_MS) {
+        failedAt = undefined;
+        Later = lazy(fetched);
+      }
       return loaded ?? Later;
     });
     return createElement(Shown, props);

@@ -116,3 +116,24 @@ it("fetches again after a failed try", async () => {
   await expect(Component.preload()).rejects.toThrow("offline");
   await expect(Component.preload()).resolves.toEqual({ default: App });
 });
+
+it("fetches again where it is shown again after a failure, and not at once", async () => {
+  const load = vi
+    .fn<() => Promise<{ default: typeof App }>>()
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ default: App });
+  const there = page(false);
+  const Component = lazyWhenOpened("chat", load, there);
+  const settled = () => new Promise((done) => setTimeout(done));
+  show(Component);
+  await settled();
+  // React draws it again to show the failure: that fetches nothing.
+  show(Component);
+  await settled();
+  expect(load).toHaveBeenCalledTimes(1);
+  there.later(5000);
+  show(Component);
+  await settled();
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(show(Component)).toContain("<p>the app</p>");
+});
