@@ -534,7 +534,10 @@ export class Turn {
       jobs: job ? null : await this.jobs.standing(),
     });
     const tools = new Set(this.tools().map(({ name }) => name));
-    const { guides, mayChange, notHere } = this.apps.offers;
+    // Without tools it can do nothing of what apps offer.
+    const { guides, mayChange, notHere } = bot.uses_tools
+      ? this.apps.offers
+      : {};
     return {
       system: rulesFor({ bot, chatName, tools, guides, mayChange, notHere }),
       parts: [

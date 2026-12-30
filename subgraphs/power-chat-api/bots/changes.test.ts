@@ -315,6 +315,23 @@ describe("a change that a bot proposes", () => {
     expect(w.idsIn()).toHaveLength(1);
   });
 
+  it("isn't promised by a bot whose AI can't use tools", async () => {
+    const w = await setUp();
+    await w.db
+      .updateTable("bots")
+      .set({ uses_tools: false })
+      .where("id", "=", w.botId)
+      .execute();
+    w.calls();
+    await w.ask("general-id", "cleo", "@Fred write that down");
+    expect(w.asked[0].tools).toEqual([]);
+    expect(w.asked[0].system).not.toMatch(/Do add_note|<guide>|puts a card/);
+    // Nor that it could do so elsewhere.
+    w.vault.readers = new Set(["ann", "cleo"]);
+    await w.ask("general-id", "cleo", "@Fred write that down");
+    expect(w.asked[1].system).not.toContain("you may elsewhere");
+  });
+
   it("is off until an administrator allows it", async () => {
     const w = await setUp({});
     w.calls(["add_note", { title: "Oak", text: "An oak." }]);
