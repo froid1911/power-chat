@@ -291,7 +291,7 @@ export class Engine {
     >,
     private readonly changes: () => Pick<
       Changes,
-      "propose" | "replace" | "withdraw" | "goAhead" | "stands"
+      "propose" | "replace" | "goAhead" | "stands"
     >,
     private readonly computers: Pick<
       Computers,
@@ -1988,35 +1988,36 @@ export class Engine {
     // The whole answer comes first.
     const files = [...stored, ...kept.map(storedOf)].slice(0, MOST_FILES);
     job.row.files = files.length;
-    let takeBack = () => Promise.resolve();
-    if (job.scene?.question) {
-      const { row, place, question } = job.scene;
-      // Before the message with their cards, which asks for them at once.
-      takeBack = await this.standing().propose(proposals, {
-        bot: row,
-        placeId: job.row.place_id,
-        channelId: place.channelId,
-        messageId: answerIdOf(job.row.id),
-        asker: { id: question.authorId, name: question.authorName },
-      });
-    }
     const asker = { id: job.row.asker_id, name: job.row.asker_name };
-    if (job.scene) {
-      const { row, place } = job.scene;
-      await this.changes().propose(changes, {
-        bot: row,
-        placeId: job.row.place_id,
-        channelId: place.channelId,
-        messageId: answerIdOf(job.row.id),
-        asker,
-      });
-    }
+    const proposed: Array<() => Promise<void>> = [];
     const unsay = async () => {
-      await this.changes().withdraw(changes);
-      await takeBack();
+      for (const takeBack of proposed) await takeBack();
     };
     let said: Outcome | "CLOSED";
     try {
+      // Before the message with their cards, which asks for them at once.
+      if (job.scene?.question) {
+        const { row, place, question } = job.scene;
+        const takeBack = await this.standing().propose(proposals, {
+          bot: row,
+          placeId: job.row.place_id,
+          channelId: place.channelId,
+          messageId: answerIdOf(job.row.id),
+          asker: { id: question.authorId, name: question.authorName },
+        });
+        proposed.push(takeBack);
+      }
+      if (job.scene) {
+        const { row, place } = job.scene;
+        const takeBack = await this.changes().propose(changes, {
+          bot: row,
+          placeId: job.row.place_id,
+          channelId: place.channelId,
+          messageId: answerIdOf(job.row.id),
+          asker,
+        });
+        proposed.push(takeBack);
+      }
       said = await this.say(job, { content: written.content, files }, true);
     } catch (error) {
       // It may have arrived all the same, and then its cards are needed.

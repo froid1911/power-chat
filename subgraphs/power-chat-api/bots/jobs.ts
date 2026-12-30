@@ -839,7 +839,17 @@ export class Jobs {
   ): Promise<() => Promise<void>> {
     const db = await this.deps.db();
     const kept: Array<{ row: BotJobRow; ended: string[] }> = [];
-    for (const { id, title, task, plan } of proposals) {
+    const takeBack = async () => {
+      for (const { row, ended } of kept) {
+        if (!(await dropProposal(db, row))) continue;
+        for (const id of ended) {
+          const again = { state: "PROPOSED", why: null } as const;
+          await changeJob(db, id, again, { state: "DONE" });
+        }
+        this.tell(row);
+      }
+    };
+    const keep = async ({ id, title, task, plan }: Proposal) => {
       const row: BotJobRow = {
         ...NEW,
         id,
@@ -858,6 +868,8 @@ export class Jobs {
         message_id: of.messageId,
       };
       const ended: string[] = [];
+      await addJob(db, row);
+      kept.push({ row, ended });
       // Said once more with another time: only the newest can be set up.
       for (const other of await jobsOf(db, {
         placeId: of.placeId,
@@ -871,20 +883,15 @@ export class Jobs {
           ended.push(other.id);
         }
       }
-      await addJob(db, row);
-      kept.push({ row, ended });
       this.tell(row);
-    }
-    return async () => {
-      for (const { row, ended } of kept) {
-        if (!(await dropProposal(db, row))) continue;
-        for (const id of ended) {
-          const again = { state: "PROPOSED", why: null } as const;
-          await changeJob(db, id, again, { state: "DONE" });
-        }
-        this.tell(row);
-      }
     };
+    try {
+      for (const proposal of proposals) await keep(proposal);
+    } catch (error) {
+      await takeBack();
+      throw error;
+    }
+    return takeBack;
   }
 
   // ── tidying up ──────────────────────────────────────────────────────────

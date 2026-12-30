@@ -1182,6 +1182,56 @@ describe("once and no more", () => {
     );
   });
 
+  it("leaves the card before it open when the answer isn't posted", async () => {
+    const w = await setUp();
+    const id = await w.proposed();
+    const { readers } = w.vault;
+    const think = w.world.think;
+    w.world.think = async (options) => {
+      const result = await think(options);
+      w.vault.readers = new Set(["ann"]);
+      return result;
+    };
+    await w.ask("general-id", "cleo", "@Fred write that down");
+    w.vault.readers = readers;
+    expect(w.idsIn()).toEqual([id]);
+    expect(await w.see(id)).toMatchObject({ state: "PROPOSED", result: null });
+    // All of it is as it was, so that it still can be done.
+    expect(await w.decide(id)).toMatchObject({ state: "DONE" });
+    expect(w.ran).toHaveLength(1);
+  });
+
+  it("leaves no job behind when keeping the change beside it breaks", async () => {
+    const w = await setUp();
+    w.calls(
+      [
+        "propose_job",
+        {
+          title: "Weekly numbers",
+          task: "Sum up the week's numbers",
+          when: { kind: "WEEKLY", days: ["FRI"], time: "16:00" },
+          saidWhen: ["every Friday at four"],
+        },
+      ],
+      ["add_note", { title: "Oak", text: "An oak." }],
+    );
+    const before = w.posts.length;
+    const jobs = () => w.db.selectFrom("bot_jobs").selectAll().execute();
+    let stored = 0;
+    vi.spyOn(w.changes, "propose").mockImplementationOnce(async () => {
+      stored = (await jobs()).length;
+      throw new Error("no database");
+    });
+    await w.ask(
+      "general-id",
+      "cleo",
+      "@Fred sum up the numbers every Friday at four",
+    );
+    expect(w.posts).toHaveLength(before);
+    expect(stored).toBe(1);
+    expect(await jobs()).toEqual([]);
+  });
+
   it("leaves no card behind when posting breaks", async () => {
     const w = await setUp({ add_note: "DIRECT" });
     w.calls(["add_note", { title: "Oak", text: "An oak." }]);

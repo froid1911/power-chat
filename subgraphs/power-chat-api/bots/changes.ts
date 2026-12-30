@@ -190,7 +190,10 @@ export class Changes {
 
   // ── what a bot proposes ─────────────────────────────────────────────────
 
-  /** Keeps what goes out as cards with a message, until somebody decides. */
+  /**
+   * Keeps what goes out as cards with a message, until somebody decides. Gives
+   * what takes them back, for when that message isn't posted.
+   */
   async propose(
     drafts: readonly Draft[],
     of: {
@@ -200,13 +203,17 @@ export class Changes {
       messageId: string;
       asker: { id: string; name: string };
     },
-  ): Promise<void> {
-    if (drafts.length === 0) return;
+  ): Promise<() => Promise<void>> {
+    const nothing = () => Promise.resolve();
+    if (drafts.length === 0) return nothing;
     // It is posted already, as after a restart, and its cards are others.
-    if ((await this.deps.find([of.messageId])).length > 0) return;
+    if ((await this.deps.find([of.messageId])).length > 0) return nothing;
     const db = await this.deps.db();
     const now = this.deps.now();
-    for (const {
+    const takeBack = async () => {
+      for (const { id } of drafts) await dropProposal(db, id);
+    };
+    const keep = async ({
       id,
       driveId,
       appName,
@@ -214,7 +221,7 @@ export class Changes {
       needsSignature,
       args,
       plan,
-    } of drafts) {
+    }: Draft) => {
       const row: BotChangeRow = {
         id,
         bot_id: of.bot.id,
@@ -250,7 +257,14 @@ export class Changes {
       };
       row.seal = this.sealOf(row);
       await addChange(db, row);
+    };
+    try {
+      for (const draft of drafts) await keep(draft);
+    } catch (error) {
+      await takeBack();
+      throw error;
     }
+    return takeBack;
   }
 
   /**
@@ -278,12 +292,6 @@ export class Changes {
         }
       }
     });
-  }
-
-  /** Its message never came: nobody can have seen these. */
-  async withdraw(drafts: readonly Draft[]): Promise<void> {
-    const db = await this.deps.db();
-    for (const { id } of drafts) await dropProposal(db, id);
   }
 
   /**
