@@ -311,6 +311,134 @@ describe("turning them off", () => {
   });
 });
 
+describe("turning one of two chats off", () => {
+  const on = { publicKey: KEY, hideText: false };
+  /** What the server sends to, by chat. */
+  let rows: Record<string, string>;
+  beforeEach(async () => {
+    rows = {};
+    s.api.pushSubscribe.mockImplementation(((it: {
+      serverId: string;
+      endpoint: string;
+    }) => {
+      rows[it.serverId] = it.endpoint;
+      return Promise.resolve(true);
+    }) as never);
+    s.api.pushUnsubscribe.mockImplementation(((_: string, id: string) => {
+      delete rows[id];
+      return Promise.resolve(true);
+    }) as never);
+    await s.device.turnOn(s.api, { ...target, ...on });
+    await s.device.turnOn(s.api, { ...target, ...on, serverId: "s2" });
+  });
+  /** A renewal of the first chat that the server is slow to answer. */
+  const slowRenewal = async () => {
+    let end = (_isLost: boolean) => {};
+    s.api.pushSubscribe.mockImplementationOnce(
+      (() =>
+        new Promise<boolean>((resolve, reject) => {
+          end = (isLost) => {
+            rows.s1 = "https://push.example/1";
+            if (isLost) reject(new Error("offline"));
+            else resolve(true);
+          };
+        })) as never,
+    );
+    const before = s.api.pushSubscribe.mock.calls.length;
+    const renewal = s.device.renew(s.api, target);
+    await vi.waitFor(() =>
+      expect(s.api.pushSubscribe).toHaveBeenCalledTimes(before + 1),
+    );
+    return { renewal, end: (isLost = false) => end(isLost) };
+  };
+
+  it("holds at the server too when a renewal was under way", async () => {
+    const { renewal, end } = await slowRenewal();
+    await s.device.turnOff(s.api, "s1");
+    end();
+    await renewal;
+    expect(Object.keys(rows)).toEqual(["s2"]);
+    expect(s.device.here(s.api, "s1")).toBe("off");
+    expect(s.device.here(s.api, "s2")).toBe("on");
+  });
+
+  it("holds when that renewal ends while the server is told", async () => {
+    const { renewal, end } = await slowRenewal();
+    let told = () => {};
+    s.api.pushUnsubscribe.mockImplementationOnce((() => {
+      delete rows.s1;
+      return new Promise<boolean>((resolve) => (told = () => resolve(true)));
+    }) as never);
+    const off = s.device.turnOff(s.api, "s1");
+    await vi.waitFor(() => expect(Object.keys(rows)).toEqual(["s2"]));
+    end();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    told();
+    await Promise.all([off, renewal]);
+    expect(Object.keys(rows)).toEqual(["s2"]);
+  });
+
+  it("holds when that renewal fails", async () => {
+    const { renewal, end } = await slowRenewal();
+    await s.device.turnOff(s.api, "s1");
+    end(true);
+    await expect(renewal).rejects.toThrow("offline");
+    expect(s.device.here(s.api, "s1")).toBe("off");
+    expect(s.device.fromPage(s.api, "s1", ME)).toBeNull();
+    expect(Object.keys(rows)).toEqual(["s2"]);
+  });
+
+  it("leaves them on when they were turned on again meanwhile", async () => {
+    const { renewal, end } = await slowRenewal();
+    await s.device.turnOff(s.api, "s1");
+    let answer = () => {};
+    s.api.pushSubscribe.mockImplementationOnce(
+      (() =>
+        new Promise<boolean>((resolve) => {
+          answer = () => {
+            rows.s1 = "https://push.example/1";
+            resolve(true);
+          };
+        })) as never,
+    );
+    const again = s.device.turnOn(s.api, { ...target, ...on });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    end();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    answer();
+    await Promise.all([renewal, again]);
+    expect(Object.keys(rows).sort()).toEqual(["s1", "s2"]);
+    expect(s.device.here(s.api, "s1")).toBe("on");
+  });
+
+  it("is told to the server later where it couldn't be reached", async () => {
+    s.api.pushUnsubscribe.mockRejectedValueOnce(new Error("offline"));
+    await s.device.turnOff(s.api, "s1");
+    expect(Object.keys(rows)).toEqual(["s1", "s2"]);
+    s.api.pushUnsubscribe.mockRejectedValueOnce(new Error("offline"));
+    const later = s.open();
+    // Whoever keeps them hears that it has to be tried again.
+    await expect(later.renew(s.api, target)).rejects.toThrow("offline");
+    await later.renew(s.api, { ...target, address: "0xother" });
+    expect(Object.keys(rows)).toEqual(["s1", "s2"]);
+    await later.renew(s.api, target);
+    expect(Object.keys(rows)).toEqual(["s2"]);
+    s.api.pushUnsubscribe.mockClear();
+    await later.renew(s.api, target);
+    expect(s.api.pushUnsubscribe).not.toHaveBeenCalled();
+  });
+
+  it("is forgotten once they are on again", async () => {
+    s.api.pushUnsubscribe.mockRejectedValueOnce(new Error("offline"));
+    await s.device.turnOff(s.api, "s1");
+    await s.device.turnOn(s.api, { ...target, ...on });
+    s.api.pushUnsubscribe.mockClear();
+    await s.device.renew(s.api, target);
+    expect(s.api.pushUnsubscribe).not.toHaveBeenCalled();
+    expect(Object.keys(rows).sort()).toEqual(["s1", "s2"]);
+  });
+});
+
 describe("opening the app again", () => {
   it("does nothing, and asks nothing, where they are off", async () => {
     await s.device.renew(s.api, target);

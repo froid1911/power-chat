@@ -96,12 +96,13 @@ const allows = vi.fn(() => true);
 const pushSubscribe = vi.fn((_: { hideText: boolean }) =>
   Promise.resolve(true),
 );
+const pushUnsubscribe = vi.fn(() => Promise.resolve(true));
 const api = {
   graphqlBase: "http://sb/graphql",
   pushSubscribe,
   pushSettings: () => Promise.resolve(settings),
   pushLevel: () => Promise.resolve(settings),
-  pushUnsubscribe: () => Promise.resolve(true),
+  pushUnsubscribe,
 } as never;
 
 type Drawn = ReactElement<{
@@ -160,6 +161,7 @@ beforeEach(async () => {
   kept.slots = [];
   subscribe.mockClear();
   pushSubscribe.mockClear();
+  pushUnsubscribe.mockClear();
   allows.mockReset().mockReturnValue(true);
   here.device = createPushDevice({
     browser: {
@@ -329,4 +331,19 @@ it("draws again when a renewal ends, though it fails with the same words", async
   const before = kept.redraws;
   await again;
   expect(kept.redraws).toBeGreaterThan(before);
+});
+
+it("has the server hear of it soon when they were turned off offline", async () => {
+  const stop = here.keeper.watch(api, {
+    serverId: "s1",
+    address: ME,
+    drivePath: "/d/chat",
+  });
+  await settle();
+  pushUnsubscribe.mockRejectedValueOnce(new Error("Network request failed"));
+  onDevice().onChange?.(false);
+  await settle();
+  expect(onDevice().checked).toBe(false);
+  expect(pushUnsubscribe).toHaveBeenCalledTimes(2);
+  stop();
 });

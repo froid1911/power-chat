@@ -162,7 +162,15 @@ export function NotificationSettings({
               // Whoever decides here isn't asked in the chat.
               pushAsk.answered(address, serverId, "turn-on");
               if (on) turnOn(hideText);
-              else run(() => pushDevice.turnOff(api, serverId));
+              else
+                run(() =>
+                  pushDevice
+                    .turnOff(api, serverId)
+                    // Offline, the server has yet to hear of it.
+                    .finally(() =>
+                      pushKeeper.saveAgain(api, { serverId, address }),
+                    ),
+                );
             }}
           />
         </div>

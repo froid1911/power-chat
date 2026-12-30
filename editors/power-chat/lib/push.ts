@@ -55,6 +55,14 @@ export type PushHere = "on" | "off" | "not-allowed" | "open-only";
 /** What an open page may show by itself. */
 export type OpenOnly = { address: string; hideText: boolean };
 
+/** A chat turned off here, which its server may not know yet. */
+type TurnedOff = {
+  address: string;
+  endpoint: string;
+  /** How often the server had to be told: only the last time settles it. */
+  times: number;
+};
+
 export type PushTarget = {
   serverId: string;
   /** Null where the drive isn't open; the one from before is used then. */
@@ -67,6 +75,8 @@ const STORAGE_KEY = "power-chat:push";
 const OPEN_KEY = "power-chat:push-open-only";
 /** What was chosen about hiding texts where notifications are off. */
 const HIDE_KEY = "power-chat:push-hide";
+/** Chats turned off here whose server has to be told. */
+const OFF_KEY = "power-chat:push-turned-off";
 /** Stands for this browser where it has no address. */
 const DEVICE_KEY = "power-chat:device";
 /** The longest that a renewal waits for the one before it. */
@@ -123,6 +133,24 @@ export function createPushDevice(deps: {
   const kept = (key: string): OpenOnly | undefined =>
     read()[key] ?? readOpen()[key] ?? readHiding()[key];
   const hides = (key: string): boolean => kept(key)?.hideText ?? false;
+  const readOff = (): Record<string, TurnedOff> => {
+    try {
+      return JSON.parse(storage.getItem(OFF_KEY) ?? "{}") as Record<
+        string,
+        TurnedOff
+      >;
+    } catch {
+      return {};
+    }
+  };
+  const changeOff = (key: string, off: TurnedOff | null) => {
+    const { [key]: old, ...others } = readOff();
+    if (!off && !old) return;
+    storage.setItem(
+      OFF_KEY,
+      JSON.stringify(off ? { ...others, [key]: off } : others),
+    );
+  };
   const live = () =>
     Object.entries(read()).filter(([, entry]) => !entry.signedOut);
   const isUsed = (publicKey: string) =>
@@ -135,6 +163,40 @@ export function createPushDevice(deps: {
     return entry && !entry.signedOut ? entry : null;
   };
 
+  /** Turning a chat on and off: the server has to hear it in that order. */
+  const words = new Map<string, Promise<unknown>>();
+  const inOrder = <T>(key: string, job: () => Promise<T>): Promise<T> => {
+    const mine = (words.get(key) ?? Promise.resolve()).then(job);
+    words.set(
+      key,
+      mine.catch(() => undefined),
+    );
+    return mine;
+  };
+  const tellOff = (
+    api: PushApi,
+    { serverId, address }: Pick<PushTarget, "serverId" | "address">,
+  ): Promise<void> => {
+    const key = keyOf(api, serverId);
+    return inOrder(key, async () => {
+      const off = readOff()[key];
+      if (off?.address !== address) return;
+      await api.pushUnsubscribe(off.endpoint, serverId);
+      if (readOff()[key]?.times === off.times) changeOff(key, null);
+    });
+  };
+  /** Remembered until the server knows: another chat may keep the address alive. */
+  const turnedOff = (
+    api: PushApi,
+    target: Pick<PushTarget, "serverId" | "address">,
+    endpoint: string,
+  ): Promise<void> => {
+    const key = keyOf(api, target.serverId);
+    const times = (readOff()[key]?.times ?? 0) + 1;
+    changeOff(key, { address: target.address, endpoint, times });
+    return tellOff(api, target);
+  };
+
   const turnOn = async (
     api: PushApi,
     options: {
@@ -144,8 +206,8 @@ export function createPushDevice(deps: {
       publicKey: string;
       hideText: boolean;
     },
-    /** Asked at the end: they may have signed out meanwhile. */
-    isWanted = () => true,
+    /** For a renewal, asked at the end: they may have signed out meanwhile. */
+    isWanted?: () => boolean,
   ): Promise<void> => {
     const { serverId, drivePath, address, publicKey } = options;
     const key = keyOf(api, serverId);
@@ -163,14 +225,23 @@ export function createPushDevice(deps: {
       const subscription = await browser.subscribe(publicKey);
       const endpoint = subscription.endpoint ?? "";
       heed();
-      const isTaken = await api.pushSubscribe({
-        serverId,
-        endpoint,
-        p256dh: subscription.keys?.p256dh ?? "",
-        auth: subscription.keys?.auth ?? "",
-        drivePath,
-        hideText,
-      });
+      const send = () =>
+        api.pushSubscribe({
+          serverId,
+          endpoint,
+          p256dh: subscription.keys?.p256dh ?? "",
+          auth: subscription.keys?.auth ?? "",
+          drivePath,
+          hideText,
+        });
+      // Nobody who clicks waits for a renewal: that one looks again at its end.
+      const isTaken = await (isWanted
+        ? send()
+        : inOrder(key, async () => {
+            const isTaken = await send();
+            if (isTaken) changeOff(key, null);
+            return isTaken;
+          }));
       return isTaken ? null : endpoint;
     };
     try {
@@ -186,18 +257,20 @@ export function createPushDevice(deps: {
           );
       }
       // Chosen while the server was being told the one before.
-      while ((isWanted() || get(api, serverId)) && heed()) await save();
+      while ((!isWanted || isWanted() || get(api, serverId)) && heed()) {
+        await save();
+      }
     } catch (error) {
       if (!isUsed(publicKey)) await browser.unsubscribe(publicKey);
       // They want them, and allowed them. What an open page shows needs no
       // push service.
-      if (browser.allows() && !read()[key]) {
+      if (browser.allows() && !read()[key] && (!isWanted || isWanted())) {
         heed();
         changeOpen(key, { address, hideText });
       }
       throw error;
     }
-    if (!isWanted()) {
+    if (isWanted && !isWanted()) {
       if (!isUsed(publicKey)) await browser.unsubscribe(publicKey);
       return;
     }
@@ -223,8 +296,9 @@ export function createPushDevice(deps: {
   const renew = async (api: PushApi, target: PushTarget): Promise<void> => {
     const key = keyOf(api, target.serverId);
     const entry = read()[key];
-    const drivePath = target.drivePath ?? entry?.drivePath;
-    if (!entry || entry.address !== target.address || !drivePath) return;
+    if (!entry) return tellOff(api, target);
+    const drivePath = target.drivePath ?? entry.drivePath;
+    if (entry.address !== target.address || !drivePath) return;
     if (browser.support() !== "ready" || !browser.allows()) return;
     // Another choice about hiding is taken along, and no reason to stop.
     const now = () => {
@@ -241,7 +315,11 @@ export function createPushDevice(deps: {
       api,
       { serverId: target.serverId, drivePath, address, publicKey, hideText },
       () => now() === before,
-    );
+    ).finally(async () => {
+      const endpoint = (await browser.current(publicKey))?.endpoint;
+      // Turned off meanwhile: the server may have got this after that.
+      if (endpoint && !read()[key]) await turnedOff(api, target, endpoint);
+    });
     if (publicKey !== entry.publicKey && !isUsed(entry.publicKey)) {
       await browser.unsubscribe(entry.publicKey);
     }
@@ -348,9 +426,10 @@ export function createPushDevice(deps: {
       const endpoint = (await browser.current(entry.publicKey))?.endpoint;
       change(key, null);
       if (!isUsed(entry.publicKey)) await browser.unsubscribe(entry.publicKey);
-      // Offline, the server finds out when its next push is refused.
       if (endpoint) {
-        await api.pushUnsubscribe(endpoint, serverId).catch(() => false);
+        const target = { serverId, address: entry.address };
+        // Offline, the next renewal tells the server.
+        await turnedOff(api, target, endpoint).catch(() => undefined);
       }
     },
 
