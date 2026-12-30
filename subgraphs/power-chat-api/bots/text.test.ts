@@ -115,6 +115,17 @@ describe("references", () => {
       "[a page](https://example.com/?q=1)",
       "[a page](https://example.com/?q=1)",
     ],
+    // A page elsewhere, whose address has a channel as well.
+    [
+      "[Downloads](https://example.com/get?channel=stable)",
+      "[Downloads](https://example.com/get?channel=stable)",
+    ],
+    ["[general](https://chat.example/d/chat?channel=c)", "general"],
+    ["[Tom](https://chat.example/d/chat?channel=c&message=y)", "Tom"],
+    [
+      "[Tom](https://x.example/?channel=c&message=m1)",
+      "[Tom](<?channel=c&message=x>)",
+    ],
   ])("%s", (text, made) => {
     expect(withReferences(text, cited)).toBe(made);
   });

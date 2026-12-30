@@ -3,6 +3,7 @@
  * shouldn't, its references lead to messages that it really read, and what is
  * too long goes along as a file.
  */
+import { chatLinkIn } from "../../../editors/power-chat/lib/links-in.js";
 import {
   meansAll,
   mentionHandle,
@@ -104,6 +105,10 @@ const messageAt = (address: string): string | null =>
     address.slice(address.indexOf("?") + 1).split("#")[0],
   ).get("message");
 
+/** Other sites have a `channel` in their addresses, too. */
+const leadsOut = (address: string) =>
+  /^https?:\/\//i.test(address) && !chatLinkIn(address);
+
 /**
  * Turns `[Tom, Tuesday](message:m12)` into a link to that message, or into
  * its words alone when there is no such message or nobody here may open it.
@@ -139,9 +144,12 @@ function referring(text: string, cited: Cited, isPage: boolean): string {
       )
     : text;
   return known
-    .replace(CHAT_LINK, (_, words: string, address: string) =>
-      linked(words, messageAt(address)),
-    )
+    .replace(CHAT_LINK, (whole: string, words: string, address: string) => {
+      const id = messageAt(address);
+      return leadsOut(address) && !(id && cited(id))
+        ? whole
+        : linked(words, id);
+    })
     .replace(REFERENCE, (_, words: string, id: string) => linked(words, id))
     .replace(BARE, "");
 }
