@@ -5,6 +5,7 @@
  */
 import { nameKey } from "../../../document-models/chat-server/v2/names.js";
 import { isBot } from "./bot-ids.js";
+import { MAX_BOT_NAME } from "./bots.js";
 import { mentionHandle, meansAll, meansThem } from "./mentions.js";
 import { nameProblem } from "./names.js";
 import type { ServerState } from "./server.js";
@@ -78,7 +79,13 @@ export function freeName(
 ): string | null {
   return (
     ["AI", "Bot", "Ask"]
-      .map((before) => `${before} ${name.trim()}`)
+      .map((before) =>
+        // By characters, as the server counts: no emoji is cut in half.
+        Array.from(`${before} ${name.trim()}`)
+          .slice(0, MAX_BOT_NAME)
+          .join("")
+          .trim(),
+      )
       .find(
         (other) =>
           !takenBy(other, services) && !nameProblem(members, null, other),

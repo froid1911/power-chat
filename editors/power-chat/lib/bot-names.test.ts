@@ -65,4 +65,11 @@ describe("the name of an AI's bot", () => {
       "Bot Fleet",
     );
   });
+  it("has another that isn't too long for a bot", () => {
+    const long = `Fleet ${"x".repeat(53)}y`;
+    expect(freeName(long, state, services)).toBe(`AI Fleet ${"x".repeat(51)}`);
+    // Not half an emoji at its end.
+    const smile = freeName(`Fleet ${"x".repeat(50)}😀y`, state, services);
+    expect(smile).toBe(`AI Fleet ${"x".repeat(50)}😀`);
+  });
 });
