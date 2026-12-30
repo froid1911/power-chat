@@ -3,7 +3,7 @@
  * direct conversation that was open over it. Kept in the browser, so the chat
  * opens there again, also after the browser was closed.
  */
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { type TalkSource, talkStore } from "./talks.js";
 
 const STORAGE_KEY = "power-chat:where";
@@ -130,6 +130,40 @@ export type Outcome =
   | "skip";
 
 /**
+ * The wait for the conversation of an answered call. Kept beside the screen:
+ * it doesn't begin anew each time the chat is opened.
+ */
+const callWait = (() => {
+  let going: string | null = null;
+  /** The one that nobody waits for any more. */
+  let over: string | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const listeners = new Set<() => void>();
+  const set = (next: string | null) => {
+    clearTimeout(timer);
+    over = next;
+    for (const listener of listeners) listener();
+  };
+  const end = () => set(going);
+  return {
+    over: () => over,
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    begin(talkId: string | null): void {
+      if (talkId === going) return;
+      going = talkId;
+      set(null);
+      if (talkId) timer = setTimeout(end, GIVE_UP_MS);
+    },
+    end,
+  };
+})();
+
+/**
  * One person's way through one chat in this window. Only where they go is
  * written down, never where the window found itself on opening.
  */
@@ -161,6 +195,8 @@ export function follow(
     go(to: Partial<Where>): void {
       // A channel shows only once the conversation in front of it is closed.
       const closed = to.channelId ? { talkId: null } : {};
+      // Chosen while a call's conversation opens, it counts as read at once.
+      if (to.channelId) callWait.end();
       const next = { ...here, ...closed, ...to, pending: null };
       show(next);
       book.set(personId, serverId, {
@@ -259,16 +295,9 @@ export function showing<
  * conversation that is never listed mustn't keep the channel unread for good.
  */
 export function useOnTheWay(talkId: string | null): boolean {
-  const [givenUp, setGivenUp] = useState<string | null>(null);
-  useEffect(() => {
-    if (!talkId) return;
-    const timer = setTimeout(() => setGivenUp(talkId), GIVE_UP_MS);
-    return () => {
-      clearTimeout(timer);
-      setGivenUp(null);
-    };
-  }, [talkId]);
-  return talkId !== null && talkId !== givenUp;
+  const over = useSyncExternalStore(callWait.subscribe, callWait.over);
+  useEffect(() => callWait.begin(talkId), [talkId]);
+  return talkId !== null && talkId !== over;
 }
 
 /** The list of conversations, as far as the way back needs it. */
