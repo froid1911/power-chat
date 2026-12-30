@@ -364,11 +364,14 @@ export async function tendVault(deps: VaultDeps): Promise<boolean> {
       const recording = await recordingById(db, found.recording_id);
       if (!recording) continue;
       let send: SendRow | undefined = found;
+      if (send.state !== "READY") {
+        // No model is paid for a vault that isn't chosen any more.
+        const vault = await vaultOf(db, recording.server_id);
+        if (vault?.drive_id !== send.drive_id) continue;
+      }
       if (send.state === "TOLD") {
         // By itself only what is complete, and from a room open to all.
         if (recording.state !== "READY" || send.by_hand) continue;
-        const vault = await vaultOf(db, recording.server_id);
-        if (vault?.drive_id !== send.drive_id) continue;
         if (await deps.isPrivate(recording.server_id, recording.channel_id)) {
           await change(db, send, { by_hand: 1 });
           continue;

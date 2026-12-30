@@ -592,6 +592,22 @@ describe("the text for the vault", () => {
     expect(text.content).toContain("by herself");
   });
 
+  it("is summed up again only while its vault is chosen", async () => {
+    await on();
+    const { id } = await meeting();
+    await tend();
+    await setVault(db, "server", null, time);
+    await answer(db, id, { id: BOB, name: "Bob" }, false);
+    summarize.mockClear();
+    expect(await tend()).toBe(false);
+    expect(summarize).not.toHaveBeenCalled();
+    expect(await state(id)).toBe("ASKED");
+    await on();
+    await tend();
+    expect(summarize).toHaveBeenCalledOnce();
+    expect(await state(id)).toBe("READY");
+  });
+
   it("drops a summary whose words were taken back while it was written", async () => {
     await on();
     const { id } = await meeting();
