@@ -178,6 +178,26 @@ describe("linking", () => {
     expect(html).toContain("The code works for 9 more minutes.");
     expect(html).toContain('aria-label="Copy the line for the terminal"');
   });
+  it("is told apart from a phone, and from an iPad that says it is a Mac", () => {
+    const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)";
+    const on = (userAgent: string, maxTouchPoints: number) => {
+      vi.stubGlobal("navigator", { userAgent, maxTouchPoints });
+      const boxes = (
+        <ThroughComputer bot={bot(null)} busy={false} ai={ai({ linked: [] })} />
+      );
+      return draw(boxes) + way({ way: { kind: "LOCAL", code } });
+    };
+    try {
+      for (const html of [on(mac, 5), on("Linux; Android 15; Mobile", 5)]) {
+        expect(html).toContain("Link a computer");
+        expect(html).toContain("not on a phone or tablet");
+      }
+      expect(on(mac, 0)).toContain("Link this computer");
+      expect(on(mac, 0)).not.toContain("not on a phone");
+    } finally {
+      vi.stubGlobal("navigator", undefined);
+    }
+  });
   it("gives a new code when it is over, and hides the old one", () => {
     const html = way({ way: { kind: "LOCAL", code }, left: "" });
     expect(html).toContain("New code");

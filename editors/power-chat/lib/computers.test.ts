@@ -4,7 +4,6 @@ import { computerTrouble, doingOf, goesTo } from "./bots.js";
 import {
   computerName,
   endOf,
-  isPhone,
   leftOf,
   linkLine,
   offersFor,
@@ -31,8 +30,6 @@ describe("the line for the terminal", () => {
     expect(shellOf("Mozilla/5.0 (Windows NT 10.0; Win64)")).toBe("WINDOWS");
     expect(shellOf("Mozilla/5.0 (X11; Linux x86_64)")).toBe("UNIX");
     expect(shellOf("Mozilla/5.0 (Macintosh; Intel Mac OS X)")).toBe("UNIX");
-    expect(isPhone("Mozilla/5.0 (Linux; Android 15) Mobile")).toBe(true);
-    expect(isPhone("Mozilla/5.0 (X11; Linux x86_64)")).toBe(false);
   });
 });
 

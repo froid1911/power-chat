@@ -25,9 +25,6 @@ export const SHELLS: Record<Shell, string> = {
 /** Which one this browser's computer has, as well as it can be told. */
 export const shellOf = (userAgent: string): Shell =>
   /windows/i.test(userAgent) ? "WINDOWS" : "UNIX";
-/** Nothing can be linked on a phone. */
-export const isPhone = (userAgent: string): boolean =>
-  /android|iphone|ipad|mobile/i.test(userAgent);
 
 /** Fetches the program and links the computer. `base` is the Switchboard's. */
 export function linkLine(shell: Shell, base: string, code: string): string {

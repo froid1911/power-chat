@@ -7,7 +7,6 @@ import {
   CHOOSE_AI,
   computerName,
   endOf,
-  isPhone,
   leftOf,
   linkLine,
   NODE_PAGE,
@@ -22,6 +21,7 @@ import {
 import { stamp } from "../lib/format.js";
 import { useTicking } from "../lib/ticking.js";
 import { useComputers } from "../lib/use-computers.js";
+import { isPhone } from "../lib/voice-options.js";
 import { type BotPageProps, Card, Line, Notice } from "./bot-parts.js";
 import { ContinueWithChatGpt } from "./ChatGptButton.js";
 import { CopyButton } from "./CopyButton.js";
@@ -186,7 +186,7 @@ export function ThroughComputer({ bot, busy, ai }: Props) {
             >
               {ai.linked.length > 0
                 ? "Use my computer"
-                : isPhone(agent())
+                : isPhone()
                   ? "Link a computer"
                   : "Link this computer"}
             </PrimaryButton>
@@ -284,10 +284,10 @@ function Linking({
   return (
     <>
       <Title>Link your computer</Title>
-      {isPhone(agent()) && (
+      {isPhone() && (
         <Notice>
-          This works on a computer, not on a phone. Open this page there, and
-          you can copy the line.
+          This works on a computer, not on a phone or tablet. Open this page
+          there, and you can copy the line.
         </Notice>
       )}
       <div
