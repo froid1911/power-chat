@@ -34,7 +34,7 @@ const page = new EventTarget();
 vi.stubGlobal("window", page);
 
 const { Modal } = await import("./ui.js");
-const { ProfileDialog } = await import("./Dialogs.js");
+const { ProfileDialog, RenownProfileDialog } = await import("./Dialogs.js");
 const { ServerSettings } = await import("./ServerSettings.js");
 
 const draw = (what: ReactNode) => renderToStaticMarkup(what);
@@ -130,4 +130,21 @@ it("picks a color only with a click on it", () => {
     expect(html).toContain('role="radiogroup"');
     expect(html).not.toMatch(BUTTON_IN_LABEL);
   }
+});
+
+it("explains a piece of the address after a name, and no other brackets", () => {
+  const profile = (name: string) =>
+    draw(
+      <RenownProfileDialog
+        {...{ userId: "0xab12", name, color: "#ffb547", names: [] }}
+        {...{ chosen: null, editUrl: null }}
+        onChoose={() => Promise.resolve()}
+        onClose={() => undefined}
+      />,
+    );
+  expect(profile("Ann (ab12)")).toContain("already called “Ann”");
+  expect(profile("Ann (0cab12)")).toContain("already called “Ann”");
+  // The server adds and takes away only whole pairs of digits.
+  expect(profile("Ann (12345)")).not.toContain("already called");
+  expect(profile("Ann (added)")).not.toContain("already called");
 });

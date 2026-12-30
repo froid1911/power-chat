@@ -298,7 +298,7 @@ function NameField({
 }
 
 /** The piece of an address that tells two people of one name apart. */
-const MARK = / \([0-9a-f]{4,40}\)$/i;
+const MARK = / \((?:[0-9a-f]{2}){2,20}\)$/i;
 
 /** The profile of someone whose name comes from Renown. */
 export function RenownProfileDialog({
