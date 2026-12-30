@@ -49,7 +49,12 @@ export async function testHere(deps: {
   for (let ms = 0; ms < ARRIVES_WITHIN_MS; ms += LOOK_EVERY_MS) {
     if (await deps.isShown()) return { outcome: "arrived", service };
     if (service === "Google" && AGAIN_AT_MS.includes(ms)) {
-      await deps.send().catch(() => undefined);
+      const again = await deps.send().catch(() => null);
+      // Nothing more comes to that address, so the wait would be for nothing.
+      if (again?.result === "ENDED") {
+        await deps.renew();
+        await deps.send().catch(() => undefined);
+      }
     }
     await deps.wait(LOOK_EVERY_MS);
   }

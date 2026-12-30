@@ -49,6 +49,27 @@ describe("a test notification", () => {
     expect(deps.send).toHaveBeenCalledTimes(2);
     expect(deps.sent).not.toHaveBeenCalled();
   });
+  it("cures an address that ends while it waits", async () => {
+    const { deps, outcome } = run(["SENT", "ENDED", "SENT"], 20_000);
+    expect(await outcome).toBe("arrived");
+    expect(deps.renew).toHaveBeenCalledTimes(2);
+    // At once to the new one, not only with the next repeat.
+    expect(deps.send).toHaveBeenCalledTimes(3);
+  });
+  it("says so when an ended address can't be replaced", async () => {
+    const { deps, outcome } = run(["SENT", "ENDED"]);
+    deps.renew
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("no new address"));
+    await expect(outcome).rejects.toThrow("no new address");
+  });
+  it("goes on waiting when a repeat fails", async () => {
+    const { deps, outcome } = run(["SENT"], 20_000);
+    deps.send
+      .mockResolvedValueOnce({ result: "SENT", service: "Google" })
+      .mockRejectedValueOnce(new Error("offline"));
+    expect(await outcome).toBe("arrived");
+  });
   it("tells a refusal from a push service that is busy", async () => {
     expect(await run(["REFUSED"]).outcome).toBe("refused");
     expect(await run(["BUSY"]).outcome).toBe("busy");
