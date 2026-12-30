@@ -34,6 +34,9 @@ class FakeCamera {
     if (FakeCamera.has.includes(facingMode)) this.facing = facingMode;
   });
 }
+class FakeScreen {
+  stop = vi.fn();
+}
 const video = () => Object.assign(new FakeCamera(), { kind: "video" });
 const picture = (source: string) => ({
   source,
@@ -67,7 +70,9 @@ class FakeRoom {
       if (FakeRoom.micError) return Promise.reject(FakeRoom.micError);
       return Promise.resolve([new FakeMic()]);
     }),
-    publishTrack: vi.fn(async (track: FakeCamera | FakeMic) => {
+    publishTrack: vi.fn(async (track: FakeCamera | FakeMic | FakeScreen) => {
+      if (track instanceof FakeScreen)
+        return this.publish("screen_share", true);
       if (track instanceof FakeCamera) {
         this.localParticipant.trackPublications.set("camera", {
           ...picture("camera"),
@@ -86,6 +91,10 @@ class FakeRoom {
         this.publish("camera", on);
         if (on && options) this.camera.facing = options.facingMode;
       },
+    ),
+    /** What the browser's picker gives. */
+    createScreenTracks: vi.fn((_options?: object) =>
+      Promise.resolve([new FakeScreen()]),
     ),
     setScreenShareEnabled: vi.fn(async (on: boolean) =>
       this.publish("screen_share", on),
@@ -1038,7 +1047,7 @@ describe("pictures in a call", () => {
     await voice.setScreen(true);
     const { localParticipant } = FakeRoom.all[0];
     expect(localParticipant.createTracks).not.toHaveBeenCalled();
-    expect(localParticipant.setScreenShareEnabled).not.toHaveBeenCalled();
+    expect(localParticipant.createScreenTracks).not.toHaveBeenCalled();
   });
 
   it("come back after a short break: the camera, not the screen", async () => {
@@ -1182,6 +1191,64 @@ describe("one shared screen at a time", () => {
     await other.voice.setScreen(true);
     await other.shares("ann");
     expect(other.voice.get().screen).toBe(false);
+  });
+});
+
+describe("a screen chosen late", () => {
+  /** Someone has the browser's picker open. */
+  const choosing = async () => {
+    const all = setUp();
+    await all.voice.join(all.target());
+    const [room] = FakeRoom.all;
+    const tracks = [new FakeScreen(), new FakeScreen()];
+    let choose = () => undefined as void;
+    room.localParticipant.createScreenTracks.mockImplementationOnce(
+      () =>
+        new Promise<FakeScreen[]>(
+          (resolve) => (choose = () => resolve(tracks)),
+        ),
+    );
+    const sharing = all.voice.setScreen(true);
+    const pick = async () => {
+      choose();
+      await sharing;
+    };
+    return { ...all, room, tracks, pick };
+  };
+
+  it("is let go at once when the call is over", async () => {
+    const { voice, room, tracks, pick } = await choosing();
+    voice.leave();
+    await pick();
+    for (const { stop } of tracks) expect(stop).toHaveBeenCalled();
+    expect(room.localParticipant.publishTrack).not.toHaveBeenCalled();
+    expect(voice.get()).toMatchObject({ phase: "idle", videoProblem: null });
+  });
+
+  it("is let go in a new room, which says that it isn't shared", async () => {
+    const { voice, room, tracks, pick } = await choosing();
+    room.emit("Disconnected", 5);
+    await settle();
+    expect(voice.get()).toMatchObject({
+      phase: "connected",
+      videoProblem: null,
+    });
+    await pick();
+    for (const { stop } of tracks) expect(stop).toHaveBeenCalled();
+    expect(voice.get()).toMatchObject({
+      screen: false,
+      videoProblem: expect.stringMatching(/isn't shared/) as string,
+    });
+    await voice.setScreen(true);
+    expect(voice.get()).toMatchObject({ screen: true, videoProblem: null });
+  });
+
+  it("isn't asked for twice", async () => {
+    const { voice, room, pick } = await choosing();
+    await voice.setScreen(true);
+    expect(room.localParticipant.createScreenTracks).toHaveBeenCalledTimes(1);
+    await pick();
+    expect(voice.get().screen).toBe(true);
   });
 });
 

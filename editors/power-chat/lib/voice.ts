@@ -1117,34 +1117,64 @@ export function createVoice({
   };
 
   const screenRate = () => (options.get().smooth ? 30 : 15);
+  /** The room for which the browser's picker is open. */
+  let picking: LiveKit.Room | null = null;
+  const shareScreen = async (live: LiveKit.Room): Promise<void> => {
+    const { target } = state;
+    const person = live.localParticipant;
+    // Not with `setScreenShareEnabled`: when the call ended while they chose,
+    // LiveKit holds on to the screen for a while.
+    const tracks = await person.createScreenTracks({
+      // A tab's sound comes along. The computer's doesn't: the others would
+      // hear themselves.
+      audio: true,
+      systemAudio: "exclude",
+      selfBrowserSurface: "exclude",
+      surfaceSwitching: "include",
+      contentHint: options.get().smooth ? "motion" : "detail",
+      resolution: { width: 1920, height: 1080, frameRate: screenRate() },
+    });
+    const stop = () => tracks.forEach((track) => track.stop());
+    if (room !== live) {
+      stop();
+      if (inCall() && state.target === target)
+        set({
+          videoProblem:
+            "The connection dropped, so your screen isn't shared. Share it again.",
+        });
+      return;
+    }
+    const screenShareEncoding = {
+      maxBitrate: 2_500_000,
+      maxFramerate: screenRate(),
+    };
+    try {
+      await Promise.all(
+        tracks.map((track) =>
+          person.publishTrack(track, { screenShareEncoding }),
+        ),
+      );
+    } catch (error) {
+      stop();
+      throw error;
+    }
+  };
   const setScreen = async (on: boolean): Promise<void> => {
     const live = room;
     if (!live) return;
     // It ends in a break of the signal too: they want it off now.
     if (on && (state.phase !== "connected" || !state.canTalk)) return;
+    if (on && (picking === live || state.screen)) return;
     set({ videoProblem: null });
     try {
-      await live.localParticipant.setScreenShareEnabled(
-        on,
-        {
-          // A tab's sound comes along. The computer's doesn't: the others would
-          // hear themselves.
-          audio: true,
-          systemAudio: "exclude",
-          selfBrowserSurface: "exclude",
-          surfaceSwitching: "include",
-          contentHint: options.get().smooth ? "motion" : "detail",
-          resolution: { width: 1920, height: 1080, frameRate: screenRate() },
-        },
-        {
-          screenShareEncoding: {
-            maxBitrate: 2_500_000,
-            maxFramerate: screenRate(),
-          },
-        },
-      );
+      if (on) {
+        picking = live;
+        await shareScreen(live);
+      } else await live.localParticipant.setScreenShareEnabled(false);
     } catch (error) {
       if (room === live) set({ videoProblem: screenMessage(error) });
+    } finally {
+      if (on && picking === live) picking = null;
     }
     if (room === live) lookAround();
   };
