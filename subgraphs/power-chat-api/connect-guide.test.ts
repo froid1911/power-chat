@@ -274,6 +274,29 @@ describe.each([
     },
   );
 
+  /** What the server gets from the program for one order. */
+  async function answersOf(text: string, count: number) {
+    const { address } = await run("", text);
+    const { baseUrl, got, opens } = await door();
+    opens(() => Promise.resolve(200));
+    const order = { ...EXAMPLES.message, answerUrl: `${baseUrl}/answers/x` };
+    const body = JSON.stringify(order);
+    const { status } = await fetch(address, { method: "POST", body });
+    expect(status).toBe(202);
+    await vi.waitFor(() => expect(got).toHaveLength(count));
+    return got.map((raw) => (JSON.parse(raw) as { text?: unknown }).text);
+  }
+
+  it.skipIf(!can)(
+    "says that it is done when the work says nothing",
+    async () => {
+      for (const end of ["", 'return "";']) {
+        const quiet = PROGRAM.replace(/return "Done, ".*/, end);
+        expect(await answersOf(quiet, 2)).toEqual(["On it.", "Done."]);
+      }
+    },
+  );
+
   it.skipIf(!can)("needs no secret, and stays up whatever comes", async () => {
     const { address, said } = await run("");
     expect(said()).toContain("No SECRET");

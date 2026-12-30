@@ -92,7 +92,7 @@ async function answer(message, text) {
 async function handle(message) {
   try {
     await answer(message, "On it.");
-    await answer(message, await work(message));
+    await answer(message, String((await work(message)) || "Done."));
   } catch (error) {
     console.error(error);
     await answer(message, "That went wrong.").catch(console.error);
