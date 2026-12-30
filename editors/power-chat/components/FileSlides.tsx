@@ -152,7 +152,7 @@ function Shape({ shape }: { shape: SlideShape }) {
   );
 }
 
-/** How a colour looks as a background; pictures are drawn with `Outline`. */
+/** How a colour looks as a background; pictures are drawn as elements. */
 function paintOf(fill: SlideFill | null): CSSProperties {
   if (!fill || fill.is === "picture") return {};
   if (fill.is === "colour") return { background: fill.colour };
@@ -491,6 +491,29 @@ const Table = ({ table }: { table: NonNullable<SlideShape["table"]> }) => (
   </table>
 );
 
+/** A picture behind a cell, which is as large as its row and columns make it. */
+function CellPicture({ fill }: { fill: SlidePicture }) {
+  // Stretched, it takes the shape of the cell. Repeated, it keeps its own.
+  const size = fill.tile ? wide(100) : "100%";
+  return (
+    <div aria-hidden="true" className="absolute inset-0 -z-10 overflow-hidden">
+      <svg
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        className="absolute top-0 left-0 max-w-none overflow-visible"
+        style={{ width: size, height: size }}
+      >
+        <PictureFill
+          id={useId()}
+          fill={fill}
+          path={`M0 0H100V${fill.tile ? 1000 : 100}H0Z`}
+          {...{ w: 100, h: 100 }}
+        />
+      </svg>
+    </div>
+  );
+}
+
 function Cell({
   cell: { text, columns, rows, fill, lines },
 }: {
@@ -503,6 +526,7 @@ function Cell({
     <td
       colSpan={columns > 1 ? columns : undefined}
       rowSpan={rows > 1 ? rows : undefined}
+      className={fill?.is === "picture" ? "relative isolate" : undefined}
       style={{
         ...paintOf(fill),
         ...{ borderTop: top, borderRight: right },
@@ -514,6 +538,7 @@ function Cell({
         whiteSpace: "pre-wrap",
       }}
     >
+      {fill?.is === "picture" && <CellPicture fill={fill} />}
       {text && (
         <div
           style={
