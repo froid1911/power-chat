@@ -292,9 +292,10 @@ function Out(props: {
 
 function Page({ preview, is24h }: Shown) {
   const { link, site, author, title, text, at, picture, player } = preview;
-  const large = player !== null || picture?.large;
+  // Of a post on X there is no picture: only X's own view shows it.
+  const large = picture?.large || (player && player.kind !== "X");
   return (
-    <div className={`${BOX} p-3 ${large ? "w-[432px]" : "w-fit"}`}>
+    <div className={`${BOX} p-3 ${large || player ? "w-[432px]" : "w-fit"}`}>
       <div className="flex gap-4">
         <div className="min-w-0 flex-1">
           {site && !at && (
