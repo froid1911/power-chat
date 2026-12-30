@@ -51,6 +51,8 @@ export function useRun(wants: Wants | undefined) {
   const [url, setUrl] = useState<string | null>();
   const [running, setRunning] = useState(false);
   const [state, setState] = useState<State>("runs");
+  /** Counts up with each start and stop: an answer for an earlier one comes too late. */
+  const turn = useRef(0);
   useEffect(() => {
     if (!some) return;
     let live = true;
@@ -65,20 +67,24 @@ export function useRun(wants: Wants | undefined) {
   }, [api, some]);
 
   const run = async () => {
+    const own = ++turn.current;
     setState("runs");
     try {
       const to = url === undefined ? await api.runUrl() : url;
       setUrl(to);
-      setRunning(to !== null);
+      if (own === turn.current) setRunning(to !== null);
     } catch {
-      setState("failed");
+      if (own === turn.current) setState("failed");
     }
   };
   const onState = useCallback((state: State) => {
     setState(state);
     if (state === "failed" || state === "left") setRunning(false);
   }, []);
-  const stop = useCallback(() => setRunning(false), []);
+  const stop = useCallback(() => {
+    turn.current++;
+    setRunning(false);
+  }, []);
   return { some, url, running, state, run, stop, onState };
 }
 
