@@ -120,6 +120,8 @@ type Loaded = {
   url: Promise<string>;
   bytes: number;
   still?: Still;
+  /** The copy to use since someone here sent the same bytes. */
+  own?: Promise<string>;
 };
 const urls = new Map<string, Loaded>();
 /** Files someone looks at right now, and in how many places. */
@@ -185,15 +187,16 @@ export function holdFile(ref: string): () => void {
  * Uses a local copy for a file just sent, so it shows before any download.
  * False where the same bytes are here already: their URL may be on show.
  */
-export function seedFileUrl(
-  ref: string,
-  objectUrl: string,
-  bytes: number,
-): boolean {
+export function seedFileUrl(ref: string, objectUrl: string): boolean {
   const known = urls.get(ref);
-  const isNew = !known?.bytes;
-  void keep(ref, isNew ? { url: Promise.resolve(objectUrl), bytes } : known);
-  return isNew;
+  const here = known && (known.own || known.bytes);
+  const url = here ? known.url : Promise.resolve(objectUrl);
+  // Whoever is still loading it gets this copy too.
+  if (known) known.own = url;
+  // Not counted: it would be let go while it waits to be sent, and the server
+  // has no other for its message yet.
+  void keep(ref, { url, bytes: 0, own: url });
+  return !here;
 }
 
 type Watch = { signal: AbortSignal; progress: (percent: number) => void };
@@ -252,7 +255,7 @@ export function fileUrl(
     ).then((blob) => {
       file.download = undefined;
       file.bytes = blob.size;
-      return display(blob);
+      return file.own ?? display(blob);
     }),
   };
   // A failed load is forgotten, so the next look tries again.

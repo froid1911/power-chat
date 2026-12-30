@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   extensionOf,
   fileUrl,
@@ -80,17 +80,34 @@ describe("files in the app", () => {
     expect((await fetch(second)).ok).toBe(true);
   });
 
-  it("counts the ones just sent among the large ones", async () => {
+  it("keeps the ones that wait to be sent, also with large ones on show", async () => {
     const photo = new Blob([new Uint8Array(40 * 1024 * 1024)]);
-    const [first, second, third] = [1, 2, 3].map((i) => {
-      const url = URL.createObjectURL(photo);
-      seedFileUrl(`sent ${i}`, url, photo.size);
-      return url;
-    });
+    const load = (name: string) => fileUrl(name, () => Promise.resolve(photo));
+    const again = await load("sent before");
+    const letGo = ["on show 1", "on show 2"].map(holdFile);
+    const fresh = [1, 2].map(() => URL.createObjectURL(photo));
+    expect(seedFileUrl("sent before", "blob:second copy")).toBe(false);
+    fresh.forEach((url, i) => seedFileUrl(`waits ${i}`, url));
+    await load("on show 1");
+    await load("on show 2");
     await new Promise((resolve) => setTimeout(resolve));
-    await expect(fetch(first)).rejects.toThrow();
-    expect((await fetch(second)).ok).toBe(true);
-    expect((await fetch(third)).ok).toBe(true);
+    for (const url of [again, ...fresh])
+      expect((await fetch(url)).ok).toBe(true);
+    for (const go of letGo) go();
+  });
+
+  it("has one copy of a picture that is sent while it loads", async () => {
+    let come = (_: Blob) => {};
+    const made = vi.spyOn(URL, "createObjectURL");
+    const loading = fileUrl(
+      "slow",
+      () => new Promise<Blob>((resolve) => (come = resolve)),
+    );
+    expect(seedFileUrl("slow", "blob:own")).toBe(true);
+    come(new Blob(["x"]));
+    expect(await loading).toBe("blob:own");
+    expect(made).not.toHaveBeenCalled();
+    made.mockRestore();
   });
 });
 

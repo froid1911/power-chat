@@ -132,7 +132,7 @@ describe("a file whose message is on its way", () => {
 
   it("shows at once from the sender's own copy", async () => {
     const file = fileOf("a.png", "image/png");
-    seedFileUrl(file.ref, "blob:own", file.sizeBytes);
+    seedFileUrl(file.ref, "blob:own");
     expect(hasFile(file.ref)).toBe(true);
     const picture = show(messageOf(file, { pending: true }));
     expect(await picture.pass()).toContain("img");
