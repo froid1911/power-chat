@@ -609,6 +609,27 @@ describe("the limits", () => {
     expect(bot.id).toBe(id);
   });
 
+  it("answers a question later while another has the last money in hand", async () => {
+    const all = await standIn();
+    const id = await all.make({ dailyLimitUsd: 0.25 }, [
+      ["general-id", "MENTIONED", true],
+      ["help-id", "MENTIONED", true],
+    ]);
+    const open = slowly(all.world);
+    all.post("general-id", "cleo", "@Fred hi");
+    await until(() => expect(open).toHaveLength(1));
+    all.post("help-id", "dan", "@Fred hi");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(open).toHaveLength(1);
+    open[0]();
+    await until(() => expect(open).toHaveLength(2));
+    open[1]();
+    await all.bots.settled();
+    expect(await results(all, id)).toEqual(["ANSWERED", "ANSWERED"]);
+    expect(all.posts).toHaveLength(2);
+    expect(all.warnings).toEqual([]);
+  });
+
   it("counts what a failed or stopped answer cost, and a trial", async () => {
     const all = await standIn();
     await all.make();

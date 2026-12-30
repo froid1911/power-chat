@@ -420,8 +420,9 @@ export class LongWork {
 
   /** It waits for its turn once more, for a place or for money. */
   async rest(job: Job): Promise<void> {
-    const task = taskIn(job);
-    if (task.state !== "WORKING") return;
+    const { task } = job;
+    // A plain question has nothing in the table of tasks.
+    if (task?.state !== "WORKING") return;
     const row = await this.tasks.change(
       task.id,
       {
