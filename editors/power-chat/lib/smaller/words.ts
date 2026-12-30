@@ -20,11 +20,11 @@ export const notHere = (was: number, limit: number) =>
 export const stillTooLarge = (was: number, made: number, limit: number) =>
   `${bytesOf(was)}, and still ${bytesOf(made)} made smaller. The most here is ${bytesOf(limit)}.`;
 
-/** "12 of its 19 minutes", or in seconds where it is short. */
+/** "12 of its 19 minutes", or in seconds where either is short. */
 const partOf = (fits: number, duration: number) =>
   duration < 100
     ? `${Math.floor(fits)} of its ${Math.round(duration)} seconds`
-    : `${Math.max(1, Math.floor(fits / 60))} of its ${Math.round(duration / 60)} minutes`;
+    : `${fits < 60 ? `${Math.floor(fits)} seconds` : Math.floor(fits / 60)} of its ${Math.round(duration / 60)} minutes`;
 
 /** How large it would get, and what helps. */
 export function helpWith(

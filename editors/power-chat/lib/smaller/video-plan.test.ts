@@ -220,6 +220,16 @@ describe("where the limit is tight", () => {
     );
   });
 
+  it("doesn't promise a minute where only seconds would fit", () => {
+    const no = { made: 12 * MB, duration: 1156 };
+    expect(helpWith({ ...no, fits: 20.6 }, MB)).toContain(
+      "About 20 seconds of its 19 minutes would fit.",
+    );
+    expect(helpWith({ ...no, fits: 60 }, MB)).toContain(
+      "About 1 of its 19 minutes would fit.",
+    );
+  });
+
   it("says plainly what was lowered", () => {
     expect(loweredTo({ pictures: 15 })).toBe("15 pictures a second");
     expect(loweredTo({ pictures: 15, lines: 480, mono: true })).toBe(
