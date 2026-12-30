@@ -292,15 +292,23 @@ export function chatGptLogin(
       }
       throw problem;
     }
-    const before = { clientId: chatgpt.active, tokens: chatgpt.tokens };
+    const before = { ...chatgpt };
     chatgpt.registrations = [
       ...chatgpt.registrations.filter((one) => one.clientId !== clientId),
       { clientId, subject: who.subject, plan: who.plan },
     ];
     chatgpt.active = clientId;
     chatgpt.tokens = tokens;
-    store.save();
-    if (before.tokens) await revoke(before.clientId, before.tokens.refresh);
+    try {
+      store.save();
+    } catch {
+      Object.assign(chatgpt, before);
+      await revoke(clientId, tokens.refresh);
+      throw new SignInFailed(
+        "The sign-in couldn't be saved on this computer, so nothing was changed.",
+      );
+    }
+    if (before.tokens) await revoke(before.active, before.tokens.refresh);
   }
 
   async function renew(): Promise<string> {

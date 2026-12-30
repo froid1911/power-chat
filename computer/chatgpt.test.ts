@@ -162,6 +162,20 @@ describe("the sign-in", () => {
     expect(store.kept.chatgpt.tokens).toEqual(tokens);
   });
 
+  it("keeps the one before when the new one can't be saved", async () => {
+    const { login, ai, store } = await signedOut();
+    await login.signIn({ another: false });
+    const before = structuredClone(store.kept.chatgpt);
+    vi.spyOn(store, "save").mockImplementation(() => {
+      throw new Error("ENOSPC");
+    });
+    await expect(login.signIn({ another: false })).rejects.toThrow(
+      "couldn't be saved on this computer",
+    );
+    expect(store.kept.chatgpt).toEqual(before);
+    expect(ai.revoked).toEqual(["rt-2"]);
+  });
+
   it("notices when the plan may not be used, and asks again", async () => {
     const { login, ai, address } = await signedOut();
     ai.grant("openid email");

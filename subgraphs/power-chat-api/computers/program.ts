@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "6c02f2dfd13ad890002ab8daa720212f31cbf9fee10f496839c9da8a1d6cc1c1";
+  "a8f573f2149826518824d49035016bab0b20bfbeda41f098c01c29a130ecba96";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -795,16 +795,22 @@ function chatGptLogin(store, say, open = openBrowser) {
       }
       throw problem;
     }
-    const before = { clientId: chatgpt.active, tokens: chatgpt.tokens };
+    const before = { ...chatgpt };
     chatgpt.registrations = [
       ...chatgpt.registrations.filter((one) => one.clientId !== clientId),
       { clientId, subject: who.subject, plan: who.plan }
     ];
     chatgpt.active = clientId;
     chatgpt.tokens = tokens;
-    store.save();
+    try {
+      store.save();
+    } catch {
+      Object.assign(chatgpt, before);
+      await revoke(clientId, tokens.refresh);
+      throw new SignInFailed("The sign-in couldn't be saved on this computer, so nothing was changed.");
+    }
     if (before.tokens)
-      await revoke(before.clientId, before.tokens.refresh);
+      await revoke(before.active, before.tokens.refresh);
   }
   async function renew() {
     const { tokens, active } = chatgpt;
