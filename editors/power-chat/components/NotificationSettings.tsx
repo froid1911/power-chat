@@ -110,6 +110,10 @@ export function NotificationSettings({
     run(() =>
       pushDevice
         .turnOn(api, { ...target, hideText: hide })
+        .catch((e: Error) => {
+          pushKeeper.saveAgain(api, { serverId, address });
+          throw e;
+        })
         // Where that failed, what was saved before still holds.
         .finally(() =>
           setHideText(pushDevice.hidesText(api, serverId) ?? hide),

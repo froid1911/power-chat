@@ -87,6 +87,20 @@ export function createPushKeeper(
       target: Pick<PushTarget, "serverId" | "address">,
     ): string | null => kept.get(keyOf(api, target))?.problem ?? null,
 
+    /**
+     * A change here failed, but may have reached the server, which then sends
+     * otherwise than is shown here: it is told again what holds.
+     */
+    saveAgain(
+      api: Pick<PushApi, "graphqlBase">,
+      target: Pick<PushTarget, "serverId" | "address">,
+    ): void {
+      const it = kept.get(keyOf(api, target));
+      if (!it) return;
+      it.failures = 0;
+      void renew(it);
+    },
+
     /** Someone turned them on or off here. */
     changed,
 

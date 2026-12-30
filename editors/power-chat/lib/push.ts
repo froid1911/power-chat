@@ -215,6 +215,9 @@ export function createPushDevice(deps: {
     if (publicKey !== entry.publicKey && !isUsed(entry.publicKey)) {
       await browser.unsubscribe(entry.publicKey);
     }
+    // Changed here meanwhile: the server may have got this after the change.
+    const held = get(api, target.serverId);
+    if (held && held.hideText !== hideText) await renew(api, target);
   };
 
   return {

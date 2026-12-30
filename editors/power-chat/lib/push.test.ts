@@ -353,6 +353,29 @@ describe("signing out", () => {
     expect(s.subscribed.size).toBe(0);
   });
 
+  it("leaves the server with what was chosen during a renewal", async () => {
+    const on = { ...target, publicKey: KEY };
+    await s.device.turnOn(s.api, { ...on, hideText: false });
+    let answer = (_ok: boolean) => {};
+    s.api.pushSubscribe.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const renewal = s.device.renew(s.api, target);
+    await vi.waitFor(() =>
+      expect(s.api.pushSubscribe).toHaveBeenCalledTimes(2),
+    );
+    await s.device.turnOn(s.api, { ...on, hideText: true });
+    answer(true);
+    await renewal;
+    expect(s.api.pushSubscribe).toHaveBeenCalledTimes(4);
+    expect(s.api.pushSubscribe).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hideText: true }),
+    );
+    expect(s.device.get(s.api, "s1")?.hideText).toBe(true);
+  });
+
   it("ends them when another wallet signs in", async () => {
     await s.device.turnOn(s.api, {
       ...target,

@@ -180,6 +180,24 @@ it("keeps the choice for when they are turned on", async () => {
   expect(pushSubscribe).toHaveBeenCalledTimes(1);
 });
 
+it("has the server do as it shows, also where only the answer was lost", async () => {
+  hiding().onChange?.(true);
+  await settle();
+  const stop = here.keeper.watch(api, {
+    serverId: "s1",
+    address: ME,
+    drivePath: "/d/chat",
+  });
+  await settle();
+  pushSubscribe.mockRejectedValueOnce(new Error("Network request failed"));
+  hiding().onChange?.(false);
+  await settle();
+  expect(pushSubscribe.mock.calls.at(-2)?.[0].hideText).toBe(false);
+  expect(pushSubscribe.mock.lastCall?.[0].hideText).toBe(true);
+  expect(hiding().checked).toBe(true);
+  stop();
+});
+
 it("is still on in a dialog opened again, where only an open page notifies", async () => {
   await here.device.turnOff(api, "s1");
   subscribe.mockRejectedValueOnce(new Error("push service error"));
