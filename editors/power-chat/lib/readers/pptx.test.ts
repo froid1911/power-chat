@@ -217,6 +217,41 @@ describe("slides", () => {
     });
   });
 
+  it("know the colours of a theme in every way they can be written", async () => {
+    const written = {
+      dk1: '<a:sysClr val="windowText"/>',
+      lt1: '<a:sysClr val="window"/>',
+      dk2: '<a:sysClr val="windowText" lastClr="112233"/>',
+      accent1: '<a:prstClr val="orange"/>',
+      accent2: '<a:scrgbClr r="100000" g="0" b="0"/>',
+      accent3: '<a:hslClr hue="14400000" sat="100000" lum="50000"/>',
+    };
+    const names = Object.keys(written);
+    const shapes = await shapesOf(
+      names
+        .map((name) =>
+          shape({
+            look: `${HERE}<a:solidFill><a:schemeClr val="${name}"/></a:solidFill>`,
+          }),
+        )
+        .join(""),
+      {
+        parts: {
+          "ppt/theme/theme1.xml": `<a:theme xmlns:a="a"><a:themeElements><a:clrScheme>${Object.entries(
+            written,
+          )
+            .map(([name, colour]) => `<a:${name}>${colour}</a:${name}>`)
+            .join("")}</a:clrScheme></a:themeElements></a:theme>`,
+        },
+      },
+    );
+    expect(
+      shapes.map(({ fill }) => fill?.is === "colour" && fill.colour),
+    ).toEqual([
+      ...["#000000", "#ffffff", "#112233", "#ffa500", "#ff0000", "#0000ff"],
+    ]);
+  });
+
   it("fill a shape as it says itself, else as its style, else as its layout", async () => {
     const place = '<p:ph type="body" idx="1"/>';
     const style =

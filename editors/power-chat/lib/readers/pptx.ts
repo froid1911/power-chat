@@ -1404,21 +1404,13 @@ function settingOf(slide: Part, file: File, at: number): Setting {
   const master = partFrom(linked(layout, "slideMaster"), file);
   const theme = partFrom(linked(master, "theme"), file);
   const colours = new Map<string, Rgb>();
-  for (const each of elementsOf(
-    down(theme?.root, "themeElements", "clrScheme") ?? NOTHING,
-  )) {
-    const [colour] = elementsOf(each);
-    const rgb =
-      colour && rgbOf(colour.attributes.lastClr ?? colour.attributes.val);
-    if (rgb) colours.set(each.name, rgb);
-  }
   const fonts = down(theme?.root, "themeElements", "fontScheme");
   const own = [slide, layout]
     .map(
       (part) => down(part?.root, "clrMapOvr", "overrideClrMapping")?.attributes,
     )
     .find(Boolean);
-  return {
+  const setting: Setting = {
     ...{ file, slide, layout, master, theme, colours, number: at },
     names: {
       ...SCHEME,
@@ -1430,6 +1422,14 @@ function settingOf(slide: Part, file: File, at: number): Setting {
       minor: down(fonts, "minorFont", "latin")?.attributes.typeface,
     },
   };
+  for (const each of elementsOf(
+    down(theme?.root, "themeElements", "clrScheme") ?? NOTHING,
+  )) {
+    const [colour] = elementsOf(each);
+    const read = colour && readColour(colour, setting);
+    if (read) colours.set(each.name, read.rgb);
+  }
+  return setting;
 }
 
 function backgroundOf(setting: Setting): SlideFill | null {
