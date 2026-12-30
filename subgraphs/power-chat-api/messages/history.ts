@@ -28,6 +28,19 @@ export type HistoryDeps = {
   >;
 };
 
+/**
+ * One word of a search, as to_tsquery takes it. Quoted, it is split the way
+ * the index splits messages, and its signs mean nothing. An apostrophe splits
+ * a word: only the last part may go on, or "don't" would find "done to".
+ */
+function searchedAs(token: string): string {
+  const word = /^.*[\p{L}\p{N}_]/su.exec(token)?.[0] ?? "";
+  const parts = word
+    .split(/['’\\\p{Cc}]/u)
+    .filter((part) => /[\p{L}\p{N}_]/u.test(part));
+  return parts.length ? `'${parts.join("' <-> '")}':*` : "";
+}
+
 /** Reads what was written. */
 export class History {
   constructor(private readonly deps: HistoryDeps) {}
@@ -234,8 +247,8 @@ export class History {
         from = token.slice(5);
         continue;
       }
-      const word = token.replace(/[^\p{L}\p{N}_]/gu, "");
-      if (word) words.push(word.toLowerCase());
+      const word = searchedAs(token);
+      if (word) words.push(word);
     }
     // Only what they may see is searched.
     const { visible } = await this.deps.access.viewOf(
@@ -262,7 +275,7 @@ export class History {
       .where("deleted", "=", false);
     if (from) base = base.where("author_name", "ilike", `${from}%`);
     if (words.length) {
-      const tsquery = words.map((w) => `${w}:*`).join(" & ");
+      const tsquery = words.join(" & ");
       base = base.where(
         sql<boolean>`to_tsvector('simple', content) @@ to_tsquery('simple', ${tsquery})`,
       );

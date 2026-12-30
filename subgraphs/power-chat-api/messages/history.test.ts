@@ -168,3 +168,43 @@ it("explains the unread joins and newest search results with their indexes", asy
     }
   });
 });
+
+it("finds words with signs inside them, whole or as far as they are typed", async () => {
+  const { store, messages, history } = await setUp();
+  const contents = [
+    "We say power-chat here.",
+    "Please don't do that",
+    "Version 1.19.15, at last",
+    "Write to ann@example.com.",
+    "Rock'n'roll at https://example.org/music/",
+    "We are done to a turn (new)",
+  ];
+  for (const [n, content] of contents.entries()) {
+    await sql`insert into ${sql.raw(messages)} (message_id, document_id, server_id,
+        channel_id, author_id, author_name, content, created_at, deleted)
+      values (${`m${n}`}, 'bucket-s1', 's1', 'general', '0xbob', 'Bob',
+        ${content}, ${String(n)}, false)`.execute(store);
+  }
+  const found = async (query: string) => {
+    const { messages } = await history.search(request, {
+      serverId: "s1",
+      query,
+    });
+    return messages.map((m) => m.id);
+  };
+  for (const query of ["power-chat", "Power-cha", "power-", "say power-chat"])
+    expect(await found(query), query).toEqual(["m0"]);
+  // Not "done to", whose words only begin with the same letters.
+  for (const query of ["don't", "don’t", "please don't"])
+    expect(await found(query), query).toEqual(["m1"]);
+  for (const query of ["1.19.15", "1.19", "1.19.15,"])
+    expect(await found(query), query).toEqual(["m2"]);
+  expect(await found("ann@example.com")).toEqual(["m3"]);
+  for (const query of ["rock'n'ro", "https://example.org/music/"])
+    expect(await found(query), query).toEqual(["m4"]);
+  for (const query of ["(new)", '"new"', "<new>", "new:*", "new &", "\\new'"])
+    expect(await found(query), query).toEqual(["m5"]);
+  for (const query of ["'", "\\", "& | !", "'\\' ' ("])
+    expect(await found(query), query).toEqual([]);
+  expect(await found("power-chat | don't")).toEqual([]);
+});

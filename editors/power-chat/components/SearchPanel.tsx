@@ -4,7 +4,13 @@ import type { SearchResult } from "../lib/api.js";
 import { useChat, useMeetsBots } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
 import { stamp } from "../lib/format.js";
-import { anyOf, foundCount, fromFound, searchWords } from "../lib/found.js";
+import {
+  anyOf,
+  foundCount,
+  fromFound,
+  searchWords,
+  wordsOf,
+} from "../lib/found.js";
 import { useNames } from "../lib/profiles.js";
 import type { ServerState } from "../lib/server.js";
 import { ChannelIcon } from "./ChannelIcon.js";
@@ -44,11 +50,7 @@ export function SearchPanel({
   const [result, setResult] = useState<SearchResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   useMeetsBots(result?.messages);
-  const words = query
-    .split(/\s+/)
-    .filter((w) => w && !w.toLowerCase().startsWith("from:"))
-    .map((w) => w.replace(/[^\p{L}\p{N}_]/gu, ""))
-    .filter(Boolean);
+  const words = wordsOf(query);
 
   useEffect(() => {
     let alive = true;

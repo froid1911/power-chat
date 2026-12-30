@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { foundCount, fromFound } from "./found.js";
+import { anyOf, foundCount, fromFound, wordsOf } from "./found.js";
 
 it("begins with the message where the word comes early", () => {
   const text = "Plan\nfor today\nand the call\nand more";
@@ -23,6 +23,16 @@ it("begins shortly before the word in a long line", () => {
 
 it("takes the words as they are", () => {
   expect(fromFound(`${"a\n".repeat(9)}c++ (new)`, ["c++"])).toBe("… c++ (new)");
+});
+
+it("looks for words as they are written, without the signs around them", () => {
+  expect(wordsOf(`from:Ann "Power-Chat" (don't) 1.19.15, & c++`)).toEqual([
+    "Power-Chat",
+    "don't",
+    "1.19.15",
+    "c",
+  ]);
+  expect("I don’t".split(anyOf(["don't"]))).toEqual(["I ", "don’t", ""]);
 });
 
 it("counts one message as one", () => {

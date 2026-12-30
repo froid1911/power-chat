@@ -18,10 +18,26 @@ export function searchWords(content: string, words: string[]) {
   );
 }
 
+/** The words of a search, without the signs around them. */
+export const wordsOf = (query: string): string[] =>
+  query
+    .split(/\s+/)
+    .filter((word) => !word.toLowerCase().startsWith("from:"))
+    .flatMap(
+      (word) => /[\p{L}\p{N}_](?:.*[\p{L}\p{N}_])?/su.exec(word)?.[0] ?? [],
+    );
+
 /** Finds any of these words, in a group of its own. */
 export const anyOf = (words: string[]) =>
   new RegExp(
-    `(${words.map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`,
+    `(${words
+      .map((word) =>
+        word
+          .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+          // Phones write the curly one.
+          .replace(/['’]/g, "['’]"),
+      )
+      .join("|")})`,
     "gi",
   );
 
