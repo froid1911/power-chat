@@ -1,5 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
+import { renderMessage } from "./format.js";
 
 const COMPONENTS = new URL("../components/", import.meta.url);
 
@@ -33,13 +35,40 @@ it("joins no letters inside files, which Chromium takes minutes for", () => {
 const STYLE = readFileSync(new URL("../../../style.css", COMPONENTS), "utf-8");
 
 it("has no empty space around a message that begins or ends with a heading", () => {
-  // All three weigh the same, so the last one counts.
-  const at = (rule: string) => STYLE.indexOf(`  .pc-md ${rule} {`);
-  const heading = at('[role="heading"]');
-  expect(heading).toBeGreaterThan(0);
-  expect(at("> :first-child")).toBeGreaterThan(heading);
-  expect(at("> :last-child")).toBeGreaterThan(heading);
-  expect(at(".pc-sources")).toBeGreaterThan(at("> :first-child"));
+  const css = STYLE.replace(/\s+/g, " ");
+  // These weigh more than the rule that gives a heading its space.
+  expect(css).toContain(
+    ':is(.pc-md[data-starts], .pc-md[data-starts] blockquote:first-child) > [role="heading"]:first-child { margin-top: 0; }',
+  );
+  expect(css).toContain(
+    ':is(.pc-md[data-ends], .pc-md[data-ends] blockquote:last-child) > [role="heading"]:last-child { margin-bottom: 0; }',
+  );
+});
+
+it("keeps the space of a heading that follows a block of code", () => {
+  // Any other one keeps it, though it is the first in its part.
+  const css = STYLE.replace(/\s+/g, " ");
+  const at = (rule: string) => css.indexOf(` .pc-md ${rule} {`);
+  expect(at("> :first-child")).toBeGreaterThan(0);
+  expect(at('[role="heading"]')).toBeGreaterThan(at("> :first-child"));
+  expect(at('[role="heading"]')).toBeGreaterThan(at("> :last-child"));
+
+  const edges = (content: string) =>
+    [
+      ...renderToStaticMarkup(renderMessage(content)).matchAll(
+        /<div class="pc-md"([^>]*)>/g,
+      ),
+    ].map(([, has]) => has.trim());
+  const [starts, ends] = ['data-starts="true"', 'data-ends="true"'];
+  expect(edges("# A\n\ntext")).toEqual([`${starts} ${ends}`]);
+  expect(edges("> # A\n> text")).toEqual([`${starts} ${ends}`]);
+  expect(edges("# A\n```\ncode\n```\n## B\n```\ncode\n```\n## C")).toEqual([
+    starts,
+    "",
+    ends,
+  ]);
+  expect(edges("text\n```\ncode\n```\n## B\n\ntext")).toEqual([ends]);
+  expect(edges("## B\n\ntext\n```\ncode\n```")).toEqual([starts]);
 });
 
 it("ends endless animations for those who asked for less motion", () => {

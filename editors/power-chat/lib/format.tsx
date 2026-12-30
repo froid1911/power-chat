@@ -393,7 +393,14 @@ export function renderMessage(
     const prose = (end: number) => {
       if (end > from)
         words.push(
-          <div key={`${i}-${from}`} className="pc-md">
+          <div
+            key={`${i}-${from}`}
+            className="pc-md"
+            data-starts={(i === 0 && from === 0) || undefined}
+            data-ends={
+              (i === parts.length - 1 && end === blocks.length) || undefined
+            }
+          >
             {drawBlocks(blocks.slice(from, end), me)}
           </div>,
         );
