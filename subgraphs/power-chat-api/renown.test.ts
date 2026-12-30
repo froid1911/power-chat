@@ -236,6 +236,21 @@ describe("reading profiles", () => {
     expect(got.get(OTHER)).toEqual([]);
   });
 
+  it("still has the others' names when the older call fails for one", async () => {
+    const base = await fake((path, body) => {
+      if (path !== "/api/profile") return [404, {}];
+      return body.includes(OTHER)
+        ? [500, {}]
+        : [200, { profile: { username: "frank.eth", ethAddress: FRANK } }];
+    });
+    const source = new RenownSource(base);
+    expect([...(await readProfiles([OTHER, FRANK], source))]).toEqual([
+      [FRANK, [{ kind: "USERNAME", name: "frank.eth" }]],
+    ]);
+    // Nothing is known of them, which isn't the same as having no name.
+    await expect(readProfiles([OTHER], source)).rejects.toThrow("500");
+  });
+
   it("fails, rather than saying nobody has a name, when Renown is down or slow", async () => {
     const broken = await fake(() => [500, {}]);
     await expect(

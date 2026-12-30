@@ -39,7 +39,7 @@ const MAX_NAME = 64;
 export const BATCH = 100;
 /**
  * Renown's profile call answers for one person, so only the first few are
- * asked for. The others are missing from the answer.
+ * asked for. The others are missing from the answer, and so is one it fails for.
  */
 const MAX_SINGLE = 20;
 
@@ -272,15 +272,16 @@ export async function readProfiles(
   }
   // A Renown without that read model: its older call. That knows usernames
   // only, so it is no help when the other one just fails for a moment.
-  await Promise.all(
-    addresses.slice(0, MAX_SINGLE).map(async (address) => {
-      const { profile } = (await post(
-        `${source.base}/api/profile`,
-        { ethAddress: address },
-        signal,
-      )) as { profile?: RawProfile | null };
-      answers.set(address, profile ? realNames(profile) : []);
-    }),
-  );
+  const asked = addresses.slice(0, MAX_SINGLE).map(async (address) => {
+    const { profile } = (await post(
+      `${source.base}/api/profile`,
+      { ethAddress: address },
+      signal,
+    )) as { profile?: RawProfile | null };
+    answers.set(address, profile ? realNames(profile) : []);
+  });
+  await Promise.allSettled(asked);
+  // One that always fails must not cost the others their names.
+  if (answers.size === 0) await Promise.all(asked);
   return answers;
 }
