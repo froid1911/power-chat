@@ -20,7 +20,7 @@ import { isBot } from "./bot-ids.js";
 import { type Details, freshDetails, knownDetails } from "./details.js";
 import { type Pictures, picturesAt } from "./pictures.js";
 import type { KnownWebhooks, WebhookFaces } from "./webhook-faces.js";
-import { isRefusal } from "./retry.js";
+import { type Attempt, isRefusal, keepTrying } from "./retry.js";
 import { useRenownBase } from "./use-renown-base.js";
 import { isWebhook } from "./webhooks.js";
 
@@ -280,12 +280,13 @@ export function useRenownPage(handle: string | null | undefined) {
   return base && handle ? `${base}/@${encodeURIComponent(handle)}` : null;
 }
 
-/** Where nobody could be asked yet, which says nothing about their name. */
-const NOT_KNOWN: OwnProfile = { known: false, name: null };
+/** How long someone new waits for an answer before they are asked for a name. */
+const PATIENCE_MS = 2_500;
 
 /**
  * What Renown says about the person signed in, asked for one address or not
- * at all. Undefined until known, null where Renown has no say.
+ * at all. Undefined until known, null where Renown has no say, and while the
+ * server doesn't answer: that is tried again until it does.
  */
 export function useOwnProfile(
   api: ChatApi,
@@ -298,29 +299,39 @@ export function useOwnProfile(
   useEffect(() => {
     if (!address) return;
     let live = true;
-    const ask = () =>
-      void api.ownProfile().then(
-        (own) => live && setFound({ address, own }),
-        (error) => {
-          if (!live) return;
-          // Without an answer, the one from before still holds.
-          setFound((last) =>
-            isRefusal(error)
-              ? { address, own: null }
-              : last?.address === address
-                ? last
-                : { address, own: NOT_KNOWN },
-          );
+    const start = Date.now();
+    let attempt: Attempt<OwnProfile | null> | undefined;
+    /** What was known before holds where `own` says nothing. */
+    const set = (own: OwnProfile | null, isAnswer: boolean) => {
+      if (!live) return;
+      setFound((last) =>
+        !isAnswer && last?.address === address ? last : { address, own },
+      );
+    };
+    const ask = () => {
+      attempt?.stop();
+      attempt = keepTrying(
+        () =>
+          api.ownProfile().catch((error) => {
+            if (isRefusal(error)) return null;
+            throw error;
+          }),
+        () => {
+          if (Date.now() - start >= PATIENCE_MS) set(null, false);
         },
       );
+      void attempt.done.then((own) => set(own, own?.known !== false));
+    };
     ask();
     // Back from setting a name at Renown.
     const seen = () => {
-      if (!document.hidden) ask();
+      if (document.hidden) attempt?.stop();
+      else ask();
     };
     document.addEventListener("visibilitychange", seen);
     return () => {
       live = false;
+      attempt?.stop();
       document.removeEventListener("visibilitychange", seen);
     };
   }, [api, address]);

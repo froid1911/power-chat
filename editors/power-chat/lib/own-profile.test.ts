@@ -13,19 +13,30 @@ const ann: OwnProfile = { known: true, name: "Ann" };
 const unreachable = new ChatApiError("Can't be reached", "UNREACHABLE");
 const ownProfile = vi.fn<() => Promise<OwnProfile | null>>();
 const api = { ownProfile } as unknown as ChatApi;
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const settle = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
-let comesBack = () => {};
+let turns = () => {};
+const page = { hidden: false };
+const comesBack = () => {
+  page.hidden = false;
+  turns();
+};
 beforeEach(() => {
+  vi.useFakeTimers();
   ownProfile.mockReset();
+  page.hidden = false;
   vi.stubGlobal("document", {
-    hidden: false,
-    addEventListener: (_: string, listener: () => void) =>
-      (comesBack = listener),
+    get hidden() {
+      return page.hidden;
+    },
+    addEventListener: (_: string, listener: () => void) => (turns = listener),
     removeEventListener: () => undefined,
   });
 });
-afterEach(() => void vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 /** What the hook says now, each time it is asked. */
 const open = () => {
@@ -42,15 +53,46 @@ const open = () => {
 
 it("doesn't take a lost connection for an answer", async () => {
   ownProfile.mockRejectedValueOnce(unreachable);
-  const own = open();
-  expect(own()).toBeUndefined();
-  await settle();
-  expect(own()).toEqual({ known: false, name: null });
   ownProfile.mockResolvedValueOnce(ann);
-  comesBack();
+  const own = open();
   await settle();
+  expect(own()).toBeUndefined();
+  await settle(1_000);
   expect(own()).toBe(ann);
   ownProfile.mockRejectedValueOnce(unreachable);
+  ownProfile.mockResolvedValueOnce({ known: false, name: null });
+  comesBack();
+  await settle(1_000);
+  expect(ownProfile).toHaveBeenCalledTimes(4);
+  expect(own()).toBe(ann);
+});
+
+it("lets someone new choose a name where no answer comes, until one does", async () => {
+  ownProfile.mockRejectedValue(unreachable);
+  const own = open();
+  await settle(5_000);
+  expect(own()).toBeNull();
+  // Whoever is choosing isn't taken in under their address.
+  ownProfile.mockResolvedValue({ known: false, name: null });
+  await settle(15_000);
+  expect(own()).toBeNull();
+  ownProfile.mockRejectedValue(unreachable);
+  comesBack();
+  await settle();
+  ownProfile.mockResolvedValue(ann);
+  await settle(1_000);
+  expect(own()).toBe(ann);
+});
+
+it("doesn't ask on in a hidden tab", async () => {
+  ownProfile.mockRejectedValue(unreachable);
+  const own = open();
+  await settle();
+  page.hidden = true;
+  turns();
+  await settle(60_000);
+  expect(ownProfile).toHaveBeenCalledTimes(1);
+  ownProfile.mockResolvedValue(ann);
   comesBack();
   await settle();
   expect(own()).toBe(ann);
