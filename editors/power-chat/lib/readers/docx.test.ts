@@ -2246,13 +2246,19 @@ describe("what Word shows and a simple reader would lose", () => {
       grid(100_000) + cells(2, 1),
     ]) {
       const { columns, rows } = (await tableOf(inside)).table;
-      expect(columns.length).toBeLessThanOrEqual(200);
+      expect(columns.length).toBeLessThanOrEqual(500);
       expect(
         rows[0].reduce((sum, { colSpan }) => sum + colSpan, 0),
-      ).toBeLessThanOrEqual(200);
+      ).toBeLessThanOrEqual(500);
     }
     expect((await tableOf(cells(500, 1000))).cut).toBe(true);
     // More than Word has, all there.
+    for (const list of ["", grid(250)]) {
+      const { cut, table } = await tableOf(list + cells(250, 1));
+      expect(cut).toBe(false);
+      expect(table.columns).toHaveLength(250);
+      expect(table.rows[0]).toHaveLength(250);
+    }
     const wide = await tableOf(grid(100) + cells(1, 100) + cells(100, 1));
     expect(wide.cut).toBe(false);
     expect(wide.table.columns).toHaveLength(100);
@@ -2275,6 +2281,21 @@ describe("what Word shows and a simple reader would lose", () => {
       expect(columns).toBeLessThan(DOCX_MOST_PARTS + DOCX_MOST_BLOCKS);
     }
     expect((await layoutWith(grid + wide, 100)).cut).toBe(false);
+  });
+
+  it("shows a long table with much text whole, and the header with it", async () => {
+    const cell = `<w:tc>${para(run("x").repeat(10))}</w:tc>`;
+    const row = `<w:tr>${cell.repeat(6)}</w:tr>`;
+    const layout = await layoutOf({
+      body: `<w:tbl><w:tblGrid>${'<w:gridCol w:w="100"/>'.repeat(6)}</w:tblGrid>${row.repeat(600)}</w:tbl><w:sectPr><w:headerReference w:type="default" r:id="rHeader"/></w:sectPr>`,
+      rels: '<Relationship Id="rHeader" Type="header" Target="header1.xml"/>',
+      header: wp("Report"),
+    });
+    expect(layout.cut).toBe(false);
+    expect(tables(layout)[0].rows).toHaveLength(600);
+    expect(textInlines(layout.header[0]).map(({ text }) => text)).toEqual([
+      "Report",
+    ]);
   });
 
   it("ends a table with too many rows, also where they are empty", async () => {

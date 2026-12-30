@@ -154,10 +154,10 @@ export type DocxLayout = {
 /** The most blocks a preview lays out, counting those in tables, so a huge file doesn't stall the page. */
 export const DOCX_MOST_BLOCKS = 4000;
 /** The same for what is in them: columns, rows, cells, text boxes, and pieces of a line such as a tab. */
-export const DOCX_MOST_PARTS = 40_000;
+export const DOCX_MOST_PARTS = 45_000;
 
-/** The most columns of a table. Word itself has at most 63. */
-const MOST_COLUMNS = 200;
+/** The most columns of a table. Word itself has at most 63, other programs may write more. */
+const MOST_COLUMNS = 500;
 
 /** Said of a ZIP that isn't a Word file. */
 const NOT_WORD_FILE = "This isn't a Word file, whatever its name says.";
