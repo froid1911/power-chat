@@ -137,7 +137,9 @@ export function runStage(
   let onPicture = false;
   let clicked: (() => void) | undefined;
   const fingers = followFingers(() => drawn().scene, {
-    show,
+    // A video can be pulled aside or down, but two fingers don't zoom it.
+    show: ({ slide, drop, ...at }, glide) =>
+      show({ ...(drawn().video ? WHOLE : at), slide, drop }, glide),
     go,
     close() {
       // It leaves the way it was pulled, and the chat shows again.
