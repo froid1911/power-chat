@@ -243,6 +243,7 @@ it("has an offer first in the list, for whom it is", () => {
         ]}
         mayAdd={{ ai: true, service: true }}
         whyNone={null}
+        knowsAll
         busy={false}
         gone="DELETED"
         onOpen={nothing}

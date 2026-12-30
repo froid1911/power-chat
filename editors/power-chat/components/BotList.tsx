@@ -38,6 +38,7 @@ export function BotList({
   services,
   mayAdd,
   whyNone,
+  knowsAll,
   busy,
   from,
   gone,
@@ -54,6 +55,8 @@ export function BotList({
   mayAdd: { ai: boolean; service: boolean };
   /** Why there can be none of either; null where there can. */
   whyNone: string | null;
+  /** Whether both kinds could be loaded. */
+  knowsAll: boolean;
   busy: boolean;
   /** The one that was open. */
   from?: string;
@@ -177,8 +180,8 @@ export function BotList({
           </div>
           {(mayGoOn || (!works && pausedServices)) && (
             <Note>
-              {works
-                ? "The bots that an AI answers for are paused. "
+              {works || !knowsAll
+                ? mayGoOn && "The bots that an AI answers for are paused. "
                 : stopped
                   ? "All bots are paused. "
                   : "No bot works now. "}

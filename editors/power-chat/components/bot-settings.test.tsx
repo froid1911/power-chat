@@ -108,6 +108,7 @@ describe("the list", () => {
         services={services}
         mayAdd={{ ai: true, service: true }}
         whyNone={null}
+        knowsAll
         busy={false}
         gone="DELETED"
         onOpen={nothing}
@@ -147,6 +148,16 @@ describe("the list", () => {
     const services = words(list([], [service({ standing: "PAUSED" })]));
     expect(services).not.toContain("Let all work again");
     expect(services).toContain("No bot works now.");
+  });
+  it("says that all are paused only where it knows of all", () => {
+    const paused = bot({ standing: "PAUSED" });
+    const some = words(list([paused], [], { knowsAll: false }));
+    expect(some).toContain("The bots that an AI answers for are paused.");
+    expect(some).not.toContain("No bot works now.");
+    const services = [service({ standing: "PAUSED" })];
+    const others = words(list([], services, { knowsAll: false }));
+    expect(others).not.toContain("No bot works now.");
+    expect(others).toContain("only goes on when whoever runs it resumes it");
   });
   it("names the channels where one reads along as they are written", () => {
     const channels = [{ ...state.channels[0], name: "Board Room" }];

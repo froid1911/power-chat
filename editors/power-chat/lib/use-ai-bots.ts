@@ -96,7 +96,8 @@ export function useAiBots({
       then();
     });
   const pauseAll = async (paused: boolean) => {
-    if (bots?.length)
+    // Those that couldn't be loaded may be at work, too.
+    if (!bots || bots.length > 0)
       setBots(await ask(() => api.pauseAllBots(serverId, me.id, paused)));
   };
   /** The end of a sign-in with OpenRouter. Fails as the call does. */

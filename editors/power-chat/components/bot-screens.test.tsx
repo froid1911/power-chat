@@ -783,3 +783,52 @@ it("counts all jobs where a bot can have no more of either kind", async () => {
   expect(said("as many as a bot can have")).not.toBeNull();
   expect(said("It has 20 jobs")).not.toBeNull();
 });
+
+/** The list, where one of both kinds couldn't be loaded. */
+async function halfLoaded(lacks: "ai" | "services") {
+  const said: string[] = [];
+  const run = (work: () => Promise<void>) =>
+    work().then(
+      () => true,
+      (e: Error) => {
+        said.push(e.message);
+        return false;
+      },
+    );
+  const not = async () => Promise.reject(new Error("Not now."));
+  const service = { id: "o1", name: "Fleet", standing: "PAUSED" };
+  const paused = { ...bot, standing: "PAUSED" as const };
+  const pauseAllBots = vi.fn(async () => [paused]);
+  const settings = async () => ({ webhooks: [service], available: true });
+  const api = {
+    bots: lacks === "ai" ? not : async () => [bot],
+    services: { settings: lacks === "services" ? not : settings },
+    pauseAllBots,
+  };
+  const props = { ...page, api, run, back: null, hasAi: true } as never;
+  const look = opened(() => BotSettings(props));
+  look();
+  await settle();
+  const list = () => givenTo(look(), BotList);
+  return { list, said, pauseAllBots };
+}
+it("pauses also the bots that couldn't be loaded", async () => {
+  const { list, pauseAllBots } = await halfLoaded("ai");
+  expect(list().bots).toEqual([]);
+  expect(list().knowsAll).toBe(false);
+  list().onPauseAll(true);
+  await settle();
+  expect(pauseAllBots).toHaveBeenCalledTimes(1);
+  expect(list().bots).toMatchObject([{ standing: "PAUSED" }]);
+  expect(list().knowsAll).toBe(true);
+});
+it("says which bots it couldn't pause, as it doesn't know them", async () => {
+  const { list, said, pauseAllBots } = await halfLoaded("services");
+  list().onPauseAll(true);
+  await settle();
+  expect(pauseAllBots).toHaveBeenCalledTimes(1);
+  expect(said).toEqual([
+    "Not paused: Bots that a service answers for. They couldn't be loaded.",
+  ]);
+  expect(list().knowsAll).toBe(false);
+});

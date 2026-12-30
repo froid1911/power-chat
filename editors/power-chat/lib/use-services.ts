@@ -82,6 +82,9 @@ export function useServices({
     });
   /** Pauses all that work. Says which weren't, and why. */
   const pauseAll = async (): Promise<string[]> => {
+    // Only their owners can resume them, so none is paused unseen.
+    if (settings === undefined)
+      return ["Bots that a service answers for. They couldn't be loaded."];
     const working =
       settings?.webhooks.filter(({ standing }) => standing === "ON") ?? [];
     const each = await Promise.all(
