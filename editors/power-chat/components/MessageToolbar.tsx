@@ -58,7 +58,7 @@ export function MessageToolbar({
   onForward?: () => void;
   /** Absent for someone else's message. */
   onEdit?: () => void;
-  onMore: (at: { x: number; y: number }) => void;
+  onMore: (at: { x: number; y: number; keyboard: boolean }) => void;
 }) {
   return (
     <div
@@ -111,7 +111,9 @@ export function MessageToolbar({
         label="More"
         onClick={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
-          onMore({ x: rect.left, y: rect.bottom + 4 });
+          // Pressed with a key, a button is clicked without a pointer.
+          const keyboard = e.detail === 0;
+          onMore({ x: rect.left, y: rect.bottom + 4, keyboard });
         }}
       >
         <MoreIcon size={15} />

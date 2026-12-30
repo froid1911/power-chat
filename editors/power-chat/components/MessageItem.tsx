@@ -582,10 +582,7 @@ export const MessageItem = memo(function MessageItem({
             onEdit={canEdit ? startEdit : undefined}
             onMore={(at) => {
               setPicker(null);
-              setMenu({
-                ...{ ...at, keyboard: false },
-                page: pageAt(null, rootRef.current),
-              });
+              setMenu({ ...at, page: pageAt(null, rootRef.current) });
             }}
           />
         )}
