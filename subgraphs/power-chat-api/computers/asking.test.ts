@@ -374,6 +374,28 @@ describe("a computer that is off", () => {
     expect((await w.shown(botId)).standing).toBe("COMPUTER_OFF");
   });
 
+  it("stays off when the last word on a question comes after that", async () => {
+    const w = await withComputers();
+    const { id, botId, who, program } = await w.lentBot(PLAN, never);
+    w.post("general-id", "ann", "@Fred hi");
+    await until(() => program.seen.length === 1);
+    await program.stop();
+    const leaving = { offers: [], working: [], leaving: true };
+    await w.call("computers/wait", leaving, who);
+    await w.call(
+      `computers/answers/${program.seen[0].id}`,
+      { seq: 0, done: true, failure: { code: "BROKEN_OFF" } },
+      who,
+    );
+    await w.bots.settled();
+    expect(w.posts).toHaveLength(1);
+    expect((await w.shown(botId)).standing).toBe("COMPUTER_OFF");
+    // Started again, it is on at once.
+    w.run(who, [PLAN], never);
+    await until(() => w.bots.computers.isOn(id));
+    expect((await w.shown(botId)).standing).toBe("ON");
+  });
+
   it("is waited for a short while, and then said", async () => {
     const w = await withComputers();
     const { program } = await w.lentBot(PLAN, never);

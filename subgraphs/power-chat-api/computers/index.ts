@@ -498,7 +498,8 @@ export class Computers {
     // After a restart, nobody here waits for what it is at.
     const line = this.lines.get(row.id);
     if (!line) return { stop: true };
-    await this.seen(row, line, row.version);
+    // Its last words can come after it said that it ends.
+    if (!line.hasLeft) await this.seen(row, line, row.version);
     return { stop: !line.answer(orderId, piece) };
   }
 

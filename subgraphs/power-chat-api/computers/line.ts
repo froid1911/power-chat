@@ -35,6 +35,8 @@ export class Line {
   offers: Offer[] = [];
   /** Null until it called for the first time. */
   seenAt: number | null = null;
+  /** Its program was ended, and hasn't called since. */
+  hasLeft = false;
   private held: ((orders: Order[] | null) => void) | null = null;
   private readonly waiting: Ask[] = [];
   private readonly handed = new Map<string, Ask>();
@@ -101,6 +103,7 @@ export class Line {
     working: readonly string[],
     signal: AbortSignal | undefined,
   ): Promise<Order[] | null> {
+    this.hasLeft = false;
     this.held?.([]);
     this.compare(working);
     if (this.isGone) return Promise.resolve(null);
@@ -195,6 +198,7 @@ export class Line {
 
   /** The program was ended: off at once, though a question still waits. */
   pause(): void {
+    this.hasLeft = true;
     this.seenAt = Math.min(
       this.seenAt ?? Infinity,
       this.now() - this.times.off,
