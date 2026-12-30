@@ -308,6 +308,9 @@ describe("what it says to whoever writes", () => {
     expect(await hint("and this", first)).toContain(GOES);
     // The server passes it on before the service took the first one, too.
     expect(await hint("and this", { ...first, reactions: [] })).toContain(GOES);
+    // The word alone was no order, so nothing goes on with it.
+    for (const content of ["@fleet", "@fleet \n"])
+      expect(await hint("and this", said({ content }))).toBeNull();
     // Only what a person writes is an order.
     for (const authorId of ["bot:1", "webhook:o2"])
       expect(

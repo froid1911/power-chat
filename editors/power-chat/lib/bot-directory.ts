@@ -418,6 +418,8 @@ function talksWith(
       (message.authorId === id && message.replyToId !== null) ||
       (handle !== null &&
         handle === word &&
+        // The word alone asks for nothing.
+        message.content.trim().length > word.length + 1 &&
         // Whether the service took it yet makes no difference to the server.
         message.reply?.authorId !== id &&
         !isBot(message.authorId) &&
