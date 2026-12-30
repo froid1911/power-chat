@@ -264,22 +264,32 @@ export function useDownload(
   given?: Blob,
 ) {
   const bytesOf = useBytes();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // The viewer goes on to other files while one is still on its way.
+  const of = keyOf({ message, file });
+  const [loading, setLoading] = useState<string[]>([]);
+  const [failed, setFailed] = useState<{
+    of: string;
+    fileName: string;
+    error: string;
+  } | null>(null);
+  const busy = loading.includes(of);
   return {
     busy,
-    error,
+    error: failed?.of === of ? failed.error : null,
+    /** The last one that failed, which may be another file than this. */
+    failed,
     download: async () => {
       if (busy) return;
-      setBusy(true);
-      setError(null);
+      setLoading((all) => [...all, of]);
+      setFailed(null);
       try {
         const bytes = given ?? (await bytesOf(message, file));
         saveBlob(await toTake(bytes, file.fileName), file.fileName);
       } catch (e) {
-        setError((e as Error).message);
+        const { message: error } = e as Error;
+        setFailed({ of, fileName: file.fileName, error });
       } finally {
-        setBusy(false);
+        setLoading((all) => all.filter((each) => each !== of));
       }
     },
   };

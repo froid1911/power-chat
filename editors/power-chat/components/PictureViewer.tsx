@@ -202,10 +202,12 @@ export function PictureViewer({
   // A video plays without all of its bytes. Only a phone needs them ahead, to share it.
   const ahead = touch || !video;
   const { own, error: missed } = useOwnFile(message, file, ahead);
-  const { busy, error: failure, download } = useDownload(message, file);
+  const { busy, failed, download } = useDownload(message, file);
   useEffect(() => {
-    if (failure) say(failure);
-  }, [failure, say]);
+    if (!failed) return;
+    const { of, fileName, error } = failed;
+    say(of === key ? error : `${fileName}: ${error}`);
+  }, [failed, say]);
   const risky = isRisky(file.fileName);
   const [asking, setAsking] = useState(false);
   const save = () => {

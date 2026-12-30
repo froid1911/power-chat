@@ -8,8 +8,8 @@ const has = vi.hoisted(() => ({
   touch: false,
   loaded: {} as { url?: string; error?: string },
   asked: [] as boolean[],
-  download: vi.fn(),
-  save: vi.fn(),
+  download: vi.fn<(message: object, file: Attachment) => Promise<Blob>>(),
+  save: vi.fn<(blob: Blob, name: string) => void>(),
 }));
 vi.mock("react", async (real) => ({
   ...(await real<object>()),
@@ -35,16 +35,23 @@ vi.mock("../lib/picture-stage.js", () => ({
     end: () => undefined,
   }),
 }));
-vi.mock("./MessageFiles.js", () => ({
+vi.mock("../lib/file-bytes.js", async (real) => ({
+  ...(await real<object>()),
+  useBytes: () => has.download,
+}));
+vi.mock("./MessageFiles.js", async (real) => ({
+  useDownload: (await real<{ useDownload: unknown }>()).useDownload,
   useFile: (_message: unknown, _file: unknown, load: boolean) => {
     has.asked.push(load);
     return load ? has.loaded : {};
   },
   useVideo: () => ({}),
-  useDownload: () => ({ busy: false, error: null, download: has.download }),
   RiskyDownload: () => null,
 }));
-vi.stubGlobal("window", { innerWidth: 1280, innerHeight: 800 });
+vi.stubGlobal("window", {
+  ...{ innerWidth: 1280, innerHeight: 800 },
+  addEventListener: () => undefined,
+});
 const element = { focus: () => undefined, offsetHeight: 0 };
 vi.stubGlobal("document", { body: {}, activeElement: element });
 vi.stubGlobal(
@@ -58,19 +65,22 @@ vi.stubGlobal("fetch", async () => new Response("bytes"));
 
 const { PictureViewer } = await import("./PictureViewer.js");
 
-const open = (fileName: string, mimeType: string) => {
-  const file: Attachment = {
-    ...{ id: "f", ref: "r", fileName, mimeType },
-    ...{ sizeBytes: 2_000, width: 800, height: 600 },
-  };
-  const message = {
-    ...{ id: "m", authorId: "a", authorName: "Ann", content: "" },
-    ...{ createdAt: "2026-12-26T10:00:00.000Z", attachments: [file] },
-  } as unknown as ChatMessage;
+const open = (fileName: string, mimeType: string, others: string[] = []) => {
+  const pictures = [fileName, ...others].map((fileName) => {
+    const file: Attachment = {
+      ...{ id: fileName, ref: fileName, fileName, mimeType },
+      ...{ sizeBytes: 2_000, width: 800, height: 600 },
+    };
+    const message = {
+      ...{ id: "m", authorId: "a", authorName: "Ann", content: "" },
+      ...{ createdAt: "2026-12-26T10:00:00.000Z", attachments: [file] },
+    } as unknown as ChatMessage;
+    return { message, file };
+  });
   const view = draw(
     PictureViewer,
     {
-      ...{ pictures: [{ message, file }], at: 0, from: element, is24h: true },
+      ...{ pictures, at: 0, from: element, is24h: true },
       ...{ who: {}, onMove: vi.fn(), onClose: vi.fn(), onReply: null },
     },
     () => element,
@@ -87,12 +97,19 @@ const open = (fileName: string, mimeType: string) => {
       (each) => each.props.label === "Download",
     )!.props as { disabled: boolean; onClick: () => void };
   };
-  return { button };
+  return {
+    button,
+    goTo: (at: number) => void view.change({ at }),
+    /** What it says for a moment, over the picture. */
+    note: () =>
+      view.find(({ props }) => String(props.className).includes("bg-black/80"))
+        ?.props.children,
+  };
 };
 
 beforeEach(() => {
   Object.assign(has, { touch: false, loaded: {}, asked: [] });
-  has.download.mockReset();
+  has.download.mockReset().mockResolvedValue(new Blob(["bytes"]));
   has.save.mockReset();
   vi.stubGlobal("navigator", {});
 });
@@ -129,6 +146,46 @@ describe("a video over the whole screen", () => {
     expect(disabled).toBeFalsy();
     onClick();
     expect(has.download).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a download that is still on its way when one goes on", () => {
+  it("leaves the button of the next video free", async () => {
+    let come = (_: Blob) => {};
+    has.download.mockReturnValueOnce(new Promise((done) => (come = done)));
+    const { button, goTo } = open("a.mp4", "video/mp4", ["b.mp4"]);
+    (await button()).onClick();
+    expect((await button()).disabled).toBe(true);
+    goTo(1);
+    const next = await button();
+    expect(next.disabled).toBeFalsy();
+    next.onClick();
+    await button();
+    expect(has.save.mock.calls.map(([, name]) => name)).toEqual(["b.mp4"]);
+    goTo(0);
+    expect((await button()).disabled).toBe(true);
+    come(new Blob(["bytes"]));
+    expect((await button()).disabled).toBeFalsy();
+    expect(has.save).toHaveBeenLastCalledWith(expect.anything(), "a.mp4");
+  });
+
+  it("says which one failed", async () => {
+    let fail = (_: Error) => {};
+    has.download.mockReturnValueOnce(new Promise((_, no) => (fail = no)));
+    const { button, goTo, note } = open("a.mp4", "video/mp4", ["b.mp4"]);
+    (await button()).onClick();
+    goTo(1);
+    fail(new Error("It is gone."));
+    await button();
+    expect(note()).toBe("a.mp4: It is gone.");
+  });
+
+  it("says why alone where it still shows", async () => {
+    has.download.mockRejectedValue(new Error("It is gone."));
+    const { button, note } = open("a.mp4", "video/mp4", ["b.mp4"]);
+    (await button()).onClick();
+    await button();
+    expect(note()).toBe("It is gone.");
   });
 });
 
