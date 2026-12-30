@@ -1750,6 +1750,32 @@ describe("malformed and unusual parts", () => {
     ).toMatchObject({ text: "Guide", href: "https://notes.example/guide" });
   });
 
+  it("finds the links of notes that are in a part with another name", async () => {
+    const list = (inner: string) =>
+      `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${inner}</Relationships>`;
+    const guide = (kind: string) =>
+      `${XML}<w:${kind}s ${NS}><w:${kind} w:id="2">${para(`<w:hyperlink r:id="rLink">${run("Guide")}</w:hyperlink>`)}</w:${kind}></w:${kind}s>`;
+    const link = (kind: string) =>
+      list(
+        `<Relationship Id="rLink" Target="https://notes.example/${kind}" TargetMode="External"/>`,
+      );
+    const layout = await layoutOf({
+      body: para(
+        '<w:r><w:footnoteReference w:id="2"/><w:endnoteReference w:id="2"/></w:r>',
+      ),
+      rels: `<Relationship Id="r1" Type="x/footnotes" Target="footnotes2.xml"/><Relationship Id="r2" Type="x/endnotes" Target="notes/ends.xml"/>`,
+      parts: {
+        "word/footnotes2.xml": guide("footnote"),
+        "word/_rels/footnotes2.xml.rels": link("foot"),
+        "word/notes/ends.xml": guide("endnote"),
+        "word/notes/_rels/ends.xml.rels": link("end"),
+      },
+    });
+    expect(
+      layout.notes.map(({ blocks }) => textInlines(blocks[0])[0]?.href),
+    ).toEqual(["https://notes.example/foot", "https://notes.example/end"]);
+  });
+
   it("keeps every size a file gives within what a page can show", async () => {
     const layout = await layoutOf({
       body:

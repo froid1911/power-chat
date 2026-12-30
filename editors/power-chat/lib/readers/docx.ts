@@ -1052,6 +1052,8 @@ type LayoutRun = {
   rels: Relationships;
   footnotes: Map<string, XmlElement>;
   endnotes: Map<string, XmlElement>;
+  /** The parts that the notes are in. */
+  notePaths: Record<NoteReference["kind"], string>;
   sections: XmlElement[];
   sectionIndex: Map<XmlElement, number>;
   bodySectPr: XmlElement | null;
@@ -2063,7 +2065,7 @@ function layoutNotes(run: LayoutRun): DocxLayout["notes"] {
   while (at < run.noteRefs.length && at < DOCX_MOST_BLOCKS) {
     const ref = run.noteRefs[at];
     at += 1;
-    withPartRels(run, `word/${ref.kind}s.xml`, () => {
+    withPartRels(run, run.notePaths[ref.kind], () => {
       layoutContainer(ref.element, false, run, (block) =>
         ref.blocks.push(block),
       );
@@ -2109,9 +2111,11 @@ export async function readDocx(zip: Zip): Promise<DocxLayout> {
   const body = document && firstNamed(document, "body");
   if (!body) throw new Unreadable(NOT_WORD_FILE);
   const rels = targetsOf(parts, main);
+  const pathOf = (type: string): string =>
+    [...rels.values()].find((each) => each.type === type)?.path ??
+    `word/${type}.xml`;
   const xmlOf = (type: string): string | null => {
-    const target = [...rels.values()].find((each) => each.type === type);
-    const content = parts.get(target?.path ?? `word/${type}.xml`);
+    const content = parts.get(pathOf(type));
     return content ? xmlIn(content) : null;
   };
   const styles = parseStyles(xmlOf("styles"));
@@ -2125,6 +2129,7 @@ export async function readDocx(zip: Zip): Promise<DocxLayout> {
     rels,
     footnotes: parseNotes(xmlOf("footnotes"), "footnotes", "footnote"),
     endnotes: parseNotes(xmlOf("endnotes"), "endnotes", "endnote"),
+    notePaths: { footnote: pathOf("footnotes"), endnote: pathOf("endnotes") },
     sections,
     sectionIndex: new Map(
       sections.map((section, index) => [section, index] as const),
