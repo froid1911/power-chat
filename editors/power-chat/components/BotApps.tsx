@@ -29,8 +29,11 @@ const GATHER_MS = 400;
 /** Its channels, or who is in them. */
 const UPDATED = "SERVER_UPDATED";
 
-/** Choosing another one, or what it reads or may change in one of them. */
-type Opened = "NEW" | { driveId: string; changes?: boolean };
+/**
+ * Choosing another one, or what it reads or may change in one of them. That
+ * one is gone when somebody disconnects it meanwhile.
+ */
+type Opened = "NEW" | "GONE" | { driveId: string; changes?: boolean };
 type Reads = { topics: string[] | null; types: string[] | null };
 
 export function BotApps(
@@ -66,24 +69,25 @@ export function BotApps(
     setOpen(null);
   };
   const { driveId: one = null, changes = false } =
-    open === null || open === "NEW" ? {} : open;
-  const changing = changes && apps?.find(({ driveId }) => driveId === one);
-  if (changing)
+    typeof open === "object" && open ? open : {};
+  const app = apps?.find(({ driveId }) => driveId === one);
+  if (apps && one !== null && !app) setOpen("GONE");
+  if (app && changes)
     return (
       <BotAppChanges
-        app={changing}
+        app={app}
         bot={bot}
         isMine={bot.owner === me.id}
         busy={busy}
         onSave={(modes) =>
           void change(() =>
-            api.setBotAppChanges(serverId, me.id, id, changing.driveId, modes),
+            api.setBotAppChanges(serverId, me.id, id, app.driveId, modes),
           ).then((ok) => ok && close(one))
         }
         onCancel={() => close(one)}
       />
     );
-  if (open && apps)
+  if (apps && (app || open === "NEW"))
     return (
       <AppChooser
         {...props}
@@ -99,20 +103,32 @@ export function BotApps(
       />
     );
   return (
-    <AppList
-      {...props}
-      apps={apps}
-      failed={failed}
-      rows={rows}
-      last={last}
-      onToggle={(driveId) => setRows((now) => toggled(now, driveId))}
-      onOpen={setOpen}
-      onRemove={(driveId) =>
-        void change(() => api.removeBotApp(serverId, me.id, id, driveId))
-      }
-      onAgain={() => void book.look(true)}
-      onChannels={onChannels}
-    />
+    <>
+      {open === "GONE" && (
+        <p
+          ref={focusIt}
+          tabIndex={-1}
+          role="status"
+          className="mb-3 text-[13.5px] outline-none!"
+        >
+          This app isn't connected any more.
+        </p>
+      )}
+      <AppList
+        {...props}
+        apps={apps}
+        failed={failed}
+        rows={rows}
+        last={open === "GONE" ? null : last}
+        onToggle={(driveId) => setRows((now) => toggled(now, driveId))}
+        onOpen={setOpen}
+        onRemove={(driveId) =>
+          void change(() => api.removeBotApp(serverId, me.id, id, driveId))
+        }
+        onAgain={() => void book.look(true)}
+        onChannels={onChannels}
+      />
+    </>
   );
 }
 

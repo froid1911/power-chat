@@ -11,7 +11,9 @@ import type {
   BotTask,
   ChatApi,
   ChatEvent,
+  BotApp,
 } from "../lib/api.js";
+import { BotAppsBook } from "../lib/bot-apps.js";
 import { newWhen } from "../lib/bot-jobs.js";
 import { NEW_BOT } from "../lib/bots.js";
 import type { Room } from "../lib/bot-rooms.js";
@@ -125,6 +127,7 @@ vi.stubGlobal("window", new EventTarget());
 const { AiPages } = await import("./AiPages.js");
 const { AboutFields, BotAbout } = await import("./BotAbout.js");
 const { BotActivity } = await import("./BotActivity.js");
+const { AppList, BotApps } = await import("./BotApps.js");
 const { BotChannels } = await import("./BotChannels.js");
 const { BotJobs } = await import("./BotJobs.js");
 const { BotLimits } = await import("./BotLimits.js");
@@ -701,3 +704,37 @@ it("keeps what is typed in the first step while that is saved", async () => {
     expect(onStep).toHaveBeenCalledWith(2);
   }
 });
+
+it.each([true, false])(
+  "leaves the page of an app that somebody else disconnected: %s",
+  async (changes) => {
+    const add = { name: "add", label: "Add a note", about: "", careful: false };
+    const vault: BotApp = {
+      ...{ driveId: "v", name: "Team vault", appName: "Knowledge vault" },
+      ...{ kind: "VAULT", open: true, topics: null, types: [], known: true },
+      ...{ closedIn: [], addedAt: "", addedByName: "Tom" },
+      changes: [{ ...add, mode: "ASK" }],
+    };
+    let apps = [vault];
+    const book = new BotAppsBook(
+      async () => apps,
+      () => false,
+    );
+    await book.look();
+    const props = { ...page, api: {}, book, onChannels: nothing };
+    const look = opened(() => BotApps(props as never));
+    givenTo(look(), AppList).onOpen({ driveId: "v", changes });
+    expect(givenTo(look(), AppList)).toBeUndefined();
+    apps = [];
+    await book.look(true);
+    look();
+    expect(givenTo(look(), AppList)?.apps).toEqual([]);
+    expect(renderToStaticMarkup(look())).toContain(
+      "This app isn&#x27;t connected any more.",
+    );
+    // Connected again, it doesn't open by itself.
+    apps = [vault];
+    await book.look(true);
+    expect(givenTo(look(), AppList)?.apps).toEqual([vault]);
+  },
+);
