@@ -384,6 +384,50 @@ describe("when a job runs", () => {
     expect(await all.row(id)).toMatchObject({ handed_at: null, run_id: null });
   });
 
+  it("that comes once waits for a person if that is found too late", async () => {
+    const all = await setUp();
+    const when = {
+      kind: "ONCE",
+      date: "2026-12-26",
+      time: "12:00",
+      zone: BERLIN,
+    };
+    const { id } = await all.save({ when });
+    const planned = "2026-12-26T11:00:00.000Z";
+    await all.db
+      .updateTable("bot_jobs")
+      .set({ next_at: null, handed_for: planned, handed_at: planned })
+      .execute();
+    all.jobsChanged.length = 0;
+    await all.at("2026-12-26T18:00:00.000Z");
+    expect(all.posts).toEqual([]);
+    expect(all.jobsChanged).toHaveLength(1);
+    expect(await all.list()).toMatchObject([
+      { id, state: "PAUSED", pausedWhy: "It couldn't run on time." },
+    ]);
+    await all.jobs.runNow(all.by("ann"), id);
+    await all.bots.settled();
+    expect(all.posts).toHaveLength(1);
+  });
+
+  it("that repeats just goes on if that is found too late", async () => {
+    const all = await setUp();
+    const { id } = await all.save();
+    const planned = "2026-12-26T11:00:00.000Z";
+    const next_at = "2026-12-27T11:00:00.000Z";
+    await all.db
+      .updateTable("bot_jobs")
+      .set({ next_at, handed_for: planned, handed_at: planned })
+      .execute();
+    await all.at("2026-12-26T18:00:00.000Z");
+    expect(all.posts).toEqual([]);
+    expect(await all.row(id)).toMatchObject({
+      state: "ON",
+      next_at,
+      handed_at: null,
+    });
+  });
+
   it("learns of an end that nobody told", async () => {
     const all = await setUp();
     const { id } = await all.save();

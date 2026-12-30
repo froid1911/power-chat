@@ -279,15 +279,23 @@ export class Jobs {
     if (!plannedAt || !handedAt) return;
     if (now - Date.parse(handedAt) < STRANDED_MS) return;
     const isLate = now - Date.parse(plannedAt) >= TOO_LATE_MS;
+    // One that comes once has no other time, and needs a person.
+    const isLast = row.state === "ON" && row.kind === "ONCE" && !row.next_at;
     const mine = await changeJob(
       await this.deps.db(),
       row.id,
       isLate
-        ? { handed_for: null, handed_at: null }
+        ? {
+            handed_for: null,
+            handed_at: null,
+            ...(isLast && { state: "PAUSED", why: "It couldn't run on time." }),
+          }
         : { handed_at: new Date(now).toISOString() },
       { handed_at: handedAt },
     );
-    if (mine && !isLate) await this.hand(row, plannedAt);
+    if (!mine) return;
+    if (isLate) this.tell(row);
+    else await this.hand(row, plannedAt);
   }
 
   /** The same time twice is one run: the engine sees to that. */
