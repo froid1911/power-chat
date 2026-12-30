@@ -28,6 +28,7 @@ vi.stubGlobal(
   },
 );
 const { FileBox } = await import("./FileBox.js");
+const { FileStart, goesOn } = await import("./FileStart.js");
 
 describe("a file in a message", () => {
   const box = async (columns: number, height: number) => {
@@ -119,6 +120,21 @@ describe("a file in a message", () => {
     expect(says(wide)?.props.tabIndex).toBeUndefined();
     expect(says(wide)).toBeDefined();
     expect(says((await box(24, 90)).now())).toBeUndefined();
+  });
+
+  it("says that there are more rows only where it doesn't show them all", () => {
+    for (const count of [200, 201, 202]) {
+      const rows = Array.from({ length: count }, (_, i) => [`r${i}`]);
+      const sheet: Sheet = {
+        ...{ name: "A", rows, widths: [4] },
+        ...{ merged: [], cut: false, titled: true },
+      };
+      const shown = { is: "sheets" as const, sheets: [sheet] as [Sheet] };
+      const [table] = draw(FileStart, { shown, open: true }).now();
+      const drawn = draw(table.type, table.props).now();
+      const isAll = drawn.filter(({ type }) => type === "tr").length === count;
+      expect(goesOn(shown), `${count} rows`).toBe(!isAll);
+    }
   });
 
   it("has no stop for Tab at what is folded away", async () => {

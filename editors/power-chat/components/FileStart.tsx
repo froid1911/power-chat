@@ -51,7 +51,8 @@ export const isMeant = (shown: Drawable): boolean =>
 export const goesOn = (shown: Drawable): boolean =>
   shown.is === "sheets"
     ? shown.sheets[0].cut ||
-      shown.sheets[0].rows.length > MOST_ROWS ||
+      // The titles come on top of these.
+      shown.sheets[0].rows.length > MOST_ROWS + 1 ||
       shown.sheets[0].widths.length > MOST_COLUMNS
     : "cut" in shown && shown.cut;
 
