@@ -115,3 +115,20 @@ it("isn't misled by commas in numbers, or by a title above the table", () => {
   expect(separator("id,note", "1,yes; no", "2,no")).toBe(",");
   expect(separator("City, Country;Sold", "Rom, Italien;3")).toBe(";");
 });
+
+it("leaves a single column of numbers with a decimal comma whole", () => {
+  for (const title of ["Preis", '"Preis"', '"Preis, netto"'])
+    expect(rows(`${title}\n1,50\n2,25`).slice(1), title).toEqual([
+      ["1,50"],
+      ["2,25"],
+    ]);
+  // Without a title, these may as well be two columns.
+  expect(rows("1,2\n3,4")).toEqual([
+    ["1", "2"],
+    ["3", "4"],
+  ]);
+  expect(rows("a,b\n1,2")).toEqual([
+    ["a", "b"],
+    ["1", "2"],
+  ]);
+});

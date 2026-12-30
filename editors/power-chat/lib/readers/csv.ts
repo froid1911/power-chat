@@ -23,7 +23,7 @@ export function separatorOf(text: string): string {
   if (said) return said[1];
   const lines = text
     .slice(0, 20_000)
-    .replace(/"[^"]*(?:""[^"]*)*"/g, "")
+    .replace(/"[^"]*(?:""[^"]*)*"/g, '"')
     .split(/\r?\n|\r/)
     .filter((line) => line.trim())
     .slice(0, 20);
@@ -51,6 +51,13 @@ export function separatorOf(text: string): string {
       }
     }
   }
+  // All commas are in numbers, and none is above them: a single column.
+  if (
+    most === 0 &&
+    !lines[0]?.includes(",") &&
+    lines.some((line) => line.includes(","))
+  )
+    return ";";
   return best;
 }
 
