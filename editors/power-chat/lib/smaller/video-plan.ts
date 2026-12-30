@@ -252,12 +252,15 @@ export function aboutSizes(
   limit: number,
 ): About {
   const about: About = {};
-  for (const step of stepsFor(facts, "hd", isStill)) {
-    const natural = samples.natural[step.id];
-    if (about[step.size] || natural === undefined) continue;
-    const fit = within(facts, step, natural, samples, limit);
-    about[step.size] = fit && Math.min(fit.total, limit * ROOM);
-  }
+  // Each from its own steps: of two sizes that come out alike, the steps from
+  // the larger one have only that.
+  for (const size of ["hd", "small", "smallest"] as const)
+    for (const step of stepsFor(facts, size, isStill)) {
+      const natural = samples.natural[step.id];
+      if (step.size !== size || about[size] || natural === undefined) continue;
+      const fit = within(facts, step, natural, samples, limit);
+      about[size] = fit && Math.min(fit.total, limit * ROOM);
+    }
   return about;
 }
 

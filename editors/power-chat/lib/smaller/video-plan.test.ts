@@ -245,6 +245,17 @@ it("says how large each size gets, and which is too large", () => {
   );
 });
 
+it("says it of each size that is offered, also where two come out alike", () => {
+  const camera = { ...phone, width: 1280, height: 720, duration: 60 };
+  const natural = { "1280x720@30": 12 * MB, "854x480@30": 5 * MB };
+  const of = (limit: number) =>
+    aboutSizes(camera, false, { natural, least: {} }, limit);
+  expect(sizesFor(camera, true)).toEqual(["smallest", "small", "original"]);
+  expect(of(20 * MB).small).toBeGreaterThan(12 * MB);
+  expect(of(20 * MB).smallest).toBeLessThan(7 * MB);
+  expect(of(4 * MB).small).toBeNull();
+});
+
 it("sends the original where the browser can't encode, if it fits", () => {
   expect(plan({ bytes: 6 * MB }, "small", 8 * MB, false)).toEqual({
     do: "repack",
