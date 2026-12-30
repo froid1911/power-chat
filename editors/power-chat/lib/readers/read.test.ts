@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type Job, read, type Shown, take } from "./read.js";
 import { makePptx, makeTar, makeXlsx, makeZip } from "./samples.js";
 import { Unreadable } from "./unreadable.js";
@@ -127,6 +127,17 @@ describe("texts", () => {
         await shown(large, `a.${ending}`, "text", 2_000),
         ending,
       ).toMatchObject({ spread: true, cut: true });
+  });
+
+  it("read only the beginning of JSON that is too large to spread", async () => {
+    const readOf = async (size: number) => {
+      const file = new Blob(["[1", " ".repeat(size - 3), "]"]);
+      const slice = vi.spyOn(file, "slice");
+      await read({ file, name: "a.map", as: "text", most: 2_000 });
+      return slice.mock.calls[0][1];
+    };
+    expect(await readOf(2_000_000)).toBe(32_000_000);
+    expect(await readOf(32_000_001)).toBe(1_600_000);
   });
 
   it("keep their longest lines whole for the clipboard", async () => {

@@ -85,6 +85,7 @@ export type Job = {
 export type TakeJob = { file: Blob; name: string; as: "entry"; path: string };
 
 const MOST_ENTRY = 64 * 1024 * 1024;
+const MOST_WHOLE = 32_000_000;
 
 const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
 
@@ -202,8 +203,9 @@ export async function read(job: Job): Promise<Shown | Other> {
   // JSON is only JSON when all of it is there.
   const whole =
     as === "table" ||
-    /\.(?:json|geojson|webmanifest|har|ipynb|map)$/i.test(name);
-  const enough = whole ? 32_000_000 : MOST_CHARS * 4;
+    (file.size <= MOST_WHOLE &&
+      /\.(?:json|geojson|webmanifest|har|ipynb|map)$/i.test(name));
+  const enough = whole ? MOST_WHOLE : MOST_CHARS * 4;
   const bytes = await bytesOf(file.slice(0, enough));
   const kind = betterAs(bytes);
   if (kind) return { is: "other", kind };
