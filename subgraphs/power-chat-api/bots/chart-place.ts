@@ -250,6 +250,7 @@ const DRAWN =
 
 const plain = (html: string) =>
   html
+    .replace(/&lt;/g, "<")
     .replace(/&#(\d+);/g, (_, code: string) =>
       String.fromCodePoint(Number(code)),
     )

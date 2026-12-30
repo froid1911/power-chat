@@ -628,6 +628,11 @@ describe("where a chart stands", () => {
     );
   });
 
+  it("is read again with its smallest share as it was shown", () => {
+    const shares = made("SHARES", ["a", "&lt;b"], [99_999, 1]);
+    expect(chartsAsWords(inMessage(shares) ?? "")).toMatch(/ &lt;b <1% 1\)$/);
+  });
+
   it("is read again with its note, whatever it is drawn as", () => {
     for (const kind of ["COLUMNS", "LINES"]) {
       const noted = made(kind, days(3), [1, 2, 3], { note: "Without May" });
