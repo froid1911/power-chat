@@ -95,7 +95,11 @@ export function useMe(): {
   const save = useCallback(
     (name: string, color: string) => {
       const next = { id: stored?.id ?? guestId(), name: name.trim(), color };
-      localStorage.setItem(KEY, JSON.stringify(next));
+      try {
+        localStorage.setItem(KEY, JSON.stringify(next));
+      } catch {
+        // Full, or refused: it lasts as long as the page then.
+      }
       setStored(next);
     },
     [stored],
