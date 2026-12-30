@@ -39,6 +39,9 @@ function field(bytes: Uint8Array, from: number, length: number): string {
 
 const isTar = (bytes: Uint8Array) => field(bytes, 257, 5) === "ustar";
 
+/** GNU's own format has a time where the others have the folder of a long path. */
+const isGnu = (bytes: Uint8Array) => field(bytes, 257, 7) === "ustar  ";
+
 type Place = Entry & { at: number };
 
 function filesInTar(bytes: Uint8Array): { files: Place[]; cut: boolean } {
@@ -57,9 +60,9 @@ function filesInTar(bytes: Uint8Array): { files: Place[]; cut: boolean } {
       const said = nameOf(bytes.subarray(from, from + size));
       longName = /(?:^|\n)\d+ path=([^\n]*)/.exec(said)?.[1] ?? longName;
     } else {
-      const folder = isTar(bytes.subarray(at))
-        ? field(bytes, at + 345, 155)
-        : "";
+      const header = bytes.subarray(at, from);
+      const folder =
+        isTar(header) && !isGnu(header) ? field(header, 345, 155) : "";
       const name =
         longName ?? `${folder && `${folder}/`}${field(bytes, at, 100)}`;
       longName = null;

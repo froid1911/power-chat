@@ -84,3 +84,17 @@ it("takes the letters out of a name that turn it around", async () => {
   );
   expect(list.entries[0].path).toBe("invoicefdp.exe");
 });
+
+it("doesn't take the time in GNU's own header for a folder", async () => {
+  // Where others have the folder of a long path, GNU may have a time.
+  const withMark = (mark: string, there: string) => {
+    const tar = makeTar({ "a.txt": "A" });
+    tar.set(new TextEncoder().encode(mark), 257);
+    tar.set(new TextEncoder().encode(there), 345);
+    return openArchive(tar, "a.tar");
+  };
+  const gnu = await withMark("ustar  \0", "15315125134\x0015315125134");
+  expect(gnu.list.entries[0].path).toBe("a.txt");
+  const posix = await withMark("ustar\x0000", "some/folder");
+  expect(posix.list.entries[0].path).toBe("some/folder/a.txt");
+});
