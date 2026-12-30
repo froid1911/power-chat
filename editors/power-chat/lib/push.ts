@@ -230,6 +230,16 @@ export function createPushDevice(deps: {
         : "not-allowed";
     },
 
+    /**
+     * Whether what they have on here hides who wrote and what, also where it
+     * comes from an open page only. Undefined where nothing is on.
+     */
+    hidesText: (
+      api: Pick<PushApi, "graphqlBase">,
+      serverId: string,
+    ): boolean | undefined =>
+      (get(api, serverId) ?? readOpen()[keyOf(api, serverId)])?.hideText,
+
     turnOn,
 
     /**

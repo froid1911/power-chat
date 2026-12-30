@@ -70,7 +70,7 @@ export function NotificationSettings({
   const isOn = here === "on";
   const isOpenOnly = here === "open-only";
   const [hideText, setHideText] = useState(
-    () => pushDevice.get(api, serverId)?.hideText ?? false,
+    () => pushDevice.hidesText(api, serverId) ?? false,
   );
   /** What was last asked for: trying again asks for that. */
   const wanted = useRef(hideText);
@@ -112,7 +112,7 @@ export function NotificationSettings({
         .turnOn(api, { ...target, hideText: hide })
         // Where that failed, what was saved before still holds.
         .finally(() =>
-          setHideText(pushDevice.get(api, serverId)?.hideText ?? hide),
+          setHideText(pushDevice.hidesText(api, serverId) ?? hide),
         ),
     );
   };

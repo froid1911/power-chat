@@ -7,7 +7,8 @@ import {
 } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { ChatApi, PushSettings } from "../lib/api.js";
-import type { PushBrowser } from "../lib/push.js";
+import type { PushBrowser, PushDevice } from "../lib/push.js";
+import type * as PushKeeper from "../lib/push-keeper.js";
 
 /** What the dialog keeps from one drawing to the next. */
 const kept = vi.hoisted(() => ({ at: 0, slots: [] as unknown[] }));
@@ -29,14 +30,19 @@ vi.mock("react", async (real) => {
   };
 });
 const here = vi.hoisted(() => ({
-  device: undefined as unknown as import("../lib/push.js").PushDevice,
+  device: undefined as unknown as PushDevice,
+  keeper: undefined as unknown as ReturnType<
+    typeof PushKeeper.createPushKeeper
+  >,
 }));
 vi.mock("../lib/push-browser.js", () => ({
   get pushDevice() {
     return here.device;
   },
   pushAsk: { answered: () => undefined },
-  pushKeeper: { changed: () => undefined },
+  get pushKeeper() {
+    return here.keeper;
+  },
   pushSupport: () => "ready",
   usePushHere: (api: ChatApi, serverId: string) => ({
     here: here.device.here(api, serverId),
@@ -50,6 +56,7 @@ vi.stubGlobal("window", {
 });
 
 const { createPushDevice } = await import("../lib/push.js");
+const { createPushKeeper } = await import("../lib/push-keeper.js");
 const { NotificationSettings } = await import("./NotificationSettings.js");
 const { PushProblem } = await import("./PushProblem.js");
 
@@ -69,7 +76,12 @@ const subscribe = vi.fn(() => Promise.resolve(subscription));
 const pushSubscribe = vi.fn((_: { hideText: boolean }) =>
   Promise.resolve(true),
 );
-const api = { graphqlBase: "http://sb/graphql", pushSubscribe } as never;
+const api = {
+  graphqlBase: "http://sb/graphql",
+  pushSubscribe,
+  pushSettings: () => Promise.resolve(settings),
+  pushUnsubscribe: () => Promise.resolve(true),
+} as never;
 
 type Drawn = ReactElement<{
   children?: ReactNode;
@@ -77,6 +89,7 @@ type Drawn = ReactElement<{
   checked?: boolean;
   onChange?: (on: boolean) => void;
   onRetry?: () => void;
+  onClick?: () => void;
 }>;
 const partsOf = (of: ReactNode): Drawn[] =>
   Children.toArray(of)
@@ -121,6 +134,7 @@ beforeEach(async () => {
       setItem: (key, value) => void items.set(key, value),
     },
   });
+  here.keeper = createPushKeeper(here.device);
   await here.device.turnOn(api, {
     serverId: "s1",
     drivePath: "/d/chat",
@@ -160,14 +174,27 @@ it("is on once trying again has saved it", async () => {
 });
 
 it("keeps the choice for when they are turned on", async () => {
-  await here.device.turnOff(
-    {
-      ...(api as object),
-      pushUnsubscribe: () => Promise.resolve(true),
-    } as never,
-    "s1",
-  );
+  await here.device.turnOff(api, "s1");
   hiding().onChange?.(true);
   expect(hiding().checked).toBe(true);
   expect(pushSubscribe).toHaveBeenCalledTimes(1);
+});
+
+it("is still on in a dialog opened again, where only an open page notifies", async () => {
+  await here.device.turnOff(api, "s1");
+  subscribe.mockRejectedValueOnce(new Error("push service error"));
+  hiding().onChange?.(true);
+  draw()
+    .find(({ props }) => props.label === "Notifications on this device")
+    ?.props.onChange?.(true);
+  await settle();
+  expect(here.device.here(api, "s1")).toBe("open-only");
+  kept.slots = [];
+  expect(hiding().checked).toBe(true);
+  draw()
+    .find(({ props }) => props.children === "Try again")
+    ?.props.onClick?.();
+  await settle();
+  expect(pushSubscribe.mock.lastCall?.[0].hideText).toBe(true);
+  expect(stored()).toBe(true);
 });
