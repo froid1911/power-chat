@@ -447,8 +447,12 @@ function OpenTalk({
   const start = (work: Promise<void>) =>
     void work.catch((error: Error) => notify(error.message));
   useCallReady(callPlace ? "conversation" : null);
+  // A call rings for no bot.
+  const canRing = talk.participants.some(
+    ({ userId }) => userId !== me.id && !isBot(userId),
+  );
   const startCall =
-    callPlace && !closed && !call && !here && !withBot
+    callPlace && !closed && !call && !here && canRing
       ? (video: boolean) =>
           start(calls.call(callPlace, { id: talk.id, title }, video))
       : null;
