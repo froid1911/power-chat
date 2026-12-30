@@ -1326,8 +1326,12 @@ export class Engine {
     try {
       const done = await this.answer(job);
       if (done === "WAIT") await this.long.rest(job);
-      if (done === "WAIT" || done === "ASLEEP") return done;
-      outcome = done;
+      // A question that was stopped meanwhile won't get its turn any more. A
+      // task is ended by whoever stops it.
+      const end = done === "WAIT" && !job.isKept ? job.end : null;
+      if (end) outcome = { result: "STOPPED", reason: end.reason };
+      else if (done === "WAIT" || done === "ASLEEP") return done;
+      else outcome = done;
     } catch (error) {
       this.deps.warn(`a bot couldn't answer: ${reasonOf(error)}`);
       outcome = { result: "FAILED", reason: "Something went wrong here." };

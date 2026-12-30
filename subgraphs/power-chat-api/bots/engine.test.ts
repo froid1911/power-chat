@@ -633,6 +633,43 @@ describe("the limits", () => {
     expect(all.warnings).toEqual([]);
   });
 
+  it("ends a question that is stopped while it looks for money", async () => {
+    const all = await standIn();
+    const id = await all.make({ dailyLimitUsd: 0.25 }, [
+      ["general-id", "MENTIONED", true],
+      ["help-id", "MENTIONED", true],
+    ]);
+    const open = slowly(all.world);
+    all.post("general-id", "cleo", "@Fred hi");
+    await until(() => expect(open).toHaveLength(1));
+    // The look into its purse takes until after the stop.
+    const { lock } = all.deps;
+    let goOn = () => {};
+    const isStopped = new Promise<void>((resolve) => (goOn = resolve));
+    let looks = 0;
+    all.deps.lock = async (key, task) => {
+      if (key === `bot:${id}`) {
+        looks += 1;
+        // The first one is for whether it is taken on at all.
+        if (looks > 1) await isStopped;
+      }
+      return lock(key, task);
+    };
+    all.post("help-id", "dan", "@Fred hi");
+    await until(() => expect(looks).toBe(2));
+    const runs = await all.runs(id);
+    const dans = runs.find((run) => run.channelId === "help-id");
+    expect(await all.bots.stopRun(all.by("dan"), dans?.id ?? "")).toBe(true);
+    goOn();
+    await until(async () =>
+      expect((await results(all, id)).sort()).toEqual(["RUNNING", "STOPPED"]),
+    );
+    expect(all.works.at(-1)).toMatchObject({ runId: dans?.id, state: "DONE" });
+    open[0]();
+    await all.bots.settled();
+    expect(all.posts).toHaveLength(1);
+  });
+
   it("counts what a failed or stopped answer cost, and a trial", async () => {
     const all = await standIn();
     await all.make();
