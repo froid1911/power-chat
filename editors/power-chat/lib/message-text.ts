@@ -493,18 +493,33 @@ export function taskCardIn(content: string): TaskCard | null {
   };
 }
 
-const SIGNS: Partial<Record<string, string>> = {
+const SIGNS: Record<string, string> = {
   ...{ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " },
   ...{ ndash: "–", mdash: "—", hellip: "…", middot: "·", bull: "•" },
   ...{ lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", laquo: "«", raquo: "»" },
-  ...{ copy: "©", reg: "®", trade: "™", euro: "€", times: "×" },
+  ...{ bdquo: "„", sbquo: "‚", iexcl: "¡", iquest: "¿", shy: "" },
+  ...{ copy: "©", reg: "®", trade: "™", euro: "€", pound: "£", times: "×" },
+  ...{ deg: "°", sect: "§", szlig: "ß", oslash: "ø", Oslash: "Ø" },
+  ...{ aelig: "æ", AElig: "Æ", oelig: "œ", OElig: "Œ" },
+};
+/** What stands on or under a letter, as in &uuml; and &ccedil;. */
+const ACCENTS: Record<string, string> = {
+  ...{ grave: "\u0300", acute: "\u0301", circ: "\u0302", tilde: "\u0303" },
+  ...{ uml: "\u0308", ring: "\u030a", caron: "\u030c", cedil: "\u0327" },
+};
+const signNamed = (name: string): string | undefined => {
+  if (Object.hasOwn(SIGNS, name)) return SIGNS[name];
+  const accent = name.slice(1);
+  if (!Object.hasOwn(ACCENTS, accent)) return undefined;
+  const letter = (name[0] + ACCENTS[accent]).normalize("NFC");
+  return letter.length === 1 ? letter : undefined;
 };
 /** Its own, as the reader of files in the worker shares nothing with the chat. */
 const withSigns = (text: string): string =>
   text.replace(
     /&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]\w{1,31}));/gi,
     (whole, decimal?: string, hex?: string, name?: string) => {
-      if (name) return SIGNS[name] ?? whole;
+      if (name) return signNamed(name) ?? whole;
       const code = decimal ? Number(decimal) : Number.parseInt(hex ?? "", 16);
       return code <= 0x10ffff ? String.fromCodePoint(code) : " ";
     },

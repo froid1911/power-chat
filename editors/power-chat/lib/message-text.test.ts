@@ -279,6 +279,16 @@ describe("a message in words alone", () => {
     expect(named("AT&amp;T; news, &amp;lt; and &nope;")).toBe(
       "AT&T; news, &lt; and &nope;",
     );
+    expect(named("M&uuml;nchen, &Eacute;t&eacute;, Espa&ntilde;a")).toBe(
+      "München, Été, España",
+    );
+    expect(named("Fran&ccedil;ais &bdquo;Gr&ouml;&szlig;e&ldquo;")).toBe(
+      "Français „Größe“",
+    );
+    // No sign, though every object has something of that name.
+    expect(named("The &constructor; and &quml; signs")).toBe(
+      "The &constructor; and &quml; signs",
+    );
     expect(plainText(`Look:\n\`\`\`html\n${page}\n\`\`\``)).toBe(
       "Look:\nPower Chat & you",
     );
