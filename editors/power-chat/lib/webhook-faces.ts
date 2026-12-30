@@ -19,6 +19,9 @@ export class WebhookFaces {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Not known even after asking: such a one is no reason to ask again. */
   private readonly unknown = new Set<string>();
+  private asked = 0;
+  /** The newest question about each chat that was answered. */
+  private readonly answered = new Map<string, number>();
 
   constructor(
     private readonly read: (serverId: string) => Promise<WebhookFace[]>,
@@ -48,9 +51,13 @@ export class WebhookFaces {
 
   /** Asks for those of one chat. Without an answer, initials do. */
   async look(serverId: string): Promise<void> {
+    const nth = ++this.asked;
     const faces = await this.read(serverId).catch(() => null);
-    if (faces) this.learn(faces);
-    else this.unknown.clear();
+    if (!faces) return this.unknown.clear();
+    // A newer answer overtook this one.
+    if (nth < (this.answered.get(serverId) ?? 0)) return;
+    this.answered.set(serverId, nth);
+    this.learn(faces);
   }
 
   private learn(faces: readonly WebhookFace[]): void {

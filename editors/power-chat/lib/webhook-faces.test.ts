@@ -84,3 +84,29 @@ it("knows their names, and tells when one changed", async () => {
   expect(faces.known().get("webhook:a")?.name).toBe("Ships");
   expect(changed).toHaveBeenCalledTimes(2);
 });
+
+it("isn't set back by an older answer that comes last", async () => {
+  const waiting: Array<{
+    resolve: (faces: WebhookFace[]) => void;
+    reject: (error: Error) => void;
+  }> = [];
+  const faces = new WebhookFaces(
+    () => new Promise((resolve, reject) => waiting.push({ resolve, reject })),
+  );
+  const first = faces.look("s1");
+  const second = faces.look("s1");
+  waiting[1].resolve([{ ...face("a", PNG), name: "Ships" }]);
+  await second;
+  waiting[0].resolve([{ ...face("a"), name: "Fleet" }]);
+  await first;
+  expect(faces.known().get("webhook:a")?.name).toBe("Ships");
+  expect(faces.of("webhook:a")).toBe(PNG);
+  // One that is late still counts when the newer question failed.
+  const third = faces.look("s1");
+  const fourth = faces.look("s1");
+  waiting[3].reject(new Error("away"));
+  await fourth;
+  waiting[2].resolve([{ ...face("a", PNG), name: "Boats" }]);
+  await third;
+  expect(faces.known().get("webhook:a")?.name).toBe("Boats");
+});
