@@ -59,13 +59,14 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 const { ChatView } = await import("./ChatView.js");
 const { BotWorkLine } = await import("./BotWorkLine.js");
 const { Composer } = await import("./Composer.js");
+const { MenuButton } = await import("./MenuButton.js");
 
 const channel = { id: "general", name: "general", kind: "TEXT" } as Channel;
 const state = {
   ...{ members: [{ id: "0x1", name: "Tom", roleIds: [] }], roles: [] },
   ...{ categories: [], channels: [channel] },
 } as unknown as ServerState;
-const open = () =>
+const open = (more: { onOpenNav?: () => void } = {}) =>
   hold(() => {
     now.back = [];
     return ChatView({
@@ -74,6 +75,7 @@ const open = () =>
       ...{ onJumpHandled: nothing, onToggleMembers: nothing },
       ...{ onToggleScale: nothing, onSearch: nothing, notify: nothing },
       ...{ onOpenNotifications: nothing, onTask: nothing, onShown: nothing },
+      ...more,
     });
   });
 const said = (chat: ReturnType<typeof open>) =>
@@ -147,4 +149,11 @@ it("goes to the end for a message sent now, not for one that waited for its file
   expect(now.sent).toHaveBeenCalledTimes(2);
   expect(now.loadLatest).toHaveBeenCalledOnce();
   expect(now.follows.current).toBe(true);
+});
+
+it("has the button to the channels that says what waits there", () => {
+  const onOpenNav = vi.fn();
+  const button = open({ onOpenNav }).find(({ type }) => type === MenuButton);
+  button.props.onClick();
+  expect(onOpenNav).toHaveBeenCalledOnce();
 });

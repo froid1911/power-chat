@@ -32,6 +32,7 @@ import { useUnlock } from "./unlock.js";
 import { useRenownBase } from "./use-renown-base.js";
 import { useTalks } from "./use-talks.js";
 import { usePushRenewal, usePushSignOut } from "./push-browser.js";
+import { waitingWords } from "./waiting.js";
 
 /** What the store needs of the API client. */
 export type UnreadSource = Pick<
@@ -435,13 +436,9 @@ export function useChatDriveBadge(drive: {
   const direct = talks.reduce((sum, t) => sum + (t.muted ? 0 : t.unread), 0);
   const mentions = unread?.mentions ?? 0;
   if (!direct && !mentions && !unread?.unread) return null;
-  const said = [
-    mentions > 0 && `${mentions} ${mentions === 1 ? "mention" : "mentions"}`,
-    direct > 0 && `${direct} direct ${direct === 1 ? "message" : "messages"}`,
-  ].filter(Boolean);
   return {
     count: mentions + direct,
     unread: (unread?.unread ?? 0) > 0,
-    label: said.join(", ") || "unread messages",
+    label: waitingWords(mentions, direct),
   };
 }

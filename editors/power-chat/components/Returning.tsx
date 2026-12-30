@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Channel } from "../lib/server.js";
 import { SkeletonRows } from "./ChatView.js";
-import { MenuIcon } from "./icons.js";
-import { IconButton } from "./ui.js";
+import { MenuButton } from "./MenuButton.js";
 
 /** As a rule the list is there by then, and words would only flicker. */
 const SAY_AFTER_MS = 600;
@@ -31,9 +30,7 @@ export function Returning({
     // Sideways moves are ours here too: a swipe brings the channels in.
     <div className="flex min-w-0 flex-1 touch-pan-y flex-col bg-[var(--pc-chat)]">
       <header className="flex h-14 shrink-0 items-center border-b border-black/25 px-4 max-md:px-2!">
-        <IconButton label="Channels" onClick={onOpenNav} className="md:hidden!">
-          <MenuIcon size={22} />
-        </IconButton>
+        <MenuButton onClick={onOpenNav} />
       </header>
       {/* Only this: a screen reader may keep quiet about what is busy. */}
       <div className="min-h-0 flex-1 overflow-hidden" aria-busy="true">

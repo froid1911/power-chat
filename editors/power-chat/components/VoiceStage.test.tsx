@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PresenceUser } from "../lib/api.js";
 import type { Channel } from "../lib/server.js";
 import type { VideoFeed, VoiceState } from "../lib/voice.js";
+import type { Waiting } from "../lib/waiting.js";
 
 const has = vi.hoisted(() => ({
   narrow: false,
@@ -33,6 +34,7 @@ vi.stubGlobal("document", { activeElement: null, documentElement: {} });
 
 const { VoiceStage } = await import("./VoiceStage.js");
 const { voiceOptions } = await import("../lib/voice-options.js");
+const { WaitingElsewhere } = await import("../lib/waiting.js");
 
 const channel = { id: "room", name: "Lounge", kind: "VOICE" } as Channel;
 /** p1 is oneself. */
@@ -62,45 +64,55 @@ type Given = Partial<ComponentProps<typeof VoiceStage>> & {
   videos?: VideoFeed[];
   speaking?: string[];
   phase?: VoiceState["phase"];
+  waiting?: Waiting;
 };
-const draw = ({ count = 3, videos, speaking = [], phase, ...props }: Given) => {
+const draw = ({
+  count = 3,
+  videos,
+  speaking = [],
+  phase,
+  waiting = { mentions: 0, direct: 0, unread: false },
+  ...props
+}: Given) => {
   const presence = people(count);
   const nothing = () => undefined;
   const html = renderToStaticMarkup(
-    <VoiceStage
-      channel={channel}
-      me={
-        { id: "p1", name: "Person 1" } as ComponentProps<
-          typeof VoiceStage
-        >["me"]
-      }
-      members={[]}
-      presence={presence}
-      available
-      call={
-        {
-          phase: phase ?? "connected",
-          canTalk: true,
-          speaking: new Set(speaking),
-          videos: videos ?? presence.map((p) => feed(p.userId)),
-          remoteScreens: [],
-          routes: [],
-        } as unknown as VoiceState
-      }
-      muted={false}
-      onJoin={nothing}
-      onLeave={nothing}
-      onHear={nothing}
-      onCamera={nothing}
-      onFlipCamera={nothing}
-      onScreen={nothing}
-      onHand={nothing}
-      onReact={nothing}
-      onAgree={nothing}
-      onToggleMute={nothing}
-      onError={nothing}
-      {...props}
-    />,
+    <WaitingElsewhere.Provider value={waiting}>
+      <VoiceStage
+        channel={channel}
+        me={
+          { id: "p1", name: "Person 1" } as ComponentProps<
+            typeof VoiceStage
+          >["me"]
+        }
+        members={[]}
+        presence={presence}
+        available
+        call={
+          {
+            phase: phase ?? "connected",
+            canTalk: true,
+            speaking: new Set(speaking),
+            videos: videos ?? presence.map((p) => feed(p.userId)),
+            remoteScreens: [],
+            routes: [],
+          } as unknown as VoiceState
+        }
+        muted={false}
+        onJoin={nothing}
+        onLeave={nothing}
+        onHear={nothing}
+        onCamera={nothing}
+        onFlipCamera={nothing}
+        onScreen={nothing}
+        onHand={nothing}
+        onReact={nothing}
+        onAgree={nothing}
+        onToggleMute={nothing}
+        onError={nothing}
+        {...props}
+      />
+    </WaitingElsewhere.Provider>,
   );
   return {
     html,
@@ -216,4 +228,10 @@ it("leaves the small row above the messages as it is", () => {
 it("shows everyone who is there before one joins", () => {
   voiceOptions.set({ layout: "spotlight" });
   expect(draw({ count: 5, phase: "idle" }).small).toHaveLength(5);
+});
+
+it("says on the button to the channels what waits there", () => {
+  const waiting = { mentions: 2, direct: 0, unread: true };
+  const { html } = draw({ onOpenNav: () => undefined, waiting });
+  expect(html.includes('aria-label="Channels, 2 mentions"')).toBe(true);
 });

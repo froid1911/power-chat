@@ -32,7 +32,6 @@ import {
   FlipCameraIcon,
   HandIcon,
   LayoutIcon,
-  MenuIcon,
   MicIcon,
   MicOffIcon,
   PhoneOffIcon,
@@ -46,6 +45,7 @@ import {
   VideoOffIcon,
 } from "./icons.js";
 import { FloatingReactions, ReactionBar } from "./CallReactions.js";
+import { MenuButton } from "./MenuButton.js";
 import {
   RecordingQuestion,
   RecordingsDialog,
@@ -678,17 +678,7 @@ export function VoiceStage({
       )}
       {!inTalk && (
         <header className="flex h-14 shrink-0 items-center gap-3 max-md:gap-2! border-b border-black/30 px-4 max-md:px-2!">
-          {onOpenNav && (
-            <button
-              type="button"
-              aria-label="Channels"
-              title="Channels"
-              onClick={onOpenNav}
-              className="rounded-md p-1.5 text-[var(--pc-text-2)] hover:bg-[var(--pc-hover)] hover:text-[var(--pc-text)] md:hidden!"
-            >
-              <MenuIcon size={22} />
-            </button>
-          )}
+          {onOpenNav && <MenuButton onClick={onOpenNav} />}
           <span
             className={`shrink-0 text-[var(--pc-text-3)] ${running ? "max-md:hidden!" : ""}`}
           >

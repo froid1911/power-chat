@@ -68,6 +68,7 @@ import { newsOf, useNews } from "../lib/use-news.js";
 import type { News } from "../lib/news.js";
 import { usePushHere, usePushRenewal } from "../lib/push-browser.js";
 import { unreadStore, useUnread } from "../lib/unread.js";
+import { WaitingElsewhere, waitingElsewhere } from "../lib/waiting.js";
 import {
   mayTalk,
   showing,
@@ -265,6 +266,12 @@ export function ServerScreen({
     waiting,
     readId: openChannelId,
   } = showing(here, talks, channel, !!asked || onTheWay);
+  /** The channel that the list shows as open. */
+  const listOpenId = talk || waiting ? null : (channel?.id ?? null);
+  const elsewhere = waitingElsewhere(counts, talks, shown, {
+    channelId: listOpenId,
+    talkId,
+  });
 
   /** The room of a bot's longer work, beside the chat that it is in. */
   const [room, setRoom] = useState<{ chat: string; taskId: string } | null>(
@@ -802,7 +809,7 @@ export function ServerScreen({
         <ChannelSidebar
           serverName={name}
           state={state}
-          channelId={talk || waiting ? null : (channel?.id ?? null)}
+          channelId={listOpenId}
           me={me}
           presence={presence}
           hasVoice={hasVoice}
@@ -1233,7 +1240,9 @@ export function ServerScreen({
         <SourceDoor value={door}>
           <AskAlone value={canTalk ? askAlone : null}>
             <ChannelPictures.Provider value={channelPictures}>
-              <FileHost>{screen}</FileHost>
+              <WaitingElsewhere.Provider value={elsewhere}>
+                <FileHost>{screen}</FileHost>
+              </WaitingElsewhere.Provider>
             </ChannelPictures.Provider>
           </AskAlone>
         </SourceDoor>

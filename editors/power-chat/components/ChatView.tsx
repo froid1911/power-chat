@@ -74,12 +74,12 @@ import {
   BellOffIcon,
   BoltIcon,
   CloseIcon,
-  MenuIcon,
   SearchIcon,
   ShieldIcon,
   UsersIcon,
 } from "./icons.js";
 import { ChannelJobs } from "./JobsButton.js";
+import { MenuButton } from "./MenuButton.js";
 import { OpenPicture } from "./MessageFiles.js";
 import { MessageItem, type MessageActions } from "./MessageItem.js";
 import { BotTaskRoom, PictureViewer } from "./parts.js";
@@ -807,15 +807,7 @@ export function ChatView({
     >
       <header className="@container relative h-14 shrink-0 border-b border-black/25">
         <div className="flex h-full items-center gap-3 px-4 @max-[640px]:gap-1.5! @max-[640px]:px-2! @max-[360px]:gap-0.5!">
-          {onOpenNav && (
-            <IconButton
-              label="Channels"
-              onClick={onOpenNav}
-              className="md:hidden!"
-            >
-              <MenuIcon size={22} />
-            </IconButton>
-          )}
+          {onOpenNav && <MenuButton onClick={onOpenNav} />}
           {/* On the smallest phones its name needs the room more. */}
           <span
             className={`text-[var(--pc-text-3)] ${channel.private ? "" : "@max-[360px]:hidden!"}`}
