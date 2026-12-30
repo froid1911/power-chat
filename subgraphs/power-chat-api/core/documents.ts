@@ -31,9 +31,16 @@ export function isMarkedDeleted(document: PHDocument | null): boolean {
   return about?.isDeleted === true;
 }
 
+/** The database's or the reactor's own trouble, in the words for a missing document. */
+const NO_ANSWER =
+  /\b(?:relation|table|column|schema|database) "[^"]*"(?: of relation "[^"]*")? does not exist|document model (?:module )?not found/i;
+
 /** Whether a read failed because there is no such document. */
 export function isNotThere(error: unknown): boolean {
-  return /not found|does not exist|no document/i.test(String(error));
+  const said = String(error);
+  return (
+    /not found|does not exist|no document/i.test(said) && !NO_ANSWER.test(said)
+  );
 }
 
 /** The same, and also when it was there and was deleted. */
