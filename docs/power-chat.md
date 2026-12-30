@@ -1378,7 +1378,7 @@ With the signature **HMAC**, a header (`X-Signature`, unless you name another) h
 
 **Mentions.** A name with an @ in a webhook's message notifies nobody unless that is switched on for the webhook. Until then, an invisible character behind the @ keeps `@everyone`, `@here` and members' names from counting.
 
-**When it is silent.** A webhook writes for the administrator who made it. If they leave, are banned or lose the role, it stops until another administrator takes it over. It also stops while it is paused, and when its channel is deleted. The last 50 deliveries are listed for up to 30 days, each with the reason if it wrote nothing. What was in a delivery is kept nowhere but in its message.
+**When it is silent.** A webhook writes for the administrator who made it. If they leave, are banned, lose the role or can no longer open the chat's drive, it stops until another administrator takes it over. It also stops while it is paused, and when its channel is deleted. The last 50 deliveries are listed for up to 30 days, each with the reason if it wrote nothing. What was in a delivery is kept nowhere but in its message.
 
 | Limit                                    | What the service is told                                                                   |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------ |

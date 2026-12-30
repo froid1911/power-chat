@@ -92,7 +92,7 @@ async function setUp() {
     now: () => world.now,
     chat: (id) => Promise.resolve(world.chats.get(id) ?? null),
     isGone: (id) => Promise.resolve(!world.chats.has(id)),
-    isKeptOut: (_id, userId) => Promise.resolve(world.keptOut.has(userId)),
+    isShutOut: (_id, userId) => Promise.resolve(world.keptOut.has(userId)),
     people: (_id, { members }) =>
       Promise.resolve(
         members.map(({ id, name }) => ({

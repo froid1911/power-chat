@@ -67,8 +67,8 @@ export type WebhookDeps = IntakeDeps & {
   db(): Promise<IRelationalDb<WebhooksDB>>;
   /** Whether a chat is certainly gone, and not only out of reach. */
   isGone(serverId: string): Promise<boolean>;
-  /** Whether a ban keeps someone out who may still be on the members. */
-  isKeptOut(serverId: string, userId: string): Promise<boolean>;
+  /** Whether someone can't use the chat, whatever its members say. */
+  isShutOut(serverId: string, userId: string): Promise<boolean>;
   /** Names that members had before and nobody has now. */
   formerNames(serverId: string, state: ServerState): Promise<string[]>;
   /** See {@link Intake.coming}. */
@@ -376,7 +376,7 @@ export class Webhooks extends Intake<WebhookRow> {
     if (
       !isMember(state, row.made_by) ||
       !can(state, row.made_by, "ADMINISTRATOR") ||
-      (await this.deps.isKeptOut(row.server_id, row.made_by))
+      (await this.deps.isShutOut(row.server_id, row.made_by))
     ) {
       return "MAKER_GONE";
     }

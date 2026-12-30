@@ -130,6 +130,8 @@ async function setUp(policy = "DOCUMENT_PERMISSIONS") {
       ["others", chatOf(`${channelId}-other`)],
     ]),
     banned: new Set<string>(),
+    /** Whom the chat's drive isn't open to, whatever their role says. */
+    withoutDrive: new Set<string>(),
     notified: vi.fn(),
   };
   const loadServer = (_read: unknown, id: string) => {
@@ -151,7 +153,8 @@ async function setUp(policy = "DOCUMENT_PERMISSIONS") {
   for (const [key, value] of Object.entries({
     authorizationService: {
       config: { policy, admins: [] },
-      canRead: () => Promise.resolve(true),
+      canRead: (_driveId: string, address?: string) =>
+        Promise.resolve(!world.withoutDrive.has(address ?? "")),
     },
     relationalDb: store,
     door: new Door(() =>
@@ -324,6 +327,17 @@ describe("who may do what with webhooks", () => {
     }
     // And what a banned administrator made is silent.
     expect((await world.send(id, "Hi")).status).toBe(403);
+  });
+
+  it("ends when the chat's drive is closed to its maker, until it is open again", async () => {
+    const world = await setUp();
+    const { id } = await world.make();
+    expect((await world.send(id, "One")).status).toBe(200);
+    // Still a member and an administrator, as far as the chat knows.
+    world.world.withoutDrive.add(ANN);
+    expect((await world.send(id, "Two")).status).toBe(403);
+    world.world.withoutDrive.clear();
+    expect((await world.send(id, "Three")).status).toBe(200);
   });
 
   it("shows every member the faces, and nobody a secret", async () => {

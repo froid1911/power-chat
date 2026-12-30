@@ -6,7 +6,6 @@ import type { Subgraph } from "@powerhousedao/reactor-api";
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { serverWriter } from "../../../processors/message-index/server-writer.js";
 import type { Access } from "../access/access.js";
-import { RENOWN_ADDRESS } from "../access/addresses.js";
 import type { Callers } from "../access/callers.js";
 import { withLock } from "../core/cache.js";
 import { isMarkedDeleted } from "../core/documents.js";
@@ -60,7 +59,7 @@ export type HookHostDeps = {
   >;
   readonly ownWriter: Pick<OwnWriter, "unasked">;
   readonly finding: Pick<Finding, "findMessage">;
-  readonly access: Pick<Access, "isOutOf" | "refusal">;
+  readonly access: Pick<Access, "isOutOf">;
   readonly names: Pick<Names, "namesBefore" | "withFormerNames">;
   readonly messages: Pick<MessageStore, "storeMessage">;
   readonly telling: Pick<Telling, "notifyOf">;
@@ -108,12 +107,8 @@ export class HookHost {
         }
       },
       isGone: (serverId) => this.deps.servers.isChatGone(serverId),
-      isKeptOut: async (serverId, userId) =>
-        (await this.deps.access.refusal(
-          serverId,
-          RENOWN_ADDRESS.test(userId) ? userId : undefined,
-          userId,
-        )) !== null,
+      isShutOut: (serverId, userId) =>
+        this.deps.access.isOutOf(serverId, userId),
       people: (serverId, state) =>
         this.deps.names.withFormerNames(serverId, state),
       formerNames: (serverId, state) =>
