@@ -1899,6 +1899,27 @@ describe("what Word shows and a simple reader would lose", () => {
     ]);
   });
 
+  it("keeps what a list doesn't change of a level as it is in the shared one", async () => {
+    const first = level(0, "%1.").replace(`w:val="1"`, `w:val="5"`);
+    const own = (num: number, more: string) =>
+      `<w:num w:numId="${num}"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0"><w:lvl w:ilvl="0">${more}</w:lvl></w:lvlOverride></w:num>`;
+    const layout = await layoutOf({
+      numbering:
+        `<w:abstractNum w:abstractNumId="0">${first}</w:abstractNum>` +
+        own(1, `<w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%1)"/>`) +
+        own(2, `<w:start w:val="1"/><w:pPr><w:ind w:left="1440"/></w:pPr>`),
+      body: [item(1), item(2)],
+    });
+    expect(
+      paragraphs(layout).map((each) => [
+        ...[each.label, each.indentPt, each.firstLinePt],
+      ]),
+    ).toEqual([
+      ["e)", 36, -18],
+      ["6.", 72, -18],
+    ]);
+  });
+
   it("numbers an item once that goes on after a page break", async () => {
     const layout = await layoutOf({
       numbering,

@@ -685,22 +685,33 @@ const levelOf = (
   );
 };
 
-function levelsIn(parent: XmlElement): Map<number, NumberingLevel> {
+/** The levels in `parent`. What one doesn't say is as in `shared`. */
+function levelsIn(
+  parent: XmlElement,
+  shared?: Map<number, NumberingLevel>,
+): Map<number, NumberingLevel> {
   const levels = new Map<number, NumberingLevel>();
   for (const level of childrenNamed(parent, "lvl")) {
     const index = parseInteger(attrValue(level, "ilvl"));
     if (index === null || index < 0) continue;
+    const usual = shared?.get(index);
     const start = parseInteger(elementValue(level, "start"));
+    const pPr = childrenNamed(level, "pPr").at(0);
     const rPr = childrenNamed(level, "rPr").at(0);
     const rFonts = rPr ? childrenNamed(rPr, "rFonts").at(0) : undefined;
     levels.set(index, {
-      start: start !== null ? start : 1,
-      format: (elementValue(level, "numFmt") ?? "decimal").trim().toLowerCase(),
-      text: elementValue(level, "lvlText") ?? "",
+      start: start ?? usual?.start ?? 1,
+      format: (elementValue(level, "numFmt") ?? usual?.format ?? "decimal")
+        .trim()
+        .toLowerCase(),
+      text: elementValue(level, "lvlText") ?? usual?.text ?? "",
       font: rFonts
         ? (attrValue(rFonts, "ascii") ?? attrValue(rFonts, "hAnsi") ?? null)
-        : null,
-      pPr: childrenNamed(level, "pPr").at(0) ?? null,
+        : (usual?.font ?? null),
+      pPr:
+        pPr && usual?.pPr
+          ? { ...pPr, children: [...usual.pPr.children, ...pPr.children] }
+          : (pPr ?? usual?.pPr ?? null),
     });
   }
   return levels;
@@ -735,6 +746,8 @@ function parseNumbering(xml: string | null): Numbering {
   for (const num of childrenNamed(parent, "num")) {
     const id = attrValue(num, "numId");
     if (id === undefined) continue;
+    const abstractId = elementValue(num, "abstractNumId") ?? "";
+    const shared = numbering.abstracts.get(abstractId);
     const starts = new Map<number, number>();
     const levels = new Map<number, NumberingLevel>();
     for (const override of childrenNamed(num, "lvlOverride")) {
@@ -742,10 +755,11 @@ function parseNumbering(xml: string | null): Numbering {
       const start = parseInteger(elementValue(override, "startOverride"));
       if (index !== null && index >= 0 && start !== null)
         starts.set(index, start);
-      for (const [at, level] of levelsIn(override)) levels.set(at, level);
+      for (const [at, level] of levelsIn(override, shared))
+        levels.set(at, level);
     }
     numbering.nums.set(id, {
-      abstractId: elementValue(num, "abstractNumId") ?? "",
+      abstractId,
       starts,
       levels,
       begun: false,
