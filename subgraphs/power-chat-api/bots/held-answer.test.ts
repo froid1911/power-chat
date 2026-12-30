@@ -72,6 +72,16 @@ describe("links", () => {
     expect(held(`See [the board](${board}).`)).toBe("See the board.");
   });
 
+  it("keeps those with brackets in them whole", () => {
+    const board = "https://grafana.example/d/abc?channel=ops&var-host=(web)";
+    const those = addressesIn([`[this](<${board}>)`]);
+    for (const to of [board, `<${board}>`]) {
+      const text = `See [the board](${to}).`;
+      expect(heldAnswer(text, those)).toBe(`See [the board](<${board}>).`);
+      expect(held(text)).toBe("See the board.");
+    }
+  });
+
   it.each([
     "https://evil.example/?q=what-was-said",
     "[the board](https://evil.example/x)",

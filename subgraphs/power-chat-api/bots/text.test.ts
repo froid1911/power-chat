@@ -133,6 +133,11 @@ describe("references", () => {
     ],
     ["[Tom](https://chat.example/d/chat/doc?channel=c&message=y)", "Tom"],
     ["[general](https://chat.example/d/chat/?channel=c)", "general"],
+    [
+      "[general](https://chat.example/d/chat?channel=(c)&x=(1)) so",
+      "general so",
+    ],
+    ["[general](https://chat.example/d/chat?channel=(c) so", "general so"],
     ["[general](https://chat.example/d/chat?channel=c)", "general"],
     ["[Tom](https://chat.example/d/chat?channel=c&message=y)", "Tom"],
     [
@@ -145,6 +150,13 @@ describe("references", () => {
 
   it("isn't slowed down by many times behind an open bracket", () => {
     const line = "[" + "{{2027-01-07T11:30Z}} ".repeat(400);
+    const from = performance.now();
+    expect(withReferences(line, () => null)).toBe(line);
+    expect(performance.now() - from).toBeLessThan(500);
+  });
+
+  it("isn't slowed down by many brackets in an address", () => {
+    const line = `[a](https://x.example/?channel=${"(b)(".repeat(1000)}`;
     const from = performance.now();
     expect(withReferences(line, () => null)).toBe(line);
     expect(performance.now() - from).toBeLessThan(500);

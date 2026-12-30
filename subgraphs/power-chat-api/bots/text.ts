@@ -93,8 +93,10 @@ const ONLY_ID = /^\s*(?:message:?\s*)?m\d+\s*$/i;
 const HOUR = new RegExp(
   String.raw`,?[ ]?(?:at )?(?:\b\d{1,2}:\d{2}(?: (?:UTC|GMT|\([\w/+-]+\)))?(?: ${MARK})?|${MARK})$`,
 );
+/** An address may have brackets of its own: "…&host=(web)". */
+const IN_LINK = String.raw`(?:\([^()>\s]*\)|[^)>\s])*`;
 const CHAT_LINK = new RegExp(
-  String.raw`${LABEL}\(\s*<?\s*([^)>\s]*\?(?:[^)>\s]*&)?(?:channel|dm)=[^)>\s]*)\s*>?[^)\n]*\)`,
+  String.raw`${LABEL}\(\s*<?\s*(${IN_LINK}\?(?:${IN_LINK}&)?(?:channel|dm)=${IN_LINK})\s*>?[^)\n]*\)`,
   "g",
 );
 
