@@ -13,6 +13,7 @@ import { peopleAmong } from "../lib/bots.js";
 import { type ServerState, shortId } from "../lib/server.js";
 import { botFolds, useBotFolding } from "../lib/bot-fold.js";
 import { useWide } from "../lib/wide.js";
+import { InstallField } from "./InstallApp.js";
 import { MemberChecklist } from "./MemberChecklist.js";
 import { ChannelPictureField } from "./ChannelPictureField.js";
 import { LockIcon, PowerChatMark } from "./icons.js";
@@ -84,6 +85,7 @@ export function ProfileDialog({
   initialName,
   initialColor,
   firstRun,
+  signedIn = false,
   checkName,
   error,
   onSave,
@@ -94,6 +96,8 @@ export function ProfileDialog({
   initialName: string;
   initialColor: string;
   firstRun: boolean;
+  /** A guest isn't offered to install the app. */
+  signedIn?: boolean;
   userId?: string;
   /** Where a signed-in person without a name at Renown can set one. */
   renownUrl?: string | null;
@@ -165,6 +169,7 @@ export function ProfileDialog({
           <>
             <ClockField value={times} onChange={setTimes} />
             <MessageFields />
+            {signedIn && <InstallField />}
           </>
         )}
         {renownUrl && (
@@ -321,6 +326,7 @@ export function RenownProfileDialog({
       </p>
       <ClockField value={times} onChange={clock.set} />
       <MessageFields />
+      <InstallField />
       <div className="mt-6 flex items-center justify-between gap-2">
         {editUrl ? (
           <RenownLink url={editUrl}>Edit at Renown</RenownLink>

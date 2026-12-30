@@ -108,6 +108,7 @@ import {
 } from "./parts.js";
 import { FileHost } from "./FileHost.js";
 import { ForwardDialog } from "./ForwardDialog.js";
+import { InstallAsk, useAppHere } from "./InstallApp.js";
 import { MemberList } from "./MemberList.js";
 import { NotificationAsk } from "./NotificationAsk.js";
 import { SearchPanel } from "./SearchPanel.js";
@@ -191,6 +192,7 @@ export function ServerScreen({
   const drivePath = drivePathOf(window.location.pathname);
   usePushRenewal(api, serverId, address, pushDrive, drivePath);
   const { here: pushHere } = usePushHere(api, serverId, address);
+  useAppHere(pushHere === "on");
   const { toasts, toast } = useToasts();
   const [lastPageMs, setLastPageMs] = useState<number | null>(null);
 
@@ -959,6 +961,7 @@ export function ServerScreen({
                   alone={state.members.length < 2}
                   settings={pushSettings}
                   onChange={changePushSettings}
+                  otherwise={<InstallAsk />}
                 />
               )
             }
@@ -1199,6 +1202,7 @@ export function ServerScreen({
       {profileOpen && !profile?.fromRenown && (
         <ProfileDialog
           firstRun={false}
+          signedIn={!!address}
           userId={me.id}
           renownUrl={me.signedIn && checksIdentity ? editUrl : null}
           initialName={me.name}

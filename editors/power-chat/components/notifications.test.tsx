@@ -107,7 +107,11 @@ const setUp = () => {
   return {
     ...{ api, turnOn },
     hidden: () => pushDevice.fromPage(shared.api, serverId, ME)?.hideText,
-    ask: () => show(NotificationAsk, { alone: false, settings: start }),
+    ask: (more: object = {}) =>
+      show(NotificationAsk, {
+        ...{ alone: false, settings: start, otherwise: <i id="other" /> },
+        ...more,
+      }),
     dialog: (known: PushSettings | null = start) =>
       show(NotificationSettings, {
         ...{ channel: null, hasVoice: false, onClose: () => undefined },
@@ -123,6 +127,28 @@ beforeEach(() => {
 });
 
 describe("the bar that asks", () => {
+  it("leaves its place to another only where it has nothing to ask", async () => {
+    const me = setUp();
+    const { bar, button, now, end } = me.ask();
+    const other = () => now().some(({ props }) => props.id === "other");
+    expect([!!bar(), other()]).toEqual([true, false]);
+    button("All messages").onClick();
+    await settled();
+    (bar()!.onClose as () => void)();
+    // Not in the same visit either.
+    expect([!!bar(), other()]).toEqual([false, false]);
+    end();
+    const elsewhere = setUp().ask({ alone: true });
+    expect(elsewhere.bar()).toBeUndefined();
+    expect(elsewhere.find(({ props }) => props.id === "other")).toBeDefined();
+  });
+
+  it("shows no other while it doesn't know yet whether to ask", () => {
+    const { bar, find } = setUp().ask({ settings: null });
+    expect(bar()).toBeUndefined();
+    expect(find(({ props }) => props.id === "other")).toBeUndefined();
+  });
+
   it("says that they are on only as long as they are", async () => {
     const me = setUp();
     const { bar, button, change } = me.ask();

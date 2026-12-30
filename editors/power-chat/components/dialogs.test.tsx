@@ -29,7 +29,7 @@ vi.mock("../lib/back.js", () => ({
   useBackInHand: () => undefined,
 }));
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-vi.stubGlobal("document", { activeElement: null });
+vi.stubGlobal("document", { activeElement: null, querySelector: () => null });
 const page = new EventTarget();
 vi.stubGlobal("window", page);
 

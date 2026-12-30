@@ -4,6 +4,7 @@
  * a click here.
  */
 import {
+  type ComponentType,
   type ReactNode,
   useEffect,
   useLayoutEffect,
@@ -86,6 +87,7 @@ export function NotificationAsk({
   alone,
   settings,
   onChange,
+  otherwise = null,
 }: {
   api: ChatApi;
   serverId: string;
@@ -96,6 +98,8 @@ export function NotificationAsk({
   /** What they chose; null until it was asked for. */
   settings: PushSettings | null;
   onChange: (settings: PushSettings) => void;
+  /** What may show instead, in a visit in which there is nothing to ask. */
+  otherwise?: ReactNode;
 }) {
   const { here } = usePushHere(api, serverId, address);
   const key = `${api.graphqlBase}|${serverId}|${address}`;
@@ -149,6 +153,7 @@ export function NotificationAsk({
     pushAsk.forget(address, serverId, "blocked");
   }, [address, serverId, here]);
 
+  if (!asked && !isNew) return otherwise;
   if (!settings || !asked || closed) return null;
   // Settled elsewhere meanwhile, such as in the bell's dialog.
   if (settings.level === "NOTHING" || settings.mutedUntil) return null;
@@ -283,16 +288,20 @@ export function NotificationAsk({
 export const OPEN_ONLY =
   "Until it can, they come only while Power Chat is open in a tab of this browser, also behind others.";
 
-const OUTLINED = "border border-white/15 text-[var(--pc-text)]!";
+export const OUTLINED = "border border-white/15 text-[var(--pc-text)]!";
 
 /** Under the channel's header, where it covers nothing. */
-function Bar({
+export function Bar({
+  label = "Notifications",
+  icon: Icon = BellIcon,
   title,
   text,
   closing,
   onClose,
   children,
 }: {
+  label?: string;
+  icon?: ComponentType<{ size?: number; className?: string }>;
   title: string;
   text: string;
   /** What closing it means. */
@@ -315,10 +324,10 @@ function Bar({
   return (
     <section
       ref={ref}
-      aria-label="Notifications"
+      aria-label={label}
       className="flex shrink-0 items-start gap-3 border-b border-black/25 bg-[var(--pc-raised)] py-3 pl-4 pr-2"
     >
-      <BellIcon size={20} className="mt-0.5 shrink-0 text-[var(--pc-amber)]" />
+      <Icon size={20} className="mt-0.5 shrink-0 text-[var(--pc-amber)]" />
       <div className="min-w-0 flex-1">
         <h2 className="text-[15px] font-semibold">{title}</h2>
         <p className="text-[13.5px] leading-5 text-[var(--pc-text-2)]">

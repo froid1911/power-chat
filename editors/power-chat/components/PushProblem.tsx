@@ -95,7 +95,11 @@ function CopyAddress({ address }: { address: string }) {
 }
 
 /** What to do about it, and where. */
-export function PushSteps({ advice }: { advice: PushAdvice }) {
+export function PushSteps({
+  advice,
+}: {
+  advice: Pick<PushAdvice, "steps" | "address" | "note">;
+}) {
   return (
     <>
       {advice.steps.length > 0 && (
