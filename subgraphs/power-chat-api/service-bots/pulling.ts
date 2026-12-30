@@ -140,9 +140,17 @@ export class Pulling {
       ...waiting.filter(isLent).map((one) => Date.parse(one.lent_until!)),
     );
     const good: string[] = [];
+    let failed: { error: unknown } | undefined;
     for (const delivery of waiting) {
       if (isLent(delivery)) continue;
-      const why = await this.parts.whyNot(row, delivery, state);
+      let why: string | null;
+      try {
+        why = await this.parts.whyNot(row, delivery, state);
+      } catch (error) {
+        // It stays for the next request, and holds up no others.
+        failed = { error };
+        continue;
+      }
       if (why !== null) await this.parts.end(row, delivery, why);
       else if (good.push(delivery.id) === MOST_TAKEN) break;
     }
@@ -168,6 +176,10 @@ export class Pulling {
         return [];
       });
     for (const { body } of others) lent.push({ lease, lentUntil: until, body });
+    if (failed) {
+      if (lent.length === 0) throw failed.error;
+      this.deps.warn(`an order can't be read: ${reasonOf(failed.error)}`);
+    }
     return { lent, freeAt };
   }
 

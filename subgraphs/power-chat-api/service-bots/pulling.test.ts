@@ -511,6 +511,28 @@ it("is over in time in a chat that can't be read, and holds up no other", async 
   expect(world.to.bodies()).toHaveLength(2);
 });
 
+it("holds up no other order when its message can't be read", async () => {
+  const world = await withKey();
+  const { id } = await world.order("one");
+  await world.order("two", { as: BOB });
+  const { deps } = world.current.api.outgoing as unknown as {
+    deps: OutgoingDeps;
+  };
+  const find = deps.find.bind(deps);
+  const broken = vi
+    .spyOn(deps, "find")
+    .mockImplementation((one) =>
+      one === id ? Promise.reject(new Error("can't be read")) : find(one),
+    );
+  const lent = await world.take();
+  expect(lent.map(({ body }) => body.text)).toEqual(["two"]);
+  await world.ack(lent);
+  // With nothing to hand out, its program hears that something is wrong.
+  expect(await world.call(TAKE, { wait: 0 })).toMatchObject({ status: 503 });
+  broken.mockRestore();
+  expect((await world.take()).map(({ body }) => body.text)).toEqual(["one"]);
+});
+
 it("tries only five of one service in a round, so that others go on", async () => {
   const world = await withKey({ via: "PUSH" });
   const { id: other } = await world.make({
