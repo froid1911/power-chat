@@ -264,6 +264,15 @@ describe("a task", () => {
     expect(ai.told[1]).toMatch(/^Noted\. .*step 1 of 3/);
   });
 
+  it("says where a note that was too long ends", async () => {
+    const text = `${"a ".repeat(400)}so far\n\n${"b ".repeat(700)}`;
+    const w = await begun([START_TASK, ["note", { text }], "Done"]);
+    await w.bots.settled();
+    const [note] = await w.entries("NOTE");
+    expect(note.text).toMatch(/so far$/);
+    expect(w.ai.told[1]).toMatch(/up to "[a ]+so far", so write all/);
+  });
+
   it("stores files at once, serves them, and sends them along", async () => {
     const wait = gate();
     const w = await begun([
@@ -339,7 +348,7 @@ describe("a task", () => {
     );
     expect(at).toEqual([3, 5]);
     expect(told[3]).toContain("step 1 of 3");
-    expect(told[5]).toMatch(/^Only its first 2000 characters/);
+    expect(told[5]).toMatch(/^It was too long\. Only its beginning is there/);
     const [note] = await w.entries("NOTE");
     expect(note.text).toMatch(/x…?$/);
   });

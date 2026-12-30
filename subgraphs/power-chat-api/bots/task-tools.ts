@@ -120,12 +120,11 @@ export const taskTools = (hand: TaskHand): BotTool[] => [
       const text = textIn(args, "text");
       if (!text) throw new Error("Write something into the note");
       const isCut = text.length > MOST_NOTE;
-      const answer = await hand.note(
-        isCut ? beginningOf(text, MOST_NOTE) : text,
-      );
+      const kept = isCut ? beginningOf(text, MOST_NOTE) : text;
+      const answer = await hand.note(kept);
       return isCut && !answer.ends
         ? {
-            text: `Only its first ${MOST_NOTE} characters, so write the rest into another one. ${answer.text}`,
+            text: `It was too long. Only its beginning is there, up to ${JSON.stringify(kept.slice(-60))}, so write all that comes after that into another one. ${answer.text}`,
           }
         : answer;
     },
