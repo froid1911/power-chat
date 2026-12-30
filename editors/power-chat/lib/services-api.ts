@@ -5,13 +5,13 @@
  */
 import {
   type ChatApi,
-  ChatApiError,
   DELIVERY,
   isUnknownThere,
   type WebhookDelivery,
   type WebhookStanding,
 } from "./api.js";
 import type { Directory } from "./bot-directory.js";
+import { isRefusal } from "./retry.js";
 
 /** Who may have a message sent by one: its owner, some people, or all. */
 export type OutgoingWho = "OWNER" | "CHOSEN" | "EVERYONE";
@@ -199,10 +199,6 @@ const ON_BOT: [string, string] = ["PowerChatListedBot", "turnedPrivateIds"];
 const COMPUTER_ON_BOT: [string, string] = ["PowerChatListedBot", "onComputer"];
 const ON_LISTED: [string, string] = ["PowerChatOutgoingHere", "purpose"];
 
-/** The server answered, and said no. */
-const isRefused = (error: unknown): boolean =>
-  error instanceof ChatApiError && error.code !== "UNREACHABLE";
-
 export class ServicesApi {
   constructor(private readonly chat: ChatApi) {}
 
@@ -300,7 +296,7 @@ export class ServicesApi {
     try {
       return await this.hereAtOnce(serverId, channelIds);
     } catch (error) {
-      if (channelIds.length === 1 || !isRefused(error)) throw error;
+      if (channelIds.length === 1 || !isRefusal(error)) throw error;
       const each = await Promise.allSettled(
         channelIds.map((id) => this.hereAtOnce(serverId, [id])),
       );
@@ -308,7 +304,7 @@ export class ServicesApi {
         each.flatMap((one) => {
           if (one.status === "fulfilled") return [...one.value];
           // Not an answer: what was known counts until one comes.
-          if (!isRefused(one.reason)) throw one.reason;
+          if (!isRefusal(one.reason)) throw one.reason;
           return [];
         }),
       );

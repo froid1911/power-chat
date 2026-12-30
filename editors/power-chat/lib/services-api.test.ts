@@ -63,6 +63,26 @@ it("doesn't say that nobody listens in a channel it couldn't ask about", async (
   ).rejects.toMatchObject({ code: "UNREACHABLE" });
 });
 
+it("doesn't take a fault of the server for a channel that is closed", async () => {
+  const failed = Response.json({
+    errors: [
+      { message: "Oops", extensions: { code: "INTERNAL_SERVER_ERROR" } },
+    ],
+  });
+  const fails = () => Promise.resolve(failed.clone());
+  vi.stubGlobal("fetch", fails);
+  const ask = () => api.services.hereIn("s1", ["general", "plans"]);
+  await expect(ask()).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+  // Nor where one is closed, and only the question for the other one fails.
+  serve("plans");
+  const { fetch } = globalThis;
+  vi.stubGlobal("fetch", (url: string, init: { body: string }) => {
+    const { c0, c1 } = (JSON.parse(init.body) as Asked).variables;
+    return c0 === "general" && !c1 ? fails() : fetch(url, init);
+  });
+  await expect(ask()).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+});
+
 it("isn't taken for a refusal that nobody answers", async () => {
   const api = new ChatApi("https://away.example/graphql", "0xme");
   const fetch = vi.fn(() => Promise.reject(new Error("offline")));
