@@ -675,6 +675,26 @@ describe("a ban", () => {
     expect(await api.barred("direct", DAN)).toBe("FORBIDDEN");
   });
 
+  it("closes the documents of all their conversations, however many", async () => {
+    const world = await setUp();
+    const ids = Array.from({ length: 201 }, (_, i) => `talk-${i}`);
+    for (const id of ids) {
+      await world.addTalk(
+        id,
+        talk("GROUP", [
+          [BOB, "Bob"],
+          [CLEO, "Cleo"],
+        ]),
+      );
+      for (const who of [BOB, CLEO]) world.listOf(id).set(who, "READ");
+    }
+    await ban(world);
+    const isOpenTo = (who: string) =>
+      ids.filter((id) => world.listOf(id).has(who));
+    expect(isOpenTo(CLEO)).toEqual([]);
+    expect(isOpenTo(BOB)).toEqual(ids);
+  });
+
   it("ends their live lines, with one last word to each", async () => {
     const world = await setUp();
     const { api, as } = world;

@@ -80,9 +80,9 @@ export class Standing {
     void this.deps.voice.checkVoice();
   }
 
-  /** The conversations someone is in; none before the first chat. */
+  /** All conversations someone is in; none before the first chat. */
   private theirs(userId: string) {
-    return conversationsOf(this.deps.tables.index(), userId).catch(
+    return conversationsOf(this.deps.tables.index(), userId, Infinity).catch(
       (error: unknown) => {
         if (isMissingTable(error)) return [];
         throw error;

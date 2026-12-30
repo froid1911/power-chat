@@ -329,10 +329,11 @@ export type Listed = {
 /** At most this many are listed, the latest ones. */
 const MOST_LISTED = 200;
 
-/** All conversations someone is in, the latest first. */
+/** The conversations someone is in, the latest first. */
 export async function conversationsOf(
   index: IRelationalQueryBuilder<DB>,
   userId: string,
+  most = MOST_LISTED,
 ): Promise<Listed[]> {
   const mine = await index
     .selectFrom("participants")
@@ -386,7 +387,7 @@ export async function conversationsOf(
         a.lastMessageAt ?? a.createdAt,
       ),
     )
-    .slice(0, MOST_LISTED);
+    .slice(0, most);
 }
 
 /** The direct conversation of two people, if they have one. */
