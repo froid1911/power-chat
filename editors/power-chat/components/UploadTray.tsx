@@ -29,8 +29,12 @@ export function leftIn(seconds: number): string {
   return `about ${minutes} minute${minutes === 1 ? "" : "s"} left`;
 }
 
-function making({ chosen, progress, doing, left }: PendingUpload): string {
-  if (doing === "waits") return "Waits for the other video";
+function making(item: PendingUpload): string {
+  const { chosen, progress, doing, left } = item;
+  if (doing === "waits")
+    return isVideo(item.type)
+      ? "Waits for the other video"
+      : "Waits for its turn";
   const part = progress > 0 ? `, ${percent(progress)}` : "";
   if (doing === "looks") return `Trying how small it gets${part}`;
   const what = chosen === "original" ? "Getting it ready" : "Making it smaller";

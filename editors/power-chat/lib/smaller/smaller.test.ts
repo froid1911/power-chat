@@ -219,6 +219,34 @@ describe("the page", () => {
     expect(three.onProgress).not.toHaveBeenCalledWith(waits);
   });
 
+  it("says no longer that it waits once it is its turn, unless it was stopped", async () => {
+    const open: Array<() => void> = [];
+    const { start } = workers((_, say) =>
+      open.push(() => say({ id: 0, outcome: READY })),
+    );
+    const make = createMaker(load, start);
+    const picture = job(fileOf("a.jpg", "image/jpeg"));
+    const stop = new AbortController();
+    const [two, three] = [options(), options(stop.signal)];
+    const first = make(picture, options());
+    const second = make(picture, two);
+    const third = make(picture, three);
+    third.catch(() => undefined);
+    await later();
+    const waits = { part: 0, doing: "waits" };
+    expect(two.onProgress.mock.calls).toEqual([[waits]]);
+    stop.abort();
+    open[0]();
+    await first;
+    await later();
+    expect(two.onProgress.mock.calls).toEqual([[waits], [{ part: 0 }]]);
+    open[1]();
+    await second;
+    await expect(third).rejects.toThrow();
+    // Its file may be in the tray again by then, in another size.
+    expect(three.onProgress.mock.calls).toEqual([[waits]]);
+  });
+
   it("asks when this part of the app can't be loaded", async () => {
     const make = createMaker(
       () => Promise.reject(new Error("offline")),
@@ -322,6 +350,9 @@ describe("before it is sent", () => {
       "Smallest, 480p",
     );
     expect(making({ doing: "waits" })).toContain("Waits for the other video");
+    const picture = making({ doing: "waits", type: "image/jpeg" });
+    expect(picture).toContain("Waits for its turn");
+    expect(picture).not.toContain("video");
   });
 
   it("says what was lowered, and how large the other sizes get", () => {

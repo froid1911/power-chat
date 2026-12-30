@@ -127,10 +127,13 @@ export function createMaker(
     const isVideo =
       type.startsWith("video/") || /\.(mp4|m4v|mov|webm|mkv)$/i.test(name);
     const lane = isVideo ? "video" : "picture";
-    if (lanes.has(lane)) options.onProgress({ part: 0, doing: "waits" });
-    const turn = (lanes.get(lane) ?? Promise.resolve()).then(() =>
-      make(job, options),
-    );
+    const before = lanes.get(lane);
+    if (before) options.onProgress({ part: 0, doing: "waits" });
+    const turn = (before ?? Promise.resolve()).then(() => {
+      // A picture says nothing by itself until it is ready.
+      if (before && !options.signal.aborted) options.onProgress({ part: 0 });
+      return make(job, options);
+    });
     const ended = turn
       .catch(() => undefined)
       .then(() => {
