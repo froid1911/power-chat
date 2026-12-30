@@ -115,7 +115,8 @@ function startIn(bytes: Uint8Array, from: number, to: number): number {
       bytes[at + 2] === 8 &&
       bytes[at + 3] < 32 &&
       [0, 2, 4].includes(bytes[at + 8]) &&
-      (bytes[at + 9] < 14 || bytes[at + 9] === 255)
+      // The system it was made on. A Mac writes 19, which no standard names.
+      (bytes[at + 9] < 14 || [19, 255].includes(bytes[at + 9]))
     )
       return at;
   }

@@ -179,6 +179,16 @@ describe("a gzip of several, one after the other", () => {
     await expect(take("server.log", 1000)).rejects.toThrow(/too much/);
   });
 
+  it.each([3, 19])("opens on every system, made on %i", async (system) => {
+    const parts = ["Monday\n", "Tuesday\n"].map((part) => {
+      const packed = gzipSync(part);
+      packed[9] = system;
+      return packed;
+    });
+    const { take } = await openArchive(own(Buffer.concat(parts)), "log.gz");
+    expect(text(await take("log", MB))).toBe("Monday\nTuesday\n");
+  });
+
   it("can be a tar", async () => {
     const tar = makeTar({ "a.txt": "A", "b.txt": "B".repeat(3000) });
     const { list, take } = await openArchive(
