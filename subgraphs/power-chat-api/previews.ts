@@ -571,7 +571,18 @@ export class Previews {
     waitMs: number,
   ): Promise<Map<string, Looked>> {
     const links = [...written.keys()];
-    await this.remember(links.filter((link) => !this.known.has(link)));
+    const unknown: string[] = [];
+    for (const link of links) {
+      const known = this.known.get(link);
+      if (!known) {
+        unknown.push(link);
+        continue;
+      }
+      // To the end: what is asked for now isn't what makes room.
+      this.known.delete(link);
+      this.known.set(link, known);
+    }
+    await this.remember(unknown);
     const jobs = [...written].flatMap(([link, author]) => {
       const known = this.known.get(link);
       if (known && this.now() - known.checkedAt < FRESH_MS) return [];

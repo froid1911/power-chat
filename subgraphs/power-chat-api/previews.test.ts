@@ -500,6 +500,23 @@ describe("what is known", () => {
     expect(looked).toHaveBeenCalledTimes(2);
   });
 
+  it("stays known while it is asked for, however much else is", async () => {
+    const { looked, start } = await setUp(
+      (link) => Promise.resolve(made(link)),
+      3000,
+      3000,
+    );
+    const previews = start();
+    const many = Array.from({ length: 2000 }, (_, i) => `link-${i}`);
+    await previews.of(anns(...many), 50_000);
+    await start().of(anns("new"), 1000);
+    expect(looked).toHaveBeenCalledTimes(2001);
+    // One from memory that is the oldest there, and one from the table.
+    const found = await previews.of(anns("link-0", "new"), 1000);
+    expect(found.get("link-0")?.found).toEqual(page("link-0"));
+    expect(looked).toHaveBeenCalledTimes(2001);
+  });
+
   it("has a limit per hour", async () => {
     const { looked, start } = await setUp(
       (link) => Promise.resolve(made(link)),
