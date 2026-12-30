@@ -59,7 +59,23 @@ describe("the line to a computer", () => {
     expect(await response.text()).toBe("abc");
     expect(line.isIdle).toBe(true);
     // Sent again as its answer got lost: nothing comes of it.
-    expect(line.answer(order.id, piece(2, { done: true }))).toBe(false);
+    expect(line.answer(order.id, piece(2, { done: true }))).toBe(true);
+  });
+
+  it("doesn't stop a computer that sends its last piece again", async () => {
+    const { line, ask, call, pass } = setUp();
+    const answer = ask();
+    const [{ id }] = (await call()) ?? [];
+    const last = piece(0, { text: "a", done: true });
+    line.answer(id, last);
+    expect(await (await answer).text()).toBe("a");
+    expect(idsIn(await call(id))).toEqual([]);
+    expect(line.answer(id, last)).toBe(true);
+    // Only the last piece, and not for ever.
+    expect(line.answer(id, piece(0, { text: "a" }))).toBe(false);
+    pass(5 * 60_000);
+    expect(idsIn(await call(id))).toEqual([`STOP ${id}`]);
+    expect(line.answer(id, last)).toBe(false);
   });
 
   it("gives four at once, and refuses the twenty-first that waits", async () => {

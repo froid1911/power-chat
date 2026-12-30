@@ -30,6 +30,8 @@ const MOST_WAITING = 20;
 /** In one answer to a call; the next one comes at once. */
 const MOST_BYTES = 16 * 1024 * 1024;
 const STOP_AGAIN_MS = 10_000;
+/** Longer than a computer sends its last piece again. */
+const WHOLE_MS = 5 * 60_000;
 
 export class Line {
   offers: Offer[] = [];
@@ -42,6 +44,8 @@ export class Line {
   private readonly handed = new Map<string, Ask>();
   private readonly stops = new Set<string>();
   private readonly told = new Map<string, number>();
+  /** Answers that arrived to the end. The computer may not have heard so. */
+  private readonly whole = new Map<string, number>();
   private isGone = false;
 
   constructor(
@@ -89,7 +93,8 @@ export class Line {
     const at = this.waiting.indexOf(ask);
     if (at >= 0) this.waiting.splice(at, 1);
     this.handed.delete(ask.id);
-    if (ask.handed > 0 && !byComputer) this.stops.add(ask.id);
+    if (byComputer) this.whole.set(ask.id, this.now());
+    else if (ask.handed > 0) this.stops.add(ask.id);
     this.wake();
   }
 
@@ -140,8 +145,12 @@ export class Line {
     for (const [id, at] of this.told) {
       if (now - at >= STOP_AGAIN_MS) this.told.delete(id);
     }
+    for (const [id, at] of this.whole) {
+      if (now - at >= WHOLE_MS) this.whole.delete(id);
+    }
     for (const id of its) {
-      const isKnown = this.handed.has(id) || this.told.has(id);
+      const isKnown =
+        this.handed.has(id) || this.told.has(id) || this.whole.has(id);
       if (!isKnown && !this.waiting.some((ask) => ask.id === id)) {
         this.stops.add(id);
       }
@@ -179,8 +188,9 @@ export class Line {
   /** False: nobody waits for it any more. */
   answer(id: string, piece: Piece): boolean {
     const ask = this.handed.get(id);
-    ask?.take(piece);
-    return ask !== undefined && (!ask.over || piece.done);
+    if (!ask) return piece.done && this.whole.has(id);
+    ask.take(piece);
+    return !ask.over || piece.done;
   }
 
   // ── as time goes by ─────────────────────────────────────────────────────
