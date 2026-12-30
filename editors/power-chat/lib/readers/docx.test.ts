@@ -1997,6 +1997,10 @@ describe("what Word shows and a simple reader would lose", () => {
       ],
     });
     expect(said(layout)).toEqual(["^14_6C", "{x=1; y=2"]);
+    const lined = await layoutOf({
+      body: `<w:p><m:oMath><m:eqArr><m:e>${r("x&amp;=1&amp;")}${r("&amp;a")}</m:e><m:e>${r("y&amp;=2")}</m:e></m:eqArr>${r("&amp;")}</m:oMath></w:p>`,
+    });
+    expect(said(lined)).toEqual(["x=1 a; y=2&"]);
   });
 
   it("reads fractions in fractions without end only once", async () => {

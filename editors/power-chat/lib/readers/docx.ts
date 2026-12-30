@@ -1219,7 +1219,14 @@ function readFormula(
     case "eqArr":
       childrenNamed(element, "e").forEach((each, i) => {
         if (i > 0) say("; ", position);
-        readFormula(each, position, say);
+        // Each "&" only lines the equations up: one marks the place, the next leaves room.
+        let marks = 0;
+        readFormula(each, position, (text, at) =>
+          say(
+            text.replace(/&/g, () => (++marks % 2 === 1 ? "" : " ")),
+            at,
+          ),
+        );
       });
       return;
     default:
