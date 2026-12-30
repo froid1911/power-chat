@@ -64,12 +64,14 @@ export function MessageToolbar({
     <div
       role="toolbar"
       aria-label="Message actions"
-      // Never `hidden`: Tab takes the focus off one thing before it is on the
-      // next, and a browser skips what isn't displayed at that moment.
+      // Displayed even unseen: Tab takes the focus off one thing before it is
+      // on the next, and a browser skips what isn't displayed at that moment.
+      // Only a button clicked with the mouse is hidden once the mouse is gone:
+      // that takes the focus off it, or Space and Enter would press it unseen.
       className={`absolute -top-6 right-4 z-10 flex items-center rounded-md border border-[var(--pc-line)] bg-[var(--pc-side)] p-0.5 shadow-lg ${
         pinned
           ? ""
-          : "pointer-events-none opacity-0 group-hover:pointer-events-auto! group-hover:opacity-100! group-has-[:focus-visible]:pointer-events-auto! group-has-[:focus-visible]:opacity-100!"
+          : "pointer-events-none opacity-0 group-hover:pointer-events-auto! group-hover:opacity-100! group-has-[:focus-visible]:pointer-events-auto! group-has-[:focus-visible]:opacity-100! group-[:not(:hover)]:has-[:focus:not(:focus-visible)]:hidden!"
       }`}
     >
       {time && (

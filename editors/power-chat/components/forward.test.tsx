@@ -152,6 +152,10 @@ describe("Forward in message menu and hover toolbar", () => {
     for (const when of ["group-hover", "group-has-[:focus-visible]"])
       for (const what of ["opacity-100!", "pointer-events-auto!"])
         expect(bar).toContain(`${when}:${what}`);
+    // A button clicked with the mouse loses the focus once the mouse is gone.
+    expect(bar).toContain(
+      "group-[:not(:hover)]:has-[:focus:not(:focus-visible)]:hidden!",
+    );
   });
 
   it("shows Forward in MessageToolbar when onForward is provided and hides it otherwise", () => {
