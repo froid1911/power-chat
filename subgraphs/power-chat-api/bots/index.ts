@@ -899,7 +899,9 @@ export class Bots {
       authorName: name,
       authorColor: color,
       content: before
-        ? `${who} lets me read the older messages here now, too.`
+        ? since === null
+          ? `${who} lets me read the older messages here now, too.`
+          : `${who} lets me read only what is written here from now on.`
         : [
             `${who} added me to this group. Mention me with @ and my name, or reply to me, and I answer.`,
             `For that I read what is written here ${since === null ? "and everything from before" : "from now on"}. To answer, it goes to ${textsGoTo(row, nameOf(by.state, row.owner) || row.owner_name) ?? "the company whose AI I use"}. I use it only here.`,

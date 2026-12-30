@@ -64,6 +64,14 @@ describe("putting a bot into a group", () => {
     ]);
   });
 
+  it("says so when it may read only what is new again", async () => {
+    const { bots, by, id, group, posts } = await inGroup(true);
+    await bots.setChannel(by("ann"), id, group, "MENTIONED", false);
+    expect(posts.map(({ content }) => content)).toEqual([
+      "Ann lets me read only what is written here from now on.",
+    ]);
+  });
+
   it("isn't for an administrator who isn't in the group", async () => {
     const all = await standIn();
     const id = await all.make();
