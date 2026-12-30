@@ -1831,11 +1831,12 @@ export function createVoice({
         throw new Error("Still sending");
     },
     talkWhileHeld(e: KeyboardEvent) {
+      // The held key repeats, and each time the browser would scroll.
+      if (releaseSpace && e.code === "Space") return e.preventDefault();
       const { muted, deafened } = settings.get();
       if (
         !options.get().space ||
         testing ||
-        releaseSpace ||
         !muted ||
         deafened ||
         state.phase !== "connected" ||

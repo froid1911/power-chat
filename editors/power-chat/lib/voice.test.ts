@@ -1746,25 +1746,32 @@ describe("call settings", () => {
     vi.stubGlobal("window", win);
     const { voice, options, settings, target } = setUp();
     await voice.join(target());
-    const key = (tag: string, extra = {}) =>
+    /** Whether the browser is kept from scrolling. */
+    const key = (tag: string, extra = {}) => {
+      const preventDefault = vi.fn();
       voice.talkWhileHeld({
         code: "Space",
         composedPath: () => [new Element(tag)],
-        preventDefault: vi.fn(),
+        preventDefault,
         ...extra,
       } as unknown as KeyboardEvent);
+      return preventDefault.mock.calls.length > 0;
+    };
     key("body");
     expect(settings.get().muted).toBe(true);
     options.set({ space: true });
     key("input");
     key("button");
-    key("body", { repeat: true });
+    expect(key("body", { repeat: true })).toBe(false);
     key("body", { ctrlKey: true });
     expect(settings.get().muted).toBe(true);
-    key("body");
+    expect(key("body")).toBe(true);
     expect(settings.get().muted).toBe(false);
+    expect(key("body", { repeat: true })).toBe(true);
+    expect(key("body", { code: "KeyA" })).toBe(false);
     win.dispatchEvent(Object.assign(new Event("keyup"), { code: "Space" }));
     expect(settings.get().muted).toBe(true);
+    expect(key("body", { repeat: true })).toBe(false);
     key("body");
     win.dispatchEvent(new Event("blur"));
     expect(settings.get().muted).toBe(true);
