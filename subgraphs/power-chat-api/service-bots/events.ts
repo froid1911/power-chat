@@ -104,6 +104,7 @@ export class ServiceEvents {
   private readonly orders = new Map<string, Set<Promise<unknown>>>();
   /** Whether there may be something in the table that isn't over. */
   private hasWork = true;
+  private lookedAt = -Infinity;
 
   constructor(
     private readonly deps: Pick<OutgoingDeps, "db" | "now">,
@@ -294,11 +295,13 @@ export class ServiceEvents {
 
   /** Ends what is late, and goes on with what an earlier server left. */
   async look(): Promise<void> {
-    if (!this.hasWork) return;
-    const db = await this.deps.db();
     const now = this.deps.now();
+    // Another server may have noted something, and stopped before it was sent.
+    if (!this.hasWork && now - this.lookedAt < A_MINUTE) return;
+    const db = await this.deps.db();
     // Before anything is read: what is noted from here on counts again.
     this.hasWork = false;
+    this.lookedAt = now;
     try {
       const begunBefore = now - TRY_ENDS_MS;
       const notedBefore = now - EVENT_TOO_LATE_MS;

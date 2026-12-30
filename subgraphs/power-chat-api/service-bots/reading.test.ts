@@ -934,6 +934,24 @@ describe("two servers on one database", () => {
   });
 });
 
+it("goes out within a minute when the server that noted it is gone", async () => {
+  const world = await push();
+  await read(world);
+  const first = world.current.api;
+  const second = await world.start();
+  // It has looked, and knows of nothing.
+  await second.outgoing.sendDue();
+  await world.settled(second);
+  // The first one stops before it sends what it noted.
+  first.outgoing["events"]["ring"] = () => undefined;
+  await world.post("left behind");
+  await first.outgoing.stop();
+  world.current.api = second;
+  await world.later(61_000);
+  expect(texts(got(world))).toEqual(["left behind"]);
+  expect(await events(world)).toMatchObject([{ result: "SENT" }]);
+});
+
 describe("the limit", () => {
   it("is 120 a minute, and the list says what became of the rest", async () => {
     const world = await withKey();
