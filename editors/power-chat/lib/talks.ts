@@ -8,7 +8,13 @@ import { isBanned } from "./bans.js";
 import { isBot } from "./bot-ids.js";
 import { callTag } from "./call-note.js";
 import type { Channel, ServerState } from "./server.js";
-import { createOwnReads, noNotices, type Notices, notices } from "./notices.js";
+import {
+  createMarks,
+  createOwnReads,
+  noNotices,
+  type Notices,
+  notices,
+} from "./notices.js";
 import { pollWhileSeen } from "./poll.js";
 import { channelTag } from "./push.js";
 
@@ -68,6 +74,7 @@ export function createTalkStore(
   notices: Notices = noNotices,
 ) {
   const ownReads = createOwnReads();
+  const marks = createMarks();
   const entries = new Map<string, Entry>();
   const told = (entry: Entry) => {
     for (const listener of entry.listeners) listener();
@@ -82,6 +89,7 @@ export function createTalkStore(
   const load = async (entry: Entry): Promise<void> => {
     const nth = ++entry.asked;
     const { version } = entry;
+    const place = marks.ask();
     const askedAt = Date.now();
     entry.askedAt = askedAt;
     // Better no word of it than one that stays.
@@ -102,7 +110,10 @@ export function createTalkStore(
       if (!talks || version !== entry.version) return;
       entry.answered = nth;
       entry.listedAt = askedAt;
-      entry.talks = talks;
+      const isRead = (t: Talk) => marks.isNewerThan(place, t.id);
+      entry.talks = talks.map((t) =>
+        t.unread > 0 && isRead(t) ? { ...t, unread: 0 } : t,
+      );
       told(entry);
     };
     await new Promise<void>((shown) => {
@@ -314,7 +325,14 @@ export function createTalkStore(
       }
       ownReads.note(id);
       for (const tag of tagsOf(entry, id)) void notices.takeDown(tag);
-      void source.markRead(id, id, at).catch(() => undefined);
+      const sent = source.markRead(id, id, at);
+      marks.note(id, sent);
+      // What came in the meantime counts all the same.
+      const { asked } = entry;
+      void sent.then(
+        () => entry.asked !== asked && loadSoon(entry),
+        () => undefined,
+      );
     },
   };
 }

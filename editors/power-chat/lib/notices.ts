@@ -156,3 +156,35 @@ export function createOwnReads() {
     },
   };
 }
+
+/**
+ * What this window marked as read, until the server knows of it: a count that
+ * was asked for before then may still have it, and would bring the number back
+ * that the person has just seen go.
+ */
+export function createMarks() {
+  const marks = new Map<string, { open: number; knownAt: number }>();
+  /** What happened when, by its place in line: a clock has two in one moment. */
+  let last = 0;
+  return {
+    /** To be called as a question is asked: its place in line. */
+    ask: (): number => ++last,
+    /** Read here just now; `sent` settles when the server has noted it. */
+    note(id: string, sent: Promise<unknown>): void {
+      const mark = marks.get(id) ?? { open: 0, knownAt: 0 };
+      marks.set(id, mark);
+      mark.open++;
+      void sent
+        .then(
+          () => (mark.knownAt = ++last),
+          () => undefined, // Then the server is right to count it.
+        )
+        .finally(() => mark.open--);
+    },
+    /** Whether the answer to that question may not know yet that it was read. */
+    isNewerThan(asked: number, id: string): boolean {
+      const mark = marks.get(id);
+      return !!mark && (mark.open > 0 || mark.knownAt > asked);
+    },
+  };
+}

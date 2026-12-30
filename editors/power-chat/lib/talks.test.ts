@@ -271,6 +271,39 @@ describe("the list", () => {
     expect(store.calls(api)).toEqual([]);
   });
 
+  it("stays read when a list that was asked for before the server knew says otherwise", async () => {
+    const { store, api, source, answerWith, ids } = setUp();
+    answerWith([talk("a", { unread: 2 })]);
+    store.watch(api, vi.fn());
+    await settle();
+    let known = (_: boolean): void => undefined;
+    source.markRead.mockReturnValueOnce(new Promise((done) => (known = done)));
+    store.markRead(api, "a");
+    // The app opens: it asks for the list again, and the answer is quicker.
+    void store.refresh(api);
+    await settle();
+    expect(ids()).toEqual(["a:0"]);
+    // Something new came while the server heard of it: that one counts.
+    answerWith([talk("a", { unread: 1 })]);
+    known(true);
+    await settle(300);
+    expect(ids()).toEqual(["a:1"]);
+  });
+
+  it("counts again what the server never heard was read", async () => {
+    const { store, api, source, answerWith, ids } = setUp();
+    answerWith([talk("a", { unread: 2 })]);
+    store.watch(api, vi.fn());
+    await settle();
+    source.markRead.mockRejectedValueOnce(new Error("offline"));
+    store.markRead(api, "a");
+    expect(ids()).toEqual(["a:0"]);
+    await settle();
+    void store.refresh(api);
+    await settle();
+    expect(ids()).toEqual(["a:2"]);
+  });
+
   it("isn't undone by an answer that was on its way", async () => {
     const { store, api, source, emit, ids } = setUp();
     store.watch(api, () => undefined);

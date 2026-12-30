@@ -50,6 +50,25 @@ describe("the unread store", () => {
     expect(b).toHaveBeenCalled();
   });
 
+  it("doesn't bring a count back that was asked for before the server knew it was read", async () => {
+    const store = createUnreadStore(30_000);
+    const api = fakeApi();
+    let known = (_: boolean): void => undefined;
+    api.markRead.mockReturnValueOnce(new Promise((done) => (known = done)));
+    store.watch(api, "s1", vi.fn());
+    await api.answer(counts(2, 1, 3));
+    store.markRead(api, "s1", "general");
+    // The window came to the front: it asks at once.
+    store.refresh(api, "s1");
+    await api.answer(counts(2, 1, 3));
+    expect(store.get(api, "s1")).toEqual(counts(0, 0, 3));
+    known(true);
+    await flush();
+    // The server knows now: what it counts is new.
+    await api.answer(counts(1, 1, 3));
+    expect(store.get(api, "s1")).toEqual(counts(1, 1, 3));
+  });
+
   it("asks again every 30 seconds while watched, and stops when nobody watches", async () => {
     const store = createUnreadStore(30_000);
     const api = fakeApi();
