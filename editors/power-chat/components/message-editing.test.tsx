@@ -1,15 +1,28 @@
 /** A message in the chat: changing it, holding it, and what it answers. */
-import { describe, expect, it, vi } from "vitest";
-import { draw } from "../lib/test-draw.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatMessage } from "../lib/api.js";
+import { type Drawn, draw, nameOf } from "../lib/test-draw.js";
 
 vi.mock("react", async (real) => ({
   ...(await real<object>()),
   ...(await import("../lib/test-draw.js")).hooks,
 }));
+vi.mock("@powerhousedao/reactor-browser", async (real) => ({
+  ...(await real<object>()),
+  useRenown: () => null,
+  useRenownUrl: () => undefined,
+}));
+vi.mock("./LinkPreviews.js", () => ({ LinkPreviews: () => null }));
+vi.mock("./MessageFiles.js", () => ({
+  MessageFiles: () => null,
+  GifEmbed: () => null,
+}));
 vi.stubGlobal(
   "window",
   Object.assign(new EventTarget(), { matchMedia: () => ({ matches: false }) }),
 );
+vi.stubGlobal("Element", class {});
+const { MessageItem } = await import("./MessageItem.js");
 const { MessageEditor } = await import("./MessageEditor.js");
 
 type Call = (event?: object) => void;
@@ -83,5 +96,64 @@ describe("the field in which a message is changed", () => {
     expect(onClose).not.toHaveBeenCalled();
     await field.press("Escape");
     expect(onClose).toHaveBeenCalledOnce();
+  });
+});
+
+const message = (more: Partial<ChatMessage> = {}): ChatMessage => ({
+  ...{ id: "m1", serverId: "s1", channelId: "general", bucketId: "b1" },
+  ...{ authorId: "0x1", authorName: "Ada", authorColor: null },
+  ...{ content: "Hello", createdAt: "2026-12-26T10:00:00.000Z" },
+  ...{ editedAt: null, deleted: false, replyToId: null, reply: null },
+  ...{ reactions: [], attachments: [], ...more },
+});
+
+/** A message in the list, with a finger on it. */
+function show(shown: ChatMessage, actions: object = {}) {
+  const props = {
+    ...{ message: shown, grouped: true, meId: "0x1", who: { name: "Ada" } },
+    ...{ canModerate: false, highlighted: false, is24h: true, wide: true },
+    actions,
+  };
+  const { type } = MessageItem as unknown as { type: unknown };
+  const row = { closest: () => null, querySelector: () => null };
+  const view = draw(type, props, () => row);
+  const touch = (name: string, target: object = row) => {
+    const event = {
+      ...{ target, currentTarget: row, nativeEvent: {}, timeStamp: 0 },
+      ...{ touches: [{ clientX: 5, clientY: 5 }], cancelable: true },
+      preventDefault: vi.fn(),
+    };
+    (view.now()[0].props[name] as Call)(event);
+    return event;
+  };
+  const part = (name: string): Drawn | undefined =>
+    view.find((each) => nameOf(each) === name);
+  return { view, touch, part };
+}
+
+describe("a message held with a finger", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const inMenu = {
+    closest: (what: string) => (what.includes("role=menu") ? {} : null),
+  };
+
+  it("keeps the lift of that finger from its menu", () => {
+    const { touch, part } = show(message());
+    touch("onTouchStart");
+    vi.advanceTimersByTime(1000);
+    expect(part("MessageMenu")).toBeDefined();
+    expect(touch("onTouchEnd").preventDefault).toHaveBeenCalled();
+  });
+
+  it("takes the first tap in its menu, also when the browser took the finger", () => {
+    const { touch, part } = show(message());
+    touch("onTouchStart");
+    vi.advanceTimersByTime(1000);
+    touch("onTouchCancel");
+    expect(part("MessageMenu")).toBeDefined();
+    touch("onTouchStart", inMenu);
+    const lift = touch("onTouchEnd", inMenu);
+    expect(lift.preventDefault).not.toHaveBeenCalled();
   });
 });

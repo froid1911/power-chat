@@ -363,6 +363,7 @@ export const MessageItem = memo(function MessageItem({
       }}
       onTouchCancel={() => {
         cancelPress();
+        held.current = false;
         pulling.onTouchCancel();
       }}
     >
