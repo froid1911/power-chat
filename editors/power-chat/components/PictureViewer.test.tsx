@@ -10,6 +10,7 @@ const has = vi.hoisted(() => ({
   asked: [] as boolean[],
   download: vi.fn<(message: object, file: Attachment) => Promise<Blob>>(),
   save: vi.fn<(blob: Blob, name: string) => void>(),
+  film: {} as { url?: string; retry?: () => Promise<boolean> },
 }));
 vi.mock("react", async (real) => ({
   ...(await real<object>()),
@@ -45,7 +46,7 @@ vi.mock("./MessageFiles.js", async (real) => ({
     has.asked.push(load);
     return load ? has.loaded : {};
   },
-  useVideo: () => ({}),
+  useVideo: () => has.film,
   RiskyDownload: () => null,
 }));
 vi.stubGlobal("window", {
@@ -86,19 +87,18 @@ const open = (fileName: string, mimeType: string, others: string[] = []) => {
     () => element,
   );
   /** The button, once what was asked for has come. */
-  const button = async () => {
+  const button = async (label = "Download") => {
     await new Promise((done) => setTimeout(done, 0));
     await new Promise((done) => setTimeout(done, 0));
     const { type, props } = view.find(
       (each) => nameOf(each) === "PictureTools",
     )!;
     const tools = (type as (props: object) => ReactNode)(props);
-    return draw(() => tools, {}).find(
-      (each) => each.props.label === "Download",
-    )!.props as { disabled: boolean; onClick: () => void };
+    return draw(() => tools, {}).find((each) => each.props.label === label)!
+      .props as { disabled: boolean; onClick: () => void };
   };
   return {
-    button,
+    ...{ button, find: view.find },
     goTo: (at: number) => void view.change({ at }),
     /** What it says for a moment, over the picture. */
     note: () =>
@@ -108,7 +108,7 @@ const open = (fileName: string, mimeType: string, others: string[] = []) => {
 };
 
 beforeEach(() => {
-  Object.assign(has, { touch: false, loaded: {}, asked: [] });
+  Object.assign(has, { touch: false, loaded: {}, asked: [], film: {} });
   has.download.mockReset().mockResolvedValue(new Blob(["bytes"]));
   has.save.mockReset();
   vi.stubGlobal("navigator", {});
@@ -196,4 +196,62 @@ it("saves a picture that is there without loading it again", async () => {
   (await button()).onClick();
   expect(has.save).toHaveBeenCalledOnce();
   expect(has.download).not.toHaveBeenCalled();
+});
+
+describe("copying a picture", () => {
+  const drawn = vi.fn<(picture: object) => void>();
+  const write = vi.fn(async ([item]: { png: Promise<Blob> }[]) => {
+    await item.png;
+  });
+  beforeEach(() => {
+    drawn.mockReset();
+    vi.stubGlobal("navigator", { clipboard: { write } });
+    const ClipboardItem = class {
+      png: Promise<Blob>;
+      constructor(of: Record<string, Promise<Blob>>) {
+        this.png = of["image/png"];
+      }
+    };
+    vi.stubGlobal("ClipboardItem", ClipboardItem);
+    Object.assign(window, { ClipboardItem });
+    Object.assign(document, {
+      createElement: () => ({
+        getContext: () => ({ drawImage: drawn }),
+        toBlob: (done: (png: Blob) => void) => done(new Blob(["png"])),
+      }),
+    });
+    // As in browsers, which take no drawing here.
+    vi.stubGlobal("createImageBitmap", async (file: File) => {
+      if (file.name.endsWith(".svg")) throw new Error("It can't be decoded");
+      return { width: 8, height: 6 };
+    });
+    vi.stubGlobal(
+      "Image",
+      class {
+        src = "";
+        width = 8;
+        height = 6;
+        async decode() {}
+      },
+    );
+    has.loaded = { url: "blob:picture" };
+  });
+
+  it.each([
+    ["a.png", "image/png"],
+    ["a.svg", "image/svg+xml"],
+    // The server hands out what it doesn't know as plain bytes.
+    ["a.svg", "application/octet-stream"],
+  ])("works for %s as %s", async (name, type) => {
+    const { button, note } = open(name, type);
+    await button();
+    (await button("Copy picture")).onClick();
+    await button();
+    expect(note()).toBe("Picture copied");
+    expect(drawn).toHaveBeenCalledOnce();
+    if (name.endsWith(".svg"))
+      expect(drawn.mock.calls[0][0]).toMatchObject({
+        src: "data:image/svg+xml;charset=utf-8,bytes",
+      });
+  });
 });

@@ -1,6 +1,7 @@
 /** The buttons of the picture viewer. */
 import { type ReactNode, useEffect, useState } from "react";
 import type { Attachment, ChatMessage } from "../lib/api.js";
+import { typeToDraw } from "../lib/file-kinds.js";
 import { STEP } from "../lib/picture-stage.js";
 import {
   CopyIcon,
@@ -207,9 +208,21 @@ export function useOwnFile(
   return { own: isIt ? own.file : null, error };
 }
 
+/** A picture as a canvas takes it. */
+async function drawable(file: File) {
+  const type = typeToDraw({ fileName: file.name, mimeType: file.type });
+  if (type !== "image/svg+xml") return createImageBitmap(file);
+  // No browser makes a bitmap of a drawing's bytes. From a blob's address,
+  // some don't let the canvas be read again.
+  const picture = new Image();
+  picture.src = `data:${type};charset=utf-8,${encodeURIComponent(await file.text())}`;
+  await picture.decode();
+  return picture;
+}
+
 /** The one kind of picture that every browser puts on the clipboard. */
 async function asPng(file: File): Promise<Blob> {
-  const picture = await createImageBitmap(file);
+  const picture = await drawable(file);
   const canvas = document.createElement("canvas");
   canvas.width = picture.width;
   canvas.height = picture.height;
