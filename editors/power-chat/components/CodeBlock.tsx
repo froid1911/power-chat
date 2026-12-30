@@ -36,6 +36,7 @@ const MOST_KEPT = 100;
 
 function useColours(code: string, language: string, seen: boolean): ReactNode {
   const key = `${language}\n${code}`;
+  const drawn = kept.get(key);
   const [, setLoaded] = useState(0);
   useEffect(() => {
     if (!seen || !language || kept.has(key)) return;
@@ -52,8 +53,9 @@ function useColours(code: string, language: string, seen: boolean): ReactNode {
     return () => {
       gone = true;
     };
-  }, [code, language, key, seen]);
-  return kept.get(key);
+    // Again once newer blocks have pushed its colours out.
+  }, [code, language, key, seen, drawn]);
+  return drawn;
 }
 
 /** Without colours. Long lines wrap, but those of a drawn table. */
