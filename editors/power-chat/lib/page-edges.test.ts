@@ -79,6 +79,7 @@ const lined = {
   ...{ borderTopWidth: "1px", borderBottomWidth: "1px" },
 };
 const words = () => box("p", {}, "Words");
+const FIXED = { position: "fixed" };
 
 it("knows the chat's own colours", () => {
   const hex = (rgb: string) =>
@@ -224,13 +225,21 @@ it("tells light words from dark ones however a browser writes the colour", () =>
 
 it("leaves its height to a box that only holds what is placed by hand", () => {
   const part = () => box("div", { position: "absolute" }, "Here");
-  const stage = box("div", {}, part(), part());
+  const stage = box("div", { position: "relative" }, part(), part());
   fit(box("body", {}, stage));
   // One is as high as its padding makes it, another has a least height.
   expect(stage.set).not.toHaveProperty("min-height");
   expect(stage.set).not.toHaveProperty("padding");
   // Words hold a box open, whatever is placed behind them.
-  const page = box("div", {}, part(), words());
+  const page = box("div", { position: "relative" }, part(), words());
   fit(box("body", {}, page));
   expect(page.set).toMatchObject({ "min-height": "0", padding: "0" });
+  // These parts go by the page, not by the box: a height as of a whole window
+  // would only be empty.
+  const body = box("body", {}, part());
+  fit(body);
+  const over = box("div", { position: "relative" }, box("div", FIXED, "Here"));
+  fit(box("body", {}, over));
+  for (const { set } of [body, over])
+    expect(set).toMatchObject({ "min-height": "0", padding: "0" });
 });

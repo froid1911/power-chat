@@ -59,11 +59,11 @@ export function fitEdges(): void {
     );
   const isBox = (node: Node): node is HTMLElement =>
     node.nodeType === 1 && BOXES.test((node as Element).localName);
-  const isPlaced = (node: Node) =>
-    node.nodeType === 1 &&
-    /^(?:absolute|fixed)$/.test(getComputedStyle(node as Element).position);
+  const isPlaced = (node: Node, how = /^(?:absolute|fixed)$/) =>
+    node.nodeType === 1 && how.test(getComputedStyle(node as Element).position);
   /** One that its parts are placed in by hand keeps the size it was drawn for. */
-  const isDrawing = (box: Element) => [...box.children].some(isPlaced);
+  const isDrawing = (box: Element) =>
+    [...box.children].some((el) => isPlaced(el));
   const widen = (box: HTMLElement) =>
     set(box, {
       "max-width": "none",
@@ -98,8 +98,12 @@ export function fitEdges(): void {
       const only = inside.length === 1 && isBox(inside[0]);
       const placesIt = only && /flex|grid/.test(style.display);
       wasInset ||= style.maxWidth !== "none" || placesIt;
-      // Nothing in it would hold it open.
-      const isStage = inside.length > 0 && inside.every(isPlaced);
+      // Its parts go by its size, and none holds it open. In a box without a
+      // position they go by the page instead, and need nothing of it.
+      const isStage =
+        style.position !== "static" &&
+        inside.length > 0 &&
+        inside.every((node) => isPlaced(node, /^absolute$/));
       widen(box);
       // Centred in a window that a message doesn't have.
       set(box, {
