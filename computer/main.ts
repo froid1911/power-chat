@@ -38,6 +38,7 @@ type Tools = {
   terminal: Terminal;
   /** What is to be done if the person ends the program just now. */
   atEnd: (last: (() => Promise<unknown>) | null) => void;
+  hasQuit: () => boolean;
 };
 
 function help(): void {
@@ -81,7 +82,7 @@ async function link(
   typed: string[],
   lost: () => void,
 ): Promise<void> {
-  const { store, terminal, atEnd } = tools;
+  const { store, terminal, atEnd, hasQuit } = tools;
   const address = powerChatAddress(typed[0] || "");
   const code = (typed[1] || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (!address) {
@@ -167,11 +168,14 @@ async function link(
   try {
     await askPowerChat(address, "computers/join", {}, { link: fresh });
   } catch {
+    if (hasQuit()) throw new End();
     say("Power Chat couldn't finish the link. Try again with a new code.");
     // Only its answer may be lost, and then somebody could still allow it.
     await leave();
     throw new End();
   }
+  // The new link is being taken back, so the one before has to stay.
+  if (hasQuit()) throw new End();
   // Before the old link ends: that can take a while.
   store.kept.link = fresh;
   store.save();
@@ -364,6 +368,7 @@ async function main(): Promise<number> {
     atEnd: (next) => {
       last = next;
     },
+    hasQuit,
   };
   const lost = () => {
     say("It was started in another window, so it ends here.");

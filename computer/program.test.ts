@@ -342,14 +342,11 @@ it("tells Power Chat when it is ended at the question", async () => {
   expect(all.chat.isGone()).toBe(true);
 });
 
-it("keeps a new link when it is ended while the old one ends", async () => {
-  const all = await world();
-  const { chat } = all;
-  // The Power Chat of before takes the call and never answers.
-  chat.trick(({ path }) => path.startsWith("/old/"));
+/** As if this computer had a link already, to another Power Chat. */
+function linkedBefore(address: string) {
   mkdirSync(kept().at, { recursive: true });
   const link = {
-    address: `${chat.address}/old`,
+    address: `${address}/old`,
     computerId: "computer-0",
     secret: "s",
     chat: "Old",
@@ -357,6 +354,14 @@ it("keeps a new link when it is ended while the old one ends", async () => {
     allowed: true,
   };
   writeFileSync(kept().file, JSON.stringify({ link }));
+}
+
+it("keeps a new link when it is ended while the old one ends", async () => {
+  const all = await world();
+  const { chat } = all;
+  // The Power Chat of before takes the call and never answers.
+  chat.trick(({ path }) => path.startsWith("/old/"));
+  linkedBefore(chat.address);
   const program = all.run("link", chat.base, CODE);
   await program.sees("End that link and make a new one?");
   program.type("y");
@@ -374,6 +379,43 @@ it("keeps a new link when it is ended while the old one ends", async () => {
   chat.allow();
   await next.sees("Allowed.");
 });
+
+it.each([200, 401])(
+  "keeps the link of before when it is ended while a new one is made (%i)",
+  async (status) => {
+    const all = await world();
+    const { chat } = all;
+    linkedBefore(chat.address);
+    let answerJoin: (() => void) | null = null;
+    // The answer to the join comes while the new link is being taken back.
+    chat.trick(({ path }, response) => {
+      if (path.startsWith("/old/")) return false;
+      if (path.endsWith("/join")) {
+        answerJoin = () =>
+          json(response, status, status === 200 ? {} : { error: {} });
+        return true;
+      }
+      if (!answerJoin || !path.endsWith("/leave")) return false;
+      answerJoin();
+      setTimeout(() => json(response, 200, {}), 300);
+      return true;
+    });
+    const program = all.run("link", chat.base, CODE);
+    await program.sees("End that link and make a new one?");
+    program.type("y");
+    await program.sees("Is this your bot?");
+    program.type("y");
+    await until(() => answerJoin, "the join");
+    program.child.kill("SIGINT");
+    expect(await program.ended).toBe(0);
+    expect(program.printed()).not.toContain("Try again with a new code.");
+    expect(kept().text()).toContain("computer-0");
+    const left = chat.seen.filter(({ path }) => path.endsWith("/leave"));
+    expect(left.map(({ path }) => path)).toEqual([
+      `${chat.base.slice(chat.address.length)}/computers/leave`,
+    ]);
+  },
+);
 
 it("leaves nothing waiting for a yes when linking went wrong", async () => {
   const all = await world();

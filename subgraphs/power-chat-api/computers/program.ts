@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "d3b78681363a80e55cb0ad38e1131076276ced9514a26762c84263f837ede404";
+  "7338919c2a98cf5d5564c08e3814aa13665a692f2947d50c8df0c29f3e70e416";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -2328,7 +2328,7 @@ function alone({ folder }, lost = () => {
   process.on("exit", release);
 }
 async function link(tools, typed, lost) {
-  const { store, terminal, atEnd } = tools;
+  const { store, terminal, atEnd, hasQuit } = tools;
   const address = powerChatAddress(typed[0] || "");
   const code = (typed[1] || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (!address) {
@@ -2406,10 +2406,14 @@ async function link(tools, typed, lost) {
   try {
     await askPowerChat(address, "computers/join", {}, { link: fresh });
   } catch {
+    if (hasQuit())
+      throw new End;
     say("Power Chat couldn't finish the link. Try again with a new code.");
     await leave();
     throw new End;
   }
+  if (hasQuit())
+    throw new End;
   store.kept.link = fresh;
   store.save();
   atEnd(null);
@@ -2575,7 +2579,8 @@ async function main() {
     terminal,
     atEnd: (next) => {
       last = next;
-    }
+    },
+    hasQuit
   };
   const lost = () => {
     say("It was started in another window, so it ends here.");
