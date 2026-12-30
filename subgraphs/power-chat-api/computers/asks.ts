@@ -83,8 +83,9 @@ export class Ask {
     this.refuse = reject;
   }
 
+  /** Any piece says so, also one that came before the first. */
   get hasBegun(): boolean {
-    return this.next > 0;
+    return this.next > 0 || this.early.size > 0;
   }
 
   /** In their order, and each once. */

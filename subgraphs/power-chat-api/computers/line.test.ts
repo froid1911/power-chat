@@ -131,6 +131,17 @@ describe("the line to a computer", () => {
     expect(await reasonOf((await answer).text())).toBe("BROKEN_OFF");
   });
 
+  it("never hands over again what it has a later piece of", async () => {
+    const { line, ask, call, pass } = setUp();
+    const answer = reasonOf(ask());
+    const [{ id }] = (await call()) ?? [];
+    // The first piece got lost, and the program was ended.
+    line.answer(id, piece(1, { done: true }));
+    expect(await call()).toEqual([]);
+    pass(TIMES.lost + 1);
+    expect(await answer).toBe("BROKEN_OFF");
+  });
+
   it("stops what is stopped, and what nobody knows of", async () => {
     const { ask, call, stop } = setUp();
     const answer = reasonOf(ask());
