@@ -310,6 +310,53 @@ describe("when a job runs", () => {
     });
   });
 
+  it("one that comes once is done also when it was paused while it ran", async () => {
+    const all = await setUp();
+    const when = {
+      kind: "ONCE",
+      date: "2026-12-26",
+      time: "12:00",
+      zone: BERLIN,
+    };
+    let done: (result: AskResult) => void = () => undefined;
+    all.world.think = () => new Promise((resolve) => (done = resolve));
+    const { id } = await all.save({ when });
+    all.pass(Date.parse("2026-12-26T11:00:00.000Z") - all.deps.now());
+    await all.jobs.look();
+    await expect.poll(() => all.asked.length).toBe(1);
+    await all.jobs.pause(all.by("ann"), id, true);
+    done(said("The day"));
+    await all.bots.settled();
+    expect(all.contents()).toEqual(["The day"]);
+    expect(await all.list()).toEqual([]);
+    expect(await all.jobs.one(all.by("ann"), id, null)).toMatchObject({
+      state: "DONE",
+      pausedWhy: null,
+    });
+  });
+
+  it("one that comes once, was paused and didn't work can get a new time", async () => {
+    const all = await setUp();
+    const when = {
+      kind: "ONCE",
+      date: "2026-12-26",
+      time: "12:00",
+      zone: BERLIN,
+    };
+    let done: (result: AskResult) => void = () => undefined;
+    all.world.think = () => new Promise((resolve) => (done = resolve));
+    const { id } = await all.save({ when });
+    all.pass(Date.parse("2026-12-26T11:00:00.000Z") - all.deps.now());
+    await all.jobs.look();
+    await expect.poll(() => all.asked.length).toBe(1);
+    await all.jobs.pause(all.by("ann"), id, true);
+    done({ ...said(""), ok: false, reason: "OTHER", message: "No." } as never);
+    await all.bots.settled();
+    expect(await all.list()).toMatchObject([
+      { state: "PAUSED", pausedWhy: "Ann paused it.", lastResult: "FAILED" },
+    ]);
+  });
+
   it("is handed over again if the server stopped in between", async () => {
     const all = await setUp();
     const { id } = await all.save();

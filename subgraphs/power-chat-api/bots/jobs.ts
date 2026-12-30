@@ -379,7 +379,12 @@ export class Jobs {
     if (messageId && !hasFailed) change.last_message_id = messageId;
     const because = reason ? ` ${reason}` : "";
     let said: string | null = null;
-    if (row.state === "ON" && row.kind === "ONCE" && !row.next_at) {
+    const isLast = row.kind === "ONCE" && !row.next_at;
+    if (row.state === "PAUSED" && isLast && counts) {
+      // Paused while it ran: it did its work, and there is no other time.
+      change.state = "DONE";
+      change.why = null;
+    } else if (row.state === "ON" && isLast) {
       const isMissed = hasFailed || result === "REFUSED";
       change.state = isMissed ? "PAUSED" : "DONE";
       if (isMissed) {
