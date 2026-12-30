@@ -1554,6 +1554,7 @@ The sounds are Power Chat's own, made of a few notes when they play (`editors/po
 - **Very large servers.** Members live in the Chat Server document, which suits thousands of members, not hundreds of thousands. Reactor permission groups also cap at 1,000 members, which is why roles are evaluated by the API.
 - **One name per server.** Joining a server uses the name from Renown, else the one this browser remembers; if that is taken there, you pick another, which counts for that server.
 - **Names in the text of earlier things.** `from:` in search finds messages by the name they were posted under.
+- **Older browsers:** Powerhouse 6.3 needs `Error.isError`, which came with Chrome 134, Safari 18.4 and Firefox 138. Without it no app of a Connect opens. The chat adds it when its package loads (`editors/power-chat/lib/older-browsers.ts`), which helps the other apps too.
 
 ## Where the code is
 

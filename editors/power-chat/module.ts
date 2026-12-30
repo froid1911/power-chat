@@ -6,9 +6,12 @@ import type { EditorModule } from "document-model";
 
 import { watchForBan } from "./lib/banned-note.js";
 import { lazyWhenOpened } from "./lib/lazy-app.js";
+import { helpOlderBrowsers } from "./lib/older-browsers.js";
 import { paceSyncLater } from "./lib/sync-pace-later.js";
 import { useChatDriveBadge } from "./lib/unread.js";
 
+// Before Connect starts its sync, which fails without it.
+helpOlderBrowsers(Error);
 // Outside every component: Connect shows none of ours for a closed drive.
 watchForBan();
 // Connect asks every drive for news every two seconds: on a phone slower for those nobody looks at.
