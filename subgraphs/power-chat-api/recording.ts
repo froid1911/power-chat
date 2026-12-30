@@ -569,7 +569,11 @@ async function follow(
   file: FileRow,
 ): Promise<void> {
   const { db, now } = deps;
-  const found = await recorded(deps, file);
+  const found = await recorded(deps, file).catch((error: unknown) => {
+    // A recorder that is gone for good must not hold up everyone's text.
+    if (row.give_up_at && Date.parse(row.give_up_at) <= now()) return null;
+    throw error;
+  });
   if (!found && now() - Date.parse(file.created_at) < START_LOST_MS) return;
   if (found?.state === "RUNNING") {
     await setFile(db, file, {

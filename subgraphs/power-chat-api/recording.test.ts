@@ -638,6 +638,34 @@ describe("a recorder or voice server in trouble", () => {
     expect((await lines()).map((l) => l.speakerId)).toEqual(["bob"]);
   });
 
+  it("doesn't wait for good for a recorder that is gone", async () => {
+    world.enter("ann", "bob");
+    await agree("ann");
+    await agree("bob");
+    await step(2);
+    world.end("bob", sound(2));
+    await step();
+    await stopRecording(world.db, id, world.time);
+    const { find, inRoom } = world.deps.recorder;
+    const down = () => Promise.reject(new Error("switched off"));
+    Object.assign(world.deps.recorder, { find: down, inRoom: down });
+    world.time += GIVE_UP_MS - MINUTE;
+    await step(2);
+    expect((await row())?.state).toBe("TRANSCRIBING");
+    world.time += MINUTE;
+    await step(2);
+    expect((await row())?.state).toBe("INCOMPLETE");
+    expect((await lines()).map((l) => l.speakerId)).toEqual(["bob"]);
+    // Its file may be there all the same.
+    Object.assign(world.deps.recorder, { find, inRoom });
+    const anns = (await files()).find((f) => f.user_id === "ann")!;
+    world.files.set(anns.storage_key, sound(2));
+    expect(await tryAgain(world.db, id, world.time)).toBe(true);
+    await step(2);
+    expect((await row())?.state).toBe("READY");
+    expect(await lines()).toHaveLength(2);
+  });
+
   it("keeps a file the voice server forgot", async () => {
     world.enter("ann");
     await agree("ann");
