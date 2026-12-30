@@ -1408,13 +1408,11 @@ describe("standing jobs", () => {
     expect(job).toMatchObject({ state: "PROPOSED", mayChange: true });
     expect(await listFor(world, ANN)).toEqual([]);
     const seen = { id: job.id, viewerId: ANN };
-    expect(
-      await ask("powerChatBotJob", ANN, seen).catch(() => null),
-    ).toBeNull();
+    expect(await ask("powerChatBotJob", ANN, seen)).toBeNull();
     const yes = { id: job.id, yes: true, zone: "Asia/Kolkata" };
     expect(
       await failure(ask("powerChatDecideBotJob", ANN, { ...yes, userId: ANN })),
-    ).not.toBeNull();
+    ).toBe("There is no such job any more.");
     expect(
       await ask("powerChatDecideBotJob", CLEO, { ...yes, userId: CLEO }),
     ).toMatchObject({ state: "ON", serverId: place });

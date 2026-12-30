@@ -55,7 +55,12 @@ export class BotCallers {
   ): Promise<JobsBy> {
     const serverId = await this.deps.botHost.bots.jobs.placeOf(id);
     if (serverId === null) throw noJob();
-    const by = await this.placeCaller(request, serverId, userId);
+    const by = await this.placeCaller(request, serverId, userId).catch(
+      (error: unknown) => {
+        if (error instanceof ForbiddenError) return null;
+        throw error;
+      },
+    );
     // One in a conversation of others is told like one that doesn't exist.
     if (!by) throw noJob();
     const vouch = (chat: ServerState) =>
