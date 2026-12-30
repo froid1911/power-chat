@@ -50,7 +50,12 @@ type Entry = {
   asking: boolean;
   /** Asked again while a question was open: ask once more when it's answered. */
   again: boolean;
+  /** Until it is asked again because an answer came too late. */
+  soon: ReturnType<typeof setTimeout> | null;
 };
+
+/** In a lively channel each answer may come too late: a pause between them. */
+const SETTLE_MS = 250;
 
 const keyOf = (source: UnreadSource, serverId: string) =>
   `${source.graphqlBase}|${serverId}|${source.viewerId ?? ""}`;
@@ -94,6 +99,8 @@ export function createUnreadStore(
     }
     entry.asking = true;
     entry.again = false;
+    if (entry.soon) clearTimeout(entry.soon);
+    entry.soon = null;
     const version = entry.version;
     const place = marks.ask();
     notices
@@ -107,7 +114,11 @@ export function createUnreadStore(
       )
       .then((value) => {
         // Changed here since the question was asked: the next answer counts.
-        if (entry.version !== version) return;
+        if (entry.version !== version) {
+          if (entry.listeners.size > 0)
+            entry.soon = setTimeout(() => ask(entry), SETTLE_MS);
+          return;
+        }
         // Where the server may not know yet what was read, the count here
         // stands: it has what came after.
         const here = entry.value?.channels;
@@ -176,6 +187,7 @@ export function createUnreadStore(
           version: 0,
           asking: false,
           again: false,
+          soon: null,
         };
         entries.set(key, entry);
       }
@@ -192,6 +204,8 @@ export function createUnreadStore(
         if (watched.listeners.size === 0 && watched.timer) {
           clearInterval(watched.timer);
           watched.timer = null;
+          if (watched.soon) clearTimeout(watched.soon);
+          watched.soon = null;
         }
       };
     },

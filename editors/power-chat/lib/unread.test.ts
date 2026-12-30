@@ -180,6 +180,35 @@ describe("the unread store", () => {
     expect(store.get(api, "s1")).toEqual(counts(1, 1, 1));
   });
 
+  it("asks again soon when a message overtook the answer", async () => {
+    vi.useFakeTimers();
+    const settle = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+    const store = createUnreadStore(30_000);
+    const api = fakeApi();
+    const answer = (value: Unread) => {
+      void api.answer(value);
+      return settle();
+    };
+    const stop = store.watch(api, "s1", vi.fn());
+    await answer(counts(2));
+    // Read on another device, and a message comes elsewhere meanwhile.
+    store.heardOfRead(api, "s1", "general");
+    store.bump(api, "s1", "random", false);
+    await answer(counts(0));
+    expect(store.get(api, "s1")).toEqual(counts(2, 0, 1));
+    await settle(1_000);
+    expect(api.unread).toHaveBeenCalledTimes(3);
+    await answer(counts(0, 0, 1));
+    expect(store.get(api, "s1")).toEqual(counts(0, 0, 1));
+    // Not where nobody looks any more.
+    store.refresh(api, "s1");
+    store.bump(api, "s1", "random", false);
+    await answer(counts(0, 0, 1));
+    stop();
+    await settle(60_000);
+    expect(api.unread).toHaveBeenCalledTimes(4);
+  });
+
   it("shows nothing any more to someone who is banned, but keeps it while offline", async () => {
     const store = createUnreadStore(30_000);
     const api = fakeApi();
