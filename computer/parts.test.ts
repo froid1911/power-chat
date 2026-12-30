@@ -11,6 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { modelAddress, powerChatAddress } from "./address.js";
 import { chatGptBody, localBody, partNamed } from "./bodies.js";
+import type { ChatGptLogin } from "./chatgpt-login.js";
+import { chooseAi } from "./choose.js";
 import {
   findModels,
   portsInLsof,
@@ -22,6 +24,7 @@ import type { Json } from "./json.js";
 import { NoConnection, Refused } from "./server.js";
 import { idToken, publishedKeys, until } from "./stand-in.js";
 import { beTheOnlyOne, isRunning, openStore, usualFolder } from "./store.js";
+import { NobodyThere, type Terminal } from "./terminal.js";
 import { type Ai, Failure } from "./types.js";
 import { clean, howLong } from "./words.js";
 import { createWork } from "./work.js";
@@ -325,20 +328,95 @@ describe("who listens on this computer", () => {
   });
 });
 
-it("finds a model server that listens only on this computer's IPv6 address", async () => {
-  vi.stubGlobal("fetch", (address: string) => {
-    const { origin, pathname } = new URL(address);
-    return origin === "http://[::1]:11434" && pathname === "/v1/models"
-      ? Promise.resolve(Response.json({ data: [{ id: "llama3.3" }] }))
-      : Promise.reject(new TypeError("nobody there"));
+describe("a model server on this computer's IPv6 address", () => {
+  /** Who answers, and with which models. */
+  function answering(servers: Record<string, string[]>) {
+    vi.stubGlobal("fetch", (address: string) => {
+      const { origin, pathname } = new URL(address);
+      return origin in servers && pathname === "/v1/models"
+        ? Promise.resolve(
+            Response.json({ data: servers[origin].map((id) => ({ id })) }),
+          )
+        : Promise.reject(new TypeError("nobody there"));
+    });
+  }
+  /** Chooses by what is typed: the number of "Another model", or text. */
+  async function choosing(chosen: string | null, ...typed: string[]) {
+    const store = openStore(folder);
+    if (chosen) store.kept.local = [{ address: chosen, title: "Mine" }];
+    store.save();
+    let printed = "";
+    vi.spyOn(process.stdout, "write").mockImplementation((text) => {
+      printed += String(text);
+      return true;
+    });
+    const terminal: Terminal = {
+      ask: () => {
+        const next = typed.shift();
+        if (next === undefined) return Promise.reject(new NobodyThere());
+        const other = / (\d+) {2}Another model/.exec(printed);
+        return Promise.resolve(next === "other" && other ? other[1] : next);
+      },
+      yes: () => Promise.resolve(false),
+      close: () => undefined,
+    };
+    const login = { state: () => "NO" } as ChatGptLogin;
+    const isChosen = await chooseAi(store, login, terminal, "Ada").catch(
+      () => false,
+    );
+    return { isChosen, printed, local: openStore(folder).kept.local };
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
-  try {
+
+  it("is found if it listens only there", async () => {
+    answering({ "http://[::1]:11434": ["llama3.3"] });
     expect(await findModels()).toMatchObject([
       { address: "http://[::1]:11434/v1", models: [{ id: "llama3.3" }] },
     ]);
-  } finally {
-    vi.unstubAllGlobals();
-  }
+  });
+
+  it("stays chosen after it moved there", async () => {
+    answering({ "http://[::1]:11434": ["llama3.3"] });
+    const { isChosen, printed, local } = await choosing(
+      "http://127.0.0.1:11434/v1",
+      "",
+    );
+    expect(printed).toMatch(/llama3\.3 {2}\(chosen\)/);
+    expect(isChosen).toBe(true);
+    expect(local).toMatchObject([{ address: "http://[::1]:11434/v1" }]);
+  });
+
+  it("is there without a model, too", async () => {
+    answering({ "http://[::1]:11434": [] });
+    const { printed } = await choosing("http://127.0.0.1:11434/v1", "");
+    expect(printed).toMatch(/no model yet {2}\(chosen\)/);
+  });
+
+  it("isn't changed for another one on the same port", async () => {
+    answering({
+      "http://127.0.0.1:11434": ["qwen4"],
+      "http://[::1]:11434": ["llama3.3"],
+    });
+    const kept = "http://[::1]:11434/v1";
+    const { printed, local } = await choosing(kept, "");
+    expect(printed).toMatch(/llama3\.3 {2}\(chosen\)/);
+    expect(local).toMatchObject([{ address: kept }]);
+  });
+
+  it("is found by its port, or as localhost", async () => {
+    answering({ "http://[::1]:59001": ["llama3.3"] });
+    for (const typed of ["59001", "localhost:59001/v1"]) {
+      const { local } = await choosing(null, "other", typed);
+      expect(local).toMatchObject([{ address: "http://[::1]:59001/v1" }]);
+      rmSync(join(folder, "computer.json"));
+    }
+    answering({ "http://[::1]:59001": [] });
+    const { printed } = await choosing(null, "other", "59001");
+    expect(printed).toContain("is there, but it has no model yet.");
+  });
 });
 
 describe("what is kept", () => {

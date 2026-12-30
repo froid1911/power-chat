@@ -263,18 +263,23 @@ function inStudio(listed: Json[], models: Model[]): Model[] {
   });
 }
 
+/** The same. Some listen only on the IPv6 one of this computer's addresses. */
+export async function lookAtBoth(address: string): Promise<Found | null> {
+  const other = address.replace("//127.0.0.1", "//[::1]");
+  // Both at once: one that hangs is slow.
+  const both = await Promise.all([
+    lookAt(address),
+    other === address ? null : lookAt(other),
+  ]);
+  const withModels = both.find((one) => one && one.models.length > 0);
+  return withModels || both[0] || both[1];
+}
+
 /** Every one on this computer that answers and has a model. */
 export async function findModels(): Promise<Found[]> {
   const ports = new Set([...(await listeningPorts()), ...USUAL_PORTS]);
   const found = await Promise.all(
-    [...ports].map(async (port) => {
-      // Some listen only on the IPv6 one. Both at once: one that hangs is slow.
-      const [one, other] = await Promise.all([
-        lookAt(`http://127.0.0.1:${port}`),
-        lookAt(`http://[::1]:${port}`),
-      ]);
-      return one && one.models.length > 0 ? one : other;
-    }),
+    [...ports].map((port) => lookAtBoth(`http://127.0.0.1:${port}`)),
   );
   return found
     .flatMap((one) => (one && one.models.length > 0 ? [one] : []))

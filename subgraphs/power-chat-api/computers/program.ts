@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "d181344950d0c236d9d8d6bc8d79a8e7318568d385f90e65dea58cd37a7144d7";
+  "9e15f479926786342df53be5ab8de31fcd4cda38a057527e82ee5f0256f1e956";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -1328,15 +1328,18 @@ function inStudio(listed, models) {
     ];
   });
 }
+async function lookAtBoth(address) {
+  const other = address.replace("//127.0.0.1", "//[::1]");
+  const both = await Promise.all([
+    lookAt(address),
+    other === address ? null : lookAt(other)
+  ]);
+  const withModels = both.find((one) => one && one.models.length > 0);
+  return withModels || both[0] || both[1];
+}
 async function findModels() {
   const ports = new Set([...await listeningPorts(), ...USUAL_PORTS]);
-  const found = await Promise.all([...ports].map(async (port) => {
-    const [one, other] = await Promise.all([
-      lookAt(\`http://127.0.0.1:\${port}\`),
-      lookAt(\`http://[::1]:\${port}\`)
-    ]);
-    return one && one.models.length > 0 ? one : other;
-  }));
+  const found = await Promise.all([...ports].map((port) => lookAtBoth(\`http://127.0.0.1:\${port}\`)));
   return found.flatMap((one) => one && one.models.length > 0 ? [one] : []).sort((a, b) => portOf(a.address) - portOf(b.address));
 }
 
@@ -1446,12 +1449,17 @@ async function chooseAi(store, login, terminal, bot) {
   const found = await findModels();
   const off = new Set;
   for (const { address, title } of kept.local) {
-    if (!found.some((one) => localId(one.address) === localId(address))) {
-      const there = await lookAt(address);
+    const place = found.findIndex((one) => localId(one.address) === localId(address));
+    if (place >= 0 && found[place].address === address)
+      continue;
+    const there = await lookAtBoth(address);
+    if (place < 0) {
       const one = there || { address, title, models: [] };
       if (!there)
         off.add(one);
       found.push(one);
+    } else if (there && there.models.length > 0) {
+      found[place] = there;
     }
   }
   const isKept = ({ address }) => kept.local.some((one) => localId(one.address) === localId(address));
@@ -1466,8 +1474,14 @@ async function chooseAi(store, login, terminal, bot) {
     row(other, "Another model", "at an address on this computer", false);
     say();
     const typed = await terminal.ask(isOn() ? "Type a number, or several (1 2). Enter keeps what is chosen:" : "Type a number, or several (1 2):");
-    if (typed === "" && isOn())
+    if (typed === "" && isOn()) {
+      kept.local = kept.local.map((one) => {
+        const now = found.find(({ address }) => localId(address) === localId(one.address));
+        return now ? { address: now.address, title: now.title } : one;
+      });
+      store.save();
       return true;
+    }
     const numbers = [...new Set(typed.split(/[\\s,]+/).filter(Boolean))].map(Number);
     if (numbers.length === 0 || numbers.some((one) => !Number.isInteger(one) || one < 1 || one > other)) {
       say(\`Please type numbers from 1 to \${other}.\`);
@@ -1504,7 +1518,7 @@ async function modelTypedIn(terminal) {
     say("Only a model on this computer: 127.0.0.1 or localhost, with http.");
     return null;
   }
-  const found = await lookAt(address);
+  const found = await lookAtBoth(address);
   if (!found) {
     say("No AI answers there. Is it running?");
     return null;

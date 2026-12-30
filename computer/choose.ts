@@ -3,7 +3,7 @@ import { modelAddress } from "./address.js";
 import { titleOf } from "./chatgpt.js";
 import { type ChatGptLogin, SignInFailed } from "./chatgpt-login.js";
 import { USAGE_PAGE } from "./chatgpt-errors.js";
-import { findModels, type Found, lookAt } from "./discovery.js";
+import { findModels, type Found, lookAtBoth } from "./discovery.js";
 import { localId } from "./local.js";
 import type { Store } from "./store.js";
 import type { Terminal } from "./terminal.js";
@@ -31,11 +31,18 @@ export async function chooseAi(
   // One that was chosen and is off or empty just now stays in the list.
   const off = new Set<Found>();
   for (const { address, title } of kept.local) {
-    if (!found.some((one) => localId(one.address) === localId(address))) {
-      const there = await lookAt(address);
+    const place = found.findIndex(
+      (one) => localId(one.address) === localId(address),
+    );
+    if (place >= 0 && found[place].address === address) continue;
+    const there = await lookAtBoth(address);
+    if (place < 0) {
       const one = there || { address, title, models: [] };
       if (!there) off.add(one);
       found.push(one);
+    } else if (there && there.models.length > 0) {
+      // Another one has the same port at this computer's other address.
+      found[place] = there;
     }
   }
   const isKept = ({ address }: Found) =>
@@ -70,7 +77,17 @@ export async function chooseAi(
         ? "Type a number, or several (1 2). Enter keeps what is chosen:"
         : "Type a number, or several (1 2):",
     );
-    if (typed === "" && isOn()) return true;
+    if (typed === "" && isOn()) {
+      // One that was started again may listen at the other address now.
+      kept.local = kept.local.map((one) => {
+        const now = found.find(
+          ({ address }) => localId(address) === localId(one.address),
+        );
+        return now ? { address: now.address, title: now.title } : one;
+      });
+      store.save();
+      return true;
+    }
     const numbers = [...new Set(typed.split(/[\s,]+/).filter(Boolean))].map(
       Number,
     );
@@ -112,7 +129,7 @@ async function modelTypedIn(terminal: Terminal): Promise<Found | null> {
     say("Only a model on this computer: 127.0.0.1 or localhost, with http.");
     return null;
   }
-  const found = await lookAt(address);
+  const found = await lookAtBoth(address);
   if (!found) {
     say("No AI answers there. Is it running?");
     return null;
