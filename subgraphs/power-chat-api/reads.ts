@@ -29,6 +29,12 @@ export interface ReadsDB {
     channel_id: string;
     last_read_at: string;
   };
+  /**
+   * The same for a channel whose id another server's channel has too: whoever
+   * makes a server chooses the ids in it. The table above has room for one of
+   * them, and older versions on this database need it as it is.
+   */
+  twin_channel_reads: ReadsDB["channel_reads"];
   /** When each person was first seen in each server. */
   server_reads: {
     user_id: string;
@@ -55,6 +61,19 @@ export async function setUpReads(db: IRelationalDb<ReadsDB>): Promise<void> {
     .addColumn("channel_id", "varchar(255)", (col) => col.notNull())
     .addColumn("last_read_at", "varchar(32)", (col) => col.notNull())
     .addPrimaryKeyConstraint("channel_reads_pk", ["user_id", "channel_id"])
+    .execute();
+  await db.schema
+    .createTable("twin_channel_reads")
+    .ifNotExists()
+    .addColumn("user_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("server_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("channel_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("last_read_at", "varchar(32)", (col) => col.notNull())
+    .addPrimaryKeyConstraint("twin_channel_reads_pk", [
+      "user_id",
+      "server_id",
+      "channel_id",
+    ])
     .execute();
   await db.schema
     .createTable("server_reads")
@@ -85,13 +104,50 @@ export async function markRead(
     })
     .onConflict((oc) => oc.columns(["user_id", "channel_id"]).doNothing())
     .execute();
-  await reads
+  const moved = await reads
     .updateTable("channel_reads")
     .set({ last_read_at: at })
     .where("user_id", "=", userId)
+    .where("server_id", "=", serverId)
     .where("channel_id", "=", channelId)
     .where("last_read_at", "<", at)
+    .returning("user_id")
+    .executeTakeFirst();
+  if (moved) return;
+  await reads
+    .insertInto("twin_channel_reads")
+    .columns(["user_id", "server_id", "channel_id", "last_read_at"])
+    .expression((eb) =>
+      eb
+        .selectFrom("channel_reads")
+        .select([
+          "user_id",
+          sql<string>`${serverId}`.as("server_id"),
+          "channel_id",
+          sql<string>`${at}`.as("last_read_at"),
+        ])
+        .where("user_id", "=", userId)
+        .where("server_id", "!=", serverId)
+        .where("channel_id", "=", channelId),
+    )
+    .onConflict((oc) =>
+      oc
+        .columns(["user_id", "server_id", "channel_id"])
+        .doUpdateSet({ last_read_at: at })
+        .where("twin_channel_reads.last_read_at", "<", at),
+    )
     .execute();
+}
+
+/** How far people have read, wherever that is written down. */
+export function readPositions(reads: IRelationalDb<ReadsDB>) {
+  const from = (table: "channel_reads" | "twin_channel_reads") =>
+    reads
+      .selectFrom(table)
+      .select(["user_id", "server_id", "channel_id", "last_read_at"]);
+  return reads.selectFrom(
+    from("channel_reads").unionAll(from("twin_channel_reads")).as("positions"),
+  );
 }
 
 /** When the person was first seen in the server; `now` the first time. */
@@ -227,10 +283,10 @@ export async function unreadFor(
 
   const since = await firstSeen(reads, userId, serverId, now);
   const after = new Map(channelIds.map((id) => [id, since]));
-  const positions = await reads
-    .selectFrom("channel_reads")
+  const positions = await readPositions(reads)
     .select(["channel_id", "last_read_at"])
     .where("user_id", "=", userId)
+    .where("server_id", "=", serverId)
     .where("channel_id", "in", channelIds)
     .execute();
   for (const { channel_id, last_read_at } of positions) {
@@ -330,10 +386,10 @@ export async function unreadInEach(
       .where("user_id", "=", userId)
       .where("server_id", "in", ids)
       .execute(),
-    reads
-      .selectFrom("channel_reads")
+    readPositions(reads)
       .select(["channel_id", "last_read_at"])
       .where("user_id", "=", userId)
+      .whereRef("server_id", "=", "channel_id")
       .where("channel_id", "in", ids)
       .execute(),
   ]);

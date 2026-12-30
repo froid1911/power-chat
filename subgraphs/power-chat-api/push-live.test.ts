@@ -18,6 +18,7 @@ import {
   setPreference,
   subscriptionsFor,
 } from "./push-store.js";
+import { markRead } from "./reads.js";
 
 const ANN = `0x${"a".repeat(40)}`;
 const BOB = `0x${"b".repeat(40)}`;
@@ -296,6 +297,22 @@ it("holds back what is new in the chat someone uses, and not in another", async 
     "@Bob in this one",
     "and to you",
   ]);
+});
+
+it("tells of a message in a channel whose id was read in another chat", async () => {
+  const on = await start();
+  await saveSubscription(on.db, s.phone("s1"), joinedAt);
+  const reads = await on.api.reads();
+  const until = new Date(Date.now() + 60_000).toISOString();
+  const mark = { channelId: "s1-general", userId: BOB, at: until };
+  await markRead(reads, { ...mark, serverId: "s2" });
+  await s.post(on, "s1", "@Bob hello");
+  await pass(6000);
+  expect(s.sent.map(({ body }) => body)).toEqual(["@Bob hello"]);
+  await markRead(reads, { ...mark, serverId: "s1" });
+  await s.post(on, "s1", "@Bob read already");
+  await pass(6000);
+  expect(s.sent).toHaveLength(1);
 });
 
 it("tells of @everyone and @here only from who may use them", async () => {

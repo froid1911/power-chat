@@ -22,6 +22,7 @@ import type { Servers } from "../places/servers.js";
 import { addDue, endDue, leftDue } from "../push-due.js";
 import { type Posted, PushSender } from "../push-send.js";
 import { endSubscription, levelFor } from "../push-store.js";
+import { readPositions } from "../reads.js";
 import type { Devices } from "./devices.js";
 
 /** What {@link Telling} needs of the rest of the chat. */
@@ -154,8 +155,9 @@ export class Telling {
         told().byPush(userId, id, endpoint, Date.now(), isOn);
       }
     },
-    lastRead: async (userId, channelId) =>
-      (await this.asks.lastRead(channelId, userId)).get(userId) ?? null,
+    lastRead: async (userId, serverId, channelId) =>
+      (await this.asks.lastRead({ serverId, channelId }, userId)).get(userId) ??
+      null,
     current: async (message) => {
       if (message.ask) {
         const task = await this.deps.bots().taskRow(message.ask.taskId);
@@ -218,8 +220,9 @@ export class Telling {
         ),
     ),
     lastRead: together(
-      (channelId: string) => channelId,
-      (channelId, userIds: string[]) => this.lastReads(userIds, channelId),
+      (at: { serverId: string; channelId: string }) =>
+        `${at.serverId}\n${at.channelId}`,
+      (at, userIds: string[]) => this.lastReads(userIds, at),
     ),
     message: together(
       (messageId: string) => messageId,
@@ -259,22 +262,20 @@ export class Telling {
   /** Up to when someone has read a channel. */
   private async lastRead(
     userId: string,
-    channelId: string,
+    at: { serverId: string; channelId: string },
   ): Promise<string | null> {
-    return (await this.lastReads([userId], channelId)).get(userId) ?? null;
+    return (await this.lastReads([userId], at)).get(userId) ?? null;
   }
 
   /** {@link lastRead} of several; who never read it isn't among them. */
   private async lastReads(
     userIds: string[],
-    channelId: string,
+    { serverId, channelId }: { serverId: string; channelId: string },
   ): Promise<Map<string, string>> {
-    const rows = await (
-      await this.deps.tables.reads()
-    )
-      .selectFrom("channel_reads")
+    const rows = await readPositions(await this.deps.tables.reads())
       .select(["user_id", "last_read_at"])
       .where("user_id", "in", userIds)
+      .where("server_id", "=", serverId)
       .where("channel_id", "=", channelId)
       .execute();
     return new Map(rows.map((row) => [row.user_id, row.last_read_at]));
@@ -300,11 +301,11 @@ export class Telling {
     const message = await this.deps.finding.findMessage(messageId);
     if (!message || message.deleted) return false;
     if (told().isQuiet(messageId)) return false;
-    const { serverId, channelId } = message;
+    const { serverId } = message;
     const read = this.deps.clientsOf(undefined).read;
     const isTalk = await this.deps.servers.isConversation(read, serverId);
     const at = placeKey(userId, isTalk ? "" : serverId);
-    const lastRead = (await this.lastRead(userId, channelId)) ?? "";
+    const lastRead = (await this.lastRead(userId, message)) ?? "";
     if (message.createdAt <= lastRead) return false;
     // They use it in another window, which tells them. Whatever they leave
     // unread there is pushed once they stop.

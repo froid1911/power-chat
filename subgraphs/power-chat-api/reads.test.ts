@@ -242,8 +242,73 @@ describe("unread messages and mentions", () => {
   });
 });
 
+describe("two chats with a channel of the same id", () => {
+  const ofBoth = async () => {
+    const { index, reads, post } = await setUp();
+    const unread = async (serverId: string, now: number) => {
+      const [{ unread: n }] = await unreadFor(index, reads, {
+        ...{ serverId, userId: ME, who: { name: MY_NAME } },
+        ...{ mentionsAll: () => true, channelIds: ["general"], now: at(now) },
+      });
+      return n;
+    };
+    const read = (serverId: string, minute: number) =>
+      markRead(reads, {
+        ...{ serverId, channelId: "general", userId: ME, at: at(minute) },
+      });
+    for (const server of ["s1", "s2"]) {
+      await unread(server, 0);
+      await post("general", 1, "one", { server });
+      await post("general", 3, "two", { server });
+    }
+    return { index, reads, post, unread, read };
+  };
+
+  it("are read each on its own, and never back", async () => {
+    const { unread, read } = await ofBoth();
+    await read("s1", 1);
+    expect([await unread("s1", 4), await unread("s2", 4)]).toEqual([1, 2]);
+    await read("s2", 3);
+    expect([await unread("s1", 4), await unread("s2", 4)]).toEqual([1, 0]);
+    await read("s2", 1);
+    await read("s1", 3);
+    expect([await unread("s1", 4), await unread("s2", 4)]).toEqual([0, 0]);
+  });
+
+  it("are so for a conversation as well", async () => {
+    const { index, reads, post } = await setUp();
+    await post("talk", 5, "hi", { server: "talk" });
+    const talks = [{ id: "talk", joinedAt: at(1) }];
+    const count = async () =>
+      (await unreadInEach(index, reads, ME, talks)).get("talk") ?? 0;
+    const mark = (serverId: string) =>
+      markRead(reads, { serverId, channelId: "talk", userId: ME, at: at(6) });
+    await mark("s1");
+    expect(await count()).toBe(1);
+    await mark("talk");
+    expect(await count()).toBe(0);
+  });
+
+  it("leave what older versions wrote and read as it was", async () => {
+    const { reads, unread, read } = await ofBoth();
+    // As a version before this one stored it.
+    await reads
+      .insertInto("channel_reads")
+      .values({
+        ...{ user_id: ME, server_id: "s1", channel_id: "general" },
+        last_read_at: at(1),
+      })
+      .execute();
+    expect(await unread("s1", 4)).toBe(1);
+    await read("s2", 3);
+    await read("s1", 2);
+    const rows = await reads.selectFrom("channel_reads").selectAll().execute();
+    expect(rows).toMatchObject([{ server_id: "s1", last_read_at: at(2) }]);
+  });
+});
+
 it("counts what waits in each conversation, from when they joined it", async () => {
-  const { index, reads, post, read } = await setUp();
+  const { index, reads, post } = await setUp();
   const say = (talk: string, minute: number, more = {}) =>
     post(talk, minute, "hi", { server: talk, ...more });
   await say("talk-1", 1);
@@ -253,7 +318,9 @@ it("counts what waits in each conversation, from when they joined it", async () 
   await say("talk-2", 5);
   await say("talk-2", 8);
   await say("elsewhere", 9);
-  await read("talk-2", 5);
+  // A conversation is a server of its own.
+  const talk = { serverId: "talk-2", channelId: "talk-2" };
+  await markRead(reads, { ...talk, userId: ME, at: at(5) });
   const talks = ["talk-1", "talk-2", "quiet"].map((id) => ({
     id,
     joinedAt: at(2),

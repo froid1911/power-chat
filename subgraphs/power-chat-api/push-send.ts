@@ -133,7 +133,11 @@ export type PushDeps = {
   /** A push is about to tell a device of these, or was refused. */
   pushing(device: Subscription, messages: Posted[], isOn: boolean): void;
   /** Up to when someone has read the channel. */
-  lastRead(userId: string, channelId: string): Promise<string | null>;
+  lastRead(
+    userId: string,
+    serverId: string,
+    channelId: string,
+  ): Promise<string | null>;
   /** A message as it is now, or null once it is deleted. */
   current(message: Posted): Promise<Posted | null>;
   /** Whether someone may still read the channel. */
@@ -596,7 +600,7 @@ export class PushSender {
   ): Promise<{ device: Subscription; wanted: News[] } | null> {
     const { deps } = this;
     const { serverId, channelId } = unsent[0].message;
-    const read = (await deps.lastRead(userId, channelId)) ?? "";
+    const read = (await deps.lastRead(userId, serverId, channelId)) ?? "";
     thread.counted = thread.counted.filter((it) => it.createdAt > read);
     const wanted = await this.wanted(
       userId,
