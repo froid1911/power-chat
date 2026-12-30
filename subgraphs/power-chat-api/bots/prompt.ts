@@ -152,14 +152,18 @@ const SHORT = new Intl.DateTimeFormat("en-GB", {
 
 const instants = new Map<string, Intl.DateTimeFormat>();
 /** A day, or a moment where it takes place: "Fri, 29 Jan 2027, 12:00 (Europe/Berlin)". */
-export function momentAt(text: string, zone: string | null): string {
+export function momentAt(
+  text: string,
+  zone: string | null,
+  isMoment = false,
+): string {
   if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?Z$/.test(text))
     return text;
   const at = Date.parse(text);
   if (Number.isNaN(at)) return text;
   const inUtc = SHORT.format(at);
   // Apps write a day as its first moment.
-  if (/T00:00(?::00(?:\.0+)?)?Z$/.test(text))
+  if (!isMoment && /T00:00(?::00(?:\.0+)?)?Z$/.test(text))
     return inUtc.replace(/, 00:00$/, "");
   if (zone === null) return `${inUtc} UTC`;
   try {

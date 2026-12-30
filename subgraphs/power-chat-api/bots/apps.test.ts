@@ -474,6 +474,49 @@ describe("records", () => {
     );
   });
 
+  it("tell the hour of what begins as a day does in UTC", async () => {
+    const chat = await ready();
+    const midnight = "2027-01-29T00:00:00.000Z";
+    chat.apps.add({
+      id: "bd-3",
+      name: "Calls",
+      editor: "power-bd",
+      records: [
+        {
+          id: "lead-7",
+          type: "powerbd/lead",
+          name: "Late calls",
+          changedAt: "2026-12-01T10:00:00.000Z",
+          state: {
+            calls: [
+              { at: midnight, timeZone: "America/New_York" },
+              { at: midnight, timeZone: "Asia/Tokyo", dueDate: midnight },
+              { at: midnight, timeZone: "Asia/Tokyo", timeKnown: false },
+              { startAt: midnight, timeZone: "Asia/Tokyo", allDay: true },
+              { at: midnight },
+            ],
+          },
+        },
+      ],
+    });
+    await chat.connect("bd-3", null, ["powerbd/lead"]);
+    const args = { kind: "lead", app: "Calls" };
+    const [found] = rowsIn(await chat.tool("find_records", args));
+    const day = "Fri, 29 Jan 2027";
+    const mark = "{{2027-01-29T00:00Z}}";
+    expect(found).toMatchObject({
+      holds: {
+        calls: [
+          { at: `Thu, 28 Jan 2027, 19:00 (America/New_York) ${mark}` },
+          { at: `${day}, 09:00 (Asia/Tokyo) ${mark}`, "due date": day },
+          { at: day },
+          { "start at": day },
+          { at: day },
+        ],
+      },
+    });
+  });
+
   it("say nothing of a word that is only in what is private", async () => {
     const chat = await ready();
     const none = await chat.tool("find_records", { words: "quicksilver" });

@@ -56,6 +56,13 @@ function cleaned(
   );
   if (typeof id === "string" && name) parts.set(id, name.trim());
   const there = typeof timeZone === "string" ? timeZone : zone;
+  // With a zone of its own, "at" is a moment also at midnight in UTC, unless
+  // its app says that only the day counts.
+  const hasMoments =
+    typeof timeZone === "string" &&
+    timeZone !== "" &&
+    value.timeKnown !== false &&
+    value.allDay !== true;
   const view: Record<string, unknown> = {};
   for (const [field, inner] of Object.entries(value)) {
     const rule = fieldRule(type, field);
@@ -68,7 +75,10 @@ function cleaned(
     }
     // Ids of its parts, which mean nothing to anybody.
     if (field === "id") continue;
-    const clean = cleaned(type, inner, parts, there);
+    const clean =
+      hasMoments && typeof inner === "string" && /(?:^a|A)t$/.test(field)
+        ? momentAt(inner, timeZone, true)
+        : cleaned(type, inner, parts, there);
     if (!isEmpty(clean)) view[name] = clean;
   }
   return view;
