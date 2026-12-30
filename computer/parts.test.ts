@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { modelAddress, powerChatAddress } from "./address.js";
 import { chatGptBody, localBody, partNamed } from "./bodies.js";
 import type { ChatGptLogin } from "./chatgpt-login.js";
@@ -24,7 +25,7 @@ import type { Json } from "./json.js";
 import { NoConnection, Refused } from "./server.js";
 import { idToken, publishedKeys, until } from "./stand-in.js";
 import { beTheOnlyOne, isRunning, openStore, usualFolder } from "./store.js";
-import { NobodyThere, type Terminal } from "./terminal.js";
+import { NobodyThere, openTerminal, type Terminal } from "./terminal.js";
 import { type Ai, Failure } from "./types.js";
 import { clean, howLong } from "./words.js";
 import { createWork } from "./work.js";
@@ -418,6 +419,31 @@ describe("a model server on this computer's IPv6 address", () => {
     const { printed } = await choosing(null, "other", "59001");
     expect(printed).toContain("is there, but it has no model yet.");
   });
+});
+
+it("says on a line of its own that nobody answers any more", async () => {
+  const stdin = Object.assign(new PassThrough(), { isTTY: true });
+  const real = Object.getOwnPropertyDescriptor(process, "stdin");
+  let printed = "";
+  const write = vi.spyOn(process.stdout, "write").mockImplementation((text) => {
+    printed += String(text);
+    return true;
+  });
+  Object.defineProperty(process, "stdin", { value: stdin, configurable: true });
+  const terminal = openTerminal(() => undefined);
+  try {
+    const first = terminal.ask("Yours?");
+    stdin.write("y\n");
+    expect(await first).toBe("y");
+    stdin.end();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await expect(terminal.ask("Which?")).rejects.toThrow(NobodyThere);
+  } finally {
+    terminal.close();
+    if (real) Object.defineProperty(process, "stdin", real);
+    write.mockRestore();
+  }
+  expect(printed).toMatch(/Which\? \n$/);
 });
 
 describe("what is kept", () => {

@@ -56,7 +56,8 @@ export function openTerminal(onCtrlC: () => void): Terminal {
               take = resolve;
             });
     take = null;
-    if (!process.stdin.isTTY) process.stdout.write("\n");
+    // Only Enter in a terminal ends the line by itself.
+    if (line === null || !process.stdin.isTTY) process.stdout.write("\n");
     if (line === null) throw new NobodyThere();
     return line.trim();
   }
