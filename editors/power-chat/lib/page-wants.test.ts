@@ -69,5 +69,19 @@ it("counts paths where the page says what they start from", () => {
   const picture = (src: string) => wantsOf([base, part("img", { src })]);
   expect(picture("photo.png")).toMatchObject({ internet: true, base: true });
   expect(picture("data:image/png;base64,AA").internet).toBe(false);
+  const map = (to: string, ...before: ReturnType<typeof part>[]) =>
+    wantsOf([
+      ...before,
+      part(
+        "script",
+        { type: "importmap" },
+        `{"imports": {"x": "${to}"}, "integrity": {"./x.js": "sha384-AA"}}`,
+      ),
+    ]).internet;
+  for (const to of ["./x.js", "../x.js", "/x.js"]) {
+    expect(map(to, base), to).toBe(true);
+    expect(map(to), to).toBe(false);
+  }
+  expect(map("data:text/javascript,1", base)).toBe(false);
   expect(wantsOf([part("base", { target: "_blank" })]).base).toBe(false);
 });
