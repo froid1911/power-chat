@@ -104,6 +104,12 @@ export function Composer({
   // The GIF button while its picker is open.
   const [pickingGif, setPickingGif] = useState<HTMLElement | null>(null);
   const [focused, setFocused] = useState(false);
+  // What was sent while its files go up. A change to it takes that back.
+  const [going, setGoing] = useState<{
+    text: string;
+    files: string;
+    replyId: string | undefined;
+  } | null>(null);
   // Until then the browser's caret says nothing about where to write.
   const visited = useRef(false);
   // On a phone, whether the list with the other buttons is open.
@@ -207,15 +213,43 @@ export function Composer({
     !waiting &&
     text.length <= MAX &&
     (text.trim().length > 0 || hasFiles);
+  const failed = files.some(({ status }) => status === "error");
+  /** All that it waits for is on its way up. */
+  const canGoLater =
+    !disabledReason &&
+    !!uploads?.uploading &&
+    !uploads.making &&
+    !uploads.asking &&
+    !failed &&
+    text.length <= MAX;
+  const now = {
+    text,
+    files: files.map(({ key }) => key).join(" "),
+    replyId: replyTo?.id,
+  };
 
   const send = () => {
     const content = emoticons.finish(text).trim();
-    if (!canSend || content.length > MAX) return;
+    if (content.length > MAX) return;
+    if (canGoLater) return setGoing(now);
+    if (!canSend) return;
     onSend(content, uploads?.take() ?? []);
     setText("");
     setCaret(0);
     emoticons.done();
   };
+
+  // Before any further key lands, or that one could send it a second time.
+  useLayoutEffect(() => {
+    if (!going) return;
+    const same =
+      going.text === now.text &&
+      going.files === now.files &&
+      going.replyId === now.replyId;
+    if (same && canGoLater) return;
+    setGoing(null);
+    if (same && !failed) send();
+  });
 
   const withFiles = uploads?.enabled ?? false;
   const withGifs = gifs && onSendGif !== undefined;
@@ -288,14 +322,21 @@ export function Composer({
               onSendAsIs={uploads.sendAsIs}
             />
             {waiting && (
-              <p className="px-3 pb-2 text-[12px] text-[var(--pc-text-3)]">
+              <p
+                role="status"
+                className="px-3 pb-2 text-[12px] text-[var(--pc-text-3)]"
+              >
                 {uploads.asking
                   ? "One file waits for your answer."
                   : uploads.making
                     ? files.every((f) => f.originalTooLarge)
                       ? "You can send once the files are smaller."
                       : "You can send once the files are smaller, or choose Original."
-                    : "Uploading… the message goes out once the files are up."}
+                    : going
+                      ? "Stay here: the message goes out once the files are up. Type on to keep it."
+                      : canGoLater
+                        ? "Uploading… You can send already: the message goes out once the files are up."
+                        : "You can send once the files are up."}
               </p>
             )}
           </div>
@@ -490,7 +531,7 @@ export function Composer({
             type="button"
             aria-label="Send message"
             title="Send"
-            disabled={!canSend}
+            disabled={!canSend && !canGoLater}
             // The field keeps the focus, and a phone its keyboard, for the next one.
             onMouseDown={(e) => e.preventDefault()}
             onClick={send}

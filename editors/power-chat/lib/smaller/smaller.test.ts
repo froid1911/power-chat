@@ -389,7 +389,7 @@ describe("before it is sent", () => {
     ).toContain("<select");
   });
 
-  it("holds the message back until every file is ready", () => {
+  it("takes no message before it is known what goes up with it", () => {
     const sendIsOff = (change: Partial<Uploads>) => {
       const uploads = {
         items: [item],
@@ -418,7 +418,8 @@ describe("before it is sent", () => {
     expect(sendIsOff({})).toBe(false);
     expect(sendIsOff({ making: true })).toBe(true);
     expect(sendIsOff({ asking: true })).toBe(true);
-    expect(sendIsOff({ uploading: true })).toBe(true);
+    // Sent then, it goes out once they are up (Composer.test.tsx).
+    expect(sendIsOff({ uploading: true })).toBe(false);
   });
 });
 

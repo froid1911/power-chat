@@ -12,6 +12,11 @@ vi.mock("../lib/back.js", () => ({
   useBackInHand: () => undefined,
 }));
 
+vi.stubGlobal("window", {
+  addEventListener: () => undefined,
+  matchMedia: () => ({ matches: false }),
+});
+
 const { Composer } = await import("./Composer.js");
 const { EmojiPicker } = await import("./EmojiPicker.js");
 
@@ -112,4 +117,138 @@ it("moves its dots only while a bot works, though the line is always there", () 
       .filter(({ props }) => props.className === "pc-typing-dot").length;
   expect(dots(false)).toBe(0);
   expect(dots(true)).toBe(3);
+});
+
+describe("a message whose files are still on their way up", () => {
+  type File = { key: string; status: string };
+  const tray = (...items: File[]) => {
+    const take = vi.fn(() => items.map(({ key }) => ({ id: key })));
+    const is = (status: string) => items.some((i) => i.status === status);
+    return {
+      ...{ items, take, enabled: true, asking: is("asks") },
+      ...{
+        making: is("making"),
+        uploading: is("uploading"),
+        ready: is("done"),
+      },
+    };
+  };
+  const up = { key: "a", status: "uploading" };
+  const done = { key: "a", status: "done" };
+  const start = (...items: File[]) => {
+    const more = { uploads: tray(...items), replyTo: null as object | null };
+    // Each time it is drawn, it takes what is in there by then.
+    const { field: box, find, layOut, box: area } = open(more);
+    const field = () => box().props;
+    const write = (text: string) => {
+      area.value = text;
+      field().onChange({ target: area, nativeEvent: {} });
+      layOut();
+    };
+    return {
+      write,
+      field,
+      sendButton: () =>
+        find(({ props }) => props["aria-label"] === "Send message").props,
+      says: () => find(({ props }) => props.role === "status").props.children,
+      enter() {
+        field().onKeyDown({
+          ...{ key: "Enter", shiftKey: false, nativeEvent: {} },
+          preventDefault: () => undefined,
+        });
+        layOut();
+      },
+      now(...items: File[]) {
+        more.uploads = tray(...items);
+        layOut();
+      },
+      reply(id: string) {
+        more.replyTo = { id, authorId: "x", authorName: "x" };
+        layOut();
+      },
+      layOut,
+    };
+  };
+
+  it("goes out once they are up, with them and only once", () => {
+    const { write, enter, now, layOut, field, says } = start(up);
+    write("look");
+    const before = says();
+    enter();
+    enter();
+    expect(says()).not.toBe(before);
+    expect(onSend).not.toHaveBeenCalled();
+    now(done);
+    layOut();
+    expect(onSend.mock.calls).toEqual([["look", [{ id: "a" }]]]);
+    expect(field().value).toBe("");
+  });
+
+  it("goes with the button as well, and without a word", () => {
+    const { sendButton, now } = start(up);
+    expect(sendButton().disabled).toBe(false);
+    sendButton().onClick();
+    now(done);
+    expect(onSend.mock.calls).toEqual([["", [{ id: "a" }]]]);
+  });
+
+  it("waits for all of them", () => {
+    const other = { key: "b", status: "uploading" };
+    const { enter, now } = start(up, other);
+    enter();
+    now(done, other);
+    expect(onSend).not.toHaveBeenCalled();
+    now(done, { ...other, status: "done" });
+    expect(onSend).toHaveBeenCalledOnce();
+  });
+
+  it("stays if nobody sent it", () => {
+    const { write, now } = start(up);
+    write("look");
+    now(done);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("stays once someone typed on, even back to the same words", () => {
+    const { write, enter, now } = start(up);
+    write("look");
+    enter();
+    write("look!");
+    write("look");
+    now(done);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("stays once a file was removed, added or failed", () => {
+    for (const then of [
+      [],
+      [up, { key: "b", status: "uploading" }],
+      [{ key: "a", status: "error" }],
+    ]) {
+      const { write, enter, now } = start(up);
+      write("look");
+      enter();
+      now(...then);
+      now(...then.map((file) => ({ ...file, status: "done" })));
+      expect(onSend).not.toHaveBeenCalled();
+    }
+  });
+
+  it("stays once it answers another message", () => {
+    const { enter, reply, now } = start(up);
+    enter();
+    reply("m");
+    now(done);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("can't go before a file is smaller, or with one that failed", () => {
+    for (const status of ["making", "asks", "error"]) {
+      const { sendButton, enter, now } = start(up, { key: "b", status });
+      expect(sendButton().disabled).toBe(true);
+      enter();
+      now(done);
+      expect(onSend).not.toHaveBeenCalled();
+    }
+  });
 });
