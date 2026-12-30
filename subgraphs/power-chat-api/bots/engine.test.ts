@@ -489,6 +489,28 @@ describe("after a restart", () => {
     expect(await results(all, id)).toEqual(["ANSWERED", "FAILED"]);
   });
 
+  it("doesn't say that nothing goes on before it has looked", async () => {
+    const all = await standIn();
+    await all.make();
+    const open = slowly(all.world);
+    const works = () => all.bots.works("team", new Set(["general-id"]));
+    all.post("general-id", "cleo", "@Fred one");
+    await until(() => expect(open).toHaveLength(1));
+    const [{ runId }] = works();
+    await all.bots.stop();
+    expect(works).toThrow("still starting");
+    all.world.canPost = false;
+    await all.bots.start(all.keys);
+    await all.bots.settled();
+    expect(works).toThrow("still starting");
+    all.world.canPost = true;
+    await until(() => expect(works()).toMatchObject([{ runId }]));
+    await until(() => expect(open).toHaveLength(2));
+    open[1]();
+    await all.bots.settled();
+    expect(works()).toEqual([]);
+  });
+
   it("waits until messages can be written", async () => {
     const all = await standIn();
     await all.make();

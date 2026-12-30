@@ -2265,8 +2265,12 @@ export class Engine {
     else this.deps.tell(workOf(job));
   }
 
-  /** What goes on in a chat's channels, or in a conversation. */
-  works(placeId: string, visible: ReadonlySet<string>): Work[] {
+  /**
+   * What goes on in a chat's channels, or in a conversation. Null while what
+   * an earlier server was at isn't taken up: an empty list would say it ended.
+   */
+  works(placeId: string, visible: ReadonlySet<string>): Work[] | null {
+    if (!this.on || !this.hasGoneOn) return null;
     return this.jobs()
       .filter(
         ({ row, task }) =>

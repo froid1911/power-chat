@@ -281,7 +281,9 @@ export class Bots {
   }
 
   works(placeId: string, visible: ReadonlySet<string>): Work[] {
-    return this.engine.works(placeId, visible);
+    const works = this.engine.works(placeId, visible);
+    if (works) return works;
+    throw refused("The bots are still starting.", "UNAVAILABLE");
   }
 
   /**
