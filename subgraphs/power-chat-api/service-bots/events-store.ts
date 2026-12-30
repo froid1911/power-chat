@@ -15,7 +15,7 @@
  * No text and no author is in here: what a service gets is put together from
  * the message at the moment when it goes out.
  */
-import { type Kysely, sql } from "kysely";
+import { type ExpressionBuilder, type Kysely, sql } from "kysely";
 import type { EventKind } from "../outgoing-bodies.js";
 import type { OutgoingDB, OutgoingResult } from "../outgoing-store.js";
 
@@ -44,7 +44,7 @@ export interface ServiceEventsDB {
 type Db = Kysely<OutgoingDB>;
 export type ServiceEventRow = ServiceEventsDB["service_events"];
 
-/** So many are listed, and kept however old they are. */
+/** So many of each kind are listed, and kept however old they are. */
 export const MOST_LISTED = 50;
 /** For so long the same acknowledgement is answered with yes. */
 const KNOWN_MS = 60 * 60_000;
@@ -256,6 +256,18 @@ export async function acknowledgeEvents(
   return known.map(({ id }) => id);
 }
 
+/** Each kind by itself: one that comes often would push the others out. */
+const placed = (of: ExpressionBuilder<OutgoingDB, "service_events">) =>
+  of
+    .selectFrom("service_events")
+    .select([
+      "id",
+      "webhook_id",
+      sql<number>`row_number() over (partition by webhook_id, event order by at desc, id desc)`.as(
+        "place",
+      ),
+    ]);
+
 /** The newest first. */
 export function eventsOf(
   db: Db,
@@ -267,9 +279,14 @@ export function eventsOf(
     .selectAll()
     .where("webhook_id", "=", webhookId)
     .where("at", ">=", at(now - KEEP_MS))
+    .where("id", "in", (of) =>
+      of
+        .selectFrom(placed(of).where("webhook_id", "=", webhookId).as("newest"))
+        .select("newest.id")
+        .where("newest.place", "<=", MOST_LISTED),
+    )
     .orderBy("at", "desc")
     .orderBy("id", "desc")
-    .limit(MOST_LISTED)
     .execute();
 }
 
@@ -297,17 +314,7 @@ export async function forgetOldEvents(db: Db, now: number): Promise<void> {
           eb("at", "<", at(now - KNOWN_MS)),
           eb("id", "in", (of) =>
             of
-              .selectFrom((inner) =>
-                inner
-                  .selectFrom("service_events")
-                  .select([
-                    "id",
-                    sql<number>`row_number() over (partition by webhook_id order by at desc, id desc)`.as(
-                      "place",
-                    ),
-                  ])
-                  .as("newest"),
-              )
+              .selectFrom(placed(of).as("newest"))
               .select("newest.id")
               .where("newest.place", ">", MOST_LISTED),
           ),

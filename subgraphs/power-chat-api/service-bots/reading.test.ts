@@ -846,6 +846,40 @@ describe("the limit", () => {
   });
 });
 
+describe("the list", () => {
+  it("shows and keeps what it got of its address, however much it reads along", async () => {
+    const world = await push();
+    const db = await world.db();
+    const row = (
+      id: string,
+      event: "channel_message" | "trigger",
+      n: number,
+    ) => ({
+      ...{ id, event, webhook_id: world.id, subject: id, lease: null },
+      ...{ channel_id: world.general, status: 200, reason: null },
+      ...{ result: "SENT" as const, begun_at: null, acked_at: null },
+      at: new Date(Date.now() - 2 * 3_600_000 - n * 1000).toISOString(),
+    });
+    await db
+      .insertInto("service_events")
+      .values([
+        ...Array.from({ length: 60 }, (_, n) =>
+          row(`m${n}`, "channel_message", n),
+        ),
+        row("t1", "trigger", 99),
+      ])
+      .execute();
+    const shown = async () =>
+      ((await events(world)) as unknown as { id: string }[]).map(
+        ({ id }) => id,
+      );
+    const newest = Array.from({ length: 50 }, (_, n) => `m${n}`);
+    expect(await shown()).toEqual([...newest, "t1"]);
+    await world.current.api.outgoing.tidy();
+    expect(await shown()).toEqual([...newest, "t1"]);
+  });
+});
+
 describe("posting", () => {
   it("notes nothing on a server where nothing can go out", async () => {
     const world = await push();
