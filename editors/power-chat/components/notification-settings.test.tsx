@@ -279,3 +279,25 @@ it("keeps what is chosen while the browser allows none", async () => {
   expect(pushSubscribe.mock.lastCall?.[0].hideText).toBe(true);
   expect(stored()).toBe(true);
 });
+
+it("says what went wrong, and can be tried again, when a renewal works", async () => {
+  const stop = here.keeper.watch(api, {
+    serverId: "s1",
+    address: ME,
+    drivePath: "/d/chat",
+  });
+  await settle();
+  const message = "Registration failed - push service error";
+  subscribe.mockRejectedValueOnce(new Error(message));
+  hiding().onChange?.(true);
+  await settle();
+  expect(pushSubscribe.mock.lastCall?.[0].hideText).toBe(false);
+  const parts = draw();
+  const problem = parts.find(({ type }) => type === PushProblem)!.props;
+  expect(problem.failure?.message).toBe(message);
+  expect(parts.some(({ props }) => props.role === "alert")).toBe(false);
+  problem.onRetry?.();
+  await settle();
+  expect(stored()).toBe(true);
+  stop();
+});

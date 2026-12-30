@@ -3,7 +3,7 @@
  * about it: under the switch in the settings, and in the bar in the chat.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { pushAttempts } from "../lib/push-attempts.js";
+import { type PushFailure, pushAttempts } from "../lib/push-attempts.js";
 import {
   type EnvHints,
   explainPushFailure,
@@ -34,22 +34,21 @@ export function pushEnvNow(): PushEnv {
   return pushEnvOf(navigator.userAgent, hints);
 }
 
-/** What to say about an error, if it came from switching on. */
-export function adviceOn(error: string | null): PushAdvice | null {
-  const failure = pushFailureBehind(error, pushAttempts.get());
-  return (
-    failure &&
-    explainPushFailure(
-      failure,
-      pushEnvNow(),
-      typeof Notification === "undefined" ? null : Notification.permission,
-    )
-  );
-}
+/** An error, and what is behind it if it came from switching on. */
+export type PushError = { message: string; failure: PushFailure | null };
 
-/** Whether the explanation takes this error: then it isn't shown twice. */
-export const explainsPushError = (error: string | null): boolean =>
-  pushFailureBehind(error, pushAttempts.get()) !== null;
+/** Taken when it happens: the next renewal forgets what is behind it. */
+export const pushErrorOf = ({ message }: { message: string }): PushError => ({
+  message,
+  failure: pushFailureBehind(message, pushAttempts.get()),
+});
+
+export const adviceOn = (failure: PushFailure): PushAdvice =>
+  explainPushFailure(
+    failure,
+    pushEnvNow(),
+    typeof Notification === "undefined" ? null : Notification.permission,
+  );
 
 /** Seconds since a moment, counted while there is one. */
 function useSecondsSince(since: number | null): number {
@@ -165,25 +164,28 @@ export function PushWaiting({ className = "" }: { className?: string }) {
 }
 
 export function PushProblem({
-  error,
+  failure,
+  busy,
   onRetry,
 }: {
-  /** What the settings would show as their error. */
-  error: string | null;
+  /** What is behind the error of the settings. */
+  failure: PushFailure | null;
+  /** Something was clicked and is under way. */
+  busy: boolean;
   onRetry: () => void;
 }) {
   const { pending } = useSyncExternalStore(
     pushAttempts.subscribe,
     pushAttempts.get,
   );
-  if (pending) {
+  // A renewal by itself doesn't take the advice away.
+  if (pending && (busy || !failure)) {
     return (
       <PushWaiting className="mt-3 rounded-lg border border-[var(--pc-line)] bg-[var(--pc-hover)] p-3" />
     );
   }
-  const failure = pushFailureBehind(error, pushAttempts.get());
-  const advice = adviceOn(error);
-  if (!failure || !advice) return null;
+  if (!failure) return null;
+  const advice = adviceOn(failure);
   const words = wordsBehind(failure, advice.kind);
   return (
     <div role="alert" data-push-problem={advice.kind} className={BOX}>

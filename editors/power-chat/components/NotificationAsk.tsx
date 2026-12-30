@@ -22,7 +22,14 @@ import {
 } from "../lib/push-browser.js";
 import { BellIcon, CloseIcon } from "./icons.js";
 import { explainSupport } from "../lib/push-problem.js";
-import { adviceOn, pushEnvNow, PushSteps, PushWaiting } from "./PushProblem.js";
+import {
+  adviceOn,
+  pushEnvNow,
+  type PushError,
+  pushErrorOf,
+  PushSteps,
+  PushWaiting,
+} from "./PushProblem.js";
 import { TestNotification } from "./TestNotification.js";
 import { GhostButton, IconButton, PrimaryButton } from "./ui.js";
 
@@ -98,7 +105,7 @@ export function NotificationAsk({
   const { asked, closed } = visit;
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<PushError | null>(null);
 
   const question = questionFor({
     support: pushSupport(),
@@ -160,7 +167,7 @@ export function NotificationAsk({
         pushAsk.answered(address, serverId, asked);
         setDone(true);
       })
-      .catch((e: Error) => setError(e.message))
+      .catch((e: Error) => setError(pushErrorOf(e)))
       .finally(() => {
         setBusy(false);
         pushKeeper.changed();
@@ -182,11 +189,11 @@ export function NotificationAsk({
   if (error) {
     // Whoever forbade it has answered. Another time it may work.
     const isDenied = pushSupport() === "denied";
-    const advice = adviceOn(error);
+    const advice = error.failure && adviceOn(error.failure);
     return (
       <Bar
         title={advice?.title ?? "That didn't work"}
-        text={advice?.text ?? error}
+        text={advice?.text ?? error.message}
         closing="Close"
         onClose={isDenied ? decline : close}
       >

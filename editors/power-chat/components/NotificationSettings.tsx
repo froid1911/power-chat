@@ -19,9 +19,10 @@ import {
 import { arrivesWhen } from "../lib/push-problem.js";
 import { OPEN_ONLY } from "./NotificationAsk.js";
 import {
-  explainsPushError,
   PushBlocked,
   pushEnvNow,
+  type PushError,
+  pushErrorOf,
   PushProblem,
 } from "./PushProblem.js";
 import { TestNotification } from "./TestNotification.js";
@@ -75,7 +76,7 @@ export function NotificationSettings({
   /** What was last asked for: trying again asks for that. */
   const wanted = useRef(hideText);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<PushError | null>(null);
 
   // The dialog may open before the settings are known: ask, so the switch
   // has the key it needs the moment it is clicked.
@@ -84,18 +85,21 @@ export function NotificationSettings({
     let open = true;
     api.pushSettings(serverId).then(
       (next) => open && onChange(next),
-      (e: Error) => open && setError(e.message),
+      (e: Error) => open && setError(pushErrorOf(e)),
     );
     return () => {
       open = false;
     };
   }, [api, serverId, address, onChange]);
 
-  const run = (job: () => Promise<unknown>) => {
+  const run = (job: () => Promise<unknown>, failed?: () => void) => {
     setBusy(true);
     setError(null);
     job()
-      .catch((e: Error) => setError(e.message))
+      .catch((e: Error) => {
+        setError(pushErrorOf(e));
+        failed?.();
+      })
       .finally(() => {
         pushKeeper.changed();
         setBusy(false);
@@ -107,17 +111,15 @@ export function NotificationSettings({
     const { publicKey } = settings;
     const target = { serverId, drivePath, address, publicKey };
     wanted.current = hide;
-    run(() =>
-      pushDevice
-        .turnOn(api, { ...target, hideText: hide })
-        .catch((e: Error) => {
-          pushKeeper.saveAgain(api, { serverId, address });
-          throw e;
-        })
-        // Where that failed, what was saved before still holds.
-        .finally(() =>
-          setHideText(pushDevice.hidesText(api, serverId) ?? hide),
-        ),
+    run(
+      () =>
+        pushDevice
+          .turnOn(api, { ...target, hideText: hide })
+          // Where that failed, what was saved before still holds.
+          .finally(() =>
+            setHideText(pushDevice.hidesText(api, serverId) ?? hide),
+          ),
+      () => pushKeeper.saveAgain(api, { serverId, address }),
     );
   };
 
@@ -135,7 +137,9 @@ export function NotificationSettings({
 
   const support = pushSupport();
   // What went wrong just now, or keeps them from arriving though they are on.
-  const wrong = error ?? (isOn ? problem : null);
+  const wrong =
+    error ?? (isOn && problem ? pushErrorOf({ message: problem }) : null);
+  const failure = wrong?.failure ?? null;
   const channelMute = channel
     ? (settings?.mutedChannels.find((c) => c.channelId === channel.id)?.until ??
       null)
@@ -171,10 +175,14 @@ export function NotificationSettings({
                   : arrivesWhen(pushEnvNow())}
           </p>
         ) : (
-          !explainsPushError(wrong) && <PushBlocked support={support} />
+          !failure && <PushBlocked support={support} />
         )}
-        <PushProblem error={wrong} onRetry={() => turnOn(wanted.current)} />
-        {isOpenOnly && !explainsPushError(wrong) && (
+        <PushProblem
+          failure={failure}
+          busy={busy}
+          onRetry={() => turnOn(wanted.current)}
+        />
+        {isOpenOnly && !failure && (
           <GhostButton
             className="mt-2"
             disabled={busy || !settings}
@@ -183,7 +191,7 @@ export function NotificationSettings({
             Try again
           </GhostButton>
         )}
-        {isOn && problem && !explainsPushError(wrong) && (
+        {isOn && problem && !failure && (
           <p
             role="alert"
             className="mt-1 text-[13.5px] leading-5 text-[var(--pc-danger)]"
@@ -274,9 +282,9 @@ export function NotificationSettings({
           )}
         </>
       )}
-      {error && !explainsPushError(error) && (
+      {error && !error.failure && (
         <p role="alert" className="mt-3 text-[14px] text-[var(--pc-danger)]">
-          {error}
+          {error.message}
         </p>
       )}
     </Modal>
