@@ -214,7 +214,8 @@ export function FileBox({
     if (open) return;
     const { bottom } = el.getBoundingClientRect();
     if (target.getBoundingClientRect().bottom > bottom) return setOpen(true);
-    if (el.scrollTop === 0) return;
+    // A link that moves while the mouse is down on it wouldn't open.
+    if (el.scrollTop === 0 || !target.matches(":focus-visible")) return;
     // Browsers scroll to it before they say so, which hides the beginning.
     flushSync(() => setOpen(true));
     el.scrollTop = 0;

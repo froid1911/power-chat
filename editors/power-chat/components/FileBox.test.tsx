@@ -88,7 +88,9 @@ describe("a file in a message", () => {
     const folded = await box(4, 900);
     const inside = () =>
       folded.find(({ props }) => "data-file-inside" in props)!.props;
+    let isByKeyboard = false;
     const at = (bottom: number) => ({
+      matches: () => isByKeyboard,
       getBoundingClientRect: () => ({ bottom }),
       scrollIntoView: vi.fn(),
     });
@@ -97,6 +99,11 @@ describe("a file in a message", () => {
     focus({ currentTarget: el, target: link });
     expect(inside()["data-folded"]).toBe(true);
     el.scrollTop = 181;
+    // Pressed with the mouse, the link stays under it.
+    focus({ currentTarget: el, target: link });
+    expect(inside()["data-folded"]).toBe(true);
+    expect(el.scrollTop).toBe(181);
+    isByKeyboard = true;
     focus({ currentTarget: el, target: link });
     expect(inside()["data-folded"]).toBeUndefined();
     expect(el.scrollTop).toBe(0);
