@@ -197,7 +197,8 @@ function ownModels(
       keepsNothing: null,
       readsPictures: known?.readsPictures ?? provider !== "XAI",
       // The interfaces the other three have for this don't take any.
-      readsPdfs: provider === "OPENAI" && (known?.readsPdfs ?? false),
+      // Without the public list nobody knows, and each request looks again.
+      readsPdfs: provider === "OPENAI" && (known?.readsPdfs ?? list === null),
       usesTools: true,
       contextTokens: model.contextTokens ?? known?.contextTokens ?? null,
       inUsd,

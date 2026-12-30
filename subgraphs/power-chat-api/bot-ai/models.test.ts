@@ -221,10 +221,10 @@ describe("a service's own models", () => {
     const models = await listModels("OPENAI", KEY, fetch);
     expect(models.map(({ id }) => id)).toEqual(["gpt-6-luna", "gpt-7-sol"]);
     expect(models[0].readsPdfs).toBe(true);
-    expect(models[1].perAnswerUsd).toBeNull();
+    expect(models[1]).toMatchObject({ perAnswerUsd: null, readsPdfs: false });
   });
 
-  it("know what they read a minute after the public list was away", async () => {
+  it("know their prices a minute after the public list was away", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const all: Answers = {
       "https://api.openai.com/v1/models": () =>
@@ -232,11 +232,13 @@ describe("a service's own models", () => {
     };
     const { fetch } = web(all);
     const [before] = await listModels("OPENAI", KEY, fetch);
-    expect(before.readsPdfs).toBe(false);
+    expect(before.inUsd).toBeNull();
+    // It stays with the bot that picks it now, so it is no "no".
+    expect(before.readsPdfs).toBe(true);
     Object.assign(all, answers);
     vi.advanceTimersByTime(60_000);
     const [after] = await listModels("OPENAI", KEY, fetch);
-    expect(after.readsPdfs).toBe(true);
+    expect(after.inUsd).toBe(0.1);
   });
 
   it("Google and xAI, in their own shapes", async () => {
