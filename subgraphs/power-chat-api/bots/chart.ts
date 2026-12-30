@@ -115,7 +115,8 @@ const wordsIn = (text: string, most: number) =>
       .replace(/[\p{Cc}\s\u200b\u202a-\u202e\u2066-\u2069]+/gu, " ")
       .trim(),
     most,
-  );
+    // The end that it puts to a block of code would be a second line.
+  ).replace(/\n```$/, "");
 
 function numberFrom(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;

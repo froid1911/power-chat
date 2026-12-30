@@ -507,6 +507,11 @@ describe("drawing", () => {
     ]);
   });
 
+  it("keeps a name on one line, also when it is cut within code", () => {
+    const [label] = made("BARS", ["``` " + "x".repeat(80)], [1]).labels;
+    expect(label).toMatch(/^``` x+…$/);
+  });
+
   it("has no unit that means something in a page or a table", () => {
     const unitOf = (unit: string) => made("BARS", ["a"], [1], { unit }).unit;
     for (const unit of ["%", "€", "kr.", "km²", "°C", "m/s", "人"]) {
