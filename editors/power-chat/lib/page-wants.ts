@@ -5,7 +5,7 @@ export type Wants = {
   scripts: boolean;
   /** Something in it comes from the internet: pictures, styles, fonts, scripts. */
   internet: boolean;
-  /** It names the address that its paths start from. */
+  /** It names the address on the internet that its paths start from. */
   base: boolean;
 };
 
@@ -37,11 +37,14 @@ export function wantsOf(parts: Iterable<Part>): Wants {
   const wants = { scripts: false, internet: false, base: false };
   /** Paths count too, where the page says what they start from. */
   let fromNet = (value: string) => NET.test(value);
+  let hasBase = false;
   for (const { localName: name, attributes, textContent } of parts) {
     const has = new Map([...attributes].map((a) => [a.name, a.value]));
-    if (name === "base" && has.has("href") && !wants.base) {
-      wants.base = true;
-      if (NET.test(has.get("href") ?? ""))
+    if (name === "base" && has.has("href") && !hasBase) {
+      // Browsers take the first one, whatever is in it.
+      hasBase = true;
+      wants.base = NET.test(has.get("href") ?? "");
+      if (wants.base)
         fromNet = (value) =>
           NET.test(value) || /^\s*[^\s#:]+(?:$|[?#\s])/.test(value);
     }

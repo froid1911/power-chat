@@ -87,4 +87,10 @@ it("counts paths where the page says what they start from", () => {
   }
   expect(map("data:text/javascript,1", base)).toBe(false);
   expect(wantsOf([part("base", { target: "_blank" })]).base).toBe(false);
+  // Such a path would lead to the server that the page runs on.
+  for (const href of ["/", "./", ""]) {
+    const own = part("base", { href });
+    expect(wantsOf([own]).base, href).toBe(false);
+    expect(wantsOf([own, base]).base, href).toBe(false);
+  }
 });
