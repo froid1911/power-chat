@@ -564,6 +564,30 @@ describe("what a task may take", () => {
     expect(w.warnings).toEqual([]);
   });
 
+  it("waits for no money when its time is nearly up", async () => {
+    const [slow, quick] = [gate(), gate()];
+    const seen: number[] = [];
+    const look = async (o: Asked) => {
+      seen.push((await o.limits?.())?.laterCostUsd ?? 0);
+      w.pass(4 * 60_000);
+      seen.push((await o.limits?.())?.laterCostUsd ?? 0);
+    };
+    const w = await begun([START_TASK, slow.move, quick.move, look, "Quick"], {
+      settings: { dailyLimitUsd: 0.3, taskMinutes: 5 },
+    });
+    await slow.reached;
+    w.post("general-id", "dan", "@Fred quickly");
+    await quick.reached;
+    slow.open();
+    await expect.poll(() => seen).toHaveLength(2);
+    expect(seen[0]).toBeGreaterThan(0);
+    expect(seen[1]).toBe(0);
+    quick.open();
+    await w.bots.settled();
+    expect(w.warnings).toEqual([]);
+    expect(w.posts.map((p) => p.content)).toContain("As far as I got");
+  });
+
   it("says under a long answer that something isn't in it", async () => {
     const note = "What was added last isn't in this.";
     const long = "A line of the answer.\n\n".repeat(400);

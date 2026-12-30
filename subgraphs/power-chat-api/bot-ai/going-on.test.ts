@@ -259,6 +259,20 @@ describe("money that others have in hand", () => {
     });
   });
 
+  it("isn't waited for any more once there is no time for it", async () => {
+    const { fetch } = standIn(says("Dollars.", 0.1));
+    let looks = 0;
+    const limits = () => {
+      looks += 1;
+      const maxCostUsd = looks === 1 ? 1 : 0.02;
+      const laterCostUsd = looks < 4 ? 1 : 0;
+      return Promise.resolve({ maxSteps: 60, maxCostUsd, laterCostUsd });
+    };
+    const work = ask({ fetch, between: late(), limits });
+    expect(await soon(work)).toMatchObject({ ok: true, text: "Dollars." });
+    expect(looks).toBe(4);
+  });
+
   it("doesn't keep an answer back that nobody added to", async () => {
     const { fetch } = standIn(says("Dollars.", 0.1));
     const result = await ask({

@@ -1298,7 +1298,10 @@ export class Engine {
     return {
       maxSteps: isLate ? 0 : MOST_TASK_STEPS - job.earlier.steps,
       maxCostUsd: inDollars(job.money - job.ofPictures) / OVER,
-      laterCostUsd: inDollars(spent + job.later - job.ofPictures) / OVER,
+      // Whoever waits for it now may lose the answer that is there.
+      laterCostUsd: isLate
+        ? 0
+        : inDollars(spent + job.later - job.ofPictures) / OVER,
     };
   }
 
