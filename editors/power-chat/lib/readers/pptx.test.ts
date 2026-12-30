@@ -329,6 +329,26 @@ describe("slides", () => {
     );
   });
 
+  it("are sent out of the worker, whatever words a file has for its looks", async () => {
+    const odd = "constructor";
+    const cell = `<a:tc><a:txBody><a:bodyPr/>${runs("cell")}</a:txBody><a:tcPr anchor="${odd}"/></a:tc>`;
+    const frame = (uri: string, inside = "") =>
+      `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="Frame"/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/></p:xfrm><a:graphic><a:graphicData uri="${uri}">${inside}</a:graphicData></a:graphic></p:graphicFrame>`;
+    const slides = await read({
+      slides: [
+        `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Box"/></p:nvSpPr><p:spPr>${HERE}<a:ln><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:prstDash val="${odd}"/></a:ln></p:spPr><p:txBody><a:bodyPr anchor="${odd}"/><a:p><a:pPr algn="${odd}"/><a:r><a:rPr/><a:t>Hi</a:t></a:r></a:p></p:txBody></p:sp>${frame("table", `<a:tbl><a:tblGrid><a:gridCol w="100"/></a:tblGrid><a:tr h="100">${cell}</a:tr></a:tbl>`)}${frame(`x/${odd}`)}`,
+      ],
+    });
+    expect(structuredClone(slides)).toEqual(slides);
+    const [box, , missing] = slides.slides[0].shapes;
+    expect(box.line?.dashes).toBeNull();
+    expect(box.text).toMatchObject({
+      anchor: "start",
+      paragraphs: [{ align: "left" }],
+    });
+    expect(missing.missing).toBe("Object");
+  });
+
   it("put groups where they are, however they count inside", async () => {
     const group = only(
       await shapesOf(

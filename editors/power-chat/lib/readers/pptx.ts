@@ -571,6 +571,11 @@ function themeFill(reference: Maybe<XmlElement>, setting: Setting) {
   return fillIn(holder, theme, setting, reference) ?? null;
 }
 
+type Table<T> = Partial<Record<string, T>>;
+/** What a table has for a word of the file, which may also be "constructor". */
+const meant = <T>(table: Table<T>, word = ""): T | undefined =>
+  Object.hasOwn(table, word) ? table[word] : undefined;
+
 const DASHES: Partial<Record<string, number[]>> = {
   dot: [1, 3],
   sysDot: [1, 1],
@@ -611,7 +616,7 @@ function lineOf(
           ? fill.stops[fill.stops.length >> 1][0]
           : "#888888",
     width: round(Math.max(0.05, (width / setting.file.width) * 100)),
-    dashes: DASHES[childNamed(line, "prstDash")?.attributes.val ?? ""] ?? null,
+    dashes: meant(DASHES, childNamed(line, "prstDash")?.attributes.val) ?? null,
     start: ends("headEnd"),
     end: ends("tailEnd"),
   };
@@ -646,6 +651,10 @@ const ALIGN: Partial<Record<string, SlideParagraph["align"]>> = {
   r: "right",
   just: "justify",
   dist: "justify",
+};
+const ANCHORS: Partial<Record<string, SlideText["anchor"]>> = {
+  ctr: "center",
+  b: "end",
 };
 
 function fontOf(name: string | undefined, setting: Setting): string | null {
@@ -849,7 +858,7 @@ function textIn(
     const part_ = share(childNamed(line, "spcPct")?.attributes.val) ?? 1;
     return {
       runs,
-      align: ALIGN[attribute("algn") ?? ""] ?? "left",
+      align: meant(ALIGN, attribute("algn")) ?? "left",
       left: unit(number(attribute("marL")) ?? 0),
       first: unit(number(attribute("indent")) ?? 0),
       bullet,
@@ -872,8 +881,7 @@ function textIn(
       ...[inset("tIns", 45_720), inset("rIns", 91_440)],
       ...[inset("bIns", 45_720), inset("lIns", 91_440)],
     ] as Sides,
-    anchor:
-      ({ ctr: "center", b: "end" } as const)[frame("anchor") ?? ""] ?? "start",
+    anchor: meant(ANCHORS, frame("anchor")) ?? "start",
     turn: turnOf(frame("vert")),
     columns: Math.min(9, Math.max(1, number(frame("numCol")) ?? 1)),
     wraps: frame("wrap") !== "none",
@@ -1226,7 +1234,8 @@ function frameOf(
   const { descr, title } =
     childNamed(about(element), "cNvPr")?.attributes ?? {};
   const kind =
-    MISSING[uri.slice(uri.lastIndexOf("/") + 1).toLowerCase()] ?? "Object";
+    meant(MISSING, uri.slice(uri.lastIndexOf("/") + 1).toLowerCase()) ??
+    "Object";
   return [
     {
       ...EMPTY,
@@ -1374,8 +1383,7 @@ function tableOf(
         unit(marB, 45_720),
         unit(marL, 91_440),
       ];
-      text.anchor =
-        ({ ctr: "center", b: "end" } as const)[anchor ?? ""] ?? "start";
+      text.anchor = meant(ANCHORS, anchor) ?? "start";
       text.turn = turnOf(vert);
     }
     const { gridSpan, rowSpan } = cell.attributes;
