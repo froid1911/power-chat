@@ -1,6 +1,6 @@
 /** Tells of new messages elsewhere in the chat, from this window. */
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
-import { isHandheld, isInFront } from "./active.js";
+import { hasFocus, isHandheld, isInFront } from "./active.js";
 import type { ChatApi, ChatEvent } from "./api.js";
 import { type News, tell, type TellDeps, wordsOf } from "./news.js";
 import { noticeText } from "./notice-words.js";
@@ -20,7 +20,7 @@ const isLitByCall = (): boolean =>
 /** This window shows a new message: no other one makes a sound for it. */
 export function hushShown(messageId: string, active: boolean): void {
   // Hushed on a phone that a call keeps lit, it would make none there either.
-  if (active || (document.hasFocus() && !isLitByCall())) chimer.hush(messageId);
+  if (active || (hasFocus() && !isLitByCall())) chimer.hush(messageId);
 }
 
 /** The message of an event, and what this window knows about its place. */

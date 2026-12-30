@@ -6,12 +6,15 @@ import type { EditorModule } from "document-model";
 
 import { watchForBan } from "./lib/banned-note.js";
 import { keepInstallOffer } from "./lib/install-offer.js";
+import { openLastPage } from "./lib/last-page.js";
 import { lazyWhenOpened } from "./lib/lazy-app.js";
 import { paceSyncLater } from "./lib/sync-pace-later.js";
 import { useChatDriveBadge } from "./lib/unread.js";
 
 // Outside every component: Connect shows none of ours for a closed drive.
 watchForBan();
+// Before Connect makes its router: the installed app opens where one was.
+openLastPage();
 // Connect asks every drive for news every two seconds: on a phone slower for those nobody looks at.
 paceSyncLater();
 // The browser may offer it before the chat is there.
