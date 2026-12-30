@@ -75,6 +75,8 @@ describe("prices", () => {
     expect(words(0.0033)).toBe("about 300 answers for a dollar");
     expect(words(0.021)).toBe("about 48 answers for a dollar");
     expect(words(0.00012)).toBe("about 8,300 answers for a dollar");
+    expect(words(0.66)).toBe("about 2 answers for a dollar");
+    expect(words(0.68)).toBe("about $0.68 for an answer");
     expect(words(1.42)).toBe("about $1.42 for an answer");
     expect(words(0)).toBe("Free");
     expect(words(null)).toBe("Price not known");

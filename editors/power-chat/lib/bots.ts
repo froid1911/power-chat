@@ -170,7 +170,8 @@ export function priceInWords({
 }: Pick<BotModel, "free" | "perAnswerUsd">): string {
   if (free || perAnswerUsd === 0) return "Free";
   if (perAnswerUsd === null) return "Price not known";
-  if (perAnswerUsd > 0.7) return `about ${usd(perAnswerUsd)} for an answer`;
+  // From here on it would be "about 1 answers".
+  if (perAnswerUsd > 2 / 3) return `about ${usd(perAnswerUsd)} for an answer`;
   return `about ${about(1 / perAnswerUsd)} answers for a dollar`;
 }
 
