@@ -446,6 +446,26 @@ it("says on a line of its own that nobody answers any more", async () => {
   expect(printed).toMatch(/Which\? \n$/);
 });
 
+it("keeps every line of a script, also when they come at once", async () => {
+  const stdin = new PassThrough();
+  const real = Object.getOwnPropertyDescriptor(process, "stdin");
+  const write = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  Object.defineProperty(process, "stdin", { value: stdin, configurable: true });
+  const terminal = openTerminal(() => undefined);
+  try {
+    const first = terminal.ask("Yours?");
+    stdin.end("y\n2\nn\n");
+    expect(await first).toBe("y");
+    expect(await terminal.ask("Which?")).toBe("2");
+    expect(await terminal.ask("Again?")).toBe("n");
+    await expect(terminal.ask("More?")).rejects.toThrow(NobodyThere);
+  } finally {
+    terminal.close();
+    if (real) Object.defineProperty(process, "stdin", real);
+    write.mockRestore();
+  }
+});
+
 describe("what is kept", () => {
   it("lies where each system wants it", () => {
     expect(usualFolder("linux", {}, "/home/ada")).toBe(

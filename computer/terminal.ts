@@ -53,9 +53,12 @@ export function openTerminal(onCtrlC: () => void): Terminal {
         : hasEnded
           ? null
           : await new Promise<string | null>((resolve) => {
-              take = resolve;
+              take = (given) => {
+                // At once: the next line may come before this goes on.
+                take = null;
+                resolve(given);
+              };
             });
-    take = null;
     // Only Enter in a terminal ends the line by itself.
     if (line === null || !process.stdin.isTTY) process.stdout.write("\n");
     if (line === null) throw new NobodyThere();
