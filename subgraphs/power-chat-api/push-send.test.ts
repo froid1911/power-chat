@@ -14,6 +14,8 @@ const iso = (ms: number) => new Date(START + ms).toISOString();
 const nameOf = ({ endpoint }: { endpoint: string }) =>
   endpoint.slice("https://push.example/".length);
 
+type Asked = "subscriptions" | "levels" | "lastRead" | "current" | "canSee";
+
 /**
  * A server with Ann (the author), Bob and Cleo, and a clock that is moved by
  * hand. Each has one device with their own name, unless told otherwise.
@@ -52,6 +54,8 @@ function world() {
     /** The same of what is meant for them. */
     meant: [] as string[],
     removed: [] as string[],
+    /** How often the database can't answer this question. */
+    fails: {} as Partial<Record<Asked, number>>,
     sent,
     async pass(ms: number) {
       const end = time + ms;
@@ -69,11 +73,18 @@ function world() {
       time = end;
     },
   };
+  const answer = <T>(asked: Asked, it: T): Promise<T> => {
+    const left = w.fails[asked] ?? 0;
+    if (left === 0) return Promise.resolve(it);
+    w.fails[asked] = left - 1;
+    return Promise.reject(new Error("The database is away."));
+  };
   const deps: PushDeps = {
     now: () => START + time,
     wait: (ms) => new Promise((wake) => sleepers.push({ at: time + ms, wake })),
     subscriptions: () =>
-      Promise.resolve(
+      answer(
+        "subscriptions",
         ["ann", "bob", "cleo"].flatMap((userId) =>
           (w.devices[userId] ?? [userId]).map((device): Subscription => ({
             endpoint: `https://push.example/${device}`,
@@ -87,7 +98,7 @@ function world() {
         ),
       ),
     levels: (_server, _channel, ids) =>
-      Promise.resolve(new Map(ids.map((id) => [id, w.levels[id] ?? "ALL"]))),
+      answer("levels", new Map(ids.map((id) => [id, w.levels[id] ?? "ALL"]))),
     isActive: (id) => w.active.has(id),
     isOpen: ({ userId }) => w.open.has(userId),
     isTold: (_userId, message, endpoint) =>
@@ -102,20 +113,21 @@ function world() {
         else w.pushed.delete(`${nameOf(device)} ${id}`);
       }
     },
-    lastRead: (id) => Promise.resolve(w.read[id] ?? null),
+    lastRead: (id) => answer("lastRead", w.read[id] ?? null),
     current: (message) =>
-      Promise.resolve(
+      answer(
+        "current",
         w.deleted.has(message.id)
           ? null
           : { ...message, content: w.edited[message.id] ?? message.content },
       ),
-    canSee: (id) => Promise.resolve(!w.blind.has(id)),
+    canSee: (id) => answer("canSee", !w.blind.has(id)),
     send: (subscription, payload, ttl) => {
       sent.push({ at: time, to: nameOf(subscription), payload, ttl });
-      const answer = w.answers.shift() ?? 201;
-      if (answer instanceof Error) return Promise.reject(answer);
+      const said = w.answers.shift() ?? 201;
+      if (said instanceof Error) return Promise.reject(said);
       return Promise.resolve(
-        typeof answer === "number" ? { status: answer } : answer,
+        typeof said === "number" ? { status: said } : said,
       );
     },
     due: (message, ids, mentioned) => {
@@ -1045,6 +1057,83 @@ describe("when the push service refuses", () => {
     await w.pass(10 * 60_000);
     expect(w.sent).toHaveLength(1);
     expect(w.removed).toEqual([]);
+  });
+});
+
+describe("when the database fails for a moment", () => {
+  const ASKED: Asked[] = [
+    "subscriptions",
+    "levels",
+    "lastRead",
+    "current",
+    "canSee",
+  ];
+
+  it.each(ASKED)(
+    "tells of it a little later: %s, as it goes out",
+    async (it) => {
+      const { w, post, to } = world();
+      void post("@Bob lunch?");
+      await w.pass(4999);
+      w.fails[it] = 1;
+      await w.pass(1);
+      expect(to()).toEqual([]);
+      await w.pass(10_000);
+      expect(to()).toEqual(["bob"]);
+      expect(w.due).toEqual([]);
+    },
+  );
+
+  it.each(ASKED.slice(0, 2))("also as it is posted: %s", async (it) => {
+    const { w, post, to } = world();
+    w.fails[it] = 1;
+    void post("@Bob lunch?");
+    await w.pass(15_000);
+    expect(to()).toEqual(["bob"]);
+  });
+
+  it("tells nobody who lost access or read it meanwhile", async () => {
+    const { w, post, to } = world();
+    void post("@everyone secret");
+    await w.pass(4999);
+    // Asked after whether they read it, and once for each of them.
+    w.fails.subscriptions = 2;
+    await w.pass(1);
+    w.blind.add("bob");
+    w.read.cleo = iso(6000);
+    await w.pass(20_000);
+    expect(w.fails.subscriptions).toBe(0);
+    expect(to()).toEqual([]);
+    expect(w.due).toEqual([]);
+  });
+
+  it("tells of it together with what came meanwhile", async () => {
+    const { w, post, sent } = world();
+    w.levels = { bob: "ALL", cleo: "NOTHING" };
+    void post("one");
+    await w.pass(4999);
+    w.fails.lastRead = 1;
+    await w.pass(1);
+    void post("two");
+    await w.pass(30_000);
+    expect(sent.map(({ payload }) => payload.title)).toEqual([
+      "#general: 2 new messages",
+    ]);
+  });
+
+  it("keeps it for the next start where the database stays away", async () => {
+    const { w, post, to } = world();
+    const failed = expect(post("@Bob lunch?")).rejects.toThrow("away");
+    await w.pass(4999);
+    w.fails.lastRead = Infinity;
+    await w.pass(10 * 60_000);
+    await failed;
+    expect(to()).toEqual([]);
+    expect(w.due).toEqual(["bob m1"]);
+    w.fails = {};
+    void post("@Bob dinner?");
+    await w.pass(5000);
+    expect(to()).toEqual(["bob"]);
   });
 });
 

@@ -214,13 +214,16 @@ export class PushSender {
    */
   async posted(message: Posted, only?: string[]): Promise<void> {
     const { deps } = this;
-    const hearers = await this.hearersOf(message, only);
+    const hearers = await this.asked(() => this.hearersOf(message, only));
     const everyone = only ?? [...hearers.keys()];
     if (everyone.length === 0) return;
     if (!only) await this.writeDown(message, hearers);
 
     if (hearers.size > 0) await deps.wait(READING_TIME_MS);
-    if (hearers.size === 0 || !(await deps.current(message))) {
+    if (
+      hearers.size === 0 ||
+      !(await this.asked(() => deps.current(message)))
+    ) {
       return deps.done(message, everyone);
     }
     this.forgetOld();
@@ -234,6 +237,18 @@ export class PushSender {
     );
     // Whoever no longer wants to hear of it doesn't wait any more either.
     if (only) await deps.done(message, only);
+  }
+
+  /** Asks the database, and again after a pause while it fails. */
+  private async asked<T>(ask: () => Promise<T>): Promise<T> {
+    for (const pause of RETRY_AFTER_MS) {
+      try {
+        return await ask();
+      } catch {
+        await this.deps.wait(pause);
+      }
+    }
+    return ask();
   }
 
   private async writeDown(
@@ -304,7 +319,7 @@ export class PushSender {
         await deps.wait(LOOK_AGAIN_MS);
         looks = deps.isOpen(device) ? 0 : looks + 1;
       }
-      if (!(await deps.current(message))) return;
+      if (!(await this.asked(() => deps.current(message)))) return;
     }
     await this.notify(device, thread, message, mentioned);
   }
@@ -453,27 +468,26 @@ export class PushSender {
    * answer is how long to wait before it is sent again, or 0.
    */
   private async send(
-    { userId, endpoint }: Subscription,
+    subscription: Subscription,
     thread: Thread,
   ): Promise<number> {
     const { deps } = this;
+    const { userId, endpoint } = subscription;
     const { unsent } = thread;
     if (unsent.length === 0) return 0;
     thread.unsent = [];
-    const { serverId, channelId } = unsent[0].message;
-    const read = (await deps.lastRead(userId, channelId)) ?? "";
-    thread.times = thread.times.filter((time) => time > read);
-    const wanted = await this.wanted(
-      userId,
-      unsent.filter(({ message }) => message.createdAt > read),
-    );
-    if (wanted.length === 0) return 0;
-    if (!(await deps.canSee(userId, wanted[0].message))) return 0;
-    // Asked for again: it may have changed since, such as by signing out.
-    const device = (await deps.subscriptions(serverId)).find(
-      (s) => s.userId === userId && s.endpoint === endpoint,
-    );
-    if (!device) return 0;
+    let ready: Awaited<ReturnType<PushSender["ready"]>>;
+    try {
+      ready = await this.ready(subscription, thread, unsent);
+    } catch (error) {
+      // The database failed. All of it is asked again after the pause: they
+      // may read it meanwhile, or lose access.
+      const pause = this.keep(thread, unsent);
+      if (pause === 0) throw error;
+      return pause;
+    }
+    if (!ready) return 0;
+    const { device, wanted } = ready;
     // Its open page was first. Asked last, for that may just have happened.
     const unread = wanted.filter(
       ({ message }) => !deps.isTold(userId, message, endpoint),
@@ -513,19 +527,50 @@ export class PushSender {
       await deps.remove(endpoint);
       return 0;
     }
+    if (thread.gone === 0 && !mayPass(answer)) {
+      thread.failures = 0;
+      return 0;
+    }
+    return this.keep(thread, unread, answer.retryAfterMs);
+  }
+
+  /** Keeps what wasn't sent for another try, and returns the pause before it. */
+  private keep(thread: Thread, news: News[], atLeastMs = 0): number {
     // Each is given up after its own last try, whatever came before it.
-    const again = unread
+    const again = news
       .map((it) => ({ ...it, tries: it.tries + 1 }))
       .filter(({ tries }) => tries <= RETRY_AFTER_MS.length);
-    const isOver = thread.gone === 0 && !mayPass(answer);
-    if (!isOver) thread.unsent = newestOf([...again, ...thread.unsent]);
-    if (isOver || thread.unsent.length === 0) {
+    thread.unsent = newestOf([...again, ...thread.unsent]);
+    if (thread.unsent.length === 0) {
       thread.failures = 0;
       return 0;
     }
     const pause = RETRY_AFTER_MS[thread.failures] ?? RETRY_AFTER_MS.at(-1)!;
     thread.failures++;
-    return Math.min(Math.max(pause, answer.retryAfterMs ?? 0), MAX_PAUSE_MS);
+    return Math.min(Math.max(pause, atLeastMs), MAX_PAUSE_MS);
+  }
+
+  /** What a device is still to be told, and the device as it is now, if any. */
+  private async ready(
+    { userId, endpoint }: Subscription,
+    thread: Thread,
+    unsent: News[],
+  ): Promise<{ device: Subscription; wanted: News[] } | null> {
+    const { deps } = this;
+    const { serverId, channelId } = unsent[0].message;
+    const read = (await deps.lastRead(userId, channelId)) ?? "";
+    thread.times = thread.times.filter((time) => time > read);
+    const wanted = await this.wanted(
+      userId,
+      unsent.filter(({ message }) => message.createdAt > read),
+    );
+    if (wanted.length === 0) return null;
+    if (!(await deps.canSee(userId, wanted[0].message))) return null;
+    // Asked for again: it may have changed since, such as by signing out.
+    const device = (await deps.subscriptions(serverId)).find(
+      (s) => s.userId === userId && s.endpoint === endpoint,
+    );
+    return device ? { device, wanted } : null;
   }
 
   /**
