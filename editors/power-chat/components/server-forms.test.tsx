@@ -1,6 +1,7 @@
 /** What the forms of the server settings save, without a browser. */
 import type { ComponentProps, ReactNode } from "react";
 import { expect, it, vi } from "vitest";
+import { ChatServer } from "../../../document-models/chat-server/index.js";
 import { AVATAR_COLORS } from "../lib/identity.js";
 import { type Drawn, hold } from "../lib/held-hooks.js";
 import type { ServerState } from "../lib/server.js";
@@ -134,6 +135,46 @@ it("saves of a channel only what was changed", async () => {
   expect(await save()).toEqual([
     { type: "UPDATE_CHANNEL", input: { id: "general", topic: "News" } },
   ]);
+});
+
+it("takes a channel out of its category, and leaves the others as they are", async () => {
+  const { page, type, comes, save } = form("ChannelForm");
+  const offers = () =>
+    page.elements().some((e) => e.type === "option" && !e.props.value);
+  expect(offers()).toBe(true);
+  type("Category", "");
+  type("Topic", "News");
+  const { actions, reducer, utils } = ChatServer;
+  const start = [
+    actions.addCategory({ id: "c1", name: "One" }),
+    actions.addCategory({ id: "c2", name: "Two" }),
+    ...["general", "other"].map((id) =>
+      actions.addChannel({ id, name: id, kind: "TEXT", categoryId: "c1" }),
+    ),
+  ];
+  const { state } = [...start, ...((await save()) as typeof start)].reduce(
+    (doc, action) => {
+      const next = reducer(doc, {
+        ...actions.removeCategory({ id: "" }),
+        ...action,
+      } as typeof action);
+      expect(next.operations.global.at(-1)?.error).toBeUndefined();
+      return next;
+    },
+    utils.createDocument(),
+  );
+  expect(state.global.categories).toEqual(team.categories);
+  expect(
+    state.global.channels.map((c) => [c.id, c.categoryId, c.topic]),
+  ).toEqual([
+    ["general", null, "News"],
+    ["other", "c1", null],
+  ]);
+  // Whoever manages only this channel makes no categories.
+  const access = [{ memberId: ME, level: "ADMIN" }];
+  const mine = { ...general, private: true, access };
+  comes({ channel: mine, state: { ...team, roles: [], channels: [mine] } });
+  expect(offers()).toBe(false);
 });
 
 it("doesn't say Saved of a color that was picked afterwards", async () => {

@@ -606,8 +606,27 @@ function CategoryRow({
   );
 }
 
+/**
+ * What saves a channel. The model has no way to take one out of its category,
+ * but one whose category is deleted has none: so it goes through a new one.
+ */
+function savingChannel(id: string, changes: { categoryId?: string }) {
+  const update = (input: object) => ({
+    type: "UPDATE_CHANNEL",
+    input: { id, ...changes, ...input },
+  });
+  if (changes.categoryId !== "") return [update({})];
+  const between = generateId();
+  return [
+    { type: "ADD_CATEGORY", input: { id: between, name: "No category" } },
+    update({ categoryId: between }),
+    { type: "REMOVE_CATEGORY", input: { id: between } },
+  ];
+}
+
 function ChannelForm({
   state,
+  me,
   run,
   manage,
   busy,
@@ -649,7 +668,9 @@ function ChannelForm({
           value={categoryId}
           onChange={(e) => change({ categoryId: e.target.value })}
         >
-          {!channel.categoryId && <option value="">No category</option>}
+          {(!channel.categoryId || can(state, me.id, "MANAGE_CHANNELS")) && (
+            <option value="">No category</option>
+          )}
           {state.categories.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
@@ -667,13 +688,7 @@ function ChannelForm({
           }
           onClick={() =>
             void run(async () => {
-              if (changed)
-                await manage([
-                  {
-                    type: "UPDATE_CHANNEL",
-                    input: { id: channel.id, ...changes },
-                  },
-                ]);
+              if (changed) await manage(savingChannel(channel.id, changes));
               if (draft.changed && draft.pictures) {
                 await draft.pictures.save(channel.id, draft.picture);
                 draft.setDraft(undefined);
