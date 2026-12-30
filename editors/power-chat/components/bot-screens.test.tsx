@@ -121,12 +121,16 @@ vi.mock("../lib/profiles.js", async (real) => ({
 
 vi.stubGlobal("window", new EventTarget());
 
+const { AiPages } = await import("./AiPages.js");
 const { AboutFields, BotAbout } = await import("./BotAbout.js");
 const { BotActivity } = await import("./BotActivity.js");
 const { BotChannels } = await import("./BotChannels.js");
 const { BotJobs } = await import("./BotJobs.js");
 const { BotLimits } = await import("./BotLimits.js");
+const { BotList } = await import("./BotList.js");
 const { useBotLoginEnd } = await import("./BotLogin.js");
+const { BotPage } = await import("./BotPage.js");
+const { BotSettings } = await import("./BotSettings.js");
 const { BotSetup } = await import("./BotSetup.js");
 const { BotTaskRoom } = await import("./BotTaskRoom.js");
 const { ChannelJobs } = await import("./JobsButton.js");
@@ -505,4 +509,56 @@ it("keeps what is typed while a picture is read", () => {
   }
   expect([...drafts.values()].join()).toMatch(/AA.*Counts/);
   vi.stubGlobal("sessionStorage", undefined);
+});
+
+it("stays where one went before the server's answer", async () => {
+  const other: Bot = { ...bot, id: "2", memberId: "bot:2", name: "Bea" };
+  const made: Bot = { ...bot, id: "3", memberId: "bot:3", name: "Cleo" };
+  const making = waiting<Bot>();
+  const deleting = [waiting<void>(), waiting<void>()];
+  const api = {
+    bots: async () => [bot, other],
+    saveBot: making.ask,
+    deleteBot: (_s: string, _me: string, id: string) =>
+      deleting[Number(id) - 1].ask(),
+    services: { settings: async () => null },
+  };
+  const props = { ...page, api, back: null, hasAi: true } as never;
+  const look = opened(() => BotSettings(props));
+  look();
+  await settle();
+  const list = () => givenTo(look(), BotList);
+  const pages = () => AiPages(givenTo(look(), AiPages));
+
+  list().onNew();
+  const setup = givenTo(pages(), BotSetup);
+  void setup.onMake({} as never);
+  setup.onBack();
+  making.done(made);
+  await settle();
+  expect(list()?.bots).toHaveLength(3);
+
+  // Made while one stays, it goes on with its next step.
+  list().onNew();
+  void givenTo(pages(), BotSetup).onMake({} as never);
+  await settle();
+  expect(givenTo(pages(), BotSetup)).toMatchObject({ step: 2, bot: made });
+  givenTo(pages(), BotSetup).onBack();
+
+  list().onOpen(bot);
+  const first = givenTo(pages(), BotPage);
+  first.onDelete();
+  first.onBack();
+  list().onOpen(other);
+  deleting[0].done();
+  await settle();
+  expect(givenTo(pages(), BotPage).bot).toBe(other);
+
+  // On the list already, it is told who deleted it.
+  const second = givenTo(pages(), BotPage);
+  second.onDelete();
+  second.onBack();
+  deleting[1].done();
+  await settle();
+  expect(list()).toMatchObject({ from: "2", gone: "DELETED" });
 });

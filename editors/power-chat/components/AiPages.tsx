@@ -24,6 +24,7 @@ export function AiPages({
   remove,
   onStep,
   onView,
+  onAnswer,
   ...props
 }: PageProps & {
   view: AiView;
@@ -43,6 +44,8 @@ export function AiPages({
   /** Another step of the same: which bot that is, the first one has said. */
   onStep: (step: Step) => void;
   onView: (view: AiView | { at: "list"; from?: string; gone?: Gone }) => void;
+  /** The same once the server has answered, unless they went elsewhere. */
+  onAnswer: (view: AiView | { at: "list"; from: string; gone: Gone }) => void;
 }) {
   const { api, serverId, me } = props;
   const save = (changes: Partial<BotInput>) =>
@@ -70,7 +73,7 @@ export function AiPages({
         onMake={(input) =>
           change(
             () => api.saveBot(serverId, me.id, null, input),
-            (now) => onView({ at: "setup", id: now.id, step: 2 }),
+            (now) => onAnswer({ at: "setup", id: now.id, step: 2 }),
           )
         }
         onStep={onStep}
@@ -89,7 +92,7 @@ export function AiPages({
       onTab={(tab) => onView({ at: "one", id: bot.id, tab })}
       onDelete={() =>
         void remove(bot.id, () =>
-          onView({
+          onAnswer({
             at: "list",
             from: bot.id,
             gone: bot.ai && !bot.ai.computer ? "DELETED_WITH_KEY" : "DELETED",

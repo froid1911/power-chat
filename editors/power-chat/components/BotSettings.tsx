@@ -98,9 +98,17 @@ export function BotSettings({
         change={ai.change}
         remove={ai.remove}
         onStep={(step) =>
-          setView((view) => (view.at === "setup" ? { ...view, step } : view))
+          setView((now) =>
+            now.at === "setup" && now.id === view.id ? { ...now, step } : now,
+          )
         }
         onView={setView}
+        onAnswer={(next) =>
+          setView((now) => {
+            const id = now.at === "list" ? now.from : "id" in now && now.id;
+            return id === view.id ? next : now;
+          })
+        }
       />
     ) : services.settings && isOfService(view) ? (
       <ServicePages
