@@ -154,7 +154,7 @@ const place = (anchor: PickerAnchor, align: "left" | "right") =>
   placePopover(anchor, align, WIDTH, HEIGHT);
 
 function matches(words: string, query: string[]): boolean {
-  const list = words.split(" ");
+  const list = words.split(/[ _]/);
   return query.every((q) => list.some((w) => w.startsWith(q)));
 }
 

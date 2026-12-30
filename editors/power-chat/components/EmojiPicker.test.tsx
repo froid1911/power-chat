@@ -86,6 +86,20 @@ describe("the open picker", () => {
     expect(onPick).toHaveBeenCalledWith(shown);
   });
 
+  it("says the whole name, and finds each word of it", () => {
+    const line = (query: string) => {
+      input().props.onChange({ target: { value: query } });
+      return picker.find(({ props }) => !!props.className?.includes("truncate"))
+        .props.children;
+    };
+    expect(line("astronaut woman")).toEqual([":", "woman_astronaut", ":"]);
+    expect(line("slightly smiling")).toEqual([
+      ":",
+      "slightly_smiling_face",
+      ":",
+    ]);
+  });
+
   it("forgets a cell that the pointer or the keyboard left", () => {
     cell().props.onMouseEnter();
     grid().props.onMouseLeave();
