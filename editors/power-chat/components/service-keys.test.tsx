@@ -485,6 +485,34 @@ describe("for members", () => {
       "and goes to its service, too. Anybody who has that address may have written it.",
     );
   });
+  it("sees on its card where it is closed since the channel became private", () => {
+    const card = (more: Partial<ServiceBot>, meId = TOM) =>
+      words(
+        <ServiceProfile
+          bot={fleet({ turnedPrivateIds: ["plans"], ...more })}
+          state={state}
+          meId={meId}
+          onAsk={null}
+          quiet={null}
+        />,
+      );
+    expect(card({})).toContain("Listens in #general Ask it");
+    expect(card({})).toContain(
+      "#plans became private, and it gets nothing there until Ana allows it.",
+    );
+    expect(card({}, ANA)).toContain(
+      "until you allow it on its page in the settings.",
+    );
+    expect(card({ turnedPrivateIds: undefined })).not.toContain("private");
+    // Asleep, it says why already.
+    const why = "Its channel became private.";
+    const asleep = card({
+      ...{ awake: false, awayWhy: why, channelIds: ["plans"] },
+    });
+    expect(asleep).toContain(why);
+    expect(asleep).not.toContain("gets nothing there");
+    expect(asleep).toMatch(/Listens in #plans $/);
+  });
   it("offers none in a channel that is closed to it, and says why", () => {
     const quiet = fleet({ quietChannelIds: ["general"] });
     expect(
