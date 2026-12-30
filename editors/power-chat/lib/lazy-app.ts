@@ -21,9 +21,11 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { onPhone } from "./on-phone.js";
 import { pageLoads } from "./page-loads.js";
+import { voice } from "./voice.js";
 
 /** Somebody who didn't open the app for this long no longer gets it ahead. */
 export const USED_MS = 14 * 24 * 60 * 60_000;
@@ -47,11 +49,17 @@ const browser: Page = {
   now: () => Date.now(),
 };
 
-/** Loads the page anew if it would load now; else false, and it stays. */
-async function reloadPage(): Promise<boolean> {
-  const loads = await pageLoads().catch(() => false);
-  if (loads) location.reload();
-  return loads;
+const inCall = () => !["idle", "failed"].includes(voice.get().phase);
+
+/** Loads the page anew if it would load now, and ends a call only if told to. */
+async function reloadPage(
+  endsCall: boolean,
+): Promise<"goes" | "stays" | "asks"> {
+  if (!(await pageLoads().catch(() => false))) return "stays";
+  // A call may have begun meanwhile.
+  if (inCall() && !endsCall) return "asks";
+  location.reload();
+  return "goes";
 }
 
 /**
@@ -65,6 +73,10 @@ export function insteadOf<T extends ComponentType<any>>(
   return function NotLoaded(props: ComponentProps<T>) {
     const [Loaded, setLoaded] = useState<T>();
     const [trying, setTrying] = useState(false);
+    const [asked, setAsked] = useState(false);
+    // A call goes on while Connect shows something else, and ends with the page.
+    const endsCall =
+      useSyncExternalStore(voice.subscribe, inCall, inCall) && asked;
     const again = (orElse: () => Promise<boolean>) => {
       setTrying(true);
       load().then(
@@ -101,14 +113,21 @@ export function insteadOf<T extends ComponentType<any>>(
           font: "15px/1.6 system-ui, sans-serif",
         },
       },
-      "This couldn't be loaded. Look at your connection, and try again.",
+      endsCall
+        ? "This needs the page to be loaded again, and that takes you out of your call."
+        : "This couldn't be loaded. Look at your connection, and try again.",
       createElement(
         "button",
         {
           type: "button",
           disabled: trying,
           // An older Chromium fails again without asking: only a new page helps.
-          onClick: () => again(reload),
+          onClick: () =>
+            again(async () => {
+              const page = await reload(endsCall);
+              setAsked(page === "asks");
+              return page === "goes";
+            }),
           style: {
             border: 0,
             borderRadius: 8,
@@ -120,7 +139,11 @@ export function insteadOf<T extends ComponentType<any>>(
             font: "600 14px system-ui, sans-serif",
           },
         },
-        trying ? "Trying…" : "Try again",
+        trying
+          ? "Trying…"
+          : endsCall
+            ? "Reload and leave the call"
+            : "Try again",
       ),
     );
   };

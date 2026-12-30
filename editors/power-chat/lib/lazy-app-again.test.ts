@@ -7,19 +7,23 @@ vi.mock("react", async (real) => ({
   ...(await import("./test-draw.js")).hooks,
 }));
 const { insteadOf } = await import("./lazy-app.js");
+const { voice } = await import("./voice.js");
 
 const Chat = () => null;
 const offline = () => Promise.reject(new Error("offline"));
 const load = vi.fn<() => Promise<{ default: typeof Chat }>>();
-const reload = vi.fn<() => Promise<boolean>>();
+const reload = vi.fn<() => Promise<"goes" | "stays" | "asks">>();
 const drive = (id: string) => ({ document: { header: { id } } });
 const settled = () => new Promise((done) => setTimeout(done));
 
 beforeEach(() => {
   load.mockReset().mockImplementation(offline);
-  reload.mockReset().mockResolvedValue(true);
+  reload.mockReset().mockResolvedValue("goes");
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 function shown() {
   const view = draw(insteadOf(load, reload), drive("a"));
@@ -52,7 +56,7 @@ it("loads the page anew only where the app fails again", async () => {
 });
 
 it("stays, and can be tried again, where the page wouldn't load either", async () => {
-  reload.mockResolvedValue(false);
+  reload.mockResolvedValue("stays");
   const { press, button } = shown();
   press();
   await settled();
@@ -76,6 +80,48 @@ it("asks the page's server before it leaves the page", async () => {
   expect(answer).toHaveBeenCalledOnce();
   expect(leave).not.toHaveBeenCalled();
   answer.mockResolvedValue({ ok: true });
+  await press();
+  expect(leave).toHaveBeenCalledOnce();
+});
+
+it("ends a call only after it said so", async () => {
+  const leave = vi.fn();
+  vi.stubGlobal("navigator", { onLine: true });
+  vi.stubGlobal("location", { href: "https://x.example/", reload: leave });
+  const answer = vi.fn(() => Promise.resolve({ ok: true }));
+  vi.stubGlobal("fetch", answer);
+  const idle = voice.get();
+  const phase = vi.spyOn(voice, "get");
+  phase.mockReturnValue({ ...idle, phase: "connected" });
+  const view = draw(insteadOf(load), drive("a"));
+  const button = () => view.find(({ type }) => type === "button") as Drawn;
+  const press = async () => {
+    (button().props.onClick as () => void)();
+    await settled();
+  };
+  expect(button().props.children).toBe("Try again");
+  await press();
+  expect(leave).not.toHaveBeenCalled();
+  expect(button().props.disabled).toBe(false);
+  expect(button().props.children).toBe("Reload and leave the call");
+  expect(JSON.stringify(view.now()[0].props.children)).toContain(
+    "takes you out of your call",
+  );
+
+  // Without a connection the page stays, and the call with it.
+  answer.mockResolvedValueOnce({ ok: false });
+  await press();
+  expect(leave).not.toHaveBeenCalled();
+  expect(button().props.children).toBe("Try again");
+
+  await press();
+  expect(button().props.children).toBe("Reload and leave the call");
+  // They hung up themselves: nothing to warn of.
+  phase.mockReturnValue(idle);
+  view.change(drive("a"));
+  expect(button().props.children).toBe("Try again");
+  phase.mockReturnValue({ ...idle, phase: "reconnecting" });
+  view.change(drive("a"));
   await press();
   expect(leave).toHaveBeenCalledOnce();
 });
