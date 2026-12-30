@@ -1,4 +1,4 @@
-/** When the forms of a webhook and of a service's bot hold what was typed. */
+/** What the forms of a webhook and of a service's bot hold, and what they send. */
 import {
   Children,
   isValidElement,
@@ -8,7 +8,12 @@ import {
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type { Webhook } from "../lib/api.js";
-import type { OutgoingSettings, OutgoingWebhook } from "../lib/services-api.js";
+import { changedIn } from "../lib/outgoing.js";
+import type {
+  OutgoingInput,
+  OutgoingSettings,
+  OutgoingWebhook,
+} from "../lib/services-api.js";
 import type { ServerState } from "../lib/server.js";
 
 /** What the form said last: whether leaving it asks first. */
@@ -28,6 +33,7 @@ vi.mock("@powerhousedao/reactor-browser", async (real) => ({
   useRenownUrl: () => undefined,
 }));
 
+const { Swatches } = await import("./Dialogs.js");
 const { OutgoingForm } = await import("./OutgoingForm.js");
 const { WebhookForm } = await import("./WebhookForm.js");
 
@@ -51,14 +57,17 @@ const webhookForm = (webhook: Webhook | null) =>
     ...{ state, webhook, busy: false },
     ...{ onSave: nothing, onCancel: nothing },
   });
-const botForm = (webhook: OutgoingWebhook | null) =>
+const botForm = (
+  webhook: OutgoingWebhook | null,
+  onSave: (input: OutgoingInput) => void = nothing,
+) =>
   OutgoingForm({
     ...{ state, webhook, meId: TOM, busy: false, guide: "any" },
     settings: {
       ...{ webhooks: [], available: true, whyNot: null },
       ...{ provesPeople: true, hasPublicAddress: true },
     } as OutgoingSettings,
-    ...{ onGuide: nothing, onSave: nothing, onCancel: nothing },
+    ...{ onSave, onGuide: nothing, onCancel: nothing },
   });
 const looks = { color: null, picture: null, hasSecret: true };
 const webhook = {
@@ -77,6 +86,7 @@ type Drawn = ReactElement<{
   label?: string;
   type?: string;
   onChange: (now: unknown) => void;
+  onSubmit?: (event: object) => void;
 }>;
 const partsOf = (of: ReactNode): Drawn[] =>
   Children.toArray(of)
@@ -129,4 +139,19 @@ it("asks before a half filled in bot of a service is left, and only then", () =>
     expect(asks(form, tickFirst)).toBe(true);
     expect(asks(form, tickFirst, tickFirst)).toBe(false);
   }
+});
+
+it("changes nothing of a bot without a color that is saved as it was", () => {
+  const send = (all: Drawn[]) =>
+    all.find(({ props }) => props.onSubmit)!.props.onSubmit!({
+      preventDefault: nothing,
+    });
+  const pick = (all: Drawn[]) =>
+    all.find(({ type }) => type === Swatches)!.props.onChange("#60a5fa");
+  const sent: OutgoingInput[] = [];
+  const form = () =>
+    botForm(bot, (input) => void sent.push(changedIn(bot, input)));
+  asks(form, send);
+  asks(form, pick, send);
+  expect(sent).toEqual([{}, { color: "#60a5fa" }]);
 });

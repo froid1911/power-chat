@@ -70,7 +70,11 @@ export function OutgoingForm({
   const [name, setName] = useState(webhook?.name ?? "");
   const [purpose, setPurpose] = useState(webhook?.purpose ?? "");
   const [picture, setPicture] = useState(webhook?.picture ?? null);
-  const [color, setColor] = useState(webhook?.color ?? AVATAR_COLORS[4]);
+  /** Null for a bot that was made without one, until one is chosen. */
+  const [color, setColor] = useState(
+    webhook ? webhook.color : AVATAR_COLORS[4],
+  );
+  const shownColor = color ?? AVATAR_COLORS[4];
   /** Null as long as it follows the name. */
   const [typed, setTyped] = useState<string | null>(webhook?.word ?? null);
   const groups = channelChoices({
@@ -213,7 +217,7 @@ export function OutgoingForm({
       )}
       <PictureField
         name={name}
-        color={color}
+        color={shownColor}
         picture={picture}
         onChange={setPicture}
       />
@@ -221,7 +225,7 @@ export function OutgoingForm({
         <span className="mb-1.5 block text-[13px] font-medium text-[var(--pc-text-2)]">
           Color
         </span>
-        <Swatches value={color} onChange={setColor} />
+        <Swatches value={shownColor} onChange={setColor} />
       </div>
       {keepsPurpose && (
         <>
