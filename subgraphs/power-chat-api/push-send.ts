@@ -37,6 +37,13 @@ const LOOK_AGAIN_MS = 5_000;
 /** The pauses after which a push that wasn't taken is sent again. */
 const RETRY_AFTER_MS = [10_000, 60_000, 5 * 60_000];
 /**
+ * The pauses after which a database that failed is asked again, the last one
+ * over and over. Short, for unlike a push service it is this server's own.
+ */
+const ASK_AGAIN_MS = [10_000, 20_000, 30_000, 60_000];
+/** From then on it is left to the next start; see push-due.ts. */
+const ASK_FOR_MS = 6 * 60_000;
+/**
  * An address has ended once the push service said so this often in a row, which
  * takes a minute by the pauses above, however many messages come: Google may
  * say it of a brand-new one for its first seconds.
@@ -162,6 +169,10 @@ type Thread = {
   telling: Promise<void> | null;
   /** What no notification has shown yet, the newest last. */
   unsent: News[];
+  /** How often in a row the database failed when asked what to tell. */
+  unanswered: number;
+  /** Ends the pause after that, for what has come since. */
+  wake: (() => void) | null;
   /** How often in a row it wasn't taken, and how often as an ended address. */
   failures: number;
   gone: number;
@@ -171,6 +182,8 @@ type News = {
   mentioned: boolean;
   /** How often it was refused. */
   tries: number;
+  /** Since when the database has failed when asked about it. */
+  failedAt?: number;
 };
 /**
  * What waits for someone to leave the chat: the newest message that mentions
@@ -240,15 +253,17 @@ export class PushSender {
   }
 
   /** Asks the database, and again after a pause while it fails. */
-  private async asked<T>(ask: () => Promise<T>): Promise<T> {
-    for (const pause of RETRY_AFTER_MS) {
+  async asked<T>(ask: () => Promise<T>): Promise<T> {
+    const { deps } = this;
+    const since = deps.now();
+    for (let failures = 0; ; failures++) {
       try {
         return await ask();
-      } catch {
-        await this.deps.wait(pause);
+      } catch (error) {
+        if (deps.now() - since >= ASK_FOR_MS) throw error;
+        await deps.wait(askAgainAfter(failures));
       }
     }
-    return ask();
   }
 
   private async writeDown(
@@ -337,6 +352,8 @@ export class PushSender {
         held: null,
         telling: null,
         unsent: [],
+        unanswered: 0,
+        wake: null,
         failures: 0,
         gone: 0,
       };
@@ -393,7 +410,10 @@ export class PushSender {
     mentioned: boolean,
   ): Promise<void> {
     // It goes along with the one that is sent again, or right after this one.
-    if (thread.telling) return thread.telling;
+    if (thread.telling) {
+      thread.wake?.();
+      return thread.telling;
+    }
     if (!thread.held) {
       const message = thread.unsent.at(-1)?.message;
       // A mention may have told of it while an update waited.
@@ -482,10 +502,24 @@ export class PushSender {
     } catch (error) {
       // The database failed. All of it is asked again after the pause: they
       // may read it meanwhile, or lose access.
-      const pause = this.keep(thread, unsent);
-      if (pause === 0) throw error;
-      return pause;
+      const now = deps.now();
+      const again = unsent
+        .map((it) => ({ ...it, failedAt: it.failedAt ?? now }))
+        .filter(({ failedAt }) => now - failedAt < ASK_FOR_MS);
+      thread.unsent = newestOf([...again, ...thread.unsent]);
+      if (thread.unsent.length === 0) {
+        thread.unanswered = 0;
+        throw error;
+      }
+      // Whatever comes next is worth a try at once, and takes these along.
+      await Promise.race([
+        deps.wait(askAgainAfter(thread.unanswered++)),
+        new Promise<void>((wake) => (thread.wake = wake)),
+      ]);
+      thread.wake = null;
+      return 0;
     }
+    thread.unanswered = 0;
     if (!ready) return 0;
     const { device, wanted } = ready;
     // Its open page was first. Asked last, for that may just have happened.
@@ -587,12 +621,12 @@ export class PushSender {
     const now = await Promise.all(
       waiting.map(({ message }) => deps.current(message)),
     );
-    return waiting.flatMap((news, i) => {
+    return waiting.flatMap(({ tries }, i) => {
       const message = now[i];
       if (!message) return [];
       const mentioned = isMeantFor(message, userId);
       if (!mentioned && level !== "ALL") return [];
-      return [{ ...news, message, mentioned }];
+      return [{ message, mentioned, tries }];
     });
   }
 
@@ -624,6 +658,9 @@ export class PushSender {
     }
   }
 }
+
+const askAgainAfter = (failures: number) =>
+  ASK_AGAIN_MS[failures] ?? ASK_AGAIN_MS.at(-1)!;
 
 const isMention = ({ mentioned }: { mentioned: boolean }) => mentioned;
 

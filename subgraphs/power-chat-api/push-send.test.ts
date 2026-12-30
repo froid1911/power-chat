@@ -1121,6 +1121,69 @@ describe("when the database fails for a moment", () => {
     ]);
   });
 
+  it("keeps nothing waiting that comes once it answers again", async () => {
+    const { w, post, sent } = world();
+    w.levels = { bob: "ALL", cleo: "NOTHING" };
+    void post("one");
+    await w.pass(4999);
+    w.fails.lastRead = Infinity;
+    await w.pass(75_001);
+    w.fails = {};
+    // The next try would be at 125 s.
+    await w.pass(10_000);
+    void post("@Bob two");
+    await w.pass(5000);
+    expect(sent.map(({ at, payload }) => [at, payload.body])).toEqual([
+      [95_000, expect.stringContaining("two")],
+    ]);
+    await w.pass(10 * 60_000);
+    expect(sent).toHaveLength(1);
+    expect(w.due).toEqual([]);
+  });
+
+  it("tells of it within a minute once it answers again", async () => {
+    const { w, post, sent } = world();
+    void post("@Bob lunch?");
+    await w.pass(4999);
+    w.fails.lastRead = Infinity;
+    await w.pass(200_001);
+    w.fails = {};
+    await w.pass(60_000);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("pauses briefly again after one that nobody had to hear of", async () => {
+    const { w, post, to } = world();
+    void post("@Bob lunch?");
+    await w.pass(4999);
+    w.fails.lastRead = 3;
+    await w.pass(1);
+    w.read.bob = iso(0);
+    await w.pass(60_000);
+    expect(w.due).toEqual([]);
+    void post("@Bob dinner?");
+    await w.pass(4999);
+    w.fails.lastRead = 1;
+    await w.pass(10_001);
+    expect(to()).toEqual(["bob"]);
+  });
+
+  it("isn't given up sooner for all that comes meanwhile", async () => {
+    const { w, post, to } = world();
+    w.levels = { bob: "ALL", cleo: "NOTHING" };
+    void post("@Bob lunch?");
+    await w.pass(4999);
+    w.fails.lastRead = Infinity;
+    for (let i = 0; i < 8; i++) {
+      void post("and more");
+      await w.pass(6000);
+    }
+    w.fails = {};
+    await w.pass(60_000);
+    expect(to()).toEqual(["bob"]);
+    expect(w.sent[0].payload.body).toContain("lunch?");
+  });
+
   it("keeps it for the next start where the database stays away", async () => {
     const { w, post, to } = world();
     const failed = expect(post("@Bob lunch?")).rejects.toThrow("away");
