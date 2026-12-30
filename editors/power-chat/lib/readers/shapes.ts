@@ -261,6 +261,11 @@ export function outlineOf(
     case "ellipse":
     case "flowChartConnector":
       return closed(ellipse(w, h), beside(w * 0.146, h * 0.146));
+    case "flowChartOr":
+      return closed(
+        `${ellipse(w, h)}M0 ${n(h / 2)}H${n(w)}M${n(w / 2)} 0V${n(h)}`,
+        beside(w * 0.146, h * 0.146),
+      );
     case "donut":
       return closed(
         ellipse(w, h) + ellipse(w, h, short * by("adj", 0.25, 0.5)),
@@ -443,8 +448,7 @@ export function outlineOf(
         ),
       );
     case "plus":
-    case "mathPlus":
-    case "flowChartOr": {
+    case "mathPlus": {
       const t = short * (name === "plus" ? by("adj", 0.25, 0.5) : 0.38);
       return closed(
         polygon([

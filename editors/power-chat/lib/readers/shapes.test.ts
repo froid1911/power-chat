@@ -110,6 +110,14 @@ describe("outlines", () => {
     );
   });
 
+  it("cross a circle with two lines for the sign that means or", () => {
+    const circle = outlineOf("flowChartConnector", 200, 100, {});
+    expect(outlineOf("flowChartOr", 200, 100, {})).toEqual({
+      ...circle,
+      path: `${circle.path}M0 50H200M100 0V100`,
+    });
+  });
+
   it("lead connectors around the outside of what they connect", () => {
     const path = (name: string, ...[adj1, adj2, adj3]: number[]) =>
       outlineOf(name, 10, 100, { adj1, adj2, adj3 }).path;
