@@ -303,7 +303,13 @@ function addByPrice(chosen: Map<Level, Dated>, models: Dated[]): void {
   const add = (level: Level, model: Dated | undefined) => {
     if (model && !chosen.has(level)) chosen.set(level, model);
   };
-  const others = () => [...chosen.values()].map(cost);
+  // One whose price nobody knows yet still is a cheap or a dear one.
+  const others = () =>
+    [...chosen].flatMap(
+      ([level, { perAnswerUsd }]) =>
+        perAnswerUsd ??
+        (level === "CHEAP" ? 0 : level === "BEST" ? Infinity : []),
+    );
   add(
     "CHEAP",
     newest.find((model) => others().every((other) => cost(model) < other)),

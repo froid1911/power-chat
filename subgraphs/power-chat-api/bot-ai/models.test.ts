@@ -224,6 +224,41 @@ describe("a service's own models", () => {
     });
   });
 
+  it("suggest by price beside one whose price nobody knows yet", async () => {
+    const data = [1, 2, 3].map((price) =>
+      listed(
+        `anthropic/claude-one-${price}`,
+        `0.00000${price}`,
+        `0.00000${price}`,
+      ),
+    );
+    const suggestedBeside = async (unpriced: string) => {
+      const ids = [unpriced, ...data.map(({ id }) => id.split("/")[1])];
+      const { fetch } = web({
+        [MODELS]: () => Response.json({ data }),
+        "https://api.anthropic.com/v1/models": () =>
+          Response.json({ data: ids.map((id) => ({ id })) }),
+      });
+      const models = await listModels("ANTHROPIC", `key-${unpriced}`, fetch);
+      return models.slice(0, 3).map(({ id, suggested }) => [id, suggested]);
+    };
+    expect(await suggestedBeside("claude-opus-9")).toEqual([
+      ["claude-one-1", "CHEAP"],
+      ["claude-one-3", "GOOD"],
+      ["claude-opus-9", "BEST"],
+    ]);
+    expect(await suggestedBeside("claude-sonnet-9")).toEqual([
+      ["claude-one-1", "CHEAP"],
+      ["claude-sonnet-9", "GOOD"],
+      ["claude-one-3", "BEST"],
+    ]);
+    expect(await suggestedBeside("claude-haiku-9")).toEqual([
+      ["claude-haiku-9", "CHEAP"],
+      ["claude-one-2", "GOOD"],
+      ["claude-one-3", "BEST"],
+    ]);
+  });
+
   it("OpenAI: not what is for other things, nor one twice", async () => {
     const { fetch } = web({
       ...answers,
