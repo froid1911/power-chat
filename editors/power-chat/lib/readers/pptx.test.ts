@@ -407,6 +407,27 @@ describe("slides", () => {
     expect(first.fill).not.toEqual(head.fill);
   });
 
+  it("fill cells with what a table's style takes from the theme", async () => {
+    const id = "{0}";
+    const cell = (own = "") =>
+      `<a:tc><a:txBody><a:bodyPr/>${runs("a")}</a:txBody><a:tcPr>${own}</a:tcPr></a:tc>`;
+    const { table } = only(
+      await shapesOf(
+        `<p:graphicFrame><p:nvGraphicFramePr/><p:xfrm><a:off x="0" y="0"/><a:ext cx="6000000" cy="2000000"/></p:xfrm><a:graphic><a:graphicData uri="table"><a:tbl><a:tblPr firstRow="1"><a:tableStyleId>${id}</a:tableStyleId></a:tblPr><a:tblGrid><a:gridCol w="1"/><a:gridCol w="1"/></a:tblGrid><a:tr h="1">${cell()}${cell("<a:noFill/>")}</a:tr><a:tr h="1">${cell()}${cell()}</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`,
+        {
+          parts: {
+            "ppt/tableStyles.xml": `<a:tblStyleLst><a:tblStyle styleId="${id}"><a:wholeTbl><a:tcStyle><a:fill><a:solidFill><a:schemeClr val="accent2"/></a:solidFill></a:fill></a:tcStyle></a:wholeTbl><a:firstRow><a:tcTxStyle><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></a:tcStyle></a:firstRow></a:tblStyle></a:tblStyleLst>`,
+          },
+        },
+      ),
+    );
+    const [[head, bare], [first]] = table!.rows.map(({ cells }) => cells);
+    expect(head.fill).toEqual({ is: "colour", colour: "#4f81bd" });
+    expect(head.text?.paragraphs[0].runs[0].colour).toBe("#ffffff");
+    expect(bare.fill).toBeNull();
+    expect(first.fill).toEqual({ is: "colour", colour: "#c0504d" });
+  });
+
   it("draw the lines that a table's style puts around its parts", async () => {
     const tableWith = async (id: string, tables = "") => {
       const row = `<a:tr h="500000">${`<a:tc><a:txBody><a:bodyPr/>${runs("a")}</a:txBody><a:tcPr/></a:tc>`.repeat(3)}</a:tr>`;

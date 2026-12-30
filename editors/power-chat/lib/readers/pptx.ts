@@ -1216,9 +1216,15 @@ function tableOf(
     const parts = stylesAt(row, column);
     const looks = parts.map((each) => childNamed(each, "tcStyle"));
     const texts = parts.map((each) => childNamed(each, "tcTxStyle"));
-    const fill = [own, ...looks.map((each) => childNamed(each, "fill"))]
-      .map((each) => fillIn(each, part, setting))
-      .find((each) => each !== undefined);
+    const fill = [
+      fillIn(own, part, setting),
+      ...looks.map((each) => {
+        const reference = childNamed(each, "fillRef");
+        return reference
+          ? themeFill(reference, setting)
+          : fillIn(childNamed(each, "fill"), part, setting);
+      }),
+    ].find((each) => each !== undefined);
     const sides = [
       ["lnT", "top", row === 0 ? null : "insideH"],
       ["lnR", "right", column === widths.length - 1 ? null : "insideV"],
