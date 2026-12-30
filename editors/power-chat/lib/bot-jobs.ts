@@ -36,7 +36,10 @@ export class JobBook {
   private readonly asked = new Set<string>();
   private flying: Promise<void> | null = null;
   private again = false;
+  private isClosed = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** After a question that failed. News may ask sooner. */
+  private retry: ReturnType<typeof setTimeout> | undefined;
   /** For cards that couldn't be asked about. */
   private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -61,7 +64,9 @@ export class JobBook {
 
   /** Asks what stands now. One at a time, and once more for what came since. */
   refresh(): Promise<void> {
+    this.isClosed = false;
     clearTimeout(this.timer);
+    clearTimeout(this.retry);
     if (this.flying) {
       this.again = true;
       return this.flying;
@@ -79,9 +84,19 @@ export class JobBook {
       } while (this.again);
       this.take(jobs);
     } catch {
-      // What is known stays, and is asked for again when something happens.
-      this.again = false;
+      // What is known stays.
+      if (this.isClosed) return;
+      if (this.again) return this.load();
+      this.refreshLater();
     }
+  }
+
+  private refreshLater(): void {
+    clearTimeout(this.retry);
+    this.retry = setTimeout(() => {
+      if (globalThis.document?.hidden) this.refreshLater();
+      else void this.refresh();
+    }, RETRY_MS);
   }
 
   private take(jobs: readonly BotJob[]): void {
@@ -148,7 +163,9 @@ export class JobBook {
   }
 
   close(): void {
+    this.isClosed = true;
     clearTimeout(this.timer);
+    clearTimeout(this.retry);
     for (const retry of this.retries.values()) clearTimeout(retry);
   }
 }

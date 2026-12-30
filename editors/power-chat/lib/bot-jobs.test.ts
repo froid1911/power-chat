@@ -81,6 +81,68 @@ describe("what stands", () => {
     expect(jobs.now().jobs).toHaveLength(1);
   });
 
+  it("is asked for again when it failed, until the chat is closed", async () => {
+    const ask = vi
+      .fn<() => Promise<BotJob[]>>()
+      .mockRejectedValueOnce(new Error("away"))
+      .mockResolvedValueOnce([job()])
+      .mockRejectedValue(new Error("away"));
+    const jobs = book(ask);
+    await jobs.refresh();
+    expect(jobs.now().jobs).toBeNull();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(jobs.now().jobs).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(ask).toHaveBeenCalledTimes(2);
+    const last = jobs.refresh();
+    jobs.close();
+    await last;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(ask).toHaveBeenCalledTimes(3);
+  });
+
+  it("is asked for at once when news came while a question failed", async () => {
+    const ask = vi
+      .fn<() => Promise<BotJob[]>>()
+      .mockRejectedValueOnce(new Error("away"))
+      .mockResolvedValue([job()]);
+    const jobs = book(ask);
+    await Promise.all([jobs.refresh(), jobs.refresh()]);
+    expect(jobs.now().jobs).toHaveLength(1);
+  });
+
+  it("doesn't put off what news asks for when a question fails", async () => {
+    const ask = vi
+      .fn<() => Promise<BotJob[]>>()
+      .mockRejectedValueOnce(new Error("away"))
+      .mockResolvedValue([job()]);
+    const jobs = book(ask);
+    const first = jobs.refresh();
+    jobs.hear({ kind: "BOT_JOB" });
+    await first;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(jobs.now().jobs).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits with asking again while nobody sees the page", async () => {
+    const page = { hidden: true };
+    vi.stubGlobal("document", page);
+    const ask = vi
+      .fn<() => Promise<BotJob[]>>()
+      .mockRejectedValueOnce(new Error("away"))
+      .mockResolvedValue([job()]);
+    const jobs = book(ask);
+    await jobs.refresh();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(ask).toHaveBeenCalledTimes(1);
+    page.hidden = false;
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(jobs.now().jobs).toHaveLength(1);
+    vi.unstubAllGlobals();
+  });
+
   it("finds one that is done for its card, asking once", async () => {
     const one = vi.fn(() => Promise.resolve(job({ state: "DONE" })));
     const jobs = book(() => Promise.resolve([]), one);
