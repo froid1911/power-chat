@@ -186,7 +186,7 @@ it("asks little for the list, and reads no app's documents for it", async () => 
   );
   // Before, it took 151 calls in 10 steps, and 695 documents were read whole.
   const { calls, steps, whole, lookedAt } = took();
-  expect(calls).toBeLessThanOrEqual(102);
+  expect(calls).toBeLessThanOrEqual(82);
   expect(steps).toBeLessThanOrEqual(5);
   expect(whole).toBe(0);
   // The drives, and what is linked to the one that doesn't list it.
@@ -211,9 +211,21 @@ it("asks little for what can be connected, and still less for one", async () => 
     others.some((other) => call.includes(other));
   expect(asked.filter(isOfAnother)).toEqual([]);
   const { calls, steps, whole } = took();
-  expect(calls).toBeLessThanOrEqual(7);
+  expect(calls).toBeLessThanOrEqual(6);
   expect(steps).toBeLessThanOrEqual(5);
   expect(whole).toBe(0);
+});
+
+it("reads a drive once, whichever kind of drive it is", async () => {
+  const { source, calls } = far();
+  const apps = appsOn(source);
+  for (const { header } of [drives[0], drives[APPS - 1]]) {
+    calls.length = 0;
+    expect((await apps.drive(header.id))?.id).toBe(header.id);
+    // Before, it was read twice: once for each type a drive can have.
+    const reads = calls.filter((call) => call.includes(`"${header.id}"`));
+    expect(reads).toHaveLength(1);
+  }
 });
 
 it("keeps nobody's rights from one look to the next", async () => {
