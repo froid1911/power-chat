@@ -290,3 +290,27 @@ it("keeps the numbers of a channel that was left out of the next one", async () 
   await vi.advanceTimersByTimeAsync(5_000);
   expect(stats.mock.calls.map(([, channel]) => channel)).toEqual([id, "next"]);
 });
+
+it("shows the history once the server gives it, without being asked", async () => {
+  const refused = new ChatApiError("Not now.", "FORBIDDEN");
+  messages.mockRejectedValue(refused);
+  const chat = open();
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(chat.channel().state.error).toBe("Not now.");
+  hear("MESSAGE_CREATED", said(21));
+  messages.mockClear();
+  vi.stubGlobal("document", { hidden: true });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(messages).not.toHaveBeenCalled();
+  vi.stubGlobal("document", { hidden: false });
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(messages).toHaveBeenCalledOnce();
+  expect(chat.channel().state.error).toBe("Not now.");
+  messages.mockResolvedValue(page([said(20), said(21)], { hasMore: true }));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(chat.ids()).toEqual(["m20", "m21"]);
+  expect(chat.channel().state).toMatchObject({ error: null, hasMore: true });
+  messages.mockClear();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(messages).not.toHaveBeenCalled();
+});

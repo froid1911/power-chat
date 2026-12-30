@@ -83,6 +83,7 @@ const said = (chat: ReturnType<typeof open>) =>
     .filter((child) => typeof child === "string")
     .join(" ");
 beforeEach(() => {
+  now.loadLatest.mockClear();
   now.inHand = false;
   now.view = {
     ...{ messages: [], hasMore: false, hasNewer: false, loading: false },
@@ -98,6 +99,18 @@ it("says that a channel begins here only where that is known", () => {
   expect(failed).toContain("The database is busy.");
   expect(failed).not.toContain("This is the start of");
   expect(failed).not.toContain("Welcome to");
+});
+
+it("loads the history again for whoever asks, and keeps the keyboard there", () => {
+  Object.assign(now.view, { error: "The database is busy." });
+  const chat = open();
+  const focus = vi.fn();
+  chat.find(({ props }) => "data-message-list" in props).props.ref.current = {
+    focus,
+  };
+  chat.find(({ props }) => props.children === "Try again").props.onClick();
+  expect(now.loadLatest).toHaveBeenCalledOnce();
+  expect(focus).toHaveBeenCalledOnce();
 });
 
 it("closes the search that opened over the header with back, on a tablet too", () => {

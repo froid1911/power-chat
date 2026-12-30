@@ -1032,7 +1032,16 @@ export function ChatView({
             )}
             {view.error && (
               <p className="m-4 rounded-lg border border-[var(--pc-danger)]/40 p-3 text-sm text-[var(--pc-danger)]">
-                History didn't load: {view.error}
+                History didn't load: {view.error}{" "}
+                <GhostButton
+                  onClick={() => {
+                    // The button goes, and the keyboard would be nowhere.
+                    scrollRef.current?.focus();
+                    loadLatest();
+                  }}
+                >
+                  Try again
+                </GhostButton>
               </p>
             )}
             <KnownPeople.Provider value={knownPerson}>

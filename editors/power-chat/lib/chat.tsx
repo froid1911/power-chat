@@ -656,7 +656,9 @@ export function upToDate(
     messages: cut ? messages.slice(-WINDOW) : messages,
     unseen,
     hasMore:
-      gap || shown.messages.length === 0 ? page.hasMore : shown.hasMore || cut,
+      gap || shown.messages.length === 0 || shown.error
+        ? page.hasMore
+        : shown.hasMore || cut,
     total: page.totalInChannel,
     error: null,
     catchingUp,
@@ -798,6 +800,15 @@ export function useChannel(
     }, CATCH_UP_MS);
     return () => clearInterval(timer);
   }, [state.catchingUp, refresh]);
+
+  // Refused, it may be let in again: nobody has to come back for that.
+  useEffect(() => {
+    if (!state.error) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) refresh().catch(() => undefined);
+    }, CATCH_UP_MS);
+    return () => clearInterval(timer);
+  }, [state.error, refresh]);
 
   // The live stream is there, for the first time or after a break: load now
   // what was still waiting, and bring the channel up to date with what
