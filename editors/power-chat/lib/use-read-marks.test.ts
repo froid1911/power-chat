@@ -103,6 +103,31 @@ it("asks for what is counted but doesn't show, without end to neither", () => {
   expect(refresh).toHaveBeenCalledTimes(1);
 });
 
+it("asks again while what is missing couldn't be loaded, and not after they left", async () => {
+  const { shows, change, refresh } = reader({ soonMs: 0 });
+  refresh.mockRejectedValueOnce(new Error("offline"));
+  shows(at(1));
+  // The number stays the whole time: the server counts one that isn't here.
+  change({ hasNews: true });
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(refresh).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(refresh).toHaveBeenCalledTimes(2);
+
+  change({ hasNews: false });
+  let fail = (_: Error): void => undefined;
+  refresh.mockReturnValueOnce(new Promise((_, no) => (fail = no)));
+  change({ hasNews: true });
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(refresh).toHaveBeenCalledTimes(3);
+  change({ openId: null });
+  fail(new Error("offline"));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(refresh).toHaveBeenCalledTimes(3);
+});
+
 it("marks it again where the first mark got lost", () => {
   for (const soonMs of [1_500, 0]) {
     const { shows, change, markRead } = reader({ soonMs });

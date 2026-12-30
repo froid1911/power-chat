@@ -129,6 +129,7 @@ export function useReadMarks({
   useEffect(() => {
     if (!openId || !hasNews || !active) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let isOver = false;
     const again = () => {
       const now = screen.current;
       // Further up, or with nothing loaded, what waits hasn't been seen yet.
@@ -139,7 +140,10 @@ export function useReadMarks({
       // All that shows is marked: the mark got lost, something is missing
       // here, or it is from a clock that is ahead.
       if (!now.upTo || isMarked(now.id, now.upTo)) {
-        now.refresh().catch(() => undefined);
+        now.refresh().catch(() => {
+          // The count may stay as it is, and then nothing else asks again.
+          if (!isOver) timer = setTimeout(again, AGAIN_MS);
+        });
       }
       if (now.upTo) mark(now.id, now.upTo);
     };
@@ -147,7 +151,10 @@ export function useReadMarks({
     const wait = marked.current.at + AGAIN_MS - Date.now();
     if (wait <= 0) again();
     else timer = setTimeout(again, wait);
-    return () => clearTimeout(timer);
+    return () => {
+      isOver = true;
+      clearTimeout(timer);
+    };
   }, [openId, hasNews, active, mark]);
 
   const read = useCallback(
