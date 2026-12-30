@@ -749,6 +749,16 @@ describe("to a program that asks", () => {
     expect(lent[0].body.event).toBe("message");
     expect(await world.take()).toHaveLength(3);
   });
+
+  it("isn't held up by many whose message was never stored", async () => {
+    const world = await withKey();
+    await read(world);
+    for (let n = 0; n < 25; n++) await heard(world, { id: `never-${n}` });
+    for (let n = 0; n < 22; n++) await world.post(`m${n}`, { as: CLEO });
+    const lent = [await world.take(), await world.take()];
+    expect(lent.map(({ length }) => length)).toEqual([20, 2]);
+    expect(new Set(texts(beside(lent.flat()))).size).toBe(22);
+  });
 });
 
 /** What is noted for those that read along, as if it had just been written. */

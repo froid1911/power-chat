@@ -253,12 +253,23 @@ export class ServiceEvents {
     if (most <= 0) return [];
     const db = await this.deps.db();
     const bodies = new Map<string, object>();
-    for (const event of await this.waiting(db, row, most)) {
-      const ready = await this.kinds[event.event]!.ready(row, event);
-      if (ready === "LATER") continue;
-      if ("ended" in ready) await this.end(db, event, ready.ended);
-      else bodies.set(event.id, ready.body);
-    }
+    /** They aren't stored yet, and hold up no others. */
+    const later = new Set<string>();
+    let isMore: boolean;
+    do {
+      const limit = later.size + most;
+      const waiting = await this.waiting(db, row, limit);
+      isMore = waiting.length === limit;
+      const next = waiting
+        .filter(({ id }) => !later.has(id) && !bodies.has(id))
+        .slice(0, most - bodies.size);
+      for (const event of next) {
+        const ready = await this.kinds[event.event]!.ready(row, event);
+        if (ready === "LATER") later.add(event.id);
+        else if ("ended" in ready) await this.end(db, event, ready.ended);
+        else bodies.set(event.id, ready.body);
+      }
+    } while (isMore && bodies.size < most);
     // Nobody is there to take them: the next request gets them.
     if (isGone()) return [];
     const now = this.deps.now();
