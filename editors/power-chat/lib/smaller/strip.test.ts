@@ -245,6 +245,20 @@ it("takes the words out of a GIF, which goes on moving", () => {
   expect(facts).toEqual({ width: 40, height: 30, moving: true });
 });
 
+it("reads the size of a BMP, also of a very old one", () => {
+  const head = bytes("BM", new Array<number>(12).fill(0));
+  const facts = { width: 640, height: 480, moving: false };
+  const old = bytes(head, [12, 0, 0, 0, 128, 2, 224, 1, 1, 0, 24, 0]);
+  expect(stripped("bmp", old)).toEqual({ file: old, facts });
+  // Its height is below zero where the first row is the upper one.
+  const now = bytes(
+    head,
+    [40, 0, 0, 0, 128, 2, 0, 0],
+    [32, 254, 255, 255, 1, 0, 24, 0],
+  );
+  expect(stripped("bmp", now)).toEqual({ file: now, facts });
+});
+
 it("knows a file by what is in it, not by its name", () => {
   expect(kindOf(jpeg(1))).toBe("jpeg");
   expect(kindOf(png())).toBe("png");

@@ -347,11 +347,15 @@ function partsOf(kind: Kind, bytes: Bytes): Parts {
   if (kind === "gif") return stripGif(bytes);
   if (kind !== "bmp") return broken();
   const view = viewOf(bytes);
+  // The oldest kind has a head of 12 bytes, with shorter numbers.
+  const isOld = view.getUint32(14, true) === 12;
   return {
     // There is no room in it for anything but the picture.
     parts: [bytes],
-    width: Math.abs(view.getInt32(18, true)),
-    height: Math.abs(view.getInt32(22, true)),
+    width: isOld ? view.getUint16(18, true) : Math.abs(view.getInt32(18, true)),
+    height: isOld
+      ? view.getUint16(20, true)
+      : Math.abs(view.getInt32(22, true)),
     moving: false,
   };
 }
