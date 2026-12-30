@@ -3,7 +3,10 @@
  * {@link Telling.notifyOf} is called with every message that was stored.
  */
 import type { Subgraph } from "@powerhousedao/reactor-api";
-import { isCallNote } from "../../../editors/power-chat/lib/call-note.js";
+import {
+  callEnded,
+  isCallNote,
+} from "../../../editors/power-chat/lib/call-note.js";
 import type { Access } from "../access/access.js";
 import type { Bots } from "../bots/index.js";
 import type { Task } from "../bots/kinds.js";
@@ -33,7 +36,7 @@ export type TellingDeps = {
   readonly access: Pick<Access, "barred">;
   readonly names: Pick<Names, "withFormerNames">;
   readonly devices: Pick<Devices, "devicesFor" | "pushService">;
-  readonly bots: () => Pick<Bots, "taskRow">;
+  readonly bots: () => Pick<Bots, "taskRow" | "tasksFor">;
   /** Whether this subgraph is stopped, or replaced after a change of the code. */
   readonly isClosed: () => boolean;
 };
@@ -315,14 +318,29 @@ export class Telling {
     const read = this.deps.clientsOf(undefined).read;
     for (const { messageId, userIds } of await leftDue(db, startedAt)) {
       try {
-        // The index may not have it yet: then the next start tells it.
         const message = await this.deps.finding.findMessage(messageId);
-        if (!message) continue;
-        const place = await this.deps.servers.loadServer(
-          read,
-          message.serverId,
-        );
-        this.notifyOf(message, place, userIds);
+        const [task] = message
+          ? []
+          : await this.deps
+              .bots()
+              .tasksFor(
+                { states: ["ASKING"] },
+                (row) => row.ask_id === messageId,
+              );
+        const serverId = message?.serverId ?? task?.serverId;
+        // The index may not have it yet: then the next start tells it.
+        if (!serverId) continue;
+        const place = await this.deps.servers.loadServer(read, serverId);
+        if (task) {
+          const bot = place.state.members.find(({ id }) => id === task.botId);
+          this.notifyOfAsk(task, bot?.name ?? "A bot");
+        } else if (message) {
+          // Only whoever missed a call is told of its note.
+          const content = isCallNote(messageId)
+            ? callEnded("MISSED", 0)
+            : message.content;
+          this.notifyOf({ ...message, content }, place, userIds);
+        }
       } catch (error) {
         // Such as a chat that is gone. The others are told all the same.
         console.warn(

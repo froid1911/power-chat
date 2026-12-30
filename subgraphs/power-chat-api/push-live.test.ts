@@ -3,6 +3,11 @@ import type { Context, SubgraphArgs } from "@powerhousedao/reactor-api";
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ChatServer } from "../../document-models/chat-server/index.js";
+import { up } from "../../processors/message-index/migrations.js";
+import { MessageIndex } from "../../processors/message-index/processor.js";
+import type { DB } from "../../processors/message-index/schema.js";
+import { BOTS_NAMESPACE, type BotsDB } from "./bots/store.js";
+import { addEntry, addTask } from "./bots/task-store.js";
 import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import { addDue, leftDue } from "./push-due.js";
 import type { PushAnswer, PushPayload } from "./push-send.js";
@@ -40,6 +45,7 @@ const stateWith = (channelId: string) =>
       roleIds: channelId === "s2-general" ? ["callers"] : [],
     }),
     actions.addMember({ id: BOB, name: "Bob", joinedAt }),
+    actions.addMember({ id: "bot:pow", name: "Powpow", joinedAt }),
   ].reduce((doc, action) => reducer(doc, action), utils.createDocument()).state
     .global;
 
@@ -102,6 +108,7 @@ function setUp() {
     };
     for (const [key, value] of Object.entries({
       loadServer,
+      index: () => MessageIndex.query("x", relationalDb),
       isConversation: (_read: unknown, id: string) =>
         Promise.resolve(id === "talk"),
       serverDriveId: driveOf,
@@ -179,7 +186,10 @@ function setUp() {
     hideText: false,
     ...more,
   });
-  return { next, recent, sent, answers, driveOf, fails, message, post, phone };
+  return {
+    ...{ next, recent, sent, answers, driveOf, fails, message, post, phone },
+    relationalDb,
+  };
 }
 
 /** The database answers in its own time, which stands still here. */
@@ -432,6 +442,80 @@ it("goes on after a restart, also when one chat can't be read", async () => {
   ]);
   const left = await leftDue(after.db, new Date().toISOString());
   expect(left.map(({ messageId }) => messageId)).toEqual(["m1"]);
+});
+
+/** A bot's task that asks Bob something, in the tables and as it is told. */
+async function asking() {
+  const index = MessageIndex.getNamespace("x");
+  await up(await s.relationalDb.createNamespace<DB>(index));
+  const at = new Date().toISOString();
+  const db = await s.relationalDb.createNamespace<BotsDB>(BOTS_NAMESPACE);
+  await addTask(db, {
+    ...{ id: "t1", bot_id: "pow", server_id: "s1", place_id: "s1" },
+    ...{ channel_id: "s1-general", message_id: "card-1", question_id: "q1" },
+    ...{ job_id: null, asker_id: BOB, asker_name: "Bob", title: "Prices" },
+    ...{ state: "ASKING", steps: "[]", started_at: at, worked_ms: 0 },
+    ...{ working_since: null, updated_at: at, ended_at: null },
+    ...{ ended_why: null, result_id: null, ask_id: "ask-1", asked_at: at },
+    ...{ revision: 1, door: "OPEN", carded: true, card_done: false },
+    ...{ held_by: null, held_until: null, restarts: 0, memory: "" },
+  });
+  await addEntry(db, {
+    ...{ id: "ask-1", task_id: "t1", at, kind: "ASKED", text: "Euros?" },
+    ...{ author_id: "bot:pow", author_name: "Powpow", options: "[]" },
+    ...{ anyone: false, ask_id: "ask-1", file: null, taken: true },
+  });
+  const task = {
+    ...{ id: "t1", botId: "bot:pow", serverId: "s1", title: "Prices" },
+    ...{ channelId: "s1-general", messageId: "card-1", askerId: BOB },
+    ask: { id: "ask-1", question: "Euros?", at },
+  };
+  return { db, task: task as never };
+}
+
+it("tells of a bot's question after a restart, while it is open", async () => {
+  const before = await start(true);
+  await saveSubscription(before.db, s.phone("s1"), joinedAt);
+  const { db, task } = await asking();
+  before.api.notifyOfAsk(task, "Powpow");
+  await pass(2000);
+  await before.api.onDisconnect();
+  const after = await start(true);
+  await pass(15_000);
+  expect(s.sent).toEqual([]);
+  await pass(15_000);
+  expect(s.sent.map(({ title, body }) => [title, body])).toEqual([
+    ["Powpow needs you: Prices", "Euros?"],
+  ]);
+  expect(s.sent[0].path).toContain("message=card-1");
+  expect(await leftDue(after.db, new Date().toISOString())).toEqual([]);
+  // Answered while the server was away, it is no news.
+  after.api.notifyOfAsk(task, "Powpow");
+  await pass(2000);
+  await after.api.onDisconnect();
+  await db
+    .updateTable("bot_tasks")
+    .set({ state: "WAITING", ask_id: null })
+    .execute();
+  await start(true);
+  await pass(30_000);
+  expect(s.sent).toHaveLength(1);
+});
+
+it("tells of a missed call after a restart, whatever its line says", async () => {
+  const before = await start(true);
+  await saveSubscription(before.db, s.phone("s1"), joinedAt);
+  const note = s.message("talk", "Call, 5 min", "call-1");
+  before.api.notifyOf(
+    { ...note, content: "Missed call" } as never,
+    await before.api.loadServer({} as never, "talk"),
+    [BOB],
+  );
+  await pass(2000);
+  await before.api.onDisconnect();
+  await start(true);
+  await pass(30_000);
+  expect(s.sent.map(({ body }) => body)).toEqual(["Missed call"]);
 });
 
 it("sends a message as it was edited, or not at all once deleted", async () => {

@@ -222,15 +222,15 @@ export class PushSender {
   constructor(private readonly deps: PushDeps) {}
 
   /**
-   * Notifies whoever should hear of a message that was just posted. After a
-   * restart, only those who are still to be told.
+   * Notifies whoever should hear of a message that was just posted, or `only`
+   * these: whom it is about, or who is still to be told after a restart.
    */
   async posted(message: Posted, only?: string[]): Promise<void> {
     const { deps } = this;
     const hearers = await this.asked(() => this.hearersOf(message, only));
     const everyone = only ?? [...hearers.keys()];
     if (everyone.length === 0) return;
-    if (!only) await this.writeDown(message, hearers);
+    await this.writeDown(message, hearers);
 
     if (hearers.size > 0) await deps.wait(READING_TIME_MS);
     if (
