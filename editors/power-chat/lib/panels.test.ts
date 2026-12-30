@@ -52,3 +52,13 @@ it("searches again for the same words, in a channel and a conversation", () => {
 it("forwards under the id that the dialog keeps for a second try", () => {
   expect(SERVER).toContain("id: idFor(targetChannelId, content),");
 });
+
+it("keeps the page from being pulled only where the profile can be opened", () => {
+  // Kept out, or without a channel, there is no way to its Reload. The other
+  // screens of App.tsx don't have this mark at all.
+  expect(SERVER).toMatch(
+    /usePageMark\(\s*"data-power-chat-reload",\s*!refused && \(navOpen \|\| !!\(talk \|\| waiting \|\| channel\)\),/,
+  );
+  for (const file of ["App.tsx", "Shell.tsx"])
+    expect(read(file)).not.toContain("data-power-chat-reload");
+});

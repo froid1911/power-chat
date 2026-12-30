@@ -1,6 +1,6 @@
 /** What a phone's keyboard does to the page of the chat, and to a menu. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { makeRoom, watchPage } from "./keyboard.js";
+import { makeRoom, showCaret, watchPage } from "./keyboard.js";
 
 const CONNECTS = "width=device-width, initial-scale=1";
 const meta = { content: CONNECTS };
@@ -11,10 +11,15 @@ const view = Object.assign(new EventTarget(), {
   innerWidth: 411,
   innerHeight: 578,
 });
+const UPRIGHT = { width: 411, height: 914 };
+const ON_ITS_SIDE = { width: 914, height: 411 };
+const orientation = Object.assign(new EventTarget(), { type: "" });
 let phone = true;
 
 beforeEach(() => {
   phone = true;
+  orientation.type = "portrait-primary";
+  vi.stubGlobal("screen", { ...UPRIGHT, orientation });
   meta.content = CONNECTS;
   Object.assign(view, { innerWidth: 411, innerHeight: 578 });
   vi.useFakeTimers();
@@ -44,6 +49,70 @@ it("leaves a line alone that says it already, or that came meanwhile", () => {
   meta.content = "width=500";
   leave();
   expect(meta.content).toBe("width=500");
+});
+
+const ASKED = `${CONNECTS}, interactive-widget=resizes-content`;
+
+it("asks for room only while the phone is held upright, and at once", () => {
+  const turn = (type: string) => {
+    orientation.type = type;
+    orientation.dispatchEvent(new Event("change"));
+  };
+  orientation.type = "landscape-primary";
+  const leave = makeRoom();
+  expect(meta.content).toBe(CONNECTS);
+  turn("portrait-secondary");
+  expect(meta.content).toBe(ASKED);
+  // The keyboard leaves less height than width: the phone wasn't turned.
+  resize(411, 330);
+  expect(meta.content).toBe(ASKED);
+  turn("landscape-secondary");
+  expect(meta.content).toBe(CONNECTS);
+  turn("portrait-primary");
+  leave();
+  expect(meta.content).toBe(CONNECTS);
+  turn("portrait-primary");
+  expect(meta.content).toBe(CONNECTS);
+});
+
+it("goes by the size of the screen where nothing says how it is held", () => {
+  vi.stubGlobal("screen", UPRIGHT);
+  const leave = makeRoom();
+  resize(411, 330);
+  expect(meta.content).toBe(ASKED);
+  vi.stubGlobal("screen", ON_ITS_SIDE);
+  resize(914, 411);
+  expect(meta.content).toBe(CONNECTS);
+  leave();
+});
+
+it("shows the line one writes in when the field gets lower", () => {
+  const LINE = 24;
+  const lines = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`);
+  const copy = {
+    ...{ value: "", style: {}, remove: vi.fn() },
+    get scrollHeight(): number {
+      return copy.value.split("\n").length * LINE;
+    },
+  };
+  const field = {
+    ...{ value: lines.join("\n"), selectionEnd: 0, scrollTop: 0 },
+    ...{ scrollHeight: 12 * LINE, clientHeight: 3 * LINE, offsetWidth: 295 },
+    ...{ cloneNode: () => copy, after: vi.fn() },
+  };
+  const show = (selectionEnd: number, scrollTop = 0) => {
+    Object.assign(field, { selectionEnd, scrollTop });
+    showCaret(field as never);
+    return field.scrollTop;
+  };
+  // Somebody only reads it.
+  expect(show(field.value.length)).toBe(0);
+  Object.assign(page, { activeElement: field });
+  expect(show(field.value.length)).toBe(9 * LINE);
+  expect(show(field.value.indexOf("5"))).toBe(2 * LINE);
+  expect(show(0)).toBe(0);
+  expect(copy.remove).toHaveBeenCalledTimes(3);
+  Object.assign(page, { activeElement: null });
 });
 
 function openMenu() {

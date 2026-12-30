@@ -61,11 +61,12 @@
     height: 100dvh !important;
   }
 
-  /* On a phone a pull downwards loads all of Connect again. Not over the chat,
-     nor during a call. Chromium takes this from <body>, others from <html>. */
+  /* On a phone a pull downwards loads all of Connect again. Not where the
+     profile has Reload instead, nor during a call. Chromium takes this from
+     <body>, others from <html>. */
   @media (pointer: coarse) {
-    :is([data-power-chat], [data-power-chat-call]),
-    :is([data-power-chat], [data-power-chat-call]) body {
+    :is([data-power-chat-reload], [data-power-chat-call]),
+    :is([data-power-chat-reload], [data-power-chat-call]) body {
       overscroll-behavior-y: contain;
     }
   }

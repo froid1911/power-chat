@@ -13,6 +13,8 @@ import { drafts } from "../lib/drafts.js";
 import { isForWord, isSendKey } from "../lib/enter.js";
 import { after, prompts } from "../lib/prompts.js";
 import { useEmoticons } from "../lib/use-emoticons.js";
+import { watchSizes } from "../lib/keep-place.js";
+import { showCaret } from "../lib/keyboard.js";
 import { isWholePage } from "../lib/message-text.js";
 import { useNames } from "../lib/profiles.js";
 import { activeMention, insertMention } from "../lib/mentions.js";
@@ -136,6 +138,11 @@ export function Composer({
     el.style.height = "0px";
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
   }, [text]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    return watchSizes({ box: el, list: el }, () => showCaret(el));
+  }, []);
 
   const nameOf = useNames();
   const mention = activeMention(text, caret);
@@ -279,7 +286,9 @@ export function Composer({
           : "Several people are typing";
 
   return (
-    <div className="relative shrink-0 px-4 pb-1 max-md:px-2!">
+    // Without room for all of it, files and text get lower and scroll, down to
+    // one line. The lists that open above it are outside of what scrolls.
+    <div className="relative flex min-h-0 flex-col justify-end px-4 pb-1 max-md:px-2!">
       {showing && mention && (
         <MentionSuggestions
           query={mention.query}
@@ -291,7 +300,7 @@ export function Composer({
       )}
       {above?.(text)}
       {asks}
-      <div className="relative">
+      <div className="relative flex min-h-0 flex-col justify-end">
         {filesOver && uploads?.enabled && !disabledReason && (
           <DropField most={mostFiles} onFiles={uploads.add} />
         )}
@@ -318,7 +327,7 @@ export function Composer({
         )}
         {files.length > 0 && uploads && (
           <div
-            className={`bg-[var(--pc-input)] ${replyTo || asks ? "" : "rounded-t-xl"} border-b border-[var(--pc-line)]`}
+            className={`pc-scroll min-h-0 overflow-y-auto bg-[var(--pc-input)] ${replyTo || asks ? "" : "rounded-t-xl"} border-b border-[var(--pc-line)]`}
           >
             <UploadTray
               items={files}
@@ -349,7 +358,7 @@ export function Composer({
           </div>
         )}
         <div
-          className={`relative flex items-end gap-2 bg-[var(--pc-input)] px-3 py-2 ${asks || replyTo || files.length > 0 ? "rounded-b-xl" : "rounded-xl"} ${
+          className={`relative flex min-h-[46px] items-end gap-2 bg-[var(--pc-input)] px-3 py-2 ${asks || replyTo || files.length > 0 ? "rounded-b-xl" : "rounded-xl"} ${
             disabledReason ? "opacity-60" : ""
           }`}
         >
@@ -396,84 +405,91 @@ export function Composer({
               />
             </>
           )}
-          <textarea
-            ref={ref}
-            value={text}
-            disabled={!!disabledReason}
-            rows={1}
-            role="combobox"
-            aria-autocomplete="list"
-            aria-expanded={showing}
-            aria-controls={showing ? MENTION_LIST_ID : undefined}
-            aria-activedescendant={
-              showing ? mentionOptionId(current) : undefined
-            }
-            onFocus={() => {
-              visited.current = true;
-              setFocused(true);
-            }}
-            onBlur={() => setFocused(false)}
-            onSelect={(e) => track(e.currentTarget)}
-            onPaste={(e) => {
-              if (!uploads?.enabled) return;
-              const pasted = [...e.clipboardData.files];
-              const page = e.clipboardData.getData("text/plain");
-              // Longer than a message may be, a web page goes along as a file.
-              if (pasted.length === 0 && page.length > MAX && isWholePage(page))
-                pasted.push(
-                  new File([page], pageName(page), { type: "text/html" }),
-                );
-              if (pasted.length > 0) {
-                e.preventDefault();
-                uploads.add(pasted);
+          <div className="flex min-w-0 flex-1 flex-col justify-end self-stretch">
+            <textarea
+              ref={ref}
+              value={text}
+              disabled={!!disabledReason}
+              rows={1}
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={showing}
+              aria-controls={showing ? MENTION_LIST_ID : undefined}
+              aria-activedescendant={
+                showing ? mentionOptionId(current) : undefined
               }
-            }}
-            onChange={(e) => {
-              emoticons.onChange(e);
-              track(e.target);
-              setSelected(0);
-              const now = Date.now();
-              if (e.target.value && now - lastTyping.current > 3000) {
-                lastTyping.current = now;
-                onTyping();
-              }
-            }}
-            onKeyDown={(e) => {
-              emoticons.onKeyDown(e);
-              if (showing) {
-                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                  e.preventDefault();
-                  const step = e.key === "ArrowDown" ? 1 : -1;
-                  setSelected(
-                    (current + step + suggestions.length) % suggestions.length,
-                  );
-                  return;
-                }
+              onFocus={() => {
+                visited.current = true;
+                setFocused(true);
+              }}
+              onBlur={() => setFocused(false)}
+              onSelect={(e) => track(e.currentTarget)}
+              onPaste={(e) => {
+                if (!uploads?.enabled) return;
+                const pasted = [...e.clipboardData.files];
+                const page = e.clipboardData.getData("text/plain");
+                // Longer than a message may be, a web page goes along as a file.
                 if (
-                  (e.key === "Enter" || e.key === "Tab") &&
-                  !e.shiftKey &&
-                  !isForWord(e)
-                ) {
+                  pasted.length === 0 &&
+                  page.length > MAX &&
+                  isWholePage(page)
+                )
+                  pasted.push(
+                    new File([page], pageName(page), { type: "text/html" }),
+                  );
+                if (pasted.length > 0) {
                   e.preventDefault();
-                  choose(suggestions[current]);
-                  return;
+                  uploads.add(pasted);
                 }
-                if (e.key === "Escape") {
+              }}
+              onChange={(e) => {
+                emoticons.onChange(e);
+                track(e.target);
+                setSelected(0);
+                const now = Date.now();
+                if (e.target.value && now - lastTyping.current > 3000) {
+                  lastTyping.current = now;
+                  onTyping();
+                }
+              }}
+              onKeyDown={(e) => {
+                emoticons.onKeyDown(e);
+                if (showing) {
+                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                    e.preventDefault();
+                    const step = e.key === "ArrowDown" ? 1 : -1;
+                    setSelected(
+                      (current + step + suggestions.length) %
+                        suggestions.length,
+                    );
+                    return;
+                  }
+                  if (
+                    (e.key === "Enter" || e.key === "Tab") &&
+                    !e.shiftKey &&
+                    !isForWord(e)
+                  ) {
+                    e.preventDefault();
+                    choose(suggestions[current]);
+                    return;
+                  }
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setDismissed(mention?.start ?? null);
+                    return;
+                  }
+                }
+                if (isSendKey(e)) {
                   e.preventDefault();
-                  setDismissed(mention?.start ?? null);
-                  return;
+                  send();
                 }
-              }
-              if (isSendKey(e)) {
-                e.preventDefault();
-                send();
-              }
-              if (e.key === "Escape" && replyTo) onCancelReply();
-            }}
-            placeholder={disabledReason ?? `Message ${channelName}`}
-            aria-label={`Message ${channelName}`}
-            className="pc-scroll max-h-[240px] min-h-[26px] flex-1 resize-none bg-transparent py-[3px] text-[15px] leading-[1.45] outline-none placeholder:text-[var(--pc-text-3)] max-md:max-h-[min(168px,40dvh)]! max-md:text-base! max-md:leading-6!"
-          />
+                if (e.key === "Escape" && replyTo) onCancelReply();
+              }}
+              placeholder={disabledReason ?? `Message ${channelName}`}
+              aria-label={`Message ${channelName}`}
+              className="pc-scroll max-h-[240px] min-h-[26px] w-full resize-none bg-transparent py-[3px] text-[15px] leading-[1.45] outline-none placeholder:text-[var(--pc-text-3)] max-md:max-h-[min(168px,40dvh,100dvh-210px)]! max-md:text-base! max-md:leading-6!"
+            />
+          </div>
           {text.length > MAX - 400 && (
             <span
               className={`pb-1 text-[12px] tabular-nums ${text.length > MAX ? "text-[var(--pc-danger)]" : "text-[var(--pc-text-3)]"}`}
@@ -553,7 +569,7 @@ export function Composer({
           </button>
         </div>
       </div>
-      <div className="relative flex min-h-6 items-center gap-1.5 px-1 text-[12.5px] text-[var(--pc-text-2)]">
+      <div className="relative flex min-h-6 shrink-0 items-center gap-1.5 px-1 text-[12.5px] text-[var(--pc-text-2)]">
         {(typingLine || working) && (
           <span aria-hidden="true" className="flex items-center gap-[3px]">
             <span className="pc-typing-dot" />

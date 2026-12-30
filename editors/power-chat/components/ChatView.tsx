@@ -1125,7 +1125,8 @@ export function ChatView({
           </div>
         </div>
         {showJump && (
-          <div className="pointer-events-none absolute inset-x-4 bottom-2 flex justify-center">
+          // Not over the header, when a long message leaves the list no room.
+          <div className="pointer-events-none absolute inset-x-4 top-0 bottom-2 flex items-end justify-center [clip-path:inset(0_-2rem_-2rem)]">
             <button
               type="button"
               onClick={() => {

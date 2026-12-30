@@ -56,6 +56,8 @@ const { MessageMenu } = await import("./MessageMenu.js");
 const { placePopover } = await import("./EmojiPicker.js");
 const { ProfileDialog, RenownProfileDialog } = await import("./Dialogs.js");
 const { unsaved } = await import("../lib/unsaved.js");
+const { drafts, replies } = await import("../lib/drafts.js");
+const { placeList } = await import("./MentionSuggestions.js");
 const nothing = () => undefined;
 
 it("keeps the menu of a message beside it when the keyboard goes", () => {
@@ -218,4 +220,35 @@ it("says that a guest's profile isn't saved yet, for as long as that is so", () 
   dialog.end();
   expect(unsaved.any()).toBe(false);
   stop();
+});
+
+it("says what becomes of a reply that was begun in another channel", async () => {
+  const REPLY =
+    "A reply you began stays as text, without the message it answers.";
+  loads.mockResolvedValue(true);
+  const field = profile();
+  expect(texts(field)).not.toContain(REPLY);
+  press(field);
+  drafts.set("me|other", "Yes");
+  replies.set("me|other", { id: "m1" } as never);
+  await rest();
+  expect(reload).not.toHaveBeenCalled();
+  expect(texts(field)).toContain(REPLY);
+  press(field);
+  await rest();
+  expect(reload).toHaveBeenCalledOnce();
+  drafts.set("me|other", "");
+  expect(texts(profile())).not.toContain(REPLY);
+});
+
+it("keeps the names for an @ on the page, and off the text", () => {
+  // Room enough: right over the composer.
+  const roomy = { page: 0, composer: 478, text: 726, height: 425 };
+  expect(placeList(roomy)).toEqual({ end: 470, most: 462 });
+  // Over the reply and the files, as far as it needs.
+  const less = { page: 0, composer: 256, text: 504, height: 318 };
+  expect(placeList(less)).toEqual({ end: 326, most: 318 });
+  // Then it scrolls.
+  const least = { page: 0, composer: 56, text: 256, height: 318 };
+  expect(placeList(least)).toEqual({ end: 248, most: 240 });
 });

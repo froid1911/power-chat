@@ -71,14 +71,14 @@ it("goes by marks that the chat sets", () => {
     expect(code).toContain(`"${mark}"`);
 });
 
-it("lets nobody pull the page anew while the chat is open or a call runs", () => {
+it("lets nobody pull the page anew beside Reload or while a call runs", () => {
   const css = readFileSync(join(import.meta.dirname, "../../style.css"), "utf8")
     .replace(/\s+/g, " ")
     .match(/@media \(pointer: coarse\) \{ (.+?) \} \}/)?.[1];
   // Only downwards: a swipe from the side goes on working.
   expect(css).toBe(
-    ":is([data-power-chat], [data-power-chat-call]), " +
-      ":is([data-power-chat], [data-power-chat-call]) body { " +
+    ":is([data-power-chat-reload], [data-power-chat-call]), " +
+      ":is([data-power-chat-reload], [data-power-chat-call]) body { " +
       "overscroll-behavior-y: contain;",
   );
 });

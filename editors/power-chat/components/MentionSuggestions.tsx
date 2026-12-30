@@ -1,6 +1,8 @@
 /** Whom an @word could mean, shown above the composer while typing it. */
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { type ServiceBot, suggestServices } from "../lib/bot-directory.js";
 import { isBot } from "../lib/bots.js";
+import { watchSizes } from "../lib/keep-place.js";
 import { mentionHandle, suggestMembers } from "../lib/mentions.js";
 import { Avatar, AuthorBadge } from "./ui.js";
 
@@ -111,6 +113,46 @@ function Matched({ name, query }: { name: string; query: string }) {
   );
 }
 
+/** Free above and below the list. */
+const GAP = 8;
+
+/**
+ * Where the list ends, and how high it may be. It is over the whole composer,
+ * and where that leaves too little of the page, over what is above the text.
+ */
+export function placeList(at: {
+  page: number;
+  composer: number;
+  text: number;
+  /** How high it would like to be. */
+  height: number;
+}): { end: number; most: number } {
+  const start = at.page + GAP;
+  const over = at.composer - GAP;
+  const lowest = Math.max(over, at.text - GAP);
+  const end = Math.min(Math.max(over, start + at.height), lowest);
+  return { end, most: Math.max(0, end - start) };
+}
+
+/** What the field has around its text. */
+const PADDING = 8;
+
+function fit(list: HTMLElement): void {
+  const composer = list.parentElement;
+  const field = composer?.querySelector("textarea");
+  const page = list.closest(".pc-root");
+  if (!composer || !field || !page) return;
+  const { top, bottom } = composer.getBoundingClientRect();
+  const { end, most } = placeList({
+    page: page.getBoundingClientRect().top,
+    composer: top,
+    text: field.getBoundingClientRect().top - PADDING,
+    height: Math.min(list.scrollHeight + 2, window.innerHeight * 0.55),
+  });
+  list.style.bottom = `${bottom - end - GAP}px`;
+  list.style.maxHeight = `min(55dvh, ${most}px)`;
+}
+
 export function MentionSuggestions({
   query,
   items,
@@ -127,8 +169,19 @@ export function MentionSuggestions({
   const who = items.some((item) => item.word || isBot(item.id))
     ? "Members and bots"
     : "Members";
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (list.current) fit(list.current);
+  });
+  useEffect(() => {
+    const { current: el } = list;
+    const page = el?.closest(".pc-root");
+    if (!el?.parentElement || !page) return;
+    return watchSizes({ box: el.parentElement, list: page }, () => fit(el));
+  }, []);
   return (
     <div
+      ref={list}
       id={MENTION_LIST_ID}
       role="listbox"
       aria-label={`${who} to mention`}

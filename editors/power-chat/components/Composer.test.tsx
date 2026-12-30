@@ -1,7 +1,7 @@
 /** The box where a message is written. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { drafts } from "../lib/drafts.js";
-import { hold } from "../lib/held-hooks.js";
+import { type Drawn, hold } from "../lib/held-hooks.js";
 
 vi.mock("react", async (real) => ({
   ...(await real<object>()),
@@ -23,6 +23,8 @@ vi.stubGlobal("window", {
 const { Composer } = await import("./Composer.js");
 const { ComposerMore } = await import("./ComposerMore.js");
 const { EmojiPicker } = await import("./EmojiPicker.js");
+const { MentionSuggestions } = await import("./MentionSuggestions.js");
+const { UploadTray } = await import("./UploadTray.js");
 
 const onSend = vi.fn();
 const open = (more: object = {}) => {
@@ -137,6 +139,44 @@ it("closes the picker with a second tap on the plus it came from", () => {
   expect([isPicking(), more().open]).toEqual([false, false]);
   more().onOpen(!more().open);
   expect(more().open).toBe(true);
+});
+
+it("gives way with its files and text only, and cuts off no list", () => {
+  isPhone = true;
+  const { paste, find, elements } = open({
+    replyTo: { id: "m1", authorId: "0x1", authorName: "Ben" },
+    members: [{ id: "0x1", name: "Ben", avatarColor: null }],
+    uploads: { items: [{ key: "a" }], enabled: true },
+  });
+  paste("@b");
+  const classes = (element: Drawn) =>
+    ` ${element.props.className ?? ""} `.split(" ");
+  const inside = (outer: Drawn): Drawn[] =>
+    [outer.props.children].flat(9).flatMap((child) => {
+      if (!child || typeof child !== "object" || !("props" in child)) return [];
+      return [child as Drawn, ...inside(child as Drawn)];
+    });
+  const around = (is: (element: Drawn) => boolean) =>
+    elements().filter((element) => inside(element).some(is));
+  const isField = ({ type }: Drawn) => type === "textarea";
+  const isSend = ({ props }: Drawn) => props["aria-label"] === "Send message";
+
+  const files = around(({ type }) => type === UploadTray).at(-1)!;
+  expect(classes(files)).toEqual(
+    expect.arrayContaining(["min-h-0", "overflow-y-auto"]),
+  );
+  for (const part of around(isField)) {
+    expect(classes(part)).not.toContain("shrink-0");
+    expect(part.props.className).toMatch(/min-(?:h-0|h-\[46px\]|w-0)/);
+  }
+  // Whatever scrolls would cut off what opens in it, or take Send away.
+  const lists = [MentionSuggestions, ComposerMore] as unknown[];
+  for (const list of lists) find(({ type }) => type === list);
+  for (const part of elements())
+    if (classes(part).some((name) => name.startsWith("overflow-")))
+      expect(
+        inside(part).some((one) => lists.includes(one.type) || isSend(one)),
+      ).toBe(false);
 });
 
 it("moves its dots only while a bot works, though the line is always there", () => {

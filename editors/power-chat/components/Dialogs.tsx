@@ -18,6 +18,7 @@ import { usePicture } from "../lib/profiles.js";
 import { peopleAmong } from "../lib/bots.js";
 import { type ServerState, shortId } from "../lib/server.js";
 import { botFolds, useBotFolding } from "../lib/bot-fold.js";
+import { replies } from "../lib/drafts.js";
 import { inCall } from "../lib/lazy-app.js";
 import { onPhone } from "../lib/on-phone.js";
 import { pageLoads } from "../lib/page-loads.js";
@@ -99,6 +100,7 @@ function ReloadField() {
     unsaved.any,
     unsaved.any,
   );
+  const answering = replies.any();
   const [doing, setDoing] = useState<"trying" | "failed" | null>(null);
   const about = useId();
   const isShown = useRef(true);
@@ -114,7 +116,11 @@ function ReloadField() {
     if (!isShown.current) return;
     if (!loads) return setDoing("failed");
     // What began meanwhile isn't lost without a word.
-    if ((inCall() && !calling) || (unsaved.any() && !losing))
+    if (
+      (inCall() && !calling) ||
+      (unsaved.any() && !losing) ||
+      (replies.any() && !answering)
+    )
       return setDoing(null);
     location.reload();
   };
@@ -124,6 +130,8 @@ function ReloadField() {
     calling && "This takes you out of your call.",
     losing &&
       "Files that wait to be sent and changes you haven't saved are lost.",
+    answering &&
+      "A reply you began stays as text, without the message it answers.",
   ].filter(Boolean);
   return (
     <div className="mb-4 flex items-center justify-between gap-4">
