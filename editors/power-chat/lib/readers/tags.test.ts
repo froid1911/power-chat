@@ -21,9 +21,23 @@ it("still finds the tags after one that never ends", () => {
   });
 });
 
+it("reads a value that stands after a space", () => {
+  const picture = {
+    tag: "img",
+    end: false,
+    attributes: { alt: "a > b", src: "c.png" },
+  };
+  expect(piecesOf('<img alt = "a > b" src=\n"c.png">d')).toEqual([
+    picture,
+    "d",
+  ]);
+  // A quote that belongs to no value still opens none.
+  expect(piecesOf('<b title="=" ">c')).toHaveLength(2);
+});
+
 it("takes little time for thousands that never end", () => {
   const start = performance.now();
-  for (const piece of ["<a ", '<a ="', "<b"]) {
+  for (const piece of ["<a ", '<a ="', '<a = "', "<b"]) {
     const text = piece.repeat(80_000);
     expect(piecesOf(text)).toEqual([text]);
   }

@@ -59,13 +59,16 @@ const ATTRIBUTE =
 /** Where a tag that starts at `from` ends, or -1. */
 function endOfTag(html: string, from: number): number {
   let quote = "";
+  /** The last letter that isn't a space. */
+  let before = "";
   for (let at = from; at < html.length; at++) {
     const letter = html[at];
     if (quote) {
       if (letter === quote) quote = "";
     } else if (letter === ">") return at;
-    else if ((letter === '"' || letter === "'") && html[at - 1] === "=")
+    else if ((letter === '"' || letter === "'") && before === "=")
       quote = letter;
+    if (letter > " ") before = letter;
   }
   return -1;
 }
