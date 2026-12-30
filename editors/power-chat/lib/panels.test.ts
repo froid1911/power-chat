@@ -15,3 +15,8 @@ it("closes what a search found over the chat before it jumps to a message", () =
     /onJump=\{\(_channelId, messageId\) => \{[^}]*if \(narrow\) setQuery\(null\);\s*onJump\(messageId\);/,
   );
 });
+
+it("asks for a channel's numbers only where the strip over it can show", () => {
+  const asked = /useStats\([^;]*;/.exec(SERVER)?.[0];
+  expect(asked).toContain('channel.kind !== "VOICE"');
+});

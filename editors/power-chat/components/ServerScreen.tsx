@@ -434,6 +434,7 @@ export function ServerScreen({
     channel?.id ?? null,
     60_000,
     !!channel &&
+      channel.kind !== "VOICE" &&
       !talk &&
       !narrow &&
       channelLevel(state, me.id, channel) === "ADMIN",
