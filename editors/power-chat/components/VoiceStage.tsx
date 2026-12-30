@@ -559,11 +559,18 @@ export function VoiceStage({
   // On a phone the button would take one more line; the settings have it.
   const mayArrange = joined && !row && !narrow;
   if (arranging && !mayArrange) setArranging(false);
+  if (reacting && !joined) setReacting(false);
   /** A choice of layout is to be seen: it lets go of what was picked. */
   const showLayout = () => {
     setPicked(null);
     setWantedPage(0);
   };
+  // The stage stays when one goes from one voice room to the next.
+  const [room, setRoom] = useState(channel.id);
+  if (room !== channel.id) {
+    setRoom(channel.id);
+    showLayout();
+  }
   const [asksToShare, setAsksToShare] = useState(false);
   const shownBy = people.find((person) =>
     call?.remoteScreens.some((screen) => screen.userId === person.userId),
