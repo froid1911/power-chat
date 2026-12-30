@@ -52,7 +52,9 @@ export const chatServerMembers = chatServerModel.module("members", {
         }
         const name = cleanName(input.name, 64);
         if (name === undefined) {
-          throw new errors.InvalidName("A member needs a name.");
+          throw new errors.InvalidName(
+            "A member needs a name of at most 64 characters.",
+          );
         }
         const refusal = nameRefusal(state, input.id, name);
         if (refusal) throw new errors.NameTaken(refusal);
@@ -92,7 +94,9 @@ export const chatServerMembers = chatServerModel.module("members", {
         if (input.name != null) {
           const name = cleanName(input.name, 64);
           if (name === undefined) {
-            throw new errors.InvalidName("A member needs a name.");
+            throw new errors.InvalidName(
+              "A member needs a name of at most 64 characters.",
+            );
           }
           const refusal = nameRefusal(state, input.id, name);
           if (refusal) throw new errors.NameTaken(refusal);

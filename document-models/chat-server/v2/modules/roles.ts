@@ -37,7 +37,9 @@ export const chatServerRoles = chatServerModel.module("roles", {
         }
         const name = cleanName(input.name);
         if (name === undefined) {
-          throw new errors.InvalidName("A role needs a name.");
+          throw new errors.InvalidName(
+            "A role needs a name of at most 100 characters.",
+          );
         }
         // New roles rank just above @everyone, which stays last.
         const everyone = state.roles.findIndex(
@@ -74,7 +76,9 @@ export const chatServerRoles = chatServerModel.module("roles", {
         if (input.name != null) {
           const name = cleanName(input.name);
           if (name === undefined) {
-            throw new errors.InvalidName("A role needs a name.");
+            throw new errors.InvalidName(
+              "A role needs a name of at most 100 characters.",
+            );
           }
           role.name = name;
         }

@@ -27,7 +27,9 @@ export const chatServerChannels = chatServerModel.module("channels", {
         }
         const name = cleanName(input.name);
         if (name === undefined) {
-          throw new errors.InvalidName("A category needs a name.");
+          throw new errors.InvalidName(
+            "A category needs a name of at most 100 characters.",
+          );
         }
         state.categories.push({ id: input.id, name });
       },
@@ -48,7 +50,9 @@ export const chatServerChannels = chatServerModel.module("channels", {
         }
         const name = cleanName(input.name);
         if (name === undefined) {
-          throw new errors.InvalidName("A category needs a name.");
+          throw new errors.InvalidName(
+            "A category needs a name of at most 100 characters.",
+          );
         }
         category.name = name;
       },
@@ -86,7 +90,9 @@ export const chatServerChannels = chatServerModel.module("channels", {
         }
         const name = cleanName(input.name);
         if (name === undefined) {
-          throw new errors.InvalidName("A channel needs a name.");
+          throw new errors.InvalidName(
+            "A channel needs a name of at most 100 characters.",
+          );
         }
         const categoryId = input.categoryId ?? null;
         if (
@@ -125,7 +131,9 @@ export const chatServerChannels = chatServerModel.module("channels", {
         if (input.name != null) {
           const name = cleanName(input.name);
           if (name === undefined) {
-            throw new errors.InvalidName("A channel needs a name.");
+            throw new errors.InvalidName(
+              "A channel needs a name of at most 100 characters.",
+            );
           }
           channel.name = name;
         }

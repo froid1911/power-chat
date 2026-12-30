@@ -53,12 +53,16 @@ describe("Chat Server v1 categories", () => {
     );
     expect(lastError(document)).toBe("Category cat-1 exists.");
     document = apply(document, actions.addCategory({ id: "cat-2", name: " " }));
-    expect(lastError(document)).toBe("A category needs a name.");
+    expect(lastError(document)).toBe(
+      "A category needs a name of at most 100 characters.",
+    );
     document = apply(
       document,
       actions.renameCategory({ id: "cat-1", name: "" }),
     );
-    expect(lastError(document)).toBe("A category needs a name.");
+    expect(lastError(document)).toBe(
+      "A category needs a name of at most 100 characters.",
+    );
   });
 
   it("refuses to rename or remove a missing category", () => {
@@ -118,7 +122,9 @@ describe("Chat Server v1 channels", () => {
       document,
       actions.addChannel({ id: "ch-2", name: " ", kind: "TEXT" }),
     );
-    expect(lastError(document)).toBe("A channel needs a name.");
+    expect(lastError(document)).toBe(
+      "A channel needs a name of at most 100 characters.",
+    );
     document = apply(
       document,
       actions.addChannel({
@@ -130,6 +136,14 @@ describe("Chat Server v1 channels", () => {
     );
     expect(lastError(document)).toBe("No category has id nope.");
     expect(document.state.global.channels).toHaveLength(1);
+  });
+
+  it("says how long a name may be", () => {
+    const document = apply(
+      utils.createDocument(),
+      actions.addChannel({ id: "ch-1", name: "x".repeat(101), kind: "TEXT" }),
+    );
+    expect(lastError(document)).toMatch(/at most 100 characters/);
   });
 
   it("updates a channel's name, topic and category", () => {
@@ -172,7 +186,9 @@ describe("Chat Server v1 channels", () => {
       actions.addChannel({ id: "ch-1", name: "general", kind: "TEXT" }),
       actions.updateChannel({ id: "ch-1", name: " " }),
     );
-    expect(lastError(document)).toBe("A channel needs a name.");
+    expect(lastError(document)).toBe(
+      "A channel needs a name of at most 100 characters.",
+    );
     document = apply(
       document,
       actions.updateChannel({ id: "ch-1", categoryId: "nope" }),

@@ -86,7 +86,9 @@ describe("Chat Server v1 roles", () => {
         hoist: false,
       }),
     );
-    expect(lastError(document)).toBe("A role needs a name.");
+    expect(lastError(document)).toBe(
+      "A role needs a name of at most 100 characters.",
+    );
   });
 
   it("updates a role and refuses a missing role or a blank name", () => {
@@ -112,7 +114,9 @@ describe("Chat Server v1 roles", () => {
     document = apply(document, actions.updateRole({ id: "nope", name: "x" }));
     expect(lastError(document)).toBe("No role has id nope.");
     document = apply(document, actions.updateRole({ id: "mod", name: "" }));
-    expect(lastError(document)).toBe("A role needs a name.");
+    expect(lastError(document)).toBe(
+      "A role needs a name of at most 100 characters.",
+    );
   });
 
   it("removes a role from the list and from every member", () => {
@@ -172,7 +176,9 @@ describe("Chat Server v1 members", () => {
       document,
       actions.addMember({ id: "c", name: " ", joinedAt: JOINED }),
     );
-    expect(lastError(document)).toBe("A member needs a name.");
+    expect(lastError(document)).toBe(
+      "A member needs a name of at most 64 characters.",
+    );
     document = apply(
       document,
       actions.addMember({
@@ -206,7 +212,9 @@ describe("Chat Server v1 members", () => {
       document,
       actions.updateMember({ id: "alice", name: "  " }),
     );
-    expect(lastError(document)).toBe("A member needs a name.");
+    expect(lastError(document)).toBe(
+      "A member needs a name of at most 64 characters.",
+    );
   });
 
   it("removes a member and refuses a missing one", () => {
