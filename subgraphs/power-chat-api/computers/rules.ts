@@ -19,7 +19,12 @@ export const ownersOnly = ({ direct_askers }: Pick<Askers, "direct_askers">) =>
 const RANK = { NOBODY: 0, OWNER: 1, PEOPLE: 2, EVERYONE: 3 };
 
 /** Whether people could ask it who couldn't before. */
-export function widens(before: Askers, after: Askers): boolean {
+export function widens(
+  before: Askers,
+  after: Askers,
+  /** Whether somebody may write to it directly, as it is before. */
+  mayWrite: (userId: string) => boolean,
+): boolean {
   const isMore = (
     [was, wasIds]: [keyof typeof RANK, string],
     [is, isIds]: [keyof typeof RANK, string],
@@ -28,7 +33,13 @@ export function widens(before: Askers, after: Askers): boolean {
     const known = was === "PEOPLE" ? listIn(wasIds) : [];
     return listIn(isIds).some((id) => !known.includes(id));
   };
+  // Directly, "everyone" are only those who may ask it in one of its channels.
+  const isNamedAnew =
+    before.direct_askers === "EVERYONE" &&
+    after.direct_askers === "PEOPLE" &&
+    listIn(after.direct_asker_ids).some((id) => !mayWrite(id));
   return (
+    isNamedAnew ||
     isMore(
       [before.askers, before.asker_ids],
       [after.askers, after.asker_ids],

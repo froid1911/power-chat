@@ -613,7 +613,7 @@ export class Bots {
         }
         await changeBot(db, botId, {
           ...checked,
-          ...this.keptByComputer(before, checked, actor),
+          ...(await this.keptByComputer(db, before, checked, by)),
           ...chosen,
         });
         return botId;
@@ -671,13 +671,20 @@ export class Bots {
   }
 
   /** What stays as it is for a bot on somebody's own computer. */
-  private keptByComputer(
+  private async keptByComputer(
+    db: IRelationalDb<BotsDB>,
     row: BotRow,
     checked: ReturnType<typeof checkedBot>,
-    actor: string,
-  ): Partial<BotRow> {
+    { state, actor }: By,
+  ): Promise<Partial<BotRow>> {
     if (!row.computer_id) return {};
-    if (!isOnPlan(row) && row.owner !== actor && widens(row, checked)) {
+    const channels = await channelsOf(db, [row.id]);
+    const mayWrite = (id: string) => mayWriteTo(row, id, state, channels);
+    if (
+      !isOnPlan(row) &&
+      row.owner !== actor &&
+      widens(row, checked, mayWrite)
+    ) {
       throw refused(
         `Only ${row.owner_name}, whose computer it is, can let more people ask this bot.`,
         "FORBIDDEN",

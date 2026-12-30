@@ -227,6 +227,32 @@ describe("who may ask", () => {
     expect((await w.shown(botId)).askers).toBe("OWNER");
   });
 
+  it("a local model: naming people lets in nobody who was kept out", async () => {
+    const w = await withComputers();
+    const { botId } = await w.lentBot(OLLAMA, () => says("Hi.", 0));
+    const name = (who: string) =>
+      failure(
+        w.saved(
+          botId,
+          { directAskers: "PEOPLE", directAskerIds: [who] },
+          "olga",
+        ),
+      );
+    // "Everyone" are those who may ask it in a channel: here, only Ann.
+    await w.saved(botId, { directAskers: "EVERYONE" });
+    expect(await name("cleo")).toMatch(/^Only Ann/);
+    expect(await name("olga")).toMatch(/^Only Ann/);
+    expect((await w.shown(botId)).directAskers).toBe("EVERYONE");
+    // Those who may write to it already can be named, which lets in fewer.
+    await w.saved(botId, { askers: "PEOPLE", askerIds: ["cleo"] });
+    expect(await name("dan")).toMatch(/^Only Ann/);
+    expect(await name("cleo")).toBeNull();
+    expect(await w.shown(botId)).toMatchObject({
+      directAskers: "PEOPLE",
+      directAskerIds: ["cleo"],
+    });
+  });
+
   it("nobody, once somebody else runs the bot", async () => {
     const w = await withComputers();
     const { botId, id, program } = await w.lentBot(OLLAMA);
