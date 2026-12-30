@@ -7,6 +7,7 @@ import {
   createBackground,
   addPicture,
   listPictures,
+  whyNotAdded,
 } from "./background.js";
 import { asset } from "./background-video.js";
 
@@ -326,7 +327,17 @@ it("scales portrait pictures and refuses a thirteenth in the same write transact
   const file = new Blob([], { type: "image/avif" });
   expect((await addPicture(file)).thumb).toBe("data:image/jpeg,thumb");
   expect(drawImage).toHaveBeenCalledWith(bitmap, 0, 0, 960, 1920);
-  await expect(addPicture(file)).rejects.toThrow("12");
+  const refused = await addPicture(file).catch(whyNotAdded);
+  expect(refused).toBe(
+    "Remove a picture first. You can keep up to 12 backgrounds.",
+  );
+  // What a browser says of itself is nothing for people.
+  for (const error of [
+    new DOMException("Quota.", "QuotaExceededError"),
+    new TypeError("Failed to fetch dynamically imported module"),
+    null,
+  ])
+    expect(whyNotAdded(error)).toBe("Couldn't add this picture.");
   expect(add).toHaveBeenCalledOnce();
   expect(bitmap.close).toHaveBeenCalledTimes(2);
 });

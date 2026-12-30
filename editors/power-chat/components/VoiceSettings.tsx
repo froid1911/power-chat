@@ -19,6 +19,7 @@ import {
   backgroundsWork,
   listPictures,
   removePicture,
+  whyNotAdded,
   type Background,
   type BackgroundPicture,
 } from "../lib/background.js";
@@ -582,13 +583,14 @@ function Backgrounds() {
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
+          warn("");
           if (file)
             void addPicture(file)
               .then((p) => {
                 list((items) => [...items, p]);
                 set({ background: `picture:${p.id}` });
               })
-              .catch(() => warn("Couldn't add this picture."));
+              .catch((error) => warn(whyNotAdded(error)));
         }}
       />
       <PrimaryButton onClick={() => input.current?.click()}>

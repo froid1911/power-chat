@@ -79,6 +79,11 @@ export async function listPictures(): Promise<BackgroundPicture[]> {
 export async function addPicture(file: Blob): Promise<BackgroundPicture> {
   return (await pictures()).addPicture(file);
 }
+/** In words; what a browser says of itself, as when it has no room, isn't. */
+export const whyNotAdded = (error: unknown): string =>
+  error instanceof Error && error.name === "Error"
+    ? error.message
+    : "Couldn't add this picture.";
 export async function removePicture(id: string): Promise<void> {
   return (await pictures()).removePicture(id);
 }
