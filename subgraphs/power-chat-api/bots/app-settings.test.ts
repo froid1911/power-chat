@@ -545,6 +545,33 @@ it("finds what an app linked to its reactor drive itself, which the drive doesn'
   ]);
 });
 
+it("finds what lies in a drive behind its first hundred documents", async () => {
+  const REACTOR = "powerhouse/reactor-drive";
+  const inside = [
+    ...Array.from({ length: 150 }, (_, n) => document(`n${n}`, "acme/note")),
+    document("late", "powerbd/lead"),
+  ];
+  const { apps } = switchboard({
+    read: {
+      get: () => Promise.reject(new Error("not used")),
+      // As the reactor does it: it cuts first, looks at types only then, and
+      // names no next page.
+      find: ({ type, parentId }, _, paging) =>
+        Promise.resolve({
+          results: (parentId
+            ? inside.slice(0, paging?.limit ?? 100)
+            : [document("news", REACTOR)]
+          ).filter(({ header }) => !type || header.documentType === type),
+        }),
+      getIncomingRelationshipEdges: () => Promise.resolve({ results: [] }),
+      drives: { listNodes: () => Promise.resolve({ results: [] }) },
+    },
+  });
+  const leads = await apps.records("news", "powerbd/lead");
+  expect(leads.map(({ id }) => id)).toEqual(["late"]);
+  expect((await apps.documentsIn("news")).size).toBe(inside.length);
+});
+
 it("asks for people by their wallets, and for guests as for anybody", async () => {
   const { apps, asked } = switchboard();
   for (const id of [WALLET, "guest-1", null]) await apps.mayRead("sales", id);

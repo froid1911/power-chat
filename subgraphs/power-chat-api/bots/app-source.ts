@@ -20,6 +20,7 @@ export type AppSource = {
       },
       /** Which parts of the documents are read; without it all of them. */
       view?: { scopes: string[] },
+      paging?: { cursor: string; limit: number },
     ): Promise<Page>;
     /** Only the links, and nothing of the documents at either end. */
     getIncomingRelationshipEdges(
@@ -69,6 +70,11 @@ const VAULT_SUBGRAPH = "knowledge-graph";
 const ALL_DOCUMENTS = "r";
 /** One page after the other, so few: a vault may hold thousands. */
 const NODES_A_PAGE = 1000;
+/**
+ * A search in a drive ends after a hundred documents of all types and names no
+ * next page, so it is asked for all of them at once.
+ */
+const ALL_IN_IT = { cursor: "", limit: 1_000_000 };
 const CHAT = "powerchat/chat-server";
 const CHAT_APP = "power-chat";
 /** What a document is, and nothing of what is in it. */
@@ -169,7 +175,7 @@ export function appsOn(source: AppSource): AppsDeps {
       FROM_OUTSIDE,
     );
     if (!results.some(({ header }) => header.id === driveId)) return [];
-    return all(await read.find({ parentId: driveId }, FROM_OUTSIDE));
+    return all(await read.find({ parentId: driveId }, FROM_OUTSIDE, ALL_IN_IT));
   };
   const documentsIn = async (driveId: string) => {
     const [types, linked] = await Promise.all([
@@ -261,7 +267,9 @@ export function appsOn(source: AppSource): AppsDeps {
       return source.isAdmin(address) || source.hasGrant(driveId, address);
     },
     async records(driveId, type) {
-      const found = await all(await read.find({ type, parentId: driveId }));
+      const found = await all(
+        await read.find({ type, parentId: driveId }, undefined, ALL_IN_IT),
+      );
       return found.map(({ header, state }) => ({
         id: header.id,
         type: header.documentType,
