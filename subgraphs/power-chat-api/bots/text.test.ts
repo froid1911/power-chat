@@ -40,10 +40,25 @@ describe("who is spoken to", () => {
     for (const text of ["stop the server", "don't stop", "", "nonstop"]) {
       expect(isStop(text)).toBe(false);
     }
-    for (const text of ["thanks", "Thank you so much!", "👍", "ok danke"]) {
+    for (const text of [
+      "thanks",
+      "Thank you so much!",
+      "Many thanks again",
+      "👍",
+      "ok danke",
+    ]) {
       expect(isMereThanks(text)).toBe(true);
     }
-    for (const text of ["thanks, but why?", "ok and now?", "hello"]) {
+    for (const text of [
+      "thanks, but why?",
+      "ok and now?",
+      "hello",
+      "",
+      "@Fred",
+      "?",
+      "again",
+      "@Fred for that",
+    ]) {
       expect(isMereThanks(text)).toBe(false);
     }
   });

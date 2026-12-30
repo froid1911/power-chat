@@ -86,6 +86,9 @@ describe("when a bot answers", () => {
     all.world.think = () => Promise.resolve(said("You're welcome"));
     await all.ask("general-id", "cleo", "@Fred thanks!");
     expect(all.reactions).toEqual([seen]);
+    // A file without a word is no thanks.
+    const alone = await all.ask(all.talk("cleo", id), "cleo", "");
+    expect(all.reactions).toEqual([seen, { ...seen, id: alone.id }]);
   });
 
   it("answers in its conversation without being mentioned", async () => {

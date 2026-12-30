@@ -61,11 +61,17 @@ export const isStop = (content: string) => words(content) === "stop";
 const THANKS =
   /^(?:(?:ok|okay|great|perfect|super|cool|nice|ah|oh|many|so much|very much|a lot|again|thank you|thank u|thanks|thx|ty|cheers|danke(?: dir| schön)?|vielen dank|merci(?: beaucoup)?|gracias|muchas gracias|grazie(?: mille)?|obrigad[oa]|dank je(?: wel)?|dziękuję|tack|kiitos|спасибо|ありがとう|谢谢|bot|for that|for your help|that helps|got it) ?)+$/u;
 
+/** What goes along with thanks, and is none by itself. */
+const BESIDE_THANKS =
+  /^(?:(?:many|so much|very much|a lot|again|bot|for that|for your help) ?)+$/;
+
 /** Whether somebody only says thanks, which needs no answer. */
 export function isMereThanks(content: string): boolean {
   const said = words(content);
   if (said.length > 60) return false;
-  return said === "" || !/[\p{L}\p{N}]/u.test(said) || THANKS.test(said);
+  // A file can come without a word.
+  if (said === "" || BESIDE_THANKS.test(said)) return false;
+  return !/[\p{L}\p{N}?]/u.test(said) || THANKS.test(said);
 }
 
 /** Where a reference may lead: to a message, by the address the app opens, and who wrote it. */
