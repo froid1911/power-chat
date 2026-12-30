@@ -134,3 +134,17 @@ it("starts over from the latest page when too much was missed to join up", () =>
   expect(ids(messages)).toEqual(["m8", "m9"]);
   expect(gap).toBe(true);
 });
+
+it("sees what was missed before a message that came live after the break", () => {
+  // 3 to 7 were missed, and 9 was heard before the page was asked for.
+  const { messages, gap } = catchUp(
+    [message(1), message(2), message(9)],
+    [message(8), message(9)],
+  );
+  expect(ids(messages)).toEqual(["m8", "m9"]);
+  expect(gap).toBe(true);
+  // A page that reaches further back than what shows leaves nothing out.
+  const joined = catchUp([message(2), message(3)], [message(1), message(3)]);
+  expect(ids(joined.messages)).toEqual(["m1", "m2", "m3"]);
+  expect(joined.gap).toBe(false);
+});

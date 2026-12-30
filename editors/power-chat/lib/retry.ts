@@ -76,12 +76,16 @@ export function keepTrying<T>(
 
 const same = (a: ChatMessage, b: ChatMessage) =>
   JSON.stringify(a) === JSON.stringify(b);
+const inOrder = (a: ChatMessage, b: ChatMessage) =>
+  a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 
 /**
  * What to show after a break in the live connection: the messages on screen
  * brought up to date with the channel's latest page. With a gap between the
- * two, only the latest page; older ones load on scrolling, as always. What
- * didn't change stays the same object, so that it isn't drawn again.
+ * two, only the latest page; older ones load on scrolling, as always. One that
+ * came live after the break is in both and closes no gap: the page has to
+ * begin with a message that was there. What didn't change stays the same
+ * object, so that it isn't drawn again.
  */
 export function catchUp(
   shown: ChatMessage[],
@@ -90,19 +94,19 @@ export function catchUp(
   const unsent = shown.filter((m) => m.pending || m.failed);
   const sent = shown.filter((m) => !m.pending && !m.failed);
   const known = new Set(sent.map((m) => m.id));
+  const [first] = latest;
   const gap =
     sent.length > 0 &&
     latest.length > 0 &&
-    !latest.some((m) => known.has(m.id));
+    !known.has(first.id) &&
+    (sent.some((m) => inOrder(m, first) < 0) ||
+      !latest.some((m) => known.has(m.id)));
   const byId = new Map((gap ? [] : sent).map((m) => [m.id, m]));
   for (const message of latest) {
     const known = byId.get(message.id);
     if (!known || !same(known, message)) byId.set(message.id, message);
   }
-  const messages = [...byId.values()].sort(
-    (a, b) =>
-      a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
-  );
+  const messages = [...byId.values()].sort(inOrder);
   const next = [...messages, ...unsent.filter((m) => !byId.has(m.id))];
   const unchanged =
     next.length === shown.length && next.every((m, i) => m === shown[i]);
