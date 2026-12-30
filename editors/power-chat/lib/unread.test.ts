@@ -103,6 +103,88 @@ describe("the unread store", () => {
     expect(store.get(api, "s1")).toEqual(counts(0));
   });
 
+  it("doesn't ask again after reading a message that was never counted", async () => {
+    const store = createUnreadStore(30_000);
+    const api = fakeApi();
+    store.watch(api, "s1", vi.fn());
+    await api.answer(counts(0, 0, 1));
+    store.markRead(api, "s1", "general", "2026-12-21T10:00:00.000Z");
+    await flush();
+    expect(api.markRead).toHaveBeenCalledTimes(1);
+    expect(api.unread).toHaveBeenCalledTimes(1);
+    expect(store.get(api, "s1")).toEqual(counts(0, 0, 1));
+  });
+
+  it("doesn't ask again after opening a channel with unread messages", async () => {
+    const store = createUnreadStore(30_000);
+    const api = fakeApi();
+    store.watch(api, "s1", vi.fn());
+    await api.answer(counts(3, 2, 1));
+    store.markRead(api, "s1", "general");
+    expect(store.get(api, "s1")).toEqual(counts(0, 0, 1));
+    await flush();
+    expect(api.markRead).toHaveBeenCalledTimes(1);
+    expect(api.unread).toHaveBeenCalledTimes(1);
+  });
+
+  it("brings back a mention that came before a late mark for an older message", async () => {
+    const store = createUnreadStore(30_000);
+    const api = fakeApi();
+    store.watch(api, "s1", vi.fn());
+    await api.answer(counts(0));
+    store.bump(api, "s1", "general", true);
+    store.markRead(api, "s1", "general", "2026-12-21T10:00:00.000Z");
+    await flush();
+    expect(api.unread).toHaveBeenCalledTimes(2);
+    await api.answer(counts(1, 1));
+    expect(store.get(api, "s1")).toEqual(counts(1, 1));
+  });
+
+  it("asks once more when a poll came while the mark was on its way", async () => {
+    const store = createUnreadStore(30_000);
+    const api = fakeApi();
+    let marked = (_: boolean) => {};
+    api.markRead.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (marked = resolve)),
+    );
+    store.watch(api, "s1", vi.fn());
+    await api.answer(counts(3, 2));
+    store.markRead(api, "s1", "general");
+    vi.advanceTimersByTime(30_000);
+    await api.answer(counts(3, 2));
+    expect(api.unread).toHaveBeenCalledTimes(2);
+    marked(true);
+    await flush();
+    expect(api.unread).toHaveBeenCalledTimes(3);
+    await api.answer(counts(0));
+    expect(store.get(api, "s1")).toEqual(counts(0));
+    expect(api.unread).toHaveBeenCalledTimes(3);
+  });
+
+  it("asks again after reading a channel that the counts don't have yet", async () => {
+    const store = createUnreadStore(30_000);
+    const api = fakeApi();
+    store.watch(api, "s1", vi.fn());
+    await api.answer(counts(0));
+    store.markRead(api, "s1", "brand-new");
+    await flush();
+    expect(api.unread).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks nothing after a mark that failed: the next poll puts it right", async () => {
+    const store = createUnreadStore(30_000);
+    const api = fakeApi();
+    api.markRead.mockRejectedValueOnce(new Error("offline"));
+    store.watch(api, "s1", vi.fn());
+    await api.answer(counts(3, 2));
+    store.markRead(api, "s1", "general", "2026-12-21T10:00:00.000Z");
+    await flush();
+    expect(api.unread).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(30_000);
+    await api.answer(counts(3, 2));
+    expect(store.get(api, "s1")).toEqual(counts(3, 2));
+  });
+
   it("takes down the notifications of channels with nothing unread", async () => {
     const down: string[] = [];
     const tags = ["s1:general", "s1:random", "s2:general", "call:s1"];
@@ -133,9 +215,8 @@ describe("the unread store", () => {
     expect(store.get(api, "s1")).toEqual(counts(0, 0, 1));
     store.markRead(api, "s1", "random");
     await flush();
-    await api.answer(counts(0));
     store.heardOfRead(api, "s1", "random");
-    expect(api.unread).toHaveBeenCalledTimes(3);
+    expect(api.unread).toHaveBeenCalledTimes(2);
   });
 
   it("counts a new message at once, and a mention", async () => {

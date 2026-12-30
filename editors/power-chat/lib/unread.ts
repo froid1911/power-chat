@@ -42,6 +42,8 @@ type Entry = {
   /** Bumped by every change made here, so a slower answer can't undo it. */
   version: number;
   asking: boolean;
+  /** How many questions were asked so far. */
+  asked: number;
   /** Asked again while a question was open: ask once more when it's answered. */
   again: boolean;
 };
@@ -86,6 +88,7 @@ export function createUnreadStore(
       return;
     }
     entry.asking = true;
+    entry.asked++;
     entry.again = false;
     const version = entry.version;
     notices
@@ -158,6 +161,7 @@ export function createUnreadStore(
           serverId,
           version: 0,
           asking: false,
+          asked: 0,
           again: false,
         };
         entries.set(key, entry);
@@ -194,7 +198,10 @@ export function createUnreadStore(
       if (!ownReads.has(channelId)) this.refresh(source, serverId);
     },
 
-    /** Clears a channel at once, tells the server, then asks again. */
+    /**
+     * Clears a channel at once and tells the server. Asks again only where
+     * the counts here may now differ from the server's.
+     */
     markRead(
       source: UnreadSource,
       serverId: string,
@@ -202,6 +209,14 @@ export function createUnreadStore(
       at?: string,
     ) {
       const entry = entries.get(keyOf(source, serverId));
+      const known = entry?.value?.channels.find(
+        (c) => c.channelId === channelId,
+      );
+      // A mark up to a message can come late: what was counted since is
+      // cleared here, but still unread on the server.
+      const unsure =
+        !known || entry?.asking || (at !== undefined && known.unread > 0);
+      const asked = entry?.asked;
       if (entry) {
         // Even with nothing known yet: an answer asked for before this read
         // may still count the channel.
@@ -219,7 +234,8 @@ export function createUnreadStore(
       void source
         .markRead(serverId, channelId, at)
         .then(() => {
-          if (entry) ask(entry);
+          // A question asked meanwhile may still count what was read.
+          if (entry && (unsure || entry.asked !== asked)) ask(entry);
         })
         .catch(() => {});
     },
