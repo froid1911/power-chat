@@ -43,6 +43,10 @@ describe("smileys typed with the keyboard", () => {
     expect(withEmojis("(see you :D)")).toBe("(see you 😄)");
     expect(withEmojis("(so :) and :))")).toBe("(so 🙂 and 🙂)");
     expect(withEmojis("(yes) :))")).toBe("(yes) 😄");
+    // A ) that closes nothing says nothing about the ( after it.
+    expect(withEmojis("1) Come by (or not :))")).toBe("1) Come by (or not 🙂)");
+    expect(withEmojis("(cool B-) see you :))")).toBe("(cool 😎 see you 🙂)");
+    expect(withEmojis("1) Come by :))")).toBe("1) Come by 😄");
   });
 
   it("are nothing where one wrote something else", () => {

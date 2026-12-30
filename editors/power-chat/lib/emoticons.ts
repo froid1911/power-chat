@@ -102,8 +102,14 @@ function smileyOf(smiley: string, more: string, isOpen: boolean) {
 
 /** Whether a ( waits for its ), those of smileys aside. */
 const isOpen = (before: string): boolean => {
-  const said = before.replace(/[:;=]['-]*[()]+/g, "");
-  return said.split("(").length > said.split(")").length;
+  const said = before.replace(/(?:[:;=]['-]*|\bB-)[()]+/g, "");
+  let open = 0;
+  for (const sign of said) {
+    if (sign === "(") open++;
+    // One that closes nothing, as in "1)", takes no other's place.
+    else if (sign === ")" && open > 0) open--;
+  }
+  return open > 0;
 };
 
 /** The text with its emojis, but for what someone wants as they typed it. */
