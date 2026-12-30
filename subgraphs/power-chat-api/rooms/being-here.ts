@@ -137,6 +137,7 @@ export class BeingHere {
             args.serverId,
             args.voiceChannelId,
             userId,
+            read,
           )
         : false;
     const shown = args.leaving
@@ -273,14 +274,12 @@ export class BeingHere {
     serverId: string,
     channelId: string,
     userId: string,
+    read: Reads,
   ): Promise<boolean> {
     const checksIdentity =
       this.deps.authorizationService.config.policy !== "OPEN";
     if (checksIdentity && !request.user?.address) return false;
-    const { state } = await this.deps.servers.loadServer(
-      request.clients.read,
-      serverId,
-    );
+    const { state } = await this.deps.servers.loadServer(read, serverId);
     return voiceRight(state, userId, channelId) !== "NONE";
   }
 }
