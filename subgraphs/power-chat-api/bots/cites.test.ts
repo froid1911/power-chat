@@ -572,6 +572,15 @@ it("has a word for a page that was all of the answer", () => {
   expect(files).toHaveLength(1);
 });
 
+it("keeps the source of such a page with a capital letter, and only once", () => {
+  const page = longPage().replace("[[d1]]", "[[D1]]");
+  const alone = write(page);
+  expect(alone.content).toMatch(/^Open calls \[1\]/);
+  expect(alone.docs).toEqual(["doc-one"]);
+  const { content } = write(`Three calls [[d1]].\n\n${page}`);
+  expect(content.split("\n\n")[1]).toMatch(/^\*\*From/);
+});
+
 it("gives a page that goes along a name that no other file has", () => {
   const { files } = write(longPage(), {
     files: [file("open calls.html", "<p>Mine</p>")],

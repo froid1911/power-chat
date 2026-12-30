@@ -132,7 +132,9 @@ function pageApart(
     .replace(/\n{3,}/g, "\n\n")
     .trim();
   const marks = new Set(
-    (page.match(DOC_MARK) ?? []).filter((mark) => !around.includes(mark)),
+    (page.toLowerCase().match(DOC_MARK) ?? []).filter(
+      (mark) => !around.toLowerCase().includes(mark),
+    ),
   );
   const rest = [around || harmlessName(title), [...marks].join(" ")]
     .filter(Boolean)
