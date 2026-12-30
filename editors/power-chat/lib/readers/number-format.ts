@@ -123,9 +123,30 @@ function testOf(section: string): Test | null {
   return { than, takes: tests[found[1]] };
 }
 
-/** A minus or a parenthesis that is written with the number. */
-const hasSign = (section: string): boolean =>
-  /[-−(]/.test(section.replace(/\[[^\]]*\]|_./g, ""));
+const codesOf = (tokens: Token[]) =>
+  tokens.map((token) => ("code" in token ? token.code : null));
+
+/**
+ * A minus beside the number, or parentheses around it. A hyphen in a word or
+ * between digits says nothing about the number, nor do parentheses around a word.
+ */
+function hasSign(section: string): boolean {
+  const tokens = tokensOf(section, isDate(section) ? DATES : NUMBERS);
+  const codes = codesOf(tokens);
+  const last = codes.findLastIndex((code) => code !== null);
+  const textOf = (some: Token[]) =>
+    some.map((token) => ("literal" in token ? token.literal : "")).join("");
+  const before = textOf(tokens.slice(0, codes.findIndex(Boolean)));
+  // In `0.-` and `0.--` the dashes stand for no cents.
+  const after =
+    (codes[last]?.endsWith(".") ? "." : "") + textOf(tokens.slice(last + 1));
+  const alone = (text: string) => text.replace(/\([^()]*\)/g, "");
+  return (
+    /^\s*[-−]|[\s\p{Sc}][-−]\S|[-−][\s\p{Sc}]*$/u.test(before) ||
+    /(?:^|[^-−.])[-−][\s\p{Sc}]*$/u.test(after) ||
+    (alone(before).includes("(") && alone(after).includes(")"))
+  );
+}
 
 /** Red in Excel, and nothing else says that it is less than zero. Here nothing is red. */
 const onlyColoured = (section: string): boolean => {
@@ -136,9 +157,6 @@ const onlyColoured = (section: string): boolean => {
     ) && !hasSign(section)
   );
 };
-
-const codesOf = (tokens: Token[]) =>
-  tokens.map((token) => ("code" in token ? token.code : null));
 
 /** `m` is minutes next to hours or seconds, and months otherwise. */
 function isMinute(codes: Array<string | null>, at: number): boolean {
@@ -400,18 +418,18 @@ export function showBy(
       if (first) return second ? 2 : 1;
       return value > 0 || !shows[2] ? 0 : 2;
     };
-    // Zero, each limit, and a bit more than each: other numbers have the same sections.
-    const fromZero = new Set(
+    // Each limit, and a bit more than each: other numbers have the same sections.
+    const aboveZero = new Set(
       [0, first?.than ?? 0, second?.than ?? 0]
-        .filter((limit) => limit >= 0)
         .flatMap((limit) => [limit, limit + (limit || 1) * 1e-9])
+        .filter((each) => each > 0)
         .map(sectionFor),
     );
     return {
       date,
       show: (value) => {
         const at = sectionFor(value);
-        const signed = !fromZero.has(at) && hasSign(sections[at] ?? "");
+        const signed = !aboveZero.has(at) && hasSign(sections[at] ?? "");
         return value < 0
           ? negative(at, value, signed)
           : (shows[at] ?? general)(value);

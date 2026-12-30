@@ -145,6 +145,33 @@ it("keeps the minus of what is only red in Excel", () => {
   expect(shown(5, ";[Red]-0")).toBe("");
 });
 
+it("takes no other dash or parenthesis for a sign", () => {
+  const usd = '0.0" (USD)"';
+  expect(shown(-5, `[Red][<0]${usd};${usd}`)).toBe("-5.0 (USD)");
+  expect(shown(-5, `${usd};[Red]${usd}`)).toBe("-5.0 (USD)");
+  expect(shown(-20_000_000, "[<0]000-0000;000-0000")).toBe("-2000-0000");
+  expect(shown(-5, "[<0]0.00E-00;0")).toMatch(/^-5\.00E/);
+  expect(shown(-5, '[<0]"Non-GAAP "0;0')).toBe("-Non-GAAP 5");
+  expect(shown(-5, '[<0]"(net) "0;0')).toBe("-(net) 5");
+  expect(shown(-5, '0;[Red]0".--"')).toBe("-5.--");
+  // These are signs, in quotes or not.
+  for (const [code, as] of [
+    ['"-"0', "-5"],
+    ['\\-\\ "€"\\ 0', "- € 5"],
+    ["[$€-407]-0", "€-5"],
+    ['"USD -"0', "USD -5"],
+    ["\\−0", "−5"],
+    ["0-", "5-"],
+    ['0-\\ "€"', "5- €"],
+    ['(0" USD")', "(5 USD)"],
+    ['(0" (USD)")', "(5 (USD))"],
+    ['"("0.0")"', "(5.0)"],
+  ]) {
+    expect(shown(-5, `[<0]${code};0`), code).toBe(as);
+    expect(shown(-5, `0;[Red]${code}`), code).toBe(as);
+  }
+});
+
 it("keeps parts of a second, and the days that only Excel has", () => {
   expect(shown(0.0123456, "mm:ss.00")).toBe("17:46.66");
   expect(shown(0.0123456, "mm:ss.0", 164, "de-DE")).toBe("17:46,7");
@@ -209,6 +236,10 @@ it("adds no minus where a section for less than zero has its own sign", () => {
   expect(shown(-5, '[>0]0;[=0]"-";(0)')).toBe("(5)");
   expect(shown(-500, "[>100]0;[<-100]-0;0.0")).toBe("-500");
   expect(shown(-5, "0;[<0]-0")).toBe("-5");
+  // Zero may have the same look.
+  expect(shown(-5, "[>0]0;-0")).toBe("-5");
+  expect(shown(-5, "[>0]0;(0)")).toBe("(5)");
+  expect(shown(-5, "[<=0]-0;0")).toBe("-5");
   // Red is not to be seen here, and a hyphen between digits is no sign.
   expect(shown(-5, "[Red][<0]0;0")).toBe("-5");
   expect(shown(-20_000_000, "[<=9999999]###-####;(###) ###-####")).toBe(
