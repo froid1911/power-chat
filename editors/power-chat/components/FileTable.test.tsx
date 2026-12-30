@@ -1,7 +1,7 @@
 /** The large view of a table. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Sheet } from "../lib/readers/sheet.js";
-import { draw, nameOf } from "../lib/test-draw.js";
+import { draw, type Drawn, nameOf } from "../lib/test-draw.js";
 
 vi.mock("react", async (real) => ({
   ...(await real<object>()),
@@ -100,5 +100,35 @@ describe("a grid that is scrolled to the right", () => {
     );
     grid.scrollTo(9 * WIDE);
     expect(grid.texts()).toContain(long);
+  });
+
+  const press = (grid: ReturnType<typeof gridOf>, clientX: number) => {
+    const target = {
+      closest: (what: string) =>
+        what === "[data-row]" ? { dataset: { row: "0" } } : null,
+    };
+    const { onClick } = grid.find(({ props }) => props.role === "grid")!
+      .props as { onClick: (e: object) => void };
+    onClick({ target, clientX });
+  };
+  const chosen = (all: Drawn[]) =>
+    all.find(({ props }) => props["aria-selected"] === true)?.props[
+      "data-column"
+    ];
+
+  it("chooses nothing with a press on a row's number, and stays in its place", () => {
+    const grid = gridOf(sheetOf([row({ 0: "a", 8: "b" })]));
+    grid.scrollTo(9 * WIDE);
+    press(grid, 10);
+    expect(chosen(grid.now())).toBeUndefined();
+    expect(scroller.scrollLeft).toBe(9 * WIDE);
+  });
+
+  it("chooses the empty cell that is pressed", () => {
+    const grid = gridOf(sheetOf([row({ 0: "a" })]));
+    grid.scrollTo(9 * WIDE);
+    // The numbers of its rows take 26 pixels.
+    press(grid, 26 + 10);
+    expect(chosen(grid.now())).toBe(9);
   });
 });

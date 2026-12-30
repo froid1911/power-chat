@@ -282,15 +282,13 @@ function GridView({
           const own = (e.target as Element).closest<HTMLElement>(
             "[data-column]",
           );
-          const x =
-            e.clientX -
-            scroller.current.getBoundingClientRect().left +
-            scroller.current.scrollLeft -
-            numbers;
+          const beside =
+            e.clientX - scroller.current.getBoundingClientRect().left - numbers;
+          const x = beside + scroller.current.scrollLeft;
           const column = own
             ? Number(own.dataset.column)
             : at.findLastIndex((left) => left <= x);
-          if (x >= 0 && column < at.length - 1)
+          if (beside >= 0 && column < at.length - 1)
             choose({ row: Number(cell.dataset.row), column });
         }}
         className="pc-grid pc-scroll min-h-0 flex-1 overflow-auto outline-none!"
