@@ -248,9 +248,11 @@ describe("an edit", () => {
     expect(world.writer.execute).not.toHaveBeenCalled();
   });
 
-  it("finds a message that the index doesn't list yet", async () => {
+  it.each([
+    ["with a key", { "idempotency-key": "progress" }],
+    ["without one", undefined],
+  ])("finds a message %s that isn't listed yet", async (_how, headers) => {
     const world = await withKey();
-    const headers = { "idempotency-key": "progress" };
     const id = idOf(await world.say({ text: "10 %" }, headers));
     await world.restart(undefined, true);
     expect(await edit(world, id, "50 %")).toMatchObject({ status: 200 });

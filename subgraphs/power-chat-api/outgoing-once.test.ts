@@ -336,7 +336,9 @@ describe("a write that nobody knows of", () => {
     goOn();
     expect([(await first).status, (await second).status]).toEqual([200, 200]);
     expect(under(world, order.id)).toHaveLength(2);
-    expect(await requests(world)).toEqual([]);
+    expect(await requests(world)).toMatchObject([
+      ...[{ state: "DONE" }, { state: "DONE" }],
+    ]);
   });
 
   it("without a key is another one after ten minutes", async () => {
@@ -485,7 +487,7 @@ describe("the thirty answers", () => {
       expect(reasonIn(refused)).toMatch(/30 times/);
     }
     // Nothing of those is noted.
-    expect(await requests(world)).toEqual([]);
+    expect(await requests(world)).toHaveLength(30);
     expect(await talkAt(world, order.id)).toMatchObject({ answers: 30 });
   });
 

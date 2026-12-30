@@ -347,9 +347,10 @@ export class WriteRequests {
     reply: WebhookReply,
   ): Promise<WebhookReply> {
     try {
-      // Nobody can ask for one without a key again.
-      if (row.request_key.startsWith(KEYLESS)) await removeRequest(db, row);
-      else await finishRequest(db, row, this.sealed(row, reply));
+      // Nobody can ask for one without a key again. But where it was written
+      // to is noted here, for an edit before the index has it.
+      const isKeyless = row.request_key.startsWith(KEYLESS);
+      await finishRequest(db, row, isKeyless ? null : this.sealed(row, reply));
     } catch (error) {
       this.deps.warn(`couldn't note a stored message: ${reasonOf(error)}`);
     }
