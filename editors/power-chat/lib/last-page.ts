@@ -156,6 +156,8 @@ export function openLastPage(): void {
     if (address) page.history.pushState(null, "", address);
     else write(null);
   });
+  // A link or a notification led there: the drive was chosen before the router.
+  page.addEventListener("ph:navigationUpdated", moved);
   page.addEventListener("ph:selectedDriveIdUpdated", moved);
   page.addEventListener("ph:selectedNodeIdUpdated", moved);
   setInterval(look, LOOK_MS);

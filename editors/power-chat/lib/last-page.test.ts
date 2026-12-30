@@ -95,7 +95,6 @@ function start(
       if (ph[key] !== value) set(key, value);
   };
   const open = vi.fn();
-  ph.navigation = { open };
   ph.reactorClientModule = {
     reactorModule: {
       syncModule: {
@@ -118,6 +117,8 @@ function start(
     },
   };
   go(first);
+  // Connect has its router only after it chose the drive.
+  set("navigation", { open });
   return {
     /** The address that Connect's router begins with. */
     first,
