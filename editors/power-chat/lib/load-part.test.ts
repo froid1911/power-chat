@@ -86,6 +86,7 @@ const ALONE = [
   "module.ts",
   // background.ts asks again for both.
   "index.ts",
+  // file-reader.ts gives it the way back, or takes a new worker.
   "lib/readers/read.ts",
   "lib/smaller/worker.ts",
   "lib/sync-pace-later.ts",

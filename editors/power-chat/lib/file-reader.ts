@@ -4,8 +4,8 @@
  * stop. Where no worker starts, the page reads the file itself.
  */
 import type { Done, Outcome, Work } from "./file-worker.js";
-import { loadPart } from "./load-part.js";
-import type { Job, Other, Shown, TakeJob } from "./readers/read.js";
+import { loadAgain, loadPart } from "./load-part.js";
+import type { Job, Load, Other, Shown, TakeJob } from "./readers/read.js";
 import { startFrom } from "./start-worker.js";
 
 /** A good file takes much less; only what is made to be slow gets here. */
@@ -27,7 +27,7 @@ type WorkerLike = {
 };
 type Module = {
   workerUrl: string;
-  work: (job: Work["job"]) => Promise<Outcome>;
+  work: (job: Work["job"], load: Load) => Promise<Outcome>;
 };
 type Waiting = {
   job: Work["job"];
@@ -117,7 +117,10 @@ export function createFileReader(
         first ? MOST_MS : MOST_MS_IN_MESSAGE,
       );
       own.onmessage = ({ data }) => {
-        if (data !== "ready" && data.id === id) settle(data.outcome);
+        if (data === "ready" || data.id !== id) return;
+        // It may remember a part that didn't load: the next try gets a new one.
+        if ("why" in data.outcome && data.outcome.again) drop();
+        settle(data.outcome);
       };
       // It ran out of memory, or something nobody thought of.
       own.onerror = () => {
@@ -144,7 +147,9 @@ export function createFileReader(
         return;
       }
       waiting.begins?.();
-      const outcome = await (worker ? inWorker(worker, waiting) : work(job));
+      const outcome = await (worker
+        ? inWorker(worker, waiting)
+        : work(job, loadAgain));
       if (outcome) settle(outcome);
       else queue.splice(1, 0, waiting);
     } catch (error) {

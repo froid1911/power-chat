@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFileReader } from "./file-reader.js";
 import type { Done, Work } from "./file-worker.js";
 import { serve, work } from "./file-worker.js";
-import { loadPart, NOT_LOADED } from "./load-part.js";
+import { loadAgain, loadPart, NOT_LOADED } from "./load-part.js";
 import type { Job } from "./readers/read.js";
 
 const job = (name: string, as: Job["as"] = "text"): Job => ({
@@ -142,6 +142,27 @@ describe("the reader of files", () => {
     expect(await next).toEqual({ answer: "fine" });
   });
 
+  it("takes a new worker after one that couldn't load a part", async () => {
+    const { ask } = reader();
+    const first = ask(job("a.ts"));
+    await soon();
+    const [worker] = Fake.all;
+    worker.say("ready");
+    await soon();
+    const why = "This file can't be shown.";
+    worker.say({ id: worker.asked[0].id, outcome: { why, again: true } });
+    expect(await first).toEqual({ why, again: true });
+    expect(worker.ended).toBe(true);
+    const second = ask(job("a.ts"));
+    await soon();
+    Fake.all[1].say("ready");
+    await soon();
+    // A file that is only damaged says nothing against the worker.
+    Fake.all[1].say({ id: Fake.all[1].asked[0].id, outcome: { why } });
+    expect(await second).toEqual({ why });
+    expect(Fake.all[1].ended).toBe(false);
+  });
+
   it("reads on the page where no worker starts", async () => {
     const forbidden = reader(() => {
       throw new Error("The security policy says no");
@@ -149,6 +170,8 @@ describe("the reader of files", () => {
     expect(await forbidden.ask(job("a"))).toEqual({
       answer: "read by the page",
     });
+    // The page stays: it needs a way back to a part that didn't load.
+    expect(onPage).toHaveBeenLastCalledWith(expect.anything(), loadAgain);
     const broken = reader();
     const first = broken.ask(job("a"));
     await soon();
@@ -270,6 +293,21 @@ describe("what the worker does", () => {
     });
     const empty = { file: new Blob([]), name: "a.md", as: "markdown" as const };
     expect(await work(empty)).toEqual({ why: "This file is empty." });
+  });
+
+  it("loads the colours for code in the way it is given", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const load = vi
+      .fn((part: () => Promise<unknown>) => part())
+      .mockRejectedValueOnce(
+        new Error("offline"),
+      ) as unknown as typeof loadAgain;
+    expect(await work(job("a.ts"), load)).toHaveProperty("again", true);
+    expect(await work(job("a.ts"), load)).toHaveProperty("answer");
+    const file = new Blob(["```ts\nlet a = 1;\n```"]);
+    const text = { file, name: "a.md", as: "markdown" as const };
+    expect(await work(text, load)).toHaveProperty("answer");
+    expect(load).toHaveBeenCalledTimes(3);
   });
 
   it("says so where an answer can't be sent, and lets nobody wait", async () => {

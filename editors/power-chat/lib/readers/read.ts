@@ -88,6 +88,11 @@ export type TakeJob = { file: Blob; name: string; as: "entry"; path: string };
 const MOST_ENTRY = 64 * 1024 * 1024;
 const MOST_WHOLE = 32_000_000;
 
+/** How a part is loaded. The page, which lives longer, has a way that tries again. */
+export type Load = <T>(load: () => Promise<T>) => Promise<T>;
+const once: Load = (load) => load();
+const loadHighlight = () => import("./highlight.js");
+
 const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
 
 const PROSE =
@@ -96,6 +101,7 @@ const PROSE =
 async function readText(
   { file, name, as, most = MOST_CHARS }: Job,
   text: string,
+  load: Load,
 ): Promise<TextFile> {
   // The bytes that came may already be only the beginning.
   const cut = file.size > MOST_CHARS * 4;
@@ -111,7 +117,7 @@ async function readText(
   return {
     is: "text",
     pieces: language
-      ? (await import("./highlight.js")).highlight(tidy.text, language)
+      ? (await load(loadHighlight)).highlight(tidy.text, language)
       : [tidy.text],
     prose,
     lines: tidy.text.split("\n").length,
@@ -120,14 +126,18 @@ async function readText(
   };
 }
 
-async function readMarkdown(job: Job, text: string): Promise<Shown> {
+async function readMarkdown(
+  job: Job,
+  text: string,
+  load: Load,
+): Promise<Shown> {
   const { most = MOST_CHARS } = job;
   // Twice as much, as a block that begins within `most` is read to its end.
   const enough = Math.min(MOST_CHARS, most * 2);
   const all = text.replace(/\r\n?/g, "\n");
   const tidy = beginningOf(all.slice(0, MOST_CHARS), enough);
   try {
-    const colours = hasCode(tidy) ? await import("./highlight.js") : null;
+    const colours = hasCode(tidy) ? await load(loadHighlight) : null;
     const markdown = treeOf(
       tidy,
       most,
@@ -137,12 +147,12 @@ async function readMarkdown(job: Job, text: string): Promise<Shown> {
     );
     // Nothing but comments, or tags that mean nothing here.
     if (markdown.blocks.length === 0)
-      return readText({ ...job, as: "source" }, text);
+      return readText({ ...job, as: "source" }, text, load);
     return { ...markdown, cut: markdown.cut || text.length > enough };
   } catch (error) {
     // Thousands of quotes in quotes: as a text it can still be read.
     if (error instanceof RangeError)
-      return readText({ ...job, as: "source" }, text);
+      return readText({ ...job, as: "source" }, text, load);
     throw error;
   }
 }
@@ -180,7 +190,10 @@ async function readOffice(bytes: Uint8Array): Promise<Shown | Other> {
 }
 
 /** Reads a file. Fails with a sentence for whoever opened it. */
-export async function read(job: Job): Promise<Shown | Other> {
+export async function read(
+  job: Job,
+  load: Load = once,
+): Promise<Shown | Other> {
   const { file, name, as } = job;
   if (file.size === 0) throw new Unreadable("This file is empty.");
   if (as === "word" || as === "sheets" || as === "slides")
@@ -215,7 +228,7 @@ export async function read(job: Job): Promise<Shown | Other> {
   const text = decodeText(bytes);
   if (text.trim() === "")
     throw new Unreadable("There are only empty lines in this file.");
-  if (as === "markdown") return readMarkdown(job, text);
+  if (as === "markdown") return readMarkdown(job, text, load);
   if (as === "table") {
     const { most } = job;
     const sheet = readCsv(text, name, most ? { ...MOST, letters: most } : MOST);
@@ -224,7 +237,7 @@ export async function read(job: Job): Promise<Shown | Other> {
       sheets: [{ ...sheet, cut: sheet.cut || file.size > enough }],
     };
   }
-  return readText(job, text);
+  return readText(job, text, load);
 }
 
 /** Takes one file out of an archive. */

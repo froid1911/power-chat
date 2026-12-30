@@ -8,7 +8,13 @@
  * one file with parts of the chat, which no worker is able to load.
  * file-reader.test.ts checks that.
  */
-import { type Job, read, type TakeJob, take } from "./readers/read.js";
+import {
+  type Job,
+  type Load,
+  read,
+  type TakeJob,
+  take,
+} from "./readers/read.js";
 
 export {
   drawingIn,
@@ -28,9 +34,9 @@ export type Done = { id: number; outcome: Outcome } | "ready";
 
 const COULD_NOT = "This file can't be shown.";
 
-export async function work(job: Job | TakeJob): Promise<Outcome> {
+export async function work(job: Job | TakeJob, load?: Load): Promise<Outcome> {
   try {
-    return { answer: await (job.as === "entry" ? take(job) : read(job)) };
+    return { answer: await (job.as === "entry" ? take(job) : read(job, load)) };
   } catch (error) {
     if ((error as Error).name === "Unreadable")
       return { why: (error as Error).message };
