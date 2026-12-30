@@ -122,7 +122,7 @@ export function ScaleLab({
 
       <div className="px-6 pt-6">
         <div className="pc-display text-[52px] font-semibold leading-none tabular-nums text-[var(--pc-amber)]">
-          {number.format(messages)}
+          {stats ? number.format(messages) : "–"}
         </div>
         <div className="mt-2 text-[14px] text-[var(--pc-text-2)]">
           messages stored as signed operations
@@ -131,9 +131,9 @@ export function ScaleLab({
 
       <dl className="mx-6 mt-6 grid grid-cols-3 gap-px overflow-hidden rounded-xl bg-[var(--pc-line)]">
         {[
-          ["documents", number.format(stats?.buckets ?? 0)],
-          ["sealed", number.format(stats?.sealedBuckets ?? 0)],
-          ["reactions", number.format(stats?.reactions ?? 0)],
+          ["documents", stats ? number.format(stats.buckets) : "–"],
+          ["sealed", stats ? number.format(stats.sealedBuckets) : "–"],
+          ["reactions", stats ? number.format(stats.reactions) : "–"],
           [
             "history page",
             lastPageMs !== null ? `${lastPageMs.toFixed(1)} ms` : "–",
@@ -170,7 +170,7 @@ export function ScaleLab({
           ))}
           {buckets.length === 0 && (
             <p className="col-span-16 text-[13px] text-[var(--pc-text-3)]">
-              No documents yet. Post a message.
+              {stats ? "No documents yet. Post a message." : "Loading…"}
             </p>
           )}
         </div>
