@@ -78,11 +78,7 @@ export function keepStream(
   const run = async () => {
     let failures = 0;
     while (!stopped) {
-      const since = Date.now();
-      await read().catch(() => undefined);
-      // The one that asked for it no longer listens.
-      if (stopped) return;
-      onStatus(false);
+      // Also one that fell asleep between two tries.
       if (asleep) {
         await new Promise<void>((resolve) => {
           wake = resolve;
@@ -90,8 +86,13 @@ export function keepStream(
         wake = undefined;
         if (stopped) return;
         failures = 0;
-        continue;
       }
+      const since = Date.now();
+      await read().catch(() => undefined);
+      // The one that asked for it no longer listens.
+      if (stopped) return;
+      onStatus(false);
+      if (asleep) continue;
       if (Date.now() - since >= GOOD_MS) {
         failures = 0;
         continue;

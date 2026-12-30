@@ -192,6 +192,30 @@ it("hangs up when the browser puts the page to sleep, and is back when it wakes"
   stop();
 });
 
+it("doesn't call again from a page that was put to sleep between two tries", async () => {
+  const { open, goDown, comeBack } = server();
+  const page = pageOf();
+  const stop = keepStream(
+    open,
+    () => {},
+    () => {},
+    page,
+  );
+  await settle();
+  goDown();
+  await settle();
+  comeBack();
+  page.document.hidden = true;
+  page.document.dispatchEvent(new Event("freeze"));
+  await vi.advanceTimersByTimeAsync(120_000);
+  await settle();
+  expect(open).toHaveBeenCalledTimes(1);
+  page.document.dispatchEvent(new Event("resume"));
+  await settle();
+  expect(open).toHaveBeenCalledTimes(2);
+  stop();
+});
+
 it("is back when the page is seen again, should the browser not say that the sleep is over", async () => {
   const { open } = server();
   const page = pageOf();
