@@ -64,7 +64,11 @@ export function PdfView({
       // Most have pages of one size. The others get their own after a moment.
       let changed = false;
       for (let at = 1; at < all.length; at++) {
-        const size = sizeOf(await document.getPage(at + 1));
+        // One that can't be read says so in its own place.
+        const size = await document
+          .getPage(at + 1)
+          .then(sizeOf)
+          .catch(() => first);
         if (gone) return;
         if (size.width !== first.width || size.height !== first.height) {
           all[at] = size;
