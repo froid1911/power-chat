@@ -37,6 +37,7 @@ const { Folded } = await import("./BotMessage.js");
 const { JobCards } = await import("../lib/job-cards.js");
 const { outcomeOf } = await import("./JobCard.js");
 const { firstTime, JobForm } = await import("./JobForm.js");
+const { JobTask } = await import("./JobFacts.js");
 const { ChannelJobs } = await import("./JobsButton.js");
 const { BotPage } = await import("./BotPage.js");
 
@@ -133,11 +134,23 @@ describe("the card", () => {
   });
 });
 
+it("cuts a long task without a broken character at its end", () => {
+  const task = (text: string) => draw(<JobTask task={text} />);
+  const start = "a".repeat(239);
+  expect(task(`${start}😀 and more`)).toContain(`${start}😀… <button`);
+  expect(task(`${start}😀`)).not.toContain("Show all");
+});
+
 describe("the button at the top of a channel", () => {
   const button = (now: BotJob[] | null) => {
     jobs = now;
     return draw(
-      <ChannelJobs channelId="general" notify={nothing} onJump={nothing} />,
+      <ChannelJobs
+        channelId="general"
+        notify={nothing}
+        onJump={nothing}
+        onLastGone={nothing}
+      />,
     );
   };
   it("is there only where something stands", () => {

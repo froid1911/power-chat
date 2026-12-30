@@ -8,10 +8,13 @@ const LONG = 240;
 /** What it does each time. A long one is cut, until someone wants all of it. */
 export function JobTask({ task }: { task: string }) {
   const [whole, setWhole] = useState(false);
-  const isLong = task.length > LONG;
+  const letters = Array.from(task);
+  const isLong = letters.length > LONG;
   return (
     <p className="text-[13.5px] leading-[1.45] break-words whitespace-pre-wrap text-[var(--pc-text-2)]">
-      {isLong && !whole ? `${task.slice(0, LONG).trimEnd()}… ` : task}
+      {isLong && !whole
+        ? `${letters.slice(0, LONG).join("").trimEnd()}… `
+        : task}
       {isLong && !whole && (
         <button
           type="button"
