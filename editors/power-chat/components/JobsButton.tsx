@@ -33,7 +33,11 @@ export function ChannelJobs({
 }) {
   const { jobs: all } = useJobs();
   const jobs = standingIn(all, props.channelId);
+  // Still known once the button and its list are gone.
   const wasOpen = useRef(false);
+  const onOpen = useCallback((open: boolean) => {
+    wasOpen.current = open;
+  }, []);
   const isGone = jobs.length === 0;
   useEffect(() => {
     if (!isGone || !wasOpen.current) return;
@@ -41,21 +45,19 @@ export function ChannelJobs({
     // Whoever is at another place already stays there.
     if (document.activeElement === document.body) onLastGone();
   }, [isGone, onLastGone]);
-  return !isGone && <JobsButton {...props} jobs={jobs} wasOpen={wasOpen} />;
+  return !isGone && <JobsButton {...props} jobs={jobs} onOpen={onOpen} />;
 }
 
 function JobsButton({
-  wasOpen,
+  onOpen,
   ...props
 }: ListProps & {
-  /** Whether the list is open, still known once all of this is gone. */
-  wasOpen: React.RefObject<boolean>;
+  /** Hears whether the list is open. */
+  onOpen: (open: boolean) => void;
 }) {
   const { jobs } = props;
   const [open, setOpen] = useState(false);
-  useEffect(() => {
-    wasOpen.current = open;
-  }, [open, wasOpen]);
+  useEffect(() => onOpen(open), [open, onOpen]);
   const button = useRef<HTMLButtonElement>(null);
   const close = useCallback((giveBack = false) => {
     setOpen(false);
