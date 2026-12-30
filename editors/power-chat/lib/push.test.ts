@@ -230,6 +230,62 @@ describe("hiding who wrote and what", () => {
       expect.objectContaining({ hideText: true }),
     );
 
+  /** Turning them on, and the choice to hide before the server answers. */
+  const hideMeanwhile = async () => {
+    let answer = () => {};
+    s.api.pushSubscribe.mockReturnValueOnce(
+      new Promise((resolve) => (answer = () => resolve(true))),
+    );
+    const turnedOn = s.device.turnOn(s.api, { ...on, hideText: false });
+    await vi.waitFor(() => expect(s.api.pushSubscribe).toHaveBeenCalled());
+    s.device.hide(s.api, "s1", ME, true);
+    return { turnedOn, answer };
+  };
+
+  it("counts, too, when chosen while the server takes its time", async () => {
+    const { turnedOn, answer } = await hideMeanwhile();
+    answer();
+    await turnedOn;
+    lastTold();
+    expect(s.device.fromPage(s.api, "s1", ME)).toEqual({ hideText: true });
+  });
+
+  it("is told with the next renewal where the server didn't hear it", async () => {
+    const { turnedOn, answer } = await hideMeanwhile();
+    s.api.pushSubscribe.mockRejectedValueOnce(new Error("offline"));
+    answer();
+    await expect(turnedOn).rejects.toThrow("offline");
+    expect(s.device.here(s.api, "s1")).toBe("on");
+    expect(s.device.hidesText(s.api, "s1")).toBe(true);
+    s.api.pushSubscribe.mockClear();
+    await s.device.renew(s.api, target);
+    lastTold();
+  });
+
+  it.each([true, false])(
+    "doesn't turn them on again while it is told (heard: %s)",
+    async (isHeard) => {
+      const { turnedOn, answer } = await hideMeanwhile();
+      let end = () => {};
+      s.api.pushSubscribe.mockReturnValueOnce(
+        new Promise((resolve, reject) => {
+          end = () => (isHeard ? resolve(true) : reject(new Error("offline")));
+        }),
+      );
+      answer();
+      await vi.waitFor(() =>
+        expect(s.api.pushSubscribe).toHaveBeenCalledTimes(2),
+      );
+      const turnedOff = s.device.turnOff(s.api, "s1");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(s.api.pushUnsubscribe).not.toHaveBeenCalled();
+      end();
+      await Promise.allSettled([turnedOn, turnedOff]);
+      expect(s.device.here(s.api, "s1")).toBe("off");
+      expect(s.api.pushUnsubscribe).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("isn't undone by a renewal that waits for the settings", async () => {
     await s.device.turnOn(s.api, { ...on, hideText: false });
     let answer = () => {};

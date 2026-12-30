@@ -11,6 +11,7 @@ const browser = vi.hoisted(() => ({
   current: () => Promise.resolve(null),
   unsubscribe: () => Promise.resolve(null),
 }));
+const saveAgain = vi.hoisted(() => vi.fn());
 vi.mock("react", async (real) => ({
   ...(await real<object>()),
   ...(await import("../lib/test-draw.js")).hooks,
@@ -27,8 +28,8 @@ vi.mock("../lib/push-browser.js", async () => {
   return {
     ...{ pushDevice, pushAsk: createPushAsk(storage) },
     pushKeeper: {
-      ...{ changed: () => undefined, saveAgain: () => undefined },
-      saved: () => undefined,
+      ...{ changed: () => undefined, saved: () => undefined },
+      saveAgain,
     },
     pushSupport: browser.support,
     usePushHere: (api: PushApi, serverId: string) => ({
@@ -252,6 +253,24 @@ describe("the bar that asks", () => {
     me.ask().button("All messages").onClick();
     await settled();
     expect(me.hidden()).toBe(true);
+  });
+
+  it("has the server told again where it didn't hear what to hide", async () => {
+    const me = setUp();
+    let answer = (_: boolean) => {};
+    me.api.pushSubscribe
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockRejectedValueOnce(new Error("No connection"));
+    const { bar, button } = me.ask();
+    button("All messages").onClick();
+    await settled();
+    me.dialog().hides().onChange(true);
+    saveAgain.mockClear();
+    answer(true);
+    await settled();
+    expect(bar()?.text).toBe("No connection");
+    expect(me.hidden()).toBe(true);
+    expect(saveAgain).toHaveBeenCalledTimes(1);
   });
 
   it("goes on hiding who wrote and what", async () => {

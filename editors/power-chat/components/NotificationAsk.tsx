@@ -192,6 +192,8 @@ export function NotificationAsk({
       .then(
         () => null,
         (e: Error) => {
+          // They may be on, with the server yet to hear what to hide.
+          pushKeeper.saveAgain(api, target);
           // An open page still notifies, and goes by the level.
           if (pushDevice.here(api, serverId) === "open-only")
             return pushErrorOf(e);
