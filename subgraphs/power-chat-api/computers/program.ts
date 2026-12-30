@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "d14728a2ee3ef9596cc21327d37caf7050f26bd0a36a2b8130771d7d202e6306";
+  "f8aa8e6c27805cd23dabf230096e81d9ac6240ec060623bc3eb84ed090eeb8e2";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -1597,6 +1597,7 @@ async function askPowerChat(address, path, body, asked = {}) {
       signal.removeEventListener("abort", end);
   }
 }
+var isOwnerOut = (error) => error instanceof Refused && error.code === "OWNER_OUT";
 var isUnlinked = (error) => error instanceof Refused && error.code === "NOT_LINKED";
 
 // computer/work.ts
@@ -1830,7 +1831,7 @@ function connect(link, say) {
   let ais = [];
   let isStopping = false;
   let failures = 0;
-  let isLost = false;
+  let trouble = "";
   let wasThere = false;
   let cut = () => {
     return;
@@ -1943,13 +1944,13 @@ function connect(link, say) {
         begun(true);
         failures = 0;
         wasThere = true;
-        if (isLost) {
+        if (trouble) {
           say("Connected again.");
           look().catch(() => {
             return;
           });
         }
-        isLost = false;
+        trouble = "";
         const orders = asList(answer.do);
         if (answer.allowed === true) {
           allow(true);
@@ -1971,9 +1972,10 @@ function connect(link, say) {
           continue;
         begun(false);
         failures += 1;
-        if (!isLost && (failures > 1 || !wasThere)) {
-          isLost = true;
-          say("No connection to Power Chat. I keep trying.");
+        const why = isOwnerOut(error) ? clean(error.message, 200) : "No connection to Power Chat.";
+        if (why !== trouble && (failures > 1 || !wasThere)) {
+          trouble = why;
+          say(\`\${why} I keep trying.\`);
         }
         await pause(Math.min(1000 * 2 ** (failures - 1), LONGEST_PAUSE_MS));
       }

@@ -1,6 +1,6 @@
 /** Stays in touch with Power Chat: asks it, again and again, what to do. */
 import { asList, type Json } from "./json.js";
-import { askPowerChat, isUnlinked } from "./server.js";
+import { askPowerChat, isOwnerOut, isUnlinked } from "./server.js";
 import type { Link } from "./store.js";
 import {
   type Ai,
@@ -35,7 +35,8 @@ export function connect(link: Link, say: Say): Connection {
   let ais: Ai[] = [];
   let isStopping = false;
   let failures = 0;
-  let isLost = false;
+  /** Why it gets nothing to do, as it was said. Empty: it does. */
+  let trouble = "";
   let wasThere = false;
   /** Ends what the loop is waiting for just now. */
   let cut: () => void = () => undefined;
@@ -159,11 +160,11 @@ export function connect(link: Link, say: Say): Connection {
         begun(true);
         failures = 0;
         wasThere = true;
-        if (isLost) {
+        if (trouble) {
           say("Connected again.");
           look().catch(() => undefined);
         }
-        isLost = false;
+        trouble = "";
         const orders = asList(answer.do);
         if (answer.allowed === true) {
           allow(true);
@@ -184,9 +185,12 @@ export function connect(link: Link, say: Say): Connection {
         begun(false);
         failures += 1;
         // Once is nothing: Power Chat is started again now and then.
-        if (!isLost && (failures > 1 || !wasThere)) {
-          isLost = true;
-          say("No connection to Power Chat. I keep trying.");
+        const why = isOwnerOut(error)
+          ? clean(error.message, 200)
+          : "No connection to Power Chat.";
+        if (why !== trouble && (failures > 1 || !wasThere)) {
+          trouble = why;
+          say(`${why} I keep trying.`);
         }
         await pause(Math.min(1_000 * 2 ** (failures - 1), LONGEST_PAUSE_MS));
       }

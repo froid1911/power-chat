@@ -527,6 +527,29 @@ it("carries on after a lost answer, a stop and a restart", async () => {
   expect(program.printed()).toContain('isn\'t linked to "Ada"');
 });
 
+it("says why Power Chat gives it nothing to do, and goes on when it may", async () => {
+  const all = await world();
+  const { chat, model } = all;
+  const first = await linked(all, "local");
+  first.child.kill("SIGINT");
+  await first.ended;
+  const message = "Whoever linked this computer is no administrator now.";
+  let isOut = true;
+  chat.trick(({ path }, response) => {
+    if (!isOut || !path.endsWith("/wait")) return false;
+    json(response, 403, { error: { code: "OWNER_OUT", message } });
+    return true;
+  });
+  const program = all.run();
+  await program.sees(`${message} I keep trying.`);
+  await program.sees("Ada can't think yet.");
+  expect(program.printed()).not.toContain("No connection");
+  isOut = false;
+  chat.order(ask("g1", `local:${model.port}`, llama()));
+  await until(() => chat.answer("g1").isDone, "g1");
+  await program.sees("Connected again.");
+});
+
 it("ends an answer under way when it is ended itself", async () => {
   const all = await world();
   const program = await linked(all, "local");

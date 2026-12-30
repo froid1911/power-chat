@@ -75,5 +75,9 @@ export async function askPowerChat(
   }
 }
 
+/** Its owner is no administrator just now. They may become one again. */
+export const isOwnerOut = (error: unknown): error is Refused =>
+  error instanceof Refused && error.code === "OWNER_OUT";
+
 export const isUnlinked = (error: unknown): boolean =>
   error instanceof Refused && error.code === "NOT_LINKED";
