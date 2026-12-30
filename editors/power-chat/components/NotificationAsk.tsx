@@ -11,7 +11,7 @@ import {
   useState,
 } from "react";
 import type { ChatApi, PushLevel, PushSettings } from "../lib/api.js";
-import { drivePathOf } from "../lib/push.js";
+import { drivePathOf, type PushHere } from "../lib/push.js";
 import { type Question, questionFor } from "../lib/push-ask.js";
 import {
   pushAsk,
@@ -105,7 +105,18 @@ export function NotificationAsk({
   const { asked, closed } = visit;
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const [error, setError] = useState<PushError | null>(null);
+  const [failed, setFailed] = useState<
+    | (PushError & {
+        /** How things stood then. */
+        here: PushHere;
+        chosen: boolean;
+      })
+    | null
+  >(null);
+  const latest = useRef(settings);
+  useLayoutEffect(() => {
+    latest.current = settings;
+  }, [settings]);
 
   const question = questionFor({
     support: pushSupport(),
@@ -144,9 +155,15 @@ export function NotificationAsk({
 
   if (!settings || !asked || closed) return null;
   // Settled elsewhere meanwhile, such as in the bell's dialog.
-  if (!done && !error && !busy && asked !== question) return null;
-  const isQuiet = settings.level === "NOTHING" || !!settings.mutedUntil;
-  if (done && (here !== "on" || isQuiet)) return null;
+  if (settings.level === "NOTHING" || settings.mutedUntil) return null;
+  if (done && here !== "on") return null;
+  const isMended =
+    here === "on" &&
+    (failed?.here !== "on" || (settings.chosen && !failed.chosen));
+  const error = isMended ? null : failed;
+  // While it turns them on, they may be on before what they tell of is saved.
+  const isSaving = busy && asked !== "what-about";
+  if (!done && !error && !isSaving && asked !== question) return null;
 
   const close = () => setVisit({ asked, closed: true });
   /** Whoever wants none on this device wants none of any chat. */
@@ -161,8 +178,18 @@ export function NotificationAsk({
     const { publicKey } = settings;
     const hideText = pushDevice.hidesText(api, serverId);
     const target = { serverId, drivePath, address, publicKey, hideText };
+    const fail = (error: PushError) =>
+      setFailed({
+        ...error,
+        here: pushDevice.here(api, serverId),
+        chosen: settings.chosen,
+      });
+    /** Under the bell, while the browser took its time. */
+    const isChosenSince = () =>
+      latest.current?.level !== settings.level ||
+      latest.current.chosen !== settings.chosen;
     setBusy(true);
-    setError(null);
+    setFailed(null);
     const turnedOn =
       here === "on" ? Promise.resolve() : pushDevice.turnOn(api, target);
     void turnedOn
@@ -175,13 +202,14 @@ export function NotificationAsk({
           throw e;
         },
       )
-      .then(async (failed) => {
-        if (level) onChange(await api.pushLevel(serverId, level));
-        if (failed) return setError(failed);
+      .then(async (error) => {
+        if (level && !isChosenSince())
+          onChange(await api.pushLevel(serverId, level));
+        if (error) return fail(error);
         pushAsk.answered(address, serverId, asked);
         setDone(true);
       })
-      .catch((e: Error) => setError(pushErrorOf(e)))
+      .catch((e: Error) => fail(pushErrorOf(e)))
       .finally(() => {
         setBusy(false);
         pushKeeper.changed();

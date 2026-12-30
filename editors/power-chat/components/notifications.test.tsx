@@ -159,6 +159,54 @@ describe("the bar that asks", () => {
     expect(bar()?.title).toBe("Get notified when someone writes?");
   });
 
+  it("is through with an error once they are on all the same", async () => {
+    const me = setUp();
+    browser.subscribe.mockRejectedValueOnce(noPush);
+    const { bar, button } = me.ask();
+    button("All messages").onClick();
+    await settled();
+    expect(bar()).toBeDefined();
+    await me.turnOn(false);
+    expect(bar()).toBeUndefined();
+  });
+
+  it("keeps an error about the level until one is chosen", async () => {
+    const me = setUp();
+    const { bar, button, change } = me.ask();
+    me.api.pushLevel.mockRejectedValueOnce(new Error("No connection"));
+    button("All messages").onClick();
+    await settled();
+    expect(bar()?.text).toBe("No connection");
+    change({ settings: { ...start, chosen: true } });
+    expect(bar()).toBeUndefined();
+  });
+
+  it("gives way to a choice under the bell while the browser is silent", async () => {
+    const me = setUp();
+    let refuse = (_: Error) => {};
+    browser.subscribe.mockReturnValue(
+      new Promise((_, reject) => (refuse = reject)),
+    );
+    const { bar, button, change } = me.ask();
+    button("All messages").onClick();
+    await settled();
+    expect(bar()).toBeDefined();
+    change({ settings: { ...start, chosen: true, level: "NOTHING" } });
+    expect(bar()).toBeUndefined();
+    refuse(noPush);
+    await settled();
+    expect(me.api.pushLevel).not.toHaveBeenCalled();
+    expect(bar()).toBeUndefined();
+  });
+
+  it("hides who wrote and what where the bell's dialog was told to", async () => {
+    const me = setUp();
+    me.dialog().hides().onChange(true);
+    me.ask().button("All messages").onClick();
+    await settled();
+    expect(me.hidden()).toBe(true);
+  });
+
   it("goes on hiding who wrote and what", async () => {
     const me = setUp();
     browser.subscribe.mockRejectedValue(noPush);
