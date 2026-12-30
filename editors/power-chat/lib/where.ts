@@ -275,6 +275,8 @@ export function comeBack(way: Way, list: Listing) {
   /** Opened from such an older list, until a new one confirms it. */
   let unsure: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** The list as it was before. */
+  let before: Arrival["talks"] = null;
   /** The server's answers so far, to tell when another one came. */
   let answers: string | null = null;
   const stop = () => {
@@ -285,8 +287,15 @@ export function comeBack(way: Way, list: Listing) {
     stop,
     know(now: Omit<Arrival, "fresh">): void {
       const { pending, talkId } = way.get();
+      const isOpen = (talk: { id: string }) => talk.id === talkId;
+      const wasListed = !!before?.some(isOpen);
+      before = now.talks ?? before;
       if (!pending && (!unsure || unsure !== talkId)) {
         stop();
+        // Closed or left on another device. Listed again later, it mustn't
+        // cover the channel that they are in by then.
+        if (wasListed && !now.catchingUp && !before?.some(isOpen))
+          way.go({ talkId: null });
         return;
       }
       if (now.canTalk && !now.asked && !renewed) {

@@ -270,7 +270,12 @@ describe("opening the chat again", () => {
   /** A browser, and a server that answers after a while. */
   const setUp = () => {
     const { storage } = browser();
-    const server = { talks: ["with-bob", "trio"], ms: 100, offline: false };
+    const server = {
+      talks: ["with-bob", "trio"],
+      ms: 100,
+      offline: false,
+      catchingUp: false,
+    };
     const talks = vi.fn(
       () =>
         new Promise<Talk[]>((done, fail) => {
@@ -289,7 +294,7 @@ describe("opening the chat again", () => {
         graphqlBase: "http://x",
         viewerId: ADA,
         talks,
-        talksCatchingUp: () => Promise.resolve(false),
+        talksCatchingUp: () => Promise.resolve(server.catchingUp),
         calls: () => Promise.resolve(null),
         myEvents: (_: unknown, status: typeof online) => {
           online = status;
@@ -309,7 +314,8 @@ describe("opening the chat again", () => {
         let unwatch: (() => void) | undefined;
         const know = () => {
           if (now.canTalk) unwatch ??= store.watch(source, know);
-          back.know({ ...now, talks: talksNow(), catchingUp: false });
+          const catchingUp = store.catchingUp(source);
+          back.know({ ...now, talks: talksNow(), catchingUp });
         };
         know();
         /** What is on the screen, and the channel that counts as read. */
@@ -461,6 +467,46 @@ describe("opening the chat again", () => {
     expect(chat.way.get().talkId).toBeNull();
     expect(talks).toHaveBeenCalledTimes(1);
     expect(kept()).toBeNull();
+  });
+
+  it("stays in the channel when one closed on another device is listed again", async () => {
+    const { server, page, kept } = setUp();
+    const chat = page().open();
+    await after(100);
+    chat.way.go({ talkId: "with-bob" });
+    server.talks = ["trio"];
+    await after(60_100);
+    expect(chat.shows()).toBe("general");
+    expect(kept()).toBeNull();
+    // Bob writes.
+    server.talks = ["with-bob", "trio"];
+    await after(60_000);
+    expect(chat.shows()).toBe("general");
+  });
+
+  it("comes back to one that the server couldn't list for a while", async () => {
+    const { server, page, kept } = setUp();
+    const chat = page().open();
+    await after(100);
+    chat.way.go({ talkId: "with-bob" });
+    Object.assign(server, { talks: ["trio"], catchingUp: true });
+    await after(60_100);
+    expect(chat.shows()).toBe("general");
+    expect(kept()).toBe("with-bob");
+    Object.assign(server, { talks: ["with-bob", "trio"], catchingUp: false });
+    await after(60_000);
+    expect(chat.shows()).toBe("with-bob");
+  });
+
+  it("opens one that was just started before the list has it", async () => {
+    const { server, page } = setUp();
+    const chat = page().open();
+    await after(100);
+    chat.way.go({ talkId: "new" });
+    await after(60_000);
+    server.talks = ["new", "with-bob", "trio"];
+    await after(60_000);
+    expect(chat.shows()).toBe("new");
   });
 
   it("opens one that the list of before doesn't know yet", async () => {
