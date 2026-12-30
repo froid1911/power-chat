@@ -54,9 +54,10 @@ export function MessageEditor({
           }
           if (e.key === "Escape") onClose();
         }}
+        // For browsers that don't size a field by its content.
         rows={Math.min(8, draft.split("\n").length)}
         aria-label="Edit message"
-        className="w-full resize-none rounded-lg bg-[var(--pc-input)] px-3 py-2 text-[15px] outline-none"
+        className="field-sizing-content max-h-60 w-full resize-none rounded-lg bg-[var(--pc-input)] px-3 py-2 text-[15px] outline-none"
       />
       {touch ? (
         <div className="mt-1 flex justify-end gap-2">
