@@ -11,6 +11,8 @@ import {
   indexWords,
   up,
 } from "../../../processors/message-index/migrations.js";
+import { cache } from "../core/cache.js";
+import type { MessageDto } from "../core/types.js";
 import { MessageIndex } from "../../../processors/message-index/processor.js";
 import type { DB } from "../../../processors/message-index/schema.js";
 import {
@@ -319,4 +321,63 @@ it("looks for words in their index, built after the messages came", async () => 
     CompiledQuery.raw("explain " + text, [...parameters]),
   );
   expect(JSON.stringify(rows)).toContain("messages_words");
+});
+
+it("gives a message that was stored just now, before the index has it", async () => {
+  const { store, post } = await setUp();
+  await post("s1", "general", 1, 2);
+  const said = (id: string, more: Partial<MessageDto> = {}) => {
+    const message = {
+      ...{ id, serverId: "s1", channelId: "general", createdAt: "00000003" },
+      ...more,
+    } as MessageDto;
+    cache().recent.set(id, message);
+    return id;
+  };
+  const fresh = [
+    said("new2", { createdAt: "00000004" }),
+    said("new1"),
+    said("general2", { createdAt: "00000002" }),
+    // Another chat may have a channel of the same id.
+    said("theirs", { serverId: "s2" }),
+  ];
+  const history = new History({
+    tables: {
+      index: () => store,
+      catchingUp: {
+        inChannel: () => Promise.resolve(false),
+        justStored: () => fresh,
+      },
+    },
+    callers: { actor: () => "0xme" },
+    access: {
+      assertCanUseServer: () => Promise.resolve(),
+      assertCanReadChannel: () => Promise.resolve(),
+    },
+    finding: {
+      channelTotal: () => Promise.resolve(2),
+      toDtos: (rows: Array<{ message_id: string; created_at: string }>) =>
+        Promise.resolve(
+          rows.map((row) => ({
+            id: row.message_id,
+            createdAt: row.created_at,
+          })),
+        ),
+    },
+  } as unknown as HistoryDeps);
+  const page = async (args: { before?: string; after?: string } = {}) => {
+    const given = { serverId: "s1", channelId: "general", ...args };
+    const { messages, totalInChannel } = await history.page(request, given);
+    return { ids: messages.map(({ id }) => id), totalInChannel };
+  };
+  expect(await page()).toEqual({
+    ids: ["general1", "general2", "new1", "new2"],
+    totalInChannel: 4,
+  });
+  expect((await page({ after: "00000003|new1" })).ids).toEqual(["new2"]);
+  // Older pages lack nothing.
+  expect((await page({ before: "00000002|general2" })).ids).toEqual([
+    "general1",
+  ]);
+  for (const id of fresh) cache().recent.delete(id);
 });

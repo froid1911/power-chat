@@ -13,9 +13,10 @@ import {
 import type { Access } from "../access/access.js";
 import type { Callers } from "../access/callers.js";
 import { ArchiveDeletedError, isArchiveDeleted } from "../archive.js";
+import { cache } from "../core/cache.js";
 import type { Tables } from "../core/tables.js";
 import { ms } from "../core/time.js";
-import type { MessageRow } from "../core/types.js";
+import type { MessageDto, MessageRow } from "../core/types.js";
 import type { ArchiveDrive } from "../places/archive-drive.js";
 import { decodeCursor, encodeCursor } from "./cursors.js";
 import type { Finding } from "./finding.js";
@@ -50,6 +51,11 @@ function searchedAs(token: string): string {
   const together = word.replace(/[^\p{L}\p{N}_]/gu, "");
   return together === word ? split : `(${split} | '${together}'${end})`;
 }
+
+const byTime = (a: MessageDto, b: MessageDto) =>
+  a.createdAt < b.createdAt || (a.createdAt === b.createdAt && a.id < b.id)
+    ? -1
+    : 1;
 
 /** Reads what was written. */
 export class History {
@@ -128,23 +134,55 @@ export class History {
       hasMore = rows.length > limit;
       rows = rows.slice(0, limit).reverse();
     }
-    const [messages, totalInChannel, catchingUp] = await Promise.all([
+    // Older pages lack nothing.
+    const isLatest = !args.before && !hasNewer;
+    const [listed, totalInChannel, catchingUp] = await Promise.all([
       this.deps.finding.toDtos(rows),
       this.deps.finding.channelTotal(args.serverId, args.channelId),
-      // Older pages lack nothing.
-      !args.before && !hasNewer
-        ? this.deps.tables.catchingUp.inChannel(args.channelId)
-        : false,
+      isLatest ? this.deps.tables.catchingUp.inChannel(args.channelId) : false,
     ]);
+    const unlisted = isLatest ? this.unlisted(args, listed) : [];
     return {
-      messages,
+      messages: unlisted.length ? [...listed, ...unlisted] : listed,
       hasMore,
       hasNewer,
       cursor: rows[0] ? encodeCursor(rows[0]) : null,
-      totalInChannel,
+      totalInChannel: totalInChannel + unlisted.length,
       tookMs: ms(start),
       catchingUp,
     };
+  }
+
+  /**
+   * What was stored just now, after what is listed: the index takes a moment,
+   * and whoever opens the channel meanwhile would miss it until the next page.
+   */
+  private unlisted(
+    of: {
+      serverId: string;
+      channelId: string;
+      after?: string | null | undefined;
+    },
+    listed: MessageDto[],
+  ): MessageDto[] {
+    const last = listed.at(-1);
+    const [at, id] = last
+      ? [last.createdAt, last.id]
+      : of.after
+        ? decodeCursor(of.after)
+        : ["", ""];
+    return (
+      this.deps.tables.catchingUp
+        .justStored(of.channelId)
+        .map((stored) => cache().recent.get(stored))
+        // Two chats may have a channel of the same id.
+        .filter(
+          (m): m is MessageDto =>
+            m?.serverId === of.serverId && m.channelId === of.channelId,
+        )
+        .filter((m) => m.createdAt > at || (m.createdAt === at && m.id > id))
+        .sort(byTime)
+    );
   }
 
   /** The page of a channel that a message stands on. */

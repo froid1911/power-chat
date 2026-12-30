@@ -127,6 +127,13 @@ export class CatchingUp {
     }
   }
 
+  /** Stored a moment ago in a channel; the index may not have them yet. */
+  justStored(channelId: string): string[] {
+    return this.fresh
+      .filter((item) => item.channelId === channelId)
+      .map((item) => item.id);
+  }
+
   /** Whether a channel or conversation lacks messages that are stored. */
   inChannel(channelId: string): Promise<boolean> {
     return this.anyLate({ channelId });

@@ -85,6 +85,15 @@ describe("catching up", () => {
     expect(await api.inChannel("c1")).toBe(false);
   });
 
+  it("names what was stored just now, in its channel only", async () => {
+    const { api, wait } = await setUp();
+    api.stored(message("m1"));
+    api.stored(message("m2", "c2"));
+    expect(api.justStored("c1")).toEqual(["m1"]);
+    await wait(GRACE_MS);
+    expect(api.justStored("c1")).toEqual([]);
+  });
+
   it("keeps nothing for a message the index took in time", async () => {
     const { api, index, rows, wait } = await setUp();
     api.stored(message("m1"));
