@@ -38,3 +38,18 @@ it("takes in what happens meanwhile", () => {
   expect(pages.get("a")?.total).toBe(2);
   expect(pages.get("b")).toBeUndefined();
 });
+
+it("knows from where on it may lack something, also when more comes", () => {
+  const pages = createPages(2, 3);
+  const at = (id: string) => ({ id, createdAt: id }) as ChatMessage;
+  const page = { messages: [at("1")], hasMore: false, total: 1 };
+  pages.keep("a", page);
+  pages.keep("b", page);
+  pages.missed((key) => key === "a");
+  pages.hear("a", event("MESSAGE_CREATED", at("3")));
+  pages.missed((key) => key === "a");
+  expect(pages.get("a")?.missedAfter).toBe("1");
+  expect(pages.get("b")?.missedAfter).toBeUndefined();
+  pages.keep("a", page);
+  expect(pages.get("a")?.missedAfter).toBeUndefined();
+});

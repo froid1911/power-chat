@@ -164,7 +164,7 @@ export function ChatView({
   onTask: (taskId: string | null) => void;
   /** Opens the forward dialog for a message. */
   onForward?: (message: ChatMessage) => void;
-  /** Told what shows, whenever that changes; null until the server answered. */
+  /** Told what shows, whenever that changes; null while nothing does yet. */
   onShown: (shown: OnScreen | null) => void;
 }) {
   const label = talk ? channel.name : `#${channel.name}`;
@@ -176,6 +176,7 @@ export function ChatView({
   const stick = useRef(true);
   const {
     state: view,
+    missedAfter,
     refresh,
     loadOlder,
     loadNewer,
@@ -230,18 +231,26 @@ export function ChatView({
     if (view.tookMs !== null) onPageTime?.(view.tookMs);
   }, [view.tookMs, onPageTime]);
 
-  const isFromServer = view.tookMs !== null;
+  // Remembered messages are seen as well, before the server answers.
+  const shows =
+    view.tookMs !== null ||
+    (view.messages.length > 0 && !view.loading && !view.error);
   const newest = useMemo(
-    () => newestShown(view.messages, me.id),
-    [view.messages, me.id],
+    () =>
+      newestShown(
+        view.messages.filter(
+          (m) => missedAfter === null || m.createdAt <= missedAfter,
+        ),
+        me.id,
+      ),
+    [view.messages, missedAfter, me.id],
   );
+  const isWhole = !view.hasNewer && missedAfter === null;
   useEffect(() => {
     onShown(
-      isFromServer
-        ? { id: channel.id, upTo: newest, atEnd: !view.hasNewer, refresh }
-        : null,
+      shows ? { id: channel.id, upTo: newest, atEnd: isWhole, refresh } : null,
     );
-  }, [onShown, isFromServer, channel.id, newest, view.hasNewer, refresh]);
+  }, [onShown, shows, channel.id, newest, isWhole, refresh]);
 
   const jump = useCallback(
     async (messageId: string) => {

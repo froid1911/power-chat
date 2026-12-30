@@ -16,6 +16,7 @@ import {
 } from "../lib/forward.js";
 import {
   hearInTalk,
+  missedInTalks,
   useChat,
   useChatEvents,
   useCourier,
@@ -38,6 +39,7 @@ import {
   useTalkCalls,
   useTalks,
   useTalksCatchingUp,
+  useTalksConnected,
 } from "../lib/use-talks.js";
 import { mentions } from "../lib/mentions.js";
 import { replies, takesText } from "../lib/drafts.js";
@@ -222,6 +224,8 @@ export function ServerScreen({
   const canTalk = talksHere === true;
   const talks = useTalks(canTalk ? api : null);
   const talksCatchingUp = useTalksCatchingUp(canTalk ? api : null);
+  const talksConnected = useTalksConnected(canTalk ? api : null);
+  useEffect(() => missedInTalks(api, me.id), [api, me.id, talksConnected]);
 
   // A reply left in a chat that is gone doesn't keep the page from its update.
   useEffect(() => {

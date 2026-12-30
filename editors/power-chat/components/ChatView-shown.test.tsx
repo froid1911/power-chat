@@ -1,0 +1,170 @@
+/** What the open chat says that it shows, before and after the server answers. */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { ChatEvent, ChatMessage, MessagePage } from "../lib/api.js";
+import type { Channel, ServerState } from "../lib/server.js";
+import { draw } from "../lib/test-draw.js";
+
+const now = vi.hoisted(() => ({ chat: {} as object }));
+vi.mock("react", async (real) => {
+  const { hooks } = await import("../lib/test-draw.js");
+  return {
+    ...(await real<object>()),
+    ...hooks,
+    // The chat's own context, which only its provider can fill.
+    useContext: (context: { _currentValue: unknown }) =>
+      hooks.useContext(context) ?? now.chat,
+  };
+});
+vi.mock("@powerhousedao/reactor-browser", async (real) => ({
+  ...(await real<object>()),
+  useRenown: () => null,
+  useRenownUrl: () => undefined,
+  useAttachments: () => null,
+}));
+const router = {
+  history: { location: { state: {} } },
+  subscribe: () => () => undefined,
+};
+vi.mock("@tanstack/react-router", async (real) => ({
+  ...(await real<object>()),
+  useRouter: () => router,
+}));
+vi.mock("../lib/back.js", () => ({
+  useBack: () => undefined,
+  useBackInHand: () => undefined,
+}));
+vi.mock("../lib/keep-place.js", async (real) => ({
+  ...(await real<object>()),
+  watchSizes: () => undefined,
+}));
+vi.mock("../lib/use-pins.js", () => ({
+  usePins: () => ({ pins: null, byMessage: new Map() }),
+}));
+vi.mock("../lib/uploads.js", async (real) => ({
+  ...(await real<object>()),
+  useUploads: () => ({ items: [] }),
+}));
+vi.mock("../lib/return-place.js", async (real) => ({
+  ...(await real<object>()),
+  placeLeft: () => null,
+  forgetPlace: () => undefined,
+}));
+const { ChatApiError } = await import("../lib/api.js");
+const { hearInTalk, missedInTalks, writerOf } = await import("../lib/chat.js");
+const { ChatView } = await import("./ChatView.js");
+
+const at = (minute: number) => `2026-12-30T10:0${minute}:00.000Z`;
+/** Another conversation for each test, since a page remembers them. */
+let talk = 0;
+let id = "";
+const said = (minute: number) =>
+  ({
+    ...{ id: `m${minute}`, serverId: id, channelId: id, authorId: "ben" },
+    ...{ authorName: "Ben", content: "Hi", createdAt: at(minute) },
+    ...{ reactions: [], attachments: [], deleted: false },
+  }) as unknown as ChatMessage;
+const page = (...minutes: number[]) =>
+  ({
+    ...{ messages: minutes.map(said), hasMore: false, hasNewer: false },
+    ...{ totalInChannel: minutes.length, tookMs: 1 },
+  }) as MessagePage;
+
+const state = {
+  ...{ members: [{ id: "me", name: "Ann", roleIds: [] }], roles: [] },
+  ...{ categories: [], channels: [] },
+} as unknown as ServerState;
+const nothing = () => undefined;
+const none: never[] = [];
+const nobody = {
+  ...{ subscribe: () => nothing, list: () => none, of: () => none },
+  ...{ under: () => none, meet: nothing },
+};
+
+const messages = vi.fn<() => Promise<MessagePage>>();
+const around = vi.fn<() => Promise<MessagePage>>();
+const api = { graphqlBase: "http://x", messages, around } as never;
+const heard = (minute: number) =>
+  hearInTalk(
+    { graphqlBase: "http://x", forViewer: () => ({}) } as never,
+    "me",
+    {
+      ...{ kind: "MESSAGE_CREATED", serverId: id, channelId: id },
+      message: said(minute),
+    } as ChatEvent,
+  );
+
+/** Opens the conversation. */
+function open(jumpRequest: string | null = null) {
+  const onShown = vi.fn();
+  const notify = vi.fn();
+  const channel = { id, name: "Ben", kind: "TEXT" } as Channel;
+  const node = () => ({ replaceChildren: nothing });
+  const props = {
+    ...{ state, channel, stats: null, taskId: null, jumpRequest },
+    ...{ membersOpen: false, scaleOpen: false, silenced: false },
+    ...{ onJumpHandled: nothing, onToggleMembers: nothing },
+    ...{ onToggleScale: nothing, onSearch: nothing, notify, onShown },
+    ...{ onOpenNotifications: nothing, onTask: nothing },
+  };
+  const view = draw(ChatView, props, node);
+  const shown = () => onShown.mock.lastCall?.[0] as object | null;
+  return { shown, notify, leave: view.end };
+}
+
+beforeEach(async () => {
+  id = `talk-${++talk}`;
+  vi.useFakeTimers();
+  const events = { addEventListener: nothing, removeEventListener: nothing };
+  vi.stubGlobal("window", { ...events, matchMedia: undefined });
+  vi.stubGlobal("document", { ...events, getElementById: () => null });
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: nothing });
+  now.chat = {
+    ...{ api, me: { id: "me", name: "Ann" }, serverId: id, connected: true },
+    ...{ writer: writerOf(api, id, "me"), features: {} },
+    ...{ bots: nobody, works: nobody, tasks: nobody, rooms: nobody },
+    hub: { on: () => nothing },
+  };
+  // They were here before, and the server is slow from then on.
+  messages.mockResolvedValueOnce(page(1));
+  const { shown, leave } = open();
+  expect(shown()).toBeNull();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(shown()).toMatchObject({ id, upTo: at(1), atEnd: true });
+  leave();
+  messages.mockReturnValue(new Promise(() => undefined));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+
+it("says at once what it remembers, with what came meanwhile", () => {
+  heard(2);
+  const { shown } = open();
+  expect(shown()).toMatchObject({ id, upTo: at(2), atEnd: true });
+});
+
+it("says only what it surely has all of, after a break in the live events", async () => {
+  missedInTalks(api, "me");
+  // One in between was missed.
+  heard(3);
+  const first = open();
+  expect(first.shown()).toMatchObject({ upTo: at(1), atEnd: false });
+  // Still so when they left before the server answered.
+  first.leave();
+  messages.mockResolvedValueOnce(page(1, 2, 3));
+  const { shown } = open();
+  expect(shown()).toMatchObject({ upTo: at(1), atEnd: false });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(shown()).toMatchObject({ upTo: at(3), atEnd: true });
+});
+
+it("is brought up to date though the message of a link is gone", async () => {
+  around.mockRejectedValue(new ChatApiError("No.", "MESSAGE_NOT_FOUND"));
+  const { shown, notify } = open("m0");
+  messages.mockResolvedValueOnce(page(1, 2));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(notify).toHaveBeenCalledWith("That message isn't here any more.");
+  expect(shown()).toMatchObject({ upTo: at(2), atEnd: true });
+});

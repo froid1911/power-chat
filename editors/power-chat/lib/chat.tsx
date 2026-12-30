@@ -154,6 +154,17 @@ export function hearInTalk(
   previewsOf(api, userId).hear(event);
 }
 
+/** To be called when that stream comes or goes. */
+export function missedInTalks(api: ChatApi, userId: string): void {
+  const [first, last] = writerOf(api, "\n", userId).split("\n");
+  // A conversation has one channel, with its own id.
+  pages.missed((key) => {
+    if (!key.startsWith(first)) return false;
+    const [id, channelId] = key.slice(first.length).split(`${last}|`);
+    return id === channelId;
+  });
+}
+
 const ASK_AGAIN_MS = 15_000;
 
 /** Asks until there is an answer, though not while nobody sees the page. */
@@ -271,6 +282,9 @@ export function ChatProvider({
   }, [connected, previews]);
   // A conversation's events are heard already: see hearInTalk.
   const hearsPreviews = !events;
+  useEffect(() => {
+    if (!events) pages.missed((key) => key.startsWith(`${writer}|`));
+  }, [events, writer, connected]);
   useEffect(
     () =>
       hub.on((event) => {
@@ -717,7 +731,9 @@ export function useChannel(
       loading.current = null;
       const { messages, hasMore, hasNewer, total, ...last } = stateRef.current;
       if (last.loading || last.error || hasNewer) return;
-      pages.keep(key, { messages, hasMore, total });
+      const missedAfter =
+        last.tookMs === null ? pages.get(key)?.missedAfter : undefined;
+      pages.keep(key, { messages, hasMore, total, missedAfter });
     };
   }, [start, key]);
 
@@ -944,6 +960,9 @@ export function useChannel(
 
   return {
     state: shown,
+    /** Until the server answered: from here on some may be missing. */
+    missedAfter:
+      state.tookMs === null ? (pages.get(key)?.missedAfter ?? null) : null,
     refresh,
     loadLatest,
     loadOlder,

@@ -9,6 +9,8 @@ export type KeptPage = {
   messages: ChatMessage[];
   hasMore: boolean;
   total: number;
+  /** Where the live events broke off: what was written later may lack some. */
+  missedAfter?: string;
 };
 
 export function createPages(channels: number, messages: number) {
@@ -30,6 +32,14 @@ export function createPages(channels: number, messages: number) {
     },
     drop(key: string): void {
       pages.delete(key);
+    },
+    /** The live events broke off, for all whose key is one of these. */
+    missed(isOne: (key: string) => boolean): void {
+      for (const [key, page] of pages) {
+        if (page.missedAfter !== undefined || !isOne(key)) continue;
+        const missedAfter = page.messages.at(-1)?.createdAt ?? "";
+        pages.set(key, { ...page, missedAfter });
+      }
     },
     hear(key: string, event: ChatEvent): void {
       const page = pages.get(key);

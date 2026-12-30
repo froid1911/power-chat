@@ -38,6 +38,18 @@ export function useTalksCatchingUp(source: TalkSource | null): boolean {
   );
 }
 
+/** Whether the stream of what happens in them is up. */
+export function useTalksConnected(source: TalkSource | null): boolean {
+  const subscribe = useCallback(
+    (listener: () => void) =>
+      source ? talkStore.watch(source, listener) : () => {},
+    [source],
+  );
+  return useSyncExternalStore(subscribe, () =>
+    source ? talkStore.connected(source) : false,
+  );
+}
+
 /** The live events of one conversation, from the stream of all of them. */
 export function useTalkEvents(source: TalkSource, id: string) {
   return useMemo(
