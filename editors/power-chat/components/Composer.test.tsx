@@ -1,5 +1,5 @@
 /** The box where a message is written. */
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { drafts } from "../lib/drafts.js";
 import { hold } from "../lib/held-hooks.js";
 
@@ -13,6 +13,7 @@ vi.mock("../lib/back.js", () => ({
 }));
 
 const { Composer } = await import("./Composer.js");
+const { EmojiPicker } = await import("./EmojiPicker.js");
 
 const onSend = vi.fn();
 const open = () => {
@@ -53,6 +54,15 @@ const open = () => {
       box.setSelectionRange(box.value.length, box.value.length);
       onChange({ target: box, nativeEvent: {} });
     },
+    pickEmoji(emoji: string) {
+      field().props.onBlur();
+      composer
+        .find(({ props }) => props["aria-label"] === "Insert emoji")
+        .props.onClick({ currentTarget: {} });
+      composer.find(({ type }) => type === EmojiPicker).props.onPick(emoji);
+      composer.layOut();
+      return field().props.value as string;
+    },
   };
 };
 beforeEach(() => {
@@ -69,4 +79,26 @@ it("keeps all of a long paste, and says how much is too much", () => {
   expect(send.props.disabled).toBe(true);
   send.props.onClick();
   expect(onSend).not.toHaveBeenCalled();
+});
+
+describe("an emoji from the picker", () => {
+  it("goes where the caret is, which then stands behind it", () => {
+    const { paste, box, pickEmoji } = open();
+    paste("hi there");
+    box.setSelectionRange(2, 2);
+    expect(pickEmoji("🚀")).toBe("hi🚀 there");
+    expect([box.selectionStart, box.selectionEnd]).toEqual([4, 4]);
+  });
+
+  it("takes the place of what is selected", () => {
+    const { paste, box, pickEmoji } = open();
+    paste("hi there");
+    box.setSelectionRange(3, 8);
+    expect(pickEmoji("🚀")).toBe("hi 🚀");
+  });
+
+  it("comes last in a draft that nobody has put the caret in yet", () => {
+    drafts.set("me|general", "hi there");
+    expect(open().pickEmoji("🚀")).toBe("hi there🚀");
+  });
 });

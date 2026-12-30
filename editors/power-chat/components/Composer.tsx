@@ -101,6 +101,8 @@ export function Composer({
   // The GIF button while its picker is open.
   const [pickingGif, setPickingGif] = useState<HTMLElement | null>(null);
   const [focused, setFocused] = useState(false);
+  // Until then the browser's caret says nothing about where to write.
+  const visited = useRef(false);
   // On a phone, whether the list with the other buttons is open.
   const [more, setMore] = useState(false);
   const narrow = useNarrow();
@@ -153,7 +155,20 @@ export function Composer({
     setSelected(0);
   };
 
-  // Put the caret after an inserted mention before any further key lands.
+  const insertEmoji = (emoji: string) => {
+    const el = ref.current;
+    const [start, end] =
+      el && visited.current
+        ? [el.selectionStart, el.selectionEnd]
+        : [text.length, text.length];
+    const next = start + emoji.length;
+    pendingCaret.current = next;
+    setText(text.slice(0, start) + emoji + text.slice(end));
+    setCaret(next);
+  };
+
+  // Put the caret after an inserted mention or emoji, before any further key
+  // lands.
   useLayoutEffect(() => {
     const el = ref.current;
     const at = pendingCaret.current;
@@ -334,7 +349,10 @@ export function Composer({
             aria-activedescendant={
               showing ? mentionOptionId(current) : undefined
             }
-            onFocus={() => setFocused(true)}
+            onFocus={() => {
+              visited.current = true;
+              setFocused(true);
+            }}
             onBlur={() => setFocused(false)}
             onSelect={(e) => track(e.currentTarget)}
             onPaste={(e) => {
@@ -455,7 +473,7 @@ export function Composer({
               anchor={picking}
               align="right"
               onPick={(emoji) => {
-                setText((t) => t + emoji);
+                insertEmoji(emoji);
                 setPicking(null);
                 ref.current?.focus();
               }}
