@@ -41,7 +41,8 @@ function reader(given: { openId?: string | null; soonMs?: number } = {}) {
         ...more,
       }),
     loads: () => marks.onShown(null),
-    read: (id: string, upTo: string) => marks.read(id, upTo),
+    read: (id: string, upTo: string, atOnce?: boolean) =>
+      marks.read(id, upTo, atOnce),
   };
 }
 
@@ -81,6 +82,22 @@ it("marks a burst once, and before another channel opens", () => {
   expect(markRead).toHaveBeenLastCalledWith("a", at(4));
   vi.advanceTimersByTime(10_000);
   expect(markRead).toHaveBeenCalledTimes(3);
+});
+
+it("marks a mention at once, however lively the channel is", () => {
+  const { markRead, shows, read } = reader();
+  shows(at(1));
+  read("a", at(2));
+  vi.advanceTimersByTime(1_000);
+  expect(read("a", at(3), true)).toBe(true);
+  shows(at(3));
+  expect(markRead.mock.calls.slice(1)).toEqual([["a", at(3)]]);
+  // The burst before it is marked with it, and what follows waits again.
+  vi.advanceTimersByTime(1_000);
+  read("a", at(4));
+  expect(markRead).toHaveBeenCalledTimes(2);
+  vi.advanceTimersByTime(1_500);
+  expect(markRead.mock.calls.slice(2)).toEqual([["a", at(4)]]);
 });
 
 it("takes no message as read that doesn't show to anyone", () => {

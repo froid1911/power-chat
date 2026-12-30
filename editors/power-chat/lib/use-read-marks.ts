@@ -48,7 +48,8 @@ export function newestShown(
  * again and asks for what is missing.
  *
  * Gives back what to call with what shows, and with each new message: `read`
- * says whether that one counts as read, since it shows to someone.
+ * says whether that one counts as read, since it shows to someone. With
+ * `atOnce` it is marked without waiting for the rest of a burst.
  */
 export function useReadMarks({
   openId,
@@ -97,14 +98,14 @@ export function useReadMarks({
     if (!isMarked(last.id, last.upTo)) mark(last.id, last.upTo);
   }, [mark]);
   const markSoon = useCallback(
-    (id: string, upTo: string) => {
+    (id: string, upTo: string, waitMs = soonMs) => {
       if (isMarked(id, upTo)) return;
-      if (soonMs === 0) return mark(id, upTo);
+      if (waitMs === 0) return mark(id, upTo);
       const last = pending.current;
       // Word of an earlier message may come after that of a later one.
       if (last?.id === id && upTo <= last.upTo) return;
       if (last) clearTimeout(last.timer);
-      pending.current = { id, upTo, timer: setTimeout(markPending, soonMs) };
+      pending.current = { id, upTo, timer: setTimeout(markPending, waitMs) };
     },
     [mark, markPending, soonMs],
   );
@@ -164,12 +165,12 @@ export function useReadMarks({
   }, [openId, hasNews, active, mark]);
 
   const read = useCallback(
-    (id: string, upTo: string): boolean => {
+    (id: string, upTo: string, atOnce = false): boolean => {
       if (!active || id !== openId) return false;
       if (screen.current?.id !== id || !screen.current.atEnd) return false;
       // Counted already, so it is marked even where a later one was before it.
       if (soonMs === 0) mark(id, upTo);
-      else markSoon(id, upTo);
+      else markSoon(id, upTo, atOnce ? 0 : soonMs);
       return true;
     },
     [active, openId, mark, markSoon, soonMs],

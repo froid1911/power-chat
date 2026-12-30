@@ -70,6 +70,8 @@ function setUp() {
   const driveOf = vi.fn(() => Promise.resolve("drive-1"));
   /** How often no chat can be loaded. */
   const fails = { loads: 0 };
+  /** Who else is in the chats. */
+  const crowd: string[] = [];
   const next = () => {
     holder[CACHE] = { open: new Map(), recent, locks: new Map() };
     const routes = new Map<
@@ -100,9 +102,14 @@ function setUp() {
         { id: ANN, name: "Ann" },
         { id: BOB, name: "Bob" },
       ];
+      const state = stateWith(`${id}-general`);
+      const others = crowd.map((who) => ({
+        ...state.members[1],
+        ...{ id: who, name: who },
+      }));
       return Promise.resolve({
         id,
-        state: stateWith(`${id}-general`),
+        state: { ...state, members: [...state.members, ...others] },
         version: 1,
         document: null,
         conversation: isTalk ? { kind: "DIRECT", participants } : null,
@@ -189,7 +196,18 @@ function setUp() {
     ...more,
   });
   return {
-    ...{ next, recent, sent, answers, driveOf, fails, message, post, phone },
+    ...{
+      next,
+      recent,
+      sent,
+      answers,
+      driveOf,
+      fails,
+      crowd,
+      message,
+      post,
+      phone,
+    },
     relationalDb,
   };
 }
@@ -718,6 +736,62 @@ it("tells no page of a mention that its person may not read", async () => {
   await s.post(on, "s1", "@Bob hello");
   expect(bob.told).toEqual([]);
   await bob.close();
+});
+
+it("tells no other page of a mention that is read as it comes", async () => {
+  const on = await start();
+  const bob = pageOf(on.api, BOB);
+  const readIt = async () =>
+    on.ask("powerChatMarkRead", BOB, {
+      serverId: "s1",
+      channelId: "s1-general",
+      at: new Date().toISOString(),
+    });
+  const mentioned = () => bob.told.filter((it) => it?.kind === "MENTIONED");
+  await on.beat("s1");
+  await s.post(on, "s1", "@Bob look");
+  expect(mentioned()).toEqual([]);
+  await readIt();
+  await pass(5000);
+  expect(mentioned()).toEqual([]);
+  // He uses the chat, but in another channel: his other pages hear of it.
+  await s.post(on, "s1", "@Bob and this");
+  await pass(3000);
+  expect(mentioned()).toHaveLength(1);
+  // Nor does using one chat hold back what is new in another.
+  await s.post(on, "s2", "@Bob over there");
+  expect(mentioned()).toHaveLength(2);
+  await bob.close();
+});
+
+it("tells no page of a channel that its person lost while it waited", async () => {
+  const on = await start();
+  const bob = pageOf(on.api, BOB);
+  await on.beat("s1");
+  await s.post(on, "s1", "@Bob look");
+  Object.defineProperty(on.api, "isOutOf", { value: async () => true });
+  await pass(5000);
+  expect(bob.told.filter((it) => it?.kind === "MENTIONED")).toEqual([]);
+  await bob.close();
+});
+
+it("doesn't have everyone's pages ask at the same moment after @here", async () => {
+  const on = await start();
+  s.crowd.push(...Array.from({ length: 100 }, (_, i) => `guest-${i}`));
+  const pages = s.crowd.map((who) => pageOf(on.api, who));
+  const count = () => pages.filter(({ told }) => told.length > 0).length;
+  let turn = 0;
+  vi.spyOn(Math, "random").mockImplementation(() => (turn++ % 100) / 100);
+  await s.post(on, "s2", "@here look");
+  expect(count()).toBeLessThan(10);
+  await vi.advanceTimersByTimeAsync(750);
+  await settle();
+  expect(count()).toBeGreaterThan(40);
+  expect(count()).toBeLessThan(60);
+  await vi.advanceTimersByTimeAsync(750);
+  await settle();
+  expect(count()).toBe(100);
+  await Promise.all(pages.map(({ close }) => close()));
 });
 
 it("counts the mention by the time a page is told, also while the index is behind", async () => {

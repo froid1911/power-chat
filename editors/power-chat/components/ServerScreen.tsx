@@ -578,7 +578,9 @@ export function ServerScreen({
         channelId === openChannelId,
       );
     }
-    if (!read(channelId, event.message.createdAt)) bump(channelId, mention);
+    // Their other pages are about to count a mention, so it doesn't wait.
+    if (!read(channelId, event.message.createdAt, mention))
+      bump(channelId, mention);
   });
 
   const selectChannel = (next: Channel) => {

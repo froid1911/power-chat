@@ -26,6 +26,12 @@ import { endSubscription, levelFor } from "../push-store.js";
 import { readPositions } from "../reads.js";
 import type { Devices } from "./devices.js";
 
+/** Whoever has the chat in use may be reading a mention: time to mark it. */
+const SEEN_WITHIN_MS = 3_000;
+/** @everyone has many pages count: so much apart, and this much in all. */
+const APART_MS = 20;
+const SPREAD_MS = 1_500;
+
 /** What {@link Telling} needs of the rest of the chat. */
 export type TellingDeps = {
   readonly clientsOf: Subgraph["clientsOf"];
@@ -88,7 +94,8 @@ export class Telling {
   /**
    * Has the open pages of whoever a channel's message is meant for ask for
    * their count, muted or not: the number counts it all the same. It is stored
-   * by now, and so counted, even where the index doesn't have it yet.
+   * by now, and so counted, even where the index doesn't have it yet. Whoever
+   * reads it as it comes isn't told: the number would only come and go.
    */
   private async countAnew(message: Posted): Promise<void> {
     const { serverId, channelId, authorId, members } = message;
@@ -96,11 +103,18 @@ export class Telling {
     const meant = members.filter(
       ({ id }) => id !== authorId && open.has(id) && isMeantFor(message, id),
     );
-    if (meant.length === 0) return;
+    const spread = Math.min(SPREAD_MS, (meant.length - 1) * APART_MS);
     try {
-      const { state } = await this.asks.server(serverId, null);
       await Promise.all(
         meant.map(async ({ id }) => {
+          if (spread > 0) await this.wait(Math.random() * spread);
+          if (activeWindows().isActive(placeKey(id, serverId), Date.now())) {
+            await this.wait(SEEN_WITHIN_MS);
+            const reads = await this.asks.lastRead({ serverId, channelId }, id);
+            if (message.createdAt <= (reads.get(id) ?? "")) return;
+          }
+          // Asked last: they may have lost the channel meanwhile.
+          const { state } = await this.asks.server(serverId, null);
           if (!isMember(state, id)) return;
           if (!visibleChannelIds(state, id).has(channelId)) return;
           if (await this.deps.access.isOutOf(serverId, id)) return;
@@ -158,16 +172,19 @@ export class Telling {
     return driveId ?? serverId;
   }
 
+  private wait(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+      // A pending notification is no reason to keep a process alive. After a
+      // code reload the next instance tells what is left; see push-due.ts.
+      setTimeout(() => {
+        if (!this.deps.isClosed()) resolve();
+      }, ms).unref();
+    });
+  }
+
   private readonly pushSender = new PushSender({
     now: () => Date.now(),
-    wait: (ms) =>
-      new Promise((resolve) => {
-        // A pending notification is no reason to keep a process alive. After a
-        // code reload the next instance tells what is left; see push-due.ts.
-        setTimeout(() => {
-          if (!this.deps.isClosed()) resolve();
-        }, ms).unref();
-      }),
+    wait: (ms) => this.wait(ms),
     subscriptions: (serverId) => this.asks.devices(serverId, null),
     levels: (serverId, channelId, userIds) =>
       this.asks.levels({ serverId, channelId }, userIds),
