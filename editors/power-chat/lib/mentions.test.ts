@@ -45,6 +45,16 @@ describe("@mention autocomplete", () => {
     expect(suggestMembers(people, "zz", [])).toEqual([]);
   });
 
+  it("offers nobody whom no @word can mean", () => {
+    const symbols = ["🚀🚀", "...", "🚀 Ann", "李"].map((name) => ({
+      ...{ id: name, name },
+    }));
+    expect(names(suggestMembers(symbols, "", [])).sort()).toEqual([
+      "李",
+      "🚀 Ann",
+    ]);
+  });
+
   it("inserts a handle that mentions the person, spaces and symbols dropped", () => {
     expect(mentionHandle("O'Neil Ray")).toBe("ONeilRay");
     const typed = insertMention("hey @o", 4, 6, mentionHandle("O'Neil Ray"));
