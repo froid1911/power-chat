@@ -193,7 +193,7 @@ It has the same bar on top as a file, and a thin line shows how far it goes whil
 - Links open in a new tab, and links to a place in the page (`#place`) work.
 - `localStorage`, `sessionStorage` and cookies are there, and last until it is stopped or loads itself anew. IndexedDB isn't there.
 - The page's own steps in the history stay in the page, so "back" closes the view with one press.
-- Frames from other sites in it stay empty, forms are sent nowhere, and it can't go to another address. Paths to other files lead nowhere, unless the page has a `<base>`.
+- Frames from other sites in it stay empty, forms are sent nowhere, and it can't go to another address. Paths to other files lead nowhere, unless the page has a `<base>` with an address on the internet.
 
 A Switchboard from before that has no place to run a page: the line says so, and there is no button.
 
