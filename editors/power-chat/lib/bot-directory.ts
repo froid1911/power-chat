@@ -387,6 +387,7 @@ export function onlyFor({ who, name, ownerName }: ServiceBot): string {
       : `You can't ask ${name} here.`;
 }
 
+const FIRST_WORD = /^\s*@([a-z0-9-]+)/i;
 /** The word that a message starts with, as the server reads it. */
 const wordAtStart = (text: string): string | null =>
   /^\s*@([a-z0-9-]+)(?=\s|$)/i.exec(text)?.[1].toLowerCase() ?? null;
@@ -478,7 +479,7 @@ export function serviceHint(
     };
   }
   const inside = new Set(
-    [...text.matchAll(/(?<=\s)@([a-z0-9-]+)(?=[\s.,!?;:]|$)/gi)].map((m) =>
+    [...text.matchAll(/(?<=^|\s)@([a-z0-9-]+)(?=[\s.,!?;:]|$)/gi)].map((m) =>
       m[1].toLowerCase(),
     ),
   );
@@ -486,11 +487,13 @@ export function serviceHint(
     ({ handle, mayAsk }) => mayAsk && handle !== null && inside.has(handle),
   );
   // It does get this one, too, as the line about reading along says.
-  return named && !readsAlongIn(named, channelId)
-    ? stays(
-        `${named.name} only gets messages that begin with @${named.handle}.`,
-      )
-    : null;
+  if (!named || readsAlongIn(named, channelId)) return null;
+  const { name, handle } = named;
+  return stays(
+    FIRST_WORD.exec(text)?.[1].toLowerCase() === handle
+      ? `${name} only gets this with a space after @${handle}.`
+      : `${name} only gets messages that begin with @${handle}.`,
+  );
 }
 
 /** Those that an @word at the start of a message could mean. */

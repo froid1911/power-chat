@@ -329,6 +329,14 @@ describe("what it says to whoever writes", () => {
     expect(await hint("please @fleet, fix it")).toBe(
       "The fleet only gets messages that begin with @fleet.",
     );
+    // The server takes the word only with a space or nothing after it.
+    for (const text of ["@fleet, fix it", " @Fleet: fix it", "@fleet?"])
+      expect(await hint(text)).toBe(
+        "The fleet only gets this with a space after @fleet.",
+      );
+    expect(await hint("@fleet-x, ask @fleet")).toBe(
+      "The fleet only gets messages that begin with @fleet.",
+    );
     expect(await hint("@fleet x", null, undefined, "plans")).toBe(
       "The fleet doesn't listen in this channel.",
     );
