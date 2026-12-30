@@ -146,6 +146,33 @@ it("takes a name after from: as it is written", async () => {
   expect(await from("bo")).toEqual(["Bob"]);
 });
 
+it("lists the newest buckets of the channels someone sees, however many others there are", async () => {
+  const { store, history, visible } = await setUp();
+  const bucket = (channel_id: string, sequence: number, day: string) => ({
+    document_id: `${channel_id}-${sequence}`,
+    server_id: "s1",
+    channel_id,
+    sequence,
+    capacity: 500,
+    message_count: 1,
+    sealed: true,
+    opened_at: `2026-12-${day}T10:00:00.000Z`,
+    sealed_at: null,
+  });
+  await store
+    .insertInto("buckets")
+    .values([
+      bucket("general", 0, "20"),
+      ...Array.from({ length: 160 }, (_, n) => bucket("secret", n, "21")),
+    ])
+    .execute();
+  const recent = async () =>
+    (await history.stats(request, { serverId: "s1" })).recentBuckets;
+  expect((await recent()).map(({ id }) => id)).toEqual(["general-0"]);
+  visible.clear();
+  expect(await recent()).toEqual([]);
+});
+
 it("explains the unread joins and newest search results with their indexes", async () => {
   const { db, store, messages, post, visible, history } = await setUp();
   const reads = await db.createNamespace<ReadsDB>(READS_NAMESPACE);

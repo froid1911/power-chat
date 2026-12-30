@@ -440,6 +440,9 @@ export class History {
             .selectFrom("buckets")
             .selectAll()
             .where("server_id", "=", args.serverId)
+            .where((eb) =>
+              ids.length ? eb("channel_id", "in", ids) : eb.or([]),
+            )
             .orderBy("opened_at", "desc")
             .orderBy("sequence", "desc")
             .limit(160)
