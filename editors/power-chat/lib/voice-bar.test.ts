@@ -105,3 +105,22 @@ it("shows the places to play a call only until it is over", () => {
   expect(names()).toContain("Speaker");
   expect(names()).not.toContain("Headset");
 });
+
+it("keeps the keyboard on the button that was pressed", () => {
+  const mute = names()[1];
+  press(mute);
+  expect(names()[1]).not.toBe(mute);
+  expect(buttons()).toContain(FakeElement.focused);
+  expect(FakeElement.focused?.textContent).toBe(names()[1]);
+  // One that is gone hands it to no other: the next key could end the call.
+  call.set({ camera: true });
+  press("Stop video");
+  call.set({ camera: false });
+  expect(FakeElement.focused).toBeNull();
+});
+
+it("leaves the keyboard alone after a click, so that Space talks", () => {
+  FakeElement.keyboard = false;
+  press(names()[1]);
+  expect(FakeElement.focused).toBeNull();
+});

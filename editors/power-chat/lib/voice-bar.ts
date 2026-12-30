@@ -15,9 +15,11 @@ let bar: HTMLElement | null = null;
 /** The places to play the call are on show. */
 let choosing = false;
 
-function button(label: string, css: string, onClick: () => void) {
+/** `name` stays the same when the label changes. */
+function button(name: string, label: string, css: string, onClick: () => void) {
   const element = document.createElement("button");
   element.type = "button";
+  element.dataset.button = name;
   element.textContent = label;
   element.style.cssText = `border:0;border-radius:999px;min-height:36px;padding:0 14px;font:600 13px system-ui,sans-serif;cursor:pointer;${css}`;
   element.addEventListener("click", onClick);
@@ -27,9 +29,10 @@ function button(label: string, css: string, onClick: () => void) {
 function render(): void {
   const { phase, target, canTalk, camera, screen, ...sound } = voice.get();
   const live = phase === "connected" || phase === "reconnecting";
-  bar?.remove();
+  const old = bar;
   bar = null;
   if (!live || !target || open.has(target.serverId)) {
+    old?.remove();
     choosing = false;
     return;
   }
@@ -44,6 +47,7 @@ function render(): void {
   bar.style.cssText =
     "position:fixed;z-index:2147483000;right:16px;bottom:calc(92px + env(safe-area-inset-bottom));max-width:calc(100vw - 32px);display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px;border-radius:26px;background:#1d1829;color:#f3eefc;box-shadow:0 8px 30px rgb(0 0 0 / .45);font:13px system-ui,sans-serif";
   const name = button(
+    "back",
     `${phase === "reconnecting" ? "Reconnecting…" : target.channelName} · ${target.serverName}`,
     "background:transparent;color:#3dd6c4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0",
     () => {
@@ -55,6 +59,7 @@ function render(): void {
   bar.append(name);
   if (canTalk) {
     const mic = button(
+      "mic",
       off ? "Unmute" : "Mute",
       off
         ? "background:#ff6b81;color:#2a0a10"
@@ -74,6 +79,7 @@ function render(): void {
   if (route && routes.length > 0) {
     const other = routes.find((r) => r.id !== route.id);
     const toggle = button(
+      "sound",
       route.name,
       `min-height:44px;${route.kind === "speaker" ? "background:#3dd6c4;color:#06231f" : plain}`,
       () => {
@@ -92,19 +98,27 @@ function render(): void {
           choosing = false;
           void voice.setRoute(r);
         };
-        bar.append(button(r.name, `min-height:44px;${plain}`, pick));
+        // Once picked it is gone, and the sound's own button is next.
+        bar.append(button("sound", r.name, `min-height:44px;${plain}`, pick));
       }
     }
   }
   if (camera) {
-    bar.append(button("Stop video", plain, () => void voice.setCamera(false)));
+    bar.append(
+      button("camera", "Stop video", plain, () => void voice.setCamera(false)),
+    );
   }
   if (screen) {
     bar.append(
-      button("Stop sharing", plain, () => void voice.setScreen(false)),
+      button(
+        "screen",
+        "Stop sharing",
+        plain,
+        () => void voice.setScreen(false),
+      ),
     );
   }
-  bar.append(button("Leave", plain, () => voice.leave()));
+  bar.append(button("leave", "Leave", plain, () => voice.leave()));
   for (const { kind, title, text, action } of warnings()) {
     const line = document.createElement("div");
     line.setAttribute("role", "status");
@@ -120,6 +134,7 @@ function render(): void {
     if (kind && action)
       line.append(
         button(
+          `retry-${kind}`,
           action,
           "display:block;width:100%;margin-top:8px;min-height:44px;background:white;color:black",
           () => voice.retry(kind),
@@ -135,6 +150,15 @@ function render(): void {
     bar.append(line);
   }
   document.body.append(bar);
+  // Whoever uses the keyboard stays where they are. After a click nothing has
+  // it, so that holding Space talks.
+  const at = old?.querySelector<HTMLElement>(":focus-visible")?.dataset.button;
+  if (at) {
+    bar
+      .querySelector<HTMLElement>(`[data-button="${at}"]`)
+      ?.focus({ preventScroll: true });
+  }
+  old?.remove();
 }
 
 /** What went wrong. That the microphone is off is said in the call only. */
