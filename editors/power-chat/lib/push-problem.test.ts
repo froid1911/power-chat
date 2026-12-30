@@ -572,6 +572,23 @@ describe("what is behind Connect's one sentence for its push worker", () => {
     expect(wordsBehind(failure, "unknown")).toBeNull();
   });
 
+  it("credits Connect with all of its own sentences", () => {
+    const own = [
+      ["permission", "Permission to show notifications wasn't given."],
+      ["worker", "The push worker didn't install."],
+      ["worker", "The push worker didn't start."],
+    ] as const;
+    for (const [kind, message] of own) {
+      const failure = { name: "Error", message };
+      expect(explainPushFailure(failure, CHROME, "default").kind).toBe(kind);
+      expect(wordsBehind(failure, kind)).toBe(`Connect said: ${message}`);
+    }
+    const refused = abort("Registration failed - permission denied");
+    expect(wordsBehind(refused, "permission")).toBe(
+      "The browser said: Registration failed - permission denied",
+    );
+  });
+
   it("is a site that may not keep data", async () => {
     const cause = named(
       "SecurityError",

@@ -334,6 +334,10 @@ export function arrivesWhen(env: PushEnv): string {
   }.`;
 }
 
+/** What Connect says itself when it switches them on, not the browser. */
+const CONNECT_SAYS =
+  /^(?:Permission to show notifications wasn't given|The push worker didn't|This Connect can't)/;
+
 /** The words behind an explanation, for whoever looks into it, and whose they are. */
 export function wordsBehind(
   { message, cause, offline }: PushFailure,
@@ -343,7 +347,7 @@ export function wordsBehind(
   if (offline || kind === "unknown") return null;
   if (kind === "server") return `Power Chat said: ${message}`;
   if (cause) return `The browser said: ${cause.message}`;
-  return `${kind === "no-worker" ? "Connect" : "The browser"} said: ${message}`;
+  return `${CONNECT_SAYS.test(message) ? "Connect" : "The browser"} said: ${message}`;
 }
 
 const has = ({ message, cause }: PushFailure, pattern: RegExp): boolean =>
