@@ -25,7 +25,7 @@ const { BotPage } = await import("./BotPage.js");
 const { BotProfile } = await import("./BotProfile.js");
 const { BotsWaiting, waitingAt } = await import("./BotsWaiting.js");
 const { BotWorkLine } = await import("./BotWorkLine.js");
-const { beforeOf } = await import("./BotTrial.js");
+const { beforeOf, BotTrial } = await import("./BotTrial.js");
 
 const draw = (what: ReactNode) => renderToStaticMarkup(what);
 const nothing = () => undefined;
@@ -249,6 +249,37 @@ it("can be stopped by those who may", () => {
   expect(line(true)).toContain("Ada is thinking");
   expect(line(true)).toContain('aria-label="Stop Ada"');
   expect(line(false)).not.toContain("<button");
+});
+
+describe("trying one on somebody's computer", () => {
+  const trial = (more: Partial<Bot>, provider = "LOCAL") =>
+    draw(
+      <BotTrial
+        me={{ ...page.me, id: "0x2" }}
+        api={page.api}
+        serverId="s1"
+        bot={bot({
+          examples: ["What did we decide?"],
+          ai: { ...AI, provider, computer: { id: "c1" } } as Bot["ai"],
+          ...more,
+        })}
+      />,
+    );
+  it("is open only to those it answers", () => {
+    const closed = trial({ askers: "PEOPLE", askerIds: ["0x3"] });
+    expect(closed).toContain("It answers only people Tom chose.");
+    expect(closed).toContain("disabled");
+    expect(closed).not.toContain("What did we decide?");
+    const listed = trial({ askers: "PEOPLE", askerIds: ["0x2"] });
+    expect(listed).toContain("What did we decide?");
+    expect(trial({ askers: "EVERYONE" })).toContain("What did we decide?");
+  });
+  it("is its owner's alone where the plan or the owner says so", () => {
+    const only = "It answers only Tom.";
+    expect(trial({ askers: "OWNER" })).toContain(only);
+    const listed = { askers: "PEOPLE", askerIds: ["0x2"] } as const;
+    expect(trial({ ...listed, askerIds: ["0x2"] }, "CHATGPT")).toContain(only);
+  });
 });
 
 it("shows on a question that it has to wait", () => {

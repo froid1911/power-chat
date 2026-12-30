@@ -56,7 +56,9 @@ export function BotTrial({
   const isClosed =
     !!bot.ai?.computer &&
     bot.owner !== me.id &&
-    (bot.ai.provider === "CHATGPT" || bot.askers === "OWNER");
+    (bot.ai.provider === "CHATGPT" ||
+      bot.askers === "OWNER" ||
+      (bot.askers === "PEOPLE" && !bot.askerIds.includes(me.id)));
   const ready = bot.ai !== null && bot.model !== null && !isClosed;
   // A source leads out of the settings, where something may not be saved yet.
   const leave = useLeave();
@@ -136,7 +138,9 @@ export function BotTrial({
           <div className="text-[13.5px] text-[var(--pc-text-2)]">
             <p className="mb-3">
               {isClosed
-                ? `It answers only ${bot.ownerName}.`
+                ? bot.askers === "PEOPLE" && bot.ai?.provider !== "CHATGPT"
+                  ? `It answers only people ${bot.ownerName} chose.`
+                  : `It answers only ${bot.ownerName}.`
                 : !ready
                   ? "It has no AI yet. Choose one, and you can try it here."
                   : `It reads what you may read and answers here, not in the chat.${bot.ai?.computer ? "" : " It costs what an answer costs."}`}
