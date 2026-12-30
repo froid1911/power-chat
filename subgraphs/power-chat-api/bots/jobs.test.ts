@@ -895,6 +895,40 @@ describe("a job that a bot proposes", () => {
     ).toBe("That time is over. Ask for it again.");
   });
 
+  it("takes no piece of a number for what they said", async () => {
+    const all = await setUp();
+    const at = (time: string) =>
+      proposes({
+        title: "The invoices",
+        task: "Remind us of the invoices",
+        when: { kind: "ONCE", inDays: 1, time },
+        saidWhen: ["tomorrow", time],
+      });
+    all.world.think = at("6:00");
+    await all.ask("general-id", "cleo", "@Fred the invoices tomorrow at 16:00");
+    expect(all.contents().at(-1)).toMatch(/They didn't write these words/);
+    all.world.think = at("1:30");
+    await all.ask("general-id", "cleo", "@Fred the invoices tomorrow, 11:30!");
+    expect(all.contents().at(-1)).toMatch(/They didn't write these words/);
+    expect(await all.list()).toEqual([]);
+    // The same time, written a little shorter.
+    all.world.think = at("9:00");
+    await all.ask("general-id", "cleo", "@Fred the invoices tomorrow at 09:00");
+    expect(await all.list()).toHaveLength(1);
+  });
+
+  it("takes words from the middle of a sentence without blanks", async () => {
+    const all = await setUp();
+    all.world.think = proposes({
+      title: "The invoices",
+      task: "Remind us of the invoices",
+      when: { kind: "ONCE", inDays: 1, time: "9:00" },
+      saidWhen: ["明天早上9点"],
+    });
+    await all.ask("general-id", "cleo", "@Fred 请在明天早上9点提醒我们发票");
+    expect(await all.list()).toHaveLength(1);
+  });
+
   it("refuses a time that nobody said", async () => {
     const all = await setUp();
     all.world.think = proposes(FRIDAYS);

@@ -219,8 +219,15 @@ export class JobTool {
       .filter((one): one is string => typeof one === "string")
       .filter((one) => plain(one));
     const said = this.deps.said().map(plain);
-    const isSaid = (words: string) =>
-      said.some((text) => text.includes(plain(words)));
+    // 6:00 isn't said in 16:00, but 9:00 is in 09:00. Only numbers have such
+    // edges: some languages write no blanks between words.
+    const isSaid = (words: string) => {
+      const whole = new RegExp(
+        String.raw`(?<![1-9](?=\p{N}))${plain(words)}(?!(?<=\p{N})\p{N})`,
+        "u",
+      );
+      return said.some((text) => whole.test(text));
+    };
     if (list.length === 0 || !list.every(isSaid)) {
       throw new Error(
         "They didn't write these words. Copy how they said when it should be, word by word. If they named no day or no time, ask for it and propose nothing",
