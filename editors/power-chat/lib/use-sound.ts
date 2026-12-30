@@ -68,8 +68,8 @@ export function playRoomSound(name: RoomSoundName): void {
   if (context && ready && soundSettings.get().rooms) playSound(context, name);
 }
 
-/** Longer than any call rings. */
-const RING_SECONDS = 60;
+/** As long as the server lets any call ring: `MAX_RING_MS` in its calls.ts. */
+const RING_SECONDS = 75;
 /** Until the other tabs have heard from the server that a call was taken. */
 const HEARD_MS = 2_000;
 /** What a phone does with each round of the ringing: on and off, in ms. */

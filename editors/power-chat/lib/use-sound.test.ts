@@ -10,6 +10,8 @@ class Audio extends EventTarget {
   currentTime = 0;
   destination = {};
   tones = 0;
+  /** When the last of them starts, in seconds. */
+  last = 0;
   constructor() {
     super();
     Audio.all.push(this);
@@ -27,7 +29,8 @@ class Audio extends EventTarget {
       exponentialRampToValueAtTime: vi.fn(),
     };
     const connect = (to: unknown) => to;
-    return { type: "", frequency, connect, start: vi.fn(), stop: vi.fn() };
+    const start = (at: number) => (this.last = Math.max(this.last, at));
+    return { type: "", frequency, connect, start, stop: vi.fn() };
   };
   createGain = () => ({
     gain: {
@@ -144,4 +147,15 @@ it("rings in one tab, and in no other for a call that was just taken there", asy
   there.ring();
   await wait(100);
   expect(second.tones).toBeGreaterThan(0);
+});
+
+it("rings and calls for as long as the server lets a call ring", async () => {
+  const { ring, playUntil } = await load();
+  const [audio] = Audio.all;
+  ring();
+  // 75 seconds, with a pause between two rounds.
+  expect(audio.last).toBeGreaterThan(72);
+  audio.last = 0;
+  playUntil("calling");
+  expect(audio.last).toBeGreaterThan(71);
 });
