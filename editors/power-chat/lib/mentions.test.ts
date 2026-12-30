@@ -46,13 +46,17 @@ describe("@mention autocomplete", () => {
   });
 
   it("offers nobody whom no @word can mean", () => {
-    const symbols = ["🚀🚀", "...", "🚀 Ann", "李"].map((name) => ({
-      ...{ id: name, name },
-    }));
-    expect(names(suggestMembers(symbols, "", [])).sort()).toEqual([
-      "李",
-      "🚀 Ann",
-    ]);
+    const all = ["🚀🚀", "...", "李", "_", "x.", "🚀 Ann", "李娜"];
+    const offered = suggestMembers(
+      all.map((name) => ({ id: name, name })),
+      "",
+      [],
+    );
+    expect(names(offered).sort()).toEqual(["李娜", "🚀 Ann"]);
+    for (const name of all)
+      expect(mentions(`@${mentionHandle(name)} `, name), name).toBe(
+        names(offered).includes(name),
+      );
   });
 
   it("inserts a handle that mentions the person, spaces and symbols dropped", () => {

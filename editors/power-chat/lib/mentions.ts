@@ -37,8 +37,8 @@ export function suggestMembers<T extends { id: string; name: string }>(
   const recency = new Map(recentAuthors.map((id, i) => [id, i]));
   const scored: Array<{ member: T; score: number }> = [];
   for (const member of members) {
-    // No @word can mean a name of only symbols or emoji.
-    if (!handleKey(member.name)) continue;
+    // No @word can mean a name of which less than two letters are left.
+    if (handleKey(member.name).length < 2) continue;
     const name = member.name.toLowerCase();
     const handle = mentionHandle(name);
     const score =
