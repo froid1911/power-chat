@@ -1051,6 +1051,52 @@ describe("links, pictures and text boxes", () => {
     ]);
   });
 
+  it("shows every picture of a group, each in its own size", async () => {
+    const pic = (id: string, cx: number, cy: number, more = "") =>
+      `<pic:pic><pic:nvPicPr><pic:cNvPr id="2" name="p" ${more}/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${id}"/></pic:blipFill><pic:spPr><a:xfrm><a:ext cx="${cx}" cy="${cy}"/></a:xfrm></pic:spPr></pic:pic>`;
+    const frame = (size: number, inside: number) =>
+      `<a:xfrm><a:ext cx="${size}" cy="${size}"/><a:chExt cx="${inside}" cy="${inside}"/></a:xfrm>`;
+    const shape = (id: string) =>
+      `<v:shape><v:imagedata r:id="${id}"/></v:shape>`;
+    const layout = await layoutOf({
+      body: [
+        `<w:p><w:r><w:drawing><wp:inline><wp:extent cx="1905000" cy="1905000"/><wp:docPr id="1" name="g" descr="Two boats"/><a:graphic><a:graphicData><wpg:wgp><wpg:grpSpPr>${frame(1905000, 3810000)}</wpg:grpSpPr>` +
+          pic("rA", 1905000, 952500) +
+          `<wpg:grpSp><wpg:grpSpPr>${frame(952500, 1905000)}</wpg:grpSpPr>${pic("rB", 1905000, 1905000, 'descr="Red boat"')}</wpg:grpSp>` +
+          pic("rEmf", 190500, 190500) +
+          `</wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`,
+        `<w:p><w:r><w:pict><v:group>${shape("rA")}${shape("rB")}</v:group></w:pict></w:r></w:p>`,
+      ],
+      rels: `
+        <Relationship Id="rA" Type="image" Target="media/a.png"/>
+        <Relationship Id="rB" Type="image" Target="media/b.png"/>
+        <Relationship Id="rEmf" Type="image" Target="media/c.emf"/>`,
+      parts: {
+        "word/media/a.png": new Uint8Array([1]),
+        "word/media/b.png": new Uint8Array([2]),
+      },
+    });
+    const shown = paragraphs(layout).map(({ inlines }) =>
+      inlines.map(
+        (each) =>
+          each.kind === "PICTURE" && [
+            ...[each.picture, each.widthPx, each.heightPx, each.alt],
+          ],
+      ),
+    );
+    expect(shown).toEqual([
+      [
+        ["word/media/a.png", 100, 50, "Two boats"],
+        ["word/media/b.png", 50, 50, "Red boat"],
+        ["", 10, 10, ""],
+      ],
+      [
+        ["word/media/a.png", null, null, ""],
+        ["word/media/b.png", null, null, ""],
+      ],
+    ]);
+  });
+
   it("uses title for alt and all picture extensions' MIME types", async () => {
     const files: Record<string, Uint8Array> = {};
     const rels: string[] = [];

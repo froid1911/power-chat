@@ -16,7 +16,9 @@ import {
 import { safeLink } from "./links.js";
 import { Unreadable } from "./unreadable.js";
 import {
+  childNamed,
   childrenNamed,
+  elementsOf,
   firstNamed,
   parseXml,
   targetsOf,
@@ -844,11 +846,11 @@ function imageType(path: string): string | null {
   return IMAGE_TYPES[base.slice(dot + 1).toLowerCase()] ?? null;
 }
 
-function emuToPx(value: string | undefined): number | null {
+function emuToPx(value: string | undefined, scale = 1): number | null {
   const emu = parseNumber(value);
   return emu === null || emu <= 0
     ? null
-    : clamp(Math.round(emu / 9525), 1, 4000);
+    : clamp(Math.round((emu * scale) / 9525), 1, 4000);
 }
 
 function findFirst(
@@ -863,6 +865,20 @@ function findFirst(
     if (found) return found;
   }
   return null;
+}
+
+function findAll(
+  parent: XmlElement,
+  name: string,
+  skip: ReadonlySet<string>,
+): XmlElement[] {
+  return elementsOf(parent).flatMap((child) =>
+    skip.has(child.name)
+      ? []
+      : child.name === name
+        ? [child]
+        : findAll(child, name, skip),
+  );
 }
 
 function altText(docPr: XmlElement | null): string {
@@ -1199,6 +1215,41 @@ function readFormula(
   }
 }
 
+type DrawnPicture = {
+  blip: XmlElement;
+  /** What has its size and description. */
+  holder: XmlElement | null;
+  /** How much larger or smaller the groups around it draw it. */
+  across: number;
+  down: number;
+};
+
+function picturesIn(
+  parent: XmlElement,
+  skip: ReadonlySet<string>,
+  around: Omit<DrawnPicture, "blip"> = { holder: null, across: 1, down: 1 },
+): DrawnPicture[] {
+  const [group] = childrenNamed(parent, "grpSpPr");
+  const frame = childNamed(group, "xfrm");
+  const scale = (side: "cx" | "cy") => {
+    const outside = parseNumber(childNamed(frame, "ext")?.attributes[side]);
+    const inside = parseNumber(childNamed(frame, "chExt")?.attributes[side]);
+    return outside && inside ? outside / inside : 1;
+  };
+  const here = {
+    holder: ["pic", "wsp"].includes(parent.name) ? parent : around.holder,
+    across: around.across * scale("cx"),
+    down: around.down * scale("cy"),
+  };
+  return elementsOf(parent).flatMap((child) =>
+    skip.has(child.name)
+      ? []
+      : child.name === "blip"
+        ? [{ blip: child, ...here }]
+        : picturesIn(child, skip, here),
+  );
+}
+
 function readDrawing(
   drawing: XmlElement,
   prompt: boolean,
@@ -1207,25 +1258,42 @@ function readDrawing(
   push: (inline: DocxInline) => void,
 ): void {
   const skip = new Set(["Fallback", "del", "moveFrom", "txbxContent"]);
-  const blip = findFirst(drawing, "blip", skip);
-  const id =
-    attrValue(blip ?? drawing, "embed") ?? attrValue(blip ?? drawing, "link");
-  const key = pictureKeyForRel(id, run);
-  // One from elsewhere, or in a format that only Windows draws, says that it is there.
-  const other = OTHERS.find(
-    ([name]) => !blip && findFirst(drawing, name, skip),
-  );
-  if (key !== null || run.rels.has(id ?? "") || other) {
-    const extent = findFirst(drawing, "extent", skip);
-    const docPr = findFirst(drawing, "docPr", skip);
+  const pictures = picturesIn(drawing, skip);
+  const extent = findFirst(drawing, "extent", skip);
+  const about = altText(findFirst(drawing, "docPr", skip));
+  const add = (
+    key: string | null,
+    size: XmlElement | null,
+    alt: string,
+    { across, down } = { across: 1, down: 1 },
+  ) =>
     push({
       kind: "PICTURE",
       picture: key ?? "",
-      widthPx: emuToPx(extent ? attrValue(extent, "cx") : undefined),
-      heightPx: emuToPx(extent ? attrValue(extent, "cy") : undefined),
-      alt: [other?.[1], altText(docPr)].filter(Boolean).join(": "),
+      widthPx: emuToPx(size?.attributes.cx, across),
+      heightPx: emuToPx(size?.attributes.cy, down),
+      alt,
     });
+  for (const [index, picture] of pictures.entries()) {
+    const { blip, holder } = picture;
+    const id = attrValue(blip, "embed") ?? attrValue(blip, "link");
+    const key = pictureKeyForRel(id, run);
+    // One from elsewhere, or in a format that only Windows draws, says that it is there.
+    if (key === null && !run.rels.has(id ?? "")) continue;
+    if (pictures.length === 1) {
+      add(key, extent, about);
+      continue;
+    }
+    // The size and the words of the drawing are those of the whole group.
+    const frame = childNamed(childNamed(holder, "spPr"), "xfrm");
+    const own = altText(holder && findFirst(holder, "cNvPr", skip));
+    const alt = own || (index === 0 ? about : "");
+    add(key, childNamed(frame, "ext"), alt, picture);
   }
+  const other = OTHERS.find(
+    ([name]) => pictures.length === 0 && findFirst(drawing, name, skip),
+  );
+  if (other) add(null, extent, [other[1], about].filter(Boolean).join(": "));
   collectTextBoxes(drawing, prompt, run, boxes);
 }
 
@@ -1236,14 +1304,11 @@ function readPict(
   boxes: DocxBlock[][],
   push: (inline: DocxInline) => void,
 ): void {
-  const imageData = findFirst(
-    pict,
-    "imagedata",
-    new Set(["Fallback", "del", "moveFrom", "txbxContent"]),
-  );
-  const id = attrValue(imageData ?? pict, "id");
-  const key = pictureKeyForRel(id, run);
-  if (key !== null || run.rels.has(id ?? "")) {
+  const skip = new Set(["Fallback", "del", "moveFrom", "txbxContent"]);
+  for (const imageData of findAll(pict, "imagedata", skip)) {
+    const id = attrValue(imageData, "id");
+    const key = pictureKeyForRel(id, run);
+    if (key === null && !run.rels.has(id ?? "")) continue;
     push({
       kind: "PICTURE",
       picture: key ?? "",
