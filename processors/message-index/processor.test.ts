@@ -36,8 +36,18 @@ async function createProcessor() {
   const processor = new MessageIndex(namespace, {}, store, driveId);
   const archived = new Set(["bucket-1", "talk-1"]);
   processor.isArchived = (id) => Promise.resolve(archived.has(id));
+  // As the server's relationships say it: which drives hold a document.
+  const holders = new Map([["server-1", ["drive-1"]]]);
+  const gone = new Set<string>();
+  processor.holdersOf = (id) =>
+    Promise.resolve(
+      (holders.get(id) ?? []).map((drive) => ({
+        id: drive,
+        isLive: !gone.has(drive),
+      })),
+    );
   await processor.initAndUpgrade();
-  return { processor, store, archived };
+  return { processor, store, archived, holders, gone };
 }
 
 // Created before any test's actions: operationsWithContext orders operations
@@ -486,6 +496,139 @@ describe("MessageIndex", () => {
     expect(await store.selectFrom("servers").selectAll().execute()).toEqual([]);
   });
 
+  describe("the drive a chat is in", () => {
+    const onDrive = (
+      documentId: string,
+      type: string,
+      input: object,
+      scope: "global" | "document" = "document",
+    ) =>
+      testOperation({
+        documentId,
+        documentType: DRIVE_TYPE,
+        type,
+        scope,
+        input,
+      });
+    const lists = (drive: string, id = "server-1") =>
+      onDrive(
+        drive,
+        "ADD_FILE",
+        { id, name: "HQ", documentType: "powerchat/chat-server" },
+        "global",
+      );
+    const relates = (drive: string, type = "ADD_RELATIONSHIP") =>
+      onDrive(drive, type, {
+        sourceId: drive,
+        targetId: "server-1",
+        relationshipType: "child",
+      });
+    const goes = (drive: string) =>
+      onDrive(drive, "DELETE_DOCUMENT", { documentId: drive });
+
+    async function chat() {
+      const made = await createProcessor();
+      const deleted: string[] = [];
+      made.processor.deleteDocument = (id) => {
+        deleted.push(id);
+        return Promise.resolve();
+      };
+      await made.processor.onOperations(
+        operationsWithContext(bucket(post("m1"))),
+      );
+      const drives = async () =>
+        (await made.store.selectFrom("servers").selectAll().execute()).map(
+          (row) => `${row.document_id} in ${row.drive_id}`,
+        );
+      const messages = async () =>
+        (await made.store.selectFrom("messages").selectAll().execute()).length;
+      return { ...made, deleted, drives, messages };
+    }
+
+    it("is the one that holds it, whoever else lists it", async () => {
+      const { processor, deleted, drives, messages } = await chat();
+      await processor.onOperations([lists("drive-1"), lists("other")]);
+      expect(await drives()).toEqual(["server-1 in drive-1"]);
+      await processor.onOperations([goes("other")]);
+      expect(deleted).toEqual([]);
+      expect(await messages()).toBe(1);
+      await processor.onOperations([goes("drive-1")]);
+      expect(deleted).toEqual(["bucket-1", "server-1"]);
+      expect(await messages()).toBe(0);
+    });
+
+    it("is no other one, also when that lists it first or alone", async () => {
+      const { processor, deleted, drives } = await chat();
+      await processor.onOperations([lists("other"), goes("other")]);
+      expect(await drives()).toEqual([]);
+      await processor.onOperations([lists("other"), lists("drive-1")]);
+      expect(await drives()).toEqual(["server-1 in drive-1"]);
+      expect(deleted).toEqual([]);
+    });
+
+    it("is put right after an older version believed a list", async () => {
+      const { processor, store, deleted, drives, messages } = await chat();
+      const believe = () =>
+        store
+          .insertInto("servers")
+          .values({ document_id: "server-1", drive_id: "other" })
+          .execute();
+      await believe();
+      await processor.initAndUpgrade();
+      expect(await drives()).toEqual(["server-1 in drive-1"]);
+      // Or the other drive goes before anything looked.
+      await store.deleteFrom("servers").execute();
+      await believe();
+      await processor.onOperations([goes("other")]);
+      expect(await drives()).toEqual(["server-1 in drive-1"]);
+      expect(deleted).toEqual([]);
+      expect(await messages()).toBe(1);
+    });
+
+    it("is known once the relationship comes after the list", async () => {
+      const { processor, holders, deleted, drives } = await chat();
+      holders.clear();
+      await processor.onOperations([lists("other"), lists("drive-1")]);
+      holders.set("server-1", ["drive-1"]);
+      await processor.onOperations([relates("drive-1")]);
+      expect(await drives()).toEqual(["server-1 in drive-1"]);
+      await processor.onOperations([goes("drive-1")]);
+      expect(deleted).toEqual(["bucket-1", "server-1"]);
+    });
+
+    it("follows a chat that is moved, whatever comes first", async () => {
+      for (const listsFirst of [true, false]) {
+        const { processor, holders, deleted, drives } = await chat();
+        await processor.onOperations([lists("drive-1")]);
+        if (listsFirst) await processor.onOperations([lists("drive-2")]);
+        holders.set("server-1", ["drive-2"]);
+        await processor.onOperations([
+          relates("drive-1", "REMOVE_RELATIONSHIP"),
+          relates("drive-2"),
+        ]);
+        expect(await drives()).toEqual(["server-1 in drive-2"]);
+        await processor.onOperations([goes("drive-1")]);
+        expect(deleted).toEqual([]);
+        await processor.onOperations([goes("drive-2")]);
+        expect(deleted).toEqual(["bucket-1", "server-1"]);
+        if (listsFirst) await db.destroy();
+      }
+    });
+
+    it("may be one of two, and the last of them takes it along", async () => {
+      const { processor, holders, gone, deleted, drives } = await chat();
+      holders.set("server-1", ["drive-1", "drive-2"]);
+      await processor.onOperations([lists("drive-1"), lists("drive-2")]);
+      gone.add("drive-1");
+      await processor.onOperations([goes("drive-1")]);
+      expect(await drives()).toEqual(["server-1 in drive-2"]);
+      expect(deleted).toEqual([]);
+      gone.add("drive-2");
+      await processor.onOperations([goes("drive-2")]);
+      expect(deleted).toEqual(["bucket-1", "server-1"]);
+    });
+  });
+
   it("deletes a deleted chat server's buckets, ignoring ones already gone", async () => {
     const { processor, store } = await createProcessor();
     const deleted: string[] = [];
@@ -607,7 +750,12 @@ describe("documents that aren't the archive's", () => {
 
 describe("message index restarts", () => {
   async function setup() {
-    const { store, processor: old, archived } = await createProcessor();
+    const {
+      store,
+      processor: old,
+      archived,
+      holders,
+    } = await createProcessor();
     const log = operationsWithContext(
       bucket(post("m1"), post("m2"), post("m3")),
       ["global"],
@@ -640,6 +788,11 @@ describe("message index restarts", () => {
           : {
               hasRelationship: async (_drive: string, id: string) =>
                 archived.has(id),
+              getIncoming: async (id: string) => ({
+                results: (holders.get(id) ?? []).map((sourceId) => ({
+                  sourceId,
+                })),
+              }),
             },
     } as unknown as IProcessorHostModule;
     const cursors = new Map<string, number>();
@@ -876,6 +1029,25 @@ describe("message index restarts", () => {
     await restored.recovery;
     expect(await messages()).toEqual([{ message_id: "m1" }]);
     expect(log).toHaveLength(4);
+  });
+
+  it("keeps a chat's messages on a start after a drive that only listed it is gone", async () => {
+    const { start, store, view, messages } = await setup();
+    const first = await start("2");
+    await first.recovery;
+    await first.onDisconnect();
+    await store
+      .insertInto("servers")
+      .values({ document_id: "server-1", drive_id: "other" })
+      .execute();
+    view.exists = async (ids) => ids.map((id) => id !== "other");
+    await (
+      await start("3")
+    ).recovery;
+    expect(await messages()).toEqual([{ message_id: "m1" }]);
+    expect(await store.selectFrom("servers").selectAll().execute()).toEqual([
+      { document_id: "server-1", drive_id: "drive-1" },
+    ]);
   });
 
   it("commits rows and index_progress in one transaction during recovery", async () => {

@@ -79,6 +79,11 @@ export type DeleteDocument = (documentId: string) => Promise<unknown>;
 /** Whether a document is in the archive drive; set by the factory. */
 export type IsArchived = (documentId: string) => Promise<boolean>;
 
+/** What holds a document as its child, deleted drives too; set by the factory. */
+export type HoldersOf = (
+  documentId: string,
+) => Promise<Array<{ id: string; isLive: boolean }>>;
+
 const INSERT_CHUNK = 400;
 
 const shown = (id: string): string =>
@@ -106,6 +111,7 @@ const cleanName = (name: string | null | undefined): string | null =>
 export class MessageIndex extends RelationalDbProcessor<DB> {
   deleteDocument?: DeleteDocument;
   isArchived?: IsArchived;
+  holdersOf?: HoldersOf;
   private readonly bucketKeys = new Map<string, BucketKey>();
 
   constructor(
@@ -217,6 +223,46 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
       if (await this.isArchived(document_id)) await this.trust(document_id);
     }
   }
+
+  /**
+   * Notes which drive a chat server is in. Anyone may list any id in a drive
+   * of their own, so `claimant`, which lists it, counts only if it holds it,
+   * or while nothing does: the list may arrive before the relationship.
+   */
+  private async place(serverId: string, claimant?: string): Promise<void> {
+    const db = this.relationalDb;
+    const row = await db
+      .selectFrom("servers")
+      .select("drive_id")
+      .where("document_id", "=", serverId)
+      .executeTakeFirst();
+    if (!row && !claimant) return;
+    const live = ((await this.holdersOf?.(serverId)) ?? [])
+      .filter((holder) => holder.isLive)
+      .map((holder) => holder.id);
+    if (row && live.includes(row.drive_id)) return;
+    const isHeld = claimant !== undefined && live.includes(claimant);
+    const driveId =
+      isHeld || (!row && live.length === 0) ? claimant : row && live[0];
+    if (!driveId) return;
+    await db
+      .insertInto("servers")
+      .values({ document_id: serverId, drive_id: driveId })
+      .onConflict((oc) =>
+        oc.column("document_id").doUpdateSet({ drive_id: driveId }),
+      )
+      .execute();
+  }
+
+  /** Puts right what an older version noted, which believed every list. */
+  protected async placeServers(): Promise<void> {
+    const servers = await this.relationalDb
+      .selectFrom("servers")
+      .select("document_id")
+      .execute();
+    for (const server of servers) await this.place(server.document_id);
+  }
+
   private pendingPosts: MessageRow[] = [];
   private pendingReactions: Array<Insertable<ReactionsTable>> = [];
 
@@ -297,6 +343,7 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
             this.archiveId,
           );
           writer.isArchived = this.isArchived;
+          writer.holdersOf = this.holdersOf;
           if (!single) {
             await writer.index(operations);
           } else {
@@ -366,6 +413,15 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
         continue;
       }
 
+      if (
+        (type === "ADD_RELATIONSHIP" || type === "REMOVE_RELATIONSHIP") &&
+        !operation.error
+      ) {
+        const { targetId } = operation.action.input as { targetId?: string };
+        if (targetId) await this.place(targetId);
+        continue;
+      }
+
       // A rejected operation changed nothing, so it indexes nothing.
       if (context.scope !== "global" || operation.error) continue;
 
@@ -374,15 +430,7 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
           const file = operation.action.input as AddFileInput;
           if (file.documentType === SERVER_TYPE) {
             await this.flush();
-            await this.relationalDb
-              .insertInto("servers")
-              .values({ document_id: file.id, drive_id: context.documentId })
-              .onConflict((oc) =>
-                oc
-                  .column("document_id")
-                  .doUpdateSet({ drive_id: context.documentId }),
-              )
-              .execute();
+            await this.place(file.id, context.documentId);
           }
         }
         continue;
@@ -712,15 +760,31 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
     }
   }
 
-  /** Deletes the chat servers of a deleted drive, with their history. */
+  /** Deletes the chat servers that only a deleted drive held, with their history. */
   private async removeDrive(driveId: string): Promise<void> {
     const servers = await this.relationalDb
       .selectFrom("servers")
       .select("document_id")
       .where("drive_id", "=", driveId)
       .execute();
-    for (const server of servers)
-      await this.removeServer(server.document_id, true);
+    for (const { document_id: serverId } of servers) {
+      const holders = (await this.holdersOf?.(serverId)) ?? [];
+      const other = holders.find(({ id, isLive }) => isLive && id !== driveId);
+      if (other) {
+        await this.relationalDb
+          .updateTable("servers")
+          .set({ drive_id: other.id })
+          .where("document_id", "=", serverId)
+          .execute();
+      } else if (holders.some(({ id }) => id === driveId)) {
+        await this.removeServer(serverId, true);
+      } else {
+        await this.relationalDb
+          .deleteFrom("servers")
+          .where("document_id", "=", serverId)
+          .execute();
+      }
+    }
     await this.forgetRows(driveId);
   }
 
@@ -777,5 +841,6 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
   override async initAndUpgrade(): Promise<void> {
     await up(this.relationalDb);
     await this.verify();
+    await this.placeServers();
   }
 }

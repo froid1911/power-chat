@@ -259,6 +259,7 @@ export class RecoveringMessageIndex extends MessageIndex {
   private async cleanUp() {
     if (!(await this.viewCaughtUp())) return;
     const db = this.relationalDb;
+    await this.enqueue(() => this.placeServers());
     const servers = await db.selectFrom("servers").selectAll().execute();
     const buckets = await db
       .selectFrom("buckets")
@@ -281,11 +282,12 @@ export class RecoveringMessageIndex extends MessageIndex {
         ...tracked.map((row) => row.document_id),
       ]),
     ]);
-    const orphaned = new Set(
-      servers
-        .filter((row) => missing.has(row.drive_id))
-        .map((row) => row.document_id),
-    );
+    const orphaned = new Set<string>();
+    for (const { document_id: serverId, drive_id: driveId } of servers) {
+      if (!missing.has(driveId)) continue;
+      const holders = (await this.holdersOf?.(serverId)) ?? [];
+      if (holders.some(({ id }) => id === driveId)) orphaned.add(serverId);
+    }
     for (const serverId of orphaned) missing.add(serverId);
     for (const bucket of buckets) {
       if (bucket.verified && missing.has(bucket.server_id))

@@ -53,9 +53,26 @@ export const messageIndexFactoryBuilder: ProcessorFactoryBuilder =
         targetId: string,
         types?: string[],
       ): Promise<boolean>;
+      getIncoming(
+        targetId: string,
+        types: string[],
+        paging: { cursor: string; limit: number },
+      ): Promise<{ results: Array<{ sourceId: string }> }>;
     }>("document-indexer");
+    const view = module.getReadModel<{
+      exists(ids: string[], mode: "LiveOnly"): Promise<boolean[]>;
+    }>("document-view");
     processor.isArchived = (documentId) =>
       relations.hasRelationship(driveHeader.id, documentId, ["child"]);
+    processor.holdersOf = async (documentId) => {
+      const { results } = await relations.getIncoming(documentId, ["child"], {
+        cursor: "",
+        limit: 500,
+      });
+      const ids = results.map((edge) => edge.sourceId);
+      const live = await view.exists(ids, "LiveOnly");
+      return ids.map((id, i) => ({ id, isLive: live[i] }));
+    };
     // In Switchboard (it has an HTTP scope; Connect hasn't), let the API
     // serve message files, and write the text of recorded meetings.
     if (module.http) {
