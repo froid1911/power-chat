@@ -4,7 +4,7 @@ vi.mock("@powerhousedao/reactor-browser", () => ({
   resolveUrlPathname: (path: string) => `/${path}`,
 }));
 
-import { isShown, putUp, takeDown } from "./notices.js";
+import { askTidily, isShown, putUp, takeDown } from "./notices.js";
 
 class Shown extends EventTarget {
   static permission = "granted";
@@ -82,6 +82,22 @@ it("leads back to its own tab, and goes with the page", async () => {
   expect(onOpen).toHaveBeenCalledTimes(1);
   expect(up()).toEqual(["two"]);
   win.dispatchEvent(new Event("pagehide"));
+  expect(up()).toEqual([]);
+});
+
+it("takes its own down also where the push workers can't be asked", async () => {
+  vi.stubGlobal("navigator", {
+    serviceWorker: { getRegistrations: () => Promise.reject(new Error("no")) },
+  });
+  await put("one");
+  await put("two", "s1:c2");
+  expect(await isShown("s1:c1")).toBe(true);
+  await takeDown("s1:c1");
+  expect(up()).toEqual(["two"]);
+  await askTidily(
+    () => Promise.resolve(null),
+    (_, tag) => tag === "s1:c2",
+  );
   expect(up()).toEqual([]);
 });
 

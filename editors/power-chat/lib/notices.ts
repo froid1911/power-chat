@@ -84,7 +84,8 @@ export async function putUp(notice: {
 
 const shown = async (): Promise<Notice[]> => [
   ...own.values(),
-  ...(await fromWorkers()),
+  // Where the workers can't be asked, the page still knows its own.
+  ...(await fromWorkers().catch(() => [])),
 ];
 
 async function fromWorkers(): Promise<Notice[]> {
@@ -103,13 +104,13 @@ async function fromWorkers(): Promise<Notice[]> {
 
 /** Whether a notification with this tag is on the screen. */
 export async function isShown(tag: string): Promise<boolean> {
-  const notices = await shown().catch(() => []);
+  const notices = await shown();
   return notices.some((notice) => notice.tag === tag);
 }
 
 /** Takes down the notifications with this tag. */
 export async function takeDown(tag: string): Promise<void> {
-  const notices = await shown().catch(() => []);
+  const notices = await shown();
   for (const notice of notices) if (notice.tag === tag) notice.close();
 }
 
