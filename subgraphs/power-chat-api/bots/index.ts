@@ -930,6 +930,22 @@ export class Bots {
     await this.deps.changeGroup(groupId, id, { is: "leave", id });
   }
 
+  /** Takes it out of its groups; false when one couldn't be changed now. */
+  private async leftGroups(
+    db: IRelationalDb<BotsDB>,
+    botId: string,
+  ): Promise<boolean> {
+    try {
+      for (const { channel_id: id } of await channelsOf(db, [botId])) {
+        await this.outOfGroup(botId, id);
+      }
+      return true;
+    } catch (error) {
+      this.deps.warn(`a bot couldn't leave a group: ${reasonOf(error)}`);
+      return false;
+    }
+  }
+
   /**
    * Someone is out of a group. If it is a bot, it reads nothing there from
    * here on; if a person, the bots that they run go with them.
@@ -1459,8 +1475,10 @@ export class Bots {
       for (const serverId of await serversWithBots(db)) {
         if (!(await this.deps.isGone(serverId))) continue;
         for (const { id } of await botsOf(db, serverId)) {
+          await changeBot(db, id, { ...NO_KEY, paused: true });
           await this.engine.stopAll(id, "The chat was deleted.");
-          await dropBot(db, id);
+          // Else it is tried again: without its row, nobody knows its groups.
+          if (await this.leftGroups(db, id)) await dropBot(db, id);
         }
       }
       await this.computers.tidy();

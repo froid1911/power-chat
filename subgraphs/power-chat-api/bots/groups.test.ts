@@ -230,6 +230,20 @@ describe("leaving a group", () => {
     expect(membersOf(other, other.group)).toEqual(["cleo", "ann", "dan"]);
   });
 
+  it("leaves when its chat is deleted, and tries again if it couldn't", async () => {
+    const all = await inGroup();
+    const { changeGroup } = all.deps;
+    all.deps.changeGroup = () => Promise.reject(new Error("not yet"));
+    all.world.gone = true;
+    await all.bots.tidy();
+    const rows = () => all.db.selectFrom("bots").selectAll().execute();
+    expect(await rows()).toMatchObject([{ key_sealed: null, paused: true }]);
+    all.deps.changeGroup = changeGroup;
+    await all.bots.tidy();
+    expect(membersOf(all, all.group)).toEqual(["cleo", "ann", "dan"]);
+    expect(await rows()).toEqual([]);
+  });
+
   it("is silent while nobody who runs it is there", async () => {
     const all = await inGroup();
     all.change([actions.updateMember({ id: "olga", name: "Olga" })]);
