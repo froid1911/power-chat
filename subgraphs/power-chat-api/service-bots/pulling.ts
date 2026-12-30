@@ -12,7 +12,7 @@ import {
   type OutgoingRow,
 } from "../outgoing-store.js";
 import type { ServerState } from "../permissions.js";
-import { json, tooMany } from "../webhook-intake.js";
+import { json, reasonOf, tooMany } from "../webhook-intake.js";
 import type { ServiceEvents } from "./events.js";
 import { isNo, mayAct, no } from "./may-act.js";
 import type { OpenPull, OpenPulls } from "./open-pulls.js";
@@ -159,7 +159,14 @@ export class Pulling {
     const room = MOST_TAKEN - lent.length;
     const until = new Date(this.deps.now() + LENT_MS).toISOString();
     const isGone = () => pull.isGone;
-    const others = await this.parts.events.lend(row, room, lease, isGone);
+    const others = await this.parts.events
+      .lend(row, room, lease, isGone)
+      .catch((error: unknown) => {
+        // The orders are lent already: without this answer nobody has them.
+        if (lent.length === 0) throw error;
+        this.deps.warn(`a bot got only its orders: ${reasonOf(error)}`);
+        return [];
+      });
     for (const { body } of others) lent.push({ lease, lentUntil: until, body });
     return { lent, freeAt };
   }

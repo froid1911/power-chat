@@ -692,6 +692,25 @@ describe("to a program that asks", () => {
     expect(await world.take()).toEqual([]);
   });
 
+  it("holds back no order when it can't be made ready", async () => {
+    const world = await withKey();
+    await read(world);
+    await world.post("first", { as: CLEO });
+    await world.order("an order");
+    const linkTo = vi
+      .spyOn(world.current.api.outgoing["deps"], "linkTo")
+      .mockRejectedValue(new Error("The database is away."));
+    const lent = await world.take();
+    expect(lent.map(({ body }) => body.event)).toEqual(["message"]);
+    // With nothing to hand out, its program hears that something is wrong.
+    const taking = ["POST", "events/take"] as const;
+    expect(await world.call(taking, { wait: 0 })).toMatchObject({
+      status: 503,
+    });
+    linkTo.mockRestore();
+    expect(texts(beside(await world.take()))).toEqual(["first"]);
+  });
+
   it("isn't lent again when nobody says that they have it", async () => {
     const world = await withKey();
     await read(world);
