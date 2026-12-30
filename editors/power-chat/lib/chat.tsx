@@ -673,6 +673,7 @@ export function useChannel(
   const live = useRef(new Map<string, ChatMessage>());
 
   const loading = useRef<Attempt<MessagePage> | null>(null);
+  const loadingOlder = useRef<Attempt<MessagePage> | null>(null);
   /** For each page that is on its way, what changed since it was asked for. */
   const asking = useRef(new Set<Map<string, ChatMessage>>());
 
@@ -697,6 +698,7 @@ export function useChannel(
     if (!channelId) return;
     const gen = ++generation.current;
     loading.current?.stop();
+    loadingOlder.current?.stop();
     const attempt = keepTrying(
       () => ask(() => api.messages({ serverId, channelId, limit: PAGE })),
       (failures) => {
@@ -741,12 +743,16 @@ export function useChannel(
   // The view mounts once per channel, with what is remembered of it.
   useEffect(() => {
     start();
-    const wake = () => loading.current?.wake();
+    const wake = () => {
+      loading.current?.wake();
+      loadingOlder.current?.wake();
+    };
     window.addEventListener("online", wake);
     return () => {
       window.removeEventListener("online", wake);
       loading.current?.stop();
       loading.current = null;
+      loadingOlder.current?.stop();
       const { messages, hasMore, hasNewer, total, ...last } = stateRef.current;
       if (last.loading || last.error || hasNewer) return;
       const missedAfter =
@@ -792,6 +798,7 @@ export function useChannel(
       mayMiss.current = true;
       return;
     }
+    loadingOlder.current?.wake();
     const missed = mayMiss.current;
     mayMiss.current = false;
     const catchUpNow = () => {
@@ -816,9 +823,15 @@ export function useChannel(
     setState((prev) => ({ ...prev, loadingOlder: true }));
     try {
       const before = cursorOf(oldest);
-      const page = await ask(() =>
-        api.messages({ serverId, channelId, before, limit: PAGE }),
+      // The place held for them stays meanwhile: its going moves the list,
+      // which would ask again at once.
+      const attempt = keepTrying(
+        () =>
+          ask(() => api.messages({ serverId, channelId, before, limit: PAGE })),
+        () => undefined,
       );
+      loadingOlder.current = attempt;
+      const page = await attempt.done;
       if (gen !== generation.current) return;
       setState((prev) => {
         // What shows was replaced meanwhile: this page doesn't join on.
@@ -884,6 +897,7 @@ export function useChannel(
     ): Promise<string | null> => {
       const gen = ++generation.current;
       loading.current?.stop();
+      loadingOlder.current?.stop();
       setState((s) => ({ ...s, loading: true }));
       const attempt = keepTrying(
         () => ask(() => api.around(serverId, messageId)),

@@ -172,3 +172,44 @@ it("asks once where the live events come already", async () => {
   await vi.advanceTimersByTimeAsync(60_000);
   expect(messages).not.toHaveBeenCalled();
 });
+
+it("waits before it asks again for older messages, and goes on by itself", async () => {
+  const chat = await opened(page([said(20)], { hasMore: true }));
+  messages.mockRejectedValue(new TypeError("Failed to fetch"));
+  void chat.channel().loadOlder();
+  await soon();
+  // The place that is held for them stays, or its going would ask again.
+  expect(chat.channel().state.loadingOlder).toBe(true);
+  void chat.channel().loadOlder();
+  await soon();
+  expect(messages).toHaveBeenCalledOnce();
+  messages.mockResolvedValue(page([said(19)]));
+  browser.dispatchEvent(new Event("online"));
+  await soon();
+  expect(chat.ids()).toEqual(["m19", "m20"]);
+  expect(chat.channel().state).toMatchObject({
+    ...{ loadingOlder: false, hasMore: false },
+  });
+});
+
+it("stops asking for older messages once the channel is left", async () => {
+  const chat = await opened(page([said(20)], { hasMore: true }));
+  messages.mockRejectedValue(new TypeError("Failed to fetch"));
+  void chat.channel().loadOlder();
+  await soon();
+  chat.leave();
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(messages).toHaveBeenCalledOnce();
+});
+
+it("shows older messages no more once one is elsewhere", async () => {
+  const chat = await opened(page([said(20)], { hasMore: true }));
+  messages.mockRejectedValue(new TypeError("Failed to fetch"));
+  void chat.channel().loadOlder();
+  await soon();
+  around.mockResolvedValueOnce(page([said(10)], { hasNewer: true }));
+  await chat.channel().jumpTo("m10");
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(messages).toHaveBeenCalledOnce();
+  expect(chat.channel().state.loadingOlder).toBe(false);
+});
