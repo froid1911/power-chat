@@ -115,3 +115,49 @@ it("doesn't call a file damaged that only lies too far back", async () => {
     await expect(really.take("a", MB)).rejects.toThrow(/damaged/);
   }
 });
+
+describe("a gzip of several, one after the other", () => {
+  const joined = (...parts: Array<string | Uint8Array>) =>
+    own(Buffer.concat(parts.map((part) => gzipSync(part))));
+
+  it("is one file", async () => {
+    const long = "some words ".repeat(50_000);
+    const { list, take } = await openArchive(
+      joined("Monday\n", long, "", "Tuesday\n"),
+      "server.log.gz",
+    );
+    const all = `Monday\n${long}Tuesday\n`;
+    expect(list.entries).toEqual([
+      { path: "server.log", size: all.length, locked: false },
+    ]);
+    expect(text(await take("server.log", MB))).toBe(all);
+    await expect(take("server.log", 1000)).rejects.toThrow(/too much/);
+  });
+
+  it("can be a tar", async () => {
+    const tar = makeTar({ "a.txt": "A", "b.txt": "B".repeat(3000) });
+    const { list, take } = await openArchive(
+      joined(tar.slice(0, 100), tar.slice(100, 2000), tar.slice(2000)),
+      "all.tar.gz",
+    );
+    expect(list.entries.map(({ path }) => path)).toEqual(["a.txt", "b.txt"]);
+    expect(await take("b.txt", MB)).toHaveLength(3000);
+  });
+
+  it("isn't one that only has others in it", async () => {
+    const inner = gzipSync("inner");
+    const outer = gzipSync(Buffer.concat([inner, inner]), { level: 0 });
+    const { list, take } = await openArchive(own(outer), "a.bin.gz");
+    expect(list.entries[0].size).toBe(inner.length * 2);
+    expect(await take("a.bin", MB)).toHaveLength(inner.length * 2);
+  });
+
+  it("is damaged when its last one is", async () => {
+    const half = joined("Monday\n", "some words ".repeat(5000)).slice(0, -20);
+    await expect(
+      openArchive(half, "a.gz").then(({ take }) => take("a", MB)),
+    ).rejects.toThrow(/damaged/);
+    const heads = Uint8Array.from([0x1f, 0x8b, ...gzipSync("a").slice(0, 12)]);
+    await expect(openArchive(heads, "a.gz")).rejects.toThrow(/damaged/);
+  });
+});
