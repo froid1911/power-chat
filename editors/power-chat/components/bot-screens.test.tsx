@@ -1,0 +1,230 @@
+/** What bots' screens ask for and say as things go on, without a browser. */
+import type * as React from "react";
+import type { ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type {
+  Bot,
+  BotEntry,
+  BotJob,
+  BotRun,
+  BotTask,
+  ChatEvent,
+} from "../lib/api.js";
+import { newWhen } from "../lib/bot-jobs.js";
+import { NEW_BOT } from "../lib/bots.js";
+import type { Room } from "../lib/bot-rooms.js";
+import type { ServerState } from "../lib/server.js";
+import { type TaskDesk, TaskDeskContext } from "../lib/task-desk.js";
+import type { BotPageProps } from "./bot-parts.js";
+
+/** What a hook kept from the last draw. */
+type Slot = { value: unknown; deps?: readonly unknown[] };
+const hooks = vi.hoisted(() => ({
+  /** Of the screen that is drawn again and again; null for all others. */
+  slots: null as Slot[] | null,
+  at: 0,
+  effects: [] as Array<() => unknown>,
+  /** What is closed at first is drawn open. */
+  opens: false,
+}));
+vi.mock("react", async (real) => {
+  const react = await real<typeof React>();
+  const slot = (first: () => unknown): Slot =>
+    (hooks.slots![hooks.at++] ??= { value: first() });
+  const isNew = (kept: Slot, deps?: readonly unknown[]) => {
+    const before = kept.deps;
+    kept.deps = deps;
+    return !before || !deps || deps.some((dep, i) => dep !== before[i]);
+  };
+  const effect = (work: () => unknown, deps?: readonly unknown[]) => {
+    if (
+      hooks.slots &&
+      isNew(
+        slot(() => null),
+        deps,
+      )
+    )
+      hooks.effects.push(work);
+  };
+  return {
+    ...react,
+    useState: (first: unknown) => {
+      if (!hooks.slots)
+        return react.useState(hooks.opens && first === false ? true : first);
+      const kept = slot(() => (typeof first === "function" ? first() : first));
+      const set = (next: unknown) => {
+        kept.value = typeof next === "function" ? next(kept.value) : next;
+      };
+      return [kept.value, set];
+    },
+    useRef: (current: unknown) =>
+      hooks.slots ? slot(() => ({ current })).value : react.useRef(current),
+    useCallback: (call: () => void, deps: unknown[]) => {
+      if (!hooks.slots) return react.useCallback(call, deps);
+      const kept = slot(() => call);
+      if (isNew(kept, deps)) kept.value = call;
+      return kept.value;
+    },
+    useContext: (context: React.Context<unknown>) =>
+      hooks.slots
+        ? (context as unknown as { _currentValue: unknown })._currentValue
+        : react.useContext(context),
+    useEffect: effect,
+    useLayoutEffect: effect,
+    useSyncExternalStore: (_watch: unknown, now: () => unknown) => now(),
+  };
+});
+vi.mock("@powerhousedao/reactor-browser", async (real) => ({
+  ...(await real<object>()),
+  useRenown: () => null,
+  useRenownUrl: () => undefined,
+}));
+vi.stubGlobal("document", { activeElement: null });
+vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+
+const now = {
+  connected: true,
+  jobs: [] as BotJob[],
+  task: null as BotTask | null,
+  room: { room: undefined, failed: false } as Room,
+  hear: (_: Partial<ChatEvent>): void => undefined,
+};
+vi.mock("../lib/chat.js", async (real) => ({
+  ...(await real<object>()),
+  useChat: () => ({
+    ...{ api: {}, serverId: "s", writer: "w", rooms: {}, features: {} },
+    connected: now.connected,
+  }),
+  useChatEvents: (hear: typeof now.hear) => void (now.hear = hear),
+  useJobs: () => ({ book: {}, jobs: now.jobs }),
+  useTasksIn: () => (now.task ? [now.task] : []),
+  useBotTask: () => now.task,
+  useBotRoom: () => now.room,
+}));
+vi.mock("../lib/back.js", async (real) => ({
+  ...(await real<object>()),
+  useBack: () => undefined,
+}));
+vi.mock("../lib/profiles.js", async (real) => ({
+  ...(await real<object>()),
+  useBotFaces: () => new Map([["bot:1", { name: "Ada", color: "#112233" }]]),
+}));
+
+const { BotActivity } = await import("./BotActivity.js");
+const { BotJobs } = await import("./BotJobs.js");
+const { useBotLoginEnd } = await import("./BotLogin.js");
+const { BotTaskRoom } = await import("./BotTaskRoom.js");
+const { ChannelJobs } = await import("./JobsButton.js");
+
+const nothing = () => undefined;
+/** A screen that is open. It is drawn when somebody looks. */
+const open = (part: () => ReactNode) => {
+  const slots: Slot[] = [];
+  return () => {
+    Object.assign(hooks, { slots, at: 0, effects: [] });
+    const drawn = part();
+    hooks.slots = null;
+    for (const work of hooks.effects) work();
+    return renderToStaticMarkup(drawn).replace(/<[^>]*>/g, " ");
+  };
+};
+const settle = () => vi.advanceTimersByTimeAsync(1_000);
+
+const bot: Bot = {
+  ...NEW_BOT,
+  id: "1",
+  memberId: "bot:1",
+  name: "Ada",
+  owner: "0x1",
+  ownerName: "Tom",
+  standing: "ON",
+  createdAt: "2026-12-20T10:00:00.000Z",
+  lastAt: null,
+  ai: null,
+  model: "a/b",
+  modelName: "Sonnet",
+  channels: [
+    { channelId: "general", listening: "MENTIONED", since: null, quiet: false },
+  ],
+  spentMonthUsd: 0,
+  spentTodayUsd: 0,
+  questionsToday: 0,
+};
+const page = {
+  state: {
+    ...{ members: [], roles: [], categories: [] },
+    channels: [{ id: "general", name: "general", kind: "TEXT" }],
+  } as unknown as ServerState,
+  me: { id: "0x1", name: "Tom", color: "", signedIn: true },
+  serverId: "s",
+  driveId: null,
+  run: async (work: () => Promise<void>) => {
+    await work();
+    return true;
+  },
+  busy: false,
+  bot,
+};
+const task = (more: Partial<BotTask> = {}): BotTask => ({
+  id: "r1",
+  botId: "bot:1",
+  serverId: "s",
+  channelId: "general",
+  messageId: "card",
+  questionId: "q",
+  jobId: null,
+  askerId: "0x1",
+  askerName: "Tom",
+  title: "Prices compared",
+  state: "WORKING",
+  steps: [],
+  doing: null,
+  startedAt: "2026-12-26T10:00:00.000Z",
+  workedSeconds: 372,
+  updatedAt: "2026-12-26T10:06:12.000Z",
+  endedAt: null,
+  endedWhy: null,
+  files: 0,
+  costUsd: 0.11,
+  resultId: null,
+  ask: null,
+  revision: 1,
+  ...more,
+});
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  Object.assign(now, { connected: true, jobs: [], task: null });
+  hooks.opens = false;
+});
+afterEach(() => void vi.useRealTimers());
+
+it("shows that a longer task is over as soon as that is told", async () => {
+  const run = {
+    ...{ id: "r1", at: "2026-12-26T10:00:00.000Z", askerId: "0x1" },
+    ...{ askerName: "Tom", channelId: "general", result: "RUNNING" },
+    ...{ reason: null, steps: 0, read: 0, files: 0, costUsd: 0, seconds: 0 },
+    ...{ model: null, messageId: null, task: true },
+  } as BotRun;
+  const botRuns = vi.fn(async () => [{ ...run }]);
+  const api = { botRuns };
+  const props = { ...page, api } as unknown as BotPageProps;
+  const look = open(() => BotActivity(props));
+  look();
+  await settle();
+  expect(look()).toContain("Is at work");
+
+  run.result = "ANSWERED";
+  const tell = async (more: Partial<BotTask>) => {
+    now.hear({ kind: "BOT_TASK", botTask: task(more) });
+    await settle();
+  };
+  // Neither a step of it nor another bot's end changes the list.
+  await tell({});
+  await tell({ botId: "bot:2", state: "DONE" });
+  expect(botRuns).toHaveBeenCalledTimes(1);
+  await tell({ state: "DONE" });
+  expect(look()).not.toContain("Is at work");
+  expect(botRuns).toHaveBeenCalledTimes(2);
+});

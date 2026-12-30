@@ -1,6 +1,7 @@
 /** What was asked of a bot lately and what came of it, without the words. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BotResult, BotRun } from "../lib/api.js";
+import { isOver } from "../lib/bot-tasks.js";
 import { RESULT_ORDER, resultText, usd, wentWrong } from "../lib/bots.js";
 import { useChatEvents } from "../lib/chat.js";
 import { useClock24h } from "../lib/clock.js";
@@ -43,13 +44,15 @@ export function BotActivity({
   useEffect(loadFirst, [loadFirst]);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
-  useChatEvents((event) => {
-    if (
-      event.kind !== "BOT_WORK" ||
-      event.botWork?.state !== "DONE" ||
-      event.botWork.botId !== bot.memberId
-    )
-      return;
+  useChatEvents(({ kind, botWork, botTask }) => {
+    // The end of a task that has a card is told only as the task's.
+    const ended =
+      kind === "BOT_WORK" && botWork?.state === "DONE"
+        ? botWork
+        : kind === "BOT_TASK" && botTask && isOver(botTask)
+          ? botTask
+          : null;
+    if (ended?.botId !== bot.memberId) return;
     // It is written down right after it is done.
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
