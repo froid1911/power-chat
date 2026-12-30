@@ -290,7 +290,10 @@ export function MarkdownView({
     if (wanted === null || onUnfold) return;
     const names =
       root.current?.querySelectorAll<HTMLElement>("[data-name]") ?? [];
-    const place = [...names].find(({ dataset }) => dataset.name === wanted);
+    const placeOf = (name: string) =>
+      [...names].find(({ dataset }) => dataset.name === name);
+    // Whoever writes a link to a footnote by hand calls it `#note-1`.
+    const place = placeOf(wanted) ?? placeOf(wanted.replace(/^note-/, "note:"));
     if (!place && drawn < total) return;
     // As on a web page, `#top` is the beginning unless something has that name.
     const there = place ?? (wanted === "top" ? root.current : null);

@@ -19,8 +19,17 @@ const blocks = Array.from({ length: 200 }, (_, i): Block => ({
   in: [`H${i}`],
 }));
 
+/** What is in each block of a file. */
+const inside = (blocks: Block[]) =>
+  draw(MarkdownView, { shown: { is: "markdown", blocks, cut: false } })
+    .now()
+    .filter(({ props }) => "block" in props)
+    .map(({ type, props }) =>
+      draw((type as unknown as { type: unknown }).type, props).now(),
+    );
+
 /** A file whose headings are found once they are drawn. */
-function show(props: object) {
+function show(props: object, names = blocks.map((_, i) => `h${i}`)) {
   const scrolled: string[] = [];
   const view = draw(
     MarkdownView,
@@ -32,8 +41,8 @@ function show(props: object) {
           .shown()
           .filter(({ props }) => "block" in props)
           .map((_, i) => ({
-            dataset: { name: `h${i}` },
-            scrollIntoView: () => scrolled.push(`h${i}`),
+            dataset: { name: names[i] },
+            scrollIntoView: () => scrolled.push(names[i]),
           })),
     }),
   );
@@ -80,13 +89,7 @@ it("leads to a footnote, not to a heading that is called like one", () => {
     "# Note 1\n\n# Note\n\n# Note\n\nSo it is.[^1]\n\n[^1]: Says who?",
     1_000,
   );
-  const shown = { is: "markdown", blocks, cut: false };
-  const drawn = draw(MarkdownView, { shown })
-    .now()
-    .filter(({ props }) => "block" in props)
-    .map(({ type, props }) =>
-      draw((type as unknown as { type: unknown }).type, props).now(),
-    );
+  const drawn = inside(blocks);
   const [link] = drawn.flat().filter(({ props }) => "to" in props);
   const place = drawn.findIndex((block) =>
     block.some(
@@ -94,4 +97,21 @@ it("leads to a footnote, not to a heading that is called like one", () => {
     ),
   );
   expect(blocks[place]?.is).toBe("notes");
+});
+
+it("leads from a link to #note-1 to a heading of that name, or else to the footnote", () => {
+  const leadsTo = (heading: string) => {
+    const { blocks } = readMarkdown(
+      `# ${heading}\n\n[See](#note-1) it.[^1]\n\n[^1]: Says who?`,
+      1_000,
+    );
+    const names = inside(blocks).map((block) =>
+      String(block.find(({ props }) => props["data-name"])?.props["data-name"]),
+    );
+    const file = show({ shown: { is: "markdown", blocks, cut: false } }, names);
+    file.follow("note-1");
+    return blocks[names.indexOf(file.scrolled[0])]?.is;
+  };
+  expect(leadsTo("Hello")).toBe("notes");
+  expect(leadsTo("Note 1")).toBe("heading");
 });
