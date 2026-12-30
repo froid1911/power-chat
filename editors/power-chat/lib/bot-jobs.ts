@@ -281,6 +281,13 @@ export const dateHere = (at = new Date()): string =>
     String(at.getDate()).padStart(2, "0"),
   ].join("-");
 
+/** By the calendar: a day has 23 or 25 hours when the clocks change. */
+const tomorrowHere = (): string => {
+  const day = new Date();
+  day.setDate(day.getDate() + 1);
+  return dateHere(day);
+};
+
 /** What a form begins with. */
 export const newWhen = (zone = zoneHere()): JobWhen => ({
   kind: "WEEKLY",
@@ -302,9 +309,6 @@ export function asKind(when: JobWhen, kind: JobWhen["kind"]): JobWhen {
     kind,
     days: kind === "WEEKLY" ? (when.days ?? ["MON"]) : null,
     dayOfMonth: kind === "MONTHLY" ? (when.dayOfMonth ?? 1) : null,
-    date:
-      kind === "ONCE"
-        ? (when.date ?? dateHere(new Date(Date.now() + 86_400_000)))
-        : null,
+    date: kind === "ONCE" ? (when.date ?? tomorrowHere()) : null,
   };
 }

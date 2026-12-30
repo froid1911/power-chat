@@ -253,6 +253,22 @@ describe("in words", () => {
   });
 });
 
+it("begins with tomorrow also when the clocks change", () => {
+  vi.stubEnv("TZ", "Europe/Berlin");
+  const from = (now: string) => {
+    vi.useFakeTimers({ now: new Date(now) });
+    return asKind(newWhen(), "ONCE").date;
+  };
+  try {
+    // This day has 25 hours, and the one after the other has 23.
+    expect(from("2027-10-31T00:30:00+02:00")).toBe("2027-11-01");
+    expect(from("2027-03-27T23:30:00+01:00")).toBe("2027-03-28");
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  }
+});
+
 describe("a card in a message", () => {
   const content = "Here it is.\n\n[Weekly \\*numbers\\*](<?job=abc>)";
   it("is a block of its own on a line of its own", () => {
