@@ -14,13 +14,14 @@ export function PageNumber({
   const [page, setPage] = useState(1);
   const [moves, setMoves] = useState(true);
   useEffect(() => {
-    const timer = moves ? setTimeout(() => setMoves(false), 1800) : undefined;
-    return () => clearTimeout(timer);
-  }, [moves, page]);
-  useEffect(() => {
     const { current: el } = area;
     if (!el) return;
     let frame = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const rest = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setMoves(false), 1800);
+    };
     const look = () => {
       frame = 0;
       const all = pages.current?.children ?? [];
@@ -36,12 +37,15 @@ export function PageNumber({
     };
     const later = () => {
       setMoves(true);
+      rest();
       frame ||= requestAnimationFrame(look);
     };
     look();
+    rest();
     el.addEventListener("scroll", later, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
+      clearTimeout(timer);
       el.removeEventListener("scroll", later);
     };
   }, [area, pages]);
