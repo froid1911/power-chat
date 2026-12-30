@@ -115,7 +115,11 @@ async function make(
       signal,
       redirect: "error",
     });
-    const body = asObject(await response.json().catch(() => null));
+    const given: Promise<unknown> = response.json();
+    // A refusal says enough with its number. A picture has to come whole.
+    const body = asObject(
+      await (response.ok ? given : given.catch(() => null)),
+    );
     if (response.ok && !body?.error) return madeFrom(body);
     last = troubleOf("OPENROUTER", response.status, body, response.headers);
     if (!/^(NOT_PRIVATE|MODEL_GONE|BUSY)$/.test(last.reason)) return last;

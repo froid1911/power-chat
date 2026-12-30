@@ -344,6 +344,28 @@ describe("a key", () => {
     });
   });
 
+  it.each([
+    [new DOMException("late", "TimeoutError"), "TIMEOUT"],
+    [new TypeError("terminated"), "UNREACHABLE"],
+  ])("whose answer breaks off: %s", async (error, reason) => {
+    const { fetch } = web({
+      "https://api.openai.com/v1/models": () =>
+        new Response(
+          new ReadableStream({ start: (body) => body.error(error) }),
+        ),
+    });
+    expect(await checkKey("OPENAI", KEY, fetch)).toMatchObject({ reason });
+  });
+
+  it("isn't judged by an answer that makes no sense", async () => {
+    const { fetch } = web({
+      "https://api.openai.com/v1/models": () => new Response("<html>"),
+    });
+    expect(await checkKey("OPENAI", KEY, fetch)).toMatchObject({
+      reason: "OTHER",
+    });
+  });
+
   it("is hinted at with its last four characters", () => {
     expect(hintOf("sk-ant-api03-abcdefghijklmnop-wxyz")).toBe(
       "sk-ant-api03-…wxyz",

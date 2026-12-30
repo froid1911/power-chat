@@ -65,7 +65,11 @@ export async function getJson(
       redirect: "error",
       signal: AbortSignal.timeout(20_000),
     });
-    const body: unknown = await response.json().catch(() => null);
+    const body: unknown = await response.json().catch((error: unknown) => {
+      // What broke off on its way says nothing about the key.
+      if (response.ok && !(error instanceof SyntaxError)) throw error;
+      return null;
+    });
     if (!response.ok) {
       return troubleOf(provider, response.status, body, response.headers);
     }
