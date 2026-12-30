@@ -228,6 +228,17 @@ function GridView({
     { length: Math.max(0, seen.columns.to - seen.columns.from) },
     (_, i) => seen.columns.from + i,
   );
+  /** With the last one before them: merged, or a long text, it may reach into the screen. */
+  const columnsIn = (row: number): number[] => {
+    let before = seen.columns.from - 1;
+    while (
+      before >= 0 &&
+      !textIn(rows[row][before]) &&
+      !mergedAt.has(`${row}/${before}`)
+    )
+      before--;
+    return before < 0 ? columns : [before, ...columns];
+  };
   // One that begins above the screen, and reaches into it.
   const fromAbove = merged.filter(
     ([row, , over]) => row < seen.rows.from && row + over > seen.rows.from,
@@ -342,7 +353,7 @@ function GridView({
               >
                 {numberOf(row)}
               </span>
-              {columns.map((column) => cellAt(row, column))}
+              {columnsIn(row).map((column) => cellAt(row, column))}
             </div>
           ))}
         </div>
