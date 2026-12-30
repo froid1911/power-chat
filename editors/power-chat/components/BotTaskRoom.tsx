@@ -185,6 +185,7 @@ export function BotTaskRoom({
         <Inside
           {...{ task, who, colorOf, onJump, nameOf }}
           entries={room.entries}
+          openThen={room.task.ask?.id}
           rights={desk.may(task)}
           mine={desk.isMine(task)}
         />
@@ -217,6 +218,7 @@ const Said = ({ children }: { children: ReactNode }) => (
 function Inside({
   task,
   entries,
+  openThen,
   rights,
   mine,
   who,
@@ -226,6 +228,8 @@ function Inside({
 }: {
   task: BotTask;
   entries: readonly BotEntry[];
+  /** The question that was open when these were asked for. */
+  openThen: string | undefined;
   rights: Rights;
   mine: boolean;
   who: Mentioned;
@@ -307,6 +311,8 @@ function Inside({
                   )}
                   {entry.kind === "ASKED" &&
                     !open &&
+                    // Its answer may be on its way still.
+                    entry.askId !== openThen &&
                     !(entry.askId && answerTo(entries, entry.askId)) && (
                       <p className="mt-1 text-[13px] text-[var(--pc-text-3)]">
                         Nobody answered.

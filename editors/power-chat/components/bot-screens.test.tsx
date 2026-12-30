@@ -288,3 +288,39 @@ it("finishes a sign-in once, and knows how it went when opened again", async () 
   expect(later).toMatch(/No answer\..*Try again/);
   expect(bad).toHaveBeenCalledTimes(1);
 });
+
+it("says that nobody answered only once the answer can be there", () => {
+  const ask = {
+    ...{ id: "a1", question: "Count the deposit?", options: [] },
+    ...{ anyone: false, at: "2026-12-26T10:00:00.000Z" },
+  };
+  const asked: BotEntry = {
+    ...{ id: "a1", at: ask.at, kind: "ASKED", text: ask.question },
+    ...{ authorId: "bot:1", authorName: "Ada", options: [] },
+    ...{ askId: "a1", file: null },
+  };
+  const desk = {
+    ...{ isMine: () => true, answering: null },
+    may: () => ({ stop: true, answer: true, add: true }),
+  } as unknown as TaskDesk;
+  const room = (then: BotTask) => {
+    now.room = { room: { task: then, entries: [asked] }, failed: false };
+    return renderToStaticMarkup(
+      <TaskDeskContext value={desk}>
+        <BotTaskRoom
+          taskId="r1"
+          who={{ name: "Tom", former: [], others: [] }}
+          colorOf={() => null}
+          onClose={nothing}
+          onJump={nothing}
+        />
+      </TaskDeskContext>,
+    );
+  };
+  // It goes on, and what was said in the room is on its way.
+  now.task = task({ state: "WAITING", revision: 3 });
+  const during = room(task({ state: "ASKING", ask, revision: 2 }));
+  expect(during).toContain("Count the deposit?");
+  expect(during).not.toContain("Nobody answered.");
+  expect(room(now.task)).toContain("Nobody answered.");
+});
