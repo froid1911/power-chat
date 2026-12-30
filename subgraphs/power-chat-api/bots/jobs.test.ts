@@ -162,6 +162,38 @@ describe("when a job runs", () => {
     });
   });
 
+  it("can keep quiet also after it made something", async () => {
+    const chart = {
+      kind: "COLUMNS",
+      title: "Sales",
+      labels: ["May", "June"],
+      series: [{ name: "", values: [4, 5] }],
+    };
+    const file = { fileName: "list.csv", content: "a,b" };
+    for (const [name, args, isTask] of [
+      ["make_chart", chart, false],
+      ["make_file", file, false],
+      ["make_file", file, true],
+    ] as const) {
+      const all = await setUp();
+      await all.save();
+      all.world.think = async ({ call }) => {
+        if (isTask) {
+          await call("start_task", { title: "Sales", steps: ["Look", "Draw"] });
+        }
+        await call(name, args);
+        await call("say_nothing", { reason: "nothing new" });
+        return said("");
+      };
+      await all.at("2026-12-26T11:00:00.000Z");
+      expect((await all.list())[0]).toMatchObject({ lastResult: "SILENT" });
+      // The card of a task notifies nobody.
+      expect(all.posts.map(({ isQuiet }) => isQuiet)).toEqual(
+        isTask ? [true] : [],
+      );
+    }
+  });
+
   it("keeps its time of day when the clocks change", async () => {
     const all = await setUp();
     all.pass(Date.parse("2027-03-27T10:00:00.000Z") - all.deps.now());

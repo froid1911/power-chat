@@ -932,9 +932,12 @@ export class Turn {
         "Somebody waits for your answer. Write one, even if it is only that you don't know",
       );
     }
-    const kept = await this.deps.kept();
-    if (this.files.length + this.charts.length + kept.length > 0) {
-      throw new Error("Say in a sentence what it is that you made");
+    // Nobody waits for a job, which writes only when there is news.
+    if (!this.of.job) {
+      const kept = await this.deps.kept();
+      if (this.files.length + this.charts.length + kept.length > 0) {
+        throw new Error("Say in a sentence what it is that you made");
+      }
     }
     this.silent = (textIn(args, "reason") ?? "").slice(0, 200);
     return { text: "", ends: true };
