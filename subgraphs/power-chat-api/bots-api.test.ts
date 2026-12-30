@@ -98,11 +98,16 @@ const keys = {
   open: (sealed: string) => Buffer.from(sealed, "base64").toString(),
 };
 
-const open: PowerChatApiSubgraph[] = [];
+const open: Array<{
+  api: PowerChatApiSubgraph;
+  store: ReturnType<typeof createTestRelationalDb>;
+}> = [];
 afterEach(async () => {
-  for (const api of open.splice(0)) {
+  for (const { api, store } of open.splice(0)) {
     await api.hearing.stop();
     await api.bots.stop();
+    // Each database takes much memory.
+    await store.destroy();
   }
 });
 
@@ -282,7 +287,7 @@ async function setUp(policy = "DOCUMENT_PERMISSIONS") {
   }
   await api.bots.start(keys);
   await api.hearing.start();
-  open.push(api);
+  open.push({ api, store });
 
   const ask = async <T = unknown>(
     name: string,
