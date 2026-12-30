@@ -1,7 +1,8 @@
-/** What the dialogs do with a key, without a browser. */
+/** What the dialogs do with a key and a click, without a browser. */
 import type { EffectCallback, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
+import type { ServerState } from "../lib/server.js";
 
 /** What ends the effects that ran, in that order. */
 const ends = vi.hoisted((): Array<() => void> => []);
@@ -33,6 +34,8 @@ const page = new EventTarget();
 vi.stubGlobal("window", page);
 
 const { Modal } = await import("./ui.js");
+const { ProfileDialog } = await import("./Dialogs.js");
+const { ServerSettings } = await import("./ServerSettings.js");
 
 const draw = (what: ReactNode) => renderToStaticMarkup(what);
 const press = (key: string) =>
@@ -81,4 +84,50 @@ it("leaves what is below alone while the one on top can't be closed", () => {
   draw(<Modal title="Welcome">Pick a name</Modal>);
   press("Escape");
   expect(close).not.toHaveBeenCalled();
+});
+
+/** A click on a label, or in a gap inside it, presses its first button. */
+const BUTTON_IN_LABEL = /<label(?:(?!<\/label>).)*<button/s;
+
+it("picks a color only with a click on it", () => {
+  const nothing = () => undefined;
+  const profile = draw(
+    <ProfileDialog
+      initialName="Ann"
+      initialColor="#ffb547"
+      firstRun
+      onSave={nothing}
+    />,
+  );
+  const ann = { id: "ann", name: "Ann", roleIds: [] };
+  const state = {
+    name: "Team",
+    ownerId: "ann",
+    members: [ann],
+    roles: [{ id: "everyone", name: "everyone", permissions: [] }],
+    categories: [],
+    channels: [],
+  } as unknown as ServerState;
+  const settings = draw(
+    <ServerSettings
+      state={state}
+      fallbackName="Team"
+      me={{ id: "ann" } as never}
+      api={{} as never}
+      serverId="s1"
+      driveId={null}
+      checksIdentity
+      features={null}
+      onManage={() => Promise.resolve()}
+      onOpenAccess={nothing}
+      onAddChannel={nothing}
+      onOpenMessage={nothing}
+      back={null}
+      onClose={nothing}
+    />,
+  );
+  for (const html of [profile, settings]) {
+    expect(html).toContain('role="radiogroup"');
+    expect(html).not.toMatch(BUTTON_IN_LABEL);
+  }
 });
