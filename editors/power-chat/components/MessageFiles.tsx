@@ -20,7 +20,7 @@ import {
 } from "../lib/file-kinds.js";
 import { roomFor, useFold } from "../lib/file-room.js";
 // Not when it is needed: what opens files large would fail with it.
-import { readFile } from "../lib/file-reader.js";
+import { Hopeless, readFile } from "../lib/file-reader.js";
 import {
   extensionOf,
   fileUrl,
@@ -178,9 +178,8 @@ export function useFile(
       .then((url) => !controller.signal.aborted && setState({ of, url }))
       .catch((e: Error) => {
         // Without a connection, a browser has only its own words for it.
-        // By its name, as the reader isn't loaded for other files.
         const error =
-          e instanceof ChatApiError || e.name === "Hopeless"
+          e instanceof ChatApiError || e instanceof Hopeless
             ? e.message
             : "The file couldn't be loaded.";
         if (!controller.signal.aborted) setState({ of, error });

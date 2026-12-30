@@ -26,7 +26,6 @@ import {
   Switch,
 } from "./ui.js";
 
-// Where others still take it from.
 export const LEVELS: Array<{ value: AccessLevel; label: string }> = [
   { value: "READ", label: "Can read" },
   { value: "WRITE", label: "Can post" },
