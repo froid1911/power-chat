@@ -100,7 +100,8 @@ function PageBlock({ code, message }: { code: string; message: ChatMessage }) {
   const [ref, seen] = useSeen<HTMLDivElement>();
   /** A few lines to talk about are read, until someone wants to see them. */
   const [asCode, setAsCode] = useState(() => !drawsItself(code));
-  const { FileBox, failed } = useBoxes(seen && !asCode);
+  const [tries, setTries] = useState(0);
+  const { FileBox, failed } = useBoxes(seen && !asCode, tries);
   const { file, bytes } = useMemo(() => pageFile(code), [code]);
   const { download } = useDownload(message, file, bytes);
   const { copied, says, copy } = useCopied(code);
@@ -114,11 +115,14 @@ function PageBlock({ code, message }: { code: string; message: ChatMessage }) {
     offerPage(box, () => ({
       html: code,
       others: [
-        asCode
+        asCode || failed
           ? {
               label: "Show the page",
               icon: <EyeIcon size={17} />,
-              onSelect: () => setAsCode(false),
+              onSelect: () => {
+                setAsCode(false);
+                setTries((n) => n + 1);
+              },
             }
           : {
               label: "Show the code",
@@ -132,7 +136,7 @@ function PageBlock({ code, message }: { code: string; message: ChatMessage }) {
         },
       ],
     }));
-  }, [ref, code, asCode, written, openLarge, message, file, bytes]);
+  }, [ref, code, asCode, failed, written, openLarge, message, file, bytes]);
   return (
     <div
       ref={ref}

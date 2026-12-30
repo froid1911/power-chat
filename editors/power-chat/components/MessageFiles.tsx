@@ -712,13 +712,16 @@ export function PlayCard(props: {
 
 let boxes: { FileBox: typeof FileBox } | null = null;
 
-/** What shows files in messages, once one is `wanted`: null until it is there. */
-export function useBoxes(wanted: boolean) {
+/**
+ * What shows files in messages, once one is `wanted`: null until it is there.
+ * Where it didn't load, another number of `tries` loads it again.
+ */
+export function useBoxes(wanted: boolean, tries = 0) {
   const [state, setState] = useState<"loading" | "loaded" | "failed">(
     "loading",
   );
   useEffect(() => {
-    if (!wanted || boxes) return;
+    if (!wanted || (boxes && tries === 0)) return;
     let gone = false;
     import("./FileBox.js").then(
       (loaded) => {
@@ -730,7 +733,7 @@ export function useBoxes(wanted: boolean) {
     return () => {
       gone = true;
     };
-  }, [wanted]);
+  }, [wanted, tries]);
   return { FileBox: boxes?.FileBox ?? null, failed: state === "failed" };
 }
 
