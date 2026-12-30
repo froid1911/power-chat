@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import { ChatServer } from "../../../document-models/chat-server/index.js";
 import { serverTemplate } from "../template.js";
 import { permissionsOf } from "../permissions.js";
-import { CAST } from "../seed-content.js";
+import { CAST, generateMessages } from "../seed-content.js";
 import { Seeding, type SeedingDeps } from "./seeding.js";
 
 it("writes no example messages on the word of someone who isn't signed in", async () => {
@@ -57,4 +57,32 @@ it("gives the made-up members no more rights than anybody has", async () => {
     expect(state.members.some((member) => member.id === id)).toBe(true);
     expect([...permissionsOf(state, id)]).toEqual(everyone?.permissions);
   }
+});
+
+it("takes a channel for what it is called, also if that is `constructor`", async () => {
+  expect(generateMessages("constructor", 3, 0, () => "id")).toHaveLength(3);
+  const state = {
+    ...ChatServer.utils.createDocument().state.global,
+    roles: [{ id: "boss", permissions: ["ADMINISTRATOR"] }],
+    members: [
+      { id: "ann", name: "Ann", roleIds: ["boss"] },
+      ...CAST.map(({ id }) => ({ id, name: id, roleIds: [] })),
+    ],
+    channels: ["general", "constructor"].map((name) => ({
+      ...{ id: name, name, kind: "TEXT" },
+    })),
+  };
+  const seeding = new Seeding({
+    callers: { actor: () => "ann" },
+    servers: { loadServer: () => Promise.resolve({ state }) },
+    access: {
+      assertCanUseServer: () => Promise.resolve(),
+      assertVouchedFor: () => undefined,
+    },
+  } as unknown as SeedingDeps);
+  const seeded = await seeding.seed(
+    { clients: {} } as Parameters<Seeding["seed"]>[0],
+    { serverId: "team", count: 0, actorId: "ann" },
+  );
+  expect(seeded.written).toBe(0);
 });

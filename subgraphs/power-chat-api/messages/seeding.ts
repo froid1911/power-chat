@@ -64,7 +64,9 @@ export class Seeding {
     const total = Math.min(Math.max(args.count, 0), MAX_SEED_PER_CALL);
     // Seed the template's channels only, so channels people add stay
     // theirs; a server without them gets every text channel seeded.
-    const known = channels.map((c) => SEED_WEIGHTS[c.name] ?? 0);
+    const known = channels.map((c) =>
+      Object.hasOwn(SEED_WEIGHTS, c.name) ? SEED_WEIGHTS[c.name] : 0,
+    );
     const weights = known.some((w) => w > 0) ? known : channels.map(() => 1);
     const weightSum = weights.reduce((a, b) => a + b, 0);
     const plan = channels.map((channel, i) => ({

@@ -195,7 +195,10 @@ export function generateMessages(
   // Announcements come from moderators only, as the channel's rule says.
   const pool = announcements
     ? (SEEDS.announcements ?? TEMPLATES)
-    : [...(SEEDS[channelName] ?? []), ...TEMPLATES];
+    : [
+        ...(Object.hasOwn(SEEDS, channelName) ? SEEDS[channelName] : []),
+        ...TEMPLATES,
+      ];
   const cast = announcements
     ? CAST.filter((c) => c.roleIds.includes("mod"))
     : CAST;
