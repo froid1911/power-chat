@@ -119,7 +119,8 @@ const wordsIn = (text: string, most: number) =>
   ).replace(/\n```$/, "");
 
 function numberFrom(value: unknown): number | null {
-  if (value === null || value === undefined || value === "") return null;
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string" && !value.trim()) return null;
   const number = typeof value === "string" ? Number(value) : value;
   if (typeof number !== "number" || !Number.isFinite(number)) {
     throw new Error(

@@ -162,6 +162,13 @@ describe("what a chart is made of", () => {
     ]);
   });
 
+  it("takes a blank for no number, not for zero", () => {
+    const values = [1, " ", "", "0"] as unknown as number[];
+    expect(made("LINES", days(4), values).series[0].values).toEqual([
+      ...[1, null, null, 0],
+    ]);
+  });
+
   it("draws columns as bars, in their order, when the names have no room", () => {
     const labels = ["Very satisfied", "Satisfied", "Neither", "Dissatisfied"];
     const { chart, said } = chartFrom(given("COLUMNS", labels, [1, 5, 2, 3]));
