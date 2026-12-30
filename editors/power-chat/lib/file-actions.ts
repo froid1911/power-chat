@@ -15,7 +15,7 @@ export async function copyText(name: string, bytes: Blob): Promise<string> {
   let cut = false;
   const read = async () => {
     const shown = await readFile(
-      { file: bytes, name, as: "source" },
+      { file: bytes, name, as: "copy" },
       { first: true },
     );
     if (shown.is !== "text") throw new Error("It has no text");

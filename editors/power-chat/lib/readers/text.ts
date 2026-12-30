@@ -8,9 +8,9 @@ import { Unreadable } from "./unreadable.js";
 /** More of a text isn't shown: nobody scrolls through it, and it gets slow. */
 export const MOST_CHARS = 400_000;
 /** A line with more is cut: browsers struggle with a line of a megabyte. */
-const LONGEST_LINE = 5_000;
+export const LONGEST_LINE = 5_000;
 /** In a text that wraps, a line is a paragraph. */
-const LONGEST_PARAGRAPH = 50_000;
+export const LONGEST_PARAGRAPH = 50_000;
 
 export const NOT_TEXT = "This file isn't a text, whatever its name says.";
 
@@ -68,7 +68,7 @@ export function decodeText(bytes: Uint8Array): string {
 export function tidyText(
   text: string,
   most = MOST_CHARS,
-  prose = false,
+  longest = LONGEST_LINE,
 ): { text: string; cut: boolean } {
   const cut = text.length > most;
   let tidy = text
@@ -82,7 +82,6 @@ export function tidyText(
     const end = tidy.lastIndexOf("\n");
     tidy = (end > most / 2 ? tidy.slice(0, end) : tidy).replace(HALF, "");
   }
-  const longest = prose ? LONGEST_PARAGRAPH : LONGEST_LINE;
   const lines = tidy.split("\n");
   if (lines.some((line) => line.length > longest))
     tidy = lines.map((line) => shorter(line, longest)).join("\n");

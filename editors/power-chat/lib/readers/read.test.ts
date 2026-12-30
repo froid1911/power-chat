@@ -117,6 +117,21 @@ describe("texts", () => {
     });
   });
 
+  it("keep their longest lines whole for the clipboard", async () => {
+    const json = JSON.stringify({ names: Array(9_000).fill("someone") });
+    for (const [name, text] of [
+      ["one.min.js", "a".repeat(6_000)],
+      ["a.json", json],
+      ["a.txt", "word ".repeat(12_000)],
+      ["a.md", "word ".repeat(12_000)],
+    ])
+      expect(await shown(text, name, "copy"), name).toMatchObject({
+        ...{ is: "text", pieces: [text], cut: false, spread: false },
+      });
+    const long = await shown("a".repeat(500_000), "one.min.js", "copy");
+    expect(long).toMatchObject({ pieces: ["a".repeat(400_000)], cut: true });
+  });
+
   it("end where only their beginning is wanted", async () => {
     const long = "A line of text\n".repeat(1000);
     const start = await shown(long, "a.txt", "text", 200);

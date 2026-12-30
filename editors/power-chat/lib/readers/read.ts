@@ -25,7 +25,13 @@ import {
 import { decodePage } from "./page.js";
 import { readPptx, type Slides } from "./pptx.js";
 import { MOST, type Sheets } from "./sheet.js";
-import { decodeText, MOST_CHARS, tidyText } from "./text.js";
+import {
+  decodeText,
+  LONGEST_LINE,
+  LONGEST_PARAGRAPH,
+  MOST_CHARS,
+  tidyText,
+} from "./text.js";
 import { BROKEN, Unreadable } from "./unreadable.js";
 import { readXlsx } from "./xlsx.js";
 import { isZip, openZip } from "./zip.js";
@@ -69,7 +75,9 @@ export type Job = {
     | "archive"
     /** Only whether an SVG can be drawn: the browser does the rest. */
     | "drawing"
-    | "source";
+    | "source"
+    /** The same for the clipboard: nothing draws it, so its lines stay whole. */
+    | "copy";
   /** How many letters are enough, for the beginning of a text. */
   most?: number;
 };
@@ -89,13 +97,15 @@ async function readText(
 ): Promise<TextFile> {
   // The bytes that came may already be only the beginning.
   const cut = file.size > MOST_CHARS * 4;
-  const language = languageOfFile(name);
+  const copies = as === "copy";
+  const language = copies ? null : languageOfFile(name);
   const spread =
     language === "json" && as !== "source"
       ? spreadJson(text, Math.min(most, MOST_CHARS))
       : null;
   const prose = PROSE.test(name);
-  const tidy = tidyText(spread ?? text, most, prose);
+  const longest = prose ? LONGEST_PARAGRAPH : LONGEST_LINE;
+  const tidy = tidyText(spread ?? text, most, copies ? Infinity : longest);
   return {
     is: "text",
     pieces: language
