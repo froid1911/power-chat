@@ -57,7 +57,7 @@ import { GhostButton, IconButton, PrimaryButton } from "./ui.js";
 /** One of a message, or out of an archive. */
 type Opened = {
   file: Attachment;
-  bytes: () => Promise<Blob>;
+  bytes: (signal?: AbortSignal) => Promise<Blob>;
   /** What it was opened with, which gets the focus back. */
   from: HTMLElement;
 };
@@ -73,7 +73,7 @@ async function contentOf(
   source: boolean,
   signal: AbortSignal,
 ): Promise<Content> {
-  const bytes = await load();
+  const bytes = await load(signal);
   if (bytes.size === 0) throw new Hopeless("This file is empty.");
   const open = async (
     as: ReturnType<typeof kindOf> | "source",
@@ -330,12 +330,15 @@ function Level({
         fileName: entry.path.slice(entry.path.lastIndexOf("/") + 1),
         sizeBytes: entry.size,
       },
-      bytes: async () =>
-        takeFile({
-          file: await opened.bytes(),
-          name: file.fileName,
-          path: entry.path,
-        }),
+      bytes: async (signal) =>
+        takeFile(
+          {
+            file: await opened.bytes(signal),
+            name: file.fileName,
+            path: entry.path,
+          },
+          signal,
+        ),
     }),
     [file, opened],
   );

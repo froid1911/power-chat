@@ -215,5 +215,7 @@ export const readFile = (job: Job, options?: Options): Promise<Shown | Other> =>
   answerTo(job, options);
 
 /** A file out of an archive. */
-export const takeFile = (job: Omit<TakeJob, "as">): Promise<Blob> =>
-  answerTo({ ...job, as: "entry" }, { first: true });
+export const takeFile = (
+  job: Omit<TakeJob, "as">,
+  signal?: AbortSignal,
+): Promise<Blob> => answerTo({ ...job, as: "entry" }, { signal, first: true });
