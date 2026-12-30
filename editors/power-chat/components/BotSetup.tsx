@@ -279,9 +279,10 @@ function First({
               <Card
                 key={start.id}
                 chosen={filled(start.fills)}
-                onChoose={() =>
-                  untouched ? change(start.fills) : setAsking(start)
-                }
+                onChoose={() => {
+                  if (untouched) change(start.fills);
+                  setAsking(untouched ? null : start);
+                }}
               >
                 <span className="block text-[14px] font-semibold">
                   {start.label}

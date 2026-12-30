@@ -793,6 +793,33 @@ it.each([true, false])(
   },
 );
 
+it("asks nothing any more once another start is filled in", () => {
+  vi.stubGlobal("sessionStorage", undefined);
+  const props = { ...page, services: [], step: 1, bot: null };
+  const setup = opened(() => BotSetup(props as never));
+  const look = openedIn(setup(), "First");
+  const fields = () => givenTo(look(), AboutFields);
+  const starts = () => {
+    const found: Array<{ chosen: boolean; onChoose: () => void }> = [];
+    partIn(look(), (_, props) => {
+      if ("onChoose" in props) found.push(props as never);
+      return false;
+    });
+    return found;
+  };
+  const asks = () =>
+    !!partIn(look(), (_, { children }) => children === "Replace it");
+  fields().onChange({ purpose: "Counts" });
+  starts()[1].onChoose();
+  expect(asks()).toBe(true);
+  expect(fields().about.purpose).toBe("Counts");
+  // Emptied by hand: nothing would be replaced now.
+  fields().onChange({ purpose: "" });
+  starts()[2].onChoose();
+  expect(starts()[2].chosen).toBe(true);
+  expect(asks()).toBe(false);
+});
+
 it("says nothing about groups before it knows them", () => {
   const entry = { listening: "MENTIONED", since: null, quiet: false };
   const channels = [
