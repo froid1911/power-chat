@@ -43,9 +43,10 @@ export const responsesFormat: Format = {
     stream: true,
     // Nothing of it stays there for a later request.
     store: false,
-    // A ChatGPT plan refuses requests with these.
+    // A ChatGPT plan refuses requests with the others, and may give the
+    // model's thoughts back only when asked for them.
     ...(request.provider === "CHATGPT"
-      ? {}
+      ? { include: ["reasoning.encrypted_content"] }
       : {
           max_output_tokens: request.mostOut,
           prompt_cache_key: request.session,

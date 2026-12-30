@@ -66,7 +66,12 @@ describe("a question that goes through a computer", () => {
       tokensIn: 9,
       tokensOut: 2,
     });
-    expect(bodies[0]).toMatchObject({ model: "some-model", store: false });
+    // As nothing is stored, the model's thoughts have to come back sealed.
+    expect(bodies[0]).toMatchObject({
+      model: "some-model",
+      store: false,
+      include: ["reasoning.encrypted_content"],
+    });
     expect(bodies[0]).not.toHaveProperty("max_output_tokens");
     expect(bodies[0]).not.toHaveProperty("prompt_cache_key");
     expect(fetch).not.toHaveBeenCalled();
