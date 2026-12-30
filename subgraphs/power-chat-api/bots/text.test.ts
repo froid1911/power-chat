@@ -120,6 +120,12 @@ describe("references", () => {
       "[Downloads](https://example.com/get?channel=stable)",
       "[Downloads](https://example.com/get?channel=stable)",
     ],
+    [
+      "[Plan](https://docs.example/document/d/abc/edit?channel=x)",
+      "[Plan](https://docs.example/document/d/abc/edit?channel=x)",
+    ],
+    ["[Tom](https://chat.example/d/chat/doc?channel=c&message=y)", "Tom"],
+    ["[general](https://chat.example/d/chat/?channel=c)", "general"],
     ["[general](https://chat.example/d/chat?channel=c)", "general"],
     ["[Tom](https://chat.example/d/chat?channel=c&message=y)", "Tom"],
     [

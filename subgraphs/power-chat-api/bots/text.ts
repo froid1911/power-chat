@@ -105,9 +105,16 @@ const messageAt = (address: string): string | null =>
     address.slice(address.indexOf("?") + 1).split("#")[0],
   ).get("message");
 
-/** Other sites have a `channel` in their addresses, too. */
-const leadsOut = (address: string) =>
-  /^https?:\/\//i.test(address) && !chatLinkIn(address);
+/**
+ * Other sites have a `channel` in their addresses, too, and some a "/d/". A
+ * link into a chat names a message, or ends with the page of its drive.
+ */
+function leadsOut(address: string): boolean {
+  if (!/^https?:\/\//i.test(address)) return false;
+  const chat = chatLinkIn(address);
+  if (!chat) return true;
+  return !chat.messageId && !/^[^?#]*\/d\/[^/?#]+\/?(?:[?#]|$)/.test(address);
+}
 
 /**
  * Turns `[Tom, Tuesday](message:m12)` into a link to that message, or into
