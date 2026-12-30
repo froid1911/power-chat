@@ -35,6 +35,15 @@ it("reads a value that stands after a space", () => {
   expect(piecesOf('<b title="=" ">c')).toHaveLength(2);
 });
 
+it("keeps the text after a drawing, whatever letters come before it", () => {
+  const before = "İ".repeat(20);
+  expect(piecesOf(`${before}<svg><path/></SVG>after<b>c`)).toEqual([
+    before + "after",
+    { tag: "b", end: false, attributes: {} },
+    "c",
+  ]);
+});
+
 it("takes little time for thousands that never end", () => {
   const start = performance.now();
   for (const piece of ["<a ", '<a ="', '<a = "', "<b"]) {

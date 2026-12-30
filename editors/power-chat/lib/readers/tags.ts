@@ -80,7 +80,8 @@ const MOST_UNENDED = 50;
 export function piecesOf(html: string): Array<string | Tag> {
   const pieces: Array<string | Tag> = [];
   let unended = 0;
-  const lower = html.toLowerCase();
+  // Only these: some others become longer, and every place after them moves.
+  const lower = html.replace(/[A-Z]+/g, (some) => some.toLowerCase());
   let at = 0;
   let text = "";
   const add = (piece: Tag) => {
