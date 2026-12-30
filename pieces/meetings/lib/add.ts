@@ -22,6 +22,8 @@ export type Vault = {
   } | null>;
   /** Creates the empty source, in the vault's folder for sources. */
   create: (text: MeetingText) => Promise<void>;
+  /** Puts a source that is there into the vault's list of files, if it isn't. */
+  list: (text: MeetingText) => Promise<void>;
   apply: (documentId: string, actions: Input[]) => Promise<void>;
   queue: () => Promise<{ id: string; documentRefs: string[] } | null>;
 };
@@ -45,7 +47,8 @@ export async function addMeeting(
     const text = await vault.text();
     if (!text) return "WITHDRAWN";
     title = text.title;
-    if (!source) await vault.create(text);
+    // Creating it writes the source first, and the vault's list after that.
+    await (source ? vault.list(text) : vault.create(text));
     const at = now();
     await vault.apply(sourceId, [
       {

@@ -121,6 +121,31 @@ export const addToVault = createAction({
           );
           await added.readable;
         },
+        list: async ({ title }) => {
+          const drive = await reactor.get(driveId);
+          // Other drives have no such list: they go by their relationships.
+          if (drive.header.documentType !== "powerhouse/document-drive") return;
+          const { nodes } = stateOf(drive) as { nodes: Array<{ id: string }> };
+          if (nodes.some((node) => node.id === sourceId)) return;
+          const folder = await sourcesFolder(reactor.drives, driveId);
+          const listed = await reactor.write.execute(driveId, "main", [
+            {
+              id: crypto.randomUUID(),
+              type: "ADD_FILE",
+              input: {
+                id: sourceId,
+                name: title,
+                documentType: SOURCE,
+                parentFolder: folder?.id,
+              },
+              scope: "global",
+              timestampUtcMs: new Date().toISOString(),
+            },
+          ]);
+          // The drive refuses it where the first try got through late: then it
+          // is there, and that must not hold up the meeting.
+          await listed.readable;
+        },
         apply: async (documentId, inputs) => {
           const actions = inputs.map((one): Action => ({
             ...one,
