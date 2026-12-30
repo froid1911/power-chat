@@ -83,6 +83,14 @@ export function BotSettings({
       </>
     );
 
+  /** Goes on from this view, for those who are still there. */
+  const onAnswer = (next: View) =>
+    setView((now) => {
+      if (now === view) return next;
+      // What was deleted is gone from its other pages and the list, too.
+      const id = now.at === "list" ? now.from : "id" in now && now.id;
+      return next.at === "list" && id === next.from ? next : now;
+    });
   const listed = services.settings?.webhooks ?? [];
   const page =
     view.at === "setup" || view.at === "one" ? (
@@ -103,12 +111,7 @@ export function BotSettings({
           )
         }
         onView={setView}
-        onAnswer={(next) =>
-          setView((now) => {
-            const id = now.at === "list" ? now.from : "id" in now && now.id;
-            return id === view.id ? next : now;
-          })
-        }
+        onAnswer={onAnswer}
       />
     ) : services.settings && isOfService(view) ? (
       <ServicePages
@@ -118,9 +121,8 @@ export function BotSettings({
         change={services.change}
         remove={services.remove}
         onView={setView}
-        onList={(from, isDeleted) =>
-          setView({ at: "list", from, gone: isDeleted ? "DELETED" : undefined })
-        }
+        onAnswer={onAnswer}
+        onList={(from) => setView({ at: "list", from })}
       />
     ) : null;
   const hasPage =

@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { OutgoingSettings, OutgoingWebhook } from "../lib/services-api.js";
 import type { GuideId } from "../lib/connect-guide.js";
 import { changedIn } from "../lib/outgoing.js";
+import type { Gone } from "./BotList.js";
 import { OutgoingDetails } from "./OutgoingDetails.js";
 import { OutgoingForm } from "./OutgoingForm.js";
 import type { PageProps } from "./settings-parts.js";
@@ -18,6 +19,7 @@ export function ServicePages({
   change,
   remove,
   onView,
+  onAnswer,
   onList,
   ...props
 }: PageProps & {
@@ -29,8 +31,12 @@ export function ServicePages({
   ) => Promise<boolean>;
   remove: (id: string, then: () => void) => Promise<boolean>;
   onView: (view: ServiceView) => void;
+  /** The same once the server has answered, unless they went elsewhere. */
+  onAnswer: (
+    view: ServiceView | { at: "list"; from: string; gone: Gone },
+  ) => void;
   /** Back to all bots; with the one that was open. */
-  onList: (from?: string, isDeleted?: boolean) => void;
+  onList: (from?: string) => void;
 }) {
   const { state, me, api, serverId, busy } = props;
   // Kept here, so that saving a new bot doesn't lose what was chosen.
@@ -60,7 +66,7 @@ export function ServicePages({
                 id,
                 open ? changedIn(open, input) : input,
               ),
-            (now) => onView({ at: "service", id: now.id, made: id === null }),
+            (now) => onAnswer({ at: "service", id: now.id, made: id === null }),
           )
         }
         onCancel={() => (id ? onView({ at: "service", id }) : onList())}
@@ -78,7 +84,11 @@ export function ServicePages({
       onGuide={setGuide}
       change={change}
       onEdit={() => onView({ at: "service-change", id: open.id })}
-      onDelete={() => void remove(open.id, () => onList(open.id, true))}
+      onDelete={() =>
+        void remove(open.id, () =>
+          onAnswer({ at: "list", from: open.id, gone: "DELETED" }),
+        )
+      }
       onBack={() => onList(open.id)}
     />
   );

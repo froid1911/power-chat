@@ -16,6 +16,7 @@ import { newWhen } from "../lib/bot-jobs.js";
 import { NEW_BOT } from "../lib/bots.js";
 import type { Room } from "../lib/bot-rooms.js";
 import type { ServerState } from "../lib/server.js";
+import type { OutgoingWebhook } from "../lib/services-api.js";
 import { type TaskDesk, TaskDeskContext } from "../lib/task-desk.js";
 import type { BotPageProps } from "./bot-parts.js";
 
@@ -133,6 +134,8 @@ const { BotPage } = await import("./BotPage.js");
 const { BotSettings } = await import("./BotSettings.js");
 const { BotSetup } = await import("./BotSetup.js");
 const { BotTaskRoom } = await import("./BotTaskRoom.js");
+const { OutgoingDetails } = await import("./OutgoingDetails.js");
+const { OutgoingForm } = await import("./OutgoingForm.js");
 const { ChannelJobs } = await import("./JobsButton.js");
 const { useAiBots } = await import("../lib/use-ai-bots.js");
 
@@ -558,6 +561,78 @@ it("stays where one went before the server's answer", async () => {
   const second = givenTo(pages(), BotPage);
   second.onDelete();
   second.onBack();
+  deleting[1].done();
+  await settle();
+  expect(list()).toMatchObject({ from: "2", gone: "DELETED" });
+});
+
+it("stays where one went before the answer about a service's bot", async () => {
+  const [one, two, made] = ["1", "2", "3"].map(
+    (id) => ({ id, name: `Fleet ${id}` }) as OutgoingWebhook,
+  );
+  const saving = [waiting<OutgoingWebhook>(), waiting<OutgoingWebhook>()];
+  const deleting = [waiting<void>(), waiting<void>()];
+  const save = vi
+    .fn()
+    .mockImplementationOnce(saving[0].ask)
+    .mockImplementationOnce(saving[1].ask)
+    .mockResolvedValue(two);
+  const api = {
+    services: {
+      settings: vi
+        .fn()
+        .mockRejectedValue(new Error("Not now."))
+        .mockResolvedValueOnce({ webhooks: [one, two], available: true }),
+      save,
+      remove: (_s: string, _me: string, id: string) =>
+        deleting[Number(id) - 1].ask(),
+    },
+  };
+  const props = { ...page, api, back: null, hasAi: false } as never;
+  const look = opened(() => BotSettings(props));
+  look();
+  await settle();
+  const list = () => givenTo(look(), BotList);
+  const pages = () => openedIn(look(), "ServicePages")();
+  const form = () => givenTo(pages(), OutgoingForm);
+  const details = () => givenTo(pages(), OutgoingDetails);
+
+  list().onNew();
+  const first = form();
+  first.onSave({} as never);
+  first.onCancel();
+  saving[0].done(made);
+  await settle();
+  expect(list()?.services).toHaveLength(3);
+
+  // Changed, and then being changed once more.
+  list().onOpenService(two);
+  details().onEdit();
+  const change = form();
+  change.onSave({} as never);
+  change.onCancel();
+  details().onEdit();
+  saving[1].done(two);
+  await settle();
+  expect(form()?.webhook).toBe(two);
+  form().onSave({} as never);
+  await settle();
+  expect(details().webhook).toBe(two);
+  details().onBack();
+
+  list().onOpenService(one);
+  const { onDelete, onBack } = details();
+  onDelete();
+  onBack();
+  list().onOpenService(two);
+  deleting[0].done();
+  await settle();
+  expect(details()?.webhook).toBe(two);
+
+  // On the list already, it is told who deleted it.
+  const last = details();
+  last.onDelete();
+  last.onBack();
   deleting[1].done();
   await settle();
   expect(list()).toMatchObject({ from: "2", gone: "DELETED" });
