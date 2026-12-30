@@ -166,7 +166,7 @@ function paintOf(fill: SlideFill | null): CSSProperties {
 
 /** The outline of a shape with what fills it. */
 function Outline({
-  shape: { w, h, fill, line, open, flipX, flipY, label, fills },
+  shape: { w, h, fill, line, open, flipX, flipY, label, fills, shade },
   path,
 }: {
   shape: SlideShape;
@@ -205,6 +205,7 @@ function Outline({
         fills?.map((each, i) => (
           <path key={i} d={each} fillRule="evenodd" fill={paint} />
         ))}
+      {shade && fill && <path d={shade} fill="#000" fillOpacity={0.2} />}
       {line && (line.start || line.end) && (
         <Arrow id={`${id}-end`} line={line} />
       )}

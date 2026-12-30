@@ -112,3 +112,10 @@ it("fills a drawn shape whose outline is there a second time", async () => {
     /<linearGradient[^>]* gradientUnits="userSpaceOnUse" gradientTransform="scale\(50 10\)"/,
   );
 });
+
+it("shades the folded corner of a sheet that is filled", async () => {
+  const sheet = '<a:prstGeom prst="foldedCorner"/>';
+  const fold = /<path d="[^"]*" fill="#000" fill-opacity="0.2"/;
+  expect(await drawnWith(sheet + RED)).toMatch(fold);
+  expect(await drawnWith(`${sheet}<a:noFill/>${LINE}`)).not.toMatch(fold);
+});

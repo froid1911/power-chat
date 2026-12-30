@@ -140,6 +140,14 @@ describe("outlines", () => {
     );
   });
 
+  it("fold the corner of a sheet over it, a little darker", () => {
+    const sheet = "M0 0L100 0L100 80L80 100L0 100Z";
+    const fold = "M80 100L84 84L100 80Z";
+    expect(outlineOf("foldedCorner", 100, 100, { adj: 20_000 })).toMatchObject({
+      ...{ path: sheet + fold, fills: [sheet], shade: fold },
+    });
+  });
+
   it("lead connectors around the outside of what they connect", () => {
     const path = (name: string, ...[adj1, adj2, adj3]: number[]) =>
       outlineOf(name, 10, 100, { adj1, adj2, adj3 }).path;

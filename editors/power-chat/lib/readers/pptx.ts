@@ -111,6 +111,8 @@ export type SlideShape = {
   outline: string | null;
   /** The parts of the outline that are filled, where that isn't all of it. */
   fills?: string[];
+  /** A part of it that is a little darker. */
+  shade?: string;
   /** A line, which isn't filled. */
   open: boolean;
   fill: SlideFill | null;
@@ -1133,7 +1135,7 @@ function shapeOf(
   const lined = lines.find(({ own, reference }) => own ?? reference);
   const line = lineOf(lined?.own, lined?.reference, part, setting);
 
-  const { path, fills, open, free } = outline;
+  const { path, fills, shade, open, free } = outline;
   if (element.name === "pic") {
     const picture = pictureIn(childNamed(element, "blipFill"), part, setting);
     const { descr, name } =
@@ -1143,7 +1145,7 @@ function shapeOf(
       [descr, name].find((each) => each && !/[\\/]/.test(each)) ?? "Picture";
     return [
       {
-        ...{ ...EMPTY, ...box, line, label, fills },
+        ...{ ...EMPTY, ...box, line, label, fills, shade },
         ...{ outline: path, fill: picture, missing: picture ? null : label },
       },
     ];
@@ -1162,7 +1164,7 @@ function shapeOf(
   if (!words && !fill && !line) return [];
   return [
     {
-      ...{ ...EMPTY, ...box, line, text: words, open, fills },
+      ...{ ...EMPTY, ...box, line, text: words, open, fills, shade },
       fill: open ? null : (fill ?? null),
       outline: fill || line ? path : null,
     },

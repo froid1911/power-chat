@@ -93,6 +93,8 @@ export type Outline = {
   path: string;
   /** What is filled, each by itself, where that isn't the path as a whole. */
   fills?: string[];
+  /** A part that is a little darker, such as a fold. */
+  shade?: string;
   /** A line, which has no inside. */
   open: boolean;
   /** Room within its box that isn't for text. */
@@ -568,21 +570,22 @@ export function outlineOf(
     }
     case "foldedCorner": {
       const d = short * by("adj", 0.16667, 0.5);
-      return closed(
-        polygon([
-          [0, 0],
-          [w, 0],
-          [w, h - d],
-          [w - d, h],
-          [0, h],
-        ]) +
-          polygon([
-            [w - d, h],
-            [w - d * 0.8, h - d * 0.8],
-            [w, h - d],
-          ]),
-        [0, 0, d, 0],
-      );
+      const sheet = polygon([
+        [0, 0],
+        [w, 0],
+        [w, h - d],
+        [w - d, h],
+        [0, h],
+      ]);
+      const fold = polygon([
+        [w - d, h],
+        [w - d * 0.8, h - d * 0.8],
+        [w, h - d],
+      ]);
+      return {
+        ...closed(sheet + fold, [0, 0, d, 0]),
+        ...{ fills: [sheet], shade: fold },
+      };
     }
     case "corner": {
       const [y, x] = [short * by("adj1", 0.5, 20), short * by("adj2", 0.5, 20)];
