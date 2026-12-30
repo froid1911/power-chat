@@ -205,3 +205,28 @@ it("keeps why a drive couldn't be set up when another one fails later", async ()
   expect(await look()).toContain("couldn't be set up for B: No room.");
   expect(await goTo("A")).toContain("couldn't be set up for A: Too slow.");
 });
+
+it("says that the chat was asked for again only once it is there", async () => {
+  await goTo("A", "chat-a");
+  let give = (_name: string) => {};
+  now.api.documentState = () =>
+    new Promise((done) => {
+      give = (name) => done({ revision: 2, global: { name, members: [] } });
+    });
+  type Screen = { name: string; onRefresh: () => Promise<void> };
+  const screen = () => {
+    hooks.at = 0;
+    const provider = (PowerChatApp().props as Props).children;
+    return (provider as React.ReactElement<{ children: React.ReactElement }>)
+      .props.children.props as Screen;
+  };
+  let isThere = false;
+  const refreshed = Promise.resolve(screen().onRefresh()).then(
+    () => (isThere = true),
+  );
+  await new Promise((done) => setTimeout(done));
+  expect(isThere).toBe(false);
+  give("Renamed");
+  await refreshed;
+  expect(screen().name).toBe("Renamed");
+});

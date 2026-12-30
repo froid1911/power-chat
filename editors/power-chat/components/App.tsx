@@ -40,8 +40,8 @@ export function PowerChatApp() {
   const driveId = drive?.header.id;
   const { id, state, hasDoc, live, addCreated, refresh, loaded, problem } =
     useDriveServer(api);
-  const refreshHere = useCallback(() => {
-    if (id) void refresh(id);
+  const refreshHere = useCallback(async () => {
+    if (id) await refresh(id);
   }, [id, refresh]);
   const [firstColor] = useState(
     () => AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)],

@@ -133,7 +133,8 @@ export function ServerScreen({
   address: string | null;
   driveId: string | null;
   driveIcon: string | null;
-  onRefresh: () => void;
+  /** Resolves once what the server has by now shows. */
+  onRefresh: () => Promise<void>;
   onSaveProfile: (name: string, color: string) => void;
   onSignIn: () => void;
 }) {
@@ -526,7 +527,7 @@ export function ServerScreen({
 
   useChatEvents((event) => {
     if (event.kind === "SERVER_UPDATED") {
-      onRefresh();
+      void onRefresh();
       // Connect's own copy of the chat is asked for only now and then.
       if (driveId) pullDrive(driveId);
       knock(3000);
@@ -703,7 +704,7 @@ export function ServerScreen({
     actions: Array<{ type: string; input: Record<string, unknown> }>,
   ) => {
     await api.manage(serverId, me.id, actions);
-    onRefresh();
+    void onRefresh();
   };
 
   // Nothing beside a conversation, nor before it is known which one opens.
@@ -1148,7 +1149,11 @@ export function ServerScreen({
           channel={accessChannel}
           meId={me.id}
           bots={botsHere}
-          onManage={manage}
+          onManage={async (actions) => {
+            await api.manage(serverId, me.id, actions);
+            // Until it shows, its switches would still offer the old state.
+            await onRefresh();
+          }}
           onClose={() => setAccessChannelId(null)}
         />
       )}
@@ -1175,7 +1180,7 @@ export function ServerScreen({
           chosen={own?.name ?? null}
           onChoose={async (kind) => {
             await api.chooseName(serverId, kind);
-            onRefresh();
+            void onRefresh();
           }}
           editUrl={editUrl}
           onClose={() => {
