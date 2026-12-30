@@ -160,6 +160,13 @@ describe("the form", () => {
       "Take the secret",
     );
   });
+  it("points to the guide where it is", () => {
+    expect(form(null)).toContain("the guide above says which");
+    const html = form(webhook({ hasSecret: false }));
+    expect(html).not.toContain("How to connect your service");
+    expect(html).not.toContain("the guide above");
+    expect(words(html)).toContain("the guide on the bot&#x27;s page says");
+  });
   it("says that answers need a public address", () => {
     expect(form(null)).not.toContain("PUBLIC_URL");
     expect(form(null, { hasPublicAddress: false })).toContain("PUBLIC_URL");

@@ -386,7 +386,7 @@ export function OutgoingForm({
                 ? "One is set, and can't be shown again. Leave this empty to keep it."
                 : drops && !secret
                   ? "The one that is set goes away when you save."
-                  : "A password that only this chat and your service know. With it, each message is signed, so the service can check that it comes from here. Enter the same one there. Not every service can check it: the guide above says which."
+                  : `A password that only this chat and your service know. With it, each message is signed, so the service can check that it comes from here. Enter the same one there. Not every service can check it: the guide ${webhook ? "on the bot's page" : "above"} says which.`
             }
             value={secret}
             problem={badSecret}
