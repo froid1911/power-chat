@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "2104b19fd22c126497dfb2959227a749a99b8f754b2115fc2af29097e6ad7143";
+  "f83fa5ba39c7df8102f27146a8a06aad7c858506c67a7e0d282f688e1aefa618";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -1356,11 +1356,12 @@ var localId = (address) => \`local:\${portOf(address)}\`;
 function localModel({ address, title }) {
   let models = [];
   let isThere = false;
+  let foundAt = address;
   async function refresh() {
     const found = await lookAt(address);
     isThere = found !== null;
     if (found)
-      ({ models } = found);
+      ({ models, address: foundAt } = found);
   }
   const notThere = () => new Failure("UNREACHABLE", \`\${title} isn't running on the computer.\`);
   return {
@@ -1385,7 +1386,7 @@ function localModel({ address, title }) {
       if (!isOurs()) {
         throw new Failure("REFUSED", \`\${title} on the computer doesn't have this model. Choose another one.\`);
       }
-      const response = await send(address, localBody(body), signal).catch(() => {
+      const response = await send(foundAt, localBody(body), signal).catch(() => {
         throw notThere();
       });
       const status = response.statusCode || 502;

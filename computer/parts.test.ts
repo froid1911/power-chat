@@ -22,8 +22,16 @@ import {
 } from "./discovery.js";
 import { checkIdToken } from "./id-token.js";
 import type { Json } from "./json.js";
+import { localModel } from "./local.js";
 import { NoConnection, Refused } from "./server.js";
-import { idToken, publishedKeys, until } from "./stand-in.js";
+import {
+  chatEvents,
+  idToken,
+  json,
+  listen,
+  publishedKeys,
+  until,
+} from "./stand-in.js";
 import { beTheOnlyOne, isRunning, openStore, usualFolder } from "./store.js";
 import { NobodyThere, openTerminal, type Terminal } from "./terminal.js";
 import { type Ai, Failure } from "./types.js";
@@ -422,6 +430,32 @@ describe("a model server on this computer's IPv6 address", () => {
     const { printed } = await choosing(null, "other", "59001");
     expect(printed).toContain("is there, but it has no model yet.");
   });
+});
+
+it("asks a model where it was found, if that has changed", async () => {
+  const server = await listen(({ path }, response) => {
+    if (path === "/v1/models") json(response, 200, { data: [{ id: "m" }] });
+    else if (path === "/v1/chat/completions") {
+      response
+        .writeHead(200, { "content-type": "text/event-stream" })
+        .end(chatEvents);
+    } else json(response, 404, {});
+  });
+  try {
+    const kept = { address: `${server.address}/api/v1`, title: "Mine" };
+    let text = "";
+    const out = {
+      status: () => undefined,
+      text: (piece: string) => {
+        text += piece;
+      },
+    };
+    const { signal } = new AbortController();
+    await localModel(kept).answer({ model: "m", messages: [] }, out, signal);
+    expect(text).toBe(chatEvents);
+  } finally {
+    await server.close();
+  }
 });
 
 it("says on a line of its own that nobody answers any more", async () => {

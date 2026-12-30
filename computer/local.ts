@@ -19,11 +19,13 @@ export const localId = (address: string): string => `local:${portOf(address)}`;
 export function localModel({ address, title }: LocalKept): Ai {
   let models: Model[] = [];
   let isThere = false;
+  /** With "/v1" or "/api/v1", as it was found last. */
+  let foundAt = address;
 
   async function refresh(): Promise<void> {
     const found = await lookAt(address);
     isThere = found !== null;
-    if (found) ({ models } = found);
+    if (found) ({ models, address: foundAt } = found);
   }
 
   const notThere = () =>
@@ -59,7 +61,7 @@ export function localModel({ address, title }: LocalKept): Ai {
           `${title} on the computer doesn't have this model. Choose another one.`,
         );
       }
-      const response = await send(address, localBody(body), signal).catch(
+      const response = await send(foundAt, localBody(body), signal).catch(
         () => {
           throw notThere();
         },
