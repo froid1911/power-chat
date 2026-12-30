@@ -2340,31 +2340,18 @@ describe("what Word shows and a simple reader would lose", () => {
     }
   });
 
-  it("leaves out a header that would be too much on all pages together", async () => {
-    const layoutWith = (header: string, pages: number) =>
-      layoutOf({
-        body: `${"<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>".repeat(pages)}<w:sectPr><w:headerReference w:type="default" r:id="rHeader"/><w:footerReference w:type="default" r:id="rFooter"/></w:sectPr>`,
-        rels: '<Relationship Id="rHeader" Type="header" Target="header1.xml"/><Relationship Id="rFooter" Type="footer" Target="footer1.xml"/>',
-        header,
-        footer: wp("Page"),
-      });
-    const boxes = para("<w:txbxContent/>".repeat(30_000));
-    const many = await layoutWith(boxes, 120);
-    expect(many.pages).toHaveLength(120);
-    expect(many.cut).toBe(true);
-    expect([...many.header, ...many.footer]).toEqual([]);
-    // Much on a few pages, and a usual one on very many.
-    const tab = "<w:r><w:tab/></w:r>";
-    for (const [header, pages] of [
-      [boxes, 3],
-      [para(run("x").repeat(20) + tab.repeat(20)), 3000],
-    ] as const) {
-      const layout = await layoutWith(header, pages);
-      expect(layout.pages).toHaveLength(pages);
-      expect(layout.cut).toBe(false);
-      expect(layout.header).toHaveLength(1);
-      expect(layout.footer).toHaveLength(1);
-    }
+  it("keeps the header and the footer of a file with very many pages", async () => {
+    const cell = `<w:tc>${para(run("a") + run("b"))}</w:tc>`;
+    const layout = await layoutOf({
+      body: `${"<w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>x</w:t></w:r></w:p>".repeat(1500)}<w:sectPr><w:headerReference w:type="default" r:id="rHeader"/><w:footerReference w:type="default" r:id="rFooter"/></w:sectPr>`,
+      rels: '<Relationship Id="rHeader" Type="header" Target="header1.xml"/><Relationship Id="rFooter" Type="footer" Target="footer1.xml"/>',
+      header: `<w:tbl>${`<w:tr>${cell.repeat(4)}</w:tr>`.repeat(10)}</w:tbl>`,
+      footer: wp("Page"),
+    });
+    expect(layout.pages).toHaveLength(1500);
+    expect(layout.cut).toBe(false);
+    expect(layout.header).toHaveLength(1);
+    expect(layout.footer).toHaveLength(1);
   });
 
   it("ends where marks of notes would be too many", async () => {

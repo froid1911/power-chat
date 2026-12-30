@@ -156,9 +156,6 @@ export const DOCX_MOST_BLOCKS = 4000;
 /** The same for what is in them: columns, rows, cells, text boxes, and pieces of a line such as a tab. */
 export const DOCX_MOST_PARTS = 45_000;
 
-/** The most parts and blocks that a header and a footer come to on all pages together. */
-const MOST_REPEATED = 200_000;
-
 /** The most columns of a table. Word itself has at most 63, other programs may write more. */
 const MOST_COLUMNS = 500;
 
@@ -2191,17 +2188,8 @@ export async function readDocx(zip: Zip): Promise<DocxLayout> {
         sectionReference(run.bodySectPr ?? undefined, name, run),
       run,
     );
-  const { state } = run;
-  const before = state.parts + state.count;
   run.header = part("headerReference");
   run.footer = part("footerReference");
-  // Counted once until here, but drawn on every page.
-  const each = state.parts + state.count - before;
-  if (each * run.pages.length > MOST_REPEATED) {
-    run.header = [];
-    run.footer = [];
-    state.cut = true;
-  }
   const notes = layoutNotes(run);
   return {
     is: "word",
