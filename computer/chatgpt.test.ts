@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chatGpt } from "./chatgpt.js";
-import { chatGptLogin } from "./chatgpt-login.js";
+import { type ChatGptLogin, chatGptLogin } from "./chatgpt-login.js";
 import type { Json } from "./json.js";
 import { events, helloEvents, json, openAi } from "./stand-in.js";
 import { openStore } from "./store.js";
@@ -196,6 +196,20 @@ describe("the sign-in", () => {
       await Promise.all([login.accessToken(), login.accessToken()]),
     ).toEqual(["at-2", "at-2"]);
     expect(await login.renewed("at-1")).toBe("at-2");
+  });
+});
+
+it("says when ChatGPT has answered, but has no model", async () => {
+  const one = chatGpt({
+    state: () => "YES",
+    plan: () => "plus",
+    models: () => Promise.resolve([]),
+  } as unknown as ChatGptLogin);
+  expect(one.offer().problem).toBe("ChatGPT hasn't answered yet.");
+  await one.refresh();
+  expect(one.offer()).toMatchObject({
+    ready: false,
+    problem: "ChatGPT has no model to choose right now.",
   });
 });
 

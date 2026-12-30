@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "a8f573f2149826518824d49035016bab0b20bfbeda41f098c01c29a130ecba96";
+  "c712468948870ac560f14bf45a810c0126d97e49ca2f604534c5c4922143cdc8";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -989,7 +989,7 @@ function chatGpt(login) {
     try {
       models = await login.models();
       listedAt = Date.now();
-      problem = "";
+      problem = models.length === 0 ? "ChatGPT has no model to choose right now." : "";
     } catch (error) {
       problem = error instanceof Failure ? error.message : "ChatGPT can't be reached.";
     }

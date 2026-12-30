@@ -67,7 +67,8 @@ export function chatGpt(login: ChatGptLogin): Ai {
     try {
       models = await login.models();
       listedAt = Date.now();
-      problem = "";
+      problem =
+        models.length === 0 ? "ChatGPT has no model to choose right now." : "";
     } catch (error) {
       problem =
         error instanceof Failure ? error.message : "ChatGPT can't be reached.";
