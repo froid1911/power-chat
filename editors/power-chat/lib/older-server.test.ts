@@ -510,3 +510,16 @@ it("tells all apps where only one is asked for", async () => {
   expect(asked).toHaveLength(1);
   expect(asked[0]).toContain(ONE_CHOICE);
 });
+
+it("offers nothing only where it can't say, not where asking went wrong", async () => {
+  serve("powerChatFeatures", {});
+  expect(await api.features()).toMatchObject({ files: false, voice: false });
+  const answers = [
+    () => Response.json({ errors: [{ message: "Sign in" }] }),
+    () => new Response(null, { status: 401 }),
+  ];
+  for (const answer of answers) {
+    vi.stubGlobal("fetch", () => Promise.resolve(answer()));
+    await expect(api.features()).rejects.toThrow(/sign in/i);
+  }
+});

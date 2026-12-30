@@ -1591,7 +1591,7 @@ export class ChatApi {
 
   /**
    * What this Switchboard offers; an older one without the query offers
-   * nothing. Fails when it can't be reached: that says nothing about it.
+   * nothing. Fails when anything else goes wrong: that says nothing about it.
    */
   async features(): Promise<ChatFeatures> {
     const ask = async (newer: string[]) => {
@@ -1622,7 +1622,7 @@ export class ChatApi {
       else withBotTriggers.delete(this.graphqlBase);
       return features;
     } catch (error) {
-      if ((error as ChatApiError).code === "UNREACHABLE") throw error;
+      if (!isUnknownThere(error)) throw error;
       return {
         files: false,
         filesPath: null,
