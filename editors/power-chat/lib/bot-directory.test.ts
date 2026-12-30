@@ -276,6 +276,7 @@ describe("what it says to whoever writes", () => {
     authorName: "Tom",
     authorColor: null,
     content: "Good morning",
+    replyToId: null,
     reply: null,
     reactions: [],
     ...more,
@@ -292,8 +293,12 @@ describe("what it says to whoever writes", () => {
   });
 
   it("says so of what goes on without the word, too", async () => {
-    const answer = said({ authorId: "webhook:o1", content: "Done." });
+    const alone = said({ authorId: "webhook:o1", content: "Done." });
+    const answer = { ...alone, replyToId: "m0" };
     expect(await hint("thanks", answer)).toBe(GOES);
+    // What it wrote by itself is in no talk.
+    expect(await hint("why?", alone)).toBeNull();
+    expect(await hint("@fleet why?", alone)).toBe(GOES);
     // The note that something didn't arrive is no answer of the service.
     expect(await hint("oh", { ...answer, id: "out-1" })).toBeNull();
     // Nor is what others sent to its address: a reply to that is no order.

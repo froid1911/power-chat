@@ -392,7 +392,11 @@ const wordAtStart = (text: string): string | null =>
   /^\s*@([a-z0-9-]+)(?=\s|$)/i.exec(text)?.[1].toLowerCase() ?? null;
 
 /** A message that somebody replies to, with what tells whose talk it is in. */
-type RepliedTo = Said & { id: string; content: string };
+type RepliedTo = Said & {
+  id: string;
+  content: string;
+  replyToId: string | null;
+};
 
 /**
  * The service that a reply goes to without its word: to what it answered, or
@@ -408,7 +412,8 @@ function talksWith(
   const word = wordAtStart(message.content);
   return services.find(
     ({ id, handle }) =>
-      message.authorId === id ||
+      // An answer replies to something. What it says by itself opens no talk.
+      (message.authorId === id && message.replyToId !== null) ||
       (handle !== null &&
         handle === word &&
         message.reply?.authorId !== id &&
