@@ -14,7 +14,9 @@ export function decodePage(bytes: Uint8Array): string {
   const marked = /^(?:ÿþ|þÿ|ï»¿)/.test(start);
   if (named && !marked && !isUtf8(bytes)) {
     try {
-      return new TextDecoder(named).decode(bytes);
+      const decoder = new TextDecoder(named);
+      // The name was found in single bytes, so it can't be true for UTF-16.
+      if (!decoder.encoding.startsWith("utf-16")) return decoder.decode(bytes);
     } catch {
       // Nobody knows this encoding.
     }

@@ -22,3 +22,8 @@ it("believes good UTF-8 more than the page, and guesses otherwise", () => {
   expect(decodePage(utf8)).toContain("Zoë");
   expect(decodePage(page("made-up", 0x5a, 0x6f, 0xeb, 0x21))).toContain("Zoë");
 });
+
+it("doesn't believe a page with one byte per letter that it is in UTF-16", () => {
+  for (const name of ["utf-16", "UTF-16BE", "unicode"])
+    expect(decodePage(page(name, 0x5a, 0x6f, 0xeb, 0x21))).toContain("<p>Zoë!");
+});
