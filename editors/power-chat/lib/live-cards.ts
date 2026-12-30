@@ -23,7 +23,8 @@ export abstract class LiveCards<T extends Shown> {
   private wanted = new Set<string>();
   /** Not found the first time; the next time counts. */
   private readonly doubted = new Set<string>();
-  private failures = 0;
+  /** How often asking for each has failed since its last answer. */
+  private readonly failures = new Map<string, number>();
   private stops = 0;
   private gathering: ReturnType<typeof setTimeout> | null = null;
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
@@ -120,11 +121,19 @@ export abstract class LiveCards<T extends Shown> {
       cards = await this.askFor(ids);
     } catch {
       if (stops !== this.stops) return;
-      const pause = PAUSES_MS[this.failures++];
-      if (pause) this.later(pause, ids);
+      for (const id of ids) {
+        const failed = this.failures.get(id) ?? 0;
+        const pause = PAUSES_MS[failed];
+        // Given up, until something else asks for it, such as the next break.
+        if (!pause) this.failures.delete(id);
+        else {
+          this.failures.set(id, failed + 1);
+          this.later(pause, [id]);
+        }
+      }
       return;
     }
-    this.failures = 0;
+    for (const id of ids) this.failures.delete(id);
     this.take(cards);
     const found = new Set(cards.map(({ id }) => id));
     const missing = ids.filter((id) => !found.has(id));

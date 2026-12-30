@@ -107,6 +107,33 @@ describe("the longer work that cards show", () => {
     expect(tasks.of("t1")).toBeUndefined();
   });
 
+  it("tries again for each, however often others failed", async () => {
+    const { ask, known, tasks } = start();
+    ask.mockImplementation(() => Promise.reject(new Error("offline")));
+    tasks.draw("t1");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(ask).toHaveBeenCalledTimes(4);
+    // One that is drawn later fails once.
+    tasks.draw("t2");
+    await soon();
+    known.push(task(), task({ id: "t2" }));
+    ask.mockImplementation(() => Promise.resolve(known));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(tasks.of("t2")?.id).toBe("t2");
+  });
+
+  it("tries again after the next break, too", async () => {
+    const { ask, known, tasks } = start([task()]);
+    ask.mockImplementation(() => Promise.reject(new Error("offline")));
+    tasks.draw("t1");
+    await vi.advanceTimersByTimeAsync(120_000);
+    tasks.refresh();
+    await soon();
+    ask.mockImplementation(() => Promise.resolve(known));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(tasks.of("t1")?.id).toBe("t1");
+  });
+
   it.each([
     ["fails", () => Promise.reject(new Error("offline"))],
     ["finds nothing", () => Promise.resolve([])],
