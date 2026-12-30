@@ -191,7 +191,7 @@ export function checkedAction(
   type: string,
   input: Record<string, unknown>,
 ): Parameters<typeof ChatServer.reducer>[1] {
-  const rule = MANAGE_RULES[type];
+  const rule = Object.hasOwn(MANAGE_RULES, type) && MANAGE_RULES[type];
   if (!rule) throw new GraphQLError(`${type} can't be managed here.`);
   if (rule === "channel") {
     // Channel admins manage their channel; MANAGE_CHANNELS manages all. The
