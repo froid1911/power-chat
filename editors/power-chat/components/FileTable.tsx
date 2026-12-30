@@ -19,7 +19,8 @@ import {
 } from "../lib/grid.js";
 import type { Cell, Merged, Sheet, Sheets } from "../lib/readers/sheet.js";
 
-const MOST_COLUMNS = 24;
+/** So many columns are shown in a message. */
+export const MOST_COLUMNS = 24;
 
 const lookClass = (cell: Cell | undefined): string => {
   const look = lookOf(cell);

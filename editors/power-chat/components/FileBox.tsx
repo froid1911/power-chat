@@ -383,7 +383,8 @@ export function FileBox({
               )}
             </div>
           )}
-          {start && open && goesOn(start.shown) && (
+          {/* Folded, it is there too: it counts for how high all of it is. */}
+          {start && goesOn(start.shown) && (
             <button
               type="button"
               onClick={(e) => enlarge(e.currentTarget)}
@@ -393,6 +394,7 @@ export function FileBox({
             </button>
           )}
         </div>
+              tabIndex={folds && !open ? -1 : undefined}
         {folds && !open && (
           <button
             type="button"

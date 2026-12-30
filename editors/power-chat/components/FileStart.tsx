@@ -4,7 +4,7 @@ import { kindOf } from "../lib/file-kinds.js";
 import { Hopeless, readFile } from "../lib/file-reader.js";
 import { MarkdownView } from "./FileMarkdown.js";
 import { cleanPage, type Drawable } from "./FilePage.js";
-import { TableStart } from "./FileTable.js";
+import { MOST_COLUMNS, TableStart } from "./FileTable.js";
 import { TextView } from "./FileText.js";
 
 /** So many letters are read for the start; the rest is for the large view. */
@@ -50,7 +50,9 @@ export const isMeant = (shown: Drawable): boolean =>
 /** Whether the file goes on after what is shown here. */
 export const goesOn = (shown: Drawable): boolean =>
   shown.is === "sheets"
-    ? shown.sheets[0].cut || shown.sheets[0].rows.length > MOST_ROWS
+    ? shown.sheets[0].cut ||
+      shown.sheets[0].rows.length > MOST_ROWS ||
+      shown.sheets[0].widths.length > MOST_COLUMNS
     : "cut" in shown && shown.cut;
 
 /** All but web pages, which have a frame of their own (FileInside.tsx). */
