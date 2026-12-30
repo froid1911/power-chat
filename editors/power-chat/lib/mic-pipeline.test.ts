@@ -2,7 +2,7 @@ import type { AudioProcessorOptions } from "livekit-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { APP_VERSION } from "./app-version.js";
 import { createMicPipeline } from "./mic-pipeline.js";
-import type { EchoReport } from "./mic-worklet.js";
+import type { EchoReport, MicStages } from "./mic-worklet.js";
 
 const worklet = vi.hoisted(() => ({ PROCESSOR: "mic", workletUrl: "" }));
 vi.mock("./mic-worklet.js", () => worklet);
@@ -14,8 +14,11 @@ describe("what the microphone goes through", () => {
   let asked: string[];
   /** Those that answer 404. */
   let gone: (url: string) => boolean;
+  /** What the worklet was told. */
+  let told: Array<MicStages | null>;
   beforeEach(() => {
     asked = [];
+    told = [];
     gone = () => false;
     const plug = () => ({ connect: vi.fn(), disconnect: vi.fn() });
     vi.stubGlobal(
@@ -40,7 +43,7 @@ describe("what the microphone goes through", () => {
       "AudioWorkletNode",
       class {
         port = {
-          postMessage: vi.fn(),
+          postMessage: (message: MicStages | null) => told.push(message),
           onmessage: null as ((event: { data: unknown }) => void) | null,
         };
         connect = vi.fn();
@@ -75,6 +78,23 @@ describe("what the microphone goes through", () => {
     expect(pipeline.echo()).toEqual(echo);
     expect(pipeline.works()).toBe(true);
     expect(onBroken).not.toHaveBeenCalled();
+  });
+
+  it("gets the noise filter once, on from the start or switched on later", async () => {
+    const pipeline = createMicPipeline(vi.fn());
+    const filters = () => told.filter((message) => message?.wasm).length;
+    await pipeline.setStages({ guard: false, denoise: true });
+    await pipeline.init({ track: {} } as AudioProcessorOptions);
+    expect(filters()).toBe(1);
+    await pipeline.setStages({ guard: true, denoise: true });
+    expect(filters()).toBe(1);
+    // A new worklet has none yet.
+    await pipeline.destroy();
+    await pipeline.setStages({ guard: true, denoise: false });
+    await pipeline.init({ track: {} } as AudioProcessorOptions);
+    expect(filters()).toBe(1);
+    await pipeline.setStages({ guard: true, denoise: true });
+    expect(filters()).toBe(2);
   });
 
   it("finds its worklet after a release took the file away", async () => {

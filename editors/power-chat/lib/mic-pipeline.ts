@@ -89,7 +89,8 @@ export function createMicPipeline(onBroken: () => void): MicPipeline {
     const message: MicStages = { ...stages };
     if (stages.denoise && !sentWasm) {
       const { RNNOISE_WASM } = await loadDenoiser();
-      if (!stages.denoise || sentWasm) return;
+      // Without a worklet yet, `init` sends it.
+      if (!node || !stages.denoise || sentWasm) return;
       sentWasm = true;
       message.wasm = Uint8Array.from(atob(RNNOISE_WASM), (c) =>
         c.charCodeAt(0),
