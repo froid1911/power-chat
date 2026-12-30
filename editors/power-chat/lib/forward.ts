@@ -31,7 +31,7 @@ import {
   type Member,
   type ServerState,
 } from "./server.js";
-import { otherIn, talkTitle } from "./talks.js";
+import { crowdOf, otherIn, talkTitle } from "./talks.js";
 import { isWebhook } from "./webhooks.js";
 
 /** Takes no room, and an @ in front of it mentions nobody. */
@@ -320,7 +320,7 @@ export function forwardTargets(args: {
         label: title,
         subtitle:
           talk.kind === "GROUP"
-            ? `Group · ${talk.participants.length} people`
+            ? `Group · ${crowdOf(talk)}`
             : other && isBot(other.userId)
               ? "Direct message · Bot"
               : "Direct message",

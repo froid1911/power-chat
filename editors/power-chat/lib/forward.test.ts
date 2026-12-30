@@ -478,6 +478,28 @@ describe("forwardTargets", () => {
     expect(keys).not.toContain(`person:${guest.id}`);
   });
 
+  it("counts the bots of a group apart", () => {
+    const group: Talk = {
+      ...dmWithBob,
+      id: "talk-group",
+      kind: "GROUP",
+      participants: [
+        ...dmWithBob.participants,
+        { ...dmWithBob.participants[1], userId: helperBot.id },
+      ],
+    };
+    const [target] = forwardTargets({
+      server,
+      talks: [group],
+      meId: alice.id,
+      canTalk: true,
+      checksIdentity: true,
+      botFaces,
+      query: "group",
+    });
+    expect(target.subtitle).toBe("Group · 2 people and a bot");
+  });
+
   it("filters targets by search query", () => {
     const list = forwardTargets({
       server,
