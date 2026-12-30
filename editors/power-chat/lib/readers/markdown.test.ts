@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   beginningOf,
   type Block,
+  hasCode,
   type Inline,
   readMarkdown,
   wordsOf,
@@ -153,6 +154,25 @@ describe("Markdown", () => {
           ],
         },
       ]);
+  });
+
+  it("finds code that needs colours, wherever it stands", () => {
+    for (const text of [
+      "```ts\na\n```",
+      "- a\n  - b\n\n    ```ts\n    c\n    ```",
+      "- ```ts\n  a\n  ```",
+      "12. ~~~ ts\n    a\n    ~~~",
+      "> ```ts\n> a\n> ```",
+      "> - a\n>\n>   ```ts\n>   b\n>   ```",
+      "---\na: b\n---",
+    ])
+      expect(hasCode(text), text).toBe(true);
+    for (const text of ["```\na\n```", "- a ```ts``` b", "-```ts", "a"])
+      expect(hasCode(text), text).toBe(false);
+    const start = performance.now();
+    for (const piece of [" ", "- ", "> ", "1. ", "\t", "-", "1", "- \n"])
+      hasCode(piece.repeat(400_000 / piece.length));
+    expect(performance.now() - start).toBeLessThan(1_000);
   });
 
   it("stops where there is enough, with what is defined further down", () => {

@@ -732,4 +732,7 @@ export function beginningOf(text: string, letters: number): string {
 
 /** The languages of the code in a Markdown text, before it is read. */
 export const hasCode = (text: string): boolean =>
-  /^(?: {0,3}(?:```|~~~)[ \t]*\w|---[ \t]*$)/m.test(text);
+  // Also in a quote, in a list, or right after the mark of an item.
+  /^(?:(?:[ \t>]|(?:[-*+]|\d{1,9}[.)])[ \t])*(?:```|~~~)[ \t]*\w|---[ \t]*$)/m.test(
+    text,
+  );
