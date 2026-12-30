@@ -70,10 +70,11 @@ export function AiPages({
         {...shared}
         bot={bot}
         step={bot ? view.step : 1}
-        onMake={(input) =>
+        onMake={(input, goesOn) =>
           change(
             () => api.saveBot(serverId, me.id, null, input),
-            (now) => onAnswer({ at: "setup", id: now.id, step: 2 }),
+            (now) =>
+              onAnswer({ at: "setup", id: now.id, step: goesOn() ? 2 : 1 }),
           )
         }
         onStep={onStep}

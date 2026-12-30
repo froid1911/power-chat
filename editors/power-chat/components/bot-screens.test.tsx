@@ -535,7 +535,7 @@ it("stays where one went before the server's answer", async () => {
 
   list().onNew();
   const setup = givenTo(pages(), BotSetup);
-  void setup.onMake({} as never);
+  void setup.onMake({} as never, () => true);
   setup.onBack();
   making.done(made);
   await settle();
@@ -543,9 +543,16 @@ it("stays where one went before the server's answer", async () => {
 
   // Made while one stays, it goes on with its next step.
   list().onNew();
-  void givenTo(pages(), BotSetup).onMake({} as never);
+  void givenTo(pages(), BotSetup).onMake({} as never, () => true);
   await settle();
   expect(givenTo(pages(), BotSetup)).toMatchObject({ step: 2, bot: made });
+  givenTo(pages(), BotSetup).onBack();
+
+  // Or stays at the first one, where something was typed since.
+  list().onNew();
+  void givenTo(pages(), BotSetup).onMake({} as never, () => false);
+  await settle();
+  expect(givenTo(pages(), BotSetup)).toMatchObject({ step: 1, bot: made });
   givenTo(pages(), BotSetup).onBack();
 
   list().onOpen(bot);
@@ -636,4 +643,56 @@ it("stays where one went before the answer about a service's bot", async () => {
   deleting[1].done();
   await settle();
   expect(list()).toMatchObject({ from: "2", gone: "DELETED" });
+});
+
+it("keeps what is typed in the first step while that is saved", async () => {
+  vi.stubGlobal("sessionStorage", undefined);
+  const saved: Bot = { ...bot, name: "Bea" };
+  for (const before of [bot, null]) {
+    const { ask, done } = waiting<boolean>();
+    const goesOn: Array<() => boolean> = [];
+    const onStep = vi.fn();
+    const props = {
+      ...{ ...page, services: [], step: 1, onStep, save: ask },
+      bot: before,
+      onMake: (_: unknown, asks: () => boolean) => {
+        goesOn.push(asks);
+        return ask();
+      },
+    };
+    const setup = opened(() => BotSetup(props as never));
+    const first = () =>
+      partIn(setup(), (type) => (type as { name?: string }).name === "First")!;
+    const { key } = first();
+    let given = first();
+    const drawn = opened(() =>
+      (given.type as (props: unknown) => ReactNode)(given.props),
+    );
+    const look = () => {
+      given = first();
+      return drawn();
+    };
+    const fields = () => givenTo(look(), AboutFields);
+    const submit = () => {
+      const form = partIn(look(), (type) => type === "form")!;
+      (form.props as { onSubmit: (e: unknown) => void }).onSubmit(event);
+    };
+    fields().onChange({ name: "Bea" });
+    submit();
+    fields().onChange({ purpose: "Counts" });
+    look();
+    props.bot = saved;
+    // It says so before the answer shows.
+    expect(goesOn.map((asks) => asks())).toEqual(before ? [] : [false]);
+    done(true);
+    await settle();
+    expect(onStep).not.toHaveBeenCalled();
+    expect(fields().about).toMatchObject({ name: "Bea", purpose: "Counts" });
+    // With another key it would be a new form, without what was typed.
+    expect(first().key).toBe(key);
+
+    submit();
+    await settle();
+    expect(onStep).toHaveBeenCalledWith(2);
+  }
 });

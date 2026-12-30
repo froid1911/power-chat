@@ -97,7 +97,8 @@ export function BotSetup({
     onStep: (step: Step) => void;
     onDone: () => void;
     onBack: () => void;
-    onMake: (input: BotInput) => Promise<boolean>;
+    /** Made, it stays at the first step unless `goesOn`. */
+    onMake: (input: BotInput, goesOn: () => boolean) => Promise<boolean>;
     keepsKeys: boolean;
     linksComputers: boolean;
     /** Asks for all bots again. */
@@ -157,7 +158,6 @@ export function BotSetup({
       </ol>
       {step === 1 && (
         <First
-          key={bot?.id ?? "new"}
           {...page}
           services={services}
           bot={bot}
@@ -221,10 +221,14 @@ function First({
   Pick<BotPageProps, "save"> & {
     services: readonly Called[];
     bot: BotPageProps["bot"] | null;
-    onMake: (input: BotInput) => Promise<boolean>;
+    onMake: (input: BotInput, goesOn: () => boolean) => Promise<boolean>;
     onNext: () => void;
   }) {
   const [about, setAbout] = useState<About>(() => bot ?? draftOf(serverId));
+  const latest = useRef(about);
+  useEffect(() => {
+    latest.current = about;
+  }, [about]);
   const [tried, setTried] = useState(0);
   const dirty = !!bot && !sameAbout(about, bot);
   // A new one is kept as it is typed; one that exists already asks.
@@ -253,11 +257,15 @@ function First({
     const { name, color, picture, purpose, instructions, examples } =
       tidy(about);
     const set = { name, color, picture, purpose, instructions, examples };
-    void (bot ? save(set) : onMake(inputOf(NEW_BOT, set))).then((ok) => {
-      if (!ok) return;
-      if (!bot) keepDraft(serverId, null);
-      onNext();
-    });
+    // What was typed since Continue isn't saved yet, so it stays open.
+    const goesOn = () => sameAbout(latest.current, about);
+    void (bot ? save(set) : onMake(inputOf(NEW_BOT, set), goesOn)).then(
+      (ok) => {
+        if (!ok) return;
+        if (!bot) keepDraft(serverId, null);
+        else if (goesOn()) onNext();
+      },
+    );
   };
   return (
     <form onSubmit={submit} className="max-w-lg">
