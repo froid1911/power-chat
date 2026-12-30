@@ -13,6 +13,8 @@ import type {
   IRelationalQueryBuilder,
 } from "@powerhousedao/shared/processors";
 import type { DB } from "../../processors/message-index/schema.js";
+import { cache } from "./core/cache.js";
+import type { MessageDto } from "./core/types.js";
 
 export const CATCHING_UP_NAMESPACE = "power-chat-catching-up";
 
@@ -61,6 +63,8 @@ const marked = (person: string) => `|${person.toLowerCase()}|`;
 export class CatchingUp {
   /** Stored a moment ago, and not looked for yet. */
   private fresh: Array<Stored & { at: number }> = [];
+  /** Stored before that, and not seen in the index yet; the newest only. */
+  private behind: Array<Stored & { at: number }> = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
 
@@ -99,10 +103,12 @@ export class CatchingUp {
     const old = this.fresh.filter((item) => item.at <= due);
     if (old.length === 0) return;
     this.fresh = this.fresh.filter((item) => item.at > due);
+    this.behind = [...this.behind, ...old].slice(-LOOK_AT);
     try {
       for (let i = 0; i < old.length; i += LOOK_AT) {
         const some = old.slice(i, i + LOOK_AT);
         const there = await this.indexed(some.map((item) => item.id));
+        this.behind = this.behind.filter((item) => !there.has(item.id));
         const late = some.filter((item) => !there.has(item.id));
         if (late.length === 0) continue;
         await (
@@ -127,11 +133,23 @@ export class CatchingUp {
     }
   }
 
-  /** Stored a moment ago in a channel; the index may not have them yet. */
-  justStored(channelId: string): string[] {
-    return this.fresh
-      .filter((item) => item.channelId === channelId)
-      .map((item) => item.id);
+  /**
+   * The messages that are stored and that the index may not have yet. To be
+   * asked for before the index is read, or one that it takes in between would
+   * be in neither.
+   */
+  async unlisted(): Promise<MessageDto[]> {
+    if (this.behind.length > 0) {
+      const ids = this.behind.map((item) => item.id);
+      const there = await this.indexed(ids).catch(() => new Set<string>());
+      const oldest = this.time() - KEEP_MS;
+      this.behind = this.behind.filter(
+        (item) => !there.has(item.id) && item.at >= oldest,
+      );
+    }
+    return [...this.behind, ...this.fresh].flatMap(
+      ({ id }) => cache().recent.get(id) ?? [],
+    );
   }
 
   /** Whether a channel or conversation lacks messages that are stored. */

@@ -16,6 +16,7 @@ import { sql } from "kysely";
 import type { Mentioned } from "../../editors/power-chat/lib/mentions.js";
 import type { DB } from "../../processors/message-index/schema.js";
 import { BOT_CARD, isBotMember } from "./bots/author.js";
+import type { MessageDto } from "./core/types.js";
 import { mentionsOf } from "./mentioned.js";
 import { isWebhookAuthor } from "./webhook-author.js";
 
@@ -255,6 +256,26 @@ export async function noteWriters(
 }
 
 /**
+ * Those of the messages that the index may not have yet which wait for
+ * somebody. They are counted from here, and left out of what the index counts.
+ */
+const waitingOf = (
+  unlisted: MessageDto[],
+  userId: string,
+  /** Where they stopped reading; undefined where they don't look. */
+  readTo: (message: MessageDto) => string | undefined,
+): MessageDto[] =>
+  unlisted.filter((m) => {
+    const to = readTo(m);
+    return (
+      to !== undefined &&
+      m.createdAt > to &&
+      !m.deleted &&
+      m.authorId !== userId
+    );
+  });
+
+/**
  * What waits for one person in a server's channels, in the order the
  * channels are given. Pass only the channels they may read: private ones
  * they aren't on stay out.
@@ -271,6 +292,8 @@ export async function unreadFor(
     mentionsAll: (authorId: string) => boolean;
     channelIds: string[];
     now: string;
+    /** Stored, and maybe not in the index yet. */
+    unlisted?: MessageDto[];
   },
 ): Promise<ChannelUnread[]> {
   const { serverId, userId, who, mentionsAll, channelIds, now } = args;
@@ -295,6 +318,10 @@ export async function unreadFor(
     }
   }
 
+  const waiting = waitingOf(args.unlisted ?? [], userId, (m) =>
+    m.serverId === serverId ? after.get(m.channelId) : undefined,
+  );
+
   // Channel by channel, so that each is read from its own place in the index.
   const read = sql<{ channel_id: string; after: string }>`(values ${sql.join(
     channelIds.map((id) => sql`(${id}, ${after.get(id) ?? since})`),
@@ -317,6 +344,13 @@ export async function unreadFor(
           .selectFrom("messages as m")
           .select((of) => of.fn.countAll().as("n"))
           .where(unseen)
+          .$if(waiting.length > 0, (of) =>
+            of.where(
+              "m.message_id",
+              "not in",
+              waiting.map((m) => m.id),
+            ),
+          )
           .as("n"),
       ])
       .execute(),
@@ -359,6 +393,13 @@ export async function unreadFor(
   }
   for (const { message_id, channel_id } of replies)
     note(channel_id, message_id);
+  for (const { id, channelId, authorId, content, reply } of waiting) {
+    const row = byChannel.get(channelId);
+    if (row) row.unread += 1;
+    const is = mentionsAll(authorId) ? isMeant : isNamed;
+    const isReply = reply?.authorId === userId && !id.startsWith(BOT_CARD);
+    if (isReply || is(content)) note(channelId, id);
+  }
   for (const [channelId, ids] of mentioned) {
     const row = byChannel.get(channelId);
     if (row) row.mentions = ids.size;
@@ -376,6 +417,8 @@ export async function unreadInEach(
   reads: IRelationalDb<ReadsDB>,
   userId: string,
   conversations: Array<{ id: string; joinedAt: string }>,
+  /** Stored, and maybe not in the index yet. */
+  unlisted: MessageDto[] = [],
 ): Promise<Map<string, number>> {
   if (conversations.length === 0) return new Map();
   const ids = conversations.map((c) => c.id);
@@ -409,6 +452,16 @@ export async function unreadInEach(
       .execute();
   }
   const readTo = new Map(positions.map((p) => [p.channel_id, p.last_read_at]));
+  const after = new Map(
+    conversations.map(({ id, joinedAt }) => {
+      const from = since.get(id) ?? joinedAt;
+      const read = readTo.get(id) ?? "";
+      return [id, read > from ? read : from];
+    }),
+  );
+  const waiting = waitingOf(unlisted, userId, (m) =>
+    m.serverId === m.channelId ? after.get(m.channelId) : undefined,
+  );
   const counts = await index
     .selectFrom("messages as m")
     .select(["m.channel_id", (eb) => eb.fn.countAll().as("n")])
@@ -417,17 +470,25 @@ export async function unreadInEach(
     .where("m.author_id", "!=", userId)
     .where((eb) =>
       eb.or(
-        conversations.map(({ id, joinedAt }) => {
-          const from = since.get(id) ?? joinedAt;
-          const read = readTo.get(id) ?? "";
-          return eb.and([
-            eb("m.channel_id", "=", id),
-            eb("m.created_at", ">", read > from ? read : from),
-          ]);
-        }),
+        [...after].map(([id, from]) =>
+          eb.and([eb("m.channel_id", "=", id), eb("m.created_at", ">", from)]),
+        ),
+      ),
+    )
+    .$if(waiting.length > 0, (query) =>
+      query.where(
+        "m.message_id",
+        "not in",
+        waiting.map((m) => m.id),
       ),
     )
     .groupBy("m.channel_id")
     .execute();
-  return new Map(counts.map(({ channel_id, n }) => [channel_id, Number(n)]));
+  const result = new Map(
+    counts.map(({ channel_id, n }) => [channel_id, Number(n)]),
+  );
+  for (const { channelId } of waiting) {
+    result.set(channelId, (result.get(channelId) ?? 0) + 1);
+  }
+  return result;
 }

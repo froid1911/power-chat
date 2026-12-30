@@ -13,7 +13,7 @@ import { markRead, unreadFor } from "../reads.js";
 
 /** What {@link Unread} needs of the rest of the chat. */
 export type UnreadDeps = {
-  readonly tables: Pick<Tables, "index" | "pushes" | "reads">;
+  readonly tables: Pick<Tables, "catchingUp" | "index" | "pushes" | "reads">;
   readonly callers: Pick<Callers, "actor">;
   readonly access: Pick<
     Access,
@@ -46,6 +46,7 @@ export class Unread {
       .filter((channel) => channel.kind !== "VOICE" && visible.has(channel.id))
       .map((channel) => channel.id);
     const people = await this.deps.names.withFormerNames(serverId, state);
+    const unlisted = await this.deps.tables.catchingUp.unlisted();
     const [counts, mutes] = await Promise.all([
       unreadFor(this.deps.tables.index(), await this.deps.tables.reads(), {
         serverId,
@@ -58,6 +59,7 @@ export class Unread {
         mentionsAll: mentionsAll(state),
         channelIds,
         now: now(),
+        unlisted,
       }),
       mutesOf(await this.deps.tables.pushes(), viewer, serverId, now()),
     ]);

@@ -13,7 +13,6 @@ import {
 import type { Access } from "../access/access.js";
 import type { Callers } from "../access/callers.js";
 import { ArchiveDeletedError, isArchiveDeleted } from "../archive.js";
-import { cache } from "../core/cache.js";
 import type { Tables } from "../core/tables.js";
 import { ms } from "../core/time.js";
 import type { MessageDto, MessageRow } from "../core/types.js";
@@ -26,7 +25,7 @@ export type HistoryDeps = {
   readonly tables: Pick<Tables, "catchingUp" | "index">;
   readonly callers: Pick<Callers, "actor">;
   readonly archive: Pick<ArchiveDrive, "archiveReads">;
-  readonly finding: Pick<Finding, "channelTotal" | "toDtos">;
+  readonly finding: Pick<Finding, "channelTotal" | "findMessages" | "toDtos">;
   readonly access: Pick<
     Access,
     "assertCanReadChannel" | "assertCanUseServer" | "viewOf"
@@ -86,6 +85,13 @@ export class History {
       this.deps.callers.actor(request, args.viewerId ?? ""),
     );
     const start = performance.now();
+    // Older pages lack nothing.
+    const stored = args.before
+      ? []
+      : (await this.deps.tables.catchingUp.unlisted()).filter(
+          // Two chats may have a channel of the same id.
+          (m) => m.serverId === args.serverId && m.channelId === args.channelId,
+        );
     const limit = Math.min(Math.max(args.limit ?? 50, 1), 200);
     let query = this.deps.tables
       .index()
@@ -134,14 +140,15 @@ export class History {
       hasMore = rows.length > limit;
       rows = rows.slice(0, limit).reverse();
     }
-    // Older pages lack nothing.
     const isLatest = !args.before && !hasNewer;
     const [listed, totalInChannel, catchingUp] = await Promise.all([
       this.deps.finding.toDtos(rows),
       this.deps.finding.channelTotal(args.serverId, args.channelId),
       isLatest ? this.deps.tables.catchingUp.inChannel(args.channelId) : false,
     ]);
-    const unlisted = isLatest ? this.unlisted(args, listed) : [];
+    const unlisted = isLatest
+      ? await this.afterListed(stored, listed, args.after)
+      : [];
     return {
       messages: unlisted.length ? [...listed, ...unlisted] : listed,
       hasMore,
@@ -154,35 +161,26 @@ export class History {
   }
 
   /**
-   * What was stored just now, after what is listed: the index takes a moment,
-   * and whoever opens the channel meanwhile would miss it until the next page.
+   * What is stored and comes after what is listed: the index takes a moment,
+   * and whoever opens the channel meanwhile would miss it.
    */
-  private unlisted(
-    of: {
-      serverId: string;
-      channelId: string;
-      after?: string | null | undefined;
-    },
+  private async afterListed(
+    stored: MessageDto[],
     listed: MessageDto[],
-  ): MessageDto[] {
+    after: string | null | undefined,
+  ): Promise<MessageDto[]> {
     const last = listed.at(-1);
     const [at, id] = last
       ? [last.createdAt, last.id]
-      : of.after
-        ? decodeCursor(of.after)
+      : after
+        ? decodeCursor(after)
         : ["", ""];
-    return (
-      this.deps.tables.catchingUp
-        .justStored(of.channelId)
-        .map((stored) => cache().recent.get(stored))
-        // Two chats may have a channel of the same id.
-        .filter(
-          (m): m is MessageDto =>
-            m?.serverId === of.serverId && m.channelId === of.channelId,
-        )
-        .filter((m) => m.createdAt > at || (m.createdAt === at && m.id > id))
-        .sort(byTime)
-    );
+    const missing = stored
+      .filter((m) => m.createdAt > at || (m.createdAt === at && m.id > id))
+      .sort(byTime);
+    if (missing.length === 0) return [];
+    // As they are now, with what they quote.
+    return this.deps.finding.findMessages(missing.map((m) => m.id));
   }
 
   /** The page of a channel that a message stands on. */

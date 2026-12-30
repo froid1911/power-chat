@@ -11,7 +11,6 @@ import {
   indexWords,
   up,
 } from "../../../processors/message-index/migrations.js";
-import { cache } from "../core/cache.js";
 import type { MessageDto } from "../core/types.js";
 import { MessageIndex } from "../../../processors/message-index/processor.js";
 import type { DB } from "../../../processors/message-index/schema.js";
@@ -323,17 +322,14 @@ it("looks for words in their index, built after the messages came", async () => 
   expect(JSON.stringify(rows)).toContain("messages_words");
 });
 
-it("gives a message that was stored just now, before the index has it", async () => {
+it("gives a message that is stored, before the index has it", async () => {
   const { store, post } = await setUp();
   await post("s1", "general", 1, 2);
-  const said = (id: string, more: Partial<MessageDto> = {}) => {
-    const message = {
+  const said = (id: string, more: Partial<MessageDto> = {}) =>
+    ({
       ...{ id, serverId: "s1", channelId: "general", createdAt: "00000003" },
       ...more,
-    } as MessageDto;
-    cache().recent.set(id, message);
-    return id;
-  };
+    }) as MessageDto;
   const fresh = [
     said("new2", { createdAt: "00000004" }),
     said("new1"),
@@ -346,7 +342,7 @@ it("gives a message that was stored just now, before the index has it", async ()
       index: () => store,
       catchingUp: {
         inChannel: () => Promise.resolve(false),
-        justStored: () => fresh,
+        unlisted: () => Promise.resolve(fresh),
       },
     },
     callers: { actor: () => "0xme" },
@@ -356,6 +352,8 @@ it("gives a message that was stored just now, before the index has it", async ()
     },
     finding: {
       channelTotal: () => Promise.resolve(2),
+      findMessages: (ids: string[]) =>
+        Promise.resolve(ids.map((id) => fresh.find((m) => m.id === id))),
       toDtos: (rows: Array<{ message_id: string; created_at: string }>) =>
         Promise.resolve(
           rows.map((row) => ({
@@ -379,5 +377,4 @@ it("gives a message that was stored just now, before the index has it", async ()
   expect((await page({ before: "00000002|general2" })).ids).toEqual([
     "general1",
   ]);
-  for (const id of fresh) cache().recent.delete(id);
 });

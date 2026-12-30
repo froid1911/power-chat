@@ -134,6 +134,7 @@ it("counts @everyone and @here as mentions only from who may use them", async ()
   const unread = new Unread({
     tables: {
       index: () => MessageIndex.query("x", db),
+      catchingUp: { unlisted: () => Promise.resolve([]) },
       reads: () => Promise.resolve(reads),
       pushes: () => Promise.resolve(pushes),
     },

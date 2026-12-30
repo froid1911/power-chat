@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { up } from "../../processors/message-index/migrations.js";
 import { MessageIndex } from "../../processors/message-index/processor.js";
 import type { DB } from "../../processors/message-index/schema.js";
+import { cache } from "./core/cache.js";
+import type { MessageDto } from "./core/types.js";
 import {
   CatchingUp,
   CATCHING_UP_NAMESPACE,
@@ -85,13 +87,22 @@ describe("catching up", () => {
     expect(await api.inChannel("c1")).toBe(false);
   });
 
-  it("names what was stored just now, in its channel only", async () => {
-    const { api, wait } = await setUp();
-    api.stored(message("m1"));
-    api.stored(message("m2", "c2"));
-    expect(api.justStored("c1")).toEqual(["m1"]);
-    await wait(GRACE_MS);
-    expect(api.justStored("c1")).toEqual([]);
+  it("gives what is stored until the index has it, also while it looks", async () => {
+    const { api, index, wait } = await setUp();
+    for (const id of ["m1", "m2"]) {
+      cache().recent.set(id, { id } as MessageDto);
+      api.stored(message(id));
+    }
+    const given = async () => (await api.unlisted()).map(({ id }) => id);
+    expect(await given()).toEqual(["m1", "m2"]);
+    await index("m1");
+    const looking = wait(GRACE_MS);
+    expect(await given()).toContain("m2");
+    await looking;
+    expect(await given()).toEqual(["m2"]);
+    await index("m2");
+    expect(await given()).toEqual([]);
+    for (const id of ["m1", "m2"]) cache().recent.delete(id);
   });
 
   it("keeps nothing for a message the index took in time", async () => {

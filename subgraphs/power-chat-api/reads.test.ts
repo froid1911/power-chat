@@ -16,6 +16,7 @@ import {
   unreadInEach,
   visitsWith,
 } from "./reads.js";
+import type { MessageDto } from "./core/types.js";
 
 const ME = "0xme";
 const MY_NAME = "Frank Pfeift";
@@ -331,4 +332,52 @@ it("counts what waits in each conversation, from when they joined it", async () 
   // And the same once it is stored since when they are in it.
   expect(Object.fromEntries(await count())).toEqual(expected);
   expect(await unreadInEach(index, reads, ME, [])).toEqual(new Map());
+});
+
+it("counts a message that the index doesn't have yet, and once when it has", async () => {
+  const { index, reads, post, read } = await setUp();
+  const said = (id: string, minute: number, more: Partial<MessageDto> = {}) =>
+    ({
+      ...{ id, serverId: "s1", channelId: "general", createdAt: at(minute) },
+      ...{ authorId: "0xbob", content: "hi", deleted: false, reply: null },
+      ...more,
+    }) as MessageDto;
+  await firstSeen(reads, ME, "s1", at(1));
+  await read("general", 5);
+  await post("general", 6);
+  const unlisted = [
+    said("new", 7, { content: `@${MY_NAME} look` }),
+    said("read", 4),
+    said("gone", 7, { deleted: true }),
+    said("mine", 7, { authorId: ME }),
+    // Another chat's, and one that they may not read.
+    said("theirs", 7, { serverId: "s2" }),
+    said("secret", 7, { channelId: "private" }),
+  ];
+  const count = () =>
+    unreadFor(index, reads, {
+      ...{ serverId: "s1", userId: ME, who: { name: MY_NAME } },
+      ...{ mentionsAll: () => true, channelIds: ["general"], now: at(9) },
+      unlisted,
+    });
+  const expected = [{ channelId: "general", unread: 2, mentions: 1 }];
+  expect(await count()).toEqual(expected);
+  await post("general", 7, `@${MY_NAME} look`, { id: "new" });
+  expect(await count()).toEqual(expected);
+});
+
+it("counts the same in a conversation", async () => {
+  const { index, reads, post } = await setUp();
+  const unlisted = ["new", "late"].map(
+    (id) =>
+      ({
+        ...{ id, serverId: "talk", channelId: "talk", createdAt: at(5) },
+        ...{ authorId: "0xbob", deleted: false },
+      }) as MessageDto,
+  );
+  const talks = [{ id: "talk", joinedAt: at(2) }];
+  const count = () => unreadInEach(index, reads, ME, talks, unlisted);
+  expect(await count()).toEqual(new Map([["talk", 2]]));
+  await post("talk", 5, "hi", { server: "talk", id: "new" });
+  expect(await count()).toEqual(new Map([["talk", 2]]));
 });

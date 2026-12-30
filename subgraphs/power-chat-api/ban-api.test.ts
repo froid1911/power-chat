@@ -1930,7 +1930,7 @@ describe("a chat that names its channel like another chat's", () => {
   it("reads only its own, and doesn't keep the others from reading", async () => {
     const { world, bucket } = await twice();
     Object.defineProperty(world.api, "catchingUp", {
-      value: { inChannel: async () => false, justStored: () => [] },
+      value: { inChannel: async () => false, unlisted: async () => [] },
     });
     await world.raw
       .insertInto("buckets")

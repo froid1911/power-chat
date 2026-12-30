@@ -49,6 +49,7 @@ it("asks Renown for people with a wallet only, not for bots or guests", async ()
   const list = new TalkList({
     tables: {
       index: () => MessageIndex.query("x", store),
+      catchingUp: { unlisted: () => Promise.resolve([]) },
       personal: () => Promise.resolve(personal),
       pushes: () => Promise.resolve(pushes),
       reads: () => Promise.resolve(reads),

@@ -19,7 +19,10 @@ import { unreadInEach } from "../reads.js";
 
 /** What {@link TalkList} needs of the rest of the chat. */
 export type TalkListDeps = {
-  readonly tables: Pick<Tables, "index" | "personal" | "pushes" | "reads">;
+  readonly tables: Pick<
+    Tables,
+    "catchingUp" | "index" | "personal" | "pushes" | "reads"
+  >;
   readonly callers: Pick<Callers, "checksIdentity">;
   readonly names: Pick<Names, "book">;
   readonly lockouts: Pick<Lockouts, "shutOutAmong">;
@@ -64,6 +67,7 @@ export class TalkList {
         isListed(c, opened.has(c.id), closed.get(c.id)),
     );
     const time = Date.now();
+    const unlisted = await this.deps.tables.catchingUp.unlisted();
     const [unread, muted] = await Promise.all([
       unreadInEach(
         this.deps.tables.index(),
@@ -76,6 +80,7 @@ export class TalkList {
             joinedAt:
               c.participants.find((p) => p.id === viewer)?.joinedAt ?? now(),
           })),
+        unlisted,
       ),
       mutedAmong(
         await this.deps.tables.pushes(),
