@@ -17,8 +17,8 @@ export function WebhookHead({
   webhook: Pick<Webhook, "id" | "name" | "color" | "picture">;
   heading: RefObject<HTMLHeadingElement | null>;
   busy: boolean;
-  /** Null takes it away. */
-  onPicture: (picture: string | null) => void;
+  /** Null takes it away. Left out while it can't be changed. */
+  onPicture?: (picture: string | null) => void;
   /** Left out for whoever may not change it. */
   onEdit?: () => void;
   /** How it is doing. */
@@ -32,7 +32,7 @@ export function WebhookHead({
     if (!chosen) return;
     setProblem(null);
     try {
-      onPicture(await squarePicture(chosen));
+      onPicture?.(await squarePicture(chosen));
     } catch (e) {
       setProblem((e as Error).message);
     }
@@ -53,19 +53,23 @@ export function WebhookHead({
         }}
       />
       {/* The button beside it says the same to the keyboard and to readers. */}
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-hidden="true"
-        disabled={busy}
-        onClick={choose}
-        className="group relative shrink-0 cursor-pointer rounded-full"
-      >
+      {onPicture ? (
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          disabled={busy}
+          onClick={choose}
+          className="group relative shrink-0 cursor-pointer rounded-full"
+        >
+          <WebhookAvatar webhook={webhook} size={56} />
+          <span className="absolute -right-1 -bottom-1 grid h-6 w-6 place-items-center rounded-full border-2 border-[var(--pc-chat)] bg-[var(--pc-raised)] text-[var(--pc-text-2)] group-hover:text-[var(--pc-text)]!">
+            <ImageIcon size={12} />
+          </span>
+        </button>
+      ) : (
         <WebhookAvatar webhook={webhook} size={56} />
-        <span className="absolute -right-1 -bottom-1 grid h-6 w-6 place-items-center rounded-full border-2 border-[var(--pc-chat)] bg-[var(--pc-raised)] text-[var(--pc-text-2)] group-hover:text-[var(--pc-text)]!">
-          <ImageIcon size={12} />
-        </span>
-      </button>
+      )}
       <div className="min-w-0 flex-1">
         <h3
           ref={heading}
@@ -77,31 +81,33 @@ export function WebhookHead({
         <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-[13px] text-[var(--pc-text-2)]">
           {children}
         </div>
-        <div className="mt-0.5 -ml-2 flex flex-wrap">
-          <GhostButton
-            className={small}
-            aria-label={`${label} of ${name}`}
-            disabled={busy}
-            onClick={choose}
-          >
-            {label}
-          </GhostButton>
-          {picture && (
+        {onPicture && (
+          <div className="mt-0.5 -ml-2 flex flex-wrap">
             <GhostButton
               className={small}
-              aria-label={`Remove the picture of ${name}`}
+              aria-label={`${label} of ${name}`}
               disabled={busy}
-              onClick={() => {
-                setProblem(null);
-                onPicture(null);
-                // This button goes with the picture.
-                heading.current?.focus();
-              }}
+              onClick={choose}
             >
-              Remove
+              {label}
             </GhostButton>
-          )}
-        </div>
+            {picture && (
+              <GhostButton
+                className={small}
+                aria-label={`Remove the picture of ${name}`}
+                disabled={busy}
+                onClick={() => {
+                  setProblem(null);
+                  onPicture(null);
+                  // This button goes with the picture.
+                  heading.current?.focus();
+                }}
+              >
+                Remove
+              </GhostButton>
+            )}
+          </div>
+        )}
         {problem && (
           <p role="alert" className="mt-1 text-[13px] text-[var(--pc-danger)]">
             {problem}

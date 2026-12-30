@@ -120,23 +120,27 @@ export function WebhookDetails({
           webhook={webhook}
           heading={heading}
           busy={busy}
-          onPicture={(picture) => {
-            const {
-              name,
-              color,
-              channelId,
-              signature,
-              signatureHeader,
-              mentions,
-            } = webhook;
-            setSaid(null);
-            void change(() =>
-              api.saveWebhook(serverId, me.id, id, {
-                ...{ name, color, picture, channelId, mentions },
-                ...{ signature, signatureHeader, secret: null },
-              }),
-            );
-          }}
+          // With its channel gone, nothing of it is saved before it has another.
+          onPicture={
+            channel &&
+            ((picture) => {
+              const {
+                name,
+                color,
+                channelId,
+                signature,
+                signatureHeader,
+                mentions,
+              } = webhook;
+              setSaid(null);
+              void change(() =>
+                api.saveWebhook(serverId, me.id, id, {
+                  ...{ name, color, picture, channelId, mentions },
+                  ...{ signature, signatureHeader, secret: null },
+                }),
+              );
+            })
+          }
           onEdit={onEdit}
         >
           <ChannelName state={state} id={webhook.channelId} />

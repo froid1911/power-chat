@@ -334,6 +334,18 @@ describe("the settings of a webhook", () => {
     expect(guide(false)).toContain("See more");
     expect(guide(true)).toContain("very-secret");
   });
+  it("offer no other picture while the channel is gone", () => {
+    expect(details(webhook())).toContain("Add a picture of GitHub");
+    const html = details(
+      webhook({
+        ...{ channelId: "gone", standing: "CHANNEL_GONE" },
+        picture: "data:image/png;base64,AA==",
+      }),
+    );
+    expect(html).not.toMatch(/picture of GitHub/);
+    expect(html).toContain(">Choose a channel<");
+    expect(html).toContain('aria-label="Change GitHub"');
+  });
   it("say that Stripe's own events aren't written", () => {
     const html = details(webhook({ signature: "STRIPE" }));
     expect(html).toContain("own events can&#x27;t be shown yet");
