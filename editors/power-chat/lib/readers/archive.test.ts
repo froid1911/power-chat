@@ -1,5 +1,5 @@
-import { gzipSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { crc32, gzipSync, inflateRawSync } from "node:zlib";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openArchive } from "./archive.js";
 import { makeTar, makeZip } from "./samples.js";
 
@@ -116,7 +116,52 @@ it("doesn't call a file damaged that only lies too far back", async () => {
   }
 });
 
+/**
+ * Browsers' unpacker of gzips. Node's goes on with a second one by itself;
+ * these refuse it, and drop what the same step had brought.
+ */
+class BrowsersUnpacker {
+  static made = 0;
+  readable: ReadableStream<Uint8Array>;
+  writable: WritableStream<Uint8Array>;
+  constructor() {
+    BrowsersUnpacker.made++;
+    let packed = Buffer.alloc(0);
+    let given = 0;
+    let left = 0;
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>({
+      transform(step, controller) {
+        packed = Buffer.concat([packed, step]);
+        // What gzipSync writes has ten bytes before the content.
+        const { buffer, engine } = inflateRawSync(packed.subarray(10), {
+          finishFlush: 2,
+          info: true,
+        }) as unknown as { buffer: Buffer; engine: { bytesWritten: number } };
+        const end = 10 + engine.bytesWritten;
+        left = packed.length - end;
+        if (left > 8) throw new TypeError("Junk after the end");
+        if (left === 8 && packed.readUInt32LE(end) !== crc32(buffer))
+          throw new TypeError("Another sum");
+        for (; given < buffer.length; given += 16_384)
+          controller.enqueue(own(buffer.subarray(given, given + 16_384)));
+        given = buffer.length;
+      },
+      flush() {
+        if (left !== 8) throw new TypeError("Without an end");
+      },
+    });
+    this.readable = readable;
+    this.writable = writable;
+  }
+}
+
 describe("a gzip of several, one after the other", () => {
+  beforeEach(() => {
+    BrowsersUnpacker.made = 0;
+    vi.stubGlobal("DecompressionStream", BrowsersUnpacker);
+  });
+  afterEach(() => void vi.unstubAllGlobals());
+
   const joined = (...parts: Array<string | Uint8Array>) =>
     own(Buffer.concat(parts.map((part) => gzipSync(part))));
 
@@ -159,5 +204,35 @@ describe("a gzip of several, one after the other", () => {
     ).rejects.toThrow(/damaged/);
     const heads = Uint8Array.from([0x1f, 0x8b, ...gzipSync("a").slice(0, 12)]);
     await expect(openArchive(heads, "a.gz")).rejects.toThrow(/damaged/);
+    const sum = joined("Monday\n", "Tuesday\n", "Friday\n");
+    sum[gzipSync("Monday\n").length - 6] ^= 1;
+    await expect(openArchive(sum, "a.gz")).rejects.toThrow(/damaged/);
+  });
+
+  it("says that there is too much, not that it is damaged", async () => {
+    const part = "x".repeat(10 * MB);
+    const log = await openArchive(
+      joined(...Array<string>(20).fill(part)),
+      "server.log.gz",
+    );
+    expect(log.list.entries[0].size).toBe(192 * MB);
+    await expect(log.take("server.log", 64 * MB)).rejects.toThrow(/too much/);
+
+    const tar = makeTar({ "a.txt": "A", "dump.sql": part.repeat(20) });
+    const parts = Array.from({ length: 21 }, (_, i) =>
+      tar.subarray(i * 10 * MB, (i + 1) * 10 * MB),
+    );
+    const { list, take } = await openArchive(joined(...parts), "all.tgz");
+    expect(list.cut).toBe(true);
+    expect(text(await take("a.txt", MB))).toBe("A");
+    await expect(take("dump.sql", 64 * MB)).rejects.toThrow(/too much/);
+  });
+
+  it("is unpacked once, however many they are", async () => {
+    const lines = Array.from({ length: 300 }, (_, i) => `line ${i}\n`);
+    const { take } = await openArchive(joined(...lines), "server.log.gz");
+    expect(text(await take("server.log", MB))).toBe(lines.join(""));
+    // Some are read before, to see whether it is a tar.
+    expect(BrowsersUnpacker.made).toBeLessThan(400);
   });
 });

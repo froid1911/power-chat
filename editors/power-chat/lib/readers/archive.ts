@@ -103,97 +103,89 @@ function openTar(bytes: Uint8Array<ArrayBuffer>, cut: boolean): Opened {
 
 /** No gzip is shorter: what is at its beginning and at its end. */
 const SHORTEST = 18;
+const STEP = 64 * 1024;
 
-/** Where in a gzip another one may begin: some are several, one after the other. */
-function startsIn(bytes: Uint8Array): number[] {
-  const starts: number[] = [];
-  for (let at = bytes.indexOf(0x1f, SHORTEST); at !== -1;) {
+/** Where between these a gzip may begin, or `to` if none does. */
+function startIn(bytes: Uint8Array, from: number, to: number): number {
+  const part = bytes.subarray(from, to);
+  for (let i = part.indexOf(0x1f); i !== -1; i = part.indexOf(0x1f, i + 1)) {
+    const at = from + i;
     if (
-      isGzip(bytes.subarray(at, at + 2)) &&
+      bytes[at + 1] === 0x8b &&
       bytes[at + 2] === 8 &&
       bytes[at + 3] < 32 &&
       [0, 2, 4].includes(bytes[at + 8]) &&
       (bytes[at + 9] < 14 || bytes[at + 9] === 255)
     )
-      starts.push(at);
-    at = bytes.indexOf(0x1f, at + 1);
+      return at;
   }
-  return starts;
+  return to;
 }
-
-const STEP = 64 * 1024;
 
 /** How large the gzip that ends here is unpacked, as it says itself. */
 const sizeBefore = (bytes: Uint8Array, end: number) =>
   new DataView(bytes.buffer, bytes.byteOffset).getUint32(end - 4, true);
 
+type Unpacked = { parts: Uint8Array<ArrayBuffer>[]; length: number };
+
 /**
- * Where the first of several gzips ends. The browser's unpacker gives what is
- * in it and refuses the next, without saying where that began: it is where a
- * gzip of just that size ends. All of it, if it becomes more than `most`.
+ * Unpacks one of several gzips that follow each other, and says where it ends.
+ * The browser's unpacker refuses the next one, but only after all before that
+ * step was read. So a step ends wherever a gzip may begin, and the refused one
+ * is where this one ended, if it is as large as it says.
  */
-async function endOfFirst(
+async function unpackOne(
   bytes: Uint8Array<ArrayBuffer>,
-  starts: number[],
+  from: number,
   most: number,
+  into: Unpacked,
 ): Promise<number> {
   const { readable, writable } = new DecompressionStream("gzip");
-  let length = 0;
-  const reading = readable.pipeTo(
-    new WritableStream<Uint8Array>({
-      write(part) {
-        length += part.length;
-        if (length > most) throw new Unreadable(TOO_LARGE);
-      },
-    }),
-  );
   const writer = writable.getWriter();
-  const writing = async () => {
-    let next = 0;
-    // What is refused takes along what came before it in the same step.
-    for (let at = 0; at < bytes.length;) {
-      while (starts[next] <= at) next++;
-      const to = Math.min(
-        at + STEP,
-        starts[next] ?? bytes.length,
-        bytes.length,
-      );
+  const before = into.length;
+  let at = from;
+  const write = async () => {
+    while (at < bytes.length) {
+      const to = startIn(bytes, at + 1, Math.min(at + STEP, bytes.length));
       await writer.write(bytes.subarray(at, to));
       at = to;
     }
     await writer.close();
   };
-  await Promise.allSettled([reading, writing()]);
-  if (length > most) return bytes.length;
-  const end = starts.find((at) => sizeBefore(bytes, at) === length);
-  return end ?? bytes.length;
+  // What goes wrong in it, the reader is told too.
+  void write().catch(() => undefined);
+  const reader = readable.getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return bytes.length;
+      into.parts.push(value);
+      into.length += value.length;
+      if (into.length > most) {
+        void reader.cancel().catch(() => undefined);
+        return at;
+      }
+    }
+  } catch {
+    const ended =
+      at > from &&
+      at < bytes.length &&
+      sizeBefore(bytes, at) === into.length - before;
+    if (!ended) throw new Unreadable(BROKEN);
+    return at;
+  }
 }
 
-/** Unpacks a gzip, also one of several, up to `most` bytes. */
-async function gunzip(
+/** Unpacks several gzips that follow each other, up to `most` bytes. */
+async function gunzipAll(
   bytes: Uint8Array<ArrayBuffer>,
   most: number,
-  atLimit: "fail" | "cut" = "fail",
 ): Promise<Uint8Array<ArrayBuffer>> {
-  try {
-    return await inflate(bytes, "gzip", most, atLimit);
-  } catch (error) {
-    if ((error as Unreadable).message !== BROKEN) throw error;
-    let starts = startsIn(bytes);
-    if (starts.length === 0) throw error;
-    const parts: Uint8Array<ArrayBuffer>[] = [];
-    let left = most;
-    let rest = bytes;
-    while (rest.length > 0 && (left > 0 || atLimit === "fail")) {
-      const end = await endOfFirst(rest, starts, left);
-      const part = await inflate(rest.subarray(0, end), "gzip", left, atLimit);
-      parts.push(part);
-      left -= part.length;
-      rest = rest.subarray(end);
-      starts = starts.map((at) => at - end).filter((at) => at >= SHORTEST);
-    }
-    return new Uint8Array(await new Blob(parts).arrayBuffer());
-  }
+  const all: Unpacked = { parts: [], length: 0 };
+  for (let at = 0; at < bytes.length && all.length <= most;)
+    at = await unpackOne(bytes, at, most, all);
+  const whole = await new Blob(all.parts).arrayBuffer();
+  return new Uint8Array(whole, 0, Math.min(all.length, most));
 }
 
 /** Opens an archive; `name` is its own, for a file that was packed alone. */
@@ -219,24 +211,31 @@ export async function openArchive(
   if (isTar(bytes)) return openTar(bytes, false);
   if (!isGzip(bytes))
     throw new Unreadable("This isn't an archive, whatever its name says.");
-  const beginning = await gunzip(bytes, BLOCK, "cut");
+  const several = startIn(bytes, SHORTEST, bytes.length) < bytes.length;
+  const upTo = (most: number) =>
+    several ? gunzipAll(bytes, most) : inflate(bytes, "gzip", most, "cut");
+  const beginning = await upTo(BLOCK);
   if (isTar(beginning)) {
-    const all = await gunzip(bytes, MOST_UNPACKED, "cut");
+    const all = await upTo(MOST_UNPACKED);
     return openTar(all, all.length >= MOST_UNPACKED);
   }
   const path = tidyPath(name.replace(/\.gz$/i, "")) || "file";
-  let size = sizeBefore(bytes, bytes.length);
+  const said = sizeBefore(bytes, bytes.length);
   // At the end is only the size of the last one, if it is several.
-  if (startsIn(bytes).length > 0) {
-    const { length } = await gunzip(bytes, MOST_UNPACKED, "cut");
-    size = length < MOST_UNPACKED ? length : Math.max(size, length);
-  }
+  const all = several ? await upTo(MOST_UNPACKED) : null;
+  const isAll = all !== null && all.length < MOST_UNPACKED;
+  const size = isAll ? all.length : Math.max(said, all?.length ?? 0);
   return {
     list: {
       is: "archive",
       entries: [{ path, size, locked: false }],
       cut: false,
     },
-    take: (_, most) => gunzip(bytes, most),
+    take: (_, most) => {
+      if (!all) return inflate(bytes, "gzip", most);
+      return isAll && all.length <= most
+        ? Promise.resolve(all)
+        : Promise.reject(new Unreadable(TOO_LARGE));
+    },
   };
 }
