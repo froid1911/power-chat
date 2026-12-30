@@ -467,14 +467,36 @@ describe("a computer that is off", () => {
     expect(choosing.seen).toEqual([]);
     expect(again.seen).toHaveLength(1);
 
+    // Also when it was off for the night, and the choice takes long.
     await again.stop();
-    w.run(who, [], think);
-    w.silence(MINUTE);
-    await w.ask("general-id", "ann", "@Fred hi");
+    w.silence(8 * HOUR);
+    const slow = w.run(who, [], think);
+    await until(() => slow.last() !== null);
+    const goesBy = async (ms: number) => {
+      w.pass(ms);
+      const before = slow.last();
+      await until(() => slow.last() !== before);
+      w.bots.computers.tick();
+    };
+    for (let half = 0; half < 4; half += 1) await goesBy(30_000);
+    w.post("general-id", "ann", "@Fred hi");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await goesBy(30_000);
+    expect(w.contents()).toEqual(["There I am."]);
+    await goesBy(30_000);
+    await w.bots.settled();
     expect(w.contents().at(-1)).toBe(OFF);
     expect((await w.runs(botId))[0]).toMatchObject({
       reason: "Ann's computer “nuc” is off.",
     });
+
+    w.post("general-id", "ann", "@Fred hi");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await goesBy(30_000);
+    await slow.stop();
+    w.run(who, [PLAN], think);
+    await w.bots.settled();
+    expect(w.contents().slice(1)).toEqual([OFF, "There I am."]);
   });
 
   it("breaks an answer off in the middle, and isn't asked again", async () => {

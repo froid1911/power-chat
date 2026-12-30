@@ -525,8 +525,7 @@ export class Computers {
     version: string,
   ): Promise<void> {
     const now = this.deps.now();
-    line.seenAt = now;
-    if (line.offers.length > 0) line.lentAt = now;
+    line.see();
     const looks = JSON.stringify(
       line.offers.map(({ id, title, ready, problem }) => [
         id,
