@@ -93,15 +93,23 @@ const stayInSight = (row: HTMLElement | null) =>
 
 /** The name with the part that matched the query in bold. */
 function Matched({ name, query }: { name: string; query: string }) {
-  const at = query ? name.toLowerCase().indexOf(query.toLowerCase()) : -1;
+  const said = query.toLowerCase();
+  const at = said ? name.toLowerCase().indexOf(said) : -1;
   if (at < 0) return <>{name}</>;
+  /** That place in the name itself: "İ" is longer in lower case. */
+  const inName = (place: number) => {
+    let i = 0;
+    while (name.slice(0, i).toLowerCase().length < place) i++;
+    return i;
+  };
+  const [from, to] = [inName(at), inName(at + said.length)];
   return (
     <>
-      {name.slice(0, at)}
+      {name.slice(0, from)}
       <span className="font-bold text-[var(--pc-text)]">
-        {name.slice(at, at + query.length)}
+        {name.slice(from, to)}
       </span>
-      {name.slice(at + query.length)}
+      {name.slice(to)}
     </>
   );
 }

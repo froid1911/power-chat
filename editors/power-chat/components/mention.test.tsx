@@ -1,6 +1,6 @@
 /** How an @name looks in a message, drawn without a browser. */
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MeansSomeone, renderMessage } from "../lib/format.js";
 import { whomNamesMean } from "../lib/mentions.js";
 import {
@@ -9,6 +9,11 @@ import {
   HERE,
   MentionSuggestions,
 } from "./MentionSuggestions.js";
+
+vi.mock("react", async (real) => ({
+  ...(await real<object>()),
+  useSyncExternalStore: (_watch: unknown, now: () => unknown) => now(),
+}));
 
 const draw = (text: string) =>
   renderToStaticMarkup(
@@ -93,4 +98,23 @@ describe("@everyone and @here in the suggestions", () => {
     expect(html).toContain("Everyone who can see this channel");
     expect(html).toContain("Same as @everyone, online or not");
   });
+});
+
+it("has the letters in bold that were typed, also after an İ", () => {
+  const bold = (name: string, query: string) =>
+    /font-bold text-\[var\(--pc-text\)\]">([^<]*)</.exec(
+      renderToStaticMarkup(
+        <MentionSuggestions
+          query={query}
+          items={[{ id: "0x1", name, avatarColor: null }]}
+          selected={0}
+          onHover={() => undefined}
+          onChoose={() => undefined}
+        />,
+      ),
+    )?.[1];
+  expect(bold("Ada Lee", "lE")).toBe("Le");
+  expect(bold("İpek Ana", "ana")).toBe("Ana");
+  expect(bold("İpek Ana", "i")).toBe("İ");
+  expect(bold("Ada Lee", "x")).toBeUndefined();
 });
