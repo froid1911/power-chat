@@ -3,6 +3,7 @@
  * the last two minutes. While it does, their other devices stay quiet, and
  * what it shows counts as read.
  */
+import { getPHStore } from "@powerhousedao/reactor-browser";
 import { useEffect, useState } from "react";
 
 const IDLE_MS = 2 * 60_000;
@@ -25,9 +26,19 @@ type PageLike = EventTarget & { hidden: boolean; hasFocus(): boolean };
 export const isHandheld = (): boolean =>
   window.matchMedia("(pointer: coarse)").matches;
 
+/**
+ * Connect's dialog for a file that was opened from the computer. It comes by
+ * itself, also over the chat that the installed app has just opened, and
+ * nobody has read what lies behind it.
+ */
+const isCovered = (): boolean =>
+  getPHStore()?.modal?.type === "openFileDocuments";
+
+export const hasFocus = (): boolean => document.hasFocus() && !isCovered();
+
 /** Whether this window is the one before them, idle or not. */
 export const isInFront = (): boolean =>
-  !document.hidden && (isHandheld() || document.hasFocus());
+  !document.hidden && !isCovered() && (isHandheld() || document.hasFocus());
 
 /** Reports the state now and whenever it changes, until told to stop. */
 export function watchActivity(
@@ -45,7 +56,8 @@ export function watchActivity(
   const check = () => {
     clearTimeout(timer);
     const now = Date.now();
-    const inFront = !page.hidden && (handheld || page.hasFocus());
+    const inFront =
+      !page.hidden && !isCovered() && (handheld || page.hasFocus());
     const passing = inFront && !last ? settledAt - now : 0;
     if (passing > 0) {
       timer = setTimeout(check, passing);
@@ -87,6 +99,8 @@ export function watchActivity(
     win.addEventListener(type, onDeed, { passive: true });
   }
   win.addEventListener("focus", onFocus);
+  // Like the focus: after an import, Connect is on its way to another drive.
+  win.addEventListener("ph:modalUpdated", onFocus);
   win.addEventListener("blur", check);
   page.addEventListener("visibilitychange", onShown);
   check();
@@ -95,6 +109,7 @@ export function watchActivity(
     win.removeEventListener("pointermove", onMove);
     for (const type of DEEDS) win.removeEventListener(type, onDeed);
     win.removeEventListener("focus", onFocus);
+    win.removeEventListener("ph:modalUpdated", onFocus);
     win.removeEventListener("blur", check);
     page.removeEventListener("visibilitychange", onShown);
   };

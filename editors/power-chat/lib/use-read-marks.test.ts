@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { hasFocus, isInFront, useActive } from "./active.js";
 import type { ChatMessage } from "./api.js";
 import { draw } from "./test-draw.js";
 import { newestShown, type OnScreen, useReadMarks } from "./use-read-marks.js";
@@ -9,7 +10,10 @@ vi.mock("react", async (real) => ({
 }));
 
 beforeEach(() => vi.useFakeTimers());
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const at = (minute: number) => `2026-12-30T10:0${minute}:00.000Z`;
 
@@ -278,4 +282,52 @@ it("goes by the newest message of others, and never by this browser's time", () 
   expect(newestShown(all.slice(2), "me")).toBe(at(4));
   expect(newestShown(all.slice(3), "me")).toBeNull();
   expect(newestShown(all, null)).toBe(at(4));
+});
+
+it("leaves the chat unread behind Connect's dialog for a file from the computer", () => {
+  const ph: { modal?: { type: string } } = {};
+  const page = Object.assign(new EventTarget(), {
+    ph,
+    matchMedia: () => ({ matches: false }),
+  });
+  vi.stubGlobal("window", page);
+  vi.stubGlobal(
+    "document",
+    Object.assign(new EventTarget(), { hidden: false, hasFocus: () => true }),
+  );
+  const show = (type?: string) => {
+    ph.modal = type ? { type } : undefined;
+    page.dispatchEvent(new Event("ph:modalUpdated"));
+  };
+  // The app was started with the file: the dialog is there before the chat.
+  show("openFileDocuments");
+  const markRead = vi.fn();
+  const refresh = () => Promise.resolve();
+  let marks!: ReturnType<typeof useReadMarks>;
+  const screen = draw(() => {
+    const active = useActive();
+    marks = useReadMarks({ openId: "a", hasNews: true, active, markRead });
+    return null;
+  }, {});
+  const upTo = at(1);
+  marks.onShown({ id: "a", upTo, seenTo: upTo, atEnd: true, refresh });
+  page.dispatchEvent(new Event("pointerdown"));
+  vi.advanceTimersByTime(30_000);
+  expect(marks.read("a", at(2))).toBe(false);
+  expect(markRead).not.toHaveBeenCalled();
+  // News is told of as in a window that nobody looks at.
+  expect([isInFront(), hasFocus()]).toEqual([false, false]);
+
+  // An import goes on to another drive: the chat still shows for a moment.
+  show();
+  vi.advanceTimersByTime(900);
+  expect(markRead).not.toHaveBeenCalled();
+  // Cancelled, the chat is what they look at.
+  vi.advanceTimersByTime(200);
+  expect(markRead).toHaveBeenCalledWith("a", at(1), at(1));
+  // What they open themselves changes nothing.
+  show("addDrive");
+  expect([isInFront(), hasFocus()]).toEqual([true, true]);
+  expect(marks.read("a", at(3))).toBe(true);
+  screen.end();
 });

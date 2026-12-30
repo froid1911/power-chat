@@ -302,6 +302,29 @@ describe("on a shared device", () => {
     expect(phone.stored.size).toBe(0);
   });
 
+  it.each([
+    ["nobody", undefined],
+    ["somebody else", BOB],
+  ])(
+    "keeps no place of a window still open after a sign-out in a tab, with %s signed in",
+    (_, address) => {
+      const app = start(phone);
+      app.go("/d/chat");
+      const tab = start(phone, { mode: "browser", at: "/d/chat" });
+      tab.become(undefined);
+      tab.become(address);
+      app.go("/d/plans");
+      expect(phone.stored.size).toBe(0);
+      expect(start(phone).first).toBe("/");
+    },
+  );
+
+  it("opens a guest's own place, where nobody signs in", () => {
+    phone.user.address = undefined;
+    start(phone).go("/d/chat");
+    expect(start(phone).first).toBe("/d/chat");
+  });
+
   it("forgets the place of somebody who signs out, also for guests", () => {
     const app = start(phone);
     app.go("/d/chat");

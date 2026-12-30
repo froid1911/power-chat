@@ -47,6 +47,8 @@ export function openLastPage(): void {
   const iPhone = page.navigator as { standalone?: boolean } | undefined;
   const installed = iPhone?.standalone || page.matchMedia?.(OWN_WINDOW).matches;
 
+  /** Whom this window is open for: it isn't told of a sign-out in another. */
+  let person = "";
   /** Where a reload found this window: it didn't move there. */
   let found: string | null = null;
 
@@ -105,6 +107,7 @@ export function openLastPage(): void {
     // While Connect starts, nobody went anywhere.
     if (!page.ph?.navigation || path === found) return;
     found = null;
+    if (who() !== person) return;
     const drive = page.ph.selectedDriveId;
     write(drive && isKeepable(path) ? { who: who(), drive, path } : null);
   };
@@ -120,13 +123,13 @@ export function openLastPage(): void {
   };
 
   page.addEventListener("ph:renownUpdated", () => {
-    let before = who();
+    person = who();
     page.ph?.renown?.on?.("user", () => {
-      if (who() === before) return;
-      before = who();
+      if (who() === person) return;
+      person = who();
       found = null;
       // The page that somebody leaves behind isn't the next one's.
-      if (!before) write(null);
+      if (!person) write(null);
       else if (installed) moved();
     });
   });

@@ -50,7 +50,7 @@ import { useNarrow, useRoomy } from "../lib/narrow.js";
 import { usePageMark } from "../lib/page-mark.js";
 import { useNoStrayFiles } from "../lib/file-drag.js";
 import { useSwipe } from "../lib/swipe.js";
-import { useActive } from "../lib/active.js";
+import { hasFocus, useActive } from "../lib/active.js";
 import {
   ChatLinks,
   type ChatLink,
@@ -384,7 +384,7 @@ export function ServerScreen({
       // It rings instead.
       if (isCallNote(event.message.id)) return;
       const open = event.serverId === talkId && !document.hidden;
-      if (open && (active || document.hasFocus())) {
+      if (open && (active || hasFocus())) {
         chimer.hush(event.message.id);
         if (active) return;
       }
@@ -553,7 +553,7 @@ export function ServerScreen({
         all: mentionsAll(state)(event.message.authorId),
       }) || event.message.reply?.authorId === me.id;
     const shown = channelId === openChannelId && !document.hidden;
-    if (shown && (active || document.hasFocus())) chimer.hush(event.message.id);
+    if (shown && (active || hasFocus())) chimer.hush(event.message.id);
     const count = counts?.channels.find((c) => c.channelId === channelId);
     const isWanted = wantsSound({
       level: counts?.level ?? "MENTIONS",
