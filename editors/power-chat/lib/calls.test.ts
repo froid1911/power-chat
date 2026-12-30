@@ -43,6 +43,8 @@ function fakeVoice() {
     },
     fails: false,
     join: vi.fn(async (target: CallTarget) => {
+      // Told while the state still has the call from before, as the real one.
+      if (state.cameraWarning) set({ cameraWarning: null });
       set({ phase: "connecting", target, others: 0 });
       await Promise.resolve();
       set({ phase: voice.fails ? "failed" : "connected" });
@@ -353,6 +355,20 @@ describe("calls on this page", () => {
     await calls.call(place(), { id: "c", title: "Ann" }, false);
     expect(api.ring).toHaveBeenCalledTimes(1);
     expect(voice.voice.join).toHaveBeenCalledTimes(2);
+  });
+
+  it("hang up when nobody takes them, also from a room with a camera warning", async () => {
+    calls.follow(place());
+    says([call({ id: "call-0", conversationId: "b", ringing: [] })]);
+    await calls.join(place(), { id: "b", title: "Bob" });
+    voice.set({ cameraWarning: "Nobody can see you" });
+    await calls.call(place(), { id: "c", title: "Ann" }, false);
+    expect(tones.tone).toHaveBeenCalledTimes(1);
+    expect(audio.get().muted).toBe(false);
+    says([]);
+    expect(voice.voice.leave).toHaveBeenCalledTimes(1);
+    // The microphone as it was before the first of them.
+    expect(audio.get().muted).toBe(true);
   });
 
   it("end where they can't ring", async () => {

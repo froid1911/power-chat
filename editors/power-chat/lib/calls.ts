@@ -211,7 +211,9 @@ export function createCalls(deps: Deps) {
     const before = mine?.before ?? audio.get();
     const leavePath = await (leavePaths.get(api.graphqlBase) ??
       askLeavePath(place));
-    mine = { id: to.id, place, known, before };
+    // Set once the voice call names this room: while it still names the one
+    // before, this call would look like one that was left.
+    mine = null;
     const joined = voice.join({
       api,
       me,
@@ -222,6 +224,7 @@ export function createCalls(deps: Deps) {
       channelName: "Call",
       leavePath,
     });
+    mine = { id: to.id, place, known, before };
     // Not before: they may have been in another room, silent.
     audio.set({ muted: false, deafened: false });
     await joined;
