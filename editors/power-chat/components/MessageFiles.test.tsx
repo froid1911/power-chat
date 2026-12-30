@@ -1,7 +1,8 @@
 /** Pictures and videos in a message, while they load and when they can't. */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Attachment, ChatMessage } from "../lib/api.js";
 import { draw, nameOf } from "../lib/test-draw.js";
+import { ENDLESS, FRAME, gifUrl } from "../lib/test-gif.js";
 
 const api = vi.hoisted(() => ({
   fetchFile: vi.fn<(path: string, message: string) => Promise<Blob>>(),
@@ -170,6 +171,121 @@ describe("a sound whose file couldn't be loaded", () => {
     await press();
     expect(player.now().map(nameOf)).toEqual(["audio"]);
     expect(api.fetchFile).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("an uploaded GIF", () => {
+  const MOVING = gifUrl(ENDLESS, FRAME, FRAME);
+  let context: { drawImage: ReturnType<typeof vi.fn> } | null;
+  beforeEach(() => {
+    context = { drawImage: vi.fn() };
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    vi.stubGlobal("devicePixelRatio", 3);
+    vi.stubGlobal("getComputedStyle", () => ({ objectFit: "cover" }));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.stubGlobal("matchMedia", undefined);
+  });
+
+  /** One in a message, once its file is here. */
+  async function pictureOf(url: string) {
+    const file = fileOf("cat.gif", "image/gif");
+    seedFileUrl(file.ref, url);
+    const picture = show(messageOf(file));
+    await picture.pass();
+    return picture;
+  }
+
+  /** The same on the screen, `width` by `height` large there. */
+  async function play(url: string, width = 222, height = 180) {
+    const picture = await pictureOf(url);
+    const { type, props } = picture.find((each) => nameOf(each) === "Gif")!;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const canvas = { width: 0, height: 0, getContext: () => context };
+    const image = {
+      ...{ complete: true, naturalWidth: 4000, naturalHeight: 3000 },
+      ...{ addEventListener: () => {}, removeEventListener: () => {} },
+      getBoundingClientRect: () => ({ width, height }),
+    };
+    const gif = draw(type, props, (each) =>
+      nameOf(each) === "canvas" ? canvas : image,
+    );
+    const see = (near: boolean) => {
+      for (const { el, tell } of [...watched])
+        if (el === canvas || el === image) tell(near);
+    };
+    see(true);
+    return {
+      ...{ canvas, see },
+      names: () => gif.now().map(nameOf),
+      button: () => gif.find((each) => nameOf(each) === "button")!,
+      /** Its time to play is over, and its file has been read. */
+      wait: async () => {
+        vi.advanceTimersByTime(10_000);
+        for (let i = 0; i < 100; i++)
+          await new Promise((done) => setImmediate(done));
+      },
+    };
+  }
+
+  it("rests on a phone, until its play button or scrolling back plays it", async () => {
+    const gif = await play(MOVING);
+    expect(gif.names()).not.toContain("canvas");
+    await gif.wait();
+    expect(gif.names()).toContain("canvas");
+    expect(gif.button().props["aria-label"]).toBe("Play cat.gif");
+    (gif.button().props.onClick as () => void)();
+    expect(gif.names()).not.toContain("canvas");
+    gif.see(true);
+    await gif.wait();
+    expect(gif.names()).toContain("canvas");
+    gif.see(false);
+    gif.see(true);
+    expect(gif.names()).not.toContain("canvas");
+  });
+
+  it("is drawn as large as it shows, however large it is", async () => {
+    const gif = await play(MOVING);
+    await gif.wait();
+    expect(gif.canvas).toMatchObject({ width: 666, height: 540 });
+    // It fills its tile, and what is too wide is cut off at both sides.
+    const [, ...place] = context!.drawImage.mock.calls[0];
+    expect(place).toEqual([-27, 0, 720, 540]);
+  });
+
+  it("opens large with a tap beside the play button", async () => {
+    const picture = await pictureOf(MOVING);
+    const [box, opener, gif] = picture.now();
+    expect([box, opener, gif].map(nameOf)).toEqual(["div", "button", "Gif"]);
+    expect(opener.props["aria-label"]).toBe("Open cat.gif");
+    // Not in the button: a button in a button can't be reached.
+    expect(opener.props.children).toBeFalsy();
+  });
+
+  it("goes on where it has one picture only", async () => {
+    const gif = await play(gifUrl(ENDLESS, FRAME));
+    await gif.wait();
+    expect(gif.names()).not.toContain("canvas");
+  });
+
+  it("goes on where a play button would cover it", async () => {
+    const gif = await play(MOVING, 64, 64);
+    await gif.wait();
+    expect(gif.names()).not.toContain("canvas");
+  });
+
+  it("goes on where the browser can't draw it", async () => {
+    context = null;
+    const gif = await play(MOVING);
+    await gif.wait();
+    expect(gif.names()).not.toContain("canvas");
+  });
+
+  it("is as ever on a computer", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const picture = await pictureOf(MOVING);
+    expect(picture.now().map(nameOf)).toEqual(["button", "img"]);
   });
 });
 

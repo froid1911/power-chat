@@ -1,10 +1,12 @@
 /** The files of a message: pictures, video, audio and other files. */
 import {
   createContext,
+  type MouseEvent,
   type ReactNode,
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -33,7 +35,12 @@ import {
   saveBlob,
   type Still,
 } from "../lib/files.js";
-import { playWhenBack, restLater } from "../lib/gif-rest.js";
+import {
+  drawStill,
+  movesForever,
+  playWhenBack,
+  restLater,
+} from "../lib/gif-rest.js";
 import { filmAddress, forgetFilm, loadedUntil } from "../lib/films.js";
 import { loadAgain } from "../lib/load-part.js";
 import { onPhone } from "../lib/on-phone.js";
@@ -329,13 +336,47 @@ function Picture({
         <OtherFile message={message} file={file} />
       </div>
     );
+  const fit = `h-full w-full ${size.height ? "object-cover" : "object-contain"}`;
+  const opener = {
+    type: "button",
+    onClick: (e: MouseEvent<HTMLElement>) =>
+      open?.(message, file, e.currentTarget),
+    "aria-haspopup": "dialog",
+    "aria-label": `Open ${file.fileName}`,
+  } as const;
+  const waiting = (
+    <span className={`absolute inset-0 ${near ? "pc-shimmer" : ""}`} />
+  );
+  // Its play button can't be inside the button that opens it: that one lies
+  // over the picture instead.
+  if (onPhone() && typeToDraw(file) === "image/gif")
+    return (
+      <div
+        ref={ref}
+        className="relative min-h-0 rounded-lg bg-[var(--pc-raised)]"
+        style={{ ...size, maxWidth: "100%" }}
+      >
+        <button
+          {...opener}
+          className="absolute inset-0 overflow-hidden rounded-lg"
+        >
+          {!url && waiting}
+        </button>
+        {url && (
+          <Gif
+            key={url}
+            url={url}
+            name={file.fileName}
+            onError={() => setBroken(true)}
+            className={`${fit} rounded-lg`}
+          />
+        )}
+      </div>
+    );
   return (
     <button
       ref={ref}
-      type="button"
-      onClick={(e) => open?.(message, file, e.currentTarget)}
-      aria-haspopup="dialog"
-      aria-label={`Open ${file.fileName}`}
+      {...opener}
       className="group/pic relative block overflow-hidden rounded-lg bg-[var(--pc-raised)]"
       style={{ ...size, maxWidth: "100%" }}
     >
@@ -344,11 +385,11 @@ function Picture({
           src={url}
           onError={() => setBroken(true)}
           alt={file.fileName}
-          className={`h-full w-full ${size.height ? "object-cover" : "object-contain"} transition group-hover/pic:brightness-110!`}
+          className={`${fit} transition group-hover/pic:brightness-110!`}
           draggable={false}
         />
       ) : (
-        <span className={`absolute inset-0 ${near ? "pc-shimmer" : ""}`} />
+        waiting
       )}
     </button>
   );
@@ -964,31 +1005,11 @@ export function MessageFiles({ message }: { message: ChatMessage }) {
 /** A message that is one Giphy link shows the GIF itself. */
 export const GifEmbed = ({ url }: { url: string }) => (
   // Another GIF begins anew, whatever became of the one before.
-  <Gif key={url} url={url} />
+  <GiphyGif key={url} url={url} />
 );
 
-function Gif({ url }: { url: string }) {
+function GiphyGif({ url }: { url: string }) {
   const [failed, setFailed] = useState(false);
-  /** The size it stands still at, on a phone after it has played. */
-  const [still, setStill] = useState<{ w: number; h: number } | null>(null);
-  const image = useRef<HTMLImageElement>(null);
-  const frame = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    if (failed || !image.current || !onPhone()) return;
-    const gif = image.current;
-    if (!still) {
-      return restLater(gif, () => {
-        const { width: w, height: h } = gif.getBoundingClientRect();
-        if (w && h) setStill({ w, h });
-      });
-    }
-    const canvas = frame.current;
-    if (!canvas) return;
-    canvas.width = gif.naturalWidth;
-    canvas.height = gif.naturalHeight;
-    canvas.getContext("2d")?.drawImage(gif, 0, 0);
-    return playWhenBack(canvas, () => setStill(null));
-  }, [failed, still]);
   if (failed) {
     return (
       <a
@@ -1002,31 +1023,108 @@ function Gif({ url }: { url: string }) {
     );
   }
   return (
+    <Gif
+      url={url}
+      onError={() => setFailed(true)}
+      className="mt-0.5 max-h-[300px] max-w-[min(100%,400px)] rounded-lg"
+    />
+  );
+}
+
+/** The play button's size, `size-12`. */
+const PLAY_PX = 48;
+
+/** A GIF in a message. On a phone it rests after it has played. */
+function Gif({
+  url,
+  name,
+  onError,
+  className,
+}: {
+  url: string;
+  /** Of an uploaded one, which a tap beside the play button opens. */
+  name?: string;
+  onError: () => void;
+  className: string;
+}) {
+  /** The size it stands still at. */
+  const [still, setStill] = useState<{ w: number; h: number } | null>(null);
+  const image = useRef<HTMLImageElement>(null);
+  const frame = useRef<HTMLCanvasElement>(null);
+  const neverRests = useRef(false);
+  // Before the browser paints: nobody sees the canvas empty.
+  useLayoutEffect(() => {
+    const gif = image.current;
+    if (!gif || neverRests.current || !onPhone()) return;
+    if (!still) {
+      const rest = async () => {
+        const { width: w, height: h } = gif.getBoundingClientRect();
+        if (!w || !h) return;
+        if (name) {
+          // Too small for two things to tap: it would only play, never open.
+          if (Math.min(w, h) < PLAY_PX || Math.max(w, h) < 3 * PLAY_PX) return;
+          if (!(await movesForever(url).catch(() => false))) {
+            neverRests.current = true;
+            return;
+          }
+        }
+        setStill({ w, h });
+      };
+      return restLater(gif, () => void rest());
+    }
+    const canvas = frame.current;
+    if (!canvas) return;
+    if (!drawStill(gif, canvas, still)) {
+      neverRests.current = true;
+      setStill(null);
+      return;
+    }
+    return playWhenBack(canvas, () => setStill(null));
+  }, [still, url, name]);
+  const play = () => setStill(null);
+  const sign = (
+    <span className="absolute inset-0 m-auto grid size-12 place-items-center rounded-full bg-black/60 text-white">
+      <PlayIcon size={24} />
+    </span>
+  );
+  return (
     <>
       <img
         ref={image}
         src={url}
-        alt="GIF"
-        loading="lazy"
+        // The button over an uploaded one says its name.
+        alt={name ? "" : "GIF"}
+        loading={name ? undefined : "lazy"}
         referrerPolicy="no-referrer"
-        onError={() => setFailed(true)}
+        onError={onError}
         style={still ? { display: "none" } : undefined}
-        className="mt-0.5 max-h-[300px] max-w-[min(100%,400px)] rounded-lg"
+        className={className}
       />
-      {still && (
-        <button
-          type="button"
-          aria-label="Play the GIF"
-          onClick={() => setStill(null)}
-          className="relative mt-0.5 block max-w-full overflow-hidden rounded-lg"
-          style={{ width: still.w, aspectRatio: still.w / still.h }}
-        >
-          <canvas ref={frame} className="block h-full w-full" />
-          <span className="absolute inset-0 m-auto grid size-12 place-items-center rounded-full bg-black/60 text-white">
-            <PlayIcon size={24} />
-          </span>
-        </button>
-      )}
+      {still &&
+        (name ? (
+          <>
+            <canvas ref={frame} className={`block ${className}`} />
+            <button
+              type="button"
+              aria-label={`Play ${name}`}
+              onClick={play}
+              className="absolute inset-0 m-auto size-12 rounded-full"
+            >
+              {sign}
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            aria-label="Play the GIF"
+            onClick={play}
+            className="relative mt-0.5 block max-w-full overflow-hidden rounded-lg"
+            style={{ width: still.w, aspectRatio: still.w / still.h }}
+          >
+            <canvas ref={frame} className="block h-full w-full" />
+            {sign}
+          </button>
+        ))}
     </>
   );
 }
