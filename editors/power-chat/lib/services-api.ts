@@ -196,6 +196,7 @@ const PURPOSE = " purpose";
 const ON_SERVICE: [string, string] = ["PowerChatOutgoingWebhook", "purpose"];
 const KEYS_ON_SERVICE: [string, string] = ["PowerChatOutgoingWebhook", "via"];
 const ON_BOT: [string, string] = ["PowerChatListedBot", "turnedPrivateIds"];
+const COMPUTER_ON_BOT: [string, string] = ["PowerChatListedBot", "onComputer"];
 const ON_LISTED: [string, string] = ["PowerChatOutgoingHere", "purpose"];
 
 /** The server answered, and said no. */
@@ -214,13 +215,18 @@ export class ServicesApi {
       if (!name) return null;
       return this.chat.withNewer(
         LISTED_NEWER,
-        async (newer) => {
-          const { all } = await this.chat.call<{ all: Directory }>(
-            `query($serverId:String!,$viewerId:String!){ all: ${name}(serverId:$serverId,viewerId:$viewerId){ bots { ${LISTED}${newer} } unread } }`,
-            { serverId, viewerId: this.chat.viewerId },
-          );
-          return all;
-        },
+        (newer) =>
+          this.chat.withNewer(
+            " onComputer",
+            async (on) => {
+              const { all } = await this.chat.call<{ all: Directory }>(
+                `query($serverId:String!,$viewerId:String!){ all: ${name}(serverId:$serverId,viewerId:$viewerId){ bots { ${LISTED}${newer}${on} } unread } }`,
+                { serverId, viewerId: this.chat.viewerId },
+              );
+              return all;
+            },
+            COMPUTER_ON_BOT,
+          ),
         ON_BOT,
       );
     });

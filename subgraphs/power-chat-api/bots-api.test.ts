@@ -1705,6 +1705,16 @@ describe("a computer over the API", () => {
         computer: { name: "nuc", isMine: true, title: "ChatGPT Plus" },
       },
     });
+    const seen = { serverId: w.team, viewerId: ANN };
+    const { bots } = await w.ask<{ bots: object[] }>(
+      "powerChatBotDirectory",
+      ANN,
+      seen,
+    );
+    expect(bots).toMatchObject([{ onComputer: true, mayAsk: true }]);
+    expect(await w.ask("powerChatBotFaces", ANN, seen)).toMatchObject([
+      { onComputer: true },
+    ]);
     const models = await w.ask("powerChatBotModels", ANN, {
       ...args,
       provider: "CHATGPT",
@@ -1805,7 +1815,7 @@ describe("the directory of all bots", () => {
           ...{ examples: [], directMessages: true, quietChannelIds: [] },
           ...{ apps: [], modelName: "Model", isPulled: false },
           ...{ turnedPrivateIds: [], readsAlongIn: [] },
-          ...{ arrivesIn: [], passesOnIn: [] },
+          ...{ arrivesIn: [], passesOnIn: [], onComputer: false },
         },
         {
           ...{ kind: "SERVICE", id: `webhook:${id}`, name: "The fleet" },
@@ -1816,7 +1826,7 @@ describe("the directory of all bots", () => {
           ...{ examples: [], directMessages: false, quietChannelIds: [] },
           ...{ apps: [], modelName: null, isPulled: false },
           ...{ turnedPrivateIds: [], readsAlongIn: [] },
-          ...{ arrivesIn: [], passesOnIn: [] },
+          ...{ arrivesIn: [], passesOnIn: [], onComputer: false },
         },
       ],
       unread: [],

@@ -79,6 +79,7 @@ export const botDirectoryEntries = (schema: Schema): Entries => [
             directMessages: false,
             apps: [],
             modelName: null,
+            onComputer: false,
           })),
         ],
         unread: [

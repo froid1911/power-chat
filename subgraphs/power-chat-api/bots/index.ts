@@ -499,6 +499,7 @@ export class Bots {
           apps: apps.get(row.id) ?? [],
           textsGoTo: textsGoTo(row, ownerName),
           modelName: hasAi(row) ? row.model_name : null,
+          onComputer: row.computer_id !== null,
         };
       }),
     );

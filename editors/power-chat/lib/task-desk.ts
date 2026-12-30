@@ -64,9 +64,11 @@ export function useTaskDesk({
       const face = faces.get(task.botId);
       const mine = isMine(task);
       const add = canPost && (mine || (face?.mayAsk ?? false));
+      // As the server has it: what they say goes to somebody's own computer.
+      const asAdmin = isAdmin && (!face?.onComputer || face.mayAsk);
       return {
         stop: mine || face?.owner === me.id || canStop,
-        answer: !!task.ask && (mine || isAdmin || (task.ask.anyone && add)),
+        answer: !!task.ask && (mine || asAdmin || (task.ask.anyone && add)),
         add,
       };
     },

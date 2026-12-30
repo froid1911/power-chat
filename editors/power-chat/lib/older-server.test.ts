@@ -191,6 +191,18 @@ it("says which model a bot uses, and not which apps it reads, or neither", async
   expect(asked).toHaveLength(tries + 1);
 });
 
+it("doesn't say which bots think on a computer, and still says all the rest", async () => {
+  const old = new ChatApi("https://no-on-computer.example/graphql", "0xme");
+  serve("onComputer", { powerChatBotFaces: [] });
+  expect(await old.botFaces("s1")).toEqual([]);
+  expect(asked.at(-1)).toMatch(/modelName apps/);
+  const all = { bots: [], unread: [] };
+  serve("onComputer", { all });
+  expect(await old.services.directory("s1")).toEqual(all);
+  expect(asked.at(-1)).toMatch(/isPulled/);
+  expect(asked.at(-1)).not.toMatch(/onComputer/);
+});
+
 it("has bots without longer work, and is told nothing of its limits", async () => {
   const old = new ChatApi("https://no-tasks.example/graphql", "0xme");
   const known = { webhooks: true, bots: true, botKeys: true, botApps: true };

@@ -733,6 +733,8 @@ export type BotFace = {
   quietChannelIds: string[];
   /** Who gets to read what it reads: "Anthropic, through OpenRouter". */
   textsGoTo: string | null;
+  /** Whether it thinks on somebody's own computer; not told by an older one. */
+  onComputer?: boolean;
   /** Left out by a Switchboard that doesn't tell members. */
   modelName?: string | null;
   /** The names of the apps it reads besides the chat. */
@@ -2456,9 +2458,11 @@ export class ChatApi {
   async botFaces(serverId: string): Promise<BotFace[]> {
     const { powerChatBotFaces } = await this.withNewer(" apps", (apps) =>
       this.withNewer(" modelName", (newer) =>
-        this.call<{ powerChatBotFaces: BotFace[] }>(
-          `query($serverId:String!,$viewerId:String!){ powerChatBotFaces(serverId:$serverId,viewerId:$viewerId){ ${BOT_FACE}${newer}${apps} } }`,
-          { serverId, viewerId: this.viewerId },
+        this.withNewer(" onComputer", (on) =>
+          this.call<{ powerChatBotFaces: BotFace[] }>(
+            `query($serverId:String!,$viewerId:String!){ powerChatBotFaces(serverId:$serverId,viewerId:$viewerId){ ${BOT_FACE}${newer}${apps}${on} } }`,
+            { serverId, viewerId: this.viewerId },
+          ),
         ),
       ),
     );

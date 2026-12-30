@@ -912,6 +912,8 @@ export const PowerChatBotFace = ph.object("PowerChatBotFace", {
     textsGoTo: ph.String(),
     /** The model that answers, such as "Claude Haiku 5.5". */
     modelName: ph.String(),
+    /** Whether it thinks on somebody's own computer. */
+    onComputer: ph.Boolean({ required: true }),
   },
 });
 
@@ -975,6 +977,7 @@ export const PowerChatListedBot = ph.object("PowerChatListedBot", {
     directMessages: ph.Boolean({ required: true }),
     apps: ph.list(ph.String({ required: true }), { required: true }),
     modelName: ph.String(),
+    onComputer: ph.Boolean({ required: true }),
   },
 });
 
