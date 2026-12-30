@@ -108,7 +108,8 @@ it("says each time whether the text was copied, also without a clipboard", async
     ...{ startMs: 0, endMs: 1000, text: "Hello." },
   } as MeetingLine;
   chat.api.meeting.mockResolvedValue([line]);
-  const recording = { id: "r1", audioUntil: null } as Recording;
+  const people = [{ id: "p1", name: "Ann" }];
+  const recording = { id: "r1", audioUntil: null, people } as Recording;
   const onError = vi.fn();
   const draw = () =>
     drawn(() => Transcript({ recording, members: [], onError }));
@@ -130,4 +131,41 @@ it("says each time whether the text was copied, also without a clipboard", async
   button().props.onClick!();
   await vi.advanceTimersByTimeAsync(0);
   expect(button().props.children).toBe("The browser didn't allow it");
+});
+
+it("drops the words of whoever takes their agreement back while they show", async () => {
+  const line = (id: string, speakerId: string, text: string) =>
+    ({
+      id,
+      speakerId,
+      speakerName: speakerId,
+      startMs: 0,
+      text,
+    }) as MeetingLine;
+  chat.api.meeting.mockResolvedValue([
+    line("l1", "p1", "Hello."),
+    line("l2", "p2", "My secret."),
+  ]);
+  const [ann, ben] = ["p1", "p2"].map((id) => ({ id, name: id }));
+  const shown = (people: Recording["people"]) => {
+    const recording = { id: "r1", audioUntil: null, people } as Recording;
+    const draw = () => Transcript({ recording, members: [], onError: vi.fn() });
+    return JSON.stringify(
+      partsOf(drawn(draw)).map(({ props }) => props.children),
+    );
+  };
+  shown([ann, ben]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(shown([ann, ben])).toContain("My secret.");
+  expect(shown([ann])).not.toContain("My secret.");
+  expect(shown([ann])).toContain("Hello.");
+
+  const writeText = vi.fn(() => Promise.resolve());
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const recording = { id: "r1", audioUntil: null, people: [ann] } as Recording;
+  const parts = partsOf(
+    drawn(() => Transcript({ recording, members: [], onError: vi.fn() })),
+  );
+  parts.find(({ props }) => props.onClick)!.props.onClick!();
+  expect(writeText).toHaveBeenCalledExactlyOnceWith("[0:00] p1: Hello.");
 });

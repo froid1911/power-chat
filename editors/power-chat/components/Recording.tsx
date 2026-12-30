@@ -225,7 +225,10 @@ export function Transcript({
 }) {
   const { api, me, serverId } = useChat();
   const nameOf = useNames();
-  const [lines, setLines] = useState<MeetingLine[] | null>(null);
+  const [all, setAll] = useState<MeetingLine[] | null>(null);
+  // Whoever takes their agreement back meanwhile is gone from here at once.
+  const agreed = new Set(recording.people.map((person) => person.id));
+  const lines = all?.filter((line) => agreed.has(line.speakerId));
   const [failed, setFailed] = useState<string | null>(null);
   const { says, copy } = useCopied(asText(lines ?? []));
   const { playing, play } = usePlayer(recording.id, onError);
@@ -233,7 +236,7 @@ export function Transcript({
     let live = true;
     api
       .meeting(serverId, recording.id, me.id)
-      .then((all) => live && setLines(all))
+      .then((found) => live && setAll(found))
       .catch((error: Error) => live && setFailed(error.message));
     return () => {
       live = false;
