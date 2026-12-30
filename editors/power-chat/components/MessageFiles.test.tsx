@@ -36,7 +36,7 @@ vi.stubGlobal(
   },
 );
 
-const { MessageFiles } = await import("./MessageFiles.js");
+const { GifEmbed, MessageFiles } = await import("./MessageFiles.js");
 const { hasFile, seedFileUrl } = await import("../lib/files.js");
 
 let count = 0;
@@ -149,4 +149,14 @@ describe("a sound whose file couldn't be loaded", () => {
     expect(player.now().map(nameOf)).toEqual(["audio"]);
     expect(api.fetchFile).toHaveBeenCalledTimes(2);
   });
+});
+
+it("begins anew for another GIF, and only then", () => {
+  // What React keeps the state of an element by.
+  const gif = draw(GifEmbed, { url: "https://media.giphy.com/a.gif" });
+  const [{ key }] = gif.now();
+  expect(gif.change({ url: "https://media.giphy.com/a.gif" })[0].key).toBe(key);
+  expect(gif.change({ url: "https://media.giphy.com/b.gif" })[0].key).not.toBe(
+    key,
+  );
 });

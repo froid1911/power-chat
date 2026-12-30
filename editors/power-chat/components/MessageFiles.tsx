@@ -952,7 +952,12 @@ export function MessageFiles({ message }: { message: ChatMessage }) {
 }
 
 /** A message that is one Giphy link shows the GIF itself. */
-export function GifEmbed({ url }: { url: string }) {
+export const GifEmbed = ({ url }: { url: string }) => (
+  // Another GIF begins anew, whatever became of the one before.
+  <Gif key={url} url={url} />
+);
+
+function Gif({ url }: { url: string }) {
   const [failed, setFailed] = useState(false);
   /** The size it stands still at, on a phone after it has played. */
   const [still, setStill] = useState<{ w: number; h: number } | null>(null);
