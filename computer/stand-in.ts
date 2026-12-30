@@ -408,14 +408,17 @@ export async function modelServer() {
 /** Until something is so. */
 export async function until<T>(
   look: () => T | null | undefined | false,
-  what: string,
+  what: string | (() => string),
   ms = 15_000,
 ): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
     const found = look();
     if (found) return found;
-    if (Date.now() > end) throw new Error(`Never came: ${what}`);
+    if (Date.now() > end) {
+      const missing = typeof what === "string" ? what : what();
+      throw new Error(`Never came: ${missing}`);
+    }
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }

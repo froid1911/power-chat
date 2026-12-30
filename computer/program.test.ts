@@ -118,7 +118,10 @@ async function world() {
       printed: () => printed,
       type: (line: string) => child.stdin.write(`${line}\n`),
       sees: (words: string) =>
-        until(() => printed.includes(words), `"${words}" in:\n${printed}`),
+        until(
+          () => printed.includes(words),
+          () => `"${words}" in:\n${printed}`,
+        ),
     };
   };
   return { chat, ai, model, run };
