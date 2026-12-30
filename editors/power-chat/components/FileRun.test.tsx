@@ -44,6 +44,15 @@ it("doesn't run a page that was stopped before its address came", async () => {
   expect(run().running).toBe(true);
 });
 
+it("runs a page at the first answer, however often they pressed", async () => {
+  const run = page();
+  void run().run();
+  void run().run();
+  server.asked[1].yes("https://a.b/run");
+  await settled();
+  expect(run()).toMatchObject({ url: "https://a.b/run", running: true });
+});
+
 it("says nothing of a start that failed after it was stopped", async () => {
   const run = page();
   void run().run();
