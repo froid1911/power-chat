@@ -410,6 +410,7 @@ describe("the settings of a webhook", () => {
     const html = details(webhook({ standing: "MAKER_GONE" }));
     expect(html).toContain(">Take over<");
     expect(html).toContain("name of Bob");
+    expect(html).toContain("If a bot answers its messages, that job stands");
     expect(html).not.toContain(">Resume<");
   });
   it("say before someone resumes another one's that it becomes theirs", () => {

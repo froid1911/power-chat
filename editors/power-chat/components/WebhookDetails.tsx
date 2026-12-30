@@ -18,6 +18,9 @@ import { WebhookHead } from "./WebhookHead.js";
 import { ChannelName, Standing } from "./webhook-parts.js";
 
 const AGAIN_MS = 5000;
+/** What another owner means for a bot's job. */
+const JOB_WAITS =
+  "If a bot answers its messages, that job stands still until an administrator lets it go on.";
 
 export function WebhookDetails({
   state,
@@ -165,7 +168,7 @@ export function WebhookDetails({
         )}
         {standing === "MAKER_GONE" && (
           <Stopped
-            text={`It wrote in the name of ${keeper}, who is no longer an administrator. Take it over, and it writes again in yours.`}
+            text={`It wrote in the name of ${keeper}, who is no longer an administrator. Take it over, and it writes again in yours. ${JOB_WAITS}`}
             action="Take over"
             busy={busy}
             onAct={takeOver}
@@ -210,9 +213,7 @@ export function WebhookDetails({
             id={resuming}
             className="mt-2 text-[12.5px] leading-[1.45] text-[var(--pc-text-2)]"
           >
-            If you resume it, it writes in your name from then on. If a bot
-            answers its messages, that job stands still until an administrator
-            lets it go on.
+            If you resume it, it writes in your name from then on. {JOB_WAITS}
           </p>
         )}
         <p
