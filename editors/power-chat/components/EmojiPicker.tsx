@@ -243,7 +243,7 @@ export function EmojiPicker({
       const section = grid?.querySelector<HTMLElement>(
         `[data-section="${id}"]`,
       );
-      if (grid && section) grid.scrollTop = section.offsetTop - grid.offsetTop;
+      if (grid && section) grid.scrollTop = section.offsetTop;
     });
   };
 
@@ -252,7 +252,7 @@ export function EmojiPicker({
     if (!grid || results) return;
     let current = sections[0]?.id ?? "recent";
     for (const el of grid.querySelectorAll<HTMLElement>("[data-section]")) {
-      if (el.offsetTop - grid.offsetTop <= grid.scrollTop + 4) {
+      if (el.offsetTop <= grid.scrollTop + 4) {
         current = el.dataset.section ?? current;
       }
     }
