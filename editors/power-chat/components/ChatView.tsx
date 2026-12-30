@@ -706,7 +706,7 @@ export function ChatView({
             authorId: reply.authorId,
             authorName: nameOf(reply.authorId, reply.authorName),
             authorColor: reply.authorColor,
-            content: reply.content,
+            content: plainText(reply.content),
             deleted: reply.deleted,
             attachmentCount: reply.attachments.length,
           }

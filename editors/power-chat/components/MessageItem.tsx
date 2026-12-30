@@ -18,7 +18,7 @@ import { useBot, useNames } from "../lib/profiles.js";
 import { mentions, type Mentioned } from "../lib/mentions.js";
 import { JobCards } from "../lib/job-cards.js";
 import { MyQuestion } from "../lib/private-question.js";
-import { isWholePage, plainText, taskCardIn } from "../lib/message-text.js";
+import { isWholePage, taskCardIn } from "../lib/message-text.js";
 import { type PageActions, pageAt } from "../lib/page-actions.js";
 import { isPinnable } from "../lib/pins.js";
 import { LONG_PRESS_MS, usePull } from "../lib/swipe.js";
@@ -45,7 +45,8 @@ import { Avatar, AuthorBadge } from "./ui.js";
 /** A quoted message's text, or what it sent when it was only files. */
 function quoteOf(reply: NonNullable<ChatMessage["reply"]>): string {
   if (reply.content)
-    return gifOf(reply.content) ? "GIF" : plainText(reply.content);
+    // Its marks are gone already: any that are left are meant as they are.
+    return gifOf(reply.content) ? "GIF" : reply.content;
   if (reply.attachmentCount > 0)
     return reply.attachmentCount === 1
       ? "Sent a file"

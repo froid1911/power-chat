@@ -24,6 +24,8 @@ vi.stubGlobal(
 vi.stubGlobal("Element", class {});
 const { MessageItem } = await import("./MessageItem.js");
 const { MessageEditor } = await import("./MessageEditor.js");
+const { quoted } =
+  await import("../../../subgraphs/power-chat-api/messages/quoting.js");
 
 type Call = (event?: object) => void;
 const rest = () => new Promise((done) => setTimeout(done, 0));
@@ -182,4 +184,24 @@ describe("a message whose text is cleared", () => {
   it("stays as it was without files", async () => {
     expect(await clear(message())).not.toHaveBeenCalled();
   });
+});
+
+it.each([
+  ["Write `**bold**` or `__init__`", "Write **bold** or __init__"],
+  ["```\n# Setup\n```", "# Setup"],
+  ["Some **bold** words", "Some bold words"],
+  ["https://media.giphy.com/media/abc123/giphy.gif", "GIF"],
+])("quotes %j as people read it", (content, words) => {
+  const reply = {
+    ...{ id: "m0", authorId: "0x2", authorName: "Bob", authorColor: null },
+    ...{ content: quoted(content), deleted: false, attachmentCount: 0 },
+  };
+  const { view } = show(message({ replyToId: "m0", reply }));
+  const line = view.find(
+    ({ type, props }) =>
+      type === "button" && String(props.children).startsWith("Replying to"),
+  );
+  expect((line!.props.children as string[]).join("")).toBe(
+    `Replying to Bob: ${words}`,
+  );
 });
