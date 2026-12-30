@@ -410,6 +410,21 @@ describe("formatForwardedMessage and parseForwarded", () => {
       "2 files couldn't be forwarded — open the original message to see them.",
     );
   });
+
+  it("mentions nobody where a long message is cut inside code", () => {
+    const code = `\`@Fleet ${"y".repeat(300)}\``;
+    const text = formatForwardedMessage({
+      message: { content: `${"word ".repeat(720)}${code}` },
+      authorName: "Alice",
+      when: "28 Dec 2026, 00:38",
+      sourceLink: "?channel=ch-general&message=m1",
+      note: "n".repeat(200),
+    });
+    expect(text).toContain("Fleet yyy");
+    expect(text).not.toContain(code);
+    expect(mentionsIn(text)).toEqual([]);
+    expect(text.length).toBeLessThanOrEqual(MAX_MESSAGE_LENGTH);
+  });
 });
 
 describe("partitionAttachments", () => {

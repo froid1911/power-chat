@@ -261,7 +261,13 @@ export function formatForwardedMessage(args: {
   if (room === 0) {
     return `${prefix}${headerLine}${suffix}`.slice(0, MAX_MESSAGE_LENGTH);
   }
-  const clipped = quotedBody.slice(0, room).replace(/\s+$/, "");
+  let taken = room;
+  let clipped: string;
+  do {
+    // Cut inside code, an @ in it would mention somebody after all.
+    clipped = defuseMentions(quotedBody.slice(0, taken).replace(/\s+$/, ""));
+    taken -= clipped.length - room;
+  } while (clipped.length > room);
   return `${prefix}${headerLine}\n${clipped}…${suffix}`;
 }
 
