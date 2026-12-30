@@ -198,6 +198,50 @@ describe("HTML in Markdown", () => {
   });
 });
 
+describe("a cell of a table in HTML", () => {
+  const rowOf = (cells: string): Inline[][] => {
+    const [table] = read(`<table><tr>${cells}</tr></table>`);
+    return table.is === "table" ? table.head : [];
+  };
+  const br = { is: "br" };
+
+  it("stays one cell, whatever its text stands in", () => {
+    for (const cell of [
+      "<p>a</p>",
+      "\n  <div>\n    <div>a</div>\n  </div>\n",
+      "<h3>a</h3>",
+      "<span>a</span>",
+      "<p>a",
+    ])
+      expect(rowOf(`<td>${cell}</td><td>b</td>`), cell).toEqual([["a"], ["b"]]);
+    expect(rowOf("<td><p></p></td><td><div>b</div></td>")).toEqual([[], ["b"]]);
+    expect(rowOf("<td><p>a<td><p>b")).toEqual([["a"], ["b"]]);
+  });
+
+  it("keeps its lines, and links around them", () => {
+    expect(rowOf("<td><p>a</p>\n<p>b</p>c <i>d</i></td><td>e</td>")).toEqual([
+      ["a", br, "b", br, "c ", { is: "i", in: ["d"] }],
+      ["e"],
+    ]);
+    expect(
+      rowOf("<td>a<ul>\n<li>b</li>\n<li><p>c</p></li>\n</ul></td>"),
+    ).toEqual([["a", br, "•\u00a0b", br, "•\u00a0c"]]);
+    expect(rowOf("<td><li></li><li>b</li><p>c</p></td>")).toEqual([
+      ["•\u00a0", br, "•\u00a0b", br, "c"],
+    ]);
+    expect(
+      rowOf('<td><a href="https://a.b"><h1>a</h1></a></td><td>b</td>'),
+    ).toEqual([[{ is: "link", to: "https://a.b/", in: ["a"] }], ["b"]]);
+  });
+
+  it("takes little time with thousands of lines", () => {
+    const start = performance.now();
+    for (const piece of ["a<p>", "<b></b><p>", "<li>", "<p> "])
+      rowOf(`<td>${piece.repeat(300_000 / piece.length)}</td>`);
+    expect(performance.now() - start).toBeLessThan(3_000);
+  });
+});
+
 describe("hostile Markdown", () => {
   it("runs nothing", () => {
     const blocks = read(

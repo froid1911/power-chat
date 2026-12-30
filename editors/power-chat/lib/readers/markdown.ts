@@ -156,15 +156,35 @@ function picture(link: string, name: string): Inline {
   };
 }
 
+const BULLET = "•\u00a0";
+
 /** Puts a line of text together, from Markdown's pieces and HTML's tags. */
 class Line {
   readonly whole: Inline[] = [];
   private open: Array<{ tag: string; into: Inline[] }> = [];
+  private hasWords = false;
+  private afterBullet = false;
+  private ended = false;
 
   private get into(): Inline[] {
     return this.open.at(-1)?.into ?? this.whole;
   }
+  /** What comes next stands below the words before it. Those of an item stay beside its bullet. */
+  end(isItem: boolean) {
+    this.ended ||= this.hasWords && (isItem || !this.afterBullet);
+  }
   add(piece: Inline) {
+    const blank =
+      typeof piece === "string" ? piece.trim() === "" : piece.is === "br";
+    if (this.ended) {
+      if (blank) return;
+      this.ended = false;
+      this.into.push({ is: "br" });
+    }
+    if (!blank && (typeof piece === "string" || piece.is === "picture")) {
+      this.hasWords = true;
+      this.afterBullet = piece === BULLET;
+    }
     const last = this.into.length - 1;
     const before = this.into[last];
     if (typeof piece === "string" && typeof before === "string")
@@ -311,6 +331,11 @@ const isBlank = (line: Inline[]): boolean =>
 const alignOf = (value: string | undefined): Align =>
   value === "center" || value === "right" ? value : null;
 
+/** What ends a cell of a table in HTML, and what only begins a line in one. */
+const OF_TABLE = /^(?:table|caption|colgroup|col|thead|tbody|tfoot|tr|td|th)$/;
+const OF_LINES =
+  /^(?:p|div|center|h[1-6]|[uod]l|li|d[td]|pre|hr|blockquote|details|summary|section|article|header|footer|figure|figcaption|address)$/;
+
 /** `[!NOTE]` at the start of a quote, as on GitHub. */
 const TONE = /^\[!(note|tip|important|warning|caution)\][ \t]*(?:\n|$)/i;
 
@@ -408,14 +433,16 @@ class Reader {
       if (line.take(piece)) continue;
       const { tag, end, attributes } = piece;
       const cell = tag === "td" || tag === "th";
-      if (row && cell && end && isBlank(line.whole)) {
+      if (row && !OF_TABLE.test(tag)) {
+        if (OF_LINES.test(tag)) line.end(tag === "li");
+      } else if (row && cell && end && isBlank(line.whole)) {
         if (row.length < MOST_COLUMNS) row.push([]);
       } else finish();
       if (tag === "pre" && !end) code = "";
       else if (/^h[1-6]$/.test(tag)) level = end ? 0 : Number(tag[1]);
       else if (tag === "summary") bold = !end;
       else if (tag === "hr") blocks.push({ is: "line" });
-      else if (tag === "li" && !end) line.add("•\u00a0");
+      else if (tag === "li" && !end) line.add(BULLET);
       else if (tag === "table") {
         endTable();
         if (!end)
