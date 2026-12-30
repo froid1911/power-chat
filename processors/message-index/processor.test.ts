@@ -653,6 +653,54 @@ describe("MessageIndex", () => {
     );
   });
 
+  it("deletes a deleted conversation's buckets", async () => {
+    const { processor, store } = await createProcessor();
+    const deleted: string[] = [];
+    processor.deleteDocument = (id) => Promise.resolve(deleted.push(id));
+    const started = Conversation.utils.createDocument();
+    started.header.id = "talk-1";
+    await processor.onOperations(
+      operationsWithContext(
+        Conversation.reducer(
+          started,
+          Conversation.actions.startConversation({
+            kind: "DIRECT",
+            createdBy: "ann",
+            participants: ["ann", "bob"].map((id) => ({
+              id,
+              name: id,
+              joinedAt: AT,
+            })),
+          }),
+        ),
+      ),
+    );
+    const messages = utils.createDocument();
+    messages.header.id = "bucket-1";
+    const open = actions.initBucket({
+      serverId: "talk-1",
+      channelId: "talk-1",
+      sequence: 0,
+      capacity: 500,
+      openedAt: AT,
+    });
+    await processor.onOperations(
+      operationsWithContext(reducer(messages, open)),
+    );
+    await processor.onOperations([
+      testOperation({
+        documentId: "talk-1",
+        documentType: CONVERSATION_TYPE,
+        type: "DELETE_DOCUMENT",
+        scope: "document",
+        input: { documentId: "talk-1" },
+      }),
+    ]);
+    expect(deleted).toEqual(["bucket-1"]);
+    for (const table of ["buckets", "conversations", "participants"] as const)
+      expect(await store.selectFrom(table).selectAll().execute()).toEqual([]);
+  });
+
   it("ignores a chat server's own operations", async () => {
     const { processor, store } = await createProcessor();
     await processor.onOperations([

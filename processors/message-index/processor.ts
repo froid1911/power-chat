@@ -105,8 +105,8 @@ const cleanName = (name: string | null | undefined): string | null =>
  * one. Writes are idempotent, because the host may deliver an operation twice.
  *
  * It also watches drives and chat servers: deleting a drive deletes its chat
- * server, and deleting a chat server deletes its message buckets, so no
- * history is left behind in the archive.
+ * server, and deleting a chat server or a conversation deletes its message
+ * buckets, so no history is left behind in the archive.
  */
 export class MessageIndex extends RelationalDbProcessor<DB> {
   deleteDocument?: DeleteDocument;
@@ -300,6 +300,9 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
     } else if (documentType === SERVER_TYPE) {
       await this.removeServer(documentId, false);
     } else {
+      // Its buckets have the conversation's id where others have the server's.
+      if (documentType === CONVERSATION_TYPE)
+        await this.removeServer(documentId, false);
       await this.forgetRows(documentId);
     }
   }
