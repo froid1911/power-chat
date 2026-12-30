@@ -222,6 +222,27 @@ it("knows an address of a document or a page in a drive that is here", async () 
   expect(await placeFound(inNote!)).toEqual({ nodeSlug: id, hash: "#leads" });
 });
 
+it("knows a drive by a name that an address has to encode", () => {
+  const at = (url: string) => sourceAt(url, "https://connect.example");
+  connect.drives = [
+    { header: { id: "d1", slug: "web team" } },
+    { header: { id: "d2", slug: "büro" } },
+    { header: { id: "d3", slug: "100%" } },
+  ];
+  for (const [slug, driveId] of [
+    ["web%20team", "d1"],
+    ["web team", "d1"],
+    ["b%C3%BCro", "d2"],
+    ["büro", "d2"],
+    ["100%25", "d3"],
+    // No code of a letter, but what somebody wrote.
+    ["100%", "d3"],
+  ])
+    expect(at(`https://connect.example/d/${slug}#x`), slug).toMatchObject({
+      driveId,
+    });
+});
+
 it("adds nothing that is there, or may still be loading", async () => {
   const wait = vi.fn();
   connect.drives = [{ header: { id: "d1" } }];

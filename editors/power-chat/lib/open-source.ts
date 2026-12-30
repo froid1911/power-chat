@@ -51,6 +51,15 @@ export const driveUrlOf = (graphqlBase: string, driveId: string): string =>
 const isHere = (driveId: string): boolean =>
   getPHStore()?.drives?.some(({ header }) => header.id === driveId) ?? true;
 
+/** A drive's name as it was before an address encoded it. */
+function decoded(slug: string): string {
+  try {
+    return decodeURIComponent(slug);
+  } catch {
+    return slug;
+  }
+}
+
 /**
  * What an address of this Connect leads to in a drive that it has: a document,
  * or with a `?` or `#` the page that the app names there.
@@ -67,7 +76,8 @@ export function sourceAt(url: string, origin: string): Source | null {
     .split("/")
     .filter(Boolean);
   if (more.length > 0) return null;
-  const driveId = findDriveBySlug(getPHStore()?.drives, driveSlug)?.header.id;
+  const driveId = findDriveBySlug(getPHStore()?.drives, decoded(driveSlug))
+    ?.header.id;
   const documentId = nodeSlug ? extractNodeIdFromSlug(nodeSlug) : driveId;
   if (!driveId || !documentId) return null;
   const page = search || hash || !nodeSlug;
