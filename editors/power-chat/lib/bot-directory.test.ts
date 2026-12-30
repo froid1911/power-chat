@@ -267,9 +267,16 @@ describe("what it says to whoever writes", () => {
     replyTo: Parameters<typeof serviceHint>[1] = null,
     known?: KnownBot[],
     channelId = "general",
+    quoted?: Parameters<typeof serviceHint>[5],
   ) =>
-    serviceHint(text, replyTo, known ?? (await bots()), channelId, "0x9")
-      ?.text ?? null;
+    serviceHint(
+      text,
+      replyTo,
+      known ?? (await bots()),
+      channelId,
+      "0x9",
+      quoted,
+    )?.text ?? null;
   const said = (more: object = {}) => ({
     id: "m1",
     authorId: "0x1",
@@ -319,6 +326,23 @@ describe("what it says to whoever writes", () => {
     // In the middle of a talk only the service's own words go on with it.
     const within = { reply: { id: "m0", authorId: "webhook:o1" } };
     expect(await hint("and this", { ...first, ...within })).toBeNull();
+  });
+
+  it("says so of a talk that began under what is no answer of the service", async () => {
+    const under = (id: string) =>
+      said({
+        content: "@fleet try again",
+        replyToId: id,
+        reply: { id, authorId: "webhook:o1" },
+      });
+    // The note that something didn't arrive, and what others sent to its address.
+    for (const id of ["out-1", "wh-bot-1"])
+      expect(await hint("and this", under(id))).toContain(GOES);
+    // What it wrote by itself, but not what it answered.
+    const to = (replyToId: string | null) =>
+      hint("and this", under("m0"), undefined, "general", { replyToId });
+    expect(await to(null)).toContain(GOES);
+    expect(await to("m00")).toBeNull();
   });
 
   it("says that the message somebody replies to goes along", async () => {

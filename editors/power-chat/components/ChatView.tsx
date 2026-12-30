@@ -1183,6 +1183,11 @@ export function ChatView({
           <BotHint
             text={text}
             replyTo={replyTo}
+            quoted={
+              replyTo?.replyToId
+                ? view.messages.find(({ id }) => id === replyTo.replyToId)
+                : undefined
+            }
             state={state}
             channel={talk ? null : channel}
             groupId={talk && !talk.withId ? channel.id : null}

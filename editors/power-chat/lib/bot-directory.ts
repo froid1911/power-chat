@@ -399,6 +399,15 @@ type RepliedTo = Said & {
   content: string;
   replyToId: string | null;
 };
+/** What that one replies to itself, where it is at hand. */
+type Quoted = Pick<RepliedTo, "replyToId">;
+
+/**
+ * The server's own notes, under a service's name, are no part of a talk, nor is
+ * what others sent to its address.
+ */
+const isNoAnswer = (messageId: string): boolean =>
+  messageId.startsWith("out-") || hasArrived(messageId);
 
 /**
  * The service that a reply goes to without its word: to what it answered, or
@@ -407,10 +416,15 @@ type RepliedTo = Said & {
 function talksWith(
   message: RepliedTo,
   services: readonly ServiceBot[],
+  quoted?: Quoted,
 ): ServiceBot | undefined {
-  // The server's own notes, under a service's name, are no part of a talk, nor
-  // is what others sent to its address.
-  if (message.id.startsWith("out-") || hasArrived(message.id)) return undefined;
+  if (isNoAnswer(message.id)) return undefined;
+  const { reply } = message;
+  // Under an answer the talk goes on. Under anything else a new one begins.
+  const answer =
+    reply && !isNoAnswer(reply.id) && quoted?.replyToId !== null
+      ? reply.authorId
+      : null;
   const word = wordAtStart(message.content);
   return services.find(
     ({ id, handle }) =>
@@ -421,7 +435,7 @@ function talksWith(
         // The word alone asks for nothing.
         message.content.trim().length > word.length + 1 &&
         // Whether the service took it yet makes no difference to the server.
-        message.reply?.authorId !== id &&
+        answer !== id &&
         !isBot(message.authorId) &&
         !isWebhook(message.authorId)),
   );
@@ -446,6 +460,7 @@ export function serviceHint(
   bots: readonly KnownBot[],
   channelId: string,
   meId: string,
+  quoted?: Quoted,
 ): ServiceHint | null {
   const services = bots.filter((bot) => bot.kind === "SERVICE");
   if (services.length === 0) return null;
@@ -453,7 +468,7 @@ export function serviceHint(
   const word = wordAtStart(text);
   const meant =
     services.find(({ handle }) => handle !== null && handle === word) ??
-    (replyTo ? talksWith(replyTo, services) : undefined);
+    (replyTo ? talksWith(replyTo, services, quoted) : undefined);
   if (meant) {
     const { name, awake, awayWhy, channelIds, mayAsk } = meant;
     if (meant.quietChannelIds?.includes(channelId))

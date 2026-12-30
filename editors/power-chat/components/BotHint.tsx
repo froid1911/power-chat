@@ -22,6 +22,8 @@ type Props = {
   text: string;
   /** The message it replies to. */
   replyTo: ChatMessage | null;
+  /** What that one replies to, if it is loaded. */
+  quoted?: ChatMessage;
   state: ServerState;
   /** Null in a direct conversation and in a group. */
   channel: Channel | null;
@@ -56,6 +58,7 @@ export function BotHint(props: Props) {
 function WhileWriting({
   text,
   replyTo,
+  quoted,
   state,
   channel,
   groupId,
@@ -66,7 +69,8 @@ function WhileWriting({
   const faces = useBotFaces();
   const here = useBotsHere();
   // It goes to somebody's program: that comes before all else.
-  const hint = channel && serviceHint(text, replyTo, here, channel.id, me.id);
+  const hint =
+    channel && serviceHint(text, replyTo, here, channel.id, me.id, quoted);
   if (hint)
     return (
       <div role="status" className={LINE}>
