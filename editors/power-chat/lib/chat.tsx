@@ -954,6 +954,7 @@ export function useChannel(
   useChatEvents((event) => {
     if (!channelId || event.channelId !== channelId || !event.message) return;
     const message = event.message;
+    const isKnown = live.current.has(message.id);
     if (event.kind === "MESSAGE_CREATED") {
       live.current.set(message.id, message);
       if (live.current.size > 200) {
@@ -961,12 +962,14 @@ export function useChannel(
         if (oldest !== undefined) live.current.delete(oldest);
       }
     } else {
-      if (live.current.has(message.id)) live.current.set(message.id, message);
+      if (isKnown) live.current.set(message.id, message);
       for (const changed of asking.current) changed.set(message.id, message);
     }
     const below = !follows.current && message.authorId !== me.id;
     setState((prev) => {
       if (event.kind === "MESSAGE_CREATED") {
+        // One's own is told of twice: by the outbox and by the live stream.
+        if (isKnown && prev.hasNewer) return prev;
         return withArrived(prev, message, below);
       }
       if (!prev.messages.some((m) => m.id === message.id)) return prev;

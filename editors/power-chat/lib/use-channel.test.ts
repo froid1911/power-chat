@@ -228,3 +228,30 @@ it("keeps a message that came while a jump was on its way", async () => {
   await chat.channel().jumpTo("m10");
   expect(chat.ids()).toEqual(["m10"]);
 });
+
+it("brings what it remembers up to date when a jump fails", async () => {
+  const before = await opened(page([said(20)]));
+  before.leave();
+  around.mockRejectedValue(new ChatApiError("No.", "MESSAGE_NOT_FOUND"));
+  messages.mockReturnValueOnce(new Promise(() => undefined));
+  const chat = open();
+  expect(chat.ids()).toEqual(["m20"]);
+  void chat.channel().jumpTo("gone");
+  messages.mockResolvedValueOnce(page([said(20), said(21)]));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(chat.ids()).toEqual(["m20", "m21"]);
+});
+
+it("counts one's own message once, though it is told of twice", async () => {
+  const chat = await opened(page([said(20)]));
+  around.mockResolvedValueOnce(
+    page([said(10)], { hasNewer: true, totalInChannel: 11 }),
+  );
+  await chat.channel().jumpTo("m10");
+  const mine = said(21, { authorId: "me" });
+  hear("MESSAGE_CREATED", mine);
+  hear("MESSAGE_CREATED", mine);
+  expect(chat.channel().state).toMatchObject({ total: 12, unseen: 0 });
+  hear("MESSAGE_CREATED", said(22));
+  expect(chat.channel().state.total).toBe(13);
+});
