@@ -119,9 +119,13 @@ export function createPinBook(ask: Ask) {
     /** Something happened in this place. */
     hear({ kind, messageId, message }: ChatEvent): void {
       if (kind === "PINS") void refresh();
-      else if (!message || !messageId || !now.byMessage.has(messageId)) return;
-      else if (message.deleted) drop(messageId);
-      else if (now.byMessage.get(messageId)?.message) {
+      if (!message || !messageId) return;
+      // The answer under way may still have it, known here or not.
+      if (flying && message.deleted) again = true;
+      const known = now.byMessage.get(messageId);
+      if (!known) return;
+      if (message.deleted) drop(messageId);
+      else if (known.message || lists > 0) {
         change(
           (now.pins ?? []).map((pin) =>
             pin.messageId === messageId ? { ...pin, message } : pin,

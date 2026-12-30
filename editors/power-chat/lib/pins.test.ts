@@ -130,6 +130,29 @@ describe("what is pinned", () => {
     expect(ids()).toEqual(["b"]);
   });
 
+  it("doesn't bring back what was deleted or edited while it asked", async () => {
+    const { server, ask, book, answer, ids } = setUp(pin("a"), pin("b"));
+    void book.refresh();
+    server.pins = [pin("b")];
+    book.hear(heard("MESSAGE_DELETED", { ...message("a"), deleted: true }));
+    await answer();
+    await answer();
+    expect(ids()).toEqual(["b"]);
+    // The list opens, and its first answer is from before the edit.
+    book.list();
+    server.pins = [{ ...pin("b"), message: message("b", "new") }];
+    book.hear(heard("MESSAGE_UPDATED", message("b", "new")));
+    await answer();
+    await answer();
+    expect(book.now().pins?.[0].message?.content).toBe("new");
+    expect(ask).toHaveBeenCalledTimes(4);
+    // An edit of what isn't pinned is no reason to ask again.
+    void book.refresh();
+    book.hear(heard("MESSAGE_UPDATED", message("other")));
+    await answer();
+    expect(ask).toHaveBeenCalledTimes(5);
+  });
+
   it("shows a pin at once, in its place, and takes it back", async () => {
     const { book, answer, ids } = setUp(pin("c", 30), pin("a", 10));
     void book.refresh();
