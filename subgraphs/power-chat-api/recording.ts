@@ -474,17 +474,18 @@ async function recordPerson(
     (f) => f.track_id === trackId && f.user_id === userId,
   );
   if (same.some((f) => f.state === "RECORDING")) return;
-  if (before.filter((f) => f.user_id === userId).length >= MAX_FILES_EACH) {
-    return;
-  }
   // The microphone is still there, so its file shouldn't have ended, however
   // it ended. Soon again at first, for a recorder that was restarted.
   const over = same.filter((f) => f.state !== "UNWANTED");
   if (over.some((f) => f.state === "LOST")) {
     await setProblem(deps, row, "A part couldn't be recorded.");
   }
-  if (over.length >= MAX_FILES) return;
-  if (over.length > 0) {
+  const theirs = before.filter((f) => f.user_id === userId);
+  const isEnough = theirs.length >= MAX_FILES_EACH || over.length >= MAX_FILES;
+  if (isEnough) {
+    // A lost file, once, says that a part is missing.
+    if (theirs.some((f) => f.state === "LOST" && !f.started_at)) return;
+  } else if (over.length > 0) {
     const last = Date.parse(over.at(-1)!.created_at);
     if (now() - last < 10_000 * 4 ** (over.length - 1)) return;
   }
@@ -498,7 +499,7 @@ async function recordPerson(
     track_id: trackId,
     egress_id: null,
     storage_key: [deps.prefix, row.id, `${id}.ogg`].filter(Boolean).join("/"),
-    state: "RECORDING",
+    state: isEnough ? "LOST" : "RECORDING",
     created_at: iso(now()),
     started_at: null,
     length_ms: null,
@@ -509,6 +510,10 @@ async function recordPerson(
   await db.insertInto("recording_files").values(file).execute();
   if (!(await agrees(db, row.id, userId))) {
     await db.deleteFrom("recording_files").where("id", "=", id).execute();
+    return;
+  }
+  if (isEnough) {
+    await setProblem(deps, row, "A part couldn't be recorded.");
     return;
   }
   // A no from here on finds the file, and `discard` ends it.

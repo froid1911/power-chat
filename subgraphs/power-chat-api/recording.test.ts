@@ -262,6 +262,54 @@ describe("who is recorded", () => {
   });
 });
 
+describe("someone with more files than one may have", () => {
+  const recordAll = async (count: number, mic: (i: number) => string) => {
+    world.enter("ann");
+    await agree("ann");
+    for (let i = 0; world.running.size < count; i++) {
+      world.inside[0].microphone = `mic-${mic(i)}`;
+      await step();
+      world.end(mic(i), sound(1));
+      world.time += 20_000;
+    }
+    await step();
+  };
+  const finished = async () => {
+    await stopRecording(world.db, id, world.time);
+    await step(3);
+    return row();
+  };
+
+  it.each([
+    ["for one microphone", 5, () => "ann"],
+    ["for many", 40, (i: number) => `ann-${i}`],
+  ])("isn't recorded further, and it is said: %s", async (_, most, mic) => {
+    await recordAll(most, mic);
+    world.inside[0].microphone = `mic-${mic(most)}`;
+    await step(3);
+    expect(world.running.size).toBe(most);
+    expect((await row())?.problem).toBe("A part couldn't be recorded.");
+    expect(await finished()).toMatchObject({
+      state: "INCOMPLETE",
+      problem: "A part couldn't be recorded.",
+    });
+    expect(await lines()).toHaveLength(most);
+    expect(await files()).toHaveLength(most + 1);
+  });
+
+  it("lacks nothing if they left with the last one", async () => {
+    await recordAll(4, () => "ann");
+    while (world.running.size < 5) {
+      world.time += MINUTE;
+      await step();
+    }
+    world.end("ann", sound(1));
+    world.inside = [];
+    await step();
+    expect(await finished()).toMatchObject({ state: "READY", problem: null });
+  });
+});
+
 describe("the end of a recording", () => {
   it("comes by itself when the room stays empty", async () => {
     world.time += EMPTY_MS - 1;
