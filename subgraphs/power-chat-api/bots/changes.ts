@@ -37,6 +37,7 @@ import { botMember } from "./author.js";
 import { areActions } from "./change-actions.js";
 import { modeOf } from "./change-modes.js";
 import { type Draft, isSamePlan } from "./changes-tool.js";
+import { changesIn } from "./cites.js";
 import {
   addChange,
   type BotChangeRow,
@@ -188,10 +189,7 @@ export class Changes {
 
   // ── what a bot proposes ─────────────────────────────────────────────────
 
-  /**
-   * Keeps what goes out as cards with a message, until somebody decides. Gives
-   * the open cards that these are to replace once the message is there.
-   */
+  /** Keeps what goes out as cards with a message, until somebody decides. */
   async propose(
     drafts: readonly Draft[],
     of: {
@@ -201,11 +199,11 @@ export class Changes {
       messageId: string;
       asker: { id: string; name: string };
     },
-  ): Promise<BotChangeRow[]> {
-    if (drafts.length === 0) return [];
+  ): Promise<void> {
+    if (drafts.length === 0) return;
     // It is posted already, as after a restart, and its cards are others.
-    if ((await this.deps.find([of.messageId])).length > 0) return [];
-    const older: BotChangeRow[] = [];
+    const posted = (await this.deps.find([of.messageId])).at(0);
+    if (posted) return this.replace(posted.content);
     const db = await this.deps.db();
     const now = this.deps.now();
     for (const {
@@ -251,23 +249,28 @@ export class Changes {
         ...NOT_FOLLOWED,
       };
       row.seal = this.sealOf(row);
-      // Said once more, perhaps with something else in it: the newest counts.
-      for (const other of await waitingIn(db, row)) {
-        if (other.id === id || other.drive_id !== driveId) continue;
-        if (other.name !== row.name || other.title !== row.title) continue;
-        older.push(other);
-      }
       await addChange(db, row);
     }
-    return older;
   }
 
-  /** The message with the newer ones is there. It never fails. */
-  replace(older: readonly BotChangeRow[]): Promise<void> {
+  /**
+   * A message with cards is there, so earlier cards for the same are over:
+   * said once more, perhaps with something else in it, the newest counts. It
+   * never fails, and may be done again.
+   */
+  replace(content: string): Promise<void> {
     return this.aside("replacing a bot's changes", async () => {
+      const db = await this.deps.db();
       const result = "There is a newer proposal.";
-      for (const row of older)
-        await this.end(row, "EXPIRED", { result }, ["PROPOSED"]);
+      for (const id of changesIn(content)) {
+        const row = await changeById(db, id);
+        if (!row) continue;
+        for (const other of await waitingIn(db, row)) {
+          if (other.at >= row.at || other.drive_id !== row.drive_id) continue;
+          if (other.name !== row.name || other.title !== row.title) continue;
+          await this.end(other, "EXPIRED", { result }, ["PROPOSED"]);
+        }
+      }
     });
   }
 

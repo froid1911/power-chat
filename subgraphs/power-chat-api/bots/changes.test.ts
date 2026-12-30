@@ -1196,6 +1196,48 @@ describe("a change that is proposed once more", () => {
     expect(await w.see(second)).toMatchObject({ state: "PROPOSED" });
   });
 
+  it("takes its place also when the server stopped right after the answer", async () => {
+    const w = await setUp();
+    const first = await w.proposed();
+    const replace = vi
+      .spyOn(w.changes, "replace")
+      .mockResolvedValueOnce(undefined);
+    const second = await w.proposed();
+    replace.mockRestore();
+    const { message_id } = await w.row(second);
+    await w.db
+      .updateTable("bot_runs")
+      .set({ result: "RUNNING", message_id: null })
+      .where("message_id", "=", message_id)
+      .execute();
+    expect(await w.see(first)).toMatchObject({ state: "PROPOSED" });
+    await w.bots.stop();
+    await w.bots.start(w.keys);
+    await w.bots.settled();
+    expect(w.posts).toHaveLength(2);
+    expect(await w.see(first)).toMatchObject({
+      state: "EXPIRED",
+      result: "There is a newer proposal.",
+    });
+    expect(await w.see(second)).toMatchObject({ state: "PROPOSED" });
+  });
+
+  it("leaves a later card open when an earlier answer is taken up", async () => {
+    const w = await setUp();
+    const first = await w.proposed();
+    const { message_id } = await w.row(first);
+    const second = await w.proposed();
+    await w.db
+      .updateTable("bot_runs")
+      .set({ result: "RUNNING", message_id: null })
+      .where("message_id", "=", message_id)
+      .execute();
+    await w.bots.stop();
+    await w.bots.start(w.keys);
+    await w.bots.settled();
+    expect(await w.see(second)).toMatchObject({ state: "PROPOSED" });
+  });
+
   it("leaves the earlier card open when its answer isn't posted", async () => {
     const w = await setUp();
     const first = await w.proposed();
