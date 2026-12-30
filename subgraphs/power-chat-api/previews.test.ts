@@ -590,6 +590,25 @@ describe("pictures", () => {
     expect(await pictures.of("https://a.example/page")).toBeNull();
   });
 
+  it("that weren't there are asked for again after a while", async () => {
+    const url = "https://a.example/1.png";
+    const answers: Record<string, Answer> = { [url]: { status: 404 } };
+    const site = web(answers);
+    let now = 0;
+    const pictures = new Pictures(site.get, 1000, 9, () => now);
+    expect(await pictures.of(url)).toBeNull();
+    answers[url] = png(10, 10, 600);
+    now += 59 * 60_000;
+    expect(await pictures.of(url)).toBeNull();
+    expect(site.asked).toHaveLength(1);
+    now += 2 * 60_000;
+    expect(await pictures.of(url)).toMatchObject({ width: 10 });
+    // One that is there stays, for as long as there is room.
+    now += 24 * 60 * 60_000;
+    expect(await pictures.of(url)).toMatchObject({ width: 10 });
+    expect(site.asked).toHaveLength(2);
+  });
+
   it("that fail are asked for again, within an hourly limit", async () => {
     const site = web({});
     const pictures = new Pictures(site.get, 1000, 2);

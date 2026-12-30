@@ -407,9 +407,14 @@ export function pictureHeaders({ mime, bytes }: Picture) {
   };
 }
 
+/** One that wasn't there may be by the next look at its page. */
+const MISSING_MS = 60 * 60_000;
+
 /** Pictures of previews, kept for a while: many people look at the same. */
 export class Pictures {
   private readonly kept = new Map<string, Promise<Picture | null>>();
+  /** Until when it counts that there was none. */
+  private readonly missing = new Map<string, number>();
   private readonly sizes = new Map<string, number>();
   private readonly turns = new Turns(6);
   private readonly budget: CallBudget;
@@ -418,12 +423,14 @@ export class Pictures {
     private readonly get: Get = fetchPublic,
     private readonly room = 32_000_000,
     perHour = 3 * PER_HOUR,
+    private readonly now: () => number = Date.now,
   ) {
     this.budget = new CallBudget(perHour);
   }
 
   /** Null for one that isn't there, isn't a picture or is too big. */
   of(url: string): Promise<Picture | null> {
+    if ((this.missing.get(url) ?? Infinity) <= this.now()) this.drop(url);
     const known = this.kept.get(url);
     if (known) {
       this.kept.delete(url);
@@ -436,6 +443,7 @@ export class Pictures {
     loading.then(
       (picture) => {
         this.sizes.set(url, picture?.bytes.length ?? 0);
+        if (!picture) this.missing.set(url, this.now() + MISSING_MS);
         this.makeRoom(url);
       },
       // It may be there the next time.
@@ -461,9 +469,14 @@ export class Pictures {
       if (used <= this.room && this.kept.size <= 500) return;
       if (url === newest || !this.sizes.has(url)) continue;
       used -= this.sizes.get(url) ?? 0;
-      this.sizes.delete(url);
-      this.kept.delete(url);
+      this.drop(url);
     }
+  }
+
+  private drop(url: string): void {
+    this.kept.delete(url);
+    this.sizes.delete(url);
+    this.missing.delete(url);
   }
 }
 
