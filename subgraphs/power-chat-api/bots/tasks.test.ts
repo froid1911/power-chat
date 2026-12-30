@@ -773,6 +773,36 @@ describe("what people add", () => {
     expect(w.ai.heard.join()).toMatch(/and pounds[^]*in euros/);
   });
 
+  it("isn't heard again when an older server kept only its beginning", async () => {
+    const w = await begun([START_TASK, ASK, "Done"]);
+    await w.bots.settled();
+    const { id: taskId, ask_id: askId } = await w.task();
+    const message = await w.ask(w.channel, "cleo", "word ".repeat(400), {
+      replyTo: w.posts[0].id,
+    });
+    const [{ id, text }] = await w.entries("ANSWERED");
+    const order = {
+      who: `bot:${w.id}`,
+      todo: { do: "TASK", in: "CHAT", taskId, askId },
+      message,
+      conversation: null,
+      proved: true,
+      isAgain: true,
+    } as const;
+    for (const [kept, isHeard] of [
+      [text, true],
+      [text.slice(0, 1000), true],
+      ["Euros", false],
+    ] as const) {
+      await w.db
+        .updateTable("bot_task_entries")
+        .set({ text: kept })
+        .where("id", "=", id)
+        .execute();
+      expect(await w.bots.took(order)).toBe(isHeard);
+    }
+  });
+
   it("reaches the AI before its next step", async () => {
     const wait = gate();
     const w = await begun([START_TASK, wait.move, ["next_step"], "Done"]);

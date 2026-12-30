@@ -299,11 +299,12 @@ export class Tasks {
     about: string,
   ): Promise<boolean> {
     const db = await this.deps.db();
-    const said = text.slice(0, MAX_MESSAGE_LENGTH);
+    // Older servers kept only so much of a reply.
+    const said = [MAX_MESSAGE_LENGTH, MOST_SAID].map((n) => text.slice(0, n));
     const ids = [addedIdOf(taskId, about)];
     if (askId !== null) ids.push(answerEntryOf(askId));
     for (const entry of (await entriesById(db, ids)).values()) {
-      if (entry.author_id !== person.id || entry.text !== said) continue;
+      if (entry.author_id !== person.id || !said.includes(entry.text)) continue;
       if (entry.taken) return true;
       const goneOn =
         entry.kind === "ANSWERED" && askId !== null
