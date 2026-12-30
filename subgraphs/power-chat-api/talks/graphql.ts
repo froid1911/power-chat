@@ -3,6 +3,7 @@ import { ForbiddenError } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
 import { GraphQLError } from "graphql";
 import { Conversation } from "../../../document-models/conversation/index.js";
+import { personIn } from "../access/addresses.js";
 import { isBotMember } from "../bots/index.js";
 import type { Entries, Schema } from "../chat-api.js";
 import { closeConversation, setBlocked } from "../conversations.js";
@@ -188,7 +189,7 @@ export const talkEntries = (schema: Schema): Entries => [
     type: ph.Boolean({ required: true }),
     resolve: async ({ args, request, subgraph }) => {
       const actor = subgraph.talks.correspondent(request, args.actorId);
-      const userId = args.userId.toLowerCase().slice(0, 255);
+      const userId = personIn(args.userId);
       if (userId === actor) {
         throw new GraphQLError("You can't block yourself.");
       }
