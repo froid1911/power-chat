@@ -39,7 +39,7 @@ vi.mock("../lib/push-browser.js", () => ({
   get pushDevice() {
     return here.device;
   },
-  pushAsk: { answered: () => undefined },
+  pushAsk: { answered: () => undefined, isAnswered: () => false },
   get pushKeeper() {
     return here.keeper;
   },
@@ -57,6 +57,8 @@ vi.stubGlobal("window", {
 
 const { createPushDevice } = await import("../lib/push.js");
 const { createPushKeeper } = await import("../lib/push-keeper.js");
+const { pushAttempts } = await import("../lib/push-attempts.js");
+const { NotificationAsk } = await import("./NotificationAsk.js");
 const { NotificationSettings } = await import("./NotificationSettings.js");
 const { PushProblem } = await import("./PushProblem.js");
 
@@ -73,6 +75,7 @@ const subscription = {
   keys: { p256dh: "p", auth: "a" },
 };
 const subscribe = vi.fn(() => Promise.resolve(subscription));
+const allows = vi.fn(() => true);
 const pushSubscribe = vi.fn((_: { hideText: boolean }) =>
   Promise.resolve(true),
 );
@@ -80,6 +83,7 @@ const api = {
   graphqlBase: "http://sb/graphql",
   pushSubscribe,
   pushSettings: () => Promise.resolve(settings),
+  pushLevel: () => Promise.resolve(settings),
   pushUnsubscribe: () => Promise.resolve(true),
 } as never;
 
@@ -88,6 +92,8 @@ type Drawn = ReactElement<{
   label?: string;
   checked?: boolean;
   onChange?: (on: boolean) => void;
+  failure?: { message: string } | null;
+  role?: string;
   onRetry?: () => void;
   onClick?: () => void;
 }>;
@@ -111,8 +117,24 @@ const draw = () => {
     }),
   );
 };
-const hiding = () =>
-  draw().find(({ props }) => props.label === "Hide who wrote and what")!.props;
+/** The bar in the chat, for someone who hasn't chosen what to hear of. */
+const drawBar = () => {
+  kept.at = 0;
+  return partsOf(
+    NotificationAsk({
+      api,
+      serverId: "s1",
+      address: ME,
+      alone: false,
+      settings: { ...settings, chosen: false },
+      onChange: () => undefined,
+    }),
+  );
+};
+const switchOf = (label: string) =>
+  draw().find(({ props }) => props.label === label)!.props;
+const hiding = () => switchOf("Hide who wrote and what");
+const onDevice = () => switchOf("Notifications on this device");
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const stored = () => here.device.get(api, "s1")?.hideText;
 
@@ -121,11 +143,12 @@ beforeEach(async () => {
   kept.slots = [];
   subscribe.mockClear();
   pushSubscribe.mockClear();
+  allows.mockReset().mockReturnValue(true);
   here.device = createPushDevice({
     browser: {
       support: () => "ready",
-      allows: () => true,
-      subscribe,
+      allows,
+      subscribe: pushAttempts.watch(subscribe),
       current: () => Promise.resolve(subscription),
       unsubscribe: () => Promise.resolve(null),
     } satisfies PushBrowser,
@@ -202,9 +225,7 @@ it("is still on in a dialog opened again, where only an open page notifies", asy
   await here.device.turnOff(api, "s1");
   subscribe.mockRejectedValueOnce(new Error("push service error"));
   hiding().onChange?.(true);
-  draw()
-    .find(({ props }) => props.label === "Notifications on this device")
-    ?.props.onChange?.(true);
+  onDevice().onChange?.(true);
   await settle();
   expect(here.device.here(api, "s1")).toBe("open-only");
   kept.slots = [];
@@ -216,3 +237,24 @@ it("is still on in a dialog opened again, where only an open page notifies", asy
   expect(pushSubscribe.mock.lastCall?.[0].hideText).toBe(true);
   expect(stored()).toBe(true);
 });
+
+it.each([null, "push service error"])(
+  "stays on when what to hear of is chosen in the chat (%s)",
+  async (failure) => {
+    await here.device.turnOff(api, "s1");
+    subscribe.mockRejectedValueOnce(new Error("push service error"));
+    hiding().onChange?.(true);
+    onDevice().onChange?.(true);
+    await settle();
+    kept.slots = [];
+    if (failure) subscribe.mockRejectedValueOnce(new Error(failure));
+    drawBar();
+    drawBar()
+      .find(({ props }) => props.children === "All messages")
+      ?.props.onClick?.();
+    await settle();
+    expect(subscribe).toHaveBeenCalledTimes(3);
+    expect(here.device.fromPage(api, "s1", ME)).toEqual({ hideText: true });
+    if (!failure) expect(stored()).toBe(true);
+  },
+);
