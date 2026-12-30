@@ -276,9 +276,12 @@ describe("a message in words alone", () => {
     expect(named("What&#39;s new &ndash; today&nbsp;")).toBe(
       "What's new – today",
     );
-    expect(named("AT&amp;T; news, &amp;lt; and &nope;")).toBe(
-      "AT&T; news, &lt; and &nope;",
-    );
+    expect(named("AT&amp;T; news and &amp;lt;")).toBe("AT&T; news and &lt;");
+    expect(
+      named("Log In &lsaquo; My Site &rarr; 5&nbsp;&minus;&thinsp;2"),
+    ).toBe("Log In ‹ My Site → 5 − 2");
+    // Rare ones never show as code.
+    expect(named("Tea&ensp;&&ensp;cake &sung; today")).toBe("Tea & cake today");
     expect(named("M&uuml;nchen, &Eacute;t&eacute;, Espa&ntilde;a")).toBe(
       "München, Été, España",
     );
@@ -286,9 +289,7 @@ describe("a message in words alone", () => {
       "Français „Größe“",
     );
     // No sign, though every object has something of that name.
-    expect(named("The &constructor; and &quml; signs")).toBe(
-      "The &constructor; and &quml; signs",
-    );
+    expect(named("The &constructor; and &quml; signs")).toBe("The and signs");
     expect(plainText(`Look:\n\`\`\`html\n${page}\n\`\`\``)).toBe(
       "Look:\nPower Chat & you",
     );

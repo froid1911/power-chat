@@ -501,6 +501,10 @@ const SIGNS: Record<string, string> = {
   ...{ copy: "©", reg: "®", trade: "™", euro: "€", pound: "£", times: "×" },
   ...{ deg: "°", sect: "§", szlig: "ß", oslash: "ø", Oslash: "Ø" },
   ...{ aelig: "æ", AElig: "Æ", oelig: "œ", OElig: "Œ" },
+  ...{ lsaquo: "‹", rsaquo: "›", larr: "←", rarr: "→", uarr: "↑", darr: "↓" },
+  ...{ minus: "−", plusmn: "±", divide: "÷", ne: "≠", le: "≤", ge: "≥" },
+  ...{ frac14: "¼", frac12: "½", frac34: "¾", sup2: "²", sup3: "³" },
+  ...{ yen: "¥", cent: "¢", para: "¶", hearts: "♥", infin: "∞", micro: "µ" },
 };
 /** What stands on or under a letter, as in &uuml; and &ccedil;. */
 const ACCENTS: Record<string, string> = {
@@ -518,8 +522,9 @@ const signNamed = (name: string): string | undefined => {
 const withSigns = (text: string): string =>
   text.replace(
     /&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]\w{1,31}));/gi,
-    (whole, decimal?: string, hex?: string, name?: string) => {
-      if (name) return signNamed(name) ?? whole;
+    (_, decimal?: string, hex?: string, name?: string) => {
+      // One that isn't listed is a blank rather than its code.
+      if (name) return signNamed(name) ?? " ";
       const code = decimal ? Number(decimal) : Number.parseInt(hex ?? "", 16);
       return code <= 0x10ffff ? String.fromCodePoint(code) : " ";
     },
