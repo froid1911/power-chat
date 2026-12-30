@@ -120,8 +120,9 @@ export function createPushDevice(deps: {
   };
   const [readOpen, changeOpen] = keptIn(OPEN_KEY);
   const [readHiding, changeHiding] = keptIn(HIDE_KEY);
-  const hides = (key: string): boolean =>
-    (read()[key] ?? readOpen()[key] ?? readHiding()[key])?.hideText ?? false;
+  const kept = (key: string): OpenOnly | undefined =>
+    read()[key] ?? readOpen()[key] ?? readHiding()[key];
+  const hides = (key: string): boolean => kept(key)?.hideText ?? false;
   const live = () =>
     Object.entries(read()).filter(([, entry]) => !entry.signedOut);
   const isUsed = (publicKey: string) =>
@@ -148,12 +149,14 @@ export function createPushDevice(deps: {
   ): Promise<void> => {
     const { serverId, drivePath, address, publicKey } = options;
     const key = keyOf(api, serverId);
-    const before = hides(key);
+    let seen = hides(key);
     let { hideText } = options;
-    /** The browser may take long to answer: a newer choice counts. */
-    const heed = () => {
-      const now = hides(key);
-      if (now !== before) hideText = now;
+    /** An answer may take long: a newer choice counts. Whether it is another. */
+    const heed = (): boolean => {
+      const last = hideText;
+      const now = kept(key)?.hideText ?? seen;
+      if (now !== seen) hideText = seen = now;
+      return hideText !== last;
     };
     const save = async () => {
       // Before anything else: the browser may ask only during the click.
@@ -182,6 +185,8 @@ export function createPushDevice(deps: {
             "Your browser's address for notifications no longer works. Try again later.",
           );
       }
+      // Chosen while the server was being told the one before.
+      while ((isWanted() || get(api, serverId)) && heed()) await save();
     } catch (error) {
       if (!isUsed(publicKey)) await browser.unsubscribe(publicKey);
       // They want them, and allowed them. What an open page shows needs no
@@ -221,22 +226,25 @@ export function createPushDevice(deps: {
     const drivePath = target.drivePath ?? entry?.drivePath;
     if (!entry || entry.address !== target.address || !drivePath) return;
     if (browser.support() !== "ready" || !browser.allows()) return;
-    const before = JSON.stringify(entry);
+    // Another choice about hiding is taken along, and no reason to stop.
+    const now = () => {
+      const held = read()[key];
+      return held && JSON.stringify({ ...held, hideText: false });
+    };
+    const before = now();
     // A Switchboard whose database was replaced signs with a new key.
     const { publicKey } = await api.pushSettings(target.serverId);
-    const { address, hideText } = entry;
+    const { address } = entry;
+    // As it is by now: the answer may have taken long.
+    const { hideText } = read()[key] ?? entry;
     await turnOn(
       api,
       { serverId: target.serverId, drivePath, address, publicKey, hideText },
-      () => JSON.stringify(read()[key]) === before,
+      () => now() === before,
     );
     if (publicKey !== entry.publicKey && !isUsed(entry.publicKey)) {
       await browser.unsubscribe(entry.publicKey);
     }
-    // Changed here meanwhile: the server may have got this after the change.
-    const held = read()[key];
-    if (!held || (held.signedOut && !entry.signedOut)) return;
-    if (held.hideText !== hideText) await renew(api, target);
   };
 
   return {

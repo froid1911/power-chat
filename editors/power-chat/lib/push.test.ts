@@ -224,6 +224,63 @@ describe("hiding who wrote and what", () => {
     );
     expect(s.device.fromPage(s.api, "s1", ME)).toEqual({ hideText: true });
   });
+
+  const lastTold = () =>
+    expect(s.api.pushSubscribe).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hideText: true }),
+    );
+
+  it("isn't undone by a renewal that waits for the settings", async () => {
+    await s.device.turnOn(s.api, { ...on, hideText: false });
+    let answer = () => {};
+    s.api.pushSettings.mockReturnValueOnce(
+      new Promise((resolve) => (answer = () => resolve({ publicKey: KEY }))),
+    );
+    const renewal = s.device.renew(s.api, target);
+    await vi.waitFor(() => expect(s.api.pushSettings).toHaveBeenCalled());
+    await s.device.turnOn(s.api, { ...on, hideText: true });
+    answer();
+    await renewal;
+    lastTold();
+    expect(s.device.hidesText(s.api, "s1")).toBe(true);
+  });
+
+  it("isn't undone by a renewal that is telling the server", async () => {
+    await s.device.turnOn(s.api, { ...on, hideText: false });
+    let answer = () => {};
+    s.api.pushSubscribe.mockReturnValueOnce(
+      new Promise((resolve) => (answer = () => resolve(true))),
+    );
+    const renewal = s.device.renew(s.api, target);
+    await vi.waitFor(() =>
+      expect(s.api.pushSubscribe).toHaveBeenCalledTimes(2),
+    );
+    await s.device.turnOn(s.api, { ...on, hideText: true });
+    s.api.pushSubscribe.mockClear();
+    answer();
+    await renewal;
+    lastTold();
+    expect(s.device.hidesText(s.api, "s1")).toBe(true);
+  });
+
+  it("brings nothing back that was turned off meanwhile", async () => {
+    await s.device.turnOn(s.api, { ...on, hideText: false });
+    let answer = () => {};
+    s.api.pushSubscribe.mockReturnValueOnce(
+      new Promise((resolve) => (answer = () => resolve(true))),
+    );
+    const renewal = s.device.renew(s.api, target);
+    await vi.waitFor(() =>
+      expect(s.api.pushSubscribe).toHaveBeenCalledTimes(2),
+    );
+    await s.device.turnOff(s.api, "s1");
+    s.device.hide(s.api, "s1", ME, true);
+    answer();
+    await renewal;
+    expect(s.api.pushSubscribe).toHaveBeenCalledTimes(2);
+    expect(s.device.here(s.api, "s1")).toBe("off");
+    expect(s.device.hidesText(s.api, "s1")).toBe(true);
+  });
 });
 
 describe("turning them off", () => {
