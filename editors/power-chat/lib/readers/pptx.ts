@@ -1206,17 +1206,26 @@ function tableOf(
       .map((each) => fillIn(each, part, setting))
       .find((each) => each !== undefined);
     const sides = [
-      ["lnT", row === 0 ? "top" : "insideH"],
-      ["lnR", column === widths.length - 1 ? "right" : "insideV"],
-      ["lnB", row === rows.length - 1 ? "bottom" : "insideH"],
-      ["lnL", column === 0 ? "left" : "insideV"],
-    ];
-    const lines = sides.map(([name, inside]) => {
+      ["lnT", "top", row === 0 ? null : "insideH"],
+      ["lnR", "right", column === widths.length - 1 ? null : "insideV"],
+      ["lnB", "bottom", row === rows.length - 1 ? null : "insideH"],
+      ["lnL", "left", column === 0 ? null : "insideV"],
+    ] as const;
+    const lines = sides.map(([name, edge, inside]) => {
       const said = childNamed(own, name);
       if (said && elementsOf(said).length > 0)
         return lineOf(said, null, part, setting);
+      // A part that is one row or one column ends at each of its cells.
+      const ends = inside === "insideH" ? /Row$|H$/ : /Col$/;
       const styled = looks
-        .map((each) => down(each, "tcBdr", inside))
+        .map((each, i) => {
+          const borders = childNamed(each, "tcBdr");
+          if (!inside) return childNamed(borders, edge);
+          return (
+            (ends.test(parts[i].name) ? childNamed(borders, edge) : null) ??
+            childNamed(borders, inside)
+          );
+        })
         .find(Boolean);
       return styled
         ? lineOf(

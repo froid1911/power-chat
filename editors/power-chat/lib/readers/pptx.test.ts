@@ -331,6 +331,42 @@ describe("slides", () => {
     expect(first.fill).not.toEqual(head.fill);
   });
 
+  it("draw the lines that a table's style puts around its parts", async () => {
+    const tableWith = async (id: string, tables = "") => {
+      const row = `<a:tr h="500000">${`<a:tc><a:txBody><a:bodyPr/>${runs("a")}</a:txBody><a:tcPr/></a:tc>`.repeat(3)}</a:tr>`;
+      const { table } = only(
+        await shapesOf(
+          `<p:graphicFrame><p:nvGraphicFramePr/><p:xfrm><a:off x="0" y="0"/><a:ext cx="6000000" cy="2000000"/></p:xfrm><a:graphic><a:graphicData uri="table"><a:tbl><a:tblPr firstRow="1" lastRow="1" firstCol="1" lastCol="1"><a:tableStyleId>${id}</a:tableStyleId></a:tblPr><a:tblGrid>${'<a:gridCol w="1000000"/>'.repeat(3)}</a:tblGrid>${row.repeat(4)}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`,
+          {
+            parts: {
+              "ppt/tableStyles.xml": `<a:tblStyleLst>${tables}</a:tblStyleLst>`,
+            },
+          },
+        ),
+      );
+      return (r: number, c: number) =>
+        table!.rows[r].cells[c].lines.map((line) => line?.width ?? null);
+    };
+    const usual = await tableWith("{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}");
+    const [thin, thick] = [0.127, 0.381];
+    expect(usual(0, 1)).toEqual([thin, thin, thick, thin]);
+    expect(usual(1, 1)).toEqual([thin, thin, thin, thin]);
+    expect(usual(3, 1)).toEqual([thick, thin, thin, thin]);
+
+    const line = (side: string, width: number) =>
+      `<a:${side}><a:ln w="${width}"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></a:${side}>`;
+    const part = (name: string, ...lines: string[]) =>
+      `<a:${name}><a:tcStyle><a:tcBdr>${lines.join("")}</a:tcBdr></a:tcStyle></a:${name}>`;
+    const own = await tableWith(
+      "{0}",
+      `<a:tblStyle styleId="{0}">${part("wholeTbl", line("bottom", 90_000), line("right", 90_000))}${part("firstCol", line("right", 20_000))}${part("lastCol", line("left", 30_000))}${part("firstRow", line("insideH", 40_000), line("insideV", 50_000))}</a:tblStyle>`,
+    );
+    expect(own(1, 0)).toEqual([null, 0.2, null, null]);
+    expect(own(1, 1)).toEqual([null, null, null, null]);
+    expect(own(1, 2)).toEqual([null, 0.9, null, 0.3]);
+    expect(own(0, 1)).toEqual([null, 0.5, 0.4, 0.5]);
+  });
+
   it("say where a chart is, and take the older form of new things", async () => {
     const frame = (inside: string, uri: string) =>
       `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="1" name="Chart 1" title="Sales"/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></p:xfrm><a:graphic><a:graphicData uri="http://x/${uri}">${inside}</a:graphicData></a:graphic></p:graphicFrame>`;
