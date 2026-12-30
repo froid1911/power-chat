@@ -46,6 +46,7 @@ import { useBotLogin } from "../lib/use-bot-login.js";
 import { nameProblem } from "../lib/names.js";
 import { useNarrow, useRoomy } from "../lib/narrow.js";
 import { usePageMark } from "../lib/page-mark.js";
+import { useNoStrayFiles } from "../lib/file-drag.js";
 import { useSwipe } from "../lib/swipe.js";
 import { useActive } from "../lib/active.js";
 import {
@@ -157,6 +158,7 @@ export function ServerScreen({
   const [nameError, setNameError] = useState<string | null>(null);
   // On a phone the channel list and the right panel are drawers over the chat.
   const narrow = useNarrow();
+  useNoStrayFiles();
   const [navOpen, setNavOpen] = useState(false);
   const [mobileMembers, setMobileMembers] = useState(false);
   const membersShown = narrow ? mobileMembers : membersOpen;

@@ -42,6 +42,19 @@ export function filesOver(drag: Drag): boolean | null {
 
 const EVENTS = ["dragenter", "dragover", "dragleave", "drop"] as const;
 
+/**
+ * Keeps a file that is let go anywhere from opening in place of the page, also
+ * where nothing takes files: that would end a call.
+ */
+export function useNoStrayFiles(): void {
+  useEffect(() => {
+    for (const name of EVENTS) window.addEventListener(name, filesOver);
+    return () => {
+      for (const name of EVENTS) window.removeEventListener(name, filesOver);
+    };
+  }, []);
+}
+
 /** Whether somebody is dragging files over the window right now. */
 export function useFilesOverWindow(): boolean {
   const [over, setOver] = useState(false);

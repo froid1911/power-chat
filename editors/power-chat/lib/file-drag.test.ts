@@ -1,6 +1,13 @@
 import { expect, it, vi } from "vitest";
 import { editorConfig } from "../config.js";
-import { filesOver, TAKES_FILES } from "./file-drag.js";
+import { draw } from "./test-draw.js";
+
+vi.mock("react", async (real) => ({
+  ...(await real<object>()),
+  ...(await import("./test-draw.js")).hooks,
+}));
+const { filesOver, TAKES_FILES, useNoStrayFiles } =
+  await import("./file-drag.js");
 
 const elsewhere = { closest: () => null };
 const inField = {
@@ -56,4 +63,24 @@ it("leaves the field and everything that isn't a file alone", () => {
   const text = drag("dragover", elsewhere, { types: ["text/plain"] });
   expect(filesOver(text)).toBeNull();
   expect(text.preventDefault).not.toHaveBeenCalled();
+});
+
+it("guards the whole page for as long as a screen asks for it", () => {
+  const page = new EventTarget();
+  vi.stubGlobal("window", page);
+  const drop = () => {
+    const event = new Event("drop", { cancelable: true });
+    page.dispatchEvent(
+      Object.assign(event, { dataTransfer: { types: ["Files"] } }),
+    );
+    return event.defaultPrevented;
+  };
+  const screen = draw(() => {
+    useNoStrayFiles();
+    return null;
+  }, {});
+  expect(drop()).toBe(true);
+  screen.end();
+  expect(drop()).toBe(false);
+  vi.unstubAllGlobals();
 });
