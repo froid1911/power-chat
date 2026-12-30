@@ -53,6 +53,20 @@ describe("slides", () => {
     ]);
   });
 
+  it("count from the number that the file begins with", async () => {
+    const slide = shape({
+      look: HERE,
+      text: '<a:p><a:fld type="slidenum"><a:t>9</a:t></a:fld></a:p>',
+    });
+    const numbers = async (first?: number) =>
+      (
+        await read({ slides: [slide, slide, slide], hidden: [1], first })
+      ).slides.map(({ shapes }) => wordsIn(shapes)[0]);
+    expect(await numbers()).toEqual(["1", "3"]);
+    expect(await numbers(0)).toEqual(["0", "2"]);
+    expect(await numbers(5)).toEqual(["5", "7"]);
+  });
+
   it("measure in hundredths of their width", async () => {
     const { x, y, w, h, turn, flipX } = only(
       await shapesOf(

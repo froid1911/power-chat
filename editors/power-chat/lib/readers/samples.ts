@@ -172,6 +172,7 @@ export function makePptx({
   links = [],
   parts = {},
   hidden = [],
+  first,
 }: {
   slides: string[];
   layout?: string;
@@ -184,6 +185,8 @@ export function makePptx({
   parts?: Record<string, string | Uint8Array>;
   /** Slides that are hidden, from 0. */
   hidden?: number[];
+  /** The number of the first slide. */
+  first?: number;
 }): Uint8Array<ArrayBuffer> {
   const ns =
     'xmlns:a="a" xmlns:p="p" xmlns:r="r" xmlns:mc="mc" xmlns:dgm="dgm" xmlns:c="c"';
@@ -197,7 +200,7 @@ export function makePptx({
   );
   return makeZip({
     "_rels/.rels": relations(["r1", "officeDocument", "ppt/presentation.xml"]),
-    "ppt/presentation.xml": `<p:presentation ${ns}><p:sldIdLst>${slides
+    "ppt/presentation.xml": `<p:presentation ${ns}${first === undefined ? "" : ` firstSlideNum="${first}"`}><p:sldIdLst>${slides
       .map((_, i) => `<p:sldId id="${256 + i}" r:id="s${i}"/>`)
       .join(
         "",

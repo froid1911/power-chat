@@ -172,7 +172,7 @@ type Setting = {
   slide: Part;
   layout: Part | null;
   master: Part | null;
-  /** Of this slide, from 1. */
+  /** Of this slide, as the file counts them. */
   number: number;
 };
 type File = {
@@ -1490,6 +1490,7 @@ export async function readPptx(zip: Zip): Promise<Slides> {
     x: (emu) => round(emu * kx),
     y: (emu) => round(emu * kx),
   };
+  const first = number(presentation.attributes.firstSlideNum) ?? 1;
   const slides: Slides["slides"] = [];
   for (const [i, { attributes }] of listed.entries()) {
     if (slides.length === MOST_SLIDES) {
@@ -1499,7 +1500,7 @@ export async function readPptx(zip: Zip): Promise<Slides> {
     const slide = partFrom(links.get(attributes["r:id"] ?? "")?.path, file);
     // Whoever made it has hidden this one.
     if (!slide || slide.root.attributes.show === "0") continue;
-    const setting = settingOf(slide, file, i + 1);
+    const setting = settingOf(slide, file, first + i);
     const { layout, master } = setting;
     const shows = (part: Part | null) =>
       part?.root.attributes.showMasterSp !== "0";
