@@ -1,5 +1,5 @@
 /** The bell's dialog: notifications on this device, what to hear, and mutes. */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChatApi, PushLevel, PushSettings } from "../lib/api.js";
 import { useClock24h } from "../lib/clock.js";
 import { drivePathOf, muteLabel } from "../lib/push.js";
@@ -72,6 +72,8 @@ export function NotificationSettings({
   const [hideText, setHideText] = useState(
     () => pushDevice.get(api, serverId)?.hideText ?? false,
   );
+  /** What was last asked for: trying again asks for that. */
+  const wanted = useRef(hideText);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -104,7 +106,15 @@ export function NotificationSettings({
     if (!settings || !address || !drivePath) return;
     const { publicKey } = settings;
     const target = { serverId, drivePath, address, publicKey };
-    run(() => pushDevice.turnOn(api, { ...target, hideText: hide }));
+    wanted.current = hide;
+    run(() =>
+      pushDevice
+        .turnOn(api, { ...target, hideText: hide })
+        // Where that failed, what was saved before still holds.
+        .finally(() =>
+          setHideText(pushDevice.get(api, serverId)?.hideText ?? hide),
+        ),
+    );
   };
 
   if (!address) {
@@ -159,7 +169,7 @@ export function NotificationSettings({
         ) : (
           !explainsPushError(wrong) && <PushBlocked support={support} />
         )}
-        <PushProblem error={wrong} onRetry={() => turnOn(hideText)} />
+        <PushProblem error={wrong} onRetry={() => turnOn(wanted.current)} />
         {isOpenOnly && !explainsPushError(wrong) && (
           <GhostButton
             className="mt-2"
@@ -189,9 +199,10 @@ export function NotificationSettings({
           <Switch
             label="Hide who wrote and what"
             checked={hideText}
-            disabled={busy}
+            disabled={busy || !settings}
             onChange={(hide) => {
               setHideText(hide);
+              wanted.current = hide;
               if (isOn || isOpenOnly) turnOn(hide);
             }}
           />
