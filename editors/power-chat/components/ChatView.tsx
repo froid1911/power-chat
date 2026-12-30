@@ -38,6 +38,7 @@ import { linkTo } from "../lib/links.js";
 import { whomNamesMean } from "../lib/mentions.js";
 import { forCopying, plainText } from "../lib/message-text.js";
 import { useBotFaces, useFormerNames, useNames } from "../lib/profiles.js";
+import { onPhone } from "../lib/on-phone.js";
 import { mayPin } from "../lib/pins.js";
 import { drivePathOf } from "../lib/push.js";
 import { useFilesOverWindow } from "../lib/file-drag.js";
@@ -393,7 +394,18 @@ export function ChatView({
   useEffect(() => {
     const box = scrollRef.current;
     const list = contentRef.current;
-    return box && list ? watchSizes({ box, list }, keepPlace) : undefined;
+    if (!box || !list) return;
+    let height = box.clientHeight;
+    return watchSizes({ box, list }, () => {
+      keepPlace();
+      const shrank = box.clientHeight < height;
+      height = box.clientHeight;
+      // A phone's keyboard came for a message that is being changed.
+      if (shrank && onPhone())
+        list
+          .querySelector("textarea:focus")
+          ?.scrollIntoView({ block: "nearest" });
+    });
   }, [keepPlace]);
   // A step back in the history, as when a picture is closed, puts every list
   // where it was before, though new messages may have come since.

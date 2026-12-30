@@ -61,6 +61,15 @@
     height: 100dvh !important;
   }
 
+  /* On a phone a pull downwards loads all of Connect again. Not over the chat,
+     nor during a call. Chromium takes this from <body>, others from <html>. */
+  @media (pointer: coarse) {
+    :is([data-power-chat], [data-power-chat-call]),
+    :is([data-power-chat], [data-power-chat-call]) body {
+      overscroll-behavior-y: contain;
+    }
+  }
+
   /* On a phone an open chat has the whole screen; Connect's apps come with the
      chat's menu, in a bar under it. Connect has that bar itself, and hiding it
      is allowed (6.3.18). For who chose that it has a row above the page

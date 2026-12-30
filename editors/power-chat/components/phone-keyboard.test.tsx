@@ -1,0 +1,148 @@
+/** A phone's keyboard comes and goes: what stays in sight, and how to reload. */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { draw } from "../lib/test-draw.js";
+
+const call = vi.hoisted(() => ({ phase: "idle" }));
+const loads = vi.hoisted(() => vi.fn<() => Promise<boolean>>());
+vi.mock("react", async (real) => ({
+  ...(await real<object>()),
+  ...(await import("../lib/test-draw.js")).hooks,
+}));
+vi.mock("../lib/voice.js", () => ({
+  voice: { get: () => call, subscribe: () => () => undefined },
+}));
+vi.mock("../lib/page-loads.js", () => ({ pageLoads: loads }));
+vi.mock("../lib/back.js", () => ({
+  useBack: () => undefined,
+  useBackInHand: () => undefined,
+}));
+vi.mock("@powerhousedao/reactor-browser", async (real) => ({
+  ...(await real<object>()),
+  useRenown: () => null,
+  useRenownUrl: () => undefined,
+}));
+
+const view = Object.assign(new EventTarget(), {
+  ...{ innerWidth: 411, innerHeight: 578 },
+});
+const reload = vi.fn();
+let phone = true;
+beforeEach(() => {
+  phone = true;
+  call.phase = "idle";
+  reload.mockClear();
+  vi.stubGlobal("window", view);
+  vi.stubGlobal("document", new EventTarget());
+  vi.stubGlobal("location", { reload });
+  vi.stubGlobal("matchMedia", () => ({ matches: phone }));
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+  vi.stubGlobal("HTMLElement", class {});
+  vi.stubGlobal(
+    "DOMRect",
+    class {
+      left: number;
+      top: number;
+      right: number;
+      bottom: number;
+      constructor(x: number, y: number) {
+        [this.left, this.right, this.top, this.bottom] = [x, x, y, y];
+      }
+    },
+  );
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const { MessageMenu } = await import("./MessageMenu.js");
+const { placePopover } = await import("./EmojiPicker.js");
+const { RenownProfileDialog } = await import("./Dialogs.js");
+const nothing = () => undefined;
+
+it("keeps the menu of a message beside it when the keyboard goes", () => {
+  Object.assign(view, { innerHeight: 578 });
+  let top = 300;
+  const message = { getBoundingClientRect: () => ({ top }) };
+  const onClose = vi.fn();
+  const menu = draw(
+    MessageMenu,
+    {
+      ...{ at: { x: 40, y: 310 }, onReact: nothing, onAddReaction: nothing },
+      ...{ onReply: nothing, onCopyHtml: nothing, onCopyLink: nothing },
+      onClose,
+    },
+    () => ({
+      getBoundingClientRect: () => ({ width: 216, height: 200 }),
+      querySelector: () => null,
+      contains: () => false,
+      closest: () => message,
+    }),
+  );
+  const at = () =>
+    (menu.find(({ props }) => props.role === "menu")!.props.style as object) ??
+    {};
+  expect(at()).toEqual({ top: 310, left: 40 });
+  // The list ends 288 pixels further down again, and its messages with it.
+  Object.assign(view, { innerHeight: 866 });
+  top += 288;
+  view.dispatchEvent(new Event("resize"));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(at()).toEqual({ top: 598, left: 40 });
+  menu.end();
+});
+
+it("puts the emoji over the keyboard, also for a message that is under it", () => {
+  Object.assign(view, { innerHeight: 578 });
+  const { top, height } = placePopover({ x: 40, y: 700 }, "left", 372, 404);
+  expect(top + height).toBeLessThanOrEqual(578);
+});
+
+const profile = () => {
+  const dialog = draw(RenownProfileDialog, {
+    ...{ userId: "0xab12", name: "Ann", color: "#ffb547", names: [] },
+    ...{ chosen: null, editUrl: null, onChoose: nothing, onClose: nothing },
+  });
+  const field = dialog.find(
+    ({ type }) => typeof type === "function" && type.name === "ReloadField",
+  )!;
+  return draw(field.type, field.props);
+};
+const texts = (field: ReturnType<typeof profile>) =>
+  field.now().map(({ props }) => props.children);
+const press = (field: ReturnType<typeof profile>) =>
+  (field.find(({ props }) => !!props.onClick)!.props.onClick as () => void)();
+const rest = () => new Promise((done) => setTimeout(done, 0));
+
+it("reloads from one's own settings on a phone, where nothing else does", async () => {
+  loads.mockResolvedValueOnce(true);
+  const field = profile();
+  expect(texts(field)).toContain("Reload");
+  press(field);
+  await rest();
+  expect(reload).toHaveBeenCalledOnce();
+  phone = false;
+  expect(texts(profile())).toEqual([]);
+});
+
+it("stays with the page when there is no other one, and says so", async () => {
+  loads.mockResolvedValueOnce(false);
+  const field = profile();
+  press(field);
+  await rest();
+  expect(reload).not.toHaveBeenCalled();
+  expect(texts(field)).toContain(
+    "This couldn't be loaded. Look at your connection, and try again.",
+  );
+  expect(texts(field)).toContain("Reload");
+});
+
+it("says that it ends a call, also one that began meanwhile", async () => {
+  loads.mockResolvedValue(true);
+  const field = profile();
+  press(field);
+  call.phase = "connected";
+  await rest();
+  expect(reload).not.toHaveBeenCalled();
+  expect(texts(field)).toContain("This takes you out of your call.");
+  press(field);
+  await rest();
+  expect(reload).toHaveBeenCalledOnce();
+});

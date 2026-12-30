@@ -5,7 +5,12 @@ import type { Channel, ServerState } from "../lib/server.js";
 import { draw, nameOf } from "../lib/test-draw.js";
 import type { MessageActions } from "./MessageItem.js";
 
-const now = vi.hoisted(() => ({ chat: {} as object }));
+const now = vi.hoisted(() => ({
+  chat: {} as object,
+  /** What stands for the list of messages, and tells of another size. */
+  list: {} as object,
+  sized: () => {},
+}));
 vi.mock("react", async (real) => {
   const { hooks } = await import("../lib/test-draw.js");
   return {
@@ -36,7 +41,7 @@ vi.mock("../lib/back.js", () => ({
 }));
 vi.mock("../lib/keep-place.js", async (real) => ({
   ...(await real<object>()),
-  watchSizes: () => undefined,
+  watchSizes: (_: unknown, sized: () => void) => void (now.sized = sized),
 }));
 vi.mock("../lib/use-pins.js", () => ({
   usePins: () => ({ pins: null, byMessage: new Map() }),
@@ -99,7 +104,7 @@ function open(jumpRequest: string | null = null) {
   const onShown = vi.fn();
   const notify = vi.fn();
   const channel = { id, name: "Ben", kind: "TEXT" } as Channel;
-  const node = () => ({ replaceChildren: nothing });
+  const node = () => Object.assign(now.list, { replaceChildren: nothing });
   const props = {
     ...{ state, channel, stats: null, taskId: null, jumpRequest },
     ...{ membersOpen: false, scaleOpen: false, silenced: false },
@@ -120,6 +125,7 @@ function open(jumpRequest: string | null = null) {
 
 beforeEach(async () => {
   id = `talk-${++talk}`;
+  now.list = {};
   vi.useFakeTimers();
   const events = { addEventListener: nothing, removeEventListener: nothing };
   vi.stubGlobal("window", { ...events, matchMedia: undefined });
@@ -243,4 +249,20 @@ it("takes back only the reaction that was refused, not what came meanwhile", asy
   refuse(new Error("No."));
   await vi.advanceTimersByTimeAsync(0);
   expect(message().reactions).toEqual([mine, theirs]);
+});
+
+it("shows the message that one changes when a phone's keyboard comes for it", () => {
+  const field = { scrollIntoView: vi.fn() };
+  const list = { clientHeight: 700, scrollTop: 0, scrollHeight: 3000 };
+  now.list = Object.assign(list, { querySelector: () => field });
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  messages.mockResolvedValueOnce(page(1));
+  const { leave } = open();
+  // The message grows with its text: nothing goes out of sight for that.
+  now.sized();
+  expect(field.scrollIntoView).not.toHaveBeenCalled();
+  list.clientHeight = 412;
+  now.sized();
+  expect(field.scrollIntoView).toHaveBeenCalledOnce();
+  leave();
 });

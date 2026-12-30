@@ -1,11 +1,18 @@
 /** The menu a right-click or long-press on a message opens. */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
   ReactNode,
 } from "react";
 import { useBackInHand } from "../lib/back.js";
+import { watchPage } from "../lib/keyboard.js";
 import type { PageActions } from "../lib/page-actions.js";
 import { useQuickReactions } from "./EmojiPicker.js";
 import {
@@ -73,22 +80,44 @@ export function MessageMenu({
   useBackInHand(true, onClose);
 
   // Keep the menu inside the window, flipping it left or up near an edge.
+  const place = useCallback(
+    (moved = 0) => {
+      const el = ref.current;
+      if (!el) return;
+      const { width, height } = el.getBoundingClientRect();
+      const y = at.y + moved;
+      setPos({
+        left:
+          at.x + width + MARGIN > window.innerWidth
+            ? Math.max(MARGIN, at.x - width)
+            : at.x,
+        top:
+          y + height + MARGIN > window.innerHeight
+            ? Math.max(MARGIN, y - height)
+            : y,
+      });
+    },
+    [at],
+  );
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const { width, height } = el.getBoundingClientRect();
-    setPos({
-      left:
-        at.x + width + MARGIN > window.innerWidth
-          ? Math.max(MARGIN, at.x - width)
-          : at.x,
-      top:
-        at.y + height + MARGIN > window.innerHeight
-          ? Math.max(MARGIN, at.y - height)
-          : at.y,
-    });
-    el.querySelector<HTMLElement>("[role=menuitem]")?.focus();
-  }, [at]);
+    place();
+    ref.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+  }, [place]);
+
+  const close = useRef(onClose);
+  useLayoutEffect(() => {
+    close.current = onClose;
+  });
+  useEffect(() => {
+    const message = ref.current?.closest("[data-message-id]");
+    const top = () => message?.getBoundingClientRect().top ?? 0;
+    const before = top();
+    return watchPage(
+      ref,
+      () => place(top() - before),
+      () => close.current(),
+    );
+  }, [place]);
 
   useEffect(() => {
     const onDown = (e: Event) => {
@@ -100,21 +129,14 @@ export function MessageMenu({
         onClose();
       }
     };
-    const onScroll = (e: Event) => {
-      if (!ref.current?.contains(e.target as Node)) onClose();
-    };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("touchstart", onDown);
     document.addEventListener("keydown", onKey, true);
-    document.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onClose);
     window.addEventListener("blur", onClose);
     return () => {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("touchstart", onDown);
       document.removeEventListener("keydown", onKey, true);
-      document.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onClose);
       window.removeEventListener("blur", onClose);
     };
   }, [onClose]);

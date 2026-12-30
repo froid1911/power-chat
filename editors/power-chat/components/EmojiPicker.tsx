@@ -140,7 +140,8 @@ export function placePopover(
     below >= height
       ? rect.bottom + GAP
       : rect.top - GAP >= height
-        ? rect.top - GAP - height
+        ? // What it belongs to may be under a keyboard that just came.
+          Math.min(rect.top, window.innerHeight) - GAP - height
         : Math.max(GAP, window.innerHeight - height - GAP);
   const left = align === "right" ? rect.right - width : rect.left;
   return {

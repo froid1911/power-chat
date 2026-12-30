@@ -64,8 +64,13 @@ class FakeElement {
   };
 }
 const body = new FakeElement();
+const marks = new Set<string>();
 vi.stubGlobal("document", {
   body,
+  documentElement: {
+    toggleAttribute: (name: string, on: boolean) =>
+      on ? marks.add(name) : marks.delete(name),
+  },
   createElement: (tag: string) => new FakeElement(tag),
 });
 await import("./voice-bar.js");
@@ -123,4 +128,16 @@ it("leaves the keyboard alone after a click, so that Space talks", () => {
   FakeElement.keyboard = false;
   press(names()[1]);
   expect(FakeElement.focused).toBeNull();
+});
+
+it("says for as long as a call runs that the page may not be pulled anew", () => {
+  expect([...marks]).toEqual(["data-power-chat-call"]);
+  call.set({ phase: "reconnecting" });
+  expect(marks.size).toBe(1);
+  call.set({ phase: "idle" });
+  expect(marks.size).toBe(0);
+  call.set({ phase: "connecting" });
+  expect(marks.size).toBe(1);
+  call.set({ phase: "failed" });
+  expect(marks.size).toBe(0);
 });

@@ -64,7 +64,21 @@ it("goes by marks that the chat sets", () => {
     /\[(data-power-chat[\w-]*)\]/g,
   );
   const code =
-    read("components/ServerScreen.tsx") + read("components/Shell.tsx");
+    read("components/ServerScreen.tsx") +
+    read("components/Shell.tsx") +
+    read("lib/voice-bar.ts");
   for (const mark of new Set([...marks].map(([, name]) => name)))
     expect(code).toContain(`"${mark}"`);
+});
+
+it("lets nobody pull the page anew while the chat is open or a call runs", () => {
+  const css = readFileSync(join(import.meta.dirname, "../../style.css"), "utf8")
+    .replace(/\s+/g, " ")
+    .match(/@media \(pointer: coarse\) \{ (.+?) \} \}/)?.[1];
+  // Only downwards: a swipe from the side goes on working.
+  expect(css).toBe(
+    ":is([data-power-chat], [data-power-chat-call]), " +
+      ":is([data-power-chat], [data-power-chat-call]) body { " +
+      "overscroll-behavior-y: contain;",
+  );
 });

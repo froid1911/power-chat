@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState, useSyncExternalStore } from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
   clock,
@@ -12,6 +12,11 @@ import { usePicture } from "../lib/profiles.js";
 import { peopleAmong } from "../lib/bots.js";
 import { type ServerState, shortId } from "../lib/server.js";
 import { botFolds, useBotFolding } from "../lib/bot-fold.js";
+import { inCall } from "../lib/lazy-app.js";
+import { onPhone } from "../lib/on-phone.js";
+import { pageLoads } from "../lib/page-loads.js";
+import { unsaved } from "../lib/unsaved.js";
+import { voice } from "../lib/voice.js";
 import { useWide } from "../lib/wide.js";
 import { MemberChecklist } from "./MemberChecklist.js";
 import { ChannelPictureField } from "./ChannelPictureField.js";
@@ -77,6 +82,51 @@ function MessageFields() {
         />
       </div>
     </>
+  );
+}
+
+/** An installed app has no such button, and the chat can't be pulled down. */
+function ReloadField() {
+  const calling = useSyncExternalStore(voice.subscribe, inCall, inCall);
+  const [doing, setDoing] = useState<"trying" | "failed" | null>(null);
+  const about = useId();
+  if (!onPhone()) return null;
+  const reload = async () => {
+    setDoing("trying");
+    if (!(await pageLoads().catch(() => false))) return setDoing("failed");
+    // A call that began meanwhile isn't dropped without a word.
+    if (inCall() && !calling) return setDoing(null);
+    location.reload();
+  };
+  const losses = [
+    calling && "This takes you out of your call.",
+    unsaved.any() &&
+      "Files that wait to be sent and changes you haven't saved are lost.",
+  ].filter(Boolean);
+  return (
+    <div className="mb-4 flex items-center justify-between gap-4">
+      <div className="min-w-0">
+        <p className="text-[15px]">Reload the app</p>
+        <p
+          id={about}
+          role="status"
+          className="text-[13px] leading-[1.4] text-[var(--pc-text-2)]"
+        >
+          {doing === "failed"
+            ? "This couldn't be loaded. Look at your connection, and try again."
+            : losses.join(" ") ||
+              "If something looks wrong. Text you haven't sent is kept."}
+        </p>
+      </div>
+      <GhostButton
+        className="shrink-0 border border-[var(--pc-line)] pointer-coarse:min-h-11"
+        aria-describedby={about}
+        disabled={doing === "trying"}
+        onClick={() => void reload()}
+      >
+        {doing === "trying" ? "Trying…" : "Reload"}
+      </GhostButton>
+    </div>
   );
 }
 
@@ -165,6 +215,7 @@ export function ProfileDialog({
           <>
             <ClockField value={times} onChange={setTimes} />
             <MessageFields />
+            <ReloadField />
           </>
         )}
         {renownUrl && (
@@ -321,6 +372,7 @@ export function RenownProfileDialog({
       </p>
       <ClockField value={times} onChange={clock.set} />
       <MessageFields />
+      <ReloadField />
       <div className="mt-6 flex items-center justify-between gap-2">
         {editUrl ? (
           <RenownLink url={editUrl}>Edit at Renown</RenownLink>
