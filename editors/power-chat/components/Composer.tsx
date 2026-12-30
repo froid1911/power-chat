@@ -351,7 +351,12 @@ export function Composer({
             <ComposerMore
               open={more}
               disabled={!!disabledReason}
-              onOpen={setMore}
+              onOpen={(open) => {
+                // The picker leaves a tap on the button it came from to this.
+                if (!picking && !pickingGif) return setMore(open);
+                setPicking(null);
+                setPickingGif(null);
+              }}
               onFiles={withFiles ? chooseFiles : undefined}
               onGif={withGifs ? setPickingGif : undefined}
               onEmoji={setPicking}

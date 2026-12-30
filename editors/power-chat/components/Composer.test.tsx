@@ -12,12 +12,16 @@ vi.mock("../lib/back.js", () => ({
   useBackInHand: () => undefined,
 }));
 
+let isPhone = false;
 vi.stubGlobal("window", {
   addEventListener: () => undefined,
-  matchMedia: () => ({ matches: false }),
+  matchMedia: (what: string) => ({
+    matches: isPhone && what.includes("max-width"),
+  }),
 });
 
 const { Composer } = await import("./Composer.js");
+const { ComposerMore } = await import("./ComposerMore.js");
 const { EmojiPicker } = await import("./EmojiPicker.js");
 
 const onSend = vi.fn();
@@ -72,6 +76,7 @@ const open = (more: object = {}) => {
   };
 };
 beforeEach(() => {
+  isPhone = false;
   drafts.set("me|general", "");
   onSend.mockClear();
 });
@@ -107,6 +112,31 @@ describe("an emoji from the picker", () => {
     drafts.set("me|general", "hi there");
     expect(open().pickEmoji("🚀")).toBe("hi there🚀");
   });
+});
+
+it("closes the picker with a second tap on the plus it came from", () => {
+  isPhone = true;
+  const { paste, find, elements } = open({
+    uploads: { items: [], enabled: true },
+  });
+  paste("hi");
+  type More = {
+    open: boolean;
+    onOpen: (open: boolean) => void;
+    onEmoji: (at: object) => void;
+  };
+  const more = () =>
+    find(({ type }) => type === ComposerMore).props as unknown as More;
+  const isPicking = () => elements().some(({ type }) => type === EmojiPicker);
+  more().onOpen(true);
+  expect(more().open).toBe(true);
+  more().onOpen(false);
+  more().onEmoji({ dataset: { more: "" } });
+  expect(isPicking()).toBe(true);
+  more().onOpen(!more().open);
+  expect([isPicking(), more().open]).toEqual([false, false]);
+  more().onOpen(!more().open);
+  expect(more().open).toBe(true);
 });
 
 it("moves its dots only while a bot works, though the line is always there", () => {
