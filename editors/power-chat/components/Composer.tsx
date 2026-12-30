@@ -113,8 +113,11 @@ export function Composer({
   const lastTyping = useRef(0);
   const emoticons = useEmoticons(ref, text, setText);
 
+  const answering = useRef(replyTo);
   useEffect(() => {
-    if (replyTo) ref.current?.focus();
+    // Not for one kept from before: on a phone the keyboard would come up.
+    if (replyTo && replyTo !== answering.current) ref.current?.focus();
+    answering.current = replyTo;
   }, [replyTo]);
 
   useEffect(() => {

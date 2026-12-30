@@ -2,6 +2,8 @@
  * Text someone began to write and didn't send, by chat: it is still there
  * when they come back to it, also after a reload. Kept for this tab only.
  */
+import type { ChatMessage } from "./api.js";
+
 const STORAGE_KEY = "power-chat:drafts";
 
 export function createDrafts(
@@ -39,3 +41,19 @@ export function createDrafts(
 }
 
 export const drafts = createDrafts(() => sessionStorage);
+
+const answered = new Map<string, ChatMessage>();
+
+/**
+ * The message that a draft answers, by chat. Only as long as the page: what
+ * others wrote doesn't belong in the browser's storage.
+ */
+export const replies = {
+  /** Null without a draft: what is begun later is no answer to it. */
+  get: (chat: string): ChatMessage | null =>
+    (drafts.get(chat) && answered.get(chat)) || null,
+  set(chat: string, message: ChatMessage | null): void {
+    if (message) answered.set(chat, message);
+    else answered.delete(chat);
+  },
+};

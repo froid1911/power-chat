@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { createDrafts } from "./drafts.js";
+import type { ChatMessage } from "./api.js";
+import { createDrafts, drafts, replies } from "./drafts.js";
 
 it("keeps what was typed, by chat and through a reload", () => {
   const stored = new Map<string, string>();
@@ -22,4 +23,18 @@ it("works without the browser's storage", () => {
   });
   drafts.set("general", "still here");
   expect(drafts.get("general")).toBe("still here");
+});
+
+it("keeps what a draft answers, by chat, as long as there is a draft", () => {
+  const asked = { id: "m1", authorId: "ann" } as ChatMessage;
+  drafts.set("general", "Yes, at noon");
+  replies.set("general", asked);
+  expect(replies.get("general")).toBe(asked);
+  expect(replies.get("random")).toBeNull();
+  // What is begun later is no answer to it.
+  drafts.set("general", "");
+  expect(replies.get("general")).toBeNull();
+  drafts.set("general", "Something else");
+  replies.set("general", null);
+  expect(replies.get("general")).toBeNull();
 });

@@ -44,6 +44,7 @@ import { forgetPlace, placeLeft, placeWatch } from "../lib/return-place.js";
 import { withReaction } from "../lib/reactions.js";
 import { TaskDeskContext, useTaskDesk } from "../lib/task-desk.js";
 import { useUnsaved } from "../lib/unsaved.js";
+import { replies } from "../lib/drafts.js";
 import { useUploads } from "../lib/uploads.js";
 import { usePins } from "../lib/use-pins.js";
 import {
@@ -179,7 +180,9 @@ export function ChatView({
     atEnd,
   } = useChannel(channel.id, stick);
   const typing = useTyping(channel.id);
-  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const chatKey = `${writer}|${channel.id}`;
+  const [replyTo, setReplyTo] = useState(() => replies.get(chatKey));
+  useEffect(() => replies.set(chatKey, replyTo), [chatKey, replyTo]);
   useUnsaved(replyTo !== null);
   const [confirmDelete, setConfirmDelete] = useState<ChatMessage | null>(null);
   const [search, setSearch] = useState("");
@@ -1175,7 +1178,7 @@ export function ChatView({
         mentionsAll={mayMentionAll(me.id)}
         recentAuthors={recentAuthors}
         services={services}
-        chat={`${writer}|${channel.id}`}
+        chat={chatKey}
         above={(text) => (
           <BotHint
             text={text}
