@@ -130,6 +130,7 @@ describe("a file name in two parts", () => {
 it("sees a program behind dots, spaces and letters that turn names around", () => {
   for (const name of [
     ...["setup.exe.", "setup.exe . .", "setup.exe\u202e", "in\u202efdp.exe"],
+    ...[".exe", " .exe"],
   ])
     expect(isRisky(name), name).toBe(true);
   expect(extensionOf("notes.")).toBe("");

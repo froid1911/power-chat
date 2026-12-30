@@ -62,6 +62,10 @@ export function extensionOf(fileName: string): string {
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
 
+/** The type a file counts as where types are refused: Windows runs one called just `.exe`. */
+export const blockedAs = (fileName: string): string =>
+  extensionOf(`_${plainName(fileName).trim()}`);
+
 // Files that run code when opened: programs, installers, scripts, shortcuts,
 // disk images and Office files with macros.
 const RISKY = new Set(
@@ -74,7 +78,7 @@ const RISKY = new Set(
 
 /** Whether opening the file could run code, so the app asks before downloading it. */
 export function isRisky(fileName: string): boolean {
-  return RISKY.has(extensionOf(fileName));
+  return RISKY.has(blockedAs(fileName));
 }
 
 /** The GIF a message is made of, when its whole text is one Giphy link. */

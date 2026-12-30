@@ -16,7 +16,7 @@ import type {
 } from "./api.js";
 import { isBot } from "./bot-ids.js";
 import { isCallNote } from "./call-note.js";
-import { extensionOf } from "./files.js";
+import { blockedAs } from "./files.js";
 import {
   forCopying,
   isWholePage,
@@ -181,7 +181,7 @@ export function partitionAttachments(
   const sendable: Attachment[] = [];
   const skipped: Attachment[] = [];
   for (const file of attachments) {
-    const ext = extensionOf(file.fileName);
+    const ext = blockedAs(file.fileName);
     const ok =
       sendable.length < maxFiles &&
       ATTACHMENT_REF.test(file.ref) &&

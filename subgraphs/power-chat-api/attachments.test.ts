@@ -119,6 +119,9 @@ describe("files a client sends", () => {
     expect(named("invoice\u202efdp.exe")).toBe("invoicefdp.exe");
     for (const name of ["setup.exe.", "setup.exe .", "\u202esetup.exe\u200f"])
       expect(() => named(name, ["exe"]), name).toThrow(/can't be sent/);
+    for (const name of [".exe", " .EXE", ".exe."])
+      expect(() => named(name, ["exe"]), name).toThrow(/^\.exe files can't/);
+    expect(named(".bashrc", ["exe"])).toBe(".bashrc");
     expect(() => named("\u202e")).toThrow(/name of 1 to 255/);
     // One that was sent before, or put into the document past this API.
     const kept = JSON.stringify([{ id: "f1", fileName: "a\u202efdp.exe" }]);

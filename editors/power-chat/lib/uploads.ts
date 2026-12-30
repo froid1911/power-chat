@@ -11,7 +11,7 @@ import type { Attachment, ChatFeatures } from "./api.js";
 import { loadAgain } from "./load-part.js";
 import { useUnsaved } from "./unsaved.js";
 import {
-  extensionOf,
+  blockedAs,
   formatBytes,
   isImage,
   isVideo,
@@ -328,7 +328,7 @@ export function useUploads(
       }
       const fresh: Array<{ item: PendingUpload; file: File }> = [];
       for (const original of files.slice(0, Math.max(0, room))) {
-        const extension = extensionOf(original.name);
+        const extension = blockedAs(original.name);
         if (extension && features.blockedFileTypes.includes(extension)) {
           onError(`.${extension} files can't be sent here.`);
           continue;

@@ -64,6 +64,10 @@ export function extensionOf(fileName: string): string {
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
 
+/** The type a file counts as where types are refused: Windows runs one called just `.exe`. */
+export const blockedAs = (fileName: string): string =>
+  extensionOf(`_${plainName(fileName).trim()}`);
+
 const REF = /^attachment:\/\/v1:[0-9a-f]{64}$/;
 const MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i;
 const ID = /^[\w-]{1,64}$/;
@@ -132,9 +136,9 @@ export function parseAttachments(
       sizeBytes < 0
     )
       throw new AttachmentInputError(`File ${id} needs its size in bytes.`);
-    if (blocked.includes(extensionOf(fileName)))
+    if (blocked.includes(blockedAs(fileName)))
       throw new AttachmentInputError(
-        `.${extensionOf(fileName)} files can't be sent here.`,
+        `.${blockedAs(fileName)} files can't be sent here.`,
       );
     if (sizeBytes > limitBytes)
       throw new AttachmentInputError(

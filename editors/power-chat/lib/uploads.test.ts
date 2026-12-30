@@ -26,6 +26,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("refuses a blocked type, also as the whole name", () => {
+  const features = {
+    ...{ files: true, maxFiles: 10, maxFileBytes: 1_000 },
+    blockedFileTypes: ["exe"],
+  } as ChatFeatures;
+  const said: string[] = [];
+  let uploads!: ReturnType<typeof useUploads>;
+  draw(() => {
+    uploads = useUploads("server", features, (why) => void said.push(why));
+    return null;
+  }, {});
+  uploads.add([new File(["x"], "setup.exe"), new File(["x"], ".exe")]);
+  const no = ".exe files can't be sent here.";
+  expect(said).toEqual([no, no]);
+  expect(uploads.items).toEqual([]);
+});
+
 it("keeps one copy of a picture that is sent twice", async () => {
   vi.stubGlobal(
     "Image",

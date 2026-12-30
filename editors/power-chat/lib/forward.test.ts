@@ -436,9 +436,11 @@ describe("partitionAttachments", () => {
       fileName: "big.bin",
       sizeBytes: 20 * 1024 * 1024,
     });
-    const res = partitionAttachments([ok, blocked, huge], makeFeatures());
+    const bare = makeAttachment({ id: "f4", fileName: ".exe" });
+    const all = [ok, blocked, huge, bare];
+    const res = partitionAttachments(all, makeFeatures());
     expect(res.sendable).toEqual([ok]);
-    expect(res.skipped).toEqual([blocked, huge]);
+    expect(res.skipped).toEqual([blocked, huge, bare]);
 
     const disabled = partitionAttachments([ok], makeFeatures({ files: false }));
     expect(disabled.sendable).toEqual([]);
