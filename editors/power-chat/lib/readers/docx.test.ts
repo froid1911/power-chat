@@ -1782,6 +1782,21 @@ describe("what Word shows and a simple reader would lose", () => {
     ]);
   });
 
+  it("numbers and indents a list by the levels it changes for itself", async () => {
+    const own = `<w:lvl w:ilvl="0"><w:start w:val="3"/><w:numFmt w:val="upperRoman"/><w:lvlText w:val="%1)"/><w:pPr><w:ind w:left="1440" w:hanging="360"/></w:pPr></w:lvl>`;
+    const layout = await layoutOf({
+      numbering: `${numbering}<w:num w:numId="4"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0">${own}</w:lvlOverride></w:num>`,
+      body: [item(4), item(4), item(4, 1)],
+    });
+    expect(
+      paragraphs(layout).map((each) => [each.label, each.indentPt]),
+    ).toEqual([
+      ["III)", 72],
+      ["IV)", 72],
+      ["IV.1.", 72],
+    ]);
+  });
+
   it("writes formulas on one line", async () => {
     const r = (text: string) => `<m:r><m:rPr/><m:t>${text}</m:t></m:r>`;
     const layout = await layoutOf({

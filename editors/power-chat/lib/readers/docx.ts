@@ -651,7 +651,13 @@ type Numbering = {
   abstracts: Map<string, Map<number, NumberingLevel>>;
   nums: Map<
     string,
-    { abstractId: string; starts: Map<number, number>; begun: boolean }
+    {
+      abstractId: string;
+      starts: Map<number, number>;
+      /** Those it has instead of the shared ones. */
+      levels: Map<number, NumberingLevel>;
+      begun: boolean;
+    }
   >;
   /** By abstract list: those that share one go on counting where the last stopped. */
   counters: Map<string, (number | undefined)[]>;
@@ -660,8 +666,33 @@ type Numbering = {
 const levelOf = (
   { abstracts, nums }: Numbering,
   { numId, ilvl }: Pick<ParagraphProps, "numId" | "ilvl">,
-): NumberingLevel | undefined =>
-  abstracts.get(nums.get(numId ?? "")?.abstractId ?? "")?.get(ilvl);
+): NumberingLevel | undefined => {
+  const num = nums.get(numId ?? "");
+  return (
+    num?.levels.get(ilvl) ?? abstracts.get(num?.abstractId ?? "")?.get(ilvl)
+  );
+};
+
+function levelsIn(parent: XmlElement): Map<number, NumberingLevel> {
+  const levels = new Map<number, NumberingLevel>();
+  for (const level of childrenNamed(parent, "lvl")) {
+    const index = parseInteger(attrValue(level, "ilvl"));
+    if (index === null || index < 0) continue;
+    const start = parseInteger(elementValue(level, "start"));
+    const rPr = childrenNamed(level, "rPr").at(0);
+    const rFonts = rPr ? childrenNamed(rPr, "rFonts").at(0) : undefined;
+    levels.set(index, {
+      start: start !== null ? start : 1,
+      format: (elementValue(level, "numFmt") ?? "decimal").trim().toLowerCase(),
+      text: elementValue(level, "lvlText") ?? "",
+      font: rFonts
+        ? (attrValue(rFonts, "ascii") ?? attrValue(rFonts, "hAnsi") ?? null)
+        : null,
+      pPr: childrenNamed(level, "pPr").at(0) ?? null,
+    });
+  }
+  return levels;
+}
 
 function parseNumbering(xml: string | null): Numbering {
   const numbering: Numbering = {
@@ -677,25 +708,7 @@ function parseNumbering(xml: string | null): Numbering {
   for (const abstract of abstracts) {
     const id = attrValue(abstract, "abstractNumId");
     if (id === undefined) continue;
-    const levels = new Map<number, NumberingLevel>();
-    for (const level of childrenNamed(abstract, "lvl")) {
-      const index = parseInteger(attrValue(level, "ilvl"));
-      if (index === null || index < 0) continue;
-      const start = parseInteger(elementValue(level, "start"));
-      const rPr = childrenNamed(level, "rPr").at(0);
-      const rFonts = rPr ? childrenNamed(rPr, "rFonts").at(0) : undefined;
-      levels.set(index, {
-        start: start !== null ? start : 1,
-        format: (elementValue(level, "numFmt") ?? "decimal")
-          .trim()
-          .toLowerCase(),
-        text: elementValue(level, "lvlText") ?? "",
-        font: rFonts
-          ? (attrValue(rFonts, "ascii") ?? attrValue(rFonts, "hAnsi") ?? null)
-          : null,
-        pPr: childrenNamed(level, "pPr").at(0) ?? null,
-      });
-    }
+    const levels = levelsIn(abstract);
     numbering.abstracts.set(id, levels);
     const style = elementValue(abstract, "styleLink");
     if (style !== undefined) byStyle.set(style, levels);
@@ -711,15 +724,18 @@ function parseNumbering(xml: string | null): Numbering {
     const id = attrValue(num, "numId");
     if (id === undefined) continue;
     const starts = new Map<number, number>();
+    const levels = new Map<number, NumberingLevel>();
     for (const override of childrenNamed(num, "lvlOverride")) {
       const index = parseInteger(attrValue(override, "ilvl"));
       const start = parseInteger(elementValue(override, "startOverride"));
       if (index !== null && index >= 0 && start !== null)
         starts.set(index, start);
+      for (const [at, level] of levelsIn(override)) levels.set(at, level);
     }
     numbering.nums.set(id, {
       abstractId: elementValue(num, "abstractNumId") ?? "",
       starts,
+      levels,
       begun: false,
     });
   }
@@ -755,9 +771,7 @@ function listLabel(
   if (numId === "0" || numId === "") return null;
   const num = numbering.nums.get(numId);
   if (!num) return null;
-  const abstract = numbering.abstracts.get(num.abstractId);
-  if (!abstract) return null;
-  const level = abstract.get(ilvl);
+  const level = levelOf(numbering, { numId, ilvl });
   if (!level) return null;
 
   let counters = numbering.counters.get(num.abstractId);
@@ -780,7 +794,7 @@ function listLabel(
     return symbolsIn(level.text === "" ? "•" : level.text);
   return level.text.replace(/%([1-9])/g, (whole, digit: string) => {
     const index = Number(digit) - 1;
-    const target = abstract.get(index);
+    const target = levelOf(numbering, { numId, ilvl: index });
     if (!target) return whole;
     const count =
       index === ilvl ? next : (counters[index] ?? startFor(index, target));
