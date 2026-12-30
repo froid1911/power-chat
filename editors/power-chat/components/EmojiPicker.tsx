@@ -17,10 +17,12 @@ const QUICK_REACTIONS = ["🔥", "👍", "😂", "🚀"];
 const RECENT_KEY = "power-chat:recent-emoji";
 const RECENT_MAX = 24;
 const listeners = new Set<() => void>();
-let recent: string[] = loadRecent();
 
 const storage = (): Storage | undefined =>
   typeof localStorage === "undefined" ? undefined : localStorage;
+
+// After `storage`, which it reads right away.
+let recent: string[] = loadRecent();
 
 function loadRecent(): string[] {
   try {
