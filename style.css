@@ -369,17 +369,18 @@
   .pc-md > * {
     margin: 6px 0;
   }
-  .pc-md > :first-child {
-    margin-top: 0;
-  }
-  .pc-md > :last-child {
-    margin-bottom: 0;
-  }
   .pc-md [role="heading"] {
     margin-top: 12px;
     margin-bottom: 4px;
     font-weight: 700;
     line-height: 1.3;
+  }
+  /* After the headings, which weigh as much. */
+  .pc-md > :first-child {
+    margin-top: 0;
+  }
+  .pc-md > :last-child {
+    margin-bottom: 0;
   }
   .pc-md [data-level="1"] {
     font-size: 1.5em;
