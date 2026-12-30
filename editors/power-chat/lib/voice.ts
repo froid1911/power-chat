@@ -25,6 +25,7 @@ import { useSyncExternalStore } from "react";
 import { audioSettings, type createAudioSettings } from "./audio-settings.js";
 import type { ChatApi, PresenceUser } from "./api.js";
 import type { Me } from "./identity.js";
+import { loadAgain } from "./load-part.js";
 import {
   createMicPipeline,
   loadMicStages,
@@ -2012,7 +2013,7 @@ export function createVoice({
 }
 
 export const voice = createVoice({
-  load: () => import("livekit-client"),
+  load: () => loadAgain(() => import("livekit-client")),
   settings: audioSettings,
   sound: playRoomSound,
   windowId: crypto.randomUUID(),

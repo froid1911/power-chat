@@ -6,6 +6,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { Attachment, ChatMessage } from "../lib/api.js";
 import { useBack } from "../lib/back.js";
 import { OpenFile } from "../lib/file-bytes.js";
+import { loadAgain } from "../lib/load-part.js";
 import type { FileDialog } from "./FileDialog.js";
 import { Modal } from "./ui.js";
 
@@ -39,7 +40,7 @@ export function FileHost({ children }: { children: ReactNode }) {
   useBack(isOpen, close);
   useEffect(() => {
     if (!isOpen || parts) return;
-    import("./FileDialog.js").then(
+    loadAgain(() => import("./FileDialog.js")).then(
       ({ FileDialog }) => setParts({ Dialog: FileDialog }),
       () => setFailed(true),
     );

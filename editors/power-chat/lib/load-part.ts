@@ -12,13 +12,17 @@ export const notLoaded = (why: unknown): Error => {
 };
 
 export const loadPart = <T>(load: () => Promise<T>): Promise<T> =>
-  load().catch((error: unknown) => {
+  loadAgain(load).catch((error: unknown) => {
     throw notLoaded(error);
   });
+
+/** What came from another address, by its own: nothing is there a third time. */
+const elsewhere = new Map<string, Promise<unknown>>();
 
 /**
  * Loads a part, also one that didn't load before. An older Chromium (153, no
  * more 159) remembers that while the page is open: it asks only elsewhere.
+ * Not for a file that others import: they would get a second copy of it.
  */
 export async function loadAgain<T>(
   load: () => Promise<T>,
@@ -29,8 +33,13 @@ export async function loadAgain<T>(
   } catch (error) {
     const at = /imported module: (\S+)$/.exec((error as Error).message)?.[1];
     if (!at) throw error;
+    const there = elsewhere.get(at);
+    if (there) return there as Promise<T>;
     const url = new URL(at);
     url.searchParams.set("again", String(Date.now()));
-    return from(url.href);
+    const coming = from(url.href);
+    elsewhere.set(at, coming);
+    coming.catch(() => elsewhere.delete(at));
+    return coming;
   }
 }

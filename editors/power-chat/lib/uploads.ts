@@ -8,6 +8,7 @@ import { useAttachments } from "@powerhousedao/reactor-browser";
 import { generateId } from "document-model";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Attachment, ChatFeatures } from "./api.js";
+import { loadAgain } from "./load-part.js";
 import { useUnsaved } from "./unsaved.js";
 import {
   extensionOf,
@@ -153,7 +154,9 @@ async function smaller(
   onProgress: (progress: Progress) => void,
 ): Promise<Outcome | null> {
   try {
-    const { makeSmaller } = await import("./smaller/client.js");
+    const { makeSmaller } = await loadAgain(
+      () => import("./smaller/client.js"),
+    );
     return await makeSmaller(
       {
         file,

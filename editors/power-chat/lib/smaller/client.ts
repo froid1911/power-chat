@@ -5,6 +5,7 @@
  * worker gives up, another one takes out only the place, which needs little.
  * uploads.ts loads this once someone picks a file that may be one.
  */
+import { loadAgain } from "../load-part.js";
 import { startFrom } from "../start-worker.js";
 import type { ForPage, Job, Measured, Outcome, Said, Watch } from "./types.js";
 
@@ -146,6 +147,6 @@ export function createMaker(
 }
 
 export const makeSmaller = createMaker(
-  () => import("./worker.js"),
+  () => loadAgain(() => import("./worker.js")),
   (url) => startFrom(url, "power-chat-smaller", START_MS) as WorkerLike,
 );

@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useBackInHand } from "../lib/back.js";
+import { loadAgain } from "../lib/load-part.js";
 import type { EmojiGroup } from "./emoji-data.js";
 
 /** The reactions offered before someone has used any. */
@@ -79,7 +80,7 @@ let all: Emoji | null = null;
 let loading: Promise<Emoji> | null = null;
 
 export const loadEmoji = (): Promise<Emoji> =>
-  (loading ??= import("./emoji-data.js").then(
+  (loading ??= loadAgain(() => import("./emoji-data.js")).then(
     ({ EMOJI_GROUPS: groups }) =>
       (all = {
         groups,

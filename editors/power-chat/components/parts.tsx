@@ -1,5 +1,6 @@
 /** What the chat shows only when someone opens it, each loaded with its first use. */
 import type { ReactNode } from "react";
+import { loadAgain } from "../lib/load-part.js";
 import { useRoomy } from "../lib/narrow.js";
 import { loadEmoji } from "./EmojiPicker.js";
 import { later } from "./later.js";
@@ -29,32 +30,44 @@ function dialog({ onClose }: { onClose?: () => void }, failed: boolean) {
 }
 
 export const ServerSettings = later(
-  () => import("./ServerSettings.js").then((m) => m.ServerSettings),
+  () =>
+    loadAgain(() => import("./ServerSettings.js")).then(
+      (m) => m.ServerSettings,
+    ),
   dialog,
 );
 export const NotificationSettings = later(
-  () => import("./NotificationSettings.js").then((m) => m.NotificationSettings),
+  () =>
+    loadAgain(() => import("./NotificationSettings.js")).then(
+      (m) => m.NotificationSettings,
+    ),
   dialog,
 );
 export const ChannelAccessDialog = later(
-  () => import("./ChannelAccessDialog.js").then((m) => m.ChannelAccessDialog),
+  () =>
+    loadAgain(() => import("./ChannelAccessDialog.js")).then(
+      (m) => m.ChannelAccessDialog,
+    ),
   dialog,
 );
 export const CreateChannelDialog = later(
-  () => import("./Dialogs.js").then((m) => m.CreateChannelDialog),
+  () =>
+    loadAgain(() => import("./Dialogs.js")).then((m) => m.CreateChannelDialog),
   dialog,
 );
 export const ProfileDialog = later(
-  () => import("./Dialogs.js").then((m) => m.ProfileDialog),
+  () => loadAgain(() => import("./Dialogs.js")).then((m) => m.ProfileDialog),
   dialog,
 );
 export const RenownProfileDialog = later(
-  () => import("./Dialogs.js").then((m) => m.RenownProfileDialog),
+  () =>
+    loadAgain(() => import("./Dialogs.js")).then((m) => m.RenownProfileDialog),
   dialog,
 );
 
 export const PictureViewer = later(
-  () => import("./PictureViewer.js").then((m) => m.PictureViewer),
+  () =>
+    loadAgain(() => import("./PictureViewer.js")).then((m) => m.PictureViewer),
   ({ onClose }, failed) =>
     failed ? (
       <Modal fixed title="Not loaded" onClose={onClose}>
@@ -79,7 +92,7 @@ const Beside = ({
 );
 
 export const ScaleLab = later(
-  () => import("./ScaleLab.js").then((m) => m.ScaleLab),
+  () => loadAgain(() => import("./ScaleLab.js")).then((m) => m.ScaleLab),
   (_, failed) => (
     <Beside width="w-[460px] bg-[#1d1829]">{failed && <NotLoaded />}</Beside>
   ),
@@ -93,13 +106,13 @@ function RoomToCome() {
   );
 }
 export const BotTaskRoom = later(
-  () => import("./BotTaskRoom.js").then((m) => m.BotTaskRoom),
+  () => loadAgain(() => import("./BotTaskRoom.js")).then((m) => m.BotTaskRoom),
   // The chat takes no keys while a room is open: this has to be closed.
   (props, failed) => (failed ? dialog(props, true) : <RoomToCome />),
 );
 
 export const VoiceStage = later(
-  () => import("./VoiceStage.js").then((m) => m.VoiceStage),
+  () => loadAgain(() => import("./VoiceStage.js")).then((m) => m.VoiceStage),
   ({ inTalk }, failed) => (
     <section
       className={`min-w-0 bg-[#15121e] ${
