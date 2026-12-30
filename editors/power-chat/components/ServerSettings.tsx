@@ -363,9 +363,12 @@ function General({
               onChange={(e) => setEmoji(e.target.value)}
             />
           </Field>
-          <Field label="Icon color">
+          <div className="mb-4">
+            <span className="mb-1.5 block text-[13px] font-medium text-[var(--pc-text-2)]">
+              Icon color
+            </span>
             <Swatches value={color} onChange={setColor} />
-          </Field>
+          </div>
         </div>
       </fieldset>
       <Note>
@@ -764,9 +767,12 @@ function RoleForm({
                 onChange={(e) => setName(e.target.value)}
               />
             </Field>
-            <Field label="Color">
+            <div className="mb-4">
+              <span className="mb-1.5 block text-[13px] font-medium text-[var(--pc-text-2)]">
+                Color
+              </span>
               <Swatches value={color} onChange={setColor} />
-            </Field>
+            </div>
             <div className="mb-3 flex items-center justify-between gap-3 text-[14px]">
               Show these members in a group of their own
               <Switch

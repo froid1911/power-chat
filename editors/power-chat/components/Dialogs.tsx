@@ -186,9 +186,12 @@ export function ProfileDialog({
             )}
           </div>
         </div>
-        <Field label="Color">
+        <div className="mb-4">
+          <span className="mb-1.5 block text-[13px] font-medium text-[var(--pc-text-2)]">
+            Color
+          </span>
           <Swatches value={color} onChange={setColor} />
-        </Field>
+        </div>
         {!firstRun && (
           <>
             <ClockField value={times} onChange={setTimes} />
