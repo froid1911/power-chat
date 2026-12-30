@@ -1,0 +1,182 @@
+/** What the bar and the bell's dialog keep of what someone chose. */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatApi, PushLevel, PushSettings } from "../lib/api.js";
+import { type PushApi, type PushBrowser } from "../lib/push.js";
+import { draw, type Drawn, nameOf } from "../lib/test-draw.js";
+
+const browser = vi.hoisted(() => ({
+  support: () => "ready" as const,
+  allows: vi.fn<() => boolean>(),
+  subscribe: vi.fn<PushBrowser["subscribe"]>(),
+  current: () => Promise.resolve(null),
+  unsubscribe: () => Promise.resolve(null),
+}));
+vi.mock("react", async (real) => ({
+  ...(await real<object>()),
+  ...(await import("../lib/test-draw.js")).hooks,
+}));
+vi.mock("../lib/push-browser.js", async () => {
+  const { createPushDevice } = await import("../lib/push.js");
+  const { createPushAsk } = await import("../lib/push-ask.js");
+  const stored = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => void stored.set(key, value),
+  };
+  const pushDevice = createPushDevice({ browser, storage });
+  return {
+    ...{ pushDevice, pushAsk: createPushAsk(storage) },
+    pushKeeper: { changed: () => undefined, saveAgain: () => undefined },
+    pushSupport: browser.support,
+    usePushHere: (api: PushApi, serverId: string) => ({
+      ...{ here: pushDevice.here(api, serverId), problem: null },
+    }),
+  };
+});
+vi.stubGlobal("window", {
+  location: { pathname: "/d/chat" },
+  addEventListener: () => undefined,
+  matchMedia: () => ({ matches: false }),
+});
+vi.stubGlobal("document", { activeElement: null });
+
+const { NotificationAsk } = await import("./NotificationAsk.js");
+const { NotificationSettings } = await import("./NotificationSettings.js");
+const { pushDevice } = await import("../lib/push-browser.js");
+
+const ME = "0xme";
+const start: PushSettings = {
+  ...{ publicKey: "key", level: "MENTIONS", chosen: false },
+  ...{ mutedUntil: null, mutedChannels: [] },
+};
+const noPush = new Error("push service error");
+let chats = 0;
+
+/** Somebody in a chat of their own, and what the server knows of them. */
+const setUp = () => {
+  const serverId = `s${++chats}`;
+  let settings = start;
+  const api = {
+    graphqlBase: "http://sb/graphql",
+    pushSettings: vi.fn(() => Promise.resolve(settings)),
+    pushSubscribe: vi.fn(() => Promise.resolve(true)),
+    pushUnsubscribe: () => Promise.resolve(true),
+    pushLevel: vi.fn((_: string, level: PushLevel) =>
+      Promise.resolve((settings = { ...settings, level, chosen: true })),
+    ),
+  };
+  const shared = { ...{ serverId, address: ME }, api: api as never as ChatApi };
+  const turnOn = (hideText: boolean) =>
+    pushDevice.turnOn(shared.api, {
+      ...{ serverId, address: ME, publicKey: "key" },
+      ...{ drivePath: "/d/chat", hideText },
+    });
+  const show = (component: unknown, more: object) => {
+    const view = draw(component, {
+      ...{ ...shared, ...more },
+      onChange: (now: PushSettings) => void view.change({ settings: now }),
+    });
+    return {
+      ...view,
+      bar: () => view.find((each) => nameOf(each) === "Bar")?.props,
+      button: (label: string) =>
+        view.find(({ props }) => props.children === label)!.props as {
+          onClick: () => void;
+        },
+      hides: () =>
+        view.find(({ props }) => props.label === "Hide who wrote and what")!
+          .props as {
+          checked: boolean;
+          disabled: boolean;
+          onChange: (hide: boolean) => void;
+        },
+    };
+  };
+  return {
+    ...{ api, turnOn },
+    hidden: () => pushDevice.fromPage(shared.api, serverId, ME)?.hideText,
+    ask: () => show(NotificationAsk, { alone: false, settings: start }),
+    dialog: (known: PushSettings | null = start) =>
+      show(NotificationSettings, {
+        ...{ channel: null, hasVoice: false, onClose: () => undefined },
+        settings: known,
+      }),
+  };
+};
+const settled = () => new Promise((done) => setTimeout(done, 0));
+
+beforeEach(() => {
+  browser.allows.mockReset().mockReturnValue(true);
+  browser.subscribe.mockReset().mockResolvedValue({ endpoint: "https://p/1" });
+});
+
+describe("the bar that asks", () => {
+  it("goes on hiding who wrote and what", async () => {
+    const me = setUp();
+    browser.subscribe.mockRejectedValue(noPush);
+    await me.turnOn(true).catch(() => undefined);
+    const { button } = me.ask();
+    button("All messages").onClick();
+    await settled();
+    expect(me.hidden()).toBe(true);
+  });
+});
+
+describe("the switch that hides who wrote and what", () => {
+  it("is on where only an open page notifies and hides it", async () => {
+    const me = setUp();
+    browser.subscribe.mockRejectedValue(noPush);
+    await me.turnOn(true).catch(() => undefined);
+    const { hides, button } = me.dialog();
+    expect(hides().checked).toBe(true);
+    button("Try again").onClick();
+    await settled();
+    expect(me.hidden()).toBe(true);
+    expect(hides().checked).toBe(true);
+  });
+
+  it("waits until the settings are there, without which nothing is saved", async () => {
+    const me = setUp();
+    await me.turnOn(false);
+    const { hides } = me.dialog(null);
+    expect(hides().disabled).toBe(true);
+    await settled();
+    expect(hides().disabled).toBe(false);
+    hides().onChange(true);
+    await settled();
+    expect(me.hidden()).toBe(true);
+    expect(hides().checked).toBe(true);
+  });
+
+  it("goes back when that couldn't be saved", async () => {
+    const me = setUp();
+    await me.turnOn(false);
+    const { hides } = me.dialog();
+    me.api.pushSubscribe.mockRejectedValue(new Error("No connection"));
+    hides().onChange(true);
+    await settled();
+    expect(me.hidden()).toBe(false);
+    expect(hides().checked).toBe(false);
+  });
+
+  it("keeps what was chosen before they are on", async () => {
+    const me = setUp();
+    const { hides, find } = me.dialog();
+    hides().onChange(true);
+    browser.subscribe.mockRejectedValueOnce(new Error("not given"));
+    browser.allows.mockReturnValue(false);
+    const turnOn = () =>
+      (
+        find(
+          ({ props }: Drawn) => props.label === "Notifications on this device",
+        )!.props as { onChange: (on: boolean) => void }
+      ).onChange(true);
+    turnOn();
+    await settled();
+    expect(hides().checked).toBe(true);
+    browser.allows.mockReturnValue(true);
+    turnOn();
+    await settled();
+    expect(me.hidden()).toBe(true);
+  });
+});
