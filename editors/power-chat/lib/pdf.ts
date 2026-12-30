@@ -32,9 +32,11 @@ const EXTRAS: Record<string, string | undefined> = {
   ).href,
 };
 
-class Extras {
+export class Extras {
   async fetch({ filename }: { filename: string }): Promise<Uint8Array> {
-    const url = EXTRAS[filename];
+    const url = filename.endsWith(".bcmap")
+      ? (await loadPart(() => import("./pdf-maps.js"))).MAPS[filename]
+      : EXTRAS[filename];
     if (!url) throw new Error(`Power Chat has no ${filename}`);
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${filename}: ${response.status}`);
