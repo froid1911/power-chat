@@ -1,5 +1,5 @@
 /** Under the box: what bots are doing here, and Stop for whoever may end it. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { BotWork } from "../lib/api.js";
 import { useBackInHand } from "../lib/back.js";
 import { doing, workLine, type Work } from "../lib/bot-work.js";
@@ -22,6 +22,16 @@ export function BotWorkLine({
 }) {
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState(false);
+  const said = useRef<HTMLSpanElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  /** The list went, and the keyboard was in it. */
+  const isLost = useRef(false);
+  // Only here it is known whether what opened the list is still there.
+  useLayoutEffect(() => {
+    if (open || !isLost.current) return;
+    isLost.current = false;
+    (opener.current ?? said.current)?.focus({ preventScroll: true });
+  });
   const line = workLine(works, nameOf);
   const stoppable = works.filter(mayStop);
   const stop = async (work: BotWork) => {
@@ -39,7 +49,15 @@ export function BotWorkLine({
       className={STOP}
       disabled={stopping.has(work.runId)}
       aria-label={`Stop ${nameOf(work.botId)}`}
-      onClick={() => void stop(work)}
+      onClick={({ currentTarget: at }) => {
+        // Switched off, it loses the keyboard. That goes to no other Stop,
+        // which a key held down would press too.
+        if (document.activeElement === at)
+          (at.closest<HTMLElement>("[role=dialog]") ?? said.current)?.focus({
+            preventScroll: true,
+          });
+        void stop(work);
+      }}
     >
       {stopping.has(work.runId) ? "Stopping…" : label}
     </button>
@@ -52,8 +70,10 @@ export function BotWorkLine({
     <>
       {/* There before it says something, and not hidden: else that isn't read out. */}
       <span
+        ref={said}
         role="status"
-        className="min-w-0 truncate font-semibold text-[var(--pc-text)] empty:absolute!"
+        tabIndex={-1}
+        className="min-w-0 truncate font-semibold text-[var(--pc-text)] outline-none! empty:absolute!"
       >
         {line}
       </span>
@@ -63,6 +83,7 @@ export function BotWorkLine({
       {several && (
         <span className="shrink-0">
           <button
+            ref={opener}
             type="button"
             className={STOP}
             aria-expanded={open}
@@ -72,7 +93,10 @@ export function BotWorkLine({
             Stop…
           </button>
           {open && (
-            <Several onClose={() => setOpen(false)}>
+            <Several
+              onClose={() => setOpen(false)}
+              onLost={() => (isLost.current = true)}
+            >
               {stoppable.map((work) => (
                 <li key={work.runId} className="flex items-center gap-3 py-1">
                   <span className="min-w-0 flex-1 truncate">
@@ -91,16 +115,28 @@ export function BotWorkLine({
 
 function Several({
   onClose,
+  onLost,
   children,
 }: {
   onClose: () => void;
+  /** It goes, and the keyboard was in it or nowhere. */
+  onLost: () => void;
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
+  const lost = useRef(onLost);
   useEffect(() => {
     close.current = onClose;
+    lost.current = onLost;
   });
+  useLayoutEffect(() => {
+    const list = ref.current;
+    return () => {
+      const { activeElement: at, body } = document;
+      if (at === body || list?.contains(at)) lost.current();
+    };
+  }, []);
   useBackInHand(true, onClose);
   useEffect(() => {
     ref.current?.querySelector("button")?.focus();
@@ -125,7 +161,8 @@ function Several({
       ref={ref}
       role="dialog"
       aria-label="Stop a bot"
-      className="pc-panel-in absolute bottom-full left-0 z-30 mb-2 w-[min(320px,calc(100vw-32px))] rounded-xl border border-[var(--pc-line)] bg-[var(--pc-side)] px-3 py-2 text-[13.5px] text-[var(--pc-text)] shadow-[0_16px_48px_rgba(0,0,0,0.45)]"
+      tabIndex={-1}
+      className="pc-panel-in outline-none! absolute bottom-full left-0 z-30 mb-2 w-[min(320px,calc(100vw-32px))] rounded-xl border border-[var(--pc-line)] bg-[var(--pc-side)] px-3 py-2 text-[13.5px] text-[var(--pc-text)] shadow-[0_16px_48px_rgba(0,0,0,0.45)]"
     >
       <ul>{children}</ul>
     </div>
