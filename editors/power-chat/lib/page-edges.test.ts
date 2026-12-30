@@ -221,3 +221,16 @@ it("tells light words from dark ones however a browser writes the colour", () =>
   ])
     expect(ground(dark), dark).toBe("#fff");
 });
+
+it("leaves its height to a box that only holds what is placed by hand", () => {
+  const part = () => box("div", { position: "absolute" }, "Here");
+  const stage = box("div", {}, part(), part());
+  fit(box("body", {}, stage));
+  // One is as high as its padding makes it, another has a least height.
+  expect(stage.set).not.toHaveProperty("min-height");
+  expect(stage.set).not.toHaveProperty("padding");
+  // Words hold a box open, whatever is placed behind them.
+  const page = box("div", {}, part(), words());
+  fit(box("body", {}, page));
+  expect(page.set).toMatchObject({ "min-height": "0", padding: "0" });
+});

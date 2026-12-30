@@ -59,12 +59,11 @@ export function fitEdges(): void {
     );
   const isBox = (node: Node): node is HTMLElement =>
     node.nodeType === 1 && BOXES.test((node as Element).localName);
+  const isPlaced = (node: Node) =>
+    node.nodeType === 1 &&
+    /^(?:absolute|fixed)$/.test(getComputedStyle(node as Element).position);
   /** One that its parts are placed in by hand keeps the size it was drawn for. */
-  const isDrawing = (box: Element) =>
-    [...box.children].some((el) => {
-      const { position } = getComputedStyle(el);
-      return position === "absolute" || position === "fixed";
-    });
+  const isDrawing = (box: Element) => [...box.children].some(isPlaced);
   const widen = (box: HTMLElement) =>
     set(box, {
       "max-width": "none",
@@ -99,14 +98,20 @@ export function fitEdges(): void {
       const only = inside.length === 1 && isBox(inside[0]);
       const placesIt = only && /flex|grid/.test(style.display);
       wasInset ||= style.maxWidth !== "none" || placesIt;
+      // Nothing in it would hold it open.
+      const isStage = inside.length > 0 && inside.every(isPlaced);
       widen(box);
       // Centred in a window that a message doesn't have.
-      set(box, { "min-height": "0", ...(placesIt && { display: "block" }) });
+      set(box, {
+        ...(!isStage && { "min-height": "0" }),
+        ...(placesIt && { display: "block" }),
+      });
       if (onChat) {
         set(box, { margin: "0" });
         if (!painted)
           set(box, {
-            ...{ padding: "0", border: "0", background: "transparent" },
+            ...(!isStage && { padding: "0" }),
+            ...{ border: "0", background: "transparent" },
             ...{ "border-radius": "0", "box-shadow": "none" },
           });
       }
