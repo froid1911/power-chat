@@ -179,7 +179,8 @@ async function draw(blob: Blob, kind: Kind, clean: Blob | null) {
     const size = drawnSize(picture.width, picture.height);
     const less = drawn(picture, size);
     if ((kind === "png" || kind === "bmp") && looksDrawn(picture)) {
-      const isWhole = size.width === picture.width;
+      const isWhole =
+        size.width === picture.width && size.height === picture.height;
       const full = await lossless(isWhole ? less : drawn(picture, picture));
       const whole =
         full && (!clean || full.size < clean.size) ? full : (clean ?? full);

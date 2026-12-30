@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import {
   bestDrawing,
   drawnSize,
@@ -7,6 +7,7 @@ import {
   isDrawn,
   isLossless,
   isWorthIt,
+  makePicture,
 } from "./picture.js";
 
 const facts = (change: Partial<Facts>): Facts => ({
@@ -94,4 +95,46 @@ it("sees whether a WebP has lost anything, whatever stands before its pixels", (
   expect(isLossless(webp(["VP8X", 10], ["ICCP", 456], ["VP8 ", 9]))).toBe(
     false,
   );
+});
+
+it("keeps every row of a narrow screenshot that is a little too tall", async () => {
+  const [width, height] = [1000, 2049];
+  const written: Array<{ height: number; quality: number }> = [];
+  vi.stubGlobal("createImageBitmap", () =>
+    Promise.resolve({ width, height, close: () => undefined }),
+  );
+  vi.stubGlobal(
+    "OffscreenCanvas",
+    class {
+      constructor(
+        readonly width: number,
+        readonly height: number,
+      ) {}
+      getContext = () => ({
+        save: () => undefined,
+        restore: () => undefined,
+        beginPath: () => undefined,
+        rect: () => undefined,
+        clip: () => undefined,
+        drawImage: () => undefined,
+        getImageData: (_x: number, _y: number, w: number, h: number) => ({
+          data: new Uint8ClampedArray(w * h * 4),
+        }),
+      });
+      convertToBlob = ({ quality }: { quality: number }) => {
+        written.push({ height: this.height, quality });
+        const webp = new TextEncoder().encode("RIFF\0\0\0\0WEBPVP8L\0\0\0\0");
+        return Promise.resolve(new Blob([webp], { type: "image/webp" }));
+      };
+    },
+  );
+  onTestFinished(() => void vi.unstubAllGlobals());
+  const file = new File([new Uint8Array(400_000)], "a.png");
+  const job = { file, size: "small" as const, limit: 8_000_000, blocked: [] };
+  expect((await makePicture(job, "png")).as).toBe("ready");
+  // What loses nothing is written from all rows, the other from fewer.
+  expect(written).toEqual([
+    { height: 2049, quality: 1 },
+    { height: 2048, quality: 0.92 },
+  ]);
 });
