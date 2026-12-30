@@ -115,6 +115,25 @@ function callout(
   ].join("");
 }
 
+/** A line to the far corner of the box, with these turns; a curve goes through the middle between them. */
+function connector(w: number, h: number, turns: Points, curved: boolean) {
+  const end: [number, number] = [w, h];
+  if (!curved)
+    return `M0 0${[...turns, end].map(([x, y]) => `L${n(x)} ${n(y)}`).join("")}`;
+  const middle = (a: number[], b: number[]): [number, number] => [
+    (a[0] + b[0]) / 2,
+    (a[1] + b[1]) / 2,
+  ];
+  let from: [number, number] = [0, 0];
+  const curves = turns.map((turn, i) => {
+    const to = i < turns.length - 1 ? middle(turn, turns[i + 1]) : end;
+    const points = [middle(from, turn), middle(turn, to), to];
+    from = to;
+    return `C${points.flat().map(n).join(" ")}`;
+  });
+  return `M0 0${curves.join("")}`;
+}
+
 /** Points between 0 and 1, spread over the box. */
 const spread = (w: number, h: number, points: Points): Points =>
   points.map(([x, y]) => [x * w, y * h]);
@@ -708,15 +727,35 @@ export function outlineOf(
     case "bentConnector3":
     case "bentConnector4":
     case "bentConnector5":
-      return line(`M0 0H${n(w * by("adj1", 0.5))}V${n(h)}H${n(w)}`);
-    case "curvedConnector2":
-      return line(`M0 0Q${n(w)} 0 ${n(w)} ${n(h)}`);
     case "curvedConnector3":
     case "curvedConnector4":
     case "curvedConnector5": {
-      const x = w * by("adj1", 0.5);
-      return line(`M0 0C${n(x)} 0 ${n(x)} ${n(h)} ${n(w)} ${n(h)}`);
+      // These handles may lie outside the box: that is a way around a shape.
+      const at = (handle: string) => (adjust[handle] ?? 50_000) / 100_000;
+      const [x, y, back] = [w * at("adj1"), h * at("adj2"), w * at("adj3")];
+      const turns: Record<string, Points> = {
+        3: [
+          [x, 0],
+          [x, h],
+        ],
+        4: [
+          [x, 0],
+          [x, y],
+          [w, y],
+        ],
+        5: [
+          [x, 0],
+          [x, y],
+          [back, y],
+          [back, h],
+        ],
+      };
+      return line(
+        connector(w, h, turns[name.slice(-1)], name.startsWith("curved")),
+      );
     }
+    case "curvedConnector2":
+      return line(`M0 0Q${n(w)} 0 ${n(w)} ${n(h)}`);
     case "leftBracket":
       return line(
         `M${n(w)} 0Q0 0 0 ${n(short / 6)}V${n(h - short / 6)}Q0 ${n(h)} ${n(w)} ${n(h)}`,

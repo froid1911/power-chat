@@ -84,6 +84,29 @@ describe("outlines", () => {
         `${rim}V55A20 5 0 0 1 0 55Z${rim}A20 5 0 0 0 0 5Z`,
       );
   });
+
+  it("lead connectors around the outside of what they connect", () => {
+    const path = (name: string, ...[adj1, adj2, adj3]: number[]) =>
+      outlineOf(name, 10, 100, { adj1, adj2, adj3 }).path;
+    expect(path("bentConnector3", 400_000)).toBe("M0 0L40 0L40 100L10 100");
+    expect(path("bentConnector3", -300_000)).toBe("M0 0L-30 0L-30 100L10 100");
+    expect(path("bentConnector3")).toBe("M0 0L5 0L5 100L10 100");
+    expect(path("bentConnector4", -300_000, 120_000)).toBe(
+      "M0 0L-30 0L-30 120L10 120L10 100",
+    );
+    expect(path("bentConnector5", -300_000, 50_000, 400_000)).toBe(
+      "M0 0L-30 0L-30 50L40 50L40 100L10 100",
+    );
+    expect(path("curvedConnector3", 400_000)).toBe(
+      "M0 0C20 0 40 25 40 50C40 75 25 100 10 100",
+    );
+    expect(path("curvedConnector4", 400_000, 120_000)).toMatch(
+      /^M0 0C20 0 40 30 40 60C.+ 25 120C.+ 10 110 10 100$/,
+    );
+    expect(path("bentConnector3", 9e99)).toBe(
+      "M0 0L1000000 0L1000000 100L10 100",
+    );
+  });
 });
 
 describe("drawn shapes", () => {
