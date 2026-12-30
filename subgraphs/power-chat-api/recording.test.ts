@@ -740,6 +740,23 @@ describe("deleting", () => {
     ).toEqual([]);
   });
 
+  it("rests while a file may still come in, and then goes on", async () => {
+    world.enter("ann");
+    await agree("ann");
+    await step();
+    world.running.clear();
+    world.time += 5 * MINUTE;
+    await deleteRecording(world.db, id);
+    expect(await tidy(world.deps)).toBe(true);
+    expect(await tidy(world.deps)).toBe(false);
+    expect(await files()).toHaveLength(1);
+    world.time += LATE_FILE_MS;
+    expect(await tidy(world.deps)).toBe(true);
+    expect(
+      await world.db.selectFrom("recordings").selectAll().execute(),
+    ).toEqual([]);
+  });
+
   it("removes the sound after its days, and keeps the text", async () => {
     world.enter("ann");
     await agree("ann");

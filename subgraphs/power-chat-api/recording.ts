@@ -648,23 +648,27 @@ async function discard(deps: RecordingDeps, file: FileRow): Promise<void> {
   if (removed.status === "rejected") throw removed.reason;
 }
 
-/** What is left of a deleted recording; the row goes last of all. */
+/**
+ * What is left of a deleted recording; the row goes last of all. False while
+ * it only waits for files.
+ */
 async function removeRest(
   deps: RecordingDeps,
   row: RecordingRow,
-): Promise<void> {
+): Promise<boolean> {
   const { db } = deps;
   await forget(db, row.id);
   if ((await deps.statusOf(row.document_id)) !== null) {
     await deps.removeDocument(row.document_id);
-    return;
+    return true;
   }
-  if ((await filesOf(db, row.id)).length > 0) return;
+  if ((await filesOf(db, row.id)).length > 0) return false;
   await db
     .deleteFrom("recording_answers")
     .where("recording_id", "=", row.id)
     .execute();
   await db.deleteFrom("recordings").where("id", "=", row.id).execute();
+  return true;
 }
 
 const due = (file: FileRow, now: number) =>
@@ -677,12 +681,11 @@ export async function tidy(deps: RecordingDeps): Promise<boolean> {
   const each = async <T>(
     list: T[],
     what: string,
-    work: (item: T) => Promise<void>,
+    work: (item: T) => Promise<unknown>,
   ) => {
     for (const item of list) {
       try {
-        await work(item);
-        done += 1;
+        if ((await work(item)) !== false) done += 1;
       } catch (error) {
         warn(what, error);
       }
