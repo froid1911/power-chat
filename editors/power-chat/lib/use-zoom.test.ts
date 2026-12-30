@@ -47,3 +47,27 @@ it("adds up the small steps of a slow pinch, also through the usual size", () =>
   pinch(-20, 30);
   expect(pinch(1, 5)).toBeCloseTo(3 * Math.exp(-0.05));
 });
+
+it("comes within the limits of another view at once", () => {
+  const area = Object.assign(new EventTarget(), {
+    querySelector: () => null,
+    contains: () => false,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1, height: 1 }),
+  });
+  const ref = { current: area as unknown as HTMLElement };
+  const picture = { least: 1, most: 8 };
+  const zoomed = draw(
+    ({ limits }: { limits: typeof LIMITS }) =>
+      createElement("p", useZoom(ref, limits)),
+    { limits: picture },
+  );
+  const now = () =>
+    zoomed.now()[0].props as { zoom: number; zoomTo: (to: number) => void };
+  now().zoomTo(8);
+  expect(now().zoom).toBe(8);
+  zoomed.change({ limits: LIMITS });
+  expect(now().zoom).toBe(3);
+  now().zoomTo(0.5);
+  zoomed.change({ limits: picture });
+  expect(now().zoom).toBe(1);
+});

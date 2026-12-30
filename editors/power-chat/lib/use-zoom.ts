@@ -84,6 +84,8 @@ export function useZoom(area: RefObject<HTMLElement | null>, limits: Limits) {
     then.current?.();
     then.current = null;
   }, [zoom]);
+  // Another view of the same file may have other limits.
+  useLayoutEffect(() => zoomTo(now.current), [zoomTo]);
 
   useEffect(() => {
     const { current: el } = area;
