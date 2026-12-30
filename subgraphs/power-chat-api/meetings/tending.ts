@@ -33,7 +33,7 @@ export type TendingDeps = {
   readonly clientsOf: Subgraph["clientsOf"];
   readonly authorizationService: Subgraph["authorizationService"];
   readonly tables: Pick<Tables, "recordings" | "voices">;
-  readonly servers: Pick<Servers, "documentOrNull" | "loadServer">;
+  readonly servers: Pick<Servers, "chatNow" | "documentOrNull" | "loadServer">;
   readonly names: Pick<Names, "namesNow">;
   readonly voice: Pick<VoiceRooms, "voiceRightNow">;
   /** Whether this subgraph is stopped, or replaced after a change of the code. */
@@ -228,11 +228,9 @@ export class Tending {
         return queues.results.length > 0 ? "PART" : "ALL";
       },
       mayChoose: async (vault) => {
-        const { state } = await this.deps.servers.loadServer(
-          read,
-          vault.server_id,
-        );
+        const state = await this.deps.servers.chatNow(vault.server_id);
         return (
+          state !== null &&
           can(state, vault.set_by, "MANAGE_SERVER") &&
           (await this.managesDrive(vault.drive_id, vault.set_by))
         );

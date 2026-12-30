@@ -1,5 +1,8 @@
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ChatServer } from "../../document-models/chat-server/index.js";
+import { Tending } from "./meetings/tending.js";
+import { Servers } from "./places/servers.js";
 import {
   answer,
   deleteRecording,
@@ -226,6 +229,54 @@ describe("a meeting on its way to the vault", () => {
     expect(await meetingsFor(deps, ANN)).toEqual([]);
     expect(await textForVault(deps, id, ANN)).toBeNull();
     expect(await state(id)).toBe("READY");
+  });
+
+  it("still goes there when another chat of the same person was deleted", async () => {
+    await on();
+    const gone = await meeting();
+    const here = await meeting();
+    await tend();
+    const vault = { driveId: "vault", name: "Our vault", by: ANN };
+    await setVault(db, "gone", vault, time);
+    for (const table of ["recordings", "meeting_sends"] as const) {
+      const id = table === "recordings" ? "id" : "recording_id";
+      await db
+        .updateTable(table)
+        .set({ server_id: "gone" })
+        .where(id as never, "=", gone.id as never)
+        .execute();
+    }
+    const { actions, reducer, utils } = ChatServer;
+    const chat = [
+      actions.addRole({
+        id: "admin",
+        name: "Admin",
+        color: "#ffffff",
+        permissions: ["ADMINISTRATOR"],
+        hoist: true,
+      }),
+      actions.addMember({
+        id: ANN,
+        name: "Ann",
+        joinedAt: new Date(T0).toISOString(),
+      }),
+      actions.assignRole({ memberId: ANN, roleId: "admin" }),
+    ].reduce((doc, action) => reducer(doc, action), utils.createDocument());
+    const get = (id: string) =>
+      id === "server"
+        ? Promise.resolve(chat)
+        : Promise.reject(new Error(`Document not found: ${id}`));
+    const clientsOf = () => ({ read: { get } });
+    const { mayChoose } = await new Tending({
+      clientsOf,
+      authorizationService: { canManage: () => Promise.resolve(true) },
+      tables: { recordings: () => Promise.resolve(db) },
+      servers: new Servers({ clientsOf } as never),
+    } as never).vaultDeps();
+    expect(await meetingsFor({ ...deps, mayChoose }, ANN)).toMatchObject([
+      { recordingId: here.id, serverId: "server" },
+    ]);
+    expect(await textForVault({ ...deps, mayChoose }, gone.id, ANN)).toBeNull();
   });
 
   it("knows from its asking whether the workflow runs", async () => {
