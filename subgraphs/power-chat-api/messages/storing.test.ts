@@ -67,6 +67,54 @@ describe("a text that is too long, or none", () => {
   });
 });
 
+describe("the time of a message", () => {
+  const store = () => {
+    const messages = new MessageStore({
+      tables: { catchingUp: { stored: () => undefined } as never },
+      buckets: {
+        reserveSlot: () =>
+          Promise.resolve({
+            bucketId: "b",
+            sequence: 0,
+            count: 1,
+            capacity: 9,
+          }),
+      },
+    });
+    const job = { result: { outcome: { kind: "applied" } } };
+    const clients = {
+      read: { getJobStatus: () => Promise.resolve(job) },
+      write: {
+        execute: () =>
+          Promise.resolve({ jobId: "j", written: Promise.resolve({ job }) }),
+      },
+    };
+    return async (id: string, channelId: string, createdAt: string) => {
+      const { message } = await messages.storeMessage(
+        clients as never,
+        {
+          ...{ id, serverId: "s", channelId, channelName: "general" },
+          ...{ authorId: "ann", authorName: "Ann", authorColor: null },
+          ...{ content: "Hi", createdAt },
+        },
+        null,
+      );
+      return message.createdAt;
+    };
+  };
+
+  it("is after the one before it, or a reader of that one has read both", async () => {
+    const post = store();
+    expect(await post("1", "a", at)).toBe(at);
+    expect(await post("2", "a", at)).toBe("2026-12-27T10:00:00.001Z");
+    // This one was overtaken on its way.
+    expect(await post("3", "a", "2026-12-27T09:59:58.000Z")).toBe(
+      "2026-12-27T10:00:00.002Z",
+    );
+    expect(await post("4", "b", at)).toBe(at);
+  });
+});
+
 describe("a message that quotes another", () => {
   const post = (reply: { serverId: string; channelId: string }) => {
     const reserveSlot = vi.fn(() => Promise.reject(new Error("got that far")));

@@ -71,7 +71,22 @@ export function assertQuotesHere(
 
 /** Stores messages, and changes stored ones. */
 export class MessageStore {
+  /** When the newest message of each channel was written. */
+  private readonly newest = new Map<string, number>();
+
   constructor(private readonly deps: MessageStoreDeps) {}
+
+  /**
+   * The time a message gets: after every other of its channel. How far someone
+   * has read is one time, so two with the same couldn't be told apart, and one
+   * that was overtaken would count as read.
+   */
+  private timeAfterLast(channel: string, createdAt: string): string {
+    const last = this.newest.get(channel) ?? -Infinity;
+    const at = Math.max(Date.parse(createdAt), last + 1);
+    this.newest.set(channel, at);
+    return new Date(at).toISOString();
+  }
 
   /**
    * Writes a message into its channel's open bucket and tells everyone who is
@@ -97,7 +112,7 @@ export class MessageStore {
     },
     conversation: ConversationState | null,
   ): Promise<{ message: MessageDto; posted: boolean }> {
-    const { id, serverId, channelId, authorId, createdAt, reply } = given;
+    const { id, serverId, channelId, authorId, reply } = given;
     const { into } = given;
     const { authorName, authorColor, content, files = [] } = given;
     assertFits(content, files.length > 0, ", or files");
@@ -106,6 +121,10 @@ export class MessageStore {
     if (before?.message?.authorId === authorId) {
       return { message: before.message, posted: false };
     }
+    const createdAt = this.timeAfterLast(
+      channelKey(serverId, channelId),
+      given.createdAt,
+    );
     for (let attempt = 0; attempt < 3; attempt++) {
       const again = attempt === 0 ? before?.room : undefined;
       const slot =
