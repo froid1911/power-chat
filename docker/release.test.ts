@@ -43,7 +43,7 @@ const run = (command: string, args: string[], env = {}) =>
     encoding: "utf8",
   });
 
-const VALUES: Record<string, string> = {
+const VALUES: Partial<Record<string, string>> = {
   "env.DOCKER_REGISTRY": "images.example",
   "secrets.DOCKER_USERNAME": "robot",
   "secrets.DOCKER_PASSWORD": "a word",
@@ -57,7 +57,7 @@ const steps = read("../.github/workflows/sync-and-publish.yml")
   .split(/^ {6}- name: /m)
   .slice(1)
   .map((text) => {
-    const [, block, line] =
+    const [, block, line]: (string | undefined)[] =
       /^ {8}run: (?:\|\n((?:(?: {10}.*)?\n)+)|(.*))/m.exec(text) ?? [];
     return {
       name: text.split("\n")[0],
@@ -89,6 +89,50 @@ it("raises the version before the build that carries it", () => {
   const built = step("bun run build");
   expect(raised).toBeLessThan(built);
   expect(built).toBeLessThan(step("npm publish"));
+});
+
+const PROJECTS = "https://images.example/api/v2.0/projects";
+
+/** What the step about the project asks for, and whether it makes one. */
+function projectStep(status: string, found: string) {
+  standIn("curl", `case "$*" in *http_code*) printf ${status};; esac`);
+  standIn("jq", `echo "${found}"`);
+  const { status: code } = runStep(step("api/v2.0/projects"));
+  const made = calls().find((call) => call.includes("POST"));
+  return { code, made };
+}
+
+it("goes on with a project for the images that is there", () => {
+  expect(projectStep("200", "chat")).toEqual({ code: 0, made: undefined });
+  const asked = calls().filter(([name]) => name === "curl");
+  expect(asked.map((call) => call.at(-1))).toEqual([
+    `${PROJECTS}?name=chat`,
+    `${PROJECTS}?name=chat`,
+  ]);
+  expect(asked[0]).toContain("robot:a word");
+  expect(calls()).toContainEqual([
+    "jq",
+    "-r",
+    '.[] | select(.name=="chat") | .name',
+  ]);
+});
+
+it.each(["200", "404"])("makes the project after a %s without it", (status) => {
+  const { code, made } = projectStep(status, "");
+  expect(code).toBe(0);
+  expect(made?.at(-1)).toBe(PROJECTS);
+  expect(JSON.parse(made?.at(-2) ?? "")).toEqual({
+    project_name: "chat",
+    public: false,
+  });
+});
+
+it("names the images in the summary", () => {
+  const summary = join(dir, "summary");
+  runStep(step("### Docker Images"), { GITHUB_STEP_SUMMARY: summary });
+  const lines = readFileSync(summary, "utf8").split("\n");
+  expect(lines).toContain("- `images.example/chat/connect:v1.2.3`");
+  expect(lines).toContain("- `images.example/chat/switchboard:v1.2.3`");
 });
 
 it.each([
