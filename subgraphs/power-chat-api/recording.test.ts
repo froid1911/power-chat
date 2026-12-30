@@ -570,6 +570,22 @@ describe("the end of a recording", () => {
     expect((await row())?.seen_at).toBe(seen);
   });
 
+  it("comes in time though the voice server fails now and then", async () => {
+    world.enter("ann");
+    await step();
+    const { people } = world.deps;
+    world.inside = [];
+    const left = world.time;
+    for (let n = 1; world.time < left + EMPTY_MS + BACK_MS; n++) {
+      world.time += 3000;
+      world.deps.people =
+        n % 10 === 0 ? () => Promise.reject(new Error("down")) : people;
+      await step();
+    }
+    expect((await row())?.state).not.toBe("RECORDING");
+    expect((await row())?.seen_at).toBe(new Date(left).toISOString());
+  });
+
   it("comes at once after an outage when others are there by then", async () => {
     world.enter("ann");
     await agree("ann");

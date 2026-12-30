@@ -534,8 +534,18 @@ async function recordPerson(
   }
 }
 
-/** When the voice server last couldn't be asked. */
-const awayAt = new WeakMap<RecordingStore, number>();
+/**
+ * The recordings whose room couldn't be asked about since someone was seen
+ * there, with the first time after that it was empty. That stays when asking
+ * fails again, or an empty room would never end its recording.
+ */
+const outages = new WeakMap<RecordingStore, Map<string, number | null>>();
+
+function outagesIn(db: RecordingStore): Map<string, number | null> {
+  const known = outages.get(db) ?? new Map<string, number | null>();
+  outages.set(db, known);
+  return known;
+}
 
 /** Starts a file for every microphone that may be recorded and isn't yet. */
 async function recordRoom(
@@ -543,16 +553,21 @@ async function recordRoom(
   row: RecordingRow,
 ): Promise<void> {
   const { db, now } = deps;
+  const away = outagesIn(db);
   const isTooLong = now() - Date.parse(row.started_at) >= MAX_RECORDING_MS;
   const room = await deps.roomOf(row.server_id, row.channel_id);
   const people = await deps.people(room).catch((error: unknown) => {
     // It ends all the same.
     if (isTooLong) return [];
-    awayAt.set(db, now());
+    if (!away.has(row.id)) away.set(row.id, null);
     throw error;
   });
-  const isJustBack = now() - (awayAt.get(db) ?? -Infinity) < BACK_MS;
-  if (people.length === 0 && isJustBack && !isTooLong) return;
+  if (people.length > 0) away.delete(row.id);
+  else if (away.has(row.id) && !isTooLong) {
+    const emptyAt = away.get(row.id) ?? now();
+    away.set(row.id, emptyAt);
+    if (now() - emptyAt < BACK_MS) return;
+  }
   const answers = await answersOf(db, row.id);
   // After an outage they may be others, in a call that began later. Who was
   // asked before may only have lost the connection.
@@ -1064,6 +1079,10 @@ const inState = (db: RecordingStore, state: RecordingRow["state"]) =>
 /** The recordings that run. True while there are any. */
 export async function record(deps: RecordingDeps): Promise<boolean> {
   const rows = await inState(deps.db, "RECORDING");
+  const away = outagesIn(deps.db);
+  for (const id of away.keys()) {
+    if (!rows.some((row) => row.id === id)) away.delete(id);
+  }
   // Together: a recorder that is slow for one room must not hold up another.
   await Promise.all(
     rows.map(async (row) => {
