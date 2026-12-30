@@ -56,6 +56,11 @@ export function once(read: Reads): Reads {
   return { get: get as Reads["get"] };
 }
 
+export const chatDeleted = () =>
+  new GraphQLError("This chat was deleted.", {
+    extensions: { code: "CHAT_DELETED" },
+  });
+
 export const notAChatServer = () =>
   new GraphQLError("This is a conversation, not a chat server.", {
     extensions: { code: "NOT_A_CHAT_SERVER" },

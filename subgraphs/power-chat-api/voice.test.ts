@@ -244,6 +244,7 @@ describe("the check of who is there", () => {
         retired: async () => retired,
         current: async (id) => current.get(id),
         right: async (_server, channelId, id) => right(channelId, id),
+        isGone: async () => false,
       });
     return { did, current, retired, run };
   };
@@ -302,9 +303,72 @@ describe("the check of who is there", () => {
   });
 });
 
+describe("the room of a deleted chat", () => {
+  afterEach(() => vi.useRealTimers());
+  const MINUTE = 60_000;
+  const start = (serverId: string, gone: { is: boolean | Error }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const did: string[] = [];
+    const run = () =>
+      checkRooms({
+        server: {
+          open: async () => 0,
+          among: async (rooms) => rooms,
+          people: async () => [
+            { identity: "ann", joinedAt: 1, canPublish: true },
+          ],
+          remove: async () => undefined,
+          allow: async () => undefined,
+          close: async (room) => void did.push(`close ${room}`),
+        },
+        rooms: async () => [{ serverId, channelId: "lounge", room: "r" }],
+        replace: async ({ room }) => void did.push(`replace ${room}`),
+        retired: async () => [],
+        current: async () => undefined,
+        right: () => Promise.reject(new Error("This chat was deleted.")),
+        isGone: async () => {
+          if (gone.is instanceof Error) throw gone.is;
+          return gone.is;
+        },
+      });
+    const after = async (minutes: number) => {
+      vi.setSystemTime(Date.now() + minutes * MINUTE);
+      await run();
+    };
+    return { did, run, after };
+  };
+
+  it("closes once the chat has been gone for a few minutes", async () => {
+    const { did, run, after } = start("deleted", { is: true });
+    await run();
+    await after(4);
+    expect(did).toEqual([]);
+    await after(1);
+    expect(did).toEqual(["replace r", "close r"]);
+  });
+
+  it("stays while a Switchboard in trouble doesn't find the chat", async () => {
+    const gone: { is: boolean | Error } = { is: true };
+    const { did, run, after } = start("troubled", gone);
+    await run();
+    gone.is = false;
+    await after(4);
+    gone.is = true;
+    await after(4);
+    expect(did).toEqual([]);
+    gone.is = new Error("database away");
+    await after(10);
+    expect(did).toEqual([]);
+  });
+});
+
 describe("joining", () => {
   afterEach(() => vi.unstubAllEnvs());
-  const host = async (policy = "DOCUMENT_PERMISSIONS") => {
+  const host = async (
+    policy = "DOCUMENT_PERMISSIONS",
+    document: unknown = null,
+  ) => {
     const api = Object.create(
       PowerChatApiSubgraph.prototype,
     ) as PowerChatApiSubgraph;
@@ -314,7 +378,9 @@ describe("joining", () => {
     Object.defineProperties(api, {
       authorizationService: { value: { config: { policy } } },
       voices: { value: async () => db },
-      loadServer: { value: async () => ({ id: "s", state, version: 2 }) },
+      loadServer: {
+        value: async () => ({ id: "s", state, version: 2, document }),
+      },
     });
     return api;
   };
@@ -371,6 +437,17 @@ describe("joining", () => {
         voice,
       ),
     ).rejects.toThrow(/permission|join this voice/i);
+    expect(voice.open).not.toHaveBeenCalled();
+  });
+  it("isn't possible in a deleted chat that can still be read", async () => {
+    stub();
+    const voice = live();
+    const deleted = { state: { document: { isDeleted: true } } };
+    const api = await host(undefined, deleted);
+    const writer = { id: "writer", name: "W", windowId: "w" };
+    await expect(
+      api.joinVoice(none, "s", "lounge", writer, voice),
+    ).rejects.toThrow("This chat was deleted.");
     expect(voice.open).not.toHaveBeenCalled();
   });
   it("ends the call in another room, not one in the same", async () => {

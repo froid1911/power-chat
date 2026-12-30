@@ -13,6 +13,7 @@ import { RENOWN_ADDRESS } from "../access/addresses.js";
 import type { Callers } from "../access/callers.js";
 import type { CallBook } from "../calls.js";
 import { blocksOf } from "../conversations.js";
+import { chatDeleted, isMarkedDeleted } from "../core/documents.js";
 import type { Tables } from "../core/tables.js";
 import type { ReadClient } from "../core/types.js";
 import type { Servers } from "../places/servers.js";
@@ -40,7 +41,7 @@ export type VoiceRoomsDeps = {
   readonly authorizationService: Subgraph["authorizationService"];
   readonly tables: Pick<Tables, "personal" | "voices">;
   readonly callers: Pick<Callers, "actor">;
-  readonly servers: Pick<Servers, "loadServer">;
+  readonly servers: Pick<Servers, "isChatGone" | "loadServer">;
   readonly access: Pick<Access, "assertNotBlocked" | "barred">;
   readonly calls: () => Pick<CallBook, "answer">;
 };
@@ -87,10 +88,9 @@ export class VoiceRooms {
         extensions: { code: "VOICE_OFF" },
       });
     }
-    const { state, conversation } = await this.deps.servers.loadServer(
-      read,
-      serverId,
-    );
+    const { state, conversation, document } =
+      await this.deps.servers.loadServer(read, serverId);
+    if (isMarkedDeleted(document)) throw chatDeleted();
     assertNoBotIn(conversation);
     await this.deps.access.assertNotBlocked(conversation, person.id, "call");
     const right = voiceRight(state, person.id, channelId);
@@ -195,6 +195,7 @@ export class VoiceRooms {
           current: async (personId) => (await callOf(db, personId))?.room,
           right: (serverId, channelId, personId) =>
             this.voiceRightNow(serverId, channelId, personId),
+          isGone: (serverId) => this.deps.servers.isChatGone(serverId),
         });
       } while (this.voiceCheckAgain);
     })()

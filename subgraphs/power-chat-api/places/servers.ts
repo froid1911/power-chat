@@ -12,7 +12,7 @@ import { Conversation } from "../../../document-models/conversation/index.js";
 import { ARCHIVE_DRIVE_SLUG } from "../../../processors/message-index/config.js";
 import { asServer, CONVERSATION_TYPE } from "../conversations.js";
 import { cache } from "../core/cache.js";
-import { isMarkedDeleted, isNotThere } from "../core/documents.js";
+import { chatDeleted, isMarkedDeleted, isNotThere } from "../core/documents.js";
 import type { LoadedServer, ReadClient, Reads } from "../core/types.js";
 import type { ServerState } from "../permissions.js";
 
@@ -31,9 +31,7 @@ export class Servers {
   async loadServer(read: Reads, serverId: string): Promise<LoadedServer> {
     const document = await read.get(serverId).catch((error: unknown) => {
       if (!isNotThere(error)) throw error;
-      throw new GraphQLError("This chat was deleted.", {
-        extensions: { code: "CHAT_DELETED" },
-      });
+      throw chatDeleted();
     });
     if (Conversation.utils.isDocumentOfType(document)) {
       const conversation = document.state.global;

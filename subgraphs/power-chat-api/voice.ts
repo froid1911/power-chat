@@ -458,7 +458,27 @@ export type CheckDeps = {
     channelId: string,
     personId: string,
   ) => Promise<VoiceRight>;
+  /** Whether a chat was deleted; it throws when that can't be told. */
+  isGone: (serverId: string) => Promise<boolean>;
 };
+
+/** A Switchboard in trouble may not find a chat that is there. */
+const GONE_MS = 5 * 60_000;
+
+/** Since when a chat has been seen to be gone. */
+const goneSince = new Map<string, number>();
+
+async function isGoneForGood(
+  deps: CheckDeps,
+  serverId: string,
+): Promise<boolean> {
+  const isGone = await deps.isGone(serverId).catch(() => null);
+  if (isGone === false) goneSince.delete(serverId);
+  if (!isGone) return false;
+  const since = goneSince.get(serverId) ?? Date.now();
+  goneSince.set(serverId, since);
+  return Date.now() - since >= GONE_MS;
+}
 
 /**
  * Goes through everyone in the rooms. LiveKit keeps renewing a connected
@@ -477,6 +497,11 @@ export async function checkRooms(deps: CheckDeps): Promise<void> {
   const places = new Map<string, Array<{ room: string; joinedAt: number }>>();
   for (const room of known.filter((r) => open.has(r.room))) {
     try {
+      if (await isGoneForGood(deps, room.serverId)) {
+        await deps.replace(room);
+        await deps.server.close(room.room);
+        continue;
+      }
       const people = await deps.server.people(room.room);
       const rights = await Promise.all(
         people.map((p) =>
