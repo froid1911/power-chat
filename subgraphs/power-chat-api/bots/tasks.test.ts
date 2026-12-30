@@ -32,7 +32,9 @@ const ASK: Move = [
   "ask_person",
   { question: "Euros or pounds?", options: ["Euros", "Pounds"] },
 ];
-const failed = (reason: "STOPPED" | "TOO_LONG" | "BUSY"): AskResult => ({
+const failed = (
+  reason: "STOPPED" | "TOO_LONG" | "BUSY" | "COMPUTER_OFF",
+): AskResult => ({
   ...nothingSpent,
   ok: false,
   reason,
@@ -1108,6 +1110,22 @@ describe("the end of a task", () => {
     await w.bots.settled();
     expect(w.posts.at(-1)?.content).toBe("There");
     expect(await w.entries("NOTE")).toHaveLength(1);
+    expect(await w.task()).toMatchObject({ state: "DONE", restarts: 0 });
+  });
+
+  it("waits for a computer that goes off during its last request, and says so", async () => {
+    const last = async (o: Asked) => {
+      await o.between?.("LAST");
+      return failed("COMPUTER_OFF");
+    };
+    const w = await begun([START_TASK, last, "There"]);
+    await expect.poll(async () => (await w.task()).state).toBe("WAITING");
+    expect((await w.entries("NOTE")).map(({ text }) => text)).toEqual([
+      expect.stringMatching(/computer is off\. I go on when it is on again\.$/),
+    ]);
+    await w.bots.tend();
+    await w.bots.settled();
+    expect(w.posts.at(-1)?.content).toBe("There");
     expect(await w.task()).toMatchObject({ state: "DONE", restarts: 0 });
   });
 

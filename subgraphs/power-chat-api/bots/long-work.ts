@@ -309,6 +309,7 @@ export class LongWork {
   async sayWhy(job: Job, about: string, text: string): Promise<void> {
     const { id } = taskIn(job);
     try {
+      await this.reopen(job);
       await this.enter(job, {
         id: digest("why", id, about),
         kind: "NOTE",
