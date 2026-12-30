@@ -70,6 +70,12 @@ const open = () =>
       ...{ onOpenNotifications: nothing, onTask: nothing },
     });
   });
+const said = (chat: ReturnType<typeof open>) =>
+  chat
+    .elements()
+    .flatMap(({ props }) => props.children)
+    .filter((child) => typeof child === "string")
+    .join(" ");
 beforeEach(() => {
   now.inHand = false;
   now.view = {
@@ -77,6 +83,15 @@ beforeEach(() => {
     ...{ loadingOlder: false, loadingNewer: false, retrying: false },
     ...{ total: 0, tookMs: null, unseen: 0, error: null, highlightId: null },
   };
+});
+
+it("says that a channel begins here only where that is known", () => {
+  expect(said(open())).toContain("This is the start of #general.");
+  Object.assign(now.view, { error: "The database is busy." });
+  const failed = said(open());
+  expect(failed).toContain("The database is busy.");
+  expect(failed).not.toContain("This is the start of");
+  expect(failed).not.toContain("Welcome to");
 });
 
 it("has the line for bots at work before one works, without the dots", () => {

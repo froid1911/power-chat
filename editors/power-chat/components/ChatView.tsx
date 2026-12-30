@@ -969,7 +969,7 @@ export function ChatView({
           className="pc-scroll absolute inset-0 overflow-x-hidden overflow-y-auto pb-4 outline-none focus-visible:shadow-[inset_0_0_0_2px_rgba(255,181,71,0.35)]"
         >
           <div ref={contentRef}>
-            {!view.hasMore && !view.loading && (
+            {!view.hasMore && !view.loading && !view.error && (
               <div className="px-4 pb-2 pt-10">
                 <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-[var(--pc-raised)] text-[var(--pc-text)]">
                   {talk ? (
