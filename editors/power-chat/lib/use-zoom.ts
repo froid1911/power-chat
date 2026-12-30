@@ -58,11 +58,14 @@ function hold(area: HTMLElement, at: Point): () => void {
 export function useZoom(area: RefObject<HTMLElement | null>, limits: Limits) {
   const [zoom, setZoom] = useState(1);
   const now = useRef(zoom);
+  /** Where a pinch has come to, even while it shows the usual size for that. */
+  const reached = useRef(zoom);
   const then = useRef<(() => void) | null>(null);
   const { least, most } = limits;
 
   const zoomTo = useCallback(
     (to: number, at?: Point) => {
+      reached.current = Math.min(most, Math.max(least, to));
       const next = withLimits(to, { least, most });
       const { current: el } = area;
       if (!el || next === now.current) return;
@@ -93,7 +96,10 @@ export function useZoom(area: RefObject<HTMLElement | null>, limits: Limits) {
       (e) => {
         if (!e.ctrlKey) return;
         e.preventDefault();
-        zoomTo(now.current * wheelZoom(e), { x: e.clientX, y: e.clientY });
+        zoomTo(reached.current * wheelZoom(e), {
+          x: e.clientX,
+          y: e.clientY,
+        });
       },
       own,
     );
