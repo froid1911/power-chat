@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { useChat, useChatEvents } from "./chat.js";
+import { isRefusal } from "./retry.js";
 import { visibleChannels, type ServerState } from "./server.js";
 
 type Pictures = {
@@ -45,8 +46,10 @@ export function useChannelPictures(state: ServerState): Pictures | null {
       .then((byId) => {
         if (alive) setLoaded(byId ? { scope, byId } : null);
       })
-      .catch(() => {
-        if (alive) setLoaded(null);
+      .catch((error: unknown) => {
+        // Whoever is refused keeps none; after any other failure, what was
+        // loaded still holds.
+        if (alive && isRefusal(error)) setLoaded(null);
       });
     return () => {
       alive = false;
