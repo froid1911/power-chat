@@ -134,6 +134,8 @@ export class Line {
     this.held?.([]);
     this.compare(working);
     if (this.isGone) return Promise.resolve(null);
+    // Nobody is there for the answer: the next call gets it.
+    if (signal?.aborted) return Promise.resolve([]);
     const orders = this.orders();
     if (orders.length > 0) return Promise.resolve(orders);
     return new Promise((resolve) => {
@@ -145,10 +147,8 @@ export class Line {
       };
       const nothing = () => end([]);
       const timer = setTimeout(nothing, this.times.hold);
-      // Nobody is there for the answer: the next call gets it.
       signal?.addEventListener("abort", nothing, { once: true });
       this.held = end;
-      if (signal?.aborted) nothing();
     });
   }
 

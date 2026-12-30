@@ -142,6 +142,20 @@ describe("the line to a computer", () => {
     expect(await answer).toBe("BROKEN_OFF");
   });
 
+  it("keeps everything for the next call when one has hung up", async () => {
+    const { line, ask, call, stop } = setUp();
+    const hungUp = () => line.call([], AbortSignal.abort());
+    const answer = reasonOf(ask());
+    expect(await hungUp()).toEqual([]);
+    expect(await hungUp()).toEqual([]);
+    const [order] = (await call()) ?? [];
+    expect(order.kind).toBe("ASK");
+    stop.abort();
+    expect(await answer).toBe("STOPPED");
+    expect(await hungUp()).toEqual([]);
+    expect(idsIn(await call())).toEqual([`STOP ${order.id}`]);
+  });
+
   it("stops what is stopped, and what nobody knows of", async () => {
     const { ask, call, stop } = setUp();
     const answer = reasonOf(ask());
