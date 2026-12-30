@@ -171,6 +171,24 @@ it("reads a page and a table as text, whatever they are written in", () => {
   expect(docs).toEqual(["doc-one"]);
 });
 
+it("reads a block of plain text as text, and one without a language only where it is surely no code", () => {
+  const block = (language: string, text: string) =>
+    `\`\`\`${language}\n${text}\n\`\`\``;
+  const rows = "Oak | [[-]]\nElm | [[?]]\nAsh | [[]]\nFir | [[None]]";
+  for (const language of ["text", "txt", "plaintext"])
+    expect(write(block(language, rows)).content).toBe(
+      block(language, "Oak |\nElm |\nAsh |\nFir |"),
+    );
+  expect(write(block("text", "It ends in 2028 [d1]")).content).toContain(
+    block("text", "It ends in 2028 [1]"),
+  );
+  expect(write(block("", rows)).content).toBe(
+    block("", "Oak |\nElm |\nAsh | [[]]\nFir | [[None]]"),
+  );
+  const code = block("js", "x = /[[-]]/;");
+  expect(write(code).content).toBe(code);
+});
+
 it("leaves every value of a table in its column", () => {
   const rows = ["[d1]", "[[d2]]", "[[]]", "[[none]]", "a [d3]"];
   const table = (sources: string[]) =>

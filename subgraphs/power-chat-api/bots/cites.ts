@@ -53,6 +53,8 @@ const EMPTY_MARK = String.raw`\[\[\s*(?:none|null|n/?a|no (?:source|record|docum
 const VALUE_MARK = String.raw`\[\[\s*(?:null|NULL|None|NA|[-?]*)\s*\]\]`;
 const VALUE = new RegExp(`^${VALUE_MARK}$`);
 const VALUES = new RegExp(` *${VALUE_MARK}`, "g");
+/** Those that say that there is nothing in any language of code. */
+const SIGNS = / *\[\[\s*[-?]+\s*\]\]/g;
 const LINKED = String.raw`\[(?<words>(?:\\.|[^\]\\\n])*)\]\(\s*<?\s*doc:\s*(?<id>[\w-]*)[^)\n]*\)`;
 const CITED = new RegExp(
   String.raw`(?<blank>[ \t]*)(?:(?<mark>${MARK}|${EMPTY_MARK})|${LINKED})`,
@@ -116,8 +118,8 @@ const withWholeMarks = (text: string, named: (id: string) => unknown) =>
 const PAGE_PART = new RegExp(`${HTML_PART}|${HTML_TAG}|[^<]+|<`, "gi");
 
 /**
- * Pages and tables are written as code, but people read them as text: there
- * `[[]]` says that there is no source, and `[d1]` is a mark.
+ * Pages, tables and plain text may be in a block of code, but people read them
+ * as text: there `[[]]` says that there is no source, and `[d1]` is a mark.
  */
 function withTextMarks(
   code: string,
@@ -127,7 +129,7 @@ function withTextMarks(
   const inText = (text: string) =>
     withWholeMarks(text, named).replace(VALUES, "");
   if (/^(?:csv|tsv)$/i.test(language)) return inText(code);
-  if (/^(?:md|markdown)$/i.test(language))
+  if (/^(?:md|markdown|te?xt|plain(?:text)?)$/i.test(language))
     return byCode(code, (part, isCode) =>
       isCode ? blockWithTextMarks(part, named) : inText(part),
     );
@@ -144,8 +146,11 @@ function blockWithTextMarks(
   block: string,
   named: (id: string) => unknown,
 ): string {
-  const [opening = "", language = ""] = /^```([\w-]*)/.exec(block) ?? [];
-  return opening + withTextMarks(block.slice(opening.length), language, named);
+  const [opening, language] = /^```([\w-]*)/.exec(block) ?? [];
+  if (opening === undefined) return block;
+  const code = withTextMarks(block.slice(opening.length), language, named);
+  // It may be code or words: only what is no value in either goes.
+  return opening + (language ? code : code.replace(SIGNS, ""));
 }
 
 export type Numbered = {
