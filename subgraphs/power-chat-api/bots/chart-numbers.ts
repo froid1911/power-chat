@@ -31,11 +31,13 @@ export function roundScale(values: readonly number[], zero: boolean): Scale {
   if (low === high) high = low + 1;
   const about = (high - low) / 4;
   const ten = 10 ** Math.floor(Math.log10(about));
-  let step =
-    [1, 2, 2.5, 5, 10].map((n) => n * ten).find((n) => n >= about * 0.999) ??
-    about;
   // There is no half a person.
-  if (step < 1 && values.every(Number.isInteger)) step = 1;
+  const isWhole = values.every(Number.isInteger);
+  const step =
+    [1, 2, 2.5, 5, 10]
+      .map((n) => n * ten)
+      .find((n) => n >= about * 0.999 && (!isWhole || Number.isInteger(n))) ??
+    about;
   const first = Math.floor(low / step + 1e-9);
   const last = Math.ceil(high / step - 1e-9);
   const ticks = Array.from({ length: last - first + 1 }, (_, at) =>

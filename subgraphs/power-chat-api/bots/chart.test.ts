@@ -73,6 +73,10 @@ describe("the numbers of a chart", () => {
     expect(roundScale([1001, 1010], true).from).toBe(0);
     expect(roundScale([3, 3], false).ticks).toEqual([0, 1, 2, 3]);
     expect(roundScale([0], false).ticks).toEqual([0, 1]);
+    // Nobody is half a person.
+    expect(roundScale([1, 9], false).ticks).toEqual([0, 5, 10]);
+    expect(roundScale([0, 90], true).ticks).toEqual([0, 25, 50, 75, 100]);
+    expect(roundScale([0.5, 9], true).ticks).toEqual([0, 2.5, 5, 7.5, 10]);
     for (const values of [
       [1e15, 1],
       [1e-9, 3e-9],
