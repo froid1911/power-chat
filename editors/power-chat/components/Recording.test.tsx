@@ -37,7 +37,7 @@ vi.mock("react", async (real) => ({
   useSyncExternalStore: (_watch: unknown, now: () => unknown) => now(),
 }));
 const chat = vi.hoisted(() => ({
-  api: { recordings: vi.fn(), meeting: vi.fn() },
+  api: { recordings: vi.fn(), meeting: vi.fn(), changeRecording: vi.fn() },
   serverId: "s1",
   me: { id: "p1" },
   features: { voice: true },
@@ -200,4 +200,39 @@ it("asks anew before it deletes a meeting, also after another one went away", ()
   openFirst();
   expect(button("Delete sound and text")).toBeUndefined();
   expect(button("Delete…")).toBeDefined();
+});
+
+it("says when there is nothing left to try again, and offers it no more", async () => {
+  const item = {
+    ...{ id: "r1", title: "Standup", state: "INCOMPLETE", mine: true },
+    ...{ startedAt: "2026-12-22T10:00:00.000Z", people: [], vault: null },
+    ...{ audioUntil: "2027-01-21T10:00:00.000Z" },
+    problem: "A part couldn't be recorded.",
+  } as unknown as Recording;
+  const onChange = vi.fn();
+  const parts = () =>
+    partsOf(
+      drawn(() =>
+        RecordingsDialog({
+          ...{ items: [item], members: [], isPrivate: false },
+          ...{ onChange, onClose: vi.fn(), onError: vi.fn() },
+        }),
+      ),
+    );
+  const retry = () =>
+    parts().find(({ props }) => props.children === "Try again");
+  const said = () => JSON.stringify(parts().map(({ props }) => props.children));
+  parts().find(({ type }) => type === "button")!.props.onClick!();
+
+  chat.api.changeRecording.mockResolvedValueOnce(true);
+  retry()!.props.onClick!();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(retry()).toBeDefined();
+
+  chat.api.changeRecording.mockResolvedValueOnce(false);
+  retry()!.props.onClick!();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(onChange).toHaveBeenCalledTimes(2);
+  expect(retry()).toBeUndefined();
+  expect(said()).toContain("There's nothing left to try again.");
 });

@@ -3122,17 +3122,21 @@ export class ChatApi {
     return data.powerChatAgreeToRecording;
   }
 
-  /** Ends a recording, deletes it, or tries to get its missing text again. */
+  /**
+   * Ends a recording, deletes it, or tries to get its missing text again: false
+   * when there is nothing to try.
+   */
   async changeRecording(
     what: "Stop" | "Delete" | "Retry",
     serverId: string,
     recordingId: string,
     userId: string,
-  ): Promise<void> {
-    await this.call(
+  ): Promise<boolean> {
+    const data = await this.call<Record<string, boolean>>(
       `mutation($serverId:String!,$recordingId:String!,$userId:String!){ powerChat${what}Recording(serverId:$serverId,recordingId:$recordingId,userId:$userId) }`,
       { serverId, recordingId, userId },
     );
+    return data[`powerChat${what}Recording`];
   }
 
   /** Has a meeting brought to the knowledge vault its people were told of. */

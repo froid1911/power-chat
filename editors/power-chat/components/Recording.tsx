@@ -336,11 +336,14 @@ export function RecordingsDialog({
   const is24h = useClock24h();
   const [openId, setOpenId] = useState<string | null>(null);
   const [sure, setSure] = useState<"all" | "mine" | null>(null);
+  /** The one whose missing part can't be had any more. */
+  const [triedId, setTriedId] = useState<string | null>(null);
   const open = items.find((item) => item.id === openId);
   const change = (what: "Delete" | "Retry", id: string) =>
     api.changeRecording(what, serverId, id, me.id).then(
-      () => {
+      (isDone) => {
         if (what === "Delete") setOpenId(null);
+        if (what === "Retry" && !isDone) setTriedId(id);
         setSure(null);
         onChange();
       },
@@ -423,15 +426,20 @@ export function RecordingsDialog({
               {open.problem}{" "}
               {open.state === "TRANSCRIBING" &&
                 "It's tried again by itself, and nothing is lost meanwhile."}
-              {open.state === "INCOMPLETE" && open.mine && open.audioUntil && (
-                <button
-                  type="button"
-                  onClick={() => void change("Retry", open.id)}
-                  className="font-semibold underline underline-offset-2"
-                >
-                  Try again
-                </button>
-              )}
+              {open.state === "INCOMPLETE" &&
+                open.mine &&
+                open.audioUntil &&
+                (triedId === open.id ? (
+                  "There's nothing left to try again."
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void change("Retry", open.id)}
+                    className="font-semibold underline underline-offset-2"
+                  >
+                    Try again
+                  </button>
+                ))}
             </p>
           )}
           {open.state === "READY" || open.state === "INCOMPLETE" ? (
