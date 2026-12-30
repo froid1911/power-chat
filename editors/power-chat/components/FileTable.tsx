@@ -74,6 +74,8 @@ const AROUND = 26;
 const SPARE_ROWS = 8;
 const SPARE_COLUMNS = 3;
 
+type Place = { row: number; column: number };
+
 function GridView({
   sheet,
   size,
@@ -87,9 +89,13 @@ function GridView({
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, left: 0, width: 0, height: 0 });
-  const [chosen, choose] = useState<{ row: number; column: number } | null>(
-    null,
-  );
+  const [chosen, choose] = useState<
+    | (Place & {
+        /** Where it was pressed: a wide or a high one may begin far from there. */
+        pressed?: Place;
+      })
+    | null
+  >(null);
   const [touch] = useState(isHandheld);
   const height = Math.round((touch ? 34 : 27) * size);
   // The titles of a CSV file stay in sight, as the letters above Excel's columns do.
@@ -143,8 +149,9 @@ function GridView({
   useEffect(() => {
     const { current: el } = scroller;
     if (!el || !chosen) return;
-    const top = chosen.row * height;
-    const [left, right] = [at[chosen.column], at[chosen.column + 1]];
+    const { row, column } = chosen.pressed ?? chosen;
+    const top = row * height;
+    const [left, right] = [at[column], at[column + 1]];
     const [roomY, roomX] = [el.clientHeight - height, el.clientWidth - numbers];
     if (top < el.scrollTop) el.scrollTop = top;
     else if (top + height > el.scrollTop + roomY)
@@ -283,14 +290,26 @@ function GridView({
           const own = (e.target as Element).closest<HTMLElement>(
             "[data-column]",
           );
-          const beside =
-            e.clientX - scroller.current.getBoundingClientRect().left - numbers;
-          const x = beside + scroller.current.scrollLeft;
-          const column = own
-            ? Number(own.dataset.column)
-            : at.findLastIndex((left) => left <= x);
+          const { scrollLeft, scrollTop } = scroller.current;
+          const edge = scroller.current.getBoundingClientRect();
+          const beside = e.clientX - edge.left - numbers;
+          const x = beside + scrollLeft;
+          const y = e.clientY - edge.top - height + scrollTop;
+          const under = at.findLastIndex((left) => left <= x);
+          const row = Number(cell.dataset.row);
+          const column = own ? Number(own.dataset.column) : under;
           if (beside >= 0 && column < at.length - 1)
-            choose({ row: Number(cell.dataset.row), column });
+            choose({
+              row,
+              column,
+              pressed: {
+                row: Math.min(
+                  rows.length - 1,
+                  Math.max(row, Math.floor(y / height)),
+                ),
+                column: Math.min(at.length - 2, Math.max(column, under)),
+              },
+            });
         }}
         className="pc-grid pc-scroll min-h-0 flex-1 overflow-auto outline-none!"
       >

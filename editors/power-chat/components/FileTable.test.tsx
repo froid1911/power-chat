@@ -47,7 +47,7 @@ const scroller = Object.assign(new EventTarget(), {
   clientHeight: 600,
   getBoundingClientRect: () => ({ left: 0, top: 0 }),
 });
-beforeEach(() => void (scroller.scrollLeft = 0));
+beforeEach(() => void Object.assign(scroller, { scrollLeft: 0, scrollTop: 0 }));
 
 /** The grid of a sheet, and what is drawn after it was scrolled. */
 function gridOf(sheet: Sheet) {
@@ -89,7 +89,6 @@ describe("a grid that is scrolled to the right", () => {
     const grid = gridOf(sheetOf(rows, { merged: [[0, 0, 100, 20]] }));
     scroller.scrollTop = 1200;
     grid.scrollTo(9 * WIDE);
-    scroller.scrollTop = 0;
     expect(grid.texts()).toContain("A block");
   });
 
@@ -102,14 +101,23 @@ describe("a grid that is scrolled to the right", () => {
     expect(grid.texts()).toContain(long);
   });
 
-  const press = (grid: ReturnType<typeof gridOf>, clientX: number) => {
+  /** On the first row's cell that begins in `column`, or on an empty one. */
+  const press = (
+    grid: ReturnType<typeof gridOf>,
+    clientX: number,
+    { column, clientY = 27 + 10 }: { column?: number; clientY?: number } = {},
+  ) => {
     const target = {
       closest: (what: string) =>
-        what === "[data-row]" ? { dataset: { row: "0" } } : null,
+        what === "[data-row]"
+          ? { dataset: { row: "0" } }
+          : column === undefined
+            ? null
+            : { dataset: { column } },
     };
     const { onClick } = grid.find(({ props }) => props.role === "grid")!
       .props as { onClick: (e: object) => void };
-    onClick({ target, clientX });
+    onClick({ target, clientX, clientY });
   };
   const chosen = (all: Drawn[]) =>
     all.find(({ props }) => props["aria-selected"] === true)?.props[
@@ -130,5 +138,41 @@ describe("a grid that is scrolled to the right", () => {
     // The numbers of its rows take 26 pixels.
     press(grid, 26 + 10);
     expect(chosen(grid.now())).toBe(9);
+  });
+
+  it("stays in its place when a merged cell or a long text is pressed that began further left", () => {
+    const long = "A text ".repeat(30);
+    const sheets = [
+      sheetOf([row({ 0: "A long title" })], { merged: [[0, 0, 1, 20]] }),
+      sheetOf([row({ 0: long })]),
+    ];
+    for (const sheet of sheets) {
+      const grid = gridOf(sheet);
+      grid.scrollTo(9 * WIDE);
+      press(grid, 26 + 10, { column: 0 });
+      expect(chosen(grid.now())).toBe(0);
+      expect(scroller.scrollLeft).toBe(9 * WIDE);
+    }
+  });
+
+  it("stays in its place when a merged cell is pressed that began further up", () => {
+    const rows = Array.from({ length: 100 }, () => row({}));
+    rows[0] = row({ 0: "A block" });
+    const grid = gridOf(sheetOf(rows, { merged: [[0, 0, 100, 20]] }));
+    scroller.scrollTop = 1200;
+    grid.scrollTo(9 * WIDE);
+    // A hundred rows have wider numbers.
+    press(grid, 42 + 10, { column: 0, clientY: 300 });
+    expect(chosen(grid.now())).toBe(0);
+    expect(scroller.scrollTop).toBe(1200);
+    expect(scroller.scrollLeft).toBe(9 * WIDE);
+  });
+
+  it("still brings a cell into sight that is half behind the edge", () => {
+    const grid = gridOf(sheetOf([row({ 8: "b" })]));
+    grid.scrollTo(8 * WIDE + 40);
+    press(grid, 26 + 10, { column: 8 });
+    grid.now();
+    expect(scroller.scrollLeft).toBe(8 * WIDE);
   });
 });
