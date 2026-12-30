@@ -153,6 +153,25 @@ describe("what is pinned", () => {
     expect(ask).toHaveBeenCalledTimes(5);
   });
 
+  it("shows the new text of a pin that it didn't know as it was edited", async () => {
+    const { server, ask, book, answer } = setUp(pin("a"));
+    book.list();
+    await answer();
+    server.pins = [pin("b"), pin("a")];
+    book.hear(heard("PINS"));
+    book.hear(heard("MESSAGE_UPDATED", message("b", "newer")));
+    book.hear(heard("MESSAGE_UPDATED", message("b", "newest")));
+    await answer();
+    const texts = () => book.now().pins?.map((p) => p.message?.content);
+    expect(texts()).toEqual(["newest", "text of a"]);
+    expect(ask).toHaveBeenCalledTimes(2);
+    // From then on the server knows best.
+    server.pins = [{ ...pin("b"), message: message("b", "last") }];
+    void book.refresh();
+    await answer();
+    expect(texts()).toEqual(["last"]);
+  });
+
   it("shows a pin at once, in its place, and takes it back", async () => {
     const { book, answer, ids } = setUp(pin("c", 30), pin("a", 10));
     void book.refresh();

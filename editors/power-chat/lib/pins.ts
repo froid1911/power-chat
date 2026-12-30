@@ -34,6 +34,8 @@ export function createPinBook(ask: Ask) {
   let flying = false;
   /** Something changed while asking: that answer may be from before. */
   let again = false;
+  /** Edits heard while asking, by message: the answer may be from before. */
+  const edits = new Map<string, ChatMessage>();
 
   const set = (pins: readonly Pin[] | null, failed = false) => {
     const byMessage = new Map(pins?.map((pin) => [pin.messageId, pin]));
@@ -45,7 +47,9 @@ export function createPinBook(ask: Ask) {
   const merged = (next: readonly Pin[]): readonly Pin[] => {
     const pins = next.map((pin) => {
       const old = now.byMessage.get(pin.messageId);
-      const whole = { ...pin, message: pin.message ?? old?.message ?? null };
+      const message =
+        edits.get(pin.messageId) ?? pin.message ?? old?.message ?? null;
+      const whole = { ...pin, message };
       return old && alike(old, whole) ? old : whole;
     });
     const same =
@@ -65,6 +69,7 @@ export function createPinBook(ask: Ask) {
     try {
       do {
         again = false;
+        edits.clear();
         answer = await ask(lists > 0);
       } while (again);
     } catch {
@@ -120,8 +125,10 @@ export function createPinBook(ask: Ask) {
     hear({ kind, messageId, message }: ChatEvent): void {
       if (kind === "PINS") void refresh();
       if (!message || !messageId) return;
-      // The answer under way may still have it, known here or not.
+      // The answer under way may be from before, for a pin not known here too.
+      // Only a deletion asks again: edits can come faster than the answers.
       if (flying && message.deleted) again = true;
+      else if (flying && lists > 0) edits.set(messageId, message);
       const known = now.byMessage.get(messageId);
       if (!known) return;
       if (message.deleted) drop(messageId);
