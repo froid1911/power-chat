@@ -148,11 +148,12 @@ export async function recordsIn(
   apps: RecordsOfApps,
   line: AppLine,
 ): Promise<CleanRecord[]> {
-  const isKept = await keptBack(apps, line);
   const types = line.types.filter((type) => !apps.isClosed(type));
-  const lists = await Promise.all(
-    types.map((type) => apps.records(line.driveId, type)),
-  );
+  // At once, so that the drive is gone through only once for all of them.
+  const [isKept, ...lists] = await Promise.all([
+    keptBack(apps, line),
+    ...types.map((type) => apps.records(line.driveId, type)),
+  ]);
   return lists
     .flat()
     .map(({ id, type, name, changedAt, state }): CleanRecord => {

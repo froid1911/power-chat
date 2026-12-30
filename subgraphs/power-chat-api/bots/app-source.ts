@@ -164,6 +164,25 @@ export function appsOn(source: AppSource): AppsDeps {
     }
     return types;
   };
+  const looking = new Map<string, Promise<Array<[string, string]>>>();
+  /**
+   * What hangs in a drive, with its type. All kinds that are read together
+   * share one look: it goes through every document there.
+   */
+  const hangingIn = (driveId: string) => {
+    const look = async () => {
+      const search = { parentId: driveId };
+      const found = await all(await read.find(search, FROM_OUTSIDE, ALL_IN_IT));
+      return found.map(({ header }): [string, string] => [
+        header.id,
+        header.documentType,
+      ]);
+    };
+    const asking =
+      looking.get(driveId) ?? look().finally(() => looking.delete(driveId));
+    looking.set(driveId, asking);
+    return asking;
+  };
   /**
    * A reactor drive lists only what was added to it as a file. An app that
    * links its documents to the drive itself, as Masthead does, has them in
@@ -175,14 +194,14 @@ export function appsOn(source: AppSource): AppsDeps {
       FROM_OUTSIDE,
     );
     if (!results.some(({ header }) => header.id === driveId)) return [];
-    return all(await read.find({ parentId: driveId }, FROM_OUTSIDE, ALL_IN_IT));
+    return hangingIn(driveId);
   };
   const documentsIn = async (driveId: string) => {
     const [types, linked] = await Promise.all([
       listedIn(driveId),
       linkedTo(driveId),
     ]);
-    for (const { header } of linked) types.set(header.id, header.documentType);
+    for (const [id, type] of linked) types.set(id, type);
     return types;
   };
   const ask: AppsDeps["ask"] = async (owner, subgraph, query, values = {}) => {
@@ -267,9 +286,12 @@ export function appsOn(source: AppSource): AppsDeps {
       return source.isAdmin(address) || source.hasGrant(driveId, address);
     },
     async records(driveId, type) {
-      const found = await all(
-        await read.find({ type, parentId: driveId }, undefined, ALL_IN_IT),
-      );
+      // Not from the list of the drive: that can name what isn't in it.
+      const ids = (await hangingIn(driveId))
+        .filter(([, itsType]) => itsType === type)
+        .map(([id]) => id);
+      if (ids.length === 0) return [];
+      const found = await all(await read.find({ type, ids }));
       return found.map(({ header, state }) => ({
         id: header.id,
         type: header.documentType,

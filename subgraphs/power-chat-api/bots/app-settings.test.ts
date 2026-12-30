@@ -550,26 +550,53 @@ it("finds what lies in a drive behind its first hundred documents", async () => 
   const inside = [
     ...Array.from({ length: 150 }, (_, n) => document(`n${n}`, "acme/note")),
     document("late", "powerbd/lead"),
+    document("later", "powerbd/contact"),
   ];
+  const elsewhere = document("secret", "powerbd/lead");
+  let looks = 0;
+  const whole: string[] = [];
   const { apps } = switchboard({
     read: {
       get: () => Promise.reject(new Error("not used")),
       // As the reactor does it: it cuts first, looks at types only then, and
       // names no next page.
-      find: ({ type, parentId }, _, paging) =>
-        Promise.resolve({
-          results: (parentId
-            ? inside.slice(0, paging?.limit ?? 100)
-            : [document("news", REACTOR)]
-          ).filter(({ header }) => !type || header.documentType === type),
-        }),
+      find: ({ type, parentId, ids }, view, paging) => {
+        const read = parentId
+          ? inside.slice(0, paging?.limit ?? 100)
+          : [document("news", REACTOR), ...inside, elsewhere].filter(
+              ({ header }) => ids?.includes(header.id),
+            );
+        if (parentId) looks += 1;
+        if (!view) whole.push(...read.map(({ header }) => header.id));
+        return Promise.resolve({
+          results: read.filter(
+            ({ header }) => !type || header.documentType === type,
+          ),
+        });
+      },
       getIncomingRelationshipEdges: () => Promise.resolve({ results: [] }),
-      drives: { listNodes: () => Promise.resolve({ results: [] }) },
+      drives: {
+        // Anybody who may write to a drive can put any id on its list.
+        listNodes: () =>
+          Promise.resolve({
+            results: [
+              { id: "secret", kind: "file", documentType: "powerbd/lead" },
+            ],
+          }),
+      },
     },
   });
-  const leads = await apps.records("news", "powerbd/lead");
+  const [leads, contacts] = await Promise.all([
+    apps.records("news", "powerbd/lead"),
+    apps.records("news", "powerbd/contact"),
+  ]);
   expect(leads.map(({ id }) => id)).toEqual(["late"]);
-  expect((await apps.documentsIn("news")).size).toBe(inside.length);
+  expect(contacts.map(({ id }) => id)).toEqual(["later"]);
+  // It is gone through once for both, and only they are read in full.
+  expect(looks).toBe(1);
+  expect(whole.sort()).toEqual(["late", "later"]);
+  const all = await apps.documentsIn("news");
+  expect(inside.every(({ header }) => all.has(header.id))).toBe(true);
 });
 
 it("asks for people by their wallets, and for guests as for anybody", async () => {
