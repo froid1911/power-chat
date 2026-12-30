@@ -471,8 +471,8 @@ export function ServerScreen({
   const openMessage = (channelId: string, messageId: string) => {
     const target = state.channels.find((c) => c.id === channelId);
     if (target) selectChannel(target);
-    // There the panel would cover the message.
-    if (narrow) setSearchQuery(null);
+    // There a panel would cover the message.
+    if (narrow) closeDrawers();
     setJumpRequest(messageId);
   };
 

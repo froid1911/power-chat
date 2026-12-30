@@ -9,7 +9,11 @@ const TALKS = read("Talks.tsx");
 
 it("closes what a search found over the chat before it jumps to a message", () => {
   expect(SERVER).toMatch(
-    /const openMessage = [^{]*\{[^}]*if \(narrow\) setSearchQuery\(null\);/,
+    /const openMessage = [^{]*\{[^}]*if \(narrow\) closeDrawers\(\);/,
+  );
+  // The members too: they would take the place of the results.
+  expect(/const closeDrawers = [^;]*;[^}]*/.exec(SERVER)?.[0]).toMatch(
+    /setMobileMembers\(false\);\s*setSearchQuery\(null\);/,
   );
   expect(TALKS).toMatch(
     /onJump=\{\(_channelId, messageId\) => \{[^}]*if \(narrow\) setQuery\(null\);\s*onJump\(messageId\);/,
