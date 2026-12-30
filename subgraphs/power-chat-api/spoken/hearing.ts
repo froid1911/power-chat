@@ -327,12 +327,10 @@ export class Hearing {
     const hearer = isWebhookAuthor(to.who)
       ? this.deps.services()
       : this.deps.bots();
-    if (isAgain) {
-      // The run before this one may have ended it.
-      const open = await this.openOf(to.message_id);
-      if (!open.some(({ who }) => who === to.who)) return "DONE";
-      if (await hearer.took(order)) return "DONE";
-    }
+    // The same post sent twice at once has two runs, and one may have ended it.
+    const open = await this.openOf(to.message_id);
+    if (!open.some(({ who }) => who === to.who)) return "DONE";
+    if (isAgain && (await hearer.took(order))) return "DONE";
     if (message.deleted) return { ended: "The message was deleted." };
     const age = this.deps.now() - Date.parse(message.createdAt);
     if (age > TELL_FOR_MS) return { ended: "It was too late to say so." };

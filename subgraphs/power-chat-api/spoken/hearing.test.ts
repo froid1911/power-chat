@@ -268,6 +268,18 @@ describe("what was noted", () => {
     });
   });
 
+  it("is carried out once though the second of two such posts is stored first", async () => {
+    const t = await table();
+    const message = t.message();
+    t.messages.set(message.id, message);
+    const [first, second] = [await t.note(message), await t.note(message)];
+    second!.stored(message);
+    await t.hearing().settled();
+    first!.stored(message);
+    await t.hearing().settled();
+    expect(t.did).toEqual(["bot:fred again"]);
+  });
+
   it("is forgotten after the app gave up, and not before", async () => {
     const t = await table();
     await t.note(t.message());
