@@ -9,7 +9,7 @@ import { MessageBucket } from "../../document-models/message-bucket/index.js";
 import { up } from "../../processors/message-index/migrations.js";
 import { MessageIndex } from "../../processors/message-index/processor.js";
 import type { DB } from "../../processors/message-index/schema.js";
-import { withLock } from "./core/cache.js";
+import { cache, withLock } from "./core/cache.js";
 import { type ChatEvent, publish, subscribe } from "./bus.js";
 import {
   asServer,
@@ -1737,6 +1737,18 @@ describe("a ban from before the update", () => {
     await api.catchUpWithBans();
     await api.retryMirrors();
     expect(world.onDocument("direct")).toEqual({ [BOB]: "READ" });
+  });
+
+  it("leaves no documents to look after where they have no permissions", async () => {
+    const waiting = async (policy?: string) => {
+      const world = await setUp(policy);
+      await old(world);
+      cache().mirrorAgain = undefined;
+      await world.api.catchUpWithBans();
+      return [...(cache().mirrorAgain?.keys() ?? [])];
+    };
+    expect(await waiting()).not.toEqual([]);
+    expect(await waiting("OPEN")).toEqual([]);
   });
 
   it("only for someone who is banned, and by who may", async () => {

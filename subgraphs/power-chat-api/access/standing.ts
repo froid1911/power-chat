@@ -22,6 +22,7 @@ import type { Entrance } from "./entrance.js";
 /** What {@link Standing} needs of the rest of the chat. */
 export type StandingDeps = {
   readonly clientsOf: Subgraph["clientsOf"];
+  readonly documentPermissionService: Subgraph["documentPermissionService"];
   readonly tables: Pick<Tables, "index" | "moderation" | "reads">;
   readonly grants: Pick<ChannelGrants, "mirrorConversation">;
   readonly entrance: Pick<Entrance, "chats">;
@@ -185,15 +186,16 @@ export class Standing {
    */
   async catchUpWithBans(): Promise<void> {
     try {
-      const again = (cache().mirrorAgain ??= new Map<
-        string,
-        { serverId: string; channelId: string }
-      >());
       const bans = await everyBan(await this.deps.tables.moderation());
       if (bans.length === 0) return;
       for (const id of await this.deps.entrance.chats())
         await this.noteWritersOf(id);
       this.deps.lockouts.forget();
+      if (!this.deps.documentPermissionService) return;
+      const again = (cache().mirrorAgain ??= new Map<
+        string,
+        { serverId: string; channelId: string }
+      >());
       for (const userId of new Set(bans.map((ban) => ban.userId))) {
         for (const { id } of await this.theirs(userId)) {
           again.set(channelKey(id, id), { serverId: id, channelId: id });

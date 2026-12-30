@@ -194,6 +194,7 @@ export abstract class ChatParts extends Subgraph implements ChatApi {
       () =>
         new Standing({
           clientsOf: (request) => this.clientsOf(request),
+          documentPermissionService: this.documentPermissionService,
           tables: this.tables,
           grants: this.grants,
           entrance: this.entrance,
