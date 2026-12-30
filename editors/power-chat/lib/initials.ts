@@ -16,5 +16,7 @@ export function initials(name: string): string {
 
 /** Anyone may write a color into a document: nothing else gets into a style. */
 export function tintOf(color: string | null | undefined): string {
-  return color && /^#[\da-f]{3,8}$/i.test(color) ? color : "#7a7290";
+  return color && /^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(color)
+    ? color
+    : "#7a7290";
 }
