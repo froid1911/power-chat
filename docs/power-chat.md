@@ -212,6 +212,8 @@ A Switchboard from before that has no place to run a page: the line says so, and
 
 **GIFs.** With `GIPHY_API_KEY` set on Switchboard, the composer gets a GIF button: trending GIFs, and search after a pause in typing. A picked GIF is sent as its Giphy link and shows as the GIF. Searches go through the Power Chat API, which keeps the key. A Giphy beta key allows 100 calls an hour for the whole Switchboard, so answers are kept for an hour, and the API spends at most `GIPHY_MAX_CALLS_PER_HOUR` calls; past that it serves earlier answers or says when to try again. Readers' browsers load the GIFs from Giphy's servers, which see their IP address; only Giphy's media hosts are embedded.
 
+**GIFs rest on a phone,** from Giphy or uploaded, as moving pictures use up the battery: each plays for 10 seconds and then stands still. Its play button plays it again, and so does scrolling back to it. A tap beside that button opens an uploaded one large, where it goes on moving. Some uploaded ones don't rest: those that end by themselves, those too small for a play button, and moving pictures in WebP or PNG (`editors/power-chat/lib/gif-rest.ts`).
+
 | Setting on Switchboard                            | Default                 | What it does                                                                                         |
 | ------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------- |
 | `POWER_CHAT_MAX_FILE_MB`                          | `8`                     | The largest file a message may carry. More than `2048` counts as `2048`.                             |
