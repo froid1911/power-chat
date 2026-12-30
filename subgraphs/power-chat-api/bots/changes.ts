@@ -795,17 +795,15 @@ export class Changes {
       this.end(row, "FAILED", { result: why }, ["RUNNING"]);
     const planned = await this.checkedPlan(row, able, actor);
     if (typeof planned === "string") return failed(planned);
-    let [sent, taken, isRefused, isTooLong] = [0, 0, false, false];
+    let [sent, refusals, isTooLong] = [0, 0, false];
     const mutate =
       (who: string): ChangeHere =>
       async (...mutation) => {
         sent += 1;
         try {
-          const data = await apps.change(who, ...mutation);
-          taken += 1;
-          return data;
+          return await apps.change(who, ...mutation);
         } catch (error) {
-          isRefused ||= /forbidden|permission/i.test(reasonOf(error));
+          if (/forbidden|permission/i.test(reasonOf(error))) refusals += 1;
           throw error;
         }
       };
@@ -838,10 +836,12 @@ export class Changes {
       const said = sentenceOf(error);
       if (said !== null) return failed(said);
       if (sent === 0) return failed(`Nothing was changed. It didn't work.`);
-      if (signed && isRefused && taken === 0)
+      // One that is still on its way, or ended unclearly, may have been done.
+      const isRefused = refusals === sent;
+      if (signed && isRefused)
         return failed(`Nothing was changed. ${app} refused this change.`);
       return failed(
-        isRefused && taken === 0
+        isRefused
           ? `Nothing was changed. ${by.owner}, who answers for ${by.bot}, may not do this in ${app}.`
           : `It didn't work, and part of it may have been done. Look into ${app} before you ask again.`,
       );

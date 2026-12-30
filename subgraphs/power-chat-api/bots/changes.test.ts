@@ -1194,6 +1194,35 @@ describe("once and no more", () => {
       /part of it may have been done\. Look into Team vault/,
     ],
     [
+      "refused while another part is still on its way",
+      (w) => {
+        w.app.run = (ctx) => {
+          void ctx.change(null, "mutation{a}");
+          return Promise.resolve();
+        };
+        w.apps.onChange = () =>
+          w.apps.changed.length > 1
+            ? Promise.reject(new Error("Forbidden"))
+            : new Promise(() => {});
+      },
+      /part of it may have been done\. Look into Team vault/,
+    ],
+    [
+      "refused after a part of which nobody knows",
+      (w) => {
+        w.app.run = (ctx) =>
+          ctx.change(null, "mutation{a}").then(
+            () => undefined,
+            () => undefined,
+          );
+        w.apps.onChange = () =>
+          Promise.reject(
+            new Error(w.apps.changed.length > 1 ? "Forbidden" : "quicksilver"),
+          );
+      },
+      /part of it may have been done\. Look into Team vault/,
+    ],
+    [
       "as the app says itself",
       (w) =>
         (w.app.run = () => Promise.reject(new Error("The note is locked"))),
