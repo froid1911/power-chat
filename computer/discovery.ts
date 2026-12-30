@@ -123,15 +123,21 @@ const listIn = (body: Json | null, field: string): Json[] | null =>
       })
     : null;
 
+/** An older Ollama without a model says null instead of an empty list. */
+const modelsIn = (body: Json | null): Json[] | null =>
+  body && body.object === "list" && body.data === null
+    ? []
+    : listIn(body, "data");
+
 /** What a model server is and has. Null if there is none at that address. */
 export async function lookAt(typed: string): Promise<Found | null> {
   // With or without the "/v1" at its end; Lemonade has "/api/v1".
   const root = typed.replace(/(\/api)?\/v1$/, "");
   let address = `${root}/v1`;
-  let list = listIn(await look(`${address}/models`), "data");
+  let list = modelsIn(await look(`${address}/models`));
   if (!list) {
     address = `${root}/api/v1`;
-    list = listIn(await look(`${address}/models`), "data");
+    list = modelsIn(await look(`${address}/models`));
   }
   if (!list) return null;
   const models = list.flatMap((entry): Model[] => {

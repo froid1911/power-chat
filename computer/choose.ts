@@ -28,10 +28,14 @@ export async function chooseAi(
   const isOn = () => kept.chatgpt.chosen || kept.local.length > 0;
   say("I look for AI models on this computer...");
   const found: Found[] = await findModels();
-  // One that was chosen and is off just now stays in the list.
+  // One that was chosen and is off or empty just now stays in the list.
+  const off = new Set<Found>();
   for (const { address, title } of kept.local) {
     if (!found.some((one) => localId(one.address) === localId(address))) {
-      found.push({ address, title, models: [] });
+      const there = await lookAt(address);
+      const one = there || { address, title, models: [] };
+      if (!there) off.add(one);
+      found.push(one);
     }
   }
   const isKept = ({ address }: Found) =>
@@ -50,7 +54,11 @@ export async function chooseAi(
       row(
         place + 2,
         one.title,
-        one.models.length > 0 ? modelNames(one.models) : "not running",
+        off.has(one)
+          ? "not running"
+          : one.models.length > 0
+            ? modelNames(one.models)
+            : "no model yet",
         isKept(one),
       ),
     );
@@ -105,8 +113,12 @@ async function modelTypedIn(terminal: Terminal): Promise<Found | null> {
     return null;
   }
   const found = await lookAt(address);
-  if (!found || found.models.length === 0) {
+  if (!found) {
     say("No AI answers there. Is it running?");
+    return null;
+  }
+  if (found.models.length === 0) {
+    say(`${found.title} is there, but it has no model yet.`);
     return null;
   }
   say(`Found: ${found.title}, ${modelNames(found.models)}`);

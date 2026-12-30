@@ -354,6 +354,23 @@ it("tells Power Chat when a model goes away", async () => {
   expect(chat.answer("f1").failure).toMatchObject({ code: "UNREACHABLE" });
 });
 
+it("says when a model server is there but has no model", async () => {
+  const all = await world();
+  const first = await linked(all, "local");
+  first.child.kill("SIGINT");
+  await first.ended;
+  all.model.empty();
+  const program = all.run("ai");
+  await program.sees("Type a number");
+  expect(program.printed()).toMatch(/Ollama +no model yet {2}\(chosen\)/);
+  const other = / (\d+) {2}Another model/.exec(program.printed());
+  program.type(other ? other[1] : "");
+  await program.sees("Its address");
+  program.type(`localhost:${all.model.port}`);
+  await program.sees("Ollama is there, but it has no model yet.");
+  expect(program.printed()).not.toContain("Is it running?");
+});
+
 it("takes only good addresses and codes", async () => {
   const all = await world();
   for (const [address, code, words] of [

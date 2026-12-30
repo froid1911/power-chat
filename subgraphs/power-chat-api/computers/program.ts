@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "d2f519e51d40fdaab0bc266340d3f56a8f7c866bd86395e4b375d29e706304ea";
+  "7176ef99e2f035eef1908064de11d3dd1953d66e981445601c783c7a91f3e707";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -1216,13 +1216,14 @@ var listIn = (body, field) => body && Array.isArray(body[field]) ? asList(body[f
   const entry = asObject(one);
   return entry ? [entry] : [];
 }) : null;
+var modelsIn2 = (body) => body && body.object === "list" && body.data === null ? [] : listIn(body, "data");
 async function lookAt(typed) {
   const root = typed.replace(/(\\/api)?\\/v1$/, "");
   let address = \`\${root}/v1\`;
-  let list = listIn(await look(\`\${address}/models\`), "data");
+  let list = modelsIn2(await look(\`\${address}/models\`));
   if (!list) {
     address = \`\${root}/api/v1\`;
-    list = listIn(await look(\`\${address}/models\`), "data");
+    list = modelsIn2(await look(\`\${address}/models\`));
   }
   if (!list)
     return null;
@@ -1437,9 +1438,14 @@ async function chooseAi(store, login, terminal, bot) {
   const isOn = () => kept.chatgpt.chosen || kept.local.length > 0;
   say("I look for AI models on this computer...");
   const found = await findModels();
+  const off = new Set;
   for (const { address, title } of kept.local) {
     if (!found.some((one) => localId(one.address) === localId(address))) {
-      found.push({ address, title, models: [] });
+      const there = await lookAt(address);
+      const one = there || { address, title, models: [] };
+      if (!there)
+        off.add(one);
+      found.push(one);
     }
   }
   const isKept = ({ address }) => kept.local.some((one) => localId(one.address) === localId(address));
@@ -1449,7 +1455,7 @@ async function chooseAi(store, login, terminal, bot) {
     say();
     const row = (at, title, about, isChosen) => say(\`  \${String(at).padStart(2)}  \${title.padEnd(20)} \${about}\${isChosen ? "  (chosen)" : ""}\`);
     row(1, "Your ChatGPT plan", "it answers only you", kept.chatgpt.chosen);
-    found.forEach((one, place) => row(place + 2, one.title, one.models.length > 0 ? modelNames(one.models) : "not running", isKept(one)));
+    found.forEach((one, place) => row(place + 2, one.title, off.has(one) ? "not running" : one.models.length > 0 ? modelNames(one.models) : "no model yet", isKept(one)));
     const other = found.length + 2;
     row(other, "Another model", "at an address on this computer", false);
     say();
@@ -1493,8 +1499,12 @@ async function modelTypedIn(terminal) {
     return null;
   }
   const found = await lookAt(address);
-  if (!found || found.models.length === 0) {
+  if (!found) {
     say("No AI answers there. Is it running?");
+    return null;
+  }
+  if (found.models.length === 0) {
+    say(\`\${found.title} is there, but it has no model yet.\`);
     return null;
   }
   say(\`Found: \${found.title}, \${modelNames(found.models)}\`);
