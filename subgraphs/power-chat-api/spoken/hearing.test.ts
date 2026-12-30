@@ -29,6 +29,8 @@ async function table() {
     meant: true,
     took: false,
     then: [] as Array<Carried | Error>,
+    /** The service is meant too, and can't be reached yet. */
+    orders: false,
     /** How often the database was asked for. */
     asked: 0,
   };
@@ -58,7 +60,18 @@ async function table() {
     bots: () => hearer("bot:fred"),
     services: () => ({
       ...hearer("webhook:fleet"),
-      meant: () => Promise.resolve([]),
+      meant: ({ message: { id } }) =>
+        Promise.resolve(
+          world.orders
+            ? [
+                {
+                  who: "webhook:fleet",
+                  todo: { do: "ORDER", from: 0, rootId: id, reason: "mention" },
+                },
+              ]
+            : [],
+        ),
+      carryOut: () => Promise.resolve("LATER"),
     }),
     find: (id) => Promise.resolve(messages.get(id)),
     warn: () => undefined,
@@ -237,6 +250,22 @@ describe("what was noted", () => {
     (await t.note(message))!.stored(message);
     await t.hearing().settled();
     expect(t.did).toEqual(["bot:fred LATE"]);
+  });
+
+  it("is carried out once when the same post comes twice at once", async () => {
+    const t = await table();
+    t.world.orders = true;
+    const message = t.message();
+    t.messages.set(message.id, message);
+    const both = [await t.note(message), await t.note(message)];
+    for (const noted of both) noted!.stored(message);
+    await t.hearing().settled();
+    expect(t.did).toEqual(["bot:fred at once"]);
+    expect(await t.state()).toEqual(["DONE", "OPEN"]);
+    // What is still open for the service is known all the same.
+    expect(await t.hearing().talkBegunBy(message.id)).toMatchObject({
+      who: "webhook:fleet",
+    });
   });
 
   it("is forgotten after the app gave up, and not before", async () => {

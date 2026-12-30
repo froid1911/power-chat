@@ -327,7 +327,12 @@ export class Hearing {
     const hearer = isWebhookAuthor(to.who)
       ? this.deps.services()
       : this.deps.bots();
-    if (isAgain && (await hearer.took(order))) return "DONE";
+    if (isAgain) {
+      // The run before this one may have ended it.
+      const open = await this.openOf(to.message_id);
+      if (!open.some(({ who }) => who === to.who)) return "DONE";
+      if (await hearer.took(order)) return "DONE";
+    }
     if (message.deleted) return { ended: "The message was deleted." };
     const age = this.deps.now() - Date.parse(message.createdAt);
     if (age > TELL_FOR_MS) return { ended: "It was too late to say so." };
@@ -348,6 +353,12 @@ export class Hearing {
     return hearer.carryOut(order);
   }
 
+  /** What of a message is open, as the database says now. */
+  private async openOf(messageId: string): Promise<SpokenToRow[]> {
+    const rows = await spokenOf(await this.deps.db(), messageId);
+    return rows?.to.filter(({ state }) => state === "OPEN") ?? [];
+  }
+
   private async over(
     to: SpokenToRow,
     state: "DONE" | "ENDED",
@@ -355,7 +366,8 @@ export class Hearing {
   ): Promise<void> {
     const db = await this.deps.db();
     await changeSpokenTo(db, to, { state, why, next_at: null });
-    const left = (this.open.get(to.message_id) ?? 1) - 1;
+    // Counted anew, since the same one may end twice.
+    const left = (await this.openOf(to.message_id)).length;
     if (left > 0) this.open.set(to.message_id, left);
     else this.open.delete(to.message_id);
   }
