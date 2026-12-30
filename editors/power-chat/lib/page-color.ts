@@ -9,8 +9,12 @@ import { useEffect } from "react";
 
 const META = 'meta[name="theme-color"]';
 
-/** Paints it until the returned call, also when Connect's theme changes. */
-export function paintPage(color: string): () => void {
+/** All that paint it now. The last one shows. */
+let paints: Array<{ color: string }> = [];
+let page: ReturnType<typeof lendPage> | null = null;
+
+/** Takes the page from Connect, also when Connect's theme changes. */
+function lendPage() {
   const root = document.documentElement;
   const found = document.head.querySelector<HTMLMetaElement>(META);
   const meta = found ?? document.createElement("meta");
@@ -20,20 +24,44 @@ export function paintPage(color: string): () => void {
   }
   /** Connect's, for afterwards. */
   let before = { page: "", bar: "" };
-  const paint = () => {
-    before = { page: root.style.backgroundColor, bar: meta.content };
+  const show = () => {
+    const color = paints.at(-1)?.color ?? "";
     root.style.backgroundColor = color;
     meta.content = color;
+  };
+  const paint = () => {
+    before = { page: root.style.backgroundColor, bar: meta.content };
+    show();
   };
   paint();
   // Connect paints it anew with each change of its theme, just before this.
   const themes = new MutationObserver(paint);
   themes.observe(root, { attributes: true, attributeFilter: ["class"] });
+  return {
+    show,
+    giveBack: () => {
+      themes.disconnect();
+      root.style.backgroundColor = before.page;
+      if (found) meta.content = before.bar;
+      else meta.remove();
+    },
+  };
+}
+
+/**
+ * Paints it until the returned call. A phone that is turned ends and begins
+ * these in any order, so the chat says that it is `below` a picture or a file.
+ */
+export function paintPage(color: string, below = false): () => void {
+  const own = { color };
+  paints = below ? [own, ...paints] : [...paints, own];
+  if (page) page.show();
+  else page = lendPage();
   return () => {
-    themes.disconnect();
-    root.style.backgroundColor = before.page;
-    if (found) meta.content = before.bar;
-    else meta.remove();
+    paints = paints.filter((paint) => paint !== own);
+    if (paints.length > 0) return page?.show();
+    page?.giveBack();
+    page = null;
   };
 }
 
@@ -43,6 +71,6 @@ export function usePageColor(on: boolean): void {
     const chat = document.querySelector(".pc-root");
     if (!on || !chat) return;
     const color = getComputedStyle(chat).getPropertyValue("--pc-chat").trim();
-    return paintPage(color);
+    return paintPage(color, true);
   }, [on]);
 }
