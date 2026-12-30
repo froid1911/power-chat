@@ -623,10 +623,19 @@ export function upToDate(
   page: MessagePage,
   /** Who reads further up, and doesn't see what comes below; else null. */
   readerAbove: string | null,
+  /**
+   * What shows was remembered. Only then is the count compared: while the
+   * server catches up it is off for a moment, and the list would start over.
+   */
+  isRemembered = false,
 ): ChannelState {
   const catchingUp = page.catchingUp ?? false;
   if (shown.hasNewer) return { ...shown, catchingUp };
-  const { messages, gap } = catchUp(shown.messages, page.messages);
+  const { messages, gap } = catchUp(
+    shown.messages,
+    page.messages,
+    isRemembered ? page.totalInChannel - shown.total : 0,
+  );
   const cut = messages.length > WINDOW;
   let unseen = shown.unseen;
   const oldest = shown.messages.find((m) => !m.pending && !m.failed);
@@ -719,6 +728,7 @@ export function useChannel(
             shown.loading ? EMPTY : shown,
             { ...page, messages },
             above,
+            true,
           ),
           loading: false,
           retrying: false,

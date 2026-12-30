@@ -166,6 +166,27 @@ it("counts what came below while the connection was away", () => {
   expect(upToDate(shown, later, "me").unseen).toBe(30);
 });
 
+it("leaves no hole in a remembered channel after two breaks", () => {
+  // 20 to 24 were missed, 25 to 34 heard, 35 to 49 missed and 50 heard.
+  const shown = onScreen([
+    ...minutes(10, 19),
+    ...minutes(25, 34),
+    ...minutes(50, 50),
+  ]);
+  const page = listed(minutes(25, 50), { totalInChannel: 120 });
+  const back = upToDate(shown, page, null, true);
+  expect(back.messages).toEqual(page.messages);
+  expect(back.hasMore).toBe(true);
+  // With only 35 to 49 missed, the page brings them all.
+  const near = onScreen([...minutes(10, 34), ...minutes(50, 50)]);
+  const whole = listed(minutes(25, 50), { totalInChannel: 115 });
+  expect(upToDate(near, whole, null, true).messages).toEqual(minutes(10, 50));
+  // On screen, a count that was behind for a moment takes nothing away.
+  const behind = onScreen(minutes(10, 50), { total: 95 });
+  const older = listed(minutes(25, 48), { totalInChannel: 98 });
+  expect(upToDate(behind, older, null).messages).toEqual(behind.messages);
+});
+
 it("still counts what is below when the last page is loaded", () => {
   const shown = onScreen(minutes(20, 29), { hasNewer: true, unseen: 2 });
   const last = withNewer(shown, listed(minutes(30, 33)), new Map());

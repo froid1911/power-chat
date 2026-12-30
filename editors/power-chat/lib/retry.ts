@@ -84,23 +84,27 @@ const inOrder = (a: ChatMessage, b: ChatMessage) =>
  * brought up to date with the channel's latest page. With a gap between the
  * two, only the latest page; older ones load on scrolling, as always. One that
  * came live after the break is in both and closes no gap: the page has to
- * begin with a message that was there. What didn't change stays the same
- * object, so that it isn't drawn again.
+ * begin with a message that was there. After two breaks also that one may have
+ * come live, between them: then the channel grew by more than the page brings.
+ * What didn't change stays the same object, so that it isn't drawn again.
  */
 export function catchUp(
   shown: ChatMessage[],
   latest: ChatMessage[],
+  /** How many more the channel has than were counted with those shown. */
+  grownBy = 0,
 ): { messages: ChatMessage[]; gap: boolean } {
   const unsent = shown.filter((m) => m.pending || m.failed);
   const sent = shown.filter((m) => !m.pending && !m.failed);
   const known = new Set(sent.map((m) => m.id));
   const [first] = latest;
+  const fresh = latest.filter((m) => !known.has(m.id)).length;
   const gap =
     sent.length > 0 &&
     latest.length > 0 &&
-    !known.has(first.id) &&
-    (sent.some((m) => inOrder(m, first) < 0) ||
-      !latest.some((m) => known.has(m.id)));
+    (sent.some((m) => inOrder(m, first) < 0)
+      ? !known.has(first.id) || grownBy > fresh
+      : fresh === latest.length);
   const byId = new Map((gap ? [] : sent).map((m) => [m.id, m]));
   for (const message of latest) {
     const known = byId.get(message.id);
