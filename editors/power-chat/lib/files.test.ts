@@ -17,6 +17,9 @@ describe("files in the app", () => {
     expect(formatBytes(1536)).toBe("1.5 KB");
     expect(formatBytes(8 * 1024 * 1024)).toBe("8.0 MB");
     expect(formatBytes(300 * 1024 * 1024)).toBe("300 MB");
+    expect(formatBytes(1023 * 1024)).toBe("1023 KB");
+    expect(formatBytes(1024 * 1024 - 1)).toBe("1.0 MB");
+    expect(formatBytes(1024 ** 3 - 1)).toBe("1.0 GB");
   });
 
   it("shows a message as a GIF only when it is one Giphy link", () => {
