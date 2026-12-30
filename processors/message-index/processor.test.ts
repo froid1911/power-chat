@@ -742,6 +742,36 @@ describe("documents that aren't the archive's", () => {
     expect(await latest(store)).toEqual([]);
   });
 
+  it("don't keep the archive's messages out by coming first", async () => {
+    const { processor, store } = await createProcessor();
+    const theirs = bucket(
+      post("m1", "theirs"),
+      actions.addReaction({ messageId: "m1", emoji: "🔥", userId: "eve" }),
+    );
+    theirs.header.id = "bucket-2";
+    const mine = bucket(
+      post("m1", "mine"),
+      actions.addReaction({ messageId: "m1", emoji: "👍", userId: "bob" }),
+      post("m2"),
+    );
+    for (const document of [theirs, mine, theirs, mine]) {
+      await processor.onOperations(operationsWithContext(document));
+    }
+    const messages = store.selectFrom("messages").orderBy("message_id");
+    expect(
+      await messages.select(["document_id", "server_id", "content"]).execute(),
+    ).toEqual(
+      ["mine", "hello m2"].map((content) => ({
+        document_id: "bucket-1",
+        server_id: "server-1",
+        content,
+      })),
+    );
+    expect(
+      await store.selectFrom("reactions").select("user_id").execute(),
+    ).toEqual([{ user_id: "bob" }]);
+  });
+
   it("show once the archive has them, should that come later", async () => {
     const { processor, store, archived } = await createProcessor();
     archived.clear();

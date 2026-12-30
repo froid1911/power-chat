@@ -743,11 +743,16 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
     if (this.pendingPosts.length === 0) return;
     const rows = this.pendingPosts;
     this.pendingPosts = [];
-    await this.relationalDb
-      .insertInto("messages")
-      .values(rows)
-      .onConflict((oc) => oc.column("message_id").doNothing())
-      .execute();
+    const insert = () =>
+      this.relationalDb
+        .insertInto("messages")
+        .values(rows)
+        .onConflict((oc) => oc.column("message_id").doNothing())
+        .returning("message_id")
+        .execute();
+    const added = await insert();
+    if (added.length < rows.length && (await this.dropCopies(rows)))
+      await insert();
     const buckets = [...new Set(rows.map((row) => row.document_id))];
     for (const documentId of buckets) {
       const { count } = await this.relationalDb
@@ -761,6 +766,30 @@ export class MessageIndex extends RelationalDbProcessor<DB> {
         .where("document_id", "=", documentId)
         .execute();
     }
+  }
+
+  /** Makes room for the archive's messages where a hidden one has their id. */
+  private async dropCopies(rows: MessageRow[]): Promise<boolean> {
+    const ids = rows
+      .filter((row) => !row.server_id.startsWith(UNTRUSTED))
+      .map((row) => row.message_id);
+    if (ids.length === 0) return false;
+    const copies = await this.relationalDb
+      .selectFrom("messages")
+      .select(["message_id", "document_id"])
+      .where("message_id", "in", ids)
+      .where("server_id", "like", `${UNTRUSTED}%`)
+      .execute();
+    for (const copy of copies) {
+      for (const table of ["reactions", "messages"] as const) {
+        await this.relationalDb
+          .deleteFrom(table)
+          .where("message_id", "=", copy.message_id)
+          .where("document_id", "=", copy.document_id)
+          .execute();
+      }
+    }
+    return copies.length > 0;
   }
 
   /** Deletes the chat servers that only a deleted drive held, with their history. */
