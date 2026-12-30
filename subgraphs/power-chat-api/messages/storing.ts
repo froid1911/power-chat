@@ -121,10 +121,6 @@ export class MessageStore {
     if (before?.message?.authorId === authorId) {
       return { message: before.message, posted: false };
     }
-    const createdAt = this.timeAfterLast(
-      channelKey(serverId, channelId),
-      given.createdAt,
-    );
     for (let attempt = 0; attempt < 3; attempt++) {
       const again = attempt === 0 ? before?.room : undefined;
       const slot =
@@ -143,6 +139,11 @@ export class MessageStore {
           throw error;
         }
       }
+      // Only now: finding the room may take longer for one than for the next.
+      const createdAt = this.timeAfterLast(
+        channelKey(serverId, channelId),
+        given.createdAt,
+      );
       let outcome: Outcome | undefined;
       try {
         const handle = await clients.write.execute(slot.bucketId, "main", [

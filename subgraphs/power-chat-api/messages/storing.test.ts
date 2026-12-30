@@ -68,17 +68,14 @@ describe("a text that is too long, or none", () => {
 });
 
 describe("the time of a message", () => {
-  const store = () => {
+  const store = (room = (_: string) => Promise.resolve()) => {
     const messages = new MessageStore({
       tables: { catchingUp: { stored: () => undefined } as never },
       buckets: {
-        reserveSlot: () =>
-          Promise.resolve({
-            bucketId: "b",
-            sequence: 0,
-            count: 1,
-            capacity: 9,
-          }),
+        reserveSlot: async (_clients, _serverId, channelId) => {
+          await room(channelId);
+          return { bucketId: "b", sequence: 0, count: 1, capacity: 9 };
+        },
       },
     });
     const job = { result: { outcome: { kind: "applied" } } };
@@ -112,6 +109,16 @@ describe("the time of a message", () => {
       "2026-12-27T10:00:00.002Z",
     );
     expect(await post("4", "b", at)).toBe(at);
+  });
+
+  it("is after one that found room sooner", async () => {
+    let found = () => undefined as void;
+    const waits = [new Promise<void>((resolve) => (found = resolve))];
+    const post = store(() => waits.pop() ?? Promise.resolve());
+    const slow = post("1", "a", at);
+    expect(await post("2", "a", at)).toBe(at);
+    found();
+    expect(await slow).toBe("2026-12-27T10:00:00.001Z");
   });
 });
 
