@@ -159,6 +159,8 @@ export function createBackground(
       let given: number | undefined;
       let busy = 0;
       let waits: number[] = [];
+      // It may give again before a picture was seen here: a pause isn't slow.
+      track.addEventListener("mute", () => (since = undefined), { signal });
       const stream = new TransformStream<VideoFrame, VideoFrame>({
         transform(frame, controller) {
           if (signal.aborted || (choice === "none" && requested !== "none")) {

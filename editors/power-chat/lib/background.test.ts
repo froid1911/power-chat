@@ -52,7 +52,11 @@ let written: unknown[];
 let now: number;
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 const opts = {
-  track: { enabled: true, getSettings: () => ({ width: 640, height: 360 }) },
+  track: {
+    enabled: true,
+    getSettings: () => ({ width: 640, height: 360 }),
+    addEventListener: () => undefined,
+  },
 } as unknown as VideoProcessorOptions;
 /** A camera whose browser says how many pictures it gave. */
 const counting = (given: () => number) => ({
@@ -270,6 +274,34 @@ it("leaves a slow camera on whose pictures come unevenly", async () => {
   expect(broken).not.toHaveBeenCalled();
   expect(mock.segment).toHaveBeenCalledTimes(300);
   expect(written.at(-1)).toMatchObject({ canvas: { width: 640, height: 360 } });
+  await processor.destroy();
+});
+it("doesn't take a pause of the camera for a slow device", async () => {
+  const broken = vi.fn(),
+    processor = createBackground("blur-light", broken);
+  let given = 0;
+  const track = Object.assign(new EventTarget(), {
+    ...{ enabled: true, muted: false, getSettings: opts.track.getSettings },
+    stats: {
+      get deliveredFrames() {
+        return given;
+      },
+    },
+  });
+  await processor.init({ ...opts, track } as unknown as VideoProcessorOptions);
+  // It takes 20 of the 30 a second, most of them a little late.
+  for (let pause = 0; pause < 4; pause++) {
+    for (let i = 0; i < 60; i++) {
+      given += 1.5;
+      push(640, 360, now - (i % 3 ? 20 : 0));
+      await flush();
+      now += 50;
+    }
+    track.dispatchEvent(new Event("mute"));
+    now += 10_000;
+  }
+  expect(broken).not.toHaveBeenCalled();
+  expect(mock.segment).toHaveBeenCalledTimes(240);
   await processor.destroy();
 });
 it.each([
