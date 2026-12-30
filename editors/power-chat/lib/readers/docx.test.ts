@@ -306,7 +306,7 @@ describe("paragraph and run styles", () => {
     expect(notBold.style.color).toBe("FF0000");
     expect(styled.style.bold).toBe(true);
     expect(styled.style.underline).toBe(true);
-    expect(styled.style.strike).toBe(false);
+    expect(styled.style.strike).toBe(true);
     expect(styled.style.background).toBe("FFFF00");
     expect(styled.style.caps).toBe("all");
     expect(textInlines(second)[0]?.style.italic).toBe(true);
@@ -365,6 +365,26 @@ describe("paragraph and run styles", () => {
         (each) => each.text === "Hidden",
       ),
     ).toBe(false);
+  });
+
+  it("keeps text struck out when only the double line is off", async () => {
+    const layout = await layoutOf({
+      body: para(
+        run("Old", '<w:strike/><w:dstrike w:val="0"/>') +
+          run("Kept", '<w:strike w:val="0"/><w:dstrike w:val="0"/>') +
+          run("Twice", '<w:dstrike/><w:strike w:val="0"/>'),
+      ),
+    });
+    expect(
+      textInlines(firstParagraph(layout)).map(({ text, style }) => [
+        text,
+        style.strike,
+      ]),
+    ).toEqual([
+      ["Old", true],
+      ["Kept", false],
+      ["Twice", true],
+    ]);
   });
 
   it("shows a highlight over the shading of the same text", async () => {

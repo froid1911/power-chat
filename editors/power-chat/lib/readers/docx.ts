@@ -269,6 +269,7 @@ type RunProps = {
   italic: boolean;
   underline: boolean;
   strike: boolean;
+  doubleStrike: boolean;
   position: "baseline" | "super" | "sub";
   sizePt: number | null;
   color: string | null;
@@ -286,6 +287,7 @@ function defaultRunProps(): RunProps {
     italic: false,
     underline: false,
     strike: false,
+    doubleStrike: false,
     position: "baseline",
     sizePt: null,
     color: null,
@@ -313,8 +315,10 @@ function applyRPr(props: RunProps, rPr: XmlElement): void {
         props.underline = value?.trim().toLowerCase() !== "none";
         break;
       case "strike":
-      case "dstrike":
         props.strike = toggleOn(child);
+        break;
+      case "dstrike":
+        props.doubleStrike = toggleOn(child);
         break;
       case "vertAlign": {
         const align = value?.trim().toLowerCase();
@@ -365,7 +369,7 @@ function runStyle(props: RunProps, prompt: boolean): DocxRunStyle {
     bold: props.bold,
     italic: props.italic,
     underline: props.underline,
-    strike: props.strike,
+    strike: props.strike || props.doubleStrike,
     position: props.position,
     sizePt: props.sizePt,
     color: props.color,
