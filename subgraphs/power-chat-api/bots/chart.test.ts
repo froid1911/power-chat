@@ -175,6 +175,37 @@ describe("what a chart is made of", () => {
     ).toBe("COLUMNS");
   });
 
+  it("tells names that have a number from days", () => {
+    const kindOf = (...labels: string[]) =>
+      made(
+        "COLUMNS",
+        labels,
+        labels.map(() => 1),
+      ).kind;
+    expect(kindOf("Windows 11", "macOS 14", "Ubuntu 24.04", "Android 15")).toBe(
+      "BARS",
+    );
+    for (const inOrder of [
+      ["Mon 5", "Tue 6", "Wed 7", "Thu 8", "Fri 9", "Sat 10", "Sun 11"],
+      ["Wed 28", "Thu 29", "Fri 30", "Mon 2", "Tue 3", "Wed 4"],
+      ["janv. 2026", "févr. 2026", "mars 2026", "avril 2026", "mai 2026"],
+      ["28 novembre", "5 décembre", "12 décembre", "19 décembre"],
+      ["2026-01-05", "2026-01-12", "2026-01-19", "2026-01-26"],
+      ["under 18 years", "18–24", "25–34", "35–44", "45–54", "55–64"],
+      ["Q1 2025/2026", "Q2 2025/2026", "Q3 2025/2026", "Q4 2025/2026"],
+    ]) {
+      expect(kindOf(...inOrder), inOrder[0]).toBe("COLUMNS");
+    }
+    // And where names have room, none is left out.
+    const html = drawn(
+      "COLUMNS",
+      ["Win 11", "iOS 17", "Linux 63", "Edge 40"],
+      [123_456, 234_567, 345_678, 456_789],
+      { unit: "km" },
+    );
+    expect(html.match(/<u>/g)).toHaveLength(4);
+  });
+
   it("refuses with words that help", () => {
     const refused = (...of: Parameters<typeof given>) => {
       try {
