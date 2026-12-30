@@ -42,6 +42,10 @@ export function askMenu(): void {
     document.addEventListener(end, () => window.clearTimeout(press), {
       passive: true,
     });
+  // A touch that the browser took over never says that it ended.
+  document.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse") held = false;
+  });
   document.addEventListener(
     "touchend",
     (e) => {
