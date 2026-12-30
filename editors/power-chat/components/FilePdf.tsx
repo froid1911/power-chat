@@ -176,24 +176,26 @@ const Page = memo(function Page({
     if (!near || !holder) return;
     let gone = false;
     let stop: (() => void) | undefined;
+    let canvas: HTMLCanvasElement | undefined;
     void (async () => {
       const page = await document.getPage(number);
       if (gone) return;
       const wanted = scale * zoom * Math.min(3, window.devicePixelRatio);
       const most = Math.sqrt(MOST_PIXELS / (size.width * size.height));
       const viewport = page.getViewport({ scale: Math.min(wanted, most) });
-      const canvas = window.document.createElement("canvas");
+      canvas = window.document.createElement("canvas");
       canvas.width = Math.max(1, Math.floor(viewport.width));
       canvas.height = Math.max(1, Math.floor(viewport.height));
       const drawing = draw(page, { canvas, viewport }, onTooMuch);
       stop = () => drawing.cancel();
       await drawing.promise;
-      if (gone) return;
+      if (gone) return free(canvas);
       const [before] = holder.children;
       holder.replaceChildren(canvas);
       free(before);
       setFailed(false);
     })().catch((e: Error) => {
+      free(canvas);
       if (gone) return;
       console.error("[power-chat] A page of a PDF:", e);
       setFailed(true);

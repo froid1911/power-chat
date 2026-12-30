@@ -88,3 +88,62 @@ it("shows the others where one page can't be read", async () => {
   ]);
   expect(onFail).not.toHaveBeenCalled();
 });
+
+/** One page near the screen, and how its drawing ends. */
+async function page(drawing: () => Promise<void>, cancel = () => {}) {
+  lib.draw.mockImplementation(() => ({ promise: drawing(), cancel }));
+  const library = {
+    TextLayer: class {
+      render = () => Promise.resolve();
+      cancel = () => undefined;
+    },
+  };
+  const document = { getPage: () => Promise.resolve(pageOf(SHEET)) };
+  lib.openPdf.mockReturnValue({
+    pdf: Promise.resolve({
+      document: { ...document, numPages: 1 },
+      library,
+    } as unknown as Pdf),
+    close: () => undefined,
+  });
+  const view = draw(PdfView, {
+    ...{ bytes: new Blob(), zoom: 1, area: { current: null } },
+    onFail: () => undefined,
+  });
+  await settled();
+  const { type, props } = view.find((each) => nameOf(each) === "Page")!;
+  const one = draw(type, props, () => {
+    const holder = {
+      children: [] as unknown[],
+      replaceChildren: (...all: unknown[]) => (holder.children = all),
+    };
+    return holder;
+  });
+  await settled();
+  return one;
+}
+const sizes = () => made.map(({ width, height }) => [width, height]);
+
+it("keeps the picture of a page that is drawn", async () => {
+  await page(() => Promise.resolve());
+  expect(sizes()).toEqual([[600, 800]]);
+});
+
+it("lets go of a picture whose drawing fails", async () => {
+  const one = await page(() => Promise.reject(new Error("Bad font")));
+  expect(sizes()).toEqual([[0, 0]]);
+  expect(one.find(({ type }) => type === "p")).toBeDefined();
+});
+
+it("lets go of a picture whose drawing is cancelled", async () => {
+  let stop: (e: Error) => void = () => undefined;
+  const drawing = new Promise<void>((_, no) => (stop = no));
+  const one = await page(
+    () => drawing,
+    () => stop(new Error("Cancelled")),
+  );
+  expect(sizes()).toEqual([[600, 800]]);
+  one.end();
+  await settled();
+  expect(sizes()).toEqual([[0, 0]]);
+});
