@@ -376,6 +376,31 @@ describe("signing out", () => {
     expect(s.device.get(s.api, "s1")?.hideText).toBe(true);
   });
 
+  it("goes on with what was chosen before they were back", async () => {
+    const on = { ...target, publicKey: KEY };
+    await s.device.turnOn(s.api, { ...on, hideText: true });
+    await s.device.signedOut();
+    expect(s.device.hidesText(s.api, "s1")).toBe(true);
+    s.device.hide(s.api, "s1", false);
+    let answer = (_ok: boolean) => {};
+    s.api.pushSubscribe.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const renewal = s.device.renew(s.api, target);
+    await vi.waitFor(() =>
+      expect(s.api.pushSubscribe).toHaveBeenCalledTimes(2),
+    );
+    s.device.hide(s.api, "s1", true);
+    answer(true);
+    await renewal;
+    expect(s.api.pushSubscribe).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hideText: true }),
+    );
+    expect(s.device.get(s.api, "s1")?.hideText).toBe(true);
+  });
+
   it("ends them when another wallet signs in", async () => {
     await s.device.turnOn(s.api, {
       ...target,
@@ -431,6 +456,18 @@ describe("an open page", () => {
     await expect(on()).rejects.toThrow();
     await s.device.keepOnly("0xother");
     expect(s.device.here(s.api, "s1")).toBe("off");
+  });
+
+  it("goes by what was chosen while the browser allowed none", async () => {
+    s.browser.subscribe.mockRejectedValueOnce(new Error("push service error"));
+    const on = { ...target, publicKey: KEY, hideText: false };
+    await expect(s.device.turnOn(s.api, on)).rejects.toThrow();
+    s.browser.allows.mockReturnValue(false);
+    s.device.hide(s.api, "s1", true);
+    s.device.hide(s.api, "s2", true);
+    s.browser.allows.mockReturnValue(true);
+    expect(s.device.fromPage(s.api, "s1", ME)).toEqual({ hideText: true });
+    expect(s.device.here(s.api, "s2")).toBe("off");
   });
 
   it("may not after they refused", async () => {

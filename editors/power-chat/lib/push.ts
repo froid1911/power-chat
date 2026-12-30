@@ -216,8 +216,9 @@ export function createPushDevice(deps: {
       await browser.unsubscribe(entry.publicKey);
     }
     // Changed here meanwhile: the server may have got this after the change.
-    const held = get(api, target.serverId);
-    if (held && held.hideText !== hideText) await renew(api, target);
+    const held = read()[key];
+    if (!held || (held.signedOut && !entry.signedOut)) return;
+    if (held.hideText !== hideText) await renew(api, target);
   };
 
   return {
@@ -235,13 +236,30 @@ export function createPushDevice(deps: {
 
     /**
      * Whether what they have on here hides who wrote and what, also where it
-     * comes from an open page only. Undefined where nothing is on.
+     * comes from an open page only, or is paused. Undefined where nothing is.
      */
     hidesText: (
       api: Pick<PushApi, "graphqlBase">,
       serverId: string,
     ): boolean | undefined =>
-      (get(api, serverId) ?? readOpen()[keyOf(api, serverId)])?.hideText,
+      (read()[keyOf(api, serverId)] ?? readOpen()[keyOf(api, serverId)])
+        ?.hideText,
+
+    /**
+     * Keeps that choice where nothing comes right now, such as while the
+     * browser allows none. The server is told with the next renewal.
+     */
+    hide(
+      api: Pick<PushApi, "graphqlBase">,
+      serverId: string,
+      hideText: boolean,
+    ): void {
+      const key = keyOf(api, serverId);
+      const entry = read()[key];
+      const open = readOpen()[key];
+      if (entry) change(key, { ...entry, hideText });
+      if (open) changeOpen(key, { ...open, hideText });
+    },
 
     turnOn,
 

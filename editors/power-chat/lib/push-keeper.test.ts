@@ -114,3 +114,18 @@ it("says what is wrong when the browser has no address, and only then", async ()
   stop();
   expect(keeper.problem(api, target)).toBeNull();
 });
+
+it("saves it once more when the browser allows them again", async () => {
+  const { device, keeper } = setUp();
+  const stop = keeper.watch(api, target);
+  keeper.seen(api, target, "on");
+  await vi.advanceTimersByTimeAsync(HOUR);
+  expect(device.renew).toHaveBeenCalledTimes(1);
+  keeper.seen(api, target, "not-allowed");
+  // The chat and its badge both see it.
+  keeper.seen(api, target, "on");
+  keeper.seen(api, target, "on");
+  await vi.advanceTimersByTimeAsync(HOUR);
+  expect(device.renew).toHaveBeenCalledTimes(2);
+  stop();
+});

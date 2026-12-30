@@ -111,6 +111,10 @@ export function usePushRenewal(
     return pushKeeper.watch(api, { serverId, address, drivePath });
   }, [api, serverId, address, drivePath]);
   const { here } = usePushHere(api, serverId, address);
+  useEffect(() => {
+    if (!api || !serverId || !address) return;
+    pushKeeper.seen(api, { serverId, address }, here);
+  }, [api, serverId, address, here]);
   const driveId = drive?.id;
   const icon = drive?.icon;
   useEffect(() => {

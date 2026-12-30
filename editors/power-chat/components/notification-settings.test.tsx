@@ -258,3 +258,24 @@ it.each([null, "push service error"])(
     if (!failure) expect(stored()).toBe(true);
   },
 );
+
+it("keeps what is chosen while the browser allows none", async () => {
+  allows.mockReturnValue(false);
+  hiding().onChange?.(true);
+  expect(hiding().checked).toBe(true);
+  expect(stored()).toBe(true);
+  // The browser's question was closed, and is answered the second time.
+  subscribe.mockRejectedValueOnce(
+    new Error("Permission to show notifications wasn't given."),
+  );
+  onDevice().onChange?.(true);
+  await settle();
+  expect(hiding().checked).toBe(true);
+  allows.mockReturnValue(true);
+  allows.mockReturnValueOnce(false);
+  onDevice().onChange?.(true);
+  await settle();
+  expect(pushSubscribe).toHaveBeenCalledTimes(2);
+  expect(pushSubscribe.mock.lastCall?.[0].hideText).toBe(true);
+  expect(stored()).toBe(true);
+});

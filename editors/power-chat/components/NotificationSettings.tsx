@@ -208,6 +208,7 @@ export function NotificationSettings({
               setHideText(hide);
               wanted.current = hide;
               if (isOn || isOpenOnly) turnOn(hide);
+              else pushDevice.hide(api, serverId, hide);
             }}
           />
         </div>

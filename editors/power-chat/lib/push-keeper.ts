@@ -4,7 +4,7 @@
  * sign-in that ran out pauses them. So what is on here is saved again at every
  * start, soon again if that fails, and twice a day.
  */
-import type { PushApi, PushDevice, PushTarget } from "./push.js";
+import type { PushApi, PushDevice, PushHere, PushTarget } from "./push.js";
 
 const AGAIN_MS = [15_000, 60_000, 5 * 60_000, 30 * 60_000];
 const RENEW_EVERY_MS = 12 * 60 * 60_000;
@@ -19,6 +19,8 @@ type Kept = {
   timer?: ReturnType<typeof setTimeout>;
   /** How often it was saved: only the last time sets the next. */
   runs: number;
+  /** The browser allowed none when last looked: nothing could be saved. */
+  isHeldBack?: boolean;
 };
 
 export function createPushKeeper(
@@ -53,6 +55,16 @@ export function createPushKeeper(
     if (run !== it.runs) return;
     if (it.watchers > 0) it.timer = setTimeout(() => void renew(it), pause);
     changed();
+  };
+
+  const saveAgain = (
+    api: Pick<PushApi, "graphqlBase">,
+    target: Pick<PushTarget, "serverId" | "address">,
+  ): void => {
+    const it = kept.get(keyOf(api, target));
+    if (!it) return;
+    it.failures = 0;
+    void renew(it);
   };
 
   return {
@@ -91,14 +103,23 @@ export function createPushKeeper(
      * A change here failed, but may have reached the server, which then sends
      * otherwise than is shown here: it is told again what holds.
      */
-    saveAgain(
+    saveAgain,
+
+    /**
+     * How they are here now. Once the browser allows them again they are
+     * saved at once: it may have dropped its address, and what was chosen
+     * meanwhile is only known here.
+     */
+    seen(
       api: Pick<PushApi, "graphqlBase">,
       target: Pick<PushTarget, "serverId" | "address">,
+      here: PushHere,
     ): void {
       const it = kept.get(keyOf(api, target));
       if (!it) return;
-      it.failures = 0;
-      void renew(it);
+      const isBack = it.isHeldBack && here === "on";
+      it.isHeldBack = here === "not-allowed";
+      if (isBack) saveAgain(api, target);
     },
 
     /** Someone turned them on or off here. */
