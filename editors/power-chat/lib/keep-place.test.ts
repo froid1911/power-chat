@@ -4,6 +4,7 @@ import {
   inSight,
   restoreRow,
   followsEnd,
+  showsEnd,
   watchSizes,
 } from "./keep-place.js";
 
@@ -53,6 +54,14 @@ describe("following the newest message", () => {
     expect(followsEnd({ fromEnd: 370, top: 1200 }, away)).toBe(false);
     expect(followsEnd({ fromEnd: 0, top: 1570 }, away)).toBe(true);
   });
+});
+
+it("sees the end of a list that fits, which nobody can scroll", () => {
+  const box = { clientHeight: 600, scrollTop: 0 };
+  expect(showsEnd({ ...box, scrollHeight: 600 })).toBe(true);
+  // The next message is partly below, until someone goes there.
+  expect(showsEnd({ ...box, scrollHeight: 640 })).toBe(false);
+  expect(showsEnd({ ...box, scrollHeight: 640, scrollTop: 39.5 })).toBe(true);
 });
 
 it("anchors the row under the chevron while history grows above it", () => {

@@ -29,6 +29,14 @@ export function followsEnd(
   return before.followed && now.top >= before.top;
 }
 
+/**
+ * Whether the very end of a list is in sight. Where the whole list fits, no
+ * scroll event ever says so.
+ */
+export const showsEnd = (
+  list: Pick<HTMLElement, "scrollHeight" | "scrollTop" | "clientHeight">,
+): boolean => list.scrollHeight - list.scrollTop - list.clientHeight <= 1;
+
 export function restoreRow(
   list: HTMLElement,
   row: HTMLElement,

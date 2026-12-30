@@ -31,6 +31,7 @@ import {
   cardAnchor,
   inSight,
   restoreRow,
+  showsEnd,
 } from "../lib/keep-place.js";
 import { emptyOnceGone } from "../lib/let-go.js";
 import { linkTo } from "../lib/links.js";
@@ -319,18 +320,15 @@ export function ChatView({
     }
     const a = anchor.current;
     const target = a && document.getElementById(a.id);
-    if (!target) return;
-    restoreRow(el, target, a.card ? inSight(el, target, a.offset) : a.offset);
+    if (target)
+      restoreRow(el, target, a.card ? inSight(el, target, a.offset) : a.offset);
+    if (view.hasNewer || !showsEnd(el)) return;
     // Folding the last card can bring the end back without a scroll event.
-    if (
-      a.card &&
-      !view.hasNewer &&
-      el.scrollHeight - el.scrollTop - el.clientHeight <= 1
-    ) {
+    if (target && a.card) {
       stick.current = true;
       followedTo.current = el.scrollTop;
-      atEnd();
     }
+    atEnd();
   }, [atEnd, view.hasNewer]);
 
   useLayoutEffect(() => {
@@ -339,6 +337,7 @@ export function ChatView({
       if (target) {
         target.scrollIntoView({ block: "center" });
         captureAnchor();
+        if (scrollRef.current && showsEnd(scrollRef.current)) atEnd();
         const timer = setTimeout(clearHighlight, 1800);
         return () => clearTimeout(timer);
       }
@@ -352,6 +351,7 @@ export function ChatView({
   }, [
     view.messages,
     highlightId,
+    atEnd,
     keepPlace,
     captureAnchor,
     clearHighlight,
