@@ -10,6 +10,7 @@ import {
   vaultNote,
   vaultNotice,
 } from "../lib/recordings.js";
+import { useCopied } from "../lib/use-copied.js";
 import { voice } from "../lib/voice.js";
 import { DriveLink } from "./DriveLink.js";
 import { PlayIcon } from "./icons.js";
@@ -213,7 +214,7 @@ function usePlayer(recordingId: string, onError: (message: string) => void) {
   return { playing, play };
 }
 
-function Transcript({
+export function Transcript({
   recording,
   members,
   onError,
@@ -226,7 +227,7 @@ function Transcript({
   const nameOf = useNames();
   const [lines, setLines] = useState<MeetingLine[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const { says, copy } = useCopied(asText(lines ?? []));
   const { playing, play } = usePlayer(recording.id, onError);
   useEffect(() => {
     let live = true;
@@ -255,16 +256,8 @@ function Transcript({
             ? `Click a line to hear it, until ${new Date(recording.audioUntil).toLocaleDateString()}.`
             : "The sound of this meeting has been deleted."}
         </p>
-        <GhostButton
-          className="shrink-0"
-          onClick={() =>
-            void navigator.clipboard.writeText(asText(lines)).then(
-              () => setCopied(true),
-              () => onError("The text couldn't be copied."),
-            )
-          }
-        >
-          {copied ? "Copied" : "Copy text"}
+        <GhostButton className="shrink-0" onClick={() => void copy()}>
+          {says || "Copy text"}
         </GhostButton>
       </div>
       <ol className="flex flex-col gap-4">
