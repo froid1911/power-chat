@@ -666,6 +666,23 @@ describe("words that mean only themselves", () => {
     expect(plainText(wordsInLines(text))).toBe(text);
   });
 
+  it("add nothing to a path of Windows", () => {
+    for (const text of [
+      "Fix C:\\my_files path",
+      "(C:\\PROGRA~1\\__a__\\*.txt)",
+      "*see* \\\\build-1\\my_share\\a_b and c_d",
+    ]) {
+      same(text);
+      expect(plainText(wordsInLines(text))).toBe(text);
+    }
+    // Where its marks could mean something, they are escaped as ever.
+    expect(words("C:\\a](https://a.example)")).toBe(
+      "C:\\a\\](<https://a.example>)",
+    );
+    expect(words("C:\\a_b|c")).toBe("C:\\a\\_b\\|c");
+    expect(words("@ann.C:\\**b**")).toBe("@ann.C:\\\\*\\*b\\*\\*");
+  });
+
   it("keep links as links without a preview", () => {
     expect(wordsInLines("see https://a.example/x_y_z.")).toBe(
       "see <https://a.example/x_y_z>.",
@@ -686,6 +703,37 @@ describe("words that mean only themselves", () => {
       const shown = blocks.flatMap((b) => (b.is === "text" ? [b.text] : []));
       expect(shown.flatMap((s) => piecesOf(s))).toEqual([text]);
     }
+  });
+
+  it("hold for any mix of marks and paths", () => {
+    const signs = "*_~-1.a\\";
+    let seed = 7;
+    const next = () => (seed = (seed * 16807) % 2147483647);
+    const some = (from: string) =>
+      Array.from(
+        { length: 1 + (next() % 8) },
+        () => from[next() % from.length],
+      ).join("");
+    for (let i = 0; i < 3000; i++) {
+      const text = Array.from({ length: 1 + (next() % 5) }, () =>
+        next() % 2 ? `C:\\${some(signs)}` : some("*_~`[]()<>|#-1.a"),
+      ).join(" ");
+      const blocks = blocksOf(wordsInLines(text));
+      expect([text, blocks.map((b) => b.is)]).toEqual([text, ["text"]]);
+      const shown = blocks.flatMap((b) => (b.is === "text" ? [b.text] : []));
+      expect(shown.flatMap((s) => piecesOf(s))).toEqual([text]);
+    }
+  });
+
+  it("keep a path whole in Slack's styles too", async () => {
+    const elements = [
+      { type: "text", text: "Wrote " },
+      { type: "text", text: "C:\\my_files", style: { bold: true } },
+    ];
+    const section = { type: "rich_text_section", elements };
+    expect(
+      await textOf({ blocks: [{ type: "rich_text", elements: [section] }] }),
+    ).toBe("Wrote **C:\\my_files**");
   });
 });
 

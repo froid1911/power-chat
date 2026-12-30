@@ -66,6 +66,13 @@ it("takes the card with either fallback or alone, keeping the reply format", asy
   expect(webhookCardIn(tampered)).toBeNull();
   expect(webhookCardIn("Hi\n```power-chat-card\n{\n```")).toBeNull();
 });
+it("reads a card with a path in its line in every version", async () => {
+  const { text } = await read({ card: { line: ["Fix C:\\my_files"] } });
+  // As it was always written: another line would show as code there.
+  expect(text.split("\n")[0]).toBe("Fix C:\\my\\_files");
+  expect(webhookCardIn(text)?.line).toEqual(["Fix C:\\my_files"]);
+  expect(plainText(text)).toBe("Fix C:\\my_files");
+});
 it("only keeps known fields, short values and safe destinations", async () => {
   for (const url of [
     "javascript:alert(1)",

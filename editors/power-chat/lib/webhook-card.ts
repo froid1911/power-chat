@@ -4,7 +4,7 @@ import {
   bold,
   link,
   visible,
-  wordsInLines,
+  wordsInCard,
 } from "./webhook-words.js";
 
 const icons = [
@@ -117,7 +117,7 @@ export function checkedCard(value: unknown): Card | null {
 function cardLine(card: Card) {
   return card.line
     .map((p) => {
-      const label = wordsInLines(labelOf(p)).replaceAll("```", "%60%60%60");
+      const label = wordsInCard(labelOf(p)).replaceAll("```", "%60%60%60");
       if (typeof p === "string") return label;
       // A name, a title or a status notifies nobody; the words around may.
       const name = label.replace(/@(?=\S)/g, "@\u200b");

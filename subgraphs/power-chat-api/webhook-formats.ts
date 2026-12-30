@@ -240,8 +240,8 @@ function richWords(value: unknown, style: Fields, isStart: boolean): string {
       const inner = line.trim();
       if (!inner) return line;
       const isCode = style.code === true && !inner.includes("`");
-      // The x keeps "- " or "1. " in the middle of a line from being escaped.
-      const said = isCode ? `\`${inner}\`` : wordsInLines(`x${inner}`).slice(1);
+      // The ( keeps "- " or "1. " in the middle of a line from being escaped.
+      const said = isCode ? `\`${inner}\`` : wordsInLines(`(${inner}`).slice(1);
       const isMarked = marks.some(Boolean) && !/[*~]/.test(said);
       if (!isCode && !isMarked && (i > 0 || isStart)) return wordsInLines(line);
       const shown = isMarked

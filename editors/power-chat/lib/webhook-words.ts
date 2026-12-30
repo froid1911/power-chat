@@ -9,15 +9,25 @@ export const visible = (text: string) =>
 
 /** An address in someone's words: not the . or ) after it. */
 const ADDRESS = /(https?:\/\/[^\s<>]*[^\s<>.,;:!?'")\]])/;
+/**
+ * The same, or a path of Windows, which message-text.ts shows as it is
+ * written. Not one with marks that could end a link's name or a table's cell.
+ */
+const ADDRESS_OR_PATH = new RegExp(
+  String.raw`${ADDRESS.source.slice(0, -1)}|(?<![^\s("'])(?:[A-Za-z]:\\|\\\\[\w.$-]+\\)[^\s${"`"}[\]<>|]*(?!\S))`,
+);
 
 /**
  * Without a meaning in Markdown. An address stays a link that shows where it
  * leads, but without a preview: nobody here chose what that would show.
  */
-const unmarked = (text: string) =>
+const unmarked = (text: string, kept = ADDRESS_OR_PATH) =>
   text
-    .split(ADDRESS)
-    .map((part, i) => (i % 2 === 1 ? `<${part}>` : part.replace(MARKS, "\\$&")))
+    .split(kept)
+    .map((part, i) => {
+      if (i % 2 === 0) return part.replace(MARKS, "\\$&");
+      return part.startsWith("http") ? `<${part}>` : part;
+    })
     .join("");
 
 /** Words within a line, which mean only themselves. */
@@ -26,11 +36,17 @@ export function words(text: string): string {
 }
 
 /** The same for whole lines, where also a line's beginning has a meaning. */
-export function wordsInLines(text: string): string {
-  return unmarked(visible(text))
+export function wordsInLines(text: string, kept?: RegExp): string {
+  return unmarked(visible(text), kept)
     .replace(/^([ \t]*)(-(?=[ \t-])|#(?=[# \t]))/gm, "$1\\$2")
     .replace(/^([ \t]*\d{1,9})([.)])(?=[ \t])/gm, "$1\\$2");
 }
+
+/**
+ * The same for a card's line, with the marks in paths escaped too: a card
+ * counts only while its line is the one that every version makes of it.
+ */
+export const wordsInCard = (text: string) => wordsInLines(text, ADDRESS);
 
 /** An address that a browser may open, or null. */
 export function addressIn(value: unknown): string | null {
