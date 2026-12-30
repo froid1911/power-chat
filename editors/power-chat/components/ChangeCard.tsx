@@ -342,6 +342,7 @@ function Decide({ change, titleId }: { change: BotChange; titleId: string }) {
   const [busy, setBusy] = useState<"yes" | "no" | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const clicked = useRef(0);
+  const cancelled = useRef(-Infinity);
   const decide = async (yes: boolean) => {
     setBusy(yes ? "yes" : "no");
     setProblem(null);
@@ -372,6 +373,14 @@ function Decide({ change, titleId }: { change: BotChange; titleId: string }) {
     // Neither a double click nor a key that is held down is a second yes.
     if (since > DOUBLE_CLICK_MS) void decide(true);
   };
+  const no = () => {
+    const at = performance.now();
+    // "Cancel" turns into "Not now": the same goes for a second click on it.
+    if (!sure && at - cancelled.current > DOUBLE_CLICK_MS)
+      return void decide(false);
+    cancelled.current = at;
+    setSure(false);
+  };
   const waits = busy !== null;
   const look =
     "w-22 px-2! py-1.5! whitespace-nowrap aria-disabled:cursor-default aria-disabled:opacity-60 pointer-coarse:min-h-11";
@@ -394,11 +403,7 @@ function Decide({ change, titleId }: { change: BotChange; titleId: string }) {
           className={look}
           aria-disabled={waits}
           aria-describedby={titleId}
-          onClick={
-            waits
-              ? undefined
-              : () => (sure ? setSure(false) : void decide(false))
-          }
+          onClick={waits ? undefined : no}
         >
           {sure ? "Cancel" : "Not now"}
         </GhostButton>
