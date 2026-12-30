@@ -180,6 +180,14 @@ describe("its page", () => {
     expect(shown({ ai: null, standing: "NO_AI" })).toContain("Choose its AI");
     expect(shown({ channels: [] })).toContain("Add a channel");
   });
+  it("has the colour of a fault for one, also while something is missing", () => {
+    const fault = "border-[var(--pc-danger)]/50";
+    expect(shown({ channels: [] })).not.toContain(fault);
+    expect(shown({ standing: "KEY_REFUSED" })).toContain(fault);
+    const both = shown({ standing: "KEY_REFUSED", channels: [] });
+    expect(both).toContain("Look at the key");
+    expect(both).toContain(fault);
+  });
   it("offers other apps only where the Switchboard has them", () => {
     expect(shown({})).toMatch(/Reads and speaks.*Connected apps.*AI/);
     expect(shown({}, false)).not.toContain("Connected apps");

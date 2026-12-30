@@ -530,7 +530,7 @@ The tab **Connected apps** in a bot's settings has one line for each of them: wh
 
 An app can be connected while its drive is still empty: all kinds that it says it has are there to tick. Only somebody's tick lets a bot read a kind. What comes into the drive later, of a kind that isn't ticked, stays closed to it.
 
-In the API, `powerChatBotApps` tells of the connected ones, and its field `gone` whether the drive is no longer there, null when that couldn't be looked up. `powerChatBotAppChoice` tells what can be ticked in one app; `powerChatBotAppChoices` goes through all drives for it. Who may open what is asked anew for every request.
+In the API, `powerChatBotApps` tells of the connected ones, and its field `gone` whether the drive is no longer there, null when that couldn't be looked up. Its field `changesHidden` says that `changes` is left out, because the caller can't open the app. `powerChatBotAppChoice` tells what can be ticked in one app; `powerChatBotAppChoices` goes through all drives for it. Who may open what is asked anew for every request.
 
 The same rule holds as for channels, and it is checked at every look into an app and once more before posting:
 
@@ -664,7 +664,7 @@ A bot can think with the ChatGPT plan of whoever runs it, or with a model on the
 - **Jobs at set times** act for whoever set them up. So a bot with a ChatGPT plan only runs jobs of the person who runs it.
 - It draws no pictures, and "strict privacy" says nothing here: OpenAI's rules for the plan apply. A model that can't use tools only knows what is written around the question, and the list of models says so.
 
-**When it is off.** When the program ends, or after 40 seconds without a sign, the bot's card says that the computer is off, and which one. A question waits up to a minute, as the network may just have changed. Then the bot says whose computer is off and to ask again. A question whose answer had begun isn't sent a second time, so the plan isn't used twice for it. A task pauses instead, and goes on when the computer is back within a day. A job says in the settings why it didn't run, and isn't paused for it; one that comes only once says so in the chat.
+**When it is off.** When the program ends, or after 40 seconds without a sign, the bot's card says that the computer is off, and which one. A question waits up to a minute, as the network may just have changed. It also gets a minute while the program is on and its AI is still being chosen. Then the bot says whose computer is off and to ask again. A question whose answer had begun isn't sent a second time, so the plan isn't used twice for it. A task pauses instead, and goes on when the computer is back within a day. A job says in the settings why it didn't run, and isn't paused for it; one that comes only once says so in the chat.
 
 If the plan is used up, the sign-in has ended or the model is gone, the bot says that, and until when if ChatGPT tells.
 

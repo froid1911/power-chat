@@ -68,9 +68,13 @@ const read = ({
   children,
 }: XmlElement): Part<XmlElement> => ({
   id: attributes.id ?? null,
-  // A link leads to a part, and doesn't draw it.
   uses: Object.entries(attributes).flatMap(([key, value]) =>
-    name === "a" && /href$/i.test(key) ? [] : usedBy(key, value ?? ""),
+    // A link leads to a part, and doesn't draw it.
+    (name === "a" && /href$/i.test(key)) ||
+    // The XML reader gives the same one also as `href`.
+    (key === "xlink:href" && value === attributes.href)
+      ? []
+      : usedBy(key, value ?? ""),
   ),
   inside: children.filter((child) => typeof child !== "string"),
 });
@@ -94,7 +98,12 @@ export function drawingIn(link: string): string | null {
   if (!found) return null;
   const rest = link.slice(found[0].length);
   try {
-    if (!/;\s*base64\s*$/i.test(found[1])) return decodeURIComponent(rest);
+    if (!/;\s*base64\s*$/i.test(found[1]))
+      // Browsers take a % that begins no letter as it is. Some leave out line
+      // breaks first: where that would make it a letter, it isn't read.
+      return decodeURIComponent(
+        rest.replace(/%(?![\t\n\r]*[\da-f][\t\n\r]*[\da-f])/gi, "%25"),
+      );
     const bytes = Uint8Array.from(atob(rest.replace(/\s+/g, "")), (letter) =>
       letter.charCodeAt(0),
     );

@@ -1,7 +1,7 @@
 // Made by `bun scripts/build-computer.ts` from the folder "computer".
 // Change it there.
 export const STAMP =
-  "0589c30c1dceb964fcd09891e8316d832ddba65ff97011df838406af9e25a390";
+  "a6dfb34b176dff5e4057bfe173bb865685a0d495186cf3b66e2f17973e971034";
 
 /** The program for the owner's computer, as one file. */
 export const PROGRAM: string = `#!/usr/bin/env node
@@ -109,6 +109,8 @@ var CAN_GO = [
 var partNamed = (param) => CAN_GO.find((part) => param === part || /^[.[]/.test(param.slice(part.length)) && param.startsWith(part)) || null;
 var isInside = (url) => typeof url === "string" && /^data:/i.test(url);
 var isName = (name) => typeof name === "string" && /^[\\w.-]{1,128}$/.test(name);
+var calledAs = (name) => asText(name).replace(/[^\\w.-]/g, "_").slice(0, 128) || "unknown";
+var GROUP_FIRST = new RegExp(\`^\${TOOL_GROUP}/\`);
 function functionsIn(tools) {
   return asList(tools).flatMap((given) => {
     const tool = asObject(given) || {};
@@ -186,9 +188,10 @@ function responsesItem(given) {
     case "reasoning":
       return asText(item.encrypted_content) ? [pick(item, ["type", "id", "summary", "encrypted_content"])] : [];
     case "function_call":
-      return isName(item.name) && asText(item.call_id) ? [
+      return asText(item.call_id) ? [
         {
-          ...pick(item, ["type", "call_id", "name"]),
+          ...pick(item, ["type", "call_id"]),
+          name: calledAs(asText(item.name).replace(GROUP_FIRST, "")),
           arguments: asText(item.arguments),
           namespace: TOOL_GROUP
         }
@@ -266,13 +269,13 @@ function chatMessage(given) {
   const calls = asList(message.tool_calls).flatMap((one) => {
     const call = asObject(one) || {};
     const fn = asObject(call.function);
-    if (!fn || !isName(fn.name))
+    if (!fn)
       return [];
     return [
       {
         id: asText(call.id),
         type: "function",
-        function: { name: fn.name, arguments: asText(fn.arguments) }
+        function: { name: calledAs(fn.name), arguments: asText(fn.arguments) }
       }
     ];
   });
@@ -1214,13 +1217,14 @@ var listIn = (body, field) => body && Array.isArray(body[field]) ? asList(body[f
   const entry = asObject(one);
   return entry ? [entry] : [];
 }) : null;
+var modelsIn2 = (body) => body && body.object === "list" && body.data === null ? [] : listIn(body, "data");
 async function lookAt(typed) {
   const root = typed.replace(/(\\/api)?\\/v1$/, "");
   let address = \`\${root}/v1\`;
-  let list = listIn(await look(\`\${address}/models\`), "data");
+  let list = modelsIn2(await look(\`\${address}/models\`));
   if (!list) {
     address = \`\${root}/api/v1\`;
-    list = listIn(await look(\`\${address}/models\`), "data");
+    list = modelsIn2(await look(\`\${address}/models\`));
   }
   if (!list)
     return null;
@@ -1325,9 +1329,18 @@ function inStudio(listed, models) {
     ];
   });
 }
+async function lookAtBoth(address) {
+  const other = address.replace("//127.0.0.1", "//[::1]");
+  const both = await Promise.all([
+    lookAt(address),
+    other === address ? null : lookAt(other)
+  ]);
+  const withModels = both.find((one) => one && one.models.length > 0);
+  return withModels || both[0] || both[1];
+}
 async function findModels() {
   const ports = new Set([...await listeningPorts(), ...USUAL_PORTS]);
-  const found = await Promise.all([...ports].map((port) => lookAt(\`http://127.0.0.1:\${port}\`)));
+  const found = await Promise.all([...ports].map((port) => lookAtBoth(\`http://127.0.0.1:\${port}\`)));
   return found.flatMap((one) => one && one.models.length > 0 ? [one] : []).sort((a, b) => portOf(a.address) - portOf(b.address));
 }
 
@@ -1435,9 +1448,19 @@ async function chooseAi(store, login, terminal, bot) {
   const isOn = () => kept.chatgpt.chosen || kept.local.length > 0;
   say("I look for AI models on this computer...");
   const found = await findModels();
+  const off = new Set;
   for (const { address, title } of kept.local) {
-    if (!found.some((one) => localId(one.address) === localId(address))) {
-      found.push({ address, title, models: [] });
+    const place = found.findIndex((one) => localId(one.address) === localId(address));
+    if (place >= 0 && found[place].address === address)
+      continue;
+    const there = await lookAtBoth(address);
+    if (place < 0) {
+      const one = there || { address, title, models: [] };
+      if (!there)
+        off.add(one);
+      found.push(one);
+    } else if (there && there.models.length > 0) {
+      found[place] = there;
     }
   }
   const isKept = ({ address }) => kept.local.some((one) => localId(one.address) === localId(address));
@@ -1447,13 +1470,19 @@ async function chooseAi(store, login, terminal, bot) {
     say();
     const row = (at, title, about, isChosen) => say(\`  \${String(at).padStart(2)}  \${title.padEnd(20)} \${about}\${isChosen ? "  (chosen)" : ""}\`);
     row(1, "Your ChatGPT plan", "it answers only you", kept.chatgpt.chosen);
-    found.forEach((one, place) => row(place + 2, one.title, one.models.length > 0 ? modelNames(one.models) : "not running", isKept(one)));
+    found.forEach((one, place) => row(place + 2, one.title, off.has(one) ? "not running" : one.models.length > 0 ? modelNames(one.models) : "no model yet", isKept(one)));
     const other = found.length + 2;
     row(other, "Another model", "at an address on this computer", false);
     say();
     const typed = await terminal.ask(isOn() ? "Type a number, or several (1 2). Enter keeps what is chosen:" : "Type a number, or several (1 2):");
-    if (typed === "" && isOn())
+    if (typed === "" && isOn()) {
+      kept.local = kept.local.map((one) => {
+        const now = found.find(({ address }) => localId(address) === localId(one.address));
+        return now ? { address: now.address, title: now.title } : one;
+      });
+      store.save();
       return true;
+    }
     const numbers = [...new Set(typed.split(/[\\s,]+/).filter(Boolean))].map(Number);
     if (numbers.length === 0 || numbers.some((one) => !Number.isInteger(one) || one < 1 || one > other)) {
       say(\`Please type numbers from 1 to \${other}.\`);
@@ -1490,9 +1519,13 @@ async function modelTypedIn(terminal) {
     say("Only a model on this computer: 127.0.0.1 or localhost, with http.");
     return null;
   }
-  const found = await lookAt(address);
-  if (!found || found.models.length === 0) {
+  const found = await lookAtBoth(address);
+  if (!found) {
     say("No AI answers there. Is it running?");
+    return null;
+  }
+  if (found.models.length === 0) {
+    say(\`\${found.title} is there, but it has no model yet.\`);
     return null;
   }
   say(\`Found: \${found.title}, \${modelNames(found.models)}\`);
@@ -1579,6 +1612,7 @@ async function askPowerChat(address, path, body, asked = {}) {
       signal.removeEventListener("abort", end);
   }
 }
+var isOwnerOut = (error) => error instanceof Refused && error.code === "OWNER_OUT";
 var isUnlinked = (error) => error instanceof Refused && error.code === "NOT_LINKED";
 
 // computer/work.ts
@@ -1812,7 +1846,7 @@ function connect(link, say) {
   let ais = [];
   let isStopping = false;
   let failures = 0;
-  let isLost = false;
+  let trouble = "";
   let wasThere = false;
   let cut = () => {
     return;
@@ -1846,7 +1880,6 @@ function connect(link, say) {
     isStopping = true;
     clearInterval(tick);
     allow(false);
-    begun(false);
     cut();
     end(how);
   }
@@ -1925,13 +1958,13 @@ function connect(link, say) {
         begun(true);
         failures = 0;
         wasThere = true;
-        if (isLost) {
+        if (trouble) {
           say("Connected again.");
           look().catch(() => {
             return;
           });
         }
-        isLost = false;
+        trouble = "";
         const orders = asList(answer.do);
         if (answer.allowed === true) {
           allow(true);
@@ -1953,9 +1986,10 @@ function connect(link, say) {
           continue;
         begun(false);
         failures += 1;
-        if (!isLost && (failures > 1 || !wasThere)) {
-          isLost = true;
-          say("No connection to Power Chat. I keep trying.");
+        const why = isOwnerOut(error) ? clean(error.message, 200) : "No connection to Power Chat.";
+        if (why !== trouble && (failures > 1 || !wasThere)) {
+          trouble = why;
+          say(\`\${why} I keep trying.\`);
         }
         await pause(Math.min(1000 * 2 ** (failures - 1), LONGEST_PAUSE_MS));
       }
@@ -2209,14 +2243,18 @@ function openTerminal(onCtrlC) {
   }
   async function ask(question) {
     const input = open();
-    input.setPrompt(\`  \${question} \`);
-    input.prompt();
+    if (hasEnded) {
+      process.stdout.write(\`  \${question} \`);
+    } else {
+      input.setPrompt(\`  \${question} \`);
+      input.prompt();
+    }
     const early = typed.shift();
     const line = early !== undefined ? early : hasEnded ? null : await new Promise((resolve) => {
       take = resolve;
     });
     take = null;
-    if (!process.stdin.isTTY)
+    if (line === null || !process.stdin.isTTY)
       process.stdout.write(\`
 \`);
     if (line === null)

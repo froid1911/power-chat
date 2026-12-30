@@ -341,7 +341,7 @@ const runBy = (bot: ServiceBot, meId: string): string =>
 export const placeOf = (bot: ServiceBot, meId: string): string =>
   bot.isPulled
     ? `a program${runBy(bot, meId).replace(", which", " that")}`
-    : `${bot.textsGoTo ?? "a service outside this chat"}${runBy(bot, meId)}`;
+    : `${bot.textsGoTo || "a service outside this chat"}${runBy(bot, meId)}`;
 
 /** Whether it gets all that people write in a channel. */
 export const readsAlongIn = (bot: KnownBot, channelId: string): boolean =>

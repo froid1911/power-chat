@@ -204,13 +204,16 @@ export function TalkList({
 
 // ── starting one ──────────────────────────────────────────────────────────
 
+const NOT_PRIVATE =
+  "This Switchboard doesn't check who people are, so nothing here is private.";
+
 /** Said once: the only people who could read along, besides those in it. */
 function PrivacyNote({ checksIdentity }: { checksIdentity: boolean }) {
   return (
     <p className="mb-4 rounded-lg bg-[var(--pc-side)] px-3 py-2 text-[13px] leading-5 text-[var(--pc-text-2)]">
       {checksIdentity
         ? "Only the people in a conversation can read it, not the admins of this chat. It isn't end-to-end encrypted: whoever runs the Switchboard could read it."
-        : "This Switchboard doesn't check who people are, so nothing here is private."}
+        : NOT_PRIVATE}
     </p>
   );
 }
@@ -446,8 +449,12 @@ function OpenTalk({
   const start = (work: Promise<void>) =>
     void work.catch((error: Error) => notify(error.message));
   useCallReady(callPlace ? "conversation" : null);
+  // A call rings for no bot.
+  const canRing = talk.participants.some(
+    ({ userId }) => userId !== me.id && !isBot(userId),
+  );
   const startCall =
-    callPlace && !closed && !call && !here && !withBot
+    callPlace && !closed && !call && !here && canRing
       ? (video: boolean) =>
           start(calls.call(callPlace, { id: talk.id, title }, video))
       : null;
@@ -483,8 +490,10 @@ function OpenTalk({
           welcome: withBot
             ? `${other.userName} is a bot. What you write here goes to ${goesTo ?? "the company whose AI it uses"}.`
             : other
-              ? `This is the start of your conversation with ${other.userName} (${note}). Only the two of you can read it.`
-              : `This is the start of the group. Only the people in it can read it${bots.length > 0 ? `, and ${bots.map((bot) => bot.userName).join(" and ")}: what is written here goes to the company whose AI it uses` : ""}.`,
+              ? `This is the start of your conversation with ${other.userName} (${note}). ${checksIdentity ? "Only the two of you can read it." : NOT_PRIVATE}`
+              : !checksIdentity
+                ? `This is the start of the group. ${NOT_PRIVATE}${bots.length > 0 ? ` What is written here also goes to the company whose AI ${bots.map((bot) => bot.userName).join(" and ")} ${bots.length > 1 ? "use" : "uses"}.` : ""}`
+                : `This is the start of the group. Only the people in it can read it${bots.length > 0 ? `, and ${bots.map((bot) => bot.userName).join(" and ")}: what is written here goes to the company whose AI it uses` : ""}.`,
           closed,
           actions: (
             <>

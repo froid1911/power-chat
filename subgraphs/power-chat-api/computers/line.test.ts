@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Failed } from "../bot-ai/failures.js";
 import type { Piece } from "./asks.js";
 import { Line, TIMES } from "./line.js";
+import { offersIn } from "./offers.js";
 
 const piece = (seq: number, more: Partial<Piece> = {}): Piece => ({
   seq,
@@ -20,7 +21,10 @@ const reasonOf = (work: Promise<unknown>) =>
 function setUp() {
   let now = 100_000;
   const line = new Line(0, { ...TIMES, hold: 20 }, () => now);
-  const seen = () => void (line.seenAt = now);
+  const seen = () => line.see();
+  line.offers = offersIn([
+    { id: "chatgpt", kind: "CHATGPT", ready: true, models: [{ id: "m" }] },
+  ]);
   seen();
   const stop = new AbortController();
   return {
@@ -168,6 +172,35 @@ describe("the line to a computer", () => {
     pass(20_000);
     expect(await answer).toBe("COMPUTER_OFF");
     expect(() => void ask()).toThrow("COMPUTER_OFF");
+  });
+
+  it("gives each question a minute while an AI is still being chosen", async () => {
+    const { line, ask, call, pass } = setUp();
+    const { offers } = line;
+    const inQueue = ask();
+    // Off for the night. It was started again, and offers nothing yet.
+    pass(50_000);
+    line.offers = [];
+    expect(await call()).toEqual([]);
+    pass(30_000);
+    expect(await call()).toEqual([]);
+    expect(line.isAway).toBe(false);
+    pass(30_000);
+    expect(await reasonOf(inQueue)).toBe("COMPUTER_OFF");
+    expect(await call()).toEqual([]);
+    // What nobody waits for doesn't begin now, but a question may.
+    expect(line.isAway).toBe(true);
+    const tooLate = reasonOf(ask());
+    pass(30_000);
+    expect(await call()).toEqual([]);
+    const inTime = ask();
+    pass(30_000);
+    expect(await tooLate).toBe("COMPUTER_OFF");
+    line.offers = offers;
+    const [order] = (await call()) ?? [];
+    line.answer(order.id, piece(0, { text: "a", done: true }));
+    expect(await (await inTime).text()).toBe("a");
+    expect(line.isAway).toBe(false);
   });
 
   it("is waited for after a start of the server", () => {

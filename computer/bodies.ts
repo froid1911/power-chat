@@ -34,6 +34,14 @@ const isInside = (url: unknown): url is string =>
 const isName = (name: unknown): name is string =>
   typeof name === "string" && /^[\w.-]{1,128}$/.test(name);
 
+/** A name that a model made up. Its result stays, so the call has to as well. */
+const calledAs = (name: unknown): string =>
+  asText(name)
+    .replace(/[^\w.-]/g, "_")
+    .slice(0, 128) || "unknown";
+
+const GROUP_FIRST = new RegExp(`^${TOOL_GROUP}/`);
+
 type Fn = {
   name: string;
   description?: string;
@@ -134,10 +142,12 @@ function responsesItem(given: unknown): Json[] {
         ? [pick(item, ["type", "id", "summary", "encrypted_content"])]
         : [];
     case "function_call":
-      return isName(item.name) && asText(item.call_id)
+      return asText(item.call_id)
         ? [
             {
-              ...pick(item, ["type", "call_id", "name"]),
+              ...pick(item, ["type", "call_id"]),
+              // The group's name goes beside it, not in front of it as well.
+              name: calledAs(asText(item.name).replace(GROUP_FIRST, "")),
               arguments: asText(item.arguments),
               namespace: TOOL_GROUP,
             },
@@ -241,12 +251,12 @@ function chatMessage(given: unknown): Json[] {
   const calls = asList(message.tool_calls).flatMap((one): Json[] => {
     const call = asObject(one) || {};
     const fn = asObject(call.function);
-    if (!fn || !isName(fn.name)) return [];
+    if (!fn) return [];
     return [
       {
         id: asText(call.id),
         type: "function",
-        function: { name: fn.name, arguments: asText(fn.arguments) },
+        function: { name: calledAs(fn.name), arguments: asText(fn.arguments) },
       },
     ];
   });

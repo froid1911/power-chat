@@ -43,11 +43,18 @@ export function ServiceProfile({
   const reading = placesIn(bot.readsAlongIn);
   const arriving = placesIn(bot.arrivesIn);
   const passing = placesIn(bot.passesOnIn);
+  // Asleep, it says why already.
+  const shut = channels.filter(
+    (c) => bot.awake && bot.turnedPrivateIds?.includes(c.id),
+  );
   const rows: Array<[string, string | null]> = [
     ["Run by", mine ? "You" : bot.ownerName],
     [
       "Listens in",
-      channels.map((c) => `#${c.name}`).join(", ") || "No channel that you see",
+      channels
+        .filter((c) => !shut.includes(c))
+        .map((c) => `#${c.name}`)
+        .join(", ") || "No channel that you see",
     ],
   ];
   return (
@@ -64,7 +71,7 @@ export function ServiceProfile({
         />
         <p className="min-w-0 [overflow-wrap:anywhere]">
           What you write to it goes to{" "}
-          {bot.isPulled ? (
+          {bot.isPulled || !bot.textsGoTo ? (
             <strong>{placeOf(bot, meId)}</strong>
           ) : (
             <>
@@ -89,6 +96,16 @@ export function ServiceProfile({
         {bot.awake && !bot.mayAsk && <p>{onlyFor(bot)}</p>}
         {bot.awake && !!quietIn.length && (
           <p>It was told to be quiet in {quietIn.join(", ")}.</p>
+        )}
+        {shut.length > 0 && (
+          <p>
+            {shut.map((c) => `#${c.name}`).join(", ")} became private, and it
+            gets nothing there until{" "}
+            {mine
+              ? "you allow it on its page in the settings"
+              : `${bot.ownerName ?? "whoever runs it"} allows it`}
+            .
+          </p>
         )}
         <p>
           It gets messages that begin with <b>@{bot.handle}</b> and what people

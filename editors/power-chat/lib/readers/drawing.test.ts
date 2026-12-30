@@ -34,6 +34,19 @@ it("lets usual drawings through, also a large one and one that uses itself", () 
   expect(isTooMuch(illustrator)).toBe(false);
 });
 
+it("counts a part once that is used in the older way", () => {
+  const uses = (attributes: string) =>
+    `<svg><path id="a"/>${`<use ${attributes}/>`.repeat(70_000)}</svg>`;
+  expect(isTooMuch(uses('xlink:href="#a"'))).toBe(false);
+  expect(isTooMuch(uses('href="#a" xlink:href="#a"'))).toBe(false);
+  // Two names for two parts: which one is drawn is up to the browser.
+  const two = laugh(8, 'x:href="#none" xlink:href').replaceAll(
+    /(x:href="#none") (xlink:href="[^"]*")/g,
+    "$2 $1",
+  );
+  expect(isTooMuch(two)).toBe(true);
+});
+
 it("doesn't trust names that stand for shapes", () => {
   const hidden = `<!DOCTYPE svg [<!ENTITY a "<use href='#l8'/>">]><svg>&a;</svg>`;
   expect(isTooMuch(hidden)).toBe(true);
@@ -47,6 +60,17 @@ it("reads the drawing in an address", () => {
   expect(drawingIn(`data:image/svg+xml;base64,${btoa("<svg/>")}`)).toBe(
     "<svg/>",
   );
+  expect(
+    drawingIn("data:image/svg+xml;utf8,<svg width='100%' height='5%25'/>"),
+  ).toBe("<svg width='100%' height='5%'/>");
+  expect(drawingIn("data:image/svg+xml,%3Csvg/%3E%FF")).toBeNull();
+  // Whether a browser leaves out the line breaks or not, this is no letter.
+  expect(drawingIn("data:image/svg+xml,<b>5%\n}5%\t\r\n 5%a\n</b>")).toBe(
+    "<b>5%\n}5%\t\r\n 5%a\n</b>",
+  );
+  // Some browsers take the line breaks out first, and then read %3C.
+  expect(drawingIn("data:image/svg+xml,%\n3Csvg/%3E")).toBeNull();
+  expect(drawingIn("data:image/svg+xml,%3\r\nCsvg/%3E")).toBeNull();
   expect(drawingIn("data:image/svg+xml;base64,%%%")).toBeNull();
   expect(drawingIn("data:image/png;base64,AAAA")).toBeNull();
 });

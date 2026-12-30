@@ -142,30 +142,38 @@ export function CallPanel({
     access: [],
   };
   if (narrow && !large) {
+    const failed = here.phase === "failed";
+    const trouble = failed ? here.problem : here.routeProblem;
     return (
       <>
         <div className="flex shrink-0 items-center gap-2 border-b border-black/30 bg-[#1d1829] px-3 py-2">
           <button
             type="button"
-            onClick={() => setLarge(true)}
+            onClick={failed ? onAgain : () => setLarge(true)}
             className="flex min-h-10 min-w-0 flex-1 items-center gap-2 text-left text-[14px] font-semibold text-[var(--pc-teal)]"
           >
             <PhoneIcon size={18} className="shrink-0" />
             <span className="truncate">
-              {here.phase === "connected" ? "In the call" : "Connecting…"}
-              <Since at={call?.answeredAt} />
+              {failed
+                ? "Not connected. Try again"
+                : here.phase === "connected"
+                  ? "In the call"
+                  : here.phase === "reconnecting"
+                    ? "Reconnecting…"
+                    : "Connecting…"}
+              {!failed && <Since at={call?.answeredAt} />}
             </span>
           </button>
           <RouteButton small />
           <HangUp />
         </div>
         <CallWarnings call={here} />
-        {here.routeProblem && (
+        {trouble && (
           <p
             role="status"
             className="shrink-0 border-b border-black/30 bg-[#1d1829] px-3 pb-2 text-[13px] text-[var(--pc-text-2)]"
           >
-            {here.routeProblem}
+            {trouble}
           </p>
         )}
         {reached && (
@@ -263,19 +271,19 @@ export function CallStrip({
     });
   const mine = call.people.includes(me.id);
   return (
-    <div
-      role="status"
-      className="flex shrink-0 items-center gap-3 border-b border-black/30 bg-[#1d2b2e] px-4 py-2"
-    >
+    <div className="flex shrink-0 items-center gap-3 border-b border-black/30 bg-[#1d2b2e] px-4 py-2">
       <PhoneIcon size={18} className="shrink-0 text-[var(--pc-teal)]" />
       <p className="min-w-0 flex-1 truncate text-[14px]">
-        {mine
-          ? "You are in this call on another device"
-          : call.ringing.includes(me.id)
-            ? `${nameOf(call.callerId, call.callerName)} is calling`
-            : names.length === 0
-              ? "A call is on"
-              : `${names.join(", ")} ${names.length === 1 ? "is" : "are"} in a call`}
+        {/* Without the clock, which would be read aloud every second. */}
+        <span role="status">
+          {mine
+            ? "You are in this call on another device"
+            : call.ringing.includes(me.id)
+              ? `${nameOf(call.callerId, call.callerName)} is calling`
+              : names.length === 0
+                ? "A call is on"
+                : `${names.join(", ")} ${names.length === 1 ? "is" : "are"} in a call`}
+        </span>
         <Since at={call.answeredAt} />
       </p>
       <button

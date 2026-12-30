@@ -54,6 +54,14 @@ describe("colours for code", () => {
     }
   });
 
+  it("knows a file by its whole name", () => {
+    expect(
+      ["Gemfile", "docs/Rakefile", "Gemfile.lock", "Dockerfile", "notes"].map(
+        languageOfFile,
+      ),
+    ).toEqual(["ruby", "ruby", "yaml", "dockerfile", null]);
+  });
+
   it("leaves the end of a long file plain, and what it doesn't know", () => {
     const code = "const a = 1;\n".repeat(20_000);
     const pieces = highlight(code, "javascript");

@@ -11,7 +11,10 @@ import type {
   BotTask,
   ChatApi,
   ChatEvent,
+  BotApp,
+  Talk,
 } from "../lib/api.js";
+import { BotAppsBook } from "../lib/bot-apps.js";
 import { newWhen } from "../lib/bot-jobs.js";
 import { NEW_BOT } from "../lib/bots.js";
 import type { Room } from "../lib/bot-rooms.js";
@@ -95,6 +98,8 @@ vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 const now = {
   connected: true,
   jobs: [] as BotJob[],
+  features: {} as object,
+  talks: [] as Talk[],
   task: null as BotTask | null,
   room: { room: undefined, failed: false } as Room,
   hear: (_: Partial<ChatEvent>): void => undefined,
@@ -102,7 +107,8 @@ const now = {
 vi.mock("../lib/chat.js", async (real) => ({
   ...(await real<object>()),
   useChat: () => ({
-    ...{ api: {}, serverId: "s", writer: "w", rooms: {}, features: {} },
+    ...{ api: {}, serverId: "s", writer: "w", rooms: {} },
+    features: now.features,
     connected: now.connected,
   }),
   useChatEvents: (hear: typeof now.hear) => void (now.hear = hear),
@@ -110,6 +116,10 @@ vi.mock("../lib/chat.js", async (real) => ({
   useTasksIn: () => (now.task ? [now.task] : []),
   useBotTask: () => now.task,
   useBotRoom: () => now.room,
+}));
+vi.mock("../lib/use-talks.js", async (real) => ({
+  ...(await real<object>()),
+  useTalks: () => now.talks,
 }));
 vi.mock("../lib/back.js", async (real) => ({
   ...(await real<object>()),
@@ -125,6 +135,7 @@ vi.stubGlobal("window", new EventTarget());
 const { AiPages } = await import("./AiPages.js");
 const { AboutFields, BotAbout } = await import("./BotAbout.js");
 const { BotActivity } = await import("./BotActivity.js");
+const { AppList, BotApps } = await import("./BotApps.js");
 const { BotChannels } = await import("./BotChannels.js");
 const { BotJobs } = await import("./BotJobs.js");
 const { BotLimits } = await import("./BotLimits.js");
@@ -136,6 +147,7 @@ const { BotSetup } = await import("./BotSetup.js");
 const { BotTaskRoom } = await import("./BotTaskRoom.js");
 const { OutgoingDetails } = await import("./OutgoingDetails.js");
 const { OutgoingForm } = await import("./OutgoingForm.js");
+const { Note } = await import("./settings-parts.js");
 const { ChannelJobs } = await import("./JobsButton.js");
 const { useAiBots } = await import("../lib/use-ai-bots.js");
 
@@ -254,6 +266,7 @@ const task = (more: Partial<BotTask> = {}): BotTask => ({
 beforeEach(() => {
   vi.useFakeTimers();
   Object.assign(now, { connected: true, jobs: [], task: null });
+  Object.assign(now, { features: {}, talks: [] });
   hooks.opens = false;
 });
 afterEach(() => void vi.useRealTimers());
@@ -700,4 +713,122 @@ it("keeps what is typed in the first step while that is saved", async () => {
     await settle();
     expect(onStep).toHaveBeenCalledWith(2);
   }
+});
+
+it.each([true, false])(
+  "leaves the page of an app that somebody else disconnected: %s",
+  async (changes) => {
+    const add = { name: "add", label: "Add a note", about: "", careful: false };
+    const vault: BotApp = {
+      ...{ driveId: "v", name: "Team vault", appName: "Knowledge vault" },
+      ...{ kind: "VAULT", open: true, topics: null, types: [], known: true },
+      ...{ closedIn: [], addedAt: "", addedByName: "Tom" },
+      changes: [{ ...add, mode: "ASK" }],
+    };
+    let apps = [vault];
+    const book = new BotAppsBook(
+      async () => apps,
+      () => false,
+    );
+    await book.look();
+    const props = { ...page, api: {}, book, onChannels: nothing };
+    const look = opened(() => BotApps(props as never));
+    givenTo(look(), AppList).onOpen({ driveId: "v", changes });
+    expect(givenTo(look(), AppList)).toBeUndefined();
+    apps = [];
+    await book.look(true);
+    look();
+    expect(givenTo(look(), AppList)?.apps).toEqual([]);
+    expect(renderToStaticMarkup(look())).toContain(
+      "This app isn&#x27;t connected any more.",
+    );
+    // Connected again, it doesn't open by itself.
+    apps = [vault];
+    await book.look(true);
+    expect(givenTo(look(), AppList)?.apps).toEqual([vault]);
+  },
+);
+
+it("offers older messages of a private group only to who is in it", () => {
+  const since = "2026-12-20T10:00:00.000Z";
+  const entry = { channelId: "g", listening: "MENTIONED", since, quiet: false };
+  const channels = [entry];
+  const props = { ...page, api: {}, bot: { ...bot, channels } };
+  const look = open(() => BotChannels(props as unknown as BotPageProps));
+  expect(look()).toContain("a private group that you aren&#x27;t in");
+  expect(look()).not.toContain("Also older ones");
+  now.talks = [
+    { id: "g", kind: "GROUP", name: "Trip", participants: [] },
+  ] as unknown as Talk[];
+  expect(look()).toContain("Also older ones");
+});
+
+it("counts all jobs where a bot can have no more of either kind", async () => {
+  now.features = { botTriggers: true, webhooks: true, checksIdentity: true };
+  const ten = Array.from({ length: 10 }, (_, at) => ({ id: `${at}` }));
+  const api = {
+    botJobs: async () => ten.map((one) => ({ ...one, state: "ACTIVE" })),
+    botTriggers: async () => ten,
+    webhooks: async () => [],
+  };
+  const look = opened(() => BotJobs({ ...page, api } as never));
+  look();
+  await settle();
+  const said = (words: string) =>
+    partIn(
+      look(),
+      (type, { children }) =>
+        type === Note && [children].flat().join("").includes(words),
+    );
+  expect(said("as many as a bot can have")).not.toBeNull();
+  expect(said("It has 20 jobs")).not.toBeNull();
+});
+
+/** The list, where one of both kinds couldn't be loaded. */
+async function halfLoaded(lacks: "ai" | "services") {
+  const said: string[] = [];
+  const run = (work: () => Promise<void>) =>
+    work().then(
+      () => true,
+      (e: Error) => {
+        said.push(e.message);
+        return false;
+      },
+    );
+  const not = async () => Promise.reject(new Error("Not now."));
+  const service = { id: "o1", name: "Fleet", standing: "PAUSED" };
+  const paused = { ...bot, standing: "PAUSED" as const };
+  const pauseAllBots = vi.fn(async () => [paused]);
+  const settings = async () => ({ webhooks: [service], available: true });
+  const api = {
+    bots: lacks === "ai" ? not : async () => [bot],
+    services: { settings: lacks === "services" ? not : settings },
+    pauseAllBots,
+  };
+  const props = { ...page, api, run, back: null, hasAi: true } as never;
+  const look = opened(() => BotSettings(props));
+  look();
+  await settle();
+  const list = () => givenTo(look(), BotList);
+  return { list, said, pauseAllBots };
+}
+it("pauses also the bots that couldn't be loaded", async () => {
+  const { list, pauseAllBots } = await halfLoaded("ai");
+  expect(list().bots).toEqual([]);
+  expect(list().knowsAll).toBe(false);
+  list().onPauseAll(true);
+  await settle();
+  expect(pauseAllBots).toHaveBeenCalledTimes(1);
+  expect(list().bots).toMatchObject([{ standing: "PAUSED" }]);
+  expect(list().knowsAll).toBe(true);
+});
+it("says which bots it couldn't pause, as it doesn't know them", async () => {
+  const { list, said, pauseAllBots } = await halfLoaded("services");
+  list().onPauseAll(true);
+  await settle();
+  expect(pauseAllBots).toHaveBeenCalledTimes(1);
+  expect(said).toEqual([
+    "Not paused: Bots that a service answers for. They couldn't be loaded.",
+  ]);
+  expect(list().knowsAll).toBe(false);
 });

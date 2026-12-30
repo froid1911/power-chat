@@ -684,6 +684,8 @@ export type BotApp = {
   addedByName: string;
   /** What the app lets bots change; an older server doesn't say. */
   changes?: BotAppChange[];
+  /** Whether they are left out, as the viewer can't open the app. */
+  changesHidden?: boolean | null;
 };
 /** Never, only once somebody says yes, or at once when they are asked to. */
 export type BotChangeMode = "OFF" | "ASK" | "DIRECT";
@@ -2380,7 +2382,13 @@ export class ChatApi {
   private withAppFields<T>(ask: (fields: string) => Promise<T>): Promise<T> {
     const changes = withBotChanges.has(this.graphqlBase);
     const fields = `${BOT_APP}${changes ? BOT_APP_CHANGES : ""}`;
-    return this.withNewer(" gone", (gone) => ask(`${fields}${gone}`));
+    const withGone = (fields: string) =>
+      this.withNewer(" gone", (gone) => ask(`${fields}${gone}`));
+    return changes
+      ? this.withNewer(" changesHidden", (hidden) =>
+          withGone(`${fields}${hidden}`),
+        )
+      : withGone(fields);
   }
   private get botFields(): string {
     return this.botFieldsWith(this.linksComputers ? BOT_COMPUTER : "");

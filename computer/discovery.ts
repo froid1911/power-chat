@@ -123,15 +123,21 @@ const listIn = (body: Json | null, field: string): Json[] | null =>
       })
     : null;
 
+/** An older Ollama without a model says null instead of an empty list. */
+const modelsIn = (body: Json | null): Json[] | null =>
+  body && body.object === "list" && body.data === null
+    ? []
+    : listIn(body, "data");
+
 /** What a model server is and has. Null if there is none at that address. */
 export async function lookAt(typed: string): Promise<Found | null> {
   // With or without the "/v1" at its end; Lemonade has "/api/v1".
   const root = typed.replace(/(\/api)?\/v1$/, "");
   let address = `${root}/v1`;
-  let list = listIn(await look(`${address}/models`), "data");
+  let list = modelsIn(await look(`${address}/models`));
   if (!list) {
     address = `${root}/api/v1`;
-    list = listIn(await look(`${address}/models`), "data");
+    list = modelsIn(await look(`${address}/models`));
   }
   if (!list) return null;
   const models = list.flatMap((entry): Model[] => {
@@ -257,11 +263,23 @@ function inStudio(listed: Json[], models: Model[]): Model[] {
   });
 }
 
+/** The same. Some listen only on the IPv6 one of this computer's addresses. */
+export async function lookAtBoth(address: string): Promise<Found | null> {
+  const other = address.replace("//127.0.0.1", "//[::1]");
+  // Both at once: one that hangs is slow.
+  const both = await Promise.all([
+    lookAt(address),
+    other === address ? null : lookAt(other),
+  ]);
+  const withModels = both.find((one) => one && one.models.length > 0);
+  return withModels || both[0] || both[1];
+}
+
 /** Every one on this computer that answers and has a model. */
 export async function findModels(): Promise<Found[]> {
   const ports = new Set([...(await listeningPorts()), ...USUAL_PORTS]);
   const found = await Promise.all(
-    [...ports].map((port) => lookAt(`http://127.0.0.1:${port}`)),
+    [...ports].map((port) => lookAtBoth(`http://127.0.0.1:${port}`)),
   );
   return found
     .flatMap((one) => (one && one.models.length > 0 ? [one] : []))

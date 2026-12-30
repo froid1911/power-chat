@@ -483,6 +483,19 @@ it("doesn't say whether an app is gone, and does all the same with it", async ()
   expect(asked.join()).not.toContain(GONE);
 });
 
+it("doesn't say whether changes are hidden, and does all the same", async () => {
+  const old = new ChatApi("https://no-hidden.example/graphql", ME);
+  serve(null, { powerChatFeatures: { bots: true, botChanges: true } });
+  await old.features();
+  serve("changesHidden", { powerChatBotApps: [APP] });
+  expect(await old.botApps(`s1`, ME, BOT)).toEqual([APP]);
+  expect(asked).toHaveLength(2);
+  expect(asked[1]).toContain(" gone");
+  serve("changesHidden", { powerChatBotApps: [APP] });
+  await old.botApps(`s1`, ME, BOT);
+  expect(asked).toHaveLength(1);
+});
+
 const OLD_CHOICES = "https://no-choice.example/graphql";
 const UNKNOWN = `Cannot query field "powerChatBotAppChoice" on type "Query". Did you mean "powerChatBotAppChoices"?`;
 it("tells all apps where only one is asked for", async () => {

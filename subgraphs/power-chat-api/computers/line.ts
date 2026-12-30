@@ -37,6 +37,8 @@ export class Line {
   offers: Offer[] = [];
   /** Null until it called for the first time. */
   seenAt: number | null = null;
+  /** Since when its AI is being chosen: a program that starts has none yet. */
+  private choosingSince: number | null = null;
   /** Its program was ended, and hasn't called since. */
   hasLeft = false;
   private held: ((orders: Order[] | null) => void) | null = null;
@@ -58,12 +60,21 @@ export class Line {
     return this.seenAt !== null && this.now() - this.seenAt < this.times.off;
   }
 
-  /** Off for so long that nobody waits for it. */
+  /** On, and an AI is chosen there. */
+  get lends(): boolean {
+    return this.isOn && this.offers.length > 0;
+  }
+
+  /** Without an AI for so long that nothing new begins for it. */
   get isAway(): boolean {
+    return this.isLongPast(this.choosingSince ?? this.seenAt);
+  }
+
+  private isLongPast(at: number | null): boolean {
     const now = this.now();
     return (
       now - this.startedAt >= this.times.start &&
-      (this.seenAt === null || now - this.seenAt >= this.times.patience)
+      (at === null || now - at >= this.times.patience)
     );
   }
 
@@ -74,10 +85,13 @@ export class Line {
   // ── what bots want ──────────────────────────────────────────────────────
 
   ask(offer: string, body: string, signal: AbortSignal): Promise<Response> {
-    if (this.isGone || this.isAway) throw new Failed("COMPUTER_OFF");
+    // While an AI is being chosen there, each question gets its own time.
+    if (this.isGone || this.isLongPast(this.seenAt)) {
+      throw new Failed("COMPUTER_OFF");
+    }
     if (this.waiting.length >= MOST_WAITING) throw new Failed("BUSY");
     if (Buffer.byteLength(body) > MOST_BYTES) throw new Failed("TOO_LONG");
-    const ask = new Ask(offer, body, (one, byComputer) => {
+    const ask = new Ask(offer, body, this.now(), (one, byComputer) => {
       signal.removeEventListener("abort", stop);
       this.done(one, byComputer);
     });
@@ -99,6 +113,14 @@ export class Line {
   }
 
   // ── what the computer does ──────────────────────────────────────────────
+
+  /** A sign of life, with what it offers now. */
+  see(): void {
+    if (this.offers.length > 0) this.choosingSince = null;
+    else if (!this.isOn) this.choosingSince = this.now();
+    else this.choosingSince ??= this.now();
+    this.seenAt = this.now();
+  }
 
   /**
    * What there is to do, now or as soon as there is something. Null: it isn't
@@ -165,7 +187,7 @@ export class Line {
     }
     this.stops.clear();
     let bytes = 0;
-    while (this.handed.size < MOST_AT_ONCE) {
+    while (this.offers.length > 0 && this.handed.size < MOST_AT_ONCE) {
       const ask = this.waiting.at(0);
       if (!ask || (bytes > 0 && bytes + ask.bytes > MOST_BYTES)) break;
       this.waiting.shift();
@@ -197,9 +219,14 @@ export class Line {
 
   tick(): void {
     const now = this.now();
+    const { choosingSince } = this;
     for (const ask of [...this.waiting, ...this.handed.values()]) {
       const { missingSince } = ask;
-      if (this.isAway) ask.fail(new Failed("COMPUTER_OFF"));
+      const isTooLate =
+        this.isLongPast(this.seenAt) ||
+        (choosingSince !== null &&
+          this.isLongPast(Math.max(ask.at, choosingSince)));
+      if (isTooLate) ask.fail(new Failed("COMPUTER_OFF"));
       else if (missingSince !== null && now - missingSince > this.times.lost) {
         ask.fail(new Failed("BROKEN_OFF"));
       }
@@ -219,6 +246,7 @@ export class Line {
   /** Its owner may not lend it now: all that goes on ends. */
   shut(): void {
     this.seenAt = null;
+    this.choosingSince = null;
     this.offers = [];
     for (const ask of [...this.waiting, ...this.handed.values()]) {
       ask.fail(new Failed("COMPUTER_OFF"));

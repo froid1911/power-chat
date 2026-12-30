@@ -146,6 +146,10 @@ export class Computers {
   isOn(id: string): boolean {
     return this.lines.get(id)?.isOn ?? false;
   }
+  /** On, and an AI is chosen there. */
+  lends(id: string): boolean {
+    return this.lines.get(id)?.lends ?? false;
+  }
   /** Off, and not only for a moment. */
   isAway(id: string): boolean {
     return this.lineOf(id).isAway;
@@ -347,7 +351,7 @@ export class Computers {
       throw new Failed("STOPPED");
     }
     const line = this.lineOf(row.id);
-    if (line.isOn) {
+    if (line.lends) {
       const offer = this.offerOf(row.id, bot.offer_id);
       const isThere = offer?.models.some(({ id }) => id === bot.model);
       if (!offer || (offer.ready && !isThere)) throw new Failed("MODEL_GONE");
@@ -521,7 +525,7 @@ export class Computers {
     version: string,
   ): Promise<void> {
     const now = this.deps.now();
-    line.seenAt = now;
+    line.see();
     const looks = JSON.stringify(
       line.offers.map(({ id, title, ready, problem }) => [
         id,

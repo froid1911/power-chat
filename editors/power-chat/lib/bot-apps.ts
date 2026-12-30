@@ -186,11 +186,14 @@ export const readsShort = ({ kind, topics, types }: BotApp): string =>
         : countOf(topics.length, "topic");
 
 /** "Asks first", "3 of 5"; null for an app that offers nothing to change. */
-export const mayShort = ({ changes = [] }: BotApp): string | null => {
+export const mayShort = (app: BotApp): string | null => {
+  const { changes = [], changesHidden } = app;
   const modes = new Set(changes.map(({ mode }) => mode));
   const on = changes.filter(({ mode }) => mode !== "OFF").length;
   return changes.length === 0
-    ? null
+    ? changesHidden
+      ? "Not shown"
+      : null
     : on === 0
       ? "Never"
       : modes.size > 1

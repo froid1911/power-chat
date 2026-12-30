@@ -243,6 +243,7 @@ it("has an offer first in the list, for whom it is", () => {
         ]}
         mayAdd={{ ai: true, service: true }}
         whyNone={null}
+        knowsAll
         busy={false}
         gone="DELETED"
         onOpen={nothing}
@@ -483,6 +484,53 @@ describe("for members", () => {
     expect(card(fleet({ ...arrives, passesOnIn: ["general"] }))).toContain(
       "and goes to its service, too. Anybody who has that address may have written it.",
     );
+  });
+  it("sees on its card where it is closed since the channel became private", () => {
+    const card = (more: Partial<ServiceBot>, meId = TOM) =>
+      words(
+        <ServiceProfile
+          bot={fleet({ turnedPrivateIds: ["plans"], ...more })}
+          state={state}
+          meId={meId}
+          onAsk={null}
+          quiet={null}
+        />,
+      );
+    expect(card({})).toContain("Listens in #general Ask it");
+    expect(card({})).toContain(
+      "#plans became private, and it gets nothing there until Ana allows it.",
+    );
+    expect(card({}, ANA)).toContain(
+      "until you allow it on its page in the settings.",
+    );
+    expect(card({ turnedPrivateIds: undefined })).not.toContain("private");
+    // Asleep, it says why already.
+    const why = "Its channel became private.";
+    const asleep = card({
+      ...{ awake: false, awayWhy: why, channelIds: ["plans"] },
+    });
+    expect(asleep).toContain(why);
+    expect(asleep).not.toContain("gets nothing there");
+    expect(asleep).toMatch(/Listens in #plans $/);
+  });
+  it("sees on its card who runs it, also while it has no address", () => {
+    for (const textsGoTo of [null, ""]) {
+      const none = fleet({ textsGoTo, isPulled: false, awake: false });
+      const card = (meId: string) =>
+        words(
+          <ServiceProfile
+            bot={none}
+            state={state}
+            meId={meId}
+            onAsk={null}
+            quiet={null}
+          />,
+        );
+      expect(card(TOM)).toContain(
+        "What you write to it goes to a service outside this chat, which Ana runs .",
+      );
+      expect(card(ANA)).toContain("outside this chat, which you run .");
+    }
   });
   it("offers none in a channel that is closed to it, and says why", () => {
     const quiet = fleet({ quietChannelIds: ["general"] });

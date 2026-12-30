@@ -70,6 +70,8 @@ export class Ask {
   constructor(
     readonly offer: string,
     readonly body: string,
+    /** When it was asked. */
+    readonly at: number,
     /** Called once, whichever way it ends. */
     private readonly ended: (ask: Ask, byComputer: boolean) => void,
   ) {

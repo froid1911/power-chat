@@ -118,7 +118,10 @@ async function world() {
       printed: () => printed,
       type: (line: string) => child.stdin.write(`${line}\n`),
       sees: (words: string) =>
-        until(() => printed.includes(words), `"${words}" in:\n${printed}`),
+        until(
+          () => printed.includes(words),
+          () => `"${words}" in:\n${printed}`,
+        ),
     };
   };
   return { chat, ai, model, run };
@@ -339,6 +342,32 @@ it("tells Power Chat when it is ended at the question", async () => {
   expect(all.chat.isGone()).toBe(true);
 });
 
+it("goes by what was typed before its input ended", async () => {
+  const all = await world();
+  const program = all.run("link", all.chat.base, CODE);
+  await program.sees("Is this your bot?");
+  program.type("y");
+  await program.sees('Press "Allow"');
+  program.type("1");
+  program.child.stdin.end();
+  all.chat.allow();
+  await signIn(all, program);
+  await program.sees("Ada can think now.");
+});
+
+it("says that there was no answer when its input ended before", async () => {
+  const all = await world();
+  const program = all.run("link", all.chat.base, CODE);
+  await program.sees("Is this your bot?");
+  program.type("y");
+  program.child.stdin.end();
+  await program.sees('Press "Allow"');
+  all.chat.allow();
+  expect(await program.ended).toBe(1);
+  expect(program.printed()).toContain("There was no answer");
+  expect(program.printed()).not.toContain("That didn't work");
+});
+
 it("tells Power Chat when a model goes away", async () => {
   const all = await world();
   const { chat, model } = all;
@@ -352,6 +381,23 @@ it("tells Power Chat when a model goes away", async () => {
   chat.order(ask("f1", `local:${model.port}`, llama()));
   await until(() => chat.answer("f1").isDone, "f1");
   expect(chat.answer("f1").failure).toMatchObject({ code: "UNREACHABLE" });
+});
+
+it("says when a model server is there but has no model", async () => {
+  const all = await world();
+  const first = await linked(all, "local");
+  first.child.kill("SIGINT");
+  await first.ended;
+  all.model.empty();
+  const program = all.run("ai");
+  await program.sees("Type a number");
+  expect(program.printed()).toMatch(/Ollama +no model yet {2}\(chosen\)/);
+  const other = / (\d+) {2}Another model/.exec(program.printed());
+  program.type(other ? other[1] : "");
+  await program.sees("Its address");
+  program.type(`localhost:${all.model.port}`);
+  await program.sees("Ollama is there, but it has no model yet.");
+  expect(program.printed()).not.toContain("Is it running?");
 });
 
 it("takes only good addresses and codes", async () => {
@@ -508,6 +554,47 @@ it("carries on after a lost answer, a stop and a restart", async () => {
   next.remove();
   expect(await program.ended).toBe(1);
   expect(program.printed()).toContain('isn\'t linked to "Ada"');
+});
+
+it("says why Power Chat gives it nothing to do, and goes on when it may", async () => {
+  const all = await world();
+  const { chat, model } = all;
+  const first = await linked(all, "local");
+  first.child.kill("SIGINT");
+  await first.ended;
+  const message = "Whoever linked this computer is no administrator now.";
+  let isOut = true;
+  chat.trick(({ path }, response) => {
+    if (!isOut || !path.endsWith("/wait")) return false;
+    json(response, 403, { error: { code: "OWNER_OUT", message } });
+    return true;
+  });
+  const program = all.run();
+  await program.sees(`${message} I keep trying.`);
+  await program.sees("Ada can't think yet.");
+  expect(program.printed()).not.toContain("No connection");
+  isOut = false;
+  chat.order(ask("g1", `local:${model.port}`, llama()));
+  await until(() => chat.answer("g1").isDone, "g1");
+  await program.sees("Connected again.");
+});
+
+it("says only that it was removed, if that was while it was off", async () => {
+  const all = await world();
+  const first = await linked(all, "local");
+  first.child.kill("SIGINT");
+  await first.ended;
+  // The answer comes when the models here are already known.
+  all.chat.trick(({ path }, response) => {
+    if (!path.endsWith("/wait")) return false;
+    const error = { code: "NOT_LINKED", message: "Gone" };
+    setTimeout(() => json(response, 401, { error }), 700);
+    return true;
+  });
+  const program = all.run();
+  expect(await program.ended).toBe(1);
+  expect(program.printed()).toContain('isn\'t linked to "Ada"');
+  expect(program.printed()).not.toContain("Keep this window open");
 });
 
 it("ends an answer under way when it is ended itself", async () => {

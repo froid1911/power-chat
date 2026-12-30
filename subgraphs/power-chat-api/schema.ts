@@ -760,6 +760,8 @@ export const PowerChatBotApp = ph.object("PowerChatBotApp", {
     changes: ph.list(ph.ref(PowerChatBotAppChange, { required: true }), {
       required: true,
     }),
+    /** Whether `changes` is left out, as the caller can't open what the bot's owner can. */
+    changesHidden: ph.Boolean(),
     addedAt: ph.String({ required: true }),
     addedByName: ph.String({ required: true }),
   },

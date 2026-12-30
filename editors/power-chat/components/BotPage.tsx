@@ -95,6 +95,8 @@ export function BotPage({
     act: () => void;
     /** The page where it helps: there, only the words show. */
     on?: BotTab;
+    /** Nothing went wrong, something is only missing. */
+    quiet?: boolean;
   } | null =
     standing === "OWNER_GONE"
       ? {
@@ -145,12 +147,14 @@ export function BotPage({
                       ? `It has ${computer ? "an AI" : "a key"}, and no model yet.`
                       : "It has no AI yet, so it can't answer.",
                     action: "Choose its AI",
+                    quiet: true,
                     act: () => goTo("ai"),
                   }
                 : step === 3 && tab !== "channels"
                   ? {
                       text: "It is in no channel yet, so nobody can ask it there.",
                       action: "Add a channel",
+                      quiet: true,
                       act: () => goTo("channels"),
                     }
                   : null;
@@ -228,7 +232,7 @@ export function BotPage({
                   text={help.text}
                   action={help.action}
                   busy={busy}
-                  quiet={step !== null}
+                  quiet={help.quiet}
                   onAct={help.act}
                 />
               )}

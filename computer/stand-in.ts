@@ -346,6 +346,7 @@ export const chatEvents =
 
 /** Something like Ollama, with three models, one of them not really here. */
 export async function modelServer() {
+  let isEmpty = false;
   let respond: Answer = (_sent, response) =>
     response
       .writeHead(200, { "content-type": "text/event-stream" })
@@ -354,7 +355,11 @@ export async function modelServer() {
     switch (sent.path) {
       case "/v1/models":
         json(response, 200, {
-          data: [{ id: "llama3.3" }, { id: "big:cloud" }, { id: "embed" }],
+          object: "list",
+          // An older Ollama without a model says null.
+          data: isEmpty
+            ? null
+            : [{ id: "llama3.3" }, { id: "big:cloud" }, { id: "embed" }],
         });
         return;
       case "/api/version":
@@ -391,6 +396,9 @@ export async function modelServer() {
   });
   return {
     ...place,
+    empty() {
+      isEmpty = true;
+    },
     respond(next: Answer) {
       respond = next;
     },
@@ -400,14 +408,17 @@ export async function modelServer() {
 /** Until something is so. */
 export async function until<T>(
   look: () => T | null | undefined | false,
-  what: string,
+  what: string | (() => string),
   ms = 15_000,
 ): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
     const found = look();
     if (found) return found;
-    if (Date.now() > end) throw new Error(`Never came: ${what}`);
+    if (Date.now() > end) {
+      const missing = typeof what === "string" ? what : what();
+      throw new Error(`Never came: ${missing}`);
+    }
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }

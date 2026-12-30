@@ -355,6 +355,21 @@ describe("a change that a bot proposes", () => {
     );
   });
 
+  it("isn't told to an administrator who can't open the app, only that", async () => {
+    const w = await setUp();
+    const seenBy = async (who: string) => {
+      const [app] = await w.bots.appsOf(w.by(who), w.botId);
+      return [app.changes.length, app.changesHidden];
+    };
+    expect(await seenBy("olga")).toEqual([3, false]);
+    w.vault.readers = new Set(["ann"]);
+    expect(await seenBy("olga")).toEqual([0, true]);
+    expect(await seenBy("ann")).toEqual([3, false]);
+    // Its owner can't open it either: then the bot changes nothing there.
+    w.vault.readers = new Set();
+    expect(await seenBy("olga")).toEqual([0, false]);
+  });
+
   it("isn't there where not everybody can open the app", async () => {
     const w = await setUp();
     w.vault.readers = new Set(["ann", "cleo"]);

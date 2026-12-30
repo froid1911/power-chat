@@ -39,8 +39,13 @@ export function openTerminal(onCtrlC: () => void): Terminal {
 
   async function ask(question: string): Promise<string> {
     const input = open();
-    input.setPrompt(`  ${question} `);
-    input.prompt();
+    if (hasEnded) {
+      // A closed input throws at a prompt, and what was typed before counts.
+      process.stdout.write(`  ${question} `);
+    } else {
+      input.setPrompt(`  ${question} `);
+      input.prompt();
+    }
     const early = typed.shift();
     const line =
       early !== undefined
@@ -51,7 +56,8 @@ export function openTerminal(onCtrlC: () => void): Terminal {
               take = resolve;
             });
     take = null;
-    if (!process.stdin.isTTY) process.stdout.write("\n");
+    // Only Enter in a terminal ends the line by itself.
+    if (line === null || !process.stdin.isTTY) process.stdout.write("\n");
     if (line === null) throw new NobodyThere();
     return line.trim();
   }

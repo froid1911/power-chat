@@ -199,6 +199,7 @@ export function BotSettings({
             ? null
             : (services.settings.whyNot ?? NO_SERVICES)
         }
+        knowsAll={!!ai.bots && services.settings !== undefined}
         busy={busy}
         from={
           "from" in view

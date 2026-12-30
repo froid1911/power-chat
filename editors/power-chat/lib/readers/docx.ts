@@ -111,6 +111,8 @@ export type DocxCell = {
 
 export type DocxTable = {
   kind: "TABLE";
+  /** In Arabic or Hebrew: its first column is on the right. */
+  rtl: boolean;
   /** Each grid column's share of the table's width in percent; together 100. */
   columns: number[];
   /** Rows of cells. A cell covered by a rowSpan from above is left out. */
@@ -269,10 +271,12 @@ function mapSymbolElement(element: XmlElement): string {
   const codePoint = Number.parseInt(raw.trim(), 16);
   if (!Number.isInteger(codePoint) || codePoint <= 0 || codePoint > 0x10ffff)
     return "";
-  return signsIn(
-    String.fromCodePoint(codePoint),
-    attrValue(element, "font") ?? null,
-  );
+  const sign = String.fromCodePoint(codePoint);
+  const font = attrValue(element, "font") ?? null;
+  // In a text, a usual letter in this font can be a plain word. Here it is a sign.
+  return font?.trim().toLowerCase() === "symbol"
+    ? lettersAsSymbols(sign, font)
+    : signsIn(sign, font);
 }
 
 type RunProps = {
@@ -1050,6 +1054,8 @@ type LayoutRun = {
   rels: Relationships;
   footnotes: Map<string, XmlElement>;
   endnotes: Map<string, XmlElement>;
+  /** The parts that the notes are in. */
+  notePaths: Record<NoteReference["kind"], string>;
   sections: XmlElement[];
   sectionIndex: Map<XmlElement, number>;
   bodySectPr: XmlElement | null;
@@ -1676,6 +1682,8 @@ type CellWork = {
   cell: DocxCell;
   startCol: number;
   startRow: number;
+  /** Whether its row begins with it. */
+  first: boolean;
   ownBorders: BorderSides;
 };
 
@@ -1708,6 +1716,12 @@ function parseTable(
     const borders = childrenNamed(tblPr, "tblBorders").at(0);
     if (borders) mergeBorders(tableBorders, parseBorders(borders));
   }
+  let rtl = false;
+  const chain = styleChain(run.styles, styleId ?? null);
+  for (const settings of [...chain.map((style) => style.tblPr), tblPr]) {
+    const bidi = settings && childrenNamed(settings, "bidiVisual").at(0);
+    if (bidi) rtl = toggleOn(bidi);
+  }
   const widths: number[] = [];
   const grid = childrenNamed(table, "tblGrid").at(0);
   if (grid) {
@@ -1723,7 +1737,34 @@ function parseTable(
     const continued = new Set<number>();
     const activeBefore = new Map(openMerges);
     const row = rowElements[rowIndex];
-    let column = 0;
+    const trPr = childrenNamed(row.element, "trPr").at(0);
+    // Columns that the row leaves free before its first cell. Word has at most 63.
+    const free = clamp(
+      parseInteger(trPr && elementValue(trPr, "gridBefore")) ?? 0,
+      0,
+      (widths.length || 63) - 1,
+    );
+    if (free > 0 && takePart(run))
+      workRow.push({
+        cell: {
+          blocks: [],
+          colSpan: free,
+          rowSpan: 1,
+          background: null,
+          borders: { top: "none", right: "none", bottom: "none", left: "none" },
+          verticalAlign: "top",
+        },
+        startCol: 0,
+        startRow: rowIndex,
+        first: false,
+        ownBorders: {
+          top: "none",
+          right: "none",
+          bottom: "none",
+          left: "none",
+        },
+      });
+    let column = free;
     for (const { element: cellElement, prompt: asks } of tableParts(
       row.element,
       "tc",
@@ -1768,6 +1809,7 @@ function parseTable(
         cell,
         startCol: column,
         startRow: rowIndex,
+        first: column === free,
         ownBorders: borders ? parseBorders(borders) : {},
       });
       if (mergeElement) openMerges.set(column, cell);
@@ -1795,20 +1837,24 @@ function parseTable(
         const isOuter =
           (outer === "top" && work.startRow === 0) ||
           (outer === "bottom" && endRow === workRows.length - 1) ||
-          (outer === "left" && work.startCol === 0) ||
+          (outer === "left" && work.first) ||
           (outer === "right" && endColumn === gridColumns - 1);
         return tableBorders[isOuter ? outer : inner] ?? "none";
       };
+      // "Left" is where a row begins, which is on the right in Arabic.
+      const start = side(work.ownBorders.left, "left", "insideV");
+      const end = side(work.ownBorders.right, "right", "insideV");
       cell.borders = {
         top: side(work.ownBorders.top, "top", "insideH"),
-        right: side(work.ownBorders.right, "right", "insideV"),
+        right: rtl ? start : end,
         bottom: side(work.ownBorders.bottom, "bottom", "insideH"),
-        left: side(work.ownBorders.left, "left", "insideV"),
+        left: rtl ? end : start,
       };
     }
   }
   return {
     kind: "TABLE",
+    rtl,
     columns: tableColumns(widths, gridColumns),
     rows: workRows.map((row) => row.map((work) => work.cell)),
   };
@@ -2025,7 +2071,7 @@ function layoutNotes(run: LayoutRun): DocxLayout["notes"] {
   while (at < run.noteRefs.length && at < DOCX_MOST_BLOCKS) {
     const ref = run.noteRefs[at];
     at += 1;
-    withPartRels(run, `word/${ref.kind}s.xml`, () => {
+    withPartRels(run, run.notePaths[ref.kind], () => {
       layoutContainer(ref.element, false, run, (block) =>
         ref.blocks.push(block),
       );
@@ -2071,9 +2117,11 @@ export async function readDocx(zip: Zip): Promise<DocxLayout> {
   const body = document && firstNamed(document, "body");
   if (!body) throw new Unreadable(NOT_WORD_FILE);
   const rels = targetsOf(parts, main);
+  const pathOf = (type: string): string =>
+    [...rels.values()].find((each) => each.type === type)?.path ??
+    `word/${type}.xml`;
   const xmlOf = (type: string): string | null => {
-    const target = [...rels.values()].find((each) => each.type === type);
-    const content = parts.get(target?.path ?? `word/${type}.xml`);
+    const content = parts.get(pathOf(type));
     return content ? xmlIn(content) : null;
   };
   const styles = parseStyles(xmlOf("styles"));
@@ -2087,6 +2135,7 @@ export async function readDocx(zip: Zip): Promise<DocxLayout> {
     rels,
     footnotes: parseNotes(xmlOf("footnotes"), "footnotes", "footnote"),
     endnotes: parseNotes(xmlOf("endnotes"), "endnotes", "endnote"),
+    notePaths: { footnote: pathOf("footnotes"), endnote: pathOf("endnotes") },
     sections,
     sectionIndex: new Map(
       sections.map((section, index) => [section, index] as const),

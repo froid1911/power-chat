@@ -588,8 +588,13 @@ describe("paragraph and run styles", () => {
     const layout = await layoutOf({
       body: para(
         symbols
-          .map(([hex]) => `<w:r><w:sym w:font="Symbol" w:char="${hex}"/></w:r>`)
+          .map(
+            ([hex]) => `<w:r><w:sym w:font="Wingdings" w:char="${hex}"/></w:r>`,
+          )
           .join("") +
+          ["F0B7", "F0A3", "F0B0", "F06D", "F0A7", "00A3", "006D", "0020"]
+            .map((hex) => `<w:r><w:sym w:font="Symbol" w:char="${hex}"/></w:r>`)
+            .join("") +
           `<w:r><w:sym w:font="Wingdings" w:char="F123"/></w:r>` +
           `<w:r><w:sym w:char="0041"/></w:r>` +
           `<w:r><w:sym/></w:r>` +
@@ -604,7 +609,7 @@ describe("paragraph and run styles", () => {
         .map((each) => each.text)
         .join(""),
     ).toBe(
-      `${symbols.map(([, mapped]) => mapped).join("")}•A••A••✓${chr(0xf0b7)}`,
+      `${symbols.map(([, mapped]) => mapped).join("")}•≤°μ♣≤μ •A••A••✓${chr(0xf0b7)}`,
     );
   });
 });
@@ -929,6 +934,130 @@ describe("tables", () => {
       "Nested",
     );
   });
+});
+
+it("begins a table on the right that the file writes from there", async () => {
+  const cells = `<w:tc>${wp("first")}</w:tc><w:tc>${wp("last")}</w:tc>`;
+  const table = (settings: string) =>
+    `<w:tbl><w:tblPr>${settings}<w:tblBorders><w:left w:val="single" w:sz="24"/><w:insideV w:val="single" w:sz="4"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="1"/><w:gridCol w:w="3"/></w:tblGrid><w:tr>${cells}</w:tr></w:tbl>`;
+  const layout = await layoutOf({
+    body: [
+      table("<w:bidiVisual/>"),
+      table('<w:bidiVisual w:val="0"/>'),
+      table(""),
+    ],
+  });
+  expect(tables(layout).map(({ rtl }) => rtl)).toEqual([true, false, false]);
+  // Its "left" side is where a row begins.
+  const sides = tables(layout).map(({ rows: [row] }) =>
+    row.map(({ borders }) => [borders.left, borders.right]),
+  );
+  expect(sides).toEqual([
+    [
+      ["thin", "thick"],
+      ["none", "thin"],
+    ],
+    [
+      ["thick", "thin"],
+      ["thin", "none"],
+    ],
+    [
+      ["thick", "thin"],
+      ["thin", "none"],
+    ],
+  ]);
+});
+
+it("begins a table on the right when its style says so", async () => {
+  const style = (id: string, inside: string) =>
+    `<w:style w:type="table" w:styleId="${id}">${inside}</w:style>`;
+  const table = (id: string, own = "") =>
+    `<w:tbl><w:tblPr><w:tblStyle w:val="${id}"/>${own}</w:tblPr><w:tr><w:tc>${wp("a")}</w:tc></w:tr></w:tbl>`;
+  const layout = await layoutOf({
+    styles:
+      style("Right", "<w:tblPr><w:bidiVisual/></w:tblPr>") +
+      style("Based", '<w:basedOn w:val="Right"/>') +
+      style(
+        "Left",
+        '<w:basedOn w:val="Right"/><w:tblPr><w:bidiVisual w:val="0"/></w:tblPr>',
+      ),
+    body: [
+      table("Right"),
+      table("Based"),
+      table("Left"),
+      table("Right", '<w:bidiVisual w:val="0"/>'),
+      table("Left", "<w:bidiVisual/>"),
+    ],
+  });
+  expect(tables(layout).map(({ rtl }) => rtl)).toEqual([
+    ...[true, true, false, false, true],
+  ]);
+});
+
+it("begins a row further in also where the file lists no columns", async () => {
+  const cell = (text: string) => `<w:tc>${wp(text)}</w:tc>`;
+  const table = (grid: string, free: string) =>
+    `<w:tbl>${grid}<w:tr>${cell("a")}${cell("b")}</w:tr><w:tr><w:trPr><w:gridBefore w:val="${free}"/></w:trPr>${cell("c")}</w:tr></w:tbl>`;
+  const layout = await layoutOf({
+    body: [table("", "1"), table("<w:tblGrid/>", "1"), table("", "4000000000")],
+  });
+  expect(
+    tables(layout).map(({ columns, rows }) => [
+      columns.length,
+      rows[1].map(({ colSpan }) => colSpan),
+    ]),
+  ).toEqual([
+    [2, [1, 1]],
+    [2, [1, 1]],
+    [63, [62, 1]],
+  ]);
+});
+
+it("begins a row further in where the file leaves columns free", async () => {
+  const cell = (text: string, merge = "") =>
+    `<w:tc><w:tcPr>${merge}</w:tcPr>${wp(text)}</w:tc>`;
+  const starts = '<w:vMerge w:val="restart"/>';
+  const free = (columns: string) =>
+    `<w:trPr><w:gridBefore w:val="${columns}"/></w:trPr>`;
+  const layout = await layoutOf({
+    body: `<w:tbl>
+      <w:tblPr><w:tblBorders><w:left w:val="single" w:sz="24"/><w:right w:val="single" w:sz="24"/><w:insideV w:val="single" w:sz="4"/></w:tblBorders></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="1"/><w:gridCol w:w="1"/><w:gridCol w:w="1"/></w:tblGrid>
+      <w:tr>${cell("a")}${cell("b", starts)}${cell("c")}</w:tr>
+      <w:tr>${free("1")}${cell("", "<w:vMerge/>")}${cell("d")}</w:tr>
+      <w:tr>${free("2")}${cell("e")}</w:tr>
+      <w:tr>${free("-1")}${cell("f")}</w:tr>
+      <w:tr>${free("4000000000")}${cell("g")}</w:tr></w:tbl>`,
+  });
+  const [{ columns, rows }] = tables(layout);
+  expect(columns).toHaveLength(3);
+  expect(
+    rows.map((row) =>
+      row.map(({ blocks, colSpan, rowSpan, borders }) => [
+        textInlines(blocks[0])[0]?.text ?? null,
+        ...[colSpan, rowSpan, borders.left, borders.right],
+      ]),
+    ),
+  ).toEqual([
+    [
+      ["a", 1, 1, "thick", "thin"],
+      ["b", 1, 2, "thin", "thin"],
+      ["c", 1, 1, "thin", "thick"],
+    ],
+    [
+      [null, 1, 1, "none", "none"],
+      ["d", 1, 1, "thin", "thick"],
+    ],
+    [
+      [null, 2, 1, "none", "none"],
+      ["e", 1, 1, "thick", "thick"],
+    ],
+    [["f", 1, 1, "thick", "thin"]],
+    [
+      [null, 2, 1, "none", "none"],
+      ["g", 1, 1, "thick", "thick"],
+    ],
+  ]);
 });
 
 it("shows rows and cells of a table that are in content controls", async () => {
@@ -1669,6 +1798,32 @@ describe("malformed and unusual parts", () => {
     expect(
       textInlines(layout.notes[0]?.blocks[0] as DocxParagraph | undefined)[0],
     ).toMatchObject({ text: "Guide", href: "https://notes.example/guide" });
+  });
+
+  it("finds the links of notes that are in a part with another name", async () => {
+    const list = (inner: string) =>
+      `${XML}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${inner}</Relationships>`;
+    const guide = (kind: string) =>
+      `${XML}<w:${kind}s ${NS}><w:${kind} w:id="2">${para(`<w:hyperlink r:id="rLink">${run("Guide")}</w:hyperlink>`)}</w:${kind}></w:${kind}s>`;
+    const link = (kind: string) =>
+      list(
+        `<Relationship Id="rLink" Target="https://notes.example/${kind}" TargetMode="External"/>`,
+      );
+    const layout = await layoutOf({
+      body: para(
+        '<w:r><w:footnoteReference w:id="2"/><w:endnoteReference w:id="2"/></w:r>',
+      ),
+      rels: `<Relationship Id="r1" Type="x/footnotes" Target="footnotes2.xml"/><Relationship Id="r2" Type="x/endnotes" Target="notes/ends.xml"/>`,
+      parts: {
+        "word/footnotes2.xml": guide("footnote"),
+        "word/_rels/footnotes2.xml.rels": link("foot"),
+        "word/notes/ends.xml": guide("endnote"),
+        "word/notes/_rels/ends.xml.rels": link("end"),
+      },
+    });
+    expect(
+      layout.notes.map(({ blocks }) => textInlines(blocks[0])[0]?.href),
+    ).toEqual(["https://notes.example/foot", "https://notes.example/end"]);
   });
 
   it("keeps every size a file gives within what a page can show", async () => {

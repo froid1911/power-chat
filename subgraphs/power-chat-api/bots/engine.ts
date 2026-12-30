@@ -295,7 +295,7 @@ export class Engine {
     >,
     private readonly computers: Pick<
       Computers,
-      "ask" | "isOn" | "isAway" | "lentTo"
+      "ask" | "lends" | "isAway" | "lentTo"
     >,
     private readonly events: () => Pick<Triggers, "ended" | "workOf">,
   ) {
@@ -405,7 +405,7 @@ export class Engine {
       const row = await botById(db, job.row.bot_id);
       // With another AI it doesn't need the computer any more.
       const id = row?.computer_id;
-      if (!id || this.computers.isOn(id) || this.isTooLongAway(job)) {
+      if (!id || this.computers.lends(id) || this.isTooLongAway(job)) {
         job.needsComputer = false;
       }
     }
