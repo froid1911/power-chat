@@ -932,6 +932,12 @@ export class Changes {
     return next;
   }
 
+  private isOffered(name: string): boolean {
+    return assistantsHere((text) => this.deps.warn(text)).some(
+      ({ changes = [] }) => changes.some((change) => change.name === name),
+    );
+  }
+
   private async follow(row: BotChangeRow, isLast: boolean): Promise<void> {
     const { app_name: app } = row;
     let reached: ChangeReached;
@@ -939,7 +945,7 @@ export class Changes {
       const able = await this.lookedAt(row, row.decided_by ?? row.owner);
       if (typeof able === "string") {
         // Right after a restart an app may not have left its offer yet.
-        if (!isOffered(row.name)) throw new Error("its app isn't there");
+        if (!this.isOffered(row.name)) throw new Error("its app isn't there");
         reached = {
           state: "STUCK",
           text: `It was done, but what came of it can't be followed from here any more. Look into ${app}.`,
@@ -1049,11 +1055,6 @@ function reachedFrom(given: unknown): ChangeReached {
     throw new Error("its answer has another shape");
   return { state, text: said };
 }
-
-const isOffered = (name: string) =>
-  assistantsHere(() => undefined).some(({ changes = [] }) =>
-    changes.some((change) => change.name === name),
-  );
 
 const nobodyKnows = ({ app_name }: BotChangeRow) =>
   `It was interrupted, and nobody knows whether it was done. Look into ${app_name} before you ask for it again.`;

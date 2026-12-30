@@ -882,6 +882,17 @@ describe("an app that goes on after a change", () => {
     });
   });
 
+  it("says in the log when the app's offer can't be used any more", async () => {
+    const w = await followed(WAITS);
+    await w.db.updateTable("bots").set({ paused: true }).execute();
+    registry.set("@test/vault", { ...w.offer(), version: 2 });
+    await w.later(5000);
+    await w.later(DAY / 24 / 60);
+    expect(
+      w.warnings.filter((text) => text.includes("offers bots can't be used")),
+    ).toHaveLength(1);
+  });
+
   it("costs a server at rest nothing, and is taken over from one that is gone", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const w = await followed(READ);
