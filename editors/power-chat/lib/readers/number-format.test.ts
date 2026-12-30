@@ -175,3 +175,20 @@ it("keeps the minus and the zeros in languages with their own digits", () => {
     expect(as(0.5, "#.0")).toBe(as(0.5, "0.0").slice(1));
   }
 });
+
+it("makes up no day for a number below zero", () => {
+  expect(shown(-5, undefined, 14)).toBe("-5");
+  expect(shown(-5.25, "d/m h:mm")).toBe("-5.25");
+  expect(shown(-5, "mmmm")).toBe("-5");
+  expect(shown(-5, "dd/mm/yyyy;dd/mm/yyyy")).toBe("-5");
+  expect(shown(-5, "[>0]yyyy;yyyy")).toBe("-5");
+  // How long something took still makes sense.
+  expect(shown(-1.5, "[h]:mm")).toBe("-36:00");
+  expect(shown(-0.0625, "h:mm")).toBe("-1:30");
+  expect(shown(-0.0625, "[h]:mm;(h:mm)")).toBe("(1:30)");
+  expect(shown(-1.5, 'd" days "h:mm')).toBe("-1 days 12:00");
+  expect(shown(-61 / 86_400, "mm:ss")).toBe("-01:01");
+  // And with 1904 as the first year, Excel shows them.
+  expect(showBy(14, undefined, true, "en-US").show(-1)).toBe("-1904-01-02");
+  expect(showBy(17, undefined, true, "en-US").show(-1)).toBe("-Jan-04");
+});

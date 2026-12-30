@@ -133,6 +133,24 @@ const onlyColoured = (section: string): boolean => {
   );
 };
 
+const codesOf = (tokens: Token[]) =>
+  tokens.map((token) => ("code" in token ? token.code : null));
+
+/** `m` is minutes next to hours or seconds, and months otherwise. */
+function isMinute(codes: Array<string | null>, at: number): boolean {
+  const before = codes.slice(0, at).findLast(Boolean);
+  const after = codes.slice(at + 1).find(Boolean);
+  return /h/.test(before ?? "") || /^\[?s/.test(after ?? "");
+}
+
+/** Whether it names a day, and not only a time or how many days something took. */
+const isCalendar = (section: string): boolean =>
+  codesOf(tokensOf(section, DATES)).some(
+    (code, at, codes) =>
+      /^(?:y|ddd)/.test(code ?? "") ||
+      (/^m/.test(code ?? "") && !isMinute(codes, at)),
+  );
+
 const pad = (value: number, length: number): string =>
   String(value).padStart(length, "0");
 
@@ -156,13 +174,7 @@ function dateShow(tokens: Token[], from1904: boolean, locale?: string): Show {
   const half = tokens.some(
     (token) => "code" in token && token.code === "am/pm",
   );
-  // `m` is minutes next to hours or seconds, and months otherwise.
-  const codes = tokens.map((token) => ("code" in token ? token.code : null));
-  const isMinute = (at: number): boolean => {
-    const before = codes.slice(0, at).findLast(Boolean);
-    const after = codes.slice(at + 1).find(Boolean);
-    return /h/.test(before ?? "") || /^\[?s/.test(after ?? "");
-  };
+  const codes = codesOf(tokens);
   // As fine as its seconds are: `mm:ss.00` has hundredths.
   const places = Math.min(
     3,
@@ -178,7 +190,7 @@ function dateShow(tokens: Token[], from1904: boolean, locale?: string): Show {
     // To Excel, 1900 had a 29 February: the days before it are one later.
     const early = !from1904 && value >= 1 && value < 60 ? DAY : 0;
     const date = new Date(start + time + early);
-    if (Number.isNaN(date.getTime()) || value < 0) return String(value);
+    if (Number.isNaN(date.getTime())) return String(value);
     const hours = date.getUTCHours();
     return tokens
       .map((token, at) => {
@@ -191,7 +203,7 @@ function dateShow(tokens: Token[], from1904: boolean, locale?: string): Show {
               ? pad(date.getUTCFullYear() % 100, 2)
               : String(date.getUTCFullYear());
           case "m":
-            if (isMinute(at))
+            if (isMinute(codes, at))
               return pad(date.getUTCMinutes(), Math.min(length, 2));
             if (length > 4) return months.long(date).slice(0, 1);
             if (length > 2)
@@ -362,12 +374,18 @@ export function showBy(
       ? dateShow(tokensOf(section, DATES), from1904, locale)
       : numberShow(tokensOf(section, NUMBERS), locale);
   const shows = sections.map(make) as Array<Show | undefined>;
-  const [above, below, zero] = shows;
+  const [above, , zero] = shows;
   const general = plainNumber(locale);
-  /** With a minus, unless nothing is left of it after rounding. */
-  const negative = (show: Show, value: number): string => {
+  // There is no day before 1900 in Excel, so the number is all there is to show.
+  const calendar = sections.map(isCalendar);
+  /** What is below zero, by one of the sections, which may have a sign of its own. */
+  const negative = (at: number, value: number, signed = false): string => {
+    if (calendar[at] && !from1904) return general(value);
+    const show = shows[at] ?? general;
     const shown = show(-value);
-    return shown === show(0) ? shown : `-${shown}`;
+    // Nothing may be left of a number after rounding.
+    const isNothing = !calendar[at] && shown === show(0);
+    return signed || isNothing ? shown : `-${shown}`;
   };
   const date = isDate(sections[0] ?? "");
   const [first, second] = sections.map(testOf);
@@ -382,18 +400,15 @@ export function showBy(
             : first && second
               ? 2
               : 1;
-        const show = shows[at] ?? general;
-        return value < 0 ? negative(show, value) : show(value);
+        return value < 0 ? negative(at, value) : (shows[at] ?? general)(value);
       },
     };
   const isPlain = sections.length > 1 && onlyColoured(sections[1]);
   return {
     date,
     show: (value) => {
-      if (value < 0) {
-        if (below) return isPlain ? negative(below, value) : below(-value);
-        return negative(above ?? general, value);
-      }
+      if (value < 0)
+        return shows[1] ? negative(1, value, !isPlain) : negative(0, value);
       return (value === 0 ? (zero ?? above) : above)?.(value) ?? general(value);
     },
   };
