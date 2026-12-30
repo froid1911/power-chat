@@ -1185,6 +1185,20 @@ describe("one shared screen at a time", () => {
   });
 });
 
+it("stops sharing the screen while the signal is away, but starts nothing", async () => {
+  const { voice, target } = setUp();
+  await voice.join(target());
+  const [room] = FakeRoom.all;
+  await voice.setScreen(true);
+  room.emit("SignalReconnecting");
+  expect(voice.get()).toMatchObject({ phase: "reconnecting", screen: true });
+  await voice.setScreen(false);
+  expect(voice.get().screen).toBe(false);
+  await voice.setScreen(true);
+  room.emit("Reconnected");
+  expect(voice.get()).toMatchObject({ phase: "connected", screen: false });
+});
+
 describe("a phone's two cameras", () => {
   const withCamera = async () => {
     const all = setUp(true);

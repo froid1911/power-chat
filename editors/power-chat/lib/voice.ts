@@ -1118,7 +1118,9 @@ export function createVoice({
   const screenRate = () => (options.get().smooth ? 30 : 15);
   const setScreen = async (on: boolean): Promise<void> => {
     const live = room;
-    if (!live || state.phase !== "connected" || (on && !state.canTalk)) return;
+    if (!live) return;
+    // It ends in a break of the signal too: they want it off now.
+    if (on && (state.phase !== "connected" || !state.canTalk)) return;
     set({ videoProblem: null });
     try {
       await live.localParticipant.setScreenShareEnabled(
