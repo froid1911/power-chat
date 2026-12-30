@@ -145,6 +145,8 @@ export function whatNext(
   };
 }
 
+const loadSmaller = () => import("./smaller/client.js");
+
 /** Null once nobody waits for it. */
 async function smaller(
   file: File,
@@ -154,9 +156,7 @@ async function smaller(
   onProgress: (progress: Progress) => void,
 ): Promise<Outcome | null> {
   try {
-    const { makeSmaller } = await loadAgain(
-      () => import("./smaller/client.js"),
-    );
+    const { makeSmaller } = await loadAgain(loadSmaller);
     return await makeSmaller(
       {
         file,

@@ -31,6 +31,19 @@ it("asks once where the part loads, or no address is known", async () => {
   expect(from).not.toHaveBeenCalled();
 });
 
+it("keeps to the copy from the other address where the first one works again", async () => {
+  const load = vi
+    .fn<() => Promise<string>>()
+    .mockImplementationOnce(failed)
+    .mockResolvedValue("a second copy");
+  const from = vi.fn(() => Promise.resolve("the part"));
+  // Two at the same time, and one later.
+  const both = [loadAgain(load, from), loadAgain(load, from)];
+  expect(await Promise.all(both)).toEqual(["the part", "the part"]);
+  expect(await loadAgain(load, from)).toBe("the part");
+  expect(load).toHaveBeenCalledOnce();
+});
+
 it("asks elsewhere for what reads files, too", async () => {
   const at = "data:text/javascript,export%20default%20'the%20reader'//";
   const load = () =>

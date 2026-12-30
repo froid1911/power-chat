@@ -16,6 +16,8 @@ export const loadPart = <T>(load: () => Promise<T>): Promise<T> =>
     throw notLoaded(error);
   });
 
+/** What came or is coming, by what loads it. */
+const kept = new WeakMap<() => Promise<unknown>, Promise<unknown>>();
 /** What came from another address, by its own: nothing is there a third time. */
 const elsewhere = new Map<string, Promise<unknown>>();
 
@@ -23,10 +25,24 @@ const elsewhere = new Map<string, Promise<unknown>>();
  * Loads a part, also one that didn't load before. An older Chromium (153, no
  * more 159) remembers that while the page is open: it asks only elsewhere.
  * Not for a file that others import: they would get a second copy of it.
+ * Where it is asked for often, `load` has to be the same function each time:
+ * a browser that asks again would else get a second copy from the first address.
  */
-export async function loadAgain<T>(
+export function loadAgain<T>(
   load: () => Promise<T>,
   from = (url: string): Promise<T> => import(/* @vite-ignore */ url),
+): Promise<T> {
+  const there = kept.get(load);
+  if (there) return there as Promise<T>;
+  const coming = hereOrElsewhere(load, from);
+  kept.set(load, coming);
+  coming.catch(() => kept.delete(load));
+  return coming;
+}
+
+async function hereOrElsewhere<T>(
+  load: () => Promise<T>,
+  from: (url: string) => Promise<T>,
 ): Promise<T> {
   try {
     return await load();

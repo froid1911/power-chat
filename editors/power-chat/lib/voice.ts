@@ -2012,8 +2012,9 @@ export function createVoice({
   };
 }
 
+const loadLiveKit = () => import("livekit-client");
 export const voice = createVoice({
-  load: () => loadAgain(() => import("livekit-client")),
+  load: () => loadAgain(loadLiveKit),
   settings: audioSettings,
   sound: playRoomSound,
   windowId: crypto.randomUUID(),
