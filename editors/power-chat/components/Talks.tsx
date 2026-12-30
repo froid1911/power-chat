@@ -535,7 +535,11 @@ function OpenTalk({
             query={query}
             state={state}
             onClose={() => setQuery(null)}
-            onJump={(_channelId, messageId) => onJump(messageId)}
+            onJump={(_channelId, messageId) => {
+              // There the panel would cover the message.
+              if (narrow) setQuery(null);
+              onJump(messageId);
+            }}
           />
         </div>
       )}
