@@ -398,6 +398,20 @@ describe("who switches it on", () => {
     expect(await rows(world)).toEqual([]);
   });
 
+  it("is its owner in an old channel that doesn't say whether it is private", async () => {
+    const world = await push();
+    const chat = structuredClone(world.world.chats.get("team")!);
+    const { channels } = chat.state.global;
+    channels.find(({ id }) => id === world.general)!.private = null;
+    world.world.chats.set("team", chat);
+    expect(await failure(read(world, { isPrivate: true }))).toBe(
+      "CHANGED_SINCE",
+    );
+    await read(world);
+    await world.post("among all");
+    expect(texts(got(world))).toEqual(["among all"]);
+  });
+
   it("is nobody where the server doesn't check who is writing", async () => {
     const world = await push();
     await read(world);

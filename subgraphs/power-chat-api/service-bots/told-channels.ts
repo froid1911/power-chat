@@ -399,7 +399,8 @@ export async function assertItsChannel(
   if (!channel || !isIts) {
     throw refused("This bot isn't in this channel.", "CHANNEL_GONE");
   }
-  if (channel.private !== isPrivate) {
+  // Old channels may have no value, which is open to everyone.
+  if (!!channel.private !== isPrivate) {
     throw refused(
       `This channel is ${channel.private ? "private" : "open to everyone"} now. Look at it again, and then switch it on.`,
       "CHANGED_SINCE",
