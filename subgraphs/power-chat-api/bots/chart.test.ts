@@ -272,6 +272,10 @@ describe("what a chart is made of", () => {
     expect(refused("BARS", days(200), many)).toContain("200 bars are too many");
     expect(refused("COLUMNS", days(200), many)).toContain("LINES");
     expect(refused("LINES", ["a"], [1])).toContain("two points");
+    // Half of the last name stands beside the lines, and takes their room.
+    const long = "x".repeat(60);
+    expect(refused("LINES", ["a", long], [1, 2])).toContain("too long");
+    expect(refused("LINES", [long, "b"], [1, 2])).toBe("");
     expect(refused("SHARES", ["a", "b"], [1, -1])).toContain(
       "can't be negative",
     );

@@ -4,6 +4,7 @@
  */
 import { isShort, widthOf } from "./chart-numbers.js";
 import { areInOrder } from "./chart-order.js";
+import { NARROW } from "./chart-style.js";
 import { asked, schema, textIn } from "./tool-input.js";
 import { cut } from "../webhook-formats.js";
 
@@ -247,6 +248,12 @@ function check({ kind, labels, series, unit }: ChartOf): void {
     if (length > MOST_POINTS) {
       throw new Error(
         `${length} points are too many. Sum them up by week or month`,
+      );
+    }
+    // Half of it stands beside the lines, which have no room left on a phone.
+    if (widthOf(labels[length - 1]) > NARROW) {
+      throw new Error(
+        "The last label is too long to stand under a line. Use 20 characters at most",
       );
     }
     return;
