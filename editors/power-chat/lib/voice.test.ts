@@ -1845,6 +1845,165 @@ describe("call settings", () => {
   });
 });
 
+describe("the screen during a call", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  /** Stands in for the browser's hold on the screen. */
+  class FakeLock {
+    released = false;
+    release = vi.fn(async () => void (this.released = true));
+  }
+  const start = (handheld = true) => {
+    const page = Object.assign(new EventTarget(), { hidden: false });
+    const locks: FakeLock[] = [];
+    const give = async () => {
+      const lock = new FakeLock();
+      locks.push(lock);
+      return lock;
+    };
+    const request = vi.fn(give);
+    vi.stubGlobal("document", page);
+    vi.stubGlobal("navigator", { wakeLock: { request } });
+    const matchMedia = () => ({ matches: handheld });
+    vi.stubGlobal("window", Object.assign(new EventTarget(), { matchMedia }));
+    const hide = async (hidden: boolean) => {
+      page.hidden = hidden;
+      // The browser ends it by itself.
+      if (hidden) for (const lock of locks) lock.released = true;
+      page.dispatchEvent(new Event("visibilitychange"));
+      await settle();
+    };
+    const tap = async () => {
+      page.dispatchEvent(new Event("click"));
+      await settle();
+    };
+    const held = () => locks.filter((lock) => !lock.released).length;
+    return { ...setUp(true), request, give, locks, hide, tap, held };
+  };
+
+  it("stays on from joining to leaving, and is let go once", async () => {
+    const { voice, target, request, locks, held } = start();
+    const joining = voice.join(target());
+    expect(voice.get().phase).toBe("connecting");
+    expect(request).not.toHaveBeenCalled();
+    await joining;
+    await settle();
+    expect(request.mock.calls).toEqual([["screen"]]);
+    // People speak and come and go: it is the same call.
+    FakeRoom.all[0].emit("ActiveSpeakersChanged", [{ identity: "ann" }]);
+    FakeRoom.all[0].emit("ParticipantConnected");
+    await settle();
+    expect([locks.length, held()]).toEqual([1, 1]);
+    voice.leave();
+    voice.leave();
+    await settle();
+    expect(locks[0].release).toHaveBeenCalledTimes(1);
+    expect(held()).toBe(0);
+  });
+
+  it("is left alone on a computer, where the microphone goes on in the dark", async () => {
+    const { voice, target, request, hide, tap } = start(false);
+    await voice.join(target());
+    await hide(true);
+    await hide(false);
+    await tap();
+    expect(voice.get().phase).toBe("connected");
+    expect(request).not.toHaveBeenCalled();
+    voice.leave();
+  });
+
+  it("stays on through a break, and goes off when the call is taken away", async () => {
+    const { voice, target, locks, held } = start();
+    await voice.join(target());
+    FakeRoom.all[0].emit("Disconnected", DisconnectReason.ROOM_DELETED);
+    expect(voice.get().phase).toBe("reconnecting");
+    expect(held()).toBe(1);
+    await settle();
+    expect(voice.get().phase).toBe("connected");
+    expect(locks).toHaveLength(1);
+    FakeRoom.all[1].emit("Disconnected", DisconnectReason.PARTICIPANT_REMOVED);
+    expect(voice.get().phase).toBe("failed");
+    expect(held()).toBe(0);
+  });
+
+  it("stays on again after another app, but not once the call is over", async () => {
+    const { voice, target, request, hide, tap, held } = start();
+    await voice.join(target());
+    await settle();
+    await hide(true);
+    await tap();
+    expect(request).toHaveBeenCalledTimes(1);
+    await hide(false);
+    await tap();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(held()).toBe(1);
+    await hide(true);
+    voice.leave();
+    await hide(false);
+    await tap();
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("isn't kept on by an answer that comes after leaving", async () => {
+    const { voice, target, request, give, locks, held } = start();
+    let answer = () => {};
+    request.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return give();
+    });
+    await voice.join(target());
+    voice.leave();
+    answer();
+    await settle();
+    expect(locks[0].release).toHaveBeenCalledTimes(1);
+    expect(held()).toBe(0);
+  });
+
+  it("is asked for once at a time, also by who is back in at once", async () => {
+    const { voice, target, request, give, locks, hide, held } = start();
+    let answer = () => {};
+    request.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return give();
+    });
+    await voice.join(target());
+    await hide(true);
+    await hide(false);
+    voice.leave();
+    await voice.join(target());
+    expect(request).toHaveBeenCalledTimes(1);
+    answer();
+    await settle();
+    expect([locks.length, held()]).toEqual([1, 1]);
+    voice.leave();
+    expect(held()).toBe(0);
+  });
+
+  it("is no trouble for the call when refused, and comes with the next tap", async () => {
+    const { voice, target, request, tap, held } = start();
+    request.mockRejectedValueOnce(new Error("NotAllowedError"));
+    await voice.join(target());
+    await settle();
+    expect(voice.get()).toMatchObject({
+      phase: "connected",
+      problem: null,
+      notice: null,
+    });
+    expect([request.mock.calls.length, held()]).toEqual([1, 0]);
+    await tap();
+    expect(held()).toBe(1);
+    voice.leave();
+  });
+
+  it("is left alone where the browser can't keep it on", async () => {
+    const { voice, target } = start();
+    vi.stubGlobal("navigator", {});
+    await voice.join(target());
+    expect(voice.get().phase).toBe("connected");
+    voice.leave();
+    expect(voice.get().phase).toBe("idle");
+  });
+});
+
 describe("watching a call", () => {
   afterEach(() => vi.unstubAllGlobals());
   const start = async () => {
