@@ -172,9 +172,9 @@ export class Tending {
       },
       statusOf: async (documentId) => {
         const document = await this.deps.servers.documentOrNull(documentId);
-        return Meeting.utils.isDocumentOfType(document)
-          ? (document.state.global.status ?? "NONE")
-          : null;
+        if (!Meeting.utils.isDocumentOfType(document)) return null;
+        const { status, endedAt } = document.state.global;
+        return { status: status ?? "NONE", endedAt: endedAt ?? null };
       },
       removeDocument: async (documentId) => {
         await writer.deleteDocument(documentId, "none");

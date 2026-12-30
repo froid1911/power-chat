@@ -108,7 +108,8 @@ export class Recordings {
       state: row.state,
       startedBy: row.started_by,
       startedAt: row.started_at,
-      endedAt: row.ended_at,
+      // Until the text is there, `ended_at` is when the end was noticed.
+      endedAt: row.state === "TRANSCRIBING" ? row.seen_at : row.ended_at,
       problem: row.problem,
       audioUntil: row.cleared_at
         ? null

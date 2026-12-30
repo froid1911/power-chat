@@ -72,8 +72,10 @@ export type RecordingDeps = {
     status: "READY" | "INCOMPLETE",
     endedAt: string | null,
   ) => Promise<void>;
-  /** The status in the meeting document, or null when it is gone. */
-  statusOf: (documentId: string) => Promise<string | null>;
+  /** What the meeting document says, or null when it is gone. */
+  statusOf: (
+    documentId: string,
+  ) => Promise<{ status: string; endedAt: string | null } | null>;
   removeDocument: (documentId: string) => Promise<void>;
   changed: (recording: RecordingRow) => void;
   now: () => number;
@@ -538,7 +540,15 @@ async function recordRoom(
     if (isTooLong) return [];
     throw error;
   });
-  const seenAt = people.length > 0 ? iso(now()) : row.seen_at;
+  const answers = await answersOf(db, row.id);
+  // After an outage they may be others, in a call that began later. Who was
+  // asked before may only have lost the connection.
+  const emptyFrom = Date.parse(row.seen_at) + EMPTY_MS;
+  const wasInCall = (one: InRoom) =>
+    now() < emptyFrom ||
+    one.joinedAt * 1000 < emptyFrom ||
+    (!isTooLong && answers.has(one.identity));
+  const seenAt = people.some(wasInCall) ? iso(now()) : row.seen_at;
   if (isTooLong || now() - Date.parse(seenAt) >= EMPTY_MS) {
     await stopRecording(db, row.id, now(), seenAt);
     deps.changed(row);
@@ -551,7 +561,6 @@ async function recordRoom(
       .where("id", "=", row.id)
       .execute();
   }
-  const answers = await answersOf(db, row.id);
   const files = await filesOf(db, row.id);
   await Promise.all(
     people.map(async ({ identity, microphone }) => {
@@ -562,6 +571,22 @@ async function recordRoom(
       );
     }),
   );
+}
+
+/** Someone was still there at that time, so the meeting ends no earlier. */
+async function thereUntil(
+  deps: RecordingDeps,
+  row: RecordingRow,
+  time: number,
+): Promise<void> {
+  const later = await deps.db
+    .updateTable("recordings")
+    .set({ seen_at: iso(time) })
+    .where("id", "=", row.id)
+    .where("seen_at", "<", iso(time))
+    .returning("id")
+    .execute();
+  if (later.length > 0 && row.state === "TRANSCRIBING") deps.changed(row);
 }
 
 const recorded = (deps: RecordingDeps, file: FileRow) =>
@@ -578,27 +603,34 @@ async function follow(
   file: FileRow,
 ): Promise<void> {
   const { db, now } = deps;
+  // A recorder that is gone for good must not hold up everyone's text.
   const found = await recorded(deps, file).catch((error: unknown) => {
-    // A recorder that is gone for good must not hold up everyone's text.
     if (row.give_up_at && Date.parse(row.give_up_at) <= now()) return null;
     throw error;
   });
   if (!found && now() - Date.parse(file.created_at) < START_LOST_MS) return;
+  let startedAt = file.started_at;
   if (found?.state === "RUNNING") {
+    startedAt ??= found.startedAt === null ? null : iso(found.startedAt);
     await setFile(db, file, {
       egress_id: found.egressId,
-      started_at:
-        file.started_at ??
-        (found.startedAt === null ? null : iso(found.startedAt)),
+      started_at: startedAt,
     });
-    if (row.state !== "RECORDING") await deps.recorder.stop(found.egressId);
+    if (row.state !== "RECORDING") {
+      await deps.recorder.stop(found.egressId);
+    }
     return;
   }
+  const end = row.ended_at ? Date.parse(row.ended_at) : now();
   /** Where the recorder doesn't say how long a file is: at most so long. */
-  const upToNow = (startedAt: number) =>
+  const upToNow = (start: number) =>
     // What fits its column.
-    Math.min(Date.parse(row.ended_at ?? iso(now())) - startedAt, 24 * DAY);
+    Math.min(end - start, 24 * DAY);
   if (found?.state === "DONE" && found.startedAt !== null) {
+    if (found.lengthMs !== null) {
+      const until = Math.min(found.startedAt + found.lengthMs, end);
+      await thereUntil(deps, row, until);
+    }
     await setFile(db, file, {
       state: "STORED",
       started_at: iso(found.startedAt),
@@ -608,16 +640,20 @@ async function follow(
   }
   // The voice server restarted and forgot it. The recorder then ends the file
   // and stores it by itself; without its time the text couldn't be placed.
-  if (!found && file.started_at) {
+  if (!found && startedAt) {
     await setFile(db, file, {
       state: "STORED",
-      length_ms: upToNow(Date.parse(file.started_at)),
+      length_ms: upToNow(Date.parse(startedAt)),
       next_try: iso(now() + START_LOST_MS),
     });
     return;
   }
   if (found?.error) warn("a recording failed", new Error(found.error));
-  await setFile(db, file, { state: "LOST" });
+  await setFile(db, file, {
+    state: "LOST",
+    // A second try may find a part of it, and has to know what can be true.
+    length_ms: startedAt ? upToNow(Date.parse(startedAt)) : null,
+  });
 }
 
 // ── what nobody wants ─────────────────────────────────────────────────────
@@ -929,10 +965,13 @@ async function transcribeFile(
           .execute()
       ).map((line) => line.piece),
     );
+    const spoken = [...pieces.entries()].filter(([, cut]) => cut.endMs <= most);
+    const last = spoken.at(-1)?.[1];
+    if (last) {
+      await thereUntil(deps, row, Date.parse(file.started_at!) + last.endMs);
+    }
     await some(
-      [...pieces.entries()].filter(
-        ([piece, cut]) => !known.has(piece) && cut.endMs <= most,
-      ),
+      spoken.filter(([piece]) => !known.has(piece)),
       ([piece, cut]) => writeDown(deps, row, file, piece, cut),
     );
     await setFile(db, file, { state: "DONE" });
@@ -952,16 +991,6 @@ async function transcribeFile(
   }
 }
 
-/**
- * When a meeting ended: when someone was last seen or heard in it. That it was
- * over may have been noticed days later, after an outage.
- */
-async function endOf(db: RecordingStore, row: RecordingRow): Promise<string> {
-  const start = Date.parse(row.started_at);
-  const heard = (await linesOf(db, row.id)).map((line) => start + line.endMs);
-  return iso(heard.reduce((a, b) => Math.max(a, b), Date.parse(row.seen_at)));
-}
-
 /** Says in the meeting document that the text is there, and checks it. */
 async function finish(
   deps: RecordingDeps,
@@ -971,8 +1000,9 @@ async function finish(
   const { db } = deps;
   const status = files.some((f) => f.state === "LOST") ? "INCOMPLETE" : "READY";
   const written = await deps.statusOf(row.document_id);
-  const endedAt = await endOf(db, row);
-  if (written !== null && written !== status) {
+  // That it was over may have been noticed days later, after an outage.
+  const endedAt = row.seen_at;
+  if (written && (written.status !== status || written.endedAt !== endedAt)) {
     await deps.setStatus(row.document_id, status, endedAt);
     return;
   }

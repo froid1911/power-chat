@@ -1,5 +1,7 @@
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ChatServer } from "../../document-models/chat-server/index.js";
+import { Recordings } from "./meetings/recordings.js";
 import { type OpusPacket, writeOpus } from "./ogg.js";
 import type { RecorderFile } from "./recorder.js";
 import {
@@ -62,6 +64,7 @@ class World {
   asked = 0;
   failWith: Error | null = null;
   document: string | null = "RECORDING";
+  documentEnd: string | null = null;
   /** Runs while the recorder starts, or a piece is being transcribed. */
   meanwhile: (() => Promise<void>) | null = null;
   gone = false;
@@ -80,10 +83,11 @@ class World {
     }
   }
   /** The recorder ends a file, as when its microphone goes away. */
-  end(who: string, bytes: Buffer | null) {
+  end(who: string, bytes: Buffer | null, lengthMs: number | null = null) {
     for (const file of this.running.values()) {
       if (file.track !== `mic-${who}` || file.state !== "RUNNING") continue;
       file.state = bytes ? "DONE" : "FAILED";
+      file.lengthMs = lengthMs;
       if (bytes) this.files.set(file.key, bytes);
     }
   }
@@ -144,11 +148,17 @@ class World {
     people: () => Promise.resolve(this.inside),
     mayTalk: (_server, _channel, id) => Promise.resolve(!this.silenced.has(id)),
     exists: () => Promise.resolve(!this.gone),
-    setStatus: (_id, status) => {
+    setStatus: (_id, status, endedAt) => {
       this.document = status;
+      this.documentEnd = endedAt;
       return Promise.resolve();
     },
-    statusOf: () => Promise.resolve(this.document),
+    statusOf: () =>
+      Promise.resolve(
+        this.document === null
+          ? null
+          : { status: this.document, endedAt: this.documentEnd },
+      ),
     removeDocument: () => {
       this.document = null;
       return Promise.resolve();
@@ -306,10 +316,66 @@ describe("the end of a recording", () => {
     expect(await row()).toMatchObject({ state: "INCOMPLETE", ended_at: seen });
   });
 
-  it("is put right by words that come on a second try", async () => {
+  /** As the app gets it, for the list of recordings. */
+  const shown = async () => {
+    const { actions, reducer, utils } = ChatServer;
+    const state = [
+      actions.addChannel({ id: "c", name: "Standup", kind: "VOICE" }),
+      actions.addMember({
+        id: "ann",
+        name: "Ann",
+        joinedAt: new Date(T0).toISOString(),
+      }),
+    ].reduce((d, action) => reducer(d, action), utils.createDocument()).state
+      .global;
+    const recordings = new Recordings({
+      tables: { recordings: () => Promise.resolve(world.db) },
+      servers: { loadServer: () => Promise.resolve({ state }) },
+      names: { namesNow: () => Promise.resolve((_: string, n: string) => n) },
+      callers: { checksIdentity: () => false },
+    } as never);
+    const list = await recordings.listRecordings(
+      undefined as never,
+      "s",
+      "c",
+      "ann",
+    );
+    return list.items[0];
+  };
+
+  it("is known while the text is still awaited, and stays so", async () => {
+    world.enter("ann");
+    await agree("ann");
+    await step();
+    expect((await shown()).endedAt).toBeNull();
+    // The recorder went on for an hour while Switchboard was down.
+    world.end("ann", sound(50, 5, 5), 60 * MINUTE);
+    world.inside = [];
+    world.time += 3 * 24 * 60 * MINUTE;
+    const transcriber = world.deps.transcribe;
+    world.deps.transcribe = null;
+    const changed = vi.spyOn(world.deps, "changed");
+    await step();
+    const end = new Date(T0 + 60 * MINUTE).toISOString();
+    expect(await shown()).toMatchObject({
+      state: "TRANSCRIBING",
+      endedAt: end,
+    });
+    expect(changed).toHaveBeenCalled();
+    world.time += GIVE_UP_MS;
+    await step(2);
+    expect(await shown()).toMatchObject({ state: "INCOMPLETE", endedAt: end });
+    world.deps.transcribe = transcriber;
+    await tryAgain(world.db, id, world.time);
+    await step(3);
+    expect(await shown()).toMatchObject({ state: "READY", endedAt: end });
+  });
+
+  it("counts what was said though it couldn't be written down", async () => {
     world.enter("ann");
     await agree("ann");
     await step(2);
+    // The recorder doesn't say how long it is.
     world.end("ann", sound(50, 5, 5));
     world.inside = [];
     world.failWith = new TranscriptionError("It answered 400.", false);
@@ -319,15 +385,107 @@ describe("the end of a recording", () => {
     await step(3);
     expect(await row()).toMatchObject({
       state: "INCOMPLETE",
+      ended_at: new Date(T0 + MINUTE).toISOString(),
+    });
+  });
+
+  it("is put right by words that come on a second try", async () => {
+    world.enter("ann");
+    await agree("ann");
+    await step(2);
+    world.end("ann", sound(50, 5, 5));
+    world.inside = [];
+    const { stream } = world.deps.storage;
+    world.deps.storage.stream = () => Promise.reject(new Error("down"));
+    world.time += 60 * MINUTE;
+    await step();
+    world.time += GIVE_UP_MS;
+    await step(3);
+    expect(await row()).toMatchObject({
+      state: "INCOMPLETE",
       ended_at: new Date(T0).toISOString(),
     });
-    world.failWith = null;
+    world.deps.storage.stream = stream;
     await tryAgain(world.db, id, world.time);
     await step(3);
     expect(await row()).toMatchObject({
       state: "READY",
       ended_at: new Date(T0 + MINUTE).toISOString(),
     });
+  });
+
+  it("keeps the words of a failed file that is there on a second try", async () => {
+    world.enter("ann");
+    await agree("ann");
+    await step(2);
+    world.end("ann", null);
+    world.inside = [];
+    world.time += 60 * MINUTE;
+    await step(3);
+    expect((await row())?.state).toBe("INCOMPLETE");
+    world.files.set((await files())[0].storage_key, sound(50, 5, 5));
+    expect(await tryAgain(world.db, id, world.time)).toBe(true);
+    await step(3);
+    // The long part went in two pieces.
+    expect(await lines()).toHaveLength(3);
+    expect(await row()).toMatchObject({
+      state: "READY",
+      ended_at: new Date(T0 + MINUTE).toISOString(),
+    });
+  });
+
+  it("is right in the document too when a second try is still incomplete", async () => {
+    world.enter("ann", "bob");
+    await agree("ann");
+    await agree("bob");
+    await step(2);
+    world.end("ann", null);
+    world.end("bob", null);
+    world.inside = [];
+    world.time += 60 * MINUTE;
+    await step(3);
+    expect(world).toMatchObject({
+      document: "INCOMPLETE",
+      documentEnd: new Date(T0).toISOString(),
+    });
+    const anns = (await files()).find((f) => f.user_id === "ann")!;
+    world.files.set(anns.storage_key, sound(50, 5, 5));
+    await tryAgain(world.db, id, world.time);
+    await step(4);
+    const end = new Date(T0 + MINUTE).toISOString();
+    expect(await row()).toMatchObject({ state: "INCOMPLETE", ended_at: end });
+    expect(world).toMatchObject({ document: "INCOMPLETE", documentEnd: end });
+  });
+
+  it.each([
+    ["an hour", 60 * MINUTE],
+    ["three days", 3 * 24 * 60 * MINUTE],
+  ])(
+    "doesn't come from others who are in the room after %s without us",
+    async (_, outage) => {
+      world.enter("ann");
+      await step();
+      world.time += MINUTE;
+      await step();
+      const seen = new Date(world.time).toISOString();
+      world.inside = [];
+      world.time += outage;
+      world.enter("bob");
+      world.inside[0].joinedAt = world.time / 1000 - 10;
+      await step(3);
+      expect(await row()).toMatchObject({ state: "READY", ended_at: seen });
+    },
+  );
+
+  it("doesn't come while those from before are back after an outage", async () => {
+    world.enter("ann");
+    await agree("ann");
+    await step();
+    world.time += 10 * MINUTE;
+    // The voice server was away too, and they had to connect anew.
+    world.inside[0].joinedAt = world.time / 1000 - 10;
+    await step();
+    expect((await row())?.state).toBe("RECORDING");
   });
 
   it("is the moment someone stopped it", async () => {
@@ -338,6 +496,19 @@ describe("the end of a recording", () => {
     const end = new Date(world.time).toISOString();
     world.time += MINUTE;
     await step(2);
+    expect(await row()).toMatchObject({ state: "READY", ended_at: end });
+  });
+
+  it("is that moment though the recorder ends a little later", async () => {
+    world.enter("ann");
+    await agree("ann");
+    await step(2);
+    world.time += 2500;
+    await stopRecording(world.db, id, world.time);
+    const end = new Date(world.time).toISOString();
+    world.end("ann", sound(2), 4000);
+    world.time += MINUTE;
+    await step(3);
     expect(await row()).toMatchObject({ state: "READY", ended_at: end });
   });
 
