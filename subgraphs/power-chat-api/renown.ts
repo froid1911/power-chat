@@ -54,6 +54,7 @@ const ADDRESS_LIKE =
   /^0x(?:[0-9a-f]{40}|[0-9a-f]{2,}(?:\.{2,}|…)[0-9a-f]{2,})$/i;
 /** The piece of an address this chat adds, which nobody may claim themselves. */
 const MARK = /\s*\((?:[0-9a-f]{2}){2,20}\)$/i;
+const MARKS = /(?:\s*\((?:[0-9a-f]{2}){2,20}\))+$/i;
 
 function tidy(raw: string | null | undefined): string | null {
   const name = (raw ?? "")
@@ -64,7 +65,9 @@ function tidy(raw: string | null | undefined): string | null {
     .replace(MARK, "")
     .slice(0, MAX_NAME)
     .replace(/[\uD800-\uDBFF]$/, "")
-    .trim();
+    .trim()
+    // Again: the cut, or the mark before it, may have left one at the end.
+    .replace(MARKS, "");
   if (!name || ADDRESS_LIKE.test(name)) return null;
   return RESERVED_NAME_KEYS.has(nameKey(name)) ? null : name;
 }

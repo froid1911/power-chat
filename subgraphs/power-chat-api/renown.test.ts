@@ -65,6 +65,10 @@ describe("the name someone has at Renown", () => {
   it("can't carry another person's mark", () => {
     expect(name({ displayName: "Frank (bbbb)" })).toBe("Frank");
     expect(name({ displayName: "Frank (Berlin)" })).toBe("Frank (Berlin)");
+    expect(name({ displayName: "Frank (bbbb) (cccc)" })).toBe("Frank");
+    const long = "x".repeat(57);
+    expect(name({ displayName: `${long} (bbbb) y` })).toBe(long);
+    expect(name({ displayName: `${long}xxx (bbbb)` })).toBe(`${long}xxx`);
   });
 });
 
