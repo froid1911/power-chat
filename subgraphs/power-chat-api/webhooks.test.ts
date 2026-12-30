@@ -468,9 +468,12 @@ describe("a delivery", () => {
     change(actions.removeChannel({ id: "news" }));
     expect([await standing(), await status()]).toEqual(["CHANNEL_GONE", 403]);
     expect(world.world.posted).toHaveLength(3);
-    expect(new Set((await list(world, id)).map((row) => row.reason)).size).toBe(
-      4,
-    );
+    const reasons = (await list(world, id)).map((row) => row.reason);
+    expect(new Set(reasons).size).toBe(5);
+    // Only one of the two times the maker had lost the role.
+    const lost = reasons.filter((why) => why?.includes("no longer an admin"));
+    expect(lost).toHaveLength(1);
+    expect(reasons).toContainEqual(expect.stringContaining("can't open"));
   });
 
   it("goes to the new address only, and to none of a deleted webhook", async () => {

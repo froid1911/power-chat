@@ -253,7 +253,7 @@ function WebhookList({
                     </span>
                     <span className="flex flex-wrap items-center gap-x-3 text-[13px] text-[var(--pc-text-2)]">
                       <ChannelName state={state} id={webhook.channelId} />
-                      <Standing webhook={webhook} />
+                      <Standing webhook={webhook} state={state} />
                     </span>
                     <LastDelivery webhook={webhook} is24h={is24h} />
                   </span>

@@ -15,7 +15,7 @@ import {
 import { GhostButton, PrimaryButton } from "./ui.js";
 import { WebhookGuide } from "./WebhookGuide.js";
 import { WebhookHead } from "./WebhookHead.js";
-import { ChannelName, Standing } from "./webhook-parts.js";
+import { ChannelName, makerIsOut, Standing } from "./webhook-parts.js";
 
 const AGAIN_MS = 5000;
 /** What another owner means for a bot's job. */
@@ -149,7 +149,7 @@ export function WebhookDetails({
           onEdit={onEdit}
         >
           <ChannelName state={state} id={webhook.channelId} />
-          <Standing webhook={webhook} />
+          <Standing webhook={webhook} state={state} />
         </WebhookHead>
         <p className="mt-2 text-[12.5px] leading-[1.45] text-[var(--pc-text-2)]">
           {standing !== "MAKER_GONE" &&
@@ -168,7 +168,7 @@ export function WebhookDetails({
         )}
         {standing === "MAKER_GONE" && (
           <Stopped
-            text={`It wrote in the name of ${keeper}, who is no longer an administrator. Take it over, and it writes again in yours. ${JOB_WAITS}`}
+            text={`It wrote in the name of ${keeper}, who ${makerIsOut(webhook, state) ? "can't open this chat any more" : "is no longer an administrator"}. Take it over, and it writes again in yours. ${JOB_WAITS}`}
             action="Take over"
             busy={busy}
             onAct={takeOver}

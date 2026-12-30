@@ -340,10 +340,10 @@ describe("the settings of a webhook", () => {
         onCancel={nothing}
       />,
     );
-  const details = (of: Webhook) =>
+  const details = (of: Webhook, chat = state) =>
     draw(
       <WebhookDetails
-        state={state}
+        state={chat}
         me={{ id: "0x2", name: "Ada", color: "#fff", signedIn: true }}
         api={{ webhookUrl: () => ADDRESS } as unknown as ChatApi}
         serverId="s1"
@@ -412,6 +412,18 @@ describe("the settings of a webhook", () => {
     expect(html).toContain("name of Bob");
     expect(html).toContain("If a bot answers its messages, that job stands");
     expect(html).not.toContain(">Resume<");
+  });
+  it("say why its maker is gone: without the role, or without the chat", () => {
+    const gone = webhook({ standing: "MAKER_GONE" });
+    const without = details(gone);
+    expect(without.match(/is no longer an administrator/g)).toHaveLength(2);
+    const html = details(gone, {
+      ...state,
+      members: [...state.members, { id: "0x3", name: "Bob", roleIds: ["a"] }],
+      roles: [{ id: "a", permissions: ["ADMINISTRATOR"] }],
+    } as unknown as ServerState);
+    expect(html).not.toContain("no longer an administrator");
+    expect(html.match(/can&#x27;t open this chat any more/g)).toHaveLength(2);
   });
   it("say before someone resumes another one's that it becomes theirs", () => {
     const says = "it writes in your name from then on";

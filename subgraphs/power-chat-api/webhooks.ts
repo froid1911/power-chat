@@ -86,6 +86,9 @@ const NOT_ON: Record<Exclude<Standing, "ON">, string> = {
   CHANNEL_GONE:
     "The channel of this webhook doesn't exist any more. Choose another one in its settings.",
 };
+/** Its maker still has the role. */
+const MAKER_OUT =
+  "Whoever is responsible for this webhook can't open the chat any more. Another administrator has to take it over.";
 const notFound = () =>
   new GraphQLError("This chat has no such webhook any more.", {
     extensions: { code: "WEBHOOK_NOT_FOUND" },
@@ -128,7 +131,11 @@ export class Webhooks extends Intake<WebhookRow> {
 
   protected async whyNot(hook: WebhookRow, state: ServerState) {
     const standing = await this.standing(hook, state);
-    return standing === "ON" ? null : NOT_ON[standing];
+    if (standing === "ON") return null;
+    return standing === "MAKER_GONE" &&
+      can(state, hook.made_by, "ADMINISTRATOR")
+      ? MAKER_OUT
+      : NOT_ON[standing];
   }
 
   protected verification = verification;

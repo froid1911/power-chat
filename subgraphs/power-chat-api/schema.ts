@@ -146,7 +146,7 @@ export const PowerChatWebhookSignature = ph.enum("PowerChatWebhookSignature", {
 
 export const PowerChatWebhookStanding = ph.enum("PowerChatWebhookStanding", {
   description:
-    "Only one that is ON writes messages. MAKER_GONE: whoever is responsible for it is no longer an administrator.",
+    "Only one that is ON writes messages. MAKER_GONE: whoever is responsible for it is no longer an administrator, or can't open the chat any more.",
   values: ["ON", "PAUSED", "MAKER_GONE", "CHANNEL_GONE"],
 });
 

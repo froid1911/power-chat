@@ -423,7 +423,7 @@ export class Triggers implements Follower {
         return ofSource("The webhook is paused.");
       case "MAKER_GONE":
         return ofSource(
-          "Whoever is responsible for the webhook is no longer an administrator.",
+          "Whoever is responsible for the webhook is no longer an administrator, or can't open the chat any more.",
         );
       case "CHANNEL_GONE":
         return ofSource("The webhook's channel was deleted.");

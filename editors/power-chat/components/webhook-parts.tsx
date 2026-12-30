@@ -1,6 +1,6 @@
 /** What the pages about webhooks share. */
 import type { Webhook } from "../lib/api.js";
-import type { ServerState } from "../lib/server.js";
+import { can, type ServerState } from "../lib/server.js";
 import { authorIdOf, STANDINGS } from "../lib/webhooks.js";
 import { ChannelIcon } from "./ChannelIcon.js";
 import { Avatar } from "./ui.js";
@@ -45,8 +45,24 @@ const DOTS = {
   bad: "bg-[var(--pc-danger)]",
 };
 
-export function Standing({ webhook }: { webhook: Webhook }) {
-  return <Doing {...STANDINGS[webhook.standing]} />;
+/** Whether its maker still has the role, and only can't open the chat any more. */
+export const makerIsOut = (
+  { standing, madeBy }: Webhook,
+  state: ServerState,
+): boolean => standing === "MAKER_GONE" && can(state, madeBy, "ADMINISTRATOR");
+
+export function Standing({
+  webhook,
+  state,
+}: {
+  webhook: Webhook;
+  state: ServerState;
+}) {
+  return makerIsOut(webhook, state) ? (
+    <Doing text="Stopped: its maker can't open this chat any more" look="bad" />
+  ) : (
+    <Doing {...STANDINGS[webhook.standing]} />
+  );
 }
 
 /** In words, with a dot. */
