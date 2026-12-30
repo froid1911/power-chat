@@ -550,6 +550,24 @@ it("says why Power Chat gives it nothing to do, and goes on when it may", async 
   await program.sees("Connected again.");
 });
 
+it("says only that it was removed, if that was while it was off", async () => {
+  const all = await world();
+  const first = await linked(all, "local");
+  first.child.kill("SIGINT");
+  await first.ended;
+  // The answer comes when the models here are already known.
+  all.chat.trick(({ path }, response) => {
+    if (!path.endsWith("/wait")) return false;
+    const error = { code: "NOT_LINKED", message: "Gone" };
+    setTimeout(() => json(response, 401, { error }), 700);
+    return true;
+  });
+  const program = all.run();
+  expect(await program.ended).toBe(1);
+  expect(program.printed()).toContain('isn\'t linked to "Ada"');
+  expect(program.printed()).not.toContain("Keep this window open");
+});
+
 it("ends an answer under way when it is ended itself", async () => {
   const all = await world();
   const program = await linked(all, "local");

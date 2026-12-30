@@ -69,7 +69,6 @@ export function connect(link: Link, say: Say): Connection {
     isStopping = true;
     clearInterval(tick);
     allow(false);
-    begun(false);
     cut();
     end(how);
   }
