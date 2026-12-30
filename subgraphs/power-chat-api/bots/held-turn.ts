@@ -153,6 +153,10 @@ export class HeldTurn extends Turn {
   }
   private held: BotTool[] | undefined;
 
+  protected override get mayBeSilent(): boolean {
+    return this.event !== null;
+  }
+
   protected override sayNothing(args: unknown) {
     if (!this.event) return super.sayNothing(args);
     this.silent = (textIn(args, "reason") ?? "").slice(0, 200);
@@ -184,6 +188,7 @@ export class HeldTurn extends Turn {
           title: event.title,
           task: event.task,
           leftOut: event.leftOut,
+          hasTools: bot.uses_tools,
           events: await this.note(event.messages, reach, state),
         })
       : replyFor({

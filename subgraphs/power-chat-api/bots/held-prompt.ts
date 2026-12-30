@@ -3,7 +3,7 @@
  * something came in through a webhook, and when somebody replies to what a
  * bot wrote about that. As everywhere, this makes it pleasant, not safe.
  */
-import { CLOCK_RULE, longTime, SAID_BY_PEOPLE } from "./prompt.js";
+import { CLOCK_RULE, longTime, SAID_BY_PEOPLE, silently } from "./prompt.js";
 import type { BotRow } from "./store.js";
 
 /** Stands before everything that came in from outside. */
@@ -45,6 +45,7 @@ export function eventFor({
   before,
   events,
   leftOut,
+  hasTools,
 }: {
   now: number;
   channel: string;
@@ -55,6 +56,7 @@ export function eventFor({
   before: readonly string[];
   events: readonly string[];
   leftOut: number;
+  hasTools: boolean;
 }): string {
   const count = events.length;
   return [
@@ -65,7 +67,7 @@ export function eventFor({
       `${leftOut === 1 ? "One more message" : `${leftOut} more messages`} came in more than an hour ago and got no answer. ${leftOut === 1 ? "It isn't" : "They aren't"} below. Mention that in a few words.`,
     `What came in${count > 1 ? `, ${count} messages, the newest last` : ""}. ${SAID_BY_STRANGERS}\n${events.join("\n")}`,
     `What to do with it, as ${JSON.stringify(asker)} set it up:\n${task}`,
-    `Write your answer in the language of what you are to do, whatever language the messages are in. Nobody waits for it, so begin with what it is about. If there is nothing worth telling, use say_nothing, unless you are to write in any case.`,
+    `Write your answer in the language of what you are to do, whatever language the messages are in. Nobody waits for it, so begin with what it is about. If there is nothing worth telling, ${silently(hasTools)}, unless you are to write in any case.`,
   ]
     .filter(Boolean)
     .join("\n\n");

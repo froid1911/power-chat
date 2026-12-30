@@ -71,6 +71,24 @@ describe("what comes in", () => {
     expect(await one()).toMatchObject({ lastResult: "SILENT", state: "ON" });
   });
 
+  it("can stay silent, too, where its AI can't use tools", async () => {
+    const { save, comeIn, later, answers, one, world, asked, given, db } =
+      await setUp();
+    await db.updateTable("bots").set({ uses_tools: false }).execute();
+    await save();
+    world.think = () => Promise.resolve(said("`say_nothing`"));
+    await comeIn("hook1", "Resolved");
+    await later();
+    expect(asked[0].tools).toEqual([]);
+    expect(given()).toContain("write only say_nothing");
+    expect(answers()).toEqual([]);
+    expect(await one()).toMatchObject({ lastResult: "SILENT", state: "ON" });
+    world.think = () => Promise.resolve(said("say_nothing isn't a command"));
+    await comeIn("hook1", "Is say_nothing a command?");
+    await later();
+    expect(answers()).toHaveLength(1);
+  });
+
   it("counts for the bot's money, and not as a question of its maker", async () => {
     const { save, comeIn, later, bots, by, db, deps, runs, botId } =
       await setUp();

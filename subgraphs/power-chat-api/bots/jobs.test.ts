@@ -162,6 +162,20 @@ describe("when a job runs", () => {
     });
   });
 
+  it("can keep quiet, too, where its AI can't use tools", async () => {
+    const all = await setUp();
+    await all.db.updateTable("bots").set({ uses_tools: false }).execute();
+    await all.save();
+    all.world.think = () => Promise.resolve(said("say_nothing"));
+    await all.at("2026-12-26T11:00:00.000Z");
+    expect(all.given()).toContain("write only say_nothing");
+    expect(all.posts).toEqual([]);
+    expect((await all.list())[0]).toMatchObject({ lastResult: "SILENT" });
+    // Somebody who asks gets what it wrote: they were told of no such word.
+    await all.ask("general-id", "cleo", "@Fred which word keeps you quiet?");
+    expect(all.contents()).toEqual(["say_nothing"]);
+  });
+
   it("can keep quiet also after it made something", async () => {
     const chart = {
       kind: "COLUMNS",

@@ -549,6 +549,7 @@ export class Turn {
         : JSON.stringify({ from: asker, text }),
       job,
       jobs: job ? null : await this.jobs.standing(),
+      hasTools: bot.uses_tools,
     });
     const tools = new Set(this.tools().map(({ name }) => name));
     // Without tools it can do nothing of what apps offer.
@@ -967,6 +968,18 @@ export class Turn {
     }
     this.reactions.push(emoji);
     return { text: "Done." };
+  }
+
+  /** Whether nobody waits for a text, so that there may be none. */
+  protected get mayBeSilent(): boolean {
+    return this.of.job !== null;
+  }
+
+  /** Whether it ends without a text: by the tool, or by its name alone where there are no tools. */
+  isSilent(text: string): boolean {
+    if (this.silent !== null) return true;
+    if (this.of.bot.uses_tools || !this.mayBeSilent) return false;
+    return /^\W*say_nothing\W*$/i.test(text);
   }
 
   protected async sayNothing(args: unknown) {

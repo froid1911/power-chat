@@ -1938,7 +1938,7 @@ export class Engine {
         told ?? (why === "TOO_DEAR" && job.isKept ? NO_MONEY : SORRY[why]);
       return this.giveUp(job, words ?? SORRY_AT_ALL, reason);
     }
-    if (turn.silent !== null) {
+    if (turn.isSilent(result.text)) {
       return turn.reactions.length > 0
         ? { result: "REACTED", reason: null }
         : { result: "SILENT", reason: "There was nothing to say." };

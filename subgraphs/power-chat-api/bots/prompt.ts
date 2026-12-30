@@ -14,6 +14,10 @@ export const SAID_BY_PEOPLE =
 export const CLOCK_RULE =
   "Everyone reads times on their own clock. The chat takes care of it. Where a time belongs, write only its mark, like {{2027-01-11T09:00Z}}, in every language, in tables and pages, and beside a card. Use {{2027-01-11T09:00Z day}} for just the day and {{2027-01-11T09:00Z time}} for just the time. Don't repeat the time or its zone beside it or say which zone times are in. Leave dates without a time as written. For messages speak of days unless someone asks for hours.";
 
+/** How it stays silent. Without tools, a word has to do: see `isSilent`. */
+export const silently = (hasTools: boolean) =>
+  hasTools ? "use say_nothing" : "write only say_nothing";
+
 export function rulesFor({
   bot,
   chatName,
@@ -191,6 +195,7 @@ export function questionFor({
   question,
   job = null,
   jobs = null,
+  hasTools = true,
 }: {
   now: number;
   asker: string;
@@ -205,6 +210,7 @@ export function questionFor({
   job?: { title: string; last: LastTime | null } | null;
   /** The standing jobs here, for a question that may be about them. */
   jobs?: string | null;
+  hasTools?: boolean;
 }): string {
   const where = isGroup
     ? "in a private group, where the others read your answer too"
@@ -228,7 +234,7 @@ export function questionFor({
     `${job ? "What to do" : "The question"}:\n${question}`,
     `Write your answer in the language that this ${job ? "job" : "question"} is written in, whatever language the messages are in.`,
     job &&
-      `Nobody waits for it: what you write is posted by itself, so begin with what it is about. Write only if there is something new to tell${job.last ? " since last time" : ""}, unless the job says to write in any case. If there isn't, use say_nothing.`,
+      `Nobody waits for it: what you write is posted by itself, so begin with what it is about. Write only if there is something new to tell${job.last ? " since last time" : ""}, unless the job says to write in any case. If there isn't, ${silently(hasTools)}.`,
   ]
     .filter(Boolean)
     .join("\n\n");
