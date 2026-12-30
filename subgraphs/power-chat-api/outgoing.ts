@@ -564,7 +564,10 @@ export class Outgoing {
         ...(scopes && { scopes: JSON.stringify(scopes) }),
         ...this.newAnswersIfLost(before),
         // Whoever it is offered to has seen it as it was.
-        ...(Object.values(rest).some(given) && { offered_to: null }),
+        // Null counts for these two: it takes away what was there.
+        ...((Object.values(rest).some(given) ||
+          color === null ||
+          input.purpose === null) && { offered_to: null }),
       };
       if (!way) return changeOutgoing(db, webhookId, change);
       const all = { ...change, ...way };

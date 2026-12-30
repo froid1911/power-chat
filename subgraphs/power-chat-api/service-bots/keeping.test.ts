@@ -97,6 +97,10 @@ describe("handing over", () => {
     await offer();
     await world.change(world.id, { via: "PUSH", address: world.to.address });
     expect(await failure(world.accept(BOB))).toBe("NOT_OFFERED");
+    // Its color taken away is a change too.
+    await offer();
+    await world.change(world.id, { color: null });
+    expect(await failure(world.accept(BOB))).toBe("NOT_OFFERED");
     // Whoever offered it has to be somebody who still could.
     await offer();
     world.inChat(actions.unassignRole({ memberId: ANN, roleId: "admin" }));
