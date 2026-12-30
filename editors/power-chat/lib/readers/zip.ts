@@ -226,7 +226,8 @@ const MOST_PARTS = 128 * 1024 * 1024;
 /**
  * The parts of an Office file that are wanted, by their path in small
  * letters: Office doesn't care about the case. Of a part that `mayEnd` the
- * beginning is enough, where the whole is too much.
+ * beginning is enough, where the whole is too much. Those come last, the
+ * small ones first, and each leaves the others their share.
  */
 export async function partsOf(
   zip: Zip,
@@ -235,17 +236,18 @@ export async function partsOf(
 ): Promise<Map<string, Uint8Array<ArrayBuffer>>> {
   const parts = new Map<string, Uint8Array<ArrayBuffer>>();
   let left = MOST_PARTS;
-  for (const { path } of zip.entries) {
+  const all = zip.entries.filter(({ path }) => wanted(path.toLowerCase()));
+  const isLong = ({ path }: Entry) => mayEnd(path.toLowerCase());
+  const long = all.filter(isLong).sort((a, b) => a.size - b.size);
+  const read = async ({ path }: Entry, most: number, atLimit: AtLimit) => {
     const name = path.toLowerCase();
-    if (parts.has(name) || !wanted(name)) continue;
-    const part = await unpack(
-      zip,
-      path,
-      Math.min(left, MOST_PART),
-      mayEnd(name) ? "cut" : "fail",
-    );
+    if (parts.has(name)) return;
+    const part = await unpack(zip, path, Math.min(most, MOST_PART), atLimit);
     left -= part.length;
     parts.set(name, part);
-  }
+  };
+  for (const entry of all) if (!isLong(entry)) await read(entry, left, "fail");
+  for (const [i, entry] of long.entries())
+    await read(entry, Math.floor(left / (long.length - i)), "cut");
   return parts;
 }

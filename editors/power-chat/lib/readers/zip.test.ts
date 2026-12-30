@@ -78,6 +78,31 @@ describe("a hostile or broken ZIP file", () => {
     expect([...two.keys()]).toEqual(["a", "b"]);
   });
 
+  it("shares what is left among the parts that may end early", async () => {
+    const parts = openZip(
+      makeZip({
+        sheet1: new Uint8Array(70 * MB),
+        sheet2: new Uint8Array(70 * MB),
+        sheet3: new Uint8Array(MB),
+        sheet4: new Uint8Array(20 * MB),
+        styles: new Uint8Array(8 * MB),
+      }),
+    );
+    const read = await partsOf(
+      parts,
+      () => true,
+      (path) => path.startsWith("sheet"),
+    );
+    const sizes = [...read].map(([path, { length }]) => [path, length / MB]);
+    expect(Object.fromEntries(sizes)).toEqual({
+      styles: 8,
+      sheet3: 1,
+      sheet4: 20,
+      sheet1: 49.5,
+      sheet2: 49.5,
+    });
+  });
+
   it("says that a file is damaged", async () => {
     const whole = makeZip({ "a.txt": "some text ".repeat(50) });
     expect(() => openZip(whole.subarray(0, whole.length - 30))).toThrow(

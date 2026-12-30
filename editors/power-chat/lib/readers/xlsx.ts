@@ -176,7 +176,8 @@ function columnsSet(
 function sheetOf(name: string, xml: string, book: Book, most: Limits): Sheet {
   const rows: Cell[][] = [];
   const hidden = new Set<number>();
-  let cut = false;
+  // Of a very large sheet only the beginning was unpacked: its end is missing.
+  let cut = xml !== "" && !/worksheet\s*>\s*$/.test(xml.slice(-100));
   let next = 0;
   for (const element of eachNamed(xml, "row")) {
     const row = Number(element.attributes.r ?? next + 1) - 1;

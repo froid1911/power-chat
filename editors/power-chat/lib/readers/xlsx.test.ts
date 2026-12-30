@@ -175,6 +175,29 @@ describe("a hostile or huge Excel file", () => {
     expect(sheet.cut).toBe(true);
   });
 
+  it("shows the beginning of several sheets that are too large together", async () => {
+    // Blanks take the place of a million rows.
+    const large = (text: string) =>
+      `<sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>${text}</t></is></c></row>${" ".repeat(70 * 1024 * 1024)}</sheetData>`;
+    const sheets = await read(
+      makeXlsx({
+        strings: ["<t>Shared</t>"],
+        sheets: {
+          A: large("a"),
+          B: large("b"),
+          C: '<sheetData><row r="1"><c r="A1"><v>3</v></c></row></sheetData>',
+        },
+      }),
+    );
+    expect(
+      sheets.map(({ name, rows, cut }) => [name, rows[0].map(textIn), cut]),
+    ).toEqual([
+      ["A", ["Shared", "a"], true],
+      ["B", ["Shared", "b"], true],
+      ["C", ["3"], false],
+    ]);
+  });
+
   it("makes no room for rows far away, or merged over everything", async () => {
     const [sheet] = await read(
       makeXlsx({
