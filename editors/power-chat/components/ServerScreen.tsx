@@ -77,6 +77,7 @@ import {
   can,
   atLeast,
   channelLevel,
+  mentionsAll,
   visibleChannels,
   type Channel,
   type ServerState,
@@ -509,6 +510,7 @@ export function ServerScreen({
         name: me.name,
         former,
         others: state.members.filter((m) => m.id !== me.id).map((m) => m.name),
+        all: mentionsAll(state)(event.message.authorId),
       }) || event.message.reply?.authorId === me.id;
     const shown = channelId === openChannelId && !document.hidden;
     if (shown && (active || document.hasFocus())) chimer.hush(event.message.id);

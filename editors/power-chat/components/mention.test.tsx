@@ -64,6 +64,22 @@ describe("@everyone and @here in the suggestions", () => {
     expect(ids("here")).toEqual([HERE.id, "0x2", "0x1"]);
     expect(ids("Everyone")).toEqual([EVERYONE.id]);
   });
+  it("are not offered to who may not use them", () => {
+    const at = { start: 0, query: "" };
+    const all = candidatesFor("@", at, members, [], [], false);
+    expect(all.map(({ id }) => id)).toEqual(["0x2", "0x1"]);
+  });
+  it("are only words from who may not use them", () => {
+    const drawn = renderToStaticMarkup(
+      <>
+        {renderMessage("hi @everyone, @Ada", {
+          name: "Ada",
+          all: false,
+        })}
+      </>,
+    );
+    expect(drawn).toContain("hi @everyone, <span");
+  });
   it("say whom they reach", () => {
     const html = renderToStaticMarkup(
       <MentionSuggestions

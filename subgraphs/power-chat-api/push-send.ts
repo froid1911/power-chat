@@ -66,6 +66,8 @@ export type Posted = {
   authorId: string;
   authorName: string;
   content: string;
+  /** Whether its author may use @everyone and @here. */
+  mentionsAll: boolean;
   createdAt: string;
   replyToAuthorId: string | null;
   hasFiles: boolean;
@@ -586,9 +588,11 @@ function isMeantFor(message: Posted, userId: string): boolean {
   const person = message.members.find((m) => m.id === userId);
   if (!person) return false;
   const others = message.members.filter((m) => m !== person);
-  return mentionsOf({ ...person, others: others.map((m) => m.name) })(
-    message.content,
-  );
+  return mentionsOf({
+    ...person,
+    others: others.map((m) => m.name),
+    all: message.mentionsAll,
+  })(message.content);
 }
 
 /** Few, in order, and never without the last one that is meant for them. */

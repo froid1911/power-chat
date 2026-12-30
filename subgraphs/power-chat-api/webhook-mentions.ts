@@ -1,6 +1,6 @@
 /**
- * Keeps a service's text from notifying people. Nobody asks who may use
- * @everyone and @here, and mentions are found in several places by reading the text: so
+ * Keeps a service's text from notifying people. A service has no role that
+ * says so, and mentions are found in several places by reading the text: so
  * the text itself is made harmless, once, before it is stored.
  */
 import {

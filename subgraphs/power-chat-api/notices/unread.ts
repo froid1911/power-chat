@@ -7,6 +7,7 @@ import type { Tables } from "../core/tables.js";
 import { now } from "../core/time.js";
 import type { Reads } from "../core/types.js";
 import type { Names } from "../members/names.js";
+import { mentionsAll } from "../permissions.js";
 import { mutesOf } from "../push-store.js";
 import { markRead, unreadFor } from "../reads.js";
 
@@ -54,6 +55,7 @@ export class Unread {
           former: people.find((m) => m.id === viewer)?.former,
           others: people.filter((m) => m.id !== viewer).map((m) => m.name),
         },
+        mentionsAll: mentionsAll(state),
         channelIds,
         now: now(),
       }),

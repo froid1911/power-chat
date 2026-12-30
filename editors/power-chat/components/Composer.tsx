@@ -51,6 +51,7 @@ export function Composer({
   mostFiles = 10,
   gifs = false,
   onSendGif,
+  mentionsAll,
   chat,
   above,
   asks,
@@ -65,6 +66,8 @@ export function Composer({
   typingNames: string[];
   /** Who an @mention can name here: everyone who can see the channel. */
   members?: MentionCandidate[];
+  /** Whether whoever writes here may use @everyone and @here. */
+  mentionsAll?: boolean;
   /** Who spoke here lately, most recent first, to rank suggestions. */
   recentAuthors?: string[];
   /** The webhooks that a message here can start with. */
@@ -123,7 +126,14 @@ export function Composer({
   const mention = activeMention(text, caret);
   const open = mention !== null && mention.start !== dismissed;
   const suggestions = open
-    ? candidatesFor(text, mention, members, recentAuthors, services)
+    ? candidatesFor(
+        text,
+        mention,
+        members,
+        recentAuthors,
+        services,
+        mentionsAll,
+      )
     : [];
   const showing = suggestions.length > 0;
   const current = Math.min(selected, suggestions.length - 1);

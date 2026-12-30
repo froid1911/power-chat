@@ -50,6 +50,7 @@ import {
   can,
   canPostIn,
   channelLevel,
+  mentionsAll,
   nameColor,
   type Channel,
   type ServerState,
@@ -432,6 +433,10 @@ export function ChatView({
     }),
     [me.id, me.name, former, state.members],
   );
+  const mayMentionAll = useMemo(() => mentionsAll(state), [state]);
+  const whoNamed = useMemo(() => ({ ...who, all: false }), [who]);
+  const whoFor = (authorId: string) =>
+    mayMentionAll(authorId) ? who : whoNamed;
   // Whom an @name in a message could mean: members by the name they have here
   // or show, services by their word, and those who wrote what is on show, who
   // may have left or been called something else then.
@@ -722,7 +727,7 @@ export function ChatView({
       pins={pins.pins}
       failed={pins.failed}
       book={pins.book}
-      who={who}
+      whoFor={whoFor}
       is24h={is24h}
       canPin={canPin}
       onUnpin={(message) => setPin(message, false)}
@@ -1026,7 +1031,7 @@ export function ChatView({
                           message={message}
                           grouped={grouped}
                           meId={me.id}
-                          who={who}
+                          who={whoFor(message.authorId)}
                           roleColor={nameColor(state, message.authorId)}
                           canModerate={canModerate}
                           pin={pins.byMessage.get(message.id)}
@@ -1077,7 +1082,7 @@ export function ChatView({
           at={gallery.at}
           from={viewed.from}
           inline={viewed.inline}
-          who={who}
+          who={whoFor(gallery.pictures[gallery.at].message.authorId)}
           is24h={is24h}
           onMove={(to) => setViewed({ ...viewed, picture: to })}
           onClose={closePicture}
@@ -1160,6 +1165,7 @@ export function ChatView({
         }}
         typingNames={typing}
         members={mentionable}
+        mentionsAll={mayMentionAll(me.id)}
         recentAuthors={recentAuthors}
         services={services}
         chat={`${writer}|${channel.id}`}

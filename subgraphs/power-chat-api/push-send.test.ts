@@ -147,6 +147,7 @@ function world() {
         authorId: "ann",
         authorName: "Ann",
         content,
+        mentionsAll: true,
         createdAt: iso(time),
         replyToAuthorId: null,
         hasFiles: false,

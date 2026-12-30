@@ -5,6 +5,8 @@
  */
 import type { DocumentOf, GlobalStateOf } from "document-model";
 import type { ChatServer } from "document-models/chat-server";
+import { isBot } from "./bot-ids.js";
+import { isWebhook } from "./webhooks.js";
 
 export type ServerDoc = DocumentOf<typeof ChatServer>;
 export type ServerState = GlobalStateOf<typeof ChatServer>;
@@ -34,6 +36,22 @@ export function can(
 ): boolean {
   const granted = permissionsOf(state, memberId);
   return granted.has("ADMINISTRATOR") || granted.has(permission);
+}
+
+/** Tells of an author whether their @everyone and @here count. */
+export function mentionsAll(state: ServerState): (authorId: string) => boolean {
+  const known = new Map<string, boolean>();
+  return (authorId) => {
+    let may = known.get(authorId);
+    if (may === undefined) {
+      may =
+        isBot(authorId) ||
+        isWebhook(authorId) ||
+        can(state, authorId, "MENTION_EVERYONE");
+      known.set(authorId, may);
+    }
+    return may;
+  };
 }
 
 /** Whether someone may act on another member: nobody does on who is above them. */

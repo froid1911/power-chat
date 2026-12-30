@@ -14,7 +14,7 @@ import { together } from "../core/together.js";
 import type { LoadedServer, MessageDto } from "../core/types.js";
 import type { Names } from "../members/names.js";
 import type { Finding } from "../messages/finding.js";
-import { isMember, visibleChannelIds } from "../permissions.js";
+import { isMember, mentionsAll, visibleChannelIds } from "../permissions.js";
 import type { Servers } from "../places/servers.js";
 import { addDue, endDue, leftDue } from "../push-due.js";
 import { type Posted, PushSender } from "../push-send.js";
@@ -68,6 +68,7 @@ export class Telling {
         authorId: message.authorId,
         authorName: message.authorName,
         content: message.content,
+        mentionsAll: mentionsAll(state)(message.authorId),
         createdAt: message.createdAt,
         replyToAuthorId: message.reply?.authorId ?? null,
         hasFiles: message.attachments.length > 0,
@@ -103,6 +104,7 @@ export class Telling {
         authorId: task.botId,
         authorName,
         content: ask.question,
+        mentionsAll: false,
         createdAt: ask.at,
         replyToAuthorId: task.askerId,
         hasFiles: false,

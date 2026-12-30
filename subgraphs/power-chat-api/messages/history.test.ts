@@ -143,6 +143,7 @@ it("explains the unread joins and newest search results with their indexes", asy
     serverId: "s1",
     userId: "0xme",
     who: { name: "Ann" },
+    mentionsAll: () => true,
     channelIds: [...visible],
     now: "00000001",
   });

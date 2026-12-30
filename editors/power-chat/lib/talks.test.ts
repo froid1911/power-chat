@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatEvent, Talk, TalkCall } from "./api.js";
-import { canPostIn } from "./server.js";
+import { can, canPostIn } from "./server.js";
 import {
   botsIn,
   createTalkStore,
@@ -72,6 +72,7 @@ describe("how a conversation looks", () => {
     const { state, channel } = talkAsServer(talk("a"), "me");
     expect(canPostIn(state, "ann", channel)).toBe(true);
     expect(canPostIn(state, "eve", channel)).toBe(false);
+    expect(can(state, "ann", "MENTION_EVERYONE")).toBe(true);
   });
 });
 

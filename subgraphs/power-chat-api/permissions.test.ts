@@ -4,6 +4,7 @@ import * as client from "../../editors/power-chat/lib/server.js";
 import {
   canPostIn,
   channelLevel,
+  mentionsAll,
   visibleChannelIds,
   planBucketAccess,
   type ServerState,
@@ -206,4 +207,26 @@ describe("bucket document permissions", () => {
       grant: [],
     });
   });
+});
+
+it("lets those mention everyone whose role says so, bots and webhooks aside", () => {
+  const joinedAt = JOINED;
+  const role = { color: "#fff", hoist: false };
+  const chat = server(
+    actions.addRole({
+      ...{ ...role, id: "boss", name: "Boss" },
+      permissions: ["ADMINISTRATOR"],
+    }),
+    actions.addRole({
+      ...{ ...role, id: "mod", name: "Mod" },
+      permissions: ["MENTION_EVERYONE"],
+    }),
+    actions.addMember({ id: "ann", name: "Ann", joinedAt, roleIds: ["boss"] }),
+    actions.addMember({ id: "bob", name: "Bob", joinedAt, roleIds: ["mod"] }),
+    actions.addMember({ id: "cleo", name: "Cleo", joinedAt }),
+  );
+  for (const tell of [mentionsAll(chat), client.mentionsAll(chat)]) {
+    const ids = ["ann", "bob", "cleo", "gone", "webhook:1", "bot:1"];
+    expect(ids.filter(tell)).toEqual(["ann", "bob", "webhook:1", "bot:1"]);
+  }
 });

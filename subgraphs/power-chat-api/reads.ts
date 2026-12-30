@@ -211,11 +211,13 @@ export async function unreadFor(
     userId: string;
     /** What they are called, as an @mention reads it. */
     who: Mentioned;
+    /** Whether an author may use @everyone and @here. */
+    mentionsAll: (authorId: string) => boolean;
     channelIds: string[];
     now: string;
   },
 ): Promise<ChannelUnread[]> {
-  const { serverId, userId, who, channelIds, now } = args;
+  const { serverId, userId, who, mentionsAll, channelIds, now } = args;
   const result = channelIds.map((channelId) => ({
     channelId,
     unread: 0,
@@ -265,7 +267,7 @@ export async function unreadFor(
     index
       .selectFrom(read)
       .innerJoin("messages as m", (join) => join.on(unseen))
-      .select(["m.message_id", "m.channel_id", "m.content"])
+      .select(["m.message_id", "m.channel_id", "m.author_id", "m.content"])
       // As the index "messages_naming" has it.
       .where(sql<boolean>`m.content like '%@%'`)
       .execute(),
@@ -294,8 +296,10 @@ export async function unreadFor(
     ids.add(messageId);
   };
   const isMeant = mentionsOf(who);
-  for (const { message_id, channel_id, content } of named) {
-    if (isMeant(content)) note(channel_id, message_id);
+  const isNamed = mentionsOf({ ...who, all: false });
+  for (const { message_id, channel_id, author_id, content } of named) {
+    const is = mentionsAll(author_id) ? isMeant : isNamed;
+    if (is(content)) note(channel_id, message_id);
   }
   for (const { message_id, channel_id } of replies)
     note(channel_id, message_id);

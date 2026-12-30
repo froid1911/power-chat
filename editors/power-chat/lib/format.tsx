@@ -29,7 +29,7 @@ import { type Moment, momentIn, stampOf } from "./moments.js";
 import { clockNote, onClock } from "./own-clock.js";
 import { changeIn, JobCards, jobIn } from "./job-cards.js";
 import { ChatLinks, linkTo, readLink } from "./links.js";
-import { meansThem, type Mentioned } from "./mentions.js";
+import { meansAll, meansThem, type Mentioned } from "./mentions.js";
 import { SourceDoor, sourceAt } from "./open-source.js";
 import {
   type Align,
@@ -122,7 +122,8 @@ function Mention({ text, me }: { text: string; me?: Mentioned }) {
   const handle = text.slice(1);
   if (me && meansThem(handle, me))
     return <span className="pc-mention-chip">{text}</span>;
-  if (!meansAnyone(handle)) return text;
+  if (!meansAnyone(handle) || (me?.all === false && meansAll(handle)))
+    return text;
   return <span className="font-medium text-[#ffd08a]">{text}</span>;
 }
 

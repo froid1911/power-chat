@@ -382,7 +382,12 @@ export function talkAsServer(
         id: "everyone",
         name: "@everyone",
         color: "#a1a8b8",
-        permissions: ["SEND_MESSAGES", "ADD_REACTIONS", "CONNECT_VOICE"],
+        permissions: [
+          "SEND_MESSAGES",
+          "ADD_REACTIONS",
+          "CONNECT_VOICE",
+          "MENTION_EVERYONE",
+        ],
         hoist: false,
       },
     ],

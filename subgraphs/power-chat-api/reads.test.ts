@@ -73,6 +73,7 @@ async function setUp() {
       serverId: "s1",
       userId,
       who: { name: userId === ME ? MY_NAME : "Bob" },
+      mentionsAll: () => true,
       channelIds,
       now: at(now),
     });

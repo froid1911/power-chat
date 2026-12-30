@@ -4,6 +4,8 @@
  */
 import type { GlobalStateOf } from "document-model";
 import type { ChatServer } from "../../document-models/chat-server/index.js";
+import { isBotMember } from "./bots/author.js";
+import { isWebhookAuthor } from "./webhook-author.js";
 
 export type ServerState = GlobalStateOf<typeof ChatServer>;
 export type Permission = ServerState["roles"][number]["permissions"][number];
@@ -36,6 +38,25 @@ export function can(
 ): boolean {
   const granted = permissionsOf(state, memberId);
   return granted.has("ADMINISTRATOR") || granted.has(permission);
+}
+
+/**
+ * Tells of an author whether their @everyone and @here count. What a bot or a
+ * webhook may not mention was made harmless before it was stored.
+ */
+export function mentionsAll(state: ServerState): (authorId: string) => boolean {
+  const known = new Map<string, boolean>();
+  return (authorId) => {
+    let may = known.get(authorId);
+    if (may === undefined) {
+      may =
+        isBotMember(authorId) ||
+        isWebhookAuthor(authorId) ||
+        can(state, authorId, "MENTION_EVERYONE");
+      known.set(authorId, may);
+    }
+    return may;
+  };
 }
 
 /** Who may post in a channel: WRITE on it, and never in a voice channel. */

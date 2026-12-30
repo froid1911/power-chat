@@ -26,7 +26,19 @@ const joinedAt = "2026-12-25T10:00:00.000Z";
 const stateWith = (channelId: string) =>
   [
     actions.addChannel({ id: channelId, name: "general", kind: "TEXT" }),
-    actions.addMember({ id: ANN, name: "Ann", joinedAt }),
+    actions.addRole({
+      id: "callers",
+      name: "Callers",
+      color: "#fff",
+      permissions: ["MENTION_EVERYONE"],
+      hoist: false,
+    }),
+    actions.addMember({
+      id: ANN,
+      name: "Ann",
+      joinedAt,
+      roleIds: channelId === "s2-general" ? ["callers"] : [],
+    }),
     actions.addMember({ id: BOB, name: "Bob", joinedAt }),
   ].reduce((doc, action) => reducer(doc, action), utils.createDocument()).state
     .global;
@@ -39,7 +51,8 @@ type Resolver = (
 
 /**
  * An API for the chats "s1" and "s2" and the conversation "talk", all of Ann
- * and Bob. Each has one channel. `next` is the API after a restart.
+ * and Bob. Each has one channel. Only in "s2" may Ann mention everyone.
+ * `next` is the API after a restart.
  */
 function setUp() {
   const relationalDb = createTestRelationalDb();
@@ -233,6 +246,25 @@ it("holds back what is new in the chat someone uses, and not in another", async 
     "@Bob in this one",
     "and to you",
   ]);
+});
+
+it("tells of @everyone and @here only from who may use them", async () => {
+  const on = await start();
+  for (const id of ["s1", "s2"]) {
+    await saveSubscription(on.db, s.phone(id), joinedAt);
+  }
+  await s.post(on, "s1", "@everyone here");
+  await s.post(on, "s1", "@here too");
+  await s.post(on, "s2", "@everyone there");
+  await pass(12_000);
+  expect(s.sent.map(({ body }) => body)).toEqual(["@everyone there"]);
+  // What a webhook may not mention was made harmless before it was stored.
+  const hook = { ...s.message("s1", "@everyone it broke") };
+  Object.assign(hook, { authorId: "webhook:1", authorName: "Alerts" });
+  s.recent.set(hook.id, hook);
+  on.api.notifyOf(hook as never, await on.api.loadServer({} as never, "s1"));
+  await pass(12_000);
+  expect(s.sent.map(({ body }) => body).at(-1)).toContain("it broke");
 });
 
 const LAPTOP = "https://fcm.googleapis.com/fcm/send/bobs-laptop";

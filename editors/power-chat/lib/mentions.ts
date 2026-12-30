@@ -85,6 +85,8 @@ export type Mentioned = {
   former?: readonly string[];
   /** What the other members are called. */
   others?: readonly string[];
+  /** False for a message whose author may not use @everyone and @here. */
+  all?: boolean;
 };
 
 const handleKey = (name: string) => mentionHandle(name).toLowerCase();
@@ -95,7 +97,7 @@ export const meansAll = (handle: string): boolean =>
 
 /** Whether `@handle` means this person, or everyone. */
 export function meansThem(handle: string, who: Mentioned): boolean {
-  if (meansAll(handle)) return true;
+  if (meansAll(handle)) return who.all !== false;
   const said = handle.toLowerCase();
   if (said.length < 2) return false;
   const name = handleKey(who.name);

@@ -58,6 +58,8 @@ export function candidatesFor(
   members: MentionCandidate[],
   recentAuthors: string[],
   services: readonly ServiceBot[],
+  /** Whether whoever writes may use @everyone and @here. */
+  mentionsAll = true,
 ): MentionCandidate[] {
   // Only what a message starts with goes to a service.
   const called = text.slice(0, start).trim()
@@ -66,7 +68,9 @@ export function candidatesFor(
   // Written out, the word means the service before a member with a longer name.
   const said = query.toLowerCase();
   const isMeant = ({ handle }: ServiceBot) => handle === said;
-  const forAll = [EVERYONE, HERE].filter(({ name }) => name.startsWith(said));
+  const forAll = (mentionsAll ? [EVERYONE, HERE] : []).filter(({ name }) =>
+    name.startsWith(said),
+  );
   return [
     ...forAll.filter(({ name }) => name === said),
     ...called.filter(isMeant).map(serviceCandidate),

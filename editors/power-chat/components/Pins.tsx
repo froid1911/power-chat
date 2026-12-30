@@ -50,8 +50,8 @@ type ListProps = {
   /** Whether they couldn't be loaded just now. */
   failed: boolean;
   book: PinBook;
-  /** The person looking, as @mentions read them. */
-  who: Mentioned;
+  /** The person looking, as @mentions in this author's messages read them. */
+  whoFor: (authorId: string) => Mentioned;
   is24h: boolean;
   canPin: boolean;
   onUnpin: (message: ChatMessage) => void;
@@ -104,7 +104,7 @@ function PinList({
   pins,
   failed,
   book,
-  who,
+  whoFor,
   is24h,
   canPin,
   onUnpin,
@@ -212,7 +212,7 @@ function PinList({
             <PinEntry
               key={pin.messageId}
               pin={pin}
-              who={who}
+              who={whoFor(pin.message.authorId)}
               is24h={is24h}
               onJump={(byKeyboard) => {
                 onClose();

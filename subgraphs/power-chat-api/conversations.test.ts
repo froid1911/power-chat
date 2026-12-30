@@ -45,6 +45,10 @@ describe("a conversation, read as a server", () => {
     expect(canPostIn(state, "bob", "c1")).toBe(true);
     expect(voiceRight(state, "bob", callChannelOf("c1"))).toBe("TALK");
   });
+  it("lets those in it mention everyone", () => {
+    expect(can(state, "bob", "MENTION_EVERYONE")).toBe(true);
+    expect(can(state, "eve", "MENTION_EVERYONE")).toBe(false);
+  });
   it("shows nobody else anything", () => {
     expect([...visibleChannelIds(state, "eve")]).toEqual([]);
     expect([...visibleChannelIds(state, "bob")]).toEqual(["c1", "c1:call"]);

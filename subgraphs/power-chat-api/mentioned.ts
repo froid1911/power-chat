@@ -25,7 +25,11 @@ export function mentionsOf(who: Mentioned): (content: string) => boolean {
   ]
     .filter((letter) => letter !== "")
     .map((letter) => `@${letter}`);
-  const alone: Mentioned = { name: who.name, former: who.former };
+  const alone: Mentioned = {
+    name: who.name,
+    former: who.former,
+    all: who.all,
+  };
   const known = new Map<string, boolean>();
   const isThem = (handle: string): boolean => {
     let is = known.get(handle);
