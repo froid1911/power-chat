@@ -2283,4 +2283,18 @@ describe("what Word shows and a simple reader would lose", () => {
       expect(firstParagraph(layout).boxes).toHaveLength(DOCX_MOST_PARTS);
     }
   });
+
+  it("ends where marks of notes would be too many", async () => {
+    const layoutWith = (marks: number) =>
+      layoutOf({
+        body: para('<w:r><w:footnoteReference w:id="1"/></w:r>'.repeat(marks)),
+        footnotes: '<w:footnote w:id="1"/>',
+      });
+    const most = await layoutWith(DOCX_MOST_BLOCKS);
+    expect(most.cut).toBe(false);
+    const more = await layoutWith(DOCX_MOST_BLOCKS + 1);
+    expect(more.cut).toBe(true);
+    for (const { notes } of [most, more])
+      expect(notes).toHaveLength(DOCX_MOST_BLOCKS);
+  });
 });

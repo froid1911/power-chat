@@ -1361,6 +1361,10 @@ function noteMark(
   const element =
     kind === "footnote" ? run.footnotes.get(id) : run.endnotes.get(id);
   if (!element) return null;
+  if (run.noteRefs.length >= DOCX_MOST_BLOCKS) {
+    run.state.cut = true;
+    return null;
+  }
   const inline: DocxInline = { kind: "NOTE", label: "" };
   run.noteRefs.push({ kind, element, inline, blocks: [] });
   return inline;
