@@ -98,7 +98,7 @@ async function make(
       ? "Nobody makes pictures right now without keeping what is sent."
       : "There is no model for pictures right now.",
   });
-  let last = nobody;
+  let busy: Trouble | null = null;
   for (const model of await modelsFor(request)) {
     if (signal.aborted) break;
     const response = await request(`${OPENROUTER}/images`, {
@@ -121,10 +121,16 @@ async function make(
       await (response.ok ? given : given.catch(() => null)),
     );
     if (response.ok && !body?.error) return madeFrom(body);
-    last = troubleOf("OPENROUTER", response.status, body, response.headers);
-    if (!/^(NOT_PRIVATE|MODEL_GONE|BUSY)$/.test(last.reason)) return last;
+    const why = troubleOf(
+      "OPENROUTER",
+      response.status,
+      body,
+      response.headers,
+    );
+    if (why.reason === "BUSY") busy = why;
+    else if (!/^(NOT_PRIVATE|MODEL_GONE)$/.test(why.reason)) return why;
   }
-  return last.reason === "BUSY" ? last : nobody;
+  return busy ?? nobody;
 }
 
 function madeFrom(body: ReturnType<typeof asObject>): Made | Trouble {
