@@ -297,6 +297,41 @@ describe("a task", () => {
     expect(w.posts[1].files).toHaveLength(10);
   });
 
+  it("has room for a picture painted anew, of whatever kind it is now", async () => {
+    const cat: Move = [
+      "make_picture",
+      { description: "x", fileName: "cat", askedWith: "compare the offers" },
+    ];
+    const files = Array.from({ length: 9 }, (_, at): Move => [
+      "make_file",
+      { fileName: `${at}.csv`, content: "a,b" },
+    ]);
+    const gif = new Uint8Array(64);
+    gif.set(new TextEncoder().encode("GIF89a\x04\0\x03\0"));
+    const w = await begun([
+      START_TASK,
+      cat,
+      ...files,
+      ({ signal }) => {
+        w.deps.ai.makePicture = () =>
+          Promise.resolve({
+            ok: !signal.aborted,
+            bytes: gif,
+            mimeType: "image/gif",
+            costUsd: 0.04,
+          } as never);
+      },
+      cat,
+      "Done",
+    ]);
+    await w.bots.settled();
+    expect(w.ai.told.at(-1)).toContain('"cat.gif" goes along');
+    const names = w.posts[1].files.map(({ fileName }) => fileName);
+    expect(names).toHaveLength(10);
+    expect(names).toContain("cat.gif");
+    expect(names).not.toContain("cat.png");
+  });
+
   it("doesn't end without a word about the files that it made", async () => {
     const w = await begun([
       START_TASK,

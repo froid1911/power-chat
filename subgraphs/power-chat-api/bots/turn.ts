@@ -172,6 +172,32 @@ const PICTURE_ENDS: Record<string, string> = {
   "image/gif": "gif",
 };
 
+/** The name of a picture without its ending; null for other files. */
+const paintedAs = (fileName: string) =>
+  /^(.*)\.(?:png|jpg|webp|gif)$/.exec(fileName.toLowerCase())?.[1] ?? null;
+
+/**
+ * Where a file goes among those with these names: in place of its namesake,
+ * or at the end. Once all places are taken, a picture may also replace the
+ * one that it was painted anew for, whose kind can differ. Null: no room.
+ */
+export function placeFor(
+  fileName: string,
+  names: readonly string[],
+): number | null {
+  const same = names.findIndex(
+    (name) => name.toLowerCase() === fileName.toLowerCase(),
+  );
+  if (same >= 0) return same;
+  if (names.length < MOST_FILES) return names.length;
+  const painted = paintedAs(fileName);
+  const before =
+    painted === null
+      ? -1
+      : names.findIndex((name) => paintedAs(name) === painted);
+  return before >= 0 ? before : null;
+}
+
 /** A name without folders and other surprises. */
 export const fileNamed = (name: string) =>
   plainName(name)
@@ -946,13 +972,12 @@ export class Turn {
   private async keep(file: MadeFile): Promise<void> {
     const keep = this.deps.keep();
     if (keep) return keep(file);
-    const at = this.files.findIndex(
-      ({ fileName }) => fileName.toLowerCase() === file.fileName.toLowerCase(),
-    );
-    if (at >= 0) this.files[at] = file;
-    else if (this.files.length >= MOST_FILES) {
+    const names = this.files.map(({ fileName }) => fileName);
+    const at = placeFor(file.fileName, names);
+    if (at === null) {
       throw new Error(`An answer has at most ${MOST_FILES} files`);
-    } else this.files.push(file);
+    }
+    this.files[at] = file;
   }
 
   private async makeFile(args: unknown) {
@@ -1001,14 +1026,12 @@ export class Turn {
     const names = [
       ...this.files.map(({ fileName }) => fileName),
       ...(await this.deps.kept()),
-    ].map((fileName) => fileName.toLowerCase());
-    const replaces = Object.values(PICTURE_ENDS).some((end) =>
-      names.includes(`${name}.${end}`.toLowerCase()),
-    );
+    ];
     if (this.pictures >= MOST_PICTURES) {
       throw new Error(`An answer has at most ${MOST_PICTURES} pictures`);
     }
-    if (!replaces && names.length >= MOST_FILES) {
+    // Of which kind it will be shows only once it is paid for.
+    if (placeFor(`${name}.png`, names) === null) {
       throw new Error(`An answer has at most ${MOST_FILES} files`);
     }
     this.pictures += 1;

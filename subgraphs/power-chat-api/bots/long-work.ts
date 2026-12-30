@@ -39,7 +39,13 @@ import {
   workedMs,
 } from "./task-words.js";
 import { answerEntryOf, digest, fileIn, HELD_MS, type Tasks } from "./tasks.js";
-import { type MadeFile, type Memory, MOST_FILES, type Turn } from "./turn.js";
+import {
+  type MadeFile,
+  type Memory,
+  MOST_FILES,
+  placeFor,
+  type Turn,
+} from "./turn.js";
 
 /** After so long, a task whose server went away isn't gone on with. */
 const TOO_LATE_MS = 24 * 60 * 60_000;
@@ -368,12 +374,16 @@ export class LongWork {
       files: [file],
     } = await this.shop.written(job, "", [made]);
     await this.mayShow(job);
-    const entryId = digest("file", id, file.fileName.toLowerCase());
     const before = await this.entries(id, "FILE");
-    const isNew = before.every((entry) => entry.id !== entryId);
-    if (isNew && before.length >= MOST_FILES) {
+    const at = placeFor(
+      file.fileName,
+      before.map(({ text }) => text),
+    );
+    if (at === null) {
       throw new Error(`A task has at most ${MOST_FILES} files`);
     }
+    const entryId =
+      before.at(at)?.id ?? digest("file", id, file.fileName.toLowerCase());
     const stored = await this.deps.store(placeId, file);
     const { width = null, height = null } = stored;
     const attachment: AttachmentDto = { ...stored, width, height };
