@@ -179,7 +179,11 @@ export function heldAnswer(
   known: ReadonlySet<string>,
   moments: Seen = new Map(),
 ): string {
-  const whole = withReferences(raw.replace(UNSEEN, ""), () => null).trim();
+  const whole = withReferences(
+    raw.replace(UNSEEN, ""),
+    () => null,
+    known,
+  ).trim();
   for (let most = MOST_IN_A_MESSAGE; most > 0;) {
     const short = whole.length > most ? beginningOf(whole, most) : whole;
     const safe = made(short, known);

@@ -120,12 +120,17 @@ function leadsOut(address: string): boolean {
 /**
  * Turns `[Tom, Tuesday](message:m12)` into a link to that message, or into
  * its words alone when there is no such message or nobody here may open it.
- * Other links into a chat, which it can only have made up or copied, too.
+ * Other links into a chat, which it can only have made up or copied, too,
+ * unless their address is one of the `given`.
  */
-export function withReferences(text: string, cited: Cited): string {
+export function withReferences(
+  text: string,
+  cited: Cited,
+  given: ReadonlySet<string> = new Set(),
+): string {
   return text
     .split(PAGE_BLOCK)
-    .map((part, at) => referring(part, cited, at % 2 === 1))
+    .map((part, at) => referring(part, cited, given, at % 2 === 1))
     .join("");
 }
 
@@ -136,7 +141,12 @@ const LINK_IN_PAGE =
 const escaped = (text: string) =>
   text.replace(/[&<>"]/g, (sign) => `&#${sign.charCodeAt(0)};`);
 
-function referring(text: string, cited: Cited, isPage: boolean): string {
+function referring(
+  text: string,
+  cited: Cited,
+  given: ReadonlySet<string>,
+  isPage: boolean,
+): string {
   const linked = (words: string, id: string | null) => {
     const said = ONLY_ID.test(words) ? "" : words.replace(HOUR, "");
     const found = id ? cited(id) : null;
@@ -154,7 +164,7 @@ function referring(text: string, cited: Cited, isPage: boolean): string {
   return known
     .replace(CHAT_LINK, (whole: string, words: string, address: string) => {
       const id = messageAt(address);
-      return leadsOut(address) && !(id && cited(id))
+      return (given.has(address) || leadsOut(address)) && !(id && cited(id))
         ? whole
         : linked(words, id);
     })

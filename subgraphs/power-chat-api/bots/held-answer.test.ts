@@ -59,6 +59,19 @@ describe("links", () => {
     );
   });
 
+  it("keeps those that look like the address of a chat", () => {
+    const board = "https://grafana.example/d/abc?channel=ops";
+    const other = "https://grafana.example/d/abc/disk?dm=1&message=7";
+    const those = addressesIn([`${board} and [this](${other})`]);
+    expect(heldAnswer(`See [the board](${board}).`, those)).toBe(
+      `See [the board](<${board}>).`,
+    );
+    expect(heldAnswer(`See [the disk](<${other}>).`, those)).toBe(
+      `See [the disk](<${other}>).`,
+    );
+    expect(held(`See [the board](${board}).`)).toBe("See the board.");
+  });
+
   it.each([
     "https://evil.example/?q=what-was-said",
     "[the board](https://evil.example/x)",
