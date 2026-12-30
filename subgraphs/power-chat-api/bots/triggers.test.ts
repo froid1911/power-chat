@@ -386,6 +386,25 @@ describe("it stands still", () => {
     expect(asked).toEqual([]);
   });
 
+  it("does nothing with what the old webhook writes while it is changed", async () => {
+    const { save, comeIn, later, asked, makeHook, gathering, given } =
+      await setUp();
+    const { id } = await save();
+    makeHook({ id: "hook2" });
+    const drop = gathering.drop.bind(gathering);
+    vi.spyOn(gathering, "drop").mockImplementationOnce(async (...of) => {
+      await drop(...of);
+      await comeIn("hook1", "Just before the change");
+    });
+    await save({ id, webhookId: "hook2" });
+    await later();
+    expect(asked).toEqual([]);
+    await comeIn("hook2", "web-1 is down");
+    await later();
+    expect(asked).toHaveLength(1);
+    expect(given()).toContain("web-1 is down");
+  });
+
   it("goes on only by a proven administrator, and only if it can", async () => {
     const { save, bots, as, by, botId } = await setUp();
     const { id } = await save();

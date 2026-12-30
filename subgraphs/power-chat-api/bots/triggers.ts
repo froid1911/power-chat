@@ -273,6 +273,8 @@ export class Triggers implements Follower {
     const messages = batch.messages.filter(
       (one) =>
         one.serverId === row.server_id &&
+        // It can have come just before another webhook was chosen.
+        webhookIdOf(one.authorId) === row.webhook_id &&
         one.channelId === row.channel_id &&
         one.channelId === run.channel_id,
     );
