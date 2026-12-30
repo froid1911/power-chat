@@ -46,3 +46,12 @@ it("one that is only busy may work later, whatever the next one says", async () 
     message: "Nobody makes pictures right now without keeping what is sent.",
   });
 });
+
+it("tells the cost also when no picture came of it", async () => {
+  const none = Response.json({ data: [], usage: { cost: 0.04 } });
+  expect(await paint(models(ONE), none)).toMatchObject({
+    ok: false,
+    reason: "OTHER",
+    costUsd: 0.04,
+  });
+});

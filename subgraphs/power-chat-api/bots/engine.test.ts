@@ -830,6 +830,26 @@ describe("what it posts", () => {
     expect((await all.bots.list(all.by("ann")))[0].spentTodayUsd).toBe(0.05);
   });
 
+  it("counts what a picture cost that didn't come", async () => {
+    const all = await standIn();
+    await all.make();
+    all.deps.ai.makePicture = () =>
+      Promise.resolve({
+        ok: false,
+        reason: "OTHER",
+        message: "No picture came of it.",
+        costUsd: 0.04,
+      });
+    all.world.think = async ({ call }) => {
+      const what = { description: "a cat", askedWith: "draw a cat" };
+      await expect(call("make_picture", what)).rejects.toThrow("No picture");
+      return said("Sorry");
+    };
+    await all.ask("general-id", "cleo", "@Fred draw a cat");
+    expect(all.posts).toMatchObject([{ content: "Sorry" }]);
+    expect((await all.bots.list(all.by("ann")))[0].spentTodayUsd).toBe(0.05);
+  });
+
   it("paints only when someone asks for a picture", async () => {
     const paint = (asked: string, askedWith?: string) =>
       answer(

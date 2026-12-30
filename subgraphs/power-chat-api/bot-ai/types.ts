@@ -194,4 +194,10 @@ export type PictureOptions = {
 
 export type PictureResult =
   | { ok: true; bytes: Uint8Array; mimeType: string; costUsd: number }
-  | { ok: false; reason: FailReason; message: string };
+  | {
+      ok: false;
+      reason: FailReason;
+      message: string;
+      /** What it cost all the same. */
+      costUsd?: number;
+    };

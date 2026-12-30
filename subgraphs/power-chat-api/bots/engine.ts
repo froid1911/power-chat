@@ -1615,7 +1615,7 @@ export class Engine {
         strictPrivacy,
         signal: stop,
       });
-      if (made.ok) job.ofPictures += inMicro(made.costUsd);
+      job.ofPictures += inMicro(made.costUsd ?? 0);
       await spent();
       return made;
     };

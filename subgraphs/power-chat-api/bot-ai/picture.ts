@@ -80,18 +80,20 @@ export async function makePicture(
   }
 }
 
-const plain = ({ reason, message }: Trouble) => ({
+type Made = Extract<PictureResult, { ok: true }>;
+type Unmade = Trouble & { costUsd?: number };
+
+const plain = ({ reason, message, costUsd }: Unmade) => ({
   ok: false as const,
   reason,
   message,
+  ...(costUsd ? { costUsd } : {}),
 });
-
-type Made = Extract<PictureResult, { ok: true }>;
 
 async function make(
   { key, prompt, strictPrivacy, fetch: request = fetch }: PictureOptions,
   signal: AbortSignal,
-): Promise<Made | Trouble> {
+): Promise<Made | Unmade> {
   if (!looksLikeKey(key)) return trouble("OPENROUTER", "KEY_REFUSED");
   const nobody = trouble("OPENROUTER", "MODEL_GONE", {
     message: strictPrivacy
@@ -133,21 +135,22 @@ async function make(
   return busy ?? nobody;
 }
 
-function madeFrom(body: ReturnType<typeof asObject>): Made | Trouble {
+function madeFrom(body: ReturnType<typeof asObject>): Made | Unmade {
   const image = asObject(asList(body?.data)[0]);
   const bytes = new Uint8Array(Buffer.from(asText(image?.b64_json), "base64"));
   const mimeType = kindOf(bytes);
-  if (!mimeType) {
-    return trouble("OPENROUTER", "OTHER", {
-      message: "No picture came of it. Describe it in another way.",
-    });
-  }
   const usage = asObject(body?.usage);
   const theirs =
     usage?.is_byok === true
       ? asNumber(asObject(usage.cost_details)?.upstream_inference_cost)
       : null;
   const costUsd = (asNumber(usage?.cost) ?? 0) + (theirs ?? 0);
+  if (!mimeType) {
+    const why = trouble("OPENROUTER", "OTHER", {
+      message: "No picture came of it. Describe it in another way.",
+    });
+    return { ...why, costUsd };
+  }
   return { ok: true, bytes, mimeType, costUsd };
 }
 
