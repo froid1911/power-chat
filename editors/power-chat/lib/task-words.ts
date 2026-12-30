@@ -136,10 +136,11 @@ export function asksLine(
   if (!first) return null;
   if (tasks.length === 1)
     return `${nameOf(first.botId)} has a question about ${first.title}`;
-  const names = new Set(tasks.map(({ botId }) => nameOf(botId)));
+  const bots = new Set(tasks.map(({ botId }) => botId));
+  const names = new Set([...bots].map(nameOf));
   return names.size === 1
     ? `${nameOf(first.botId)} has ${tasks.length} questions for you`
-    : `${tasks.length} bots have questions for you`;
+    : `${bots.size} bots have questions for you`;
 }
 
 /** What a screen reader is told of an open room: a new step, a question, the end. */

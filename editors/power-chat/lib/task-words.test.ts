@@ -126,6 +126,8 @@ describe("questions", () => {
     expect(asksLine([ask("1", "bot:1"), ask("2", "bot:2")], nameOf)).toBe(
       "2 bots have questions for you",
     );
+    const three = [ask("1", "bot:1"), ask("2", "bot:2"), ask("3", "bot:2")];
+    expect(asksLine(three, nameOf)).toBe("2 bots have questions for you");
   });
 
   it("knows who answered which", () => {
