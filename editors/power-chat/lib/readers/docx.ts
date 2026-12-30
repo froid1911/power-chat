@@ -1716,8 +1716,12 @@ function parseTable(
     const borders = childrenNamed(tblPr, "tblBorders").at(0);
     if (borders) mergeBorders(tableBorders, parseBorders(borders));
   }
-  const bidi = tblPr ? childrenNamed(tblPr, "bidiVisual").at(0) : undefined;
-  const rtl = bidi !== undefined && toggleOn(bidi);
+  let rtl = false;
+  const chain = styleChain(run.styles, styleId ?? null);
+  for (const settings of [...chain.map((style) => style.tblPr), tblPr]) {
+    const bidi = settings && childrenNamed(settings, "bidiVisual").at(0);
+    if (bidi) rtl = toggleOn(bidi);
+  }
   const widths: number[] = [];
   const grid = childrenNamed(table, "tblGrid").at(0);
   if (grid) {

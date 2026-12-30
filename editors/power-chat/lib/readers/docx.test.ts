@@ -968,6 +968,32 @@ it("begins a table on the right that the file writes from there", async () => {
   ]);
 });
 
+it("begins a table on the right when its style says so", async () => {
+  const style = (id: string, inside: string) =>
+    `<w:style w:type="table" w:styleId="${id}">${inside}</w:style>`;
+  const table = (id: string, own = "") =>
+    `<w:tbl><w:tblPr><w:tblStyle w:val="${id}"/>${own}</w:tblPr><w:tr><w:tc>${wp("a")}</w:tc></w:tr></w:tbl>`;
+  const layout = await layoutOf({
+    styles:
+      style("Right", "<w:tblPr><w:bidiVisual/></w:tblPr>") +
+      style("Based", '<w:basedOn w:val="Right"/>') +
+      style(
+        "Left",
+        '<w:basedOn w:val="Right"/><w:tblPr><w:bidiVisual w:val="0"/></w:tblPr>',
+      ),
+    body: [
+      table("Right"),
+      table("Based"),
+      table("Left"),
+      table("Right", '<w:bidiVisual w:val="0"/>'),
+      table("Left", "<w:bidiVisual/>"),
+    ],
+  });
+  expect(tables(layout).map(({ rtl }) => rtl)).toEqual([
+    ...[true, true, false, false, true],
+  ]);
+});
+
 it("begins a row further in where the file leaves columns free", async () => {
   const cell = (text: string, merge = "") =>
     `<w:tc><w:tcPr>${merge}</w:tcPr>${wp(text)}</w:tc>`;
