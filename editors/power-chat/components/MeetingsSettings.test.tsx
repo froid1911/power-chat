@@ -114,3 +114,23 @@ it("goes to the vault picked while it was off, and to the same one again", async
   expect(select().value).toBe("v2");
   view.end();
 });
+
+it("isn't put back by an answer from before the change", async () => {
+  const { api, view, toggle } = await open();
+  const isOn = () =>
+    view.find(({ props }) => "checked" in props)!.props.checked;
+  const before = await api.meetingVault();
+  let answer!: (vault: MeetingVault) => void;
+  api.meetingVault.mockReturnValueOnce(new Promise((give) => (answer = give)));
+  await vi.advanceTimersByTimeAsync(5_000);
+  await toggle(true);
+  expect(isOn()).toBe(true);
+  answer(before);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(isOn()).toBe(true);
+  // What is asked after it counts again.
+  api.meetingVault.mockResolvedValueOnce(before);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(isOn()).toBe(false);
+  view.end();
+});

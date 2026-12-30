@@ -1,5 +1,5 @@
 /** Where a server's recorded meetings go besides Power Chat. */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MeetingVault } from "../lib/api.js";
 import { pollWhileSeen } from "../lib/poll.js";
 import { shortId } from "../lib/server.js";
@@ -28,10 +28,18 @@ export function MeetingsSettings({
   const [vault, setVault] = useState<MeetingVault | null>(null);
   const [chosen, setChosen] = useState("");
   const workflows = useWorkflowsDrive();
-  const load = useCallback(
-    () => api.meetingVault(serverId, me.id).then(setVault),
-    [api, serverId, me.id],
-  );
+  const changes = useRef(0);
+  const load = useCallback(async () => {
+    const before = changes.current;
+    const now = await api.meetingVault(serverId, me.id);
+    // One that was asked before a change may still tell how it was.
+    if (changes.current === before) setVault(now);
+  }, [api, serverId, me.id]);
+  const change = async (to: { driveId: string; workflowId: string } | null) => {
+    const now = await api.setMeetingVault(serverId, me.id, to);
+    changes.current++;
+    setVault(now);
+  };
   useEffect(() => {
     // Through `run`, so that the reason shows.
     load().catch((e: Error) => run(() => Promise.reject(e)));
@@ -64,15 +72,13 @@ export function MeetingsSettings({
         vault.ownWorkflowId,
         me.id,
       );
-      setVault(
-        await api.setMeetingVault(serverId, me.id, { driveId, workflowId }),
-      );
+      await change({ driveId, workflowId });
       setChosen("");
     });
   const turnOff = () =>
     void run(async () => {
       const before = vault.driveId;
-      setVault(await api.setMeetingVault(serverId, me.id, null));
+      await change(null);
       // Turned on again, it goes to the same vault, not to the first.
       setChosen(before ?? "");
     });
