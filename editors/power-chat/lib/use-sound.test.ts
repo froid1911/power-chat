@@ -33,8 +33,10 @@ class Audio extends EventTarget {
     gain: {
       setValueAtTime: vi.fn(),
       exponentialRampToValueAtTime: vi.fn(),
+      setTargetAtTime: vi.fn(),
     },
     connect: (to: unknown) => to,
+    disconnect: vi.fn(),
   });
 }
 let page: EventTarget;
@@ -107,4 +109,39 @@ it("plays nothing late, and nothing at all once it is off", async () => {
   chimer.chime("s", "m3");
   await wait(5_000);
   expect(tones()).toBe(before);
+});
+
+/** The browser's locks, which all its tabs share: one at a time, in turn. */
+function fakeLocks() {
+  let last: Promise<unknown> = Promise.resolve();
+  return {
+    request: (
+      _name: string,
+      { signal }: { signal: AbortSignal },
+      run: () => Promise<void>,
+    ) => (last = last.then(() => (signal.aborted ? undefined : run()))),
+  };
+}
+it("rings in one tab, and in no other for a call that was just taken there", async () => {
+  vi.stubGlobal("navigator", {
+    userActivation: { hasBeenActive: true },
+    locks: fakeLocks(),
+  });
+  const here = await load();
+  const there = await load();
+  const stopHere = here.ring();
+  const stopThere = there.ring();
+  await wait(100);
+  const [first, second] = Audio.all;
+  expect(first.tones).toBeGreaterThan(0);
+  stopHere();
+  // The other tab hears of it from the server, a moment later.
+  await wait(1_000);
+  stopThere();
+  await wait(10_000);
+  expect(second.tones).toBe(0);
+  // It is free again for the next call.
+  there.ring();
+  await wait(100);
+  expect(second.tones).toBeGreaterThan(0);
 });

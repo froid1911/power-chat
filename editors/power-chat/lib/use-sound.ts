@@ -70,6 +70,8 @@ export function playRoomSound(name: RoomSoundName): void {
 
 /** Longer than any call rings. */
 const RING_SECONDS = 60;
+/** Until the other tabs have heard from the server that a call was taken. */
+const HEARD_MS = 2_000;
 /** What a phone does with each round of the ringing: on and off, in ms. */
 const SHAKES = Array.from({ length: 20 }, () => [500, 250, 500, 1350]).flat();
 
@@ -93,7 +95,8 @@ export function ring(): () => void {
         signal.addEventListener("abort", () => {
           stop();
           if ("vibrate" in navigator) navigator.vibrate(0);
-          done();
+          // Let go at once, the next tab would ring for a moment.
+          setTimeout(done, HEARD_MS);
         });
       });
     };
