@@ -54,15 +54,11 @@ export class Telling {
   ): void {
     const channel = state.channels.find((c) => c.id === message.channelId);
     void (async () => {
-      const read = this.deps.clientsOf(undefined).read;
-      const driveId = await this.deps.servers.serverDriveId(
-        read,
-        message.serverId,
-      );
+      const driveId = await this.iconDrive(message.serverId);
       const posted: Posted = {
         id: message.id,
         serverId: message.serverId,
-        driveId: driveId ?? message.serverId,
+        driveId,
         channelId: message.channelId,
         channelName: channel?.name ?? "channel",
         authorId: message.authorId,
@@ -88,17 +84,17 @@ export class Telling {
     const { ask, serverId, channelId } = task;
     if (!ask) return;
     void (async () => {
-      const read = this.deps.clientsOf(undefined).read;
-      const { state, conversation } = await this.deps.servers.loadServer(
-        read,
-        serverId,
+      const { state, conversation } = await this.pushSender.asked(() =>
+        this.deps.servers.loadServer(
+          this.deps.clientsOf(undefined).read,
+          serverId,
+        ),
       );
       const channel = state.channels.find((c) => c.id === channelId);
       const posted: Posted = {
         id: ask.id,
         serverId,
-        driveId:
-          (await this.deps.servers.serverDriveId(read, serverId)) ?? serverId,
+        driveId: await this.iconDrive(serverId),
         channelId,
         channelName: channel?.name ?? "channel",
         authorId: task.botId,
@@ -118,6 +114,15 @@ export class Telling {
         `[power-chat] couldn't notify of a question: ${(error as Error).message}`,
       );
     });
+  }
+
+  /** Whose icon a notification has. It comes without one sooner than not. */
+  private async iconDrive(serverId: string): Promise<string> {
+    const { read } = this.deps.clientsOf(undefined);
+    const driveId = await this.deps.servers
+      .serverDriveId(read, serverId)
+      .catch(() => undefined);
+    return driveId ?? serverId;
   }
 
   private readonly pushSender = new PushSender({

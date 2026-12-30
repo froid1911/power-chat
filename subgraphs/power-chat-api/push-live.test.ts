@@ -59,6 +59,9 @@ function setUp() {
   const recent = new Map<string, object>();
   const sent: Array<PushPayload & { to: string }> = [];
   const answers: PushAnswer[] = [];
+  const driveOf = vi.fn(() => Promise.resolve("drive-1"));
+  /** How often no chat can be loaded. */
+  const fails = { loads: 0 };
   const next = () => {
     holder[CACHE] = { open: new Map(), recent, locks: new Map() };
     const routes = new Map<
@@ -79,6 +82,10 @@ function setUp() {
       http: { get: route, post: route, baseUrl: "https://sb.example/api" },
     } as unknown as SubgraphArgs);
     const loadServer = (_read: unknown, id: string) => {
+      if (fails.loads > 0) {
+        fails.loads--;
+        return Promise.reject(new Error("The database is away."));
+      }
       if (id === "gone") return Promise.reject(new Error("no such chat"));
       const isTalk = id === "talk";
       const participants = [
@@ -97,7 +104,7 @@ function setUp() {
       loadServer,
       isConversation: (_read: unknown, id: string) =>
         Promise.resolve(id === "talk"),
-      serverDriveId: () => Promise.resolve("drive-1"),
+      serverDriveId: driveOf,
       barred: () => Promise.resolve(null),
       assertCanRead: () => Promise.resolve(),
       retryMirrors: () => Promise.resolve(),
@@ -172,7 +179,7 @@ function setUp() {
     hideText: false,
     ...more,
   });
-  return { next, recent, sent, answers, message, post, phone };
+  return { next, recent, sent, answers, driveOf, fails, message, post, phone };
 }
 
 /** The database answers in its own time, which stands still here. */
@@ -226,6 +233,39 @@ it("drops a push when the same message id now points to another chat or channel"
   s.message("s1", "@Bob private", "m2").channelId = "secret";
   await pass(8000);
   expect(s.sent).toEqual([]);
+});
+
+it("tells of a message also while the chat's icon can't be looked up", async () => {
+  const on = await start();
+  await saveSubscription(on.db, s.phone("s1"), joinedAt);
+  s.driveOf.mockRejectedValueOnce(new Error("The database is away."));
+  await s.post(on, "s1", "@Bob hello");
+  await pass(6000);
+  expect(s.sent.map(({ body }) => body)).toEqual(["@Bob hello"]);
+});
+
+it("tells of a bot's question a little later when the chat can't be loaded", async () => {
+  const on = await start();
+  await saveSubscription(on.db, s.phone("s1"), joinedAt);
+  vi.spyOn(on.api.bots, "taskRow").mockResolvedValue({
+    ask_id: "ask-1",
+  } as never);
+  s.fails.loads = 1;
+  on.api.notifyOfAsk(
+    {
+      id: "t1",
+      botId: "bot-1",
+      serverId: "s1",
+      channelId: "s1-general",
+      messageId: "card-1",
+      askerId: BOB,
+      title: "Prices",
+      ask: { id: "ask-1", question: "Euros?", at: new Date().toISOString() },
+    } as never,
+    "Powpow",
+  );
+  await pass(16_000);
+  expect(s.sent.map(({ body }) => body)).toEqual(["Euros?"]);
 });
 
 it("holds back what is new in the chat someone uses, and not in another", async () => {

@@ -1211,7 +1211,10 @@ describe("longer work", () => {
   ) => {
     const world = await setUp();
     const posted = vi.fn(() => Promise.resolve());
-    Object.defineProperty(world.api, "pushSender", { value: { posted } });
+    const asked = <T>(ask: () => Promise<T>) => ask();
+    Object.defineProperty(world.api, "pushSender", {
+      value: { posted, asked },
+    });
     const { team } = world;
     const botId = await world.make(settings);
     const isDirect = place === "DIRECT";
