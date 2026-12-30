@@ -97,3 +97,23 @@ it("offers a call only where it rings for someone", () => {
     expect(html).toContain('aria-label="Conversation settings"');
   }
 });
+
+it("promises that others can't read it only where that is so", () => {
+  expect(open("DIRECT", ["p2"])).toContain("Only the two of you can read it.");
+  expect(open("GROUP", ["p2", "p3"])).toContain(
+    "Only the people in it can read it.",
+  );
+  const honest =
+    "This Switchboard doesn't check who people are, so nothing here is private.";
+  for (const html of [
+    open("DIRECT", ["p2"], false),
+    open("GROUP", ["p2", "p3"], false),
+    open("GROUP", ["p2", "bot:1"], false),
+  ]) {
+    expect(html).toContain(honest);
+    expect(html).not.toContain("can read it");
+  }
+  expect(open("GROUP", ["p2", "bot:1"], false)).toContain(
+    `${honest} What is written here also goes to the company whose AI Zoe uses.`,
+  );
+});
