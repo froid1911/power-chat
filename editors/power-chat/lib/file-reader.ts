@@ -138,6 +138,11 @@ export function createFileReader(
       // It was closed while the worker started.
       if (waiting.signal?.aborted)
         return settle({ why: "This file was closed." });
+      // Someone opened another one while the worker started.
+      if (!waiting.first && queue[0]?.first) {
+        queue.splice(1, 0, waiting);
+        return;
+      }
       waiting.begins?.();
       const outcome = await (worker ? inWorker(worker, waiting) : work(job));
       if (outcome) settle(outcome);

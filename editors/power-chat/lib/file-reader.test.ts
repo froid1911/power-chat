@@ -52,14 +52,14 @@ describe("the reader of files", () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  it("reads one file after another, the one just opened first", async () => {
+  it("reads one file after another, the one just opened first, also while it starts", async () => {
     const { ask } = reader();
     const got = [ask(job("a")), ask(job("b")), ask(job("c"), { first: true })];
     await soon();
     const [worker] = Fake.all;
     worker.say("ready");
     await soon();
-    for (const name of ["a", "c", "b"]) {
+    for (const name of ["c", "a", "b"]) {
       expect(worker.asked.at(-1)!.job.name).toBe(name);
       worker.answer(name);
       await soon();
