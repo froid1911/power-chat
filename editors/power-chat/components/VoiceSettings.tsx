@@ -57,8 +57,8 @@ function Report({
 }: {
   mic: MicReport;
   phone: boolean;
-  /** The echo guard is switched on. */
-  guard: boolean;
+  /** The echo guard is switched on; null while nothing is sent through it. */
+  guard: boolean | null;
 }) {
   const [echo, setEcho] = useState(() => voice.echo());
   useEffect(() => {
@@ -73,7 +73,7 @@ function Report({
       Echo cancellation: {said(mic.echoCancellation)}. Browser's noise
       suppression: {said(mic.noiseSuppression)}. Volume control:{" "}
       {said(mic.autoGainControl)}.{" "}
-      {phone ? (
+      {guard === null ? null : phone ? (
         <span data-echo-report className="text-[var(--pc-text-2)]">
           {echoLine(mic.guard ? echo : null, { on: mic.guard, wanted: guard })}
         </span>
@@ -344,7 +344,7 @@ function Microphone({ devices, refresh }: Devices) {
               autoGainControl: actual.autoGainControl,
             }}
             phone={phone}
-            guard={false}
+            guard={null}
           />
         ) : phase === "connected" ? (
           "Unmute to see what your microphone goes through."

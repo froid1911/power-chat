@@ -64,3 +64,17 @@ it("doesn't call a chosen microphone away before the browser listed any", () => 
   expect(html).toContain("Suppress background noise");
   expect(html).not.toContain("comes back");
 });
+
+it("says nothing before a call of what runs in calls only", async () => {
+  const getSettings = () => ({ echoCancellation: true });
+  has.stream = { getAudioTracks: () => [{ getSettings }] };
+  for (const phone of [true, false]) {
+    has.phone = phone;
+    vi.resetModules();
+    const { VoiceSettings } = await import("./VoiceSettings.js");
+    const html = renderToString(<VoiceSettings onClose={() => {}} />);
+    const report = html.slice(html.indexOf("data-mic-report"));
+    expect(report).toContain("Echo cancellation: ");
+    expect(report).not.toMatch(/Echo guard:|Background noise:/);
+  }
+});
