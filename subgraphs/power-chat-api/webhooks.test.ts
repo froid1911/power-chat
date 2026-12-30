@@ -5,6 +5,7 @@ import type {
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatServer } from "../../document-models/chat-server/index.js";
+import { headerProblem } from "../../editors/power-chat/lib/webhooks.js";
 import type { ServerState } from "./permissions.js";
 import type { WebhookInput } from "./webhook-input.js";
 import {
@@ -274,9 +275,27 @@ describe("settings of a webhook", () => {
       "INVALID_HEADER",
       { signature: "TOKEN", secret: SECRET, signatureHeader: "a b" },
     ],
+    [
+      "INVALID_HEADER",
+      {
+        signature: "TOKEN",
+        secret: SECRET,
+        signatureHeader: "x".repeat(65),
+      },
+    ],
   ])("refuse with %s: %j", async (code, input) => {
     const { make } = await setUp();
     expect(await codeOf(() => make(input))).toBe(code);
+  });
+
+  it("take every name of a header that the form takes", async () => {
+    const { make } = await setUp();
+    for (const signatureHeader of ["X_Token", "x.token", "X-Webhook-Token"]) {
+      expect(headerProblem(signatureHeader)).toBeNull();
+      expect(
+        await make({ signature: "TOKEN", secret: SECRET, signatureHeader }),
+      ).toMatchObject({ signatureHeader });
+    }
   });
 
   it("keep the secret until another kind of signature needs its own", async () => {

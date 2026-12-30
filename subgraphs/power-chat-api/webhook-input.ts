@@ -4,6 +4,10 @@ import {
   nameKey,
   RESERVED_NAME_KEYS,
 } from "../../document-models/chat-server/v2/names.js";
+import {
+  headerProblem,
+  MAX_HEADER,
+} from "../../editors/power-chat/lib/webhooks.js";
 import type { ServerState } from "./permissions.js";
 import type { Signature, WebhookRow } from "./webhook-store.js";
 
@@ -129,9 +133,12 @@ function checkedSignature(input: WebhookInput, before: WebhookRow | undefined) {
   }
   let header = input.signatureHeader?.trim() || null;
   if (!WITH_HEADER.includes(signature)) header = null;
-  if (header !== null && !/^[A-Za-z0-9-]{1,64}$/.test(header)) {
+  if (
+    header !== null &&
+    (header.length > MAX_HEADER || headerProblem(header))
+  ) {
     throw refused(
-      "A header's name has at most 64 letters, digits and hyphens, such as X-Webhook-Token.",
+      `A header's name has at most ${MAX_HEADER} letters, digits and dashes, and no spaces, such as X-Webhook-Token.`,
       "INVALID_HEADER",
     );
   }
