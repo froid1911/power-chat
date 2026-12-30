@@ -485,7 +485,7 @@ export class AppOffers {
   ): Promise<{ text: string }> {
     const { drafts } = this;
     if (!drafts) throw told("Nothing can be changed here");
-    const { line, args: own } = this.lineFor(one, change, lines, given);
+    const { line, args: own, named } = this.lineFor(one, change, lines, given);
     const args = this.withRealIds(own, line);
     return this.door.enter(
       line,
@@ -519,7 +519,7 @@ export class AppOffers {
           mayAsker &&
           question !== null &&
           modeOf(now.modes, change) === "DIRECT" &&
-          isAllTheirs(given, question, (value) => this.titleOf(value));
+          isAllTheirs(own, question, (value) => this.titleOf(value), named);
         const { name, label, careful } = change;
         const draft = {
           driveId: now.driveId,
@@ -670,17 +670,18 @@ export class AppOffers {
 
   // ── what both need ──────────────────────────────────────────────────────
 
-  /** The drive that a call is about, and what else it was given. */
+  /** The drive that a call is about, how it was named, and the other arguments. */
   private lineFor(
     one: Offered,
     tool: Pick<AssistantTool, "parameters">,
     lines: readonly AppLine[],
     given: Record<string, unknown>,
-  ): { line: AppLine; args: Record<string, unknown> } {
-    if (lines.length === 1) return { line: lines[0], args: given };
+  ): { line: AppLine; args: Record<string, unknown>; named: string | null } {
+    if (lines.length === 1) return { line: lines[0], args: given, named: null };
     const which = whichOf(tool);
     const { [which]: _, ...args } = given;
-    return { line: this.lineNamed(one, textIn(given, which)), args };
+    const named = textIn(given, which);
+    return { line: this.lineNamed(one, named), args, named };
   }
 
   private lineNamed(one: Offered, name: string | null): AppLine {

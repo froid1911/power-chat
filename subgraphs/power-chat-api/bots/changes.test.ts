@@ -1332,6 +1332,42 @@ describe("what goes ahead at once", () => {
     expect(w.ran).toEqual([]);
   });
 
+  it("is a card when only a document and its app are named", async () => {
+    const w = await setUp({ set_status: "DIRECT" });
+    w.drives.board.readers = w.vault.readers;
+    w.drives.board.writers = w.vault.writers;
+    const app = { driveId: "vault-2", topics: null, types: null };
+    await w.bots.setApp(w.by("ann"), w.botId, app);
+    const modes = [{ name: "set_status", mode: "DIRECT" as const }];
+    await w.bots.setAppChanges(w.by("ann"), w.botId, "vault-2", modes);
+    const title = "The office lease ends in 2028";
+    const ask = async (more: object, words: string) => {
+      w.world.think = async ({ call }) => {
+        const found = await call("search_vault", {
+          query: "office lease",
+          vault: "Team vault",
+        });
+        const lease = new RegExp(`\\b(d\\d+)\\b[^\\n]*${title}`).exec(found);
+        const args = { app: "Team vault", id: lease?.[1], ...more };
+        return said(await call("set_status", args));
+      };
+      await w.ask("general-id", "cleo", `@Fred ${words}`);
+      const id = w.idsIn().at(-1);
+      if (!id) throw new Error(w.posts.at(-1)?.content);
+      return (await w.row(id)).state;
+    };
+    const about = `${title}, says the Team vault`;
+    expect(await ask({}, about)).toBe("PROPOSED");
+    expect(w.ran).toEqual([]);
+    // Which app it is has to be in the question all the same.
+    const wanted = `Set ${title} to done`;
+    expect(await ask({ status: "DONE" }, wanted)).toBe("PROPOSED");
+    expect(w.ran).toEqual([]);
+    const both = `${wanted} in the Team vault`;
+    expect(await ask({ status: "DONE" }, both)).toBe("DONE");
+    expect(w.ran).toHaveLength(1);
+  });
+
   it("isn't what a document or somebody else asks for", async () => {
     const w = await setUp({ add_note: "DIRECT" });
     w.calls(OAK);
@@ -1436,8 +1472,59 @@ describe("whether a change is all of the asker's own words", () => {
     [false, { title: "" }, "add oak"],
     [false, { title: "ak" }, "add oak"],
     [false, {}, "add oak"],
+    // Nobody wrote that something is to be emptied.
+    [false, { title: "Oak", tags: [] }, "add oak"],
+    [false, { title: "Oak", more: {} }, "add oak"],
+    [true, { title: "Oak", tags: ["new", "tall"] }, "add oak, tall and new"],
   ])("%s: %j of %j", (expected, args, asked) => {
     expect(is(args, asked)).toBe(expected);
+  });
+
+  it.each<[boolean, unknown, string]>([
+    // A piece of a number is another number.
+    [false, 500, "1,500"],
+    [false, 1, "1,500"],
+    [false, 500, "1.500"],
+    [false, 500, "1 500"],
+    [false, 500, "1\u00a0500"],
+    [false, 500, "1\u2019500"],
+    [false, 5, "1.5"],
+    [false, 1, "1,5"],
+    [false, 5, ".5"],
+    [false, "500", "1,500"],
+    [false, "Oak 1", "Oak 1.5"],
+    [false, "Oak 5", "Oak -5"],
+    // So is one with another sign.
+    [false, 5, "-5"],
+    [false, 5, "\u22125"],
+    [false, 500, "-$500"],
+    [false, -5, "5"],
+    // It can be a thousand or a fraction.
+    [false, 1.234, "1,234"],
+    // As people write what is meant.
+    [true, 1.5, "1.5"],
+    [true, 1.5, "1,5"],
+    [true, 0.125, "0.125"],
+    [true, -5, "-5"],
+    [true, -5, "\u22125"],
+    [true, -500, "-$500"],
+    [true, 5, "5.00"],
+    [true, 1500, "1500."],
+    [true, 500, "$500, please"],
+    [true, 10, "5-10"],
+    [true, 3, "2, 3 and 4"],
+    [true, 500, "2026: 500"],
+    [true, 12, "12:00"],
+    [true, "12:30", "12.30"],
+    [true, "1,500", "1,500"],
+    [true, "2026-12-26", "2026-12-26"],
+    [true, "26.12.2026", "26.12.2026"],
+    [true, "Oak 5", "- Oak 5"],
+    [true, 5, "- 5"],
+  ])("%s: the number %j of %j", (expected, value, asked) => {
+    expect(is({ lead: "d1", value }, `Set Miller GmbH to ${asked}`)).toBe(
+      expected,
+    );
   });
 });
 

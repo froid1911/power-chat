@@ -132,8 +132,24 @@ const shownOf = ({ title, lines, touches, basis }: ChangePlan) =>
     basis,
   ]);
 
+/** Also "-$5", but neither "2-5" nor "- 5", which can be a list. */
+const MINUS = /(?<![\p{L}\p{N}])[-−–](?:\p{Sc}\s?)?(?=\.?\p{N})/gu;
+/** What stands within a number: "1.5", ".5", "1,500", "1 500", "12:30". */
+const WITHIN =
+  /(?<=\p{N})[.,:'’](?=\p{N})|(?<![\p{L}\p{N}.])\.(?=\p{N})|(?<=(?<![\p{L}\p{N}])\p{N}{1,3})[ \u00a0\u202f](?=\p{N}{3}(?!\p{N}))/gu;
+/** The end of "5.00", which is 5. */
+const NO_CENTS = /(?<=\p{N})[.,:]0{1,2}(?![.,:'’]?\p{N})/gu;
+
+/** Marks what belongs to one number, so that no piece of it is another. */
 const wordsOf = (text: string) =>
-  (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ");
+  (
+    text
+      .toLowerCase()
+      .replace(/[~_]/g, " ")
+      .replace(MINUS, " ~")
+      .replace(WITHIN, "_ _")
+      .match(/[\p{L}\p{N}~_]+/gu) ?? []
+  ).join(" ");
 
 /**
  * Whether a change holds nothing but what the asker wrote in the question.
@@ -144,31 +160,43 @@ const wordsOf = (text: string) =>
  * question, word by word, and every document has to be called there by its
  * whole title. A yes or no can't be found in a text, and what someone quotes
  * isn't their own. Nor does a question count: "Is Miller won?" is no wish.
+ *
+ * Where the app had to be `named`, that has to stand there as well, but it
+ * doesn't say what is to be done.
  */
 export function isAllTheirs(
   args: Record<string, unknown>,
   asked: string,
   titleOf: (value: string) => string | undefined,
+  named: string | null = null,
 ): boolean {
   const own = asked
     .split("\n")
     .filter((line) => !/^\s*>/.test(line))
     .join("\n");
   if (/[?？؟]/.test(own)) return false;
-  const words = ` ${wordsOf(own)} `;
+  const written = [own, own.replace(NO_CENTS, "")].map(
+    (text) => ` ${wordsOf(text)} `,
+  );
   const isThere = (text: string) => {
     const said = wordsOf(text);
-    return said !== "" && words.includes(` ${said} `);
+    return said !== "" && written.some((words) => words.includes(` ${said} `));
   };
   let hasValue = false;
   const isTheirs = (value: unknown): boolean => {
-    if (Array.isArray(value)) return value.every(isTheirs);
-    if (isObject(value)) return Object.values(value).every(isTheirs);
+    if (value !== null && typeof value === "object") {
+      const all = Object.values(value);
+      // Nothing in it can mean that something is to be emptied.
+      return all.length > 0 && all.every(isTheirs);
+    }
     if (typeof value !== "string" && typeof value !== "number") return false;
     const title = typeof value === "string" ? titleOf(value) : undefined;
     if (title !== undefined) return isThere(title);
     hasValue = true;
-    return isThere(String(value));
+    // "1,234" can be a thousand or a fraction.
+    const isUnclear =
+      typeof value === "number" && /^-?[1-9]\d{0,2}\.\d{3}$/.test(`${value}`);
+    return !isUnclear && isThere(String(value));
   };
-  return isTheirs(args) && hasValue;
+  return isTheirs(args) && hasValue && (named === null || isThere(named));
 }
