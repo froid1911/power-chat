@@ -151,7 +151,8 @@ it("doesn't call a file damaged that only lies too far back", async () => {
     own(gzipSync(tar, { level: 1 })),
     "all.tgz",
   );
-  expect(list.cut).toBe(true);
+  // Nobody looked behind it: there may be nothing more.
+  expect(list.cut).toBe("perhaps");
   expect(list.entries).toHaveLength(2);
   expect(text(await take("a.txt", MB))).toBe("A");
   await expect(take("dump.sql", 64 * MB)).rejects.toThrow(/too much/);
@@ -279,7 +280,7 @@ describe("a gzip of several, one after the other", () => {
       tar.subarray(i * 10 * MB, (i + 1) * 10 * MB),
     );
     const { list, take } = await openArchive(joined(...parts), "all.tgz");
-    expect(list.cut).toBe(true);
+    expect(list.cut).toBe("perhaps");
     expect(text(await take("a.txt", MB))).toBe("A");
     await expect(take("dump.sql", 64 * MB)).rejects.toThrow(/too much/);
   });

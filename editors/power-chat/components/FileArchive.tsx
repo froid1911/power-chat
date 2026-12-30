@@ -119,7 +119,7 @@ export const ArchiveView = memo(function ArchiveView({
       {(cut || rows.length > MOST_ROWS) && (
         <p className="p-4 text-[14px] text-[var(--pc-text-2)]">
           {cut
-            ? "There are more files in it than are listed here."
+            ? `There ${cut === "perhaps" ? "may be" : "are"} more files in it than are listed here.`
             : `And ${number.format(rows.length - MOST_ROWS)} more. Search for a name to find them.`}
         </p>
       )}

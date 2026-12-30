@@ -54,7 +54,7 @@ export const goesOn = (shown: Drawable): boolean =>
       // The titles come on top of these.
       shown.sheets[0].rows.length > MOST_ROWS + 1 ||
       shown.sheets[0].widths.length > MOST_COLUMNS
-    : "cut" in shown && shown.cut;
+    : "cut" in shown && !!shown.cut;
 
 /** All but web pages, which have a frame of their own (FileInside.tsx). */
 export function FileStart({

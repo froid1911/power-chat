@@ -15,8 +15,8 @@ export type { Entry };
 export type Archive = {
   is: "archive";
   entries: Entry[];
-  /** There are more files in it than these. */
-  cut: boolean;
+  /** There are more files in it than these, or nobody looked further. */
+  cut: boolean | "perhaps";
 };
 type Opened = {
   list: Archive;
@@ -44,7 +44,11 @@ const isGnu = (bytes: Uint8Array) => field(bytes, 257, 7) === "ustar  ";
 
 type Place = Entry & { at: number };
 
-function filesInTar(bytes: Uint8Array): { files: Place[]; cut: boolean } {
+/** `short`: it goes on after these bytes. */
+function filesInTar(
+  bytes: Uint8Array,
+  short: boolean,
+): { files: Place[]; cut: Archive["cut"] } {
   const files: Place[] = [];
   // A long name comes before the file it is for, as a file of its own.
   let longName: string | null = null;
@@ -79,11 +83,12 @@ function filesInTar(bytes: Uint8Array): { files: Place[]; cut: boolean } {
   }
   // Of two with the same name, the later one is what comes out in the end.
   const last = new Map(files.map((file) => [file.path, file]));
-  return { files: [...last.values()], cut: at > bytes.length };
+  const unseen = at > bytes.length || (short && at + BLOCK > bytes.length);
+  return { files: [...last.values()], cut: unseen && "perhaps" };
 }
 
-function openTar(bytes: Uint8Array<ArrayBuffer>, cut: boolean): Opened {
-  const found = filesInTar(bytes);
+function openTar(bytes: Uint8Array<ArrayBuffer>, short: boolean): Opened {
+  const found = filesInTar(bytes, short);
   return {
     list: {
       is: "archive",
@@ -92,14 +97,14 @@ function openTar(bytes: Uint8Array<ArrayBuffer>, cut: boolean): Opened {
         size,
         locked: false,
       })),
-      cut: cut || found.cut,
+      cut: found.cut,
     },
     take: (path, most) => {
       const file = found.files.find((each) => each.path === path);
       if (!file) return Promise.reject(new Unreadable(BROKEN));
       // It was us who left out its end, or it was never there.
       if (file.at + file.size > bytes.length)
-        return Promise.reject(new Unreadable(cut ? TOO_LARGE : BROKEN));
+        return Promise.reject(new Unreadable(short ? TOO_LARGE : BROKEN));
       if (file.size > most) return Promise.reject(new Unreadable(TOO_LARGE));
       return Promise.resolve(bytes.slice(file.at, file.at + file.size));
     },
