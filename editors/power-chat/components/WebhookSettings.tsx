@@ -22,10 +22,10 @@ const AGAIN_MS = 5000;
 
 type View =
   /**
-   * `from` is the webhook that was open, or gone since; `vanished` when
-   * someone else deleted it meanwhile.
+   * `from` is the webhook that was open; `gone` when it was deleted there,
+   * here or by someone else.
    */
-  | { at: "list"; from?: string; vanished?: boolean }
+  | { at: "list"; from?: string; gone?: "HERE" | "BY_SOMEONE" }
   | { at: "new" }
   | { at: "one"; id: string; made?: "ready" | "secret" }
   | { at: "change"; id: string };
@@ -87,14 +87,14 @@ export function WebhookSettings({
         .deleteWebhook(serverId, me.id, id)
         .finally(() => changes.current++);
       setWebhooks((all) => all?.filter((w) => w.id !== id) ?? null);
-      setView({ at: "list", from: id });
+      setView({ at: "list", from: id, gone: "HERE" });
     });
 
   const open =
     "id" in chosen ? webhooks?.find(({ id }) => id === chosen.id) : null;
   const view: View =
     webhooks && "id" in chosen && !open
-      ? { at: "list", from: chosen.id, vanished: true }
+      ? { at: "list", from: chosen.id, gone: "BY_SOMEONE" }
       : chosen;
   if (!webhooks) {
     return failed && !busy ? (
@@ -148,7 +148,7 @@ export function WebhookSettings({
         webhooks={webhooks}
         busy={busy}
         from={view.from}
-        vanished={!!view.vanished}
+        gone={view.gone}
         onOpen={(id) => setView({ at: "one", id })}
         onNew={() => setView({ at: "new" })}
       />
@@ -175,7 +175,7 @@ function WebhookList({
   webhooks,
   busy,
   from,
-  vanished,
+  gone,
   onOpen,
   onNew,
 }: {
@@ -183,14 +183,12 @@ function WebhookList({
   webhooks: Webhook[];
   busy: boolean;
   from?: string;
-  vanished: boolean;
+  gone?: "HERE" | "BY_SOMEONE";
   onOpen: (id: string) => void;
   onNew: () => void;
 }) {
   const is24h = useClock24h();
   const full = webhooks.length >= MAX_WEBHOOKS;
-  const gone =
-    from !== undefined && !webhooks.some((webhook) => webhook.id === from);
   return (
     <>
       <Note>
@@ -205,7 +203,7 @@ function WebhookList({
           role="status"
           className="mb-3 text-[13.5px] outline-none!"
         >
-          {vanished
+          {gone === "BY_SOMEONE"
             ? "Someone else deleted this webhook."
             : "Deleted. Its address no longer works."}
         </p>
