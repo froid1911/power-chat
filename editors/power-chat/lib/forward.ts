@@ -40,9 +40,12 @@ const NOTHING = "\u200b";
 /** An @ that could begin a mention, and not the one in ann@example.com. */
 const AT = /(?<![\p{L}\p{N}])@(?=[\p{L}\p{N}_.-])/gu;
 const ATTACHMENT_REF = /^attachment:\/\/v1:[0-9a-f]{64}$/;
-/** Matches the header of a forwarded quote so re-forwarding names the first writer. */
+/**
+ * Matches the header of a forwarded quote so re-forwarding names the first writer.
+ * It always has a link: "**Status** · done" is somebody's own words.
+ */
 const FORWARD_HEADER =
-  /^\*\*(.+?)\*\* · (?:\[([^\]]+)\]\(<(\?(?:channel|dm)=[\w.:~%-]+&message=[\w.:~%-]+)>\)|([^\n]+))$/;
+  /^\*\*(.+?)\*\* · \[([^\]]+)\]\(<(\?(?:channel|dm)=[\w.:~%-]+&message=[\w.:~%-]+)>\)$/;
 
 export type ForwardSource =
   | { kind: "channel"; id: string; channel: Channel }
@@ -77,7 +80,7 @@ export type ForwardTarget =
 export type ForwardedOrigin = {
   author: string;
   when: string;
-  link: string | null;
+  link: string;
   body: string;
 };
 
@@ -149,11 +152,11 @@ export function parseForwarded(content: string): ForwardedOrigin | null {
     .map((line) => line.replace(/^>[ \t]?/, ""));
   const header = FORWARD_HEADER.exec(unquoted[0] ?? "");
   if (!header) return null;
-  const [, rawAuthor, linkedWhen, link, plainWhen] = header;
+  const [, rawAuthor, when, link] = header;
   return {
     author: unescapeHeaderText(rawAuthor),
-    when: unescapeHeaderText(linkedWhen ?? plainWhen ?? ""),
-    link: link ?? null,
+    when: unescapeHeaderText(when),
+    link,
     body: unquoted.slice(1).join("\n").trim(),
   };
 }

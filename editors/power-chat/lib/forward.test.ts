@@ -381,6 +381,20 @@ describe("formatForwardedMessage and parseForwarded", () => {
     expect(text).toContain("**Bob**");
   });
 
+  it("names the writer of a quote that was no forwarded message", () => {
+    const text = formatForwardedMessage({
+      message: { content: "> **Status** · done" },
+      authorName: "Bob",
+      when: "28 Dec 2026, 00:38",
+      sourceLink: "?channel=ch-general&message=m1",
+      note: "",
+    });
+    expect(text.split("\n")).toEqual([
+      "> **Bob** · [28 Dec 2026, 00:38](<?channel=ch-general&message=m1>)",
+      "> > **Status** · done",
+    ]);
+  });
+
   it("says when files couldn't be forwarded and stays within MAX_MESSAGE_LENGTH", () => {
     const huge = "word ".repeat(1200);
     const text = formatForwardedMessage({
