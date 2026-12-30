@@ -332,6 +332,29 @@ describe("the channel", () => {
     expect(notes(world)[2]).toContain("goes to Ann's program");
   });
 
+  it("hears that it ends, also when it wasn't told of the new place", async () => {
+    const world = await push();
+    await read(world);
+    const other = await service();
+    vi.stubEnv("POWER_CHAT_WEBHOOK_HOSTS", `${world.to.host},${other.host}`);
+    await world.restart();
+    const { execute } = world.writer;
+    const works = execute.getMockImplementation()!;
+    execute.mockImplementation(() => {
+      throw new Error("the disk is full");
+    });
+    await world.change(world.id, { address: other.address });
+    await world.settled();
+    execute.mockImplementation(works);
+    expect(await rows(world)).toMatchObject([{ state: "STARTING" }]);
+    await read(world, { on: false });
+    expect(await rows(world)).toEqual([]);
+    expect(notes(world)).toEqual([
+      expect.stringContaining("reads along here from now on"),
+      expect.stringContaining("no longer reads along here"),
+    ]);
+  });
+
   it("has notes that the bot itself can't change", async () => {
     const world = await push();
     await read(world);

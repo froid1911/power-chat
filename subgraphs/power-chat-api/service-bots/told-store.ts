@@ -42,7 +42,10 @@ export type ToldRow = {
   was_private: boolean;
   /** Where the channel was told that it goes; empty: a program. */
   goes_to: string;
-  /** While ON: only what comes from then on goes out. */
+  /**
+   * While ON: only what comes from then on goes out. While STARTING: it was on
+   * before, and the channel wasn't told yet that this ended or changed.
+   */
   since: string | null;
   /** Of the note that is to be written, by chance as all of them. */
   note_id: string;

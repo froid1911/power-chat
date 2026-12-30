@@ -243,7 +243,9 @@ export abstract class ToldChannels {
     // What was told last is that it doesn't, or nothing at all.
     const isUntold =
       seen.state === "RESTING" ||
-      (seen.state === "STARTING" && !(await this.deps.find(seen.note_id)));
+      (seen.state === "STARTING" &&
+        !seen.since &&
+        !(await this.deps.find(seen.note_id)));
     if (isUntold) {
       const rests = { state: "RESTING" as const, why, since: null };
       return this.move(db, seen, RESTS.has(why) ? rests : null, this.ended);
@@ -331,9 +333,10 @@ export abstract class ToldChannels {
     }
     if (reading.state === "ON" && reading.goes_to === goes_to) return false;
     // It goes on after a rest, or its messages go to another place now: the
-    // channel is told before anything more is read.
+    // channel is told before anything more is read. `since` stays: with it,
+    // `stop` knows that the channel was told last that it gets something.
     const again = { state: "STARTING" as const, note_id: newNote(), goes_to };
-    return this.move(db, reading, { ...again, since: null }, this.ended);
+    return this.move(db, reading, again, this.ended);
   }
 
   /** Why it doesn't read along in a channel as things are now, or null. */
