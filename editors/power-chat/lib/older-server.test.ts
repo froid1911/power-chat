@@ -280,6 +280,30 @@ it("is asked for all changes on the screen in one request", async () => {
   );
 });
 
+it("still shows and decides cards where signatures aren't known", async () => {
+  const old = new ChatApi("https://no-signatures.example/graphql", "0xme");
+  serve("needsSignature", { c0: { id: "a" } });
+  expect(await old.botChanges(["a"])).toEqual([{ id: "a" }]);
+  expect(asked).toHaveLength(2);
+  expect(asked[0]).toContain("needsSignature");
+  expect(asked[1]).not.toContain("needsSignature");
+  serve("needsSignature", { powerChatDecideBotChange: { id: "a" } });
+  expect(await old.decideBotChange("a", true)).toEqual({ id: "a" });
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).not.toMatch(/needsSignature|signed/);
+});
+
+it("never retries a signed decision without the signatures", async () => {
+  const here = new ChatApi("https://signatures.example/graphql", "0xme");
+  serve(null, { powerChatBotChangeToSign: [] });
+  expect(await here.botChangeToSign("a")).toEqual([]);
+  expect(asked[0]).toContain("powerChatBotChangeToSign(id:$id,userId:$userId)");
+  serve("needsSignature", {});
+  await expect(here.decideBotChange("a", true, [])).rejects.toThrow();
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toContain("signed:$signed");
+});
+
 it("has webhooks that come in, and none that go out", async () => {
   serve("outgoingWebhooks", { powerChatFeatures: { webhooks: true } });
   expect(await api.features()).toEqual({ webhooks: true });

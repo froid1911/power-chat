@@ -145,6 +145,19 @@ export const botAppEntries = (schema: Schema): Entries => [
     },
   }),
 
+  schema.query("powerChatBotChangeToSign", {
+    args: {
+      id: ph.String({ required: true }),
+      userId: ph.String({ required: true }),
+    },
+    type: ph.Unknown({ required: true }),
+    resolve: async ({ args, request, subgraph }) => {
+      const by = await subgraph.botCallers.changesCaller(request, args);
+      if (!by) throw noChange();
+      return subgraph.bots.changes.toSign(by, args.id);
+    },
+  }),
+
   schema.mutation("powerChatDecideBotChange", {
     description:
       "Has a proposed change happen, or turns it down: for whoever may change all of it in the app themselves. Whoever comes second gets what came of the first.",
@@ -152,12 +165,13 @@ export const botAppEntries = (schema: Schema): Entries => [
       id: ph.String({ required: true }),
       userId: ph.String({ required: true }),
       yes: ph.Boolean({ required: true }),
+      signed: ph.Unknown(),
     },
     type: ph.ref(PowerChatBotChange, { required: true }),
     resolve: async ({ args, request, subgraph }) => {
       const by = await subgraph.botCallers.changesCaller(request, args);
       if (!by) throw noChange();
-      return subgraph.bots.changes.decide(by, args.id, args.yes);
+      return subgraph.bots.changes.decide(by, args.id, args.yes, args.signed);
     },
   }),
 ];

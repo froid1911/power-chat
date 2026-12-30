@@ -1,5 +1,5 @@
 /** How changes in other apps look, drawn without a browser. */
-import type { ReactNode } from "react";
+import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Bot, BotApp, BotChange } from "../lib/api.js";
@@ -13,7 +13,7 @@ vi.mock("react", async (real) => ({
 }));
 vi.mock("@powerhousedao/reactor-browser", async (real) => ({
   ...(await real<object>()),
-  useRenown: () => null,
+  useRenown: () => renown,
   useRenownUrl: () => undefined,
   useDrives: () => [{ header: { id: "vault1" } }],
   useLinkProps: ({ driveSlug, nodeSlug }: Record<string, string>) => ({
@@ -23,12 +23,32 @@ vi.mock("@powerhousedao/reactor-browser", async (real) => ({
 vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
 
 let known: BotChange | null | undefined | false;
+let renown: object | null = null;
+const api = { botChangeToSign: vi.fn(), decideBotChange: vi.fn() };
+const changes = { take: vi.fn(), look: vi.fn() };
 vi.mock("../lib/chat.js", async (real) => ({
   ...(await real<object>()),
-  useChat: () => ({ api: {}, changes: {}, me: { id: "0xme" } }),
+  useChat: () => ({ api, changes, me: { id: "0xme" } }),
   useChatEvents: () => undefined,
   useBotChange: () => known,
 }));
+
+const clicks = new Map<string, () => void>();
+vi.mock("./ui.js", async (real) => {
+  const ui = await real<typeof import("./ui.js")>();
+  const watch =
+    (Button: typeof ui.PrimaryButton) =>
+    (props: ButtonHTMLAttributes<HTMLButtonElement>) => {
+      if (typeof props.children === "string")
+        clicks.set(props.children, props.onClick as () => void);
+      return <Button {...props} />;
+    };
+  return {
+    ...ui,
+    PrimaryButton: watch(ui.PrimaryButton),
+    GhostButton: watch(ui.GhostButton),
+  };
+});
 
 vi.mock("../lib/bot-jobs.js", async (real) => ({
   ...(await real<object>()),
@@ -171,6 +191,27 @@ describe("the card", () => {
     ).not.toContain("Look closely");
   });
 
+  it("explains signing without the extra warning and folds long comparisons", () => {
+    const words = "Your browser signs this in your name.";
+    const start = "a".repeat(19_990);
+    const lines = [
+      { label: "Body", before: start + "old", after: start + "new" },
+    ];
+    const html = card(change({ needsSignature: true, lines }));
+    expect(html).toContain(words);
+    expect(html.indexOf(words)).toBeLessThan(html.indexOf(">Do it<"));
+    expect(html).toContain(">Not now<");
+    expect(html).not.toMatch(/Look closely|border-l-2/);
+    expect(html).toContain("Show all: Body, before");
+    expect(html).toContain("Show all: Body, after");
+    expect(html).toMatch(/old.*new/);
+    expect(html).not.toContain(start);
+    expect(card(change())).not.toContain(words);
+    expect(card(change({ needsSignature: true, state: "DONE" }))).not.toContain(
+      words,
+    );
+  });
+
   it("tells the others who can decide", () => {
     const whyNot = "Only Ann may write in Team vault.";
     const html = card(change({ mayDecide: false, whyNot }));
@@ -179,6 +220,54 @@ describe("the card", () => {
     expect(card(change({ mayDecide: false }))).toContain(
       "Somebody who may change Team vault can decide.",
     );
+  });
+
+  it("only asks for and signs actions on the final yes", async () => {
+    const sign = vi.fn(async () => new Uint8Array(64));
+    renown = {
+      user: { address: "0xme", networkId: "eip155", chainId: 1 },
+      signer: { sign },
+      did: "did:key:here",
+    };
+    const action = {
+      id: "a",
+      type: "EDIT_BRIEF",
+      scope: "global",
+      timestampUtcMs: "123",
+      input: { brief: "Review", by: { id: "0xme" }, at: "123" },
+    };
+    api.botChangeToSign.mockResolvedValue([
+      { documentId: "note", actions: [action] },
+    ]);
+    try {
+      card(change({ needsSignature: true, careful: true }));
+      clicks.get("Do it")!();
+      card(change({ needsSignature: true }));
+      clicks.get("Not now")!();
+      expect(api.decideBotChange).toHaveBeenCalledWith("c1", false, undefined);
+      expect(api.botChangeToSign).not.toHaveBeenCalled();
+      expect(sign).not.toHaveBeenCalled();
+      clicks.get("Do it")!();
+      await vi.waitFor(() =>
+        expect(api.decideBotChange).toHaveBeenCalledTimes(2),
+      );
+      expect(api.botChangeToSign).toHaveBeenCalledExactlyOnceWith("c1");
+      expect(sign).toHaveBeenCalledOnce();
+      expect(api.decideBotChange.mock.calls[1]).toMatchObject([
+        "c1",
+        true,
+        [
+          {
+            documentId: "note",
+            actions: [
+              { ...action, context: { signer: { user: { address: "0xme" } } } },
+            ],
+          },
+        ],
+      ]);
+    } finally {
+      renown = null;
+    }
   });
 
   it("has no buttons once it is under way or over", () => {

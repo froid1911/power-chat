@@ -1175,6 +1175,7 @@ export const PowerChatBotChange = ph.object("PowerChatBotChange", {
       required: true,
     }),
     careful: ph.Boolean({ required: true }),
+    needsSignature: ph.Boolean({ required: true }),
     state: ph.ref(PowerChatBotChangeState, { required: true }),
     at: ph.String({ required: true }),
     /** Until when somebody can decide; null once that is over. */

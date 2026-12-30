@@ -1,6 +1,6 @@
 {
   "name": "@froid1911/power-chat",
-  "version": "1.19.17",
+  "version": "1.19.18",
   "description": "A Discord-style chat for Powerhouse: every drive is a server, and history scales to millions of messages.",
   "keywords": [
     "chat",
@@ -147,6 +147,7 @@
   },
   "peerDependencies": {
     "@powerhousedao/connect-core": "~6.3.0",
+    "@powerhousedao/reactor": "~6.3.0",
     "@powerhousedao/reactor-api": "~6.3.0",
     "@powerhousedao/reactor-browser": "~6.3.0",
     "@powerhousedao/shared": "~6.3.0",

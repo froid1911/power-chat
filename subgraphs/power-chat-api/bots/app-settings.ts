@@ -332,7 +332,8 @@ export class AppSettings {
     return assistants
       .flatMap(({ changes = [] }) => changes)
       .map((change) => {
-        const { name, label, about, careful } = change;
+        const { name, label, about } = change;
+        const careful = change.careful || !!change.sign;
         const mode = modeOf(line.modes, change);
         return { name, label, about, careful, mode };
       });

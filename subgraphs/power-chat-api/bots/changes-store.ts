@@ -42,6 +42,7 @@ export type BotChangeRow = {
   name: string;
   label: string;
   careful: boolean;
+  needs_signature?: boolean;
   title: string;
   /** As JSON, like all of the plan. */
   lines: string;
@@ -115,6 +116,12 @@ export async function setUpChanges(db: Db): Promise<void> {
     .addColumn("documents", "text", (col) => col.notNull())
     .execute();
   // These came later: the table may be there without them.
+  await db.schema
+    .alterTable("bot_changes")
+    .addColumn("needs_signature", "boolean", (col) =>
+      col.ifNotExists().notNull().defaultTo(false),
+    )
+    .execute();
   await db.schema
     .alterTable("bot_changes")
     .addColumn("reached", "varchar(16)", (col) => col.ifNotExists())

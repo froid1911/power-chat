@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import type { Context } from "@powerhousedao/reactor-api";
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import type { PHDocument } from "document-model";
@@ -16,6 +16,7 @@ import {
 import { ChatServer } from "../../document-models/chat-server/index.js";
 import { Conversation } from "../../document-models/conversation/index.js";
 import { MessageBucket } from "../../document-models/message-bucket/index.js";
+import { signChange } from "../../editors/power-chat/lib/signing.js";
 import { up } from "../../processors/message-index/migrations.js";
 import { MessageIndex } from "../../processors/message-index/processor.js";
 import type { DB } from "../../processors/message-index/schema.js";
@@ -293,6 +294,7 @@ async function setUp(policy = "DOCUMENT_PERMISSIONS") {
     name: string,
     address: string | undefined,
     args: Record<string, unknown>,
+    appKey?: string,
   ): Promise<T> => {
     const binding = [...compiled.bindings.values()].find(
       (one) => "fieldName" in one && one.fieldName === name,
@@ -304,7 +306,7 @@ async function setUp(policy = "DOCUMENT_PERMISSIONS") {
       parent: undefined,
       args,
       request: {
-        user: address ? { address } : undefined,
+        user: address ? { address, appKey } : undefined,
         clients: { read, write },
       } as unknown as Context,
       info: {} as GraphQLResolveInfo,
@@ -947,7 +949,7 @@ describe("changes in other apps", () => {
     delete (globalThis as Record<symbol, unknown>)[ASSISTANTS];
   });
 
-  it("are allowed, proposed and decided through the API", async () => {
+  async function vaultWith(more = {}) {
     const world = await setUp();
     const { ask, team, apps } = world;
     registry.set("@test/vault", {
@@ -968,6 +970,7 @@ describe("changes in other apps", () => {
             await ctx.change(null, "mutation { add }");
             return { text: "It is there.", documents: [] };
           },
+          ...more,
         },
       ],
     });
@@ -987,21 +990,30 @@ describe("changes in other apps", () => {
     ]);
     expect(world.api.features()).toMatchObject({ botChanges: true });
 
+    world.world.think = async ({ tools, signal }) => {
+      await tools.find(({ name }) => name === "add")?.run({}, signal);
+      return said("Here it is.");
+    };
+    const propose = async () => {
+      await world.post(BOB, "@Fred add the oak");
+      const { content } = world.messagesIn(`${team}-general`)[1];
+      expect(content).toContain("?change=");
+      return /<\?change=([\w-]+)>/.exec(content)?.[1] ?? "";
+    };
+    return { ...world, propose };
+  }
+
+  it("are allowed, proposed and decided through the API", async () => {
+    const world = await vaultWith();
+    const { ask, team, apps } = world;
     const events: ChatEvent[] = [];
     const heard = subscribe(team, CLEO);
     void (async () => {
       for await (const event of heard) events.push(event);
     })();
-    world.world.think = async ({ tools, signal }) => {
-      await tools.find(({ name }) => name === "add")?.run({}, signal);
-      return said("Here it is.");
-    };
-    await world.post(BOB, "@Fred add the oak");
-    const { content } = world.messagesIn(`${team}-general`)[1];
-    const id = /<\?change=([\w-]+)>/.exec(content)?.[1] ?? "";
+    const id = await world.propose();
     const see = (who: string | undefined, viewerId = who) =>
       ask<Change | null>("powerChatBotChange", who, { id, viewerId });
-    expect(content).toContain("?change=");
     expect(await see(CLEO)).toMatchObject({
       ...{ state: "PROPOSED", mayDecide: true, whyNot: null },
       lines: [{ label: "Text", before: null, after: "An oak." }],
@@ -1038,6 +1050,129 @@ describe("changes in other apps", () => {
     });
     // Who isn't a member is told nothing about it.
     expect(await as("guest-9")).toMatchObject({ botChange: null });
+  });
+
+  it("takes only the decider's signed actions, once, and only while the app runs", async () => {
+    const at = String(Date.now());
+    const prepare = vi.fn(async (_: unknown, by: string) => [
+      {
+        documentId: "vault-1",
+        actions: [
+          {
+            type: "EDIT_BRIEF",
+            id: "action",
+            scope: "global",
+            timestampUtcMs: at,
+            input: { brief: "An oak.", by: { id: by }, at },
+          },
+        ],
+      },
+    ]);
+    let send: NonNullable<ChangeCtx["signed"]>["send"] | undefined;
+    const { ask, apps, propose } = await vaultWith({
+      sign: prepare,
+      run: async (_: unknown, ctx: ChangeCtx) => {
+        const signed = ctx.signed!;
+        send = signed.send;
+        await send(null, "mutation { edit }", {
+          documents: signed.documents,
+          by: signed.by,
+        });
+        await ctx.change(null, "mutation { done }");
+        return { text: "Done.", documents: [] };
+      },
+    });
+    const id = await propose();
+    const see = () => ask("powerChatBotChange", CLEO, { id, viewerId: CLEO });
+    expect(await see()).toMatchObject({ needsSignature: true, careful: false });
+    await expect(
+      ask("powerChatBotChangeToSign", CLEO, { id, userId: CLEO }),
+    ).rejects.toThrow(/Renown/);
+    expect(prepare).not.toHaveBeenCalled();
+
+    const { privateKey, publicKey } = generateKeyPairSync("ec", {
+      namedCurve: "P-256",
+    });
+    // did:key is the compressed P-256 point with its multicodec, in base58btc.
+    const { x, y } = publicKey.export({ format: "jwk" });
+    const prefix = Buffer.from([
+      128,
+      36,
+      2 + (Buffer.from(y!, "base64url")[31] & 1),
+    ]);
+    const bytes = Buffer.concat([prefix, Buffer.from(x!, "base64url")]);
+    let encoded = "";
+    const alphabet =
+      "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    for (let n = BigInt("0x" + bytes.toString("hex")); n; n /= 58n)
+      encoded = alphabet[Number(n % 58n)] + encoded;
+    const did = "did:key:z" + encoded;
+    const toSign = (who?: string) =>
+      ask("powerChatBotChangeToSign", who, { id, userId: CLEO }, did);
+    await expect(toSign()).rejects.toThrow(/no such change/);
+    await expect(toSign(BOB)).rejects.toThrow(/may not change/);
+    const signedBy = (address: string) =>
+      signChange(
+        {
+          did,
+          user: { address, networkId: "eip155", chainId: 1 },
+          signer: {
+            sign: async (message) =>
+              sign("sha256", message, {
+                key: privateKey,
+                dsaEncoding: "ieee-p1363",
+              }),
+          },
+        },
+        address,
+        [{ label: "Text", before: null, after: "An oak." }],
+        () => toSign(address),
+      );
+    const decide = (signed?: unknown, key = did) =>
+      ask(
+        "powerChatDecideBotChange",
+        CLEO,
+        { id, userId: ANN, yes: true, signed },
+        key,
+      );
+    await expect(decide()).rejects.toMatchObject({
+      message: "Reload the page, then say yes once more.",
+      extensions: { code: "SIGNATURE_NEEDED" },
+    });
+    const good = await signedBy(CLEO);
+    const changed = structuredClone(good);
+    Object.assign(changed[0].actions[0].input as object, { brief: "Other" });
+    const broken = structuredClone(good);
+    broken[0].actions[0].context!.signer!.signatures[0][4] =
+      "0x" + "0".repeat(128);
+    for (const bad of [
+      await signedBy(ANN),
+      changed,
+      broken,
+      [{ ...good[0], documentId: "other" }],
+      [],
+      await toSign(CLEO),
+    ]) {
+      await expect(decide(bad)).rejects.toThrow(/signatures/);
+    }
+    await expect(decide(good, "another browser")).rejects.toThrow(/signatures/);
+    const vault = apps.drives.get("vault-1")!;
+    vault.writers.delete(ANN);
+    await expect(toSign(CLEO)).rejects.toThrow(/may not change/);
+    await expect(decide(good)).rejects.toThrow(/may not change/);
+    expect(await see()).toMatchObject({ state: "PROPOSED" });
+    expect(apps.changed).toEqual([]);
+    vault.writers.add(ANN);
+    expect(await decide(good)).toMatchObject({
+      state: "DONE",
+      decidedBy: CLEO,
+    });
+    await expect(toSign(CLEO)).rejects.toThrow(/no such change/);
+    await expect(send!(null, "mutation { late }")).rejects.toThrow();
+    expect(apps.changed).toMatchObject([
+      { owner: CLEO, values: { by: CLEO, documents: good } },
+      { owner: ANN },
+    ]);
   });
 });
 

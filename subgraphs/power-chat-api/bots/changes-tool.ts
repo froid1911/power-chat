@@ -11,6 +11,7 @@ const MOST_TITLE = 120;
 const MOST_LABEL = 120;
 const MOST_LINES = 30;
 const MOST_LINE = 2_000;
+const MOST_SIGNED_LINE = 20_000;
 const MOST_TOUCHED = 200;
 const MOST_BASIS = 20_000;
 const MOST_TODO = 200_000;
@@ -20,6 +21,7 @@ export type Draft = {
   driveId: string;
   appName: string;
   change: Pick<AssistantChange, "name" | "label" | "careful">;
+  needsSignature: boolean;
   args: Record<string, unknown>;
   plan: ChangePlan;
   /** Goes ahead by itself once the answer is there. */
@@ -79,7 +81,8 @@ const isText = (value: unknown, most: number): value is string =>
   typeof value === "string" && value.length <= most;
 
 /** A plan as an app gave it, whole or not at all: nothing of it is cut. */
-export function planFrom(given: unknown): ChangePlan {
+export function planFrom(given: unknown, needsSignature = false): ChangePlan {
+  const most = needsSignature ? MOST_SIGNED_LINE : MOST_LINE;
   const { title, lines, touches, basis, todo } = isObject(given) ? given : {};
   const json = JSON.stringify(todo) as string | undefined;
   const isWhole =
@@ -91,8 +94,8 @@ export function planFrom(given: unknown): ChangePlan {
       (one) =>
         isObject(one) &&
         isText(one.label, MOST_LABEL) &&
-        isText(one.after, MOST_LINE) &&
-        (isNothing(one.before) || isText(one.before, MOST_LINE)),
+        isText(one.after, most) &&
+        (isNothing(one.before) || isText(one.before, most)),
     ) &&
     Array.isArray(touches) &&
     touches.length > 0 &&

@@ -216,6 +216,7 @@ describe("a change that a bot proposes", () => {
       title: "Add the note “Oak”",
       lines: [{ label: "Text", before: null, after: "An oak." }],
       careful: false,
+      needsSignature: false,
       state: "PROPOSED",
       at: expect.any(String) as string,
       endsAt: expect.any(String) as string,
@@ -948,7 +949,10 @@ describe("an app that goes on after a change", () => {
 
   it("leaves a table that an earlier version writes to as before", async () => {
     const w = await followed(WAITS);
-    const { reached, follow, follow_at, ...old } = await w.row(w.id);
+    const { reached, follow, follow_at, needs_signature, ...old } = await w.row(
+      w.id,
+    );
+    expect(needs_signature).toBe(false);
     expect([reached, follow, follow_at].every(Boolean)).toBe(true);
     // What 1.18.7 shows meanwhile, and what it writes itself.
     expect(old).toMatchObject({ state: "DONE", result: w.done.result });
@@ -956,7 +960,10 @@ describe("an app that goes on after a change", () => {
       .insertInto("bot_changes")
       .values({ ...old, id: "older" })
       .execute();
-    expect(await w.row("older")).toMatchObject({ reached: null });
+    expect(await w.row("older")).toMatchObject({
+      reached: null,
+      needs_signature: false,
+    });
     await setUpChanges(w.db);
     expect(await w.row(w.id)).toMatchObject({ reached: "WAITING" });
   });
@@ -1088,6 +1095,112 @@ describe("once and no more", () => {
     expect(await w.db.selectFrom("bot_changes").selectAll().execute()).toEqual(
       [],
     );
+  });
+});
+
+describe("what needs a signature", () => {
+  const member = "0x" + "a".repeat(40);
+  const action = {
+    id: "a",
+    type: "EDIT",
+    scope: "global",
+    timestampUtcMs: "123",
+    input: {},
+  };
+  const document = { documentId: "vault-1", actions: [action] };
+  const signed = async () => {
+    const w = await setUp({ add_note: "DIRECT" });
+    const offer = w.offer();
+    const sign = vi.fn(async () => [document]);
+    offer.changes[0].sign = sign;
+    registry.set("@test/vault", offer);
+    w.change([
+      actions.addMember({
+        id: member,
+        name: "Amy",
+        joinedAt: "2026-12-01T10:00:00.000Z",
+      }),
+    ]);
+    if (w.vault.readers !== "ALL") w.vault.readers.add(member);
+    w.vault.writers.add(member);
+    const id = await w.proposed("cleo", "@Fred add the note Oak: An oak.");
+    const toSign = () =>
+      w.changes.toSign({ ...w.by(member), appKey: "here" }, id);
+    return { ...w, sign, id, toSign };
+  };
+
+  it("always asks, even after DIRECT, and declines without signing", async () => {
+    const w = await signed();
+    const [app] = await w.bots.appsOf(w.by("ann"), w.botId);
+    expect(app.changes[0]).toMatchObject({ careful: true, mode: "ASK" });
+    await expect(w.set({ add_note: "DIRECT" })).rejects.toThrow(/always needs/);
+    expect(await w.see(w.id)).toMatchObject({
+      state: "PROPOSED",
+      careful: false,
+      needsSignature: true,
+    });
+    expect((await w.decide(w.id, member, false)).state).toBe("DECLINED");
+    expect(w.sign).not.toHaveBeenCalled();
+    expect(w.ran).toHaveLength(0);
+  });
+
+  it("leaves a changed plan and a broken seal alone", async () => {
+    const w = await signed();
+    w.app.revision++;
+    await expect(w.toSign()).rejects.toThrow(/different now/);
+    w.app.revision--;
+    await w.db
+      .updateTable("bot_changes")
+      .set({ seal: "broken" })
+      .where("id", "=", w.id)
+      .execute();
+    await expect(w.toSign()).rejects.toThrow(/proposed any more/);
+    expect(w.sign).not.toHaveBeenCalled();
+    expect((await w.row(w.id)).state).toBe("PROPOSED");
+  });
+
+  it("only prepares whole batches within the plan and stores nothing", async () => {
+    const w = await signed();
+    const before = await w.row(w.id);
+    w.sign.mockRejectedValueOnce(new Error("Please reopen the note"));
+    await expect(w.toSign()).rejects.toThrow("Please reopen the note.");
+    for (const bad of [
+      [],
+      Array(11).fill(document),
+      [{ ...document, actions: Array(20).fill(action) }, document],
+      [{ ...document, documentId: "note-lease" }],
+      ...[
+        [],
+        Array(21).fill(action),
+        [{ ...action, scope: "local" }],
+        [{ ...action, context: {} }],
+      ].map((actions) => [{ ...document, actions }]),
+    ]) {
+      w.sign.mockResolvedValueOnce(bad);
+      await expect(w.toSign()).rejects.toThrow(/actions/);
+    }
+    expect(await w.toSign()).toEqual([document]);
+    expect(await w.row(w.id)).toEqual(before);
+    w.sign.mockImplementationOnce(async () => {
+      await w.decide(w.id, member, false);
+      return [document];
+    });
+    await expect(w.toSign()).rejects.toThrow(/no such change/);
+  });
+
+  it("refuses signatures on ordinary cards and offers with a broken sign", async () => {
+    const w = await setUp();
+    const id = await w.proposed();
+    await expect(
+      w.changes.decide(w.by("cleo"), id, true, [document]),
+    ).rejects.toThrow(/doesn't need/);
+    expect((await w.row(id)).state).toBe("PROPOSED");
+    const offer = w.offer();
+    registry.set("@test/vault", {
+      ...offer,
+      changes: [{ ...offer.changes[0], sign: true }],
+    });
+    expect((await w.see(id))?.mayDecide).toBe(false);
   });
 });
 
@@ -1254,6 +1367,13 @@ describe("a plan", () => {
   };
   it("is taken whole or not at all", () => {
     expect(planFrom(good)).toEqual(good);
+    const long = "x".repeat(20_000);
+    const lines = [{ label: "Body", before: long, after: long }];
+    expect(planFrom({ ...good, lines }, true).lines).toEqual(lines);
+    for (const field of ["before", "after"]) {
+      const tooLong = [{ ...lines[0], [field]: long + "x" }];
+      expect(() => planFrom({ ...good, lines: tooLong }, true)).toThrow();
+    }
     const line = { label: "Text", after: "x".repeat(2001) };
     for (const wrong of [
       { title: "" },

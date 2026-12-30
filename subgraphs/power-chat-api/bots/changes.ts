@@ -4,7 +4,7 @@
  * says yes. What an administrator allowed to go ahead without that is a card,
  * too, and the yes is that of whoever asked.
  *
- * Whatever is done is done in the name of the bot's owner, on this very
+ * Each step is taken as the owner or, for signed actions, the signer, on this
  * Switchboard, which checks each step. No right is kept from one moment for
  * the next: owner, whoever says yes, app and plan are looked at anew.
  *
@@ -17,6 +17,7 @@
  * From there it isn't tried again by itself, whatever goes wrong.
  */
 import { createHash } from "node:crypto";
+import { verifyActionSignature } from "@powerhousedao/reactor";
 import {
   isMember,
   type ServerState,
@@ -27,10 +28,13 @@ import { AppOffers, sentenceOf } from "./app-offers.js";
 import {
   type AssistantChange,
   assistantsHere,
+  type ChangeHere,
   type ChangePlan,
   type ChangeReached,
+  type ToSign,
 } from "./assistants.js";
 import { botMember } from "./author.js";
+import { areActions } from "./change-actions.js";
 import { modeOf } from "./change-modes.js";
 import { type Draft, isSamePlan } from "./changes-tool.js";
 import {
@@ -82,6 +86,8 @@ export type ChangesBy = {
   serverId: string;
   state: ServerState;
   actor: string;
+  /** The browser key from the authenticated request, for a signed yes. */
+  appKey?: string;
 };
 
 /**
@@ -198,7 +204,15 @@ export class Changes {
     if ((await this.deps.find([of.messageId])).length > 0) return;
     const db = await this.deps.db();
     const now = this.deps.now();
-    for (const { id, driveId, appName, change, args, plan } of drafts) {
+    for (const {
+      id,
+      driveId,
+      appName,
+      change,
+      needsSignature,
+      args,
+      plan,
+    } of drafts) {
       const row: BotChangeRow = {
         id,
         bot_id: of.bot.id,
@@ -213,6 +227,7 @@ export class Changes {
         drive_id: driveId,
         app_name: appName,
         ...change,
+        needs_signature: needsSignature,
         title: plan.title,
         lines: JSON.stringify(plan.lines),
         touches: JSON.stringify(plan.touches),
@@ -332,6 +347,14 @@ export class Changes {
 
   /** One in a place, wherever its card is linked, if they see that place. */
   private async seen(by: ChangesBy, id: string): Promise<BotChangeRow | null> {
+    const row = await this.visible(by, id);
+    return row && this.upToDate(row);
+  }
+
+  private async visible(
+    by: ChangesBy,
+    id: string,
+  ): Promise<BotChangeRow | null> {
     const row = await changeById(await this.deps.db(), id);
     if (
       row?.place_id !== by.serverId ||
@@ -340,7 +363,7 @@ export class Changes {
     ) {
       return null;
     }
-    return this.upToDate(row);
+    return row;
   }
 
   private async shown(row: BotChangeRow, viewer: string) {
@@ -372,6 +395,9 @@ export class Changes {
           }))
         : [],
       careful: row.careful,
+      needsSignature:
+        !!row.needs_signature ||
+        !!(able && typeof able !== "string" && able.change.sign),
       state: shownState(row),
       at: row.at,
       endsAt: isProposed ? row.ends_at : null,
@@ -465,7 +491,7 @@ export class Changes {
     }
     const offers = await this.offersFor(row, bot, actor);
     const found = offers.changeIn(row.drive_id, row.name);
-    if (!found) {
+    if (!found || (row.needs_signature && !found.change.sign)) {
       return `${botName} may not change this in ${app} from here any more.`;
     }
     const { line, change } = found;
@@ -536,16 +562,65 @@ export class Changes {
 
   // ── yes or no ───────────────────────────────────────────────────────────
 
+  /** A look only. Even expiry is left for the usual card reads to record. */
+  async toSign(by: ChangesBy, id: string): Promise<ToSign[]> {
+    const row = await this.visible(by, id);
+    if (!row || this.stateOf(row) !== "PROPOSED") throw noChange();
+    const able = await this.ableFor(row, by.actor);
+    if (typeof able === "string") throw refused(able, "FORBIDDEN");
+    const { offers, line, change } = able;
+    if (!change.sign) throw unexpectedSignature();
+    if (!isSignedIn(by.actor) || !by.appKey) throw signIn();
+    const plan = await this.checkedPlan(row, able, by.actor);
+    if (typeof plan === "string") throw refused(plan, "INVALID");
+    let documents: ToSign[];
+    try {
+      documents = await offers.toSign(
+        line,
+        change.sign,
+        plan.todo,
+        by.actor.toLowerCase(),
+      );
+    } catch (error) {
+      throw refused(
+        sentenceOf(error) ?? "This change couldn't be prepared.",
+        "INVALID",
+      );
+    }
+    if (!areActions(documents, false) || !withinPlan(documents, plan)) {
+      throw refused("The app didn't give actions for this change.", "INVALID");
+    }
+    // Somebody may have decided while the app was reading.
+    const now = await this.visible(by, id);
+    if (
+      !now ||
+      this.stateOf(now) !== "PROPOSED" ||
+      now.seal !== row.seal ||
+      !this.isWhole(now)
+    )
+      throw noChange();
+    return documents;
+  }
+
   /** Whoever comes second gets to see what came of the first. */
-  async decide(by: ChangesBy, id: string, yes: boolean) {
+  async decide(by: ChangesBy, id: string, yes: boolean, signed?: unknown) {
     const { actor } = by;
     const row = await this.seen(by, id);
     if (!row) throw noChange();
+    if (
+      signed != null &&
+      (!yes || (row.state !== "PROPOSED" && !row.needs_signature))
+    )
+      throw unexpectedSignature();
     if (row.state === "PROPOSED") {
       const able = await this.ableFor(row, actor);
       if (typeof able === "string") throw refused(able, "FORBIDDEN");
+      if (signed != null && !able.change.sign) throw unexpectedSignature();
       if (yes) {
-        const begun = await this.begin(row, able, actor);
+        const documents = able.change.sign
+          ? await this.verified(row, by, signed)
+          : undefined;
+        const begun = await this.begin(row, able, actor, documents);
         if (begun) await soon(begun.done);
       } else {
         const decided = this.decidedBy(actor, able.chat);
@@ -555,6 +630,49 @@ export class Changes {
     const now = await this.seen(by, id);
     if (!now) throw noChange();
     return this.shown(now, actor);
+  }
+
+  private async verified(
+    row: BotChangeRow,
+    { actor, appKey }: ChangesBy,
+    signed: unknown,
+  ): Promise<ToSign[]> {
+    if (signed == null) {
+      throw refused(
+        "Reload the page, then say yes once more.",
+        "SIGNATURE_NEEDED",
+      );
+    }
+    if (!isSignedIn(actor) || !appKey) throw signIn();
+    const invalid = () =>
+      refused("The signatures don't match this change.", "INVALID");
+    if (
+      !this.isWhole(row) ||
+      !areActions(signed, true) ||
+      !withinPlan(signed, planOf(row))
+    )
+      throw invalid();
+    for (const { documentId, actions } of signed) {
+      for (const action of actions) {
+        const signer = action.context?.signer;
+        if (
+          signer?.user?.address !== actor.toLowerCase() ||
+          typeof signer.user.networkId !== "string" ||
+          !Number.isSafeInteger(signer.user.chainId) ||
+          signer.app?.key !== appKey ||
+          typeof signer.app.name !== "string" ||
+          signer.signatures?.length !== 1
+        )
+          throw invalid();
+        const verdict = await verifyActionSignature(
+          action,
+          { documentId, branch: "main", policy: "v2-required" },
+          "mutation",
+        );
+        if (!verdict.ok) throw invalid();
+      }
+    }
+    return signed;
   }
 
   private decidedBy(actor: string, chat: ServerState) {
@@ -570,13 +688,14 @@ export class Changes {
     row: BotChangeRow,
     able: Able,
     actor: string,
+    documents?: ToSign[],
   ): Promise<{ done: Promise<void> } | null> {
     const { chat } = able;
     const decided = this.decidedBy(actor, chat);
     const isMine = await moveChange(
       await this.deps.db(),
       row.id,
-      { state: "RUNNING", ...decided },
+      { state: "RUNNING", ...decided, needs_signature: !!documents },
       ["PROPOSED"],
     );
     if (!isMine) return null;
@@ -590,25 +709,19 @@ export class Changes {
     // Not awaited here: whoever said yes may be gone before it is done.
     return {
       done: this.aside("a bot's change", () =>
-        this.run(row, able, actor, names),
+        this.run(row, able, actor, names, documents),
       ),
     };
   }
 
-  private async run(
+  private async checkedPlan(
     row: BotChangeRow,
     { offers, line, change }: Able,
     actor: string,
-    by: { bot: string; owner: string; asker: string; decided: string },
-  ): Promise<void> {
-    const { apps } = this.deps;
+  ): Promise<ChangePlan | string> {
     const { app_name: app } = row;
-    const failed = (why: string) =>
-      this.end(row, "FAILED", { result: why }, ["RUNNING"]);
     if (!this.isWhole(row)) {
-      return failed(
-        "Nothing was changed: this isn't what was proposed any more. Ask again.",
-      );
+      return "Nothing was changed: this isn't what was proposed any more. Ask again.";
     }
     const planned = planOf(row);
     try {
@@ -616,43 +729,64 @@ export class Changes {
       const { signal } = new AbortController();
       const plan = await offers.planOf(line, change, args, signal);
       if (!isSamePlan(plan, planned)) {
-        return await failed(
-          `Nothing was changed: something in ${app} is different now from when this was proposed. Ask again.`,
-        );
+        return `Nothing was changed: something in ${app} is different now from when this was proposed. Ask again.`;
       }
       // Reading takes a while, and a right can end meanwhile.
       const mayStill = await allOf([row.owner, actor], (id) =>
         offers.mayDo(line, change, planned, id),
       );
       if (!mayStill) {
-        return await failed(
-          `Nothing was changed: not everybody it takes may change this in ${app} any more.`,
-        );
+        return `Nothing was changed: not everybody it takes may change this in ${app} any more.`;
       }
+      return planned;
     } catch (error) {
       const why = sentenceOf(error) ?? `${app} can't be reached right now.`;
-      return failed(`Nothing was changed. ${why}`);
+      return `Nothing was changed. ${why}`;
     }
+  }
+
+  private async run(
+    row: BotChangeRow,
+    able: Able,
+    actor: string,
+    by: { bot: string; owner: string; asker: string; decided: string },
+    signed?: ToSign[],
+  ): Promise<void> {
+    const { apps } = this.deps;
+    const { offers, line, change } = able;
+    const { app_name: app } = row;
+    const failed = (why: string) =>
+      this.end(row, "FAILED", { result: why }, ["RUNNING"]);
+    const planned = await this.checkedPlan(row, able, actor);
+    if (typeof planned === "string") return failed(planned);
     let [sent, taken, isRefused, isTooLong] = [0, 0, false, false];
-    const mutate: Parameters<AppOffers["carryOut"]>[3]["change"] = async (
-      ...mutation
-    ) => {
-      sent += 1;
-      try {
-        const data = await apps.change(row.owner, ...mutation);
-        taken += 1;
-        return data;
-      } catch (error) {
-        isRefused ||= /forbidden|permission/i.test(reasonOf(error));
-        throw error;
-      }
-    };
+    const mutate =
+      (who: string): ChangeHere =>
+      async (...mutation) => {
+        sent += 1;
+        try {
+          const data = await apps.change(who, ...mutation);
+          taken += 1;
+          return data;
+        } catch (error) {
+          isRefused ||= /forbidden|permission/i.test(reasonOf(error));
+          throw error;
+        }
+      };
+    const address = actor.toLowerCase();
     try {
       const got = await offers.carryOut(
         line,
         change,
         planned.todo,
-        { change: mutate, by, changeId: row.id },
+        {
+          change: mutate(row.owner),
+          by,
+          changeId: row.id,
+          ...(signed && {
+            signed: { by: address, documents: signed, send: mutate(address) },
+          }),
+        },
         RUN_MS,
         () => {
           isTooLong = true;
@@ -680,6 +814,8 @@ export class Changes {
       const said = sentenceOf(error);
       if (said !== null) return failed(said);
       if (sent === 0) return failed(`Nothing was changed. It didn't work.`);
+      if (signed && isRefused && taken === 0)
+        return failed(`Nothing was changed. ${app} refused this change.`);
       return failed(
         isRefused && taken === 0
           ? `Nothing was changed. ${by.owner}, who answers for ${by.bot}, may not do this in ${app}.`
@@ -894,6 +1030,12 @@ async function soon(done: Promise<void>): Promise<void> {
   clearTimeout(timer);
 }
 
+const withinPlan = (documents: ToSign[], plan: ChangePlan) =>
+  documents.every(({ documentId }) => plan.touches.includes(documentId));
+const unexpectedSignature = () =>
+  refused("This decision doesn't need a signature.", "INVALID");
+const signIn = () => refused("Sign in with Renown to do this.", "FORBIDDEN");
+
 /** All of a proposal that somebody says yes to. */
 const digestOf = (row: BotChangeRow): string =>
   createHash("sha256")
@@ -920,6 +1062,8 @@ const digestOf = (row: BotChangeRow): string =>
         row.basis,
         row.todo,
         row.ends_at,
+        // Keep the seals of earlier, unsigned proposals valid.
+        ...(row.needs_signature ? [true] : []),
       ]),
     )
     .digest("hex");

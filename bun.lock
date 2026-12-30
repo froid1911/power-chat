@@ -59,6 +59,7 @@
       },
       "peerDependencies": {
         "@powerhousedao/connect-core": "~6.3.0",
+        "@powerhousedao/reactor": "~6.3.0",
         "@powerhousedao/reactor-api": "~6.3.0",
         "@powerhousedao/reactor-browser": "~6.3.0",
         "@powerhousedao/shared": "~6.3.0",
