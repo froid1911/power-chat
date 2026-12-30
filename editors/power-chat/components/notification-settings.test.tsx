@@ -16,7 +16,8 @@ vi.mock("react", async (real) => {
   const slot = (first: unknown) => {
     const at = kept.at++;
     if (!(at in kept.slots))
-      kept.slots[at] = typeof first === "function" ? first() : first;
+      kept.slots[at] =
+        typeof first === "function" ? (first as () => unknown)() : first;
     return at;
   };
   return {
