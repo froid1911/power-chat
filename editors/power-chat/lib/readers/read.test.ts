@@ -117,6 +117,18 @@ describe("texts", () => {
     });
   });
 
+  it("spread large JSON in one line, whatever its name ends in", async () => {
+    const large = JSON.stringify({ names: Array(200_000).fill("someone") });
+    expect(large.length).toBeGreaterThan(1_600_000);
+    for (const ending of [
+      ...["json", "geojson", "webmanifest", "map", "har", "ipynb"],
+    ])
+      expect(
+        await shown(large, `a.${ending}`, "text", 2_000),
+        ending,
+      ).toMatchObject({ spread: true, cut: true });
+  });
+
   it("keep their longest lines whole for the clipboard", async () => {
     const json = JSON.stringify({ names: Array(9_000).fill("someone") });
     for (const [name, text] of [

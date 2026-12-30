@@ -200,7 +200,9 @@ export async function read(job: Job): Promise<Shown | Other> {
   }
   // Four bytes are the most that a letter takes. A table goes to a row, and
   // JSON is only JSON when all of it is there.
-  const whole = as === "table" || /\.(geo|web)?json$/i.test(name);
+  const whole =
+    as === "table" ||
+    /\.(?:json|geojson|webmanifest|har|ipynb|map)$/i.test(name);
   const enough = whole ? 32_000_000 : MOST_CHARS * 4;
   const bytes = await bytesOf(file.slice(0, enough));
   const kind = betterAs(bytes);
