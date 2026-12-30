@@ -20,8 +20,12 @@ const TEXT: MeetingText = {
 /** A knowledge vault that can fail at any step. */
 class FakeVault implements Vault {
   meeting: MeetingText | null = TEXT;
-  sources = new Map<string, { content: string | null; status: string }>();
+  sources = new Map<
+    string,
+    { title: string | null; content: string | null; status: string }
+  >();
   tasks: string[] = [];
+  targets: unknown[] = [];
   done: string[] = [];
   failAt: string | null = null;
   hasQueue = true;
@@ -37,16 +41,22 @@ class FakeVault implements Vault {
   create = () => {
     this.step("create");
     if (this.sources.has("s")) throw new Error("exists");
-    this.sources.set("s", { content: null, status: "INBOX" });
+    this.sources.set("s", { title: null, content: null, status: "INBOX" });
     return Promise.resolve();
   };
   apply = (_: string, actions: Input[]) => {
     for (const { type, input } of actions) {
       this.step(type);
       const source = this.sources.get("s")!;
-      if (type === "INGEST_SOURCE") source.content = input.content as string;
+      if (type === "INGEST_SOURCE") {
+        source.title = input.title as string;
+        source.content = input.content as string;
+      }
       if (type === "SET_SOURCE_STATUS") source.status = input.status as string;
-      if (type === "ADD_TASK") this.tasks.push(input.documentRef as string);
+      if (type === "ADD_TASK") {
+        this.tasks.push(input.documentRef as string);
+        this.targets.push(input.target);
+      }
     }
     return Promise.resolve();
   };
@@ -78,6 +88,7 @@ describe("adding a meeting to the vault", () => {
       "SET_SOURCE_STATUS",
     ]);
     expect(vault.sources.get("s")).toEqual({
+      title: TEXT.title,
       content: TEXT.content,
       status: "EXTRACTING",
     });
@@ -98,6 +109,7 @@ describe("adding a meeting to the vault", () => {
       expect(await add()).toBe("ADDED");
       expect(vault.sources.size).toBe(1);
       expect(vault.tasks).toEqual(["s"]);
+      expect(vault.targets).toEqual([TEXT.title]);
     },
   );
 

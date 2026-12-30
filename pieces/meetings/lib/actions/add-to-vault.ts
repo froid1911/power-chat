@@ -97,11 +97,12 @@ export const addToVault = createAction({
         source: async () => {
           const found = await reactor.find({ ids: [sourceId] });
           if (found.results.length === 0) return null;
-          const { content, status } = stateOf(found.results[0]) as {
+          const { title, content, status } = stateOf(found.results[0]) as {
+            title: string | null;
             content: string | null;
             status: string | null;
           };
-          return { content, status: status ?? "INBOX" };
+          return { title, content, status: status ?? "INBOX" };
         },
         create: async ({ title, header }) => {
           const document = await reactor.newDocument(SOURCE, { name: title });

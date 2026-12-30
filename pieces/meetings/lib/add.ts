@@ -15,7 +15,11 @@ export type MeetingText = {
 export type Vault = {
   /** The meeting's text, or null when it no longer goes to the vault. */
   text: () => Promise<MeetingText | null>;
-  source: () => Promise<{ content: string | null; status: string } | null>;
+  source: () => Promise<{
+    title: string | null;
+    content: string | null;
+    status: string;
+  } | null>;
   /** Creates the empty source, in the vault's folder for sources. */
   create: (text: MeetingText) => Promise<void>;
   apply: (documentId: string, actions: Input[]) => Promise<void>;
@@ -36,7 +40,7 @@ export async function addMeeting(
 ): Promise<Added> {
   let source = await vault.source();
   if (source?.content && source.status !== "INBOX") return "ALREADY_THERE";
-  let title = "Meeting";
+  let title = source?.title || "Meeting";
   if (!source?.content) {
     const text = await vault.text();
     if (!text) return "WITHDRAWN";
@@ -60,7 +64,7 @@ export async function addMeeting(
         },
       },
     ]);
-    source = { content: text.content, status: "INBOX" };
+    source = { title, content: text.content, status: "INBOX" };
   }
   const queue = await vault.queue();
   // Without a queue nobody works on it: it waits in the vault's inbox.
