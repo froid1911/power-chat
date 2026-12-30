@@ -80,6 +80,8 @@ type Posted = Json & { seq: number };
 export async function powerChat(port = 0) {
   let secretHash = "";
   let isAllowed = false;
+  /** Allowed while nobody waited: the next one who does is told. */
+  let isNews = false;
   let isUsed = false;
   let isGone = false;
   let hasJoined = false;
@@ -135,7 +137,8 @@ export async function powerChat(port = 0) {
       response.on("close", () => {
         if (held === response) held = null;
       });
-      if (orders.length > 0) give();
+      if (orders.length > 0 || isNews) give();
+      isNews = false;
       return;
     }
     if (path.startsWith("computers/answers/")) {
@@ -165,6 +168,7 @@ export async function powerChat(port = 0) {
     },
     allow() {
       isAllowed = true;
+      isNews = held === null;
       give();
     },
     remove() {
