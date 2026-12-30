@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 /** Connect's store, as far as this part looks at it. */
-const { store, watchers, server, sockets } = vi.hoisted(() => ({
+const { store, watchers, server, sockets, place } = vi.hoisted(() => ({
+  /** The address of the page, and what each drive says of itself. */
+  place: { path: "/", apps: {} as Record<string, string> },
   store: {} as Record<string, any>,
   watchers: new Map<string, Set<() => void>>(),
   server: {} as Record<string, any>,
@@ -31,6 +33,22 @@ vi.mock("@powerhousedao/reactor-browser", () => ({
     }
   },
   getPHStore: () => store,
+  getCurrentPathname: () => place.path,
+  extractDriveSlugFromPath: (path: string) =>
+    /^\/d\/([^/]+)/.exec(path)?.[1] ?? "",
+  findDriveBySlug: (drives: any[], slug: string) =>
+    drives.find((d) => d.header.slug === slug),
+  fetchDriveInfo: vi.fn((url: string) => {
+    const id = url.split("/").at(-1)!;
+    const app = place.apps[id];
+    return app
+      ? Promise.resolve({
+          id,
+          slug: `the-${id}`,
+          meta: { preferredEditor: app },
+        })
+      : Promise.reject(new Error("404"));
+  }),
   invalidateDriveNodes: vi.fn(),
   setDocumentCache: (value: unknown) => put("documentCache", value),
   setDrives: (value: unknown) => put("drives", value),
@@ -88,6 +106,7 @@ beforeEach(() => {
   delete (globalThis as any)[PAGE];
   delete (globalThis as any)[LINES];
   page = Object.assign(new EventTarget(), { hidden: false });
+  Object.assign(place, { path: "/", apps: {} });
   vi.stubGlobal("document", page);
   vi.stubGlobal("window", new EventTarget());
   vi.stubGlobal(
@@ -529,4 +548,82 @@ it("asks until what Connect itself changed on a drive has arrived", async () => 
   outbox.items.pop();
   await vi.advanceTimersByTimeAsync(60_000);
   expect(sync.triggerPull).toHaveBeenCalledTimes(2);
+});
+
+/** A new browser: Connect has registered the drives and lists none of them. */
+const firstVisit = async (path: string) => {
+  Object.assign(place, {
+    path,
+    apps: { office: "power-chat", private: "billing" },
+  });
+  store.drives = [];
+  store.renown = { user: { address: "0xa" } };
+  serveFromServer("power-chat");
+  await soon();
+  await soon();
+};
+const listed = () => store.drives.map((d: any) => d.header.id);
+
+it("on a first visit our drive is never fetched whole, and shows before the others are here", async () => {
+  await firstVisit("/d/the-office");
+  expect(sync.remove).toHaveBeenCalledExactlyOnceWith("to-office");
+  expect(sync.add.mock.calls[0][3].documentId).toEqual(["office"]);
+  expect(listed()).toEqual(["office"]);
+  await open("office");
+  expect(store.reactorClient).not.toBe(own);
+  expect(await store.reactorClient.get("plan")).toBe("there: plan");
+});
+
+it("a drive that nobody opened is kept small, but listed only by Connect", async () => {
+  await firstVisit("/");
+  expect(sync.add.mock.calls[0][3].documentId).toEqual(["office"]);
+  expect(listed()).toEqual([]);
+});
+
+it("the drive of another app is left as it is", async () => {
+  await firstVisit("/d/the-private");
+  expect(sync.remove).toHaveBeenCalledExactlyOnceWith("to-office");
+  expect(listed()).toEqual([]);
+});
+
+it("the opened drive stays when Connect lists another, until Connect has it itself", async () => {
+  await firstVisit("/d/the-office");
+  put("drives", [drive("private", "billing", [])]);
+  expect(listed()).toEqual(["private", "office"]);
+  // Connect's own copy may be older than what is on the screen.
+  put("drives", [
+    drive("private", "billing", []),
+    drive("office", "power-chat", ["plan"], 1),
+  ]);
+  expect(listed()).toEqual(["private", "office"]);
+  expect(store.drives[1].header.revision).toEqual({ global: 5 });
+  put("drives", [drive("private", "billing", [])]);
+  expect(listed()).toEqual(["private"]);
+});
+
+it("a drive that was taken out of Connect doesn't come back", async () => {
+  await firstVisit("/d/the-office");
+  remotes = remotes.filter((r) => r.meta.name !== "to-office");
+  put("drives", []);
+  expect(listed()).toEqual([]);
+});
+
+it("somebody else who signs in doesn't see the drive of the one before", async () => {
+  await firstVisit("/d/the-office");
+  expect(listed()).toEqual(["office"]);
+  place.apps = {};
+  store.renown = { user: { address: "0xb" } };
+  await vi.advanceTimersByTimeAsync(300);
+  expect(listed()).toEqual([]);
+});
+
+it("a server that doesn't answer yet is asked again", async () => {
+  await firstVisit("/d/nowhere");
+  Object.assign(place, { path: "/d/the-late" });
+  remotes.push(remote("late"));
+  await vi.advanceTimersByTimeAsync(300);
+  expect(sync.remove).toHaveBeenCalledTimes(1);
+  place.apps.late = "power-chat";
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(sync.remove).toHaveBeenLastCalledWith("to-late");
 });

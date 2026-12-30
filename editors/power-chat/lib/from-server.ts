@@ -3,7 +3,8 @@
  * shows and keeps no copy of the documents in the browser.
  *
  * - The drive's sync brings only the drive itself (its name and its list of
- *   files), and only when it is asked to.
+ *   files), and only when it is asked to. On a first visit too: the drive that
+ *   is opened shows before Connect has fetched all the others.
  * - While such a drive is open, Connect's hooks and actions read and write its
  *   documents on the server. Every other document stays where it was: a drive
  *   that still syncs, or a private one that exists only in this browser
@@ -17,6 +18,10 @@ import {
   ambientRenownTokenProvider,
   DocumentCache,
   DriveCollectionId,
+  extractDriveSlugFromPath,
+  fetchDriveInfo,
+  findDriveBySlug,
+  getCurrentPathname,
   getPHStore,
   GraphQLReactorClient,
   invalidateDriveNodes,
@@ -57,6 +62,7 @@ interface Remote {
     options: Record<string, unknown>;
   };
   channel: {
+    inbox?: { items: unknown[] };
     outbox: { items: unknown[]; onAdded?: (heard: () => void) => unknown };
     poller?: { isPaused?: () => boolean; pause?: () => void };
   };
@@ -110,6 +116,10 @@ const isUpToDate = (here: Revisions = {}, there: Revisions = {}) =>
 const isMissing = (error: unknown) => /not found|purged/i.test(String(error));
 
 const PULL_AGAIN_MS = 400;
+/** How often a page that has just loaded looks for drives that are coming. */
+const MEET_MS = 250;
+const MEET_FOR_MS = 120_000;
+const QUIET_MS = 20_000;
 const LOOK_AGAIN_MS = 2_000;
 const COMPARE_MS = 60_000;
 const MOST_AT_ONCE = 50;
@@ -262,6 +272,14 @@ class Page {
   private readonly finishing = new WeakSet<Remote>();
   readonly narrowing = new Set<string>();
   private readonly pulled = new Set<string>();
+  /** The drives that Connect fetches, and whether they are ours. */
+  private readonly met = new Map<string, boolean>();
+  /** For whom they were asked about. */
+  private who: string | undefined;
+  /** Shown from the server until Connect lists its own. */
+  private readonly ahead = new Map<string, Doc>();
+  private readonly put = new WeakSet<Doc>();
+  private askedAgain = 0;
   private readonly pulling = new Map<string, boolean>();
   private mine: { client: Part; cache: DocumentCache } | undefined;
   /** All that was ever put into Connect's slots here. */
@@ -288,6 +306,116 @@ class Page {
     document.addEventListener("visibilitychange", look);
     window.addEventListener("online", () => void this.compare());
     this.settle();
+    const begin = Date.now();
+    let busy = begin;
+    const timer = setInterval(() => {
+      if (this.isComing()) {
+        busy = Date.now();
+        this.settle();
+      }
+      if (Date.now() - busy > QUIET_MS || Date.now() - begin > MEET_FOR_MS)
+        clearInterval(timer);
+    }, MEET_MS);
+  }
+
+  /** Whether Connect lists this drive itself. */
+  private isListed(driveId: string): boolean {
+    const drive = store()?.drives?.find((d) => d.header.id === driveId);
+    return !!drive && !this.put.has(drive);
+  }
+
+  /** Whether Connect still fetches a drive, or somebody else signed in. */
+  private isComing(): boolean {
+    if (!store()?.drives) return false;
+    if (this.who !== whoIsHere()) return true;
+    return !!sync()
+      ?.list()
+      .some(({ meta }) => !this.isListed(meta.collectionId.driveId));
+  }
+
+  /**
+   * On a first visit Connect fetches every drive with all its documents, one
+   * after another, and shows an app when its drive is there: the last one had to
+   * wait for half a minute. So a drive of ours brings only itself from the
+   * start, and the one that is opened is listed as the server has it.
+   */
+  private meet() {
+    const who = whoIsHere();
+    if (this.who !== who) {
+      // What the one before could read isn't for this person.
+      this.who = who;
+      this.met.clear();
+      this.ahead.clear();
+      const drives = store()?.drives;
+      if (drives?.some((d) => this.put.has(d)))
+        setDrives(drives.filter((d) => !this.put.has(d)) as never);
+    }
+    if (!store()?.drives) return;
+    const again = Date.now() - this.askedAgain > QUIET_MS / 2;
+    for (const remote of sync()!.list()) {
+      const { driveId } = remote.meta.collectionId;
+      if (this.isListed(driveId)) this.ahead.delete(driveId);
+      else if (!this.met.has(driveId)) void this.ask(remote);
+      else if (this.met.get(driveId)) {
+        this.narrow(driveId);
+        // The one time it was asked may have failed.
+        if (again && isNarrow(remote) && !remote.channel.inbox?.items.length) {
+          sync()!.triggerPull(remote.meta.name);
+          this.askedAgain = Date.now();
+        }
+      }
+    }
+    for (const driveId of this.ahead.keys())
+      if (!remoteOf(driveId) && !this.narrowing.has(driveId))
+        this.ahead.delete(driveId); // Taken out of Connect meanwhile.
+    const drives = store()?.drives ?? [];
+    const missing = [...this.ahead].filter(
+      ([id]) => this.isServed(id) && !drives.some((d) => d.header.id === id),
+    );
+    // Connect lists what it holds itself whenever another drive arrives.
+    if (missing.length > 0)
+      setDrives([...drives, ...missing.map(([, drive]) => drive)] as never);
+  }
+
+  /** Asks the server which app a drive opens with, long before it is here. */
+  private async ask(remote: Remote): Promise<void> {
+    const { driveId } = remote.meta.collectionId;
+    const url = graphqlOf(remote);
+    const { who } = this;
+    this.met.set(driveId, false);
+    if (url === undefined) return;
+    try {
+      const info = await fetchDriveInfo(
+        `${url.replace(/\/graphql$/, "")}/d/${driveId}`,
+      );
+      const { preferredEditor } = (info.meta ?? {}) as {
+        preferredEditor?: string;
+      };
+      if (this.who !== who || !this.apps.has(preferredEditor ?? "")) return;
+      this.met.set(driveId, true);
+      this.settle();
+      const { slug, name } = info;
+      const asked = extractDriveSlugFromPath(getCurrentPathname());
+      const known = {
+        header: { id: driveId, slug, name },
+        state: { global: { name } },
+      };
+      if (!findDriveBySlug([known] as never, asked)) return;
+      const drive = (await this.serverAt(url).light.get(
+        driveId,
+      )) as unknown as Doc;
+      if (this.who !== who || this.isListed(driveId)) return;
+      this.put.add(drive);
+      this.ahead.set(driveId, drive);
+      if (!this.newest.has(driveId)) this.newest.set(driveId, drive);
+      this.settle();
+    } catch {
+      // Then it comes as Connect brings it; the next look asks again.
+      setTimeout(() => {
+        if (this.who === who && !this.met.get(driveId))
+          this.met.delete(driveId);
+      }, LOOK_AGAIN_MS);
+    }
   }
 
   /** Puts everything where it belongs now. Called again, it changes nothing. */
@@ -298,6 +426,7 @@ class Page {
     if (this.settling || !ph || !own || !sync()) return;
     this.settling = true;
     try {
+      this.meet();
       for (const { header } of ph.drives ?? [])
         if (this.apps.has(header.meta?.preferredEditor ?? ""))
           this.narrow(header.id);
@@ -479,7 +608,10 @@ class Page {
   private serverOfDrive(driveId: string): Server | undefined {
     const remote = remoteOf(driveId);
     const url = remote && isNarrow(remote) ? graphqlOf(remote) : undefined;
-    if (url === undefined) return undefined;
+    return url === undefined ? undefined : this.serverAt(url);
+  }
+
+  private serverAt(url: string): Server {
     let server = this.servers.get(url);
     if (!server) {
       server = new Server(url, this.tell, this.settle);
@@ -661,10 +793,15 @@ class Page {
       if (!fresh || !this.isServed(id)) return drive;
       if (isUpToDate(revision, fresh.header.revision)) return drive;
       behind = true;
-      return {
+      const newer = {
         ...fresh,
         header: { ...fresh.header, meta: { ...fresh.header.meta, ...meta } },
       };
+      if (this.put.has(drive)) {
+        this.put.add(newer);
+        this.ahead.set(id, newer);
+      }
+      return newer;
     });
     if (behind) setDrives(next as never);
   }
