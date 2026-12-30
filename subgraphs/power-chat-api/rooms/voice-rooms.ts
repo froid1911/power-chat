@@ -90,7 +90,10 @@ export class VoiceRooms {
     }
     const { state, conversation, document } =
       await this.deps.servers.loadServer(read, serverId);
-    if (isMarkedDeleted(document)) throw chatDeleted();
+    // A conversation comes without its document.
+    if (isMarkedDeleted(document ?? (await read.get(serverId)))) {
+      throw chatDeleted();
+    }
     assertNoBotIn(conversation);
     await this.deps.access.assertNotBlocked(conversation, person.id, "call");
     const right = voiceRight(state, person.id, channelId);

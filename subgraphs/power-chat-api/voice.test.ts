@@ -3,6 +3,7 @@ import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatServerV1 } from "../../document-models/chat-server/index.js";
+import { Conversation } from "../../document-models/conversation/index.js";
 import { PowerChatApiSubgraph } from "./stand-in-api.js";
 import type { ServerState } from "./permissions.js";
 import {
@@ -367,7 +368,7 @@ describe("joining", () => {
   afterEach(() => vi.unstubAllEnvs());
   const host = async (
     policy = "DOCUMENT_PERMISSIONS",
-    document: unknown = null,
+    document: unknown = {},
   ) => {
     const api = Object.create(
       PowerChatApiSubgraph.prototype,
@@ -379,6 +380,7 @@ describe("joining", () => {
       authorizationService: { value: { config: { policy } } },
       voices: { value: async () => db },
       loadServer: {
+        configurable: true,
         value: async () => ({ id: "s", state, version: 2, document }),
       },
     });
@@ -447,6 +449,21 @@ describe("joining", () => {
     const writer = { id: "writer", name: "W", windowId: "w" };
     await expect(
       api.joinVoice(none, "s", "lounge", writer, voice),
+    ).rejects.toThrow("This chat was deleted.");
+    expect(voice.open).not.toHaveBeenCalled();
+  });
+  it("isn't possible in a deleted conversation that can still be read", async () => {
+    stub();
+    const voice = live();
+    const api = await host();
+    // As it really loads: a conversation comes without its document.
+    Reflect.deleteProperty(api, "loadServer");
+    const document = Conversation.utils.createDocument();
+    Object.assign(document.state.document, { isDeleted: true });
+    const read = { get: async () => document } as never;
+    const ann = { id: "ann", name: "Ann", windowId: "w" };
+    await expect(
+      api.joinVoice(read, "c1", "general", ann, voice),
     ).rejects.toThrow("This chat was deleted.");
     expect(voice.open).not.toHaveBeenCalled();
   });
