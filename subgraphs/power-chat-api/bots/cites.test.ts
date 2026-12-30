@@ -185,6 +185,34 @@ it("puts only the number into code in a line, where a link is shown as it is wri
   expect(docs).toEqual(["doc-one", "doc-two"]);
 });
 
+it("takes a link for one, also with code in its words", () => {
+  const said = "See [the `x` field](doc:d1), [``y``](doc:d2) [`z`](doc:d9).";
+  const { content, docs } = write(said, {
+    files: [file("a.md", said)],
+  });
+  expect(content.split("\n")[0]).toBe(
+    `See the \`x\` field [1](${at("vault-1", "one")}), \`\`y\`\` [2](${at("vault-1", "two")}) \`z\`.`,
+  );
+  expect(content).toContain("1. [Title one]");
+  expect(docs).toEqual(["doc-one", "doc-two"]);
+  // In code it is none, and one that leads nowhere leaves no gap.
+  expect(write("Not `[a](doc:d9)`, nor [1](doc:d9).").content).toBe(
+    "Not `a`, nor.",
+  );
+});
+
+it("leaves the code in Markdown as it is, wherever that is written", () => {
+  const code = "`[[]]` and `[d1]`:\n\n```py\nx = [[]]\ny = [d2]\n```";
+  const { files, docs } = write("Here", {
+    files: [file("notes.markdown", `No lead [[]], one [d3], ${code}`)],
+  });
+  expect(files[0].text).toBe(`No lead, one, ${code}`);
+  expect(docs).toEqual(["doc-lead"]);
+  const block = (words: string) =>
+    `\`\`\`markdown\nIt is \`[[]]\`${words}\n\`\`\``;
+  expect(write(block(", no lead [[]]")).content).toBe(block(", no lead"));
+});
+
 it("drops what wasn't given, and links that the AI made up", () => {
   expect(write("So it is [[d9]]. [Look](doc:nothing) [[d9,d8]]").content).toBe(
     "So it is. Look",

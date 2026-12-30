@@ -63,9 +63,22 @@ const CUT_MARK = /[ \t]*\[(?:\[[^\]\n]*\]?|[^\]\n]*\]\([^)\n]*|[d\d,; ]*)?…?$/
 const HALF_MARK =
   /`[^`\n]*`|(?<![[\\!])\[(?<ids>\s*d\d+(?:\s*[,;]\s*d\d+)*\s*)\](?![\](:])/g;
 const FENCE = /(```[\s\S]*?(?:```|$))/;
-/** The same, and code in a line as the page finds it (`message-text.ts`). */
+/**
+ * The same, and code in a line as the page finds it (`message-text.ts`). A
+ * link is one of these parts as well: code in its words doesn't end it.
+ */
 const CODE =
-  /(```[\s\S]*?(?:```|$)|(?<![\\`])``(?!`)[^\n]*?[^`\n]``(?!`)|(?<![\\`])`(?!`)[^\n]*?[^`\n]`(?!`))/;
+  /(```[\s\S]*?(?:```|$)|(?<![\\`])``(?!`)[^\n]*?[^`\n]``(?!`)|(?<![\\`])`(?!`)[^\n]*?[^`\n]`(?!`)|[ \t]*\[(?:\\.|[^\]\\\n])*\]\(\s*<?\s*doc:[^)\n]*\))/i;
+
+/** A text with something done to each of its parts, code or not. */
+const byCode = (
+  text: string,
+  change: (part: string, isCode: boolean) => string,
+): string =>
+  text
+    .split(CODE)
+    .map((part, at) => change(part, at % 2 === 1 && part.startsWith("`")))
+    .join("");
 
 /** What an id stands for; null where there are no apps, and so no ids. */
 type Named = ((id: string) => AppDoc | undefined) | null;
@@ -112,13 +125,26 @@ function withTextMarks(
 ): string {
   const inText = (text: string) =>
     withWholeMarks(text, named).replace(VALUES, "");
-  if (/^(?:csv|tsv|md|markdown)$/i.test(language)) return inText(code);
+  if (/^(?:csv|tsv)$/i.test(language)) return inText(code);
+  if (/^(?:md|markdown)$/i.test(language))
+    return byCode(code, (part, isCode) =>
+      isCode ? blockWithTextMarks(part, named) : inText(part),
+    );
   if (!/^html?$/i.test(language)) return code;
   return code.replace(PAGE_PART, (part: string, element?: string) =>
     part.startsWith("<") && element?.toLowerCase() !== "title"
       ? part
       : inText(part),
   );
+}
+
+/** The same for code in a message, which says itself what it is written in. */
+function blockWithTextMarks(
+  block: string,
+  named: (id: string) => unknown,
+): string {
+  const [opening = "", language = ""] = /^```([\w-]*)/.exec(block) ?? [];
+  return opening + withTextMarks(block.slice(opening.length), language, named);
 }
 
 export type Numbered = {
@@ -153,15 +179,8 @@ export function numbered(
     const number = `[${at + 1}]`;
     return links === "ALL" && !inCode ? `${number}(<${linkTo(doc)}>)` : number;
   };
-  const parts = (isAllCode ? [text] : text.split(CODE)).map((part, at) => {
-    const isCode = isAllCode || at % 2 === 1;
-    const [, language = ""] = /^```([\w-]*)/.exec(part) ?? [];
-    const whole = isAllCode
-      ? part
-      : isCode
-        ? withTextMarks(part, language, named)
-        : withWholeMarks(part, named);
-    return whole.replace(CITED, (found: string, ...match: unknown[]) => {
+  const withNumbers = (whole: string, isCode: boolean) =>
+    whole.replace(CITED, (found: string, ...match: unknown[]) => {
       const { blank, mark, words, id } = match.at(-1) as Record<
         "blank" | "mark" | "words" | "id",
         string | undefined
@@ -177,8 +196,17 @@ export function numbered(
       // A tab may part the cells of a table.
       return isCode ? (blank ?? "").replace(/ /g, "") : "";
     });
-  });
-  return { text: parts.join(""), docs };
+  const made = isAllCode
+    ? withNumbers(text, true)
+    : byCode(text, (part, isCode) =>
+        withNumbers(
+          isCode
+            ? blockWithTextMarks(part, named)
+            : withWholeMarks(part, named),
+          isCode,
+        ),
+      );
+  return { text: made, docs };
 }
 
 /** The list at the end: a part for each app, in the order of their numbers. */
