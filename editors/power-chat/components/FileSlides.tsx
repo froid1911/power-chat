@@ -166,7 +166,7 @@ function paintOf(fill: SlideFill | null): CSSProperties {
 
 /** The outline of a shape with what fills it. */
 function Outline({
-  shape: { w, h, fill, line, open, flipX, flipY, label },
+  shape: { w, h, fill, line, open, flipX, flipY, label, fills },
   path,
 }: {
   shape: SlideShape;
@@ -176,6 +176,12 @@ function Outline({
   // A line has no height, and a drawing without one isn't drawn.
   const [width, height] = [Math.max(1, w), Math.max(1, h)];
   const flips = `scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})`;
+  const paint =
+    open || !fill || fill.is === "picture"
+      ? "none"
+      : fill.is === "colour"
+        ? fill.colour
+        : `url(#${id})`;
   return (
     <svg
       {...(label
@@ -189,23 +195,23 @@ function Outline({
         transformOrigin: `${wide(w / 2)} ${wide(h / 2)}`,
       }}
     >
-      {fill?.is === "gradient" && <Gradient id={id} fill={fill} />}
-      {fill?.is === "picture" && (
-        <PictureFill id={id} fill={fill} path={path} w={w} h={h} />
+      {fill?.is === "gradient" && (
+        <Gradient id={id} fill={fill} over={fills && [w, h]} />
       )}
+      {fill?.is === "picture" && (
+        <PictureFill id={id} fill={fill} paths={fills ?? [path]} w={w} h={h} />
+      )}
+      {paint !== "none" &&
+        fills?.map((each, i) => (
+          <path key={i} d={each} fillRule="evenodd" fill={paint} />
+        ))}
       {line && (line.start || line.end) && (
         <Arrow id={`${id}-end`} line={line} />
       )}
       <path
         d={path}
         fillRule="evenodd"
-        fill={
-          open || !fill || fill.is === "picture"
-            ? "none"
-            : fill.is === "colour"
-              ? fill.colour
-              : `url(#${id})`
-        }
+        fill={fills ? "none" : paint}
         {...(line && {
           stroke: line.colour,
           strokeWidth: line.width,
@@ -224,13 +230,13 @@ function Outline({
 function PictureFill({
   id,
   fill: { name, crop, free, tile, tones, opacity },
-  path,
+  paths,
   w,
   h,
 }: {
   id: string;
   fill: SlidePicture;
-  path: string;
+  paths: string[];
   w: number;
   h: number;
 }) {
@@ -257,12 +263,16 @@ function PictureFill({
               {...{ width: size[0] * tile[0], height: size[1] * tile[1] }}
             />
           </pattern>
-          <path d={path} fill={`url(#${id})`} filter={filter} />
+          {paths.map((path, i) => (
+            <path key={i} d={path} fill={`url(#${id})`} filter={filter} />
+          ))}
         </>
       ) : (
         <>
           <clipPath id={id}>
-            <path d={path} clipRule="evenodd" />
+            {paths.map((path, i) => (
+              <path key={i} d={path} clipRule="evenodd" />
+            ))}
           </clipPath>
           <g clipPath={`url(#${id})`}>
             <image
@@ -326,14 +336,26 @@ const Tones = ({
 function Gradient({
   id,
   fill: { angle, round, stops },
+  over,
 }: {
   id: string;
   fill: Extract<SlideFill, { is: "gradient" }>;
+  /** The size to run over, where it isn't that of the path it fills. */
+  over?: [number, number];
 }) {
   const colours = stops.map(([colour, at], i) => (
     <stop key={i} offset={`${at}%`} stopColor={colour} />
   ));
-  if (round) return <radialGradient id={id}>{colours}</radialGradient>;
+  const box = over && {
+    gradientUnits: "userSpaceOnUse",
+    gradientTransform: `scale(${over.join(" ")})`,
+  };
+  if (round)
+    return (
+      <radialGradient id={id} {...{ cx: 0.5, cy: 0.5, r: 0.5 }} {...box}>
+        {colours}
+      </radialGradient>
+    );
   const [x, y] = [Math.cos, Math.sin].map(
     (of) => of((angle * Math.PI) / 180) / 2,
   );
@@ -341,6 +363,7 @@ function Gradient({
     <linearGradient
       id={id}
       {...{ x1: 0.5 - x, y1: 0.5 - y, x2: 0.5 + x, y2: 0.5 + y }}
+      {...box}
     >
       {colours}
     </linearGradient>
@@ -509,7 +532,7 @@ function CellPicture({ fill }: { fill: SlidePicture }) {
         <PictureFill
           id={useId()}
           fill={fill}
-          path={`M0 0H100V${fill.tile ? 1000 : 100}H0Z`}
+          paths={[`M0 0H100V${fill.tile ? 1000 : 100}H0Z`]}
           {...{ w: 100, h: 100 }}
         />
       </svg>

@@ -91,6 +91,8 @@ const upright = (points: Points): Points => points.map(([x, y]) => [y, x]);
 export type Sides = [number, number, number, number];
 export type Outline = {
   path: string;
+  /** What is filled, each by itself, where that isn't the path as a whole. */
+  fills?: string[];
   /** A line, which has no inside. */
   open: boolean;
   /** Room within its box that isn't for text. */
@@ -883,12 +885,14 @@ export function drawnOutline(
   const number = (value: string | undefined) =>
     guides.get(value ?? "") ?? (Number(value) || 0);
   let steps = 0;
-  let inside = false;
-  let path = "";
-  for (const each of childrenNamed(
+  let whole = "";
+  const fills: string[] = [];
+  const paths = childrenNamed(
     childNamed(shape, "pathLst") ?? { name: "", attributes: {}, children: [] },
     "path",
-  )) {
+  );
+  for (const each of paths) {
+    let path = "";
     const { attributes } = each;
     const [wide, high] = [
       Number(attributes.w) || own.w,
@@ -896,7 +900,6 @@ export function drawnOutline(
     ];
     const [sx, sy] = [w / (wide || 1), h / (high || 1)];
     let at: [number, number] = [0, 0];
-    if (attributes.fill !== "none") inside = true;
     for (const step of elementsOf(each)) {
       if (++steps > MOST_STEPS) return null;
       const points = childrenNamed(step, "pt").map(
@@ -943,8 +946,10 @@ export function drawnOutline(
         }
       }
     }
+    whole += path;
+    if (attributes.fill !== "none" && path.startsWith("M")) fills.push(path);
   }
-  if (!path.startsWith("M")) return null;
+  if (!whole.startsWith("M")) return null;
   const text = childNamed(shape, "rect")?.attributes;
   const free = text
     ? [
@@ -952,5 +957,8 @@ export function drawnOutline(
         ...[1 - number(text.b) / own.h, number(text.l) / own.w],
       ].map((side, i) => n(within(side, -1, 0.9) * (i % 2 === 0 ? h : w)))
     : ALL_ROOM;
-  return { path, open: !inside, free: free as Sides };
+  return {
+    ...{ path: whole, open: fills.length === 0, free: free as Sides },
+    fills: paths.length > 1 ? fills : undefined,
+  };
 }

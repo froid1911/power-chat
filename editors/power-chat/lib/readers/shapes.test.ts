@@ -233,6 +233,23 @@ describe("drawn shapes", () => {
     );
   });
 
+  it("fill each of their paths by itself, and none that isn't to be filled", () => {
+    const box = (to: number, more = "") =>
+      `<a:path w="100" h="100" ${more}><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="${to}" y="0"/></a:lnTo><a:lnTo><a:pt x="${to}" y="${to}"/></a:lnTo><a:close/></a:path>`;
+    const paths = (...all: string[]) =>
+      drawn(`<a:pathLst>${all.join("")}</a:pathLst>`, 100, 100);
+    const [large, small] = ["M0 0L100 0L100 100Z", "M0 0L50 0L50 50Z"];
+    expect(paths(box(100), box(100, 'fill="none"'))).toMatchObject({
+      ...{ path: large + large, fills: [large], open: false },
+    });
+    expect(paths(box(100), box(50))?.fills).toEqual([large, small]);
+    expect(paths(box(100), "<a:path/>")?.fills).toEqual([large]);
+    expect(paths(box(100))?.fills).toBeUndefined();
+    expect(paths(box(100, 'fill="none"'), box(50, 'fill="none"'))?.open).toBe(
+      true,
+    );
+  });
+
   it("are left out when they have no beginning, or no end", () => {
     expect(drawn("")).toBeNull();
     expect(

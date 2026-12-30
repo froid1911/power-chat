@@ -76,3 +76,39 @@ it("paints a table behind its cells", async () => {
   );
   expect(page).toMatch(/<table [^>]*style="background:#4f81bd"/);
 });
+
+/** A shape of 50 by 10, as it is drawn. */
+const drawnWith = async (look: string) => {
+  const slide = `<p:sp><p:nvSpPr/><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="5000000" cy="1000000"/></a:xfrm>${look}</p:spPr></p:sp>`;
+  const shown = await readPptx(openZip(makePptx({ slides: [slide] })));
+  const page = renderToStaticMarkup(
+    <SlidesView shown={shown} zoom={1} area={{ current: null }} />,
+  );
+  return /<svg.*<\/svg>/s.exec(page)?.[0] ?? "";
+};
+const RED = '<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>';
+const LINE = `<a:ln w="100000">${RED}</a:ln>`;
+
+it("fills a drawn shape whose outline is there a second time", async () => {
+  const path = (more: string) =>
+    `<a:path w="50" h="10" ${more}><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="50" y="0"/></a:lnTo><a:lnTo><a:pt x="50" y="10"/></a:lnTo><a:close/></a:path>`;
+  const twice = `<a:custGeom><a:pathLst>${path("")}${path('fill="none"')}</a:pathLst></a:custGeom>`;
+  const once = "M0 0L50 0L50 10Z";
+  const plain = await drawnWith(twice + RED + LINE);
+  expect(plain).toContain(
+    `<path d="${once}" fill-rule="evenodd" fill="#ff0000"></path>`,
+  );
+  expect(plain).toMatch(
+    new RegExp(`<path d="${once + once}"[^>]* fill="none" stroke="#ff0000"`),
+  );
+  // Its colours run over the whole shape, not over each of its paths.
+  const stops = [0, 100_000].map(
+    (at) => `<a:gs pos="${at}"><a:srgbClr val="FF0000"/></a:gs>`,
+  );
+  const shaded = await drawnWith(
+    `${twice}<a:gradFill><a:gsLst>${stops.join("")}</a:gsLst><a:lin ang="0"/></a:gradFill>`,
+  );
+  expect(shaded).toMatch(
+    /<linearGradient[^>]* gradientUnits="userSpaceOnUse" gradientTransform="scale\(50 10\)"/,
+  );
+});
