@@ -327,7 +327,6 @@ export function Composer({
             value={text}
             disabled={!!disabledReason}
             rows={1}
-            maxLength={MAX + 200}
             role="combobox"
             aria-autocomplete="list"
             aria-expanded={showing}
