@@ -226,7 +226,7 @@ export function WebhookCard({
   const expanded = !enabled || open;
   const id = useId();
   const label = expanded ? "See less" : "See more";
-  const more = card.facts.length + card.quotes.length > 0;
+  const more = card.facts.length + card.quotes.length > 0 || !!card.open;
   const line = pieces(card.line, useClock24h(), true);
   // Keep one change and its button together when the title wraps. Several
   // changes follow a colon, which stays at the title and wraps as it goes.

@@ -131,6 +131,18 @@ describe("a message from a webhook", () => {
       inChat(message({ authorId: "webhook:w", content: alone })),
     ).not.toContain("See more");
   });
+  it("offers its link also when it has nothing else to show", () => {
+    const content = packCard({
+      line: ["Backup done"],
+      ...{ facts: [], quotes: [] },
+      open: { name: "Open the backup", url: "https://x.io/b" },
+    })!;
+    const shown = message({ authorId: "webhook:w", content });
+    expect(inChat(shown)).toContain("See more");
+    expect(inChat(shown, { newest: true })).toMatch(
+      /href="https:\/\/x\.io\/b"[^>]*>Open the backup</,
+    );
+  });
   it("looks like the app that it leads to, with how it stands on top", () => {
     const card = (name: string) =>
       inChat(
