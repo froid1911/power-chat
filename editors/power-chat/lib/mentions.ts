@@ -89,7 +89,9 @@ export type Mentioned = {
   all?: boolean;
 };
 
-const handleKey = (name: string) => mentionHandle(name).toLowerCase();
+/** What is read of an @mention of this name: a full stop at its end isn't. */
+export const handleKey = (name: string): string =>
+  mentionHandle(name).toLowerCase().replace(/\.+$/, "");
 
 /** Whether `@handle` is for all who can see the channel, online or not. */
 export const meansAll = (handle: string): boolean =>

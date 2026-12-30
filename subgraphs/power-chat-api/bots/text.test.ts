@@ -33,6 +33,13 @@ describe("who is spoken to", () => {
     expect(speaksTo(text, rel, people)).toBe(second);
   });
 
+  it("is a bot whose name ends in a full stop, beside a longer name", () => {
+    const ada = { id: "bot:3", name: "Ada L." };
+    const both = [ada, { id: "lee", name: "Ada Lee" }];
+    expect(speaksTo("@AdaL. hi", ada, both)).toBe(true);
+    expect(speaksTo("@Ada hi", ada, both)).toBe(false);
+  });
+
   it("knows a stop and mere thanks", () => {
     for (const text of ["stop", "Stop!", "@Fred stop", "STOP."]) {
       expect(isStop(text)).toBe(true);

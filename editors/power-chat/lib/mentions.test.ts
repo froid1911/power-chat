@@ -141,6 +141,18 @@ describe("who an @mention means", () => {
     expect(mentions("hi @Frank", { ...later, others: ["Bob"] })).toBe(true);
   });
 
+  it("is the one with exactly that name, also when it ends in a full stop", () => {
+    const short = { name: "Ada L.", others: ["Ada Lee"] };
+    const long = { name: "Ada Lee", others: ["Ada L."] };
+    for (const text of ["@AdaL. look", "@AdaL look", "Ask @AdaL."]) {
+      expect(mentions(text, short), text).toBe(true);
+      expect(mentions(text, long), text).toBe(false);
+    }
+    expect(mentions("@AdaLee look", short)).toBe(false);
+    const renamed = { name: "Bea", former: ["Ada L."], others: ["Bob"] };
+    expect(mentions("@AdaL. look", renamed)).toBe(true);
+  });
+
   it("is still someone who changed their name, unless another has it now", () => {
     const renamed = { name: "Ada", former: ["Ann Lee"], others: ["Bob"] };
     expect(mentions("@AnnLee look", renamed)).toBe(true);

@@ -5,6 +5,7 @@
  */
 import { chatLinkIn } from "../../../editors/power-chat/lib/links-in.js";
 import {
+  handleKey,
   meansAll,
   mentionHandle,
   meansThem,
@@ -43,7 +44,7 @@ export function speaksTo(
     const said = handle.toLowerCase();
     if (taken.includes(said)) return false;
     return (
-      said === mentionHandle(bot.name).toLowerCase() ||
+      said === handleKey(bot.name) ||
       !others.some((name) => mentionHandle(name).toLowerCase().startsWith(said))
     );
   });

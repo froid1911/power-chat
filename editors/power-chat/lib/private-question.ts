@@ -45,7 +45,8 @@ export function withoutMention(
 ): string {
   const text = words.trim();
   const handle =
-    shortHandle(text, botName, others) ?? `@${mentionHandle(botName)}`;
+    shortHandle(text, botName, others) ??
+    `@${mentionHandle(botName).replace(/\.+$/, "")}`;
   if (!text.toLowerCase().startsWith(handle.toLowerCase())) return text;
   const rest = text.slice(handle.length);
   // Not @Adam for a bot named Ada.
