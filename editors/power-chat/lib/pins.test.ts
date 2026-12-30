@@ -143,14 +143,28 @@ describe("what is pinned", () => {
     server.pins = [{ ...pin("b"), message: message("b", "new") }];
     book.hear(heard("MESSAGE_UPDATED", message("b", "new")));
     await answer();
-    await answer();
     expect(book.now().pins?.[0].message?.content).toBe("new");
-    expect(ask).toHaveBeenCalledTimes(4);
-    // An edit of what isn't pinned is no reason to ask again.
+    expect(ask).toHaveBeenCalledTimes(3);
+  });
+
+  it("shows the first answer, however often a pin is edited meanwhile", async () => {
+    const { ask, book, answer } = setUp(pin("a"), pin("b"));
     void book.refresh();
-    book.hear(heard("MESSAGE_UPDATED", message("other")));
     await answer();
-    expect(ask).toHaveBeenCalledTimes(5);
+    const texts = () => book.now().pins?.map((p) => p.message?.content);
+    const close = book.list();
+    book.hear(heard("MESSAGE_UPDATED", message("a", "new")));
+    book.hear(heard("MESSAGE_UPDATED", message("a", "newer")));
+    await answer();
+    expect(texts()).toEqual(["newer", "text of b"]);
+    expect(ask).toHaveBeenCalledTimes(2);
+    // Also where the list closes before its answer is there.
+    void book.refresh();
+    close();
+    book.hear(heard("MESSAGE_UPDATED", message("a", "newest")));
+    await answer();
+    expect(texts()).toEqual(["newest", "text of b"]);
+    expect(ask).toHaveBeenCalledTimes(3);
   });
 
   it("shows the new text of a pin that it didn't know as it was edited", async () => {

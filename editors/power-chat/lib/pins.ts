@@ -128,15 +128,16 @@ export function createPinBook(ask: Ask) {
       // The answer under way may be from before, for a pin not known here too.
       // Only a deletion asks again: edits can come faster than the answers.
       if (flying && message.deleted) again = true;
-      else if (flying && lists > 0) edits.set(messageId, message);
+      else if (flying) edits.set(messageId, message);
       const known = now.byMessage.get(messageId);
       if (!known) return;
       if (message.deleted) drop(messageId);
       else if (known.message || lists > 0) {
-        change(
+        set(
           (now.pins ?? []).map((pin) =>
             pin.messageId === messageId ? { ...pin, message } : pin,
           ),
+          now.failed,
         );
       }
     },
