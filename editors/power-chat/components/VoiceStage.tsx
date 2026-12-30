@@ -731,7 +731,8 @@ export function VoiceStage({
     !!inTalk?.note ||
     // The header says it too, but not on the whole screen.
     (!!running && (running.agreed === null || fullScreen.isFull)) ||
-    (!!call && callWarnings(call, muted).length > 0);
+    // That one's own microphone is off, the small picture says too.
+    (!!call && callWarnings(call, muted).some((line) => !line.hint));
   const over = useOverlay(area, isPair, holds);
   const { onPair } = inTalk ?? {};
   useEffect(() => onPair?.(isPair), [onPair, isPair]);
@@ -993,7 +994,17 @@ export function VoiceStage({
               }}
             />
           )}
-          {joined && call && <CallWarnings call={call} hint />}
+          {joined && call && (
+            <div
+              className={
+                pair
+                  ? "w-full max-w-xl rounded-xl bg-black/65 empty:hidden"
+                  : "contents"
+              }
+            >
+              <CallWarnings call={call} hint />
+            </div>
+          )}
           {inTalk?.note}
           <div
             ref={buttons}
