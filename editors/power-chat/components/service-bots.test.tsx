@@ -295,6 +295,7 @@ it("stands where one sees who can see a channel, private or not", async () => {
         meId={TOM}
         bots={bots}
         onManage={() => Promise.resolve()}
+        onOpenRoles={nothing}
         onClose={nothing}
       />,
     ).then(words);
@@ -427,6 +428,7 @@ it("says before a channel turns public who can't turn it back", async () => {
         meId={TOM}
         bots={[]}
         onManage={() => Promise.resolve()}
+        onOpenRoles={nothing}
         onClose={nothing}
       />,
     );
@@ -448,4 +450,55 @@ it("says before a channel turns public who can't turn it back", async () => {
     expect(html).not.toContain(WARNS.replace("'", "&#x27;"));
     expect(locked(html)).toBe(false);
   }
+});
+
+describe("who can use @here, where one sees who can see a channel", () => {
+  const dialog = async (
+    roles: object[],
+    more: Partial<typeof general> = {},
+  ): Promise<string> => {
+    const everyone = { id: "everyone", name: "everyone", permissions: [] };
+    return words(
+      await drawWith(
+        [],
+        <ChannelAccessDialog
+          state={
+            {
+              ...state,
+              members: [{ id: TOM, name: "Tom", roleIds: ["keeper"] }],
+              roles: [...roles, everyone],
+            } as unknown as ServerState
+          }
+          channel={{ ...general, ...more }}
+          meId={TOM}
+          bots={[]}
+          onManage={() => Promise.resolve()}
+          onOpenRoles={nothing}
+          onClose={nothing}
+        />,
+      ),
+    );
+  };
+  const role = (name: string, ...permissions: string[]) => ({
+    ...{ id: name.toLowerCase(), name, permissions },
+  });
+  const admin = role("Admin", "ADMINISTRATOR");
+  const moderator = role("Moderator", "MENTION_EVERYONE");
+  const keeper = role("Keeper", "MANAGE_ROLES");
+
+  it("names the roles, or says that everyone can, or nobody", async () => {
+    const some = await dialog([admin, moderator, keeper]);
+    expect(some).toContain("@here");
+    expect(some).toContain("Only these roles: Admin and Moderator.");
+    const all = { ...moderator, id: "everyone" };
+    expect(await dialog([admin, all])).toContain("Everyone who can post here.");
+    expect(await dialog([keeper])).toContain("Nobody.");
+    // Nobody writes in a voice room.
+    expect(await dialog([admin], { kind: "VOICE" })).not.toContain("@here");
+  });
+
+  it("leads to Roles only whoever may manage them", async () => {
+    expect(await dialog([admin, keeper])).toContain("Open Roles");
+    expect(await dialog([admin])).not.toContain("Open Roles");
+  });
 });

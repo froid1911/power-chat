@@ -68,6 +68,7 @@ import { BotWorkLine } from "./BotWorkLine.js";
 import { ChannelIcon } from "./ChannelIcon.js";
 import { Composer } from "./Composer.js";
 import { rememberEmoji } from "./EmojiPicker.js";
+import { HereHint } from "./HereHint.js";
 import {
   ArrowDownIcon,
   BellIcon,
@@ -1228,20 +1229,25 @@ export function ChatView({
         services={services}
         chat={chatKey}
         above={(text) => (
-          <BotHint
-            text={text}
-            replyTo={replyTo}
-            quoted={
-              replyTo?.replyToId
-                ? view.messages.find(({ id }) => id === replyTo.replyToId)
-                : undefined
-            }
-            state={state}
-            channel={talk ? null : channel}
-            groupId={talk && !talk.withId ? channel.id : null}
-            talkWith={talk?.withId ?? null}
-            notify={notify}
-          />
+          <>
+            <BotHint
+              text={text}
+              replyTo={replyTo}
+              quoted={
+                replyTo?.replyToId
+                  ? view.messages.find(({ id }) => id === replyTo.replyToId)
+                  : undefined
+              }
+              state={state}
+              channel={talk ? null : channel}
+              groupId={talk && !talk.withId ? channel.id : null}
+              talkWith={talk?.withId ?? null}
+              notify={notify}
+            />
+            {!talk && !disabledReason && !mayMentionAll(me.id) && (
+              <HereHint text={text} state={state} />
+            )}
+          </>
         )}
         asks={
           asking.length > 0 && (

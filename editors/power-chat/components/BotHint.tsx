@@ -122,7 +122,7 @@ function WhileWriting({
   return null;
 }
 
-const LINE =
+export const LINE =
   "mb-1.5 flex flex-wrap items-center gap-x-2 rounded-xl bg-[#231e33] px-4 py-1.5 text-[13px] text-[var(--pc-text-2)]";
 const ACT =
   "shrink-0 rounded-md px-2 py-1 font-semibold text-[var(--pc-amber)] hover:bg-[var(--pc-hover)] disabled:opacity-50 pointer-coarse:min-h-11! pointer-coarse:px-3!";

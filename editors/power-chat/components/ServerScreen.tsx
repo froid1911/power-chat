@@ -162,6 +162,8 @@ export function ServerScreen({
     undefined,
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // How often Roles was asked for: each time the settings open there anew.
+  const [rolesAsked, setRolesAsked] = useState(0);
   const [profileOpen, setProfileOpen] = useState(false);
   // The server's reason for refusing the name last saved, such as it being taken.
   const [nameError, setNameError] = useState<string | null>(null);
@@ -506,7 +508,14 @@ export function ServerScreen({
   const showsSettings = settingsOpen || botReturn !== null;
   const closeSettings = () => {
     setSettingsOpen(false);
+    setRolesAsked(0);
     botReturned();
+  };
+  const openRoles = () => {
+    setAccessChannelId(null);
+    botReturned();
+    setRolesAsked((times) => times + 1);
+    setSettingsOpen(true);
   };
 
   const openMessage = (channelId: string, messageId: string) => {
@@ -1126,7 +1135,8 @@ export function ServerScreen({
       )}
       {showsSettings && (
         <ServerSettings
-          key={botReturn ? "back" : "settings"}
+          key={botReturn ? "back" : rolesAsked}
+          first={rolesAsked > 0 ? "roles" : "general"}
           back={botReturn}
           state={state}
           fallbackName={name}
@@ -1161,6 +1171,7 @@ export function ServerScreen({
             // Until it shows, its switches would still offer the old state.
             await onRefresh();
           }}
+          onOpenRoles={openRoles}
           onClose={() => setAccessChannelId(null)}
         />
       )}
