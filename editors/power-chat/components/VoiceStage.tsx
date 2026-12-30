@@ -452,9 +452,11 @@ export function VoiceStage({
   useEffect(() => {
     standBy.current = onAgree;
   });
+  const isCallHere = !!call;
   useEffect(() => {
-    standBy.current(recordsMe);
-  }, [recordsMe]);
+    // While one looks into another room, the call goes on as it was.
+    if (isCallHere) standBy.current(recordsMe);
+  }, [isCallHere, recordsMe]);
   const feeds = joined ? (call?.videos ?? []) : [];
   const speaking = joined && call ? call.speaking : NO_ONE;
   // Above the messages a call is a small row, whatever the layout.
