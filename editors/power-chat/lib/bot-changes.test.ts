@@ -159,6 +159,16 @@ describe("in words", () => {
     const other = text.replace("January", "March");
     expect(folded(text, other)).toMatch(/^…same .*until January\.$/);
     expect(folded(other, text)).toMatch(/^…same .*until March\.$/);
+    // Many short lines are folded, too.
+    const lines = "1\n2\n3\n4\n5\n6\n";
+    expect(folded(`${lines}old`, `${lines}new`)).toBe("…5\n6\nold");
+    expect(folded(`${lines}new`, `${lines}old`)).toBe("…5\n6\nnew");
+    expect(folded(`${lines}7`, "1\n2\n3\n4\n5")).toBe("…3\n4\n5\n6\n7");
+    expect(folded(`1\nold\n${lines}`, `1\nnew\n${lines}`)).toBe(
+      "1\nold\n1\n2\n3…",
+    );
+    const many = "line\n".repeat(40);
+    expect(folded(`${many}old`, `${many}new`)).toBe("…line\nline\nold");
     // Without a blank, and without half of an emoji.
     const smile = "😀".repeat(200);
     expect(folded(smile, `${smile.slice(0, 301)}x`)).toMatch(/^…(😀)+…?$/u);

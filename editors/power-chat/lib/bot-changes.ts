@@ -102,8 +102,9 @@ export function outcomeOf(change: BotChange): string {
 
 const LONG = 240;
 const LONG_LINES = 5;
-/** How much stays in front of what is different. */
+/** How much stays in front of what is different, in letters and in lines. */
 const LEAD = 60;
+const LEAD_LINES = 3;
 
 /**
  * The part of a long text to show at first; null for one that is short. Of two
@@ -117,11 +118,14 @@ export function folded(
   let from = 0;
   if (other !== null) {
     while (from < text.length && text[from] === other[from]) from++;
-    if (from > LONG / 2) {
-      from -= LEAD;
-      const space = text.slice(from, from + LEAD).indexOf(" ");
-      from += space + 1;
-    } else from = 0;
+    const isFar =
+      from > LONG / 2 || text.slice(0, from).split("\n").length >= LONG_LINES;
+    const lead = text.slice(Math.max(0, from - LEAD), from);
+    const lines = lead.split("\n");
+    if (!isFar) from = 0;
+    else if (lines.length > LEAD_LINES)
+      from -= lines.slice(-LEAD_LINES).join("\n").length;
+    else from -= lead.length - lead.indexOf(" ") - 1;
   }
   const rest = text.slice(from);
   let part = rest.slice(0, LONG).split("\n").slice(0, LONG_LINES).join("\n");
