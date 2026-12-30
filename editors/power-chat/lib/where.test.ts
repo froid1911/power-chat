@@ -557,7 +557,9 @@ it("is what the app goes by, which can't be opened in a test", () => {
   // Without these, the chat opens in the channel again and nothing fails.
   expect(APP).toMatch(/const openTalk = .{0,60}way\.go\(\{ talkId: id \}\)/s);
   expect(APP).toMatch(/\buseReturn\(way, api, \{/);
-  expect(APP).toMatch(/= showing\(here, talks, channel, !!asked\)/);
+  expect(APP).toMatch(
+    /= showing\(here, talks, channel, !!asked \|\| onTheWay\)/,
+  );
   // And without this a reply in a deleted channel holds off every update.
   expect(APP).toMatch(/replies\.goBy\(\(chat\) =>\s+takesText\(chat, \{/);
 });

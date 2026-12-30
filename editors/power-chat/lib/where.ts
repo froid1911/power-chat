@@ -3,7 +3,7 @@
  * direct conversation that was open over it. Kept in the browser, so the chat
  * opens there again, also after the browser was closed.
  */
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type TalkSource, talkStore } from "./talks.js";
 
 const STORAGE_KEY = "power-chat:where";
@@ -252,6 +252,23 @@ export function showing<
         ? channel.id
         : null,
   };
+}
+
+/**
+ * Whether an answered call still leads somewhere else. Only for a while: a
+ * conversation that is never listed mustn't keep the channel unread for good.
+ */
+export function useOnTheWay(talkId: string | null): boolean {
+  const [givenUp, setGivenUp] = useState<string | null>(null);
+  useEffect(() => {
+    if (!talkId) return;
+    const timer = setTimeout(() => setGivenUp(talkId), GIVE_UP_MS);
+    return () => {
+      clearTimeout(timer);
+      setGivenUp(null);
+    };
+  }, [talkId]);
+  return talkId !== null && talkId !== givenUp;
 }
 
 /** The list of conversations, as far as the way back needs it. */

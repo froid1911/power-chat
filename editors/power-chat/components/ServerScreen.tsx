@@ -68,7 +68,13 @@ import { newsOf, useNews } from "../lib/use-news.js";
 import type { News } from "../lib/news.js";
 import { usePushHere, usePushRenewal } from "../lib/push-browser.js";
 import { unreadStore, useUnread } from "../lib/unread.js";
-import { mayTalk, showing, useReturn, useWhere } from "../lib/where.js";
+import {
+  mayTalk,
+  showing,
+  useOnTheWay,
+  useReturn,
+  useWhere,
+} from "../lib/where.js";
 import {
   useFormerNames,
   useNames,
@@ -246,13 +252,15 @@ export function ServerScreen({
   const { searchStr } = useLocation();
   /** Where a link in the address leads, until it was followed. */
   const asked = useMemo(() => placeIn(searchStr), [searchStr]);
+  const { wanted: wantedTalk } = useCalls();
+  const onTheWay = useOnTheWay(talksHere === false ? null : wantedTalk);
   // What shows, and the channel that counts as read by that: none that is
   // there for a moment only, on the way to somewhere else.
   const {
     talk,
     waiting,
     readId: openChannelId,
-  } = showing(here, talks, channel, !!asked);
+  } = showing(here, talks, channel, !!asked || onTheWay);
 
   /** The room of a bot's longer work, beside the chat that it is in. */
   const [room, setRoom] = useState<{ chat: string; taskId: string } | null>(
@@ -337,7 +345,6 @@ export function ServerScreen({
     () => new Set((talkCalls ?? []).map((c) => c.conversationId)),
     [talkCalls],
   );
-  const { wanted: wantedTalk } = useCalls();
   const wantedIsHere = !!talks?.some((t) => t.id === wantedTalk);
   useEffect(() => {
     if (!wantedTalk || !canTalk) return;
