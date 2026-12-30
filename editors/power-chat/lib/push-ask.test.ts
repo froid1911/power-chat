@@ -66,6 +66,16 @@ describe("a question", () => {
     open().answered("0xme", null, "turn-on");
     expect(open().isAnswered("0xme", "s2", "turn-on")).toBe(true);
   });
+  it("stops nobody where the browser's storage is full", () => {
+    const full = createPushAsk({
+      getItem: () => null,
+      setItem: () => {
+        throw new DOMException("full", "QuotaExceededError");
+      },
+    });
+    expect(() => full.shown("0xme", "s1", "turn-on")).not.toThrow();
+    expect(() => full.answered("0xme", "s1", "turn-on")).not.toThrow();
+  });
   it("goes away by itself after three visits without an answer", () => {
     for (let visit = 1; visit <= 3; visit++) {
       expect(open().isAnswered("0xme", "s1", "turn-on")).toBe(false);

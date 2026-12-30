@@ -41,14 +41,19 @@ export function createPushAsk(storage: Pick<Storage, "getItem" | "setItem">) {
   };
   const keyOf = (question: Question, serverId: string | null) =>
     serverId === null ? question : `${question}|${serverId}`;
-  const note = (address: string, visits: Asked["visits"]) =>
-    storage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        address,
-        visits: { ...visitsOf(address), ...visits },
-      } satisfies Asked),
-    );
+  const note = (address: string, visits: Asked["visits"]) => {
+    try {
+      storage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          address,
+          visits: { ...visitsOf(address), ...visits },
+        } satisfies Asked),
+      );
+    } catch {
+      // The storage is full: then it is asked again another time.
+    }
+  };
   /** The last choice of what to hear of, by wallet and chat. */
   const choices = new Map<string, object>();
   return {
