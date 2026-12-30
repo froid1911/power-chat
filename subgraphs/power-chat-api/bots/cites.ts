@@ -4,6 +4,7 @@
  * list of them at the end for every app. The page draws both from the links,
  * which nothing but this writes (`editors/power-chat/lib/citations.ts`).
  */
+import { isWebPage } from "../../../editors/power-chat/lib/code-block.js";
 import {
   HTML_PART,
   HTML_TAG,
@@ -130,7 +131,7 @@ function withTextMarks(
     return byCode(code, (part, isCode) =>
       isCode ? blockWithTextMarks(part, named) : inText(part),
     );
-  if (!/^html?$/i.test(language)) return code;
+  if (!isWebPage(code, language.toLowerCase())) return code;
   return code.replace(PAGE_PART, (part: string, element?: string) =>
     part.startsWith("<") && element?.toLowerCase() !== "title"
       ? part

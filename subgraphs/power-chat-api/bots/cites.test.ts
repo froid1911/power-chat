@@ -136,6 +136,9 @@ it("reads a page and a table as text, whatever they are written in", () => {
         block("csv", "Lead,none yet [[]]"),
         block("markdown", "No lead [[null]]"),
         block("html", page("It ends in 2028 [d1]")),
+        block("xhtml", page(none)),
+        block("", `<!doctype html>\n${page(none)}`),
+        block("", page("[[]]")),
       ].join("\n"),
     ).content.split("\n\n**From")[0],
   ).toBe(
@@ -144,6 +147,10 @@ it("reads a page and a table as text, whatever they are written in", () => {
       block("csv", "Lead,none yet"),
       block("markdown", "No lead"),
       block("html", page("It ends in 2028 [1]")),
+      block("xhtml", page("No lead, no date, no sum.")),
+      block("", `<!doctype html>\n${page("No lead, no date, no sum.")}`),
+      // Shown as code.
+      block("", page("[[]]")),
     ].join("\n"),
   );
   const script = '<script>x = [d2]</script><i data-of="[d2]">a < b</i>';
@@ -152,12 +159,14 @@ it("reads a page and a table as text, whatever they are written in", () => {
       file("a.html", `<title>Leads [[None]]</title>${page(none)}`),
       file("b.htm", `${page("It ends in 2028 [d1]")}${script}`),
       file("a.csv", "Lead,none yet [[]]"),
+      file("a.xhtml", page(none)),
     ],
   });
   expect(files.map(({ text }) => text)).toEqual([
     `<title>Leads</title>${page("No lead, no date, no sum.")}`,
     `${page("It ends in 2028")}${script}`,
     "Lead,none yet",
+    page("No lead, no date, no sum."),
   ]);
   expect(docs).toEqual(["doc-one"]);
 });
