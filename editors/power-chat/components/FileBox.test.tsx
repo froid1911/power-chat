@@ -61,11 +61,36 @@ describe("a file in a message", () => {
       ({ props }) => props.children === "There is more. Open the whole file",
     );
 
+  type Controls = {
+    said: string | null;
+    controls: {
+      label: string;
+      on?: boolean;
+      aria?: object;
+      onSelect: () => void;
+    }[];
+  };
+  const controlsOf = (drawn: Awaited<ReturnType<typeof box>>) =>
+    drawn.find((each) => nameOf(each) === "FileControls")!
+      .props as unknown as Controls;
+  const control = (drawn: Awaited<ReturnType<typeof box>>, label: string) =>
+    controlsOf(drawn).controls.find((each) => each.label === label);
+
   it("keeps showing what is in it, however many others came since", async () => {
     const first = await box(4, 100);
     await Promise.all(Array.from({ length: 60 }, (_, i) => box(4, 1000 + i)));
     first.change({ note: "Downloading" });
     expect(first.now().map(nameOf)).toContain("FileStart");
+  });
+
+  it("says in one way only which view a click leads to", async () => {
+    const drawn = await box(4, 101);
+    // One that isn't in the message's own text switches by itself.
+    drawn.change({ written: undefined, message: { id: "m", pending: true } });
+    control(drawn, "Show it as it is written")!.onSelect();
+    const back = control(drawn, "Show it as it is meant");
+    expect(back?.on).toBe(true);
+    expect(back?.aria).toBeUndefined();
   });
 
   it("says that there are more columns than it shows", async () => {

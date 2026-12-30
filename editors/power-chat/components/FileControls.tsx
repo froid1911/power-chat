@@ -20,11 +20,12 @@ import { IconButton } from "./ui.js";
 export type Control = Choice & {
   /** It has a place in the bar, rather than in the menu. */
   quick?: boolean;
-  /** For one that opens something, or switches it on. */
+  /** It looks switched on. Its label says what a click does, so no more is said. */
+  on?: boolean;
+  /** For one that opens something. */
   aria?: {
     "aria-haspopup"?: "dialog";
     "aria-expanded"?: boolean;
-    "aria-pressed"?: boolean;
   };
 };
 
@@ -112,12 +113,12 @@ export function FileControls({
                 {said ?? size}
               </span>
             </span>
-            {inBar.map(({ label, icon, onSelect, aria }) => (
+            {inBar.map(({ label, icon, onSelect, on, aria }) => (
               <IconButton
                 key={label}
                 label={label}
                 {...aria}
-                active={aria?.["aria-pressed"]}
+                active={on}
                 onClick={(e) => onSelect(e.currentTarget)}
                 className="h-7 w-7 shrink-0"
               >

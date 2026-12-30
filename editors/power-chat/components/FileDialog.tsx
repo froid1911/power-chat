@@ -355,7 +355,7 @@ function Level({
       {twoWays && !error && (
         <Tool
           label={source ? "Show it as it is meant" : "Show it as it is written"}
-          on={source}
+          lit={source}
           onClick={() => setSource(!source)}
         >
           <CodeIcon size={21} />
@@ -659,11 +659,14 @@ function Waiting({ size }: { size: number }) {
 
 function Tool({
   on,
+  lit = on,
   ...props
 }: {
   label: string;
   /** For one that is on or off. */
   on?: boolean;
+  /** It only looks on, where the label says already what a click does. */
+  lit?: boolean;
   disabled?: boolean;
   onClick: () => void;
   children: ReactNode;
@@ -672,7 +675,7 @@ function Tool({
     <IconButton
       active
       aria-pressed={on}
-      className={`h-11 w-11 shrink-0 rounded-full! ${on ? "bg-[var(--pc-raised)]!" : ""}`}
+      className={`h-11 w-11 shrink-0 rounded-full! ${lit ? "bg-[var(--pc-raised)]!" : ""}`}
       {...props}
     />
   );

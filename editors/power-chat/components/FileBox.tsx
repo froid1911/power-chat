@@ -253,7 +253,7 @@ export function FileBox({
                 ? "Show it as it is meant"
                 : "Show it as it is written",
               icon: <CodeIcon size={17} />,
-              aria: { "aria-pressed": source },
+              on: source,
             }),
         quick: true,
         onSelect: () => {
