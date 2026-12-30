@@ -670,6 +670,21 @@ export function useChannel(
   const live = useRef(new Map<string, ChatMessage>());
 
   const loading = useRef<Attempt<MessagePage> | null>(null);
+  /** For each page that is on its way, what changed since it was asked for. */
+  const asking = useRef(new Set<Map<string, ChatMessage>>());
+
+  /** Gets a page. What changed live meanwhile is newer than what it says. */
+  const ask = useCallback(async (job: () => Promise<MessagePage>) => {
+    const changed = new Map<string, ChatMessage>();
+    asking.current.add(changed);
+    try {
+      const page = await job();
+      const messages = page.messages.map((m) => changed.get(m.id) ?? m);
+      return { ...page, messages };
+    } finally {
+      asking.current.delete(changed);
+    }
+  }, []);
 
   /**
    * Loads the latest page, trying until the Switchboard answers. Messages
@@ -680,7 +695,7 @@ export function useChannel(
     const gen = ++generation.current;
     loading.current?.stop();
     const attempt = keepTrying(
-      () => api.messages({ serverId, channelId, limit: PAGE }),
+      () => ask(() => api.messages({ serverId, channelId, limit: PAGE })),
       (failures) => {
         // One failure is often over by the second try: say nothing yet.
         if (failures < 2 || gen !== generation.current) return;
@@ -713,7 +728,7 @@ export function useChannel(
       .finally(() => {
         if (loading.current === attempt) loading.current = null;
       });
-  }, [api, serverId, channelId, key, follows, me.id]);
+  }, [api, ask, serverId, channelId, key, follows, me.id]);
 
   const loadLatest = useCallback(() => {
     setState((s) => ({ ...EMPTY, loading: true, total: s.total }));
@@ -741,11 +756,13 @@ export function useChannel(
   const refresh = useCallback(async () => {
     if (!channelId) return;
     const gen = generation.current;
-    const page = await api.messages({ serverId, channelId, limit: PAGE });
+    const page = await ask(() =>
+      api.messages({ serverId, channelId, limit: PAGE }),
+    );
     if (gen !== generation.current) return;
     const above = follows.current ? null : me.id;
     setState((shown) => upToDate(shown, page, above));
-  }, [api, serverId, channelId, follows, me.id]);
+  }, [api, ask, serverId, channelId, follows, me.id]);
 
   // The server is catching up: ask again until it has, and stop saying so
   // when it can't be asked.
@@ -788,12 +805,10 @@ export function useChannel(
     const gen = generation.current;
     setState((prev) => ({ ...prev, loadingOlder: true }));
     try {
-      const page = await api.messages({
-        serverId,
-        channelId,
-        before: cursorOf(oldest),
-        limit: PAGE,
-      });
+      const before = cursorOf(oldest);
+      const page = await ask(() =>
+        api.messages({ serverId, channelId, before, limit: PAGE }),
+      );
       if (gen !== generation.current) return;
       setState((prev) => {
         // What shows was replaced meanwhile: this page doesn't join on.
@@ -820,7 +835,7 @@ export function useChannel(
       if (gen !== generation.current) return;
       setState((prev) => ({ ...prev, loadingOlder: false }));
     }
-  }, [api, serverId, channelId]);
+  }, [api, ask, serverId, channelId]);
 
   const loadNewer = useCallback(async () => {
     const s = stateRef.current;
@@ -830,12 +845,10 @@ export function useChannel(
     const gen = generation.current;
     setState((prev) => ({ ...prev, loadingNewer: true }));
     try {
-      const page = await api.messages({
-        serverId,
-        channelId,
-        after: cursorOf(newest),
-        limit: PAGE,
-      });
+      const after = cursorOf(newest);
+      const page = await ask(() =>
+        api.messages({ serverId, channelId, after, limit: PAGE }),
+      );
       if (gen !== generation.current) return;
       setState((prev) => {
         if (prev.messages.findLast((m) => !m.pending)?.id !== newest.id) {
@@ -847,7 +860,7 @@ export function useChannel(
       if (gen !== generation.current) return;
       setState((prev) => ({ ...prev, loadingNewer: false }));
     }
-  }, [api, serverId, channelId]);
+  }, [api, ask, serverId, channelId]);
 
   /**
    * Shows a message with what was written around it. Resolves to the reason
@@ -863,7 +876,7 @@ export function useChannel(
       loading.current?.stop();
       setState((s) => ({ ...s, loading: true }));
       const attempt = keepTrying(
-        () => api.around(serverId, messageId),
+        () => ask(() => api.around(serverId, messageId)),
         (failures) => {
           if (failures < 2 || gen !== generation.current) return;
           setState((s) => ({ ...s, retrying: true }));
@@ -909,7 +922,7 @@ export function useChannel(
         if (loading.current === attempt) loading.current = null;
       }
     },
-    [api, serverId, channelId, start],
+    [api, ask, serverId, channelId, start],
   );
 
   useChatEvents((event) => {
@@ -921,6 +934,9 @@ export function useChannel(
         const oldest = live.current.keys().next().value;
         if (oldest !== undefined) live.current.delete(oldest);
       }
+    } else {
+      if (live.current.has(message.id)) live.current.set(message.id, message);
+      for (const changed of asking.current) changed.set(message.id, message);
     }
     const below = !follows.current && message.authorId !== me.id;
     setState((prev) => {

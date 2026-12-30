@@ -1,0 +1,145 @@
+/** The history of an open channel, while the server answers and things happen. */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { ChatEvent, ChatMessage, ChatStats, MessagePage } from "./api.js";
+import { draw } from "./test-draw.js";
+
+const now = vi.hoisted(() => ({ chat: {} as object }));
+vi.mock("react", async (real) => {
+  const { hooks } = await import("./test-draw.js");
+  return {
+    ...(await real<object>()),
+    ...hooks,
+    // The chat's own context, which only its provider can fill.
+    useContext: (context: { _currentValue: unknown }) =>
+      hooks.useContext(context) ?? now.chat,
+  };
+});
+const { ChatApiError } = await import("./api.js");
+const { useChannel, useStats } = await import("./chat.js");
+
+/** Another channel for each test, since a page remembers them. */
+let nth = 0;
+let id = "";
+const said = (minute: number, more: Partial<ChatMessage> = {}) =>
+  ({
+    ...{ id: `m${minute}`, serverId: "s", channelId: id, authorId: "ben" },
+    ...{ content: "Hi", createdAt: `2026-12-30T10:${minute}:00.000Z` },
+    ...{ reactions: [], attachments: [], deleted: false, ...more },
+  }) as unknown as ChatMessage;
+const page = (messages: ChatMessage[], more: Partial<MessagePage> = {}) =>
+  ({
+    ...{ messages, hasMore: false, hasNewer: false, cursor: null },
+    ...{ totalInChannel: messages.length, tookMs: 1, ...more },
+  }) as MessagePage;
+
+/** An answer that comes when the test says so. */
+function answer<T>() {
+  let give!: (value: T) => void;
+  let fail!: (error: Error) => void;
+  const promise = new Promise<T>((resolve, reject) => {
+    [give, fail] = [resolve, reject];
+  });
+  return { promise, give, fail };
+}
+const soon = () => vi.advanceTimersByTimeAsync(0);
+
+const messages = vi.fn<(args: object) => Promise<MessagePage>>();
+const around = vi.fn<() => Promise<MessagePage>>();
+const stats = vi.fn<(server: string, channel: string) => Promise<ChatStats>>();
+const api = { messages, around, stats };
+const listeners = new Set<(event: ChatEvent) => void>();
+const hub = {
+  on: (listener: (event: ChatEvent) => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+};
+const hear = (kind: ChatEvent["kind"], message: ChatMessage) => {
+  for (const listener of listeners)
+    listener({ kind, channelId: message.channelId, message } as ChatEvent);
+};
+const connect = (connected: boolean) => {
+  now.chat = {
+    ...{ api, hub, serverId: "s", writer: "w", connected },
+    me: { id: "me" },
+  };
+};
+
+function open() {
+  let channel!: ReturnType<typeof useChannel>;
+  const follows = { current: true };
+  const view = draw(() => {
+    channel = useChannel(id, follows);
+    return null;
+  }, {});
+  return {
+    channel: () => channel,
+    ids: () => channel.state.messages.map((m) => m.id),
+    texts: () => channel.state.messages.map((m) => m.content),
+    connect: (connected: boolean) => {
+      connect(connected);
+      view.now();
+    },
+    leave: view.end,
+  };
+}
+/** A channel whose first page is there. */
+async function opened(first: MessagePage) {
+  messages.mockResolvedValueOnce(first);
+  const chat = open();
+  await soon();
+  messages.mockClear();
+  return chat;
+}
+
+let browser: EventTarget;
+beforeEach(() => {
+  id = `channel-${++nth}`;
+  vi.useFakeTimers();
+  browser = new EventTarget();
+  vi.stubGlobal("window", browser);
+  vi.stubGlobal("document", { hidden: false });
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+  listeners.clear();
+  connect(true);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+
+it("keeps an edit that was heard of while an older page was on its way", async () => {
+  const chat = await opened(page([said(20), said(21)], { hasMore: true }));
+  const edited = said(21, { content: "Hello", editedAt: "later" });
+  const latest = answer<MessagePage>();
+  messages.mockReturnValueOnce(latest.promise);
+  void chat.channel().refresh();
+  hear("MESSAGE_UPDATED", edited);
+  latest.give(page([said(20), said(21)]));
+  await soon();
+  expect(chat.texts()).toEqual(["Hi", "Hello"]);
+  // One that isn't on screen yet.
+  const older = answer<MessagePage>();
+  messages.mockReturnValueOnce(older.promise);
+  void chat.channel().loadOlder();
+  hear("MESSAGE_DELETED", said(19, { content: "", deleted: true }));
+  older.give(page([said(18), said(19)]));
+  await soon();
+  expect(chat.texts()).toEqual(["Hi", "", "Hi", "Hello"]);
+  // What the server says later on is newer again.
+  messages.mockResolvedValueOnce(page([said(20), said(21)]));
+  await chat.channel().refresh();
+  expect(chat.texts()).toEqual(["Hi", "", "Hi", "Hi"]);
+});
+
+it("adds a message that isn't listed yet as it is by now", async () => {
+  const first = answer<MessagePage>();
+  messages.mockReturnValueOnce(first.promise);
+  const chat = open();
+  hear("MESSAGE_CREATED", said(21));
+  hear("MESSAGE_DELETED", said(21, { content: "", deleted: true }));
+  first.give(page([said(20)]));
+  await soon();
+  expect(chat.texts()).toEqual(["Hi", ""]);
+});
