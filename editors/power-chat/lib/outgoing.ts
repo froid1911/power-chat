@@ -14,7 +14,9 @@ import { STANDINGS } from "./webhooks.js";
 
 /** At most this many in one chat, as the server has it. */
 export const MAX_OUTGOING = 10;
+/** The field takes some more than the server: one that is cut must not pass. */
 export const MAX_ADDRESS = 2048;
+const MAX_TAKEN = 2000;
 
 // ── where it sends ────────────────────────────────────────────────────────
 
@@ -31,6 +33,9 @@ export function hostIn(address: string): string | null {
 /** Why an address can't be taken, or null. The server knows the rest. */
 export function addressProblem(address: string): string | null {
   if (!address.trim()) return "Paste the address of the service.";
+  if (address.trim().length > MAX_TAKEN) {
+    return `This address is too long. It can have at most ${MAX_TAKEN} characters.`;
+  }
   return hostIn(address)
     ? null
     : "This is no web address. One begins with https://.";

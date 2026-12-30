@@ -19,6 +19,10 @@ it("knows a web address, and shows only its host", () => {
   expect(addressProblem("")).toContain("Paste");
   expect(addressProblem("hooks.example")).toContain("https://");
   expect(addressProblem("ftp://hooks.example")).toContain("https://");
+  // The server takes no longer one.
+  const long = "https://hooks.example/".padEnd(2000, "x");
+  expect(addressProblem(long)).toBeNull();
+  expect(addressProblem(`${long}x`)).toContain("too long");
 });
 
 it("says whom it listens to", () => {
