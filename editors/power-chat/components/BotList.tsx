@@ -290,7 +290,8 @@ function ServiceRow({
           </span>
           {!!service.readsAlongIn?.length && (
             <span className="min-w-0 [overflow-wrap:anywhere]">
-              Reads along {placesOf(service.readsAlongIn, state).toLowerCase()}
+              Reads along{" "}
+              {placesOf(service.readsAlongIn, state).replace(/^I/, "i")}
             </span>
           )}
           {service.ownAddress && (

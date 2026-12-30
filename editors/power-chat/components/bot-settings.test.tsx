@@ -148,6 +148,14 @@ describe("the list", () => {
     expect(services).not.toContain("Let all work again");
     expect(services).toContain("No bot works now.");
   });
+  it("names the channels where one reads along as they are written", () => {
+    const channels = [{ ...state.channels[0], name: "Board Room" }];
+    const more = { state: { ...state, channels } };
+    const along = service({ readsAlongIn: ["general"] });
+    expect(words(list([], [along], more))).toContain(
+      "Reads along in Board Room",
+    );
+  });
   it("lets the AI's bots go on, though a service works again already", () => {
     const paused = bot({ standing: "PAUSED" });
     const html = list([paused], [service({ isMine: true })]);
