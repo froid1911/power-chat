@@ -411,3 +411,41 @@ describe("its reaction", () => {
     expect(unknown).not.toContain("webhook:o1");
   });
 });
+
+it("says before a channel turns public who can't turn it back", async () => {
+  const dialog = (channel: typeof general, permissions: string[] = []) =>
+    drawWith(
+      [],
+      <ChannelAccessDialog
+        state={
+          {
+            ...state,
+            roles: [{ id: "everyone", name: "everyone", permissions }],
+          } as unknown as ServerState
+        }
+        channel={channel}
+        meId={TOM}
+        bots={[]}
+        onManage={() => Promise.resolve()}
+        onClose={nothing}
+      />,
+    );
+  const locked = (html: string) =>
+    /<button[^>]*role="switch"[^>]*>/.exec(html)![0].includes("disabled=");
+  const WARNS = "you can't make it private again";
+  // Tom manages #plans by its list alone.
+  const before = await dialog(plans);
+  expect(before).toContain(WARNS.replace("'", "&#x27;"));
+  expect(locked(before)).toBe(false);
+  const after = await dialog({ ...plans, private: false });
+  expect(after).not.toContain("Make it private to choose who can.");
+  expect(after).toContain(
+    "Only people whose role lets them manage channels can make it private.",
+  );
+  expect(locked(after)).toBe(true);
+  for (const channel of [plans, general]) {
+    const html = await dialog(channel, ["MANAGE_CHANNELS"]);
+    expect(html).not.toContain(WARNS.replace("'", "&#x27;"));
+    expect(locked(html)).toBe(false);
+  }
+});

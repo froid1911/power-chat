@@ -64,6 +64,9 @@ export function ChannelAccessDialog({
   const isPrivate = channel.private === true;
   const access = channel.access ?? [];
   const managesAll = can(state, meId, "MANAGE_CHANNELS");
+  // Whoever manages it by its list alone can make it public, but not private
+  // again: a public channel has no list.
+  const mayChange = channelLevel(state, meId, channel) === "ADMIN";
   const listed = new Set(access.map((a) => a.memberId));
   // A private channel has an entry for those that are members.
   const listening = bots.filter(
@@ -114,14 +117,14 @@ export function ChannelAccessDialog({
           <p className="text-[14.5px] font-semibold">Private channel</p>
           <p className="text-[13px] text-[var(--pc-text-2)]">
             {isPrivate
-              ? "Only the people below can see it and its history."
-              : "Everyone on this server can see it. Make it private to choose who can."}
+              ? `Only the people below can see it and its history.${managesAll ? "" : " If you make it public, you can't make it private again."}`
+              : `Everyone on this server can see it. ${mayChange ? "Make it private to choose who can." : "Only people whose role lets them manage channels can make it private."}`}
           </p>
         </div>
         <Switch
           label="Private channel"
           checked={isPrivate}
-          disabled={busy}
+          disabled={busy || !mayChange}
           onChange={setPrivate}
         />
       </div>
